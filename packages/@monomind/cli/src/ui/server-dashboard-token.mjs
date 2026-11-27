@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from './org-hil.mjs';
+import { isTrustedProjectDir, trustProjectDir } from './trusted-projects.mjs';
 
 // Factory: these three closed over projectDir + dashboardAuthValue (per-server-
 // start state) and mutated a private _dashboardTokenFilePath — now tokenState.path,
@@ -87,19 +89,16 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
       );
       // Write a temp file and rename it into place: a reader polling for the
       // token file must never see it created but still empty.
-      const tmpPath = `${tokenPath}.${process.pid}.tmp`;
       try {
-        fs.writeFileSync(tmpPath, dashboardAuthValue, { mode: 0o600 });
-        fs.chmodSync(tmpPath, 0o600); // {mode} above is create-only
-        fs.renameSync(tmpPath, tokenPath);
-      } catch (_) {
-        try {
-          fs.unlinkSync(tmpPath);
-        } catch (_) {}
+        writeFileAtomic(tokenPath, dashboardAuthValue);
+      } catch (err) {
+        if (fs.lstatSync(tokenPath, { throwIfNoEntry: false })?.isSymbolicLink()) throw err;
         fs.writeFileSync(tokenPath, dashboardAuthValue, { mode: 0o600 });
       }
       fs.chmodSync(tokenPath, 0o600); // enforce on rewrite
       tokenState.path = tokenPath;
+      // This process serves that project: other dashboards may act in it.
+      trustProjectDir(projectDir || process.cwd());
       // Sweep stale secondary tokens (dead scratch/test instances) so they
       // don't accumulate as orphaned credential files.
       // Age-based sweep — the belt-and-braces backstop for a dirty death
@@ -137,6 +136,8 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
         fs.writeFileSync(gitignorePath, `# ${reason}\ndashboard-token\n`);
         return;
       }
+      // Only a regular .gitignore is edited.
+      if (fs.lstatSync(gitignorePath).isSymbolicLink()) return;
       const existing = fs.readFileSync(gitignorePath, 'utf8');
       const existingLines = new Set(existing.split('\n').map((l) => l.trim()));
       if (!existingLines.has('dashboard-token')) {
@@ -152,7 +153,8 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
   // callers (their curls/CLI reads a stale token and 401s forever). The
   // population is `data/known-projects.json`'s own content, never a
   // directory glob (i-052 owner correction: the incident's affected-repo
-  // count included projects outside any assumed directory layout).
+  // count included projects outside any assumed directory layout), limited to
+  // projects registered on this machine (trusted-projects.mjs).
   // Called after bind so the match uses the ACTUAL bound port.
   function propagateDashboardToken(actualPort) {
     try {
@@ -160,14 +162,15 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
       if (!fs.existsSync(_kpFile)) return;
       for (const _kp of JSON.parse(fs.readFileSync(_kpFile, 'utf8'))) {
         try {
+          if (!isTrustedProjectDir(_kp)) continue;
           const _kpMono = path.join(_kp, '.monomind');
           const _kpCtl = JSON.parse(fs.readFileSync(path.join(_kpMono, 'control.json'), 'utf8'));
           // Only pair projects that direct their traffic to this server's port.
           if (_kpCtl && _controlUrlPort(_kpCtl.url) === Number(actualPort)) {
             ensureDashboardTokenGitignoreCoverage(_kpMono);
             const _kpTokenPath = path.join(_kpMono, 'dashboard-token');
-            fs.writeFileSync(_kpTokenPath, dashboardAuthValue, { mode: 0o600 });
-            fs.chmodSync(_kpTokenPath, 0o600); // enforce on rewrite — {mode} above is create-only
+            writeFileAtomic(_kpTokenPath, dashboardAuthValue);
+            fs.chmodSync(_kpTokenPath, 0o600); // whatever the umask left
           }
         } catch (_) {
           /* project missing/unreadable — skip */

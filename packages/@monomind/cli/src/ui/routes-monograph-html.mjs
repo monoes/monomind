@@ -60,6 +60,7 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
             try {
               return JSON.parse(
                 execFileSync('sqlite3', ['-json', dbPath], {
+                  cwd: path.dirname(process.execPath), // outside every project
                   encoding: 'utf-8',
                   timeout: 15000,
                   maxBuffer: 50 * 1024 * 1024,
@@ -243,6 +244,7 @@ new Sigma(g,document.getElementById('g'),{renderEdgeLabels:false,labelColor:{col
           try {
             return JSON.parse(
               execFileSync('sqlite3', ['-json', dbPath], {
+                cwd: path.dirname(process.execPath), // outside every project
                 encoding: 'utf-8',
                 timeout,
                 maxBuffer: 50 * 1024 * 1024,

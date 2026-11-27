@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from './org-hil.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
+import { hardenedGitEnv } from './server-git.mjs';
 
 // Monograph dashboard routes (extracted from routes-monograph.mjs).
 // Registered, in order, by handleMonographRoutes in routes-monograph.mjs.
@@ -42,7 +44,11 @@ export async function handleMonographWatchRoutes(req, res, url, corsOrigin, ctx)
       const d = resolveAllowedProjectDir(qs.get('dir'), ctx.projectDir);
       if (!d) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+        res.end(
+          JSON.stringify({
+            error: 'dir is not the server project or a project registered on this machine',
+          }),
+        );
         return true;
       }
       const pidPath = path.join(d, '.monomind', 'monograph.watch.pid');
@@ -73,14 +79,14 @@ export async function handleMonographWatchRoutes(req, res, url, corsOrigin, ctx)
           stdio: 'ignore',
           detached: true,
           cwd: d,
-          env: process.env,
+          env: hardenedGitEnv(d),
         });
         child.unref();
         try {
           fs.mkdirSync(path.join(d, '.monomind'), { recursive: true });
         } catch {}
         try {
-          fs.writeFileSync(pidPath, String(child.pid));
+          writeFileAtomic(pidPath, String(child.pid));
         } catch {}
         res.writeHead(200, {
           'Content-Type': 'application/json',

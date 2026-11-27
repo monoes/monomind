@@ -26,7 +26,11 @@ export async function handleOrgControlRoutes(req, res, url, corsOrigin, ctx) {
     );
     if (!_mcRoot) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+      res.end(
+        JSON.stringify({
+          error: 'dir is not the server project or a project registered on this machine',
+        }),
+      );
       return true;
     }
     const _mcMonoDir = ctx._getGitMonomindDir(_mcRoot) || path.join(_mcRoot, '.monomind');

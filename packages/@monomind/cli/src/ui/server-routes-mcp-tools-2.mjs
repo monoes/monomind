@@ -1,3 +1,15 @@
+import { runGit } from './server-git.mjs';
+
+// `sort | uniq -c | sort -rn | head`: [count, line] pairs, most frequent first.
+function tally(text, limit) {
+  const counts = new Map();
+  for (const line of text.split('\n')) if (line) counts.set(line, (counts.get(line) || 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))
+    .slice(0, limit)
+    .map(([line, count]) => [count, line]);
+}
+
 // Tool-name dispatch for POST /api/mcp/call, part 2 of 2 (split for file size).
 // Registered, in order, by handleMcpCallRoutes in server-routes-mcp-call.mjs.
 async function handleMcpToolsPart2(mcpCtx) {
@@ -70,25 +82,15 @@ async function handleMcpToolsPart2(mcpCtx) {
       `Risk Profile — ${new Date().toISOString().split('T')[0]}\n${'─'.repeat(50)}\n${risks.length ? risks.join('\n') : '  No significant risks detected.'}\n\nSummary: ${n} nodes · ${e} edges · ${files} files`,
     );
   } else if (tool === 'monograph_author_analytics') {
-    // Clamp to a safe integer — this value is interpolated into a shell command below.
     const limit = Math.min(Math.max(parseInt(input.limit, 10) || 20, 1), 100);
-    const { execSync: execS } = await import('node:child_process');
     try {
-      const log = execS(
-        `git log --format="%ae" --no-merges -- . 2>/dev/null | sort | uniq -c | sort -rn | head -${limit}`,
-        { cwd: d2, encoding: 'utf-8', timeout: 5000 },
-      );
-      if (!log.trim()) {
+      const authors = tally(runGit(d2, ['log', '--format=%ae', '--no-merges', '--', '.']), limit);
+      if (!authors.length) {
         ok('No git history found for this project directory.');
       } else {
         ok(
-          `Author Analytics (by commit count):\n${'─'.repeat(50)}\n${log
-            .trim()
-            .split('\n')
-            .map((l) => {
-              const m = l.trim().match(/^(\d+)\s+(.+)$/);
-              return m ? `  ${m[2].padEnd(45)} ${m[1]} commits` : l;
-            })
+          `Author Analytics (by commit count):\n${'─'.repeat(50)}\n${authors
+            .map(([count, email]) => `  ${email.padEnd(45)} ${count} commits`)
             .join('\n')}`,
         );
       }
@@ -284,20 +286,15 @@ async function handleMcpToolsPart2(mcpCtx) {
   } else if (tool === 'monograph_churn_hotspots') {
     // Combines git churn frequency with structural complexity (out-degree)
     const limit5 = Math.min(parseInt(input.limit || '15', 10) || 15, 30);
-    const { execSync: execS2 } = await import('node:child_process');
     const churnMap = {};
     try {
-      // Whitelist the --since value — it is interpolated into a shell command below.
+      // Whitelist the --since value: it is passed to git.
       const sinceRaw = String(input.since || '');
       const since = /^\d+ (day|week|month|year)s? ago$/.test(sinceRaw) ? sinceRaw : '6 months ago';
-      const log2 = execS2(
-        `git log --since="${since}" --name-only --format="" -- . 2>/dev/null | grep -v '^$' | sort | uniq -c | sort -rn | head -200`,
-        { cwd: d2, encoding: 'utf-8', timeout: 8000 },
-      );
-      for (const line of log2.trim().split('\n')) {
-        const m = line.trim().match(/^(\d+)\s+(.+)$/);
-        if (m) churnMap[m[2]] = parseInt(m[1], 10);
-      }
+      const log2 = runGit(d2, ['log', `--since=${since}`, '--name-only', '--format=', '--', '.'], {
+        timeout: 8000,
+      });
+      for (const [count, file] of tally(log2, 200)) churnMap[file] = count;
     } catch {}
     if (!Object.keys(churnMap).length) {
       ok('No git history found — churn analysis requires a git repository.');

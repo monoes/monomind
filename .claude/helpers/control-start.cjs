@@ -214,6 +214,20 @@ function fetchForeignServerInfo(p) {
   })();
 }
 
+// Register this project for the dashboard's ?dir= routes (same layout as the
+// CLI's ui/trusted-projects.mjs).
+function trustThisProject() {
+  try {
+    const dir = path.resolve(CWD);
+    const home = require('os').homedir();
+    if (dir === path.resolve(home) || dir === path.parse(dir).root) return;
+    const store = path.join(home, '.monomind', 'dashboard-auth', 'trusted-projects');
+    fs.mkdirSync(store, { recursive: true, mode: 0o700 });
+    const name = require('crypto').createHash('sha256').update(dir).digest('hex');
+    fs.writeFileSync(path.join(store, name), dir, { mode: 0o600 });
+  } catch { /* pairing is best-effort */ }
+}
+
 const LOCK_FILE = path.join(CWD, '.monomind', 'control.lock');
 
 /**
@@ -337,6 +351,7 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
         const dstTok = path.join(CWD, '.monomind', 'dashboard-token');
         fs.mkdirSync(path.dirname(dstTok), { recursive: true });
         fs.writeFileSync(dstTok, foreignInfo.token, { mode: 0o600 });
+        trustThisProject();
         const kpFile = path.join(foreignInfo.dir, 'data', 'known-projects.json');
         try {
           const kp = fs.existsSync(kpFile) ? JSON.parse(fs.readFileSync(kpFile, 'utf8')) : [];
@@ -361,6 +376,7 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
               fs.copyFileSync(srcTok, dstTok);
               fs.chmodSync(dstTok, 0o600);
             }
+            trustThisProject();
             const kpFile = path.join(serverHome, 'data', 'known-projects.json');
             try {
               const kp = fs.existsSync(kpFile) ? JSON.parse(fs.readFileSync(kpFile, 'utf8')) : [];

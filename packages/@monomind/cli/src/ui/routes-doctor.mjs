@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { hardenedGitEnv } from './server-git.mjs';
 
 // Health view routes: `monomind doctor --json --read-only --offline` for the
 // project this dashboard serves, run on demand.
@@ -47,7 +48,7 @@ export function createDoctorRunner({
     const child = spawnImpl(
       process.execPath,
       [entry, 'doctor', '--json', '--read-only', '--offline'],
-      { cwd: projectDir, env: process.env, stdio: ['ignore', 'pipe', 'ignore'] },
+      { cwd: projectDir, env: hardenedGitEnv(projectDir), stdio: ['ignore', 'pipe', 'ignore'] },
     );
     const finish = (error) => {
       if (done) return;

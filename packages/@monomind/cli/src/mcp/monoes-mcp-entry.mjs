@@ -27,6 +27,8 @@ import { promisify } from 'node:util';
 // any such mock is active — breaking module load for every test that
 // merely imports this file transitively, even ones that never touch the
 // git check. Deferred to a lazy getter so only an actual call pays for it.
+// These tracked-file checks need no fsmonitor, whatever the repository sets.
+const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'];
 let _execFileAsync;
 function execFileAsync(...args) {
   _execFileAsync ??= promisify(execFile);
@@ -114,10 +116,14 @@ export async function detectMonoesTokenLeak(projectDir) {
   const connectionPath = path.join(projectDir, connectionRelPath);
   if (fs.existsSync(connectionPath)) {
     try {
-      await execFileAsync('git', ['ls-files', '--error-unmatch', connectionRelPath], {
-        cwd: projectDir,
-        timeout: 2000,
-      });
+      await execFileAsync(
+        'git',
+        [...NO_FSMONITOR, 'ls-files', '--error-unmatch', connectionRelPath],
+        {
+          cwd: projectDir,
+          timeout: 2000,
+        },
+      );
       // exit 0 => the file is tracked
       reasons.push(`${connectionRelPath} is tracked by git`);
     } catch {
@@ -203,7 +209,7 @@ export async function detectDashboardTokenLeak(projectDir, opts = {}) {
 
 async function defaultDashboardTokenIsTracked(projectDir, relPath) {
   try {
-    await execFileAsync('git', ['ls-files', '--error-unmatch', relPath], {
+    await execFileAsync('git', [...NO_FSMONITOR, 'ls-files', '--error-unmatch', relPath], {
       cwd: projectDir,
       timeout: 2000,
     });

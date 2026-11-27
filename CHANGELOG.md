@@ -4,6 +4,15 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Security
+
+- Validate the project directories accepted by dashboard routes, and harden the processes, file reads and file writes the dashboard performs in them.
+
+### Upgrade notes
+
+- **Dashboard, other projects.** Routes that act in a project other than the one the dashboard serves (graph tools, graph watch, loops, org stop and mark-complete, knowledge chunks) now require that project to be registered on this machine, and a rotated dashboard token is passed only to registered projects. A project is registered when a dashboard is started for it, or when `control-start.cjs` pairs it with a running dashboard: restart running dashboards, run `monomind ui` once in each other project, and run `monomind init upgrade` for the new helper. Event reporting and session, org and run listings are unchanged.
+- **Dashboard files and git.** Project files the dashboard serves or writes are expected to be regular files, and its git calls use fixed settings (content filters are not applied, so files managed by one may be listed as changed).
+
 ## [2.29.6] — 2026-11-27
 
 Version 2.29.5 was tagged but never published to npm (its release workflow failed on missing package repository metadata), so 2.29.6 carries its contents. Covers v2.29.4..HEAD. Published with it: `@monoes/mcp` 2.24.8, `@monoes/monobrowse` 2.24.8, `@monoes/hooks` 2.24.4, `@monoes/monograph` 2.25.11, `@monoes/memory` 2.24.6, `@monoes/monodesign` 2.24.3.

@@ -1,3 +1,5 @@
+import { runGit } from './server-git.mjs';
+
 // Tool-name dispatch for POST /api/mcp/call, part 1 of 2 (split for file size).
 // Registered, in order, by handleMcpCallRoutes in server-routes-mcp-call.mjs.
 // mcpCtx: { tool, input, args, db2, ok, err, d2, _getShortestPath }.
@@ -78,14 +80,16 @@ async function handleMcpToolsPart1(mcpCtx) {
       ok(`Cross-Module Bridge Nodes (${rows.length})\n${'─'.repeat(50)}\n${lines.join('\n\n')}`);
     }
   } else if (tool === 'monograph_detect_changes') {
-    const { execSync } = await import('node:child_process');
     let changed = '';
     try {
-      changed = execSync('git diff --name-only HEAD', {
-        cwd: d2,
-        encoding: 'utf-8',
-        timeout: 5000,
-      });
+      changed = runGit(d2, [
+        'diff',
+        '--name-only',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--ignore-submodules=all',
+        'HEAD',
+      ]);
     } catch {
       changed = '(git not available)';
     }

@@ -140,7 +140,11 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       const _stopOrgBase = resolveAllowedProjectDir(_stopOrgQs.get('dir'), ctx.projectDir);
       if (!_stopOrgBase) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+        res.end(
+          JSON.stringify({
+            error: 'dir is not the server project or a project registered on this machine',
+          }),
+        );
         return true;
       }
       const stopEvent = { type: 'org:stop', org: orgName, ts: Date.now() };
@@ -162,7 +166,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       try {
         const stopDir = path.join(_stopOrgBase, '.monomind', 'orgs', orgName);
         fs.mkdirSync(stopDir, { recursive: true });
-        fs.writeFileSync(path.join(stopDir, 'stop'), new Date().toISOString());
+        writeFileAtomic(path.join(stopDir, 'stop'), new Date().toISOString());
       } catch (_) {}
       ctx.broadcastMm(stopEvent);
       res.writeHead(200, {

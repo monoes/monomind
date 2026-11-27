@@ -27,7 +27,8 @@ function _accumulateAgentUsage(event, root, _orn) {
           // the accumulated usage: keep a copy before it is rewritten.
           if (_e.code !== 'ENOENT') {
             try {
-              fs.copyFileSync(_stateFile, `${_stateFile}.corrupt-${Date.now()}`);
+              const _copy = `${_stateFile}.corrupt-${Date.now()}`;
+              fs.copyFileSync(_stateFile, _copy, fs.constants.COPYFILE_EXCL);
             } catch (_c) {}
           }
         }

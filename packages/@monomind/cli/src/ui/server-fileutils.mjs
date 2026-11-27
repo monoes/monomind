@@ -1,6 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { defaultOperatorDir } from '../orgrt/broker.js';
+import { HOME_DENY_READ, isDashboardCredential } from '../orgrt/file-roots.js';
 import { _writeQueue } from './server-rundb.mjs';
+import { isTrustedProjectDir } from './trusted-projects.mjs';
 
 // ── Bounded file reads for session JSONL (P3-6b) ────────────────────────────
 // /api/session already caps memory correctly by tailing; /api/session-journal and
@@ -46,13 +50,27 @@ function _readHeadText(filePath, maxBytes) {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
+const _APPEND_FLAGS =
+  fs.constants.O_WRONLY |
+  fs.constants.O_APPEND |
+  fs.constants.O_CREAT |
+  (fs.constants.O_NOFOLLOW || 0); // not defined on Windows: the lstat covers it
+
+/** appendFileSync for a regular file only. (Whole-file writes in project
+ *  directories use writeFileAtomic.) */
+function appendFileNoLink(filePath, data) {
+  if (fs.lstatSync(filePath, { throwIfNoEntry: false })?.isSymbolicLink())
+    throw new Error('refusing to write through a symbolic link');
+  fs.appendFileSync(filePath, data, { flag: _APPEND_FLAGS });
+}
+
 // Paths whose append already failed once — warn once per path, not on every event.
 const _appendWarned = new Set();
 function appendToFile(filePath, line) {
   const prev = _writeQueue.get(filePath) || Promise.resolve();
   const next = prev.then(() => {
     try {
-      fs.appendFileSync(filePath, line);
+      appendFileNoLink(filePath, line);
     } catch (err) {
       if (!_appendWarned.has(filePath)) {
         if (_appendWarned.size >= 1000) _appendWarned.clear();
@@ -116,29 +134,38 @@ function _getGitMonomindDir(workDir) {
 /**
  * Validates a caller-supplied ?dir= for routes that spawn processes or write files.
  * Returns the resolved dir when it is absent (server project), the server project dir,
- * or a project listed in data/known-projects.json; otherwise null.
+ * or a project registered on this machine (trusted-projects.mjs); otherwise null.
  */
 function resolveAllowedProjectDir(rawDir, serverProjectDir) {
   const serverDir = path.resolve(serverProjectDir || process.cwd());
   if (rawDir === undefined || rawDir === null || rawDir === '') return serverDir;
   if (typeof rawDir !== 'string' || rawDir.length > 4096 || rawDir.includes('\0')) return null;
   const d = path.resolve(rawDir);
-  if (d === serverDir) return d;
-  try {
-    const known = JSON.parse(
-      fs.readFileSync(path.join(serverDir, 'data', 'known-projects.json'), 'utf8'),
-    );
-    if (Array.isArray(known) && known.some((k) => typeof k === 'string' && path.resolve(k) === d)) {
-      return d;
-    }
-  } catch (_) {}
-  return null;
+  return d === serverDir || isTrustedProjectDir(d) ? d : null;
 }
 
 /** True when target resolves to root itself or somewhere beneath it. */
 function isPathInside(root, target) {
   const rel = path.relative(path.resolve(root), path.resolve(target));
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+const _realPath = (p) => {
+  try {
+    return fs.realpathSync.native(p);
+  } catch (_) {
+    return path.resolve(p);
+  }
+};
+
+/** Whether `file`, resolved, is a credential or key store path (the same lists
+ *  org roles are held to): not served as project content. */
+function isRoleDeniedFile(file) {
+  const real = _realPath(file);
+  if (isDashboardCredential(real)) return true;
+  return [defaultOperatorDir(), ...HOME_DENY_READ.map((p) => path.join(os.homedir(), p))].some(
+    (denied) => isPathInside(_realPath(denied), real),
+  );
 }
 
 export function getMonomindHome(projectDir, projectDirExplicit) {
@@ -157,7 +184,9 @@ export {
   _getGitMonomindDir,
   _readHeadText,
   _readTailLines,
+  appendFileNoLink,
   appendToFile,
   isPathInside,
+  isRoleDeniedFile,
   resolveAllowedProjectDir,
 };
