@@ -154,6 +154,9 @@ export function spillToolResult(
   // Org sections (plan P3.6): document results are already bounded and paged by the tool, so they are never
   // spilled. Only these four tools carry the prefix, so every other result is untouched.
   if (/(^|__)org_doc_[a-z]+$/.test(toolName)) return undefined;
+  // A loaded skill is instructions, not output: a role that gets only its head and tail skips the
+  // steps in between (every release skill load in the 2.29.5 run, PREFLIGHT's SDK pin check included, #789).
+  if (/(^|__)org_skill_load$/.test(toolName)) return undefined;
   const leaves: Leaf[] = [];
   collect(response, '', leaves);
   const total = leaves.reduce((n, l) => n + l.value.length, 0);

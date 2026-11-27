@@ -118,6 +118,22 @@ describe('spillToolResult — bounded in context, recoverable from disk', () => 
     });
   });
 
+  it('never spills a loaded skill: it is the role’s instructions (#789)', () => {
+    // The 2.29.5 release run: all 11 org_skill_load results reached the model as
+    // a head+tail digest, so PREFLIGHT never saw its SDK pin check.
+    withTmp((dir) => {
+      const text = `# Skill: s\n\n${'step\n'.repeat(1000)}run the pin check\n${'step\n'.repeat(1000)}`;
+      const response = [{ type: 'text', text }];
+      expect(
+        spillToolResult(dir, 'mcp__org__org_skill_load', 'toolu_skill', response),
+      ).toBeUndefined();
+      // The neighbouring skill tool returns search data, which stays bounded.
+      expect(
+        spillToolResult(dir, 'mcp__org__org_skill_search', 'toolu_search', response),
+      ).toBeDefined();
+    });
+  });
+
   it('delivers in full rather than losing content when the spill write fails', () => {
     // A path whose parent is a FILE, so mkdir cannot succeed — mailBody's own
     // catch-and-deliver-in-full contract, applied here.
