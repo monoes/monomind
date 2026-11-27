@@ -107,8 +107,8 @@ async function startOrgInner(
   taskOverride?: string,
   options?: { resume?: boolean; autoApprove?: string[]; evalGate?: boolean },
 ): Promise<RunningOrg> {
-  const { def, run, checkpoint, dir, cwd, worktreePath, checklistWarnings, documents } =
-    await startSteps.prepareOrgStart(daemon, name, options);
+  const prepared = await startSteps.prepareOrgStart(daemon, name, options);
+  const { def, run, checkpoint, dir, cwd, worktreePath, checklistWarnings, documents } = prepared;
   const bus = new OrgBus(name, run, dir);
   // Lightweight in-memory tail for busEvents() (test-loop, /api/history).
   // Full events (including Write content snapshots) live on disk in bus.jsonl;
@@ -230,6 +230,8 @@ async function startOrgInner(
   // Org sections spec 7.3 advice, so it sits in the run's own record.
   for (const w of checklistWarnings)
     bus.emit({ type: 'audit', reason: 'checklist-warning', msg: w });
+  if (prepared.pushWarning)
+    bus.emit({ type: 'audit', reason: 'push-credentials-missing', msg: prepared.pushWarning });
   // #480: private role TMPDIRs a dead earlier run of this org left behind.
   const staleTmp = sweepStaleRoleTmpdirs({ org: name, root: daemon.root, run });
   if (staleTmp.length > 0)

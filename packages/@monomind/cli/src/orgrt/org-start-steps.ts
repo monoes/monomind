@@ -46,6 +46,7 @@ import { enforceConfinement } from './org-sign-review.js';
 import { assertOrgDefSigned, instructionsDigests, pinInstructionDigests } from './org-signature.js';
 import { firstLookAudit, plantNotifier, plantWatchFor } from './planted-paths.js';
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
+import { pushCredentialWarning } from './push-credentials.js';
 import * as questionOps from './questions.js';
 import { resolveRoleRunner } from './runner-resolve.js';
 import { isSessionlessRole } from './sessionless-roles.js';
@@ -66,6 +67,8 @@ export async function prepareOrgStart(
   worktreePath: string | undefined;
   /** Section 7.3 advice for the bus; errors have already stopped the start. */
   checklistWarnings: string[];
+  /** #854: confined push roles with no usable credential; printed here, for the bus too. */
+  pushWarning: string | undefined;
   /** Org sections (plan P3.6): the run's documents runtime; undefined off the sections surface. */
   documents: DocumentsRuntime | undefined;
 }> {
@@ -115,6 +118,8 @@ export async function prepareOrgStart(
   // GA row R6: the host probes validation cannot run, before a lock or a session exists.
   for (const w of assertHostPreflight(def, name, options?.resume ? 'resume' : 'start'))
     if (w.startsWith('run_config.host_isolation')) console.warn(`[orgrt] org ${name}: ${w}`);
+  const pushWarning = pushCredentialWarning(def, daemon.root);
+  if (pushWarning) console.warn(`[orgrt] org ${name}: ${pushWarning}`);
   // GA row R1: a sections org has one OS-held owner per root. Held until the org
   // stops (stopOrg) or this start fails (startOrg); the OS drops it on a crash.
   if (sectionsSurface(def).enabled) {
@@ -321,6 +326,7 @@ export async function prepareOrgStart(
     cwd,
     worktreePath,
     checklistWarnings: checklist.warnings,
+    pushWarning,
     documents,
   };
 }
