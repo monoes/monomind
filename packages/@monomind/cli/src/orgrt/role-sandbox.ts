@@ -98,6 +98,8 @@ export function roleAuthorityMask(args: {
   fileWrite?: string[];
   /** The role's signed `policy.sandbox.allowWrite`. */
   allowWrite?: string[];
+  /** The session's own TMPDIR (macOS mask, see authorityMaskArgs). */
+  tmpDir?: string;
   home?: string;
   env?: NodeJS.ProcessEnv;
   availability?: { available: boolean; reason?: string };
@@ -124,6 +126,7 @@ export function roleAuthorityMask(args: {
     cwd: args.cwd,
     fileWrite: args.fileWrite,
     allowWrite: args.allowWrite,
+    tmpDir: args.tmpDir,
     platform: args.platform,
   });
 }

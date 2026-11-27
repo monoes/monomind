@@ -568,6 +568,36 @@ Roles below `push` get these variables blanked by the git guard; `push` and full
 
 **Start warning** ([`push-credentials.ts`](packages/@monomind/cli/src/orgrt/push-credentials.ts)). `org run`, `org serve` and resume check these on Linux when a `push` role will be masked, print a warning with the fix and record a `push-credentials-missing` audit event. The start is never blocked. The check looks at the environment variables, `hosts.yml`, and the credential setup for the push remote (`remote.pushDefault`, else `origin`) of the repository at the org root. It tests presence only: no token value is kept or printed, a credential helper it does not know is assumed to work, and it does not test whether a credential is valid or a key has a passphrase.
 
+#### The authority mask on macOS
+
+On macOS the mask is a Seatbelt profile run by `sandbox-exec` ([`authority-mask-seatbelt.ts`](packages/@monomind/cli/src/orgrt/authority-mask-seatbelt.ts), [`authority-mask-seatbelt-ipc.ts`](packages/@monomind/cli/src/orgrt/authority-mask-seatbelt-ipc.ts)). It applies to the same roles as the Linux mask, but it is not equivalent to it: there is no process namespace and there are no mounts. The profile allows what it does not deny.
+
+**What it denies:**
+
+| Area | Rule |
+|---|---|
+| Operator credentials, dashboard secret and token files | Not readable. |
+| Orgs dir, `~/.monomind`, operator-protected paths, authority files | Not writable, apart from the directories roles work in. |
+| Shell, git, ssh and npm startup files under `$HOME`; `~/Library/LaunchAgents`, `~/Library/Preferences` and the other folders macOS or its apps load from; `~/Applications` and `/Applications` | Not writable, whether they exist yet or not. |
+| Processes outside the role's own | No signals, task ports or `proc_info` details (`lsof`). |
+| Asking another program to act | No Apple events, no `open` (LaunchServices), no new launchd jobs (macOS refuses those to any sandboxed process), no preference writes. |
+| Mach services | Only the list in `MACH_SERVICES` (user lookup, logging, TLS trust, keychain, network configuration, preference reads, file watching, fonts), headless Chrome's own rendezvous names and, for headless Chrome, the window server and the LaunchServices daemon. The clipboard and the Apple event, application registration, login item and privacy services are not on it. |
+| Unix sockets | Sockets in the role's cwd, org root and signed `allowWrite` directories, name resolution, syslog and the mesh hub; a shared directory (`/tmp`, `/var/tmp`) or one that holds `$HOME` is not opened. In those directories and elsewhere, not: ssh agent sockets (the login session's, `SSH_AUTH_SOCK`, an `ssh-agent`'s default location, `~/.ssh`, 1Password), Docker, Podman, containerd, Colima, OrbStack, Lima and Rancher Desktop sockets, tmux servers and VS Code control sockets. Every socket in the session's own temp dir is open. |
+| Keeping socket paths as they are | Seatbelt matches a socket by its path, so the named locations above are not writable, sockets outside the role's own directories cannot be renamed or removed, and neither can a directory directly under a shared temp dir. |
+
+**What it does not protect.** Give a role on macOS untrusted input only if all of the following is acceptable; otherwise run the org on Linux, or in a virtual machine that holds nothing the role must not reach. This list reflects what was checked on macOS 27; it is not a proof that nothing else is reachable.
+
+- **Existing launchd jobs.** A role can start, stop, remove, enable and disable jobs the user's session already has. A Seatbelt profile does not filter this, and what such a job does happens outside the mask.
+- **Arguments and environment of the user's other processes** can be read: macOS returns them through a system call that a Seatbelt profile does not filter. Keep secrets out of the environment of long-running processes on that host, including the one that starts the org.
+- **The keychain** is reachable, because runner CLIs keep their own logins there. A role can use keychain items that need no confirmation, which can include `gh` and `git` logins. (The Linux mask hides the keyring; this one does not.)
+- **The network** is not restricted: TCP and UDP services on this host (Remote Login, local databases, anything a container engine or editor serves on a port) and elsewhere are reachable.
+- **Files** other than those above are read and written as the user, including ssh key files. The denied list is not a complete list of what the user's programs later run.
+- **Other sockets.** Whoever listens on a socket inside a role's work or temp directories can be reached. A role that can write the right directories can move a directory holding another program's socket into its own, unless it is one of the named locations or sits directly under a shared temp dir. Through the mesh hub a role can send mesh messages to other agents on the host.
+- **The window server and the LaunchServices daemon** are reachable. Screen capture and synthesized input are then limited only by the macOS privacy permissions of the app that started the org: do not start orgs from an app that holds Accessibility, Input Monitoring or Screen Recording permission.
+- The listed system services, and anything Seatbelt does not mediate, have not been exhaustively reviewed.
+
+**Behaviour in the mask.** `open`, `osascript` automation of other apps, `pbcopy`/`pbpaste`, `defaults write`, Docker and other container clients, a tmux server in the default location, connections to sockets outside the role's directories, and removing or renaming a directory directly under `/tmp` or the user's temp dir do not work. A `push` role cannot use an ssh agent, and commit signing that needs an ssh agent or `gpg-agent` fails: use an HTTPS credential (a token in the environment or a keychain credential helper) or a key file that needs no agent.
+
 ### Full access (`policy.access: 'full'`)
 
 Coder mode (#364) for a specific org role, not just chat (`agent exec --access full`, #355): the

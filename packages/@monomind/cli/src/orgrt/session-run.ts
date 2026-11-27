@@ -283,6 +283,7 @@ export async function runOneSession(
               orgRoot: opts.orgRoot,
               fileWrite: role.policy?.fileWrite,
               allowWrite: role.policy?.sandbox?.allowWrite,
+              tmpDir: opts.roleTmpdir,
             }),
           });
     // codex: policy.sandbox.allowWrite as extra roots of its own sandbox.

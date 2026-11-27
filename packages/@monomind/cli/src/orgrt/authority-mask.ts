@@ -124,6 +124,9 @@ export function authorityMaskArgs(ctx: {
   fileWrite?: string[];
   /** The role's signed `policy.sandbox.allowWrite` (operator-protected-paths.ts). */
   allowWrite?: string[];
+  /** The role session's own TMPDIR (role-tmpdir.ts): macOS only, the temp
+   *  dir whose unix sockets the role may connect to. */
+  tmpDir?: string;
   /** Test seam: the platform to build the mask for. */
   platform?: NodeJS.Platform;
   /** Test seam: the daemon sockets to hide (default DAEMON_SOCKETS). */
