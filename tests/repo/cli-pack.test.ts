@@ -71,5 +71,5 @@ describe('CLI package contents', () => {
     expect(() =>
       execFileSync('node', [SCRIPT, CLI_DIR], { cwd: REPO_ROOT, encoding: 'utf8', stdio: 'pipe' }),
     ).not.toThrow();
-  }, 60_000);
+  }, 180_000); // packing takes about 56 s alone and more under full-suite load
 });
