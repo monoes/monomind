@@ -16,6 +16,7 @@
  * defaults, and PATH loses its entries under the real home (the running
  * node's own bin dir goes first, so `node` and `npm` match the run). real-home-guard.ts
  * then checks that the real home's top level did not change during the run.
+ * The macOS keychain is not under HOME: keychain-guard.ts keeps tests off it.
  *
  * The real home stays available as MONOMIND_TEST_REAL_HOME for suites that
  * need credentials from it (live, env-gated suites); the npm cache keeps
@@ -26,6 +27,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, sep } from 'node:path';
+import { installKeychainGuard } from './keychain-guard.js';
 import { checkHome, snapshotHome } from './real-home-guard.js';
 import { removeTree } from './remove-tree.js';
 
@@ -160,6 +162,7 @@ export default function setup(): () => void {
   const outer = process.env.MONOMIND_TEST_OUTER_TMP ?? tmpdir();
   const home = mkdtempSync(join(outer, 'mm-test-run-home-'));
   useTestHome(home);
+  installKeychainGuard(home);
   // One temp root for the run, removed with it: nothing a test leaves reaches /tmp.
   // (A forked file makes its own dir next to it, under the outer temp dir: a shorter
   // path, which suites that start Chrome need for its socket paths.)
