@@ -21,8 +21,12 @@
  * directory to hold them), and keeps it until the run ends. The SDK then only
  * ever finds an existing path, which it binds read-only and never tracks or
  * deletes, so no process removes a mount source another one is about to use.
+ * Two config-dir paths the user's own background sessions use get another
+ * shape (sandbox-stubs-paths.ts): `jobs` an empty directory, daemon.json a
+ * file holding `{}`.
  * At the end the runtime removes only what it created itself — still the same
- * inode, still empty; a path that already existed is never touched. Every
+ * inode, still empty (or still that `{}`); a path that already existed is
+ * never touched. Every
  * stub is also written to a per-machine ledger (defaultStubLedger()), so the
  * ones a SIGKILL'd daemon or a reboot leaves behind (an empty read-only file
  * at ~/.claude/commands would break the user's own Claude config for good)
@@ -61,16 +65,15 @@
  */
 
 import {
-  closeSync,
-  constants,
   lstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
+  readFileSync,
   rmdirSync,
   unlinkSync,
+  writeFileSync,
 } from 'node:fs';
-import { basename, dirname, sep } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { repoRootOf, syncStubExcludes } from './sandbox-stubs-exclude.js';
 import {
   alive,
@@ -82,7 +85,7 @@ import {
   readLedger,
   writeLedger,
 } from './sandbox-stubs-ledger.js';
-import { STUB_NAMES } from './sandbox-stubs-paths.js';
+import { DIR_STUBS, STUB_CONTENT, STUB_NAMES } from './sandbox-stubs-paths.js';
 
 export { defaultStubLedger, type LedgerEntry } from './sandbox-stubs-ledger.js';
 export { CWD_STUBS, sandboxStubPaths } from './sandbox-stubs-paths.js';
@@ -114,10 +117,11 @@ export class SandboxStubs {
     return this.ledger === undefined ? defaultStubLedger() : this.ledger;
   }
 
-  /** Creates each missing path — a `.claude` path as a directory, anything
-   *  else as an empty 0444 file — and records `owner` on every path this
-   *  process created. The first call reclaims a dead runtime's stubs first.
-   *  Returns the paths created now. */
+  /** Creates each missing path — a DIR_STUBS name as a directory, a
+   *  STUB_CONTENT name as a file holding that text, anything else as an empty
+   *  0444 file — and records `owner` on every path this process created. The
+   *  first call reclaims a dead runtime's stubs first. Returns the paths
+   *  created now. */
   hold(owner: string, paths: string[]): string[] {
     if (!this.reclaimed) this.reclaim();
     const created: string[] = [];
@@ -127,13 +131,13 @@ export class SandboxStubs {
         mine.owners.add(owner);
         continue;
       }
-      const dir = p.endsWith(`${sep}.claude`);
+      const dir = DIR_STUBS.has(basename(p));
       try {
         if (!lstatSync(dirname(p)).isDirectory()) continue;
         // Exclusive: a path that exists in any form is not ours.
+        const content = STUB_CONTENT.get(basename(p));
         if (dir) mkdirSync(p);
-        else
-          closeSync(openSync(p, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o444));
+        else writeFileSync(p, content ?? '', { flag: 'wx', mode: content ? 0o644 : 0o444 });
         const st = lstatSync(p);
         this.stubs.set(p, {
           dev: st.dev,
@@ -368,22 +372,31 @@ function lasting(p: string): boolean {
   }
 }
 
-/** Is `p` still the empty file or directory recorded in `stub`? A directory
- *  that still holds stubs counts with `filledDir` (adoption: its stubs are
- *  adopted with it). */
+/** Does the `size`-byte file at `p` hold nothing of anyone's: empty (what
+ *  earlier versions made of every file stub too), or exactly its
+ *  STUB_CONTENT? Nothing else is ever removed, whatever the ledger says. */
+function isStubFile(p: string, size: number): boolean {
+  if (size === 0) return true;
+  const content = STUB_CONTENT.get(basename(p));
+  return content?.length === size && readFileSync(p, 'utf8') === content;
+}
+
+/** Is `p` still the stub file or empty directory recorded in `stub`? A
+ *  directory that still holds stubs counts with `filledDir` (adoption: its
+ *  stubs are adopted with it). */
 function unchanged(p: string, stub: Stub, filledDir = false): boolean {
   try {
     const st = lstatSync(p);
     if (st.dev !== stub.dev || st.ino !== stub.ino) return false;
     if (stub.ctimeMs !== undefined && st.ctimeMs !== stub.ctimeMs) return false;
     if (stub.dir) return st.isDirectory() && (filledDir || readdirSync(p).length === 0);
-    return st.isFile() && st.size === 0;
+    return st.isFile() && isStubFile(p, st.size);
   } catch {
     return false;
   }
 }
 
-/** Removes `p` only while it is still the empty file or directory recorded. */
+/** Removes `p` only while it is still the stub recorded. */
 function removeIfUnchanged(p: string, stub: Stub): boolean {
   if (!unchanged(p, stub)) return false;
   try {

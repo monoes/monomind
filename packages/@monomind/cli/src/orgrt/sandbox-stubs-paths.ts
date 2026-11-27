@@ -107,6 +107,15 @@ export function sandboxStubPaths(ctx: {
   ];
 }
 
+/** Stubs held as an empty directory: `.claude` holds other stubs, and Claude
+ *  Code makes a directory per background session in the config dir's `jobs`,
+ *  which on a held file fails (`mkdir` ENOTDIR). */
+export const DIR_STUBS = new Set(['.claude', 'jobs']);
+
+/** File stubs an empty file would not do for. The user's background service
+ *  reads daemon.json: on an empty one it logs "config load failed … idling". */
+export const STUB_CONTENT = new Map([['daemon.json', '{}\n']]);
+
 /** In the config dir, held by earlier versions and not any more: Claude Code
  *  makes `daemon` itself, and an empty file there stops the user's background
  *  service. Still a stub name, so a leftover is reclaimed. */

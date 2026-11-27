@@ -151,16 +151,74 @@ describe('SandboxStubs', () => {
     expect(existsSync(join(daemon, 'roster.json'))).toBe(true);
   });
 
-  it('creates every missing file as an empty read-only file, the way bwrap would', () => {
-    const { paths } = layout();
+  it('creates every other missing file as an empty read-only file, the way bwrap would', () => {
+    const { home, paths } = layout();
     const created = new SandboxStubs(null).hold('org:run-1', paths);
     expect(created.sort()).toEqual(files(paths).sort());
-    for (const p of created) {
+    const own = ['jobs', 'daemon.json'].map((p) => join(home, '.claude', p));
+    for (const p of created.filter((p) => !own.includes(p))) {
       const st = lstatSync(p);
       expect(st.isFile()).toBe(true);
       expect(st.size).toBe(0);
       expect(st.mode & 0o777).toBe(0o444);
     }
+  });
+
+  // `claude --bg` makes jobs/<id>/tmp: on a held file it fails with ENOTDIR.
+  it("leaves the user's background sessions free to make job directories during a run", () => {
+    const { home, paths } = layout();
+    const stubs = new SandboxStubs(null);
+    const jobs = join(home, '.claude', 'jobs');
+    expect(stubs.hold('o:r', paths)).toContain(jobs);
+    expect(lstatSync(jobs).isDirectory()).toBe(true);
+    mkdirSync(join(jobs, '1151974d', 'tmp'), { recursive: true });
+    expect(stubs.release('o:r')).not.toContain(jobs);
+    expect(existsSync(join(jobs, '1151974d', 'tmp'))).toBe(true);
+  });
+
+  // An empty daemon.json makes the background service log "config load
+  // failed: failed to parse … as JSON — idling".
+  it('holds daemon.json as a config with nothing in it, removed with the jobs directory', () => {
+    const { home, paths } = layout();
+    const stubs = new SandboxStubs(null);
+    const config = join(home, '.claude', 'daemon.json');
+    const jobs = join(home, '.claude', 'jobs');
+    stubs.hold('o:r', paths);
+    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({});
+    // The user's own tools can change it; the sandbox's read-only bind does not need the mode.
+    expect(lstatSync(config).mode & 0o200).toBe(0o200);
+    const removed = stubs.release('o:r');
+    expect(removed).toEqual(expect.arrayContaining([config, jobs]));
+    expect(existsSync(config)).toBe(false);
+    expect(existsSync(jobs)).toBe(false);
+  });
+
+  it('keeps a daemon.json the user wrote during the run, even one of the same size', () => {
+    for (const text of ['{"scheduled":[]}\n', '[]\n']) {
+      const { home, paths } = layout();
+      const stubs = new SandboxStubs(null);
+      const config = join(home, '.claude', 'daemon.json');
+      stubs.hold('o:r', paths);
+      pastClockTick();
+      writeFileSync(config, text);
+      expect(stubs.release('o:r')).not.toContain(config);
+      expect(readFileSync(config, 'utf8')).toBe(text);
+    }
+  });
+
+  it("never touches the user's own jobs directory or daemon.json", () => {
+    const { home, paths } = layout();
+    const jobs = join(home, '.claude', 'jobs');
+    const config = join(home, '.claude', 'daemon.json');
+    mkdirSync(jobs);
+    writeFileSync(config, '{}\n');
+    const stubs = new SandboxStubs(null);
+    const created = stubs.hold('o:r', paths);
+    expect(created).not.toContain(jobs);
+    expect(created).not.toContain(config);
+    stubs.release('o:r');
+    expect(existsSync(jobs)).toBe(true);
+    expect(existsSync(config)).toBe(true);
   });
 
   it('creates a missing .claude directory to hold the files, and removes it when empty', () => {

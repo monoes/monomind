@@ -94,6 +94,43 @@ describe('the sandbox stub ledger', () => {
     expect(existsSync(daemon)).toBe(false);
   });
 
+  it('reclaims the empty jobs and daemon.json files an earlier version held', () => {
+    const l = layout();
+    const old = ['jobs', 'daemon.json'].map((p) => join(l.home, '.claude', p));
+    // What an earlier version made: an empty 0444 file, recorded as a file.
+    const entries = old.map((path) => {
+      mkdirSync(join(l.base, 'state'), { recursive: true });
+      writeFileSync(path, '', { mode: 0o444 });
+      const st = lstatSync(path);
+      return { path, ino: st.ino, dev: st.dev, kind: 'file', ctimeMs: st.ctimeMs, pid: deadPid() };
+    });
+    writeFileSync(l.ledger, JSON.stringify({ entries }));
+    const next = new SandboxStubs(l.ledger);
+    expect(next.hold('o:r', l.paths)).toEqual(expect.arrayContaining(old));
+    expect(lstatSync(old[0]).isDirectory()).toBe(true);
+    expect(readFileSync(old[1], 'utf8')).toBe('{}\n');
+    next.release('o:r');
+  });
+
+  it('reclaims a daemon.json only while it is the stub, whatever the ledger says', () => {
+    const l = layout();
+    const config = join(l.home, '.claude', 'daemon.json');
+    crashedRun({ ...l, paths: [config] });
+    // The entry now describes a config with a worker in it (a forged ledger).
+    chmodSync(config, 0o644);
+    writeFileSync(config, '{"remoteControl":[]}\n');
+    const st = lstatSync(config);
+    const entries = read(l.ledger).map((e) => ({
+      ...e,
+      ino: st.ino,
+      dev: st.dev,
+      ctimeMs: st.ctimeMs,
+    }));
+    writeFileSync(l.ledger, JSON.stringify({ entries }));
+    expect(new SandboxStubs(l.ledger).reclaim()).toEqual([]);
+    expect(existsSync(config)).toBe(true);
+  });
+
   it('reclaims on the first hold, then creates fresh stubs', () => {
     const l = layout();
     const left = crashedRun(l);
