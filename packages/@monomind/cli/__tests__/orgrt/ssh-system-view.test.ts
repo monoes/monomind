@@ -61,6 +61,7 @@ function etc() {
   return { dir, mm, put, view, covered };
 }
 
+// reason: the ssh view exists only for the POSIX authority mask
 describe.skipIf(process.platform === 'win32')('the ssh view: which files it covers', () => {
   it('follows every Include form, nested ones too, and copies each file verbatim', () => {
     const w = etc();

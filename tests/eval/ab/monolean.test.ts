@@ -36,9 +36,9 @@ describe('monolean arms (arms-monolean.json)', () => {
       ws: '/ws',
       budgetUsd: 1,
       arm: arms.monolean,
-      systemFile: '/tmp/s.txt',
+      systemFile: '/ws/s.txt',
     });
-    expect(argv[argv.indexOf('--system-file') + 1]).toBe('/tmp/s.txt');
+    expect(argv[argv.indexOf('--system-file') + 1]).toBe('/ws/s.txt');
   });
 
   it('uses the shipped monolean skill, filtered to the level', () => {

@@ -145,6 +145,7 @@ function fakeBin(commands: Record<string, string>): string {
   return dir;
 }
 
+// reason: the fake npm on PATH is a POSIX script
 describe.skipIf(process.platform === 'win32')('check-published-pins.mjs', () => {
   const version = (dir: string) =>
     JSON.parse(readFileSync(join(REPO_ROOT, dir, 'package.json'), 'utf8')).version as string;
@@ -235,6 +236,7 @@ describe('release.yml', () => {
     };
   }
 
+  // reason: runs the workflow bash step with POSIX fake npm and pnpm
   describe.skipIf(process.platform === 'win32')('Publish step', () => {
     it('tells later publishes which versions this run published, not the skipped ones', () => {
       expect(runPublishStep('true')).toMatchObject({ status: 0, seen: ['', 'graph@1.0.0'] });

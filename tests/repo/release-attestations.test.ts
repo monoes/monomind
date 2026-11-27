@@ -179,6 +179,7 @@ afterEach(() => {
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+// reason: the fake npm on PATH is a POSIX script
 describe.skipIf(process.platform === 'win32')('check-release-attestations.mjs', () => {
   it('retries npm E404 for a version in MONOMIND_JUST_PUBLISHED, then fails it unattested', () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
