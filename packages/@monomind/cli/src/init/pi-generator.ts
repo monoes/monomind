@@ -69,6 +69,9 @@ export function hubCall(
     const s = connect(join(dir, 'hub.sock'));
     let buf = '';
     let done = false;
+    let sent = false;
+    // sent: the request was written to a hub, which may have acted on it.
+    const fail = () => finish(() => reject(Object.assign(new Error('mesh offline'), { sent })));
     const finish = (fn: () => void) => {
       if (done) return;
       done = true;
@@ -76,9 +79,12 @@ export function hubCall(
       s.destroy();
       fn();
     };
-    const timer = setTimeout(() => finish(() => reject(new Error('mesh offline'))), timeoutMs);
+    const timer = setTimeout(fail, timeoutMs);
     s.setEncoding('utf8');
-    s.once('connect', () => s.write(JSON.stringify(req) + '\n'));
+    s.once('connect', () => {
+      sent = true;
+      s.write(JSON.stringify(req) + '\n');
+    });
     s.on('data', (c: string) => {
       buf += c;
       const nl = buf.indexOf('\n');
@@ -87,11 +93,11 @@ export function hubCall(
         const reply = JSON.parse(buf.slice(0, nl));
         finish(() => resolve(reply));
       } catch {
-        finish(() => reject(new Error('mesh offline')));
+        fail();
       }
     });
-    s.on('close', () => finish(() => reject(new Error('mesh offline'))));
-    s.on('error', () => finish(() => reject(new Error('mesh offline'))));
+    s.on('close', fail);
+    s.on('error', fail);
   });
 }
 
@@ -129,15 +135,27 @@ export interface StartOptions {
   backoffMs?: number;
 }
 
-/** hubCall that starts the hub when it is down. Spawns are rate limited per directory and a failed start-up is not retried for a while. */
+/**
+ * hubCall that starts the hub when it is down. Spawns are rate limited per directory and a failed start-up is not retried for a while.
+ * A late reply does not mean the request was not applied, so a send or a consuming inbox is retried
+ * under one msgId, which the hub applies once. Such a retry is sent as "<op>.retry": a hub too old
+ * to know msgId rejects that instead of applying the request again.
+ */
 export async function hubCallStarting(
   req: Record<string, unknown>,
   dir: string,
   cwd: string,
   o: StartOptions = {},
 ): Promise<Record<string, any>> {
+  const once = req.op === 'send' || (req.op === 'inbox' && req.peek !== true);
+  let next = once ? { ...req, msgId: randomBytes(16).toString('hex') } : req;
+  const attempt = () =>
+    hubCall(next, dir).catch((e) => {
+      if (once && e.sent) next = { ...next, op: req.op + '.retry' };
+      throw e;
+    });
   try {
-    return await hubCall(req, dir);
+    return await attempt();
   } catch (e) {
     if (process.env.MONOMIND_MESH_HUB_START === '0') throw e;
   }
@@ -153,9 +171,15 @@ export async function hubCallStarting(
   }
   for (let i = 0; i < (o.retries ?? 40); i++) {
     await new Promise((r) => setTimeout(r, o.retryDelayMs ?? 150));
+    let reply: Record<string, any>;
     try {
-      return await hubCall(req, dir);
-    } catch {}
+      reply = await attempt();
+    } catch {
+      continue;
+    }
+    // Only an older hub calls a retry invalid; whether it applied the first attempt is unknown.
+    if (next.op !== req.op && reply.error === 'invalid') throw new Error('mesh offline');
+    return reply;
   }
   st.failedUntil = Date.now() + HUB_FAIL_COOLDOWN_MS;
   throw new Error('mesh offline');
