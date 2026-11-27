@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import { isUnattendedRun, resolveRoleAccess } from './access-grant.js';
 import { authorityMaskAvailability } from './authority-mask.js';
-import { runtimeDir } from './file-roots.js';
+import { userRuntimeDirs } from './file-roots.js';
 import { realPath } from './policy-paths.js';
 import { effectiveRoleRuntime } from './runner-specs.js';
 import { isSessionlessRole } from './sessionless-roles.js';
@@ -76,8 +76,7 @@ const hasContent = (path: string): boolean => {
 
 /** Whether the mask empties the place `path` is in. */
 function hidden(ctx: Ctx, path: string): boolean {
-  const run = runtimeDir(ctx.env);
-  return !!run && realPath(path).startsWith(realPath(run) + sep);
+  return userRuntimeDirs(ctx.env).some((run) => realPath(path).startsWith(realPath(run) + sep));
 }
 
 const expandHome = (ctx: Ctx, p: string) => p.replace(/^~(?=\/|$)/, ctx.home);

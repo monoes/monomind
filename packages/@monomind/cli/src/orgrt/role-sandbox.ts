@@ -100,6 +100,8 @@ export function roleAuthorityMask(args: {
   allowWrite?: string[];
   /** The session's own TMPDIR (macOS mask, see authorityMaskArgs). */
   tmpDir?: string;
+  /** `policy.git: 'push'` (Linux mask: the configured ssh agent stays). */
+  gitPush?: boolean;
   home?: string;
   env?: NodeJS.ProcessEnv;
   availability?: { available: boolean; reason?: string };
@@ -127,6 +129,7 @@ export function roleAuthorityMask(args: {
     fileWrite: args.fileWrite,
     allowWrite: args.allowWrite,
     tmpDir: args.tmpDir,
+    sshAgent: args.gitPush,
     platform: args.platform,
   });
 }

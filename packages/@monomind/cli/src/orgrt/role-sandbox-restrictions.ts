@@ -18,7 +18,7 @@ import {
   dashboardCredentialPaths,
   HOME_DENY_READ,
   HOME_DENY_WRITE,
-  runtimeDir,
+  userRuntimeDirs,
 } from './file-roots.js';
 import { type GitGuard, gitLocalRemotePaths } from './git-guard.js';
 import { operatorMountPoints, operatorProtectedPaths } from './operator-protected-paths.js';
@@ -349,7 +349,7 @@ export function buildClaudeRestrictions(
           : existing(expanded.denyWrite),
       denyRead: existing([
         ...(guard.level === 'none' ? gitDirs : []),
-        runtimeDir(env),
+        ...userRuntimeDirs(env),
         ...(unixSockets ? agentSocketPaths(home, env, tmp) : []),
         ...dashboardCredentialPaths([ctx.cwd, ctx.orgRoot]),
         ...authorityDirs(home, env),

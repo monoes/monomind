@@ -126,6 +126,13 @@ export function runtimeDir(env: NodeJS.ProcessEnv): string | undefined {
   return uid === undefined ? undefined : `/run/user/${uid}`;
 }
 
+/** The runtime dir the environment names and the conventional one, which the
+ *  user's programs use whatever XDG_RUNTIME_DIR the daemon was given. */
+export function userRuntimeDirs(env: NodeJS.ProcessEnv): string[] {
+  const uid = process.getuid?.();
+  return uniq([runtimeDir(env), uid === undefined ? undefined : `/run/user/${uid}`]);
+}
+
 const uniq = (xs: Array<string | undefined>): string[] => [
   ...new Set(xs.filter((x): x is string => !!x)),
 ];
@@ -157,7 +164,7 @@ export function fileToolDenied(home: string, env: NodeJS.ProcessEnv): string[] {
     ...HOME_DENY_WRITE.map((p) => join(home, p)),
     depsRoot(env, home),
     ...DAEMON_SOCKETS,
-    runtimeDir(env),
+    ...userRuntimeDirs(env),
     operatorDirOverride(env),
   ]);
 }

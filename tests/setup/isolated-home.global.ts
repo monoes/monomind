@@ -87,6 +87,7 @@ const KEYS = [
   'HOME',
   'USERPROFILE',
   'TMPDIR',
+  'TMUX_TMPDIR',
   'MONOMIND_TEST_OUTER_TMP',
   'TMP',
   'TEMP',
@@ -127,6 +128,8 @@ export function useTestHome(home: string): void {
   }
   for (const key of UNSET_KEYS) delete process.env[key];
   for (const key of ORG_ROLE_ENV_KEYS) delete process.env[key];
+  // A role session creates the tmux socket dir (host-ipc-mask.ts): not in /tmp.
+  process.env.TMUX_TMPDIR = process.env.XDG_RUNTIME_DIR;
   // No test spawns a vendor CLI to refresh the model catalog (latest-models.ts).
   process.env.MONOMIND_MODEL_REFRESH = '0';
 }
