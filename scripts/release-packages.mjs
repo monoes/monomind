@@ -5,10 +5,12 @@
  *
  *   node scripts/release-packages.mjs [--base <ref>] [--json]
  *
- * The base is the newest `v*` tag that is an ancestor of HEAD and does not
- * point at HEAD; --base overrides it. With no base the script fails rather
- * than guess, since "everything changed" would republish old versions.
- * Used by .github/workflows/release.yml; it does not touch the registry.
+ * The base is the newest `v*` tag that is an ancestor of HEAD, does not point
+ * at HEAD, and whose version of the umbrella package is on npm: a tag whose
+ * publish failed released nothing (#855). --base overrides it and skips the
+ * registry. With no base, or no answer from the registry, the script fails
+ * rather than guess, since a wrong base publishes the wrong set.
+ * Used by .github/workflows/release.yml.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -16,12 +18,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const git = (...a) =>
+const gitAt = (cwd, ...a) =>
   execFileSync('git', a, {
-    cwd: repoRoot,
+    cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+const git = (...a) => gitAt(repoRoot, ...a);
 
 const CLI = '@monoes/monomindcli';
 const UMBRELLA = 'monomind';
@@ -40,12 +43,35 @@ function manifestDirs() {
   return dirs;
 }
 
-export function previousTag() {
-  const head = git('rev-parse', 'HEAD');
-  const tags = git('tag', '--merged', 'HEAD', '--sort=-v:refname', '--list', 'v[0-9]*')
+/** The versions of `name` on npm; throws when npm cannot answer. */
+export function npmPublishedVersions(name = UMBRELLA, exec = execFileSync) {
+  try {
+    const out = exec('npm', ['view', name, 'versions', '--json'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return new Set([JSON.parse(out)].flat());
+  } catch (err) {
+    const why = `${err.stderr ?? ''}`.trim().split('\n')[0] || err.message;
+    throw new Error(
+      `could not read the versions of ${name} from the npm registry (${why}). Retry, or pass --base <ref>.`,
+    );
+  }
+}
+
+export function previousTag({ root = repoRoot, fetchPublished = npmPublishedVersions } = {}) {
+  const head = gitAt(root, 'rev-parse', 'HEAD');
+  const tags = gitAt(root, 'tag', '--merged', 'HEAD', '--sort=-v:refname', '--list', 'v[0-9]*')
     .split('\n')
     .filter(Boolean);
-  return tags.find((t) => git('rev-parse', `${t}^{commit}`) !== head) ?? null;
+  let published;
+  for (const tag of tags) {
+    if (gitAt(root, 'rev-parse', `${tag}^{commit}`) === head) continue;
+    published ??= fetchPublished();
+    if (published.has(tag.slice(1))) return tag;
+    console.error(`skipping tag ${tag}: ${UMBRELLA}@${tag.slice(1)} is not on npm`);
+  }
+  return null;
 }
 
 const rank = (p) => (p.name === UMBRELLA ? 2 : p.name === CLI ? 1 : 0);
@@ -73,10 +99,16 @@ export function changedPackages(base) {
 
 function main() {
   const i = process.argv.indexOf('--base');
-  const base = i > -1 ? process.argv[i + 1] : previousTag();
+  let base;
+  try {
+    base = i > -1 ? process.argv[i + 1] : previousTag();
+  } catch (err) {
+    console.error(`✗ ${err.message}`);
+    process.exit(1);
+  }
   if (!base) {
     console.error(
-      '✗ no previous v* release tag is reachable (shallow clone, or the first tagged release). Pass --base <ref>.',
+      '✗ no previous published v* release tag is reachable (shallow clone, or the first tagged release). Pass --base <ref>.',
     );
     process.exit(1);
   }
