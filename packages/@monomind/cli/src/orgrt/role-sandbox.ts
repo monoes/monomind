@@ -236,7 +236,9 @@ export function resolveRoleGitEnforcement(args: {
       if (mode === 'required') {
         const msg = `policy.sandbox.mode 'required' but the OS sandbox is unavailable (${availability.reason}) — refusing to start role ${role.id}`;
         auditOnce(bus, role.id, 'git-sandbox-required', msg, data);
-        throw new Error(msg);
+        // A missing program or unsupported platform outlasts any backoff: no
+        // role restart and no org restart.
+        throw Object.assign(new Error(msg), { fatal: true, noOrgRestart: true });
       }
       auditOnce(
         bus,

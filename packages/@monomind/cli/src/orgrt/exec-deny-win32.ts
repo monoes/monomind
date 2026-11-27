@@ -46,7 +46,8 @@ export function winExecMask(args: {
   if (asked) {
     const msg = `policy.sandbox.${asked} is set for role ${args.roleId} but the native Windows mask cannot do it (it has no bind mounts): refusing to start it with the program or home reachable; run the org on Linux or under WSL2`;
     audit('deny-exec-unavailable', msg);
-    throw new Error(msg);
+    // The same mask would refuse it again: no role restart and no org restart.
+    throw Object.assign(new Error(msg), { fatal: true, noOrgRestart: true });
   }
   const sid = roleMarker(args.roleId);
   const binds = args.bestEffortBinds ?? [];

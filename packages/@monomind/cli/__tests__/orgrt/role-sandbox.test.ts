@@ -437,7 +437,12 @@ describe('resolveRoleGitEnforcement', () => {
   it("'required' with the sandbox unavailable: refuses to start the session (fail closed)", () => {
     const { opts, events } = setup({ git: 'read', sandbox: { mode: 'required' } });
     expect(() => resolveRoleGitEnforcement({ ...opts, claudeRuntime: true, availability: missing })).toThrow(
-      /sandbox/,
+      expect.objectContaining({
+        message: expect.stringMatching(/sandbox/),
+        // not retried: nothing installs the missing program between attempts
+        fatal: true,
+        noOrgRestart: true,
+      }),
     );
     expect(events.find((e) => e.type === 'audit')).toMatchObject({ reason: 'git-sandbox-required' });
   });

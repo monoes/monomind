@@ -235,7 +235,7 @@ Routes `org_send` tool calls:
 `scheduleBossRestart()` ([daemon.ts → scheduleBossRestart](packages/@monomind/cli/src/orgrt/daemon.ts#scheduleBossRestart) — now a 1-line delegate to `scheduler-integration.ts`):
 - Bounded restarts: `MAX_BOSS_RESTARTS = 2` with backoffs `[10_000ms, 30_000ms]`.
 - Beyond the limit it emits a `boss-restart-exhausted` audit event and stops the org (`closedBy: 'boss-restart-exhausted'`).
-- A boss the macOS Seatbelt mask refuses at start (`policy.sandbox.denyExec`, `denyRead` or `homeWriteAllow`) is not restarted, since the next run would be refused the same way: the org stops at once (`closedBy: 'boss-refused'`). Any role refused this way is not retried either.
+- A boss refused at start for what this host cannot do is not restarted, since the next run would be refused the same way: the org stops at once (`closedBy: 'boss-refused'`). Any role refused this way is not retried either. These refusals are: `policy.sandbox.denyExec`, `denyRead` or `homeWriteAllow` under the macOS Seatbelt mask; `denyExec` or `homeWriteAllow` under the native Windows mask; any of the three on Linux where bubblewrap cannot do it (probed once per process); and `policy.sandbox.mode: 'required'` where the OS sandbox is unavailable.
 
 ### 4.5 Resume
 
