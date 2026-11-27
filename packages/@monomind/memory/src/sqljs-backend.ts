@@ -175,6 +175,8 @@ export class SqlJsBackend extends SqlBackend {
     const localWasmPath = this.sqlJsConfig.wasmPath ?? resolveLocalWasmPath() ?? undefined;
     const SQL = await initSqlJs({
       locateFile: localWasmPath ? () => localWasmPath : (file) => `https://sql.js.org/dist/${file}`,
+      // Required by the @types/sql.js 1.16 signature.
+      useOldExtensionFunctions: true,
     });
 
     const path = this.sqlJsConfig.databasePath;
