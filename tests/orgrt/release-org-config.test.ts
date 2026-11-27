@@ -261,6 +261,15 @@ describe('release org config', () => {
       expect(preflight).toMatch(/No SETUP and no live Claude trial/);
     });
 
+    it('on Linux the GitHub remedy is GH_TOKEN and a restart, never a keyring login (#854)', () => {
+      expect(preflight).toMatch(/#854/);
+      expect(preflight).toMatch(/authority mask[\s\S]{0,200}keyring/);
+      expect(preflight).toContain('export GH_TOKEN="$(gh auth token)"');
+      expect(preflight).toContain('gh auth setup-git');
+      expect(preflight).toMatch(/Never[^.]{0,40}`gh auth login`/);
+      expect(preflight).toMatch(/start[^.]{0,40}`org run release` again/);
+    });
+
     it('captain takes the release lock before PREFLIGHT and releases it in CLEAN UP', () => {
       const captain = role('release-captain');
       expect(captain.indexOf('RELEASE LOCK')).toBeGreaterThan(-1);
