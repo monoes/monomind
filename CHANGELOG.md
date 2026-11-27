@@ -7,27 +7,42 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Security
 
 - Validate the project directories accepted by dashboard routes, and harden the processes, file reads and file writes the dashboard performs in them.
+
 - Apply the dashboard's access rules consistently across its routes and its start helper.
+
 - Apply the same address and token-file rules to the dashboard's local clients, and extend the dashboard's path rule.
+
 - Send the dashboard requests of the `mastermind` command and skill snippets through one helper with the same rules.
+
+- On macOS and Windows, compare file names in the dashboard's path rule as the filesystem does.
+
 - Tighten the macOS role mask: processes, system services, unix sockets and startup files. What it does and does not protect is listed in `doc/concepts/org-runtime.md`.
+
 - Tighten the Linux role mask and sandbox: other programs' sockets, devices and startup files. What they do and do not protect is listed in `doc/concepts/org-runtime.md`.
 
 ### Upgrade notes
 
+- **Dashboard, other projects.** Routes that act in a project other than the one the dashboard serves (graph tools, graph watch, loops, org stop and mark-complete, knowledge chunks) now require that project to be registered on this machine, and a rotated dashboard token is passed only to registered projects. A project is registered when a dashboard is started for it, or when `control-start.cjs` pairs it with a running dashboard: restart running dashboards, run `monomind ui` once in each other project, and run `monomind init upgrade` for the new helper. Event reporting and session, org and run listings are unchanged.
+
+- **Dashboard files and git.** Project files the dashboard serves or writes are expected to be regular files, and its git calls use fixed settings (content filters are not applied, so files managed by one may be listed as changed).
+
+- **Dashboard paths.** Dashboard routes apply one path rule to the resolved files they read and write, and some locations under the home directory are not served. Links to other files keep working.
+
+- **Dashboard writes.** Editing or deleting memory files and saving org goals or routines now take the browser's dashboard session (`monomind dashboard open`); scripts that sent only the dashboard token get 403. Building the document graph (`/api/monograph-build-docs`) requires the served or a registered project.
+
+- **Dashboard pairing.** `control-start.cjs` expects the dashboard token to be a regular file, and project pairing and token rotation expect `.monomind` to be a directory. Run `monomind init upgrade` for the new helper files.
+
+- **Dashboard address and token.** The hooks, `monomind events`, `monomind org mark-complete` and org event forwarding use the `url` in `.monomind/control.json` only when it is a loopback address (`localhost`, `127.0.0.1` or `[::1]`), do not follow redirects from it, and read the dashboard token only from a regular file. `init upgrade` keeps an existing `.claude/helpers/event-logger.cjs`: delete it first to receive the new one.
+
+- **Dashboard requests from commands.** The `mastermind` commands and the `mastermind-stoporg` skill send their dashboard requests through the new `.claude/helpers/dashboard-post.cjs`. `init upgrade` installs the helper and keeps existing command and skill files, which work as before: run `monomind init --force` to receive the new ones (a file you edited is kept, with the new version beside it as `<file>.monomind-new`). A project without the helper sends none of these requests; `org stop` itself is unaffected.
+
+- **Dashboard credential files.** The dashboard no longer reads or writes `~/.claude/.credentials.json` (also under `CLAUDE_CONFIG_DIR`), `~/.aws` or `~/.npmrc`. `.monomind/monoes-connection.json` is used only by the monoes.me connection and must be a regular file: a linked one reads as not connected, and connecting again replaces the link.
+
 - **macOS roles in the authority mask** (`push` roles, roles without the SDK sandbox, non-Claude CLI runtimes). `open`, automation of other apps, the clipboard, `defaults write`, container clients, a tmux server in the default location, unix sockets outside the role's work and temp directories and removing a directory directly under `/tmp` no longer work, and shell, git, ssh and npm startup files, `~/Library/LaunchAgents` and `~/Library/Preferences` cannot be created or written. A `push` role cannot use an ssh agent, and commit signing through an ssh agent or `gpg-agent` fails: use an HTTPS credential or a key file that needs no agent.
 
 - **Linux roles in the authority mask** (`push` roles, roles without the SDK sandbox, non-Claude CLI runtimes). Roles no longer reach a terminal multiplexer, editor, browser, coding-agent or container socket of the host, the listed system service sockets, the host's terminals, shared memory or System V IPC, or an X display through its socket directory. Only a `push` role keeps the configured ssh agent, and commit signing through a running `gpg-agent` fails. Files the login, session or window manager and shell load are read-only (a signed `policy.sandbox.allowWrite` entry opts in), and the planted-path watch moves one that appears while an org runs. Claude roles in the SDK sandbox are denied the same sockets.
-- **Linux, new directories.** Before a role starts, these are created if missing: `~/.config/systemd`, `~/.config/autostart`, `~/.config/environment.d`, `~/.local/share/systemd`, `~/.local/share/dbus-1/services`, `~/.local/bin`, `/tmp/tmux-<uid>` (or under `$TMUX_TMPDIR`) and, where `~/.ssh` exists, `~/.ssh/agent`.
 
-- **Dashboard, other projects.** Routes that act in a project other than the one the dashboard serves (graph tools, graph watch, loops, org stop and mark-complete, knowledge chunks) now require that project to be registered on this machine, and a rotated dashboard token is passed only to registered projects. A project is registered when a dashboard is started for it, or when `control-start.cjs` pairs it with a running dashboard: restart running dashboards, run `monomind ui` once in each other project, and run `monomind init upgrade` for the new helper. Event reporting and session, org and run listings are unchanged.
-- **Dashboard files and git.** Project files the dashboard serves or writes are expected to be regular files, and its git calls use fixed settings (content filters are not applied, so files managed by one may be listed as changed).
-- **Dashboard paths.** Dashboard routes apply one path rule to the resolved files they read and write, and some locations under the home directory are not served. Links to other files keep working.
-- **Dashboard writes.** Editing or deleting memory files and saving org goals or routines now take the browser's dashboard session (`monomind dashboard open`); scripts that sent only the dashboard token get 403. Building the document graph (`/api/monograph-build-docs`) requires the served or a registered project.
-- **Dashboard pairing.** `control-start.cjs` expects the dashboard token to be a regular file, and project pairing and token rotation expect `.monomind` to be a directory. Run `monomind init upgrade` for the new helper files.
-- **Dashboard address and token.** The hooks, `monomind events`, `monomind org mark-complete` and org event forwarding use the `url` in `.monomind/control.json` only when it is a loopback address (`localhost`, `127.0.0.1` or `[::1]`), do not follow redirects from it, and read the dashboard token only from a regular file. `init upgrade` keeps an existing `.claude/helpers/event-logger.cjs`: delete it first to receive the new one.
-- **Dashboard requests from commands.** The `mastermind` commands and the `mastermind-stoporg` skill send their dashboard requests through the new `.claude/helpers/dashboard-post.cjs`. `init upgrade` installs the helper and keeps existing command and skill files, which work as before: run `monomind init --force` to receive the new ones (a file you edited is kept, with the new version beside it as `<file>.monomind-new`). A project without the helper sends none of these requests; `org stop` itself is unaffected.
-- **Dashboard credential files.** The dashboard no longer reads or writes `~/.claude/.credentials.json` (also under `CLAUDE_CONFIG_DIR`), `~/.aws` or `~/.npmrc`. `.monomind/monoes-connection.json` is used only by the monoes.me connection and must be a regular file: a linked one reads as not connected, and connecting again replaces the link.
+- **Linux, new directories.** Before a role starts, these are created if missing: `~/.config/systemd`, `~/.config/autostart`, `~/.config/environment.d`, `~/.local/share/systemd`, `~/.local/share/dbus-1/services`, `~/.local/bin`, `/tmp/tmux-<uid>` (or under `$TMUX_TMPDIR`) and, where `~/.ssh` exists, `~/.ssh/agent`.
 
 ## [2.29.6] — 2026-11-27
 

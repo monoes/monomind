@@ -11,11 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultOperatorDir } from '../orgrt/broker.js';
 import { HOME_DENY_READ, isDashboardCredential, runtimeDir } from '../orgrt/file-roots.js';
+import { normalizeSegment, segmentsBelow } from '../orgrt/policy-paths.js';
 
 const MAX_LINK_DEPTH = 40;
 // Past this many entries a multiply-linked file counts as denied.
 const MAX_DENIED_ENTRIES = 10_000;
-const TOKEN_FOLD = process.platform === 'linux' ? 'exact' : 'case';
+// Where the filesystem may fold name case (APFS, NTFS), names compare as in the
+// org roles' deny checks: `.SSH` reaches `.ssh`, also before either exists.
+const nameFold = () => (process.platform === 'linux' ? 'exact' : 'deny');
 // Under $HOME, besides what org roles are held to: no dashboard route needs these.
 const DASHBOARD_DENY = ['.claude/.credentials.json', '.aws', '.npmrc'];
 const CONNECTION_RECORD = 'monoes-connection.json';
@@ -72,19 +75,41 @@ const sameId = (a, b) => a.dev === b.dev && a.ino === b.ino;
 // An id of 0 (some Windows volumes) identifies nothing.
 const sameFile = (a, b) => !!a.ino && sameId(a, b);
 
-/** Whether `real` is in a denied location, by name or because it or one of its
- *  parents is the same file or directory as one (case folding, bind mounts). */
-function inDeniedLocation(real) {
-  const stats = [];
-  for (const location of deniedLocations()) {
-    if (isPathInside(resolveReal(location) ?? location, real)) return true;
-    const st = statOf(location);
-    if (st) stats.push(st);
+/** `location` as the nearest part of it that exists, and the names below that. */
+function anchorOf(location) {
+  const names = [];
+  for (let p = location; ; p = path.dirname(p)) {
+    const st = statOf(p);
+    if (st || path.dirname(p) === p) return { st, names };
+    names.unshift(path.basename(p));
   }
+}
+
+/** Whether `real` is in a denied location, by name or because it or one of its
+ *  parents is the same file or directory as one (case folding, bind mounts,
+ *  firmlinks). A location that does not exist yet is its existing part followed
+ *  by the other names. */
+function inDeniedLocation(real) {
+  const anchors = [];
+  const fold = nameFold();
+  const asCompared = (name) => normalizeSegment(name, process.platform, fold);
+  for (const location of deniedLocations()) {
+    const root = path.resolve(resolveReal(location) ?? location);
+    if (isPathInside(root, real)) return true;
+    if (fold !== 'exact' && segmentsBelow(root, real, process.platform, fold)) return true;
+    anchors.push(anchorOf(root));
+  }
+  const below = [];
+  const reaches = ({ st, names }, here) =>
+    !!st &&
+    sameFile(st, here) &&
+    names.length <= below.length &&
+    names.every((name, i) => asCompared(name) === asCompared(below[i]));
   for (let p = real; ; p = path.dirname(p)) {
     const st = statOf(p);
-    if (st && stats.some((denied) => sameFile(denied, st))) return true;
+    if (st && anchors.some((anchor) => reaches(anchor, st))) return true;
     if (path.dirname(p) === p) return false;
+    below.unshift(path.basename(p));
   }
 }
 
@@ -109,8 +134,8 @@ function linkedIntoDeniedLocation(st) {
 }
 
 function isConnectionRecord(file) {
-  const name = path.basename(file);
-  return (TOKEN_FOLD === 'exact' ? name : name.toLowerCase()) === CONNECTION_RECORD;
+  const name = normalizeSegment(path.basename(file), process.platform, nameFold());
+  return name === CONNECTION_RECORD;
 }
 
 /** Whether the multiply-linked file `st` is also the connection record of a
@@ -125,7 +150,7 @@ function linkedToConnectionRecord(real, st) {
 
 function isDeniedReal(real, st, read, metadata = false) {
   if (real === null) return true;
-  if (read && isDashboardCredential(real, TOKEN_FOLD)) return true;
+  if (read && isDashboardCredential(real, nameFold())) return true;
   if (!metadata && isConnectionRecord(real)) return true;
   if (inDeniedLocation(real)) return true;
   if (!st?.isFile() || st.nlink <= 1) return false;
