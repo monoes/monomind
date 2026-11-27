@@ -143,13 +143,19 @@ export class StdioToolBridge {
 export class UsageTracker {
   private cumulative = new Map<string, { in: number; out: number; usd: number | null }>();
   /** Running sum of every delta; `usd` stays null until a cost is reported. */
-  readonly total: { in: number; out: number; usd: number | null } = { in: 0, out: 0, usd: null };
+  readonly total: { in: number; out: number; usd: number | null };
+  /** `spentUsd`: what earlier attempts of this turn already cost (#860). */
+  constructor(spentUsd: number | null = null) {
+    this.total = { in: 0, out: 0, usd: spentUsd };
+  }
   /** `usd` is null when the runner reported no cost (unknown, never $0):
    *  a missing or non-finite `cost_usd` stays null instead of becoming 0. */
   delta(m: AgentMessage): { in: number; out: number; usd: number | null } {
     const key = m.session_id ?? '';
     const prev = this.cumulative.get(key) ?? { in: 0, out: 0, usd: null };
-    const usd = typeof m.cost_usd === 'number' && Number.isFinite(m.cost_usd) ? m.cost_usd : null;
+    // #860: on a resumed session `run_cost_usd` leaves the earlier turns out.
+    const cost = m.run_cost_usd === undefined ? m.cost_usd : m.run_cost_usd;
+    const usd = typeof cost === 'number' && Number.isFinite(cost) ? cost : null;
     const cur = { in: m.input_tokens ?? 0, out: m.output_tokens ?? 0, usd };
     // Runners that report per-turn (not cumulative) usage would produce
     // negatives under naive differencing; treat decreasing totals as fresh.

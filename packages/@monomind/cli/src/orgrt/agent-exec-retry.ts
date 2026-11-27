@@ -10,7 +10,8 @@
  * at 30s. Before each retry the caller gets
  *   {"type":"status","phase":"notice","message":"Rate limited (429) by <x>; retrying in Ns (attempt 2/3)"}
  * The failed attempt's `error` and `done` are held back, so the caller sees
- * one `start` and one `done` for the whole turn.
+ * one `start` and one `done` for the whole turn. What it cost counts in the
+ * turn's `result.cost_usd` and toward `--budget-usd`.
  *
  * Safety: a retry starts the turn from scratch only when the failed attempts
  * ran no tool (no `tool_activity` start, no `tool_call`) — nothing to redo
@@ -49,6 +50,8 @@ const HINT = 'Free models are rate-limited; try again later or pick another mode
 export interface AttemptContext {
   /** 1-based attempt number; above 1 the attempt skips `start`. */
   attempt: number;
+  /** What the earlier attempts' `usage` events cost; absent when none said. */
+  spentUsd?: number;
   /** Set by the attempt when it failed on a transient rate limit. */
   rateLimit?: RateLimitHit;
 }
@@ -75,6 +78,7 @@ export async function runWithRateLimitRetry(
   const spec = runnerSpec(opts.runtime);
   let ranTools = spec?.toolActivityFidelity === 'none';
   let sessionId: string | undefined;
+  let spentUsd: number | undefined; // #860
   let attemptOpts = opts;
 
   const fail = (message: string): number => {
@@ -84,7 +88,7 @@ export async function runWithRateLimitRetry(
   };
 
   for (let attempt = 1; ; attempt++) {
-    const ctx: AttemptContext = { attempt };
+    const ctx: AttemptContext = { attempt, spentUsd };
     const held: Event[] = [];
     const emit = (ev: Event): void => {
       if (held.length > 0 || (ev.type === 'error' && ev.code === 'rate-limited')) {
@@ -94,6 +98,8 @@ export async function runWithRateLimitRetry(
       if ((ev.type === 'tool_activity' && ev.phase === 'start') || ev.type === 'tool_call')
         ranTools = true;
       if (ev.type === 'session' && typeof ev.session_id === 'string') sessionId = ev.session_id;
+      if (ev.type === 'usage' && typeof ev.cost_usd === 'number')
+        spentUsd = (spentUsd ?? 0) + ev.cost_usd;
       opts.emit(ev);
     };
     const left = opts.timeoutMs === undefined ? undefined : opts.timeoutMs - (Date.now() - started);

@@ -303,6 +303,10 @@ export interface AgentMessage {
     cache_creation: number;
   };
   cost_usd?: number; // result
+  /** #860: result only, from a runner whose `cost_usd` on a resumed session
+   *  includes earlier turns' (Claude): that of this run() alone, null when it
+   *  cannot be told. `agent exec` reports it; org sessions meter `cost_usd`. */
+  run_cost_usd?: number | null;
   /** #655: result only (Claude). This turn's per-model usage from the SDK's
    *  `modelUsage`, keyed by the model the API actually served — child agents
    *  included — so a silent escalation to another model shows up next to the
