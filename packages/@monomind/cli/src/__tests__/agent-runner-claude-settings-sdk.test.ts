@@ -123,6 +123,20 @@ describe('ClaudeAgentRunner settingSources SDK options (#356)', () => {
     expect(capturedOptions.mcpServers).toEqual({ org: expect.anything() });
   });
 
+  it('#723: --env values reach the spawned claude process, next to the inherited env', async () => {
+    let capturedOptions: any;
+    const mockQueryFn = (args: any) => {
+      capturedOptions = args.options;
+      return scriptedStream([successResult]);
+    };
+    const runner = new ClaudeAgentRunner(mockQueryFn as any);
+    const env = { ENABLE_TOOL_SEARCH: 'false', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
+    for await (const _ of runner.run(baseArgs({ settingSources: ['project'], env }))) {
+      // drain
+    }
+    expect(capturedOptions.env).toMatchObject({ ...env, PATH: process.env.PATH });
+  });
+
   it('emits status:initializing immediately, then status:ready from system/init, only when settingSources is non-empty', async () => {
     const mockQueryFn = () =>
       scriptedStream([

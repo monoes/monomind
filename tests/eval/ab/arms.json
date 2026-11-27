@@ -1,5 +1,5 @@
 {
-  "_comment": "settings = agent exec --settings value. setup = monomind CLI invocations run in the throwaway workspace before the turn (init writes the CLAUDE.md, hooks, skills, MCP config). assume = tokens per run used ONLY for the cost estimate and the pre-run spend check; set to about 4x the #723 pilot mean cost per run (off 0.044, lean 0.080, full 0.123 USD) because the real tasks are larger.",
+  "_comment": "settings = agent exec --settings value. setup = monomind CLI invocations run in the throwaway workspace before the turn (init writes the CLAUDE.md, hooks, skills, MCP config). assume = tokens per run used ONLY for the cost estimate and the pre-run spend check; set to about 4x the #723 pilot mean cost per run (off 0.044, lean 0.080, full 0.123 USD) because the real tasks are larger. env = agent exec --env values (the agent turn only). Project arms keep the account's claude.ai connectors out and make Claude Code wait for the MCP server before the first request; the -visible arms also set ENABLE_TOOL_SEARCH=false, so every MCP tool schema is in the request instead of deferred behind ToolSearch.",
   "arms": {
     "off": {
       "settings": "none",
@@ -9,17 +9,40 @@
     "lean": {
       "settings": "project",
       "setup": [["init", "--minimal", "--yes"]],
+      "env": { "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "MCP_CONNECTION_NONBLOCKING": "0" },
       "assume": { "inputTokens": 95000, "outputTokens": 2500 }
     },
     "lean-graph": {
       "settings": "project",
       "setup": [["init", "--minimal", "--yes"], ["monograph", "build"]],
+      "env": { "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "MCP_CONNECTION_NONBLOCKING": "0" },
       "assume": { "inputTokens": 95000, "outputTokens": 2500 }
     },
     "full": {
       "settings": "project",
       "setup": [["init", "--full", "--yes"], ["monograph", "build"]],
+      "env": { "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "MCP_CONNECTION_NONBLOCKING": "0" },
       "assume": { "inputTokens": 150000, "outputTokens": 3000 }
+    },
+    "lean-graph-visible": {
+      "settings": "project",
+      "setup": [["init", "--minimal", "--yes"], ["monograph", "build"]],
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "MCP_CONNECTION_NONBLOCKING": "0",
+        "ENABLE_TOOL_SEARCH": "false"
+      },
+      "assume": { "inputTokens": 130000, "outputTokens": 3000 }
+    },
+    "full-visible": {
+      "settings": "project",
+      "setup": [["init", "--full", "--yes"], ["monograph", "build"]],
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "MCP_CONNECTION_NONBLOCKING": "0",
+        "ENABLE_TOOL_SEARCH": "false"
+      },
+      "assume": { "inputTokens": 200000, "outputTokens": 3500 }
     }
   }
 }
