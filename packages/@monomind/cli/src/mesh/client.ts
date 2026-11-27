@@ -15,6 +15,10 @@ export class MeshOfflineError extends Error {
   }
 }
 
+/** What to tell whoever sent a message that reached a hub which never answered. */
+export const UNKNOWN_DELIVERY =
+  'the message may or may not have been delivered (the mesh hub did not answer in time); sending it again may deliver it twice';
+
 export type Reply = { id: string; ok: boolean; [k: string]: unknown };
 export interface CallOptions {
   dir?: string;
@@ -78,7 +82,8 @@ const spawnState = new Map<string, { lastSpawn: number; failedUntil: number }>()
  * meshCall, starting the hub on first use. Throws MeshOfflineError if it never comes up.
  *
  * A late reply does not mean the request was not applied, so a `send` or a consuming `inbox` is
- * retried under one `msgId`, which the hub applies once (see protocol.ts).
+ * retried under one `msgId`, which the hub applies once (see protocol.ts). Giving up on such a
+ * request after it reached a hub throws with `sent` set: its outcome is unknown.
  *
  * A hub that cannot start (missing native module, squatted lock) must not turn every heartbeat
  * and every `mesh_who` into a new process and a multi-second wait: spawns are rate limited per
@@ -103,14 +108,18 @@ export async function callWithHub(
         next = { ...next, op: `${req.op}.retry` };
       throw e;
     });
+  /** The error to give up with: "unreachable" only if no attempt reached a hub. */
+  const giveUp = (message: string) => {
+    if (next.op === req.op) return new MeshOfflineError(message);
+    const outcome =
+      req.op === 'send'
+        ? 'the message may or may not have been delivered'
+        : `the ${req.op} may or may not have been applied`;
+    return new MeshOfflineError(`mesh hub did not answer in time; ${outcome}`, true);
+  };
   /** Only a hub too old to know `msgId` calls a retry invalid: whether it applied it is unknown. */
   const settle = (reply: Reply): Reply => {
-    if (next.op !== req.op && reply.error === 'invalid') {
-      throw new MeshOfflineError(
-        `mesh hub did not answer in time; the ${req.op} may or may not have been applied`,
-        true,
-      );
-    }
+    if (next.op !== req.op && reply.error === 'invalid') throw giveUp('mesh hub rejected a retry');
     return reply;
   };
   try {
@@ -120,7 +129,7 @@ export async function callWithHub(
   }
   let st = spawnState.get(dir);
   if (!st) spawnState.set(dir, (st = { lastSpawn: 0, failedUntil: 0 }));
-  if (Date.now() < st.failedUntil) throw new MeshOfflineError('mesh hub is not starting');
+  if (Date.now() < st.failedUntil) throw giveUp('mesh hub is not starting');
   const backoff = o.spawnBackoffMs ?? 2_000;
   const spawnIfDue = () => {
     if (Date.now() - st.lastSpawn < backoff) return;
@@ -143,5 +152,5 @@ export async function callWithHub(
     if ((i + 1) % 10 === 0) spawnIfDue();
   }
   st.failedUntil = Date.now() + (o.failCooldownMs ?? 15_000);
-  throw new MeshOfflineError('mesh hub did not start');
+  throw giveUp('mesh hub did not start');
 }

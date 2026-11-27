@@ -3,8 +3,9 @@
  * what actually happened. This is the foundation for routing-accuracy metrics
  * and for giving SONA a real training label.
  */
+import { randomUUID } from 'node:crypto';
 import { promises as fs, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /** Refuse to read files larger than this to prevent OOM. */
 const MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -49,12 +50,26 @@ const MAX_ROUTE_RECORDS = 500;
  *  never skip a needed trim, only unnecessary reads. */
 const APPROX_BYTES_PER_RECORD = 600;
 
-/** The prompt hook (.claude/helpers/handlers/pick-core.cjs) appends to and
- *  rewrites this same file. Every rewrite here holds the same lock file with
- *  the same rules (O_EXCL create, broken when older than LOCK_STALE_MS), so a
- *  rewrite never drops a line another process appended meanwhile. */
+/** The prompt hook (.claude/helpers/utils/outcomes-log.cjs) appends to and
+ *  rewrites this same file. Both follow the same rules: only the holder of the
+ *  lock file (O_EXCL create, broken when older than LOCK_STALE_MS and its
+ *  holder is gone) writes it, and a record whose writer cannot get the lock is
+ *  parked in route-outcomes.pending/ for the next holder, so a rewrite never
+ *  drops it. */
 const LOCK_WAIT_MS = 1000;
 const LOCK_STALE_MS = 10_000;
+
+/** True when the lock names another process that is still running. */
+async function heldByLiveProcess(lock: string): Promise<boolean> {
+  const pid = Number(await fs.readFile(lock, 'utf8').catch(() => ''));
+  if (!pid || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function claimLock(lock: string): Promise<boolean> {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -64,7 +79,7 @@ async function claimLock(lock: string): Promise<boolean> {
     } catch {
       const st = await fs.stat(lock).catch(() => null);
       if (!st) continue;
-      if (Date.now() - st.mtimeMs < LOCK_STALE_MS) return false;
+      if (Date.now() - st.mtimeMs < LOCK_STALE_MS || (await heldByLiveProcess(lock))) return false;
       const claimed = `${lock}.${process.pid}.${Date.now()}.stale`;
       if (
         !(await fs.rename(lock, claimed).then(
@@ -79,6 +94,34 @@ async function claimLock(lock: string): Promise<boolean> {
   return false;
 }
 
+const pendingDir = (path: string): string => join(dirname(path), 'route-outcomes.pending');
+
+async function park(path: string, rec: RouteOutcomeRecord): Promise<void> {
+  const dir = pendingDir(path);
+  await fs.mkdir(dir, { recursive: true });
+  const file = join(dir, `${Date.now()}-${process.pid}-${randomUUID()}.json`);
+  await fs.writeFile(`${file}.tmp`, JSON.stringify({ append: rec }), 'utf8');
+  await fs.rename(`${file}.tmp`, file);
+}
+
+/** Append the parked records, oldest first. Lock holder only. The hook's
+ *  parked joins stay for the hook to apply. */
+async function appendParked(path: string): Promise<void> {
+  const dir = pendingDir(path);
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  for (const name of names.filter((n) => n.endsWith('.json')).sort()) {
+    const parked = join(dir, name);
+    try {
+      const { append } = JSON.parse(await fs.readFile(parked, 'utf8'));
+      if (!append) continue;
+      await fs.appendFile(path, `${JSON.stringify(append)}\n`, 'utf8');
+      await fs.unlink(parked);
+    } catch {
+      /* stays parked for the next holder */
+    }
+  }
+}
+
 /** Run `fn` holding route-outcomes.jsonl.lock; resolves to undefined without
  *  running it when the lock stays held for LOCK_WAIT_MS. */
 async function withLock<T>(path: string, fn: () => Promise<T>): Promise<T | undefined> {
@@ -91,6 +134,7 @@ async function withLock<T>(path: string, fn: () => Promise<T>): Promise<T | unde
   }
   if (!locked) return undefined;
   try {
+    await appendParked(path);
     return await fn();
   } finally {
     const owner = await fs.readFile(lock, 'utf8').catch(() => '');
@@ -112,21 +156,23 @@ export async function recordRoute(baseDir: string, rec: RouteOutcomeRecord): Pro
       recommendedAgent: rec.recommendedAgent.slice(0, MAX_FIELD_LEN),
       routingMethod: rec.routingMethod.slice(0, 64),
     };
-    await fs.appendFile(path, `${JSON.stringify(safeRec)}\n`, 'utf8');
-    // Opportunistic trim: only read the file when it is large enough to
-    // plausibly contain more than MAX_ROUTE_RECORDS lines.  The stat() call
-    // is cheap (metadata-only); skipping the full read on the common path
-    // avoids O(file-size) I/O on every routing call.
-    const fileStat = await fs.stat(path).catch(() => null);
-    if (fileStat && fileStat.size > MAX_ROUTE_RECORDS * APPROX_BYTES_PER_RECORD) {
-      await withLock(path, async () => {
+    const written = await withLock(path, async () => {
+      await fs.appendFile(path, `${JSON.stringify(safeRec)}\n`, 'utf8');
+      // Opportunistic trim: only read the file when it is large enough to
+      // plausibly contain more than MAX_ROUTE_RECORDS lines.  The stat() call
+      // is cheap (metadata-only); skipping the full read on the common path
+      // avoids O(file-size) I/O on every routing call.
+      const fileStat = await fs.stat(path).catch(() => null);
+      if (fileStat && fileStat.size > MAX_ROUTE_RECORDS * APPROX_BYTES_PER_RECORD) {
         const content = await fs.readFile(path, 'utf8').catch(() => '');
         const lines = content.trim().split('\n').filter(Boolean);
         if (lines.length > MAX_ROUTE_RECORDS) {
           await fs.writeFile(path, `${lines.slice(-MAX_ROUTE_RECORDS).join('\n')}\n`, 'utf8');
         }
-      });
-    }
+      }
+      return true;
+    });
+    if (!written) await park(path, safeRec);
   } catch {
     // Non-fatal — telemetry must never break routing
   }

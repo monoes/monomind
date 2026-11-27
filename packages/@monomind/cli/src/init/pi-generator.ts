@@ -104,6 +104,7 @@ export function hubCall(
 const HUB_SPAWN_BACKOFF_MS = 2_000;
 const HUB_FAIL_COOLDOWN_MS = 15_000;
 const HUB_NO_BINARY_COOLDOWN_MS = 300_000;
+const SEND_UNKNOWN = 'mesh hub did not answer in time; the message may or may not have been delivered';
 const hubState = new Map<string, { lastSpawn: number; failedUntil: number }>();
 
 /** Detached 'monomind mesh hub' from PATH, then the project's local bin; false when neither exists. */
@@ -154,19 +155,22 @@ export async function hubCallStarting(
       if (once && e.sent) next = { ...next, op: req.op + '.retry' };
       throw e;
     });
+  // A send that reached a hub which never answered is not "offline": that would invite a resend.
+  const giveUp = (e: unknown = new Error('mesh offline')) =>
+    next.op === 'send.retry' ? new Error(SEND_UNKNOWN) : e;
   try {
     return await attempt();
   } catch (e) {
-    if (process.env.MONOMIND_MESH_HUB_START === '0') throw e;
+    if (process.env.MONOMIND_MESH_HUB_START === '0') throw giveUp(e);
   }
   let st = hubState.get(dir);
   if (!st) hubState.set(dir, (st = { lastSpawn: 0, failedUntil: 0 }));
-  if (Date.now() < st.failedUntil) throw new Error('mesh offline');
+  if (Date.now() < st.failedUntil) throw giveUp();
   if (Date.now() - st.lastSpawn >= (o.backoffMs ?? HUB_SPAWN_BACKOFF_MS)) {
     st.lastSpawn = Date.now();
     if (!(await (o.launch ?? launchHub)(dir, cwd))) {
       st.failedUntil = Date.now() + HUB_NO_BINARY_COOLDOWN_MS;
-      throw new Error('mesh offline');
+      throw giveUp();
     }
   }
   for (let i = 0; i < (o.retries ?? 40); i++) {
@@ -178,11 +182,11 @@ export async function hubCallStarting(
       continue;
     }
     // Only an older hub calls a retry invalid; whether it applied the first attempt is unknown.
-    if (next.op !== req.op && reply.error === 'invalid') throw new Error('mesh offline');
+    if (next.op !== req.op && reply.error === 'invalid') throw giveUp();
     return reply;
   }
   st.failedUntil = Date.now() + HUB_FAIL_COOLDOWN_MS;
-  throw new Error('mesh offline');
+  throw giveUp();
 }
 
 const oneLine = (s: unknown, max: number): string => {
@@ -332,6 +336,8 @@ export default function monomindMesh(pi: any) {
       return text(await fn());
     } catch (e) {
       if (e instanceof Error && e.message === 'mesh offline') return text({ offline: true, ...fallback });
+      if (e instanceof Error && e.message === SEND_UNKNOWN)
+        return text({ delivery: 'unknown', note: SEND_UNKNOWN + '; sending it again may deliver it twice' });
       throw e;
     }
   };

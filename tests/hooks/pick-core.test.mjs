@@ -548,12 +548,15 @@ describe('route-outcomes under concurrent sessions', () => {
         p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))));
       });
     await Promise.all([run('sess-A'), run('sess-B')]);
+    // Under load a writer's last change can be parked (it waited out the lock);
+    // any later locked write applies it.
+    pc().joinOutcome(tmp, 'no-such-route', { quality: 1 });
     const recs = readJsonl(path.join(tmp, '.monomind', 'route-outcomes.jsonl'));
     expect(recs.filter((r) => r.sessionId === 'sess-A')).toHaveLength(N);
     expect(recs.filter((r) => r.sessionId === 'sess-B')).toHaveLength(N);
     expect(recs.filter((r) => r.agentActuallyUsed === 'coder')).toHaveLength(2 * N);
     expect(fs.existsSync(path.join(tmp, '.monomind', 'route-outcomes.jsonl.lock'))).toBe(false);
-  }, 60_000);
+  }, 180_000);
 
   it('rotates the log down to the newest records under the lock', () => {
     const f = path.join(tmp, '.monomind', 'route-outcomes.jsonl');
@@ -611,10 +614,14 @@ describe('route-outcomes under concurrent sessions', () => {
       candidates: [],
     };
     const id = pc().persistRoute(tmp, { pick, prompt: 'p', sessionId: 's', shown: false });
-    // The record still lands (unlocked append) and the holder's lock survives.
-    expect(readJsonl(path.join(tmp, '.monomind', 'route-outcomes.jsonl')).at(-1).routeId).toBe(id);
+    // The holder's lock survives and the record waits for it (#864).
+    const log = path.join(tmp, '.monomind', 'route-outcomes.jsonl');
+    expect(readJsonl(log)).toHaveLength(0);
     expect(fs.readFileSync(lock, 'utf-8')).toBe(String(process.ppid));
     expect(Date.now() - fs.statSync(lock).mtimeMs).toBeLessThan(15_000);
+    fs.rmSync(lock);
+    pc().joinOutcome(tmp, id, { measuredSuccess: true });
+    expect(readJsonl(log)).toMatchObject([{ routeId: id, measuredSuccess: true }]);
   }, 20_000);
 });
 

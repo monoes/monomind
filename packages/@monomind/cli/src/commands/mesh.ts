@@ -4,7 +4,7 @@
  * identity in MONOMIND_MESH_ADDR / MONOMIND_MESH_KEY, so `send` and `inbox` act as that agent.
  */
 
-import { callWithHub, MeshOfflineError, type Reply } from '../mesh/client.js';
+import { callWithHub, MeshOfflineError, type Reply, UNKNOWN_DELIVERY } from '../mesh/client.js';
 import { joinManaged, type ManagedPresence, sealMessages } from '../mesh/managed-presence.js';
 import { projectIdFor } from '../mesh/project-id.js';
 import { MESSAGE_KINDS, type MeshMessage } from '../mesh/protocol.js';
@@ -126,7 +126,7 @@ export async function meshSend(
     output.writeln(`sent to ${String(r.to ?? to)} (message ${String(r.seq)})`);
     return { success: true, data: { sent: true, seq: r.seq, to: r.to } };
   } catch (e) {
-    if (e instanceof MeshOfflineError) return offline();
+    if (e instanceof MeshOfflineError) return e.sent ? fail(UNKNOWN_DELIVERY) : offline();
     throw e;
   } finally {
     await temp?.leave();

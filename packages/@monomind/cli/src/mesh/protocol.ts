@@ -142,6 +142,11 @@ export const RequestSchema = z.discriminatedUnion('op', [
     limit: z.number().int().min(1).max(100).default(20),
     /** Read without marking the messages as read. */
     peek: z.boolean().default(false),
+    /**
+     * Take no message newer than this seq: how a reader acknowledges what a `peek` showed it. A
+     * hub too old to know it takes the oldest `limit`.
+     */
+    upTo: z.number().int().positive().optional(),
   }),
 ]);
 export type Request = z.infer<typeof RequestSchema>;

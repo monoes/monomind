@@ -10,7 +10,12 @@ vi.mock('../../packages/@monomind/cli/src/mesh/client.js', async (orig) => ({
   callWithHub,
 }));
 vi.mock('../../packages/@monomind/cli/src/mesh/session-presence.js', () => ({
-  sessionPresence: { join, leave, addr: () => undefined },
+  sessionPresence: {
+    join,
+    leave,
+    addr: () => undefined,
+    auth: () => ({ addr: 'h/p/s', key: 'k' }),
+  },
 }));
 
 import { meshTools } from '../../packages/@monomind/cli/src/mcp-tools/mesh-tools.js';
@@ -108,6 +113,17 @@ describe('mesh tools', () => {
     expect(await tool('mesh_join').handler({})).toEqual({ offline: true });
     leave.mockRejectedValue(new MeshOfflineError());
     expect(await tool('mesh_leave').handler({})).toEqual({ offline: true });
+  });
+
+  it('mesh_send tells an unanswered send from an unreachable hub (#865)', async () => {
+    const send = () => tool('mesh_send').handler({ to: 'lead', body: 'hi' });
+    callWithHub.mockRejectedValue(new MeshOfflineError('no answer', true));
+    const unknown = (await send()) as { delivery?: string; note?: string; offline?: boolean };
+    expect(unknown.delivery).toBe('unknown');
+    expect(unknown.note).toContain('may or may not have been delivered');
+    expect(unknown.offline).toBeUndefined();
+    callWithHub.mockRejectedValue(new MeshOfflineError());
+    expect(await send()).toEqual({ offline: true });
   });
 
   it('mesh_leave leaves', async () => {

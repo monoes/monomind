@@ -354,14 +354,16 @@ export class MeshStore {
   }
 
   /**
-   * Oldest unread first; marks them read unless `peek`. A repeated `readId` (a retry whose first
-   * reply was lost) gets the messages that id already marked instead of the next ones.
+   * Oldest unread first, none newer than `upTo`; marks them read unless `peek`. A repeated
+   * `readId` (a retry whose first reply was lost) gets the messages that id already marked instead
+   * of the next ones.
    */
   takeInbox(
     addr: string,
     limit: number,
     peek: boolean,
     readId?: string,
+    upTo = Number.MAX_SAFE_INTEGER,
   ): { messages: MeshMessage[]; more: number } {
     const select = (where: string, ...args: unknown[]) =>
       this.db
@@ -380,7 +382,7 @@ export class MeshStore {
         from_alias: string | null;
       }>;
     const taken = readId && !peek ? select('m.read_id = ?', readId, limit) : [];
-    const rows = taken.length > 0 ? taken : select('m.read = 0', limit + 1);
+    const rows = taken.length > 0 ? taken : select('m.read = 0 AND m.seq <= ?', upTo, limit + 1);
     const page = rows.slice(0, limit);
     // 1 when unread messages remain beyond this page.
     const more = taken.length > 0 ? select('m.read = 0', 1).length : rows.length - page.length;
