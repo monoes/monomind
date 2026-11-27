@@ -249,6 +249,20 @@ export function hostIpcPaths(ctx: HostIpcContext): {
   };
 }
 
+/** hostIpcPaths for a sandbox that can only deny a path (the SDK's): never a
+ *  directory that holds a work root, and nothing inside `denied`, where it
+ *  could not mount. */
+export function deniableIpcPaths(ctx: HostIpcContext, denied: string[]): string[] {
+  const real = (xs: Array<string | undefined>) =>
+    xs.filter((p): p is string => !!p && isAbsolute(p) && existsSync(p)).map(realPath);
+  const roots = real(ctx.roots);
+  const done = real(denied);
+  const open = (p: string) => !done.some((d) => holds(d, p)) && !roots.some((r) => holds(p, r));
+  const { dirs, sockets } = hostIpcPaths(ctx);
+  const emptied = dirs.filter(open);
+  return [...emptied, ...sockets.filter((s) => open(s) && !emptied.some((d) => holds(d, s)))];
+}
+
 /** Targets of this module's mounts: a program may remove one at any time. */
 const volatile = new Set<string>();
 
