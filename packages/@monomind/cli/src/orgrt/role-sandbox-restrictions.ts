@@ -204,6 +204,9 @@ export function buildClaudeRestrictions(
     /** Linux: holds the sandbox's mount-point stubs for these writable roots
      *  (sandbox-stubs.ts) and returns the stub paths still not in place. */
     holdStubs?: (writableRoots: string[]) => string[];
+    /** The role session's own TMPDIR (role-tmpdir.ts), inside `tmp`: Linux
+     *  never denies it as another program's socket dir. */
+    roleTmpdir?: string;
   },
   sandboxEnabled: boolean,
 ): ClaudeRestrictions {
@@ -321,7 +324,7 @@ export function buildClaudeRestrictions(
             {
               home,
               env: { ...env, TMPDIR: tmp },
-              roots: [ctx.cwd, ctx.orgRoot, tmp, ...(cfg?.allowWrite ?? [])],
+              roots: [ctx.cwd, ctx.orgRoot, tmp, ctx.roleTmpdir, ...(cfg?.allowWrite ?? [])],
             },
             [...agentSockets, ...userRuntimeDirs(env), ...HOME_DENY_READ.map((p) => join(home, p))],
           ),

@@ -120,8 +120,9 @@ export function authorityMaskArgs(ctx: {
   fileWrite?: string[];
   /** The role's signed `policy.sandbox.allowWrite` (operator-protected-paths.ts). */
   allowWrite?: string[];
-  /** The role session's own TMPDIR (role-tmpdir.ts): macOS only, the temp
-   *  dir whose unix sockets the role may connect to. */
+  /** The role session's own TMPDIR (role-tmpdir.ts). macOS: the temp dir
+   *  whose unix sockets the role may connect to. Linux: a work root, never
+   *  hidden (host-ipc-mask.ts). */
   tmpDir?: string;
   /** Test seam: the platform to build the mask for. */
   platform?: NodeJS.Platform;
@@ -248,7 +249,12 @@ function isolationArgs(ctx: Parameters<typeof authorityMaskArgs>[0]): string[] {
     ...PID_ISOLATION,
     '--new-session',
     '--unshare-ipc',
-    ...hostIpcArgs({ ...ctx, roots: [ctx.cwd, ctx.orgRoot, tmp, ...(ctx.allowWrite ?? [])] }),
+    // The role's own temp dir carries the org's name, which may match one
+    // that module hides.
+    ...hostIpcArgs({
+      ...ctx,
+      roots: [ctx.cwd, ctx.orgRoot, tmp, ctx.tmpDir, ...(ctx.allowWrite ?? [])],
+    }),
   ];
 }
 

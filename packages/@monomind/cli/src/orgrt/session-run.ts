@@ -226,6 +226,7 @@ export async function runOneSession(
             denyWriteDirs: protection.denyWriteDirs,
             run: opts.run,
             bus,
+            tmpDir: opts.roleTmpdir,
             claudeRuntime: runner instanceof ClaudeAgentRunner,
             runtime: runtimeKey,
             // The sandbox's mount-point stubs, created once and kept until the run

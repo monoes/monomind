@@ -9,8 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import { OrgBus } from '../../src/orgrt/bus.js';
 import type { GitGuard } from '../../src/orgrt/git-guard.js';
-import { buildClaudeRestrictions } from '../../src/orgrt/role-sandbox.js';
+import { buildClaudeRestrictions, resolveRoleGitEnforcement } from '../../src/orgrt/role-sandbox.js';
+import { createRoleTmpdir, removeRoleTmpdir } from '../../src/orgrt/role-tmpdir.js';
 
 const scratch = (p: string) => realpathSync(mkdtempSync(join(tmpdir(), p)));
 const uid = process.getuid?.() ?? 0;
@@ -62,6 +64,33 @@ describe('SDK sandbox: the same sockets', () => {
     expect(denied).toContain(docker);
     // ~/.ssh is denied whole already: nothing is mounted inside it
     expect(denied).not.toContain(join(w.home, '.ssh', 'cm-host'));
+  });
+
+  // The temp dir's name starts with the org's, which may match a hidden pattern.
+  it('never denies the role’s own temp dir', () => {
+    const w = world();
+    // under the daemon's temp dir, which the restrictions list by default
+    const args = { org: 'nvim.docs', role: 'dev', root: w.root, base: realpathSync(tmpdir()) };
+    const own = createRoleTmpdir(args) as string;
+    const other = scratch('nvim.someone-');
+    try {
+      const r = resolveRoleGitEnforcement({
+        org: 'nvim.docs',
+        role: { id: 'dev' } as never,
+        cwd: w.root,
+        orgRoot: w.root,
+        bus: new OrgBus('o', 'r', scratch('hips-bus-')),
+        claudeRuntime: true,
+        availability: { available: true },
+        platform: 'linux',
+        tmpDir: own,
+      });
+      const sandbox = r.claudeRestrictions?.sandbox as { filesystem: { denyRead: string[] } };
+      expect(sandbox.filesystem.denyRead).toContain(other);
+      expect(sandbox.filesystem.denyRead).not.toContain(own);
+    } finally {
+      removeRoleTmpdir(own, { org: args.org, role: args.role, base: args.base });
+    }
   });
 
   it('never denies a directory that holds a work root', () => {

@@ -27,6 +27,7 @@ import { OrgBus } from '../../src/orgrt/bus.js';
 import { userRuntimeDirs } from '../../src/orgrt/file-roots.js';
 import { ensureHostIpcDirs, liveMaskArgs, ownDevArgs } from '../../src/orgrt/host-ipc-mask.js';
 import { roleAuthorityMask } from '../../src/orgrt/role-sandbox.js';
+import { createRoleTmpdir } from '../../src/orgrt/role-tmpdir.js';
 
 const scratch = (p: string) => realpathSync(mkdtempSync(join(tmpdir(), p)));
 const uid = process.getuid?.() ?? 0;
@@ -59,7 +60,10 @@ function world(extra: Record<string, string> = {}) {
 }
 type World = ReturnType<typeof world>;
 
-const maskFor = (w: World, o: { sshAgent?: boolean; systemSockets?: string[] } = {}) =>
+const maskFor = (
+  w: World,
+  o: { sshAgent?: boolean; systemSockets?: string[]; tmpDir?: string } = {},
+) =>
   authorityMaskArgs({
     home: w.home,
     env: w.env,
@@ -71,10 +75,15 @@ const maskFor = (w: World, o: { sshAgent?: boolean; systemSockets?: string[] } =
     daemonSockets: [],
     systemSockets: o.systemSockets ?? [],
     sshAgent: o.sshAgent,
+    tmpDir: o.tmpDir,
   });
 
 const hasPair = (args: string[], flag: string, value: string) =>
   args.some((a, i) => a === flag && args[i + 1] === value);
+
+/** A role temp dir whose name, taken from the org's, matches a hidden pattern. */
+const ownTmp = (w: World) =>
+  createRoleTmpdir({ org: 'nvim.docs', role: 'dev', root: w.root, base: w.tmp }) as string;
 
 describe('host IPC arguments', () => {
   it('gives the role a /dev of its own right after the root, and its own IPC namespace', () => {
@@ -143,6 +152,16 @@ describe('host IPC arguments', () => {
     if (process.platform !== 'linux') return;
     expect(statSync(join(shared, `tmux-${uid}`)).mode & 0o777).toBe(0o700);
     expect(statSync(join(home, '.ssh', 'agent')).mode & 0o777).toBe(0o700);
+  });
+
+  it('never empties the role’s own temp dir, whatever its org is named', () => {
+    const w = world();
+    const own = ownTmp(w);
+    const other = join(w.tmp, 'nvim.someone');
+    mkdirSync(other, { mode: 0o700 });
+    const args = maskFor(w, { tmpDir: own });
+    expect(hasPair(args, '--tmpfs', own)).toBe(false);
+    expect(hasPair(args, '--tmpfs', other)).toBe(true);
   });
 
   it('keeps the configured ssh agent for a push role only', async () => {
@@ -268,6 +287,13 @@ describe.skipIf(!bubblewrapRuns('authority mask host IPC'))('host IPC (real bwra
     w.env.TMPDIR = inside;
     await run(maskFor(w), `echo ok > ${inside}/out`);
     expect(readFileSync(join(inside, 'out'), 'utf8')).toBe('ok\n');
+  });
+
+  it('writes to its own temp dir on the host when its name matches a hidden one', async () => {
+    const w = world();
+    const own = ownTmp(w);
+    await run(maskFor(w, { tmpDir: own }), `echo ok > ${own}/out`);
+    expect(readFileSync(join(own, 'out'), 'utf8')).toBe('ok\n');
   });
 
   it('shows no host terminal or shared memory, and still gives the role its own', async () => {
