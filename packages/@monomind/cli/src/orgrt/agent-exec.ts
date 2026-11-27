@@ -41,13 +41,16 @@ import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-set
 import { mapStopReason } from './agent-exec-stop-reason.js';
 import type { AgentMessage, OrgToolDef } from './agent-runner.js';
 import { appendFullAccessAudit } from './full-access-audit.js';
+import { resultVisibility } from './model-visibility.js';
 import { loadCreateOrgSkillGuidance } from './org-design-skill.js';
+import { currentRunModel } from './run-model.js';
 import { resolveExecRunner, runnerSpec } from './runner-registry.js';
 import { NATIVE_SUBAGENT_RUNTIMES, ToolActivityTracker } from './tool-activity.js';
 
 export type { ExecErrorCode } from './agent-exec-errors.js';
 export type { AgentExecOptions, ToolSpec } from './agent-exec-options.js';
 export { jsonSchemaToZodShape } from './agent-exec-options.js';
+export { resultVisibility } from './model-visibility.js';
 
 // ─── engine ─────────────────────────────────────────────────────────────────
 
@@ -114,6 +117,14 @@ export async function runAgentExecOnce(
 
   // Single-message prompt stream; rev 32: `--attach` files shaped per runtime.
   const turn = execPrompt(opts);
+  // rev 34: a superseded `--model` runs on the newest of its family.
+  const model =
+    opts.model &&
+    currentRunModel(opts.model, {
+      env: opts.env,
+      settingSources: opts.settings,
+      cwd: opts.cwd,
+    });
 
   const usage = new UsageTracker();
   const rawTexts: string[] = [];
@@ -165,7 +176,8 @@ export async function runAgentExecOnce(
     v: 1,
     type: 'start',
     runtime: opts.runtime,
-    ...(opts.model ? { model: opts.model } : {}),
+    ...(model ? { model } : {}),
+    ...(model !== opts.model ? { requested_model: opts.model } : {}),
     cwd: opts.cwd ?? process.cwd(),
     ...(opts.resume ? { resume: opts.resume } : {}),
     pid: process.pid,
@@ -292,7 +304,7 @@ export async function runAgentExecOnce(
         prompt: turn.stream,
         ...(turn.images ? { images: turn.images } : {}), // rev 32: codex --image
         systemPrompt,
-        model: opts.model,
+        model,
         effort: opts.effort, // rev 16 (+ rev 19/20 runners): each runner maps or ignores it
         cwd: opts.cwd ?? process.cwd(),
         // #365: marks this child as an agent-turn process tree so `monomind
@@ -524,37 +536,8 @@ export async function runAgentExecOnce(
     input_tokens: totals.in,
     output_tokens: totals.out,
     cost_usd: totals.usd,
-    ...resultVisibility(lastResult, opts.model),
+    ...resultVisibility(lastResult, model),
   });
   const bg = backgroundPids();
   return finish(isError ? 1 : 0, bg ? { background_pids: bg } : undefined);
-}
-
-/** Over this much main-thread context per call, every further call re-reads it. */
-const CONTEXT_WARN_TOKENS = 200_000;
-
-/** #655: what the request actually ran on, beside what was selected. `model_usage`
- *  is per model served (child agents included); `unexpected_models` lists those
- *  that are not the selected model, so an escalation is visible, not inferred. */
-export function resultVisibility(
-  m: AgentMessage,
-  selected: string | undefined,
-): Record<string, unknown> {
-  const used = m.model_usage ? Object.keys(m.model_usage) : [];
-  const sel = selected && selected !== 'default' ? selected.toLowerCase() : undefined;
-  const unexpected = sel
-    ? used.filter((u) => !u.toLowerCase().includes(sel) && !sel.includes(u.toLowerCase()))
-    : [];
-  return {
-    ...(m.model_usage ? { model_usage: m.model_usage } : {}),
-    ...(m.effort ? { effort: m.effort } : {}),
-    ...(m.agent_launches ? { agent_launches: m.agent_launches } : {}),
-    ...(m.peak_context_tokens
-      ? {
-          peak_context_tokens: m.peak_context_tokens,
-          ...(m.peak_context_tokens > CONTEXT_WARN_TOKENS ? { context_warning: true } : {}),
-        }
-      : {}),
-    ...(unexpected.length ? { unexpected_models: unexpected } : {}),
-  };
 }

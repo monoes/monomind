@@ -8,6 +8,14 @@ import { createSubagentTracker } from './agent-runner-claude-subagent.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner-types.js';
 import { killOnAbort } from './agent-runner-types.js';
 import { maskedCommand } from './authority-mask.js';
+import { claudeAliasEnv } from './claude-alias-env.js';
+import { claudeSettingsEnv } from './claude-endpoint.js';
+import {
+  contextWindowOf,
+  perModelUsage,
+  resumedModelUsage,
+  sumModelUsage,
+} from './claude-model-usage.js';
 import { type ClaudeSdk, loadClaudeSdk } from './claude-sdk.js';
 import { coderPin } from './coder-pin.js';
 import { modelGuardPreToolUse } from './model-guard-hook.js';
@@ -186,6 +194,16 @@ export class ClaudeAgentRunner implements AgentRunner {
     // #655: coder mode only; every other caller is unchanged.
     const pin =
       settingSources.length > 0 ? coderPin({ model: args.model, effort: args.effort }) : undefined;
+    // The env merge below is explained at the `env` option it feeds.
+    const turnEnv: Record<string, string | undefined> =
+      args.envAuthoritative === false
+        ? { ...process.env, ...args.env, ...pin?.env }
+        : { ...omitAnthropicManagedKeys(process.env), ...args.env, ...pin?.env };
+    // #857: first-party aliases and background work run on the newest models.
+    const alias = claudeAliasEnv(turnEnv, claudeSettingsEnv(settingSources, args.cwd, turnEnv));
+    const inlineEnv = { ...alias.settings, ...pin?.settings.env };
+    // #857: read before the query: this process appends its own record.
+    const resumed = args.resume ? { restored: resumedModelUsage(args.resume, turnEnv) } : undefined;
 
     const stream = queryFn({
       prompt: args.prompt,
@@ -228,11 +246,8 @@ export class ClaudeAgentRunner implements AgentRunner {
         // those three keys specifically, while every OTHER inherited var
         // (HOME/USER/PATH included, the keychain fix above) still merges
         // exactly as before.
-        env:
-          args.envAuthoritative === false
-            ? { ...process.env, ...args.env, ...pin?.env }
-            : { ...omitAnthropicManagedKeys(process.env), ...args.env, ...pin?.env },
-        ...(pin && Object.keys(pin.env).length ? { settings: pin.settings } : {}),
+        env: { ...turnEnv, ...alias.env },
+        ...(Object.keys(inlineEnv).length ? { settings: { env: inlineEnv } } : {}),
         // Without these, the SDK falls back to its interactive-CLI default of
         // auto-discovering the invoking user's ~/.claude/settings.json and any
         // project-level .claude/settings.json under cwd — pulling in that
@@ -360,6 +375,7 @@ export class ClaudeAgentRunner implements AgentRunner {
     // since Claude's content blocks are already cleanly delimited by
     // index rather than needing to be scanned out of raw text).
     let peakContext = 0;
+    let peakModel: string | undefined;
     let blockTexts = new Map<number, string>();
     let visibleSoFar = '';
 
@@ -458,12 +474,14 @@ export class ClaudeAgentRunner implements AgentRunner {
           }
           if (!parent) {
             const u = m.message?.usage;
-            peakContext = Math.max(
-              peakContext,
+            const context =
               (u?.input_tokens ?? 0) +
-                (u?.cache_read_input_tokens ?? 0) +
-                (u?.cache_creation_input_tokens ?? 0),
-            );
+              (u?.cache_read_input_tokens ?? 0) +
+              (u?.cache_creation_input_tokens ?? 0);
+            if (context > peakContext) {
+              peakContext = context;
+              peakModel = m.message?.model;
+            }
           }
           yield {
             type: 'assistant',
@@ -480,6 +498,8 @@ export class ClaudeAgentRunner implements AgentRunner {
           };
         } else if (m.type === 'result') {
           const cumulative = sumModelUsage(m.modelUsage);
+          const perModel = perModelUsage(m.modelUsage, resumed);
+          const peakWindow = peakContext ? contextWindowOf(m.modelUsage, peakModel) : undefined;
           // The answer to our interrupt: keep its cost, and stop the query now.
           const afterInterrupt = interrupted && m.subtype === 'error_during_execution';
           if (interrupted) {
@@ -501,11 +521,13 @@ export class ClaudeAgentRunner implements AgentRunner {
             cache_read_input_tokens: m.usage?.cache_read_input_tokens ?? undefined,
             cache_creation_input_tokens: m.usage?.cache_creation_input_tokens ?? undefined,
             ...(cumulative ? { cumulative_tokens: cumulative } : {}),
-            ...(perModelUsage(m.modelUsage) ? { model_usage: perModelUsage(m.modelUsage) } : {}),
+            ...(perModel ? { model_usage: perModel } : {}),
+            ...(alias.helperModel ? { helper_model: alias.helperModel } : {}),
             ...(pin?.env.CLAUDE_CODE_EFFORT_LEVEL
               ? { effort: pin.env.CLAUDE_CODE_EFFORT_LEVEL }
               : {}),
             ...(peakContext ? { peak_context_tokens: peakContext } : {}),
+            ...(peakWindow ? { peak_context_window: peakWindow } : {}),
             ...(pin?.launches().total ? { agent_launches: pin.launches() } : {}),
             cost_usd: m.total_cost_usd,
           };
@@ -554,45 +576,6 @@ export class ClaudeAgentRunner implements AgentRunner {
       tracker?.stop();
     }
   }
-}
-
-/** #655: the same `modelUsage`, kept per model so the model actually served is visible. */
-function perModelUsage(modelUsage: unknown): NonNullable<AgentMessage['model_usage']> | undefined {
-  if (!modelUsage || typeof modelUsage !== 'object') return undefined;
-  const out: NonNullable<AgentMessage['model_usage']> = {};
-  for (const [model, u] of Object.entries(modelUsage as Record<string, any>)) {
-    if (!u || typeof u !== 'object') continue;
-    out[model] = {
-      input: Number(u.inputTokens) || 0,
-      output: Number(u.outputTokens) || 0,
-      cache_read: Number(u.cacheReadInputTokens) || 0,
-      cache_creation: Number(u.cacheCreationInputTokens) || 0,
-    };
-  }
-  return Object.keys(out).length ? out : undefined;
-}
-
-/** ADR-O001 D1: collapse SDKResultMessage.modelUsage (a per-model record whose
- *  fields are camelCase: inputTokens / outputTokens / cacheReadInputTokens /
- *  cacheCreationInputTokens) into one total. Unlike `usage` it covers Task
- *  subagents and other auxiliary calls — on the measured run, 46 subagent
- *  calls the main-loop counter never saw. Returns undefined when the SDK
- *  reported no modelUsage at all, so session.ts can fall back to `usage`. */
-function sumModelUsage(
-  modelUsage: unknown,
-): { input: number; output: number; cache_read: number; cache_creation: number } | undefined {
-  if (!modelUsage || typeof modelUsage !== 'object') return undefined;
-  const entries = Object.values(modelUsage as Record<string, any>);
-  if (entries.length === 0) return undefined;
-  const total = { input: 0, output: 0, cache_read: 0, cache_creation: 0 };
-  for (const u of entries) {
-    if (!u || typeof u !== 'object') continue;
-    total.input += Number(u.inputTokens) || 0;
-    total.output += Number(u.outputTokens) || 0;
-    total.cache_read += Number(u.cacheReadInputTokens) || 0;
-    total.cache_creation += Number(u.cacheCreationInputTokens) || 0;
-  }
-  return total;
 }
 
 /** #289: a tool_result block's `content` is either a plain string or an array
