@@ -562,10 +562,9 @@ monomind org run <org> --task "..."
 
 Roles below `push` get these variables blanked by the git guard; `push` and full-access roles inherit them. Never print the token, log it or write it into the org definition. A narrowly scoped (fine-grained) token is preferable to your login's own.
 
-Two more limits apply to SSH pushes inside the mask:
+**The system ssh config** (#859). Files owned by root appear owned by nobody in the mask's user namespace, and `ssh` refuses such a file when an `Include` names it (`Bad owner or permissions on /etc/ssh/ssh_config.d/…`). The mask therefore follows the `Include` lines from `/etc/ssh/ssh_config` and binds a read-only copy, owned by the role's user, over each included file ([`ssh-system-view.ts`](packages/@monomind/cli/src/orgrt/ssh-system-view.ts)). `ssh` reads the same options as outside the mask, and no environment variable or git setting is changed. Only files that are root's and not group or world writable (what `ssh` accepts outside the mask) are copied, verbatim, into `~/.monomind/runner-inputs/system-ssh/`, which confined roles cannot write. The copies are taken when a role session starts. A root-owned file that only `~/.ssh/config` includes is not covered; `export GIT_SSH_COMMAND="ssh -F <file>"` with a config file that does not include it works around that.
 
-- `ssh` can refuse to start with `Bad owner or permissions on /etc/ssh/ssh_config.d/…`: files owned by root appear owned by nobody in the mask's user namespace. `export GIT_SSH_COMMAND="ssh -F ~/.ssh/config"` (or `-F /dev/null` without one) skips the system config.
-- `~/.ssh` is read-only, so the remote's host key must already be in `known_hosts`.
+`~/.ssh` is read-only inside the mask, so the remote's host key must already be in `known_hosts`.
 
 **Start warning** ([`push-credentials.ts`](packages/@monomind/cli/src/orgrt/push-credentials.ts)). `org run`, `org serve` and resume check these on Linux when a `push` role will be masked, print a warning with the fix and record a `push-credentials-missing` audit event. The start is never blocked. The check looks at the environment variables, `hosts.yml`, and the credential setup for the push remote (`remote.pushDefault`, else `origin`) of the repository at the org root. It tests presence only: no token value is kept or printed, a credential helper it does not know is assumed to work, and it does not test whether a credential is valid or a key has a passphrase.
 

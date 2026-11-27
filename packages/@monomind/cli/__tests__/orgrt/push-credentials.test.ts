@@ -37,7 +37,6 @@ function world(url: string | undefined = HTTPS) {
   const home = scratch('pc-home-');
   const root = scratch('pc-root-');
   const run = scratch('pc-run-');
-  const sshDir = scratch('pc-sshd-');
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: home,
@@ -66,10 +65,9 @@ function world(url: string | undefined = HTTPS) {
       home,
       platform: 'linux',
       mask: { available: true },
-      sshConfigDir: sshDir,
       ...host,
     });
-  return { home, root, run, sshDir, env, git, write, helper, ghHosts, check };
+  return { home, root, run, env, git, write, helper, ghHosts, check };
 }
 
 describe('push credentials under the Linux mask: who is checked', () => {
@@ -223,17 +221,6 @@ describe('push credentials under the Linux mask: SSH remote', () => {
     expect(out).toMatch(/keyring/);
     expect(out).not.toMatch(/SSH/);
     expect(w.check({ GH_TOKEN: MARKER })).toBeUndefined();
-  });
-
-  it('reports system ssh_config includes that ssh refuses inside the mask', () => {
-    const w = world(SSH);
-    w.write('.ssh/id_ed25519', 'x');
-    writeFileSync(join(w.sshDir, '20-system.conf'), '');
-    // A uid that owns none of the files: what root-owned files are to a role.
-    const foreign = { uid: -1 };
-    expect(w.check({}, foreign)).toMatch(/GIT_SSH_COMMAND="ssh -F /);
-    expect(w.check({ GIT_SSH_COMMAND: 'ssh -F /dev/null' }, foreign)).toBeUndefined();
-    expect(w.check()).toBeUndefined();
   });
 });
 

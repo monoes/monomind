@@ -27,7 +27,8 @@
  * also gets its own pid namespace and /proc and a new session, and the user's
  * runtime dir and the daemon sockets (file-roots.ts) are out of its reach, as
  * in the SDK sandbox: see `isolationArgs`. No git, network or write
- * restriction beyond that.
+ * restriction beyond that. On Linux the system ssh config's included files
+ * read as the role's own, so ssh starts (ssh-system-view.ts, #859).
  *
  * The SDK sandbox cannot express that layout (its denyWrite binds come after
  * its allowWrite binds, so a writable subdirectory of a denied one stays
@@ -65,11 +66,13 @@ import {
 } from './file-roots.js';
 import {
   maskReadOnlyPaths,
+  monomindHome,
   monomindMaskLayout,
   operatorMountPoints,
 } from './operator-protected-paths.js';
 import { ensureOrgWorkDirs, orgsMaskLayout } from './org-authority-files.js';
 import { realPath } from './policy-paths.js';
+import { sshSystemViewArgs } from './ssh-system-view.js';
 
 /** Under $HOME: the dashboard's human-auth secret (ui/server.mjs). */
 export const DASHBOARD_AUTH_DIR = join('.monomind', 'dashboard-auth');
@@ -125,6 +128,8 @@ export function authorityMaskArgs(ctx: {
   platform?: NodeJS.Platform;
   /** Test seam: the daemon sockets to hide (default DAEMON_SOCKETS). */
   daemonSockets?: string[];
+  /** Test seam: the system ssh config (default /etc/ssh/ssh_config). */
+  sshConfig?: string;
 }): string[] {
   // macOS has no bubblewrap: the same layout as a Seatbelt profile (#768).
   if ((ctx.platform ?? process.platform) === 'darwin')
@@ -146,6 +151,11 @@ export function authorityMaskArgs(ctx: {
   // binds below nest inside these mount points instead of covering them.
   // #518's deps dir first, so ~/.monomind exists for the layout below.
   const deps = protectableDepsRoot(ctx.env, ctx.home);
+  // #859: before the layout too, which binds what exists in ~/.monomind.
+  const sshView = sshSystemViewArgs({
+    monomindHome: monomindHome(ctx.home, ctx.env),
+    config: ctx.sshConfig,
+  });
   const mm = monomindMaskLayout(ctx.home, ctx.env);
   const roPaths = maskReadOnlyPaths({ ...ctx, homeDenyWrite: HOME_DENY_WRITE });
   // A directory bound read-only below is a mount point already, and must not
@@ -207,6 +217,7 @@ export function authorityMaskArgs(ctx: {
   // role plant new top-level entries again.
   for (const p of new Set([...roPaths, ...(deps ? [deps] : [])].map(realPath)))
     args.push('--ro-bind', p, p);
+  args.push(...sshView);
   // Last, so that no bind above can uncover them.
   for (const d of hidden) if (existsSync(d)) args.push('--tmpfs', d);
   for (const f of dashboardCredentialPaths(ctx.roots)) args.push('--ro-bind', '/dev/null', f);
