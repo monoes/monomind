@@ -27,6 +27,12 @@ describe('the Claude SDK refresh workflow', () => {
     expect(compute).toMatch(/persist-credentials: false/);
     expect(compute).toMatch(/claude-sdk-maintenance\.mjs --update/);
   });
+  it('generates the lockfiles with npm 11: npm 10, which Node 22 bundles, drops libc', () => {
+    const compute = job('compute');
+    const npm11 = compute.search(/run: npm install --global --ignore-scripts npm@11\.\d+\.\d+\n/);
+    expect(npm11).toBeGreaterThan(-1);
+    expect(npm11).toBeLessThan(compute.indexOf('claude-sdk-maintenance.mjs --update'));
+  });
   it('opens the pull request from a separate job that runs no command at all', () => {
     const open = job('open-pr');
     expect(open).toMatch(/needs: compute/);

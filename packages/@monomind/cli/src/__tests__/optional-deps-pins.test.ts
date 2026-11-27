@@ -170,6 +170,18 @@ describe('the pins stay in step with the pinned versions and lockfiles', () => {
     expect(Object.keys(OPTIONAL_DEPENDENCIES_UNPINNED)).toEqual(['@puppeteer/browsers']);
   });
 
+  // npm 10 writes no `libc` into a lockfile, and `npm ci` then installs the
+  // glibc and the musl binary side by side (#787).
+  it('says in every lock which libc each Linux platform package is built for', () => {
+    type Locked = { packages: Record<string, { os?: string[]; libc?: string[] }> };
+    const linux = (Object.values(OPTIONAL_DEPENDENCY_LOCKS) as unknown as Locked[])
+      .flatMap((l) => Object.entries(l.packages))
+      .filter(([, p]) => p.os?.join() === 'linux');
+    expect(linux.map(([path]) => path)).toContain(`node_modules/${SDK}-linux-x64-musl`);
+    for (const [path, p] of linux)
+      expect(p.libc, path).toEqual([path.includes('musl') ? 'musl' : 'glibc']);
+  });
+
   it('tries the Claude binaries in the SDK’s order', () => {
     const base = '@anthropic-ai/claude-agent-sdk';
     expect(claudeBinaryCandidates({ platform: 'linux', arch: 'x64', musl: false })).toEqual([

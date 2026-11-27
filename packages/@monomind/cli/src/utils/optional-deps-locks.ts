@@ -7,8 +7,9 @@
  * Regenerate after changing a pin in optional-deps.ts: in an empty directory,
  * write {"name":"monomind-optional-dependency","private":true,
  * "dependencies":{"<name>":"<version>"}} as package.json, run
- * `npm install --package-lock-only --legacy-peer-deps --ignore-scripts`, and
- * paste package-lock.json below. optional-deps.test.ts checks the pins match.
+ * `npm install --package-lock-only --legacy-peer-deps --ignore-scripts` with
+ * npm 11 or later (npm 10 drops the `libc` fields), and paste
+ * package-lock.json below. optional-deps.test.ts checks the pins match.
  */
 import type { OptionalDependencyName } from './optional-deps.js';
 

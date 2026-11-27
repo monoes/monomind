@@ -32,6 +32,10 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
+      # Node 22 bundles npm 10, which writes no `libc` into the regenerated
+      # lockfiles; npm ci then installs the glibc and the musl binaries (#787).
+      - name: Use npm 11 to generate the lockfiles
+        run: npm install --global --ignore-scripts npm@11.21.3
       - name: Verify newest SDK, transformers and puppeteer tarballs and regenerate pins
         run: node scripts/claude-sdk-maintenance.mjs --update
       - name: Refresh workspace lockfile
