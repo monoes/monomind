@@ -39,6 +39,12 @@
  * starting on an empty one exits with "configuration file … is corrupted")
  * and .credentials.json. A path whose parent does not exist is skipped.
  *
+ * Nothing is held at <config dir>/daemon, though the SDK binds it: Claude Code
+ * 2.1.332 (the oldest the runtime drives, claude-sdk.ts) makes that directory
+ * itself before it wraps a command, never deletes it and denies reads and
+ * writes of it, so there is no mount-point stub to race. A held empty file
+ * kept the user's own background sessions from starting (mkdir EEXIST).
+ *
  * The SDK binds `.claude{,-staging-oauth,-local-oauth,-custom-oauth}.json`
  * next to whichever global config the CLI picked: with a legacy
  * ~/.claude/.config.json that is ~/.claude/, so ~/.claude/.claude.json became

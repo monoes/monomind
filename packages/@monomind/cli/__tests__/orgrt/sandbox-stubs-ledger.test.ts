@@ -85,6 +85,15 @@ describe('the sandbox stub ledger', () => {
     expect(read(l.ledger)).toEqual([]);
   });
 
+  it('still reclaims the ~/.claude/daemon file an earlier version held', () => {
+    const l = layout();
+    const daemon = join(l.home, '.claude', 'daemon');
+    crashedRun({ ...l, paths: [daemon] });
+    expect(lstatSync(daemon).isFile()).toBe(true);
+    expect(new SandboxStubs(l.ledger).reclaim()).toEqual([daemon]);
+    expect(existsSync(daemon)).toBe(false);
+  });
+
   it('reclaims on the first hold, then creates fresh stubs', () => {
     const l = layout();
     const left = crashedRun(l);

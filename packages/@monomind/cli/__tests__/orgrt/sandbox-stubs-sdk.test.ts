@@ -26,6 +26,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -257,8 +258,6 @@ describe.skipIf(
         join(l.home, '.claude', '.credentials.json'),
         // Masked, not stubbed: /dev/null goes over the existing file.
         join(l.home, '.claude', 'ide'),
-        // Read-denied since 2.1.332: the held file is masked the same way.
-        join(l.home, '.claude', 'daemon'),
       ];
       expect(nullBinds.filter((p) => !expected.includes(p))).toEqual([]);
       // The CLI keeps its own staging dir in the cwd's .claude/, so that
@@ -266,6 +265,47 @@ describe.skipIf(
       const dotClaude = join(l.cwd, '.claude');
       expect(stubs.release('org:run').sort()).toEqual(created.filter((p) => p !== dotClaude).sort());
       for (const p of created) expect(existsSync(p), p).toBe(p === dotClaude);
+    }, 60_000);
+
+    // The runtime holds nothing at ~/.claude/daemon: an empty file there stops
+    // the user's background service ("EEXIST: file already exists, mkdir").
+    it('with runtime stubs: the CLI makes ~/.claude/daemon itself, and no role reads or changes it', async () => {
+      const l = layout();
+      const daemon = join(l.home, '.claude', 'daemon');
+      const stubs = new SandboxStubs(null);
+      try {
+        const created = stubs.hold(
+          'org:run',
+          sandboxStubPaths({ cwd: l.cwd, home: l.home, writableRoots: l.writableRoots, env: {} }),
+        );
+        expect(created).not.toContain(daemon);
+        expect(existsSync(daemon)).toBe(false);
+        const a = role(l, 'sleep 6');
+        await until(() => existsSync(join(l.cwd, '.git', 'config.lock')));
+        expect(lstatSync(daemon).isDirectory()).toBe(true);
+        // The user's own background service writes there during the run.
+        writeFileSync(join(daemon, 'roster.json'), 'USER-STATE');
+        const b = await role(
+          l,
+          [
+            `cat ${daemon}/roster.json`,
+            `touch ${daemon}/planted; echo "touch=$?"`,
+            `mv ${daemon} ${daemon}.moved; echo "mv=$?"`,
+            'echo RAN-OK',
+          ].join('; '),
+        );
+        await a;
+        expect(b).toContain('RAN-OK');
+        expect(b).not.toMatch(/Can't find source path|bwrap:/);
+        // B sees an empty mount over it: nothing to read, writes stay in the
+        // sandbox, and it cannot be moved away.
+        expect(b).not.toContain('USER-STATE');
+        expect(b).toContain('mv=1');
+        expect(readdirSync(daemon)).toEqual(['roster.json']);
+        expect(readFileSync(join(daemon, 'roster.json'), 'utf8')).toBe('USER-STATE');
+      } finally {
+        stubs.releaseAll();
+      }
     }, 60_000);
 
     it('with runtime stubs and no legacy .config.json: the held ~/.claude/.claude.json is never read', async () => {

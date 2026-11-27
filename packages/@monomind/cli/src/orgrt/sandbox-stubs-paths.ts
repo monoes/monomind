@@ -52,7 +52,6 @@ export const CONFIG_DIR_STUBS = [
   'ide',
   'local',
   'jobs',
-  'daemon',
   'daemon.json',
   'launch.json',
   'loop.md',
@@ -108,6 +107,11 @@ export function sandboxStubPaths(ctx: {
   ];
 }
 
+/** In the config dir, held by earlier versions and not any more: Claude Code
+ *  makes `daemon` itself, and an empty file there stops the user's background
+ *  service. Still a stub name, so a leftover is reclaimed. */
+const RETIRED_STUBS = ['daemon'];
+
 /** Every name a stub can have: a ledger entry naming anything else is not
  *  reclaimed, whatever it says (the ledger lives in a directory the roles'
  *  sandboxed shells can write). */
@@ -119,5 +123,6 @@ export const STUB_NAMES = new Set(
     ...CONFIG_DIR_STUBS,
     ...GLOBAL_CONFIG_STUBS,
     ...HOME_CONFIG_DIR_STUBS,
+    ...RETIRED_STUBS,
   ].map((p) => basename(p)),
 );

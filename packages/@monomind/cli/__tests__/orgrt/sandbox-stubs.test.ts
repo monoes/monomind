@@ -128,9 +128,29 @@ describe('sandboxStubPaths', () => {
     ])
       expect(paths).not.toContain(p);
   });
+
+  // Claude Code (2.1.332, the oldest the runtime drives) makes it itself, as
+  // a directory, before it wraps a sandboxed command (sandbox-stubs-sdk.test.ts).
+  it('leaves the daemon directory to the CLI', () => {
+    for (const env of [{}, { CLAUDE_CONFIG_DIR: '/c' }]) {
+      const paths = sandboxStubPaths({ cwd: '/w', home: '/h', writableRoots: ['/w'], env });
+      expect(paths.filter((p) => p.endsWith('/daemon'))).toEqual([]);
+    }
+  });
 });
 
 describe('SandboxStubs', () => {
+  it("leaves the user's background service free to make ~/.claude/daemon during a run", () => {
+    const { home, paths } = layout();
+    const stubs = new SandboxStubs(null);
+    stubs.hold('o:r', paths);
+    const daemon = join(home, '.claude', 'daemon');
+    mkdirSync(daemon); // what `claude --bg` does; EEXIST on a held file
+    writeFileSync(join(daemon, 'roster.json'), '{}');
+    expect(stubs.release('o:r')).not.toContain(daemon);
+    expect(existsSync(join(daemon, 'roster.json'))).toBe(true);
+  });
+
   it('creates every missing file as an empty read-only file, the way bwrap would', () => {
     const { paths } = layout();
     const created = new SandboxStubs(null).hold('org:run-1', paths);
