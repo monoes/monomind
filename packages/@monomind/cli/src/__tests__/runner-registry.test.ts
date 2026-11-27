@@ -83,6 +83,7 @@ describe('version handshake (§2)', () => {
         'org-sign-review-json',
         'agent-exec-attachments',
         'org-decision-roles',
+        'agent-current-models',
       ],
     });
     expect(p.capabilities).toContain('agent-exec');
