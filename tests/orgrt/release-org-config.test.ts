@@ -270,6 +270,13 @@ describe('release org config', () => {
       expect(preflight).toMatch(/start[^.]{0,40}`org run release` again/);
     });
 
+    it('PREFLIGHT always runs and reports the SDK pin check, optional probe or not (#789)', () => {
+      expect(preflight).toContain('node scripts/check-release-deps.mjs --preflight');
+      expect(preflight).toMatch(/calls the probe optional[^.]*both commands still run/);
+      expect(preflight).toMatch(/`deps preflight` row/);
+      expect(preflight).toMatch(/never through `npx`/);
+    });
+
     it('captain takes the release lock before PREFLIGHT and releases it in CLEAN UP', () => {
       const captain = role('release-captain');
       expect(captain.indexOf('RELEASE LOCK')).toBeGreaterThan(-1);
