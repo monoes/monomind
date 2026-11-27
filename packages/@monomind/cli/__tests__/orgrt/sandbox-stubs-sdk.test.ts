@@ -257,6 +257,8 @@ describe.skipIf(
         join(l.home, '.claude', '.credentials.json'),
         // Masked, not stubbed: /dev/null goes over the existing file.
         join(l.home, '.claude', 'ide'),
+        // Read-denied since 2.1.332: the held file is masked the same way.
+        join(l.home, '.claude', 'daemon'),
       ];
       expect(nullBinds.filter((p) => !expected.includes(p))).toEqual([]);
       // The CLI keeps its own staging dir in the cwd's .claude/, so that

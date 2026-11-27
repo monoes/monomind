@@ -461,6 +461,8 @@ describe('privacy-claims (i-078)', () => {
       'json-schema.org',
       'gexf.net',
       'graphml.graphdrawing.org',
+      // npm lockfile metadata, not a request.
+      'opencollective.com', // optional-deps-locks.ts: sharp's `funding` url, as npm writes it
       // Doc-string / code-comment artifacts that are not real hosts at all.
       'www.apple.com', // org.ts launchd plist DOCTYPE url, never fetched
       'x', // routes-org.mjs: `new URL(\`http://x${req.url}\`)` — a throwaway parse base
