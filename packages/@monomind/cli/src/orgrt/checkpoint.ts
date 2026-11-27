@@ -2,6 +2,7 @@
 // Semantic checkpoint state management for org runtime - Pattern 3 implementation
 
 import { createHash } from 'node:crypto';
+import type { SessionTotalsSnapshot } from './cumulative-meter.js';
 import type { AgentRuntime, RunningOrg } from './daemon.js';
 import { isRecoverableCloseReason } from './mailbox.js';
 import type { TokenUsage } from './policy.js';
@@ -34,6 +35,9 @@ export interface RoleCheckpoint {
   turns?: number;
   /** Session ID for SDK resume */
   sessionId?: string;
+  /** #863: what the usage above holds of each session's running totals, so a
+   *  resumed session is not counted again. Absent in older checkpoints. */
+  sessionTotals?: SessionTotalsSnapshot;
   /** Agent status. 'stopped' marks a role whose session was still live when
    *  the org stopped (the stop checkpoint is captured before sessions drain);
    *  resume brings it back as 'running' — see restoredRoleStatus. */
@@ -151,6 +155,7 @@ export function captureCheckpoint(
       lastMessageId: runtime.lastMessageId,
       ...(org.turns?.get(roleId) ? { turns: org.turns.get(roleId) } : {}),
       sessionId: runtime.sessionId, // P2-13: populated by session layer via onSessionId callback
+      sessionTotals: org.sessionTotals?.get(roleId)?.snapshot() ?? { cost: {}, tokens: {} },
       status: status === 'stopped' && runtime.status === 'running' ? 'stopped' : runtime.status,
       error: runtime.error,
       scrollback: runtime.scrollback?.snapshot(),

@@ -5,6 +5,7 @@ import type { AgentRunner, OrgToolDef } from './agent-runner.js';
 import type { ApprovalVerdict } from './approval-decider.js';
 import type { OrgBus } from './bus.js';
 import type { TaskEvidence } from './completion-gate.js';
+import type { SessionTotals } from './cumulative-meter.js';
 import type { DocumentToolHost } from './documents/host.js';
 import type { RoleFence } from './fence.js';
 import type { LoadoutSummary, ResolvedLoadout } from './loadouts.js';
@@ -178,6 +179,9 @@ export interface SessionOpts {
    *  first query() call resumes it instead of starting a fresh conversation
    *  (P2-13: this is what actually makes checkpoint resume resume). */
   resumeSessionId?: string;
+  /** #863: what the role's budgets already hold of each session's running totals;
+   *  shared by its restarts and incarnations. Omitted = this call only. */
+  sessionTotals?: SessionTotals;
   /** ADR-O001 D3: the run's task-keyed session records. Every session run is
    *  recorded here (sessionIdBefore/After) in every scope; only
    *  `session_scope: 'task'` resumes from it. Omitted = in-memory. */

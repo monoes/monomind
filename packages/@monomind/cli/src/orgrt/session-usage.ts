@@ -61,6 +61,42 @@ export function newResponseUsage(seen: Map<string, TokenUsage>, m: AgentMessage)
   };
 }
 
+/** What a run()'s totals started from: the Claude runner reports it when it can
+ *  (`restored_totals`); every other runner starts its totals from zero. */
+export interface RunStart {
+  usd?: number;
+  tokens?: TokenUsage;
+}
+
+export function runStart(m: AgentMessage, restoresTotals: boolean): RunStart {
+  if (!restoresTotals) return { usd: 0 };
+  const r = m.restored_totals;
+  if (!r) return {};
+  return {
+    usd: r.cost_usd,
+    tokens: {
+      input: r.input,
+      output: r.output,
+      cacheRead: r.cache_read,
+      cacheCreation: r.cache_creation,
+    },
+  };
+}
+
+/** Turns a 'result' message's running `cost_usd` into what it adds, since
+ *  consumers sum usage events. An unknown cost stays as reported. */
+export function resultCost(
+  m: AgentMessage,
+  costTotals: CumulativeMeter<{ usd: number }> | undefined,
+  sid: string,
+  start: RunStart,
+): number | undefined {
+  if (!costTotals || typeof m.cost_usd !== 'number' || !Number.isFinite(m.cost_usd))
+    return m.cost_usd;
+  const from = start.usd === undefined ? undefined : { usd: start.usd };
+  return costTotals.delta(sid, { usd: m.cost_usd }, from).usd;
+}
+
 /** What a 'result' message says this mailbox message consumed.
  *
  *  When the runner reports `cumulative_tokens` (the Claude SDK's whole-pipeline
@@ -73,6 +109,7 @@ export function resultBreakdown(
   m: AgentMessage,
   tokenTotals: CumulativeMeter<TokenUsage> | undefined,
   sid: string,
+  start: RunStart = {},
 ): TokenUsage {
   const cum = m.cumulative_tokens;
   if (!cum) return turnBreakdown(m);
@@ -82,7 +119,7 @@ export function resultBreakdown(
     cacheRead: cum.cache_read,
     cacheCreation: cum.cache_creation,
   };
-  return tokenTotals ? tokenTotals.delta(sid, now) : now;
+  return tokenTotals ? tokenTotals.delta(sid, now, start.tokens) : now;
 }
 
 /** ADR-O001 D1: the four quantities travel separately so every downstream
