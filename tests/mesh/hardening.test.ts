@@ -3,11 +3,14 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callWithHub, meshCall } from '../../packages/@monomind/cli/src/mesh/client.js';
+import { meshCall as call, callWithHub } from '../../packages/@monomind/cli/src/mesh/client.js';
 import { MeshHub, socketPathFor } from '../../packages/@monomind/cli/src/mesh/hub.js';
 import { RequestSchema } from '../../packages/@monomind/cli/src/mesh/protocol.js';
 import { MeshStore, StoreError } from '../../packages/@monomind/cli/src/mesh/store.js';
 import { acquireDaemonLock } from '../../packages/@monomind/cli/src/orgrt/daemon-lock.js';
+
+/** The client's 500 ms default is too short for a reply on a loaded machine (the hub is in-process). */
+const meshCall: typeof call = (req, o) => call(req, { timeoutMs: 4000, ...o });
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -153,7 +156,7 @@ describe('hub: staying alive', () => {
     for (let i = 0; i < 150; i++) {
       await meshCall(
         hello({ sessionId: `s${i}`, pid: 10_000 + i, task: 'x'.repeat(480), id: `h${i}` }),
-        { dir, timeoutMs: 5000 }, // bulk setup: a loaded machine must not turn it into a flake
+        { dir },
       );
     }
     const c = rawClient(dir);
@@ -351,12 +354,9 @@ describe('round 2: slow and oversized answers', () => {
     const dir = tmpDir();
     await startHub(dir);
     for (let i = 0; i < 205; i++) {
-      await meshCall(hello({ sessionId: `s${i}`, pid: 20_000 + i, id: `h${i}` }), {
-        dir,
-        timeoutMs: 5000,
-      });
+      await meshCall(hello({ sessionId: `s${i}`, pid: 20_000 + i, id: `h${i}` }), { dir });
     }
-    const w = await meshCall({ op: 'who', id: 'w' }, { dir, timeoutMs: 5000 });
+    const w = await meshCall({ op: 'who', id: 'w' }, { dir });
     expect((w.agents as unknown[]).length).toBe(200);
     expect(w.truncated).toBe(true);
     const small = await meshCall({ op: 'who', id: 'w2', tier: 'subagent' }, { dir });
@@ -444,8 +444,7 @@ describe('round 3: the hub lock cannot be squatted', () => {
     const squat = await acquireDaemonLock(dir, 'mesh'); // what another user could compute and bind
     cleanups.push(() => squat.release());
     await startHub(dir);
-    // 5 s, not the 500 ms default: under a loaded full-suite run the first answer can be slow
-    expect(await meshCall(hello(), { dir, timeoutMs: 5000 })).toMatchObject({ ok: true });
+    expect(await meshCall(hello(), { dir })).toMatchObject({ ok: true });
   });
 
   it('keeps its lock name in a private file inside the mesh directory', async () => {

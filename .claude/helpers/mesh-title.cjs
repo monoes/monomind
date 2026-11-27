@@ -95,7 +95,8 @@ function takenAliases(projectPath, done) {
     sock = net.connect(path.join(dir, 'hub.sock'));
   } catch (_) { return finish(); }
   let buf = '';
-  sock.setTimeout(500, finish);
+  // A loaded machine can take over 500 ms to answer. Stays under the 2.5 s exit below.
+  sock.setTimeout(1500, finish);
   sock.on('error', finish);
   sock.on('data', (c) => {
     buf += c;

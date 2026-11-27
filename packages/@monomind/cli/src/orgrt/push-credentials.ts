@@ -15,7 +15,7 @@
  * a key needs a passphrase, is not checked.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import { isUnattendedRun, resolveRoleAccess } from './access-grant.js';
@@ -32,18 +32,12 @@ export interface PushCredentialHost {
   home?: string;
   platform?: NodeJS.Platform;
   mask?: { available: boolean; reason?: string };
-  /** The system's ssh_config drop-in dir. */
-  sshConfigDir?: string;
-  /** The uid the roles run as. */
-  uid?: number;
 }
 
 interface Ctx {
   root: string;
   env: NodeJS.ProcessEnv;
   home: string;
-  sshConfigDir: string;
-  uid: number | undefined;
 }
 
 const KEYRING_HELPER = /libsecret|gnome-keyring|secretservice|kwallet/;
@@ -188,21 +182,6 @@ function sshCredential(ctx: Ctx): boolean {
   return !!agent && usableSocket(expandHome(ctx, agent));
 }
 
-/** Inside the mask every file of another user, root included, looks owned by
- *  nobody, and ssh refuses to start on such an included config file. `-F`
- *  skips the system config. */
-function sshRefusesSystemConfig(ctx: Ctx): boolean {
-  const command = ctx.env.GIT_SSH_COMMAND || git(ctx, ['config', '--get', 'core.sshCommand']);
-  if (/\s-F\s*\S/.test(command)) return false;
-  try {
-    return readdirSync(ctx.sshConfigDir).some(
-      (f) => f.endsWith('.conf') && statSync(join(ctx.sshConfigDir, f)).uid !== ctx.uid,
-    );
-  } catch {
-    return false;
-  }
-}
-
 const TOKEN_FIX =
   'export GH_TOKEN in the shell that starts the org (`export GH_TOKEN="$(gh auth token)"`)';
 
@@ -226,22 +205,13 @@ function findings(ctx: Ctx): { problems: string[]; fixes: string[] } {
     if (!ghCredential) fixes.add(TOKEN_FIX);
     fixes.add('make git use gh for it (`gh auth setup-git`)');
   }
-  if (remote && kind === 'ssh') {
-    if (!sshCredential(ctx)) {
-      problems.push(
-        `git push to ${remote.name} (SSH) has no key file and no reachable agent socket (one under the runtime dir is hidden)`,
-      );
-      fixes.add(
-        'start ssh-agent on a socket outside the runtime dir (`ssh-agent -a <path>`, `ssh-add`) and export its SSH_AUTH_SOCK, or switch the remote to HTTPS',
-      );
-    }
-    if (sshRefusesSystemConfig(ctx)) {
-      problems.push(
-        `ssh refuses the files in ${ctx.sshConfigDir} inside the mask ("Bad owner or permissions")`,
-      );
-      const file = existsSync(join(ctx.home, '.ssh', 'config')) ? '~/.ssh/config' : '/dev/null';
-      fixes.add(`export GIT_SSH_COMMAND="ssh -F ${file}"`);
-    }
+  if (remote && kind === 'ssh' && !sshCredential(ctx)) {
+    problems.push(
+      `git push to ${remote.name} (SSH) has no key file and no reachable agent socket (one under the runtime dir is hidden)`,
+    );
+    fixes.add(
+      'start ssh-agent on a socket outside the runtime dir (`ssh-agent -a <path>`, `ssh-add`) and export its SSH_AUTH_SOCK, or switch the remote to HTTPS',
+    );
   }
   return { problems, fixes: [...fixes] };
 }
@@ -261,8 +231,6 @@ export function pushCredentialWarning(
     root,
     env: host.env ?? process.env,
     home: host.home ?? homedir(),
-    sshConfigDir: host.sshConfigDir ?? '/etc/ssh/ssh_config.d',
-    uid: host.uid ?? process.getuid?.(),
   });
   if (!problems.length) return undefined;
   return `push-level role(s) ${roles.join(', ')} run inside the Linux authority mask, which hides the user runtime dir (keyring, session D-Bus, agent sockets): ${problems.join('; ')}. Fix: stop the org, ${fixes.join('; ')}, and start it again. Logging in to the keyring again does not help. See "Push credentials under the Linux mask" in doc/concepts/org-runtime.md.`;

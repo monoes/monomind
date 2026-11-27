@@ -82,7 +82,7 @@ export function createRunnerInputDir(
 }
 
 /** Preserve private permissions and refuse a substituted symlink on rewrites. */
-export function writeRunnerInput(file: string, text: string): void {
+export function writeRunnerInput(file: string, text: string | Uint8Array): void {
   const fd = openSync(
     file,
     constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
