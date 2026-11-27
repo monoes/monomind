@@ -137,7 +137,12 @@ describe('roleExecMask on the Windows mask', () => {
     const mask = maskFor(world());
     for (const extra of [{ denyExec: ['git'] }, { homeWriteAllow: [] }])
       expect(() => roleExecMask({ ...base, bus: bus(), authorityMask: mask, ...extra })).toThrow(
-        /native Windows mask cannot do it/,
+        expect.objectContaining({
+          message: expect.stringMatching(/native Windows mask cannot do it/),
+          // not retried: the same mask would refuse the role again
+          fatal: true,
+          noOrgRestart: true,
+        }),
       );
   });
 

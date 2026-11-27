@@ -171,7 +171,13 @@ describe('roleExecMask with homeWriteAllow', () => {
         availability: { available: true },
         homeAvailability: { available: false, reason: 'bwrap too old' },
       }),
-    ).toThrow(/homeWriteAllow.*bwrap too old/);
+    ).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching(/homeWriteAllow.*bwrap too old/),
+        fatal: true,
+        noOrgRestart: true,
+      }),
+    );
   });
 
   it('is a known sandbox key (the schema is strict)', () => {

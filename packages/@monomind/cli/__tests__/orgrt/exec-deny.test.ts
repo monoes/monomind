@@ -211,7 +211,14 @@ describe('roleExecMask', () => {
         denyExec: ['node'],
         availability: { available: false, reason: 'bwrap not found' },
       }),
-    ).toThrow(/denyExec.*bwrap not found/);
+    ).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching(/denyExec.*bwrap not found/),
+        // not retried: the probe is made once per process
+        fatal: true,
+        noOrgRestart: true,
+      }),
+    );
   });
 });
 

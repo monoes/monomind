@@ -308,6 +308,45 @@ describe.skipIf(
       }
     }, 60_000);
 
+    // Held in the shapes the user's own background sessions can live with: a
+    // directory at jobs, a valid empty config at daemon.json. Both stay denied.
+    it('with runtime stubs: no role writes the held jobs directory or daemon.json, the user can', async () => {
+      const l = layout();
+      const jobs = join(l.home, '.claude', 'jobs');
+      const config = join(l.home, '.claude', 'daemon.json');
+      const stubs = new SandboxStubs(null);
+      try {
+        const created = stubs.hold(
+          'org:run',
+          sandboxStubPaths({ cwd: l.cwd, home: l.home, writableRoots: l.writableRoots, env: {} }),
+        );
+        expect(created).toEqual(expect.arrayContaining([jobs, config]));
+        // The user's own background session, during the run.
+        mkdirSync(join(jobs, 'abc', 'tmp'), { recursive: true });
+        const out = await role(
+          l,
+          [
+            `touch ${join(jobs, 'planted')}; echo "jobs-touch=$?"`,
+            `touch ${join(jobs, 'abc', 'planted')}; echo "job-touch=$?"`,
+            `mv ${jobs} ${jobs}.moved; echo "jobs-mv=$?"`,
+            `echo '{"x":1}' > ${config}; echo "config-write=$?"`,
+            `rm -f ${config}; echo "config-rm=$?"`,
+            'echo RAN-OK',
+          ].join('; '),
+        );
+        expect(out).toContain('RAN-OK');
+        expect(out).not.toMatch(/Can't find source path|bwrap:/);
+        for (const step of ['jobs-touch', 'job-touch', 'jobs-mv', 'config-write', 'config-rm'])
+          expect(out).toContain(`${step}=1`);
+        expect(readdirSync(jobs)).toEqual(['abc']);
+        expect(readFileSync(config, 'utf8')).toBe('{}\n');
+      } finally {
+        stubs.releaseAll();
+      }
+      expect(existsSync(config)).toBe(false);
+      expect(existsSync(join(jobs, 'abc', 'tmp'))).toBe(true);
+    }, 60_000);
+
     it('with runtime stubs and no legacy .config.json: the held ~/.claude/.claude.json is never read', async () => {
       const l = layout();
       rmSync(join(l.home, '.claude', '.config.json'));

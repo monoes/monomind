@@ -336,7 +336,9 @@ export function roleExecMask(args: {
       msg,
       data: {},
     });
-    throw new Error(msg);
+    // Both probes are made once per process, so another attempt gets the same
+    // answer: no role restart and no org restart.
+    throw Object.assign(new Error(msg), { fatal: true, noOrgRestart: true });
   };
   if (!availability.available) {
     const key = args.denyExec?.length
