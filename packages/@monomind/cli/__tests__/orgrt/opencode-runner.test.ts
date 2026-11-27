@@ -225,6 +225,25 @@ describe('OpencodeAgentRunner', () => {
     });
   }
 
+  // #863: org sessions subtract the previous result's cost_usd from the next.
+  it("result cost_usd is the run's running sum across prompts", async () => {
+    sessionCreateMock.mockResolvedValue({ data: { id: 's_sum' } });
+    const es = makeEventStream();
+    eventSubscribeMock.mockResolvedValue({ stream: es.stream });
+    sessionPromptAsyncMock.mockImplementation(async () => {
+      const mid = uid('msg');
+      es.push(assistantMessageCreated('s_sum', mid));
+      es.push(textPartUpdated('s_sum', mid, uid('prt'), 'hi'));
+      es.push(assistantMessageCompleted('s_sum', mid, { input: 1, output: 1 }, 0.25));
+    });
+    const prompt = (async function* () {
+      yield 'one';
+      yield 'two';
+    })();
+    const msgs = await collect(new OpencodeAgentRunner(), makeArgs({ prompt }));
+    expect(msgs.filter((m) => m.type === 'result').map((m) => m.cost_usd)).toEqual([0.25, 0.5]);
+  });
+
   it('resumes an existing session via session.get instead of creating a new one', async () => {
     sessionGetMock.mockResolvedValue({ data: { id: 'session_resumed' } });
     const es = makeEventStream();

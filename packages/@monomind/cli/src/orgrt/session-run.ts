@@ -36,6 +36,8 @@ import {
   emitUsage,
   newResponseUsage,
   resultBreakdown,
+  resultCost,
+  runStart,
   settleResultTokens,
   totalTokens,
   turnBreakdown,
@@ -65,8 +67,8 @@ export async function runOneSession(
   const { org, bus, policy, mailbox, cwd } = opts;
   // Spec 6.12: the same effective policy the role's engine runs on (effective-role-policy.ts).
   const role = effectiveRole(opts.def, opts.role, { orgRoot: opts.orgRoot, workdir: cwd });
-  // Each call starts a new runner process, whose cumulative totals may or may
-  // not continue the previous one's (cumulative-meter.ts).
+  // Each call starts a new runner process, whose running totals may or may not
+  // continue the previous one's (cumulative-meter.ts).
   costTotals?.newProcess();
   tokenTotals?.newProcess();
   // Read lastMessageId live from opts instead of capturing at session start
@@ -426,6 +428,8 @@ export async function runOneSession(
         if (turnTokens > 0) {
           addTo(messageTurnTokens, turn);
           policy.addTokenUsage(turn);
+          // #863: counted before its result, which a stop may keep from arriving.
+          tokenTotals?.add(m.session_id ?? sessionId ?? '', turn);
           if (policy.overBudget) {
             bus.emit({
               type: 'status',
@@ -472,20 +476,13 @@ export async function runOneSession(
         // the per-turn `usage` fields, which keep their old semantics.
         // Missing usage is visible, never counted as zero (session-cap.ts).
         if (totalTokens(messageTurnTokens) === 0) opts.sessionCap?.usageMissing();
-        const resultTokens = resultBreakdown(m, tokenTotals, m.session_id ?? sessionId ?? '');
+        const sid = m.session_id ?? sessionId ?? '';
+        const start = runStart(m, runner instanceof ClaudeAgentRunner);
+        const resultTokens = resultBreakdown(m, tokenTotals, sid, start);
         const messageTokens = settleResultTokens(policy, resultTokens, messageTurnTokens);
         messageTurnTokens = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
-        // Convert the SDK's cumulative total_cost_usd into a per-result
-        // delta before emitting - downstream sums usage events. A new session
-        // id counts in full; a same-process dip (rounding, a provider-side
-        // correction) floors at 0 rather than re-adding the cumulative cost,
-        // which feeds USD budget enforcement (ORG-7). A resume in a new
-        // process is judged by the meter (cumulative-meter.ts).
-        let costDelta = m.cost_usd;
-        if (costTotals && typeof m.cost_usd === 'number' && Number.isFinite(m.cost_usd)) {
-          const sid = m.session_id ?? sessionId ?? '';
-          costDelta = costTotals.delta(sid, { usd: m.cost_usd }).usd;
-        }
+        // The running cost as this result's delta, which USD budgets sum (ORG-7).
+        const costDelta = resultCost(m, costTotals, sid, start);
         // ORG-7: accumulate real USD cost so policy.overBudgetUsd (role.budget_usd) is enforceable.
         if (typeof costDelta === 'number' && Number.isFinite(costDelta))
           policy.addUsageUsd(costDelta);

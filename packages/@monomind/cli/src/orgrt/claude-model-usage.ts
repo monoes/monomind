@@ -6,7 +6,7 @@
  * The SDK reports running totals, and a resumed session's new process starts from
  * the ones its transcript recorded (`cost-state`), so a model only an earlier turn
  * used is listed again and the cost includes earlier turns'. Those totals are
- * subtracted here.
+ * subtracted here, and reported so org budgets can leave them out too (#863).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -104,6 +104,29 @@ function perModelUsage(
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Without a record, listed models only partly priced by this process mean an
+ *  earlier turn's totals were restored from somewhere unreadable. */
+function unaccounted(modelUsage: unknown): boolean {
+  const now = entries(modelUsage).map(([, u]) => priced(u));
+  return now.includes(true) && now.includes(false);
+}
+
+/** What the resumed process's running totals start from (#863): zero when the
+ *  transcript records none, undefined when that cannot be told. */
+function startedFrom(
+  state: CostState | undefined,
+  modelUsage: unknown,
+): AgentMessage['restored_totals'] {
+  if (!state) return undefined;
+  const usd = state.totalCostUSD;
+  if (typeof usd !== 'number' && unaccounted(modelUsage)) return undefined;
+  const none = { input: 0, output: 0, cache_read: 0, cache_creation: 0 };
+  return {
+    cost_usd: typeof usd === 'number' ? usd : 0,
+    ...(sumModelUsage(state.modelUsage) ?? none),
+  };
+}
+
 /** Each result's `total_cost_usd` less what the resume restored, as a running
  *  total over the query's results. Null when the total may include earlier turns'
  *  and what they cost cannot be read. */
@@ -114,10 +137,7 @@ function resumedRunCost(state: CostState | undefined) {
   meter.newProcess();
   let run = 0;
   return (total: number, modelUsage: unknown): number | null => {
-    if (typeof before !== 'number' && total > 0) {
-      const now = entries(modelUsage).map(([, u]) => priced(u));
-      if (!state || (now.includes(true) && now.includes(false))) return null;
-    }
+    if (typeof before !== 'number' && total > 0 && (!state || unaccounted(modelUsage))) return null;
     run += meter.delta('', { usd: total }).usd;
     return run;
   };
@@ -134,11 +154,19 @@ export function resumeAccounting(
   const runCost = sessionId ? resumedRunCost(state) : undefined;
   return {
     modelUsage: (now: unknown): ModelUsage | undefined => perModelUsage(now, resumed),
-    /** A resumed result's `run_cost_usd`; nothing on a fresh session. */
-    cost: (total: unknown, modelUsage: unknown): { run_cost_usd?: number | null } =>
-      runCost && typeof total === 'number' && Number.isFinite(total)
-        ? { run_cost_usd: runCost(total, modelUsage) }
-        : {},
+    /** A resumed result's `run_cost_usd` and `restored_totals`; nothing on a
+     *  fresh session. */
+    cost: (
+      total: unknown,
+      modelUsage: unknown,
+    ): Pick<AgentMessage, 'run_cost_usd' | 'restored_totals'> => {
+      if (!runCost || typeof total !== 'number' || !Number.isFinite(total)) return {};
+      const from = startedFrom(state, modelUsage);
+      return {
+        run_cost_usd: runCost(total, modelUsage),
+        ...(from ? { restored_totals: from } : {}),
+      };
+    },
   };
 }
 

@@ -2,13 +2,12 @@
 
 import { createHash } from 'node:crypto';
 import { contextSurface } from './context-surface.js';
-import { CumulativeMeter } from './cumulative-meter.js';
+import { SessionTotals } from './cumulative-meter.js';
 import { envelopeVerifier, loadEnvelopeKey } from './documents/envelope.js';
 import { sectionsSurface } from './documents/surface.js';
 import type { StreamOptions } from './mailbox.js';
 import { Mailbox } from './mailbox.js';
 import { beginPlantWatch } from './planted-paths.js';
-import type { TokenUsage } from './policy.js';
 import { createRoleTmpdir, removeRoleTmpdir, roleTmpBase } from './role-tmpdir.js';
 import { buildRotationDigest } from './rotation-digest.js';
 import { effectiveRoleRuntime } from './runner-resolve.js';
@@ -120,19 +119,11 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
   // watchdog re-engage — so a stuck role can't burn tokens forever.
   const MAX_CONTINUATIONS = 3;
   let consecutiveSpin = 0;
-  // The SDK's result message reports total_cost_usd CUMULATIVELY for the whole
-  // SDK session: one query() call stays open across every mailbox message
-  // (streaming-input mode) and emits one result per message, and the running
-  // total can survive a resume after a restart. daemon.ts and
-  // reporting.ts both SUM the cost_usd of usage events, so forwarding the raw
-  // value charged every previous turn again on each new message - observed as
-  // ~10-20x cost inflation on long org runs. The meter outlives individual
-  // runOneSession calls and emits only deltas; see cumulative-meter.ts for why
-  // it is also told when a new process starts.
-  const sessionCostTotals = new CumulativeMeter<{ usd: number }>();
-  // ADR-O001 D1: modelUsage is cumulative per session exactly like
-  // total_cost_usd, so it needs the same meter to become a delta.
-  const sessionTokenTotals = new CumulativeMeter<TokenUsage>();
+  // Runners report running totals (total_cost_usd, and modelUsage per ADR-O001
+  // D1) while daemon.ts and reporting.ts SUM usage events, so only deltas are
+  // emitted. The daemon keeps what was counted per role, so a restarted or
+  // resumed session counts once (cumulative-meter.ts).
+  const totals = opts.sessionTotals ?? new SessionTotals();
   // bwrap errors and a closed tool permission channel restart the process, bounded (sandbox-fault.ts).
   const faultRestarts = new FaultRestarts({
     bus: opts.bus,
@@ -409,9 +400,9 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
       const res = await runOneSession(
         sessionOpts,
         resumeSessionId,
-        sessionCostTotals,
+        totals.cost,
         attempt,
-        sessionTokenTotals,
+        totals.tokens,
         streamOpts,
         faultRestarts.watch(sessionKey),
         tracked?.signal,

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
 import { type CompletionFacts, checkCompletion, type TaskEvidence } from './completion-gate.js';
+import { roleSessionTotals } from './cumulative-meter.js';
 import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -127,6 +128,7 @@ export function buildRoleSessionOpts(
     },
     maxTurns: role.max_turns_per_message ?? def.run_config.max_turns_per_message,
     resumeSessionId: roleCheckpoint?.sessionId,
+    sessionTotals: roleSessionTotals(running, role.id, roleCheckpoint),
     sessionLedger: running.sessionLedger,
     // #480: a closed task's session TMPDIR is removed (role-tmpdir.ts).
     isTaskClosed: (taskId: string) => {

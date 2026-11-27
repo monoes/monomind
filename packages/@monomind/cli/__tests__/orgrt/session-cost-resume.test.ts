@@ -90,6 +90,39 @@ describe('per-turn cost after a resume in a new process', () => {
   });
 });
 
+// #863: only Claude starts a resumed session's totals where the transcript left
+// them. Every other runner reports a sum that starts at zero on each run().
+describe('per-turn cost of a runner whose totals start at zero on each run', () => {
+  it('counts a new run whole even when it costs more than the previous one', async () => {
+    const bus = new OrgBus('o', 'r', dir());
+    const costs: number[] = [];
+    bus.subscribe((e) => {
+      if (e.type === 'usage') costs.push((e.data as { cost_usd: number }).cost_usd);
+    });
+    const mailbox = new Mailbox();
+    mailbox.push('m0');
+    mailbox.push('m1');
+    const totals = [0.5, 0.75];
+    let call = 0;
+    const runner = {
+      async *run({ prompt }: any) {
+        const total = totals[call++];
+        await prompt[Symbol.asyncIterator]().next();
+        yield { type: 'result' as const, subtype: 'success', session_id: 's', cost_usd: total };
+        if (call === totals.length) mailbox.close();
+      },
+    };
+    const policy = new PolicyEngine('coder', {}, bus, '/work');
+    await runAgentSession({
+      org: 'o', role, bus, policy, mailbox, cwd: '/work',
+      deliver: async () => 'delivered',
+      runner,
+    });
+    expect(costs).toEqual([0.5, 0.75]);
+    expect(policy.usageUsd).toBe(1.25);
+  });
+});
+
 describe('CumulativeMeter', () => {
   it('turns a cumulative series into deltas and floors a same-process dip at 0', () => {
     const m = new CumulativeMeter<{ usd: number }>();
@@ -97,6 +130,60 @@ describe('CumulativeMeter', () => {
     expect(m.delta('s', { usd: 1 }).usd).toBe(1);
     expect(m.delta('s', { usd: 1.5 }).usd).toBe(0.5);
     expect(m.delta('s', { usd: 1.4 }).usd).toBe(0);
+  });
+
+  // #863: the third argument is what the new process's totals started from.
+  const usd = (n: number) => ({ usd: n });
+  const resumed = (counted: number | undefined, untracked = false) =>
+    new CumulativeMeter(counted === undefined ? {} : { s: usd(counted) }, untracked);
+
+  it('subtracts a restored total that was already counted', () => {
+    expect(resumed(2).delta('s', usd(2.5), usd(2)).usd).toBe(0.5);
+  });
+
+  it('adds restored spend that was never counted', () => {
+    expect(resumed(2).delta('s', usd(3.5), usd(3)).usd).toBe(1.5);
+    expect(resumed(undefined).delta('s', usd(3.5), usd(3)).usd).toBe(3.5);
+  });
+
+  it('counts only the new spend when the transcript is behind what was counted', () => {
+    // The last process was killed before it recorded its total.
+    expect(resumed(2).delta('s', usd(2.5), usd(1)).usd).toBe(1.5);
+  });
+
+  it('counts everything when the report is below the record: nothing was restored', () => {
+    expect(resumed(2).delta('s', usd(0.5), usd(2)).usd).toBe(0.5);
+  });
+
+  it('takes a restored total as counted for sessions an old checkpoint does not list', () => {
+    const m = resumed(undefined, true);
+    m.add('s', usd(0.25));
+    expect(m.snapshot()).toEqual({});
+    expect(m.delta('s', usd(3.5), usd(3)).usd).toBe(0.5);
+  });
+
+  it('counts what was added ahead of a report that never came', () => {
+    const m = new CumulativeMeter<{ usd: number }>();
+    m.delta('s', usd(1));
+    m.add('s', usd(0.5));
+    m.add('t', usd(0.25));
+    expect(m.snapshot()).toEqual({ s: usd(1.5), t: usd(0.25) });
+    m.newProcess();
+    expect(m.delta('s', usd(2), usd(1.5)).usd).toBe(0.5);
+  });
+
+  it('drops what was added once its report includes it', () => {
+    const m = new CumulativeMeter<{ usd: number }>();
+    m.add('s', usd(0.5));
+    expect(m.delta('s', usd(0.75)).usd).toBe(0.75);
+    expect(m.snapshot()).toEqual({ s: usd(0.75) });
+  });
+
+  it('keeps what was counted across an opening report of nothing', () => {
+    const m = resumed(2);
+    expect(m.delta('s', usd(0)).usd).toBe(0);
+    expect(m.snapshot()).toEqual({ s: usd(2) });
+    expect(m.delta('s', usd(2.5), usd(2)).usd).toBe(0.5);
   });
 
   it('keeps sessions apart', () => {
