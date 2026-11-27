@@ -1,5 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  existsSync,
+  mkdtempSync,
+  promises,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -255,9 +263,45 @@ describe('route-outcomes.jsonl lock (shared with the prompt hook)', () => {
     expect(existsSync(lock())).toBe(false);
   });
 
-  it('still appends a route while the lock is held', async () => {
+  it('writes a route recorded while the lock is held with the next locked write', async () => {
     writeFileSync(lock(), '999999');
-    await recordRoute(dir, rec({ routeId: 'appended' }));
-    expect(readFileSync(file(), 'utf8')).toContain('appended');
+    await recordRoute(dir, rec({ routeId: 'parked' }));
+    expect(existsSync(file())).toBe(false); // only the holder writes the log
+    rmSync(lock());
+    await recordRoute(dir, rec({ routeId: 'next' }));
+    const ids = (await readOutcomes(dir)).map((r) => r.routeId);
+    expect(ids).toEqual(['parked', 'next']);
+  });
+
+  it('keeps a route recorded while a join is rewriting the file (#864)', async () => {
+    await recordRoute(dir, rec({ routeId: 'joined' }));
+    const realWrite = promises.writeFile.bind(promises);
+    let injected = false;
+    const spy = vi.spyOn(promises, 'writeFile').mockImplementation(async (...args) => {
+      if (args[0] === file() && !injected) {
+        injected = true;
+        await recordRoute(dir, rec({ routeId: 'meanwhile' }));
+      }
+      return realWrite(...args);
+    });
+    try {
+      await joinOutcome(dir, 'joined', { measuredSuccess: true });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(injected).toBe(true);
+    await joinLatestUnresolved(dir, {}); // the next locked write
+    const ids = (await readOutcomes(dir)).map((r) => r.routeId);
+    expect(ids).toEqual(['joined', 'meanwhile']);
+  });
+
+  it('leaves an old lock alone while its holder is alive', async () => {
+    await recordRoute(dir, rec({ routeId: 'a' }));
+    writeFileSync(lock(), String(process.ppid));
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock(), old, old);
+    await joinOutcome(dir, 'a', { measuredSuccess: true });
+    expect(readFileSync(file(), 'utf8')).not.toContain('measuredSuccess');
+    expect(readFileSync(lock(), 'utf8')).toBe(String(process.ppid));
   });
 });
