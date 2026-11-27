@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import * as orgRuntime from './org-runtime.mjs';
+import fs from './project-fs.mjs';
 import { hilRespond, hilRoot, readHilBody } from './routes-org-helpers.mjs';
 
 // Org dashboard routes: health, runtime, live config and agent stats.

@@ -22,7 +22,7 @@ export function trustProjectDir(projectDir, home = os.homedir()) {
   try {
     const file = recordFile(dir, home);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    writeFileAtomic(file, dir);
+    writeFileAtomic(file, dir, fs); // this module owns the store
     return true;
   } catch (_) {
     return false;

@@ -8,20 +8,23 @@ const _OPEN_ROUTES = new Set(['/', '/v2', '/markdown.js', '/favicon.ico', '/api/
 // Pages that embed the token: served only to a browser with the human session.
 const _HUMAN_PAGES = new Set(['/', '/v2']);
 // Mutations that act as the human supervising an org (org-hil.mjs,
-// org-runtime.mjs's config patch) or that write or destroy an org definition
-// or end a run: the token alone, which any local process can read, is not
-// enough. The dashboard pages send the human cookie with these.
+// org-runtime.mjs's config patch), that write or destroy an org definition,
+// its goals or routines, or end a run, and that edit Claude's memory files:
+// the token alone, which any local process can read, is not enough. The
+// dashboard pages send the human cookie with these. Matched the way the route
+// handlers match.
 const _HUMAN_ROUTES = [
-  /^\/api\/questions\/answer$/,
-  /^\/api\/questions\/dismiss$/,
-  /^\/api\/org\/[^/]+\/approvals\/[^/]+$/,
-  /^\/api\/org\/[^/]+\/gates\/[^/]+$/,
-  /^\/api\/org\/[^/]+\/config$/,
-  /^\/api\/orgs\/[^/]+\/chat$/,
-  /^\/api\/orgs$/,
-  /^\/api\/orgs\/[^/]+$/,
-  /^\/api\/orgs\/[^/]+\/(import|copy)$/,
-  /^\/api\/org\/[^/]+\/agent\/[^/]+\/(avatar|config)$/,
+  /^\/api\/questions\/answer$/i,
+  /^\/api\/questions\/dismiss$/i,
+  /^\/api\/org\/[^/]+\/approvals\/[^/]+$/i,
+  /^\/api\/org\/[^/]+\/gates\/[^/]+$/i,
+  /^\/api\/org\/[^/]+\/(config|goals|routines)$/i,
+  /^\/api\/orgs\/[^/]+\/chat$/i,
+  /^\/api\/orgs$/i,
+  /^\/api\/orgs\/[^/]+$/i,
+  /^\/api\/orgs\/[^/]+\/(import|copy)$/i,
+  /^\/api\/org\/[^/]+\/agent\/[^/]+\/(avatar|config)$/i,
+  /^\/api\/memory-file$/i,
 ];
 const _isHumanRoute = (url) => _HUMAN_ROUTES.some((re) => re.test(url));
 const _isOpenRoute = (url, method) =>

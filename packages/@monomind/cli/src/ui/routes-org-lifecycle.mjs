@@ -1,8 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { lookupOrg, removeOperatorCredential } from '../orgrt/broker.js';
 import { writeFileAtomic } from './org-hil.mjs';
 import { orgIsRunning, orgSignatureState } from './org-runtime.mjs';
+import fs from './project-fs.mjs';
 import { readBodyOrReply } from './routes-org-helpers.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 

@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { _getKnowledgeBridge } from './server-knowledge-bridge.mjs';
 

@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 
 // Extracted from handleMastermindEvent (server-mastermind-event.mjs) to keep that
 // file under the line-count limit. Pure move — same logic, called inline.

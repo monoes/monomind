@@ -1,6 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { isPathInside, isRoleDeniedFile } from './server-fileutils.mjs';
+import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
 // Org dashboard routes: org file listing and file content.
 // Registered, in order, by handleOrgRoutes in routes-org.mjs.
@@ -133,6 +132,11 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
         res.end('Forbidden');
         return true;
       }
+      if (isDeniedPath(resolved)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return true;
+      }
       if (!fs.existsSync(resolved)) {
         res.writeHead(404);
         res.end('Not found');
@@ -140,7 +144,7 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       }
       // Apply the same rule to the resolved path.
       const real = fs.realpathSync.native(resolved);
-      if (!isPathInside(fs.realpathSync.native(monomindDir), real) || isRoleDeniedFile(real)) {
+      if (!isPathInside(fs.realpathSync.native(monomindDir), real)) {
         res.writeHead(403);
         res.end('Forbidden');
         return true;

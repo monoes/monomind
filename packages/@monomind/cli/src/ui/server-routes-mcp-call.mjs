@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { handleMcpToolsPart1 } from './server-routes-mcp-tools-1.mjs';
 import { handleMcpToolsPart2 } from './server-routes-mcp-tools-2.mjs';

@@ -1,6 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { isPathInside, isRoleDeniedFile } from './server-fileutils.mjs';
+import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
 // Resolves data/sessions/<id>.json for a session id taken from the URL, or
 // null when the id is not one the session writers produce (same pattern and
@@ -49,6 +48,11 @@ export async function handleOrgMastermindRoutes(req, res, url, corsOrigin, ctx) 
         res.end(JSON.stringify({ error: 'path not allowed' }));
         return true;
       }
+      if (isDeniedPath(_filePath)) {
+        res.writeHead(403);
+        res.end(JSON.stringify({ error: 'path not allowed' }));
+        return true;
+      }
       if (!fs.existsSync(_filePath)) {
         res.writeHead(404);
         res.end(JSON.stringify({ error: 'file not found' }));
@@ -66,7 +70,7 @@ export async function handleOrgMastermindRoutes(req, res, url, corsOrigin, ctx) 
         res.end(JSON.stringify({ error: 'file not found' }));
         return true;
       }
-      if (!_within(_realFile, _realOrgDir) || isRoleDeniedFile(_realFile)) {
+      if (!_within(_realFile, _realOrgDir)) {
         res.writeHead(403);
         res.end(JSON.stringify({ error: 'path not allowed' }));
         return true;

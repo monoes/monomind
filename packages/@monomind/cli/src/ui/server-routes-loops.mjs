@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { pathToSlug } from './server-slug.mjs';
 

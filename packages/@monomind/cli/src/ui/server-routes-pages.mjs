@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   consumeLoginNonce,
@@ -6,6 +5,7 @@ import {
   isHumanRequest,
   loginRequiredPage,
 } from './human-auth.mjs';
+import fs from './project-fs.mjs';
 import { _HUMAN_PAGES, _isHumanRoute } from './server-auth.mjs';
 import { runGit } from './server-git.mjs';
 

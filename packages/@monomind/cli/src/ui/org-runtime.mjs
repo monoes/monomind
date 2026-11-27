@@ -9,7 +9,7 @@
 //   - <org>/idle-watchdog.json (the idle clock and its hold deadline);
 //   - <org>/history.jsonl (how each run actually ended);
 //   - the org definition, resolved through cost_tiers like session.ts does.
-import fs from 'node:fs';
+
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { resolveRoleCostTier } from '../orgrt/cost-tier.js';
@@ -20,6 +20,7 @@ import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { OrgDefSchema } from '../orgrt/types.js';
 import { orgChecklist } from './org-config-patch.mjs';
 import { hostingDaemon } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
 
 const orgDir = (root, org) => path.join(root, '.monomind', 'orgs', org);

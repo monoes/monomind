@@ -1,5 +1,10 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from './project-fs.mjs';
+
+// The graph database is data read from a project: opened read-only, with the
+// functions its own views and triggers may call limited to harmless ones.
+const sqliteArgs = (dbPath) => ['-readonly', '-json', dbPath];
+const sqliteInput = (sql) => `PRAGMA trusted_schema=OFF;\n${sql};`;
 
 // Monograph dashboard routes (extracted from routes-monograph.mjs).
 // Registered, in order, by handleMonographRoutes in routes-monograph.mjs.
@@ -59,12 +64,12 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
           const runSql = (sql) => {
             try {
               return JSON.parse(
-                execFileSync('sqlite3', ['-json', dbPath], {
+                execFileSync('sqlite3', sqliteArgs(dbPath), {
                   cwd: path.dirname(process.execPath), // outside every project
                   encoding: 'utf-8',
                   timeout: 15000,
                   maxBuffer: 50 * 1024 * 1024,
-                  input: `${sql};`,
+                  input: sqliteInput(sql),
                 }) || '[]',
               );
             } catch {
@@ -243,12 +248,12 @@ new Sigma(g,document.getElementById('g'),{renderEdgeLabels:false,labelColor:{col
         const runSql = (sql, timeout = 10000) => {
           try {
             return JSON.parse(
-              execFileSync('sqlite3', ['-json', dbPath], {
+              execFileSync('sqlite3', sqliteArgs(dbPath), {
                 cwd: path.dirname(process.execPath), // outside every project
                 encoding: 'utf-8',
                 timeout,
                 maxBuffer: 50 * 1024 * 1024,
-                input: `${sql};`,
+                input: sqliteInput(sql),
               }) || '[]',
             );
           } catch {

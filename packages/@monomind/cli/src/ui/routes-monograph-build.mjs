@@ -1,7 +1,8 @@
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import fs from './project-fs.mjs';
+import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { hardenedGitEnv } from './server-git.mjs';
 
 const _MAX_BUILD_DOCS_STATE = 500;
@@ -81,8 +82,16 @@ export async function handleMonographBuildRoutes(req, res, url, corsOrigin, ctx)
   if (req.method === 'POST' && url === '/api/monograph-build-docs') {
     try {
       const qs = new URL(req.url, 'http://localhost').searchParams;
-      const dir = qs.get('dir') || ctx.projectDir || process.cwd();
-      const d = path.resolve(dir || process.cwd());
+      const d = resolveAllowedProjectDir(qs.get('dir'), ctx.projectDir);
+      if (!d) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: 'dir is not the server project or a project registered on this machine',
+          }),
+        );
+        return true;
+      }
       const dbPath = path.join(d, '.monomind', 'monograph.db');
       if (!fs.existsSync(dbPath)) {
         res.writeHead(400, {

@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import * as hil from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { readBodyOrReply } from './routes-org-helpers.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { writeSse } from './sse-manager.mjs';

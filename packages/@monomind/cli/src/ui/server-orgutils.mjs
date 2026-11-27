@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { _getGitMonomindDir } from './server-fileutils.mjs';
 
 function _resolveOrgProjectDir(orgName, serverRoot) {

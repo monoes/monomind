@@ -1,8 +1,8 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { SESSION_ID_RE } from './server-constants.mjs';
 import { _getGitMonomindDir, appendFileNoLink, appendToFile } from './server-fileutils.mjs';
 import { _accumulateAgentUsage } from './server-mastermind-usage.mjs';

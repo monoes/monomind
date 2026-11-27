@@ -31,7 +31,7 @@ export async function startDashboard(projectDir: string) {
       'utf-8',
     ).trim(),
   });
-  const send = (method: string, path: string, body?: unknown) =>
+  const send = (method: string, path: string, body?: unknown, extra: object = {}) =>
     new Promise<{ status: number; text: string }>((resolve, reject) => {
       const payload = body === undefined ? undefined : JSON.stringify(body);
       const req = http.request(
@@ -40,7 +40,13 @@ export async function startDashboard(projectDir: string) {
           port,
           method,
           path,
-          headers: { ...header(), ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+          headers: {
+            ...header(),
+            ...(payload
+              ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+              : {}),
+            ...extra,
+          },
         },
         (res) => {
           let text = '';
@@ -56,7 +62,7 @@ export async function startDashboard(projectDir: string) {
     server?.closeAllConnections?.();
     server?.close();
   };
-  return { send, close, port: port as number };
+  return { send, close, header, port: port as number };
 }
 
 /** A repository with one signed commit, one uncommitted change and custom

@@ -1,8 +1,8 @@
-import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { SESSION_ID_RE } from './server-constants.mjs';
 import { activeWatchers, watchSafely, watchTree } from './server-net.mjs';
 import { _resolveOrgProjectDir } from './server-orgutils.mjs';

@@ -183,4 +183,23 @@ describe.skipIf(!posix)('passing a new dashboard token to paired projects', () =
     expect(readFileSync(tokenTarget, 'utf8')).toBe(ORIGINAL);
     expect(readFileSync(ignoreTarget, 'utf8')).toBe(ORIGINAL);
   });
+
+  it('goes to a project whose .monomind is a directory', async () => {
+    const { createDashboardTokenManager } = await import(
+      '../ui/server-dashboard-token.mjs' as string
+    );
+    const { trustProjectDir } = await import('../ui/trusted-projects.mjs' as string);
+    const elsewhere = pair('elsewhere');
+    const proj = join(outside, 'linked-state');
+    mkdirSync(proj);
+    symlinkSync(join(elsewhere, '.monomind'), join(proj, '.monomind'));
+    trustProjectDir(proj);
+    mkdirSync(join(dir, 'data'), { recursive: true });
+    writeFileSync(join(dir, 'data', 'known-projects.json'), JSON.stringify([proj]));
+    createDashboardTokenManager({
+      projectDir: dir,
+      dashboardAuthValue: 'fixture-value',
+    }).propagateDashboardToken(4999);
+    expect(existsSync(join(elsewhere, '.monomind', 'dashboard-token'))).toBe(false);
+  });
 });

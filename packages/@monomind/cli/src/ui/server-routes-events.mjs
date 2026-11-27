@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectAll } from './collector.mjs';
+import fs from './project-fs.mjs';
 import { _sjCalcCost, _sjHasPricing } from './server.mjs';
 import { watchSafely } from './server-net.mjs';
 import { pathToSlug, resolveSlugToPath } from './server-slug.mjs';

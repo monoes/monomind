@@ -1,8 +1,5 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { defaultOperatorDir } from '../orgrt/broker.js';
-import { HOME_DENY_READ, isDashboardCredential } from '../orgrt/file-roots.js';
+import fs, { isPathInside } from './project-fs.mjs';
 import { _writeQueue } from './server-rundb.mjs';
 import { isTrustedProjectDir } from './trusted-projects.mjs';
 
@@ -144,30 +141,6 @@ function resolveAllowedProjectDir(rawDir, serverProjectDir) {
   return d === serverDir || isTrustedProjectDir(d) ? d : null;
 }
 
-/** True when target resolves to root itself or somewhere beneath it. */
-function isPathInside(root, target) {
-  const rel = path.relative(path.resolve(root), path.resolve(target));
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
-const _realPath = (p) => {
-  try {
-    return fs.realpathSync.native(p);
-  } catch (_) {
-    return path.resolve(p);
-  }
-};
-
-/** Whether `file`, resolved, is a credential or key store path (the same lists
- *  org roles are held to): not served as project content. */
-function isRoleDeniedFile(file) {
-  const real = _realPath(file);
-  if (isDashboardCredential(real)) return true;
-  return [defaultOperatorDir(), ...HOME_DENY_READ.map((p) => path.join(os.homedir(), p))].some(
-    (denied) => isPathInside(_realPath(denied), real),
-  );
-}
-
 export function getMonomindHome(projectDir, projectDirExplicit) {
   if (projectDirExplicit && projectDir) return path.resolve(projectDir);
   if (process.env.MONOMIND_HOME) return path.resolve(process.env.MONOMIND_HOME);
@@ -187,6 +160,5 @@ export {
   appendFileNoLink,
   appendToFile,
   isPathInside,
-  isRoleDeniedFile,
   resolveAllowedProjectDir,
 };

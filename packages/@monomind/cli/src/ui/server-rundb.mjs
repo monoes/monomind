@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 
 // SSE client registry and mastermind SSE clients are managed by sse-manager.mjs
 // Active org run tracking: org -> runId (enables event routing for orgs without runId in payload)

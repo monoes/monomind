@@ -164,6 +164,8 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
         try {
           if (!isTrustedProjectDir(_kp)) continue;
           const _kpMono = path.join(_kp, '.monomind');
+          // The token goes into the project's own directory, not through a link.
+          if (fs.lstatSync(_kpMono).isSymbolicLink()) continue;
           const _kpCtl = JSON.parse(fs.readFileSync(path.join(_kpMono, 'control.json'), 'utf8'));
           // Only pair projects that direct their traffic to this server's port.
           if (_kpCtl && _controlUrlPort(_kpCtl.url) === Number(actualPort)) {

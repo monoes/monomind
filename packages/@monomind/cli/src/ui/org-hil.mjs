@@ -9,7 +9,6 @@
 // Unlike the CLI, a live daemon that REJECTS the call is reported as an error
 // instead of falling back to a file write the daemon would overwrite.
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 // Compiled from orgrt/*.ts, like forwarder.js in routes-org-runs.mjs.
 import { lookupOrg, normalizeRoot, readOperatorCredential } from '../orgrt/broker.js';
@@ -20,6 +19,7 @@ import {
   isOpenQuestion,
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
+import fs from './project-fs.mjs';
 
 /** Recorded as resolvedBy on everything decided here (normalizeResolver-valid). */
 export const DASHBOARD_RESOLVER = 'human:dashboard';
@@ -60,18 +60,18 @@ function readList(root, org, file, key) {
  *  into the org directory, so the temp name is unpredictable and created
  *  exclusively (O_EXCL): a link planted there fails the open instead of
  *  redirecting the dashboard's write to a file of the link's choosing. */
-export function writeFileAtomic(dest, text) {
+export function writeFileAtomic(dest, text, io = fs) {
   const tmp = `${dest}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-  const fd = fs.openSync(tmp, 'wx', 0o600);
+  const fd = io.openSync(tmp, 'wx', 0o600);
   try {
     try {
-      fs.writeFileSync(fd, text);
+      io.writeFileSync(fd, text);
     } finally {
-      fs.closeSync(fd);
+      io.closeSync(fd);
     }
-    fs.renameSync(tmp, dest);
+    io.renameSync(tmp, dest);
   } catch (err) {
-    fs.rmSync(tmp, { force: true });
+    io.rmSync(tmp, { force: true });
     throw err;
   }
 }

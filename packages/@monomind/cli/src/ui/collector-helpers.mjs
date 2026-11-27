@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import fs from './project-fs.mjs';
 
 // ---------------------------------------------------------------------------
 // Helpers

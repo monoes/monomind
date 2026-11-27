@@ -7,11 +7,15 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Security
 
 - Validate the project directories accepted by dashboard routes, and harden the processes, file reads and file writes the dashboard performs in them.
+- Apply the dashboard's access rules consistently across its routes and its start helper.
 
 ### Upgrade notes
 
 - **Dashboard, other projects.** Routes that act in a project other than the one the dashboard serves (graph tools, graph watch, loops, org stop and mark-complete, knowledge chunks) now require that project to be registered on this machine, and a rotated dashboard token is passed only to registered projects. A project is registered when a dashboard is started for it, or when `control-start.cjs` pairs it with a running dashboard: restart running dashboards, run `monomind ui` once in each other project, and run `monomind init upgrade` for the new helper. Event reporting and session, org and run listings are unchanged.
 - **Dashboard files and git.** Project files the dashboard serves or writes are expected to be regular files, and its git calls use fixed settings (content filters are not applied, so files managed by one may be listed as changed).
+- **Dashboard paths.** Dashboard routes apply one path rule to the resolved files they read and write, and some locations under the home directory are not served. Links to other files keep working.
+- **Dashboard writes.** Editing or deleting memory files and saving org goals or routines now take the browser's dashboard session (`monomind dashboard open`); scripts that sent only the dashboard token get 403. Building the document graph (`/api/monograph-build-docs`) requires the served or a registered project.
+- **Dashboard pairing.** `control-start.cjs` expects the dashboard token to be a regular file, and project pairing and token rotation expect `.monomind` to be a directory. Run `monomind init upgrade` for the new helper files.
 
 ## [2.29.6] — 2026-11-27
 

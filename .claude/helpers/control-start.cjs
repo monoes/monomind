@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { claimLock, releaseLock } = require('./utils/fs-helpers.cjs');
+const { isLink, readTokenFile, writeRegularFile } = require('./utils/token-files.cjs');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const STATUS_FILE = path.join(CWD, '.monomind', 'control.json');
@@ -63,12 +64,12 @@ function isPidAlive(pid) {
 function writeStatus(pid, port) {
   try {
     fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
-    fs.writeFileSync(STATUS_FILE, JSON.stringify({
+    writeRegularFile(STATUS_FILE, JSON.stringify({
       pid,
       port,
       url: `http://localhost:${port}`,
       startedAt: new Date().toISOString(),
-    }), 'utf-8');
+    }));
   } catch { /* ignore */ }
 }
 
@@ -118,10 +119,8 @@ function readAuthCredential(port) {
   // recorded instead of treating it as stale and spawning another.
   const names = port ? [`dashboard-token-${port}`, 'dashboard-token'] : ['dashboard-token'];
   for (const name of names) {
-    try {
-      const v = fs.readFileSync(path.join(CWD, '.monomind', name), 'utf-8').trim();
-      if (v) return v;
-    } catch { /* try the next one */ }
+    const v = readTokenFile(path.join(CWD, '.monomind', name));
+    if (v) return v;
   }
   return '';
 }
@@ -207,7 +206,9 @@ function fetchForeignServerInfo(p) {
       const parsed = JSON.parse(id.body);
       if (typeof parsed.pid !== 'number' || typeof parsed.dir !== 'string') return null;
       const tokenFile = typeof parsed.tokenFile === 'string' ? parsed.tokenFile : path.join(parsed.dir, '.monomind', 'dashboard-token');
-      const token = fs.readFileSync(tokenFile, 'utf8').trim();
+      // Only a token file of the project the server names is read.
+      if (path.dirname(path.resolve(tokenFile)) !== path.resolve(parsed.dir, '.monomind')) return null;
+      const token = readTokenFile(tokenFile);
       if (!token) return null;
       return { pid: parsed.pid, dir: parsed.dir, token };
     } catch { return null; }
@@ -347,17 +348,19 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
     // this project 401s silently), and self-register in its known-projects
     // so future token rotations propagate back here on server restart.
     try {
-      if (foreignInfo) {
+      if (isLink(path.join(CWD, '.monomind'))) {
+        process.stdout.write('[control] .monomind is a link — not pairing the dashboard token\n');
+      } else if (foreignInfo) {
         const dstTok = path.join(CWD, '.monomind', 'dashboard-token');
         fs.mkdirSync(path.dirname(dstTok), { recursive: true });
-        fs.writeFileSync(dstTok, foreignInfo.token, { mode: 0o600 });
+        writeRegularFile(dstTok, foreignInfo.token, 0o600);
         trustThisProject();
         const kpFile = path.join(foreignInfo.dir, 'data', 'known-projects.json');
         try {
           const kp = fs.existsSync(kpFile) ? JSON.parse(fs.readFileSync(kpFile, 'utf8')) : [];
           if (Array.isArray(kp) && !kp.includes(CWD)) {
             kp.push(CWD);
-            fs.writeFileSync(kpFile, JSON.stringify(kp));
+            writeRegularFile(kpFile, JSON.stringify(kp));
           }
         } catch { /* registry unreadable — token copy alone still unblocks events */ }
         process.stdout.write('[control] paired dashboard token and registered this project with the shared server\n');
@@ -369,20 +372,18 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
           const out = execFileSync('lsof', ['-a', '-p', String(foreignPid), '-d', 'cwd', '-Fn'], { encoding: 'utf8', timeout: 3000 });
           const nLine = out.split('\n').find((l) => l.startsWith('n'));
           const serverHome = nLine ? nLine.slice(1) : null;
-          if (serverHome) {
-            const srcTok = path.join(serverHome, '.monomind', 'dashboard-token');
-            const dstTok = path.join(CWD, '.monomind', 'dashboard-token');
-            if (fs.existsSync(srcTok)) {
-              fs.copyFileSync(srcTok, dstTok);
-              fs.chmodSync(dstTok, 0o600);
-            }
+          const shared = serverHome
+            ? readTokenFile(path.join(serverHome, '.monomind', 'dashboard-token'))
+            : '';
+          if (shared) {
+            writeRegularFile(path.join(CWD, '.monomind', 'dashboard-token'), shared, 0o600);
             trustThisProject();
             const kpFile = path.join(serverHome, 'data', 'known-projects.json');
             try {
               const kp = fs.existsSync(kpFile) ? JSON.parse(fs.readFileSync(kpFile, 'utf8')) : [];
               if (Array.isArray(kp) && !kp.includes(CWD)) {
                 kp.push(CWD);
-                fs.writeFileSync(kpFile, JSON.stringify(kp));
+                writeRegularFile(kpFile, JSON.stringify(kp));
               }
             } catch { /* registry unreadable — token copy alone still unblocks events */ }
             process.stdout.write('[control] paired dashboard token and registered this project with the shared server\n');

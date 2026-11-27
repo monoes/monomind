@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import fs from './project-fs.mjs';
 import { hardenedGitEnv } from './server-git.mjs';
 
 // Health view routes: `monomind doctor --json --read-only --offline` for the

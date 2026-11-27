@@ -9,13 +9,13 @@
 // library) rather than introducing new dependencies for a single OAuth
 // client flow.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildMonoesMcpEntry,
   detectMonoesTokenLeak,
   formatMonoesLeakWarning,
 } from '../mcp/monoes-mcp-entry.mjs';
+import fs from './project-fs.mjs';
 
 const MONOES_BASE_URL = process.env.MONOMIND_MONOES_URL || 'https://monoes.me';
 const MONOES_SCOPE = 'community:read community:write offline_access';
