@@ -507,6 +507,7 @@ describe('route-handler second-brain gate', () => {
     expect(String(calls[0][0])).toBe('http://127.0.0.1:4242/api/knowledge/search');
   });
 
+  // reason: the linked case creates a symlink, which needs extra privileges on Windows
   it.skipIf(process.platform === 'win32').each([
     ['a regular token file', false, 'real-value'],
     ['a linked token file', true, ''],

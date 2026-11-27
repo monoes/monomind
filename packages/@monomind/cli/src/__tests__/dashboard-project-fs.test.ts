@@ -57,6 +57,7 @@ describe('dashboard modules', () => {
   });
 });
 
+// reason: creates symlinks (extra privileges on Windows) and hard links, and checks POSIX file modes
 describe.skipIf(!posix)('project-fs', () => {
   let fs: any;
   let isDeniedPath: (p: string, o?: { read: boolean }) => boolean;

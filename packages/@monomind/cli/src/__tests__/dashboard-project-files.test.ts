@@ -49,6 +49,7 @@ function linkOut(at: string, content = ORIGINAL) {
   return target;
 }
 
+// reason: creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('GET /api/file-content', () => {
   const read = (base: string, file: string) =>
     dash.send('GET', `/api/file-content?dir=${q(base)}&path=${q(file)}`);
@@ -86,6 +87,7 @@ describe.skipIf(!posix)('GET /api/file-content', () => {
   }, 30_000);
 });
 
+// reason: links the org directory with a symlink, which needs extra privileges on Windows
 describe.skipIf(!posix)('GET /api/org/:name/artifact', () => {
   it('resolves the org directory before serving', async () => {
     const at = join(dir, '.monomind', 'orgs', 'linked');
@@ -97,6 +99,7 @@ describe.skipIf(!posix)('GET /api/org/:name/artifact', () => {
   }, 30_000);
 });
 
+// reason: event and stop paths are symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('dashboard writes inside a project', () => {
   const event = (extra: object = {}) =>
     dash.send('POST', '/api/mastermind/event', {
@@ -146,6 +149,7 @@ describe.skipIf(!posix)('dashboard writes inside a project', () => {
   }, 30_000);
 });
 
+// reason: creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('passing a new dashboard token to paired projects', () => {
   const pair = (name: string) => {
     const proj = join(outside, name);

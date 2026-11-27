@@ -80,6 +80,7 @@ describe.each(['goals', 'routines'])('POST /api/org/:name/%s', (kind) => {
     expect(existsSync(file())).toBe(true);
   }, 30_000);
 
+  // reason: links the org directory with a symlink, which needs extra privileges on Windows
   it.skipIf(!posix)(
     'keeps to the path rule',
     async () => {

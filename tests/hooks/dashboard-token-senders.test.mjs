@@ -108,6 +108,7 @@ describe('capture-handler', () => {
     expect(capture()[0]).toMatchObject({ hostname: 'localhost', port: 4242 });
   });
 
+  // reason: the token is a symlink, which needs extra privileges on Windows
   it.skipIf(!posix)('sends no token read through a link', () => {
     control({ url: 'http://localhost:4999' });
     linkedToken();
@@ -131,6 +132,7 @@ describe('event-logger', () => {
     }
   });
 
+  // reason: the token is a symlink, which needs extra privileges on Windows
   it.skipIf(!posix)('sends no token read through a link', () => {
     control({ port: 4999 });
     linkedToken();

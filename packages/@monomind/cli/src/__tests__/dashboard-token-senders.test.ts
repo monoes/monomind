@@ -112,6 +112,7 @@ describe.each(clients)('%s', (_name, run) => {
     expect(calls).toEqual([]);
   });
 
+  // reason: the token is a symlink, which needs extra privileges on Windows
   it.skipIf(!posix)('sends no token read through a link', async () => {
     control({ url: LOOPBACK[0] });
     linkedToken();
@@ -129,6 +130,7 @@ describe('org event forwarder address', () => {
     expect(calls).toEqual([]);
   });
 
+  // reason: the token is a symlink, which needs extra privileges on Windows
   it.skipIf(!posix)('reads the per-port token as a regular file too', async () => {
     control({ url: LOOPBACK[0] });
     linkedToken('dashboard-token-4999');
@@ -149,6 +151,7 @@ describe('the helper and CLI copies of the rule', () => {
     expect(cli.loopbackOrigin('http://localhost:5/a/b?c#d')).toBe('http://localhost:5');
   });
 
+  // reason: creates symlinks, which need extra privileges on Windows
   it.skipIf(!posix)('read the same token files', async () => {
     const cli = await import('../utils/dashboard-endpoint.js');
     const dir = join(project, '.monomind');

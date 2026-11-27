@@ -85,6 +85,7 @@ const FILE_CASES: Array<[string, string]> = [
   ['.monomind/loops/a.json', '/api/loops'],
 ];
 
+// reason: creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('files read for ?dir= routes', () => {
   it('applies the rule to the loops folder', async () => {
     put('.monomind/loops', operatorDir());
@@ -200,6 +201,7 @@ describe.skipIf(!posix)('files read for ?dir= routes', () => {
   );
 });
 
+// reason: creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('other links keep working', () => {
   it.each(['link', 'hard'] as const)(
     'a %s to another project file',
@@ -225,6 +227,7 @@ describe.skipIf(!posix)('other links keep working', () => {
   }, 30_000);
 });
 
+// reason: the stand-in sqlite3 is a /bin/sh script found on PATH
 describe.skipIf(!posix)('graph databases read with sqlite3', () => {
   it('are opened read-only with an untrusted schema', async () => {
     const bin = join(other, 'bin');

@@ -211,6 +211,7 @@ describe('token file', () => {
     fs.writeFileSync(path.join(dir, 'elsewhere.txt'), 'linked-value');
   });
 
+  // reason: the symlink case needs extra privileges on Windows
   it.skipIf(!posix).each([
     ['a symlink', fs.symlinkSync],
     ['a hard link', fs.linkSync],

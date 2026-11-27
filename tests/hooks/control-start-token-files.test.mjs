@@ -90,6 +90,7 @@ async function setup(tokenFileOf = (home) => path.join(home, '.monomind', 'dashb
   return { project, home, port };
 }
 
+// reason: creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix).concurrent('control-start: pairing writes', () => {
   it('leaves regular token and state files', async () => {
     const { project, home, port } = await setup();
@@ -143,6 +144,7 @@ describe.skipIf(!posix).concurrent('control-start: pairing writes', () => {
   );
 });
 
+// reason: creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('control-start: the token header', () => {
   const recorded = async () => {
     const project = tmp();

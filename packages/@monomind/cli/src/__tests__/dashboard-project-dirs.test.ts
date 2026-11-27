@@ -49,6 +49,7 @@ const actingRoutes = async (target: string) => [
   await dash.send('POST', `/api/monograph-watch-toggle?dir=${q(join(target, 'none'))}`),
 ];
 
+// reason: one case creates symlinks, which need extra privileges on Windows
 describe.skipIf(!posix)('project directories accepted for ?dir=', () => {
   it('an event is recorded in its project and listed; registration is separate', async () => {
     await dash.send('POST', '/api/mastermind/event', { type: 'session:start', session: 's0' });
@@ -105,6 +106,7 @@ describe.skipIf(!posix)('project directories accepted for ?dir=', () => {
   });
 });
 
+// reason: the repository's custom git programs are /bin/sh scripts made executable with chmod
 describe.skipIf(!posix)('git in a project directory', () => {
   const trustedRepo = async () => {
     const { trustProjectDir } = await import(trustModule);
@@ -185,6 +187,7 @@ describe.skipIf(!posix)('git in a project directory', () => {
   });
 });
 
+// reason: builds a real graph with the native packages in a detached process, then removes its directory; not exercised on Windows
 describe.skipIf(!posix)('POST /api/monograph-build', () => {
   it('uses the graph package installed with the CLI', async () => {
     const pkg = join(dir, 'node_modules', '@monoes', 'monograph');
