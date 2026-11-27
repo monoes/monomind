@@ -4,7 +4,7 @@
  * that entry exists. On macOS this runs against the real filesystem; elsewhere
  * the platform is stubbed and the name rule alone is checked.
  */
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,15 +21,15 @@ const UNDER_HOME = [
   '.Netrc',
   '.Git-Credentials',
   '.SSH/id',
-  '.ſſh/id',
+  '.\u017F\u017Fh/id',
   '.Aws/credentials',
   '.Config/GH/hosts.yml',
   '.Claude/.Credentials.json',
   '.monomind/Orgrt-Operator/a.json',
   '.Monomind/DASHBOARD-AUTH/secret',
 ];
-const RECORDS = ['Monoes-Connection.json', 'monoeſ-connection.json'];
-const TOKENS = ['Dashboard-Token', 'daſhboard-token', 'dashboard-toKen-4300'];
+const RECORDS = ['Monoes-Connection.json', 'monoe\u017F-connection.json'];
+const TOKENS = ['Dashboard-Token', 'da\u017Fhboard-token', 'dashboard-to\u212Aen-4300'];
 
 describe.skipIf(platform === 'win32')('project-fs where names fold case', () => {
   let fs: any;
@@ -100,6 +100,26 @@ describe.skipIf(platform === 'win32')('project-fs where names fold case', () => 
       );
       const file = join(project, '.monomind', name);
       expect(isDeniedPath(file)).toBe(true);
+    });
+  });
+
+  // The data volume's own path reaches the same directories, and realpath keeps it.
+  describe.runIf(platform === 'darwin')('through the data volume path', () => {
+    const alias = (dir: string, name: string) =>
+      join('/System/Volumes/Data', realpathSync.native(dir), name);
+
+    it.each(['.npmrc', '.NetRC', '.AWS', '.ssh'])('refuses ~/%s before it exists', (name) => {
+      const file = alias(home, name);
+      refused(() => fs.writeFileSync(file, 'x'));
+      refused(() => fs.copyFileSync(join(project, 'plain'), file));
+      refused(() => fs.renameSync(join(project, 'plain'), file));
+      refused(() => fs.mkdirSync(file));
+      expect(readdirSync(home)).toEqual([]);
+    });
+
+    it('leaves other files as they were', () => {
+      expect(fs.readFileSync(alias(project, 'plain'), 'utf8')).toBe('planted');
+      expect(isDeniedPath(alias(home, 'notes.txt'), { read: false })).toBe(false);
     });
   });
 
