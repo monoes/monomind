@@ -39,6 +39,12 @@
  * pins a CLI version that is seconds from existing, and a repo-wide sweep
  * would fail on it every time.
  *
+ * ## Waiting
+ *
+ * An absent version is retried (scripts/npm-propagation.mjs): ~8.5 minutes, or
+ * ~26 for the `name@version` entries of MONOMIND_JUST_PUBLISHED, which the
+ * release workflow sets to what its run has published (#856).
+ *
  * ## Escape hatch
  *
  * MONOMIND_ALLOW_UNPUBLISHED_PINS=1 skips the check, for publishing into a
@@ -49,6 +55,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseJustPublished, waitForVersions } from './npm-propagation.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const target = resolve(process.argv[2] ?? process.cwd());
@@ -102,48 +109,6 @@ function fetchVersions(name) {
   }
 }
 
-/**
- * Is name@version resolvable on npm?
- *
- * Retried on absence, not only on error: a version published seconds ago is
- * not visible yet, and `npm view` answers successfully with a list that does
- * not contain it.
- *
- * The budget is ~8.5 minutes, and it is set from measurement rather than
- * taste. The first version of this waited 90s, which looked generous and was
- * not: on its very first real run it blocked a correct 2.11.12 umbrella
- * publish, because the CLI it pins took 225s to become visible. That is the
- * failure mode this guard can least afford — one that fails correct releases
- * gets deleted, and then nothing catches the unresolvable pin it exists for.
- * So the ceiling sits well clear of the worst propagation actually seen here.
- *
- * Only genuine absence pays it. A package with no versions at all, or one
- * whose list already contains the version, is answered on the first call.
- */
-function isPublished(name, version) {
-  const backoff = [0, 5, 10, 15, 30, 30, 60, 60, 90, 90, 120];
-  for (let i = 0; i < backoff.length; i++) {
-    if (backoff[i]) sleepSeconds(backoff[i]);
-    const versions = fetchVersions(name);
-    if (versions === false) {
-      if (i === backoff.length - 1) {
-        console.error(`\n✗ publish blocked: could not reach the registry for ${name}\n`);
-        console.error(
-          '  Fix:\n    restore network access, or set MONOMIND_ALLOW_UNPUBLISHED_PINS=1\n',
-        );
-        process.exit(1);
-      }
-      continue;
-    }
-    if (versions?.has(version)) return true;
-    if (i === 0 && versions !== null)
-      console.log(
-        `  … ${name}@${version} not on npm yet — waiting up to 8m in case it is still propagating`,
-      );
-  }
-  return false;
-}
-
 const manifestPath = join(target, 'package.json');
 if (!existsSync(manifestPath)) {
   console.error(`✗ published-pin check: no package.json at ${target}`);
@@ -178,7 +143,22 @@ if (process.env.MONOMIND_ALLOW_UNPUBLISHED_PINS === '1') {
   process.exit(0);
 }
 
-const missing = pins.filter(({ name, version }) => !isPublished(name, version));
+// Retried on absence, not only on error: a version published seconds ago is not
+// visible yet, and `npm view` answers successfully with a list that lacks it.
+const { missing, unreachable } = waitForVersions({
+  pins,
+  justPublished: parseJustPublished(process.env.MONOMIND_JUST_PUBLISHED),
+  fetchVersions,
+  sleep: sleepSeconds,
+  log: console.log,
+});
+
+if (unreachable.length > 0) {
+  const names = unreachable.map((p) => p.name).join(', ');
+  console.error(`\n✗ publish blocked: could not reach the registry for ${names}\n`);
+  console.error('  Fix:\n    restore network access, or set MONOMIND_ALLOW_UNPUBLISHED_PINS=1\n');
+  process.exit(1);
+}
 
 if (missing.length > 0) {
   console.error(`\n✗ publish blocked: ${pkg.name}@${pkg.version} would ship unresolvable pins\n`);

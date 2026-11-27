@@ -35,7 +35,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Build and tests take ~15m; the CLI and umbrella pin checks can then each wait ~26m for
+    # npm to serve what this run just published (scripts/npm-propagation.mjs, #856).
+    timeout-minutes: 90
     environment: release
     env:
       PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -108,6 +110,9 @@ jobs:
             flags="$flags --dry-run"
             echo "Dry run: nothing will be published."
           fi
+          # What this run published. check-published-pins (a prepublishOnly of the CLI and the
+          # umbrella) inherits it and waits longer for npm to serve exactly these (#856).
+          export MONOMIND_JUST_PUBLISHED=""
           node -e '
             for (const p of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))
               console.log([p.name, p.dir, p.version].join(" "));
@@ -118,6 +123,9 @@ jobs:
             fi
             echo "publish ${name}@${version} from ${dir}"
             (cd "$dir" && pnpm publish $flags)
+            if [ "$PUBLISH" = "true" ]; then
+              MONOMIND_JUST_PUBLISHED="$MONOMIND_JUST_PUBLISHED ${name}@${version}"
+            fi
           done
 
       - name: Verify npm provenance
