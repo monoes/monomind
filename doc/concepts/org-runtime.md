@@ -239,7 +239,7 @@ Routes `org_send` tool calls:
 ### 4.5 Resume
 
 `resumeOrg()` ([daemon.ts → resumeOrg](packages/@monomind/cli/src/orgrt/daemon.ts#resumeOrg)):
-- Restores the `OrgCheckpoint` stored in `runtime.json` (role mailbox queues, session IDs, token budgets, task DAG).
+- Restores the `OrgCheckpoint` stored in `runtime.json` (role mailbox queues, session IDs, token and USD spend, task DAG). A resumed session's earlier spend is not counted again, see [Cost and Token Accounting](#cost-and-token-accounting).
 - That checkpoint is written only at org start, role respawn, a deferred spawn, stop, and by the in-process crash handler (and `org replay` currently overwrites it with an empty one, see [`org replay`](../commands/org.md#replay)); nothing writes it periodically. After a hard kill (SIGKILL, OOM, power loss) `--resume` restores the state of the last of those writes, usually an empty or stale task DAG, so task progress since then is lost.
 - Validates TTL (24h) and checksum before applying.
 
@@ -1366,13 +1366,31 @@ committed for 25 minutes after its task was cancelled).
 The Claude SDK reports `total_cost_usd` and `modelUsage` as running totals for the CLI process, so
 each `result` is turned into a per-turn delta before it reaches the `usage` event and the role's
 `maxUsd`/`maxTokens` meters ([`cumulative-meter.ts → CumulativeMeter`](packages/@monomind/cli/src/orgrt/cumulative-meter.ts#CumulativeMeter)).
-A resumed session runs in a new process, and Claude Code only carries the old total into it when
-that session was the last to exit in the project directory — in an org, with several roles sharing
-a cwd, the total usually starts again from zero. The first result of a new process is therefore
-compared with the last value the previous process reported for the same session: at least as high
-means the total was carried over and only the increase counts; lower means it restarted and all of
-it counts. Within one process a total that dips floors at 0. Before this, a resumed session's first
-turn was billed as `max(0, small − previous) = 0`.
+Within one process a total that dips floors at 0. The other runtimes that report a cost report their
+own running sum, which starts at zero on each runner run.
+
+**A resumed session is counted once.** Claude Code starts a resumed session's totals from the last
+`cost-state` record of its transcript, which the earlier process wrote when it exited. The role's
+checkpoint therefore keeps, per model session and next to the usage, what the budgets already hold of
+those totals (`sessionTotals`). It applies to every resume: a crash restart, a budget reopen, a task
+session resumed from the ledger (also by a replacement role) and `org run --resume`. From the first
+result of the new process, the smaller of "what the process started from" and "what was already
+counted" is subtracted, field by field, so:
+
+- restored spend that was counted is not counted again;
+- restored spend that was never counted is added: the cost of a turn whose `result` never came, or
+  turns made after the restored checkpoint was written (a hard kill);
+- after a process that was killed before it recorded its total, only the new process's spend counts
+  (the record is older than what was counted);
+- a result lower than the record means nothing was restored, and all of it counts.
+
+If the transcript cannot be read, the result is compared with what was counted: at least as high in
+every field means the total was carried over and only the increase counts; otherwise all of it counts.
+
+A checkpoint written by 2.29.6 or earlier has no `sessionTotals`. When it is resumed, the restored
+totals of its sessions are taken as already counted (so the cost of a turn that never reported is not
+added); if the transcript cannot be read either, they are counted again. Spend that an earlier
+version already counted twice stays in the checkpoint: raise the role's budget or start the run fresh.
 
 **`budget_usd` is a hard stop on Claude roles.** USD cost arrives only when a turn ends, so each Claude query carries the SDK's `maxBudgetUsd`, set to what the role has left of its cap, and the SDK stops the query once it is exceeded. Overshoot is limited to the model call in flight. That stop closes the role for budget like any exhausted cap; it is not a failed turn, does not trip the circuit breaker and is not reported as a crash. A role with no USD left starts no query. Codex and antigravity roles report no USD and are unchanged.
 

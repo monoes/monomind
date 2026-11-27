@@ -6,6 +6,7 @@ import {
   meshWho,
 } from '../../packages/@monomind/cli/src/commands/mesh.js';
 import { MeshOfflineError } from '../../packages/@monomind/cli/src/mesh/client.js';
+import { output } from '../../packages/@monomind/cli/src/output.js';
 
 const leave = vi.fn(async () => {});
 
@@ -79,6 +80,20 @@ describe('mesh send', () => {
       success: false,
       exitCode: 1,
     });
+  });
+
+  it('says an unanswered send may have been delivered (#865)', async () => {
+    const printed = vi.spyOn(output, 'printError').mockImplementation(() => {});
+    const d = deps({
+      env: identity,
+      call: async () => {
+        throw new MeshOfflineError('no answer', true);
+      },
+    });
+    expect(await meshSend({ to: 'a', body: 'b' }, d)).toMatchObject({ success: false });
+    expect(printed.mock.calls[0][0]).toContain('may or may not have been delivered');
+    expect(printed.mock.calls[0][0]).not.toContain('not reachable');
+    printed.mockRestore();
   });
 
   it('fails when the one-shot join does not happen', async () => {

@@ -259,14 +259,15 @@ export class OpencodeAgentRunner implements AgentRunner {
       // Assistant messages already counted — across rounds, so a late
       // update to an earlier round's message is never re-counted.
       const completedMessages = new Set<string>();
+      // This run's running sum, like every runner's cost_usd (cumulative-meter.ts).
+      // undefined until a message reports a cost: a reported 0 stays 0.
+      let runCost: number | undefined;
 
       for await (const p of args.prompt) {
         const text = typeof p === 'string' ? p : (p?.message?.content ?? String(p ?? ''));
         let nextPrompt = text;
         let turnInputTokens = 0;
         let turnOutputTokens = 0;
-        // undefined until a message reports a cost: a reported 0 stays 0.
-        let turnCost: number | undefined;
 
         // Tool-call loop: keep driving the same session until a turn produces
         // no tool_call fences (or the round cap hits).
@@ -328,7 +329,7 @@ export class OpencodeAgentRunner implements AgentRunner {
                 turnInputTokens +=
                   (tokens.input ?? 0) + (tokens.cache?.read ?? 0) + (tokens.cache?.write ?? 0);
                 turnOutputTokens += tokens.output ?? 0;
-                if (typeof info.cost === 'number') turnCost = (turnCost ?? 0) + info.cost;
+                if (typeof info.cost === 'number') runCost = (runCost ?? 0) + info.cost;
                 // A native-tool step continues in a new message; anything
                 // else means this round's response is fully generated.
                 if (info.finish !== 'tool-calls') break;
@@ -476,7 +477,7 @@ export class OpencodeAgentRunner implements AgentRunner {
           subtype: 'success',
           input_tokens: turnInputTokens,
           output_tokens: turnOutputTokens,
-          cost_usd: turnCost,
+          cost_usd: runCost,
         };
       }
     } finally {

@@ -1,10 +1,12 @@
 // packages/@monomind/cli/src/orgrt/claude-model-usage.ts
 /**
- * The Claude SDK's `modelUsage`, per model, for one turn (#655, #857).
+ * The Claude SDK's `modelUsage` and `total_cost_usd` for one turn (#655, #857,
+ * #860).
  *
  * The SDK reports running totals, and a resumed session's new process starts from
  * the ones its transcript recorded (`cost-state`), so a model only an earlier turn
- * used is listed again. Those totals are subtracted here.
+ * used is listed again and the cost includes earlier turns'. Those totals are
+ * subtracted here, and reported so org budgets can leave them out too (#863).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,12 +48,15 @@ export function sumModelUsage(modelUsage: unknown): Tokens | undefined {
   return total;
 }
 
+type CostState = { modelUsage?: unknown; totalCostUSD?: unknown };
+
 /** The totals a resume of `sessionId` restores: the last `cost-state` record of
- *  its transcript. Undefined when there is none to read. */
-export function resumedModelUsage(
+ *  its transcript. Empty when it records none (nothing is restored), undefined
+ *  when there is no transcript to read. */
+function resumedCostState(
   sessionId: string,
   env: Record<string, string | undefined>,
-): unknown {
+): CostState | undefined {
   if (!/^[\w-]+$/.test(sessionId)) return undefined; // it becomes a file name
   try {
     const projects = join(claudeConfigDir(env), 'projects');
@@ -62,19 +67,23 @@ export function resumedModelUsage(
     if (!newest) return undefined;
     const text = readFileSync(newest, 'utf8');
     const at = text.lastIndexOf('{"type":"cost-state"');
-    if (at < 0) return undefined;
+    if (at < 0) return {};
     const end = text.indexOf('\n', at);
-    return JSON.parse(text.slice(at, end < 0 ? undefined : end)).modelUsage;
+    return JSON.parse(text.slice(at, end < 0 ? undefined : end));
   } catch {
     return undefined;
   }
 }
 
+/** Priced by the process reporting it, which a restored entry it never used is not. */
+const priced = (u: Record<string, unknown>): boolean =>
+  u.costBasis !== undefined || u.canonicalModel !== undefined;
+
 /** Per model actually served, this turn only. `resumed` is set on a resumed turn;
  *  its `restored` totals may be unknown, and then only the entries this process
  *  never priced (no `costBasis`/`canonicalModel`, when others have one) are known
  *  to be earlier turns'. */
-export function perModelUsage(
+function perModelUsage(
   modelUsage: unknown,
   resumed?: { restored: unknown },
 ): ModelUsage | undefined {
@@ -82,8 +91,6 @@ export function perModelUsage(
   const restored = entries(resumed?.restored);
   for (const [model, u] of restored) meter.delta(model, tokens(u));
   meter.newProcess();
-  const priced = (u: Record<string, unknown>): boolean =>
-    u.costBasis !== undefined || u.canonicalModel !== undefined;
   const now = entries(modelUsage);
   const marked = !!resumed && !restored.length && now.some(([, u]) => priced(u));
   const out: ModelUsage = {};
@@ -95,6 +102,72 @@ export function perModelUsage(
     out[model] = { ...turn, ...(window > 0 ? { context_window: window } : {}) };
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Without a record, listed models only partly priced by this process mean an
+ *  earlier turn's totals were restored from somewhere unreadable. */
+function unaccounted(modelUsage: unknown): boolean {
+  const now = entries(modelUsage).map(([, u]) => priced(u));
+  return now.includes(true) && now.includes(false);
+}
+
+/** What the resumed process's running totals start from (#863): zero when the
+ *  transcript records none, undefined when that cannot be told. */
+function startedFrom(
+  state: CostState | undefined,
+  modelUsage: unknown,
+): AgentMessage['restored_totals'] {
+  if (!state) return undefined;
+  const usd = state.totalCostUSD;
+  if (typeof usd !== 'number' && unaccounted(modelUsage)) return undefined;
+  const none = { input: 0, output: 0, cache_read: 0, cache_creation: 0 };
+  return {
+    cost_usd: typeof usd === 'number' ? usd : 0,
+    ...(sumModelUsage(state.modelUsage) ?? none),
+  };
+}
+
+/** Each result's `total_cost_usd` less what the resume restored, as a running
+ *  total over the query's results. Null when the total may include earlier turns'
+ *  and what they cost cannot be read. */
+function resumedRunCost(state: CostState | undefined) {
+  const before = state?.totalCostUSD;
+  const meter = new CumulativeMeter<{ usd: number }>();
+  if (typeof before === 'number') meter.delta('', { usd: before });
+  meter.newProcess();
+  let run = 0;
+  return (total: number, modelUsage: unknown): number | null => {
+    if (typeof before !== 'number' && total > 0 && (!state || unaccounted(modelUsage))) return null;
+    run += meter.delta('', { usd: total }).usd;
+    return run;
+  };
+}
+
+/** What a query's results add to the session it resumes, if any (#857, #860).
+ *  Call before the query starts: its process appends a `cost-state` of its own. */
+export function resumeAccounting(
+  sessionId: string | undefined,
+  env: Record<string, string | undefined>,
+) {
+  const state = sessionId ? resumedCostState(sessionId, env) : undefined;
+  const resumed = sessionId ? { restored: state?.modelUsage } : undefined;
+  const runCost = sessionId ? resumedRunCost(state) : undefined;
+  return {
+    modelUsage: (now: unknown): ModelUsage | undefined => perModelUsage(now, resumed),
+    /** A resumed result's `run_cost_usd` and `restored_totals`; nothing on a
+     *  fresh session. */
+    cost: (
+      total: unknown,
+      modelUsage: unknown,
+    ): Pick<AgentMessage, 'run_cost_usd' | 'restored_totals'> => {
+      if (!runCost || typeof total !== 'number' || !Number.isFinite(total)) return {};
+      const from = startedFrom(state, modelUsage);
+      return {
+        run_cost_usd: runCost(total, modelUsage),
+        ...(from ? { restored_totals: from } : {}),
+      };
+    },
+  };
 }
 
 /** The context window of the model that served a call. `modelUsage` may key it

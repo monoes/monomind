@@ -83,6 +83,16 @@ export const WhoFilterSchema = z.object({
 export type WhoFilter = z.infer<typeof WhoFilterSchema>;
 
 const reqId = z.string().min(1).max(64);
+/**
+ * Client-generated, kept across the retries of one call: the hub applies a `send` or a consuming
+ * `inbox` carrying an id it has already seen from that address only once. A retry of a request that
+ * may have reached a hub is sent as `<op>.retry`, which a hub too old to know `msgId` rejects
+ * instead of applying it again.
+ */
+const msgId = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{16,64}$/)
+  .optional();
 
 export const MESSAGE_KINDS = ['say', 'ask', 'reply'] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
@@ -112,8 +122,9 @@ export const RequestSchema = z.discriminatedUnion('op', [
   }),
   z.object({ op: z.literal('who'), id: reqId, ...WhoFilterSchema.shape }),
   z.object({
-    op: z.literal('send'),
+    op: z.enum(['send', 'send.retry']),
     id: reqId,
+    msgId,
     addr: z.string().min(1).max(512),
     key: z.string().min(1).max(128),
     /** An alias in the sender's project, or a full address. */
@@ -123,13 +134,19 @@ export const RequestSchema = z.discriminatedUnion('op', [
     replyTo: z.number().int().positive().optional(),
   }),
   z.object({
-    op: z.literal('inbox'),
+    op: z.enum(['inbox', 'inbox.retry']),
     id: reqId,
+    msgId,
     addr: z.string().min(1).max(512),
     key: z.string().min(1).max(128),
     limit: z.number().int().min(1).max(100).default(20),
     /** Read without marking the messages as read. */
     peek: z.boolean().default(false),
+    /**
+     * Take no message newer than this seq: how a reader acknowledges what a `peek` showed it. A
+     * hub too old to know it takes the oldest `limit`.
+     */
+    upTo: z.number().int().positive().optional(),
   }),
 ]);
 export type Request = z.infer<typeof RequestSchema>;

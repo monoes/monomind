@@ -126,7 +126,7 @@ export async function runAgentExecOnce(
       cwd: opts.cwd,
     });
 
-  const usage = new UsageTracker();
+  const usage = new UsageTracker(ctx.spentUsd);
   const rawTexts: string[] = [];
   let lastSession: string | undefined;
   const totals = usage.total;

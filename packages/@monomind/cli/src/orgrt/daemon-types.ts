@@ -5,6 +5,7 @@ import type { query } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentRunner } from './agent-runner.js';
 import type { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
+import type { SessionTotals } from './cumulative-meter.js';
 import type { DocumentsRuntime } from './documents/runtime.js';
 import type { SectionBudgetState } from './documents/section-budget-run.js';
 import { agentRoles, type EndpointWait } from './endpoint-roles.js';
@@ -143,6 +144,8 @@ export interface RunningOrg {
   traces?: Map<string, ChainTrace>;
   /** #327: turns each role has finished this run (role-trace.ts), checkpointed. */
   turns?: Map<string, number>;
+  /** #863: per role, what its budgets hold of each session's running totals; checkpointed. */
+  sessionTotals?: Map<string, SessionTotals>;
   /** M2: reply waits for endpoint deliveries — hold the idle watchdog. */
   endpointWaits?: EndpointWait[];
   /** #275: auto-dispatched tasks held for one coalescing window, keyed by

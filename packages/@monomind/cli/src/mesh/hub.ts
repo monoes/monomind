@@ -260,13 +260,17 @@ export class MeshHub {
         if (!this.authorized(r.addr, r.key)) return { ok: false, error: 'unauthorized' };
         this.store.bye(r.addr);
         return { ok: true };
-      case 'send': {
+      case 'send':
+      case 'send.retry': {
         if (!this.authorized(r.addr, r.key)) return { ok: false, error: 'unauthorized' };
+        // Looked up first: the recipient may have left since the message was stored.
+        const sent = r.msgId ? this.store.sentAs(r.addr, r.msgId) : undefined;
+        if (sent) return { ok: true, ...sent };
         const project = this.store.projectOf(r.addr);
         const to = project ? this.store.resolve(project, r.to) : undefined;
         if (!to) return { ok: false, error: 'unknown_recipient' };
         try {
-          const seq = this.store.addMessage(r.addr, to, r.kind, r.body, t, r.replyTo);
+          const seq = this.store.addMessage(r.addr, to, r.kind, r.body, t, r.replyTo, r.msgId);
           return { ok: true, seq, to };
         } catch (e) {
           if (e instanceof StoreError && e.code === 'INBOX_FULL') {
@@ -275,9 +279,10 @@ export class MeshHub {
           throw e;
         }
       }
-      case 'inbox': {
+      case 'inbox':
+      case 'inbox.retry': {
         if (!this.authorized(r.addr, r.key)) return { ok: false, error: 'unauthorized' };
-        return { ok: true, ...this.store.takeInbox(r.addr, r.limit, r.peek) };
+        return { ok: true, ...this.store.takeInbox(r.addr, r.limit, r.peek, r.msgId, r.upTo) };
       }
       case 'who': {
         // One extra row tells the caller the list was cut off instead of looking complete.

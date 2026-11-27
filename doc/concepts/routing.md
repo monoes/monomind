@@ -168,7 +168,7 @@ Every user prompt is recorded, with or without a confident pick, by [`pick-core.
 - `.monomind/routes/<sessionId>.json` — the session's latest pick, so concurrent sessions do not read each other's picks;
 - `.monomind/last-route.json` — the latest pick overall, for the statusline.
 
-Appends, outcome joins and rotation of `route-outcomes.jsonl` — by the hook and by `hooks_route` — all hold one lock file (`route-outcomes.jsonl.lock`, broken after 10 s once its holder process is gone), so concurrent sessions never drop each other's records. A slash-command route names no agent, so it never counts as a recommendation.
+Appends, outcome joins and rotation of `route-outcomes.jsonl` — by the hook and by `hooks_route` — all hold one lock file (`route-outcomes.jsonl.lock`, broken after 10 s once its holder process is gone), so concurrent sessions never drop each other's records. A writer that cannot get the lock (5 s in the hook, 1 s in the CLI) leaves its change in `.monomind/route-outcomes.pending/`, and the next write holding the lock applies it. A slash-command route names no agent, so it never counts as a recommendation.
 
 ---
 

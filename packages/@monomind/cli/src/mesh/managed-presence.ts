@@ -158,14 +158,16 @@ export async function joinManaged(o: ManagedJoinOptions): Promise<ManagedPresenc
     async unreadBlock(limit = MAX_SHOWN) {
       try {
         const live = presence.auth() ?? auth;
-        const r = await (o.call ?? ((q) => meshCall(q, { timeoutMs: 800 })))({
-          op: 'inbox',
-          id: `inbox-${Date.now()}`,
-          ...live,
-          limit,
-        });
-        if (!r.ok || !Array.isArray(r.messages)) return '';
-        return sealMessages(r.messages as MeshMessage[], r.more === true);
+        const send = o.call ?? ((q) => meshCall(q, { timeoutMs: 800 }));
+        const inbox = (q: Record<string, unknown>) =>
+          send({ op: 'inbox', id: `inbox-${Date.now()}`, ...live, ...q });
+        const r = await inbox({ limit, peek: true });
+        if (!r.ok || !Array.isArray(r.messages) || r.messages.length === 0) return '';
+        const messages = r.messages as MeshMessage[];
+        // Marked read only once in hand, so a reply too late to use loses nothing. A hub that
+        // predates `upTo` takes the oldest `limit`, which are these.
+        await inbox({ limit: messages.length, upTo: messages.at(-1)?.seq }).catch(() => {});
+        return sealMessages(messages, r.more === true);
       } catch {
         return '';
       }

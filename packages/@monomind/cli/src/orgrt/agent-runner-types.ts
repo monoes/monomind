@@ -303,6 +303,20 @@ export interface AgentMessage {
     cache_creation: number;
   };
   cost_usd?: number; // result
+  /** #860: result only, from a runner whose `cost_usd` on a resumed session
+   *  includes earlier turns' (Claude): that of this run() alone, null when it
+   *  cannot be told. `agent exec` reports it; org sessions meter `cost_usd`. */
+  run_cost_usd?: number | null;
+  /** #863: result only (Claude), resumed sessions. The totals this run()
+   *  started from, which its `cost_usd` and `cumulative_tokens` include; org
+   *  budgets do not count them again. Absent when they cannot be told. */
+  restored_totals?: {
+    cost_usd: number;
+    input: number;
+    output: number;
+    cache_read: number;
+    cache_creation: number;
+  };
   /** #655: result only (Claude). This turn's per-model usage from the SDK's
    *  `modelUsage`, keyed by the model the API actually served — child agents
    *  included — so a silent escalation to another model shows up next to the

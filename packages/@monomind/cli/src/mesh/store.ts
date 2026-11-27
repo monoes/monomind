@@ -91,7 +91,9 @@ CREATE TABLE IF NOT EXISTS messages (
   body TEXT NOT NULL,
   reply_to INTEGER,
   ts INTEGER NOT NULL,
-  read INTEGER NOT NULL DEFAULT 0
+  read INTEGER NOT NULL DEFAULT 0,
+  msg_id TEXT,
+  read_id TEXT
 );
 CREATE INDEX IF NOT EXISTS messages_inbox ON messages(to_addr, read, seq);
 PRAGMA user_version = 1;
@@ -131,13 +133,20 @@ export class MeshStore {
     db.pragma('journal_mode = WAL');
     db.exec(SCHEMA);
     // Databases made before these columns existed.
-    for (const column of ['key_hash', 'nonce_hash']) {
+    for (const column of [
+      'agents ADD COLUMN key_hash',
+      'agents ADD COLUMN nonce_hash',
+      'messages ADD COLUMN msg_id',
+      'messages ADD COLUMN read_id',
+    ]) {
       try {
-        db.exec(`ALTER TABLE agents ADD COLUMN ${column} TEXT`);
+        db.exec(`ALTER TABLE ${column} TEXT`);
       } catch {
         /* the column already exists */
       }
     }
+    // After the columns: on an older database they do not exist while SCHEMA runs.
+    db.exec(`CREATE INDEX IF NOT EXISTS messages_sent ON messages(from_addr, msg_id)`);
     return new MeshStore(db);
   }
 
@@ -307,6 +316,18 @@ export class MeshStore {
     return r?.project;
   }
 
+  /**
+   * The message `from` already sent under `msgId`, if any. The id is remembered as long as the
+   * message is (MESSAGE_RETENTION_MS), also across hub restarts.
+   */
+  sentAs(from: string, msgId: string): { seq: number; to: string } | undefined {
+    return this.db
+      .prepare(
+        `SELECT seq, to_addr AS "to" FROM messages WHERE from_addr = ? AND msg_id = ? LIMIT 1`,
+      )
+      .get(from, msgId) as { seq: number; to: string } | undefined;
+  }
+
   addMessage(
     from: string,
     to: string,
@@ -314,6 +335,7 @@ export class MeshStore {
     body: string,
     now: number,
     replyTo?: number,
+    msgId?: string,
   ): number {
     const unread = this.db
       .prepare(`SELECT COUNT(*) AS n FROM messages WHERE to_addr = ? AND read = 0`)
@@ -323,34 +345,50 @@ export class MeshStore {
     }
     this.db
       .prepare(
-        `INSERT INTO messages (from_addr, to_addr, kind, body, reply_to, ts) VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (from_addr, to_addr, kind, body, reply_to, ts, msg_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(from, to, kind, body, replyTo ?? null, now);
+      .run(from, to, kind, body, replyTo ?? null, now, msgId ?? null);
     const r = this.db.prepare(`SELECT last_insert_rowid() AS seq`).get() as { seq: number };
     return r.seq;
   }
 
-  /** Oldest unread first; marks them read unless `peek`. */
-  takeInbox(addr: string, limit: number, peek: boolean): { messages: MeshMessage[]; more: number } {
-    const rows = this.db
-      .prepare(
-        `SELECT m.seq, m.from_addr, m.kind, m.body, m.reply_to, m.ts, a.alias AS from_alias
-         FROM messages m LEFT JOIN agents a ON a.addr = m.from_addr
-         WHERE m.to_addr = ? AND m.read = 0 ORDER BY m.seq LIMIT ?`,
-      )
-      .all(addr, limit + 1) as Array<{
-      seq: number;
-      from_addr: string;
-      kind: MessageKind;
-      body: string;
-      reply_to: number | null;
-      ts: number;
-      from_alias: string | null;
-    }>;
+  /**
+   * Oldest unread first, none newer than `upTo`; marks them read unless `peek`. A repeated
+   * `readId` (a retry whose first reply was lost) gets the messages that id already marked instead
+   * of the next ones.
+   */
+  takeInbox(
+    addr: string,
+    limit: number,
+    peek: boolean,
+    readId?: string,
+    upTo = Number.MAX_SAFE_INTEGER,
+  ): { messages: MeshMessage[]; more: number } {
+    const select = (where: string, ...args: unknown[]) =>
+      this.db
+        .prepare(
+          `SELECT m.seq, m.from_addr, m.kind, m.body, m.reply_to, m.ts, a.alias AS from_alias
+           FROM messages m LEFT JOIN agents a ON a.addr = m.from_addr
+           WHERE m.to_addr = ? AND ${where} ORDER BY m.seq LIMIT ?`,
+        )
+        .all(addr, ...args) as Array<{
+        seq: number;
+        from_addr: string;
+        kind: MessageKind;
+        body: string;
+        reply_to: number | null;
+        ts: number;
+        from_alias: string | null;
+      }>;
+    const taken = readId && !peek ? select('m.read_id = ?', readId, limit) : [];
+    const rows = taken.length > 0 ? taken : select('m.read = 0 AND m.seq <= ?', upTo, limit + 1);
     const page = rows.slice(0, limit);
-    if (!peek && page.length > 0) {
-      const mark = this.db.prepare(`UPDATE messages SET read = 1 WHERE seq = ?`);
-      for (const m of page) mark.run(m.seq);
+    // 1 when unread messages remain beyond this page.
+    const more = taken.length > 0 ? select('m.read = 0', 1).length : rows.length - page.length;
+    if (taken.length === 0 && !peek && page.length > 0) {
+      const mark = this.db.prepare(`UPDATE messages SET read = 1, read_id = ? WHERE seq = ?`);
+      for (const m of page) mark.run(readId ?? null, m.seq);
     }
     return {
       messages: page.map((m) => ({
@@ -362,7 +400,7 @@ export class MeshStore {
         ...(m.reply_to ? { replyTo: m.reply_to } : {}),
         ts: m.ts,
       })),
-      more: rows.length - page.length,
+      more,
     };
   }
 
