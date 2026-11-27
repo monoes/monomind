@@ -75,22 +75,41 @@ const sameId = (a, b) => a.dev === b.dev && a.ino === b.ino;
 // An id of 0 (some Windows volumes) identifies nothing.
 const sameFile = (a, b) => !!a.ino && sameId(a, b);
 
+/** `location` as the nearest part of it that exists, and the names below that. */
+function anchorOf(location) {
+  const names = [];
+  for (let p = location; ; p = path.dirname(p)) {
+    const st = statOf(p);
+    if (st || path.dirname(p) === p) return { st, names };
+    names.unshift(path.basename(p));
+  }
+}
+
 /** Whether `real` is in a denied location, by name or because it or one of its
- *  parents is the same file or directory as one (case folding, bind mounts). */
+ *  parents is the same file or directory as one (case folding, bind mounts,
+ *  firmlinks). A location that does not exist yet is its existing part followed
+ *  by the other names. */
 function inDeniedLocation(real) {
-  const stats = [];
+  const anchors = [];
   const fold = nameFold();
+  const asCompared = (name) => normalizeSegment(name, process.platform, fold);
   for (const location of deniedLocations()) {
     const root = path.resolve(resolveReal(location) ?? location);
     if (isPathInside(root, real)) return true;
     if (fold !== 'exact' && segmentsBelow(root, real, process.platform, fold)) return true;
-    const st = statOf(location);
-    if (st) stats.push(st);
+    anchors.push(anchorOf(root));
   }
+  const below = [];
+  const reaches = ({ st, names }, here) =>
+    !!st &&
+    sameFile(st, here) &&
+    names.length <= below.length &&
+    names.every((name, i) => asCompared(name) === asCompared(below[i]));
   for (let p = real; ; p = path.dirname(p)) {
     const st = statOf(p);
-    if (st && stats.some((denied) => sameFile(denied, st))) return true;
+    if (st && anchors.some((anchor) => reaches(anchor, st))) return true;
     if (path.dirname(p) === p) return false;
+    below.unshift(path.basename(p));
   }
 }
 
