@@ -11,11 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultOperatorDir } from '../orgrt/broker.js';
 import { HOME_DENY_READ, isDashboardCredential, runtimeDir } from '../orgrt/file-roots.js';
+import { normalizeSegment, segmentsBelow } from '../orgrt/policy-paths.js';
 
 const MAX_LINK_DEPTH = 40;
 // Past this many entries a multiply-linked file counts as denied.
 const MAX_DENIED_ENTRIES = 10_000;
-const TOKEN_FOLD = process.platform === 'linux' ? 'exact' : 'case';
+// Where the filesystem may fold name case (APFS, NTFS), names compare as in the
+// org roles' deny checks: `.SSH` reaches `.ssh`, also before either exists.
+const nameFold = () => (process.platform === 'linux' ? 'exact' : 'deny');
 // Under $HOME, besides what org roles are held to: no dashboard route needs these.
 const DASHBOARD_DENY = ['.claude/.credentials.json', '.aws', '.npmrc'];
 const CONNECTION_RECORD = 'monoes-connection.json';
@@ -76,8 +79,11 @@ const sameFile = (a, b) => !!a.ino && sameId(a, b);
  *  parents is the same file or directory as one (case folding, bind mounts). */
 function inDeniedLocation(real) {
   const stats = [];
+  const fold = nameFold();
   for (const location of deniedLocations()) {
-    if (isPathInside(resolveReal(location) ?? location, real)) return true;
+    const root = path.resolve(resolveReal(location) ?? location);
+    if (isPathInside(root, real)) return true;
+    if (fold !== 'exact' && segmentsBelow(root, real, process.platform, fold)) return true;
     const st = statOf(location);
     if (st) stats.push(st);
   }
@@ -109,8 +115,8 @@ function linkedIntoDeniedLocation(st) {
 }
 
 function isConnectionRecord(file) {
-  const name = path.basename(file);
-  return (TOKEN_FOLD === 'exact' ? name : name.toLowerCase()) === CONNECTION_RECORD;
+  const name = normalizeSegment(path.basename(file), process.platform, nameFold());
+  return name === CONNECTION_RECORD;
 }
 
 /** Whether the multiply-linked file `st` is also the connection record of a
@@ -125,7 +131,7 @@ function linkedToConnectionRecord(real, st) {
 
 function isDeniedReal(real, st, read, metadata = false) {
   if (real === null) return true;
-  if (read && isDashboardCredential(real, TOKEN_FOLD)) return true;
+  if (read && isDashboardCredential(real, nameFold())) return true;
   if (!metadata && isConnectionRecord(real)) return true;
   if (inDeniedLocation(real)) return true;
   if (!st?.isFile() || st.nlink <= 1) return false;

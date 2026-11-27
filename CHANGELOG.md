@@ -10,6 +10,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Apply the dashboard's access rules consistently across its routes and its start helper.
 - Apply the same address and token-file rules to the dashboard's local clients, and extend the dashboard's path rule.
 - Send the dashboard requests of the `mastermind` command and skill snippets through one helper with the same rules.
+- On macOS and Windows, compare file names in the dashboard's path rule as the filesystem does.
 
 ### Upgrade notes
 
