@@ -10,12 +10,7 @@ import { killOnAbort } from './agent-runner-types.js';
 import { maskedCommand } from './authority-mask.js';
 import { claudeAliasEnv } from './claude-alias-env.js';
 import { claudeSettingsEnv } from './claude-endpoint.js';
-import {
-  contextWindowOf,
-  perModelUsage,
-  resumedModelUsage,
-  sumModelUsage,
-} from './claude-model-usage.js';
+import { contextWindowOf, resumeAccounting, sumModelUsage } from './claude-model-usage.js';
 import { type ClaudeSdk, loadClaudeSdk } from './claude-sdk.js';
 import { coderPin } from './coder-pin.js';
 import { modelGuardPreToolUse } from './model-guard-hook.js';
@@ -202,8 +197,8 @@ export class ClaudeAgentRunner implements AgentRunner {
     // #857: first-party aliases and background work run on the newest models.
     const alias = claudeAliasEnv(turnEnv, claudeSettingsEnv(settingSources, args.cwd, turnEnv));
     const inlineEnv = { ...alias.settings, ...pin?.settings.env };
-    // #857: read before the query: this process appends its own record.
-    const resumed = args.resume ? { restored: resumedModelUsage(args.resume, turnEnv) } : undefined;
+    // #857, #860: read before the query: this process appends its own record.
+    const resumed = resumeAccounting(args.resume, turnEnv);
 
     const stream = queryFn({
       prompt: args.prompt,
@@ -498,7 +493,7 @@ export class ClaudeAgentRunner implements AgentRunner {
           };
         } else if (m.type === 'result') {
           const cumulative = sumModelUsage(m.modelUsage);
-          const perModel = perModelUsage(m.modelUsage, resumed);
+          const perModel = resumed.modelUsage(m.modelUsage);
           const peakWindow = peakContext ? contextWindowOf(m.modelUsage, peakModel) : undefined;
           // The answer to our interrupt: keep its cost, and stop the query now.
           const afterInterrupt = interrupted && m.subtype === 'error_during_execution';
@@ -530,6 +525,7 @@ export class ClaudeAgentRunner implements AgentRunner {
             ...(peakWindow ? { peak_context_window: peakWindow } : {}),
             ...(pin?.launches().total ? { agent_launches: pin.launches() } : {}),
             cost_usd: m.total_cost_usd,
+            ...resumed.cost(m.total_cost_usd, m.modelUsage),
           };
         } else if (m.type === 'user') {
           // #289: the tool's result comes back as a user-role message carrying

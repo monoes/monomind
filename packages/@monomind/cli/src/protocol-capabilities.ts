@@ -180,6 +180,11 @@ export const AGENT_PROTOCOL_MIN_CALLER = '1.0.0';
  *    serving model's window, `model_usage` covers this turn only and carries
  *    `context_window`, `unexpected_models` leaves the current helper model out
  *    (§3.2, §12)
+ *  - `agent-exec-turn-cost` — `usage`/`result` `cost_usd` on `agent exec` (and
+ *    `--budget-usd`) cover this turn only, also on a resumed Claude session,
+ *    which before reported the running total; `null` when the earlier share
+ *    cannot be read; `result.cost_usd` includes retried rate-limited attempts
+ *    (#860, §3.1, §3.2, rev 35)
  */
 export const AGENT_PROTOCOL_CAPABILITIES = [
   'agent-exec',
@@ -221,6 +226,7 @@ export const AGENT_PROTOCOL_CAPABILITIES = [
   'agent-exec-attachments',
   'org-decision-roles',
   'agent-current-models',
+  'agent-exec-turn-cost',
 ] as const;
 
 /** The exact handshake object emitted by `monomind --version --json`. */
