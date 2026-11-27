@@ -12,7 +12,9 @@
  *    when `claude-haiku-5-5` already ran), so the floor keeps a stale or empty
  *    catalog from ever pulling a default back.
  *
- * Blocked models (model-guard.ts) never count.
+ * Blocked models (model-guard.ts) never count, so nothing here can choose one.
+ * The one exception is judging a pin the user already made on a blocked family:
+ * it can be called superseded, never replaced by `currentModel`.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -27,7 +29,9 @@ export interface ParsedModel {
   version: Version;
 }
 
-const CLAUDE = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
+const CLAUDE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/;
+/** The older naming: `claude-3-5-haiku-20241022`, `claude-3-opus-latest`. */
+const CLAUDE_3 = /^claude-3(?:-(\d))?-(opus|sonnet|haiku)(?:-(?:\d{8}|latest))?(?:\[1m\])?$/;
 const CODEX = /^gpt-(\d+)(?:\.(\d+))?-(terra|sol|luna|astra)$/;
 const ANTIGRAVITY = /^gemini-(\d+)(?:\.(\d+))?-(flash|pro|argon)-(low|medium|high)$/;
 
@@ -36,6 +40,8 @@ const ANTIGRAVITY = /^gemini-(\d+)(?:\.(\d+))?-(flash|pro|argon)-(low|medium|hig
 export function parseModelId(id: string): ParsedModel | null {
   let m = CLAUDE.exec(id);
   if (m) return { runtime: 'claude', family: m[1], version: [Number(m[2]), Number(m[3] ?? 0)] };
+  m = CLAUDE_3.exec(id);
+  if (m) return { runtime: 'claude', family: m[2], version: [3, Number(m[1] ?? 0)] };
   m = CODEX.exec(id);
   if (m) return { runtime: 'codex', family: m[3], version: [Number(m[1]), Number(m[2] ?? 0)] };
   m = ANTIGRAVITY.exec(id);
@@ -51,24 +57,40 @@ export function parseModelId(id: string): ParsedModel | null {
 
 const newer = (a: Version, b: Version): boolean => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
 
+function highest(
+  ids: readonly string[],
+  runtime: ModelRuntime,
+  family: string,
+  allowBlocked: boolean,
+): string | undefined {
+  let best: { id: string; version: Version } | undefined;
+  for (const id of ids) {
+    const p = parseModelId(id);
+    if (!p || p.runtime !== runtime || p.family !== family) continue;
+    if (!allowBlocked && isBlockedModel(id)) continue;
+    if (!best || newer(p.version, best.version)) best = { id, version: p.version };
+  }
+  return best?.id.replace(/\[1m\]$/, '');
+}
+
 /** The highest version of `family` among `ids`, ignoring blocked models. */
 export function newestModel(
   ids: readonly string[],
   runtime: ModelRuntime,
   family: string,
 ): string | undefined {
-  let best: { id: string; version: Version } | undefined;
-  for (const id of ids) {
-    const p = parseModelId(id);
-    if (!p || p.runtime !== runtime || p.family !== family || isBlockedModel(id)) continue;
-    if (!best || newer(p.version, best.version)) best = { id, version: p.version };
-  }
-  return best?.id;
+  return highest(ids, runtime, family, false);
 }
 
 /** The newest ids known at this release. Raise these when a family ships. */
 export const LATEST_FLOOR: Record<ModelRuntime, Record<string, string>> = {
-  claude: { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' },
+  claude: {
+    opus: 'claude-opus-5-5',
+    sonnet: 'claude-sonnet-5-5',
+    haiku: 'claude-haiku-5-5',
+    // Only to judge a pin the user made: latestModel never returns it (blocked).
+    fable: 'claude-fable-5-1',
+  },
   codex: { terra: 'gpt-5.6-terra' },
   antigravity: { 'flash-high': 'gemini-3.8-flash-high' },
 };
@@ -145,19 +167,32 @@ export function latestModel(
   return best;
 }
 
-/** The newer model to use instead of `model`, when `model` is older than the
- *  newest of its family; undefined for a current pin or a name not judged. */
-export function outdatedModelHint(model: string, opts: { file?: string } = {}): string | undefined {
+/** The newer model of its family, when `model` is older than the newest of the
+ *  floor, the catalog and `also` (a list being filtered); undefined for a current
+ *  pin or a name not judged. A blocked pin is compared within its own blocked
+ *  family, so the answer for one is blocked too. */
+export function outdatedModelHint(
+  model: string,
+  opts: { file?: string; also?: readonly string[] } = {},
+): string | undefined {
   const p = parseModelId(model);
   if (!p) return undefined;
   const floor = LATEST_FLOOR[p.runtime][p.family];
-  const best = newestModel(
-    [...(floor ? [floor] : []), ...(readCatalog(opts.file)[p.runtime] ?? [])],
+  const catalog = readCatalog(opts.file)[p.runtime] ?? [];
+  const best = highest(
+    [...(floor ? [floor] : []), ...catalog, ...(opts.also ?? [])],
     p.runtime,
     p.family,
+    isBlockedModel(model),
   );
   const bp = best ? parseModelId(best) : null;
   return best && bp && newer(bp.version, p.version) ? best : undefined;
+}
+
+/** What a pin runs on: the newest of its family when it is superseded. A blocked
+ *  pin comes back unchanged, for the model guard to refuse as the user named it. */
+export function currentModel(model: string, opts: { file?: string } = {}): string {
+  return isBlockedModel(model) ? model : (outdatedModelHint(model, opts) ?? model);
 }
 
 /** Re-reads each runtime's model list (`list`) into the cache. A runtime whose
