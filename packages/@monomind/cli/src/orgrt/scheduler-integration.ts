@@ -95,8 +95,9 @@ export function autoWake(daemon: OrgDaemon, name: string): void {
  *  dead run and re-launches it with fresh sessions (shedding any bloated
  *  context). Capped at MAX_BOSS_RESTARTS per explicit start so a crashing boss
  *  can't loop forever; beyond the cap it gives up and lets the idle watchdog
- *  shut the run down for a human. */
-export function scheduleBossRestart(daemon: OrgDaemon, name: string): void {
+ *  shut the run down for a human. `refused`: the boss was refused at start for
+ *  its policy, which a new run would repeat, so this one just ends. */
+export function scheduleBossRestart(daemon: OrgDaemon, name: string, refused?: boolean): void {
   if (daemon.stopping.has(name) || daemon.restarting.has(name)) return;
   // Sections spec 9.2: an eval-mode org gets no boss restart (a restart would
   // start the trial again outside the harness). The crash ends the attempt as
@@ -113,6 +114,17 @@ export function scheduleBossRestart(daemon: OrgDaemon, name: string): void {
       .catch((err) =>
         console.error(
           `org ${name}: stop after eval-mode boss crash failed:`,
+          err instanceof Error ? err.message : err,
+        ),
+      );
+    return;
+  }
+  if (refused) {
+    daemon
+      .stopOrg(name, { closedBy: 'boss-refused' })
+      .catch((err) =>
+        console.error(
+          `org ${name}: stop after the boss was refused failed:`,
           err instanceof Error ? err.message : err,
         ),
       );

@@ -396,8 +396,8 @@ export class OrgDaemon {
     scheduler.autoWake(this, name);
   }
   /** @internal */
-  scheduleBossRestart(name: string): void {
-    scheduler.scheduleBossRestart(this, name);
+  scheduleBossRestart(...args: DaemonArgs<typeof scheduler.scheduleBossRestart>): void {
+    scheduler.scheduleBossRestart(this, ...args);
   }
   /** @internal */
   scheduleDeferredSpawn(...args: DaemonArgs<typeof scheduler.scheduleDeferredSpawn>): void {

@@ -355,7 +355,10 @@ export function spawnRoleIncarnation(
               // #4: the coordinator itself died. Don't go silent and wait for a
               // human — attempt a bounded whole-org restart with fresh sessions
               // (which also sheds whatever bloated context caused the crash).
-              daemon.scheduleBossRestart(name);
+              daemon.scheduleBossRestart(
+                name,
+                (err as { noOrgRestart?: boolean } | null)?.noOrgRestart,
+              );
             }
           };
           // Fatal errors (provider auth/quota/billing — tagged with

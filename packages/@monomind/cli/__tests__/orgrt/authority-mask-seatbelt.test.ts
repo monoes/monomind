@@ -121,7 +121,12 @@ describe('roleExecMask on a Seatbelt mask', () => {
     const mask = maskFor(world());
     for (const extra of [{ denyExec: ['git'] }, { denyRead: ['/x'] }, { homeWriteAllow: [] }])
       expect(() => roleExecMask({ ...base, bus: bus(), authorityMask: mask, ...extra })).toThrow(
-        /Seatbelt mask cannot do it/,
+        expect.objectContaining({
+          message: expect.stringMatching(/Seatbelt mask cannot do it/),
+          // not retried: the same mask would refuse the role again
+          fatal: true,
+          noOrgRestart: true,
+        }),
       );
   });
 

@@ -217,7 +217,8 @@ function seatbeltExecMask(
       msg,
       data: {},
     });
-    throw new Error(msg);
+    // The same mask would refuse it again: no role restart and no org restart.
+    throw Object.assign(new Error(msg), { fatal: true, noOrgRestart: true });
   }
   const binds = args.bestEffortBinds ?? [];
   if (binds.some((b) => b.src !== b.dest))
