@@ -14,14 +14,13 @@ import {
   honestDoc,
   worker,
 } from '../../../../packages/@monomind/cli/__tests__/orgrt/support/check-defs.js';
-import { bubblewrapRuns } from '../../../../packages/@monomind/cli/src/__tests__/bwrap-probe.js';
 import { sectionsDefinitionFindings } from '../../../../packages/@monomind/cli/src/orgrt/documents/definition.js';
 import { setOrgSignatureEnforcement } from '../../../../packages/@monomind/cli/src/orgrt/org-signature-enforcement.js';
-import { sandboxAvailability } from '../../../../packages/@monomind/cli/src/orgrt/role-sandbox-restrictions.js';
 import { OrgDefSchema } from '../../../../packages/@monomind/cli/src/orgrt/types.js';
 import { checklistFindings } from '../../../../packages/@monomind/cli/src/orgrt/validate-checklist.js';
 import { handoffMetrics } from '../fixtures/parallel-sweep-3/handoff-metrics.mjs';
 import { buildInputs as buildBase } from '../smoke/prepare.mjs';
+import { dropBindMountLayers, scriptedKitRolesStart } from '../support/mac-layers.js';
 import { scriptedSdk } from '../support/scripted.js';
 import { preparePilotTrial } from './prepare.js';
 import { pilotReport, pilotRow } from './report.js';
@@ -226,9 +225,9 @@ describe('run-all.sh and the stage gate take the switch from the same commands a
 });
 
 describe("runOrg on the runtime switch: the kit's ten roles in the real daemon, scripted", () => {
-  // reason: every role carries policy.sandbox.denyExec, which only bubblewrap applies (the macOS Seatbelt
-  // mask refuses it, #798), and the SDK sandbox in mode required, which needs socat (#803)
-  it.skipIf(!bubblewrapRuns('pilot/runtime-switch') || !sandboxAvailability().available)(
+  // reason: the roles need the SDK sandbox in mode required (socat on Linux, #803) and, off macOS, bubblewrap
+  // for their denyExec layer (#798); on macOS the run goes without the bind-mount layers (mac-layers.ts, #858)
+  it.skipIf(!scriptedKitRolesStart('pilot/runtime-switch'))(
     'starts through the eval gate with the runtime tools, runs the sweep loop with a scripted fault, and the trial reads as a runtime trial',
     async () => {
       const root = await preparePilotTrial({
@@ -239,6 +238,7 @@ describe("runOrg on the runtime switch: the kit's ten roles in the real daemon, 
         variant: 'v2r',
       });
       const t = record(root);
+      dropBindMountLayers(root, t.name);
       const def = orgOf(root);
       const ws = def.run_config.workspace;
       const sheetFiles = (doc: string, body = honestDoc(doc)) => {
