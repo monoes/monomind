@@ -34,7 +34,7 @@ Index of repo utility scripts. Groups: **release** (publish guards), **ci** (lin
 | `lint-tool-refs.mjs`                                                  | ci      | Lint MCP tool and CLI command references                     | `tests.yml`, root `package.json`                     |
 | `measure-init-listing.mjs`                                            | dev     | Measure the listing an `init` preset installs                | manual, `tests/repo/init-listing-budget.test.ts`     |
 | `merge-changelog.mjs`                                                 | dev     | Git merge driver for `CHANGELOG.md`                          | `.gitattributes` via git config                      |
-| `npm-propagation.mjs`                                                 | release | Bounded wait for npm to serve a published version            | `check-published-pins.mjs`                           |
+| `npm-propagation.mjs`                                                 | release | Bounded wait for npm to serve a published version            | `check-published-pins`, `check-release-attestations` |
 | `pack-workspace-closure.mjs`                                          | release | Pack a package plus its workspace deps                       | `publish-smoke-test.yml`                             |
 | `pick-eval.mjs`                                                       | ci      | Offline agent and skill picking eval                         | `pnpm run pick:eval`                                 |
 | `release-lock.mjs`                                                    | release | One release org run per clone                                | release org                                          |

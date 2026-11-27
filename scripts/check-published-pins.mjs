@@ -55,15 +55,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseJustPublished, waitForVersions } from './npm-propagation.mjs';
+import { parseJustPublished, sleepSeconds, waitForVersions } from './npm-propagation.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const target = resolve(process.argv[2] ?? process.cwd());
 
 const MANIFEST_KEYS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
-
-/** Sleep without pulling in a timer — this script is entirely synchronous. */
-const sleepSeconds = (s) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
 
 /** Every workspace package, by name: the version it declares (what pnpm
  *  rewrites a `workspace:*` pin to) and where it lives (for the fix hint). */
