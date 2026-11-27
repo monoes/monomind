@@ -1,10 +1,15 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { meshDir, privateDirProblem, socketPathFor } from './hub.js';
 
 export class MeshOfflineError extends Error {
-  constructor(message = 'mesh hub unreachable') {
+  constructor(
+    message = 'mesh hub unreachable',
+    /** True when the request was written to a hub, which may have acted on it. */
+    readonly sent = false,
+  ) {
     super(message);
     this.name = 'MeshOfflineError';
   }
@@ -26,6 +31,8 @@ export function meshCall(req: Record<string, unknown>, o: CallOptions = {}): Pro
     const s = connect(socketPathFor(dir));
     let buf = '';
     let done = false;
+    let sent = false;
+    const fail = (message?: string) => finish(() => reject(new MeshOfflineError(message, sent)));
     const finish = (fn: () => void) => {
       if (done) return;
       done = true;
@@ -33,12 +40,12 @@ export function meshCall(req: Record<string, unknown>, o: CallOptions = {}): Pro
       s.destroy();
       fn();
     };
-    const timer = setTimeout(
-      () => finish(() => reject(new MeshOfflineError('mesh hub timed out'))),
-      o.timeoutMs ?? 500,
-    );
+    const timer = setTimeout(() => fail('mesh hub timed out'), o.timeoutMs ?? 500);
     s.setEncoding('utf8');
-    s.once('connect', () => s.write(`${JSON.stringify(req)}\n`));
+    s.once('connect', () => {
+      sent = true;
+      s.write(`${JSON.stringify(req)}\n`);
+    });
     s.on('data', (c: string) => {
       buf += c;
       const nl = buf.indexOf('\n');
@@ -47,13 +54,11 @@ export function meshCall(req: Record<string, unknown>, o: CallOptions = {}): Pro
         const reply = JSON.parse(buf.slice(0, nl)) as Reply;
         finish(() => resolve(reply));
       } catch {
-        finish(() => reject(new MeshOfflineError('mesh hub sent a malformed reply')));
+        fail('mesh hub sent a malformed reply');
       }
     });
-    s.on('close', () =>
-      finish(() => reject(new MeshOfflineError('mesh hub closed the connection'))),
-    );
-    s.on('error', () => finish(() => reject(new MeshOfflineError())));
+    s.on('close', () => fail('mesh hub closed the connection'));
+    s.on('error', () => fail());
   });
 }
 
@@ -72,6 +77,9 @@ const spawnState = new Map<string, { lastSpawn: number; failedUntil: number }>()
 /**
  * meshCall, starting the hub on first use. Throws MeshOfflineError if it never comes up.
  *
+ * A late reply does not mean the request was not applied, so a `send` or a consuming `inbox` is
+ * retried under one `msgId`, which the hub applies once (see protocol.ts).
+ *
  * A hub that cannot start (missing native module, squatted lock) must not turn every heartbeat
  * and every `mesh_who` into a new process and a multi-second wait: spawns are rate limited per
  * directory, and after a failed start-up further calls fail fast for `failCooldownMs`.
@@ -87,8 +95,26 @@ export async function callWithHub(
   } = {},
 ): Promise<Reply> {
   const dir = o.dir ?? meshDir();
+  const once = req.op === 'send' || (req.op === 'inbox' && req.peek !== true);
+  let next = once ? { ...req, msgId: randomUUID() } : req;
+  const attempt = () =>
+    meshCall(next, { dir, timeoutMs: o.timeoutMs }).catch((e: unknown) => {
+      if (once && e instanceof MeshOfflineError && e.sent)
+        next = { ...next, op: `${req.op}.retry` };
+      throw e;
+    });
+  /** Only a hub too old to know `msgId` calls a retry invalid: whether it applied it is unknown. */
+  const settle = (reply: Reply): Reply => {
+    if (next.op !== req.op && reply.error === 'invalid') {
+      throw new MeshOfflineError(
+        `mesh hub did not answer in time; the ${req.op} may or may not have been applied`,
+        true,
+      );
+    }
+    return reply;
+  };
   try {
-    return await meshCall(req, { dir, timeoutMs: o.timeoutMs });
+    return await attempt();
   } catch (e) {
     if (!(e instanceof MeshOfflineError)) throw e;
   }
@@ -106,11 +132,13 @@ export async function callWithHub(
   const retries = o.retries ?? 40;
   for (let i = 0; i < retries; i++) {
     await new Promise((r) => setTimeout(r, o.retryDelayMs ?? 150));
+    let reply: Reply | undefined;
     try {
-      return await meshCall(req, { dir, timeoutMs: o.timeoutMs });
+      reply = await attempt();
     } catch (e) {
       if (!(e instanceof MeshOfflineError)) throw e;
     }
+    if (reply) return settle(reply);
     // A spawn can lose a shutdown race with the hub it is replacing; try again now and then.
     if ((i + 1) % 10 === 0) spawnIfDue();
   }
