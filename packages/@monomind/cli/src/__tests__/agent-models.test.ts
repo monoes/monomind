@@ -123,7 +123,7 @@ describe('listRuntimeModels', () => {
   it('claude goes through the SDK lister (no CLI spawn)', async () => {
     const r = await listRuntimeModels('claude', {
       listClaude: async () => [
-        { value: 'sonnet', resolvedModel: 'claude-sonnet-5', displayName: 'Sonnet 5' },
+        { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5' },
       ],
       runCli: async () => {
         throw new Error('must not spawn a CLI for claude');
@@ -133,7 +133,7 @@ describe('listRuntimeModels', () => {
       v: 1,
       runtime: 'claude',
       supported: true,
-      models: [{ id: 'sonnet', resolved_id: 'claude-sonnet-5', label: 'Sonnet 5' }],
+      models: [{ id: 'sonnet', resolved_id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }],
     });
   });
 

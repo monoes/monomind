@@ -7,6 +7,7 @@ import { documentGuidance } from './documents/guidance.js';
 import { endpointBriefingLines } from './endpoint-roles.js';
 import { readVerifiedInstructions } from './instructions-file.js';
 import { expandRolePromptVars, promptVarsFor } from './prompt-vars.js';
+import { isThirdPartyProvider } from './run-model.js';
 import type { SessionOpts } from './session-types.js';
 import { roleSkillGuidance } from './skill-library.js';
 import type { OrgDef, OrgRole } from './types.js';
@@ -39,7 +40,8 @@ export function resolveRoleExtraGuidance(role: OrgRole, projectRoot?: string): s
 }
 
 /** Resolve the model string for a role: explicit adapter_config.model wins;
- *  otherwise fall back to the vendor/runtime default.
+ *  otherwise a lead role on first-party Claude gets the newest Opus, and any
+ *  other role the vendor/runtime default.
  *
  *  Vendor defaults are read straight off VERCEL_PROVIDERS, which already
  *  carries a defaultModel per vendor. A second hand-kept table lived here and
@@ -53,9 +55,19 @@ export function resolveModel(role: OrgRole, runtime?: string, vendor?: string): 
   return model;
 }
 
+/** #857: a boss, a planner or the root role decides what everyone else does, so
+ *  by default it runs on the newest Opus. Claude on Anthropic's own API only
+ *  (never Fable; a third-party endpoint may not serve Opus). */
+function isLeadOnClaude(role: OrgRole, runtime?: string, vendor?: string): boolean {
+  const lead = role.type === 'boss' || role.type === 'planner' || role.reports_to === null;
+  if (!lead || isThirdPartyProvider(role.provider)) return false;
+  return vendor ? vendor === 'anthropic' : !runtime || runtime === 'claude';
+}
+
 function pickModel(role: OrgRole, runtime?: string, vendor?: string): string {
   const explicit = role.adapter_config?.model;
   if (explicit) return explicit;
+  if (isLeadOnClaude(role, runtime, vendor)) return latestModel('claude', 'opus');
   const vendorDefault = vendor ? VERCEL_PROVIDERS[vendor]?.defaultModel : undefined;
   if (vendorDefault) return vendorDefault;
   switch (runtime) {

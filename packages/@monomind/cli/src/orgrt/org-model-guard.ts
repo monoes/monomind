@@ -40,14 +40,16 @@ export function validateOrgModels(def: OrgDef): string[] {
 }
 
 /** One warning per pinned model that is older than the newest of its family
- *  (latest-models.ts), naming the model to use instead. */
+ *  (latest-models.ts), naming the model that runs instead (role-model.ts). A
+ *  blocked pin is already an error above, with no newer one to point at. */
 export function outdatedModelWarnings(def: OrgDef): string[] {
   const warnings: string[] = [];
   const check = (model: unknown, where: string): void => {
-    const newest = typeof model === 'string' ? outdatedModelHint(model) : undefined;
+    if (typeof model !== 'string' || isBlockedModel(model)) return;
+    const newest = outdatedModelHint(model);
     if (newest) {
       warnings.push(
-        `${where} pins ${String(model)}, an older model; the newest in its family is ${newest} — update the pin, or remove it to use the default`,
+        `${where} pins ${model}, an older model; the newest in its family is ${newest}, which runs instead (except on a custom endpoint, Bedrock, Vertex or Foundry) — update the pin, or remove it to use the default`,
       );
     }
   };

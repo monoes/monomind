@@ -16,8 +16,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { catalogIds } from '../latest-models.js';
+import { catalogIds, outdatedModelHint, parseModelId } from '../latest-models.js';
 import { withoutBlockedModels } from '../shared/model-guard.js';
+import { claudeSettingsEnv, isFirstPartyClaude } from './claude-endpoint.js';
 import {
   type ClaudeCodeInfo,
   claudeCodeInfo,
@@ -107,6 +108,19 @@ export function markAliases(models: AgentModel[]): AgentModel[] {
     first.aliases = [...(first.aliases ?? [first.id]), m.id];
     return { ...m, alias_of: first.id };
   });
+}
+
+/** #857: drops superseded ids, so no picker can offer one. An alias (`haiku`)
+ *  that still resolves to one stays and resolves to the newest, which is what a
+ *  turn on it runs (claude-alias-env.ts). */
+export function currentModels(models: readonly AgentModel[]): AgentModel[] {
+  const also = catalogIds(models);
+  const kept = models.flatMap(({ aliases, alias_of, ...m }) => {
+    if (parseModelId(m.id) && outdatedModelHint(m.id, { also })) return [];
+    const newer = m.resolved_id && outdatedModelHint(m.resolved_id, { also });
+    return [newer ? { ...m, resolved_id: newer } : m];
+  });
+  return markAliases(kept);
 }
 
 export function parseCodexModels(stdout: string): AgentModel[] {
@@ -225,13 +239,20 @@ type ListOpts = {
 };
 
 /** A runtime's model list, minus the models that are never assigned or routed
- *  (Claude Fable, GPT Astra), so no caller is ever offered one as a choice. */
+ *  (Claude Fable, GPT Astra) and the superseded ones, so no caller is ever
+ *  offered one as a choice. A Claude Code pointed at another endpoint lists that
+ *  endpoint's ids, which are not ours to judge. */
 export async function listRuntimeModels(
   runtime: string,
   opts: ListOpts = {},
 ): Promise<ModelsResult> {
   const result = await listAllRuntimeModels(runtime, opts);
-  return { ...result, models: withoutBlockedModels(result.models) };
+  const models = withoutBlockedModels(result.models);
+  const env = opts.env ?? process.env;
+  const thirdParty =
+    runtime === 'claude' &&
+    !isFirstPartyClaude({ ...env, ...claudeSettingsEnv([], process.cwd(), env) });
+  return { ...result, models: thirdParty ? models : currentModels(models) };
 }
 
 /** The ids `runtime`'s model list names, for latest-models.ts

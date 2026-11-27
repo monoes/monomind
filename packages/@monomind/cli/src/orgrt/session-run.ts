@@ -22,13 +22,13 @@ import { summarizeToolOutput } from './policy.js';
 import { resolveRoleProvider } from './provider.js';
 import { ensureRoleDeps, roleDepsAudit, waitRoleDeps } from './role-deps.js';
 import { joinRoleMesh } from './role-mesh.js';
+import { sessionModel } from './role-model.js';
 import { resolveRoleGitEnforcement, roleAuthorityMask } from './role-sandbox.js';
 import { effectiveRoleRuntime } from './runner-resolve.js';
 import { BUDGET_STOP_SUBTYPE, INTERRUPTED_SUBTYPE, USD_STOP_SUBTYPE } from './runner-usage.js'; // #550: a runner's budget stop
 import { type FaultRestarts, ProcessFaultError } from './sandbox-fault.js';
 import { sandboxStubPaths, sandboxStubs } from './sandbox-stubs.js';
 import { beginFullAccessSession, endFullAccessSession } from './session-full-access.js';
-import { resolveModel } from './session-prompt.js';
 import { openSessionStream, sessionRunArgs } from './session-stream.js';
 import type { SessionOpts } from './session-types.js';
 import {
@@ -106,11 +106,7 @@ export async function runOneSession(
     def: opts.def,
     vendor: role.provider?.vendor ?? prov.cfg?.vendor,
   });
-  const model =
-    role.adapter_config?.model ??
-    tier?.model ??
-    prov.defaultModel ??
-    resolveModel(role, role.runtime, role.provider?.vendor ?? prov.cfg?.vendor);
+  const model = sessionModel(bus, role, tier, prov, cwd);
 
   bus.emit({ type: 'status', from: role.id, msg: 'session starting' });
 
