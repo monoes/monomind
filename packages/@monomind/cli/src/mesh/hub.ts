@@ -282,7 +282,7 @@ export class MeshHub {
       case 'inbox':
       case 'inbox.retry': {
         if (!this.authorized(r.addr, r.key)) return { ok: false, error: 'unauthorized' };
-        return { ok: true, ...this.store.takeInbox(r.addr, r.limit, r.peek, r.msgId) };
+        return { ok: true, ...this.store.takeInbox(r.addr, r.limit, r.peek, r.msgId, r.upTo) };
       }
       case 'who': {
         // One extra row tells the caller the list was cut off instead of looking complete.

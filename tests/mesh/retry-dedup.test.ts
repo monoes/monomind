@@ -97,9 +97,14 @@ const pi: Client = (req, dir, startHub = () => {}) =>
       return true;
     },
   });
+/** How each client reports a send or an inbox read whose outcome it cannot know. */
 const clients = [
-  { name: 'mesh client', call: monomind, unknownOutcome: 'may or may not' },
-  { name: 'pi extension', call: pi, unknownOutcome: 'mesh offline' },
+  {
+    name: 'mesh client',
+    call: monomind,
+    unknown: { send: 'may or may not', inbox: 'may or may not' },
+  },
+  { name: 'pi extension', call: pi, unknown: { send: 'may or may not', inbox: 'mesh offline' } },
 ];
 
 describe.each(clients)('$name: retried requests against a delayed hub', ({ call }) => {
@@ -212,15 +217,15 @@ async function olderHub(dir: string, received: string[]) {
   await new Promise<void>((resolve) => server.listen(socketPathFor(dir), () => resolve()));
 }
 
-describe.each(clients)('$name against an older hub', ({ call, unknownOutcome }) => {
+describe.each(clients)('$name against an older hub', ({ call, unknown }) => {
   const fake = { addr: 'h/p1/sa', key: 'k' };
 
-  it.each(['send', 'inbox'])('does not have a %s applied a second time', async (op) => {
+  it.each(['send', 'inbox'] as const)('does not have a %s applied a second time', async (op) => {
     const dir = tmpDir();
     const received: string[] = [];
     await olderHub(dir, received);
     const req = op === 'send' ? send(fake) : { op, id: 'i', ...fake };
-    await expect(call(req, dir)).rejects.toThrow(unknownOutcome);
+    await expect(call(req, dir)).rejects.toThrow(unknown[op]);
     expect(received).toEqual([op, `${op}.retry`]);
   });
 
@@ -231,7 +236,7 @@ describe.each(clients)('$name against an older hub', ({ call, unknownOutcome }) 
     const startHub = () => {
       up ??= olderHub(dir, received);
     };
-    await expect(call(send(fake), dir, startHub)).rejects.toThrow(unknownOutcome);
+    await expect(call(send(fake), dir, startHub)).rejects.toThrow(unknown.send);
     await up;
     expect(received).toEqual(['send', 'send.retry']);
   });

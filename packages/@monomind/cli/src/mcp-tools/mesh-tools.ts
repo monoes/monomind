@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { callWithHub, MeshOfflineError } from '../mesh/client.js';
+import { callWithHub, MeshOfflineError, UNKNOWN_DELIVERY } from '../mesh/client.js';
 import { defaultAlias, joinWithFreeAlias } from '../mesh/default-alias.js';
 import { meshDir } from '../mesh/hub.js';
 import { projectIdFor } from '../mesh/project-id.js';
@@ -246,7 +246,11 @@ const sendTool: MCPTool = {
         id: `send-${Date.now()}`,
         ...auth,
         ...parsed.data,
+      }).catch((e: unknown) => {
+        if (e instanceof MeshOfflineError && e.sent) return undefined;
+        throw e;
       });
+      if (!r) return { delivery: 'unknown', note: UNKNOWN_DELIVERY };
       return r.ok ? { sent: true, seq: r.seq, to: r.to } : toolError(String(r.error));
     } catch (e) {
       if (e instanceof MeshOfflineError) return { offline: true };

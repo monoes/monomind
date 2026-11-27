@@ -59,7 +59,7 @@ function findSession() {
   return null;
 }
 
-function inbox(session, done) {
+function inbox(session, query, done) {
   const sock = net.connect(path.join(dir, 'hub.sock'));
   let buf = '';
   let finished = false;
@@ -73,7 +73,7 @@ function inbox(session, done) {
     try { finish(JSON.parse(buf.slice(0, nl))); } catch (_) { finish(null); }
   });
   sock.on('connect', () => {
-    sock.write(JSON.stringify({ op: 'inbox', id: 'hook-' + Date.now(), addr: session.addr, key: session.key, limit: MAX_SHOWN }) + '\n');
+    sock.write(JSON.stringify({ op: 'inbox', id: 'hook-' + Date.now(), addr: session.addr, key: session.key, ...query }) + '\n');
   });
 }
 
@@ -113,13 +113,21 @@ try {
   if (host === 'grok' && process.env.GROK_HOOK_EVENT && process.env.GROK_HOOK_EVENT !== 'pre_tool_use') process.exit(0);
   const session = findSession();
   if (!session) process.exit(0);
-  inbox(session, (r) => {
+  // Peek, print, then mark read: a reply too late to print leaves the messages unread for the
+  // next prompt. `upTo` spares what arrived meanwhile; a hub that predates it takes the oldest
+  // `limit`, which are the ones printed.
+  inbox(session, { limit: MAX_SHOWN, peek: true }, (r) => {
     const out = [];
+    const shown = r && r.ok && Array.isArray(r.messages) ? r.messages : [];
     if (r && r.ok) out.push(identity(session));
-    if (r && r.ok && Array.isArray(r.messages) && r.messages.length > 0) out.push(render(r));
+    if (shown.length > 0) out.push(render(r));
     const text = out.filter(Boolean).join('\n');
-    if (text) console.log(HOSTS[host](text));
-    process.exit(0);
+    if (!text) process.exit(0);
+    process.stdout.on('error', () => process.exit(0));
+    process.stdout.write(HOSTS[host](text) + '\n', (err) => {
+      if (err || shown.length === 0) process.exit(0);
+      inbox(session, { limit: shown.length, upTo: shown[shown.length - 1].seq }, () => process.exit(0));
+    });
   });
   setTimeout(() => process.exit(0), 2000).unref();
 } catch (_) {
