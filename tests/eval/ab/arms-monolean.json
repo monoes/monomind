@@ -1,0 +1,18 @@
+{
+  "_comment": "monolean A/B (#723 step 6), used with --arms-file. Both arms are Claude Code with project settings on a workspace without monomind; the monolean arm only adds the shipped monolean skill, at that level, to the system prompt.",
+  "arms": {
+    "plain": {
+      "settings": "project",
+      "setup": [],
+      "env": { "ENABLE_CLAUDEAI_MCP_SERVERS": "false" },
+      "assume": { "inputTokens": 80000, "outputTokens": 3000 }
+    },
+    "monolean": {
+      "settings": "project",
+      "setup": [],
+      "env": { "ENABLE_CLAUDEAI_MCP_SERVERS": "false" },
+      "monolean": "full",
+      "assume": { "inputTokens": 80000, "outputTokens": 3000 }
+    }
+  }
+}

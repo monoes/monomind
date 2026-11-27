@@ -1,6 +1,7 @@
 // Pure helpers of the paid A/B runner (tests/eval/ab/run.mjs): run planning,
-// cost estimate, the hard spend guard, `agent exec` NDJSON parsing and result
-// summaries. No I/O, no spawning; unit-tested in lib.test.ts.
+// cost estimate, the hard spend guard, `agent exec` arguments and NDJSON parsing,
+// diff counting and result summaries. No I/O, no spawning; unit-tested in
+// lib.test.ts, graph.test.ts and monolean.test.ts.
 
 /** Deterministic PRNG (mulberry32) so a seed fixes the run order. */
 function rng(seed) {
@@ -28,6 +29,117 @@ export function planRuns({ tasks, arms, reps, seed = 1 }) {
     [runs[i], runs[j]] = [runs[j], runs[i]];
   }
   return runs;
+}
+
+/** The tasks named in `only` (comma-separated ids), or all of them without a filter. */
+export function filterTasks(tasks, only) {
+  if (!only) return tasks;
+  const ids = only.split(',');
+  const unknown = ids.filter((id) => !tasks.some((t) => t.id === id));
+  if (unknown.length) throw new Error(`unknown task ids: ${unknown.join(', ')}`);
+  return tasks.filter((t) => ids.includes(t.id));
+}
+
+/**
+ * argv (after `node`) of one `agent exec` turn. The arm's `env` reaches the agent
+ * process only (not the arm setup or the check), as does `claudeConfigDir`, which
+ * lets the turn use an existing login while HOME is a throwaway directory.
+ */
+export function execArgs({
+  cli,
+  runtime,
+  model,
+  prompt,
+  ws,
+  arm,
+  maxTurns = 25,
+  timeoutS = 600,
+  budgetUsd,
+  systemFile,
+  claudeConfigDir,
+}) {
+  const env = Object.entries(arm.env ?? {});
+  if (claudeConfigDir) env.push(['CLAUDE_CONFIG_DIR', claudeConfigDir]);
+  return [
+    cli,
+    'agent',
+    'exec',
+    '--runtime',
+    runtime,
+    '--model',
+    model,
+    '--prompt',
+    prompt,
+    '--cwd',
+    ws,
+    '--access',
+    'full',
+    '--settings',
+    arm.settings,
+    '--max-turns',
+    String(maxTurns),
+    '--timeout',
+    `${timeoutS}s`,
+    '--budget-usd',
+    budgetUsd.toFixed(4),
+    ...(systemFile ? ['--system-file', systemFile] : []),
+    ...env.flatMap(([k, v]) => ['--env', `${k}=${v}`]),
+  ];
+}
+
+/** First release whose generated MCP server entry builds its sqlite binary on npm 12 (#853). */
+export const MIN_MCP_VERSION = '2.29.6';
+
+/** The monomind version a generated `.mcp.json` pins, `latest` when floating, null without one. */
+export function mcpPin(mcpJsonText) {
+  const args = JSON.parse(mcpJsonText).mcpServers?.monomind?.args;
+  if (!args) return null;
+  for (const a of args) {
+    const m = /^--package=@monoes\/monomindcli@(.+)$/.exec(a);
+    if (m) return m[1];
+  }
+  return args.includes('monomind@latest') ? 'latest' : null;
+}
+
+/** Why a pinned MCP server version is not usable for a measurement, or null when it is. */
+export function checkMcpPin(pin, min = MIN_MCP_VERSION) {
+  const parts = (v) =>
+    /^(\d+)\.(\d+)\.(\d+)$/
+      .exec(v ?? '')
+      ?.slice(1)
+      .map(Number);
+  const have = parts(pin);
+  const need = parts(min);
+  const diff = have?.map((n, i) => n - need[i]).find((d) => d !== 0) ?? 0;
+  return have && diff >= 0
+    ? null
+    : `.mcp.json pins monomind ${pin ?? '(none)'}; the graph arms need an exact version >= ${min}`;
+}
+
+/** True for paths that hold tests, by the usual directory and file-name conventions. */
+const isTestPath = (p) =>
+  /(^|\/)(tests?|__tests__|spec)\//i.test(p) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p);
+
+/** Counts from `git diff --numstat` and the `--diff-filter=A --name-only` list (no renames). */
+export function diffStats(numstat, addedNames) {
+  const lines = (s) => String(s).split('\n').filter(Boolean);
+  const out = {
+    files: 0,
+    newFiles: lines(addedNames).length,
+    added: 0,
+    removed: 0,
+    testAdded: 0,
+    nonTestAdded: 0,
+  };
+  for (const line of lines(numstat)) {
+    const [a, d, ...path] = line.split('\t');
+    const added = Number(a) || 0; // "-" for binary files
+    out.files += 1;
+    out.added += added;
+    out.removed += Number(d) || 0;
+    out[isTestPath(path.join('\t')) ? 'testAdded' : 'nonTestAdded'] += added;
+  }
+  return out;
 }
 
 /** USD for one run from assumed token counts; prices are USD per million tokens. */
@@ -74,7 +186,13 @@ export class SpendGuard {
   }
 }
 
-/** What one `agent exec` turn reported, from its NDJSON stdout (protocol 3.2). Unparsable lines are ignored. */
+/** A graph tool that answered "ok" but did nothing (no index, no sqlite binary). */
+const GRAPH_FAILURE = /index not built|build failed|native binary|was never built/i;
+
+/**
+ * What one `agent exec` turn reported, from its NDJSON stdout (protocol 3.2). Unparsable lines
+ * are ignored. `monomindCalls[].ok` is null for a call without an end event.
+ */
 export function parseExecOutput(stdout) {
   const out = {
     result: null,
@@ -82,7 +200,11 @@ export function parseExecOutput(stdout) {
     exitCode: null,
     mcpServers: null,
     toolCalls: { total: 0, byKind: {}, monomind: 0 },
+    monomindCalls: [],
+    toolSearchCalls: 0,
+    usageCostUsd: null,
   };
+  const open = new Map();
   for (const line of String(stdout).split('\n')) {
     if (!line.trim()) continue;
     let e;
@@ -96,11 +218,25 @@ export function parseExecOutput(stdout) {
     else if (e.type === 'status' && e.phase === 'ready' && Array.isArray(e.mcp_servers))
       out.mcpServers = e.mcp_servers.map((m) => ({ name: m.name, status: m.status }));
     else if (e.type === 'done') out.exitCode = e.exit_code;
+    else if (e.type === 'usage' && typeof e.cost_usd === 'number')
+      out.usageCostUsd = (out.usageCostUsd ?? 0) + e.cost_usd;
     else if (e.type === 'tool_activity' && e.phase === 'start') {
       const t = out.toolCalls;
       t.total += 1;
       t.byKind[e.kind ?? 'other'] = (t.byKind[e.kind ?? 'other'] ?? 0) + 1;
-      if (typeof e.name === 'string' && /^mcp__monomind__/.test(e.name)) t.monomind += 1;
+      if (e.name === 'ToolSearch') out.toolSearchCalls += 1;
+      const graph = /^mcp__monomind__(.+)$/.exec(e.name ?? '');
+      if (graph) {
+        t.monomind += 1;
+        const call = { name: graph[1], ok: null, output: null };
+        out.monomindCalls.push(call);
+        open.set(e.id, call);
+      }
+    } else if (e.type === 'tool_activity' && e.phase === 'end' && open.has(e.id)) {
+      const call = open.get(e.id);
+      const output = String(e.output ?? '');
+      call.ok = e.ok !== false && !GRAPH_FAILURE.test(output.slice(0, 600));
+      call.output = output.slice(0, 300);
     }
   }
   return out;
@@ -123,6 +259,31 @@ const median = (xs) => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+
+/** Connection and graph tool use of an arm's finished runs. */
+function graphSummary(done) {
+  const calls = done.flatMap((r) => r.monomindCalls ?? []);
+  return {
+    mcpConnected: done.filter((r) =>
+      r.mcpServers?.some((m) => m.name === 'monomind' && m.status === 'connected'),
+    ).length,
+    runsWithMonomindCall: done.filter((r) => r.monomindCalls?.length).length,
+    monomindCalls: calls.length,
+    monomindOk: calls.filter((c) => c.ok).length,
+    toolSearchCalls: done.reduce((a, r) => a + (r.toolSearchCalls ?? 0), 0),
+  };
+}
+
+/** Mean and median diff size over the runs that measured one. */
+function diffSummary(runs) {
+  const diffs = runs.filter((r) => r.diff).map((r) => r.diff);
+  const out = { n: diffs.length };
+  for (const k of ['added', 'nonTestAdded', 'testAdded', 'removed', 'files', 'newFiles']) {
+    out[`${k}Mean`] = mean(diffs.map((d) => d[k]));
+    out[`${k}Median`] = median(diffs.map((d) => d[k]));
+  }
+  return out;
+}
 
 /**
  * Per-arm summary of finished runs ({arm, status:'done'|'skipped', success,
@@ -152,6 +313,9 @@ export function summarizeRuns(runs) {
       wallMsMedian: median(wall),
       // cost and tokens per SUCCESSFUL run: what an accepted result actually cost
       costUsdPerSuccess: ok.length ? costs.reduce((a, b) => a + b, 0) / ok.length : null,
+      graph: graphSummary(done),
+      diff: diffSummary(done),
+      successDiff: diffSummary(ok),
     };
   }
   return arms;
