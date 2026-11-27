@@ -7,7 +7,8 @@ root=$1; name=$2; cli=$3
 while sleep 30; do
   bus=$(ls -t "$root/.monomind/orgs/$name"/run-*/bus.jsonl 2>/dev/null | head -1)
   [ -n "$bus" ] || continue
-  age=$(( $(date +%s) - $(stat -c %Y "$bus") ))
+  # Seconds since the last write. In node: GNU and BSD stat share no option.
+  age=$(node -e 'console.log(Math.floor((Date.now() - require("fs").statSync(process.argv[1]).mtimeMs) / 1000))' "$bus") || continue
   if [ "$age" -ge 600 ]; then
     echo "{\"ts\":\"$(date -Iseconds)\",\"idleSeconds\":$age}" > "$root/idle-ended.json"
     (cd "$root" && node "$cli" org stop "$name" >/dev/null 2>&1)
