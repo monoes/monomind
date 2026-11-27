@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -136,13 +137,50 @@ describe('mesh-title hook', () => {
             sessionId: `s${i}`,
             alias,
           },
-          { dir },
+          { dir, timeoutMs: 5000 }, // setup, not what is tested: a loaded machine can be slow
         );
       }
       const out = await runHook(dir, { cwd: '/w/p' }, ['-r', clock]);
       expect(titleOf(out)).toBe('p-20261024-143005-3');
     } finally {
       await hub.stop();
+    }
+  });
+
+  /** A stand-in hub that answers `who` after `ms`, or never. */
+  const slowHub = async (dir: string, ms?: number) => {
+    const sockets: Socket[] = [];
+    const server = createServer((s) => {
+      sockets.push(s);
+      s.on('error', () => {});
+      s.once('data', () => {
+        if (ms === undefined) return;
+        const agents = [{ alias: 'p-20261024-143005' }];
+        setTimeout(() => s.write(`${JSON.stringify({ ok: true, agents })}\n`), ms);
+      });
+    });
+    await new Promise<void>((r) => server.listen(join(dir, 'hub.sock'), r));
+    return () =>
+      new Promise<void>((r) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => r());
+      });
+  };
+
+  it.each([
+    ['waits out a hub that a loaded machine slows down', 700, 'p-20261024-143005-2'],
+    ['still titles the session when the hub never answers', undefined, 'p-20261024-143005'],
+  ])('%s', async (_what, delay, title) => {
+    const dir = meshDir();
+    const stop = await slowHub(dir, delay);
+    try {
+      const out = await runHook(dir, { cwd: '/w/p' }, [
+        '-r',
+        clockAt(dir, [2026, 9, 24, 14, 30, 5]),
+      ]);
+      expect(titleOf(out)).toBe(title);
+    } finally {
+      await stop();
     }
   });
 
