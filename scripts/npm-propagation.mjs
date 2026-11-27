@@ -1,5 +1,6 @@
 /**
- * How long to wait for npm to serve a version, used by check-published-pins.mjs.
+ * How long to wait for npm to serve a version, used by check-published-pins.mjs
+ * and check-release-attestations.mjs.
  *
  * A successful publish is not visible at once. The standard wait (~8.5 minutes)
  * comes from measurement: 90s blocked a correct 2.11.12 publish whose CLI took
@@ -17,7 +18,12 @@ export function parseJustPublished(value) {
   return new Set((value ?? '').split(/\s+/).filter(Boolean));
 }
 
-const minutes = (backoff) => Math.floor(backoff.reduce((a, b) => a + b, 0) / 60);
+/** The whole wait of a schedule, in whole minutes. */
+export const minutes = (backoff) => Math.floor(backoff.reduce((a, b) => a + b, 0) / 60);
+
+/** Sleep without pulling in a timer: the release checks are entirely synchronous. */
+export const sleepSeconds = (s) =>
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
 
 /**
  * Waits until every pin ({name, version}) is served. All pins share one clock,

@@ -185,14 +185,19 @@ describe('release.yml', () => {
     .release;
   const publishScript: string = job.steps.find((s: { name?: string }) => s.name === 'Publish').run;
 
-  it('leaves room for both pin checks to wait in full after build and tests', () => {
-    // The CLI check and the umbrella check run one after the other; ~15m precede them.
-    const worst = 2 * (total(JUST_PUBLISHED_BACKOFF) / MINUTE) + 15;
+  it('leaves room for all three waits in full after build and tests', () => {
+    // The CLI pin check, the umbrella pin check and the provenance check run one after the
+    // other; ~15m precede them.
+    const worst = 3 * (total(JUST_PUBLISHED_BACKOFF) / MINUTE) + 15;
     expect(job['timeout-minutes']).toBeGreaterThanOrEqual(worst + 10);
   });
 
-  /** Runs the Publish step with fake npm and pnpm; returns what each publish saw. */
-  function runPublishStep(publish: 'true' | 'false', pnpmExit = 0) {
+  /**
+   * Runs the Publish step with fake npm and pnpm; returns what each publish saw
+   * and the list left in GITHUB_ENV for the later steps. `says` is what each
+   * pnpm publish writes to stderr.
+   */
+  function runPublishStep(publish: 'true' | 'false', pnpmExit = 0, says = '') {
     const root = mkdtempSync(join(tmpdir(), 'release-publish-'));
     temps.push(root);
     const packages = ['skipped', 'graph', 'cli'].map((name) => ({
@@ -201,9 +206,11 @@ describe('release.yml', () => {
       version: '1.0.0',
     }));
     writeFileSync(join(root, 'packages.json'), JSON.stringify(packages));
+    writeFileSync(join(root, 'says'), says);
+    writeFileSync(join(root, 'github-env'), '');
     const bin = fakeBin({
       npm: '[ "$2" = "skipped@1.0.0" ]',
-      pnpm: `echo "[\${MONOMIND_JUST_PUBLISHED-}]" >> "${root}/seen"; exit ${pnpmExit}`,
+      pnpm: `echo "[\${MONOMIND_JUST_PUBLISHED-}]" >> "${root}/seen"; cat "${root}/says" >&2; exit ${pnpmExit}`,
     });
     const res = spawnSync('bash', ['-e', '-c', publishScript], {
       cwd: root,
@@ -213,24 +220,77 @@ describe('release.yml', () => {
         PATH: `${bin}${delimiter}${process.env.PATH}`,
         PUBLISH: publish,
         RUNNER_TEMP: root,
+        // Never the real one: in CI this suite runs inside a workflow of its own.
+        GITHUB_ENV: join(root, 'github-env'),
         MONOMIND_JUST_PUBLISHED: '',
       },
     });
     const seen = readFileSync(join(root, 'seen'), 'utf8').trim().split('\n');
-    return { status: res.status, seen: seen.map((l) => l.slice(1, -1).trim()) };
+    // The runner keeps the last assignment of a name.
+    const last = readFileSync(join(root, 'github-env'), 'utf8').trim().split('\n').at(-1) ?? '';
+    return {
+      status: res.status,
+      seen: seen.map((l) => l.slice(1, -1).trim()),
+      exported: last.replace(/^MONOMIND_JUST_PUBLISHED=/, '').trim(),
+    };
   }
 
   describe.skipIf(process.platform === 'win32')('Publish step', () => {
     it('tells later publishes which versions this run published, not the skipped ones', () => {
-      expect(runPublishStep('true')).toEqual({ status: 0, seen: ['', 'graph@1.0.0'] });
+      expect(runPublishStep('true')).toMatchObject({ status: 0, seen: ['', 'graph@1.0.0'] });
+    });
+
+    it('hands the whole list to the later steps, for the provenance check', () => {
+      expect(runPublishStep('true').exported).toBe('graph@1.0.0 cli@1.0.0');
     });
 
     it('records nothing in a dry run, where nothing will ever appear on npm', () => {
-      expect(runPublishStep('false')).toEqual({ status: 0, seen: ['', ''] });
+      expect(runPublishStep('false')).toEqual({ status: 0, seen: ['', ''], exported: '' });
     });
 
     it('still stops at the first failed publish', () => {
-      expect(runPublishStep('true', 1)).toEqual({ status: 1, seen: [''] });
+      expect(runPublishStep('true', 1)).toEqual({ status: 1, seen: [''], exported: '' });
+    });
+
+    // A re-run republishes a version npm accepted earlier but does not serve yet. Each fake
+    // publish says the same thing, so only graph@1.0.0 can match its own refusal.
+    const refusal = (code: number, why: string) =>
+      `npm error code E${code}\nnpm error ${code} PUT https://registry.npmjs.org/graph - ${why}\n`;
+    const published = (v: string) =>
+      refusal(403, `You cannot publish over the previously published versions: ${v}.`);
+    const staged = (v: string) =>
+      refusal(409, `Cannot publish over previously staged version "${v}".`);
+
+    it.each([
+      ['E403 previously published', published('1.0.0')],
+      ['E409 previously staged', staged('1.0.0')],
+      [
+        "npm's own check, which has no code",
+        'npm error You cannot publish over the previously published versions: 1.0.0.\n',
+      ],
+    ])('treats %s as already published and goes on to the wait', (_label, says) => {
+      expect(runPublishStep('true', 1, says)).toEqual({
+        status: 0,
+        seen: ['', 'graph@1.0.0'],
+        exported: 'graph@1.0.0 cli@1.0.0',
+      });
+    });
+
+    it.each([
+      ['another E403', refusal(403, 'You do not have permission to publish "graph".')],
+      ['another E409', refusal(409, 'Failed to save packument. Please try again.')],
+      ['a refusal of another version', published('1.0.01')],
+      ['a staged refusal of another version', staged('1.0.0-rc.1')],
+      [
+        'the "latest" tag refusal',
+        'npm error Cannot implicitly apply the "latest" tag because previously published version 1.0.0 is higher than the new version 1.0.0.\n',
+      ],
+      [
+        'the sentence outside an npm error line',
+        'test: You cannot publish over the previously published versions: 1.0.0.\n',
+      ],
+    ])('still fails on %s', (_label, says) => {
+      expect(runPublishStep('true', 1, says)).toEqual({ status: 1, seen: [''], exported: '' });
     });
   });
 });

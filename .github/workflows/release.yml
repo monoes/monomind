@@ -35,9 +35,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    # Build and tests take ~15m; the CLI and umbrella pin checks can then each wait ~26m for
-    # npm to serve what this run just published (scripts/npm-propagation.mjs, #856).
-    timeout-minutes: 90
+    # Build and tests take ~15m; the CLI pin check, the umbrella pin check and the provenance
+    # check can then each wait ~26m for npm to serve what this run just published
+    # (scripts/npm-propagation.mjs, #856, #797).
+    timeout-minutes: 120
     environment: release
     env:
       PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -111,7 +112,8 @@ jobs:
             echo "Dry run: nothing will be published."
           fi
           # What this run published. check-published-pins (a prepublishOnly of the CLI and the
-          # umbrella) inherits it and waits longer for npm to serve exactly these (#856).
+          # umbrella) inherits it and waits longer for npm to serve exactly these (#856);
+          # GITHUB_ENV hands it to "Verify npm provenance", which waits for them too (#797).
           export MONOMIND_JUST_PUBLISHED=""
           node -e '
             for (const p of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))
@@ -122,9 +124,20 @@ jobs:
               continue
             fi
             echo "publish ${name}@${version} from ${dir}"
-            (cd "$dir" && pnpm publish $flags)
+            log="$RUNNER_TEMP/publish.log"
+            if ! (cd "$dir" && pnpm publish $flags) 2>&1 | tee "$log"; then
+              # A re-run republishes a version npm accepted but does not serve yet. Only npm's
+              # refusal of exactly this version counts as published; anything else fails.
+              errors="$(grep -E '^npm (error|ERR!) ' "$log" || true)"
+              if [[ "$errors" != *"You cannot publish over the previously published versions: ${version}."* &&
+                    "$errors" != *"Cannot publish over previously staged version \"${version}\""* ]]; then
+                exit 1
+              fi
+              echo "${name}@${version} is already published (npm refused it); continuing"
+            fi
             if [ "$PUBLISH" = "true" ]; then
               MONOMIND_JUST_PUBLISHED="$MONOMIND_JUST_PUBLISHED ${name}@${version}"
+              echo "MONOMIND_JUST_PUBLISHED=$MONOMIND_JUST_PUBLISHED" >> "$GITHUB_ENV"
             fi
           done
 
