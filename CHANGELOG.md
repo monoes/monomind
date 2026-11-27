@@ -9,6 +9,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Validate the project directories accepted by dashboard routes, and harden the processes, file reads and file writes the dashboard performs in them.
 - Apply the dashboard's access rules consistently across its routes and its start helper.
 - Apply the same address and token-file rules to the dashboard's local clients, and extend the dashboard's path rule.
+- Send the dashboard requests of the `mastermind` command and skill snippets through one helper with the same rules.
 
 ### Upgrade notes
 
@@ -18,6 +19,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Dashboard writes.** Editing or deleting memory files and saving org goals or routines now take the browser's dashboard session (`monomind dashboard open`); scripts that sent only the dashboard token get 403. Building the document graph (`/api/monograph-build-docs`) requires the served or a registered project.
 - **Dashboard pairing.** `control-start.cjs` expects the dashboard token to be a regular file, and project pairing and token rotation expect `.monomind` to be a directory. Run `monomind init upgrade` for the new helper files.
 - **Dashboard address and token.** The hooks, `monomind events`, `monomind org mark-complete` and org event forwarding use the `url` in `.monomind/control.json` only when it is a loopback address (`localhost`, `127.0.0.1` or `[::1]`), do not follow redirects from it, and read the dashboard token only from a regular file. `init upgrade` keeps an existing `.claude/helpers/event-logger.cjs`: delete it first to receive the new one.
+- **Dashboard requests from commands.** The `mastermind` commands and the `mastermind-stoporg` skill send their dashboard requests through the new `.claude/helpers/dashboard-post.cjs`. `init upgrade` installs the helper and keeps existing command and skill files, which work as before: run `monomind init --force` to receive the new ones (a file you edited is kept, with the new version beside it as `<file>.monomind-new`). A project without the helper sends none of these requests; `org stop` itself is unaffected.
 - **Dashboard credential files.** The dashboard no longer reads or writes `~/.claude/.credentials.json` (also under `CLAUDE_CONFIG_DIR`), `~/.aws` or `~/.npmrc`. `.monomind/monoes-connection.json` is used only by the monoes.me connection and must be a regular file: a linked one reads as not connected, and connecting again replaces the link.
 
 ## [2.29.6] — 2026-11-27
