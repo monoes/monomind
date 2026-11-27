@@ -18,9 +18,10 @@ import {
   dashboardCredentialPaths,
   HOME_DENY_READ,
   HOME_DENY_WRITE,
-  runtimeDir,
+  userRuntimeDirs,
 } from './file-roots.js';
 import { type GitGuard, gitLocalRemotePaths } from './git-guard.js';
+import { deniableIpcPaths } from './host-ipc-mask.js';
 import { operatorMountPoints, operatorProtectedPaths } from './operator-protected-paths.js';
 import { gitGuardDirs, orgsMountPoints } from './org-authority-files.js';
 import { ORG_DISALLOWED_HARNESS_TOOLS } from './org-harness-tools.js';
@@ -310,6 +311,22 @@ export function buildClaudeRestrictions(
     ctx.platform,
     missingStubs && { cwd: ctx.cwd, writableRoots: allowWrite, missingStubs },
   );
+  const agentSockets = unixSockets ? agentSocketPaths(home, env, tmp) : [];
+  // Linux: the sockets of other programs the authority mask hides too.
+  const socketDeny =
+    unixSockets && platform === 'linux'
+      ? [
+          ...agentSockets,
+          ...deniableIpcPaths(
+            {
+              home,
+              env: { ...env, TMPDIR: tmp },
+              roots: [ctx.cwd, ctx.orgRoot, tmp, ...(cfg?.allowWrite ?? [])],
+            },
+            [...agentSockets, ...userRuntimeDirs(env), ...HOME_DENY_READ.map((p) => join(home, p))],
+          ),
+        ]
+      : agentSockets;
   const sandbox = {
     enabled: true,
     failIfUnavailable: true,
@@ -349,8 +366,8 @@ export function buildClaudeRestrictions(
           : existing(expanded.denyWrite),
       denyRead: existing([
         ...(guard.level === 'none' ? gitDirs : []),
-        runtimeDir(env),
-        ...(unixSockets ? agentSocketPaths(home, env, tmp) : []),
+        ...userRuntimeDirs(env),
+        ...socketDeny,
         ...dashboardCredentialPaths([ctx.cwd, ctx.orgRoot]),
         ...authorityDirs(home, env),
         ...(ctx.denyReadDirs ?? []),

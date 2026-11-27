@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 import { pathToSlug } from './server-slug.mjs';
 
 // Memory-file / routing-feedback / memory-stats routes.

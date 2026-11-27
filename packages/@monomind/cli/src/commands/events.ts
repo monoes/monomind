@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { loopbackOrigin, readDashboardToken } from '../utils/dashboard-endpoint.js';
 
 export const eventsCommand: Command = {
   name: 'events',
@@ -34,25 +35,31 @@ export const eventsCommand: Command = {
       /* default */
     }
 
-    let auth = '';
-    try {
-      auth = readFileSync(join(cwd, '.monomind', 'dashboard-token'), 'utf8').trim();
-    } catch {
-      /* server may be pre-auth */
+    const origin = loopbackOrigin(ctrlUrl);
+    if (!origin) {
+      output.printError(
+        'The url in .monomind/control.json is not a loopback address, so it was not contacted.',
+        'The dashboard token is only sent to this machine. Remove the url to use http://localhost:4242.',
+      );
+      return { success: false, exitCode: 1 };
     }
 
-    const streamUrl = `${ctrlUrl}/api/mastermind-stream?project=${encodeURIComponent(cwd)}`;
+    // '' without a regular token file: the server may be pre-auth.
+    const auth = readDashboardToken(join(cwd, '.monomind', 'dashboard-token'));
+
+    const streamUrl = `${origin}/api/mastermind-stream?project=${encodeURIComponent(cwd)}`;
     const controller = new AbortController();
 
     let res: Response;
     try {
       res = await fetch(streamUrl, {
         headers: auth ? { 'x-monomind-token': auth } : {},
+        redirect: 'error',
         signal: controller.signal,
       });
     } catch (err) {
       output.printError(
-        `Dashboard unreachable at ${ctrlUrl} — is "monomind ui" running?`,
+        `Dashboard unreachable at ${origin} — is "monomind ui" running?`,
         err instanceof Error ? err.message : String(err),
       );
       return { success: false, exitCode: 1 };

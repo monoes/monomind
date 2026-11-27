@@ -1,7 +1,21 @@
-import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import fs from './project-fs.mjs';
+import { resolveAllowedProjectDir } from './server-fileutils.mjs';
+import { hardenedGitEnv } from './server-git.mjs';
 
 const _MAX_BUILD_DOCS_STATE = 500;
+
+/** The graph package installed with this CLI, by absolute URL, so it does not
+ *  depend on the build's working directory. */
+function graphModuleUrl() {
+  const bases = createRequire(import.meta.url).resolve.paths('@monoes/monograph') || [];
+  const entry = bases
+    .map((base) => path.join(base, '@monoes', 'monograph', 'dist', 'src', 'index.js'))
+    .find((file) => fs.existsSync(file));
+  return entry ? pathToFileURL(entry).href : null;
+}
 
 // Monograph dashboard routes (extracted from routes-monograph.mjs).
 // Registered, in order, by handleMonographRoutes in routes-monograph.mjs.
@@ -13,11 +27,8 @@ export async function handleMonographBuildRoutes(req, res, url, corsOrigin, ctx)
       const dir = qs.get('dir') || ctx.projectDir || process.cwd();
       const d = path.resolve(dir || process.cwd());
 
-      // Security: this route spawns `node --eval` with `cwd: d`, which lets
-      // Node resolve '@monoes/monograph' against d's node_modules. Only ever
-      // allow this for the server's own project root — never an
-      // attacker-controlled `?dir=` — since a planted node_modules there
-      // would achieve RCE. (See P0-6.)
+      // This route spawns a process in `d`: only the server's own project root,
+      // never another `?dir=` (P0-6).
       const _serverRoot = path.resolve(ctx.projectDir || process.cwd());
       if (d !== _serverRoot) {
         res.writeHead(400, {
@@ -28,6 +39,8 @@ export async function handleMonographBuildRoutes(req, res, url, corsOrigin, ctx)
         return true;
       }
 
+      const graphModule = graphModuleUrl();
+      if (!graphModule) throw new Error('@monoes/monograph is not installed with this CLI');
       res.writeHead(202, {
         'Content-Type': 'application/json',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
@@ -36,11 +49,12 @@ export async function handleMonographBuildRoutes(req, res, url, corsOrigin, ctx)
 
       // Build via monograph in background
       const { spawn: sp } = await import('node:child_process');
-      const script = `import { buildAsync } from '@monoes/monograph'; await buildAsync(${JSON.stringify(d)});`;
+      const script = `import { buildAsync } from ${JSON.stringify(graphModule)}; await buildAsync(${JSON.stringify(d)});`;
       const child = sp(process.execPath, ['--input-type=module', '--eval', script], {
         stdio: 'ignore',
         detached: true,
         cwd: d,
+        env: hardenedGitEnv(d),
       });
       child.unref();
       console.log(`[graph] build started for ${d} via monograph`);
@@ -68,8 +82,16 @@ export async function handleMonographBuildRoutes(req, res, url, corsOrigin, ctx)
   if (req.method === 'POST' && url === '/api/monograph-build-docs') {
     try {
       const qs = new URL(req.url, 'http://localhost').searchParams;
-      const dir = qs.get('dir') || ctx.projectDir || process.cwd();
-      const d = path.resolve(dir || process.cwd());
+      const d = resolveAllowedProjectDir(qs.get('dir'), ctx.projectDir);
+      if (!d) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: 'dir is not the server project or a project registered on this machine',
+          }),
+        );
+        return true;
+      }
       const dbPath = path.join(d, '.monomind', 'monograph.db');
       if (!fs.existsSync(dbPath)) {
         res.writeHead(400, {

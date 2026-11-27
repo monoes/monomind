@@ -5,6 +5,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -472,6 +473,15 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
       const kpFile = path.join(serverHomeDir, 'data', 'known-projects.json');
       const known = JSON.parse(fs.readFileSync(kpFile, 'utf-8'));
       expect(known).toContain(tmpDir);
+      // …and the project is registered for the dashboard's ?dir= routes.
+      const record = path.join(
+        os.homedir(),
+        '.monomind',
+        'dashboard-auth',
+        'trusted-projects',
+        createHash('sha256').update(path.resolve(tmpDir)).digest('hex'),
+      );
+      expect(fs.readFileSync(record, 'utf-8')).toBe(path.resolve(tmpDir));
     } finally {
       mock.kill('SIGTERM');
       fs.rmSync(serverHomeDir, { recursive: true, force: true });

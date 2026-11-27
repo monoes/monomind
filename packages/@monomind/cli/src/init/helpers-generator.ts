@@ -52,6 +52,9 @@ export const HELPER_FILES: Record<string, HelperFileSpec> = {
   'statusline.cjs': { forceSync: true, doctorTracked: true },
   'monograph-freshen.cjs': { forceSync: true, doctorTracked: true },
   'control-start.cjs': { forceSync: true, doctorTracked: true },
+  // The dashboard requests of the command and skill snippets
+  // (`event`, `org-stop`); without it those requests are not sent.
+  'dashboard-post.cjs': { forceSync: true, doctorTracked: true },
   // Regenerates skill-registry.json (which jev-catalog.cjs reads) from the
   // live skill trees and the Org library. No fallback generator: if it can't
   // be copied there is nothing to regenerate the registry with. init/upgrade

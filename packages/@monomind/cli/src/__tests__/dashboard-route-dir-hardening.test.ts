@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { humanSessionCookie } from '../ui/human-auth.mjs';
+import { trustProjectDir } from '../ui/trusted-projects.mjs';
 
 const tmp = (p: string) => mkdtempSync(join(process.env.TMPDIR || tmpdir(), p));
 
@@ -81,9 +82,8 @@ afterEach(() => {
   rmSync(other, { recursive: true, force: true });
 });
 
-const knowOther = () => {
-  mkdirSync(join(dir, 'data'), { recursive: true });
-  writeFileSync(join(dir, 'data', 'known-projects.json'), JSON.stringify([other]));
+const registerOther = () => {
+  trustProjectDir(other);
 };
 
 describe('GET /api/mastermind/session/:id', () => {
@@ -172,7 +172,7 @@ describe('the dashboard page, which embeds the token', () => {
   }, 30_000);
 });
 
-describe('?dir= outside the server project and known projects is refused', () => {
+describe('?dir= outside the server project and registered projects is refused', () => {
   it('POST /api/loops/stop', async () => {
     const r = await send('POST', `/api/loops/stop?dir=${encodeURIComponent(other)}`, {
       body: { id: 'loop-abc' },
@@ -207,9 +207,9 @@ describe('?dir= outside the server project and known projects is refused', () =>
   }, 30_000);
 });
 
-describe('?dir= naming a known project is honored', () => {
+describe('?dir= naming a registered project is honored', () => {
   it('stop writes the stop file in that project', async () => {
-    knowOther();
+    registerOther();
     const r = await send('POST', `/api/orgs/acme/stop?dir=${encodeURIComponent(other)}`);
     expect(r.status).toBe(200);
     expect(existsSync(join(other, '.monomind', 'orgs', 'acme', 'stop'))).toBe(true);
@@ -217,7 +217,7 @@ describe('?dir= naming a known project is honored', () => {
   }, 30_000);
 
   it('mark-complete acts on that project, not the server project', async () => {
-    knowOther();
+    registerOther();
     const orgs = join(other, '.monomind', 'orgs');
     mkdirSync(join(orgs, 'acme', 'runs'), { recursive: true });
     writeFileSync(join(orgs, 'acme.json'), JSON.stringify({ name: 'acme' }));

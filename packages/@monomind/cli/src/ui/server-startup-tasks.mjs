@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 import { watchTree } from './server-net.mjs';
 
 // ── Second Brain live ingestion setup — extracted from startServer(). Called

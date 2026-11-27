@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 
 // ── Security: DNS-rebinding defence ───────────────────────────────────────────
 // The dashboard binds 127.0.0.1 and embeds a live auth token in the HTML served

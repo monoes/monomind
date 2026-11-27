@@ -25,6 +25,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error — .mjs sibling has no type declarations
 import * as uiServer from '../src/ui/server.mjs';
 
+// @ts-expect-error — .mjs sibling has no type declarations
+import { trustProjectDir } from '../src/ui/trusted-projects.mjs';
+
 const { startServer } = uiServer as any;
 
 let projectDir: string;
@@ -74,6 +77,7 @@ describe('AC-9: propagation ensures gitignore coverage before writing into a pai
     // directory layout (owner correction) — foreignDir is deliberately
     // NOT a sibling of projectDir.
     writeFileSync(join(dataDir, 'known-projects.json'), JSON.stringify([foreignDir]));
+    trustProjectDir(foreignDir); // registered on this machine, as pairing does
 
     try {
       const res = await startServer({ port: 4932, projectDir, openBrowser: false });
@@ -121,6 +125,7 @@ describe('AC-9: propagation ensures gitignore coverage before writing into a pai
     writeFileSync(join(foreignDir, '.monomind', '.gitignore'), alreadyCovered);
 
     writeFileSync(join(dataDir, 'known-projects.json'), JSON.stringify([foreignDir]));
+    trustProjectDir(foreignDir);
 
     const res = await startServer({ port: 4933, projectDir, openBrowser: false });
     httpServer = res.server;

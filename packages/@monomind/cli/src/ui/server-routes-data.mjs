@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 import { _sjCalcCost, _sjHasPricing } from './server.mjs';
 import { _readHeadText, _readTailLines } from './server-fileutils.mjs';
 import { parseSessionLines } from './server-session-utils.mjs';

@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { handleMcpToolsPart1 } from './server-routes-mcp-tools-1.mjs';
 import { handleMcpToolsPart2 } from './server-routes-mcp-tools-2.mjs';
@@ -45,14 +45,18 @@ export async function handleMcpCallRoutes(req, res, url, corsOrigin, ctx) {
         const qs2 = new URL(req.url, 'http://localhost').searchParams;
         // dir can come from: URL query string, body.args.dir, body.input.dir, or server default.
         // The tools run git with cwd: d2, and a repo's own .git/config can make git run
-        // commands — so d2 must be the server project or a known project.
+        // commands — so d2 must be the server project or a registered one.
         const d2 = resolveAllowedProjectDir(qs2.get('dir') || args.dir || input.dir, projectDir);
         if (!d2) {
           res.writeHead(403, {
             'Content-Type': 'application/json',
             ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
           });
-          res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+          res.end(
+            JSON.stringify({
+              error: 'dir is not the server project or a project registered on this machine',
+            }),
+          );
           return;
         }
         const dbPath2 = path.join(d2, '.monomind', 'monograph.db');

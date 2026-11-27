@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 
 // ---------------------------------------------------------------------------
 // Global: all projects on this machine (~/.claude/projects/)

@@ -16,6 +16,7 @@ import {
   isPathInside,
   resolveAllowedProjectDir,
 } from '../ui/server-fileutils.mjs';
+import { trustProjectDir } from '../ui/trusted-projects.mjs';
 
 // The seams the real-server tests below use: the route dispatcher (to make a route throw) and
 // the lifecycle setup (to observe what is registered by the time it runs). Both delegate to the
@@ -60,12 +61,14 @@ describe('resolveAllowedProjectDir / isPathInside', () => {
     expect(resolveAllowedProjectDir(root, root)).toBe(root);
   });
 
-  it('rejects an unknown dir and accepts one from known-projects.json', () => {
+  it('rejects an unknown or only listed dir and accepts a registered one', () => {
     const other = tmp('dash-other-');
     try {
       expect(resolveAllowedProjectDir(other, root)).toBeNull();
       mkdirSync(join(root, 'data'), { recursive: true });
       writeFileSync(join(root, 'data', 'known-projects.json'), JSON.stringify([other]));
+      expect(resolveAllowedProjectDir(other, root)).toBeNull();
+      trustProjectDir(other);
       expect(resolveAllowedProjectDir(other, root)).toBe(other);
       expect(resolveAllowedProjectDir('/etc', root)).toBeNull();
       expect(resolveAllowedProjectDir(`${other}\0x`, root)).toBeNull();

@@ -1,6 +1,7 @@
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 
 // SSE client registry and mastermind SSE clients are managed by sse-manager.mjs
 // Active org run tracking: org -> runId (enables event routing for orgs without runId in payload)
@@ -145,7 +146,7 @@ function _writeRunDbSnapshot() {
   if (!_runDb || !_runDbPath) return;
   if (!_claimRunDbLock()) return; // another live instance owns the write right now
   try {
-    fs.writeFileSync(_runDbPath, Buffer.from(_runDb.export()));
+    writeFileAtomic(_runDbPath, Buffer.from(_runDb.export()));
   } catch (_) {
     // best-effort — matches prior swallow-on-error behavior
   } finally {

@@ -14,6 +14,7 @@ import { sectionsRoleProtection } from './documents/role-protection.js';
 import { sectionsSurface } from './documents/surface.js';
 import { effectiveRole } from './effective-role-policy.js';
 import { roleExecMask } from './exec-deny.js';
+import { ensureHostIpcDirs } from './host-ipc-mask.js';
 import type { StreamOptions } from './mailbox.js';
 import { ensureOperatorProtectedPaths } from './operator-protected-paths.js';
 import { buildOrgTools } from './org-tools.js';
@@ -195,6 +196,7 @@ export async function runOneSession(
     if (depsAudit) bus.emit({ type: 'audit', from: role.id, ...depsAudit });
     // Before the sandbox is built: it can only mask directories that exist.
     ensureAuthorityDirs(homedir(), process.env);
+    ensureHostIpcDirs(homedir(), process.env);
     // #502 review: and the operator-protected paths a role must not plant.
     ensureOperatorProtectedPaths({ home: homedir(), env: process.env, orgRoot: opts.orgRoot });
     // #365: an ACTIVE full-access role gets none of policy.git's layers —
@@ -283,6 +285,8 @@ export async function runOneSession(
               orgRoot: opts.orgRoot,
               fileWrite: role.policy?.fileWrite,
               allowWrite: role.policy?.sandbox?.allowWrite,
+              tmpDir: opts.roleTmpdir,
+              gitPush: role.policy?.git === 'push',
             }),
           });
     // codex: policy.sandbox.allowWrite as extra roots of its own sandbox.

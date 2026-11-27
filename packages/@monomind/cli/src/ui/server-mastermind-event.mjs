@@ -1,9 +1,10 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { SESSION_ID_RE } from './server-constants.mjs';
-import { _getGitMonomindDir, appendToFile } from './server-fileutils.mjs';
+import { _getGitMonomindDir, appendFileNoLink, appendToFile } from './server-fileutils.mjs';
 import { _accumulateAgentUsage } from './server-mastermind-usage.mjs';
 import { _getActiveRunId, _resolveOrgProjectDir, _updateRunState } from './server-orgutils.mjs';
 import {
@@ -49,7 +50,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
         try {
           const _badLog = path.join(projectDir || process.cwd(), 'data', 'unknown-events.jsonl');
           fs.mkdirSync(path.dirname(_badLog), { recursive: true });
-          fs.appendFileSync(
+          appendFileNoLink(
             _badLog,
             `${JSON.stringify({ ts: Date.now(), type: event.type, body: body.slice(0, 256) })}\n`,
           );
@@ -115,7 +116,8 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
     try {
       fs.mkdirSync(dataDir, { recursive: true });
     } catch (_) {}
-    // Track known project dirs for aggregated session listing
+    // Track known project dirs for aggregated session listing (a listing only;
+    // ?dir= routes use trusted-projects.mjs).
     if (eventProject) {
       const knownFile = path.join(projectDir || process.cwd(), 'data', 'known-projects.json');
       try {
@@ -125,7 +127,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
         } catch (_) {}
         if (!known.includes(eventProject)) {
           known.push(eventProject);
-          fs.writeFileSync(knownFile, JSON.stringify(known));
+          writeFileAtomic(knownFile, JSON.stringify(known));
         }
       } catch (_) {}
     }
@@ -160,7 +162,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
           event.runId
         ) {
           fs.mkdirSync(_captureDir, { recursive: true });
-          fs.writeFileSync(
+          writeFileAtomic(
             _activeRunFile,
             JSON.stringify({
               org: String(event.org).trim(),
@@ -275,7 +277,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
                       zlib.gzip(_warmData, (_err, _gz) => {
                         if (_err) return;
                         try {
-                          fs.writeFileSync(_coldPath, _gz);
+                          writeFileAtomic(_coldPath, _gz);
                           fs.unlinkSync(_wp); // remove warm after cold written
                         } catch (_) {}
                       });
@@ -300,7 +302,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
         try {
           const _captureDir = path.join(root, '.monomind', 'capture');
           fs.mkdirSync(_captureDir, { recursive: true });
-          fs.writeFileSync(
+          writeFileAtomic(
             path.join(_captureDir, 'active-session.json'),
             JSON.stringify({ org: _evOrg, sessionId: String(event.session), ts: Date.now() }),
           );
@@ -365,7 +367,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
             _entry.hasAgents = true;
           }
         }
-        fs.writeFileSync(indexFile, JSON.stringify(_idx));
+        writeFileAtomic(indexFile, JSON.stringify(_idx));
       }
     } catch (_) {}
     // ── Legacy mastermind-sessions.json (kept for backwards compat, read by old clients) ──
@@ -402,7 +404,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
             (s.domains = s.domains || []).push(event.domain);
         }
       }
-      fs.writeFileSync(sessFile, JSON.stringify(sessions.slice(0, 500)));
+      writeFileAtomic(sessFile, JSON.stringify(sessions.slice(0, 500)));
     } catch (_) {}
     // For org:stop events, write a stop marker the boss agent can detect
     // For org:start events, remove any existing stop marker so the org shows as running again
@@ -414,7 +416,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
           const stopDir = path.join(root, '.monomind', 'orgs', '.stops');
           if (event.type === 'org:stop') {
             fs.mkdirSync(stopDir, { recursive: true });
-            fs.writeFileSync(path.join(stopDir, `${orgName}.stop`), String(Date.now()));
+            writeFileAtomic(path.join(stopDir, `${orgName}.stop`), String(Date.now()));
           } else {
             // org:start — remove stop file so the org can appear running
             try {

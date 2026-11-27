@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { countJSONLLines, fileStat, listDir, readJSON, readJSONL } from './collector-helpers.mjs';
+import fs from './project-fs.mjs';
 
 function collectHooks(projectDir) {
   const base = path.join(projectDir, '.monomind');

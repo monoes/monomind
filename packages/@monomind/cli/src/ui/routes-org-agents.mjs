@@ -1,9 +1,9 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { RUNNER_SPECS } from '../orgrt/runner-registry.js';
 import { defaultClaudeModel } from '../orgrt/vercel-providers.js';
 import { writeFileAtomic } from './org-hil.mjs';
 import { ConfigRejected, orgChecklist, orgSignatureState, patchOrgRole } from './org-runtime.mjs';
+import fs from './project-fs.mjs';
 import { readBodyOrReply } from './routes-org-helpers.mjs';
 
 // Display names for the runtime ids; an id missing here is shown as itself.

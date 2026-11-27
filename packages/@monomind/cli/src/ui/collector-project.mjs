@@ -1,8 +1,8 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileStat, listDir, readJSON } from './collector-helpers.mjs';
 import { collectMemoryFiles } from './collector-status.mjs';
+import fs from './project-fs.mjs';
 
 // ---------------------------------------------------------------------------
 // Section collectors

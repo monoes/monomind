@@ -144,6 +144,9 @@ describe('human-session-only routes', () => {
       '/api/orgs/acme/import',
       '/api/orgs/acme/copy',
       '/api/org/acme/agent/lead/avatar',
+      '/api/org/acme/goals',
+      '/api/org/acme/routines',
+      '/api/memory-file',
     ])
       expect(_isHumanRoute(u), u).toBe(true);
     // stop / mark-complete stay token-only: the CLI and the stoporg skill call them.
@@ -152,7 +155,7 @@ describe('human-session-only routes', () => {
       '/api/orgs/acme/mark-complete',
       '/api/orgs/acme/runs',
       '/api/org/acme/agents',
-      '/api/org/acme/goals',
+      '/api/memory-files',
     ])
       expect(_isHumanRoute(u), u).toBe(false);
   });
