@@ -1,10 +1,11 @@
 // The filesystem as the dashboard's routes see it: node:fs with one rule applied
 // to the file each call really reaches. Credential and key locations (the lists
-// org roles are held to) are neither read nor written, whether a path gets
-// there directly, through a linked file or parent directory, or by a hard link;
-// a dashboard token file is not read. Dashboard modules import this instead of
-// node:fs (dashboard-project-fs.test.ts keeps it that way); only the modules
-// that own those credentials use node:fs.
+// org roles are held to, and the dashboard's own further ones) are neither read
+// nor written, whether a path gets there directly, through a linked file or
+// parent directory, or by a hard link; a dashboard token file is not read, and
+// the monoes.me connection record is its owner's alone. Dashboard modules import
+// this instead of node:fs (dashboard-project-fs.test.ts keeps it that way);
+// only the modules that own those credentials use node:fs.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,9 @@ const MAX_LINK_DEPTH = 40;
 // Past this many entries a multiply-linked file counts as denied.
 const MAX_DENIED_ENTRIES = 10_000;
 const TOKEN_FOLD = process.platform === 'linux' ? 'exact' : 'case';
+// Under $HOME, besides what org roles are held to: no dashboard route needs these.
+const DASHBOARD_DENY = ['.claude/.credentials.json', '.aws', '.npmrc'];
+const CONNECTION_RECORD = 'monoes-connection.json';
 
 /** Whether `target` is `root` or lies beneath it (both as written). */
 export function isPathInside(root, target) {
@@ -54,9 +58,11 @@ function resolveReal(p, depth = 0) {
 function deniedLocations() {
   const home = os.homedir();
   const runtime = runtimeDir(process.env);
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR;
   return [
     defaultOperatorDir(),
-    ...HOME_DENY_READ.map((p) => path.join(home, p)),
+    ...[...HOME_DENY_READ, ...DASHBOARD_DENY].map((p) => path.join(home, p)),
+    ...(claudeDir ? [path.join(claudeDir, '.credentials.json')] : []),
     // Some containers set XDG_RUNTIME_DIR to a directory that holds projects too.
     ...(runtime && ![home, os.tmpdir()].some((dir) => isPathInside(runtime, dir)) ? [runtime] : []),
   ];
@@ -102,17 +108,35 @@ function linkedIntoDeniedLocation(st) {
   return deniedLocations().some((location) => holds(resolveReal(location) ?? location));
 }
 
-function isDeniedReal(real, st, read) {
-  if (real === null) return true;
-  if (read && isDashboardCredential(real, TOKEN_FOLD)) return true;
-  if (inDeniedLocation(real)) return true;
-  return !!st?.isFile() && st.nlink > 1 && linkedIntoDeniedLocation(st);
+function isConnectionRecord(file) {
+  const name = path.basename(file);
+  return (TOKEN_FOLD === 'exact' ? name : name.toLowerCase()) === CONNECTION_RECORD;
 }
 
-/** Whether reading (or, with `read: false`, writing) `file` is refused. */
-export function isDeniedPath(file, { read = true } = {}) {
+/** Whether the multiply-linked file `st` is also the connection record of a
+ *  directory above `real`. */
+function linkedToConnectionRecord(real, st) {
+  for (let p = path.dirname(real); ; p = path.dirname(p)) {
+    const record = statOf(path.join(p, '.monomind', CONNECTION_RECORD));
+    if (record && sameFile(record, st)) return true;
+    if (path.dirname(p) === p) return false;
+  }
+}
+
+function isDeniedReal(real, st, read, metadata = false) {
+  if (real === null) return true;
+  if (read && isDashboardCredential(real, TOKEN_FOLD)) return true;
+  if (!metadata && isConnectionRecord(real)) return true;
+  if (inDeniedLocation(real)) return true;
+  if (!st?.isFile() || st.nlink <= 1) return false;
+  return (!metadata && linkedToConnectionRecord(real, st)) || linkedIntoDeniedLocation(st);
+}
+
+/** Whether reading (or, with `read: false`, writing) `file` is refused. With
+ *  `metadata`, whether asking if it is there, and how large, is refused. */
+export function isDeniedPath(file, { read = true, metadata = false } = {}) {
   const real = resolveReal(String(file));
-  return isDeniedReal(real, real === null ? null : statOf(real), read);
+  return isDeniedReal(real, real === null ? null : statOf(real), read, metadata);
 }
 
 const refused = (file) =>
@@ -122,13 +146,19 @@ function check(file, read) {
   if (isDeniedPath(file, { read })) throw refused(file);
 }
 
-/** For calls that act on a directory entry itself (rename, unlink, rm): the
- *  last component is not followed. */
+/** For calls on a directory entry itself (lstat, rename, unlink, rm): the last
+ *  component is not followed. */
 function checkEntry(file) {
   const abs = path.resolve(String(file));
   const parent = resolveReal(path.dirname(abs));
   if (parent === null || inDeniedLocation(path.join(parent, path.basename(abs))))
     throw refused(file);
+}
+
+/** checkEntry for the calls that change the entry. */
+function checkChange(file) {
+  if (isConnectionRecord(String(file))) throw refused(file);
+  checkEntry(file);
 }
 
 /** The same rule for the file an open descriptor holds, so a path changed
@@ -205,13 +235,56 @@ const following =
     return fs[name](file, ...rest);
   };
 
-// stat and exists say nothing of a file's content, so a token file shows.
+// stat and exists say nothing of a file's content, so a token file and the
+// connection record show.
+const METADATA = { read: false, metadata: true };
 function statSync(file, options) {
   const st = fs.statSync(file, options);
-  if (st) check(file, false);
+  if (st && isDeniedPath(file, METADATA)) throw refused(file);
   return st;
 }
-const existsSync = (file) => fs.existsSync(file) && !isDeniedPath(file, { read: false });
+const existsSync = (file) => fs.existsSync(file) && !isDeniedPath(file, METADATA);
+
+const recordIn = (home) => path.join(home, '.monomind', CONNECTION_RECORD);
+const isOwnFile = (st) => st.isFile() && st.nlink === 1;
+const noFollow = () => fs.constants.O_NOFOLLOW || 0;
+
+/** The monoes.me connection record of `home`, for routes-monoes.mjs, which owns
+ *  it: read and written as a regular, singly linked file, never through a link. */
+export const connectionRecord = {
+  read(home) {
+    const file = recordIn(home);
+    checkEntry(file);
+    if (!isOwnFile(fs.lstatSync(file))) throw refused(file);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | noFollow());
+    try {
+      if (!isOwnFile(fs.fstatSync(fd))) throw refused(file);
+      return fs.readFileSync(fd, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  },
+  /** A link at the record's name is replaced; what it pointed to stays. */
+  write(home, data) {
+    const file = recordIn(home);
+    checkEntry(file);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const st = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (st && !isOwnFile(st)) fs.unlinkSync(file);
+    const { O_WRONLY, O_CREAT, O_TRUNC } = fs.constants;
+    const fd = fs.openSync(file, O_WRONLY | O_CREAT | O_TRUNC | noFollow(), 0o600);
+    try {
+      fs.writeFileSync(fd, data);
+    } finally {
+      fs.closeSync(fd);
+    }
+  },
+  remove(home) {
+    const file = recordIn(home);
+    checkEntry(file);
+    fs.unlinkSync(file);
+  },
+};
 
 export default {
   // A getter: importing this module touches nothing of node:fs.
@@ -239,16 +312,16 @@ export default {
     return fs.lstatSync(file, options);
   },
   unlinkSync: (file) => {
-    checkEntry(file);
+    checkChange(file);
     return fs.unlinkSync(file);
   },
   rmSync: (file, options) => {
-    checkEntry(file);
+    checkChange(file);
     return fs.rmSync(file, options);
   },
   renameSync: (from, to) => {
-    checkEntry(from);
-    checkEntry(to);
+    checkChange(from);
+    checkChange(to);
     return fs.renameSync(from, to);
   },
   copyFileSync: (from, to, mode) => {

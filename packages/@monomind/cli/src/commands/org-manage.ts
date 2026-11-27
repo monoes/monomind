@@ -10,6 +10,7 @@ import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { ORG_DIR } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { loopbackOrigin, readDashboardToken } from '../utils/dashboard-endpoint.js';
 import {
   listOrgConfigFiles,
   ORG_ARTIFACT_SUFFIXES,
@@ -335,22 +336,22 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
   } catch {
     /* default */
   }
+  const origin = loopbackOrigin(ctrlUrl);
   try {
+    // The token is only sent to this machine.
+    if (!origin) throw new Error('the url in control.json is not a loopback address');
     // All dashboard /api routes are auth-gated — attach the local session token.
-    let auth = '';
-    try {
-      auth = readFileSync(join(cwd, '.monomind', 'dashboard-token'), 'utf8').trim();
-    } catch {
-      /* server may be pre-auth */
-    }
+    // '' without a regular token file: the server may be pre-auth.
+    const auth = readDashboardToken(join(cwd, '.monomind', 'dashboard-token'));
     // Bounded. Updating the dashboard is best-effort — the local state has
     // already been cleared by this point — but the fetch had no timeout, so a
     // dashboard that holds the port without answering (a wedged build from an
     // earlier session; see the stale-dashboard issue) hung `mark-complete`
     // indefinitely. "Unreachable" and "not answering" must cost the same.
-    const res = await fetch(`${ctrlUrl}/api/orgs/${encodeURIComponent(orgName)}/mark-complete`, {
+    const res = await fetch(`${origin}/api/orgs/${encodeURIComponent(orgName)}/mark-complete`, {
       method: 'POST',
       headers: auth ? { 'x-monomind-token': auth } : {},
+      redirect: 'error',
       signal: AbortSignal.timeout(5_000),
     });
     const body = await res.json().catch(() => ({}));
@@ -371,7 +372,7 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
   } catch (err) {
     log(
       output.warning(
-        `Dashboard unreachable at ${ctrlUrl} (${err instanceof Error ? err.message : 'error'}) — ${local.cleared ? 'local state was cleared' : 'there was no local state to clear'}.`,
+        `Dashboard unreachable at ${origin || 'the configured address'} (${err instanceof Error ? err.message : 'error'}) — ${local.cleared ? 'local state was cleared' : 'there was no local state to clear'}.`,
       ),
     );
   }

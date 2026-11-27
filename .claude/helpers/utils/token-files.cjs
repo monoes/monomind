@@ -1,6 +1,8 @@
 'use strict';
 // The dashboard token files and the helper's own state files in a project:
-// read and written as regular files, never through a link.
+// read and written as regular files, never through a link. Also the addresses a
+// token may be sent to. The CLI's copy of the reading and address rules is
+// src/utils/dashboard-endpoint.ts (dashboard-token-senders.test.ts).
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -52,4 +54,19 @@ function writeRegularFile(file, data, mode = 0o666) {
   }
 }
 
-module.exports = { isLink, readTokenFile, writeRegularFile };
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The origin of `raw` when it is an http(s) address of this machine's loopback
+ *  interface without credentials, else ''. The dashboard binds 127.0.0.1, and
+ *  nothing meant for it goes anywhere else. */
+function loopbackOrigin(raw) {
+  try {
+    const u = new URL(String(raw));
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return '';
+    return LOOPBACK_HOSTS.has(u.hostname) ? u.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+module.exports = { isLink, loopbackOrigin, readTokenFile, writeRegularFile };

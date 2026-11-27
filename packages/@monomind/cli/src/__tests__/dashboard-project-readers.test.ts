@@ -154,6 +154,39 @@ describe.skipIf(!posix)('files read for ?dir= routes', () => {
     expect(text).not.toContain(MARK);
   }, 30_000);
 
+  it.each(['', 'link'])(
+    'the file viewer keeps the connection record unserved %s',
+    async (kind) => {
+      const record = join(other, '.monomind', 'monoes-connection.json');
+      mkdirSync(dirname(record), { recursive: true });
+      writeFileSync(record, FIXTURE);
+      const at = kind ? put('.monomind/note.json', record) : record;
+      const r = await get(`/api/file-content?path=${q(at)}`);
+      expect(r.status).toBe(403);
+      expect(r.text).not.toContain(MARK);
+    },
+    30_000,
+  );
+
+  it.each(['.claude/.credentials.json', '.aws/credentials', '.npmrc'])(
+    'applies the rule to a link at %s',
+    async (p) => {
+      // A home of this case's own, beside the project so hard links work.
+      const home = join(other, 'home');
+      mkdirSync(home);
+      vi.stubEnv('HOME', home);
+      expect(homedir()).toBe(home);
+      const file = join(home, p);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, FIXTURE);
+      for (const kind of ['link', 'hard'] as const) {
+        put(`.monomind/orgs/${org}.json`, file, kind);
+        expect((await get(`/api/orgs/${org}`)).text, kind).not.toContain(MARK);
+      }
+    },
+    30_000,
+  );
+
   it.each(['file-content', 'artifact'])(
     'the %s viewer applies the rule to a second name',
     async (viewer) => {

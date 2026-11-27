@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -120,6 +121,119 @@ describe.skipIf(!posix)('project-fs', () => {
     const moved = join(project, 'moved');
     vi.stubEnv('MONOMIND_ORGRT_OPERATOR_DIR', moved);
     expect(isDeniedPath(join(moved, 'a.json'))).toBe(true);
+  });
+
+  describe('credentials only the dashboard is kept from', () => {
+    const planted = ['.claude/.credentials.json', '.aws/credentials', '.npmrc'];
+    let home: string;
+    beforeEach(() => {
+      // A home of this block's own: nothing below touches another one.
+      home = tmp('dash-fs-home-', homedir());
+      vi.stubEnv('HOME', home);
+      expect(homedir()).toBe(home);
+      for (const p of planted) {
+        mkdirSync(dirname(join(home, p)), { recursive: true });
+        writeFileSync(join(home, p), 'kept');
+      }
+    });
+    afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+    it.each(planted)('neither reads nor writes %s, however it is reached', (p) => {
+      const file = join(homedir(), p);
+      symlinkSync(file, join(project, 'file'));
+      symlinkSync(dirname(file), join(project, 'dir'));
+      linkSync(file, join(project, 'hard'));
+      const through = join(project, 'dir', p.split('/').pop() as string);
+      for (const at of [file, join(project, 'file'), through, join(project, 'hard')]) {
+        refused(() => fs.readFileSync(at, 'utf8'));
+        refused(() => fs.writeFileSync(at, 'x'));
+        expect(fs.existsSync(at), at).toBe(false);
+      }
+      expect(readFileSync(file, 'utf8')).toBe('kept');
+    });
+
+    it('covers the target of a linked one, and a moved Claude directory', () => {
+      const target = join(project, 'dotfiles-npmrc');
+      writeFileSync(target, 'kept');
+      rmSync(join(homedir(), '.npmrc'));
+      symlinkSync(target, join(homedir(), '.npmrc'));
+      refused(() => fs.readFileSync(target, 'utf8'));
+      vi.stubEnv('CLAUDE_CONFIG_DIR', join(project, 'claude'));
+      expect(isDeniedPath(join(project, 'claude', '.credentials.json'))).toBe(true);
+      expect(isDeniedPath(join(project, 'claude', 'projects', 'a.jsonl'))).toBe(false);
+    });
+
+    it('leaves the rest of the Claude directory, and a project .npmrc, as they were', () => {
+      for (const p of ['.claude/projects/a/s.jsonl', '.claude/settings.json'])
+        expect(isDeniedPath(join(homedir(), p)), p).toBe(false);
+      expect(isDeniedPath(join(project, '.npmrc'))).toBe(false);
+    });
+
+    it('is not part of what org roles are held to', async () => {
+      const { HOME_DENY_READ } = await import('../orgrt/file-roots.js');
+      expect(HOME_DENY_READ).not.toContain('.npmrc');
+    });
+  });
+
+  describe('the monoes.me connection record', () => {
+    const record = () => join(project, '.monomind', 'monoes-connection.json');
+    beforeEach(() => {
+      mkdirSync(join(project, '.monomind'), { recursive: true });
+      writeFileSync(record(), 'kept');
+    });
+
+    it('is kept from general reads and writes, however it is reached', () => {
+      symlinkSync(record(), join(project, 'note'));
+      symlinkSync(join(project, '.monomind'), join(project, 'dir'));
+      linkSync(record(), join(project, '.monomind', 'second'));
+      for (const p of [
+        record(),
+        join(project, 'note'),
+        join(project, 'dir', 'monoes-connection.json'),
+        join(project, '.monomind', 'second'),
+      ]) {
+        refused(() => fs.readFileSync(p, 'utf8'));
+        refused(() => fs.writeFileSync(p, 'x'));
+      }
+      refused(() => fs.unlinkSync(record()));
+      refused(() => fs.renameSync(record(), join(project, 'moved')));
+      refused(() => fs.copyFileSync(record(), join(project, 'copy')));
+      expect(fs.existsSync(record())).toBe(true);
+      expect(fs.statSync(record()).size).toBe(4);
+      expect(readFileSync(record(), 'utf8')).toBe('kept');
+    });
+
+    it('is read, written and removed by its owner as a regular file', async () => {
+      const { connectionRecord } = await import('../ui/project-fs.mjs' as string);
+      expect(connectionRecord.read(project)).toBe('kept');
+      rmSync(record());
+      connectionRecord.write(project, 'new');
+      expect(readFileSync(record(), 'utf8')).toBe('new');
+      expect(statSync(record()).mode & 0o777).toBe(0o600);
+      connectionRecord.remove(project);
+      expect(existsSync(record())).toBe(false);
+      expect(() => connectionRecord.read(project)).toThrow(/ENOENT/);
+    });
+
+    it.each(['link', 'hard'] as const)('is not read or written through a %s', async (kind) => {
+      const { connectionRecord } = await import('../ui/project-fs.mjs' as string);
+      const target = join(project, 'target');
+      writeFileSync(target, 'kept');
+      rmSync(record());
+      (kind === 'link' ? symlinkSync : linkSync)(target, record());
+      refused(() => connectionRecord.read(project));
+      connectionRecord.write(project, 'new');
+      expect(readFileSync(target, 'utf8')).toBe('kept');
+      expect(connectionRecord.read(project)).toBe('new');
+    });
+
+    it('is not written into a denied location', async () => {
+      const { connectionRecord } = await import('../ui/project-fs.mjs' as string);
+      rmSync(join(project, '.monomind'), { recursive: true });
+      symlinkSync(store, join(project, '.monomind'));
+      refused(() => connectionRecord.write(project, 'new'));
+      expect(readdirSync(store)).toEqual(['one.json']);
+    });
   });
 
   it('denies the runtime directory unless it also holds the home or temp directory', () => {

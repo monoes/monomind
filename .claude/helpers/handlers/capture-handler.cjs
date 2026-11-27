@@ -23,6 +23,7 @@ const http = require('http');
 const os = require('os');
 const crypto = require('crypto');
 const { appendJsonlWithRotation } = require('../utils/fs-helpers.cjs');
+const { loopbackOrigin, readTokenFile } = require('../utils/token-files.cjs');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 var _QUIET = String(process.env.MONOMIND_HOOK_QUIET || '').toLowerCase() === '1';
@@ -200,14 +201,17 @@ function emitEvent(event) {
       if (fs.existsSync(ctrlPath)) {
         try { baseUrl = JSON.parse(fs.readFileSync(ctrlPath, 'utf8')).url || baseUrl; } catch {}
       }
-      const u = new URL(baseUrl);
+      // Only a loopback address is used; otherwise the event stays spooled for
+      // the dashboard to replay.
+      const origin = loopbackOrigin(baseUrl);
+      if (!origin) return resolve();
+      const u = new URL(origin);
       const body = JSON.stringify(event);
       // Ingest is default-deny: attach the dashboard credential (written by
       // server.mjs next to control.json) or the POST is silently rejected.
-      let authHdr = '';
-      try { authHdr = fs.readFileSync(path.join(CWD, '.monomind', 'dashboard-token'), 'utf8').trim(); } catch {}
+      const authHdr = readTokenFile(path.join(CWD, '.monomind', 'dashboard-token'));
       const req = http.request({
-        hostname: u.hostname,
+        hostname: u.hostname.replace(/^\[|\]$/g, ''),
         port: parseInt(u.port || '4242', 10),
         path: '/api/mastermind/event',
         method: 'POST',

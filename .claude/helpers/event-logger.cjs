@@ -68,8 +68,9 @@ function forwardToDashboard(entry) {
     const body = JSON.stringify({ ...entry, hookCaptured: true });
     // Ingest is default-deny: attach the dashboard credential (written by
     // server.mjs next to control.json) or the POST is silently rejected.
-    let authHdr = '';
-    try { authHdr = fs.readFileSync(path.join(CWD, '.monomind', 'dashboard-token'), 'utf8').trim(); } catch {}
+    // Required here, so a missing util costs the forward and not the event log.
+    const { readTokenFile } = require('./utils/token-files.cjs');
+    const authHdr = readTokenFile(path.join(CWD, '.monomind', 'dashboard-token'));
     const req = http.request({
       method: 'POST',
       hostname: 'localhost',
