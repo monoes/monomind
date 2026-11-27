@@ -23,13 +23,15 @@ const org = (cost_tiers?: Record<string, unknown>, role: Record<string, unknown>
   });
 
 describe('roleRunSpec', () => {
-  it('an unpinned claude role is the newest Sonnet at medium effort', () => {
-    const def = org();
+  it('an unpinned claude role is the newest Sonnet at medium effort, a boss the newest Opus', () => {
+    const def = org(undefined, { type: 'specialist', reports_to: 'lead' });
     expect(roleRunSpec(def, def.roles[0])).toEqual({
       runtime: 'claude',
       model: latestModel('claude', 'sonnet'),
       effort: 'medium',
     });
+    const boss = org();
+    expect(roleRunSpec(boss, boss.roles[0]).model).toBe(latestModel('claude', 'opus'));
   });
 
   it('a tier supplies the model and its effort, an effort override wins, a pin beats the tier model', () => {

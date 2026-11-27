@@ -124,16 +124,20 @@ describe('latestModel', () => {
     expect(latestModel('claude', 'opus', { file })).toBe(LATEST_FLOOR.claude.opus);
   });
 
-  it('the floor holds the newest known models and none is blocked', () => {
+  it('the floor holds the newest known models, and only Fable is blocked', () => {
     expect(LATEST_FLOOR.claude).toEqual({
       opus: 'claude-opus-5-5',
       sonnet: 'claude-sonnet-5-5',
       haiku: 'claude-haiku-5-5',
+      fable: 'claude-fable-5-1',
     });
     expect(LATEST_FLOOR.codex.terra).toBe('gpt-5.6-terra');
     expect(LATEST_FLOOR.antigravity['flash-high']).toBe('gemini-3.8-flash-high');
     for (const runtime of Object.values(LATEST_FLOOR)) {
-      for (const id of Object.values(runtime)) expect(isBlockedModel(id)).toBe(false);
+      for (const [family, id] of Object.entries(runtime)) {
+        // Fable is there to judge a pinned one (#857); latestModel never returns it.
+        expect(isBlockedModel(id)).toBe(family === 'fable');
+      }
     }
   });
 });
@@ -228,7 +232,8 @@ describe('where models are chosen for the user', () => {
     }).roles[0];
 
   it('a role with no model resolves to the newest default for its runtime', () => {
-    expect(resolveModel(role(), 'claude')).toBe(latestModel('claude', 'sonnet'));
+    const worker = role({ type: 'specialist', reports_to: 'lead' });
+    expect(resolveModel(worker, 'claude')).toBe(latestModel('claude', 'sonnet'));
     expect(resolveModel(role(), 'codex')).toBe(latestModel('codex', 'terra'));
     expect(resolveModel(role(), 'antigravity')).toBe(latestModel('antigravity', 'flash-high'));
     expect(resolveModel(role(), 'antigravity')).toBe('gemini-3.8-flash-high');

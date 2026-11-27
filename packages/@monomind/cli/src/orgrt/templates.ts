@@ -6,13 +6,14 @@
 import { latestModel } from '../latest-models.js';
 import { DEFAULT_MAX_TURNS_PER_MESSAGE, type OrgDef, OrgDefSchema } from './types.js';
 
-// Per-role model hints keep scheduled-org economics sane: coordinators and
-// executors run on the org runtime default (the newest Sonnet, resolved when the
-// org runs) since they synthesize and decide; verification and mechanical roles
-// are pinned to the newest Haiku known at creation — the dogfooded release-desk
-// run showed review/QA roles spend a third of the tokens for checklist-shaped
-// work. Only that hint is pinned (see buildFromTemplate): an unpinned role is
-// never older than the newest Sonnet, and `org validate` warns when a pin is.
+// Per-role model hints keep scheduled-org economics sane: unpinned roles run on
+// the org runtime default, resolved when the org runs (on Claude, the newest Opus
+// for the boss since it synthesizes and decides, the newest Sonnet for executors);
+// verification and mechanical roles are pinned to the newest Haiku known at
+// creation — the dogfooded release-desk run showed review/QA roles spend a third
+// of the tokens for checklist-shaped work. Only that hint is pinned (see
+// buildFromTemplate): an unpinned role never runs an older model, and a pin that
+// goes stale runs on the newest of its family (`org validate` says so).
 const fastModel = (): string => latestModel('claude', 'haiku');
 
 interface TemplateRole {

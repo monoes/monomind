@@ -17,11 +17,6 @@ describe('resultVisibility', () => {
     expect(v.unexpected_models).toEqual(['claude-opus-5-5']);
     expect(v.effort).toBe('medium');
   });
-
-  it('warns past 200K of context and stays quiet below it', () => {
-    expect(resultVisibility({ type: 'result', peak_context_tokens: 569_000 } as any, undefined)).toMatchObject({ context_warning: true });
-    expect(resultVisibility({ type: 'result', peak_context_tokens: 90_000 } as any, undefined)).not.toHaveProperty('context_warning');
-  });
 });
 
 const COST_ENV_KEYS = [

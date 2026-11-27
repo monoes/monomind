@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { latestModel } from '../../packages/@monomind/cli/src/latest-models.js';
 import { roleRunSpec } from '../../packages/@monomind/cli/src/orgrt/role-run-spec.js';
 import {
   buildFromTemplate,
@@ -56,12 +57,12 @@ describe('advisor-orchestrator template — cost-efficient planner + workers', (
     expect(advisor?.reports_to).toBeNull();
   });
 
-  it('the advisor runs on the newest default model (unpinned); workers are pinned to the fast model', () => {
+  it('the advisor runs on the newest Opus (unpinned); workers are pinned to the fast model', () => {
     const def = buildFromTemplate('advisor-orchestrator', 'my-advisor')!;
     const advisor = def?.roles.find((r) => r.id === 'advisor')!;
     const worker = def?.roles.find((r) => r.id === 'worker-1')!;
     expect(advisor.adapter_config?.model).toBeUndefined();
-    expect(roleRunSpec(def, advisor).model).toBe(defaultClaudeModel());
+    expect(roleRunSpec(def, advisor).model).toBe(latestModel('claude', 'opus'));
     expect(worker.adapter_config?.model).toBeTruthy();
     expect(worker.adapter_config?.model).not.toBe(roleRunSpec(def, advisor).model);
   });
@@ -82,9 +83,9 @@ describe('All templates — schema validity', () => {
       for (const role of def.roles) {
         const hint = template.roles.find((r) => r.id === role.id)?.model;
         expect(role.adapter_config?.model, `${name}/${role.id}`).toBe(hint);
-        expect(roleRunSpec(def, role).model, `${name}/${role.id}`).toBe(
-          hint ?? defaultClaudeModel(),
-        );
+        const fallback =
+          role.type === 'boss' ? latestModel('claude', 'opus') : defaultClaudeModel();
+        expect(roleRunSpec(def, role).model, `${name}/${role.id}`).toBe(hint ?? fallback);
       }
     }
   });

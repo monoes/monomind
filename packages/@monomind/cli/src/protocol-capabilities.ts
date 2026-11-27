@@ -172,6 +172,14 @@ export const AGENT_PROTOCOL_MIN_CALLER = '1.0.0';
  *    `{kind: "role", role: "<id>"}`, which resolves approvals and gates the
  *    autonomy hands to a decider as `resolvedBy: "decision:<role>"` and
  *    otherwise leaves them to a person (#835, rev 33)
+ *  - `agent-current-models` — no turn runs a superseded model (#857, rev 34):
+ *    `agent exec --model` and org role pins resolve to the newest of the family
+ *    (`start.requested_model` names the pin), first-party Claude aliases and
+ *    background work are pointed at the newest models, `agent models` leaves
+ *    superseded ones out; and on `result`, `context_warning` is relative to the
+ *    serving model's window, `model_usage` covers this turn only and carries
+ *    `context_window`, `unexpected_models` leaves the current helper model out
+ *    (§3.2, §12)
  */
 export const AGENT_PROTOCOL_CAPABILITIES = [
   'agent-exec',
@@ -212,6 +220,7 @@ export const AGENT_PROTOCOL_CAPABILITIES = [
   'org-sign-review-json',
   'agent-exec-attachments',
   'org-decision-roles',
+  'agent-current-models',
 ] as const;
 
 /** The exact handshake object emitted by `monomind --version --json`. */
