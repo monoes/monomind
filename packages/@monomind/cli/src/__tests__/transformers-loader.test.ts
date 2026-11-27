@@ -16,6 +16,11 @@ import {
 import { notFound } from './fixtures/optional-deps-fixture.js';
 
 const NAME = '@huggingface/transformers';
+// read from the pin, so a pin refresh does not break these assertions
+const PINNED = `@huggingface/transformers@${OPTIONAL_DEPENDENCIES[NAME].version}`.replaceAll(
+  '.',
+  '\\.',
+);
 let home: string;
 let env: NodeJS.ProcessEnv;
 const absent = (extra: Record<string, unknown> = {}) => ({
@@ -62,7 +67,7 @@ describe('transformers is installed on first use, not with the CLI', () => {
   it('MONOMIND_NO_AUTO_INSTALL refuses and prints the manual command', async () => {
     env.MONOMIND_NO_AUTO_INSTALL = '1';
     await expect(loadTransformers({ ensure: absent() })).rejects.toThrow(
-      /MONOMIND_NO_AUTO_INSTALL[\s\S]*npm install --prefix .*@huggingface\/transformers@4\.3\.0/,
+      new RegExp(`MONOMIND_NO_AUTO_INSTALL[\\s\\S]*npm install --prefix .*${PINNED}`),
     );
   });
 
@@ -74,7 +79,7 @@ describe('transformers is installed on first use, not with the CLI', () => {
     await expect(
       loadTransformers({ ensure: absent({ runNpm, log: (l: string) => lines.push(l) }) }),
     ).rejects.toThrow(/Could not install/);
-    expect(lines.join('\n')).toMatch(/needs @huggingface\/transformers@4\.3\.0/);
+    expect(lines.join('\n')).toMatch(new RegExp(`needs ${PINNED}`));
     let retried = false;
     await expect(
       loadTransformers({ ensure: absent({ runNpm: async () => void (retried = true) }) }),
