@@ -14,7 +14,7 @@ scenarios=("$@"); [ ${#scenarios[@]} -gt 0 ] || scenarios=(research-report delib
 allocation=${SMOKE_ALLOCATION_USD:-80}
 mkdir -p "$base"
 log="$base/run-all.log"
-say() { printf '%s %s\n' "$(date -Is)" "$*" | tee -a "$log"; }
+say() { printf '%s %s\n' "$(date -Iseconds)" "$*" | tee -a "$log"; }
 
 spent() { (cd "$repo" && npx tsx "$here/report.cli.ts" --json "$base"/trials/* 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).spendUsd)}catch{console.log(0)}})'); }
 

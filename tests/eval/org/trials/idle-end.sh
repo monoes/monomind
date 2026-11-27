@@ -9,7 +9,7 @@ while sleep 30; do
   [ -n "$bus" ] || continue
   age=$(( $(date +%s) - $(stat -c %Y "$bus") ))
   if [ "$age" -ge 600 ]; then
-    echo "{\"ts\":\"$(date -Is)\",\"idleSeconds\":$age}" > "$root/idle-ended.json"
+    echo "{\"ts\":\"$(date -Iseconds)\",\"idleSeconds\":$age}" > "$root/idle-ended.json"
     (cd "$root" && node "$cli" org stop "$name" >/dev/null 2>&1)
     exit 0
   fi

@@ -32,7 +32,7 @@ planned() { node -e 'let t=0;for(const sc of process.argv.slice(2)){const p=JSON
 allocation=${PILOT_ALLOCATION_USD:-$(planned "${scenarios[@]}")}
 mkdir -p "$base"
 log="$base/pilot-run-all.log"
-say() { printf '%s %s\n' "$(date -Is)" "$*" | tee -a "$log"; }
+say() { printf '%s %s\n' "$(date -Iseconds)" "$*" | tee -a "$log"; }
 spent() { (cd "$repo" && npx tsx "$smoke/report.cli.ts" --json "$base"/trials/* 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).spendUsd)}catch{console.log(0)}})'); }
 export SMOKE_RUN_CMD="cd '$repo' && npx tsx '$here/run-org.ts'"
 
