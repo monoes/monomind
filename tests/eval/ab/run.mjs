@@ -10,7 +10,11 @@
 //   node tests/eval/ab/run.mjs --execute --max-usd 40 --model <id> --out ab.json   # SPENDS MONEY
 //
 //   --tasks DIR        task files (default tests/eval/ab/tasks)
-//   --arms a,b         subset of arms.json (default all)
+//   --only a,b         subset of the tasks by id (default all)
+//   --arms-file FILE   arm specs (default arms.json; arms-monolean.json is the monolean A/B)
+//   --arms a,b         subset of the arms (default all)
+//   --claude-config-dir DIR  CLAUDE_CONFIG_DIR of the agent turn only: lets the turn use an
+//                      existing Claude Code login while HOME is a throwaway directory
 //   --reps N           repetitions per task and arm (default 3)
 //   --seed N           run-order seed (default 1)
 //   --runtime ID       agent exec runtime (default claude)
@@ -30,27 +34,40 @@
 //   fixture = directory (relative to tests/eval/ab) copied into a fresh workspace per run, or
 //   "slice:<id>", a pinned open-source slice from real/slices.json that real/fetch.mjs
 //   materialises into the cache dir (the 30 real tasks in tasks-real/ use this);
-//   after the turn `check.overlay` (hidden tests the agent never saw) is copied over it and
-//   check.command runs there: exit 0 = success.
+//   after the turn `.git`, what the arm setup created and hook state are removed (the checks
+//   were verified on a bare fixture), `check.overlay` (hidden tests the agent never saw) is
+//   copied over it and check.command runs there: exit 0 = success.
 //
 // Report (schema "monomind.ab-eval/v1"):
 //   { schema, generatedAt, mode: "dry-run"|"execute", runtime, model, reps, seed, maxUsd,
 //     price:{inPerMtok,outPerMtok}, estimate:{totalUsd, perArm:{<arm>:{runs,perRunUsd,usd}}},
 //     spentUsd, stoppedForBudget,
+//     arms:{<arm>:<spec>}, systemPrompts:{<arm>:{monolean,sha256,chars}},
+//     warmup:null|{arm,pin,tools,coldInitMs,warmInitMs,callText},
 //     runs:[{ task, arm, rep, status:"planned"|"done"|"skipped", success, checkExit,
 //             tokens:{input,output}|null, costUsd|null, costKnown, wallMs, setupMs, exitCode,
-//             stopReason, error, toolCalls:{total,byKind,monomind},
+//             stopReason, error, toolCalls:{total,byKind,monomind}, toolSearchCalls,
+//             monomindCalls:[{name,ok,output}], mcpPin|null,
+//             diff:{files,newFiles,added,removed,testAdded,nonTestAdded} (what the turn
+//             changed; node_modules, .monomind, .claude and .swarm excluded),
 //             mcpServers:[{name,status}]|null (status at turn start; null for --settings none) }],
 //     summary:{ <arm>:{runs,completed,skipped,success:{count,rate,lo,hi},tokensMean,
-//              tokensMedian,costUsdMean,costUsdTotal,costUsdPerSuccess,wallMsMean,wallMsMedian} } }
+//              tokensMedian,costUsdMean,costUsdTotal,costUsdPerSuccess,wallMsMean,wallMsMedian,
+//              graph:{mcpConnected,runsWithMonomindCall,monomindCalls,monomindOk,toolSearchCalls},
+//              diff:{n,<count>Mean,<count>Median}, successDiff (successful runs only) } } }
+//
+// When a selected arm runs `init`, --execute first warms up the MCP server it configures
+// (fills the npx cache, then a real monograph_query) and spends nothing if that fails.
 //
 // Agent turns run with --access full inside a throwaway workspace using your own
 // runtime login; `--settings project` (never `user`) is what the lean/full arms
 // load, so your personal config does not leak into the comparison.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -61,7 +78,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  checkMcpPin,
   estimatePlan,
+  execArgs,
+  filterTasks,
+  mcpPin,
   parseExecOutput,
   planRuns,
   runCostUsd,
@@ -69,6 +90,8 @@ import {
   summarizeRuns,
 } from './lib.mjs';
 import { fixtureDir, loadManifest, sliceDir, sliceId } from './real/slices.mjs';
+import { probeMcpServer } from './warmup.mjs';
+import { diffSince, monoleanPrompt, removeHarnessFiles, snapshotTree } from './workspace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..', '..');
@@ -113,12 +136,14 @@ function loadTasks() {
   return tasks;
 }
 
-const allArms = JSON.parse(readFileSync(join(HERE, 'arms.json'), 'utf8')).arms;
+const armsFile = resolve(opt('--arms-file', join(HERE, 'arms.json')));
+const allArms = JSON.parse(readFileSync(armsFile, 'utf8')).arms;
 const armIds = opt('--arms', Object.keys(allArms).join(',')).split(',');
 for (const a of armIds)
   if (!allArms[a])
-    throw new Error(`unknown arm ${a}; arms.json has ${Object.keys(allArms).join(', ')}`);
-const tasks = loadTasks();
+    throw new Error(`unknown arm ${a}; ${armsFile} has ${Object.keys(allArms).join(', ')}`);
+const tasks = filterTasks(loadTasks(), opt('--only'));
+const claudeConfigDir = opt('--claude-config-dir');
 const neededSlices = [...new Set(tasks.map((t) => sliceId(t.fixture)).filter(Boolean))];
 const missingSlices = neededSlices.filter((id) => !existsSync(sliceDir(id)));
 const plan = planRuns({ tasks, arms: armIds, reps, seed });
@@ -137,6 +162,9 @@ const report = {
   estimate,
   spentUsd: 0,
   stoppedForBudget: false,
+  arms: Object.fromEntries(armIds.map((a) => [a, allArms[a]])),
+  systemPrompts: {},
+  warmup: null,
   runs: plan.map((r) => ({ task: r.task.id, arm: r.arm, rep: r.rep, status: 'planned' })),
   summary: {},
 };
@@ -174,65 +202,127 @@ if (missingSlices.length)
   );
 if (!model) throw new Error('--execute needs --model ID');
 if (!existsSync(CLI)) throw new Error(`${CLI} is missing; run \`pnpm run build\` first`);
+// throws on a stale source build (every turn would fail and be charged its estimate)
+execFileSync(process.execPath, [CLI, '--version'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const guard = new SpendGuard(report.maxUsd);
 if (estimate.totalUsd > report.maxUsd)
   console.log(
     `\nWARNING: estimate $${estimate.totalUsd.toFixed(2)} exceeds --max-usd $${report.maxUsd}; the run will stop at the cap.`,
   );
 
+const env = { ...process.env, MONOMIND_NO_UPDATE_CHECK: '1' };
+
+/** An arm with a monolean level sends that instruction as the turn's --system-file. */
+const systemFiles = {};
+for (const id of armIds) {
+  const level = allArms[id].monolean;
+  if (!level) continue;
+  const text = monoleanPrompt(level, ROOT);
+  systemFiles[id] = join(mkdtempSync(join(tmpdir(), 'mm-ab-system-')), `${id}.md`);
+  writeFileSync(systemFiles[id], text);
+  const sha256 = createHash('sha256').update(text).digest('hex');
+  report.systemPrompts[id] = { monolean: level, sha256, chars: text.length };
+}
+
+/** git-init a filled workspace, run the arm's setup and check the MCP pin it wrote. */
+function setUp(ws, arm) {
+  const git = (...a) =>
+    execFileSync('git', ['-c', 'user.name=ab', '-c', 'user.email=ab@example.invalid', ...a], {
+      cwd: ws,
+      stdio: 'ignore',
+    });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'baseline');
+  for (const step of arm.setup)
+    execFileSync(process.execPath, [CLI, ...step], {
+      cwd: ws,
+      env,
+      stdio: ['ignore', 'ignore', 'pipe'], // stderr ends up in the harness error
+      timeout: 300_000,
+    });
+  if (!arm.setup.some((s) => s[0] === 'init')) return null;
+  const pin = mcpPin(readFileSync(join(ws, '.mcp.json'), 'utf8'));
+  const problem = checkMcpPin(pin);
+  if (problem) throw new Error(problem);
+  return pin;
+}
+
+/** Start the configured MCP server twice (cold, then from the filled cache) before any spend. */
+async function warmUp() {
+  const inits = armIds.filter((a) => allArms[a].setup.some((s) => s[0] === 'init'));
+  const builds = inits.find((a) => allArms[a].setup.some((s) => s.join(' ') === 'monograph build'));
+  const id = builds ?? inits[0];
+  if (!id) return null;
+  const ws = mkdtempSync(join(tmpdir(), 'mm-ab-warmup-'));
+  try {
+    const symbol = 'abWarmupProbeSymbol';
+    mkdirSync(join(ws, 'src'));
+    writeFileSync(join(ws, 'src/probe.mjs'), `export function ${symbol}() {\n  return 1;\n}\n`);
+    const pin = setUp(ws, allArms[id]);
+    const server = JSON.parse(readFileSync(join(ws, '.mcp.json'), 'utf8')).mcpServers.monomind;
+    const call = builds && {
+      name: 'monograph_query',
+      arguments: { query: symbol },
+      expect: 'probe.mjs',
+    };
+    const probe = async () => {
+      const r = await probeMcpServer({
+        command: server.command,
+        args: server.args,
+        env: { ...env, ...server.env },
+        cwd: ws,
+        call,
+      });
+      if (!r.ok) throw new Error(`MCP warm-up failed (monomind ${pin}): ${r.error}`);
+      return r;
+    };
+    const cold = await probe();
+    const warm = await probe();
+    return {
+      arm: id,
+      pin,
+      tools: warm.tools,
+      coldInitMs: cold.initMs,
+      warmInitMs: warm.initMs,
+      callText: warm.callText?.slice(0, 300) ?? null,
+    };
+  } finally {
+    if (!flag('--keep')) rmSync(ws, { recursive: true, force: true });
+  }
+}
+
 function runOnce(run) {
   const arm = allArms[run.arm];
   const estUsd = runCostUsd(arm.assume, price);
   const cap = Math.min(guard.remainingUsd, num('--run-cap-usd', 3 * estUsd));
   const ws = mkdtempSync(join(tmpdir(), `mm-ab-${run.task.id}-`));
-  const env = { ...process.env, MONOMIND_NO_UPDATE_CHECK: '1' };
   const rec = { task: run.task.id, arm: run.arm, rep: run.rep };
   try {
     cpSync(fixtureDir(run.task.fixture, HERE), ws, { recursive: true });
-    const git = (...a) =>
-      execFileSync('git', ['-c', 'user.name=ab', '-c', 'user.email=ab@example.invalid', ...a], {
-        cwd: ws,
-        stdio: 'ignore',
-      });
-    git('init', '-q');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'baseline');
+    const fixture = readdirSync(ws);
     const s0 = Date.now();
-    for (const step of arm.setup)
-      execFileSync(process.execPath, [CLI, ...step], {
-        cwd: ws,
-        env,
-        stdio: 'ignore',
-        timeout: 300_000,
-      });
+    rec.mcpPin = setUp(ws, arm);
     rec.setupMs = Date.now() - s0;
+    const setupAdded = readdirSync(ws).filter((e) => !fixture.includes(e));
+    const base = snapshotTree(ws);
 
     const t0 = Date.now();
     const p = spawnSync(
       process.execPath,
-      [
-        CLI,
-        'agent',
-        'exec',
-        '--runtime',
+      execArgs({
+        cli: CLI,
         runtime,
-        '--model',
         model,
-        '--prompt',
-        run.task.prompt,
-        '--cwd',
+        prompt: run.task.prompt,
         ws,
-        '--access',
-        'full',
-        '--settings',
-        arm.settings,
-        '--max-turns',
-        String(run.task.maxTurns ?? 25),
-        '--timeout',
-        `${run.task.timeoutS ?? 600}s`,
-        '--budget-usd',
-        cap.toFixed(4),
-      ],
+        arm,
+        maxTurns: run.task.maxTurns,
+        timeoutS: run.task.timeoutS,
+        budgetUsd: cap,
+        systemFile: systemFiles[run.arm],
+        claudeConfigDir,
+      }),
       {
         cwd: ws,
         env,
@@ -249,13 +339,18 @@ function runOnce(run) {
     rec.error = exec.error;
     rec.tokens = r ? { input: r.input_tokens ?? 0, output: r.output_tokens ?? 0 } : null;
     rec.toolCalls = exec.toolCalls;
+    rec.toolSearchCalls = exec.toolSearchCalls;
+    rec.monomindCalls = exec.monomindCalls;
     // #723: whether the monomind MCP server was connected when the turn started
     // ("pending" = the model's first request had no monomind tools)
     rec.mcpServers = exec.mcpServers;
-    const charged = guard.record(r?.cost_usd, estUsd);
+    // a turn cut off by --budget-usd has usage events but no result: charge what they report
+    const charged = guard.record(r?.cost_usd ?? exec.usageCostUsd, estUsd);
     rec.costUsd = charged.costKnown ? charged.chargedUsd : null;
     rec.costKnown = charged.costKnown;
+    rec.diff = diffSince(ws, base); // before the hidden check is copied in
 
+    removeHarnessFiles(ws, { fixture, setupAdded });
     cpSync(join(HERE, run.task.check.overlay), ws, { recursive: true });
     const c = spawnSync(run.task.check.command[0], run.task.check.command.slice(1), {
       cwd: ws,
@@ -270,6 +365,10 @@ function runOnce(run) {
   }
   return rec;
 }
+
+report.warmup = await warmUp();
+if (report.warmup) console.log(`MCP warm-up: ${JSON.stringify(report.warmup)}`);
+save();
 
 for (let i = 0; i < plan.length; i++) {
   const run = plan[i];

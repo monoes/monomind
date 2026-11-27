@@ -194,7 +194,14 @@ describe('hard task set (tasks-hard)', () => {
   });
 
   it('adds a lean-graph arm that is lean plus a monograph build, next to the unchanged arms', () => {
-    expect(Object.keys(arms)).toEqual(['off', 'lean', 'lean-graph', 'full']);
+    expect(Object.keys(arms)).toEqual([
+      'off',
+      'lean',
+      'lean-graph',
+      'full',
+      'lean-graph-visible',
+      'full-visible',
+    ]);
     expect(arms['lean-graph'].settings).toBe(arms.lean.settings);
     expect(arms['lean-graph'].setup).toEqual([...arms.lean.setup, ['monograph', 'build']]);
     expect(arms['lean-graph'].assume).toEqual(arms.lean.assume);
