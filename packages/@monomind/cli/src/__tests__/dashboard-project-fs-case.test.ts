@@ -31,6 +31,7 @@ const UNDER_HOME = [
 const RECORDS = ['Monoes-Connection.json', 'monoe\u017F-connection.json'];
 const TOKENS = ['Dashboard-Token', 'da\u017Fhboard-token', 'dashboard-to\u212Aen-4300'];
 
+// reason: the cases use POSIX paths; Windows spells the home layout differently.
 describe.skipIf(platform === 'win32')('project-fs where names fold case', () => {
   let fs: any;
   let isDeniedPath: (p: string, o?: { read: boolean }) => boolean;
