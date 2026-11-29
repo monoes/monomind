@@ -177,11 +177,9 @@ async function loadMemoryKg(projectRoot: string): Promise<{
 
 /** cognee consolidate_entity_descriptions, LLM-less half: fold distinct
  *  neighborhood facts into a stale entity's description. The LLM half (a live
- *  agent rewriting prose) still happens via memory_kg_ingest during sessions;
- *  this keeps descriptions from lagging connectivity in between. Longer
- *  descriptions win on merge, so re-running is idempotent-ish; note an LLM
- *  rewrite only supersedes this digest when it is LONGER (kgIngest keeps the
- *  longer description) — a concise rewrite must carry the facts to win. */
+ *  agent rewriting prose) still happens via memory_kg_ingest during sessions.
+ *  The digest is ingested as `consolidated` (#905): the graph records it but
+ *  it never replaces a description someone asserted. */
 const KG_MAX_DESC = 2000; // mirrors memory-kg.ts MAX_DESC_LEN
 function foldNeighborhood(description: string, neighborhood: string[]): string | null {
   const base = String(description || '').trim();
@@ -315,6 +313,7 @@ export function createConsolidateWorker(projectRoot: string): WorkerHandler {
             nodes,
             edges: [],
             originRef: `consolidate-worker:${new Date().toISOString().slice(0, 10)}`,
+            method: 'consolidated',
           });
           if (r?.success) kgDescriptionsExtended = nodes.length;
         }

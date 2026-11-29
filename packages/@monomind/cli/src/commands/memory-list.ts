@@ -6,6 +6,7 @@
 import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { historyOption, wantsHistory } from './history-flag.js';
 
 // Helper function to format relative time
 export function formatRelativeTime(isoDate: string): string {
@@ -49,15 +50,17 @@ export const listCommand: Command = {
       type: 'number',
       default: 20,
     },
+    historyOption('Also list knowledge-graph facts that have been closed'),
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const namespace = ctx.flags.namespace as string;
     const limit = ctx.flags.limit as number;
+    const includeHistory = wantsHistory(ctx);
 
     // Use sql.js directly for consistent data access
     try {
       const { listEntries } = await import('../memory/memory-initializer.js');
-      const listResult = await listEntries({ namespace, limit, offset: 0 });
+      const listResult = await listEntries({ namespace, limit, offset: 0, includeHistory });
 
       if (!listResult.success) {
         output.printError(`Failed to list: ${listResult.error}`);

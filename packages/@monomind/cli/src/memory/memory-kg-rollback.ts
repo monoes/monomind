@@ -17,12 +17,14 @@ import type { KgNamespaces, KgScope } from './memory-kg-model.js';
 import { kgNamespaces, kgQualifyOrigin } from './memory-kg-model.js';
 import { readNameIndex, writeNameIndex } from './memory-kg-names.js';
 import type { ScannedEntry } from './memory-kg-scan.js';
-import { collectByOrigin, FailureLog, scanNamespace } from './memory-kg-scan.js';
+import { collectByOrigin, FailureLog, originsOf, scanNamespace } from './memory-kg-scan.js';
+import { isCurrentFact } from './memory-kg-validity.js';
 
 // ── Rollback (per-origin bad-ingest recovery) ───────────────────────
 
 /** Withdraw `originRef`'s support from the graph: remove it from every
- *  node/edge/rule it backs, and delete the element once no origin remains.
+ *  node/edge/rule it backs, lift the closures it made (reopening the facts it
+ *  superseded), and delete the element once no origin asserts it.
  *
  *  The withdrawn ref is REWRITTEN out of the surviving elements' origin lists,
  *  not left behind. Retaining it (as this used to) meant a second rollback saw
@@ -59,12 +61,15 @@ export async function kgRollback(options: {
    *  retrieval is node-seeded, so leaving them behind left unreachable rows
    *  claiming a graph that no longer exists. */
   danglingEdgesRemoved?: number;
+  /** Closed facts that hold again because this origin had closed them. */
+  reopened?: number;
 }> {
   const failures = new FailureLog();
   const namespaces = kgNamespaces(options.scope);
   const originRef = kgQualifyOrigin(options.originRef, options.scope);
   let deleted = 0,
-    retained = 0;
+    retained = 0,
+    reopened = 0;
   /** Entity IDs this rollback removed, and the names that pointed at them. */
   const removedIds = new Set<string>();
   const removedNames = new Set<string>();
@@ -109,7 +114,9 @@ export async function kgRollback(options: {
           const del = await bridgeDeleteEntry({ id: e.id, namespace: ns, dbPath: options.dbPath });
           if (del?.deleted) {
             deleted++;
-            await onOriginWithdrawn(namespaces, ns, e.key, originRef, options.dbPath);
+            // Origins that only closed the fact index it too.
+            for (const ref of new Set([originRef, ...originsOf(e)]))
+              await onOriginWithdrawn(namespaces, ns, e.key, ref, options.dbPath);
             await onEntryDeleted(
               namespaces,
               e.key,
@@ -140,6 +147,7 @@ export async function kgRollback(options: {
         });
         if (!failures.add(store, `${ns}/${e.key}: origin withdrawal`)) {
           retained++;
+          if (!isCurrentFact(md) && isCurrentFact({ ...remaining })) reopened++;
           await onOriginWithdrawn(namespaces, ns, e.key, originRef, options.dbPath);
         }
       }
@@ -170,6 +178,7 @@ export async function kgRollback(options: {
       retained,
       ...(failures.failed ? { failures: failures.messages, error: failures.summary() } : {}),
       ...(danglingEdgesRemoved ? { danglingEdgesRemoved } : {}),
+      ...(reopened ? { reopened } : {}),
     };
   } catch (err) {
     return {

@@ -61,6 +61,13 @@
  * nothing else — source credibility and claim freshness need an evaluation set
  * to tune against, and guessing at them is the overclaim this replaced.
  *
+ * FACTS CHANGE (#905). A fact that stops holding is CLOSED, not deleted: an
+ * asserted new value of a declared single-valued slot, or an explicit
+ * `supersedes` / `invalidate`, records a closure on the old edge. Every read
+ * leaves closed facts out unless it asks for history, rollback of the closing
+ * origin reopens them, and `conflict` means an explicit unresolved
+ * contradiction, never two wordings of one fact.
+ *
  * MIGRATION: nothing is re-keyed, deleted, or orphaned. An entry written under
  * the old `n:<normalized-name>` scheme is still found — resolution falls back to
  * probing the legacy key — and is then adopted IN PLACE under its existing key
@@ -98,10 +105,12 @@ export { kgIndexStatus } from './memory-kg-index.js';
 export { kgIngest } from './memory-kg-ingest.js';
 export type {
   KgEdgeInput,
+  KgEdgeRef,
   KgIngestResult,
   KgNamespaces,
   KgNodeInput,
   KgScope,
+  KgSupersededFact,
 } from './memory-kg-model.js';
 export {
   KG_ADJ_NS,
@@ -129,6 +138,7 @@ export type { KgReferenceEdge } from './memory-kg-scan.js';
 export { kgReferenceEdges } from './memory-kg-scan.js';
 export type { KgSearchResult } from './memory-kg-search.js';
 export { kgGlossary, kgSearch } from './memory-kg-search.js';
+export type { KgClosure, KgFactView } from './memory-kg-validity.js';
 
 // ── Heuristic extraction (LLM-less fallback) ────────────────────────
 

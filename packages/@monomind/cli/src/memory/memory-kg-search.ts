@@ -11,6 +11,7 @@ import type { KgScope } from './memory-kg-model.js';
 import { kgNamespaces, normalizeName } from './memory-kg-model.js';
 import type { ScannedEntry } from './memory-kg-scan.js';
 import { SEARCH_EDGE_SCAN_MAX, scanNamespace } from './memory-kg-scan.js';
+import { factVisible, isContested, isCurrentFact } from './memory-kg-validity.js';
 
 // ── Search ──────────────────────────────────────────────────────────
 
@@ -27,8 +28,15 @@ export interface KgSearchResult {
     /** How this edge came to exist. Absent means the edge predates method
      *  recording — not recorded, which is not the same as `asserted`. */
     method?: KgExtractionMethod;
-    /** Live origins disagree about what this edge says. Present only when true. */
+    /** The edge lost an unresolved single-valued contest. Present only when
+     *  true. */
     conflict?: boolean;
+    /** The edge's slot qualifier, when it has one. */
+    qualifier?: string;
+    /** Only in a history or `asOf` read: when the fact stopped holding, and
+     *  the key of the edge that replaced it. */
+    validTo?: number;
+    supersededBy?: string;
     /** The edge's bridge entry id — feed this straight to `memory_feedback`
      *  (`bridgeApplyFeedback`/`bridgeRecordUsage`) to rate THIS relationship
      *  directly, rather than only the seed entity that surfaced it (K5). */
@@ -68,17 +76,24 @@ const SEARCH_NODE_SET_OVERFETCH = 4;
  *  Enough to lose a tie, not enough to hide it: `mentioned_with` between two
  *  strong seeds is still worth surfacing when nothing better was asserted. */
 const HEURISTIC_PENALTY = 0.15;
-/** Live origins disagree about what this edge says. Still returned — a disputed
- *  fact is information — but it does not outrank a settled one. */
+/** The edge contradicts a single-valued slot nobody has settled. Still returned
+ *  — a disputed fact is information — but it does not outrank a settled one. */
 const CONFLICT_PENALTY = 0.1;
+
+/** Best first; at equal score a fact that holds precedes a closed one. */
+function byRank(a: KgSearchResult['triplets'][number], b: typeof a): number {
+  return b.score - a.score || Number(a.validTo !== undefined) - Number(b.validTo !== undefined);
+}
 
 /** Seeded retrieval → neighborhood → triplet ranking (cognee's brute-force
  *  triplet search, scaled down). Seed scores already carry the Phase 1 feedback
  *  blend, and the seed retrieval may be vector or keyword — `method` on the
  *  result says which actually ran.
  *
+ *  Closed facts are left out unless `includeHistory` or `asOf` asks for them.
+ *
  *  Ranking weighs exactly two evidence signals, both read off the claim ledger:
- *  extraction method and description conflict. It deliberately does NOT model
+ *  extraction method and explicit contradiction. It deliberately does NOT model
  *  source credibility, claim freshness, or whether the relation itself answers
  *  the query — those need an evaluation set to tune against, and guessing at
  *  them would be the same overclaim this weighting exists to correct. */
@@ -90,6 +105,10 @@ export async function kgSearch(options: {
   /** Whose graph to search. Omit for project-shared knowledge; a scoped search
    *  never reaches another org's facts, and never the shared graph either. */
   scope?: KgScope;
+  /** Also return closed (superseded or invalidated) facts. */
+  includeHistory?: boolean;
+  /** Return the facts that held at this time (ms since epoch). */
+  asOf?: number;
 }): Promise<KgSearchResult> {
   try {
     const limit = options.limit ?? 8;
@@ -130,7 +149,7 @@ export async function kgSearch(options: {
     const considerEdge = (e: ScannedEntry): void => {
       scannedEdges++;
       const md = (e.metadata ?? {}) as Record<string, unknown>;
-      if (md?.kg !== 'edge' || md.valid_to != null) return;
+      if (md?.kg !== 'edge' || !factVisible(md, options)) return;
       const src = String(md.src ?? '');
       const dst = String(md.dst ?? '');
       const sSrc = seedScore.get(src) ?? 0;
@@ -145,14 +164,16 @@ export async function kgSearch(options: {
       // against it, and penalizing it would demote the entire pre-existing
       // graph relative to anything written today.
       const method =
-        md.method === 'asserted' || md.method === 'heuristic'
+        md.method === 'asserted' || md.method === 'heuristic' || md.method === 'consolidated'
           ? (md.method as KgExtractionMethod)
           : undefined;
-      const conflict = md.conflict === true;
+      // Read from the claims: a stored `conflict` may predate #905, when it
+      // only meant the wordings differed.
+      const conflict = isContested(md);
       const score = Math.max(
         0,
         relevance -
-          (method === 'heuristic' ? HEURISTIC_PENALTY : 0) -
+          (method && method !== 'asserted' ? HEURISTIC_PENALTY : 0) -
           (conflict ? CONFLICT_PENALTY : 0),
       );
       triplets.push({
@@ -163,6 +184,9 @@ export async function kgSearch(options: {
         score,
         ...(method ? { method } : {}),
         ...(conflict ? { conflict } : {}),
+        ...(typeof md.qualifier === 'string' ? { qualifier: md.qualifier } : {}),
+        ...(isCurrentFact(md) ? {} : { validTo: Number(md.valid_to) }),
+        ...(typeof md.superseded_by === 'string' ? { supersededBy: md.superseded_by } : {}),
         id: e.id,
         key: e.key,
       });
@@ -171,7 +195,7 @@ export async function kgSearch(options: {
     // batch yields exactly the same result as sorting the whole set at the end.
     const pruneToLimit = (): void => {
       if (triplets.length > limit) {
-        triplets.sort((a, b) => b.score - a.score);
+        triplets.sort(byRank);
         triplets.length = limit;
       }
     };
@@ -220,7 +244,7 @@ export async function kgSearch(options: {
     }
     // An unreadable namespace is an incomplete answer, not an empty graph.
     if (!covered) truncated = true;
-    triplets.sort((a, b) => b.score - a.score);
+    triplets.sort(byRank);
 
     const seeds = seedResults.slice(0, limit).map((s) => {
       // metadata is not in search results; parse from rendered content "name — description"
@@ -240,7 +264,7 @@ export async function kgSearch(options: {
     const context = [
       ...triplets.map(
         (t) =>
-          `${t.source} —${t.relation}→ ${t.target}${t.fact && t.fact !== `${t.source} ${t.relation} ${t.target}` ? ` (${t.fact})` : ''}`,
+          `${t.source} —${t.relation}${t.qualifier ? `[${t.qualifier}]` : ''}→ ${t.target}${t.fact && t.fact !== `${t.source} ${t.relation} ${t.target}` ? ` (${t.fact})` : ''}${t.validTo === undefined ? '' : ` [closed ${new Date(t.validTo).toISOString()}]`}`,
       ),
       ...(triplets.length ? [] : seeds.map((s) => `${s.name}: ${s.description}`)),
     ].join('\n');

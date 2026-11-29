@@ -270,6 +270,18 @@ The two graphs that matter operationally are the **Monograph code graph** and th
 
 The boundary is **how knowledge is obtained, validated, owned, and queried** — not "code files versus other files". Monograph derives facts from source it can re-parse; the memory knowledge graph accumulates remembered claims whose only guarantee is their provenance ref. Treat graph triplets as *asserted*, not verified.
 
+### Facts that change
+
+A graph fact (an edge) that stops holding is **closed, not deleted**: it gets `valid_to` and, when something replaced it, `superseded_by`, and every read leaves it out ([`memory-kg-supersede.ts → applySupersession`](packages/@monomind/cli/src/memory/memory-kg-supersede.ts#applySupersession)).
+
+- **Single-valued relations.** Relations keep every value unless an `asserted` edge declares `singleValued: true`. Its slot is the source entity, the relation and an optional `qualifier`. From then on a new asserted target closes the other facts in that slot.
+- **Explicit closure.** `memory_kg_ingest` takes `supersedes` on an edge, and a top-level `invalidate` list, each naming facts by `source`, `relation` and `target`.
+- **Only asserted claims close facts.** `heuristic` claims and the consolidation worker's `consolidated` text never close or reopen a fact, and never replace an asserted description.
+- **Ambiguity is reported, not settled.** Two asserted targets in one call, or an inferred value against a recorded one, flag the new edge `conflict` and list it in the result's `contested`. Two wordings of the same fact are not a conflict.
+- **History and undo.** `memory_kg_search` takes `includeHistory` and `asOf`; `knowledge_search` shows closed facts with `includeSuperseded`; `memory retrieve`, `search`, `list`, `export` and `org memory search` take `--include-history`. Rolling back the closing origin (`memory_kg_rollback`) reopens what it closed.
+
+Node descriptions and rules are not closed by any of this; a description is still the latest asserted claim.
+
 ### Two flows: indexing and extraction
 
 Documents can feed either surface, but they are separate operations and only the first one happens automatically:

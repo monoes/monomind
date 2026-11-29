@@ -1,11 +1,13 @@
 /**
  * Memory Knowledge Graph — the claims ledger: per-origin support from which
- * an element's description, extraction method and conflict flag are
+ * an element's description, extraction method, validity and conflict flag are
  * derived, and origin withdrawal. Split out of memory-kg.ts, which
  * re-exports the public symbols.
  */
 
 import { MAX_CLAIMS } from './memory-kg-model.js';
+import type { KgClosure } from './memory-kg-validity.js';
+import { closureHolds, closuresOf, isContested } from './memory-kg-validity.js';
 
 // ── Claims (per-origin support, from which summaries are derived) ────
 
@@ -15,8 +17,12 @@ import { MAX_CLAIMS } from './memory-kg-model.js';
  *  `memory_kg_ingest`, an org's `org_learn`.
  *  `heuristic` — `heuristicExtract` inferred it from two names appearing in one
  *  sentence. Nobody asserted it, and the module header has always called it
- *  lower-trust; until now nothing downstream could tell the two apart. */
-export type KgExtractionMethod = 'asserted' | 'heuristic';
+ *  lower-trust; until now nothing downstream could tell the two apart.
+ *  `consolidated` — the consolidation worker concatenated facts the graph
+ *  already holds. Nobody stated the resulting text either. */
+export type KgExtractionMethod = 'asserted' | 'heuristic' | 'consolidated';
+
+const METHODS: readonly unknown[] = ['asserted', 'heuristic', 'consolidated'];
 
 /** One origin's assertion about an element. An origin re-asserting replaces its
  *  own contribution — a run stands behind its latest word, not its first. */
@@ -29,6 +35,10 @@ export interface KgClaim {
    *  UNKNOWN, never `asserted` — defaulting an unrecorded method to the higher
    *  trust would relabel every old co-occurrence guess as a stated fact. */
   method?: KgExtractionMethod;
+  /** This (asserted) claim declared the edge's relation single-valued. */
+  single?: boolean;
+  /** This claim lost an unresolved single-valued slot contest (#905). */
+  contests?: boolean;
 }
 
 /** The stored fields derived from a claim ledger. `description` is DERIVED, so
@@ -40,14 +50,28 @@ export interface DerivedClaims {
   origin_refs: string[];
   provenance_complete: boolean;
   origins_dropped: number;
-  /** Two or more live origins assert materially different descriptions. The
-   *  summary is still the latest one; this says the graph knows it is disputed
-   *  rather than settled. */
+  /** An explicit, unresolved contradiction (see `isContested`). Two origins
+   *  wording the same fact differently is not one. */
   conflict: boolean;
   /** The element's standing, projected from its claims. Absent when any live
    *  claim predates method recording — "not recorded", which is not the same
    *  answer as `asserted`. */
   method?: KgExtractionMethod;
+  /** Who said the fact stopped holding. Edges only. */
+  closures?: KgClosure[];
+  /** When the fact stopped holding; null while it holds. */
+  valid_to: number | null;
+  /** Key of the edge that replaced it, when one did. */
+  superseded_by?: string;
+}
+
+let lastClaimTime = 0;
+
+/** Now, strictly later than the previous call: "which assertion is newer"
+ *  decides what closes what, so two ingests in one millisecond must differ. */
+export function claimTime(): number {
+  lastClaimTime = Math.max(Date.now(), lastClaimTime + 1);
+  return lastClaimTime;
 }
 
 function claimsOf(md: Record<string, unknown>): KgClaim[] {
@@ -59,7 +83,9 @@ function claimsOf(md: Record<string, unknown>): KgClaim[] {
         origin: c.origin,
         description: typeof c.description === 'string' ? c.description : '',
         at: typeof c.at === 'number' ? c.at : 0,
-        ...(c.method === 'asserted' || c.method === 'heuristic' ? { method: c.method } : {}),
+        ...(METHODS.includes(c.method) ? { method: c.method } : {}),
+        ...(c.single === true ? { single: true } : {}),
+        ...(c.contests === true ? { contests: true } : {}),
       }));
   // Pre-ledger row (including every entry written before KG_ID_VERSION 2):
   // seed one contribution per recorded origin, all carrying the one description
@@ -73,6 +99,20 @@ function claimsOf(md: Record<string, unknown>): KgClaim[] {
   return origins.map((origin) => ({ origin, description, at }));
 }
 
+/** `origin`'s own contribution to an element, if it makes one. */
+export function claimFor(md: Record<string, unknown>, origin: string): KgClaim | undefined {
+  return claimsOf(md).find((c) => c.origin === origin);
+}
+
+/** When an element was last stated by an `asserted` claim; 0 if never. */
+export function lastAssertedAt(md: Record<string, unknown>): number {
+  return Math.max(0, ...claimsOf(md).map((c) => (c.method === 'asserted' ? c.at : 0)));
+}
+
+function droppedOf(md: Record<string, unknown>): number {
+  return typeof md.origins_dropped === 'number' ? md.origins_dropped : 0;
+}
+
 /** Add or replace `origin`'s contribution and re-derive everything that hangs
  *  off the ledger. */
 export function applyClaim(
@@ -81,20 +121,57 @@ export function applyClaim(
   description: string,
   now: number,
   method: KgExtractionMethod = 'asserted',
+  single = false,
 ): DerivedClaims {
   const existing = claimsOf(md);
-  const dropped = typeof md.origins_dropped === 'number' ? md.origins_dropped : 0;
+  const closures = closuresOf(md);
+  const unchanged = () => deriveClaims(existing, closures, droppedOf(md));
+  const prior = existing.find((c) => c.origin === origin);
+  const asserted = method === 'asserted';
+
+  // What an origin STATED is never replaced by what was inferred under the
+  // same ref.
+  if (!asserted && prior?.method === 'asserted') return unchanged();
 
   // An EMPTY description is support without content — "this entity exists",
   // which is what naming an edge endpoint asserts. It must never overwrite what
   // the same origin already said, or an edge listing a node the same payload
-  // described would blank that description out.
-  const prior = existing.find((c) => c.origin === origin);
-  if (!description.trim() && prior?.description.trim()) return deriveClaims(existing, dropped);
+  // described would blank that description out. Stating a closed or newly
+  // single-valued fact again still counts.
+  const keepWords = !description.trim() && Boolean(prior?.description.trim());
+  if (keepWords && !(asserted && (closures.length || single))) return unchanged();
 
   const claims = existing.filter((c) => c.origin !== origin);
-  claims.push({ origin, description, at: now, method });
-  return deriveClaims(claims, dropped);
+  claims.push({
+    origin,
+    description: keepWords && prior ? prior.description : description,
+    // Strictly after any closure it lifts.
+    at: asserted ? Math.max(now, ...closures.map((c) => c.at + 1)) : now,
+    method,
+    ...(asserted && (single || prior?.single) ? { single: true } : {}),
+  });
+  return deriveClaims(claims, closures, droppedOf(md));
+}
+
+/** Record that `origin` closed this fact, `by` naming the replacement. */
+export function applyClosure(
+  md: Record<string, unknown>,
+  origin: string,
+  now: number,
+  by?: string,
+): DerivedClaims {
+  const claims = claimsOf(md);
+  const closures = closuresOf(md);
+  const held = closures.some((c) => c.origin === origin && c.by === by && closureHolds(c, claims));
+  if (!held)
+    closures.push({ origin, at: Math.max(now, lastAssertedAt(md)), ...(by ? { by } : {}) });
+  return deriveClaims(claims, closures, droppedOf(md));
+}
+
+/** Mark `origin`'s claim as one side of an unresolved contradiction. */
+export function applyContest(md: Record<string, unknown>, origin: string): DerivedClaims {
+  const claims = claimsOf(md).map((c) => (c.origin === origin ? { ...c, contests: true } : c));
+  return deriveClaims(claims, closuresOf(md), droppedOf(md));
 }
 
 /** The element's standing, from its surviving claims.
@@ -102,13 +179,20 @@ export function applyClaim(
  *  One asserted claim outranks any number of co-occurrence guesses: a fact
  *  someone stated does not become less stated because a heuristic also stumbled
  *  onto it. A claim with no recorded method makes the whole projection UNKNOWN
- *  rather than voting — an old row cannot be read as evidence either way. */
+ *  rather than voting — an old row cannot be read as evidence either way.
+ *  Consolidated text only counts when it is all there is. */
 function deriveMethod(claims: KgClaim[]): KgExtractionMethod | undefined {
-  if (!claims.length || claims.some((c) => !c.method)) return undefined;
-  return claims.some((c) => c.method === 'asserted') ? 'asserted' : 'heuristic';
+  const judged = claims.filter((c) => c.method !== 'consolidated');
+  if (!judged.length) return claims.length ? 'consolidated' : undefined;
+  if (judged.some((c) => !c.method)) return undefined;
+  return judged.some((c) => c.method === 'asserted') ? 'asserted' : 'heuristic';
 }
 
-function deriveClaims(claims: KgClaim[], alreadyDropped: number): DerivedClaims {
+function deriveClaims(
+  claims: KgClaim[],
+  closures: KgClosure[],
+  alreadyDropped: number,
+): DerivedClaims {
   let dropped = alreadyDropped;
   if (claims.length > MAX_CLAIMS) {
     // Oldest support goes first, and the loss is RECORDED. The scheme this
@@ -117,35 +201,45 @@ function deriveClaims(claims: KgClaim[], alreadyDropped: number): DerivedClaims 
     dropped += claims.length - MAX_CLAIMS;
     claims = claims.slice(-MAX_CLAIMS);
   }
+  const log = closures.slice(-MAX_CLAIMS);
+  const holding = log.filter((c) => closureHolds(c, claims)).sort((a, b) => a.at - b.at);
   return {
     claims,
     description: currentDescription(claims),
-    origin_refs: claims.map((c) => c.origin),
+    // A closing origin is listed so that rolling it back finds its closure.
+    origin_refs: [...new Set([...claims, ...log].map((c) => c.origin))],
     provenance_complete: dropped === 0,
     origins_dropped: dropped,
-    conflict: new Set(claims.map((c) => c.description.trim()).filter(Boolean)).size > 1,
+    conflict: isContested({ claims }),
     method: deriveMethod(claims),
+    closures: log.length ? log : undefined,
+    valid_to: holding.length ? holding[0].at : null,
+    superseded_by: [...holding].reverse().find((c) => c.by)?.by,
   };
 }
 
 /** The current summary: the most recent contribution that actually says
  *  something. LATEST wins, not longest — length measures verbosity, and
  *  "longest wins" is why re-ingesting a corrected "Now PostgreSQL" left the
- *  stale MySQL blurb in place. */
+ *  stale MySQL blurb in place. Inferred text (heuristic or consolidated) never
+ *  displaces a stated or unrecorded one, however recent. */
 function currentDescription(claims: KgClaim[]): string {
+  const said = claims.filter((c) => c.description.trim());
+  const stated = said.filter((c) => c.method === undefined || c.method === 'asserted');
   let best: KgClaim | undefined;
-  for (const c of claims) {
-    if (!c.description.trim()) continue;
+  for (const c of stated.length ? stated : said) {
     if (!best || c.at >= best.at) best = c;
   }
   return best?.description ?? '';
 }
 
-/** Withdraw one origin. Returns null when nothing supports the element any
- *  more (the caller deletes it); otherwise the RE-DERIVED state, which is what
- *  restores a previous correct description after a bad update is rolled back. */
+/** Withdraw one origin: its claim and any closure it made. Returns null when
+ *  nothing asserts the element any more (the caller deletes it); otherwise the
+ *  RE-DERIVED state, which is what restores a previous correct description, or
+ *  reopens a superseded fact, after a bad update is rolled back. */
 export function withoutOrigin(md: Record<string, unknown>, origin: string): DerivedClaims | null {
   const remaining = claimsOf(md).filter((c) => c.origin !== origin);
   if (!remaining.length) return null;
-  return deriveClaims(remaining, typeof md.origins_dropped === 'number' ? md.origins_dropped : 0);
+  const closures = closuresOf(md).filter((c) => c.origin !== origin);
+  return deriveClaims(remaining, closures, droppedOf(md));
 }

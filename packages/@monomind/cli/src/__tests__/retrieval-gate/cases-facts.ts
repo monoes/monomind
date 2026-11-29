@@ -1,5 +1,5 @@
 /**
- * Changed facts (#905 for the knowledge graph), multi-hop questions, and a
+ * Changed facts (knowledge graph and documents), multi-hop questions, and a
  * corpus in which only some documents have vectors.
  */
 
@@ -15,10 +15,11 @@ async function assertEdge(
   target: string,
   originRef: string,
   description: string,
+  singleValued = false,
 ): Promise<void> {
   const res = await kgIngest({
     nodes: [],
-    edges: [{ source, relation, target, description }],
+    edges: [{ source, relation, target, description, singleValued }],
     originRef,
     method: 'asserted',
   });
@@ -33,25 +34,24 @@ async function triplets(query: string) {
 
 /**
  * How the fixture says "this replaced that": a newer asserted value of a
- * relation a database has one of. #905 may require the relation to be declared
- * single-valued, or the new claim to name what it supersedes: change this
- * function to say so when it lands.
+ * relation declared single-valued (#905).
  */
 async function changeDatabase(): Promise<void> {
-  await assertEdge('Billing', 'primary_database', 'MySQL', 'gate:old', 'Billing uses MySQL');
+  const relation = 'primary_database';
+  await assertEdge('Billing', relation, 'MySQL', 'gate:old', 'Billing uses MySQL', true);
   await assertEdge(
     'Billing',
-    'primary_database',
+    relation,
     'PostgreSQL',
     'gate:new',
     'Billing migrated to PostgreSQL',
+    true,
   );
 }
 
 const supersededFact: GateCase = {
   id: 'facts/graph-old-value-hidden',
   wants: 'after a fact changes, the old value no longer surfaces from the knowledge graph',
-  knownFailure: 905,
   async run() {
     await useMode('semantic');
     await changeDatabase();
@@ -67,7 +67,6 @@ const supersededFact: GateCase = {
 const reworded: GateCase = {
   id: 'facts/graph-rewording-keeps-score',
   wants: 'a second origin rewording a fact leaves its score unchanged',
-  knownFailure: 905,
   async run() {
     await useMode('semantic');
     await assertEdge('Checkout', 'depends_on', 'Ledger', 'gate:a', 'Checkout depends on Ledger');

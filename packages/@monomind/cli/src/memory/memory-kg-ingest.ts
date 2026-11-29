@@ -6,10 +6,11 @@
 
 import { bridgeGetEntry, bridgeStoreEntry } from './memory-bridge.js';
 import type { DerivedClaims, KgExtractionMethod } from './memory-kg-claims.js';
-import { applyClaim } from './memory-kg-claims.js';
+import { applyClaim, claimTime } from './memory-kg-claims.js';
 import { onEdgeWritten, onEntrySupported } from './memory-kg-index.js';
 import type {
   KgEdgeInput,
+  KgEdgeRef,
   KgIngestResult,
   KgNamespaces,
   KgNodeInput,
@@ -31,6 +32,8 @@ import {
 import type { KgNameCandidate } from './memory-kg-names.js';
 import { resolveEntity, writeNameIndex } from './memory-kg-names.js';
 import { FailureLog, MAX_FAILURES, withCasRetry } from './memory-kg-scan.js';
+import type { SupersessionResult, WrittenEdge } from './memory-kg-supersede.js';
+import { applySupersession } from './memory-kg-supersede.js';
 
 // ── Ingest ──────────────────────────────────────────────────────────
 
@@ -58,6 +61,9 @@ import { FailureLog, MAX_FAILURES, withCasRetry } from './memory-kg-scan.js';
 export async function kgIngest(options: {
   nodes: KgNodeInput[];
   edges?: KgEdgeInput[];
+  /** Facts that no longer hold, with no replacement. Closed and kept; only an
+   *  `asserted` call may do this. */
+  invalidate?: KgEdgeRef[];
   /** Provenance: run id, session id, or doc hash this extraction came from.
    *  Stored qualified by `scope` — see `kgQualifyOrigin`. */
   originRef: string;
@@ -66,7 +72,8 @@ export async function kgIngest(options: {
   /** How this payload was produced. Defaults to `asserted`; `heuristicExtract`
    *  callers must pass `heuristic` so a co-occurrence guess is not stored as a
    *  stated fact. Recorded per origin, so the same element can hold a heuristic
-   *  claim from one run and an asserted one from another. */
+   *  claim from one run and an asserted one from another. Only `asserted`
+   *  claims supersede other facts (see memory-kg-supersede.ts). */
   method?: KgExtractionMethod;
   dbPath?: string;
 }): Promise<KgIngestResult> {
@@ -195,6 +202,8 @@ export async function kgIngest(options: {
       return target.id;
     };
 
+    const at = claimTime();
+    const written: WrittenEdge[] = [];
     for (const e of validEdges) {
       const srcKey = await endpoint(e.source, e.sourceType);
       const dstKey = await endpoint(e.target, e.targetType);
@@ -209,9 +218,10 @@ export async function kgIngest(options: {
       // two adopted legacy endpoints keeps its own key rather than being
       // duplicated under a new one. Resolved once — a CAS retry re-reads this
       // same key, it does not re-run legacy resolution.
-      let key = edgeKey(srcKey, e.relation, dstKey);
+      const qualifier = e.qualifier?.trim() ? normalizeName(e.qualifier) : undefined;
+      let key = edgeKey(srcKey, e.relation, dstKey, qualifier);
       const probe = await bridgeGetEntry({ key, namespace: ns.edges, dbPath });
-      if (!probe?.found) {
+      if (!probe?.found && !qualifier) {
         const legacy = legacyEdgeKey(srcKey, e.relation, dstKey);
         const hit = await bridgeGetEntry({ key: legacy, namespace: ns.edges, dbPath });
         if (hit?.found && hit.entry) key = legacy;
@@ -227,7 +237,7 @@ export async function kgIngest(options: {
         const existing = await bridgeGetEntry({ key, namespace: ns.edges, dbPath });
         isNew = !(existing?.found && existing.entry);
         md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
-        derived = applyClaim(md, originRef, desc, Date.now(), method);
+        derived = applyClaim(md, originRef, desc, at, method, e.singleValued === true);
         const ver = existing?.entry?.version;
 
         return bridgeStoreEntry({
@@ -247,9 +257,9 @@ export async function kgIngest(options: {
             relation: normalizeName(e.relation),
             source_name: e.source,
             target_name: e.target,
+            qualifier,
             ...derived,
-            valid_from: md.valid_from ?? Date.now(),
-            valid_to: null,
+            valid_from: md.valid_from ?? at,
           },
           ifVersion: isNew ? 'absent' : typeof ver === 'number' ? ver : undefined,
         });
@@ -260,7 +270,27 @@ export async function kgIngest(options: {
       else edgesMerged++;
       await onEntrySupported(ns, ns.edges, key, originRef, dbPath);
       if (isNew) await onEdgeWritten(ns, key, srcKey, dstKey, dbPath);
+      written.push({
+        key,
+        src: srcKey,
+        relation: normalizeName(e.relation),
+        qualifier,
+        single: e.singleValued === true,
+        label: fallbackFact,
+        supersedes: e.supersedes,
+      });
     }
+
+    report.supersession = await applySupersession({
+      ns,
+      written,
+      invalidate: options.invalidate ?? [],
+      originRef,
+      method,
+      at,
+      dbPath,
+      failures,
+    });
 
     return {
       success: !failures.failed,
@@ -370,6 +400,7 @@ class IngestReport {
   edgesTruncated = 0;
   placeholders = 0;
   provenanceTruncated = 0;
+  supersession?: SupersessionResult;
   readonly rejections: string[] = [];
   readonly ambiguities: string[] = [];
 
@@ -407,6 +438,9 @@ class IngestReport {
       ...(this.placeholders ? { placeholders: this.placeholders } : {}),
       ...(this.ambiguities.length ? { ambiguities: this.ambiguities } : {}),
       ...(this.provenanceTruncated ? { provenanceTruncated: this.provenanceTruncated } : {}),
+      ...Object.fromEntries(
+        Object.entries(this.supersession ?? {}).filter(([, list]) => list.length),
+      ),
     };
   }
 }

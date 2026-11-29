@@ -12,6 +12,7 @@ import { cosineSimilarity as cosineSim } from '../utils/cosine-similarity.js';
 import { generateEmbedding } from './embedding-operations.js';
 import { safeParseEmbedding } from './memory-bridge.js';
 import { DEFAULT_SEARCH_THRESHOLD } from './memory-bridge-core.js';
+import { dropClosedFacts } from './memory-kg-validity.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
 import { getBridge, MAX_DB_FILE_BYTES } from './memory-read-bridge.js';
 
@@ -25,6 +26,8 @@ export async function searchEntries(options: {
   limit?: number;
   threshold?: number;
   dbPath?: string;
+  /** Also return knowledge-graph facts that have been closed (#905). */
+  includeHistory?: boolean;
 }): Promise<{
   success: boolean;
   results: {
@@ -56,7 +59,14 @@ export async function searchEntries(options: {
   const bridge = await getBridge();
   if (bridge) {
     const bridgeResult = await bridge.bridgeSearchEntries(options);
-    if (bridgeResult) return bridgeResult;
+    if (bridgeResult) {
+      if (options.includeHistory) return bridgeResult;
+      const results = await dropClosedFacts(bridgeResult.results, async (r) => {
+        const row = { key: r.key, namespace: r.namespace, dbPath: options.dbPath };
+        return (await bridge.bridgeGetEntry(row))?.entry?.metadata;
+      });
+      return { ...bridgeResult, results };
+    }
   }
 
   // Fallback: raw sql.js

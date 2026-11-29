@@ -310,40 +310,25 @@ describe('K9 baseline: updated, contradicted, and withdrawn claims', () => {
     expect(current).toBe(1);
   });
 
-  it('u2: two disagreeing live claims are flagged conflict', async () => {
-    // Conflict requires two DIFFERING non-empty descriptions on live claims —
-    // an omitted/empty description is "this edge exists", not a claim to
-    // disagree with, and is excluded from the conflict check by design.
+  it('u2: an inferred value against a single-valued fact is flagged conflict', async () => {
+    // Conflict is an explicit contradiction (#905): a second value for a slot
+    // declared single-valued that nothing may settle, not a second wording.
     await kgIngest({
       nodes: [],
-      edges: [
-        {
-          source: 'Compass',
-          target: 'Anchor',
-          relation: 'primary_of',
-          description: 'the primary anchor point',
-        },
-      ],
+      edges: [{ source: 'Compass', target: 'Anchor', relation: 'primary_of', singleValued: true }],
       originRef: 'eval:u2a',
       method: 'asserted',
       dbPath: STORE,
     });
     await kgIngest({
       nodes: [],
-      edges: [
-        {
-          source: 'Compass',
-          target: 'Anchor',
-          relation: 'primary_of',
-          description: 'DISPUTED: not primary anymore',
-        },
-      ],
+      edges: [{ source: 'Compass', target: 'Buoy', relation: 'primary_of' }],
       originRef: 'eval:u2b',
-      method: 'asserted',
+      method: 'heuristic',
       dbPath: STORE,
     });
     const res = await kgSearch({ query: 'Compass Anchor', dbPath: STORE });
-    const t = res.triplets.find((x) => x.source === 'Compass');
+    const t = res.triplets.find((x) => x.target === 'Buoy');
     const flagged = t?.conflict === true ? 1 : 0;
     record(
       'updated/contradicted/withdrawn',
