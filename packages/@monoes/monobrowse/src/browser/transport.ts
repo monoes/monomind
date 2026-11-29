@@ -43,6 +43,9 @@ export interface CdpTransport {
   close(): void;
 }
 
+/** How long the WebSocket opening handshake may take before open() rejects. */
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
+
 /**
  * The original transport: a WebSocket to a Chrome DevTools endpoint, either
  * a page's `webSocketDebuggerUrl` or the browser-level one. This is the code
@@ -56,17 +59,21 @@ export class WebSocketTransport implements CdpTransport {
   /**
    * `headers` is only ever used by the bridge transport, whose relay
    * endpoint is token-authenticated; a DevTools endpoint wants none.
+   * `handshakeTimeoutMs` bounds an endpoint that accepts TCP but never
+   * completes the upgrade; the CDP send timeouts only start after open.
    */
   constructor(
     private readonly url: string,
     private readonly headers?: Record<string, string>,
+    private readonly opts: { handshakeTimeoutMs?: number } = {},
   ) {}
 
   open(handlers: CdpTransportHandlers): Promise<void> {
     return new Promise((resolve, reject) => {
+      const handshakeTimeout = this.opts.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
       const ws = this.headers
-        ? new WebSocket(this.url, { headers: this.headers })
-        : new WebSocket(this.url);
+        ? new WebSocket(this.url, { headers: this.headers, handshakeTimeout })
+        : new WebSocket(this.url, { handshakeTimeout });
       this.ws = ws;
 
       ws.on('open', () => {
