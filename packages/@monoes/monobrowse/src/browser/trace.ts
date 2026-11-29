@@ -1,7 +1,5 @@
-import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { CdpClient } from './cdp.js';
+import { writeOutputFile } from './temp-output.js';
 
 export interface TraceOptions {
   path?: string;
@@ -100,9 +98,7 @@ export async function stopTrace(
     metadata: { 'clock-offset-since-epoch': Date.now() },
   };
 
-  const path = outputPath ?? join(tmpdir(), `monomind-trace-${Date.now()}.json`);
-  await writeFile(path, JSON.stringify(trace));
-  return path;
+  return writeOutputFile(outputPath, 'monomind-trace', '.json', JSON.stringify(trace));
 }
 
 export function getTraceStatus(sessionId: string): boolean {
