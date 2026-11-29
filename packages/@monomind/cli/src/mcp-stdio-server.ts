@@ -72,27 +72,6 @@ export async function runStdioServer(host: StdioHost): Promise<void> {
     }),
   );
 
-  // Send server initialization notification
-  console.log(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'server.initialized',
-      params: {
-        serverInfo: {
-          name: 'monomind',
-          version: VERSION,
-          capabilities: {
-            tools: { listChanged: true },
-            // No server-initiated notifications on this stdio loop — see
-            // mcp-tools/resource-router.ts. Advertising subscribe here made
-            // clients open subscriptions that could never fire.
-            resources: { subscribe: false, listChanged: false },
-          },
-        },
-      },
-    }),
-  );
-
   // Handle stdin messages (S-5: bounded buffer to prevent OOM)
   const MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10MB
   let buffer = '';

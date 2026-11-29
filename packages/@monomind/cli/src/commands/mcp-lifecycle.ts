@@ -104,6 +104,9 @@ export const startCommand: Command = {
     const daemon = (ctx.flags.daemon as boolean) ?? false;
     const force = (ctx.flags.force as boolean) ?? false;
 
+    // On stdio, stdout is the JSON-RPC stream: human output goes to stderr.
+    if (transport === 'stdio') output.setOutputStream(process.stderr);
+
     output.writeln();
     output.printInfo('Starting MCP Server...');
     output.writeln();
