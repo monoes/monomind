@@ -82,7 +82,8 @@ function formatGroupedFindings(findings, cwd = process.cwd()) {
       lastRule = g.antipattern;
     }
     const where = g.locations.map(loc => formatLocation(loc, cwd)).join(', ');
-    const more = g.fileCount > g.locations.length ? `, +${g.fileCount - g.locations.length} more file(s)` : '';
+    const hidden = g.fileCount - new Set(g.locations.map(loc => loc.file)).size;
+    const more = hidden > 0 ? `, +${hidden} more file(s)` : '';
     out.push(`  ×${g.count}  ${g.snippet}`);
     out.push(`       at ${where}${more}`);
   }

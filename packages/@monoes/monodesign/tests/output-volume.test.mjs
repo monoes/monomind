@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { detectHtml, groupFindings } from '../cli/engine/detect-antipatterns.mjs';
 import { unifiedDiff } from '../cli/engine/fix/index.mjs';
+import { formatGroupedFindings } from '../cli/engine/findings-group.mjs';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli', 'bin', 'cli.js');
 
@@ -55,6 +56,17 @@ describe('groupFindings', () => {
     assert.deepEqual(groups.map(g => g.antipattern), ['tiny-text', 'low-contrast', 'low-contrast', 'overused-font']);
     assert.equal(groups[0].count, 10);
     assert.equal(groups[0].locations.length, 2);
+  });
+
+  it('counts files not shown in the example locations, not locations', () => {
+    const out = formatGroupedFindings([
+      f('tiny-text', '10px body text', 1),
+      f('tiny-text', '10px body text', 2),
+      f('tiny-text', '10px body text', 3),
+      f('tiny-text', '10px body text', 1, 'b.html'),
+      f('tiny-text', '10px body text', 1, 'c.html'),
+    ], '/');
+    assert.match(out, /at a\.html:1, a\.html:2, a\.html:3, \+2 more file\(s\)/);
   });
 });
 
