@@ -40,6 +40,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text-hi); font-fa
 .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--r); cursor: pointer; color: var(--text-mid); transition: background 0.1s, color 0.1s; user-select: none; }
 .nav-item:hover { background: var(--surface-hi); color: var(--text-hi); }
 .nav-item.active { background: var(--accent-dim); color: var(--accent); }
+.nav-item:focus-visible, .nav-glob-hdr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r); }
 .nav-item .ico { width: 14px; text-align: center; flex-shrink: 0; font-size: 12px; }
 .nav-item .lbl { font-size: 13px; }
 .nav-item .bdg { margin-left: auto; font-size: 10px; background: var(--surface-hi); color: var(--text-lo); border-radius: 8px; padding: 1px 6px; min-width: 18px; text-align: center; }
@@ -1502,10 +1503,10 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
   </div>
   <div id="sb-nav">
     <div class="nav-sect">
-      <div class="nav-item active" data-view="now">
+      <div class="nav-item active" data-view="now" role="button" tabindex="0" aria-current="page">
         <span class="ico">◉</span><span class="lbl">Now</span>
       </div>
-      <div class="nav-item" data-view="projects">
+      <div class="nav-item" data-view="projects" role="button" tabindex="0">
         <span class="ico">⊞</span><span class="lbl">Projects</span>
         <span class="bdg" id="bdg-projects">—</span>
       </div>
@@ -1517,54 +1518,54 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
         <div class="nav-proj-name" id="nav-proj-name">—</div>
       </div>
       <div class="nav-proj-items">
-        <div class="nav-item" data-view="sessions">
+        <div class="nav-item" data-view="sessions" role="button" tabindex="0">
           <span class="ico">◫</span><span class="lbl">Sessions</span>
           <span class="bdg" id="bdg-sessions">—</span>
         </div>
-        <div class="nav-item" data-view="tokens">
+        <div class="nav-item" data-view="tokens" role="button" tabindex="0">
           <span class="ico">$</span><span class="lbl">Tokens</span>
         </div>
-        <div class="nav-item" data-view="memory">
+        <div class="nav-item" data-view="memory" role="button" tabindex="0">
           <span class="ico">◈</span><span class="lbl">Memory</span>
         </div>
-        <div class="nav-item" data-view="orgs">
+        <div class="nav-item" data-view="orgs" role="button" tabindex="0">
           <span class="ico">⬡</span><span class="lbl">Orgs</span>
         </div>
-        <div class="nav-item" data-view="monograph">
+        <div class="nav-item" data-view="monograph" role="button" tabindex="0">
           <span class="ico">⬡</span><span class="lbl">Monograph</span>
         </div>
       </div>
     </div>
     <div class="nav-no-proj" id="nav-no-proj-hint">Select a project above</div>
     <div class="nav-sect" style="margin-top:auto;padding-top:8px;">
-      <div class="nav-glob-hdr" id="nav-glob-hdr" onclick="toggleGlobalNav()">
+      <div class="nav-glob-hdr" id="nav-glob-hdr" role="button" tabindex="0" aria-expanded="false" aria-controls="nav-glob-items" onclick="toggleGlobalNav()">
         <span class="nav-glob-arrow" id="nav-glob-arrow">▸</span>
         <span class="nav-glob-lbl">Global</span>
       </div>
       <div class="nav-glob-items" id="nav-glob-items">
-        <div class="nav-item" data-view="mesh" title="Agents on this machine's Monomind Mesh (read-only)">
+        <div class="nav-item" data-view="mesh" role="button" tabindex="0" title="Agents on this machine's Monomind Mesh (read-only)">
           <span class="ico">⋈</span><span class="lbl">Mesh</span>
           <span class="bdg" id="bdg-mesh">—</span>
         </div>
-        <div class="nav-item" data-view="global">
+        <div class="nav-item" data-view="global" role="button" tabindex="0">
           <span class="ico">⊕</span><span class="lbl">Global Feed</span>
         </div>
-        <div class="nav-item" data-view="global-docs" title="Mastermind-generated documents across all projects">
+        <div class="nav-item" data-view="global-docs" role="button" tabindex="0" title="Mastermind-generated documents across all projects">
           <span class="ico">📄</span><span class="lbl">Documents</span>
           <span class="bdg" id="bdg-global-docs">—</span>
         </div>
-        <div class="nav-item" data-view="global-tokens" title="Token usage across all projects">
+        <div class="nav-item" data-view="global-tokens" role="button" tabindex="0" title="Token usage across all projects">
           <span class="ico">$</span><span class="lbl">Global Tokens</span>
         </div>
-        <div class="nav-item" data-view="humaninput" title="Questions, approvals and decision gates waiting on you, across all orgs">
+        <div class="nav-item" data-view="humaninput" role="button" tabindex="0" title="Questions, approvals and decision gates waiting on you, across all orgs">
           <span class="ico">❓</span><span class="lbl">Human Input</span>
           <span class="bdg" id="bdg-humaninput">—</span>
         </div>
-        <div class="nav-item" data-view="global-orgs" title="All orgs across all projects">
+        <div class="nav-item" data-view="global-orgs" role="button" tabindex="0" title="All orgs across all projects">
           <span class="ico">⬡</span><span class="lbl">All Orgs</span>
           <span class="bdg" id="bdg-global-orgs">—</span>
         </div>
-        <div class="nav-item" data-view="health" title="monomind doctor checks for the project this dashboard serves">
+        <div class="nav-item" data-view="health" role="button" tabindex="0" title="monomind doctor checks for the project this dashboard serves">
           <span class="ico">✚</span><span class="lbl">Health</span>
           <span class="bdg" id="bdg-health">—</span>
         </div>
@@ -2469,7 +2470,16 @@ let showStarredOnly = false;
 // ── nav ────────────────────────────────────────────────────
 document.querySelectorAll('.nav-item[data-view]').forEach(el => {
   el.addEventListener('click', () => { switchView(el.dataset.view); toggleNav(false); });
+  el.addEventListener('keydown', activateOnEnterOrSpace);
 });
+document.getElementById('nav-glob-hdr')?.addEventListener('keydown', activateOnEnterOrSpace);
+
+// role="button" divs: Enter/Space act like a click.
+function activateOnEnterOrSpace(e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  e.currentTarget.click();
+}
 
 // Narrow screens: the sidebar is a drawer (CSS @media max-width 760px). Picking a view closes it.
 function toggleNav(open) {
@@ -2488,6 +2498,7 @@ function setGlobalNavOpen(open) {
   if (!items || !hdr) return;
   items.classList.toggle('open', open);
   hdr.classList.toggle('open', open);
+  hdr.setAttribute('aria-expanded', String(open));
   if (arrow) arrow.textContent = open ? '▾' : '▸';
 }
 function _toggleGlobalNav() {
@@ -2505,8 +2516,10 @@ document.getElementById('feed-scroll').addEventListener('scroll', () => {
 function switchView(v, { updateHash = true } = {}) {
   currentView = v;
   if (GLOBAL_VIEWS.includes(v)) setGlobalNavOpen(true);
-  document.querySelectorAll('.nav-item[data-view]').forEach(el =>
-    el.classList.toggle('active', el.dataset.view === v));
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === v);
+    if (el.dataset.view === v) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.view').forEach(el =>
     el.classList.toggle('active', el.id === `view-${v}`));
   const titles = { now:'Now', projects:'Projects', sessions:'Sessions', tokens:'Tokens', memory:'Memory', orgs:'Orgs', monograph:'Monograph', global:'Global Feed', 'global-docs':'Documents', 'global-tokens':'Global Tokens', 'global-orgs':'All Orgs', humaninput:'Human Input', health:'Health', mesh:'Mesh' };

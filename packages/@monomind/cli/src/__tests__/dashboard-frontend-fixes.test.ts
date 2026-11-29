@@ -143,3 +143,33 @@ describe('toggleMonoesConnection with a blocked popup', () => {
     expect(ctx.refreshMonoesStatus).toHaveBeenCalled();
   });
 });
+
+describe('sidebar keyboard access', () => {
+  it('every .nav-item[data-view] is a focusable button', () => {
+    const items = [...HTML.matchAll(/<div class="nav-item[^"]*" data-view="[^"]+"[^>]*>/g)].map((m) => m[0]);
+    expect(items.length).toBeGreaterThan(10);
+    for (const tag of items) {
+      expect(tag).toContain('role="button"');
+      expect(tag).toContain('tabindex="0"');
+    }
+    expect(HTML).toMatch(/<div class="nav-item active" data-view="now"[^>]*aria-current="page"/);
+  });
+
+  it('the Global header is focusable and exposes its expanded state', () => {
+    const tag = /<div class="nav-glob-hdr"[^>]*>/.exec(HTML)?.[0] ?? '';
+    expect(tag).toContain('role="button"');
+    expect(tag).toContain('tabindex="0"');
+    expect(tag).toContain('aria-expanded="false"');
+    expect(tag).toContain('aria-controls="nav-glob-items"');
+  });
+
+  it('Enter and Space activate, other keys do not', () => {
+    const ctx = loadPageFunctions(dashboardScript, ['activateOnEnterOrSpace']);
+    for (const [key, clicks] of [['Enter', 1], [' ', 1], ['a', 0]] as const) {
+      const click = vi.fn();
+      const preventDefault = vi.fn();
+      ctx.activateOnEnterOrSpace({ key, preventDefault, currentTarget: { click } });
+      expect(click).toHaveBeenCalledTimes(clicks);
+    }
+  });
+});
