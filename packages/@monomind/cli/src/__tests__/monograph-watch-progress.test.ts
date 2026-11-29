@@ -116,6 +116,8 @@ describe('monograph watch — build-lock skip', () => {
     await actionPromise;
 
     expect(mockBuildAsync).toHaveBeenCalledTimes(2);
+    // #871: the watcher states no scope, so a rebuild keeps the stored one.
+    expect(mockBuildAsync.mock.calls[0][1]).not.toHaveProperty('codeOnly');
     const lines = writelnSpy.mock.calls.map((c) => String(c[0] ?? ''));
     const deferred = lines.findIndex((l) => l.includes('another build is in progress'));
     const updated = lines.findIndex(

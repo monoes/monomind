@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
-import { walkDocs } from './monograph-shared.js';
+import { readStoredScope, walkDocs } from './monograph-shared.js';
 import { printStats } from './monograph-stats.js';
 
 // ── wiki subcommand ───────────────────────────────────────────────────────────
@@ -50,6 +50,14 @@ export const wikiCommand: Command = {
 
     if (llmFlag && !claudeAvailable) {
       output.printWarning('--llm passed but Claude Code CLI not found — LLM extraction disabled');
+    }
+
+    // The build keeps the stored scope (#871); a code-only one has no documents to scan.
+    if ((await readStoredScope(root)) === 'code') {
+      output.printError(
+        'This index is code-only, so no documents would be indexed. To include them: monomind monograph build --no-code-only',
+      );
+      return { success: false, exitCode: 1 };
     }
 
     // Pre-scan docs
@@ -108,7 +116,6 @@ export const wikiCommand: Command = {
     try {
       const { buildAsync } = await import('@monoes/monograph');
       await buildAsync(root, {
-        codeOnly: false,
         force,
         llmMaxSections,
         onProgress: (p: { phase: string; message?: string }) => {

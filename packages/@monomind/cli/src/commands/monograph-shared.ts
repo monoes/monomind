@@ -3,7 +3,7 @@
  * Knowledge graph for code and documents — build, search, inspect.
  */
 
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const DOC_EXTENSIONS = new Set(['.md', '.mdx', '.txt', '.rst', '.pdf']);
@@ -22,6 +22,26 @@ const IGNORE_DIRS = new Set([
 
 export function getDbPath(root: string) {
   return join(root, '.monomind', 'monograph.db');
+}
+
+/** The scope the index under `root` was last built with; null when there is none to read. */
+export async function readStoredScope(root: string): Promise<string | null> {
+  const dbPath = getDbPath(root);
+  if (!existsSync(dbPath)) return null;
+  try {
+    const { openDb, closeDb } = await import('@monoes/monograph');
+    const db = openDb(dbPath, { fileMustExist: true });
+    try {
+      const row = db.prepare("SELECT value FROM index_meta WHERE key = 'source_scope'").get() as
+        | { value: string }
+        | undefined;
+      return row?.value ?? null;
+    } finally {
+      closeDb(db);
+    }
+  } catch {
+    return null; // unreadable: the build reports why
+  }
 }
 
 export function walkDocs(dir: string, ignore: string[]): { path: string; ext: string }[] {

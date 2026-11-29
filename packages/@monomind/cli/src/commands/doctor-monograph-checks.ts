@@ -230,7 +230,7 @@ async function monographFreshnessCore(): Promise<HealthCheck> {
                   `${classified}${logAgeStr} — but \`${pkgName}\` was modified more recently ` +
                   `(${formatAge(Date.now() - moduleMs)} ago) than this log entry, so it may ` +
                   'already be fixed. Run monograph build to confirm.',
-                fix: 'mcp__monomind__monograph_build codeOnly:true',
+                fix: 'mcp__monomind__monograph_build',
               };
             }
           }
@@ -248,7 +248,7 @@ async function monographFreshnessCore(): Promise<HealthCheck> {
         name: 'Graph freshness',
         status: 'warn',
         message: 'No monograph graph built yet',
-        fix: 'mcp__monomind__monograph_build codeOnly:true',
+        fix: 'mcp__monomind__monograph_build',
       };
     }
     // Deliberately NOT folding build.lock's mtime into this — a lock only
@@ -301,13 +301,13 @@ async function monographFreshnessCore(): Promise<HealthCheck> {
         name: 'Graph freshness',
         status: 'warn',
         message: `${commitsBehind} commit(s) behind — built ${ageStr}`,
-        fix: 'mcp__monomind__monograph_build codeOnly:true',
+        fix: 'mcp__monomind__monograph_build',
       };
     return {
       name: 'Graph freshness',
       status: 'fail',
       message: `STALE — ${commitsBehind} commits behind (built ${ageStr})`,
-      fix: 'mcp__monomind__monograph_build codeOnly:true',
+      fix: 'mcp__monomind__monograph_build',
     };
   } catch {
     return { name: 'Graph freshness', status: 'warn', message: 'Could not check graph freshness' };
