@@ -167,9 +167,8 @@ module.exports = {
             path.join(CWD, 'node_modules', '@monoes', 'monomindcli', '.claude', 'helpers'),
           ];
           try {
-            var globalRoot = require('child_process')
-              .execSync('npm root -g 2>/dev/null', { encoding: 'utf-8', timeout: 2000 })
-              .trim();
+            // Cached for 24 h (#415): a bare `npm root -g` costs about 60 ms per session start.
+            var globalRoot = require('../utils/monograph-resolve.cjs').npmGlobalRoot();
             if (globalRoot) {
               helperPaths.push(path.join(globalRoot, 'monomind', '.claude', 'helpers'));
               helperPaths.push(path.join(globalRoot, '@monoes', 'monomindcli', '.claude', 'helpers'));
