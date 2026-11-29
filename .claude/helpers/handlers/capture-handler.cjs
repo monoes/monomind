@@ -35,8 +35,11 @@ const SNAP_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour — orphaned snapshots are cle
 // transcript file, distinct from the parent session's) — session_id alone
 // is shared by every concurrently-running subagent in the same team, so it
 // can't disambiguate which stop event belongs to which start.
+// Current Claude Code sends the PARENT session's transcript as transcript_path
+// (shared by every concurrent subagent) plus a per-subagent agent_id, so
+// agent_id wins when present.
 function subagentKey(hookInput) {
-  var raw = hookInput && (hookInput.transcript_path || hookInput.transcriptPath);
+  var raw = hookInput && (hookInput.agent_id || hookInput.transcript_path || hookInput.transcriptPath);
   if (!raw) return null;
   return crypto.createHash('md5').update(String(raw)).digest('hex').slice(0, 16);
 }
@@ -362,9 +365,16 @@ async function handleSubagentStop(hookInput) {
   // the directory-wide diff only when transcript_path is unavailable
   // (older Claude Code payload shape), matching this file's existing
   // fallback philosophy for snapshot matching above.
+  // Current Claude Code names the subagent's own transcript in
+  // agent_transcript_path (<session>/subagents/agent-<id>.jsonl);
+  // transcript_path is then the parent session's, so it is only trusted
+  // when agent_transcript_path is absent (older payloads).
+  const _agentTranscript = hookInput && hookInput.agent_transcript_path ? String(hookInput.agent_transcript_path) : null;
   const _ownTranscriptRaw = hookInput && (hookInput.transcript_path || hookInput.transcriptPath);
   const _ownTranscriptName = _ownTranscriptRaw ? path.basename(String(_ownTranscriptRaw)) : null;
-  const filesToProcess = _ownTranscriptName
+  const filesToProcess = _agentTranscript
+    ? (fs.existsSync(_agentTranscript) ? [{ name: path.basename(_agentTranscript), path: _agentTranscript }] : [])
+    : _ownTranscriptName
     ? currentFiles.filter(f => f.name === _ownTranscriptName)
     : currentFiles.filter(f => !prevNames.has(f.name));
 
@@ -375,13 +385,16 @@ async function handleSubagentStop(hookInput) {
   const capturedFiles = [];
 
   for (const f of filesToProcess) {
-    const parsed = parseJSONLForData(path.join(claudeDir, f.name));
+    const parsed = parseJSONLForData(f.path || path.join(claudeDir, f.name));
     totalTin  += parsed.tokens_in;
     totalTout += parsed.tokens_out;
     if (parsed.summary) summary = parsed.summary;
     toolCalls.push(...parsed.toolCalls);
     lastToolError = parsed.lastToolError; // last (only, when scoped) file wins
     capturedFiles.push(f.name);
+  }
+  if (typeof hookInput.last_assistant_message === 'string' && hookInput.last_assistant_message) {
+    summary = hookInput.last_assistant_message.slice(0, 1000);
   }
 
   const costUsd = parseFloat((totalTin * 3e-6 + totalTout * 15e-6).toFixed(6));

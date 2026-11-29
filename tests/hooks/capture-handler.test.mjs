@@ -463,6 +463,86 @@ describe('Claude project-dir encoding', () => {
   });
 });
 
+describe('handleSubagentStop with agent_id / agent_transcript_path', () => {
+  let projectDir, fakeHome, claudeDir;
+
+  beforeEach(() => {
+    projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-sub-proj-'));
+    fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-sub-home-'));
+    claudeDir = path.join(
+      fakeHome,
+      '.claude',
+      'projects',
+      projectDir.replace(/[^A-Za-z0-9]/g, '-'),
+    );
+    fs.mkdirSync(path.join(claudeDir, 'sess-1', 'subagents'), { recursive: true });
+  });
+
+  afterEach(() => {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  });
+
+  function runHook(eventType, hookInput) {
+    return execFileSync('node', [CH_PATH, eventType], {
+      input: JSON.stringify(hookInput),
+      env: {
+        ...process.env,
+        CLAUDE_PROJECT_DIR: projectDir,
+        HOME: fakeHome,
+        USERPROFILE: fakeHome,
+        CLAUDE_CONFIG_DIR: '',
+      },
+      encoding: 'utf-8',
+    });
+  }
+
+  function turn(text, tin, tout) {
+    return JSON.stringify({
+      message: {
+        role: 'assistant',
+        usage: { input_tokens: tin, output_tokens: tout },
+        content: [{ type: 'text', text }],
+      },
+    });
+  }
+
+  it("takes each concurrent subagent's tokens and summary from its own transcript", () => {
+    // Real SubagentStart/Stop payloads carry the PARENT transcript in
+    // transcript_path and the subagent's own one in agent_transcript_path.
+    const parent = path.join(claudeDir, 'sess-1.jsonl');
+    fs.writeFileSync(parent, `${turn('parent text', 1000, 500)}\n`);
+    const own = (id) => path.join(claudeDir, 'sess-1', 'subagents', `agent-${id}.jsonl`);
+    const payload = (id) => ({
+      transcript_path: parent,
+      agent_id: id,
+      agent_transcript_path: own(id),
+      agent_type: 'coder',
+    });
+
+    runHook('subagent-start', payload('a1'));
+    runHook('subagent-start', payload('b2'));
+    fs.writeFileSync(own('a1'), `${turn('A is done.', 10, 2)}\n`);
+    fs.writeFileSync(own('b2'), `${turn('B is done.', 20, 4)}\n`);
+    runHook('subagent-stop', { ...payload('a1'), last_assistant_message: 'A final answer' });
+    runHook('subagent-stop', payload('b2'));
+
+    const entries = fs
+      .readFileSync(path.join(projectDir, '.monomind', 'capture', 'unattributed.jsonl'), 'utf-8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ tokens_in: 10, tokens_out: 2, summary: 'A final answer' });
+    expect(entries[1]).toMatchObject({ tokens_in: 20, tokens_out: 4, summary: 'B is done.' });
+    // Each start kept its own snapshot; both were consumed by their stops.
+    const snaps = fs
+      .readdirSync(path.join(projectDir, '.monomind', 'capture'))
+      .filter((f) => f.startsWith('snap-'));
+    expect(snaps).toEqual([]);
+  });
+});
+
 describe('readStdin timer', () => {
   let projectDir;
 
