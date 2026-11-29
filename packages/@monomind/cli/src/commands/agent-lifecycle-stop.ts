@@ -18,12 +18,6 @@ export const stopCommand: Command = {
       type: 'boolean',
       default: false,
     },
-    {
-      name: 'timeout',
-      description: 'Graceful shutdown timeout in seconds',
-      type: 'number',
-      default: 30,
-    },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const agentId = ctx.args[0];

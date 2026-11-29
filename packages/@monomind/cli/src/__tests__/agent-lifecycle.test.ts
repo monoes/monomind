@@ -439,6 +439,10 @@ describe('stopCommand', () => {
     expect(result.success).toBe(false);
     expect(result.exitCode).toBe(1);
   });
+
+  it('declares no --timeout: termination is a store update with nothing to wait for', () => {
+    expect((stopCommand.options ?? []).map((o) => o.name)).not.toContain('timeout');
+  });
 });
 
 describe('shared helpers', () => {
