@@ -152,6 +152,54 @@ describe('monomind init --json (workspace init, #358)', () => {
     expect(second_created.filter((f) => f.startsWith('.claude/skills/'))).toEqual([]);
   });
 
+  // #868: doctor's gitignore fix runs only in a code project, so the folder
+  // needs source files for these to exercise it.
+  const OWN_IGNORE = 'node_modules/\n*.log\n';
+  const makeCodeProject = (ignore?: string) => {
+    writeFileSync(join(cwd, 'package.json'), '{"name":"p","version":"1.0.0"}\n');
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'src', 'a.ts'), 'export const a = 1;\n');
+    writeFileSync(join(cwd, 'src', 'b.ts'), 'export const b = 2;\n');
+    if (ignore !== undefined) writeFileSync(join(cwd, '.gitignore'), ignore);
+  };
+  const readIgnore = () => readFileSync(join(cwd, '.gitignore'), 'utf-8');
+
+  it('--if-missing leaves an existing .gitignore byte-identical and reports it skipped (#868)', () => {
+    makeCodeProject(OWN_IGNORE);
+    for (let run = 0; run < 2; run++) {
+      const { status, json } = runInit(cwd, home, ['--if-missing', '--json', '--yes']);
+      expect(status).toBe(0);
+      expect(readIgnore()).toBe(OWN_IGNORE);
+      expect(json.skipped).toContain('.gitignore');
+      expect(json.created).not.toContain('.gitignore');
+    }
+  });
+
+  it('--if-missing without --json leaves an existing .gitignore byte-identical (#868)', () => {
+    makeCodeProject(OWN_IGNORE);
+    const { status } = runInit(cwd, home, ['--if-missing', '--yes']);
+    expect(status).toBe(0);
+    expect(readIgnore()).toBe(OWN_IGNORE);
+  });
+
+  it('--if-missing creates a missing .gitignore and reports it created (#868)', () => {
+    makeCodeProject();
+    const { status, json } = runInit(cwd, home, ['--if-missing', '--json', '--yes']);
+    expect(status).toBe(0);
+    expect(readIgnore()).toContain('.swarm/');
+    expect(json.created).toContain('.gitignore');
+    expect(json.skipped).not.toContain('.gitignore');
+  });
+
+  it('without --if-missing init still appends its runtime paths to .gitignore (#868)', () => {
+    makeCodeProject(OWN_IGNORE);
+    const { status, json } = runInit(cwd, home, ['--json', '--yes']);
+    expect(status).toBe(0);
+    expect(readIgnore().startsWith(OWN_IGNORE)).toBe(true);
+    expect(readIgnore()).toContain('.swarm/');
+    expect(json.skipped).not.toContain('.gitignore');
+  });
+
   it('--project <dir> is equivalent to `cd <dir> && monomind init`', () => {
     const viaProject = runInit(home, home, ['--project', cwd, '--json', '--yes']);
     expect(viaProject.status).toBe(0);

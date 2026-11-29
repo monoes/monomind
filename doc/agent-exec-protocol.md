@@ -1285,6 +1285,11 @@ $ monomind init --project /path/to/workspace --if-missing --json --yes --no-watc
   `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.mcp.json`, or any other file init would
   otherwise merge into (settings.json's hook/env/permission backfill, CLAUDE.md's managed block,
   skills/commands/agents copies, …) — every one of those is reported in `skipped` instead.
+  The project's `.gitignore` follows the same rule (#868; up to 2.29.6 init's doctor pass
+  appended to it): an existing one stays byte-identical. In a code project it is listed in
+  `skipped` when it does not cover all of monomind's runtime paths, so keeping those out of git
+  is then the caller's job (for example in `.git/info/exclude`), and a missing one is created
+  and listed in `created`.
   Idempotent: running it again against the same directory produces `"created":[]`. Also acts as
   consent to run against an already-initialized directory — normally `init` without `--force`
   refuses that (`"Already initialized. Use --force or --yes to reinitialize."`) unless `--yes` is

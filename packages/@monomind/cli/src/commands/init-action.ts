@@ -517,6 +517,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       result,
       options.installClaudeCode !== false,
       options.selectedPlatforms?.includes('claude') ?? true,
+      options.ifMissing,
     );
     rehashGuard(result); // doctor --fix may have created the .gitignore
 

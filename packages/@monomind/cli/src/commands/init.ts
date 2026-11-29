@@ -91,7 +91,7 @@ export const initCommand: Command = {
       name: 'if-missing',
       description:
         'Create only files that do not already exist; never modify an existing CLAUDE.md, ' +
-        'AGENTS.md, .claude/settings.json, .mcp.json, or any other existing file. Safe to run ' +
+        'AGENTS.md, .claude/settings.json, .mcp.json, .gitignore, or any other existing file. Safe to run ' +
         'again on an already-initialized directory (idempotent — a second run creates nothing)',
       type: 'boolean',
       default: false,

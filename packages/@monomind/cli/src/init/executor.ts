@@ -452,6 +452,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         result,
         options.installClaudeCode !== false,
         options.selectedPlatforms?.includes('claude') ?? true,
+        options.ifMissing,
       );
 
     // Hash what this run left on disk (after adapters and doctor rewrote some

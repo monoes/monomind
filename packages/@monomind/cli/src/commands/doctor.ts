@@ -444,7 +444,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
       await applyFix('Claude Code CLI', 'claude', installClaudeCode, checkClaudeCode);
     if (needsFix('monoes Tools'))
       await applyFix('monoes Tools', 'monoes-tools', fixMonoesTools, checkMonoesTools);
-    if (needsFix('Gitignore Coverage'))
+    // `keepGitignore` (internal, #868): `init --if-missing` found a .gitignore.
+    if (needsFix('Gitignore Coverage') && ctx.flags.keepGitignore !== true)
       await applyFix(
         'Gitignore Coverage',
         'gitignore',
