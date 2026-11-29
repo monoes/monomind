@@ -365,8 +365,22 @@ function startIdleTimer(
     const initialHold = advanceHold(null, holdReason(), Date.now());
     holdTrack = initialHold.track;
     publishDeadline(initialHold.hold);
+    // A throw must not escape the timer: `org run` / `org serve` turn an
+    // uncaughtException into a process exit that takes every org down.
     const wd = setInterval(
-      () => publishDeadline(tick()),
+      () => {
+        try {
+          publishDeadline(tick());
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`org ${name}: idle watchdog tick failed: ${msg}`);
+          bus.emit({
+            type: 'audit',
+            reason: 'watchdog-error',
+            msg: `idle watchdog tick failed: ${msg}`,
+          });
+        }
+      },
       Math.max(200, Math.min(idleMs / 2, 30_000)),
     );
     (wd as { unref?: () => void }).unref?.();
