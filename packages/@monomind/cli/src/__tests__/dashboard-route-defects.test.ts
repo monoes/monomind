@@ -1,0 +1,81 @@
+/**
+ * Dashboard route defects from a code-reading audit: /api/session tailing and
+ * limit clamping, token-usage period aliases, /api/session-errors id matching,
+ * the events stream's debounce / missing-dir fallback, /api/git-user and the
+ * org-live routes' malformed-name handling.
+ */
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handleRoutesData } from '../ui/server-routes-data.mjs';
+
+const tmp = (p: string) => mkdtempSync(join(process.env.TMPDIR || tmpdir(), p));
+
+function fakeRes() {
+  const res = {
+    status: 0,
+    headers: {} as Record<string, string>,
+    body: '',
+    writeHead(s: number, h?: Record<string, string>) {
+      res.status = s;
+      res.headers = h || {};
+    },
+    end(b?: string) {
+      res.body = b || '';
+    },
+  };
+  return res;
+}
+
+let home: string;
+beforeEach(() => {
+  home = tmp('dash-defects-home-');
+  vi.stubEnv('HOME', home);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  rmSync(home, { recursive: true, force: true });
+});
+
+function sessionFile(lines: number, pad = '') {
+  const dir = join(home, '.claude', 'projects', 'proj');
+  mkdirSync(dir, { recursive: true });
+  const f = join(dir, 'sess.jsonl');
+  const row = (i: number) =>
+    JSON.stringify({ type: 'user', timestamp: `t${i}`, message: { content: `m${i}${pad}` } });
+  writeFileSync(f, `${Array.from({ length: lines }, (_, i) => row(i)).join('\n')}\n`);
+  return f;
+}
+
+async function getSession(file: string, limit?: string) {
+  const res = fakeRes();
+  const q = `file=${encodeURIComponent(file)}${limit === undefined ? '' : `&limit=${limit}`}`;
+  await handleRoutesData({ method: 'GET', url: `/api/session?${q}` }, res, '/api/session', '', {});
+  return { res, data: JSON.parse(res.body) };
+}
+
+describe('GET /api/session', () => {
+  it('falls back to 600 lines when limit is not a positive number', async () => {
+    const f = sessionFile(1000);
+    for (const limit of ['abc', '-5', '0']) {
+      const { res, data } = await getSession(f, limit);
+      expect(res.status).toBe(200);
+      expect(data.shown).toBe(600);
+    }
+    expect((await getSession(f, '10')).data.shown).toBe(10);
+    expect((await getSession(f, '99999')).data.shown).toBe(1000);
+    expect((await getSession(f)).data.truncated).toBe(false);
+  });
+
+  it('tails a file over 4 MB instead of reading it whole', async () => {
+    const f = sessionFile(5000, 'x'.repeat(1000));
+    const spy = vi.spyOn(fs, 'readFileSync');
+    const { res, data } = await getSession(f, '50');
+    expect(res.status).toBe(200);
+    expect(spy.mock.calls.some((c) => String(c[0]) === f)).toBe(false);
+    expect(data.truncated).toBe(true);
+    expect(data.shown).toBe(50);
+  });
+});

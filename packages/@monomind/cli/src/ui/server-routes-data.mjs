@@ -14,7 +14,8 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
   if (req.method === 'GET' && url === '/api/session') {
     const qs = new URL(req.url, 'http://localhost').searchParams;
     const file = qs.get('file');
-    const limit = Math.min(parseInt(qs.get('limit') || '600', 10), 3000);
+    const _limitN = parseInt(qs.get('limit') || '600', 10);
+    const limit = Number.isFinite(_limitN) && _limitN > 0 ? Math.min(_limitN, 3000) : 600;
     if (!file) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'missing file param' }));
@@ -44,8 +45,10 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
         res.end(JSON.stringify({ error: 'Access denied: only .jsonl files are permitted' }));
         return true;
       }
-      const raw = fs.readFileSync(_resolvedFile, 'utf8');
-      const allLines = raw.split('\n').filter(Boolean);
+      // Tail-read: a transcript can be hundreds of MB; only the last `limit` lines matter.
+      const _tailBytes = 4 * 1024 * 1024;
+      const allLines = _readTailLines(_resolvedFile, _tailBytes);
+      const truncated = fs.statSync(_resolvedFile).size > _tailBytes;
       const lines = allLines.slice(-limit);
       const events = parseSessionLines(lines);
       res.writeHead(200, {
@@ -53,7 +56,7 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
         'Cache-Control': 'no-cache',
       });
-      res.end(JSON.stringify({ events, total: allLines.length, shown: lines.length }));
+      res.end(JSON.stringify({ events, total: allLines.length, shown: lines.length, truncated }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));

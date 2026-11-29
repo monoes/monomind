@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dashboard `/api/session`** tails the transcript (last 4 MB) instead of reading it whole, falls back to 600 lines when `limit` is not a positive number (it returned every line), and reports `truncated` when older lines were skipped.
+
 ## [2.29.6] — 2026-11-27
 
 Version 2.29.5 was tagged but never published to npm (its release workflow failed on missing package repository metadata), so 2.29.6 carries its contents. Covers v2.29.4..HEAD. Published with it: `@monoes/mcp` 2.24.8, `@monoes/monobrowse` 2.24.8, `@monoes/hooks` 2.24.4, `@monoes/monograph` 2.25.11, `@monoes/memory` 2.24.6, `@monoes/monodesign` 2.24.3.

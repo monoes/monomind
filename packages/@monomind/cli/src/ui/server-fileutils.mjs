@@ -3,10 +3,10 @@ import path from 'node:path';
 import { _writeQueue } from './server-rundb.mjs';
 
 // ── Bounded file reads for session JSONL (P3-6b) ────────────────────────────
-// /api/session already caps memory correctly by tailing; /api/session-journal and
-// /api/session-errors used to fs.readFileSync() whole session files regardless of
-// size, so one request against a multi-hundred-MB session log (a real scenario for
-// long-running org sessions) buffers the entire file. These helpers cap the read to
+// /api/session, /api/session-journal and /api/session-errors used to
+// fs.readFileSync() whole session files regardless of size, so one request against
+// a multi-hundred-MB session log (a real scenario for long-running org sessions)
+// buffered the entire file. These helpers cap the read to
 // a fixed byte window via openSync/readSync (mirrors the byte-offset tail-read the
 // /api/loops handler already uses for ScheduleWakeup lookups) instead of loading the
 // whole file.
