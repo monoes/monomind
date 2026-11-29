@@ -212,6 +212,17 @@ describe.each([
     expect(replies[0].result.content[0].text).toMatch(/missing required parameter: task/);
   });
 
+  it('reports the installed package version in initialize', async () => {
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', '..', 'package.json'), 'utf-8'));
+    const { replies } = await converse(
+      bin,
+      args,
+      [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }],
+      1,
+    );
+    expect(replies[0].result.serverInfo.version).toBe(pkg.version);
+  });
+
   it('rejects a non-string tool name with -32602', async () => {
     const { replies } = await converse(bin, args, [call(1, { name: 5 })], 1);
     expect(replies[0].error?.code).toBe(-32602);

@@ -8,10 +8,17 @@
  */
 
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
 import { registerStandaloneStdioServer } from '../dist/src/mcp-server.js';
 import { handleMCPMessage, sanitizeJsonRpcMessage } from '../dist/src/mcp-stdio-handler.js';
 
-const VERSION = '3.0.0';
+// Read version from package.json instead of hardcoding (prevents stale
+// version drift between bin entry and the published package), as bin/cli.js does.
+let VERSION = '0.0.0';
+try {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
+  if (typeof pkg.version === 'string') VERSION = pkg.version;
+} catch { /* fall back to 0.0.0 */ }
 const sessionId = `mcp-${Date.now()}-${randomUUID().slice(0, 8)}`;
 
 // Log to stderr (doesn't corrupt stdout for MCP protocol)
