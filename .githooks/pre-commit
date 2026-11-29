@@ -82,7 +82,7 @@ const patterns = [
 ];
 
 const SKIP_EXT = /\.(png|jpg|jpeg|gif|webp|ico|pdf|zip|tar|gz|tgz|bz2|7z|lock|map|wasm|node|so|dylib|dll|exe|bin)$/i;
-const MAX_BYTES = 1024 * 1024; // 1 MB per file's staged diff
+const MAX_BYTES = 32 * 1024 * 1024; // 32 MB per file's staged diff
 
 let files;
 try {
@@ -97,8 +97,8 @@ try {
 
 // Returns the newline-joined text of only the '+' lines from the staged
 // diff for one path (i.e. content this commit is introducing), or null if
-// the diff can't be read (too large / binary / error — skip silently, same
-// as the prior full-blob scan's behavior for unreadable files).
+// the diff can't be read (over MAX_BYTES / git error). An unread diff is
+// reported, never skipped silently: a secret in it would go unscanned.
 function addedLines(relPath) {
   let diff;
   try {
@@ -107,7 +107,9 @@ function addedLines(relPath) {
       maxBuffer: MAX_BYTES,
       stdio: ['pipe', 'pipe', 'ignore'],
     });
-  } catch {
+  } catch (err) {
+    const why = err.code === 'ENOBUFS' ? 'diff too large' : 'diff could not be read';
+    console.error(`  ⚠ ${relPath}: ${why}, not scanned`);
     return null;
   }
   const added = [];

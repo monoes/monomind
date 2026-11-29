@@ -214,3 +214,57 @@ describe('pre-commit secret gate — TypeScript false-positive guard (S1)', () =
     expect(runGate(`${line}\n`, 'src/provider.ts').status).toBe(0);
   });
 });
+
+// ── Large staged diffs ───────────────────────────────────────────────────────
+// The diff was read with a 1 MB maxBuffer; a bigger file threw ENOBUFS and was
+// skipped with no message, so a secret in a large data file walked through.
+
+/** Like runGate, but with an explicit throwaway HOME, XDG dirs inside it and
+ *  no global git config, for the multi-megabyte fixtures below. */
+function runGateIsolated(content: string, filename: string): { status: number; output: string } {
+  const home = mkdtempSync(join(tmpdir(), 'secret-gate-home-'));
+  const dir = join(home, 'repo');
+  mkdirSync(dir);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    SKIP_PRE_COMMIT: '',
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    XDG_DATA_HOME: join(home, '.local/share'),
+    XDG_STATE_HOME: join(home, '.local/state'),
+    XDG_CACHE_HOME: join(home, '.cache'),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  try {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: dir, env, stdio: 'ignore' });
+    git('init', '-q');
+    writeFileSync(join(dir, filename), content);
+    git('add', filename);
+    const res = spawnSync('bash', [HOOK], { cwd: dir, encoding: 'utf-8', env });
+    return { status: res.status ?? -1, output: `${res.stdout ?? ''}${res.stderr ?? ''}` };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/** `head`, then about `mb` megabytes of 100-byte lines. */
+function bigFile(head: string, mb: number): string {
+  return `${head}\n${`${'x'.repeat(99)}\n`.repeat(mb * 10486)}`;
+}
+
+describe('pre-commit secret gate — large staged diffs', () => {
+  const ghp = `ghp_${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'}`;
+
+  it('scans a 2 MB staged file and blocks a secret near its start', () => {
+    const { status, output } = runGateIsolated(bigFile(`const t = "${ghp}";`, 2), 'big-data.txt');
+    expect(status).toBe(1);
+    expect(output).toContain('big-data.txt');
+  }, 30_000);
+
+  it('warns, naming the path, when a diff is over the cap and cannot be scanned', () => {
+    const { output } = runGateIsolated(bigFile(`const t = "${ghp}";`, 33), 'huge-data.txt');
+    expect(output).toContain('huge-data.txt: diff too large, not scanned');
+  }, 60_000);
+});
