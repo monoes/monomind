@@ -45,9 +45,13 @@ describe('broker registry', () => {
     expect(() => registerOrg('valid-name_123', 'http://x', dir)).not.toThrow();
     expect(() => registerOrg('Alpha', 'http://x', dir)).not.toThrow();
     expect(() => registerOrg('a-b', 'http://x', dir)).not.toThrow();
+    // The CLI accepts 1-char org names, so the broker must register them too
+    expect(() => registerOrg('a', 'http://x', dir)).not.toThrow();
+    expect(lookupOrg('a', dir)?.url).toBe('http://x');
+    expect(() => registerOrg('a'.repeat(64), 'http://x', dir)).not.toThrow();
 
     // Invalid names
-    expect(() => registerOrg('a', 'http://x', dir)).toThrow(); // too short (min 2 chars)
+    expect(() => registerOrg('a'.repeat(65), 'http://x', dir)).toThrow(); // max 64 chars
     expect(() => registerOrg('name with spaces', 'http://x', dir)).toThrow();
     expect(() => registerOrg('name.with.dots', 'http://x', dir)).toThrow();
     expect(() => registerOrg('name@with_special', 'http://x', dir)).toThrow();

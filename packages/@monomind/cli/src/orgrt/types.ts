@@ -359,6 +359,11 @@ export type ProviderConfig = z.infer<typeof ProviderSchema>;
 
 export const ORG_DIR = '.monomind/orgs';
 
+/** The one org-name rule (CLI, daemon, broker registry): 1-64 chars, letters,
+ *  digits, `-` and `_`, starting with a letter or digit. Names build paths
+ *  under ORG_DIR and the broker registry, so this also blocks traversal. */
+export const ORG_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
 /**
  * Recommended org_send handoff format for inter-role communication:
  *

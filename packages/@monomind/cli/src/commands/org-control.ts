@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { ORG_DIR, ORG_NAME_RE, OrgDefSchema } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandResult } from '../types.js';
 
@@ -17,15 +17,20 @@ const log = (text: string): void => {
 
 /** Org names are used to build filesystem paths under .monomind/orgs — reject
  * anything that isn't a plain identifier to prevent path traversal (e.g.
- * `monomind org stop '../../../../tmp/x'`). */
-export const ORG_NAME_RE = /^[a-z0-9][a-z0-9_-]*$/i;
+ * `monomind org stop '../../../../tmp/x'`). The same rule as the daemon and
+ * the broker registry, so a bad name fails here before anything starts. */
+export { ORG_NAME_RE };
 
 export function validateOrgName(
   name: string | undefined,
 ): { ok: true; name: string } | { ok: false; result: CommandResult } {
   if (!name) return { ok: false, result: { success: false, message: 'org name required' } };
   if (!ORG_NAME_RE.test(name)) {
-    log(output.error(`Invalid org name: ${name}`));
+    log(
+      output.error(
+        `Invalid org name: ${name} (1-64 letters, digits, '-' or '_', starting with a letter or digit)`,
+      ),
+    );
     return { ok: false, result: { success: false, message: 'invalid org name' } };
   }
   return { ok: true, name };

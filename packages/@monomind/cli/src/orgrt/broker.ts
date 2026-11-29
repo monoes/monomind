@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { ORG_NAME_RE } from './types.js';
 
 export interface BrokerEntry {
   url: string;
@@ -32,9 +33,6 @@ export function normalizeRoot(root: string): string {
   }
 }
 
-// DNS label limits: 1-63 chars, must start alphanumerically (RFC 1034 + RFC 1123)
-// Requires at least 2 chars total (backward compatibility with original regex)
-const SAFE_NAME = /^[a-z0-9][a-z0-9_-]{1,63}$/i;
 const DEFAULT_STALE_MS = 90_000;
 
 /** Normalize credential: trim whitespace, reject empty/oversized values. */
@@ -60,7 +58,7 @@ export function defaultOperatorDir(): string {
 }
 
 function entryPath(name: string, dir: string): string {
-  if (!SAFE_NAME.test(name)) throw new Error(`invalid org name for broker registry: ${name}`);
+  if (!ORG_NAME_RE.test(name)) throw new Error(`invalid org name for broker registry: ${name}`);
   return join(dir, `${name}.json`);
 }
 

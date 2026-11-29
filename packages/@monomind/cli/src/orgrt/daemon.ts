@@ -30,7 +30,7 @@ import { currentRoleTrace, type RoleTrace } from './role-trace.js';
 import { buildRuntimeOptions, type RuntimeOptionsReceipt } from './runtime-options.js';
 import * as scheduler from './scheduler-integration.js';
 import { ToolProviderHub } from './tool-providers.js';
-import { type BusEvent, type DecisionGate, ORG_DIR, type OrgDef } from './types.js';
+import { type BusEvent, type DecisionGate, ORG_DIR, ORG_NAME_RE, type OrgDef } from './types.js';
 
 export {
   type AgentRuntime,
@@ -223,7 +223,7 @@ export class OrgDaemon {
 
   /** @internal */
   hasOrgDef(name: string): boolean {
-    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(name)) return false;
+    if (!ORG_NAME_RE.test(name)) return false;
     return existsSync(join(this.root, ORG_DIR, `${name}.json`));
   }
 
