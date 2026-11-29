@@ -30,7 +30,7 @@ export const lspCommand: Command = {
     try {
       const { openDb } = await import('@monoes/monograph');
       const { startLspServer } = await import('@monoes/monograph/lsp');
-      const db = openDb(dbPath);
+      const db = openDb(dbPath, { fileMustExist: true });
       startLspServer(db, root);
       // startLspServer blocks on stdin until the editor disconnects
       return { success: true };

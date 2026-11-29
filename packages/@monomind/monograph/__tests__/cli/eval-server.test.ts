@@ -9,11 +9,11 @@ import { openDb, closeDb } from '../../src/storage/db.js';
 
 function makeTempRepo(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monograph-eval-'));
-  const monographDir = path.join(dir, '.monograph');
+  const monographDir = path.join(dir, '.monomind');
   fs.mkdirSync(monographDir, { recursive: true });
 
   // Create a minimal valid monograph DB
-  const db = openDb(path.join(monographDir, 'graph.db'));
+  const db = openDb(path.join(monographDir, 'monograph.db'));
   closeDb(db);
 
   return dir;

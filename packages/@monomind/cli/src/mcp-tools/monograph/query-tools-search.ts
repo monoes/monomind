@@ -4,18 +4,9 @@
  */
 
 import type { MCPTool } from '../types.js';
-import { getProjectCwd } from '../types.js';
 import { semanticEmbedder } from './semantic.js';
 import type { ExpandedNode, SeedNode } from './shared.js';
-import {
-  _isValidDb,
-  computeCommitsBehind,
-  expandWithNeighbors,
-  getDbPath,
-  STALENESS_THRESHOLD,
-  text,
-  triggerBackgroundBuildIfNeeded,
-} from './shared.js';
+import { _isValidDb, expandWithNeighbors, getDbPath, noIndexResult, text } from './shared.js';
 
 // ── monograph_query ───────────────────────────────────────────────────────────
 
@@ -57,10 +48,9 @@ export const monographQueryTool: MCPTool = {
   },
   handler: async (input) => {
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text('Monograph index not built yet. Run monograph_build first.');
+    if (!_isValidDb(dbPath)) return noIndexResult();
     const { openDb, closeDb, searchGraphFused } = await import('@monoes/monograph');
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       // Cap limit: passed directly to SQLite queries and searchGraph; an
       // unlimited value saturates memory with rows.
@@ -151,16 +141,6 @@ export const monographQueryTool: MCPTool = {
           ? ' Hint: monograph indexes identifiers and filenames — try camelCase/PascalCase (e.g. "AgentSpawn") or a filename instead of a phrase.'
           : '';
 
-      // Lightweight staleness check — fire-and-forget background rebuild;
-      // append warning to results so the agent knows data may be outdated.
-      let stalenessNote = '';
-      const repoPath = getProjectCwd();
-      const staleness = await computeCommitsBehind(repoPath);
-      if (staleness && staleness.commitsBehind > 0) {
-        const triggered = triggerBackgroundBuildIfNeeded(repoPath, staleness.commitsBehind);
-        stalenessNote = `\n⚠ Index is ${staleness.commitsBehind} commit(s) behind HEAD${triggered ? ' — rebuild triggered' : ''}.`;
-      }
-
       // One retrieval path, shared with the package-level monograph_query tool.
       // searchGraph returns monograph's single score convention (higher is
       // better, never negative), so nothing here has to know about FTS5 rank.
@@ -171,7 +151,7 @@ export const monographQueryTool: MCPTool = {
         scope,
         embedder: await semanticEmbedder(db, dbPath),
       });
-      if (results.length === 0) return text(`No results found.${zeroResultHint}${stalenessNote}`);
+      if (results.length === 0) return text(`No results found.${zeroResultHint}`);
 
       const seeds: SeedNode[] = results.map((r) => ({
         id: r.id,
@@ -188,7 +168,7 @@ export const monographQueryTool: MCPTool = {
             .slice(0, limit)
             .map((s) => ({ ...s, isSupportingContext: false, scoreRaisedByNeighbors: false }));
 
-      return text(render(ranked).join('\n') + stalenessNote);
+      return text(render(ranked).join('\n'));
     } finally {
       closeDb(db);
     }
@@ -208,48 +188,22 @@ export const monographSuggestTool: MCPTool = {
       limit: { type: 'number', description: 'Max nodes and max questions (default 10)' },
       checkStaleness: {
         type: 'boolean',
-        description:
-          'Check staleness and rebuild in the background when behind HEAD (default true)',
+        description: 'Rebuild in the background when the index is not at HEAD (default true)',
       },
     },
   },
   handler: async (input) => {
-    // Health-aware mode (formerly monograph_suggest_auto): check staleness and
-    // trigger a background rebuild if the index is behind HEAD. Defaults on
-    // (opt-out, not opt-in) — a caller that never checked was exactly how a
-    // stale graph kept serving results silently.
-    let stalenessAnnotation = '';
-    if (input.checkStaleness !== false) {
-      const repoPath = getProjectCwd();
-      const stalenessResult = await computeCommitsBehind(repoPath);
-      const commitsBehind = stalenessResult?.commitsBehind ?? 0;
-      const triggered = triggerBackgroundBuildIfNeeded(
-        repoPath,
-        commitsBehind,
-        STALENESS_THRESHOLD + 1,
-      );
-      const status: 'fresh' | 'stale' | 'building' = triggered
-        ? 'building'
-        : commitsBehind === 0
-          ? 'fresh'
-          : 'stale';
-      stalenessAnnotation = `\n_staleness: ${JSON.stringify({ commitsBehind, status, triggered })}`;
-    }
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text(
-        `Monograph index not built yet. Run monograph_build first.${stalenessAnnotation}`,
-      );
+    if (!_isValidDb(dbPath)) return noIndexResult();
     const { openDb, closeDb, searchGraphFused, assessRelevance } = await import(
       '@monoes/monograph'
     );
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       // "Run monograph_build" is only true when the graph has no nodes; a
       // built graph that has no answer for a query must say so instead.
       const { n: nodeCount } = db.prepare('SELECT COUNT(*) AS n FROM nodes').get() as { n: number };
-      if (nodeCount === 0)
-        return text(`Monograph index is empty. Run monograph_build first.${stalenessAnnotation}`);
+      if (nodeCount === 0) return text('Monograph index is empty. Run monograph_build first.');
       // Cap limit and task: limit is passed directly to SQL LIMIT clause;
       // task is forwarded to searchGraph.
       const MAX_SUGGEST_LIMIT = 1_000;
@@ -302,15 +256,13 @@ export const monographSuggestTool: MCPTool = {
         if (hitIds.length > 0 && !assessRelevance(db, task, relevantHits).relevant) {
           return text(
             `No relevant match for this task in the built graph (${nodeCount} nodes): the closest nodes share too few of its words. ` +
-              'Try identifiers (camelCase/PascalCase) or filenames, or the concept may not exist in the code yet.' +
-              stalenessAnnotation,
+              'Try identifiers (camelCase/PascalCase) or filenames, or the concept may not exist in the code yet.',
           );
         }
         if (hitIds.length === 0) {
           return text(
             `No nodes match this task in the built graph (${nodeCount} nodes). ` +
-              'Try identifiers (camelCase/PascalCase) or filenames from the codebase.' +
-              stalenessAnnotation,
+              'Try identifiers (camelCase/PascalCase) or filenames from the codebase.',
           );
         }
         // The task-ranked nodes are the answer; edge questions are extra.
@@ -346,12 +298,12 @@ export const monographSuggestTool: MCPTool = {
       if (task) {
         const out = [`Relevant nodes for this task (${nodeLines.length}):`, ...nodeLines];
         if (questions.length > 0) out.push('', 'Open questions about these nodes:', ...questions);
-        return text(out.join('\n') + stalenessAnnotation);
+        return text(out.join('\n'));
       }
       const fallback =
         'No open questions: the graph has no AMBIGUOUS/INFERRED edges. ' +
         'Pass task= to get the nodes relevant to a task.';
-      return text((questions.join('\n') || fallback) + stalenessAnnotation);
+      return text(questions.join('\n') || fallback);
     } finally {
       closeDb(db);
     }

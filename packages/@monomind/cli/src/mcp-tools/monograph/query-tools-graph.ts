@@ -5,8 +5,7 @@
  */
 
 import type { MCPTool } from '../types.js';
-import { getProjectCwd } from '../types.js';
-import { _isValidDb, getDbPath, text } from './shared.js';
+import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
 
 // ── monograph_god_nodes ───────────────────────────────────────────────────────
 
@@ -20,10 +19,9 @@ export const monographGodNodesTool: MCPTool = {
   },
   handler: async (input) => {
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text('Monograph index not built yet. Run monograph_build first.');
+    if (!_isValidDb(dbPath)) return noIndexResult();
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       // Cap limit: passed directly to the SQL LIMIT clause.
       const MAX_GOD_NODES_LIMIT = 1_000;
@@ -85,7 +83,7 @@ export const monographAugmentTool: MCPTool = {
   },
   handler: async (input) => {
     const { augmentContext } = await import('@monoes/monograph');
-    const repoPath = getProjectCwd();
+    const repoPath = getIndexRoot();
     // Cap query (forwarded to FTS/embedding in augmentContext) and topK
     // (controls how many context nodes are retrieved).
     const MAX_AUGMENT_QUERY_LEN = 16 * 1024;
@@ -130,7 +128,7 @@ export const monographCypherTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographCypher } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap query: forwarded to the Cypher query engine; very long strings
       // waste parse time and can stress the query compiler.
@@ -170,7 +168,7 @@ export const monographShortestPathTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb, getShortestPath } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const path = getShortestPath(
         db,

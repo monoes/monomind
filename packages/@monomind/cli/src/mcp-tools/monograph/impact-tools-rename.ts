@@ -27,7 +27,7 @@ export const monographRenameTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographRename } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const oldName = input.oldName as string;
       const newName = input.newName as string;
@@ -116,7 +116,7 @@ export const monographToolMapTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getToolMap } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const results = getToolMap(db, { tool: input.tool as string | undefined });
       if (results.length === 0) return text('No tools found. Run monograph_build first.');

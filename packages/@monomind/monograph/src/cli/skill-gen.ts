@@ -57,7 +57,7 @@ export async function generateSkillFiles(
   const dbPath = path.join(repoPath, '.monomind', 'monograph.db');
   const skillsDir = outputDir ?? path.join(repoPath, '.monomind', 'skills');
 
-  const db = openDb(dbPath);
+  const db = openDb(dbPath, { fileMustExist: true });
 
   try {
     const communities = queryCommunities(db);

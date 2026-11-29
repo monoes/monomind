@@ -1,9 +1,11 @@
 import { join, resolve, sep } from 'node:path';
+import type { MonographDetectChangesResult } from '@monoes/monograph';
 import { explainMonographError } from '../../utils/native-binding.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { sourceRootOf } from './index-location.js';
 import { triggerBackgroundEmbed } from './semantic.js';
-import { _isValidDb, getDbPath, text } from './shared.js';
+import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
 
 // ── Active watcher registry ──────────────────────────────────────────────────
 const _activeWatchers = new Map<string, any>();
@@ -35,8 +37,9 @@ export const monographBuildTool: MCPTool = {
     const { buildAsync } = await import('@monoes/monograph');
     const repoPath = (input.path as string | undefined) ?? getProjectCwd();
     let progressLog = '';
+    let outcome: Awaited<ReturnType<typeof buildAsync>> | undefined;
     try {
-      await buildAsync(repoPath, {
+      outcome = await buildAsync(repoPath, {
         codeOnly: (input.codeOnly as boolean | undefined) ?? false,
         force: (input.force as boolean | undefined) ?? false,
         includeToolAssets: input.toolAssets as boolean | undefined,
@@ -51,7 +54,13 @@ export const monographBuildTool: MCPTool = {
         isError: true,
       };
     }
-    const skipped = progressLog.includes('skipping rebuild');
+    if (outcome?.status === 'skipped' && outcome.reason === 'locked') {
+      return {
+        ...text(`Monograph index for ${repoPath} was not built. ${outcome.message}.`),
+        isError: true,
+      };
+    }
+    const skipped = outcome?.status === 'skipped' || progressLog.includes('skipping rebuild');
     if (!skipped) triggerBackgroundEmbed(join(resolve(repoPath), '.monomind', 'monograph.db'));
     const summary = skipped
       ? `Index was already fresh — no rebuild needed for ${repoPath}`
@@ -127,57 +136,60 @@ export const monographWatchStopTool: MCPTool = {
 
 // ── monograph_detect_changes ──────────────────────────────────────────────────
 
+/** Render a change report for direct LLM navigation instead of raw JSON. */
+function renderChanges(r: MonographDetectChangesResult): string {
+  if (r.changedFiles.length === 0) return `No changes. Compared: ${r.comparison}.`;
+  const lines: string[] = [`Compared: ${r.comparison}.`];
+  const section = <T>(title: string, items: T[], max: number, line: (item: T) => string) => {
+    if (items.length === 0) return;
+    lines.push('', `${title} (${items.length}):`);
+    for (const item of items.slice(0, max)) lines.push(`  ${line(item)}`);
+    if (items.length > max) lines.push(`  … ${items.length - max} more`);
+  };
+  const at = (n: { filePath: string | null; startLine: number | null }) =>
+    n.filePath ? (n.startLine != null ? `${n.filePath}:${n.startLine}` : n.filePath) : '';
+  const untracked = new Set(r.untrackedFiles);
+  section('Changed files', r.changedFiles, 30, (f) => (untracked.has(f) ? `${f}  (untracked)` : f));
+  if (r.omittedFiles > 0) lines.push(`  ${r.omittedFiles} further file(s) were not analysed.`);
+  section('Affected symbols', r.affectedSymbols, 40, (s) => {
+    const state = s.removed ? '  (removed)' : s.indexed ? '' : '  (not in the index)';
+    return `[${s.label}] ${s.name}  ${at(s)}${state}`;
+  });
+  section('Direct callers', r.affectedCallers, 20, (n) => `[${n.label}] ${n.name}  ${at(n)}`);
+  section('Tests to run', r.affectedTests, 20, (t) => t);
+  if (r.affectedTests.length === 0)
+    lines.push('', 'Tests to run: none found linked to these changes.');
+  section('Affected processes', r.affectedProcesses, 10, (p) => p.name);
+  return lines.join('\n');
+}
+
 export const monographDetectChangesTool: MCPTool = {
   name: 'monograph_detect_changes',
   description:
-    'Git diff → affected symbols: identifies which indexed symbols live in files changed since the base branch.',
+    'Changes since the merge-base with the base branch (committed, staged, unstaged, untracked) → the symbols the changed lines fall in, their callers and the tests to run.',
   inputSchema: {
     type: 'object',
     properties: {
-      baseBranch: { type: 'string', description: 'Base branch to diff against (default: main)' },
-      includeTests: { type: 'boolean', description: 'Include test files (default: true)' },
+      baseBranch: { type: 'string', description: 'Base branch to compare with (default: main)' },
+      includeTests: { type: 'boolean', description: 'Include changed test files (default: true)' },
     },
   },
   handler: async (input) => {
-    const { openDb, closeDb } = await import('@monoes/monograph');
-    const { detectMonographChanges } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const { openDb, closeDb, detectMonographChanges } = await import('@monoes/monograph');
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
-      const result = detectMonographChanges(
+      const result = await detectMonographChanges(
         db,
         {
           baseBranch: input.baseBranch as string | undefined,
           includeTests: input.includeTests as boolean | undefined,
         },
-        getProjectCwd(),
+        sourceRootOf(getProjectCwd()),
       );
-
-      // Format as structured text for direct LLM navigation instead of raw JSON
-      const r = result as any;
-      if (!r || (!r.changedFiles?.length && !r.affectedSymbols?.length)) {
-        return text('No changed files found relative to the base branch.');
+      if (result.error) {
+        return { ...text(`monograph_detect_changes failed: ${result.error}`), isError: true };
       }
-      const lines: string[] = [];
-      const base = r.baseBranch ?? 'main';
-      const changedFiles: string[] = r.changedFiles ?? [];
-      lines.push(`Changed files vs ${base}: ${changedFiles.length}`);
-      if (changedFiles.length > 0) {
-        for (const f of changedFiles.slice(0, 20)) lines.push(`  ${f}`);
-        if (changedFiles.length > 20) lines.push(`  … ${changedFiles.length - 20} more`);
-      }
-      lines.push('');
-      const affected: any[] = r.affectedSymbols ?? r.affected ?? [];
-      if (affected.length > 0) {
-        lines.push(`Affected symbols (${affected.length}):`);
-        for (const sym of affected.slice(0, 30)) {
-          const fp = sym.filePath ?? sym.file_path ?? '';
-          const ln = sym.startLine ?? sym.start_line;
-          const loc = fp ? (ln != null ? `${fp}:${ln}` : fp) : '';
-          lines.push(`  [${sym.label ?? '?'}] ${sym.name ?? sym.id}  ${loc}`);
-        }
-        if (affected.length > 30) lines.push(`  … ${affected.length - 30} more`);
-      }
-      return text(lines.join('\n').trim());
+      return text(renderChanges(result));
     } finally {
       closeDb(db);
     }
@@ -235,9 +247,10 @@ export const monographSkillGenTool: MCPTool = {
         return text(`Error: outputDir must be within the project directory (${allowedRoot})`);
       }
     }
+    // The graph may be the main checkout's; the files always go into this one.
     const result = await generateSkillFiles(
-      repoPath,
-      input.outputDir ? resolve(input.outputDir as string) : undefined,
+      getIndexRoot(),
+      input.outputDir ? resolve(input.outputDir as string) : join(repoPath, '.monomind', 'skills'),
     );
     const dir =
       result.filesWritten.length > 0
@@ -285,17 +298,12 @@ export const monographInstallSkillsTool: MCPTool = {
 
     // Load community data from graph
     const dbPath = getDbPath(repoPath);
-    // openDb's fileMustExist option isn't in the currently-published
-    // @monoes/monograph release this CLI depends on — check validity
-    // ourselves so a missing DB doesn't get silently auto-created empty.
-    if (!_isValidDb(dbPath)) {
-      return text('Graph not built yet. Run monograph_build first.');
-    }
+    if (!_isValidDb(dbPath)) return noIndexResult(repoPath);
     let db: ReturnType<typeof openDb>;
     try {
-      db = openDb(dbPath);
+      db = openDb(dbPath, { fileMustExist: true });
     } catch {
-      return text('Graph not built yet. Run monograph_build first.');
+      return noIndexResult(repoPath);
     }
 
     let communities: Array<{ name: string; symbols: string[] }>;

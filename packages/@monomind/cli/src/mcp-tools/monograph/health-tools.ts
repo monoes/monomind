@@ -5,9 +5,10 @@ import {
   _isValidDb,
   computeCommitsBehind,
   getDbPath,
-  STALENESS_THRESHOLD,
+  getIndexRoot,
+  noIndexResult,
   text,
-  triggerBackgroundBuildIfNeeded,
+  triggerBackgroundBuild,
 } from './shared.js';
 
 // ── monograph_stats ─────────────────────────────────────────────────────────
@@ -18,12 +19,11 @@ export const monographStatsTool: MCPTool = {
   inputSchema: { type: 'object', properties: {} },
   handler: async () => {
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text('Monograph index not built yet. Run monograph_build first.');
+    if (!_isValidDb(dbPath)) return noIndexResult();
     const { openDb, closeDb, countNodes, countEdges, readManifest, embeddingStatus } = await import(
       '@monoes/monograph'
     );
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       const nodes = countNodes(db);
       const edges = countEdges(db);
@@ -96,7 +96,7 @@ export const monographHealthTool: MCPTool = {
   handler: async () => {
     const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
     const repoPath = getProjectCwd();
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const nodeCount = (db.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }).c;
       if (nodeCount === 0) {
@@ -133,7 +133,7 @@ export const monographHealthTool: MCPTool = {
       }
       if (report.parserWarnings) {
         lines.push(
-          `Parser warnings from the last build: ${report.parserWarnings.length} (e.g. ${report.parserWarnings[0]})`,
+          `Parser warnings from the last build: ${report.parserWarningCount} (e.g. ${report.parserWarnings[0]})`,
         );
       }
       if (report.lastRefreshError) {
@@ -158,7 +158,7 @@ export const monographHealthTool: MCPTool = {
 export const monographStalenessTool: MCPTool = {
   name: 'monograph_staleness',
   description:
-    'Index freshness detection. Returns { commitsBehind, status, triggered } plus the evidence behind the verdict: indexed revision, source scope, dirty-worktree status, parser warnings, last refresh error, and whether graph answers may be incomplete. `status` is one of fresh | stale | building | partial | unknown — "unknown" means freshness could not be determined, not that the index is up to date. Triggers a background rebuild when the index falls far enough behind HEAD.',
+    'Index freshness detection. Returns { commitsBehind, status, triggered } plus the evidence behind the verdict: indexed revision, source scope, dirty-worktree status, parser warnings, last refresh error, and whether graph answers may be incomplete. `status` is one of fresh | stale | building | partial | unknown — "unknown" means freshness could not be determined, not that the index is up to date. Triggers a background rebuild when the indexed commit is not HEAD.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -170,9 +170,6 @@ export const monographStalenessTool: MCPTool = {
     const result = await computeCommitsBehind(repoPath);
 
     const commitsBehind = result?.commitsBehind ?? 0;
-    const triggered = result
-      ? triggerBackgroundBuildIfNeeded(repoPath, commitsBehind, STALENESS_THRESHOLD + 1)
-      : false;
 
     // Evidence behind the verdict — a commit count alone cannot see uncommitted
     // edits, a missing revision record, or a build that failed halfway.
@@ -180,13 +177,19 @@ export const monographStalenessTool: MCPTool = {
     const dbPath = getDbPath(input.path as string | undefined);
     if (_isValidDb(dbPath)) {
       const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
-      const db = openDb(dbPath);
+      const db = openDb(dbPath, { fileMustExist: true });
       try {
         report = checkStaleness(db, repoPath);
       } finally {
         closeDb(db);
       }
     }
+
+    // After reading the report, so it describes the index as it was found.
+    const triggered =
+      result && !result.matchesHead && report?.currentCommit
+        ? triggerBackgroundBuild(repoPath, report.currentCommit)
+        : false;
 
     if (!report) {
       return text(
@@ -215,6 +218,7 @@ export const monographStalenessTool: MCPTool = {
         dirtyFileCount: report.dirtyFileCount,
         dirtyPaths: report.dirtyPaths,
         parserWarnings: report.parserWarnings,
+        parserWarningCount: report.parserWarningCount,
         lastRefreshError: report.lastRefreshError,
         mayBeIncomplete: report.mayBeIncomplete,
         // Graph-first guidance only holds while coverage does; say when it doesn't.
@@ -236,8 +240,7 @@ export const monographDoctorTool: MCPTool = {
   },
   handler: async (_input) => {
     const { runDoctor } = await import('@monoes/monograph');
-    const repoPath = getProjectCwd();
-    const result = await runDoctor(repoPath);
+    const result = await runDoctor(getIndexRoot());
     const lines = result.checks.map(
       (c) =>
         `${c.status === 'ok' ? '✅' : c.status === 'warn' ? '⚠️' : '❌'} ${c.name}: ${c.message}`,

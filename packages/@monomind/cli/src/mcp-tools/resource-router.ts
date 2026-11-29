@@ -180,7 +180,7 @@ export function listResourceTemplates(): {
 async function readMonographResource(
   uri: string,
 ): Promise<{ contents: Array<{ uri: string; mimeType: string; text: string }> }> {
-  const { join } = await import('node:path');
+  const { resolveIndex, sharedIndexNotice } = await import('./monograph/index-location.js');
   const {
     closeDb,
     getCommunitiesResource,
@@ -190,7 +190,9 @@ async function readMonographResource(
     openDb,
   } = await import('@monoes/monograph');
   const projectCwd = process.env.MONOMIND_CWD || process.cwd();
-  const db = openDb(join(projectCwd, '.monomind', 'monograph.db'));
+  const location = await resolveIndex(projectCwd);
+  if (!location) throw new Error('Monograph index not built yet. Run monograph_build first.');
+  const db = openDb(location.dbPath, { fileMustExist: true });
   let data: unknown;
   try {
     switch (uri) {
@@ -212,7 +214,12 @@ async function readMonographResource(
   } finally {
     closeDb(db);
   }
-  return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data) }] };
+  const contents = [{ uri, mimeType: 'application/json', text: JSON.stringify(data) }];
+  if (location.shared) {
+    const note = await sharedIndexNotice(projectCwd, location);
+    contents.push({ uri, mimeType: 'text/plain', text: note });
+  }
+  return { contents };
 }
 
 export async function readResource(

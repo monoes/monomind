@@ -36,7 +36,7 @@ export const monographVisualizeTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb, toJson, toHtml, toSvg } = await import('@monoes/monograph');
     const { writeFileSync, mkdirSync } = await import('node:fs');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap maxNodes: passed to SQL LIMIT clause for both nodes (n) and edges
       // (n*3).  Without a cap an attacker requests all rows from both tables.
@@ -100,7 +100,7 @@ export const monographExportTool: MCPTool = {
     const { openDb, closeDb, toJson, toSvg, toGraphml, toCypher, toObsidian, toCanvas } =
       await import('@monoes/monograph');
     const { writeFileSync, mkdirSync } = await import('node:fs');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Exclude `embedding` — a several-KB-per-node vector column that would
       // otherwise bloat exported files by many MB for no rendering benefit.
@@ -171,7 +171,7 @@ export const monographSnapshotTool: MCPTool = {
     const { openDb, closeDb, snapshotFromDb } = await import('@monoes/monograph');
     const { writeFileSync, mkdirSync } = await import('node:fs');
     const { resolve: resolvePath } = await import('node:path');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const snapshot = snapshotFromDb(db);
       const rawName =
@@ -245,7 +245,7 @@ export const monographDiffTool: MCPTool = {
         return text(`Snapshot too large to diff: ${afterPath}`);
       after = JSON.parse(readFileSync(afterPath, 'utf-8'));
     } else {
-      const db = openDb(getDbPath());
+      const db = openDb(getDbPath(), { fileMustExist: true });
       try {
         after = snapshotFromDb(db);
       } finally {
@@ -340,7 +340,7 @@ export const monographReportTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb, countNodes, countEdges } = await import('@monoes/monograph');
     const { writeFileSync, mkdirSync } = await import('node:fs');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const nodeCount = countNodes(db);
       const edgeCount = countEdges(db);
@@ -405,7 +405,7 @@ export const monographWikiTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getWikiToolResult } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const result = getWikiToolResult(db, {
         communityId: input.communityId as string | undefined,
@@ -450,7 +450,7 @@ export const monographWikiBuildTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { runWikiBuildTool } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const result = await runWikiBuildTool(db, {
         communityId: input.communityId as string | undefined,
@@ -491,7 +491,7 @@ export const monographServeTool: MCPTool = {
   handler: async (input) => {
     const { openDb } = await import('@monoes/monograph');
     const { serveMonograph } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     const result = await serveMonograph({
       port: (input.port as number | undefined) ?? 7374,
       open: (input.open as boolean | undefined) ?? false,

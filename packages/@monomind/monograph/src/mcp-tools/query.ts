@@ -63,7 +63,7 @@ export const monographQueryTool = {
     if (args.db) {
       db = args.db;
     } else if (repoPath) {
-      db = openDb(join(repoPath, '.monomind', 'monograph.db'));
+      db = openDb(join(repoPath, '.monomind', 'monograph.db'), { fileMustExist: true });
       shouldClose = true;
     } else {
       return { query, results: [], processCount: 0, symbolCount: 0 };

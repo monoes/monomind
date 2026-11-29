@@ -66,7 +66,7 @@ Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integrat
 | `monograph_health` | *(none)* | Index freshness as an explicit state (fresh, stale, building, partial, unknown) with indexed revision, scope, dirty-worktree status and last refresh error. |
 | `monograph_augment` | `query` (required), `topK`, `format` | Graph-RAG context block for injection into a prompt. |
 | `monograph_god_nodes` | `limit` | Most connected real code entities. |
-| `monograph_detect_changes` | `baseBranch`, `includeTests` | Git diff mapped to the indexed symbols in the changed files. |
+| `monograph_detect_changes` | `baseBranch`, `includeTests` | Changes since the merge-base with the base branch (committed, staged, unstaged and untracked) mapped to the symbols the changed lines fall in, with their direct callers and the tests to run. |
 | `monograph_get_node` | `id` (required) | One node by exact ID or name. |
 | `monograph_api_impact` | `routePath` (required), `method` | Blast radius of an HTTP route: finds the handler and walks forward through call edges. |
 | `monograph_route_map` | `prefix`, `method`, `includeMiddleware` | HTTP routes with their handlers. |

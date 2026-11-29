@@ -23,7 +23,7 @@ export const monographAgentHistoryTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const conditions: string[] = [];
       const params: Record<string, unknown> = {};
@@ -94,7 +94,7 @@ export const monographAgentPatternsTool: MCPTool = {
     }
 
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const params: Record<string, unknown> = {};
       const conditions: string[] = [];
@@ -163,7 +163,7 @@ export const monographAgentRecordTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const id = randomUUID();
       const timestamp = Date.now();

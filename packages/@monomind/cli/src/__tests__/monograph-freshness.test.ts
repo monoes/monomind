@@ -1,0 +1,197 @@
+/**
+ * #872: the agent is told when the index it is answered from failed to refresh,
+ * is not at HEAD, or when a requested build did not happen.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildCommand } from '../commands/monograph-build.js';
+import { allMonographTools } from '../mcp-tools/monograph/index.js';
+import type { MCPToolResult } from '../mcp-tools/types.js';
+
+let repo: string;
+let dbPath: string;
+let prevCwd: string | undefined;
+
+const git = (...args: string[]) =>
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+    cwd: repo,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+
+async function call(name: string, input: Record<string, unknown> = {}) {
+  const tool = allMonographTools.find((t) => t.name === name);
+  const result = (await tool?.handler(input, undefined)) as MCPToolResult;
+  return {
+    isError: result.isError === true,
+    out: result.content.map((c) => (c as { text?: string }).text ?? '').join('\n'),
+  };
+}
+
+async function withDb<T>(use: (db: any) => T): Promise<T> {
+  const { openDb, closeDb } = await import('@monoes/monograph');
+  const db = openDb(dbPath, { fileMustExist: true });
+  try {
+    return use(db);
+  } finally {
+    closeDb(db);
+  }
+}
+
+const indexedCommit = () =>
+  withDb(
+    (db) =>
+      db.prepare("SELECT value FROM index_meta WHERE key = 'last_commit_hash'").get()
+        .value as string,
+  );
+
+/** Make every build fail at the point it records its metadata. */
+const breakBuilds = () =>
+  withDb((db) =>
+    db.exec(
+      "CREATE TRIGGER forced_failure BEFORE INSERT ON index_meta BEGIN SELECT RAISE(ABORT, 'forced failure'); END",
+    ),
+  );
+const repairBuilds = () => withDb((db) => db.exec('DROP TRIGGER forced_failure'));
+
+async function waitFor(done: () => Promise<boolean>) {
+  const end = Date.now() + 30_000;
+  while (!(await done())) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const READS: Array<[string, Record<string, unknown>]> = [
+  ['monograph_query', { query: 'helper' }],
+  ['monograph_impact', { name: 'helper' }],
+  ['monograph_context', { name: 'helper' }],
+  ['monograph_neighbors', { name: 'helper' }],
+];
+
+beforeAll(async () => {
+  prevCwd = process.env.MONOMIND_CWD;
+  repo = mkdtempSync(join(tmpdir(), 'mg-fresh-'));
+  dbPath = join(repo, '.monomind', 'monograph.db');
+  mkdirSync(join(repo, 'src'));
+  writeFileSync(join(repo, '.gitignore'), '.monomind/\nGRAPH_REPORT.md\n');
+  writeFileSync(join(repo, 'src/util.ts'), 'export function helper() {}\n');
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-qm', 'one');
+  writeFileSync(join(repo, 'src/more.ts'), 'export function more() {}\n');
+  git('add', '-A');
+  git('commit', '-qm', 'two');
+  process.env.MONOMIND_CWD = repo;
+  const { buildAsync } = await import('@monoes/monograph');
+  await buildAsync(repo, { codeOnly: true, onProgress: () => {} });
+}, 120_000);
+
+afterAll(() => {
+  if (prevCwd === undefined) delete process.env.MONOMIND_CWD;
+  else process.env.MONOMIND_CWD = prevCwd;
+  rmSync(repo, { recursive: true, force: true });
+});
+
+describe('freshness line', () => {
+  it.each(READS)('is absent from %s when the index is fresh', async (name, input) => {
+    expect((await call(name, input)).out).not.toContain('Index not fresh');
+  });
+
+  it('names a forced build failure and the indexed commit', async () => {
+    await breakBuilds();
+    try {
+      const build = await call('monograph_build', { force: true });
+      expect(build.isError).toBe(true);
+      const short = git('rev-parse', 'HEAD').slice(0, 7);
+      for (const [name, input] of READS) {
+        const { out } = await call(name, input);
+        expect(out).toContain('Index not fresh');
+        expect(out).toContain('forced failure');
+        expect(out).toContain(short);
+      }
+      const staleness = JSON.parse((await call('monograph_staleness')).out.split('\n')[0]);
+      expect(staleness.lastRefreshError).toContain('forced failure');
+    } finally {
+      await repairBuilds();
+    }
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await call('monograph_build', { force: true })).isError).toBe(false);
+    expect((await call('monograph_query', { query: 'helper' })).out).not.toContain(
+      'Index not fresh',
+    );
+  });
+
+  it('warns and refreshes after checking out an ancestor', async () => {
+    const indexed = await indexedCommit();
+    git('checkout', '-q', 'HEAD~1');
+    const head = git('rev-parse', 'HEAD');
+    try {
+      const { out } = await call('monograph_query', { query: 'helper' });
+      expect(out).toContain(`built at ${indexed.slice(0, 7)}`);
+      expect(out).toContain(`HEAD is ${head.slice(0, 7)}`);
+      expect(out).toContain('refresh triggered');
+      await waitFor(async () => (await indexedCommit()) === head);
+    } finally {
+      git('checkout', '-q', 'main');
+    }
+    // Moving forward by one commit refreshes too: freshness is commit equality.
+    const forward = await call('monograph_impact', { name: 'helper' });
+    expect(forward.out).toContain('refresh triggered');
+    await waitFor(async () => (await indexedCommit()) === git('rev-parse', 'HEAD'));
+  }, 90_000);
+
+  it('records a failed background refresh and does not keep claiming one', async () => {
+    await breakBuilds();
+    git('checkout', '-q', 'HEAD~1');
+    try {
+      expect((await call('monograph_query', { query: 'helper' })).out).toContain(
+        'refresh triggered',
+      );
+      await waitFor(async () =>
+        (await call('monograph_context', { name: 'helper' })).out.includes('forced failure'),
+      );
+      const { out } = await call('monograph_query', { query: 'helper' });
+      expect(out).toContain('forced failure');
+      expect(out).not.toContain('refresh triggered');
+    } finally {
+      git('checkout', '-q', 'main');
+      await repairBuilds();
+    }
+  }, 90_000);
+});
+
+describe('a build that did not happen', () => {
+  const lock = () => writeFileSync(`${dbPath}.build-lock`, `${process.pid}\n${Date.now()}\n\n\n`);
+  const unlock = () => rmSync(`${dbPath}.build-lock`, { force: true });
+
+  it('is an error from monograph_build', async () => {
+    lock();
+    try {
+      const { out, isError } = await call('monograph_build', { force: true });
+      expect(isError).toBe(true);
+      expect(out).toContain('not built');
+      expect(out).toContain('in progress');
+      expect(out).not.toContain('build complete');
+    } finally {
+      unlock();
+    }
+  });
+
+  it('exits non-zero from monomind monograph build', async () => {
+    lock();
+    try {
+      const result = await buildCommand.action?.({
+        flags: { path: repo, force: true },
+        args: [],
+      } as never);
+      expect(result).toMatchObject({ success: false, exitCode: 1 });
+    } finally {
+      unlock();
+    }
+  });
+});

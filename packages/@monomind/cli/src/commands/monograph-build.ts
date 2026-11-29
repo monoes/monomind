@@ -109,9 +109,9 @@ export const buildCommand: Command = {
     const startTime = Date.now();
     const progressLines: string[] = [];
 
-    const runBuild = async (): Promise<void> => {
+    const runBuild = async () => {
       const { buildAsync } = await import('@monoes/monograph');
-      await buildAsync(root, {
+      return buildAsync(root, {
         codeOnly,
         force,
         includeToolAssets: toolAssets,
@@ -130,8 +130,9 @@ export const buildCommand: Command = {
     let nativeAlreadyReported = false;
 
     try {
+      let outcome: Awaited<ReturnType<typeof runBuild>> | undefined;
       try {
-        await runBuild();
+        outcome = await runBuild();
       } catch (err) {
         // A native-addon load failure is not a build error — it means the
         // better-sqlite3 binary on disk doesn't match this Node. Report it
@@ -140,6 +141,12 @@ export const buildCommand: Command = {
         const recovered = await recoverFromNativeFailure(err, spinner);
         if (recovered !== 'not-native') nativeAlreadyReported = true;
         throw err;
+      }
+
+      if (outcome?.status === 'skipped' && outcome.reason === 'locked') {
+        spinner.fail('Not built');
+        output.printError(`${outcome.message}. The graph was not built; run this again later.`);
+        return { success: false, exitCode: 1 };
       }
 
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
