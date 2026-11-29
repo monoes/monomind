@@ -58,7 +58,7 @@ Start an org in the **foreground**. If a live `org serve` daemon is detected (vi
 the task is sent as a runfile to the daemon instead of competing with it.
 
 ```bash
-monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-run] [--budget-usd <n>] [--yes] [--auto-approve <tools>] [--claude-path <path|bundled>]
+monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-run] [--budget-usd <n>] [--yes] [--auto-approve <tools>] [--claude-path <path|bundled>] [--allow-unconfined]
 ```
 
 | Flag | Purpose |
@@ -71,6 +71,7 @@ monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-ru
 | `--yes`, `-y` | Skip the interactive cost-estimate confirmation (only asked on a TTY). It does not approve tool calls |
 | `--claude-path <path\|bundled>` | The operator's choice of Claude Code binary for Claude roles: an absolute file, or `bundled` to use the SDK's own. It overrides `MONOMIND_CLAUDE_PATH` and `monomind config set claude.path`. An untrusted home or config directory that names no `claude.path` is no choice (one warning), not a failure |
 | `--auto-approve <tools>` | Comma-separated tools every role may call without human approval for this run only, e.g. `org_complete` for an unattended one-shot `--task` run. Adds to each role's `policy.autoApproveTools`; other gated tools still wait. A name no role gates (not `Bash`, `WebFetch`, `WebSearch`, `org_complete` or a role's `approvalTools`) is refused, so a typo can't leave the run waiting. Also refused when an `org serve` daemon owns the project |
+| `--allow-unconfined` | Start roles that run without an OS sandbox (neither the SDK sandbox nor the bubblewrap mask). Without it a start with any such role is refused with the list of roles; the alternative is to install bubblewrap (Linux) or use the claude runtime below `policy.git` `push` with the sandbox on. `MONOMIND_ALLOW_UNCONFINED=1` is the same opt-in for harnesses and service units. Risk: those roles can read the operator key and sign any org definition; each is still named in a warning |
 
 The first run of an org with a Claude role downloads the pinned Claude Agent SDK (about 300 MB, from npm, into `~/.monomind/deps`) once, after one notice line on stderr. Set `MONOMIND_NO_AUTO_INSTALL=1` to refuse the download: the run then stops with the command to install it by hand (`monomind deps install`).
 
@@ -179,13 +180,14 @@ Detects stale PIDs (process no longer alive). `--format json` adds the per-secti
 Long-running daemon that hosts **all scheduled orgs** and responds to runfiles/stopfiles.
 
 ```bash
-monomind org serve [--no-cross-process] [--claude-path <path|bundled>]
+monomind org serve [--no-cross-process] [--claude-path <path|bundled>] [--allow-unconfined]
 ```
 
 | Flag | Purpose |
 |---|---|
 | `--claude-path <path\|bundled>` | Same as on [`run`](#run): the operator's Claude Code binary for Claude roles |
 | `--cross-process` | Register hosted orgs with the broker for cross-daemon delivery (default on; `--no-cross-process` disables) |
+| `--allow-unconfined` | Same as on [`run`](#run), for every org this daemon starts: roles without an OS sandbox are refused unless this flag or `MONOMIND_ALLOW_UNCONFINED=1` is set; or install bubblewrap. Risk: those roles can read the operator key and sign any org definition |
 
 - Polls stopfiles every 2 seconds (`pollStopfiles()`).
 - Polls runfiles every 2 seconds (`pollRunfiles()`).
