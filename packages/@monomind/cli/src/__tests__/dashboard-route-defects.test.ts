@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleRoutesData } from '../ui/server-routes-data.mjs';
 import { handleRoutesMisc } from '../ui/server-routes-misc.mjs';
+import { pathToSlug } from '../ui/server-slug.mjs';
 
 // Lets a test make the bundled token tracker fail to load, so the route's fallback answers.
 const mocks = vi.hoisted(() => ({ trackerThrows: false }));
@@ -132,5 +133,55 @@ describe('GET /api/token-usage', () => {
       expect(d.totalCost).toBeNull();
       expect(d.totalCalls).toBeNull();
     }
+  });
+});
+
+describe('GET /api/session-errors', () => {
+  const errLine = (text: string) =>
+    JSON.stringify({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', is_error: true, content: text }] },
+    });
+  async function getErrors(id: string | null, projectDir: string) {
+    const res = fakeRes();
+    const q = id === null ? '' : `&id=${encodeURIComponent(id)}`;
+    const url = `/api/session-errors?dir=${encodeURIComponent(projectDir)}${q}`;
+    await handleRoutesData({ method: 'GET', url }, res, '/api/session-errors', '', {});
+    return res;
+  }
+  function project() {
+    const projectDir = join(home, 'work');
+    const dir = join(home, '.claude', 'projects', pathToSlug(projectDir));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'abc-long.jsonl'), `${errLine('wrong session')}\n`);
+    writeFileSync(join(dir, 'abc.jsonl'), `${errLine('right session')}\n`);
+    return projectDir;
+  }
+
+  it('answers 400 JSON when id is missing', async () => {
+    const projectDir = project();
+    for (const id of [null, '']) {
+      const res = await getErrors(id, projectDir);
+      expect(res.status).toBe(400);
+      expect(res.headers['Content-Type']).toBe('application/json');
+    }
+  });
+
+  it('matches the session file exactly, not by substring', async () => {
+    const projectDir = project();
+    const ok = await getErrors('abc', projectDir);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body).errors.map((e: { text: string }) => e.text)).toEqual([
+      'right session',
+    ]);
+    const missing = await getErrors('ab', projectDir);
+    expect(missing.status).toBe(404);
+    expect(missing.headers['Content-Type']).toBe('application/json');
+  });
+
+  it('answers 500 with a JSON Content-Type when the project dir is unreadable', async () => {
+    const res = await getErrors('abc', join(home, 'nowhere'));
+    expect(res.status).toBe(500);
+    expect(res.headers['Content-Type']).toBe('application/json');
   });
 });

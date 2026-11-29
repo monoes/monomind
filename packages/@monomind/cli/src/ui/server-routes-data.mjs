@@ -315,10 +315,14 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
   if (req.method === 'GET' && url === '/api/session-errors') {
     const qs = new URL(req.url, 'http://localhost').searchParams;
     const d = path.resolve(qs.get('dir') || projectDir || process.cwd());
-    // Cap sessionId to prevent O(n×m) DoS via f.includes(sessionId) substring
-    // match against every filename when sessionId is a very long string.
+    // Cap sessionId so a very long id is not compared against every filename/header.
     const _rawSessId = qs.get('id') || '';
     const sessionId = _rawSessId.slice(0, 256);
+    if (!sessionId) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ errors: [], error: 'missing id param' }));
+      return true;
+    }
     const slug = pathToSlug(d);
     const projectClaudeDir = path.join(os.homedir(), '.claude', 'projects', slug);
     try {
@@ -328,7 +332,7 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
       let fp = null;
       // Find the file matching sessionId
       for (const f of files) {
-        if (f.includes(sessionId) || sessionId === f.replace('.jsonl', '')) {
+        if (f === `${sessionId}.jsonl`) {
           fp = path.join(projectClaudeDir, f);
           break;
         }
@@ -351,7 +355,7 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
         }
       }
       if (!fp) {
-        res.writeHead(404);
+        res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ errors: [] }));
         return true;
       }
@@ -381,7 +385,7 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
       });
       res.end(JSON.stringify({ errors: errors.slice(0, 50) }));
     } catch (err) {
-      res.writeHead(500);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ errors: [], error: err.message }));
     }
     return true;
