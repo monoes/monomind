@@ -223,7 +223,7 @@ export async function runAgentExecOnce(
   // claude-only (only claude reports `ready`); a no-op otherwise.
   const statusHandler = createExecStatusHandler({
     enabled: opts.runtime === 'claude' && (opts.settings?.length ?? 0) > 0,
-    timeoutMs: opts.startupTimeoutMs ?? 30_000,
+    timeoutMs: opts.startupTimeoutMs, // #867: unset = DEFAULT_STARTUP_TIMEOUT_MS
     emit: safeEmit,
     terminate,
   });

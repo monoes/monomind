@@ -86,7 +86,7 @@ describe('createExecStatusHandler (#356)', () => {
         v: 1,
         type: 'error',
         code: 'runner-error',
-        fatal: false,
+        fatal: true,
         message: expect.stringContaining('did not initialize'),
       }),
     );

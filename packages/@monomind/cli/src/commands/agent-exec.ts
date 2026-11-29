@@ -21,7 +21,7 @@ import {
 } from '../mesh/managed-presence.js';
 import { runAgentExec, type ToolSpec } from '../orgrt/agent-exec.js';
 import { parseAttachFlags } from '../orgrt/agent-exec-attach.js';
-import { parseSettingsFlag } from '../orgrt/agent-exec-settings.js';
+import { parseSettingsFlag, resolveStartupTimeoutMs } from '../orgrt/agent-exec-settings.js';
 import { reportClaudeSkip } from '../orgrt/claude-sdk.js';
 import { ORG_EFFORT_LEVELS, type OrgEffortLevel } from '../orgrt/cost-tier.js';
 import { resolveRuntimeAlias, scanInstalled } from '../orgrt/runner-registry.js';
@@ -260,11 +260,12 @@ export async function runExec(
 
   let timeoutMs: number | undefined;
   let toolTimeoutMs = 120_000;
-  let startupTimeoutMs = 30_000;
+  let startupTimeoutMs: number | undefined;
   try {
     timeoutMs = overrides.timeoutMs ?? parseDuration(ctx.flags.timeout, 'timeout');
     toolTimeoutMs = parseDuration(ctx.flags['tool-timeout'], 'tool-timeout') ?? 120_000;
-    startupTimeoutMs = parseDuration(ctx.flags['startup-timeout'], 'startup-timeout') ?? 30_000;
+    const turn = { runtime, settings: parsedSettings.sources };
+    startupTimeoutMs = resolveStartupTimeoutMs(ctx.flags['startup-timeout'], turn, parseDuration);
   } catch (e) {
     return usageError(e instanceof Error ? e.message : String(e));
   }
@@ -442,7 +443,8 @@ export const execCommand: Command = {
     },
     {
       name: 'startup-timeout',
-      description: 'Max wait for claude to report ready when --settings is non-none (default 30s)',
+      description:
+        'Max wait for claude to report ready when --settings is non-none (default 120s, or MONOMIND_AGENT_STARTUP_TIMEOUT)',
       type: 'string',
     },
   ],

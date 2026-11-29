@@ -35,6 +35,38 @@ export function parseSettingsFlag(raw: unknown): { sources: SettingSource[] } | 
   return { sources: [...sources] };
 }
 
+/** #867: how long a claude `--settings` turn may take to report ready. The user's
+ *  SessionStart hooks and MCP servers start first (~31s seen on a loaded machine). */
+export const DEFAULT_STARTUP_TIMEOUT_MS = 120_000;
+/** #867: replaces that default; `--startup-timeout` wins over it. */
+export const STARTUP_TIMEOUT_ENV = 'MONOMIND_AGENT_STARTUP_TIMEOUT';
+/** Node fires a longer timer after 1ms. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The start-up limit the caller set: `--startup-timeout`, else, on a turn the
+ * watchdog covers, STARTUP_TIMEOUT_ENV (same duration format). `undefined`
+ * means the default. Throws a usage-error message on a bad value.
+ */
+export function resolveStartupTimeoutMs(
+  flag: unknown,
+  turn: { runtime: string; settings: readonly string[] },
+  parse: (raw: unknown, flag: string) => number | undefined,
+): number | undefined {
+  const fromFlag = parse(flag, 'startup-timeout');
+  if (fromFlag !== undefined) return fromFlag;
+  const raw = process.env[STARTUP_TIMEOUT_ENV];
+  if (!raw || turn.runtime !== 'claude' || turn.settings.length === 0) return undefined;
+  let ms = Number.NaN;
+  try {
+    ms = parse(raw, STARTUP_TIMEOUT_ENV) ?? Number.NaN;
+  } catch {
+    // reported below, naming the variable rather than a flag
+  }
+  if (ms > 0 && ms <= MAX_TIMER_MS) return ms;
+  throw new Error(`invalid ${STARTUP_TIMEOUT_ENV} duration: "${raw}" (use e.g. 45s, 10m, 2h)`);
+}
+
 /**
  * Bridges ClaudeAgentRunner's `status` AgentMessage (emitted only when
  * `settingSources` is non-empty — see agent-runner-claude.ts) onto the
@@ -55,10 +87,11 @@ export interface ExecStatusHandler {
 
 export function createExecStatusHandler(opts: {
   enabled: boolean;
-  timeoutMs: number;
+  timeoutMs?: number;
   emit: (ev: Record<string, unknown>) => void;
   terminate: (code: 'runner-error', exitCode: number) => void;
 }): ExecStatusHandler {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
   let settled = !opts.enabled;
   const timer = opts.enabled
     ? setTimeout(() => {
@@ -69,10 +102,13 @@ export function createExecStatusHandler(opts: {
           v: 1,
           type: 'error',
           code: 'runner-error',
-          fatal: false,
-          message: 'claude did not initialize (settings/MCP startup hang?)',
+          fatal: true, // #867: the turn is over
+          message:
+            'claude did not initialize (settings/MCP startup hang?): ' +
+            `not ready within ${timeoutMs / 1000}s. Raise the limit with ` +
+            `--startup-timeout <dur> or ${STARTUP_TIMEOUT_ENV}.`,
         });
-      }, opts.timeoutMs)
+      }, timeoutMs)
     : null;
   return {
     onMessage(m) {
