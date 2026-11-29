@@ -72,11 +72,15 @@ describe('loop lists: Claude Code /loop entries', () => {
     markLiveGlow: () => {},
   };
   const load = (loops: unknown[], globals = {}) =>
-    loadPageFunctions(dashboardScript, ['isClaudeCodeLoop', 'esc', 'fmtInterval', 'mmRenderLoops', 'renderLoops'], {
-      ...stubs,
-      apiFetch: async () => ({ loops }),
-      ...globals,
-    });
+    loadPageFunctions(
+      dashboardScript,
+      ['isClaudeCodeLoop', 'esc', 'fmtInterval', 'mmRenderLoops', 'renderLoops'],
+      {
+        ...stubs,
+        apiFetch: async () => ({ loops }),
+        ...globals,
+      },
+    );
 
   it('Mastermind Loops tab renders no stop handler for a lock-derived entry', async () => {
     const ctx = load([lockLoop]);
@@ -116,7 +120,9 @@ describe('toggleMonoesConnection with a blocked popup', () => {
       clearInterval,
       Date,
       document: { getElementById: () => ({ dataset: {} }) },
-      fetch: async () => ({ json: async () => ({ authorizeUrl: 'https://monoes.me/authorize?x=1' }) }),
+      fetch: async () => ({
+        json: async () => ({ authorizeUrl: 'https://monoes.me/authorize?x=1' }),
+      }),
       window: { open: () => popup },
       alert: vi.fn(),
       confirm: () => true,
@@ -146,7 +152,9 @@ describe('toggleMonoesConnection with a blocked popup', () => {
 
 describe('sidebar keyboard access', () => {
   it('every .nav-item[data-view] is a focusable button', () => {
-    const items = [...HTML.matchAll(/<div class="nav-item[^"]*" data-view="[^"]+"[^>]*>/g)].map((m) => m[0]);
+    const items = [...HTML.matchAll(/<div class="nav-item[^"]*" data-view="[^"]+"[^>]*>/g)].map(
+      (m) => m[0],
+    );
     expect(items.length).toBeGreaterThan(10);
     for (const tag of items) {
       expect(tag).toContain('role="button"');
@@ -165,7 +173,11 @@ describe('sidebar keyboard access', () => {
 
   it('Enter and Space activate, other keys do not', () => {
     const ctx = loadPageFunctions(dashboardScript, ['activateOnEnterOrSpace']);
-    for (const [key, clicks] of [['Enter', 1], [' ', 1], ['a', 0]] as const) {
+    for (const [key, clicks] of [
+      ['Enter', 1],
+      [' ', 1],
+      ['a', 0],
+    ] as const) {
       const click = vi.fn();
       const preventDefault = vi.fn();
       ctx.activateOnEnterOrSpace({ key, preventDefault, currentTarget: { click } });
