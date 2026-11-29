@@ -17,10 +17,10 @@
  * scratch HOME/XDG/TMPDIR and cwd that is removed afterwards.
  */
 
-import { execFile } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { omitAnthropicManagedKeys } from './provider.js';
 
 /** Where a scan entry's `version` came from; `not-probed` = the binary was not run. */
@@ -61,12 +61,36 @@ function ownedVersion(dir: string, real: string): string | null {
   }
 }
 
+/**
+ * The tool a mise shim or wrapper (`basename(realpath(bin)) === 'mise'`)
+ * launches, from `mise which <name>` — read-only, it neither runs the tool nor
+ * installs it. Running the shim itself in a scratch HOME hangs: mise finds no
+ * installs there.
+ */
+function miseTarget(binPath: string, real: string, env: NodeJS.ProcessEnv): string | null {
+  if (basename(real) !== 'mise') return null;
+  try {
+    const out = execFileSync(real, ['which', basename(binPath)], {
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+      env,
+    });
+    const target = String(out).trim().split('\n')[0];
+    return target ? realpath(target) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The installed version, read from files only — the binary is never run. */
 export function versionFromInstall(
   binPath: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): { version: string; source: VersionSource } | null {
-  const real = realpath(binPath);
+  let real = realpath(binPath);
   if (!real) return null;
+  real = miseTarget(binPath, real, env) ?? real;
   let dir = dirname(real);
   for (let i = 0; i < 4; i++) {
     const version = ownedVersion(dir, real);
@@ -117,21 +141,50 @@ export async function execVersion(binPath: string, timeoutMs = 5000): Promise<st
   fs.mkdirSync(join(scratch, 'tmp'));
   try {
     return await new Promise((done) => {
-      const child = execFile(
-        binPath,
-        ['--version'],
-        { timeout: timeoutMs, windowsHide: true, cwd, env: scratchEnv(scratch) },
-        // Some CLIs exit non-zero for --version yet still print it.
-        (_err, stdout) =>
-          done(
-            String(stdout ?? '')
-              .trim()
-              .split('\n')[0] || null,
-          ),
-      );
-      // Belt-and-braces: execFile timeout kills, but a wedged pre-exec spawn
-      // also needs the promise settled.
-      child.on('error', () => done(null));
+      // Own process group (POSIX), so the timeout can kill a wrapper's
+      // grandchildren too.
+      const group = process.platform !== 'win32';
+      const child = spawn(binPath, ['--version'], {
+        cwd,
+        env: scratchEnv(scratch),
+        detached: group,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+      });
+      let stdout = '';
+      let settled = false;
+      let drain: NodeJS.Timeout | undefined;
+      // Some CLIs exit non-zero for --version yet still print it.
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        clearTimeout(drain);
+        child.stdout?.destroy();
+        done(stdout.trim().split('\n')[0] || null);
+      };
+      const kill = () => {
+        try {
+          if (group && child.pid) process.kill(-child.pid, 'SIGKILL');
+          else child.kill('SIGKILL');
+        } catch {
+          // already gone
+        }
+      };
+      const timer = setTimeout(() => {
+        kill();
+        settle();
+      }, timeoutMs);
+      child.stdout?.on('data', (d) => {
+        stdout += d;
+      });
+      // `close` waits for every holder of stdout; a wrapper's grandchild may
+      // keep it open long after the child exits, so settle shortly after `exit`.
+      child.on('exit', () => {
+        drain = setTimeout(settle, 100);
+      });
+      child.on('close', settle);
+      child.on('error', settle);
     });
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
