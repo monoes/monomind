@@ -19,7 +19,11 @@ export interface ScanOptions {
  * PII detection patterns (no g flag — stateless .test() calls)
  */
 const PII_PATTERNS: Array<{ pattern: RegExp; type: string }> = [
-  { pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, type: 'email' },
+  {
+    pattern:
+      /\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,10}[A-Za-z]{2,24}\b/,
+    type: 'email',
+  },
   { pattern: /\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/, type: 'phone' },
   { pattern: /\b\d{3}-\d{2}-\d{4}\b/, type: 'ssn' },
   { pattern: /\b(?:\d{4}[-\s]?){3}\d{4}\b/, type: 'credit_card' },

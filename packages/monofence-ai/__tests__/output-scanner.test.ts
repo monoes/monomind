@@ -22,6 +22,18 @@ describe('OutputScanner', () => {
       expect(result.leakageFound).toBe(false);
       expect(result.safe).toBe(true);
     });
+
+    it('returns quickly on a long dotted output with no email in it', async () => {
+      const start = performance.now();
+      const result = await scanner.scan({ output: 'a.'.repeat(16384) });
+      expect(performance.now() - start).toBeLessThan(500);
+      expect(result.leakageTypes).not.toContain('email');
+    });
+
+    it('still flags emails with subdomains and plus tags', async () => {
+      const result = await scanner.scan({ output: 'reach me at first.last+tag@mail.example.co.uk today' });
+      expect(result.leakageTypes).toContain('email');
+    });
   });
 
   describe('prompt echo detection', () => {
