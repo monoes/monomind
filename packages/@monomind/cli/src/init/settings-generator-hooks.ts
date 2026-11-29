@@ -147,7 +147,7 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
     ];
   }
 
-  // PostToolUse — record edits and commands for session metrics / learning
+  // PostToolUse — record edits for session metrics / learning
   if (config.postToolUse) {
     hooks.PostToolUse = [
       {
@@ -157,16 +157,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
             type: 'command',
             command: hookHandlerCmd('post-edit'),
             timeout: 10,
-          },
-        ],
-      },
-      {
-        matcher: 'Bash',
-        hooks: [
-          {
-            type: 'command',
-            command: hookHandlerCmd('post-bash'),
-            timeout: seconds(config.timeout),
           },
         ],
       },

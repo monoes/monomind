@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { HELPER_FILES, OBSOLETE_HELPER_NAMES } from '../init/helpers-generator.js';
+import { hookIdentity } from '../init/hook-identity.js';
 import { generateSettings } from '../init/settings-generator.js';
 import { DEFAULT_INIT_OPTIONS } from '../init/types.js';
 
@@ -47,5 +48,27 @@ describe('dead hooks are not registered (#417)', () => {
   it('auto-memory-hook.mjs is no longer installed, and init --force removes it', () => {
     expect(HELPER_FILES['auto-memory-hook.mjs']).toBeUndefined();
     expect(OBSOLETE_HELPER_NAMES).toContain('auto-memory-hook.mjs');
+  });
+});
+
+// A hook-handler.cjs command with no entry in its `handlers` map runs a node
+// process that only prints "[OK] Hook: <cmd>": a dead wire.
+describe('every hook-handler.cjs command the generator emits has a handler', () => {
+  const source = readFileSync(join(REPO_ROOT, '.claude', 'helpers', 'hook-handler.cjs'), 'utf-8');
+  const block = source.slice(source.indexOf('const handlers = {'));
+  const handlerKeys = new Set([...block.matchAll(/^ {2}'([\w-]+)':/gm)].map((m) => m[1]));
+
+  it('finds the handler map', () => {
+    expect(handlerKeys.has('pre-bash')).toBe(true);
+  });
+
+  it('wires no command the handler map lacks', () => {
+    const hooks = (generateSettings(DEFAULT_INIT_OPTIONS) as { hooks: Hooks }).hooks;
+    const wired = commands(hooks)
+      .map(hookIdentity)
+      .filter((id) => id.startsWith('hook-handler.cjs '))
+      .map((id) => id.slice('hook-handler.cjs '.length));
+    expect(wired.length).toBeGreaterThan(0);
+    expect(wired.filter((cmd) => !handlerKeys.has(cmd))).toEqual([]);
   });
 });
