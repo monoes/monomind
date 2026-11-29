@@ -15,6 +15,7 @@ monomind agent exec --runtime codex --prompt "summarize ./README" --effort high
 | `--sandbox <mode>` / `--sandbox-fallback` | Use the vendor CLI's own sandbox; choose what happens when a runtime lacks the mode. |
 | `--effort off\|low\|medium\|high\|xhigh\|max` | Reasoning effort, mapped per runtime. |
 | `--settings none\|user,project,local` | Let Claude load your CLAUDE.md, skills, hooks and MCP servers. |
+| `--startup-timeout <dur>` | How long Claude may take to start with `--settings` (default 120s; also `MONOMIND_AGENT_STARTUP_TIMEOUT`). |
 | `--attach <file>` | Send a file with the prompt (repeatable, up to 10, 20 MB each): Claude sees images and PDFs directly, Codex sees images, other runtimes get the file paths. |
 | `--claude-path <file\|bundled>` | Choose the Claude Code binary (also `MONOMIND_CLAUDE_PATH` or `monomind config set claude.path`). |
 
