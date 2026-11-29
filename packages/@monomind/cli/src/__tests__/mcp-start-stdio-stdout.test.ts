@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'cli.js');
 
+// reason: the test drives the CLI over POSIX pipes and signals; Windows is covered by the fast-path test
 describe.skipIf(process.platform === 'win32')(
   'mcp start -t stdio keeps stdout JSON-RPC only',
   () => {
