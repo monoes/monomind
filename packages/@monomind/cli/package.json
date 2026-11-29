@@ -71,6 +71,7 @@
     "!dist/**/*.test.d.ts",
     "!dist/**/__tests__/**",
     "!dist/tsconfig.tsbuildinfo",
+    "!dist/**/*.map",
     "bin",
     ".claude",
     "!.claude/**/.monomind/**",
