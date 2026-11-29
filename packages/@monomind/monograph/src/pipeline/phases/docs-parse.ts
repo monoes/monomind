@@ -131,8 +131,7 @@ function extractTags(text: string, meta: Record<string, unknown>): string[] {
 
 export const docsParsePhase: PipelinePhase<DocsParseOutput> = {
   name: 'docs-parse',
-  // After parse: parse purges the rows of every non-markdown file it re-reads
-  // (.txt, .rst, .mdx), which would drop Section nodes written before it ran.
+  // After parse, so both write the File node of a .txt/.rst/.mdx file in a fixed order.
   deps: ['structure', 'parse'],
 
   async execute(ctx, deps) {
@@ -336,20 +335,6 @@ export const docsParsePhase: PipelinePhase<DocsParseOutput> = {
           });
         }
       }
-    }
-
-    // Section ids embed the heading's line number, so a moved or renamed heading
-    // gets a new id — drop the previous build's sections for these files first.
-    const sectionIdsForFile = `SELECT id FROM nodes WHERE file_path = ? AND label = 'Section'`;
-    const deleteSectionEdges = ctx.db.prepare(
-      `DELETE FROM edges WHERE source_id IN (${sectionIdsForFile}) OR target_id IN (${sectionIdsForFile})`,
-    );
-    const deleteSections = ctx.db.prepare(
-      `DELETE FROM nodes WHERE file_path = ? AND label = 'Section'`,
-    );
-    for (const fileNode of docFiles) {
-      deleteSectionEdges.run(fileNode.filePath, fileNode.filePath);
-      deleteSections.run(fileNode.filePath);
     }
 
     // File nodes are never persisted by structure/parse phases — insert them here

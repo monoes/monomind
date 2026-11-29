@@ -1,3 +1,4 @@
+import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import type { MonographDb } from '../storage/db.js';
 import { SYMBOL_ID_VERSION } from '../types.js';
 import type { IndexScope } from './index-scope.js';
@@ -20,6 +21,8 @@ export interface IndexManifest {
   commit: string | null;
   /** Version of the symbol-id scheme; ids from different versions are not comparable. */
   identityVersion: number;
+  /** The extractor build that produced the graph — see extractorFingerprint. */
+  extractor?: string;
   nodes: Record<string, number>;
   edges: Record<string, number>;
   /** Code symbols and files with a natural-language summary indexed. */
@@ -69,6 +72,7 @@ export function writeManifest(
     toolAssets: input.toolAssets,
     commit: input.commit,
     identityVersion: SYMBOL_ID_VERSION,
+    extractor: extractorFingerprint(),
     nodes: countBy(db, 'nodes', 'label'),
     edges: countBy(db, 'edges', 'relation'),
     summarized: input.summarized,

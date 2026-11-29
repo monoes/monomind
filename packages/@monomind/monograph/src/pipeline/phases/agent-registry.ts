@@ -113,7 +113,8 @@ export function definitionText(p: Record<string, unknown>, name: string): string
  */
 export const agentRegistryPhase: PipelinePhase<{ definitions: number }> = {
   name: 'agent-registry',
-  deps: ['stale-sweep'],
+  // Both write File nodes a definition can refer to.
+  deps: ['docs-parse', 'pdf-parse'],
   async execute(ctx) {
     const db = ctx.db;
     db.exec(

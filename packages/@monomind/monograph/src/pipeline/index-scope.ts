@@ -1,5 +1,3 @@
-import { extname } from 'node:path';
-import { isSupportedExtension } from '../parsers/loader.js';
 import type { MonographDb } from '../storage/db.js';
 
 /**
@@ -8,8 +6,7 @@ import type { MonographDb } from '../storage/db.js';
  * `all` additionally covers documents, markdown, config and other text files.
  *
  * The scope is persisted with the index so a later refresh reuses it instead of
- * silently narrowing coverage, and so the orphan sweep can tell "this file was
- * deleted" apart from "this file was never in the scan's domain".
+ * silently changing coverage. A build holds exactly what its scope covers.
  */
 export type IndexScope = 'code' | 'all';
 
@@ -55,15 +52,4 @@ export function writeToolAssets(db: MonographDb, on: boolean): void {
 
 export function writeIndexScope(db: MonographDb, scope: IndexScope): void {
   db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(INDEX_SCOPE_KEY, scope);
-}
-
-/**
- * Whether `filePath` belongs to the source domain a build at `scope` actually
- * scans. Rows outside the current scope's domain were produced by a wider
- * earlier build and must be left alone — a code-only refresh never looked at
- * those files, so their absence from its file list is not evidence of deletion.
- */
-export function isWithinScope(filePath: string, scope: IndexScope): boolean {
-  if (scope === 'all') return true;
-  return isSupportedExtension(extname(filePath).toLowerCase());
 }

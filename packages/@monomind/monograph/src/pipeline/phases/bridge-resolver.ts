@@ -31,8 +31,6 @@ export const bridgeResolverPhase: PipelinePhase<BridgeResolverOutput> = {
   name: 'bridge-resolver',
   deps: ['scan', 'structure', 'parse'],
   async execute(ctx, deps) {
-    if (ctx.allFilesCached) return { edgesCreated: 0 };
-
     const { filePaths } = deps.get('scan') as ScanOutput;
     const edges: MonographEdge[] = [];
 

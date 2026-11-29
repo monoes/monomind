@@ -8,6 +8,7 @@ import { recordRefreshFailure } from '../staleness/refresh-status.js';
 import { closeDb, openDb } from '../storage/db.js';
 import type { PipelineProgress, SuggestedQuestion } from '../types.js';
 import { acquireBuildLock, type BuildLockHolder, describeBuildLockHolder } from './build-lock.js';
+import { resetGraph } from './graph-reset.js';
 import {
   readIndexScope,
   readToolAssets,
@@ -35,7 +36,6 @@ import { processesPhase } from './phases/processes.js';
 import { routesPhase } from './phases/routes.js';
 import { scanPhase } from './phases/scan.js';
 import { clearWorkspacePackageMapCache, scopeResolutionPhase } from './phases/scope-resolution.js';
-import { staleSweepPhase } from './phases/stale-sweep.js';
 import { structurePhase } from './phases/structure.js';
 import { suggestPhase } from './phases/suggest.js';
 import { summariesPhase } from './phases/summaries.js';
@@ -47,6 +47,9 @@ import { wildcardSynthesisPhase } from './phases/wildcard-phase.js';
 import { PipelineRunner } from './runner.js';
 import type { PipelineContext, PipelineOptions } from './types.js';
 import { DEFAULT_OPTIONS } from './types.js';
+
+/** Page cache of the build connection: an upper bound, allocated as needed. */
+const BUILD_CACHE_KIB = 256 * 1024;
 
 function getCurrentCommitHash(repoPath: string): string | null {
   try {
@@ -179,6 +182,9 @@ async function buildAsyncLocked(
   }
 
   const db = openDb(dbPath);
+  // The build rewrites the whole graph in one transaction. With SQLite's 2 MB
+  // default cache the same index pages spill to the WAL over and over.
+  db.pragma(`cache_size = -${BUILD_CACHE_KIB}`);
   const before = countGraph(db);
 
   // Source-scope continuity (issue: a code-only auto-refresh wiped every
@@ -195,11 +201,9 @@ async function buildAsyncLocked(
   fullOptions.includeToolAssets = options.includeToolAssets ?? readToolAssets(db) ?? false;
   options.onProgress?.({ phase: 'scope', message: `Index scope: ${activeScope}` });
 
-  // The whole build is one SQL transaction: a phase throwing (e.g. issue
-  // #40's FK violation) used to leave whatever earlier phases had already
-  // autocommitted sitting in the DB, silently corrupting the index into a
-  // stale partial state that a later build wouldn't repair (cache hits skip
-  // re-scanning the files that would restore the missing rows). BEGIN/COMMIT/
+  // The whole build is one SQL transaction: it starts by emptying the graph, and
+  // a phase throwing (e.g. issue #40's FK violation) must leave the previous
+  // graph in place rather than a partial one. BEGIN/COMMIT/
   // ROLLBACK are issued directly via db.exec() rather than better-sqlite3's
   // `.transaction()` helper, which requires a synchronous callback — the
   // phases below are async. This is still safe: every phase writes through
@@ -208,6 +212,7 @@ async function buildAsyncLocked(
   const buildStartedAt = Date.now();
   db.exec('BEGIN');
   try {
+    const restoreEnrichment = resetGraph(db, fullOptions);
     const graph = new Graph({ multi: true, type: 'directed' });
     const ctx: PipelineContext = {
       repoPath: resolve(repoPath),
@@ -237,7 +242,6 @@ async function buildAsyncLocked(
       scopeResolutionPhase,
       bridgeResolverPhase,
       mroPhase,
-      staleSweepPhase,
       communitiesPhase,
       processesPhase,
       godNodesPhase,
@@ -249,6 +253,7 @@ async function buildAsyncLocked(
     ]);
 
     const outputs = await runner.run(ctx);
+    restoreEnrichment();
 
     // MONO-2: surface parse-time errors (malformed files, failed grammar loads,
     // unreadable sources) to the user. parsePhase already collects these into
@@ -329,22 +334,18 @@ async function buildAsyncLocked(
     const after = countGraph(db);
     db.exec('COMMIT');
 
-    // Skip expensive report regeneration when all files were cached (nothing changed) —
-    // this is purely a performance optimization, not correctness-critical, so it stays
-    // gated behind allFilesCached. This MUST run after COMMIT (issue #91): the async
-    // generateGraphReport overload opens its own DB connection, which in WAL mode only
-    // sees the last committed snapshot — run inside the open transaction, it would render
-    // the report from the previous build (or an empty DB on the first build).
-    if (!ctx.allFilesCached) {
-      try {
-        const suggestOut = outputs.get('suggest') as { questions: SuggestedQuestion[] } | undefined;
-        const questions = suggestOut?.questions ?? [];
-        const reportOpt = options.reportPath ?? (process.env.MONOGRAPH_REPORT_PATH || undefined);
-        const reportPath = reportOpt ? resolve(repoPath, reportOpt) : undefined;
-        await generateGraphReport(resolve(repoPath), reportPath, dbPath, questions);
-      } catch {
-        // Report generation is non-fatal — the build itself already committed.
-      }
+    // This MUST run after COMMIT (issue #91): the async generateGraphReport
+    // overload opens its own DB connection, which in WAL mode only sees the last
+    // committed snapshot — run inside the open transaction, it would render the
+    // report from the previous build (or an empty DB on the first build).
+    try {
+      const suggestOut = outputs.get('suggest') as { questions: SuggestedQuestion[] } | undefined;
+      const questions = suggestOut?.questions ?? [];
+      const reportOpt = options.reportPath ?? (process.env.MONOGRAPH_REPORT_PATH || undefined);
+      const reportPath = reportOpt ? resolve(repoPath, reportOpt) : undefined;
+      await generateGraphReport(resolve(repoPath), reportPath, dbPath, questions);
+    } catch {
+      // Report generation is non-fatal — the build itself already committed.
     }
     return {
       status: 'built',

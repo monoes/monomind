@@ -9,7 +9,7 @@ export interface LlmExtractOutput {
   sectionsProcessed: number;
 }
 
-const ALLOWED_RELATIONS = new Set<string>([
+export const ALLOWED_RELATIONS = new Set<string>([
   'DESCRIBES',
   'CAUSES',
   'CONTRASTS_WITH',

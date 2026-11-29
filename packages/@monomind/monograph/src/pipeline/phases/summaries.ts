@@ -143,7 +143,7 @@ export function buildSummaryText(name: string, filePath: string | null, comment:
 /** Rebuilds `node_summaries_fts` for every code symbol and file in the graph. */
 export const summariesPhase: PipelinePhase<{ summarized: number }> = {
   name: 'summaries',
-  deps: ['stale-sweep', 'agent-registry'],
+  deps: ['processes', 'agent-registry'],
   async execute(ctx) {
     const db = ctx.db;
     const labels = [...CODE_SCOPE_LABELS, 'Document'];

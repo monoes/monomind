@@ -63,16 +63,6 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
   name: 'scope-resolution',
   deps: ['parse', 'cross-file'],
   async execute(ctx, deps) {
-    if (ctx.allFilesCached) {
-      return {
-        resolvedEdges: 0,
-        skippedDynamic: 0,
-        ambiguous: 0,
-        reexportEdges: 0,
-        orphanImportsRemoved: 0,
-        importsReconstructed: 0,
-      };
-    }
     const { symbolNodes, fileContents } = deps.get('parse') as ParseOutput;
 
     let resolvedEdges = 0;

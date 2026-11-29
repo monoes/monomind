@@ -145,9 +145,10 @@ function scoreEntryPoints(db: Database.Database): ScoredNode[] {
 
 export const processesPhase: PipelinePhase<ProcessesOutput> = {
   name: 'processes',
-  deps: ['communities', 'routes', 'tools', 'structure'],
+  // agent-registry: its nodes count towards the number of processes.
+  deps: ['communities', 'routes', 'tools', 'structure', 'agent-registry'],
   async execute(ctx, _deps) {
-    if (ctx.allFilesCached || !ctx.db) {
+    if (!ctx.db) {
       return {
         processResult: {
           processes: [],

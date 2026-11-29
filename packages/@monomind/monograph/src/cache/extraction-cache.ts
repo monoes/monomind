@@ -11,15 +11,14 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type MonographEdge, type MonographNode, SYMBOL_ID_VERSION } from '../types.js';
+import { extractorFingerprint } from './extractor-fingerprint.js';
 
 /**
- * Bump this whenever the parser/extractor output format changes in a way that
- * would make previously-cached nodes/edges stale or wrong (e.g. a parser bugfix,
- * a change to what symbols get extracted, a change to node/edge shape). Any
- * cached entry written under an older version is treated as a miss on read, so
- * bumping this effectively invalidates the entire on-disk extraction cache.
+ * Bump this when the cache entry format changes. Extractor changes need no
+ * bump: every entry also records the extractor that wrote it (see
+ * extractorFingerprint) and any other entry is a miss.
  */
-export const EXTRACTION_CACHE_VERSION = 1;
+export const EXTRACTION_CACHE_VERSION = 2;
 
 // SYMBOL_ID_VERSION is imported from ../types.js, which owns it. Cached
 // nodes/edges are keyed by symbol ID, so an identity-scheme change makes every
@@ -39,13 +38,29 @@ export interface CacheEntry {
   cacheVersion?: number;
   /** Symbol-identity scheme this entry's node IDs were minted under — see SYMBOL_ID_VERSION. */
   symbolIdVersion?: number;
+  /** The extractor build that wrote this entry — see extractorFingerprint. */
+  extractor?: string;
+  /** Parser warnings for this file, replayed on a hit so a rebuild still reports them. */
+  parseErrors?: string[];
 }
 
-/** An entry is reusable only if BOTH the extraction format and the symbol-identity scheme match. */
+/** The file's mtime and size, taken before its content was read. */
+export interface FileStamp {
+  mtimeMs: number;
+  size: number;
+}
+
+export interface ParsedFrom {
+  stamp?: FileStamp;
+  parseErrors?: string[];
+}
+
+/** An entry is reusable only if the format, identity scheme and extractor all match. */
 function isCurrentVersion(entry: CacheEntry): boolean {
   return (
     entry.cacheVersion === EXTRACTION_CACHE_VERSION &&
-    (entry.symbolIdVersion ?? 0) === SYMBOL_ID_VERSION
+    (entry.symbolIdVersion ?? 0) === SYMBOL_ID_VERSION &&
+    entry.extractor === extractorFingerprint()
   );
 }
 
@@ -157,26 +172,41 @@ export class ExtractionCache {
     }
   }
 
-  set(filePath: string, fileHash: string, nodes: MonographNode[], edges: MonographEdge[]): void {
-    let mtimeMs: number | undefined;
-    let size: number | undefined;
-    try {
-      const st = statSync(filePath);
-      mtimeMs = st.mtimeMs;
-      size = st.size;
-    } catch {
-      /* ignore */
+  /**
+   * `from.stamp` is the file as it was before its content was read; stat'ing here
+   * instead would let an edit made during parsing pass as already cached.
+   */
+  private serialize(
+    filePath: string,
+    fileHash: string,
+    nodes: MonographNode[],
+    edges: MonographEdge[],
+    { stamp, parseErrors }: ParsedFrom = {},
+  ): string {
+    let at = stamp;
+    if (!at) {
+      try {
+        at = statSync(filePath);
+      } catch {
+        /* ignore */
+      }
     }
     const entry: CacheEntry = {
       fileHash,
-      mtimeMs,
-      size,
+      mtimeMs: at?.mtimeMs,
+      size: at?.size,
       nodes,
       edges,
       cacheVersion: EXTRACTION_CACHE_VERSION,
       symbolIdVersion: SYMBOL_ID_VERSION,
+      extractor: extractorFingerprint(),
+      parseErrors: parseErrors?.length ? parseErrors : undefined,
     };
-    this.writeAtomic(this.entryPath(filePath), JSON.stringify(entry));
+    return JSON.stringify(entry);
+  }
+
+  set(filePath: string, fileHash: string, nodes: MonographNode[], edges: MonographEdge[]): void {
+    this.writeAtomic(this.entryPath(filePath), this.serialize(filePath, fileHash, nodes, edges));
   }
 
   setDeferred(
@@ -184,26 +214,12 @@ export class ExtractionCache {
     fileHash: string,
     nodes: MonographNode[],
     edges: MonographEdge[],
+    from?: ParsedFrom,
   ): void {
-    let mtimeMs: number | undefined;
-    let size: number | undefined;
-    try {
-      const st = statSync(filePath);
-      mtimeMs = st.mtimeMs;
-      size = st.size;
-    } catch {
-      /* ignore */
-    }
-    const entry: CacheEntry = {
-      fileHash,
-      mtimeMs,
-      size,
-      nodes,
-      edges,
-      cacheVersion: EXTRACTION_CACHE_VERSION,
-      symbolIdVersion: SYMBOL_ID_VERSION,
-    };
-    this.pending.push({ path: this.entryPath(filePath), data: JSON.stringify(entry) });
+    this.pending.push({
+      path: this.entryPath(filePath),
+      data: this.serialize(filePath, fileHash, nodes, edges, from),
+    });
   }
 
   flush(): void {

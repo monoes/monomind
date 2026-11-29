@@ -134,15 +134,14 @@ describe('rows left behind by earlier builds (#870)', () => {
     await expectCleanBuild({ maxFileSizeBytes });
   });
 
-  it('drops rows past the end of a file outside the build scope', async () => {
+  it('drops the rows of a file outside the build scope', async () => {
     write('a.ts', 'export function a(){}\n');
     write('notes.md', `# Top\n${'\n'.repeat(20)}## Far down\n\ntext\n`);
     await buildAsync(repo);
     write('notes.md', '# Top\n');
 
     await expectCleanBuild({ codeOnly: true });
-    expect(namesIn('notes.md')).toContain('Top');
-    expect(namesIn('notes.md')).not.toContain('Far down');
+    expect(namesIn('notes.md')).toEqual([]);
   });
 
   it.each([true, false])('recovers an already broken index (codeOnly: %s)', async (codeOnly) => {
@@ -152,16 +151,6 @@ describe('rows left behind by earlier builds (#870)', () => {
 
     await expectCleanBuild();
     expect(namesIn('a.ts')).toContain('a');
-  });
-
-  it('keeps PDF chunks, whose start_line is a character offset', async () => {
-    write('a.ts', 'export function a(){}\n');
-    write('paper.pdf', '%PDF-1.4\n');
-    await buildAsync(repo, { codeOnly: true });
-    seed([node('chunk', 'paper.pdf', 1350, 'Section')]);
-
-    await buildAsync(repo);
-    expect(namesIn('paper.pdf')).toEqual(['chunk']);
   });
 
   it('extracts regex variables from JavaScript and TypeScript files only', async () => {
