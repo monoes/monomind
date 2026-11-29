@@ -24,14 +24,17 @@ export interface PIIDetectionResult {
  * PII detection patterns
  */
 const PII_PATTERNS = {
-  email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
+  email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
   phone: /\b(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
   ipv4: /\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b/g,
   ipv6: /\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b/g,
-  apiKey: /\b(sk-|pk-|api[_-]?key[_-]?)[a-zA-Z0-9]{20,}\b/gi,
+  // sk- also covers sk-ant-api03- and sk-proj- keys, whose bodies carry - and _
+  apiKey: /\b(?:(?:sk-|pk-)[A-Za-z0-9_-]{20,}|api[_-]?key[_-]?[a-zA-Z0-9]{20,})\b/gi,
+  githubToken: /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b/g,
+  awsKey: /\bAKIA[0-9A-Z]{16}\b/g,
   jwt: /\beyJ[a-zA-Z0-9_-]*\.eyJ[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-]*\b/g,
   homePath: /\/(Users|home|Documents)\/[a-zA-Z0-9_.-]+/g,
-  windowsPath: /[A-Z]:\\Users\\[a-zA-Z0-9_.-]+/g,
+  windowsPath: /[A-Za-z]:\\Users\\[a-zA-Z0-9_.-]+/g,
 };
 
 /** Maximum content size for PII scanning/redaction (4 MB). */
@@ -78,6 +81,8 @@ export function detectPII(content: string): PIIDetectionResult {
 function getSeverity(type: string): 'low' | 'medium' | 'high' | 'critical' {
   switch (type) {
     case 'apiKey':
+    case 'githubToken':
+    case 'awsKey':
     case 'jwt':
       return 'critical';
     case 'email':
