@@ -13,6 +13,9 @@
  * millisecond value.
  */
 
+import * as fs from 'node:fs';
+import { MAX_EXEC_FILE_BYTES } from './shared.js';
+
 /** A single hook command entry inside a hook group's `hooks` array. */
 export interface HookEntry {
   type?: string;
@@ -158,4 +161,34 @@ export function mergeMonomindHooks(
     }
   }
   return { hooks, added, timeoutsFixed };
+}
+
+/**
+ * True when settings.json holds monomind content: a monomind-owned hook or a
+ * `monomind` key. Plain Claude Code settings are merged into, not a prior init.
+ * A file too large to read is counted as initialized; an unparseable one is not
+ * (init leaves it untouched and says so).
+ */
+export function hasMonomindSettings(settingsPath: string): boolean {
+  if (!fs.existsSync(settingsPath)) return false;
+  if (fs.statSync(settingsPath).size > MAX_EXEC_FILE_BYTES) return true;
+  let settings: { monomind?: unknown; hooks?: unknown };
+  try {
+    settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+  } catch {
+    return false;
+  }
+  if (!settings || typeof settings !== 'object') return false;
+  if (settings.monomind !== undefined) return true;
+  const hooks = settings.hooks;
+  if (!hooks || typeof hooks !== 'object') return false;
+  return Object.values(hooks as HooksByEvent).some(
+    (groups) =>
+      Array.isArray(groups) &&
+      groups.some(
+        (group) =>
+          Array.isArray(group?.hooks) &&
+          group.hooks.some((entry) => monomindHookId(entry?.command) !== undefined),
+      ),
+  );
 }

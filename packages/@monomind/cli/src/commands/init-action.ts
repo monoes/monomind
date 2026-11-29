@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describePlatformChoice } from '../init/detect-platforms.js';
 import { formatKeptFiles, rehashGuard } from '../init/file-guard.js';
+import { hasMonomindSettings } from '../init/hook-settings.js';
 import { DEFAULT_INIT_OPTIONS, executeInit } from '../init/index.js';
 import { reportProjectMemory } from '../init/init-memory.js';
 import { runDoctorFix } from '../init/init-post-steps.js';
@@ -38,7 +39,7 @@ export function isInitialized(cwd: string): { claude: boolean; monomind: boolean
   const claudePath = path.join(cwd, '.claude', 'settings.json');
   const monomindPath = path.join(cwd, '.monomind', 'config.yaml');
   return {
-    claude: fs.existsSync(claudePath),
+    claude: hasMonomindSettings(claudePath),
     monomind: fs.existsSync(monomindPath),
   };
 }
@@ -88,7 +89,8 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     const yes = (ctx.flags.yes as boolean) || process.env.CI === 'true';
     if (ctx.interactive && !yes) {
       const proceed = await confirm({
-        message: 'Do you want to reinitialize? This will overwrite existing configuration.',
+        message:
+          'Do you want to reinitialize? Existing .claude/settings.json is merged, not replaced.',
         default: false,
       });
 
