@@ -368,6 +368,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ? [[component, componentMap[component]]]
     : allChecks;
   const results: DoctorResult[] = [];
+  const warnedBeforeDowngrade = new Set<string>();
   const fixOutcomes: { component: string; outcome: 'applied' | 'failed' }[] = [];
   const fixes: string[] = [];
 
@@ -398,6 +399,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     }
     spinner.stop();
 
+    // Warnings the fresh-install pass below relabels as info are still fixable.
+    for (const r of settled) if (r.status === 'warn') warnedBeforeDowngrade.add(r.name);
     // P2-14: expected warnings on a brand-new install read as info.
     if (!ctx.flags.verbose) downgradeFreshInstallWarnings(settled, ctx.cwd);
 
@@ -422,7 +425,13 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   // — kept opt-in separately so `--fix` alone never triggers that.
   if (autoInstall || showFix) {
     const needsFix = (name: string) =>
-      results.some((r) => r.name === name && (r.status === 'warn' || r.status === 'fail'));
+      results.some(
+        (r) =>
+          r.name === name &&
+          (r.status === 'warn' ||
+            r.status === 'fail' ||
+            (r.status === 'info' && warnedBeforeDowngrade.has(name))),
+      );
     const applyFix = async (
       name: string,
       component: string,
