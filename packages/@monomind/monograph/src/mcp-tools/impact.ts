@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
-import { resolveNodeByName, type SymbolCandidate } from './resolve-node.js';
+import { resolveNode, type SymbolCandidate } from './resolve-node.js';
 
 // ── Risk level ─────────────────────────────────────────────────────────────────
 
@@ -119,14 +119,7 @@ export function getMonographImpact(
 
   // Find the node. Several same-named definitions (say, a test mock) are not
   // silently narrowed to one — a wrong "0 callers, LOW" is worse than asking.
-  const { row: nodeRow, candidates } = input.nodeId
-    ? {
-        row: db.prepare('SELECT * FROM nodes WHERE id = ?').get(input.nodeId) as
-          | Record<string, unknown>
-          | undefined,
-        candidates: [],
-      }
-    : resolveNodeByName(db, input.name, input.filePath);
+  const { row: nodeRow, candidates } = resolveNode(db, input);
 
   if (!nodeRow) {
     return {

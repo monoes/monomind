@@ -1,35 +1,50 @@
-import type { MonographImpactResult, MonographNode } from '@monoes/monograph';
+import type { MonographImpactResult, MonographNode, SymbolRef } from '@monoes/monograph';
 import type { MCPTool } from '../types.js';
-import { ambiguityResult, guessedLines, nodeLocation } from './impact-tools-shared.js';
-import { getDbPath, text } from './shared.js';
+import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
+import {
+  fitted,
+  matchesPath,
+  type PageArgs,
+  pageArgs,
+  pageProperties,
+  rowsFor,
+  symbolLine,
+} from './listing.js';
+import { getDbPath, getIndexRoot, text } from './shared.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
-// ── monograph_impact ──────────────────────────────────────────────────────────
+const CALLER_ROWS = 30;
+const TEST_ROWS = 15;
+const IMPORTER_ROWS = 10;
 
 export const monographImpactTool: MCPTool = {
   name: 'monograph_impact',
   description:
-    'Blast radius analysis: finds all direct and transitive callers of a symbol and computes a risk score. When a name matches several definitions the candidates are listed instead of one being picked; re-query with nodeId or filePath.',
+    'Blast radius: callers (production first), tests to run, risk score; paged. Several definitions list candidates (pick by nodeId or filePath).',
   inputSchema: {
     type: 'object',
     properties: {
-      name: { type: 'string', description: 'Symbol name to analyze' },
+      name: { type: 'string', description: 'Name or path:Qualified.Name' },
       nodeId: {
         type: 'string',
-        description: 'Canonical node id — unambiguous, preferred when known',
+        description: 'Node id (preferred when known)',
       },
       filePath: {
         type: 'string',
-        description: 'Disambiguate a name by file path (exact, or a trailing fragment)',
+        description: 'File path, or a trailing part, to pick one',
       },
       depth: { type: 'number', description: 'Max BFS depth (default 3, max 6)' },
+      category: { type: 'string', enum: ['callers', 'tests', 'importers'] },
+      ...pageProperties,
     },
     required: ['name'],
   },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const { getMonographImpact } = await import('@monoes/monograph');
+    const { getMonographImpact, placeRank, productionFirst, symbolRefs } = await import(
+      '@monoes/monograph'
+    );
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap name/filePath; enforce depth ≤ 6 as documented in the schema description.
@@ -60,73 +75,109 @@ export const monographImpactTool: MCPTool = {
       });
       if (result.ambiguous) return ambiguityResult(impactName, result.candidates ?? []);
       const root = result.node;
-      if (!root) return text(`No symbol found: ${impactName}`);
+      if (!root) return text(`No symbol found: ${impactName || input.nodeId}`);
 
       // Depth lives on the transitiveCallers grouping, not on the nodes — pair
       // each node with the depth the library reported it at.
-      const callers: Array<{ node: MonographNode; depth: number }> = [
+      const callers: Caller[] = [
         ...result.directCallers.map((node) => ({ node, depth: 1 })),
         ...result.transitiveCallers.flatMap((group) =>
           group.nodes.map((node) => ({ node, depth: group.depth })),
         ),
       ];
+      // Production before tests, then the closest first.
+      callers.sort(
+        (a, b) =>
+          placeRank(a.node) - placeRank(b.node) ||
+          a.depth - b.depth ||
+          productionFirst(a.node, b.node),
+      );
 
-      const MAX_LISTED_CALLERS = 20;
-      const shown = callers.slice(0, MAX_LISTED_CALLERS);
-      const lines: string[] = [
-        `[${root.label}] ${root.name}  ${nodeLocation(root)}`,
-        '',
-        // affectedFiles counts FILES, not symbols — the caller lists are the symbols.
-        `Blast radius: ${callers.length} symbols across ${result.affectedFiles.length} files`,
-        // Risk label comes from the library's own computeRiskLevel thresholds so
-        // the severity shown here can never disagree with the score beside it.
-        `Risk: ${result.riskLevel} (${result.riskScore.toFixed(2)})${result.possiblyIncomplete ? ', possibly incomplete' : ''}`,
-        '',
-      ];
-      if (result.possiblyIncomplete) {
-        const MAX_LISTED_IMPORTERS = 10;
-        const { untracedImporters } = result;
-        lines.push(
-          `Imported with no call traced (${untracedImporters.length}), so callers may be missing:`,
-        );
-        for (const f of untracedImporters.slice(0, MAX_LISTED_IMPORTERS)) lines.push(`  ${f}`);
-        if (untracedImporters.length > MAX_LISTED_IMPORTERS)
-          lines.push(`  … ${untracedImporters.length - MAX_LISTED_IMPORTERS} more`);
-        lines.push('');
-      }
-      if (result.affectedTests.length > 0) {
-        const MAX_LISTED_TESTS = 15;
-        lines.push(`Tests to run (${result.affectedTests.length}):`);
-        for (const t of result.affectedTests.slice(0, MAX_LISTED_TESTS)) lines.push(`  ${t}`);
-        if (result.affectedTests.length > MAX_LISTED_TESTS)
-          lines.push(`  … ${result.affectedTests.length - MAX_LISTED_TESTS} more`);
-        lines.push('');
-      } else {
-        lines.push('Tests to run: none found by static analysis.', '');
-      }
-
-      if (callers.length > 0) {
-        lines.push(`Callers (${callers.length}, showing ${shown.length}):`);
-        for (const { node, depth: callerDepth } of shown) {
-          lines.push(
-            `  [${node.label}] ${node.name}  ${nodeLocation(node)} [depth ${callerDepth}]`,
-          );
-        }
-        if (callers.length > shown.length) {
-          lines.push(`  … ${callers.length - shown.length} more`);
-        }
-      }
-      lines.push(...guessedLines('Guessed callers', result.guessedCallers));
-
+      const ref = symbolRefs(db, getIndexRoot());
+      const page = pageArgs(input);
       // One block of prose: a JSON copy of the same result doubled the output.
-      return text(lines.join('\n').trim());
+      return text(fitted((scale) => renderImpact(result, root, callers, ref, page, scale)));
     } finally {
       closeDb(db);
     }
   },
 };
 
-// ── monograph_api_impact ──────────────────────────────────────────────────────
+interface Caller {
+  node: MonographNode;
+  depth: number;
+}
+
+function renderImpact(
+  result: MonographImpactResult,
+  root: MonographNode,
+  allCallers: Caller[],
+  ref: (node: MonographNode, mention?: string) => SymbolRef,
+  page: PageArgs,
+  scale: number,
+): string {
+  const lines: string[] = [
+    symbolLine(root, ref(root), page),
+    '',
+    // affectedFiles counts FILES, not symbols — the caller lists are the symbols.
+    `Blast radius: ${allCallers.length} symbols across ${result.affectedFiles.length} files`,
+    // Risk label comes from the library's own computeRiskLevel thresholds so
+    // the severity shown here can never disagree with the score beside it.
+    `Risk: ${result.riskLevel} (${result.riskScore.toFixed(2)})${result.possiblyIncomplete ? ', possibly incomplete' : ''}`,
+    '',
+  ];
+  const wanted = (category: string) => !page.category || page.category === category;
+  /** The page of one list, and the line saying where the next starts. */
+  const paged = <T>(category: string, items: T[], fallback: number, hint = '') => {
+    const shown = items.slice(page.offset, page.offset + rowsFor(page, fallback, scale));
+    const next = page.offset + shown.length;
+    const more =
+      next < items.length
+        ? [`  … ${items.length - next} more: category=${category} offset=${next}${hint}`]
+        : [];
+    return { shown, more };
+  };
+  const paths = (title: string, category: string, files: string[], fallback: number) => {
+    const { shown, more } = paged(category, files, fallback);
+    lines.push(title, ...shown.map((f) => `  ${f}`), ...more, '');
+  };
+
+  if (result.possiblyIncomplete && wanted('importers')) {
+    const importers = result.untracedImporters.filter((f) => matchesPath(page, f));
+    paths(
+      `Imported with no call traced (${importers.length}), so callers may be missing:`,
+      'importers',
+      importers,
+      IMPORTER_ROWS,
+    );
+  }
+  if (wanted('tests')) {
+    const tests = result.affectedTests.filter((f) => matchesPath(page, f));
+    if (tests.length > 0) paths(`Tests to run (${tests.length}):`, 'tests', tests, TEST_ROWS);
+    if (result.affectedTests.length === 0) {
+      lines.push('Tests to run: none found by static analysis.', '');
+    }
+  }
+
+  const callers = allCallers.filter((c) => matchesPath(page, c.node.filePath));
+  if (callers.length > 0 && wanted('callers')) {
+    const hint = ', or narrow with pathFilter';
+    const { shown, more } = paged('callers', callers, CALLER_ROWS, hint);
+    const from = page.offset ? ` from offset ${page.offset}` : '';
+    lines.push(`Callers (${callers.length}, showing ${shown.length}${from}, production first):`);
+    for (const { node, depth } of shown) {
+      // Only a direct caller names the symbol itself.
+      const at = ref(node, depth === 1 ? root.name : undefined);
+      const line = symbolLine(node, at, page, { quote: depth === 1 });
+      lines.push(`  ${line} [depth ${depth}]`);
+    }
+    lines.push(...more);
+  }
+  const guessed = result.guessedCallers.filter((n) => matchesPath(page, n.filePath));
+  lines.push(...guessedLines('Guessed callers', guessed));
+
+  return lines.join('\n').trim();
+}
 
 // ── monograph_api_impact ──────────────────────────────────────────────────────
 

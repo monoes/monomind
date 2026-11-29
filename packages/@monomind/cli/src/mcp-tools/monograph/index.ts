@@ -57,6 +57,7 @@ import {
   monographShortestPathTool,
   monographSuggestTool,
 } from './query-tools.js';
+import { validateArgsTool } from './validate-args.js';
 import {
   monographDiffTool,
   monographExportTool,
@@ -132,9 +133,9 @@ const advancedMonographTools: MCPTool[] = [
  * Full tool list regardless of gating — used by tests that need the advanced
  * set (e.g. monograph_community) even when it isn't exposed over MCP.
  */
-export const allMonographTools: MCPTool[] = [...coreMonographTools, ...advancedMonographTools].map(
-  guardIndexTool,
-);
+export const allMonographTools: MCPTool[] = [...coreMonographTools, ...advancedMonographTools]
+  .map(guardIndexTool)
+  .map(validateArgsTool);
 
 export const monographTools: MCPTool[] = ADVANCED
   ? allMonographTools

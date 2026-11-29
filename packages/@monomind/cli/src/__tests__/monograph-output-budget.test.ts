@@ -38,7 +38,35 @@ const CALLS: Record<string, Record<string, unknown>> = {
   monograph_neighbors: { name: 'dispatchRecords' },
   monograph_god_nodes: {},
   monograph_stats: {},
+  monograph_dead_code: {},
+  monograph_augment: { query: 'record' },
+  monograph_get_node: { id: 'formatRecord' },
+  monograph_detect_changes: {},
+  monograph_api_impact: { routePath: '/record' },
+  monograph_route_map: {},
+  monograph_health: {},
+  monograph_staleness: {},
+  monograph_doctor: {},
+  // Advanced, but its listing was unbounded too (#882). `id` is set to the largest community.
+  monograph_community: {},
 };
+
+/** Default tools with no answer to measure: they start or stop background work. */
+const NOT_MEASURED = ['monograph_build', 'monograph_watch', 'monograph_watch_stop'];
+
+/** Answers about the index or an absent feature, which name no symbol of the fixture. */
+const NAMES_NO_SYMBOL = new Set([
+  'monograph_stats',
+  'monograph_route_map',
+  'monograph_health',
+  'monograph_staleness',
+  'monograph_doctor',
+]);
+
+/** No default answer may cost more, whatever its recorded size (about 25k tokens is a client's cap). */
+const MAX_TOKENS = 6_000;
+/** #882: `monograph_dead_code` answered with 295,720 characters. */
+const MAX_DEAD_CODE_CHARS = 8_000;
 
 /**
  * A hub with 96 callers in 16 files, a dispatcher calling all of them and a
@@ -79,6 +107,13 @@ function writeRepository(root: string): void {
       // A caller, so the dispatcher is one node and not also an entry-point process.
       "export function runDispatch(): string {\n  return dispatchRecords('a');\n}\n",
   );
+  write(
+    'src/stale.ts',
+    Array.from(
+      { length: 120 },
+      (_, n) => `export function staleRecord${n}(value: string): string {\n  return value;\n}\n`,
+    ).join('\n'),
+  );
   write('.gitignore', '.monomind/\n');
 }
 
@@ -91,19 +126,38 @@ describe('monograph tool output budgets', () => {
     root = mkdtempSync(join(tmpdir(), 'mg-budget-'));
     writeRepository(root);
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
-    git('init', '-q');
+    git('init', '-q', '-b', 'main');
     git('add', '-A');
     git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
     vi.stubEnv('MONOMIND_CWD', root);
     const { buildAsync } = await import('@monoes/monograph');
     await buildAsync(root, { onProgress: () => {} });
     tools = (await import('../mcp-tools/monograph/index.js')).allMonographTools;
+    const { openDb, closeDb } = await import('@monoes/monograph');
+    const db = openDb(join(root, '.monomind', 'monograph.db'), { fileMustExist: true });
+    const largest = db
+      .prepare(
+        'SELECT community_id AS id FROM nodes WHERE community_id IS NOT NULL GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1',
+      )
+      .get() as { id: number };
+    closeDb(db);
+    // Mutated in place: the cases below hold this object.
+    Object.assign(CALLS.monograph_community!, { id: largest.id });
+    // An uncommitted edit for detect_changes to report.
+    const hub = join(root, 'src/hub.ts');
+    writeFileSync(hub, readFileSync(hub, 'utf8').replace('value.trim()', 'value.trimEnd()'));
   }, 120_000);
 
   afterAll(() => {
     vi.unstubAllEnvs();
     if (UPDATE) writeFileSync(BUDGETS, `${JSON.stringify(measured, null, 2)}\n`);
     if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('measures every default tool', async () => {
+    const { monographTools } = await import('../mcp-tools/monograph/index.js');
+    const known = new Set([...Object.keys(CALLS), ...NOT_MEASURED]);
+    expect(monographTools.map((t) => t.name).filter((n) => !known.has(n))).toEqual([]);
   });
 
   for (const [name, input] of Object.entries(CALLS)) {
@@ -117,11 +171,15 @@ describe('monograph tool output budgets', () => {
       const text = result.content.map((c) => c.text).join('\n');
       // An answer that found nothing would pass any budget.
       expect(result.isError, text).not.toBe(true);
-      if (name !== 'monograph_stats') expect(text).toMatch(/record/i);
+      if (!NAMES_NO_SYMBOL.has(name)) expect(text).toMatch(/record/i);
       // About four characters make a token.
       const tokens = Math.ceil(text.length / 4);
       measured[name] = tokens;
       if (UPDATE) return;
+      expect(tokens).toBeLessThanOrEqual(MAX_TOKENS);
+      if (name === 'monograph_dead_code') {
+        expect(result.content[0]!.text.length).toBeLessThan(MAX_DEAD_CODE_CHARS);
+      }
       const budgets = JSON.parse(readFileSync(BUDGETS, 'utf8')) as Record<string, number>;
       expect(budgets[name], `no budget recorded for ${name}`).toBeGreaterThan(0);
       expect(tokens, `${name} answered with ${tokens} tokens:\n${text}`).toBeLessThanOrEqual(

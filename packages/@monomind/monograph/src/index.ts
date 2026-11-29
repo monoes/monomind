@@ -34,6 +34,7 @@ export * from './export/svg.js';
 export * from './graph/analyzer.js';
 export * from './graph/cycles.js';
 export * from './graph/dead-code.js';
+export * from './graph/dead-code-report.js';
 export * from './graph/dfs.js';
 export * from './graph/diff.js';
 export * from './graph/edge-filter.js';

@@ -1,17 +1,22 @@
 import { join } from 'node:path';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { fitted, matchesPath, pageArgs, pageProperties, rowsFor } from './listing.js';
 import { getDbPath, text } from './shared.js';
 
 // ── monograph_community ───────────────────────────────────────────────────────
 
+const COMMUNITY_ROWS = 30;
+
 export const monographCommunityTool: MCPTool = {
   name: 'monograph_community',
-  description: 'Get all nodes belonging to a community (by numeric community ID).',
+  description:
+    'Nodes belonging to a community (by numeric community ID), production code first, paged.',
   inputSchema: {
     type: 'object',
     properties: {
       id: { type: 'number', description: 'Community ID' },
+      ...pageProperties,
     },
     required: ['id'],
   },
@@ -24,25 +29,44 @@ export const monographCommunityTool: MCPTool = {
       return text(`Invalid community ID: ${input.id} (must be an integer)`);
     }
     const communityId = rawId;
-    const { openDb, closeDb } = await import('@monoes/monograph');
+    const { openDb, closeDb, productionFirst } = await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
-      const rows = db
-        .prepare('SELECT id, label, name, file_path, start_line FROM nodes WHERE community_id = ?')
-        .all(communityId) as any[];
-      if (rows.length === 0) return text(`No nodes in community ${communityId}`);
-      return text(
-        rows
-          .map((r) => {
-            const loc = r.file_path
-              ? r.start_line != null
-                ? `${r.file_path}:${r.start_line}`
-                : r.file_path
+      const found = db
+        .prepare(
+          'SELECT id, label, name, file_path AS filePath, start_line AS startLine FROM nodes WHERE community_id = ?',
+        )
+        .all(communityId) as {
+        id: string;
+        label: string;
+        name: string;
+        filePath: string | null;
+        startLine: number | null;
+      }[];
+      if (found.length === 0) return text(`No nodes in community ${communityId}`);
+      const page = pageArgs(input);
+      const rows = found.filter((r) => matchesPath(page, r.filePath)).sort(productionFirst);
+      const render = (scale: number): string => {
+        const shown = rows.slice(page.offset, page.offset + rowsFor(page, COMMUNITY_ROWS, scale));
+        const next = page.offset + shown.length;
+        const count =
+          shown.length === rows.length ? `${rows.length}` : `${shown.length} of ${rows.length}`;
+        return [
+          `Community ${communityId} (${count}, production first):`,
+          ...shown.map((r) => {
+            const loc = r.filePath
+              ? r.startLine != null
+                ? `${r.filePath}:${r.startLine}`
+                : r.filePath
               : '';
-            return `[${r.label}] ${r.name}  ${loc}`;
-          })
-          .join('\n'),
-      );
+            return `  [${r.label}] ${r.name}  ${loc}`;
+          }),
+          ...(next < rows.length
+            ? [`  … ${rows.length - next} more: offset=${next}, or narrow with pathFilter`]
+            : []),
+        ].join('\n');
+      };
+      return text(fitted(render));
     } finally {
       closeDb(db);
     }

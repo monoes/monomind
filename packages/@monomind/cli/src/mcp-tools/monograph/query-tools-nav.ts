@@ -3,19 +3,39 @@
  * Extracted from query-tools.ts.
  */
 
+import type { MonographContextResult, MonographNode, SymbolRef } from '@monoes/monograph';
 import type { MCPTool } from '../types.js';
 import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
-import { getDbPath, text } from './shared.js';
+import {
+  fitted,
+  matchesPath,
+  type PageArgs,
+  pageArgs,
+  pageProperties,
+  rowsFor,
+  symbolLine,
+} from './listing.js';
+import { getDbPath, getIndexRoot, text } from './shared.js';
 
-/** Node fields read for display; rows may be camelCase (typed nodes) or snake_case (raw SQL rows). */
-interface DisplayNode {
-  id?: string;
-  name?: string;
-  label?: string;
-  filePath?: string | null;
-  file_path?: string | null;
-  startLine?: number | null;
-  start_line?: number | null;
+type ContextList = 'callers' | 'callees' | 'imports' | 'importedBy' | 'testedBy' | 'fileTests';
+
+/** The lists of `monograph_context`: title, rows by default, whether rows quote a line. */
+const CONTEXT_LISTS: [ContextList, string, number, boolean][] = [
+  ['callers', 'Callers', 50, true],
+  ['callees', 'Callees', 20, true],
+  ['imports', 'Imports', 20, false],
+  ['importedBy', 'ImportedBy', 20, false],
+  ['testedBy', 'Tested by (calls this symbol)', 20, false],
+  ['fileTests', 'Tests of its file (imports it)', 20, false],
+];
+
+const MAX_LISTED_PROCESSES = 10;
+
+/** `Title (50 of 71, production first):`, plain `Title (3):` when that is all of them. */
+function listHeader(title: string, shown: number, total: number, offset: number): string {
+  if (shown === total) return `${title} (${total}):`;
+  const from = offset ? `, from offset ${offset}` : '';
+  return `${title} (${shown} of ${total}${from}, production first):`;
 }
 
 // ── monograph_context ─────────────────────────────────────────────────────────
@@ -23,25 +43,27 @@ interface DisplayNode {
 export const monographContextTool: MCPTool = {
   name: 'monograph_context',
   description:
-    '360° symbol view: callers, callees, imports, importedBy, community, and containing processes for a symbol. When a name matches several definitions the candidates are listed instead of one being picked; re-query with nodeId or filePath.',
+    '360° symbol view: callers, callees, imports, tests, community, processes; production first, paged. Several definitions list candidates (pick by nodeId or filePath).',
   inputSchema: {
     type: 'object',
     properties: {
-      name: { type: 'string', description: 'Symbol name to look up' },
+      name: { type: 'string', description: 'Name or path:Qualified.Name' },
       nodeId: {
         type: 'string',
-        description: 'Canonical node id (preferred when known)',
+        description: 'Node id (preferred when known)',
       },
       filePath: {
         type: 'string',
-        description: 'Disambiguate by file path (or trailing fragment)',
+        description: 'File path, or a trailing part, to pick one',
       },
+      category: { type: 'string', enum: CONTEXT_LISTS.map(([key]) => key) },
+      ...pageProperties,
     },
     required: ['name'],
   },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const { getMonographContext } = await import('@monoes/monograph');
+    const { getMonographContext, symbolRefs } = await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap name and filePath: forwarded to parameterized SQL via getMonographContext.
@@ -62,106 +84,129 @@ export const monographContextTool: MCPTool = {
         name: ctxName,
         filePath: ctxPath,
         nodeId: input.nodeId as string | undefined,
+        // Every row: the lists are filtered and paged here.
+        limit: 1_000_000,
       });
       if (result?.ambiguous) return ambiguityResult(ctxName, result.candidates ?? []);
-      if (!result?.node) return text(`No symbol found: ${ctxName}`);
+      if (!result?.node) return text(`No symbol found: ${ctxName || input.nodeId}`);
 
-      // Format context as structured text for direct LLM consumption
-      const n = result.node as DisplayNode;
-      const loc = n.filePath
-        ? n.startLine != null
-          ? `${n.filePath}:${n.startLine}`
-          : n.filePath
-        : '';
-      const lines: string[] = [`[${n.label ?? '?'}] ${n.name}  ${loc}`, ''];
-
-      const formatNodes = (nodes: DisplayNode[], label: string) => {
-        if (!Array.isArray(nodes) || nodes.length === 0) return;
-        lines.push(`${label} (${nodes.length}):`);
-        for (const node of nodes.slice(0, 20)) {
-          const fp = node.filePath ?? node.file_path ?? '';
-          const ln = node.startLine ?? node.start_line;
-          const nodeLoc = fp ? (ln != null ? `${fp}:${ln}` : fp) : '';
-          lines.push(`  [${node.label ?? '?'}] ${node.name ?? node.id}  ${nodeLoc}`);
-        }
-        if (nodes.length > 20) lines.push(`  … ${nodes.length - 20} more`);
-        lines.push('');
-      };
-
-      formatNodes(result.callers as DisplayNode[], 'Callers');
-      formatNodes(result.callees as DisplayNode[], 'Callees');
-      for (const [title, nodes, total] of [
-        ['Guessed callers', result.guessedCallers, result.guessedCounts.callers],
-        ['Guessed callees', result.guessedCallees, result.guessedCounts.callees],
-      ] as const) {
-        const guessed = guessedLines(title, nodes, total);
-        if (guessed.length > 0) lines.push(...guessed.slice(1), '');
-      }
-      formatNodes(result.imports as DisplayNode[], 'Imports');
-      formatNodes(result.importedBy as DisplayNode[], 'ImportedBy');
-      formatNodes(result.testedBy, 'Tested by (calls this symbol)');
-      formatNodes(result.fileTests, 'Tests of its file (imports it)');
-
-      if (result.community != null) {
-        const c = result.community;
-        lines.push(`Community: #${c.id}${c.label ? ` ${c.label}` : ''}`);
-      }
-      if (result.inProcesses.length > 0) {
-        lines.push(`In processes: ${result.inProcesses.map((p) => p.name).join(', ')}`);
-      }
-
-      return text(lines.join('\n').trim());
+      const root = result.node;
+      const ref = symbolRefs(db, getIndexRoot());
+      const page = pageArgs(input);
+      return text(fitted((scale) => renderContext(result, root, ref, page, scale)));
     } finally {
       closeDb(db);
     }
   },
 };
 
+function renderContext(
+  result: MonographContextResult,
+  root: MonographNode,
+  ref: (node: MonographNode, mention?: string) => SymbolRef,
+  page: PageArgs,
+  scale: number,
+): string {
+  const lines: string[] = [symbolLine(root, ref(root), page), ''];
+
+  for (const [key, title, fallback, quoted] of CONTEXT_LISTS) {
+    if (page.category && page.category !== key) continue;
+    const nodes = (result[key] ?? []).filter((node) => matchesPath(page, node.filePath));
+    if (nodes.length === 0) continue;
+    const shown = nodes.slice(page.offset, page.offset + rowsFor(page, fallback, scale));
+    lines.push(listHeader(title, shown.length, nodes.length, page.offset));
+    for (const node of shown) {
+      // A caller is quoted where it calls the symbol, a callee where it starts.
+      const at = ref(node, key === 'callers' ? root.name : undefined);
+      lines.push(`  ${symbolLine(node, at, page, { quote: quoted })}`);
+    }
+    const next = page.offset + shown.length;
+    if (next < nodes.length) {
+      lines.push(
+        `  … ${nodes.length - next} more: category=${key} offset=${next}, or narrow with pathFilter`,
+      );
+    }
+    lines.push('');
+  }
+  for (const [title, nodes, total] of [
+    ['Guessed callers', result.guessedCallers, result.guessedCounts?.callers],
+    ['Guessed callees', result.guessedCallees, result.guessedCounts?.callees],
+  ] as const) {
+    const matching = (nodes ?? []).filter((node) => matchesPath(page, node.filePath));
+    const guessed = guessedLines(title, matching, page.pathFilter ? matching.length : total);
+    if (guessed.length > 0) lines.push(...guessed.slice(1), '');
+  }
+
+  if (result.community != null) {
+    const c = result.community;
+    lines.push(`Community: #${c.id}${c.label ? ` ${c.label}` : ''}`);
+  }
+  if (result.inProcesses.length > 0) {
+    const names = result.inProcesses.slice(0, MAX_LISTED_PROCESSES).map((p) => p.name);
+    const rest = result.inProcesses.length - names.length;
+    lines.push(`In processes: ${names.join(', ')}${rest > 0 ? ` (+${rest} more)` : ''}`);
+  }
+
+  return lines.join('\n').trim();
+}
+
 // ── monograph_neighbors ───────────────────────────────────────────────────────
+
+const NEIGHBOR_ROWS = 30;
+/** Relations whose rows quote a source line; the others are structure. */
+const QUOTED_RELATIONS = new Set(['CALLS', 'REFERENCES']);
 
 export const monographNeighborsTool: MCPTool = {
   name: 'monograph_neighbors',
   description:
-    'Directly connected nodes of a symbol (outbound, optionally inbound) with relation types. Several definitions of a name are listed as candidates; re-query with nodeId or filePath. Reports the true total when truncated.',
+    'Nodes connected to a symbol, in and out, with relations; production first, paged. Several definitions list candidates (pick by nodeId or filePath).',
   inputSchema: {
     type: 'object',
     properties: {
-      name: { type: 'string', description: 'Symbol name to look up' },
+      name: { type: 'string', description: 'Name or path:Qualified.Name' },
       nodeId: {
         type: 'string',
-        description: 'Canonical node id — unambiguous, preferred when known',
+        description: 'Node id (preferred when known)',
       },
       filePath: {
         type: 'string',
-        description: 'Disambiguate a name by file path (exact, or a trailing fragment)',
+        description: 'File path, or a trailing part, to pick one',
       },
       relationFilter: {
         type: 'string',
-        description: 'Filter by relation type, e.g. IMPORTS, CALLS',
+        description: 'e.g. IMPORTS, CALLS',
       },
-      includeInbound: { type: 'boolean', description: 'Include inbound edges (default: false)' },
-      limit: { type: 'number', description: 'Max neighbors per direction (default 50, max 500)' },
+      includeInbound: { type: 'boolean', description: 'Default true' },
+      ...pageProperties,
     },
   },
   handler: async (input) => {
-    const { openDb, closeDb, getMonographNeighbors } = await import('@monoes/monograph');
+    const { openDb, closeDb, getMonographNeighbors, symbolRefs } = await import(
+      '@monoes/monograph'
+    );
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
-      const result = getMonographNeighbors(db, {
-        name: input.name as string | undefined,
-        nodeId: input.nodeId as string | undefined,
-        filePath: input.filePath as string | undefined,
-        relationFilter: input.relationFilter as string | undefined,
-        includeInbound: (input.includeInbound as boolean | undefined) ?? false,
-        limit: input.limit as number | undefined,
-      });
-      const target = (input.nodeId ?? input.name ?? '(no name or nodeId given)') as string;
-      if (result.ambiguous) {
+      const page = pageArgs(input);
+      const includeInbound = (input.includeInbound as boolean | undefined) ?? true;
+      const query = (scale: number) =>
+        getMonographNeighbors(db, {
+          name: input.name as string | undefined,
+          nodeId: input.nodeId as string | undefined,
+          filePath: input.filePath as string | undefined,
+          relationFilter: input.relationFilter as string | undefined,
+          includeInbound,
+          limit: rowsFor(page, NEIGHBOR_ROWS, scale),
+          offset: page.offset,
+          pathFilter: page.pathFilter,
+        });
+      const first = query(1);
+      const target = (input.nodeId || input.name) as string;
+      if (first.ambiguous) {
         // Answering confidently about the wrong definition is worse than asking.
         return text(
           [
-            `"${target}" matches ${result.candidates.length} nodes — re-run with nodeId (or filePath) to pick one:`,
-            ...result.candidates.map(
+            `"${target}" matches ${first.candidates.length} nodes — re-run with nodeId (or filePath) to pick one:`,
+            ...first.candidates.map(
               (c) =>
                 `  nodeId=${c.id}  [${c.label}] ${c.name}  ${c.filePath ?? '(no path)'}${
                   c.startLine != null ? `:${c.startLine}` : ''
@@ -170,31 +215,46 @@ export const monographNeighborsTool: MCPTool = {
           ].join('\n'),
         );
       }
-      if (!result.node) return text(`No node found with name: ${target}`);
-      const nodeFilePath = (result.node as DisplayNode).filePath ?? '';
-      const nodeStartLine =
-        (result.node as DisplayNode).startLine ?? (result.node as DisplayNode).start_line;
-      const nodeLoc = nodeFilePath
-        ? nodeStartLine != null
-          ? `${nodeFilePath}:${nodeStartLine}`
-          : nodeFilePath
-        : '';
-      const lines = [
-        `[${result.node.label}] ${result.node.name}  ${nodeLoc}`,
-        result.truncated
-          ? `Neighbors: ${result.neighbors.length} of ${result.totalNeighbors} (truncated at limit ${result.limit} — raise limit or filter by relation to see the rest)`
-          : `Neighbors: ${result.neighbors.length} (complete)`,
-        '',
-        ...result.neighbors.map((n) => {
-          const fp = (n.node as DisplayNode).filePath ?? (n.node as DisplayNode).file_path ?? '';
-          const ln = (n.node as DisplayNode).startLine ?? (n.node as DisplayNode).start_line;
-          const loc = fp ? (ln != null ? `${fp}:${ln}` : fp) : '';
+      const root = first.node;
+      if (!root) return text(`No node found with name: ${target}`);
+
+      const ref = symbolRefs(db, getIndexRoot());
+      const render = (scale: number): string => {
+        const result = scale === 1 ? first : query(scale);
+        const { neighbors, outboundTotal, inboundTotal, totalNeighbors } = result;
+        const listed = (direction: string) =>
+          neighbors.filter((n) => n.direction === direction).length;
+        const split = includeInbound
+          ? `outbound ${listed('outbound')} of ${outboundTotal}, inbound ${listed('inbound')} of ${inboundTotal}`
+          : 'outbound only';
+        let summary = result.truncated
+          ? `Neighbors: ${neighbors.length} of ${totalNeighbors} (${split})`
+          : `Neighbors: ${neighbors.length} (complete${includeInbound ? '' : ', outbound only'})`;
+        if (!includeInbound && inboundTotal > 0) {
+          summary += `; ${inboundTotal} inbound not listed (includeInbound)`;
+        }
+        const lines = [symbolLine(root, ref(root), page), summary, ''];
+        for (const n of neighbors) {
+          const inbound = n.direction === 'inbound';
           // A guessed call (name only, #874) must not read as a resolved one.
           const guessed = n.relation === 'CALLS' && n.confidence === 'AMBIGUOUS' ? ', guessed' : '';
-          return `  ${n.direction === 'inbound' ? '←' : '→'} [${n.node.label}] ${n.node.name}  (${n.relation}${guessed})  ${loc}`;
-        }),
-      ];
-      return text(lines.join('\n'));
+          const quote = QUOTED_RELATIONS.has(n.relation);
+          const at = ref(n.node, quote && inbound ? root.name : undefined);
+          const note = `(${n.relation}${guessed})`;
+          lines.push(`  ${inbound ? '←' : '→'} ${symbolLine(n.node, at, page, { quote, note })}`);
+        }
+        const next = page.offset + rowsFor(page, NEIGHBOR_ROWS, scale);
+        const left =
+          Math.max(outboundTotal - next, 0) +
+          (includeInbound ? Math.max(inboundTotal - next, 0) : 0);
+        if (left > 0) {
+          lines.push(
+            `  … ${left} more: offset=${next}, or narrow with relationFilter or pathFilter`,
+          );
+        }
+        return lines.join('\n');
+      };
+      return text(fitted(render));
     } finally {
       closeDb(db);
     }
@@ -214,15 +274,15 @@ export const monographGetNodeTool: MCPTool = {
     required: ['id'],
   },
   handler: async (input) => {
-    const { openDb, closeDb, getNode } = await import('@monoes/monograph');
+    const { openDb, closeDb, getNode, rowsBySymbolId } = await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       let node = getNode(db, input.id as string);
       if (!node) {
-        const row = db
-          .prepare('SELECT * FROM nodes WHERE name = ? LIMIT 1')
-          .get(input.id) as typeof node;
-        if (row) node = row;
+        const row =
+          db.prepare('SELECT * FROM nodes WHERE name = ? LIMIT 1').get(input.id) ??
+          rowsBySymbolId(db, input.id as string)[0];
+        if (row) node = row as NonNullable<ReturnType<typeof getNode>>;
       }
       if (!node) return text(`Node not found: ${input.id}`);
       return text(JSON.stringify(node, null, 2));

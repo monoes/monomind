@@ -1,7 +1,8 @@
 import type Database from 'better-sqlite3';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
-import { resolveNodeByName, type SymbolCandidate } from './resolve-node.js';
+import { resolveNode, type SymbolCandidate } from './resolve-node.js';
+import { placeRank, productionFirst } from './symbol-ref.js';
 
 export interface NeighborEntry {
   node: MonographNode;
@@ -23,6 +24,9 @@ export interface MonographNeighborsResult {
   candidates: NeighborCandidate[];
   /** Neighbors matching the query before `limit` was applied. */
   totalNeighbors: number;
+  /** Edges of each direction matching the filters, whether or not it was asked for. */
+  outboundTotal: number;
+  inboundTotal: number;
   /** True when `totalNeighbors` exceeds the returned `neighbors`. */
   truncated: boolean;
   /** The cap that was applied per direction. */
@@ -40,6 +44,10 @@ export interface MonographNeighborsInput {
   includeInbound?: boolean;
   /** Max neighbors per direction (default 50, hard cap 500). */
   limit?: number;
+  /** Neighbors to skip in each direction, in listing order. */
+  offset?: number;
+  /** Keep only neighbors whose file path contains this. */
+  pathFilter?: string;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -47,52 +55,57 @@ const MAX_LIMIT = 500;
 
 // ── Shared edge query helper ──────────────────────────────────────────────────
 
-function edgeColumns(direction: 'outbound' | 'inbound'): [string, string] {
-  // outbound: source_id = nodeId → join target_id
-  // inbound:  target_id = nodeId → join source_id
-  return direction === 'outbound' ? ['source_id', 'target_id'] : ['target_id', 'source_id'];
-}
+/** Listing order within production and test code: uses of the symbol before structure. */
+const RELATION_ORDER = ['CALLS', 'REFERENCES', 'EXTENDS', 'IMPLEMENTS', 'IMPORTS', 'RE_EXPORTS'];
 
-function countEdges(
-  db: Database.Database,
-  nodeId: string,
-  direction: 'outbound' | 'inbound',
-  relationFilter?: string,
-): number {
-  const [idCol] = edgeColumns(direction);
-  const sql = relationFilter
-    ? `SELECT COUNT(*) AS c FROM edges e WHERE e.${idCol} = ? AND e.relation = ?`
-    : `SELECT COUNT(*) AS c FROM edges e WHERE e.${idCol} = ?`;
-  const params = relationFilter ? [nodeId, relationFilter] : [nodeId];
-  return (db.prepare(sql).get(...params) as { c: number }).c;
-}
+/** A call matched by name only. */
+const isGuess = (entry: NeighborEntry): number =>
+  Number(entry.relation === 'CALLS' && entry.confidence === 'AMBIGUOUS');
 
+const relationRank = (entry: NeighborEntry): number => {
+  const at = RELATION_ORDER.indexOf(entry.relation);
+  return at < 0 ? RELATION_ORDER.length : at;
+};
+
+/** Resolved before guessed, production before tests and documents, then by relation. */
+const listingOrder = (a: NeighborEntry, b: NeighborEntry): number =>
+  isGuess(a) - isGuess(b) ||
+  placeRank(a.node) - placeRank(b.node) ||
+  relationRank(a) - relationRank(b) ||
+  productionFirst(a.node, b.node);
+
+/** Every edge of one direction, in listing order. */
 function queryEdges(
   db: Database.Database,
   nodeId: string,
   direction: 'outbound' | 'inbound',
-  relationFilter: string | undefined,
-  limit: number,
+  { relationFilter, pathFilter }: MonographNeighborsInput,
 ): NeighborEntry[] {
-  const [idCol, joinCol] = edgeColumns(direction);
+  // outbound: source_id = nodeId → join target_id
+  // inbound:  target_id = nodeId → join source_id
+  const [idCol, joinCol] =
+    direction === 'outbound' ? ['source_id', 'target_id'] : ['target_id', 'source_id'];
 
-  const sql = relationFilter
-    ? `SELECT n.*, e.relation, e.confidence, e.confidence_score FROM nodes n JOIN edges e ON n.id = e.${joinCol} WHERE e.${idCol} = ? AND e.relation = ? LIMIT ?`
-    : `SELECT n.*, e.relation, e.confidence, e.confidence_score FROM nodes n JOIN edges e ON n.id = e.${joinCol} WHERE e.${idCol} = ? LIMIT ?`;
+  const sql = `SELECT n.*, e.relation, e.confidence, e.confidence_score FROM nodes n
+    JOIN edges e ON n.id = e.${joinCol} WHERE e.${idCol} = ?
+    ${relationFilter ? 'AND e.relation = ?' : ''}`;
 
-  const params = relationFilter ? [nodeId, relationFilter, limit] : [nodeId, limit];
+  const params = relationFilter ? [nodeId, relationFilter] : [nodeId];
   const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
 
-  return rows.map((row) => ({
-    node: rowToNode(row),
-    relation: row.relation as string,
-    confidence: row.confidence as string,
-    confidenceScore: (row.confidence_score as number) ?? 1,
-    direction,
-  }));
+  return rows
+    .map((row) => ({
+      node: rowToNode(row),
+      relation: row.relation as string,
+      confidence: row.confidence as string,
+      confidenceScore: (row.confidence_score as number) ?? 1,
+      direction,
+    }))
+    .filter((entry) => !pathFilter || entry.node.filePath?.includes(pathFilter))
+    .sort(listingOrder);
 }
 
-// ── Node resolution ───────────────────────────────────────────────────────────
+// ── Implementation ────────────────────────────────────────────────────────────
 
 function emptyResult(
   limit: number,
@@ -104,6 +117,8 @@ function emptyResult(
     ambiguous: candidates.length > 1,
     candidates,
     totalNeighbors: 0,
+    outboundTotal: 0,
+    inboundTotal: 0,
     truncated: false,
     limit,
   };
@@ -115,33 +130,20 @@ export function getMonographNeighbors(
 ): MonographNeighborsResult {
   const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
-  let nodeRow: Record<string, unknown> | undefined;
+  // A confident answer about the wrong node is worse than asking which one.
+  const resolved = resolveNode(db, input);
+  if (!resolved.row) return emptyResult(limit, resolved.candidates);
 
-  if (input.nodeId) {
-    nodeRow = db.prepare('SELECT * FROM nodes WHERE id = ?').get(input.nodeId) as
-      | Record<string, unknown>
-      | undefined;
-    if (!nodeRow) return emptyResult(limit);
-  } else if (input.name) {
-    // A confident answer about the wrong node is worse than asking which one.
-    const resolved = resolveNodeByName(db, input.name, input.filePath);
-    if (!resolved.row) return emptyResult(limit, resolved.candidates);
-    nodeRow = resolved.row;
-  } else {
-    return emptyResult(limit);
-  }
-
-  const node = rowToNode(nodeRow);
+  const node = rowToNode(resolved.row);
+  const offset = Math.max(input.offset ?? 0, 0);
+  const outbound = queryEdges(db, node.id, 'outbound', input);
+  const inbound = queryEdges(db, node.id, 'inbound', input);
   const neighbors: NeighborEntry[] = [
-    ...queryEdges(db, node.id, 'outbound', input.relationFilter, limit),
-    ...(input.includeInbound
-      ? queryEdges(db, node.id, 'inbound', input.relationFilter, limit)
-      : []),
+    ...outbound.slice(offset, offset + limit),
+    ...(input.includeInbound ? inbound.slice(offset, offset + limit) : []),
   ];
 
-  const totalNeighbors =
-    countEdges(db, node.id, 'outbound', input.relationFilter) +
-    (input.includeInbound ? countEdges(db, node.id, 'inbound', input.relationFilter) : 0);
+  const totalNeighbors = outbound.length + (input.includeInbound ? inbound.length : 0);
 
   return {
     node,
@@ -149,6 +151,8 @@ export function getMonographNeighbors(
     ambiguous: false,
     candidates: [],
     totalNeighbors,
+    outboundTotal: outbound.length,
+    inboundTotal: inbound.length,
     truncated: totalNeighbors > neighbors.length,
     limit,
   };

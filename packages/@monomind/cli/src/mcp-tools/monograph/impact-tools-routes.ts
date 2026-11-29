@@ -1,10 +1,11 @@
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { fitted, pageArgs, rowsFor } from './listing.js';
 import { getDbPath, text } from './shared.js';
 
 // ── monograph_route_map ───────────────────────────────────────────────────────
 
-// ── monograph_route_map ───────────────────────────────────────────────────────
+const ROUTE_ROWS = 50;
 
 export const monographRouteMapTool: MCPTool = {
   name: 'monograph_route_map',
@@ -25,6 +26,8 @@ export const monographRouteMapTool: MCPTool = {
         type: 'boolean',
         description: 'Include middleware/use routes (default: false)',
       },
+      limit: { type: 'number' },
+      offset: { type: 'number' },
     },
   },
   handler: async (input) => {
@@ -39,20 +42,34 @@ export const monographRouteMapTool: MCPTool = {
       });
       if (result.routes.length === 0)
         return text('No routes found. Run monograph_build first or adjust your filters.');
-      const lines = [`Routes (${result.total} total):`];
-      for (const r of result.routes) {
-        const loc = r.handlerFile
-          ? r.handlerLine != null
-            ? `${r.handlerFile}:${r.handlerLine}`
-            : r.handlerFile
-          : '';
-        const mw =
-          r.middlewareChain.length > 0 ? `  middleware: ${r.middlewareChain.join(' → ')}` : '';
-        lines.push(
-          `  ${r.method} ${r.path}${r.handlerName ? ` → ${r.handlerName}` : ''}${loc ? `  (${loc})` : ''}${mw}`,
+      const page = pageArgs(input);
+      const render = (scale: number): string => {
+        const shown = result.routes.slice(
+          page.offset,
+          page.offset + rowsFor(page, ROUTE_ROWS, scale),
         );
-      }
-      return text(lines.join('\n'));
+        const lines = [`Routes (${result.total} total):`];
+        for (const r of shown) {
+          const loc = r.handlerFile
+            ? r.handlerLine != null
+              ? `${r.handlerFile}:${r.handlerLine}`
+              : r.handlerFile
+            : '';
+          const mw =
+            r.middlewareChain.length > 0 ? `  middleware: ${r.middlewareChain.join(' → ')}` : '';
+          lines.push(
+            `  ${r.method} ${r.path}${r.handlerName ? ` → ${r.handlerName}` : ''}${loc ? `  (${loc})` : ''}${mw}`,
+          );
+        }
+        const next = page.offset + shown.length;
+        if (next < result.routes.length) {
+          lines.push(
+            `  … ${result.routes.length - next} more: offset=${next}, or narrow with prefix or method`,
+          );
+        }
+        return lines.join('\n');
+      };
+      return text(fitted(render));
     } finally {
       closeDb(db);
     }

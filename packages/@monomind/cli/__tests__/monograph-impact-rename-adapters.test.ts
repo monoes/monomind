@@ -21,6 +21,14 @@ const mocks = vi.hoisted(() => ({
   getMonographRename: vi.fn(),
   openDb: vi.fn(() => ({ __mockDb: true })),
   closeDb: vi.fn(),
+  // How a node is addressed and ordered (#882), without a database.
+  symbolRefs: () => (n: { name: string; filePath: string; startLine?: number }) => ({
+    id: `${n.filePath}:${n.name}`,
+    lines: n.startLine ? `L${n.startLine}` : '',
+    source: '',
+  }),
+  placeRank: () => 0,
+  productionFirst: () => 0,
 }));
 
 vi.mock('@monoes/monograph', () => mocks);
@@ -139,22 +147,22 @@ describe('monograph_impact adapter renders the library result', () => {
     mocks.getMonographImpact.mockReturnValue(impactResult);
     const res = await callTool('monograph_impact', { name: 'doWork' });
 
-    expect(prose(res)).toContain('[Function] callerOne  src/b.ts:4 [depth 1]');
-    expect(prose(res)).toContain('[Function] callerThree  src/c.ts:7 [depth 2]');
+    expect(prose(res)).toContain('[Function] src/b.ts:callerOne  L4 [depth 1]');
+    expect(prose(res)).toContain('[Function] src/c.ts:callerThree  L7 [depth 2]');
   });
 
   it('reports truncation state when more callers exist than are listed', async () => {
     mocks.getMonographImpact.mockReturnValue({
       ...impactResult,
-      directCallers: Array.from({ length: 25 }, (_, i) =>
+      directCallers: Array.from({ length: 35 }, (_, i) =>
         node({ id: `d${i}`, name: `caller${i}`, filePath: 'src/b.ts', startLine: i + 1 }),
       ),
       transitiveCallers: [],
     });
     const res = await callTool('monograph_impact', { name: 'doWork' });
 
-    expect(prose(res)).toContain('Callers (25, showing 20)');
-    expect(prose(res)).toContain('… 5 more');
+    expect(prose(res)).toContain('Callers (35, showing 30, production first)');
+    expect(prose(res)).toContain('… 5 more: category=callers offset=30');
   });
 
   it('reports "no symbol found" when the library returns a null node', async () => {

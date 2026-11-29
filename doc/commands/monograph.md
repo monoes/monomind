@@ -58,10 +58,10 @@ Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integrat
 | `monograph_query` | `query` (required), `limit`, `label`, `mode`, `scope`, `expandNeighbors`, `damping`, `tokenBudget` | Search by name and by plain-language description. Lexical ranking (BM25 over names and stemmed summaries, LIKE and fuzzy fallback; `mode=bm25` for BM25 only) is fused with semantic similarity once the index has been embedded; `scope` picks code, docs or agents. |
 | `monograph_suggest` | `task`, `limit`, `checkStaleness` | Nodes most relevant to a task, with `file:line`; without `task`, graph-topology questions. |
 | `monograph_brief` | `task` (required), `entryPoints` (default 5, max 10), `docs` (default 3, max 10) | Task in plain words to the best code entry points (callers, callees, covering tests), the docs that describe it, and the top hit's blast radius (risk, files, tests to run). Use instead of chaining suggest, context and impact. |
-| `monograph_impact` | `name` (required), `nodeId`, `filePath`, `depth` | Blast radius: direct and transitive callers of a symbol, with a risk score. When a name matches several definitions the candidates are listed; re-query with `nodeId` or `filePath`. |
-| `monograph_context` | `name` (required), `nodeId`, `filePath` | 360-degree view of a symbol: callers, callees, imports, importedBy, community and processes. |
-| `monograph_neighbors` | `name`, `nodeId`, `filePath`, `relationFilter`, `includeInbound`, `limit` | Directly connected nodes with their relation types. |
-| `monograph_dead_code` | `path`, `categories` | Exported functions with no inbound references, files nothing imports, stale `dist` artifacts. Verify candidates before deleting. |
+| `monograph_impact` | `name` (required), `nodeId`, `filePath`, `depth`, `category` + [paging](#listings-and-paging) | Blast radius: direct and transitive callers of a symbol (30 by default, production code first), the tests to run and a risk score. When a name matches several definitions the candidates are listed; re-query with `nodeId` or `filePath`. |
+| `monograph_context` | `name` (required), `nodeId`, `filePath`, `category` + [paging](#listings-and-paging) | 360-degree view of a symbol: callers (50 by default), callees, imports, importedBy and tests (20 each), community and processes. |
+| `monograph_neighbors` | `name`, `nodeId`, `filePath`, `relationFilter`, `includeInbound` (default true) + [paging](#listings-and-paging) | Directly connected nodes with their relation types, 30 per direction by default, with the totals. |
+| `monograph_dead_code` | `path`, `categories` + [paging](#listings-and-paging) | Exported functions with no inbound references, code files nothing imports, stale `dist` artifacts, as JSON under 8,000 characters by default. Files re-exported or loaded with `import()` are left out; a candidate named elsewhere is marked `confidence: low` and listed last. Verify candidates before deleting. |
 | `monograph_stats` | *(none)* | Node, edge and community counts and index freshness. |
 | `monograph_health` | *(none)* | Index freshness as an explicit state (fresh, stale, building, partial, unknown) with indexed revision, scope, dirty-worktree status and last refresh error. |
 | `monograph_augment` | `query` (required), `topK`, `format` | Graph-RAG context block for injection into a prompt. |
@@ -69,13 +69,24 @@ Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integrat
 | `monograph_detect_changes` | `baseBranch`, `includeTests` | Changes since the merge-base with the base branch (committed, staged, unstaged and untracked) mapped to the symbols the changed lines fall in, with their direct callers and the tests to run. |
 | `monograph_get_node` | `id` (required) | One node by exact ID or name. |
 | `monograph_api_impact` | `routePath` (required), `method` | Blast radius of an HTTP route: finds the handler and walks forward through call edges. |
-| `monograph_route_map` | `prefix`, `method`, `includeMiddleware` | HTTP routes with their handlers. |
+| `monograph_route_map` | `prefix`, `method`, `includeMiddleware`, `limit` (default 50), `offset` | HTTP routes with their handlers. |
 | `monograph_staleness` | `path` | Index freshness against Git HEAD: `commitsBehind`, `status`, `triggered`, plus the evidence. |
 | `monograph_watch` | `path` | Start the incremental file watcher (3 s debounce). |
 | `monograph_watch_stop` | `path` | Stop the watcher. |
 | `monograph_doctor` | *(none)* | Platform diagnostics: Node version, SQLite health, node count, disk space. |
 
 The advanced set adds, among others, `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_rename`, `monograph_snapshot`, `monograph_diff`, `monograph_visualize` and the `monograph_group_*` tools.
+
+`monograph_shortest_path` (`source`, `target`, `maxDepth`, `relations`) takes node ids, `path:Qualified.Name` ids or names, lists the candidates of an ambiguous name, and labels each hop with its relation. `monograph_community` (`id`) lists 30 nodes by default.
+
+### Listings and paging
+
+`monograph_context`, `monograph_impact`, `monograph_neighbors`, `monograph_dead_code` and `monograph_community` show one bounded page, production code before tests, say how many there are, and end a cut list with the arguments that show the rest.
+
+- A symbol is written as `path:Qualified.Name` (a file as its path), with its line range and, where useful, a source line. The id is accepted back as `name` or `nodeId`.
+- `limit` and `offset` page the lists; `category` limits `monograph_context` and `monograph_impact` to one list.
+- `pathFilter` keeps rows whose file path contains the text.
+- `format: "detailed"` adds node ids and longer pages. No answer passes about 8,000 tokens, whatever `limit` asks for.
 
 ---
 

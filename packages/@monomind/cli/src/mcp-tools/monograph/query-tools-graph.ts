@@ -5,6 +5,7 @@
  */
 
 import type { MCPTool } from '../types.js';
+import { pageArgs, symbolLine } from './listing.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
 
 // ── monograph_god_nodes ───────────────────────────────────────────────────────
@@ -154,45 +155,78 @@ export const monographCypherTool: MCPTool = {
 
 // ── monograph_shortest_path ───────────────────────────────────────────────────
 
+const MAX_PATH_DEPTH = 12;
+
 export const monographShortestPathTool: MCPTool = {
   name: 'monograph_shortest_path',
-  description: 'Find the shortest path between two nodes in the dependency graph.',
+  description:
+    'Shortest path from one symbol to another along edge direction, each hop labelled with its relation. Takes node ids, path:Qualified.Name ids or names; an ambiguous name lists its candidates. Guessed calls are used only when there is no other path, and marked.',
   inputSchema: {
     type: 'object',
     properties: {
       source: { type: 'string', description: 'Source node ID or name' },
       target: { type: 'string', description: 'Target node ID or name' },
-      maxDepth: { type: 'number', description: 'Max path depth (default 6)' },
+      maxDepth: { type: 'number', description: 'Max path depth (default 6, max 12)' },
+      relations: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Follow only these relations, e.g. ["CALLS"] (default: all dependencies)',
+      },
     },
     required: ['source', 'target'],
   },
   handler: async (input) => {
-    const { openDb, closeDb, getShortestPath } = await import('@monoes/monograph');
+    const { openDb, closeDb, findSymbolPath, symbolRefs } = await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
-      const path = getShortestPath(
-        db,
-        input.source as string,
-        input.target as string,
-        (input.maxDepth as number | undefined) ?? 6,
-      );
-      if (!path) return text(`No path found between ${input.source} and ${input.target}`);
-      // Enrich each node ID with file:line for direct LLM navigation
-      const enriched = path.map((nodeId) => {
-        const row = db
-          .prepare(
-            'SELECT label, name, file_path, start_line FROM nodes WHERE id = ? OR name = ? LIMIT 1',
-          )
-          .get(nodeId, nodeId) as any;
-        if (!row) return nodeId;
-        const loc = row.file_path
-          ? row.start_line != null
-            ? `${row.file_path}:${row.start_line}`
-            : row.file_path
-          : '';
-        return loc ? `${row.name ?? nodeId}  [${loc}]` : (row.name ?? nodeId);
+      const source = String(input.source).slice(0, 4096);
+      const target = String(input.target).slice(0, 4096);
+      const rawDepth = input.maxDepth as number | undefined;
+      const maxDepth =
+        typeof rawDepth === 'number' && rawDepth > 0
+          ? Math.min(Math.floor(rawDepth), MAX_PATH_DEPTH)
+          : 6;
+      const relations = Array.isArray(input.relations)
+        ? input.relations.filter((r): r is string => typeof r === 'string').slice(0, 50)
+        : undefined;
+      const result = findSymbolPath(db, { source, target, maxDepth, relations });
+      const ref = symbolRefs(db, getIndexRoot());
+      const page = pageArgs({});
+
+      if (result.unresolved) {
+        const { argument, candidates } = result.unresolved;
+        const wanted = argument === 'source' ? source : target;
+        if (candidates.length === 0) return text(`No symbol found for ${argument}: ${wanted}`);
+        return text(
+          [
+            `${argument} "${wanted}" matches ${candidates.length} definitions — pass one of these as ${argument}:`,
+            ...candidates.map(
+              (c) => `  ${symbolLine(c, ref(c), page, { quote: false })}  nodeId=${c.id}`,
+            ),
+          ].join('\n'),
+        );
+      }
+      const { hops } = result;
+      if (!hops) {
+        const along = relations?.length ? ` along ${relations.join(', ')}` : '';
+        return text(
+          `No path found from ${source} to ${target} within ${maxDepth} hops${along}. Paths follow edge direction: try swapping source and target, or raise maxDepth.`,
+        );
+      }
+      // Each line quotes where its symbol reaches the next one.
+      const nodes = [result.source!, ...hops.map((h) => h.to)];
+      const lines = nodes.map((node, i) => {
+        const next = nodes[i + 1];
+        const at = ref(node, next?.name);
+        const line = symbolLine(node, at, page, { quote: next !== undefined });
+        const hop = hops[i - 1];
+        if (!hop) return `  ${line}`;
+        return `  --${hop.relation}${hop.guessed ? ' (guessed)' : ''}--> ${line}`;
       });
-      return text(`Path (${path.length - 1} hops):\n${enriched.join(' → ')}`);
+      if (hops.some((h) => h.guessed)) {
+        lines.push('Guessed hops are calls matched by name only: unverified.');
+      }
+      return text([`Path (${hops.length} hops):`, ...lines].join('\n'));
     } finally {
       closeDb(db);
     }

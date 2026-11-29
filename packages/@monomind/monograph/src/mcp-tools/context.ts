@@ -2,9 +2,35 @@ import type Database from 'better-sqlite3';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
-import { resolveNodeByName, type SymbolCandidate } from './resolve-node.js';
+import { resolveNode, type SymbolCandidate } from './resolve-node.js';
+import { productionFirst } from './symbol-ref.js';
 
 // ── Output type ────────────────────────────────────────────────────────────────
+
+export type ContextList =
+  | 'callers'
+  | 'callees'
+  | 'imports'
+  | 'importedBy'
+  | 'extends'
+  | 'implements'
+  | 'extendedBy'
+  | 'implementedBy'
+  | 'testedBy'
+  | 'fileTests';
+
+const NO_COUNTS: Record<ContextList, number> = {
+  callers: 0,
+  callees: 0,
+  imports: 0,
+  importedBy: 0,
+  extends: 0,
+  implements: 0,
+  extendedBy: 0,
+  implementedBy: 0,
+  testedBy: 0,
+  fileTests: 0,
+};
 
 export interface MonographContextResult {
   node: MonographNode | null;
@@ -15,6 +41,8 @@ export interface MonographContextResult {
   guessedCallees: MonographNode[];
   /** How many there are of each (the lists are capped). */
   guessedCounts: { callers: number; callees: number };
+  /** How many there are in each list, before the cap. */
+  counts: Record<ContextList, number>;
   imports: MonographNode[];
   importedBy: MonographNode[];
   /** What a class or interface extends and implements, and who does either to it. */
@@ -36,12 +64,12 @@ export interface MonographContextResult {
 
 // ── Shared helper: query related nodes by edge relation and direction ──────────
 
+/** Every related node, production code first. */
 function queryRelated(
   db: Database.Database,
   nodeId: string,
   relation: string,
   inbound: boolean,
-  limit = 50,
   guessed = false,
 ): MonographNode[] {
   // inbound=true  → this node is the target; source nodes are the result
@@ -52,38 +80,33 @@ function queryRelated(
 
   const rows = db
     .prepare(
-      `SELECT n.* FROM nodes n JOIN edges e ON n.id = e.${joinCol}
+      `SELECT DISTINCT n.* FROM nodes n JOIN edges e ON n.id = e.${joinCol}
        WHERE e.${filterCol} = ? AND ${relationColumn} = ?
-         AND ${guessed ? 'NOT ' : ''}(${resolvedEdgeSql('e')}) LIMIT ?`,
+         AND ${guessed ? 'NOT ' : ''}(${resolvedEdgeSql('e')})`,
     )
-    .all(nodeId, relation, limit) as Record<string, unknown>[];
+    .all(nodeId, relation) as Record<string, unknown>[];
 
-  return rows.map(rowToNode);
+  return rows.map(rowToNode).sort(productionFirst);
 }
 
 // ── Implementation ─────────────────────────────────────────────────────────────
 
 /**
  * The 360° view of one symbol: who calls it, what it calls, what imports it,
- * which tests cover it, which community and processes it belongs to. A name
- * that matches several definitions comes back as candidates rather than a guess.
+ * which tests cover it, which community and processes it belongs to. Each list
+ * holds `limit` nodes (default 50), production code first, and `counts` says how
+ * many there are. A name that matches several definitions comes back as
+ * candidates rather than a guess.
  */
 export function getMonographContext(
   db: Database.Database,
-  input: { name: string; filePath?: string; nodeId?: string },
+  input: { name: string; filePath?: string; nodeId?: string; limit?: number },
 ): MonographContextResult {
-  const LIMIT = 50;
+  const LIMIT = input.limit ?? 50;
 
   // 1. Find the node — several same-named definitions are returned as
   // candidates rather than silently narrowed to one.
-  const { row: nodeRow, candidates } = input.nodeId
-    ? {
-        row: db.prepare('SELECT * FROM nodes WHERE id = ?').get(input.nodeId) as
-          | Record<string, unknown>
-          | undefined,
-        candidates: [],
-      }
-    : resolveNodeByName(db, input.name, input.filePath);
+  const { row: nodeRow, candidates } = resolveNode(db, input);
 
   if (!nodeRow) {
     return {
@@ -93,6 +116,7 @@ export function getMonographContext(
       guessedCallers: [],
       guessedCallees: [],
       guessedCounts: { callers: 0, callees: 0 },
+      counts: NO_COUNTS,
       imports: [],
       importedBy: [],
       extends: [],
@@ -112,24 +136,15 @@ export function getMonographContext(
   const nodeId = node.id;
 
   // 2–5. Callers / callees / imports / importedBy via shared helper
-  const callers = queryRelated(db, nodeId, 'CALLS', true, LIMIT);
-  const callees = queryRelated(db, nodeId, 'CALLS', false, LIMIT);
-  const guessedCallers = queryRelated(db, nodeId, 'CALLS', true, LIMIT, true);
-  const guessedCallees = queryRelated(db, nodeId, 'CALLS', false, LIMIT, true);
-  const countGuessed = (column: 'source_id' | 'target_id'): number =>
-    (
-      db
-        .prepare(
-          `SELECT COUNT(*) AS n FROM edges WHERE ${column} = ? AND +relation = 'CALLS'
-             AND NOT (${resolvedEdgeSql()})`,
-        )
-        .get(nodeId) as { n: number }
-    ).n;
-  const imports = queryRelated(db, nodeId, 'IMPORTS', false, LIMIT);
-  const importedBy = queryRelated(db, nodeId, 'IMPORTS', true, LIMIT);
+  const callers = queryRelated(db, nodeId, 'CALLS', true);
+  const callees = queryRelated(db, nodeId, 'CALLS', false);
+  const guessedCallers = queryRelated(db, nodeId, 'CALLS', true, true);
+  const guessedCallees = queryRelated(db, nodeId, 'CALLS', false, true);
+  const imports = queryRelated(db, nodeId, 'IMPORTS', false);
+  const importedBy = queryRelated(db, nodeId, 'IMPORTS', true);
 
   // Tests: files with a TESTS edge to this symbol, and to the file defining it.
-  const testedBy = queryRelated(db, nodeId, 'TESTS', true, LIMIT);
+  const testedBy = queryRelated(db, nodeId, 'TESTS', true);
   const fileRow = node.filePath
     ? (db
         .prepare("SELECT id FROM nodes WHERE label = 'File' AND file_path = ? AND id != ?")
@@ -137,8 +152,17 @@ export function getMonographContext(
     : undefined;
   const seen = new Set(testedBy.map((t) => t.id));
   const fileTests = fileRow
-    ? queryRelated(db, fileRow.id, 'TESTS', true, LIMIT).filter((t) => !seen.has(t.id))
+    ? queryRelated(db, fileRow.id, 'TESTS', true).filter((t) => !seen.has(t.id))
     : [];
+  const heritage = {
+    extends: queryRelated(db, nodeId, 'EXTENDS', false),
+    implements: queryRelated(db, nodeId, 'IMPLEMENTS', false),
+    extendedBy: queryRelated(db, nodeId, 'EXTENDS', true),
+    implementedBy: queryRelated(db, nodeId, 'IMPLEMENTS', true),
+  };
+  const lists = { callers, callees, imports, importedBy, testedBy, fileTests, ...heritage };
+  const counts = { ...NO_COUNTS };
+  for (const key of Object.keys(lists) as ContextList[]) counts[key] = lists[key].length;
 
   // 6. Community: from node's community_id field
   let community: { id: number; label?: string } | null = null;
@@ -160,19 +184,20 @@ export function getMonographContext(
 
   return {
     node,
-    callers,
-    callees,
-    guessedCallers,
-    guessedCallees,
-    guessedCounts: { callers: countGuessed('target_id'), callees: countGuessed('source_id') },
-    imports,
-    importedBy,
-    extends: queryRelated(db, nodeId, 'EXTENDS', false, LIMIT),
-    implements: queryRelated(db, nodeId, 'IMPLEMENTS', false, LIMIT),
-    extendedBy: queryRelated(db, nodeId, 'EXTENDS', true, LIMIT),
-    implementedBy: queryRelated(db, nodeId, 'IMPLEMENTS', true, LIMIT),
-    testedBy,
-    fileTests,
+    callers: callers.slice(0, LIMIT),
+    callees: callees.slice(0, LIMIT),
+    guessedCallers: guessedCallers.slice(0, LIMIT),
+    guessedCallees: guessedCallees.slice(0, LIMIT),
+    guessedCounts: { callers: guessedCallers.length, callees: guessedCallees.length },
+    counts,
+    imports: imports.slice(0, LIMIT),
+    importedBy: importedBy.slice(0, LIMIT),
+    extends: heritage.extends.slice(0, LIMIT),
+    implements: heritage.implements.slice(0, LIMIT),
+    extendedBy: heritage.extendedBy.slice(0, LIMIT),
+    implementedBy: heritage.implementedBy.slice(0, LIMIT),
+    testedBy: testedBy.slice(0, LIMIT),
+    fileTests: fileTests.slice(0, LIMIT),
     community,
     inProcesses: processRows,
     ambiguous: false,
