@@ -92,6 +92,24 @@ describe('mcp_status reports server state', () => {
         join(dir, 'dist/src/mcp-server.js'),
         `export * from ${JSON.stringify(new URL('../mcp-server.ts', import.meta.url).href)};`,
       );
+      // The bin delegates to the stdio handler. A copy keeps the handler's own
+      // `./mcp-client.js` import pointed at the substitute below; its other
+      // relative imports re-export the real modules.
+      copyFileSync(
+        new URL('../mcp-stdio-handler.ts', import.meta.url),
+        join(dir, 'dist/src/mcp-stdio-handler.ts'),
+      );
+      for (const rel of [
+        'mcp-tools/request-tracker',
+        'mcp-tools/mcp-modern',
+        'utils/input-guards',
+      ]) {
+        mkdirSync(dirname(join(dir, 'dist/src', rel)), { recursive: true });
+        writeFileSync(
+          join(dir, 'dist/src', `${rel}.js`),
+          `export * from ${JSON.stringify(new URL(`../${rel}.ts`, import.meta.url).href)};`,
+        );
+      }
       writeFileSync(
         join(dir, 'dist/src/mcp-client.js'),
         `
