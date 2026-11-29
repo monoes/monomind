@@ -72,7 +72,7 @@ These are the ONLY commands this skill wires to. Anything else is invented.
 | Tool | Use |
 |---|---|
 | `mcp__monomind__hooks_pre-task` | Capture task intent + acceptance criteria before work |
-| `mcp__monomind__hooks_post-task` | Record outcome + evidence after work |
+| `mcp__monomind__hooks_post-task` | Record outcome + quality score after work |
 | `mcp__monomind__monograph_query` | Find `file:line` for a symbol before citing it |
 | `mcp__monomind__monograph_impact` | Blast radius before risky edits |
 | `mcp__monomind__monograph_context` | 360° callers/callees for the change site |
@@ -103,9 +103,9 @@ BEFORE claiming work is done, gather evidence it actually works.
 
 **1b. Capture task intent (MCP) and cite the change site via the knowledge graph:**
 ```
-mcp__monomind__hooks_pre-task({ task: "...", acceptance: ["...", "..."] })
-mcp__monomind__monograph_query(symbol: "refreshToken")     # cite before editing
-mcp__monomind__monograph_impact(file: "src/auth/refresh.ts")
+mcp__monomind__hooks_pre-task({ taskId: "...", description: "... Acceptance: ..., ..." })
+mcp__monomind__monograph_query({ query: "refreshToken" })     # cite before editing
+mcp__monomind__monograph_impact({ name: "refreshToken", filePath: "src/auth/refresh.ts" })
 ```
 Every cited location must be `file:line`. "Somewhere in auth" is not a citation.
 
@@ -186,18 +186,10 @@ truth_score = (sum of angle scores) / (number of applicable angles)
 A failing angle zeroes its row. **Any 0.0 angle caps the composite at 0.85** —
 critical findings always block shipping regardless of the average.
 
-Write the score and per-angle evidence to the task record:
+Write the score to the task record:
 ```
 mcp__monomind__hooks_post-task({
-  task: "Fix auth refresh race", outcome: "complete", truth_score: 0.96,
-  evidence: {
-    diff: "evidence-diff.json",
-    tests: "auth.test.ts: 42 passed, 0 failed",
-    security: "scan clean; deps --security 0 HIGH",
-    performance: "benchmark within 1.2% of baseline",
-    health: "doctor green",
-    citations: ["src/auth/refresh.ts:87", "src/auth/refresh.ts:134"]
-  }
+  taskId: "...", task: "Fix auth refresh race", success: true, quality: 0.96
 })
 ```
 

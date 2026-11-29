@@ -42,8 +42,8 @@ gh release create v1.2.3 --generate-notes
 ## MCP tools (when running inside a swarm)
 
 ```javascript
-mcp__monomind__github_pr_manage({ action: "review", pr: 123 })
-mcp__monomind__github_issue_track({ action: "list", state: "open" })
+mcp__monomind__github_pr_manage({ action: "review", prNumber: 123 })
+mcp__monomind__github_issue_track({ action: "list" })
 mcp__monomind__github_metrics({ repo: "owner/repo" })
 ```
 
