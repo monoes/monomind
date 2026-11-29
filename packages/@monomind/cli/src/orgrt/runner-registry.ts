@@ -136,10 +136,11 @@ export function resolveBinary(spec: RunnerSpec, env: NodeJS.ProcessEnv): string 
 /** Absolute binary path if findable on PATH (or the override if it exists). */
 export function locateBinary(bin: string, env: NodeJS.ProcessEnv): string | null {
   if (bin.includes('/')) {
-    // Explicit path (env override or absolute) — must exist and be executable.
+    // Explicit path (env override or absolute) — must be an executable file
+    // (X_OK alone passes for any enterable directory).
     try {
       fs.accessSync(bin, fs.constants.X_OK);
-      return bin;
+      return fs.statSync(bin).isFile() ? bin : null;
     } catch {
       return null;
     }
@@ -150,7 +151,7 @@ export function locateBinary(bin: string, env: NodeJS.ProcessEnv): string | null
     const full = join(dir, bin);
     try {
       fs.accessSync(full, fs.constants.X_OK);
-      return full;
+      if (fs.statSync(full).isFile()) return full;
     } catch {
       /* keep scanning */
     }

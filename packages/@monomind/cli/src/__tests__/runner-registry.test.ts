@@ -13,6 +13,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   installRecipe,
   isKnownRuntime,
+  locateBinary,
   RUNNER_SPECS,
   resolveExecRunner,
   resolveRuntimeAlias,
@@ -452,5 +453,18 @@ describe('resolveRuntimeAlias', () => {
   });
   it('leaves unknown names alone', () => {
     expect(resolveRuntimeAlias('nope')).toBe('nope');
+  });
+});
+
+describe('locateBinary', () => {
+  it('does not count a directory named like the binary as installed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'monomind-locate-r1-'));
+    try {
+      mkdirSync(join(dir, 'codex'));
+      expect(locateBinary('codex', { PATH: dir })).toBeNull();
+      expect(locateBinary(join(dir, 'codex'), {})).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
