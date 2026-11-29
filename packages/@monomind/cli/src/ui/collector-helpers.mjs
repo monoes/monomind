@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -66,4 +68,12 @@ function listDir(dirPath) {
   }
 }
 
-export { _fileExists, countJSONLLines, fileStat, listDir, readJSON, readJSONL };
+// Claude Code's per-project directory: every non-alphanumeric character of the
+// project path becomes '-' ('/home/u/.monoagent/ws_1' -> '-home-u--monoagent-ws-1'),
+// under $CLAUDE_CONFIG_DIR or ~/.claude.
+function claudeProjectDir(projectDir) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  return path.join(configDir, 'projects', String(projectDir).replace(/[^A-Za-z0-9]/g, '-'));
+}
+
+export { _fileExists, claudeProjectDir, countJSONLLines, fileStat, listDir, readJSON, readJSONL };

@@ -1,7 +1,13 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { countJSONLLines, fileStat, listDir, readJSON, readJSONL } from './collector-helpers.mjs';
+import {
+  claudeProjectDir,
+  countJSONLLines,
+  fileStat,
+  listDir,
+  readJSON,
+  readJSONL,
+} from './collector-helpers.mjs';
 
 function collectHooks(projectDir) {
   const base = path.join(projectDir, '.monomind');
@@ -111,9 +117,7 @@ function collectTriggers(projectDir) {
 }
 
 function collectMemoryFiles(projectDir) {
-  const homeDir = os.homedir();
-  const slug = path.resolve(projectDir).replace(/\//g, '-');
-  const memDir = path.join(homeDir, '.claude', 'projects', slug, 'memory');
+  const memDir = path.join(claudeProjectDir(path.resolve(projectDir)), 'memory');
   let files = [];
   try {
     files = fs.readdirSync(memDir).filter((f) => f.endsWith('.md') && f !== 'MEMORY.md');

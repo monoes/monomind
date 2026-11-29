@@ -10,6 +10,7 @@
 // should route through `cleanEntries()` so this is filtered exactly once.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 /**
@@ -171,7 +172,21 @@ function appendJsonlWithRotation(filePath, line, maxLines) {
   } catch { /* non-fatal — rotation is best-effort */ }
 }
 
+/**
+ * Claude Code's per-project directory: `<config>/projects/<encoded>`, where
+ * every non-alphanumeric character of the project path becomes `-`
+ * (`/home/u/.monoagent/ws_1` -> `-home-u--monoagent-ws-1`) and `<config>` is
+ * `$CLAUDE_CONFIG_DIR` or `~/.claude`.
+ * @param {string} projectPath - absolute project path
+ * @returns {string}
+ */
+function claudeProjectDir(projectPath) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  return path.join(configDir, 'projects', String(projectPath).replace(/[^A-Za-z0-9]/g, '-'));
+}
+
 module.exports = {
+  claudeProjectDir,
   cleanEntries,
   cleanEntryPaths,
   sleepSync,

@@ -398,6 +398,71 @@ describe('handleSubagentStop routing-feedback (per-subagent, session-boundary-in
   });
 });
 
+describe('Claude project-dir encoding', () => {
+  const FS_HELPERS = path.resolve(__dirname, '../../.claude/helpers/utils/fs-helpers.cjs');
+  let projectDir, fakeHome, configDir;
+  const savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+
+  beforeEach(() => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-enc-'));
+    projectDir = path.join(root, '.monoagent', 'ws_1');
+    fs.mkdirSync(projectDir, { recursive: true });
+    fakeHome = path.join(root, 'home');
+    configDir = path.join(root, 'cfg');
+    fs.mkdirSync(fakeHome, { recursive: true });
+  });
+
+  afterEach(() => {
+    if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
+    fs.rmSync(path.dirname(path.dirname(projectDir)), { recursive: true, force: true });
+  });
+
+  it('turns every non-alphanumeric character into "-" and honours CLAUDE_CONFIG_DIR', () => {
+    const { claudeProjectDir } = require(FS_HELPERS);
+    delete process.env.CLAUDE_CONFIG_DIR;
+    expect(path.basename(claudeProjectDir('/home/u/.monoagent/ws_1'))).toBe(
+      '-home-u--monoagent-ws-1',
+    );
+    expect(claudeProjectDir('/home/u/.monoagent/ws_1')).toBe(
+      path.join(os.homedir(), '.claude', 'projects', '-home-u--monoagent-ws-1'),
+    );
+    process.env.CLAUDE_CONFIG_DIR = '/x/cfg';
+    expect(claudeProjectDir('/a/b.c')).toBe(path.join('/x/cfg', 'projects', '-a-b-c'));
+  });
+
+  it('finds the transcripts of a dotted project path under CLAUDE_CONFIG_DIR', () => {
+    const claudeDir = path.join(configDir, 'projects', projectDir.replace(/[^A-Za-z0-9]/g, '-'));
+    fs.mkdirSync(claudeDir, { recursive: true });
+    const env = {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: projectDir,
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      CLAUDE_CONFIG_DIR: configDir,
+    };
+    execFileSync('node', [CH_PATH, 'subagent-start'], {
+      input: JSON.stringify({ agentType: 'coder' }),
+      env,
+    });
+    fs.writeFileSync(
+      path.join(claudeDir, 'solo.jsonl'),
+      `${JSON.stringify({ message: { role: 'assistant', usage: { input_tokens: 7, output_tokens: 3 }, content: [{ type: 'text', text: 'Done.' }] } })}\n`,
+    );
+    execFileSync('node', [CH_PATH, 'subagent-stop'], { input: '{}', env });
+    const lines = fs
+      .readFileSync(path.join(projectDir, '.monomind', 'capture', 'unattributed.jsonl'), 'utf-8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(lines.at(-1)).toMatchObject({
+      tokens_in: 7,
+      tokens_out: 3,
+      capturedFiles: ['solo.jsonl'],
+    });
+  });
+});
+
 describe('readStdin timer', () => {
   let projectDir;
 

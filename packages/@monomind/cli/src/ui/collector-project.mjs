@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileStat, listDir, readJSON } from './collector-helpers.mjs';
+import { claudeProjectDir, fileStat, listDir, readJSON } from './collector-helpers.mjs';
 import { collectMemoryFiles } from './collector-status.mjs';
 
 // ---------------------------------------------------------------------------
@@ -20,9 +19,7 @@ function collectProject(projectDir) {
 
 function getClaudeProjectSessionsDir(projectDir) {
   // Claude Code stores sessions in ~/.claude/projects/<slug>/ not in the project itself
-  const homeDir = os.homedir();
-  const slug = projectDir.replace(/\//g, '-');
-  const globalSessions = path.join(homeDir, '.claude', 'projects', slug);
+  const globalSessions = claudeProjectDir(projectDir);
   if (fs.existsSync(globalSessions)) return globalSessions;
   // Fallback to local .claude/sessions
   return path.join(projectDir, '.claude', 'sessions');

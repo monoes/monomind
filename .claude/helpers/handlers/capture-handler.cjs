@@ -20,9 +20,8 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const os = require('os');
 const crypto = require('crypto');
-const { appendJsonlWithRotation } = require('../utils/fs-helpers.cjs');
+const { appendJsonlWithRotation, claudeProjectDir } = require('../utils/fs-helpers.cjs');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 var _QUIET = String(process.env.MONOMIND_HOOK_QUIET || '').toLowerCase() === '1';
@@ -84,8 +83,7 @@ function readStdin() {
 }
 
 function getClaudeProjectDir() {
-  const encoded = CWD.replace(/\//g, '-');
-  return path.join(os.homedir(), '.claude', 'projects', encoded);
+  return claudeProjectDir(CWD);
 }
 
 function snapshotJSONLFiles() {

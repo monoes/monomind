@@ -5,12 +5,13 @@ const _slugPathCache = new Map();
 const _MAX_SLUG_CACHE = 200;
 
 // Inverse of resolveSlugToPath: absolute path -> ~/.claude/projects/<slug>
-// dir name. Claude Code's slug replaces every path separator AND the
-// Windows drive-letter colon with '-' (e.g. "C:\Users\x" -> "C--Users-x")
-// — replacing only '/' leaves Windows paths (all-backslash) completely
-// untouched, so every dir= lookup 404s and every project shows 0 sessions.
+// dir name. Claude Code's slug replaces every non-alphanumeric character
+// with '-': path separators, the Windows drive-letter colon, '.' and '_'
+// (e.g. "C:\Users\x" -> "C--Users-x", "/h/.a/ws_1" -> "-h--a-ws-1") —
+// replacing only separators misses every dotted or underscored path, so
+// every dir= lookup 404s and the project shows 0 sessions.
 function pathToSlug(d) {
-  return String(d).replace(/[\\/:]/g, '-');
+  return String(d).replace(/[^A-Za-z0-9]/g, '-');
 }
 
 function resolveSlugToPath(slug, projDir) {

@@ -19,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync, spawnSync } = require('child_process');
 const os = require('os');
-const { cleanEntries } = require('./utils/fs-helpers.cjs');
+const { claudeProjectDir, cleanEntries } = require('./utils/fs-helpers.cjs');
 const { createSegmentCache } = require('./utils/statusline-cache.cjs');
 
 // Configuration
@@ -237,9 +237,7 @@ function modelLabel(id) {
 // correctly reflects /model session overrides.
 function getModelFromSessionJSONL() {
   try {
-    // Escape CWD the same way Claude Code does: replace '/' with '-'
-    const escaped = CWD.replace(/\//g, '-');
-    const projectsDir = path.join(os.homedir(), '.claude', 'projects', escaped);
+    const projectsDir = claudeProjectDir(CWD);
     if (!fs.existsSync(projectsDir)) return null;
 
     // Most recently modified JSONL = current (or latest) session

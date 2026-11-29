@@ -19,19 +19,21 @@ import { isInitialized } from './init-action.js';
 
 /**
  * The directory name the Claude Code CLI/Agent SDK uses under
- * `~/.claude/projects/` for a given absolute project path: every path
- * separator becomes `-` (e.g. `/home/user/app` -> `-home-user-app`).
+ * `~/.claude/projects/` for a given absolute project path: every
+ * non-alphanumeric character becomes `-` (e.g. `/home/u/.monoagent/ws_1` ->
+ * `-home-u--monoagent-ws-1`).
  * Verified empirically (see doc/agent-exec-protocol.md §11) — the CLI itself
  * is a closed-source binary, so this is an observed convention, not a
  * documented API; it covers POSIX paths, which is monomind's primary target.
  */
 export function claudeProjectSlug(targetDir: string): string {
-  return targetDir.split(path.sep).join('-');
+  return targetDir.replace(/[^A-Za-z0-9]/g, '-');
 }
 
-/** Absolute path to this project's Claude Code session-history directory. */
+/** Absolute path to this project's Claude Code session-history directory (`$CLAUDE_CONFIG_DIR` or `<home>/.claude`). */
 export function claudeProjectDir(targetDir: string, home = os.homedir()): string {
-  return path.join(home, '.claude', 'projects', claudeProjectSlug(targetDir));
+  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  return path.join(configDir, 'projects', claudeProjectSlug(targetDir));
 }
 
 /**
