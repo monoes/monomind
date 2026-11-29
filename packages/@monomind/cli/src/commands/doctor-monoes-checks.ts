@@ -172,10 +172,17 @@ async function findMonoesIssues(): Promise<MonoesIssue[]> {
           if (latestTag && latestTag !== current) {
             issues.push({
               message: `monoagentcli is v${current}, latest release is v${latestTag}`,
+              // Runs in a subshell: stages the download in a private mktemp dir,
+              // checks it against the release's SHA256SUMS, installs it, and the
+              // EXIT trap removes the temp dir on success or failure.
               fixCommand:
-                'ARCH=$(uname -m); [ "$ARCH" = "x86_64" ] && ARCH=amd64; ' +
-                'curl -fsSL --max-time 30 "https://github.com/monoes/mono-agent/releases/latest/download/monoagentcli-darwin-${ARCH}" -o /tmp/monoagentcli && ' +
-                'chmod +x /tmp/monoagentcli && sudo mv /tmp/monoagentcli /usr/local/bin/monoagentcli',
+                '( set -eo pipefail; T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT; ' +
+                'A=$(uname -m); if [ "$A" = "x86_64" ]; then A=amd64; fi; F="monoagentcli-darwin-$A"; ' +
+                'U="https://github.com/monoes/mono-agent/releases/latest/download"; ' +
+                'curl -fsSL --max-time 30 "$U/$F" -o "$T/$F"; ' +
+                'curl -fsSL --max-time 30 "$U/SHA256SUMS" -o "$T/SHA256SUMS"; ' +
+                '(cd "$T" && grep -E "^[0-9a-f]{64}  $F\\$" SHA256SUMS | shasum -a 256 -c -); ' +
+                'sudo install -m 0755 "$T/$F" /usr/local/bin/monoagentcli )',
             });
           }
         } catch {
@@ -384,7 +391,7 @@ export async function fixMonoesTools(): Promise<boolean | null> {
   for (const issue of issues) {
     try {
       // 2min timeout: generous enough for an interactive sudo password prompt
-      // (mono-agent's fix uses sudo mv), but still bounded — avoids hanging the
+      // (mono-agent's fix uses sudo install), but still bounded — avoids hanging the
       // whole `doctor --install` run on a stalled brew/curl network call.
       // stdin stays inherited for that prompt; output goes to stderr, since
       // under `doctor --json` stdout is the JSON.
