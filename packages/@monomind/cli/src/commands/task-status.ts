@@ -39,34 +39,33 @@ export const statusCommand: Command = {
     }
 
     try {
+      // Shape task_status really returns (mcp-tools/task-tools-crud.ts); a
+      // missing id resolves to {status:'not_found', error} instead of throwing.
       const result = await callMCPTool<{
-        id: string;
-        type: string;
-        description: string;
-        priority: string;
+        taskId: string;
+        type?: string;
+        description?: string;
+        priority?: string;
         status: string;
-        progress: number;
+        progress?: number;
         assignedTo?: string[];
-        parentId?: string;
-        dependencies: string[];
-        dependents: string[];
-        tags: string[];
-        createdAt: string;
-        startedAt?: string;
-        completedAt?: string;
+        tags?: string[];
+        createdAt?: string;
+        startedAt?: string | null;
+        completedAt?: string | null;
         result?: unknown;
         error?: string;
         logs?: Array<{ timestamp: string; level: string; message: string }>;
-        metrics?: {
-          executionTime: number;
-          retries: number;
-          tokensUsed: number;
-        };
       }>('task_status', {
         taskId,
         includeLogs: ctx.flags.logs,
         includeMetrics: true,
       });
+
+      if (result.error || result.status === 'not_found') {
+        output.printError(`Failed to get task status: ${result.error || 'Task not found'}`);
+        return { success: false, exitCode: 1 };
+      }
 
       if (ctx.flags.format === 'json') {
         output.printJson(result);
@@ -78,12 +77,12 @@ export const statusCommand: Command = {
         [
           `Type:        ${result.type}`,
           `Status:      ${formatStatus(result.status)}`,
-          `Priority:    ${formatPriority(result.priority)}`,
-          `Progress:    ${result.progress}%`,
+          `Priority:    ${formatPriority(result.priority ?? 'normal')}`,
+          `Progress:    ${result.progress ?? 0}%`,
           '',
           `Description: ${result.description}`,
         ].join('\n'),
-        `Task: ${result.id}`,
+        `Task: ${result.taskId}`,
       );
 
       // Assignment info
@@ -96,10 +95,7 @@ export const statusCommand: Command = {
         ],
         data: [
           { property: 'Assigned To', value: result.assignedTo?.join(', ') || 'Unassigned' },
-          { property: 'Parent Task', value: result.parentId || 'None' },
-          { property: 'Dependencies', value: result.dependencies.join(', ') || 'None' },
-          { property: 'Dependents', value: result.dependents.join(', ') || 'None' },
-          { property: 'Tags', value: result.tags.join(', ') || 'None' },
+          { property: 'Tags', value: result.tags?.join(', ') || 'None' },
         ],
       });
 
@@ -112,7 +108,10 @@ export const statusCommand: Command = {
           { key: 'time', header: 'Time', width: 30 },
         ],
         data: [
-          { event: 'Created', time: new Date(result.createdAt).toLocaleString() },
+          {
+            event: 'Created',
+            time: result.createdAt ? new Date(result.createdAt).toLocaleString() : '-',
+          },
           {
             event: 'Started',
             time: result.startedAt ? new Date(result.startedAt).toLocaleString() : '-',
@@ -123,26 +122,6 @@ export const statusCommand: Command = {
           },
         ],
       });
-
-      // Metrics
-      if (result.metrics) {
-        output.writeln();
-        output.writeln(output.bold('Metrics'));
-        output.printTable({
-          columns: [
-            { key: 'metric', header: 'Metric', width: 20 },
-            { key: 'value', header: 'Value', width: 20, align: 'right' },
-          ],
-          data: [
-            {
-              metric: 'Execution Time',
-              value: `${(result.metrics.executionTime / 1000).toFixed(2)}s`,
-            },
-            { metric: 'Retries', value: result.metrics.retries },
-            { metric: 'Tokens Used', value: result.metrics.tokensUsed.toLocaleString() },
-          ],
-        });
-      }
 
       // Error if failed
       if (result.status === 'failed' && result.error) {
