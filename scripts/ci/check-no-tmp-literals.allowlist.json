@@ -247,20 +247,12 @@
     "count": 1,
     "reason": "data: repoPath or file path fed to a parser/phase/registry that never reads it from disk"
   },
-  "packages/@monomind/monograph/src/__tests__/pipeline/phases/parse-arrow.test.ts": {
-    "count": 3,
-    "reason": "data: repoPath or file path fed to a parser/phase/registry that never reads it from disk"
-  },
   "packages/@monomind/monograph/src/__tests__/pipeline/phases/suggest-questions.test.ts": {
     "count": 1,
     "reason": "data: repoPath or file path fed to a parser/phase/registry that never reads it from disk"
   },
   "packages/@monomind/monograph/src/__tests__/pipeline/phases/surprises-scoring.test.ts": {
     "count": 1,
-    "reason": "data: repoPath or file path fed to a parser/phase/registry that never reads it from disk"
-  },
-  "packages/@monomind/monograph/src/__tests__/pipeline/phases/variables-phase.test.ts": {
-    "count": 4,
     "reason": "data: repoPath or file path fed to a parser/phase/registry that never reads it from disk"
   },
   "packages/@monomind/monograph/src/__tests__/pipeline/phases/wildcard-phase.test.ts": {

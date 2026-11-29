@@ -39,9 +39,11 @@ export interface LanguageConfig {
    * Node types that bind package/module-level variables or constants, one node
    * per name in the `nameField` (Go's var_spec/const_spec, which cover both the
    * single-line and the grouped `var ( … )` forms). Omit for languages whose
-   * variables are picked up by the regex pass in pipeline/phases/variables.ts.
+   * variables are not indexed.
    */
   variableNodeTypes?: Set<string>;
+  /** Narrows `variableNodeTypes` to the nodes that declare a Variable of the module. */
+  variableFilter?: (node: import('web-tree-sitter').Node) => boolean;
   importNodeTypes: Set<string>;
   callNodeTypes: Set<string>;
   decoratorNodeTypes: Set<string>;

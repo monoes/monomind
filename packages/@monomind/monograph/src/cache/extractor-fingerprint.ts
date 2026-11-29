@@ -51,9 +51,7 @@ export function extractorFingerprint(): string {
       join(SOURCE_ROOT, 'parsers'),
       (name) => name.endsWith(EXT) && !name.endsWith('.d.ts'),
     ),
-    ...['pipeline/phases/parse', 'pipeline/phases/variables', 'types'].map((module) =>
-      join(SOURCE_ROOT, `${module}${EXT}`),
-    ),
+    ...['pipeline/phases/parse', 'types'].map((module) => join(SOURCE_ROOT, `${module}${EXT}`)),
     ...filesIn(wasmDir, (name) => name.endsWith('.wasm')),
   ];
   const hash = createHash('sha256');

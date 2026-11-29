@@ -123,7 +123,7 @@ The graph is stored in a WAL-mode SQLite database (`PRAGMA journal_mode = WAL`) 
 Monograph defines typed edges ([`types.ts`](src/types.ts), `EdgeRelation`) categorized into structural, static analysis, and semantic relationships:
 
 - **`CONTAINS`**: Parent container to child element (e.g. File contains Class/Function, Class contains Method).
-- **`IMPORTS`**: File/Module import dependency (`import { x } from './y'`).
+- **`IMPORTS`**: File/Module import dependency (`import { x } from './y'`). In JavaScript and TypeScript, literal `import()`, `require()` and `vi.mock()` count too, named in the edge's `reason`. Specifiers resolve through workspace packages (`exports`, `main`) and `tsconfig` `paths`.
 - **`CALLS`**: Function/Method invocation between symbols.
 - **`ENTRY_POINT_OF`**: Entry point symbol associated with an agent process or application workflow.
 - Additional relations include `DEFINES`, `METHOD_OVERRIDES`, `METHOD_IMPLEMENTS`, `MEMBER_OF`, `STEP_IN_PROCESS`, `PARENT_SECTION`, `TAGGED_AS`, `TESTS`, `HAS_FIELD`, `RE_EXPORTS`, `EXTENDS`, `IMPLEMENTS`, `HAS_METHOD`, `HAS_PROPERTY`, `ACCESSES`, `HANDLES_ROUTE`, `FETCHES`, `HANDLES_TOOL`, `WRAPS`, `QUERIES`, `REFERENCES`, `CO_OCCURS`, and LLM-inferred semantic relations (`DESCRIBES`, `CAUSES`, `CONTRASTS_WITH`, `PART_OF`, `RELATED_TO`, `USES`, `STRUCTURALLY_SIMILAR`).

@@ -2,27 +2,26 @@ import { readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { ExtractionCache } from '../../cache/extraction-cache.js';
 import { parseFile } from '../../parsers/loader.js';
+import type { ModuleRecord } from '../../parsers/module-record.js';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { symbolId } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
 import type { StructureOutput } from './structure.js';
-import { extractVariables, variableToNode } from './variables.js';
 
 export interface ParseOutput {
   symbolNodes: MonographNode[];
   allEdges: MonographEdge[];
   parseErrors: string[];
   fileContents: Map<string, string>;
+  /** Imports and exports of every JavaScript and TypeScript file, cached ones included. */
+  moduleRecords: Map<string, ModuleRecord>;
   cacheStats: { hits: number; misses: number };
 }
 
 /** Rows per insert call; one progress event is emitted per chunk. */
 const INSERT_CHUNK = 2000;
-
-/** Extensions the regex variable extractor reads beyond the four handled below. */
-const MODULE_JS_FILE = /\.[cm][jt]s$/;
 
 export const parsePhase: PipelinePhase<ParseOutput> = {
   name: 'parse',
@@ -33,6 +32,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
     const allEdges: MonographEdge[] = [];
     const parseErrors: string[] = [];
     const fileContents = new Map<string, string>();
+    const moduleRecords = new Map<string, ModuleRecord>();
     let processed = 0;
     let cacheHits = 0;
     let cacheMisses = 0;
@@ -74,6 +74,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         symbolNodes.push(...cached.nodes);
         allEdges.push(...cached.edges);
         parseErrors.push(...(cached.parseErrors ?? []));
+        if (cached.module) moduleRecords.set(fileNode.filePath ?? absPath, cached.module);
         cacheHits++;
       } else {
         let source: string;
@@ -88,6 +89,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         const fileSymbols: MonographNode[] = [...result.nodes];
         const fileEdges: MonographEdge[] = [...result.edges];
         parseErrors.push(...result.parseErrors);
+        if (result.module) moduleRecords.set(fileNode.filePath ?? absPath, result.module);
 
         if (ext === '.cs') {
           const csNamespaces = extractCsharpNamespaces(source, fileNode.filePath ?? '');
@@ -103,49 +105,18 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
               label: 'Namespace',
               normLabel: 'namespace',
               filePath: ns.filePath,
-              line: ns.line,
+              startLine: ns.line,
               isExported: true,
             } as import('../../types.js').MonographNode);
           }
-        }
-
-        if (['.ts', '.tsx', '.js', '.jsx'].includes(ext)) {
-          const varInfos = extractVariables(source, fileNode.filePath ?? '');
-          fileSymbols.push(...varInfos.map((v) => variableToNode(v)));
-
-          const arrowFns = extractArrowFunctions(source, fileNode.filePath ?? '');
-          const known = new Set(fileSymbols.map((n) => n.id));
-          for (const fn of arrowFns) {
-            const id = symbolId({
-              filePath: fn.filePath,
-              scope: [],
-              name: fn.name,
-              kind: 'Function',
-            });
-            // The tree-sitter node of a file-level const arrow already has the line range.
-            if (known.has(id)) continue;
-            fileSymbols.push({
-              id,
-              name: fn.name,
-              label: 'Function',
-              normLabel: 'function',
-              filePath: fn.filePath,
-              line: fn.line,
-              isExported: fn.isExported,
-            } as import('../../types.js').MonographNode);
-          }
-        } else if (MODULE_JS_FILE.test(ext)) {
-          // Extracted here so that a cache hit replays them too.
-          const known = new Set(fileSymbols.map((n) => n.id));
-          const vars = extractVariables(source, fileNode.filePath ?? '').map(variableToNode);
-          fileSymbols.push(...vars.filter((n) => !known.has(n.id)));
         }
 
         // A grammar that failed to load may load next time: don't keep that result.
         if (!result.parseErrors.some((e) => e.includes('grammar load failed'))) {
           try {
             const fileHash = cache.hashContent(source);
-            const from = { stamp, parseErrors: result.parseErrors };
+            const { parseErrors: warnings, module } = result;
+            const from = { stamp, parseErrors: warnings, module };
             cache.setDeferred(absPath, fileHash, fileSymbols, fileEdges, from);
           } catch {
             /* non-fatal */
@@ -221,6 +192,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
       allEdges,
       parseErrors,
       fileContents,
+      moduleRecords,
       cacheStats: { hits: cacheHits, misses: cacheMisses },
     };
   },
@@ -238,29 +210,5 @@ export function extractCsharpNamespaces(
     const line = (charsBefore.match(/\n/g)?.length ?? 0) + 1;
     results.push({ name: m[1]!, label: 'Namespace', filePath, line });
   }
-  return results;
-}
-
-export function extractArrowFunctions(
-  source: string,
-  filePath: string,
-): Array<{ name: string; isExported: boolean; line: number; filePath: string }> {
-  const results: Array<{ name: string; isExported: boolean; line: number; filePath: string }> = [];
-  // Match: (export)? const/let NAME = (async)? (...) =>
-  const re = /^([ \t]*)(export\s+)?(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>/gm;
-
-  let m: RegExpExecArray | null;
-  re.lastIndex = 0;
-  while ((m = re.exec(source)) !== null) {
-    const charsBefore = source.slice(0, m.index);
-    const lineNum = (charsBefore.match(/\n/g)?.length ?? 0) + 1;
-    results.push({
-      name: m[3]!,
-      isExported: !!m[2]?.trim(),
-      line: lineNum,
-      filePath,
-    });
-  }
-
   return results;
 }

@@ -230,6 +230,8 @@ export interface ParseResult {
   nodes: import('../types.js').MonographNode[];
   edges: import('../types.js').MonographEdge[];
   parseErrors: string[];
+  /** Imports and exports of a JavaScript or TypeScript module. */
+  module?: import('./module-record.js').ModuleRecord;
 }
 
 export async function parseFile(
@@ -303,8 +305,12 @@ export async function parseFile(
     let source = sourceText;
     if (ext === '.vue') {
       const { extractVueScriptContent } = await import('./vue.js');
-      const extracted = extractVueScriptContent(sourceText);
-      source = extracted.content || sourceText;
+      const { content } = extractVueScriptContent(sourceText);
+      if (content) {
+        // Pad with the lines above the block, so symbol lines are the file's.
+        const above = sourceText.slice(0, sourceText.indexOf(content)).split('\n').length - 1;
+        source = '\n'.repeat(above) + content;
+      }
     }
     const tree = parser.parse(source);
     if (!tree) {

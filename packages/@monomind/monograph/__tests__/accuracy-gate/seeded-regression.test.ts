@@ -41,15 +41,20 @@ vi.mock('../../src/pipeline/phases/module-resolution.js', async (importOriginal)
       ...args: Parameters<typeof real.buildAllImportMapsFromSource>
     ) => {
       const maps = real.buildAllImportMapsFromSource(...args);
-      if (seeded.fault === 'no-imports') return new Map<string, Map<string, string>>();
+      if (seeded.fault === 'no-imports') return new Map<string, never>();
       if (seeded.fault === 'no-package-imports') {
         // Only specifiers that leave the importer's package are lost. Corpus
         // packages are two path segments deep (`packages/core`, `apps/web`).
         const packageDir = (path: string) => path.split('/').slice(0, 2).join('/');
         for (const [path, node] of args[1]) {
-          const map = maps.get(node.id);
-          for (const [name, target] of map ?? []) {
-            if (packageDir(target) !== packageDir(path)) map?.delete(name);
+          const imports = maps.get(node.id);
+          const leaves = (target?: string) =>
+            target !== undefined && packageDir(target) !== packageDir(path);
+          for (const target of imports?.modules.keys() ?? []) {
+            if (leaves(target)) imports?.modules.delete(target);
+          }
+          for (const [name, bindings] of imports?.bindings ?? []) {
+            if (bindings.some((b) => leaves(b.module))) imports?.bindings.delete(name);
           }
         }
       }

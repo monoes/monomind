@@ -1,9 +1,8 @@
 import { lstatSync, readFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
 import { parseFile } from '../parsers/loader.js';
-import { extractVariables, variableToNode } from '../pipeline/phases/variables.js';
 import {
   fileAt,
   fileHunks,
@@ -67,9 +66,6 @@ interface Span {
 
 async function parsedSpans(repoPath: string, path: string, source: string): Promise<Span[]> {
   const { nodes } = await parseFile(join(repoPath, path), source, path);
-  if (['.ts', '.tsx', '.js', '.jsx'].includes(extname(path))) {
-    nodes.push(...extractVariables(source, path).map(variableToNode));
-  }
   return nodes.flatMap((n) =>
     n.label === 'File' || n.startLine == null
       ? []

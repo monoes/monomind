@@ -20,7 +20,7 @@ const RE_EXPORT_RE = /export\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g;
 
 // monolean: IMPORTS name-matching removed — it matched import names against a
 // global symbol index (e.g. `import fs` → random Variable named `fs` in wrong file).
-// scope-resolution.ts now handles cross-file CALLS via source-parsed import maps.
+// scope-resolution.ts now handles cross-file CALLS via the parsed import records.
 export const crossFilePhase: PipelinePhase<CrossFileOutput> = {
   name: 'cross-file',
   deps: ['parse', 'structure'],

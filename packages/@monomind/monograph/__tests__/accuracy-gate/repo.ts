@@ -129,7 +129,6 @@ export const impactCases: GateCase<Database.Database>[] = [
 ].map(({ name, file, caller }) => ({
   id: `repo/impact-${name}`,
   wants: `impact ${name} lists a caller in ${caller}`,
-  knownFailure: 875 as const,
   check(db) {
     const result = getMonographImpact(db, { name, filePath: `packages/@monomind/${file}` });
     if (!result.node) return { holds: false, observed: `${name} is not in the graph` };

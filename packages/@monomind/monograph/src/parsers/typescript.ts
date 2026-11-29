@@ -1,3 +1,4 @@
+import { isExportedJs, isModuleVariable } from './js-bindings.js';
 import type { LanguageConfig } from './language-config.js';
 
 function createTypeScriptConfig(
@@ -19,12 +20,15 @@ function createTypeScriptConfig(
       'function_declaration',
       'function',
       'arrow_function',
+      'function_expression',
       'generator_function_declaration',
       'generator_function',
     ]),
     methodNodeTypes: new Set(['method_definition', 'method_signature']),
     constructorNodeTypes: new Set(['constructor']),
     interfaceNodeTypes: new Set(['interface_declaration', 'type_alias_declaration']),
+    variableNodeTypes: new Set(['variable_declarator']),
+    variableFilter: isModuleVariable,
     importNodeTypes: new Set(['import_statement', 'import_declaration']),
     callNodeTypes: new Set(['call_expression', 'new_expression']),
     decoratorNodeTypes: new Set(['decorator']),
@@ -38,10 +42,7 @@ function createTypeScriptConfig(
       }
       return null;
     },
-    exportDetector: (node, _source) => {
-      const parent = node.parent;
-      return parent?.type === 'export_statement' || parent?.type === 'export_default_declaration';
-    },
+    exportDetector: isExportedJs,
   };
 }
 

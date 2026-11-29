@@ -70,6 +70,9 @@ export function computeHealthScore(db: Database.Database): HealthScoreResult {
     JOIN edges e2 ON e1.source_id = e2.target_id AND e1.target_id = e2.source_id
     WHERE e1.relation = 'IMPORTS' AND e2.relation = 'IMPORTS'
       AND e1.source_id < e1.target_id
+      -- a lazy import() or a mock closes no cycle at load time
+      AND IFNULL(e1.reason, '') NOT IN ('dynamic import', 'vi.mock')
+      AND IFNULL(e2.reason, '') NOT IN ('dynamic import', 'vi.mock')
   `)
     .get() as { c: number };
   // Each circular pair is counted once; each pair has 2 edges contributing

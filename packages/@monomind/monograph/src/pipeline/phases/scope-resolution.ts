@@ -11,11 +11,10 @@ import {
   TS_JS_EXTS,
 } from './call-site-extractors.js';
 import {
+  type BoundImport,
   buildAllImportMapsFromSource,
-  buildWorkspacePackageMap,
-  extractImportNames,
-  REEXPORT_RE,
-  resolveModuleSpecifier,
+  type FileImports,
+  linkModules,
 } from './module-resolution.js';
 import type { ParseOutput } from './parse.js';
 import { emitEdge, prepareEdgeStmts } from './scope-resolution-edges.js';
@@ -26,6 +25,7 @@ import {
   findEnclosingSymbolId,
 } from './scope-resolution-function-index.js';
 import { resolveTarget } from './scope-resolution-target.js';
+import { UntracedImports } from './untraced-imports.js';
 
 export {
   extractGoCallSites,
@@ -52,18 +52,22 @@ export interface ScopeResolutionOutput {
 
 // ── Phase definition ──────────────────────────────────────────────────────────
 
-function getImportMap(
-  allImportMaps: Map<string, Map<string, string>>,
-  fileNodeId: string,
-): Map<string, string> {
-  return allImportMaps.get(fileNodeId) ?? new Map();
-}
+const NO_IMPORTS: FileImports = { bindings: new Map(), modules: new Map() };
+
+/** What an `IMPORTS` edge says about a module that is not statically imported. */
+const IMPORT_REASON = {
+  static: null,
+  require: 'require',
+  dynamic: 'dynamic import',
+  mock: 'vi.mock',
+  reexport: null,
+} as const;
 
 export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
   name: 'scope-resolution',
   deps: ['parse', 'cross-file'],
   async execute(ctx, deps) {
-    const { symbolNodes, fileContents } = deps.get('parse') as ParseOutput;
+    const { symbolNodes, fileContents, moduleRecords } = deps.get('parse') as ParseOutput;
 
     let resolvedEdges = 0;
     let skippedDynamic = 0;
@@ -94,9 +98,22 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
       }
     }
 
-    const allImportMaps = buildAllImportMapsFromSource(ctx.repoPath, fileNodesByPath, fileContents);
+    const links = linkModules(ctx.repoPath, new Set(fileNodesByPath.keys()), moduleRecords);
+    const allImportMaps = buildAllImportMapsFromSource(
+      ctx.repoPath,
+      fileNodesByPath,
+      fileContents,
+      links,
+    );
     const { byFilePath: fnIndex, nameCounts } = buildFunctionIndex(ctx);
     const enclosingIndex = buildEnclosingIndex(ctx);
+    const fileOfId = new Map<string, string>();
+    for (const [filePath, names] of fnIndex) {
+      for (const ids of names.values()) for (const id of ids) fileOfId.set(id, filePath);
+    }
+    const fileIdByPath = new Map<string, string>();
+    for (const [fp, node] of fileNodesByPath) fileIdByPath.set(fp, node.id);
+    const untraced = new UntracedImports(fnIndex, fileIdByPath);
 
     const edgeStmts = ctx.db ? prepareEdgeStmts(ctx.db) : null;
     const resolveAllCalls = ctx.db?.transaction(() => {
@@ -116,12 +133,12 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         const callSites = extractCallSites(source, filePath, fileNode.id, ext);
         const lineOffsets = buildLineOffsets(source);
         const enclosing = enclosingIndex.get(filePath);
-        const importMap = getImportMap(allImportMaps, fileNode.id);
-        const ctorMap =
-          TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext)
-            ? extractConstructorAssignments(source)
-            : undefined;
-        const importedFiles = [...new Set(importMap.values())];
+        const imports = allImportMaps.get(fileNode.id) ?? NO_IMPORTS;
+        const lexical = TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext);
+        const ctorMap = lexical ? extractConstructorAssignments(source) : undefined;
+        const caller = { filePath, imports, lexical };
+        const through = new Set<BoundImport>();
+        const reached = new Set<string>();
 
         for (const site of callSites) {
           if (site.form === 'dynamic') {
@@ -129,15 +146,11 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
             continue;
           }
 
-          const resolved = resolveTarget(
-            site,
-            filePath,
-            importMap,
-            fnIndex,
-            ctorMap,
-            importedFiles,
-          );
+          const resolved = resolveTarget(site, caller, fnIndex, links.exportOf, ctorMap);
           if (!resolved) continue;
+          if (resolved.through) through.add(resolved.through);
+          const targetFile = fileOfId.get(resolved.targetId);
+          if (targetFile) reached.add(targetFile);
 
           if (site.methodName && (nameCounts.get(site.methodName) ?? 0) > 1) {
             ambiguous++;
@@ -153,7 +166,11 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
             resolvedEdges++;
           }
         }
+        if (lexical) {
+          untraced.collect(filePath, imports, through, reached, moduleRecords.get(filePath));
+        }
       }
+      if (ctx.db) untraced.write(ctx.db);
     });
     resolveAllCalls?.();
 
@@ -163,48 +180,29 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         INSERT OR IGNORE INTO edges (id, source_id, target_id, relation, confidence, confidence_score)
         VALUES (?, ?, ?, 'REFERENCES', 'EXTRACTED', 0.85)
       `);
-      const reexportKnownFiles = new Set(fileNodesByPath.keys());
-      const reexportWorkspaceMap = buildWorkspacePackageMap(ctx.repoPath);
       const insertReexports = ctx.db.transaction(() => {
-        for (const [filePath, fileNode] of fileNodesByPath) {
-          const ext = extname(filePath).toLowerCase();
-          if (!TS_JS_EXTS.has(ext) && !CJS_MJS_EXTS.has(ext)) continue;
-
-          let source: string | undefined = fileContents.get(filePath);
-          if (!source) {
+        for (const [filePath, record] of moduleRecords) {
+          const fileNode = fileNodesByPath.get(filePath);
+          if (!fileNode) continue;
+          for (const entry of record.exports) {
+            // `export { a } from ..`, and a name imported and exported again.
+            const passedOn =
+              entry.specifier !== undefined
+                ? entry.imported !== '*'
+                : record.imports.some((i) => !i.range && i.local === entry.local);
+            if (!passedOn) continue;
+            const definition = links.exportOf(filePath, entry.name);
+            if (!definition?.name) continue;
+            const ids = fnIndex.get(definition.file)?.get(definition.name);
+            if (!ids || ids.length === 0) continue;
+            const targetId =
+              ids.length === 1 ? ids[0] : (ids.find((id) => id.endsWith('_function')) ?? ids[0]);
+            const edgeId = makeId(fileNode.id, targetId, 'reexport_ref');
             try {
-              source = readFileSync(join(ctx.repoPath, filePath), 'utf-8');
+              insertRef.run(edgeId, fileNode.id, targetId);
+              reexportEdges++;
             } catch {
-              continue;
-            }
-          }
-
-          REEXPORT_RE.lastIndex = 0;
-          let m: RegExpExecArray | null;
-          while ((m = REEXPORT_RE.exec(source)) !== null) {
-            const specifier = m[2];
-            const names = extractImportNames(m[1]);
-            const resolvedFile = resolveModuleSpecifier(
-              filePath,
-              specifier,
-              ctx.repoPath,
-              reexportKnownFiles,
-              reexportWorkspaceMap,
-            );
-            if (!resolvedFile) continue;
-
-            for (const name of names) {
-              const ids = fnIndex.get(resolvedFile)?.get(name);
-              if (!ids || ids.length === 0) continue;
-              const targetId =
-                ids.length === 1 ? ids[0] : (ids.find((id) => id.endsWith('_function')) ?? ids[0]);
-              const edgeId = makeId(fileNode.id, targetId, 'reexport_ref');
-              try {
-                insertRef.run(edgeId, fileNode.id, targetId);
-                reexportEdges++;
-              } catch {
-                /* duplicate */
-              }
+              /* duplicate */
             }
           }
         }
@@ -229,21 +227,19 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     let importsReconstructed = 0;
     if (ctx.db) {
       const insertImport = ctx.db.prepare(`
-        INSERT OR IGNORE INTO edges (id, source_id, target_id, relation, confidence, confidence_score)
-        VALUES (?, ?, ?, 'IMPORTS', 'EXTRACTED', 0.9)
+        INSERT OR IGNORE INTO edges
+          (id, source_id, target_id, relation, confidence, confidence_score, reason)
+        VALUES (?, ?, ?, 'IMPORTS', 'EXTRACTED', 0.9, ?)
       `);
-      const fileIdByPath = new Map<string, string>();
-      for (const [fp, node] of fileNodesByPath) fileIdByPath.set(fp, node.id);
 
       const insertAll = ctx.db.transaction(() => {
-        for (const [fileNodeId, importMap] of allImportMaps) {
-          const targetPaths = new Set(importMap.values());
-          for (const targetPath of targetPaths) {
+        for (const [fileNodeId, { modules }] of allImportMaps) {
+          for (const [targetPath, kind] of modules) {
             const targetFileId = fileIdByPath.get(targetPath);
             if (!targetFileId || targetFileId === fileNodeId) continue;
             const edgeId = makeId(fileNodeId, targetFileId, 'imports_file');
             try {
-              insertImport.run(edgeId, fileNodeId, targetFileId);
+              insertImport.run(edgeId, fileNodeId, targetFileId, IMPORT_REASON[kind]);
               importsReconstructed++;
             } catch {
               /* duplicate */

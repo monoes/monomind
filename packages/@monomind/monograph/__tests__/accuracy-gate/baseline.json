@@ -1,18 +1,18 @@
 {
   "calls.precision": {
-    "found": 11,
-    "total": 14
+    "found": 21,
+    "total": 24
   },
   "calls.recall": {
-    "found": 11,
+    "found": 21,
     "total": 24
   },
   "calls.crossPackage.precision": {
-    "found": 1,
-    "total": 1
+    "found": 4,
+    "total": 4
   },
   "calls.crossPackage.recall": {
-    "found": 1,
+    "found": 4,
     "total": 4
   },
   "testImports.static": {
@@ -20,7 +20,7 @@
     "total": 2
   },
   "testImports.dynamic": {
-    "found": 0,
+    "found": 1,
     "total": 1
   },
   "retrieval.recallAt5": {
