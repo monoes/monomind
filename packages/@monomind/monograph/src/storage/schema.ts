@@ -86,8 +86,15 @@ CREATE TABLE IF NOT EXISTS wiki_pages (
   generated_at TEXT NOT NULL
 )`;
 
+/**
+ * With file_path alone indexed, SQLite answered `file_path = ? AND label = ?`
+ * from idx_nodes_label and walked every node of that label (#881). Created by
+ * the schema version 2 migration, which also drops the older idx_nodes_file.
+ */
+export const CREATE_FILE_LABEL_INDEX = `
+CREATE INDEX IF NOT EXISTS idx_nodes_file_label ON nodes(file_path, label)`;
+
 export const CREATE_INDEXES = [
-  `CREATE INDEX IF NOT EXISTS idx_nodes_file ON nodes(file_path)`,
   `CREATE INDEX IF NOT EXISTS idx_nodes_label ON nodes(label)`,
   `CREATE INDEX IF NOT EXISTS idx_nodes_norm ON nodes(norm_label)`,
   `CREATE INDEX IF NOT EXISTS idx_nodes_name ON nodes(name)`,
@@ -187,7 +194,11 @@ CREATE TRIGGER IF NOT EXISTS nodes_fts_delete AFTER DELETE ON nodes BEGIN
   INSERT INTO nodes_fts(nodes_fts, rowid, id, name, norm_label, file_path, label)
   VALUES ('delete', old.rowid, old.id, old.name, old.norm_label, old.file_path, old.label);
 END;
-CREATE TRIGGER IF NOT EXISTS nodes_fts_update AFTER UPDATE ON nodes BEGIN
+CREATE TRIGGER IF NOT EXISTS nodes_fts_update
+AFTER UPDATE OF name, norm_label, file_path, label ON nodes
+WHEN old.name IS NOT new.name OR old.norm_label IS NOT new.norm_label
+  OR old.file_path IS NOT new.file_path OR old.label IS NOT new.label
+BEGIN
   INSERT INTO nodes_fts(nodes_fts, rowid, id, name, norm_label, file_path, label)
   VALUES ('delete', old.rowid, old.id, old.name, old.norm_label, old.file_path, old.label);
   INSERT INTO nodes_fts(rowid, id, name, norm_label, file_path, label)

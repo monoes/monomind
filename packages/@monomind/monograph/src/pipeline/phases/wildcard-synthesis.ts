@@ -112,36 +112,16 @@ function specifierMatchesFilePath(resolvedPath: string, candidateFilePath: strin
   return false;
 }
 
-/**
- * Synthesizes direct symbol edges from wildcard namespace member accesses.
- *
- * Given source code that has `import * as X from './module'` and uses `X.foo`,
- * this function creates IMPORTS edges from the source file node to the `foo`
- * export node in `./module`.
- *
- * @param sourceFileId - The node ID of the file containing the wildcard import
- * @param source - Raw source code of the file
- * @param nodes - All known nodes in the graph
- * @param edges - All known edges (used to avoid duplicates)
- * @returns Synthesized edges that directly link callers to target exports
- */
-export function synthesizeWildcardImports(
-  sourceFileId: string,
-  source: string,
-  nodes: MonographNode[],
-  edges: MonographEdge[],
-): WildcardSynthesisResult {
-  const bindings = extractWildcardBindings(source);
-  if (bindings.length === 0) return { synthesizedEdges: [] };
+/** Lookups over the whole graph, the same for every importing file. */
+export interface WildcardIndex {
+  nodeById: Map<string, MonographNode>;
+  /** Exported nodes by name and by normalized name. */
+  nameIndex: Map<string, MonographNode[]>;
+  /** IDs of the edges already known; synthesized ones are added. */
+  existingEdgeIds: Set<string>;
+}
 
-  // Build an index of existing edge IDs to avoid duplicates
-  const existingEdgeIds = new Set(edges.map((e) => e.id));
-
-  // Build id→node map for path-based filtering and name→nodes index
-  const nodeById = new Map<string, MonographNode>(nodes.map((n) => [n.id, n]));
-  const sourceNode = nodeById.get(sourceFileId);
-
-  // Build a name→node[] index restricted to exported nodes
+export function indexForWildcards(nodes: MonographNode[], edges: MonographEdge[]): WildcardIndex {
   const nameIndex = new Map<string, MonographNode[]>();
   for (const node of nodes) {
     // `ns.name` reaches the module's own exports, never a method of an exported class.
@@ -156,6 +136,39 @@ export function synthesizeWildcardImports(
       nameIndex.set(node.normLabel, byNorm);
     }
   }
+  return {
+    nodeById: new Map(nodes.map((n) => [n.id, n])),
+    nameIndex,
+    existingEdgeIds: new Set(edges.map((e) => e.id)),
+  };
+}
+
+/**
+ * Synthesizes direct symbol edges from wildcard namespace member accesses.
+ *
+ * Given source code that has `import * as X from './module'` and uses `X.foo`,
+ * this function creates IMPORTS edges from the source file node to the `foo`
+ * export node in `./module`.
+ *
+ * @param sourceFileId - The node ID of the file containing the wildcard import
+ * @param source - Raw source code of the file
+ * @param nodes - All known nodes in the graph
+ * @param edges - All known edges (used to avoid duplicates)
+ * @param index - `indexForWildcards(nodes, edges)`, to share between files
+ * @returns Synthesized edges that directly link callers to target exports
+ */
+export function synthesizeWildcardImports(
+  sourceFileId: string,
+  source: string,
+  nodes: MonographNode[],
+  edges: MonographEdge[],
+  index?: WildcardIndex,
+): WildcardSynthesisResult {
+  const bindings = extractWildcardBindings(source);
+  if (bindings.length === 0) return { synthesizedEdges: [] };
+
+  const { nodeById, nameIndex, existingEdgeIds } = index ?? indexForWildcards(nodes, edges);
+  const sourceNode = nodeById.get(sourceFileId);
 
   const synthesizedEdges: MonographEdge[] = [];
 

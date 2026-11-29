@@ -1,5 +1,5 @@
 import type { MonographDb } from '../storage/db.js';
-import { FTS_SYNC_TRIGGERS } from '../storage/schema.js';
+import { CREATE_NODE_SUMMARIES_FTS, FTS_SYNC_TRIGGERS } from '../storage/schema.js';
 import { ALLOWED_RELATIONS } from './phases/llm-extract.js';
 
 /**
@@ -44,6 +44,10 @@ function readEnrichment(db: MonographDb): { id: string; patch: string }[] {
  * enrichment properties (restored by the returned function, to the nodes that
  * still exist) and, while documents are in scope, LLM-inferred relations between
  * concepts.
+ *
+ * The name index is not maintained while the phases write: the returned function,
+ * to be called after them, fills it in one pass (several times cheaper than the
+ * per-row triggers, #881) and restores the triggers.
  */
 export function resetGraph(
   db: MonographDb,
@@ -61,20 +65,25 @@ export function resetGraph(
            JOIN nodes t ON t.id = e.target_id AND t.label = 'Concept'
            WHERE e.relation IN (${inferred}))`;
   db.exec(`DELETE FROM edges ${keep}`);
-  // Rebuilding the name index once is far cheaper than the per-row delete trigger.
-  db.exec('DROP TRIGGER IF EXISTS nodes_fts_delete');
+  for (const event of ['insert', 'delete', 'update']) {
+    db.exec(`DROP TRIGGER IF EXISTS nodes_fts_${event}`);
+  }
   db.exec(
     `DELETE FROM nodes WHERE id NOT IN
        (SELECT source_id FROM edges UNION SELECT target_id FROM edges)`,
   );
-  db.exec("INSERT INTO nodes_fts(nodes_fts) VALUES ('rebuild')");
-  db.exec(FTS_SYNC_TRIGGERS);
   db.exec('DELETE FROM communities');
+  // Deleting an FTS5 table's rows only adds delete markers, which piled up with
+  // every rebuild; a new table starts as small as in a first build (#881).
+  db.exec('DROP TABLE IF EXISTS node_summaries_fts');
+  db.exec(CREATE_NODE_SUMMARIES_FTS);
 
   return () => {
     const restore = db.prepare(
       `UPDATE nodes SET properties = json_patch(COALESCE(properties, '{}'), ?) WHERE id = ?`,
     );
     for (const { id, patch } of enrichment) restore.run(patch, id);
+    db.exec("INSERT INTO nodes_fts(nodes_fts) VALUES ('rebuild')");
+    db.exec(FTS_SYNC_TRIGGERS);
   };
 }

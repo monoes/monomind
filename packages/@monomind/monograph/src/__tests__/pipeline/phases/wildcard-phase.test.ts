@@ -90,6 +90,43 @@ describe('wildcardSynthesisPhase', () => {
     await expect(wildcardSynthesisPhase.execute(makeCtx(db), deps)).resolves.not.toThrow();
   });
 
+  it('indexes the nodes once, however many files import a namespace (#881)', async () => {
+    const db = makeDb();
+    const insert = db.prepare(
+      "INSERT INTO nodes (id, label, name, norm_label, file_path, is_exported) VALUES (?, 'File', ?, ?, ?, 0)",
+    );
+    let reads = 0;
+    const counted = (id: string, name: string, filePath: string, isExported: boolean) => ({
+      id,
+      name,
+      label: 'Function',
+      normLabel: name,
+      filePath,
+      get isExported() {
+        reads++;
+        return isExported;
+      },
+    });
+    const symbolNodes = [counted('n1', 'greet', '/mod.ts', true)];
+    const fileContents = new Map<string, string>();
+    for (let i = 0; i < 20; i++) {
+      const path = `/user${i}.ts`;
+      insert.run(`u${i}`, `user${i}`, `user${i}`, path);
+      symbolNodes.push(counted(`u${i}`, `user${i}`, path, false));
+      fileContents.set(path, "import * as mod from '/mod.ts';\nmod.greet();");
+    }
+    fileContents.set('/mod.ts', 'export function greet() {}');
+    const deps = new Map<string, any>([
+      ['parse', { allEdges: [], symbolNodes, parseErrors: [], fileContents }],
+      ['cross-file', { resolvedEdges: [] }],
+    ]);
+
+    const result = await wildcardSynthesisPhase.execute(makeCtx(db), deps);
+
+    expect(result.synthesizedCount).toBe(20);
+    expect(reads).toBe(symbolNodes.length);
+  });
+
   it('skips a file with no fileNodeIndex entry instead of fabricating a source_id and violating the edges FK constraint (issue #40)', async () => {
     // Regression: a file with no parsed symbols (e.g. blank, or a filetype
     // the parser emits no node for) has no entry in fileNodeIndex. The old

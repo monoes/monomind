@@ -10,6 +10,7 @@ import {
   CREATE_AGENT_INTERACTIONS_TYPE_IDX,
   CREATE_COMMUNITIES,
   CREATE_EDGES,
+  CREATE_FILE_LABEL_INDEX,
   CREATE_INDEX_META,
   CREATE_INDEXES,
   CREATE_NODE_EMBEDDINGS,
@@ -97,6 +98,34 @@ function applyMigrations(db: MonographDb): void {
       /* already present */
     }
     db.prepare('INSERT OR REPLACE INTO schema_version VALUES (1)').run();
+  }
+
+  if (current < 2) migrateToV2(db);
+}
+
+/**
+ * v2 (#881): an update trigger that only fires when the indexed text changes,
+ * and the (file_path, label) index in place of the file_path one. Both are
+ * `IF NOT EXISTS` DDL, which leaves an existing database as it was.
+ */
+function migrateToV2(db: MonographDb): void {
+  const migrate = db.transaction(() => {
+    db.exec('DROP TRIGGER IF EXISTS nodes_fts_update');
+    db.exec(FTS_SYNC_TRIGGERS);
+    db.exec(CREATE_FILE_LABEL_INDEX);
+    db.exec('DROP INDEX IF EXISTS idx_nodes_file');
+    db.prepare('INSERT OR REPLACE INTO schema_version VALUES (2)').run();
+  });
+  const timeout = db.pragma('busy_timeout', { simple: true }) as number;
+  // The database works as it is, so a reader must not stall behind a running
+  // build just to migrate it: a later open does.
+  db.pragma('busy_timeout = 1000');
+  try {
+    migrate.immediate();
+  } catch (err) {
+    if (!(err as { code?: string }).code?.startsWith('SQLITE_BUSY')) throw err;
+  } finally {
+    db.pragma(`busy_timeout = ${timeout}`);
   }
 }
 

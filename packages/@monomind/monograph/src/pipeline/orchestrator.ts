@@ -250,7 +250,7 @@ async function buildAsyncLocked(
     // IMMEDIATE: other processes read and write this file during a build (#880), and
     // a deferred transaction that read before their commit fails on its first write.
     db.exec('BEGIN IMMEDIATE');
-    const restoreEnrichment = resetGraph(db, fullOptions);
+    const finishGraph = resetGraph(db, fullOptions);
     const graph = new Graph({ multi: true, type: 'directed' });
     const ctx: PipelineContext = {
       repoPath: resolve(repoPath),
@@ -291,7 +291,7 @@ async function buildAsyncLocked(
     ]);
 
     const outputs = await runner.run(ctx);
-    restoreEnrichment();
+    finishGraph();
 
     // MONO-2: surface parse-time errors (malformed files, failed grammar loads,
     // unreadable sources) to the user. parsePhase already collects these into

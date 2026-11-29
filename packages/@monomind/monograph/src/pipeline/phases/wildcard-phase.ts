@@ -4,7 +4,7 @@ import type { MonographEdge, MonographNode } from '../../types.js';
 import type { PipelineContext, PipelinePhase } from '../types.js';
 import type { CrossFileOutput } from './cross-file.js';
 import type { ParseOutput } from './parse.js';
-import { synthesizeWildcardImports } from './wildcard-synthesis.js';
+import { indexForWildcards, synthesizeWildcardImports } from './wildcard-synthesis.js';
 
 export interface WildcardSynthesisOutput {
   synthesizedCount: number;
@@ -35,6 +35,9 @@ export const wildcardSynthesisPhase: PipelinePhase<WildcardSynthesisOutput> = {
       VALUES (?, ?, ?, ?, ?, ?)
     `);
 
+    // Built once: indexing the whole graph again for every file took seconds (#881).
+    const index = indexForWildcards(allKnownNodes, allKnownEdges);
+
     // Only files with a real node: there's no valid row to attach a source_id
     // to otherwise, and fabricating one violates the edges table's FOREIGN KEY
     // constraint on source_id (issue #40).
@@ -53,6 +56,7 @@ export const wildcardSynthesisPhase: PipelinePhase<WildcardSynthesisOutput> = {
         source,
         allKnownNodes,
         allKnownEdges,
+        index,
       );
 
       for (const edge of synthesizedEdges) {
