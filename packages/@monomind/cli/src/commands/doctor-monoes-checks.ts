@@ -369,14 +369,15 @@ export async function checkMonoesTokenExposure(): Promise<HealthCheck> {
   };
 }
 
-export async function fixMonoesTools(): Promise<boolean> {
+/** true: all fixes applied, false: one failed, null: nothing to fix */
+export async function fixMonoesTools(): Promise<boolean | null> {
   output.writeln();
   output.writeln(output.bold('Applying monoes tools fixes...'));
 
   const issues = await findMonoesIssues();
   if (issues.length === 0) {
     output.writeln(output.dim('Nothing to fix.'));
-    return true;
+    return null;
   }
 
   let allOk = true;

@@ -236,7 +236,7 @@ describe('fixMonoesTools', () => {
 
   it('reports nothing-to-fix and never calls execSync when there are no issues', async () => {
     const result = await fixMonoesTools();
-    expect(result).toBe(true);
+    expect(result).toBeNull();
     expect(execSyncMock).not.toHaveBeenCalled();
   });
 

@@ -420,15 +420,16 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   // Claude Code CLI, which is a real install (network fetch + binary setup)
   // — kept opt-in separately so `--fix` alone never triggers that.
   if (autoInstall || showFix) {
-    const needsFix = (name: string) => results.some((r) => r.name === name && r.status !== 'pass');
+    const needsFix = (name: string) =>
+      results.some((r) => r.name === name && (r.status === 'warn' || r.status === 'fail'));
     const applyFix = async (
       name: string,
       component: string,
-      fix: () => Promise<boolean>,
+      fix: () => Promise<boolean | null>, // null: nothing needed fixing
       recheck: () => Promise<HealthCheck>,
     ) => {
       const fixed = await fix();
-      fixOutcomes.push({ component, outcome: fixed ? 'applied' : 'failed' });
+      if (fixed !== null) fixOutcomes.push({ component, outcome: fixed ? 'applied' : 'failed' });
       if (!fixed) return;
       const newCheck = await recheck();
       const idx = results.findIndex((r) => r.name === name);
@@ -442,7 +443,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
 
     if (autoInstall && needsFix('Claude Code CLI'))
       await applyFix('Claude Code CLI', 'claude', installClaudeCode, checkClaudeCode);
-    if (needsFix('monoes Tools'))
+    // Never under --offline: its fixes run brew/curl/sudo installers.
+    if (!mode.offline && needsFix('monoes Tools'))
       await applyFix('monoes Tools', 'monoes-tools', fixMonoesTools, checkMonoesTools);
     // `keepGitignore` (internal, #868): `init --if-missing` found a .gitignore.
     if (needsFix('Gitignore Coverage') && ctx.flags.keepGitignore !== true)
