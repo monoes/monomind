@@ -26,10 +26,13 @@ function pendingDir(file) { return path.join(path.dirname(file), 'route-outcomes
 /** A lock past LOCK_STALE_MS whose holder pid is still alive is a slow holder
  *  (descheduled under load), not an abandoned lock: breaking it would let two
  *  processes rewrite the file at once and drop a record. Refresh its mtime so
- *  claimLock leaves it alone; a dead or unreadable holder is still broken. */
+ *  claimLock leaves it alone; a dead or unreadable holder is still broken.
+ *  It is refreshed from half of LOCK_STALE_MS: claimLock checks the age again
+ *  afterwards, and a lock that crosses LOCK_STALE_MS in between would be
+ *  broken although its holder is alive. */
 function keepLiveLock(lock) {
   try {
-    if (Date.now() - fs.statSync(lock).mtimeMs < LOCK_STALE_MS) return;
+    if (Date.now() - fs.statSync(lock).mtimeMs < LOCK_STALE_MS / 2) return;
     var pid = Number(fs.readFileSync(lock, 'utf-8'));
     if (!pid || pid === process.pid) return;
     process.kill(pid, 0);
