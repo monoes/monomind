@@ -66,6 +66,12 @@ const NETWORK_FS = new Set([
   'fuse.davfs2',
   'fuse.curlftpfs',
   'fuse.smbnetfs',
+  'fuse.blobfuse2',
+  'fuse.vmhgfs-fuse',
+  // Desktop share bridges (GNOME, KDE). Each serves every backend under one type,
+  // so the few local ones (a phone, a disc) are refused along with the shares.
+  'fuse.gvfsd-fuse',
+  'fuse.kio-fuse',
 ]);
 
 const unescapeMount = (s: string): string =>

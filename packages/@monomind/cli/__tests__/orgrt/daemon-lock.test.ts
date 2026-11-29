@@ -52,15 +52,29 @@ describe('assertSupportedFilesystem', () => {
     '9p', 'virtiofs', 'cifs', 'smb3', 'ceph', 'glusterfs', 'afs', 'lustre', 'ncpfs', 'coda',
     'fuse.sshfs', 'fuse.rclone', 'fuse.gcsfuse', 'fuse.s3fs', 'fuse.goofys', 'fuse.ceph-fuse',
     'fuse.glusterfs', 'fuse.juicefs', 'fuse.davfs2', 'fuse.curlftpfs', 'fuse.smbnetfs',
+    'fuse.gvfsd-fuse', 'fuse.kio-fuse', 'fuse.vmhgfs-fuse', 'fuse.blobfuse2',
   ])('refuses %s as a network filesystem', (type) => {
     expect(() => assertSupportedFilesystem('/mnt/x/org', { mountinfo: mi(type) })).toThrow(/network filesystem/);
   });
-  it.each(['ext4', 'btrfs', 'xfs', 'tmpfs', 'overlay', 'fuseblk', 'fuse.gvfsd-fuse', 'fuse.portal'])(
+  it.each(['ext4', 'btrfs', 'xfs', 'tmpfs', 'overlay', 'fuseblk', 'fuse.portal'])(
     'accepts local filesystem %s',
     (type) => {
       expect(() => assertSupportedFilesystem('/mnt/x/org', { mountinfo: mi(type) })).not.toThrow();
     },
   );
+  it('refuses a gvfs share but not its neighbours in the runtime dir', () => {
+    // A GNOME desktop's mount table: shares appear as directories under the one gvfs mount.
+    const mountinfo = [
+      '24 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw',
+      '219 24 0:60 / /run/user/1000 rw,nosuid,nodev - tmpfs tmpfs rw',
+      '383 219 0:88 / /run/user/1000/gvfs rw,nosuid,nodev - fuse.gvfsd-fuse gvfsd-fuse rw',
+      '492 219 0:90 / /run/user/1000/doc rw,nosuid,nodev - fuse.portal portal rw',
+    ].join('\n');
+    const share = '/run/user/1000/gvfs/sftp:host=srv,user=u/org';
+    expect(() => assertSupportedFilesystem(share, { mountinfo })).toThrow(/fuse\.gvfsd-fuse/);
+    for (const local of ['/run/user/1000/org', '/run/user/1000/doc/org'])
+      expect(() => assertSupportedFilesystem(local, { mountinfo })).not.toThrow();
+  });
   it('refuses a network filesystem with a named error', () => {
     for (const where of ['/mnt/share/org', '/mnt/win/org']) {
       expect(() => assertSupportedFilesystem(where, { mountinfo: MOUNTINFO })).toThrow(DaemonLockError);
