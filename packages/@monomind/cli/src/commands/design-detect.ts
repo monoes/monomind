@@ -152,6 +152,12 @@ const detectSubcommand: Command = {
       description:
         'Also report contrast checks the static analyser cannot verify (translucent colours, overlays, gradients)',
     },
+    {
+      name: 'no-config',
+      type: 'boolean',
+      description:
+        'Do not apply project config, detector ignores, inline ignore comments, or DESIGN.md',
+    },
   ],
   examples: [
     { command: 'monomind design detect', description: 'Detect anti-patterns in current directory' },
@@ -179,6 +185,7 @@ const detectSubcommand: Command = {
     if (jsonOutput) forwardArgs.push('--json');
     if (ctx.flags['no-group']) forwardArgs.push('--no-group');
     if (ctx.flags['include-unverified']) forwardArgs.push('--include-unverified');
+    if (ctx.flags['no-config']) forwardArgs.push('--no-config');
 
     const env = /^https?:\/\//i.test(target) ? await urlScanEnv() : undefined;
     const exitCode = await runMonodesign(cliPath, forwardArgs, env);

@@ -85,6 +85,11 @@ describe('design detect target (#520)', () => {
     expect(await forwardedTarget(['design', 'detect'])).toBe('.');
   });
 
+  it('forwards --no-config to the detector', async () => {
+    await forwardedTarget(['design', 'detect', './src', '--no-config']);
+    expect(spawnMock.mock.calls[0][1]).toContain('--no-config');
+  });
+
   it('design fix uses a positional path too', async () => {
     expect(await forwardedTarget(['design', 'fix', './src', '--dry-run'])).toBe('./src');
   });
