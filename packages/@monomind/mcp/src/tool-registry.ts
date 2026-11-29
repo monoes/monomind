@@ -326,6 +326,16 @@ export class ToolRegistry extends EventEmitter {
 
       this.emit('tool:completed', { name, duration, success: true });
 
+      // Already an MCP tool result: pass it through so `isError` survives.
+      if (
+        result &&
+        typeof result === 'object' &&
+        Array.isArray((result as ToolCallResult).content)
+      ) {
+        const mcpResult = result as ToolCallResult;
+        return { ...mcpResult, isError: mcpResult.isError === true };
+      }
+
       return {
         content: [
           {
