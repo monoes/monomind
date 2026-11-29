@@ -2674,7 +2674,9 @@ function initSSE() {
   try {
     const src = window.mmEventSource(`/api/events-stream?dir=${enc(DIR)}`);
     src.addEventListener('update', () => { if (currentView === 'now') refreshNowSilent(); });
-    src.addEventListener('connected', () => { _sseRetryMs = 2000; });
+    src.addEventListener('connected', () => { _sseRetryMs = 2000; _setLiveMode('live'); clearInterval(pollTimer); });
+    // The server could not watch the project's transcript dir (not created yet): poll instead.
+    src.addEventListener('nowatch', () => startPolling());
     src.onerror = () => {
       src.close(); _sseSource = null;
       startPolling(); // keep refreshing while the stream is down
@@ -2806,9 +2808,19 @@ async function refreshNow() {
   await Promise.allSettled([loadFeed(), loadMetrics()]);
 }
 
+// One refresh at a time; calls made meanwhile collapse into a single re-run.
+let _refreshSilentBusy = false;
+let _refreshSilentPending = false;
 async function refreshNowSilent() {
-  if (liveTailMode) { userScrolled = false; sessionIdx = 0; }
-  await Promise.allSettled([loadFeedSilent(), loadMetrics()]);
+  if (_refreshSilentBusy) { _refreshSilentPending = true; return; }
+  _refreshSilentBusy = true;
+  try {
+    do {
+      _refreshSilentPending = false;
+      if (liveTailMode) { userScrolled = false; sessionIdx = 0; }
+      await Promise.allSettled([loadFeedSilent(), loadMetrics()]);
+    } while (_refreshSilentPending);
+  } finally { _refreshSilentBusy = false; }
 }
 
 // ── live tail ──────────────────────────────────────────────

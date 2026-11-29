@@ -4,13 +4,16 @@
  * the events stream's debounce / missing-dir fallback, /api/git-user and the
  * org-live routes' malformed-name handling.
  */
+import { EventEmitter } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleRoutesData } from '../ui/server-routes-data.mjs';
+import { handleRoutesEvents } from '../ui/server-routes-events.mjs';
 import { handleRoutesMisc } from '../ui/server-routes-misc.mjs';
 import { pathToSlug } from '../ui/server-slug.mjs';
+import { dashboardScript, loadPageFunctions } from './dashboard-script.js';
 
 // Lets a test make the bundled token tracker fail to load, so the route's fallback answers.
 const mocks = vi.hoisted(() => ({ trackerThrows: false }));
@@ -183,5 +186,124 @@ describe('GET /api/session-errors', () => {
     const res = await getErrors('abc', join(home, 'nowhere'));
     expect(res.status).toBe(500);
     expect(res.headers['Content-Type']).toBe('application/json');
+  });
+});
+
+describe('GET /api/events-stream', () => {
+  async function openStream(projectDir: string) {
+    const writes: string[] = [];
+    const req = Object.assign(new EventEmitter(), { method: 'GET', url: '/api/events-stream' });
+    const res = {
+      writableLength: 0,
+      destroyed: false,
+      writableEnded: false,
+      writeHead: vi.fn(),
+      write: (m: string) => writes.push(m),
+      destroy: vi.fn(),
+    };
+    await handleRoutesEvents(req, res, '/api/events-stream', '', { projectDir });
+    return { req, res, writes };
+  }
+  const events = (writes: string[], ev: string) =>
+    writes.filter((w) => w.startsWith(`event: ${ev}\n`)).length;
+
+  it('collapses a burst of watch events into one update', async () => {
+    vi.useFakeTimers();
+    try {
+      let onWatch: (evtype: string) => void = () => {};
+      vi.spyOn(fs, 'watch').mockImplementation(((_p: string, _o: unknown, cb: never) => {
+        onWatch = cb;
+        return Object.assign(new EventEmitter(), { close: vi.fn() });
+      }) as never);
+      const { req, writes } = await openStream(home);
+      expect(events(writes, 'connected')).toBe(1);
+      for (let i = 0; i < 10; i++) {
+        onWatch('change');
+        vi.advanceTimersByTime(10);
+      }
+      vi.advanceTimersByTime(2000);
+      expect(events(writes, 'update')).toBe(1);
+      expect(events(writes, 'nowatch')).toBe(0);
+      req.emit('close');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tells the client to poll when the transcript dir does not exist yet', async () => {
+    const { req, writes } = await openStream(join(home, 'no-sessions-yet'));
+    expect(events(writes, 'nowatch')).toBe(1);
+    req.emit('close');
+  });
+
+  it('drops a stalled client instead of queueing without bound', async () => {
+    vi.spyOn(fs, 'watch').mockImplementation((() =>
+      Object.assign(new EventEmitter(), { close: vi.fn() })) as never);
+    vi.useFakeTimers();
+    try {
+      const { req, res, writes } = await openStream(home);
+      res.writableLength = 10 * 1024 * 1024;
+      vi.advanceTimersByTime(20000);
+      expect(res.destroy).toHaveBeenCalled();
+      expect(writes.filter((w) => w.startsWith(': ping'))).toHaveLength(0);
+      req.emit('close');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('dashboard live refresh', () => {
+  it('runs one silent refresh at a time and re-runs once for calls made meanwhile', async () => {
+    const pending: (() => void)[] = [];
+    const ctx = loadPageFunctions(dashboardScript, ['refreshNowSilent'], {
+      _refreshSilentBusy: false,
+      _refreshSilentPending: false,
+      liveTailMode: false,
+      loadFeedSilent: vi.fn(() => new Promise<void>((r) => pending.push(r))),
+      loadMetrics: vi.fn(async () => {}),
+    });
+    const first = ctx.refreshNowSilent();
+    ctx.refreshNowSilent();
+    ctx.refreshNowSilent();
+    expect(ctx.loadFeedSilent).toHaveBeenCalledTimes(1);
+    pending.shift()?.();
+    await vi.waitFor(() => expect(ctx.loadFeedSilent).toHaveBeenCalledTimes(2));
+    pending.shift()?.();
+    await first;
+    expect(ctx.loadFeedSilent).toHaveBeenCalledTimes(2);
+    expect(ctx._refreshSilentBusy).toBe(false);
+  });
+
+  it('goes live on connect and polls on nowatch', () => {
+    const listeners: Record<string, () => void> = {};
+    const ctx = loadPageFunctions(dashboardScript, ['initSSE'], {
+      DIR: '/p',
+      enc: encodeURIComponent,
+      _sseSource: null,
+      _sseRetryTimer: null,
+      _sseRetryMs: 8000,
+      pollTimer: 42,
+      _setLiveMode: vi.fn(),
+      startPolling: vi.fn(),
+      clearInterval: vi.fn(),
+      window: {
+        EventSource: true,
+        mmEventSource: () => ({
+          addEventListener: (ev: string, fn: () => void) => {
+            listeners[ev] = fn;
+          },
+          close() {},
+        }),
+      },
+    });
+    ctx.initSSE();
+    ctx.clearInterval.mockClear();
+    listeners.connected();
+    expect(ctx._setLiveMode).toHaveBeenCalledWith('live');
+    expect(ctx.clearInterval).toHaveBeenCalledWith(42);
+    expect(ctx._sseRetryMs).toBe(2000);
+    listeners.nowatch();
+    expect(ctx.startPolling).toHaveBeenCalled();
   });
 });

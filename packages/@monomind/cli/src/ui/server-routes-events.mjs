@@ -5,7 +5,7 @@ import { collectAll } from './collector.mjs';
 import { _sjCalcCost, _sjHasPricing } from './server.mjs';
 import { watchSafely } from './server-net.mjs';
 import { pathToSlug, resolveSlugToPath } from './server-slug.mjs';
-import { addSseClient, removeSseClient } from './sse-manager.mjs';
+import { addSseClient, removeSseClient, writeSse } from './sse-manager.mjs';
 
 // Event/metrics/streaming routes.
 // Registered, in order, by startServer's request dispatcher in server.mjs.
@@ -303,28 +303,34 @@ export async function handleRoutesEvents(req, res, url, corsOrigin, ctx) {
       Connection: 'keep-alive',
       ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
     });
-    const send = (ev, data) => {
-      try {
-        res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
-      } catch {}
-    };
+    // writeSse caps the backlog: a stalled client is dropped instead of queueing forever.
+    const _sseReg = new Set([res]);
+    const send = (ev, data) =>
+      writeSse(res, `event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`, _sseReg);
     send('connected', { ts: Date.now() });
+    // Every JSONL append fires the watcher: send at most one update per second.
+    let updateTimer = null;
     let watcher = null;
     try {
       watcher = watchSafely(
         fs.watch(projectClaudeDir, { persistent: false }, (evtype) => {
-          if (evtype === 'change' || evtype === 'rename') send('update', { ts: Date.now() });
+          if ((evtype === 'change' || evtype === 'rename') && !updateTimer) {
+            updateTimer = setTimeout(() => {
+              updateTimer = null;
+              send('update', { ts: Date.now() });
+            }, 1000);
+          }
         }),
         'session-sse',
       );
-    } catch {}
-    const pingInterval = setInterval(() => {
-      try {
-        res.write(': ping\n\n');
-      } catch {}
-    }, 20000);
+    } catch {
+      // The dir does not exist yet (no session for this project): the client polls instead.
+      send('nowatch', { ts: Date.now() });
+    }
+    const pingInterval = setInterval(() => writeSse(res, ': ping\n\n', _sseReg), 20000);
     req.on('close', () => {
       clearInterval(pingInterval);
+      clearTimeout(updateTimer);
       try {
         watcher?.close();
       } catch {}
