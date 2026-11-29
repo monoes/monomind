@@ -71,8 +71,8 @@ export function startIdleWatchdog(
   bossRole: OrgRole,
   activity: IdleActivity,
 ): void {
-  const { def, bus, run } = running;
-  const { roleActivity, noProgressAlarmed } = activity;
+  const { def, bus } = running;
+  const { roleActivity } = activity;
   // Two runtime watches that need the same bus and activity map: write
   // verification (run_config.verify_writes, default on) and the lead watch
   // (run_config.lead_watch, default on). Neither depends on idle_minutes.
@@ -91,6 +91,35 @@ export function startIdleWatchdog(
         }
       : (stopLeadWatch ?? stopUnreadWatch);
   if (stopWatches) daemon.leadWatches.set(name, stopWatches);
+  idleInputs.set(running, { bossRole, activity });
+  startIdleTimer(daemon, name, running, bossRole, activity);
+}
+
+/** What a restarted idle timer needs, kept from the org's start. */
+const idleInputs = new WeakMap<RunningOrg, { bossRole: OrgRole; activity: IdleActivity }>();
+
+/** `org reload` changed run_config.idle_minutes: stop the idle timer and
+ *  start it with the new value (0 leaves it stopped). */
+export function restartIdleTimer(daemon: OrgDaemon, name: string, running: RunningOrg): void {
+  const inputs = idleInputs.get(running);
+  if (!inputs) return;
+  const wd = daemon.watchdogs.get(name);
+  if (wd) {
+    clearInterval(wd);
+    daemon.watchdogs.delete(name);
+  }
+  startIdleTimer(daemon, name, running, inputs.bossRole, inputs.activity);
+}
+
+function startIdleTimer(
+  daemon: OrgDaemon,
+  name: string,
+  running: RunningOrg,
+  bossRole: OrgRole,
+  activity: IdleActivity,
+): void {
+  const { def, bus, run } = running;
+  const { roleActivity, noProgressAlarmed } = activity;
   // Idle watchdog: a hung tool call (or a run that quietly finished without
   // org_complete) produces no bus events, and every agent just waits. After
   // idle_minutes of silence, nudge the boss to complete or reassign; if the
