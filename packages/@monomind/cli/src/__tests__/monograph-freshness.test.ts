@@ -4,11 +4,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildCommand } from '../commands/monograph-build.js';
+import { buildInChild } from '../mcp-tools/monograph/build-process.js';
 import { allMonographTools } from '../mcp-tools/monograph/index.js';
 import type { MCPToolResult } from '../mcp-tools/types.js';
 
@@ -65,6 +66,10 @@ async function waitFor(done: () => Promise<boolean>) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+
+/** A refresh's commit shows a moment before its process has ended: ask until the next one starts. */
+const untilRefreshTriggered = (name: string, input: Record<string, unknown>) =>
+  waitFor(async () => (await call(name, input)).out.includes('refresh triggered'));
 
 const READS: Array<[string, Record<string, unknown>]> = [
   ['monograph_query', { query: 'helper' }],
@@ -140,8 +145,7 @@ describe('freshness line', () => {
       git('checkout', '-q', 'main');
     }
     // Moving forward by one commit refreshes too: freshness is commit equality.
-    const forward = await call('monograph_impact', { name: 'helper' });
-    expect(forward.out).toContain('refresh triggered');
+    await untilRefreshTriggered('monograph_impact', { name: 'helper' });
     await waitFor(async () => (await indexedCommit()) === git('rev-parse', 'HEAD'));
   }, 90_000);
 
@@ -149,9 +153,7 @@ describe('freshness line', () => {
     await breakBuilds();
     git('checkout', '-q', 'HEAD~1');
     try {
-      expect((await call('monograph_query', { query: 'helper' })).out).toContain(
-        'refresh triggered',
-      );
+      await untilRefreshTriggered('monograph_query', { query: 'helper' });
       await waitFor(async () =>
         (await call('monograph_context', { name: 'helper' })).out.includes('forced failure'),
       );
@@ -180,6 +182,27 @@ describe('a build that did not happen', () => {
     } finally {
       unlock();
     }
+  });
+
+  // #880: a server read that is the database's last connection checkpoints the
+  // build's whole WAL when it closes, on the server's thread, and locks the
+  // build out meanwhile. SQLite deletes the WAL file when the last one closes.
+  it('leaves no server read the last connection while a build runs', async () => {
+    lock();
+    let walOutlivedTheRead: boolean | undefined;
+    const { openDb, closeDb } = await import('@monoes/monograph');
+    try {
+      await buildInChild(repo, {}, () => {
+        const db = openDb(dbPath, { fileMustExist: true });
+        db.exec("INSERT OR REPLACE INTO index_meta VALUES ('probe', '1')");
+        closeDb(db);
+        walOutlivedTheRead = existsSync(`${dbPath}-wal`);
+      });
+    } finally {
+      unlock();
+    }
+    expect(walOutlivedTheRead).toBe(true);
+    expect(existsSync(`${dbPath}-wal`)).toBe(false);
   });
 
   it('exits non-zero from monomind monograph build', async () => {

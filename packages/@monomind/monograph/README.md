@@ -151,6 +151,7 @@ Monograph maintains graph synchronization with git repository state without full
 
 `monomind monograph watch` (and the `monograph_watch` MCP tool) debounces file changes by 3s ([`watcher.ts`](src/watch/watcher.ts)), then runs a rebuild for the changed batch via `buildIncrementalAsync` ([`orchestrator.ts`](src/pipeline/orchestrator.ts)):
 
+- **What triggers it**: code files and documents (`.md`, `.mdx`, `.txt`, `.rst`, `.pdf`). Documents do not trigger a code-only index, and neither does the build's own `GRAPH_REPORT.md` (or `MONOGRAPH_REPORT_PATH`).
 - **Rebuild, not patch**: `buildIncrementalAsync` runs a full `buildAsync` so cross-file relationships and derived analyses (communities, god-nodes) stay correct; the parse cache lets unchanged files skip re-parsing.
 - **Same as a clean build**: every build rewrites the graph in one transaction, so it equals `--force` into an empty database. Narrowing the scope to code removes documents; a build that states no scope keeps the stored one. Only annotator properties and LLM-inferred concept relations carry over (`--force` drops them).
 - **Deferred Full Rebuild**: After `FULL_REBUILD_IDLE_MS` (60s) with no further activity, watch mode runs one more full rebuild to refresh aggregate phases (communities, god-nodes, surprises, churn, report).

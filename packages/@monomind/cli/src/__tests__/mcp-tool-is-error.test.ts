@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const callMCPTool = vi.fn();
 
-vi.mock('@monoes/monograph', () => ({
-  buildAsync: vi.fn().mockRejectedValue(new Error('boom')),
+vi.mock('../mcp-tools/monograph/build-process.js', () => ({
+  buildInChild: vi.fn().mockRejectedValue(new Error('boom')),
 }));
 
 vi.mock('../mcp-client.js', () => ({

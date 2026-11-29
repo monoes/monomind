@@ -25,6 +25,8 @@ export async function semanticModelAvailable(): Promise<boolean> {
 
 const MAX_EMBED_MS = 30 * 60 * 1000;
 let embedInFlight = false;
+/** Databases a query already started the job for. */
+const kickedOff = new Set<string>();
 
 /**
  * Fire-and-forget: embed whatever summaries lack a current vector. Runs in
@@ -40,12 +42,17 @@ export function triggerBackgroundEmbed(dbPath: string): boolean {
     const { openDb, closeDb, embedPending } = await import('@monoes/monograph');
     const db = openDb(dbPath, { fileMustExist: true });
     try {
+      // A build in another process holds the write lock for its whole run, and
+      // waiting for it inside SQLite would stall the server (#880).
+      db.pragma('busy_timeout = 0');
       await embedPending(db, embedder, { maxMs: MAX_EMBED_MS });
     } finally {
       closeDb(db);
     }
   })()
     .catch((e) => {
+      // Locked out by a build: let a later query start the job again.
+      if (/SQLITE_BUSY|database is locked/i.test(String(e))) kickedOff.delete(dbPath);
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
         console.error('[triggerBackgroundEmbed] embedding failed:', e);
     })
@@ -54,8 +61,6 @@ export function triggerBackgroundEmbed(dbPath: string): boolean {
     });
   return true;
 }
-
-const kickedOff = new Set<string>();
 
 /**
  * The embedder to search with, or null when semantic search can't help yet:

@@ -3,6 +3,7 @@ import type { MonographDetectChangesResult } from '@monoes/monograph';
 import { explainMonographError } from '../../utils/native-binding.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { buildInChild } from './build-process.js';
 import { sourceRootOf } from './index-location.js';
 import { triggerBackgroundEmbed } from './semantic.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
@@ -36,20 +37,22 @@ export const monographBuildTool: MCPTool = {
     },
   },
   handler: async (input) => {
-    const { buildAsync } = await import('@monoes/monograph');
     const repoPath = (input.path as string | undefined) ?? getProjectCwd();
     let progressLog = '';
-    let outcome: Awaited<ReturnType<typeof buildAsync>> | undefined;
+    let outcome: Awaited<ReturnType<typeof buildInChild>> | undefined;
     try {
-      outcome = await buildAsync(repoPath, {
-        codeOnly: input.codeOnly as boolean | undefined,
-        force: (input.force as boolean | undefined) ?? false,
-        includeToolAssets: input.toolAssets as boolean | undefined,
-        incremental: (input.incremental as boolean | undefined) ?? false,
-        onProgress: (p) => {
+      outcome = await buildInChild(
+        repoPath,
+        {
+          codeOnly: input.codeOnly as boolean | undefined,
+          force: (input.force as boolean | undefined) ?? false,
+          includeToolAssets: input.toolAssets as boolean | undefined,
+          incremental: (input.incremental as boolean | undefined) ?? false,
+        },
+        (p) => {
           progressLog += `[${p.phase}] ${p.message ?? ''}\n`;
         },
-      });
+      );
     } catch (err) {
       return {
         ...text(`Monograph build failed for ${repoPath}:\n${explainMonographError(err)}`),
@@ -83,7 +86,7 @@ export const monographWatchTool: MCPTool = {
     },
   },
   handler: async (input) => {
-    const { MonographWatcher, buildAsync, createRebuildQueue } = await import('@monoes/monograph');
+    const { MonographWatcher, createRebuildQueue } = await import('@monoes/monograph');
     const repoPath = (input.path as string | undefined) ?? getProjectCwd();
     if (_activeWatchers.has(repoPath)) {
       return text(`Monograph watcher already running for ${repoPath}.`);
@@ -92,7 +95,7 @@ export const monographWatchTool: MCPTool = {
     // Serialized and retried on a held build lock, so a change batch is never
     // dropped (#338).
     const queue = createRebuildQueue({
-      build: () => buildAsync(repoPath),
+      build: () => buildInChild(repoPath),
       onEvent: (e) => {
         if (e.kind === 'failed' && (process.env.DEBUG || process.env.MONOMIND_DEBUG))
           console.error('[monograph_watch] background rebuild failed:', e.error);

@@ -228,8 +228,10 @@ async function buildAsyncLocked(
   // this same single connection, so SQLite serializes them regardless of how
   // the JS event loop interleaves the awaits between phases.
   const buildStartedAt = Date.now();
-  db.exec('BEGIN');
   try {
+    // IMMEDIATE: other processes read and write this file during a build (#880), and
+    // a deferred transaction that read before their commit fails on its first write.
+    db.exec('BEGIN IMMEDIATE');
     const restoreEnrichment = resetGraph(db, fullOptions);
     const graph = new Graph({ multi: true, type: 'directed' });
     const ctx: PipelineContext = {

@@ -6,6 +6,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **A monograph build no longer stalls the MCP server (#880).** `monograph_build`, `monograph_watch` and the staleness-triggered refresh build in a child process, so other tool calls are answered during a build; a build process that dies is reported by the next answer's freshness line. The embedding job no longer waits inside SQLite for a running build.
+- **The monograph watcher rebuilds on document edits** (`.md`, `.mdx`, `.txt`, `.rst`, `.pdf`), as documented, except for a code-only index and the build's own report.
+- **`monograph wiki` exits 1** when another build holds the lock, instead of reporting success.
 - **`org reload` no longer lazily spawns a role it removed.** A removed role is dropped from the pending, budget-held and deferred spawns; a running session of it is left alone.
 - **`org reload` applies a changed `run_config.idle_minutes` to the idle watchdog.** It restarts with the new value; going from 0 starts one and going to 0 stops it.
 - **An error inside an idle-watchdog tick no longer exits `org run` / `org serve`.** It is logged and recorded as a `watchdog-error` audit event.

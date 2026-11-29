@@ -115,7 +115,7 @@ export const wikiCommand: Command = {
 
     try {
       const { buildAsync } = await import('@monoes/monograph');
-      await buildAsync(root, {
+      const outcome = await buildAsync(root, {
         force,
         llmMaxSections,
         onProgress: (p: { phase: string; message?: string }) => {
@@ -132,6 +132,12 @@ export const wikiCommand: Command = {
           }
         },
       });
+
+      if (outcome.status === 'skipped' && outcome.reason === 'locked') {
+        spinner.fail('Not built');
+        output.printError(`${outcome.message}. The graph was not built; run this again later.`);
+        return { success: false, exitCode: 1 };
+      }
 
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
       spinner.succeed(`Done in ${elapsed}s`);

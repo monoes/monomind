@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path';
 import { getProjectCwd } from '../types.js';
+import { buildInChild } from './build-process.js';
 import {
   _isValidDb,
   gitOutput,
@@ -205,7 +206,7 @@ export function expandWithNeighbors(
   return filtered.slice(0, maxResults);
 }
 
-/** Guard against concurrent background buildAsync calls on the same DB. */
+/** Guard against concurrent background builds of the same DB. */
 let _buildInProgress = false;
 
 /** When a rebuild was last started for a root and HEAD: a failing build is not retried at once. */
@@ -249,14 +250,13 @@ export function triggerBackgroundBuild(repoPath: string, head: string): boolean 
   if (_buildInProgress || Date.now() - (_attempts.get(attempt) ?? 0) < RETRY_AFTER_MS) return false;
   _buildInProgress = true;
   _attempts.set(attempt, Date.now());
-  void import('@monoes/monograph')
-    // No `codeOnly` here on purpose: the build reuses the scope the index was
-    // last built with. Forcing `codeOnly: true` made this refresh delete every
-    // previously-indexed Document node, silently narrowing the graph.
-    .then(async ({ buildAsync }) => {
-      const result = await buildAsync(root);
+  // No `codeOnly` here on purpose: the build reuses the scope the index was
+  // last built with. Forcing `codeOnly: true` made this refresh delete every
+  // previously-indexed Document node, silently narrowing the graph.
+  void buildInChild(root)
+    .then((result) => {
       // A build that ran clears the cooldown: the next checkout of this HEAD refreshes again.
-      if (result?.status !== 'skipped') _attempts.delete(attempt);
+      if (result.status !== 'skipped') _attempts.delete(attempt);
       triggerBackgroundEmbed(join(root, '.monomind', 'monograph.db'));
     })
     .catch((e) => {

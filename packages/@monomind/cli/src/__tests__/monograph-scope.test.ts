@@ -148,6 +148,23 @@ describe('monomind monograph wiki', () => {
     expect(stored().documents).toBeGreaterThan(0);
   }, 60_000);
 
+  it('exits non-zero when another build holds the lock', async () => {
+    mkdirSync(join(repo, '.monomind'));
+    writeFileSync(
+      join(repo, '.monomind', 'monograph.db.build-lock'),
+      `${process.pid}\n${Date.now()}\n\n\n`,
+    );
+    let result: unknown;
+
+    const out = await printed(async () => {
+      result = await wikiCommand.action?.(flags());
+    });
+
+    expect(result).toMatchObject({ success: false, exitCode: 1 });
+    expect(out).toContain('was not built');
+    expect(out).not.toContain('Next steps');
+  }, 60_000);
+
   it('leaves a code-only index alone and says how to include documents', async () => {
     await buildScope(true);
     let result: unknown;

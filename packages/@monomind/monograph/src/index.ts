@@ -97,6 +97,7 @@ export * from './security/safe-fetch.js';
 export * from './security/sensitive-files.js';
 export * from './skills/platform-skills.js';
 export * from './staleness/git-staleness.js';
+export { recordRefreshFailure } from './staleness/refresh-status.js';
 export * from './storage/db.js';
 export * from './storage/edge-store.js';
 export * from './storage/fts-store.js';

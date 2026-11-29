@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events';
-import { extname, relative } from 'node:path';
+import { basename, extname, join, relative, resolve } from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { isSupportedExtension } from '../parsers/loader.js';
+import { readIndexScope } from '../pipeline/index-scope.js';
+import { closeDb, openDb } from '../storage/db.js';
 import type { PipelineProgress } from '../types.js';
 import { createRebuildQueue, describeRebuildEvent } from './rebuild-queue.js';
 
@@ -14,14 +16,39 @@ const IGNORED_RELATIVE_PATHS = [
   /build\//,
 ];
 
+/** The documents a build parses (the docs-parse and pdf-parse phases). */
+const DOCUMENT_EXTENSIONS = new Set(['.md', '.mdx', '.txt', '.rst', '.pdf']);
+
+/** A build writes its report: rebuilding for that change would never end. */
+function isBuildReport(repoPath: string, filePath: string): boolean {
+  if (basename(filePath) === 'GRAPH_REPORT.md') return true;
+  const custom = process.env.MONOGRAPH_REPORT_PATH;
+  return Boolean(custom) && resolve(filePath) === resolve(repoPath, custom as string);
+}
+
+/** Whether the stored index under `repoPath` leaves documents out. */
+function isCodeOnlyIndex(repoPath: string): boolean {
+  try {
+    const db = openDb(join(repoPath, '.monomind', 'monograph.db'), { fileMustExist: true });
+    try {
+      return readIndexScope(db) === 'code';
+    } finally {
+      closeDb(db);
+    }
+  } catch {
+    return false; // no index yet: a first build includes documents
+  }
+}
+
 export interface WatcherOptions {
   debounceMs?: number; // default 3000ms
+  /** The scope the rebuilds ask for; unstated, they keep the index's stored one. */
+  codeOnly?: boolean;
 }
 
 export interface WatchAsyncOptions extends WatcherOptions {
   onProgress?: (p: PipelineProgress) => void;
   force?: boolean;
-  codeOnly?: boolean;
   llmMaxSections?: number;
   /** Auto-stop after this many ms of no file changes. Default 30min. 0 = never. */
   idleTimeoutMs?: number;
@@ -35,7 +62,10 @@ export async function watchAsync(
   opts: WatchAsyncOptions = {},
 ): Promise<{ stop: () => Promise<void> }> {
   const { buildAsync, buildIncrementalAsync } = await import('../pipeline/orchestrator.js');
-  const watcher = new MonographWatcher(repoPath, { debounceMs: opts.debounceMs ?? 3000 });
+  const watcher = new MonographWatcher(repoPath, {
+    debounceMs: opts.debounceMs ?? 3000,
+    codeOnly: opts.codeOnly,
+  });
 
   const idleMs = opts.idleTimeoutMs ?? 30 * 60_000;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,6 +151,7 @@ export class MonographWatcher extends EventEmitter {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingChanges = new Set<string>();
   private readonly debounceMs: number;
+  private readonly codeOnly: boolean | undefined;
 
   constructor(
     private readonly repoPath: string,
@@ -128,6 +159,7 @@ export class MonographWatcher extends EventEmitter {
   ) {
     super();
     this.debounceMs = opts.debounceMs ?? 3000;
+    this.codeOnly = opts.codeOnly;
   }
 
   async start(): Promise<void> {
@@ -165,16 +197,24 @@ export class MonographWatcher extends EventEmitter {
   }
 
   private handleChange(filePath: string): void {
+    if (isBuildReport(this.repoPath, filePath)) return;
     const ext = extname(filePath);
-    if (!isSupportedExtension(ext)) return;
+    if (!isSupportedExtension(ext) && !DOCUMENT_EXTENSIONS.has(ext.toLowerCase())) return;
 
     this.pendingChanges.add(filePath);
 
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
-      const changed = [...this.pendingChanges];
+      const changed = this.indexed([...this.pendingChanges]);
       this.pendingChanges.clear();
-      this.emit('monograph:updated', changed);
+      if (changed.length > 0) this.emit('monograph:updated', changed);
     }, this.debounceMs);
+  }
+
+  /** The changed files a rebuild would index: a code-only one holds no documents. */
+  private indexed(files: string[]): string[] {
+    const code = files.filter((f) => isSupportedExtension(extname(f)));
+    if (code.length === files.length) return files;
+    return (this.codeOnly ?? isCodeOnlyIndex(this.repoPath)) ? code : files;
   }
 }
