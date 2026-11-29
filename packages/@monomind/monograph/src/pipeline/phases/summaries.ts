@@ -33,9 +33,11 @@ const isCommentLine = (l: string): boolean => /^(\/\/|\/\*|\*|#(?!\[)|--|""")/.t
 /**
  * The comment block directly above a 1-based `startLine` (JSDoc, `//`, `///`,
  * `#`), skipping decorator/attribute lines; for a Python-style `def ...:` with
- * no comment above, the docstring that follows it.
+ * no comment above, the docstring that follows it. A `startLine` that names no
+ * line of `lines` (stale row, unreadable file) has no comment.
  */
 export function extractLeadingComment(lines: string[], startLine: number): string {
+  if (!Number.isInteger(startLine) || startLine < 1 || startLine > lines.length) return '';
   let i = startLine - 2;
   while (i >= 0 && /^\s*(@|#\[)/.test(lines[i])) i--;
   const block: string[] = [];
@@ -163,6 +165,22 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
     const insert = db.prepare('INSERT INTO node_summaries_fts (node_id, text) VALUES (?, ?)');
     let summarized = 0;
 
+    // One node that cannot be summarized must not fail the (atomic) build.
+    const summarize = (id: string, textOf: () => string): void => {
+      let text: string;
+      try {
+        text = textOf();
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        ctx.onProgress?.({ phase: 'warning', message: `summaries: skipped ${id}: ${reason}` });
+        return;
+      }
+      if (text) {
+        insert.run(id, text);
+        summarized++;
+      }
+    };
+
     // Agent and skill definitions describe themselves in frontmatter.
     const defs = db
       .prepare("SELECT id, name, properties FROM nodes WHERE label IN ('Agent', 'Skill')")
@@ -174,8 +192,7 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
       } catch {
         /* malformed properties: index the name alone */
       }
-      insert.run(d.id, definitionText(props, splitWords(d.name)));
-      summarized++;
+      summarize(d.id, () => definitionText(props, splitWords(d.name)));
     }
 
     let currentFile = '';
@@ -189,23 +206,21 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
           lines = [];
         }
       }
-      const isDoc = r.label === 'Document' || /\.(md|mdx)$/i.test(r.file_path);
-      const comment = isDoc
-        ? `${extractMarkdownLead(lines)} ${extractMarkdownBody(lines)}`
-        : r.label === 'File'
-          ? extractFileHeader(lines)
-          : r.start_line
-            ? extractLeadingComment(lines, r.start_line)
-            : '';
-      const text = buildSummaryText(
-        r.label === 'File' || r.label === 'Document' ? basename(r.file_path) : r.name,
-        r.file_path,
-        comment,
-      );
-      if (text) {
-        insert.run(r.id, text);
-        summarized++;
-      }
+      summarize(r.id, () => {
+        const isDoc = r.label === 'Document' || /\.(md|mdx)$/i.test(r.file_path);
+        const comment = isDoc
+          ? `${extractMarkdownLead(lines)} ${extractMarkdownBody(lines)}`
+          : r.label === 'File'
+            ? extractFileHeader(lines)
+            : r.start_line
+              ? extractLeadingComment(lines, r.start_line)
+              : '';
+        return buildSummaryText(
+          r.label === 'File' || r.label === 'Document' ? basename(r.file_path) : r.name,
+          r.file_path,
+          comment,
+        );
+      });
     }
     return { summarized };
   },

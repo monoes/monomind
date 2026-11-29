@@ -6,6 +6,9 @@ export interface VariablesOutput {
   variableCount: number;
 }
 
+/** The regex reads JavaScript declarations; anywhere else it invents symbols (#870). */
+const JS_TS_FILE = /\.[cm]?[jt]sx?$/i;
+
 export const variablesPhase: PipelinePhase<VariablesOutput> = {
   name: 'variables',
   deps: ['parse'],
@@ -20,6 +23,7 @@ export const variablesPhase: PipelinePhase<VariablesOutput> = {
 
     let variableCount = 0;
     for (const [filePath, source] of fileContents) {
+      if (!JS_TS_FILE.test(filePath)) continue;
       const vars = extractVariables(source, filePath);
       for (const v of vars) {
         const node = variableToNode(v);
