@@ -407,8 +407,6 @@ describe('privacy-claims (i-078)', () => {
       'cdn.jsdelivr.net', // dashboard / Monograph HTML CDN row (this revision's finding 1)
       'api.typesafe.ai', // Jev decision model (hosted) — opt-in via TYPESAFE_API_KEY + MONOMIND_JEV_HOSTED=1
       // doc/privacy.md dead-code verdicts.
-      'api.fallow.cloud',
-      'monograph.dev', // JSON Schema $id/$schema convention, not fetched
       'api.anthropic.com', // sampling.ts verdict (dead) AND understand-analyze.mjs (LIVE row)
       'api.openai.com', // wiki/providers.ts verdict
       'github.com', // monodesign context.mjs verdict (github.com/monoes/monomind, dead) — also
@@ -445,12 +443,8 @@ describe('privacy-claims (i-078)', () => {
       'www.kimi.com',
       'learn.chatgpt.com',
       'developers.openai.com', // hook-lib.mjs comment citing OpenAI's Codex hooks doc
-      'www.sonarsource.com',
-      'fallow.dev',
-      'docs.fallow.tools',
       'raw.githubusercontent.com', // SARIF $schema string, not fetched (i-078 revision 1 Q3)
       'arxiv.org', // citation comments (i-078 revision 1 Q3)
-      'en.wikipedia.org', // graph/explain.ts "further reading" doc link, printed not fetched
       // Browser-automation login-flow adapters (`monomind browse <url>`) —
       // recognize specific sites so automation can handle their auth forms.
       'www.linkedin.com',

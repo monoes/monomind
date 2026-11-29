@@ -1,14 +1,12 @@
 /**
  * Shared git-ref validator.
  *
- * Previously duplicated 4 ways (monovector/diff-classifier.ts in the CLI
- * package, plus changed-files.ts, git-changed-files.ts, and
- * changed-workspaces.ts here) and already disagreeing on `main..HEAD` /
- * `main...HEAD` — a valid, extremely common git range. This is
- * diff-classifier.ts's implementation (allowlist + leading-dash guard +
- * explicit range carve-out + length cap), merged with changed-files.ts's
- * typed `ChangedFilesError` for callers that want to distinguish an invalid
- * ref from an actual git failure.
+ * Previously duplicated 4 ways, in the CLI and in this package, and already
+ * disagreeing on `main..HEAD` / `main...HEAD` — a valid, extremely common git
+ * range. This is the CLI's diff-classifier implementation (allowlist +
+ * leading-dash guard + explicit range carve-out + length cap), with a typed
+ * error for callers that want to distinguish an invalid ref from an actual git
+ * failure.
  */
 
 export class InvalidGitRefError extends Error {

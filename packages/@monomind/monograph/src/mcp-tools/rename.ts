@@ -20,8 +20,8 @@ export interface MonographRenameResult {
  * Node rows store repo-relative paths, but this function is handed only the DB
  * connection (the MCP adapter opens the DB and passes nothing else). The index
  * always lives at `<repoRoot>/.monomind/monograph.db` — see
- * `pipeline/orchestrator.ts` and `mcp/resources.ts`, which both derive the DB
- * path that way — so the repo root is the DB file's grandparent directory.
+ * `pipeline/orchestrator.ts`, which derives the DB path that way — so the repo
+ * root is the DB file's grandparent directory.
  *
  * Without this, every filesystem read here resolved against `process.cwd()`,
  * which is only the indexed repo by accident: the MCP server locates the DB via

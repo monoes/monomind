@@ -21,7 +21,7 @@ export interface NodeSearchOptions {
   limit?: number;
 }
 
-// ── Row → node mapper (mirrors subgraph.ts) ───────────────────────────────────
+// ── Row → node mapper ─────────────────────────────────────────────────────────
 
 function rowToNode(r: {
   id: string;
