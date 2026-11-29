@@ -12,9 +12,12 @@
  *  - never recorded (installed before hashes existed): provenance unknown. A
  *    file that matches the new version once ownership-marker lines and blank
  *    lines are ignored is adopted. Otherwise it is kept like an edit, unless
- *    the caller replaces unrecorded files (`init --force`, and `init upgrade`
- *    for helpers), in which case it is first copied to the run's backup
- *    directory `.monomind/backups/<run>/`.
+ *    the caller replaces unrecorded files (`init --force` and `init upgrade`),
+ *    in which case it is first copied to the run's backup directory
+ *    `.monomind/backups/<run>/`.
+ *  - helpers (#911): content some release shipped is replaced whatever is
+ *    recorded, and a helper that is neither that nor recorded is the user's:
+ *    it is kept, even by `--force` and `upgrade`.
  * Hashes are taken at the end of the run (`finalize`), because platform
  * adapters and doctor rewrite some of these files after they are copied.
  *
@@ -31,6 +34,7 @@ import { withoutSkillOwnership } from '../platform-adapters/merge.js';
 import { backup } from '../platform-adapters/mutation.js';
 import type { ManagedBlockForm } from '../platform-adapters/types.js';
 import { atomicWriteFile } from './fs-helpers.js';
+import { helperName, isShippedHelper } from './helper-ownership.js';
 import { readInitManifest, recordManifestHashes } from './init-manifest.js';
 import { mergeGeneratedBlock, readGeneratedBlock } from './managed-block.js';
 import type { InitResult } from './types.js';
@@ -154,9 +158,8 @@ export class FileGuard {
     let outcome: GuardOutcome = 'written';
     if (fs.existsSync(dest)) {
       const disk = fs.readFileSync(dest);
-      const recorded = this.files[rel];
       if (disk.equals(next)) outcome = 'unchanged';
-      else if (recorded ? sha256(disk) !== recorded : !this.adoptable(disk, next, dest)) {
+      else if (!this.replaceable(rel, disk, next, dest)) {
         atomicWriteFile(newVersion, next);
         if (!this.kept.includes(rel)) this.kept.push(rel);
         return 'kept';
@@ -173,12 +176,31 @@ export class FileGuard {
     return outcome;
   }
 
+  /** Whether `disk` is what monomind left at `rel`: the recorded content, or
+   *  for a helper any shipped version. */
+  private isOurs(rel: string, disk: Buffer): boolean {
+    const helper = helperName(rel);
+    if (helper !== null && isShippedHelper(helper, disk)) return true;
+    return this.files[rel] === sha256(disk);
+  }
+
+  /** `isOurs` for an existing file, for writers that remove rather than write. */
+  owns(file: string): boolean {
+    return this.isOurs(this.rel(file), fs.readFileSync(file));
+  }
+
+  private replaceable(rel: string, disk: Buffer, next: Buffer, dest: string): boolean {
+    if (this.isOurs(rel, disk)) return true;
+    return this.files[rel] === undefined && this.adoptable(disk, next, dest);
+  }
+
   /** An unrecorded file may be replaced: it is ours modulo markers, or the
-   *  caller replaces unrecorded files and a backup was taken first. */
+   *  caller replaces unrecorded files (never helpers) and a backup was taken
+   *  first. */
   private adoptable(disk: Buffer, next: Buffer, dest: string): boolean {
     if (withoutMarkers(disk.toString('utf-8')) === withoutMarkers(next.toString('utf-8')))
       return true;
-    if (!this.options.replaceUnrecorded) return false;
+    if (!this.options.replaceUnrecorded || helperName(this.rel(dest)) !== null) return false;
     this.warnings.push(
       `${this.rel(dest)}: replaced; your previous copy is in ${this.backup(dest)}`,
     );
@@ -277,6 +299,8 @@ export class FileGuard {
     for (const [rel, before] of this.preMerge) {
       if (before === null || before === this.files[rel]) this.touched.add(rel);
     }
+    // Keep what another guard recorded meanwhile (doctor's, during init).
+    Object.assign(this.files, readInitManifest(this.targetDir)?.files);
     for (const rel of this.touched) {
       const file = path.join(this.targetDir, rel);
       if (fs.existsSync(file)) this.files[rel] = sha256(fs.readFileSync(file));
@@ -325,23 +349,6 @@ export function finalizeGuard(result: InitResult): void {
 /** Re-record the hashes after a step that ran once the run had finalized (the deferred doctor pass). */
 export function rehashGuard(result: InitResult): void {
   guards.get(result)?.finalize();
-}
-
-/**
- * Whether `file` is one init kept because the user edited it: a
- * `.monomind-new` copy sits beside it, or its content no longer matches the
- * hash init recorded. Other tools that refresh shipped files (doctor --fix)
- * must leave such a file alone.
- */
-export function isKeptUserEdit(targetDir: string, file: string): boolean {
-  if (fs.existsSync(`${file}${NEW_VERSION_SUFFIX}`)) return true;
-  const rel = path.relative(targetDir, file).split(path.sep).join('/');
-  const recorded = readInitManifest(targetDir)?.files?.[rel];
-  try {
-    return recorded !== undefined && sha256(fs.readFileSync(file)) !== recorded;
-  } catch {
-    return false;
-  }
 }
 
 /** The warning a run prints for the files it kept, or '' when there are none. */

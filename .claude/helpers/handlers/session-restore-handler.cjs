@@ -89,7 +89,8 @@ module.exports = {
     // Stale helper self-heal — silently refresh project helpers that drift from
     // the bundled npm copy, so a `npm i -g monomind@latest` (or npx picking up a
     // new version) takes effect on the very next session instead of requiring a
-    // manual `doctor --fix` / `init upgrade`. Skip when running inside the
+    // manual `doctor --fix` / `init upgrade`. A helper the user wrote or edited
+    // is never replaced (utils/helper-ownership.cjs, #911). Skip when running inside the
     // monomind dev repo itself: local helpers ARE the source of truth there, so
     // any diff vs. the npm global install is expected (and would self-clobber
     // in-progress edits).
@@ -115,7 +116,6 @@ module.exports = {
         return false;
       })();
       if (!_isDevRepo) {
-        var crypto = require('crypto');
         function _findBundledHelpers() {
           var helperPaths = [
             path.join(helpersDir),
@@ -140,41 +140,11 @@ module.exports = {
           return null;
         }
 
-        function _hashFile(p) {
-          try { return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); }
-          catch (_) { return null; }
-        }
-
-        // Copy `bundledF` -> `localF` iff their contents differ (or local is missing).
-        // Atomic copy-via-rename so a partial write can never leave a broken hook.
-        function _healIfStale(localF, bundledF) {
-          if (!fs.existsSync(bundledF)) return null;
-          var hashB = _hashFile(bundledF);
-          var hashL = fs.existsSync(localF) ? _hashFile(localF) : null;
-          if (hashL === hashB) return null;
-          try {
-            var tmp = localF + '.' + process.pid + '.tmp';
-            fs.mkdirSync(path.dirname(localF), { recursive: true });
-            fs.copyFileSync(bundledF, tmp);
-            try { fs.chmodSync(tmp, 0o755); } catch (_) {}
-            fs.renameSync(tmp, localF);
-            return path.relative(path.join(CWD, '.claude', 'helpers'), localF);
-          } catch (_) { return null; }
-        }
-
         var bundledDir = _findBundledHelpers();
         if (bundledDir) {
-          var healed = [];
           // Top-level critical files — mirrors executor.ts's `criticalHelpers` list.
           var helpersToCheck = ['hook-handler.cjs', 'statusline.cjs', 'monograph-freshen.cjs', 'control-start.cjs', 'build-skill-registry.cjs', 'agent-registry.cjs', 'org-skill-index.cjs', 'jev-picker.cjs', 'jev-providers.cjs', 'jev-openai.cjs', 'jev-anthropic.cjs', 'jev-hf.cjs', 'jev-catalog.cjs', 'redact-secrets.cjs', 'pick-rank.cjs', 'pick-stats.cjs'];
-          for (var hi = 0; hi < helpersToCheck.length; hi++) {
-            var hName = helpersToCheck[hi];
-            var healedName = _healIfStale(
-              path.join(CWD, '.claude', 'helpers', hName),
-              path.join(bundledDir, hName)
-            );
-            if (healedName) healed.push(healedName);
-          }
+          var names = helpersToCheck.slice();
           // handlers/ and utils/ subdirectories — where most real hook-behavior
           // fixes actually live (capture-handler.cjs, gates-handler.cjs, etc.).
           var subdirs = ['handlers', 'utils'];
@@ -184,17 +154,19 @@ module.exports = {
             var files;
             try { files = fs.readdirSync(bundledSub).filter(function(f) { return !f.startsWith('._') && !fs.statSync(path.join(bundledSub, f)).isDirectory(); }); }
             catch (_) { files = []; }
-            for (var fi = 0; fi < files.length; fi++) {
-              var healedName2 = _healIfStale(
-                path.join(CWD, '.claude', 'helpers', subdirs[si], files[fi]),
-                path.join(bundledSub, files[fi])
-              );
-              if (healedName2) healed.push(healedName2);
+            for (var fi = 0; fi < files.length; fi++) names.push(subdirs[si] + '/' + files[fi]);
+          }
+          // Missing ownership module (partial install): the require throws and
+          // nothing is overwritten; `doctor --fix` below restores it.
+          try {
+            var synced = require('../utils/helper-ownership.cjs').syncHelpers(CWD, bundledDir, names);
+            if (synced.written.length > 0) {
+              log('[STALE_HELPERS] Refreshed ' + synced.written.length + ' helper(s) from bundled version: ' + synced.written.join(', '));
             }
-          }
-          if (healed.length > 0) {
-            log('[STALE_HELPERS] Refreshed ' + healed.length + ' helper(s) from bundled version: ' + healed.join(', '));
-          }
+            if (synced.kept.length > 0) {
+              log('[STALE_HELPERS] Kept ' + synced.kept.length + ' helper(s) you edited; the new version of each is beside it as <file>.monomind-new: ' + synced.kept.join(', '));
+            }
+          } catch (_) {}
         }
 
         // Fallback for pure `npx monomind@latest ...` usage — the local scan above

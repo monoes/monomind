@@ -134,14 +134,12 @@ export async function executeUpgrade(
       );
       for (const [helperName, content] of Object.entries(generatedCritical)) {
         const targetPath = path.join(targetDir, '.claude', 'helpers', helperName);
-        if (fs.existsSync(targetPath)) {
-          result.updated.push(`.claude/helpers/${helperName}`);
-        } else {
-          result.created.push(`.claude/helpers/${helperName}`);
-        }
+        const written = fs.existsSync(targetPath) ? result.updated : result.created;
         // Atomic write (the guard writes via a PID-suffixed rename) so a
         // partial hook-handler.cjs cannot ship if init is interrupted.
-        guard.write(targetPath, content, helperFileMode(helperName));
+        if (guard.write(targetPath, content, helperFileMode(helperName)) !== 'kept') {
+          written.push(`.claude/helpers/${helperName}`);
+        }
       }
     }
 
@@ -152,12 +150,10 @@ export async function executeUpgrade(
       !fs.existsSync(path.join(sourceHelpersForUpgrade, 'statusline.cjs'))
     ) {
       const statuslineContent = generateStatuslineScript(upgradeOptions);
-      if (fs.existsSync(statuslinePath)) {
-        result.updated.push('.claude/helpers/statusline.cjs');
-      } else {
-        result.created.push('.claude/helpers/statusline.cjs');
+      const written = fs.existsSync(statuslinePath) ? result.updated : result.created;
+      if (guard.write(statuslinePath, statuslineContent) !== 'kept') {
+        written.push('.claude/helpers/statusline.cjs');
       }
-      guard.write(statuslinePath, statuslineContent);
     }
 
     // 1.4. Refresh installed agents whose body matches the bundle, so older

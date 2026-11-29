@@ -133,8 +133,9 @@ async function mayInstallClaudeCode(claudeSelected: boolean): Promise<boolean> {
  * only as `mayInstallClaudeCode` decides: Claude Code selected, missing,
  * interactive, and confirmed (#132, #420).
  *
- * `ifMissing` (`init --if-missing`, #868): the gitignore fix may create a
- * missing project `.gitignore` but never appends to an existing one.
+ * `ifMissing` (`init --if-missing`): the gitignore fix may create a missing
+ * project `.gitignore` but never appends to an existing one (#868), and the
+ * helper fix only creates missing helpers (#911).
  */
 export async function runDoctorFix(
   targetDir: string,
@@ -159,7 +160,7 @@ export async function runDoctorFix(
       // gitignore coverage) running even when `install` is false — only the
       // Claude Code CLI's global npm install is gated by `install`.
       // `problemsOnly` (#425): print just the post-fix warnings/failures.
-      flags: { install, fix: true, problemsOnly: true, keepGitignore },
+      flags: { install, fix: true, problemsOnly: true, keepGitignore, keepHelpers: ifMissing },
       cwd: targetDir,
     } as never);
     const data = (

@@ -4,6 +4,7 @@
  *         update notification, knowledge preload, stale helper warning.
  */
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
@@ -404,6 +405,99 @@ describe('session-restore-handler', () => {
         false,
       );
     });
+  });
+});
+
+// ── Stale helper refresh never replaces the user's helpers (#911) ───────────
+
+describe('session-restore stale helper refresh (#911)', () => {
+  const repoHelpers = path.resolve(__dirname, '../../.claude/helpers');
+  // utils/system-pressure.cjs as an earlier release shipped it.
+  const oldShipped = fs.readFileSync(
+    path.resolve(
+      __dirname,
+      '../../packages/@monomind/cli/src/__tests__/fixtures/helpers/system-pressure.07c27c98b.cjs.txt',
+    ),
+    'utf-8',
+  );
+  const MINE = '// my own helper\n';
+  const OLDER = '// installed by an older release\n';
+  const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+  let tmp;
+
+  const local = (rel) => path.join(tmp, '.claude', 'helpers', rel);
+  const bundled = (rel) => fs.readFileSync(path.join(repoHelpers, rel), 'utf-8');
+  const read = (rel) => fs.readFileSync(local(rel), 'utf-8');
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(local(rel)), { recursive: true });
+    fs.writeFileSync(local(rel), text);
+  };
+  const manifestPath = () => path.join(tmp, '.monomind', 'init-manifest.json');
+  const recordedFiles = () => JSON.parse(fs.readFileSync(manifestPath(), 'utf-8')).files;
+  const record = (files) =>
+    fs.writeFileSync(
+      manifestPath(),
+      JSON.stringify({
+        version: 1,
+        skills: ['kept-field'],
+        files: Object.fromEntries(
+          Object.entries(files).map(([rel, text]) => [`.claude/helpers/${rel}`, sha256(text)]),
+        ),
+      }),
+    );
+
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srh-heal-'));
+    fs.mkdirSync(path.join(tmp, '.monomind'), { recursive: true });
+    // A fresh marker: the test must not spawn the background `npx` doctor.
+    fs.writeFileSync(
+      path.join(tmp, '.monomind', 'helpers-heal-check.json'),
+      JSON.stringify({ ts: Date.now() }),
+    );
+    fs.cpSync(repoHelpers, path.join(tmp, 'node_modules', 'monomind', '.claude', 'helpers'), {
+      recursive: true,
+    });
+  });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  const restore = () =>
+    runCapture(makeHCtx({ CWD: tmp, helpersDir: path.join(tmp, '.claude', 'helpers') }));
+
+  it('keeps helpers the user wrote or edited, with the new version beside them', async () => {
+    put('statusline.cjs', MINE);
+    put('handlers/gates-handler.cjs', MINE);
+    record({ 'handlers/gates-handler.cjs': OLDER });
+
+    const lines = await restore();
+
+    for (const rel of ['statusline.cjs', 'handlers/gates-handler.cjs']) {
+      expect(read(rel), rel).toBe(MINE);
+      expect(read(`${rel}.monomind-new`), rel).toBe(bundled(rel));
+    }
+    expect(lines.join('\n')).toMatch(/\[STALE_HELPERS\] Kept .*statusline\.cjs/);
+  });
+
+  it('refreshes stale shipped helpers and records what it wrote', async () => {
+    put('utils/system-pressure.cjs', oldShipped);
+    put('hook-handler.cjs', OLDER);
+    record({ 'hook-handler.cjs': OLDER });
+
+    await restore();
+
+    for (const rel of ['utils/system-pressure.cjs', 'hook-handler.cjs', 'statusline.cjs']) {
+      expect(read(rel), rel).toBe(bundled(rel));
+      expect(fs.existsSync(local(`${rel}.monomind-new`)), rel).toBe(false);
+      expect(recordedFiles()[`.claude/helpers/${rel}`], rel).toBe(sha256(bundled(rel)));
+    }
+    expect(JSON.parse(fs.readFileSync(manifestPath(), 'utf-8')).skills).toEqual(['kept-field']);
+  });
+
+  it('leaves an unreadable init manifest untouched', async () => {
+    fs.writeFileSync(manifestPath(), '{ broken');
+
+    await restore();
+
+    expect(fs.readFileSync(manifestPath(), 'utf-8')).toBe('{ broken');
   });
 });
 

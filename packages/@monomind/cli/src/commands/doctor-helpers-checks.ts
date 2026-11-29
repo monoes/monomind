@@ -4,11 +4,13 @@
  * Extracted from doctor-project-checks.ts.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isKeptUserEdit } from '../init/file-guard.js';
+import { FileGuard, formatKeptFiles } from '../init/file-guard.js';
 import { DOCTOR_TRACKED_HELPERS, OBSOLETE_HELPER_NAMES } from '../init/helpers-generator.js';
+import { GENERATED_HELPERS } from '../init/shared.js';
+import { output } from '../output.js';
 import {
   type HealthCheck,
   MAX_DOCTOR_CONFIG_BYTES,
@@ -82,7 +84,7 @@ function _bundledTopLevelHelperNames(): string[] {
   if (!bundledDir) return [];
   try {
     return readdirSync(bundledDir, { withFileTypes: true })
-      .filter((e) => e.isFile() && !e.name.startsWith('._'))
+      .filter((e) => e.isFile() && !e.name.startsWith('._') && !GENERATED_HELPERS.has(e.name))
       .map((e) => e.name);
   } catch {
     return [];
@@ -148,7 +150,12 @@ async function _detectStaleGeminiHelpers(): Promise<string[]> {
   return stale.map((name) => `.gemini/helpers/${name.split(sep).join('/')}`);
 }
 
-export async function fixStaleHelpers(): Promise<boolean> {
+/**
+ * Refresh stale and missing helpers through the edit-preserving guard: one the
+ * user wrote or edited is kept, with the new version beside it (#911).
+ * `keepExisting` (`init --if-missing`) only creates missing files.
+ */
+export async function fixStaleHelpers(options: { keepExisting?: boolean } = {}): Promise<boolean> {
   const { stale } = await _detectStaleHelpers();
   const targets = stale.map((name) => ({ name, local: join(process.cwd(), CLAUDE_HELPERS, name) }));
   if (existsSync(join(process.cwd(), GEMINI_HELPERS))) {
@@ -156,22 +163,25 @@ export async function fixStaleHelpers(): Promise<boolean> {
       targets.push({ name, local: join(process.cwd(), GEMINI_HELPERS, name) });
     }
   }
+  const guard = new FileGuard(process.cwd(), {
+    replaceUnrecorded: false,
+    ifMissing: options.keepExisting,
+  });
   let fixed = 0;
   for (const { name, local } of targets) {
-    // A helper `monomind init` kept because the user edited it is theirs.
-    if (isKeptUserEdit(process.cwd(), local)) continue;
     const bundled = _resolveBundledHelper(join('.claude', 'helpers', name));
     if (bundled) {
       try {
-        mkdirSync(dirname(local), { recursive: true });
-        copyFileSync(bundled, local);
-        fixed++;
+        if (guard.copyFile(bundled, local) === 'written') fixed++;
       } catch (e) {
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
           console.error(`[fixStaleHelpers] failed to copy ${name}:`, e);
       }
     }
   }
+  if (fixed > 0) guard.flush();
+  // Said even in init's problems-only pass: a new version waits to be merged.
+  if (guard.kept.length > 0) output.writeln(formatKeptFiles(guard.kept));
   return fixed > 0;
 }
 

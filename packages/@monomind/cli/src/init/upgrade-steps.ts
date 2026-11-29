@@ -234,14 +234,11 @@ export function syncHelperTree(
     const targetPath = path.join(destHelpersDir, helperName);
     const sourcePath = path.join(sourceDir, helperName);
     if (fs.existsSync(sourcePath)) {
-      if (fs.existsSync(targetPath)) {
-        result.updated.push(`${label}/${helperName}`);
-      } else {
-        result.created.push(`${label}/${helperName}`);
-      }
+      const written = fs.existsSync(targetPath) ? result.updated : result.created;
       // Atomic write (the guard writes via rename) so a partial write can't
       // leave a broken hook; a helper the user edited is kept.
       if (guard.copyFile(sourcePath, targetPath) !== 'kept') {
+        written.push(`${label}/${helperName}`);
         try {
           fs.chmodSync(targetPath, helperFileMode(helperName));
         } catch {}
@@ -268,12 +265,10 @@ export function syncHelperTree(
     if (criticalHelpers.includes(entry.name) || GENERATED_HELPERS.has(entry.name)) continue;
     const targetPath = path.join(destHelpersDir, entry.name);
     if (fs.existsSync(targetPath)) continue;
-    const tmp = `${targetPath}.${process.pid}.tmp`;
-    fs.copyFileSync(path.join(sourceDir, entry.name), tmp);
+    guard.copyFile(path.join(sourceDir, entry.name), targetPath);
     try {
-      fs.chmodSync(tmp, helperFileMode(entry.name));
+      fs.chmodSync(targetPath, helperFileMode(entry.name));
     } catch {}
-    fs.renameSync(tmp, targetPath);
     result.created.push(`${label}/${entry.name}`);
   }
   // Always recursively sync subdirectories (utils/, handlers/) — required by hook-handler.cjs.

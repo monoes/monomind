@@ -460,7 +460,13 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
         checkAppleDoubleSidecars,
       );
     if (needsFix('Helper Files'))
-      await applyFix('Helper Files', 'helpers', fixStaleHelpers, checkHelpersFresh);
+      // `keepHelpers` (internal, #911): `init --if-missing` only creates helpers.
+      await applyFix(
+        'Helper Files',
+        'helpers',
+        () => fixStaleHelpers({ keepExisting: ctx.flags.keepHelpers === true }),
+        checkHelpersFresh,
+      );
   }
 
   const passed = results.filter((r) => r.status === 'pass').length;

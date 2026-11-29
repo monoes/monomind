@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -68,6 +69,7 @@ import {
   fixGitignoreCoverage,
   fixStaleHelpers,
 } from '../commands/doctor-project-checks.js';
+import { recordManifestHashes } from '../init/init-manifest.js';
 import { MONOMIND_NEVER_COMMIT } from '../init/never-commit.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 
@@ -897,6 +899,14 @@ describe('doctor-project-checks', () => {
     // mutating a copy of it (stale case).
     const realHelpersDir = join(SUITE_START_CWD, '.claude', 'helpers');
 
+    /** A stale helper monomind installed: written, and recorded as its own. */
+    function writeStale(tree: '.claude' | '.gemini', rel: string) {
+      writeFileSync(join(dir, tree, 'helpers', rel), '// stale\n');
+      recordManifestHashes(dir, 'files', {
+        [`${tree}/helpers/${rel}`]: createHash('sha256').update('// stale\n').digest('hex'),
+      });
+    }
+
     function copyRealHelpersInto(projectDir: string) {
       mkdirSync(join(projectDir, '.claude', 'helpers'), { recursive: true });
       cpSync(realHelpersDir, join(projectDir, '.claude', 'helpers'), { recursive: true });
@@ -941,8 +951,7 @@ describe('doctor-project-checks', () => {
     it('fixStaleHelpers copies the bundled version over a stale local file', async () => {
       if (!existsSync(join(realHelpersDir, 'hook-handler.cjs'))) return;
       copyRealHelpersInto(dir);
-      const localPath = join(dir, '.claude', 'helpers', 'hook-handler.cjs');
-      writeFileSync(localPath, '// stale\n');
+      writeStale('.claude', 'hook-handler.cjs');
 
       const fixed = await fixStaleHelpers();
       expect(fixed).toBe(true);
@@ -976,7 +985,7 @@ describe('doctor-project-checks', () => {
       if (!existsSync(join(realHelpersDir, 'statusline.cjs'))) return;
       copyRealHelpersInto(dir);
       cpSync(realHelpersDir, join(dir, '.gemini', 'helpers'), { recursive: true });
-      writeFileSync(join(dir, '.gemini', 'helpers', 'utils', 'fs-helpers.cjs'), '// stale\n');
+      writeStale('.gemini', 'utils/fs-helpers.cjs');
 
       expect(await fixStaleHelpers()).toBe(true);
       expect((await checkHelpersFresh()).status).toBe('pass');
