@@ -636,9 +636,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ matrix.node || '20' }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: pnpm-${{ runner.os }}-${{ matrix.node || '22' }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
-            pnpm-${{ runner.os }}-${{ matrix.node || '20' }}-
+            pnpm-${{ runner.os }}-${{ matrix.node || '22' }}-
             pnpm-${{ runner.os }}-
 
       # One workspace-wide install wires every package, including the workspace
@@ -752,9 +752,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-20-${{ hashFiles('pnpm-lock.yaml') }}
+          key: pnpm-${{ runner.os }}-22-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
-            pnpm-${{ runner.os }}-20-
+            pnpm-${{ runner.os }}-22-
             pnpm-${{ runner.os }}-
 
       - name: Install workspace dependencies
