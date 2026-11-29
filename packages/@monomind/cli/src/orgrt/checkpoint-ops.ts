@@ -23,7 +23,8 @@ export async function replayFrom(
   run: string,
 ): Promise<RunningOrg | null> {
   // A replay run dir (`replay-…`) can itself be replayed, as before this guard existed.
-  if (!RUN_ID_RE.test(run) && !/^replay-[A-Za-z0-9-]+$/.test(run)) throw new Error(`invalid run id: ${run}`);
+  if (!RUN_ID_RE.test(run) && !/^replay-[A-Za-z0-9-]+$/.test(run))
+    throw new Error(`invalid run id: ${run}`);
   // The replay registers under the org's name and writes runtime.json: over a
   // live, starting or stopping run it would clobber that run's state.
   if (daemon.orgs.has(name) || daemon.startingOrgs.has(name) || daemon.stopping.has(name)) {
