@@ -17,6 +17,11 @@ export interface MonographContextResult {
   guessedCounts: { callers: number; callees: number };
   imports: MonographNode[];
   importedBy: MonographNode[];
+  /** What a class or interface extends and implements, and who does either to it. */
+  extends: MonographNode[];
+  implements: MonographNode[];
+  extendedBy: MonographNode[];
+  implementedBy: MonographNode[];
   /** Test files that call this symbol directly (TESTS edges to the node). */
   testedBy: MonographNode[];
   /** Test files that import this symbol's file — coarser than `testedBy`. */
@@ -90,6 +95,10 @@ export function getMonographContext(
       guessedCounts: { callers: 0, callees: 0 },
       imports: [],
       importedBy: [],
+      extends: [],
+      implements: [],
+      extendedBy: [],
+      implementedBy: [],
       testedBy: [],
       fileTests: [],
       community: null,
@@ -158,6 +167,10 @@ export function getMonographContext(
     guessedCounts: { callers: countGuessed('target_id'), callees: countGuessed('source_id') },
     imports,
     importedBy,
+    extends: queryRelated(db, nodeId, 'EXTENDS', false, LIMIT),
+    implements: queryRelated(db, nodeId, 'IMPLEMENTS', false, LIMIT),
+    extendedBy: queryRelated(db, nodeId, 'EXTENDS', true, LIMIT),
+    implementedBy: queryRelated(db, nodeId, 'IMPLEMENTS', true, LIMIT),
     testedBy,
     fileTests,
     community,

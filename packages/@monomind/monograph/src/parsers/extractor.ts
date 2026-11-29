@@ -157,7 +157,10 @@ export function extractSymbols(
                 : isConstructor
                   ? 'Constructor'
                   : 'Function';
-      const label = config.labelRefiner ? config.labelRefiner(node, rawLabel) : rawLabel;
+      // A function held by a class field is a method of the class.
+      const field = isFunction && binding?.type === 'public_field_definition';
+      const refined = config.labelRefiner ? config.labelRefiner(node, rawLabel) : rawLabel;
+      const label = field ? 'Method' : refined;
       const id = symbolNodeId(scope, name, label);
       const isExported = config.exportDetector
         ? config.exportDetector(node, source)
@@ -184,8 +187,6 @@ export function extractSymbols(
         confidence: 'EXTRACTED',
         confidenceScore: CONFIDENCE_SCORE.EXTRACTED,
       });
-
-      handleInheritance(node, id, edges, repoPath, config, source);
 
       const childScope = [...scope, name];
       for (let i = 0; i < node.childCount; i++) {
@@ -250,67 +251,4 @@ function handleImport(
     confidence: 'EXTRACTED',
     confidenceScore: CONFIDENCE_SCORE.EXTRACTED,
   });
-}
-
-function handleInheritance(
-  node: Parser.Node,
-  nodeId: string,
-  edges: MonographEdge[],
-  _repoPath: string,
-  _config: LanguageConfig,
-  _source: string,
-): void {
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i)!;
-    if (child.type === 'extends_clause') {
-      const targetId = makeId('import', child.text.replace(/extends?\s+/, '').trim());
-      edges.push({
-        id: makeId(nodeId, targetId, 'extends'),
-        sourceId: nodeId,
-        targetId,
-        relation: 'EXTENDS',
-        confidence: 'EXTRACTED',
-        confidenceScore: CONFIDENCE_SCORE.EXTRACTED,
-      });
-    }
-    if (child.type === 'implements_clause') {
-      const targetId = makeId('import', child.text.replace(/implements\s+/, '').trim());
-      edges.push({
-        id: makeId(nodeId, targetId, 'implements'),
-        sourceId: nodeId,
-        targetId,
-        relation: 'IMPLEMENTS',
-        confidence: 'EXTRACTED',
-        confidenceScore: CONFIDENCE_SCORE.EXTRACTED,
-      });
-    }
-    // class_heritage is the direct child; implements_clause is nested inside it
-    if (child.type === 'class_heritage') {
-      for (let j = 0; j < child.childCount; j++) {
-        const grandChild = child.child(j)!;
-        if (grandChild.type === 'extends_clause') {
-          const targetId = makeId('import', grandChild.text.replace(/extends?\s+/, '').trim());
-          edges.push({
-            id: makeId(nodeId, targetId, 'extends'),
-            sourceId: nodeId,
-            targetId,
-            relation: 'EXTENDS',
-            confidence: 'EXTRACTED',
-            confidenceScore: CONFIDENCE_SCORE.EXTRACTED,
-          });
-        }
-        if (grandChild.type === 'implements_clause') {
-          const targetId = makeId('import', grandChild.text.replace(/implements\s+/, '').trim());
-          edges.push({
-            id: makeId(nodeId, targetId, 'implements'),
-            sourceId: nodeId,
-            targetId,
-            relation: 'IMPLEMENTS',
-            confidence: 'EXTRACTED',
-            confidenceScore: CONFIDENCE_SCORE.EXTRACTED,
-          });
-        }
-      }
-    }
-  }
 }

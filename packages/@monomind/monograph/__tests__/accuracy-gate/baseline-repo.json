@@ -20,39 +20,39 @@
       "total": 989
     },
     "calls.cli.precision": {
-      "found": 8483,
-      "total": 8689
+      "found": 8485,
+      "total": 8691
     },
     "calls.cli.recall": {
-      "found": 8172,
+      "found": 8174,
       "total": 8228
     },
     "calls.cli.recallAllForms": {
-      "found": 8483,
+      "found": 8485,
       "total": 8545
     },
     "calls.cliCrossFile.precision": {
-      "found": 5562,
-      "total": 5696
+      "found": 5564,
+      "total": 5698
     },
     "calls.cliCrossFile.recall": {
-      "found": 5251,
+      "found": 5253,
       "total": 5307
     },
     "calls.cliCrossFile.recallAllForms": {
-      "found": 5562,
+      "found": 5564,
       "total": 5623
     },
     "calls.crossPackage.precision": {
-      "found": 206,
-      "total": 209
+      "found": 208,
+      "total": 211
     },
     "calls.crossPackage.recall": {
-      "found": 37,
+      "found": 39,
       "total": 39
     },
     "calls.crossPackage.recallAllForms": {
-      "found": 206,
+      "found": 208,
       "total": 208
     },
     "testImports.static": {

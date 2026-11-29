@@ -59,6 +59,8 @@ Defined in `packages/@monomind/monograph/src/storage/schema.ts`:
 - **Code & Structural**: `CONTAINS`, `DEFINES`, `CALLS`, `IMPORTS`, `RE_EXPORTS`, `EXTENDS`, `IMPLEMENTS`, `HAS_METHOD`, `HAS_PROPERTY`, `ACCESSES`, `METHOD_OVERRIDES`, `METHOD_IMPLEMENTS`, `MEMBER_OF`, `STEP_IN_PROCESS`, `HANDLES_ROUTE`, `FETCHES`, `HANDLES_TOOL`, `ENTRY_POINT_OF`, `WRAPS`, `QUERIES`, `REFERENCES`, `PARENT_SECTION`, `TAGGED_AS`, `HAS_FIELD`, `TESTS` (test `File` → the file it imports, or the symbol its code calls; `INFERRED`, rebuilt from the committed `IMPORTS`/`CALLS` edges by the `tests-edges` phase).
 - **Semantic & Document**: `CO_OCCURS`, `DESCRIBES`, `CAUSES`, `CONTRASTS_WITH`, `PART_OF`, `RELATED_TO`, `USES`, `STRUCTURALLY_SIMILAR`.
 
+In JavaScript and TypeScript, `EXTENDS` and `IMPLEMENTS` come from heritage clauses and a `REFERENCES` edge with the reason `type reference` links the symbol around a type name to the class, interface, type alias or enum it names. Names are followed through the imports and re-exports; one that resolves to nothing in the repository (a global, an outside package, a mixin call) gets no edge. Both are `EXTRACTED` with a score of `0.9`.
+
 ### Confidence Levels
 - `EXTRACTED` (`1.0`): Exact Tree-sitter AST parse.
 - `INFERRED` (`0.5`): Heuristic symbol or import resolution.
@@ -70,7 +72,7 @@ Defined in `packages/@monomind/monograph/src/storage/schema.ts`:
 
 `monograph_impact` ([`impact-tools-blast.ts → monographImpactTool`](packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts#monographImpactTool)) calls [`impact.ts → getMonographImpact`](packages/@monomind/monograph/src/mcp-tools/impact.ts#getMonographImpact):
 
-- **Traversal**: reverse BFS from the symbol over **incoming** `CALLS`, `IMPORTS`, `REFERENCES`, `EXTENDS` and `RE_EXPORTS` edges, that is, its callers and importers, to depth 3 by default (at most 6).
+- **Traversal**: reverse BFS from the symbol over **incoming** `CALLS`, `IMPORTS`, `REFERENCES`, `EXTENDS`, `IMPLEMENTS` and `RE_EXPORTS` edges, that is, its callers, importers, subclasses, implementers and type users, to depth 3 by default (at most 6).
 - **Result**: callers by depth, affected files, affected tests (from `TESTS` edges) and a risk score of `min(log2(callers + 1), 10) / 10`.
 - A name that matches several definitions returns the candidates instead of picking one.
 

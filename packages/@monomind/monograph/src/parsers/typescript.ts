@@ -13,7 +13,7 @@ function createTypeScriptConfig(
     extensions,
     treeSitterModule: 'tree-sitter-typescript',
     wasm: grammar === 'tsx' ? 'tree-sitter-tsx.wasm' : 'tree-sitter-typescript.wasm',
-    classNodeTypes: new Set(['class_declaration', 'class']),
+    classNodeTypes: new Set(['class_declaration', 'abstract_class_declaration', 'class']),
     structNodeTypes: new Set([]),
     enumNodeTypes: new Set(['enum_declaration']),
     functionNodeTypes: new Set([
@@ -24,7 +24,11 @@ function createTypeScriptConfig(
       'generator_function_declaration',
       'generator_function',
     ]),
-    methodNodeTypes: new Set(['method_definition', 'method_signature']),
+    methodNodeTypes: new Set([
+      'method_definition',
+      'method_signature',
+      'abstract_method_signature',
+    ]),
     constructorNodeTypes: new Set(['constructor']),
     interfaceNodeTypes: new Set(['interface_declaration', 'type_alias_declaration']),
     variableNodeTypes: new Set(['variable_declarator']),

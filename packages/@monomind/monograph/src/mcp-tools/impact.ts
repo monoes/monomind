@@ -71,6 +71,7 @@ function reverseBfs(
     'IMPORTS',
     'REFERENCES',
     'EXTENDS',
+    'IMPLEMENTS',
     'RE_EXPORTS',
   ];
   const placeholders = relations.map(() => '?').join(',');

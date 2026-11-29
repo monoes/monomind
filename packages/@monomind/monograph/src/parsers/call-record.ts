@@ -19,6 +19,7 @@ import {
   typeOfValue,
   unwrap,
 } from './type-record.js';
+import { TYPE_NODES, TypeUses } from './type-uses.js';
 
 export interface CallRecord {
   /** Source offset of the call expression. */
@@ -50,6 +51,13 @@ export interface Declarations {
   functions: Declared;
   /** Top-level variables and what they hold. */
   values: Declared;
+}
+
+interface CallRead {
+  calls: CallRecord[];
+  declarations: Declarations;
+  /** Heritage and type names, read in the same walk (#877). */
+  types: TypeUses;
 }
 
 interface Local {
@@ -98,7 +106,7 @@ const OTHERS = [
   'enum_declaration',
   'type_parameter',
 ];
-const VISITED = [...SCOPES, ...OTHERS];
+const VISITED = [...SCOPES, ...OTHERS, ...TYPE_NODES];
 
 const field = (node: Node, name: string): Node | null => node.childForFieldName(name);
 
@@ -152,6 +160,7 @@ class Reader {
     values: {},
   };
   private readonly parameters = new Set<string>();
+  private readonly types = new TypeUses();
   private readonly calls: [Node, Scope][] = [];
   /** Types are read once every name is declared, so order does not matter. */
   private readonly later: (() => void)[] = [];
@@ -164,7 +173,7 @@ class Reader {
     this.scope = this.top;
   }
 
-  read(): { calls: CallRecord[]; declarations: Declarations } {
+  read(): CallRead {
     for (const node of this.root.descendantsOfType(VISITED)) {
       if (!node?.isNamed) continue;
       while (node.startIndex >= this.scope.end) this.scope = this.scope.parent!;
@@ -172,11 +181,13 @@ class Reader {
     }
     for (const run of this.later) run();
     const calls = this.calls.flatMap(([node, scope]) => this.call(node, scope) ?? []);
-    return { calls, declarations: this.declarations };
+    return { calls, declarations: this.declarations, types: this.types };
   }
 
   private visit(node: Node): void {
     const { type } = node;
+    this.types.visit(node);
+    if (TYPE_NODES.includes(type)) return;
     if (type === 'call_expression' || type === 'new_expression') {
       this.calls.push([node, this.scope]);
     } else if (CLASSES.includes(type)) this.enterClass(node);
@@ -457,6 +468,6 @@ class Reader {
   }
 }
 
-export function readCalls(tree: Tree): { calls: CallRecord[]; declarations: Declarations } {
+export function readCalls(tree: Tree): CallRead {
   return new Reader(tree.rootNode).read();
 }

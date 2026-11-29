@@ -30,8 +30,10 @@ describe('TypeScript parser', () => {
     expect(result.nodes.some(n => n.label === 'Method' && n.name === 'getUser')).toBe(true);
   });
 
-  it('extracts the IMPLEMENTS edge', () => {
-    expect(result.edges.some(e => e.relation === 'IMPLEMENTS')).toBe(true);
+  it('records the implements clause for resolution', () => {
+    expect(result.module?.types).toContainEqual(
+      expect.objectContaining({ name: 'UserService', heritage: 'IMPLEMENTS' }),
+    );
   });
 
   it('extracts the IMPORTS edge for fs/promises', () => {

@@ -12,11 +12,20 @@ const SYMBOL_VALUES = new Set([
   'class',
 ]);
 
-/** The `name = ..` declarator that binds this function or class expression, if one does. */
+/** What binds a name to a value, with the node types of a plain name there. */
+const BINDERS: Record<string, string[]> = {
+  variable_declarator: ['identifier'],
+  public_field_definition: ['property_identifier', 'private_property_identifier'],
+};
+
+/**
+ * The `name = ..` declarator or class field that binds this function or class
+ * expression, if one does.
+ */
 export function bindingDeclarator(node: Node): Node | null {
   const parent = node.parent;
-  if (parent?.type !== 'variable_declarator') return null;
-  if (parent.childForFieldName('name')?.type !== 'identifier') return null;
+  const names = parent && Object.hasOwn(BINDERS, parent.type) ? BINDERS[parent.type] : undefined;
+  if (!parent || !names?.includes(parent.childForFieldName('name')?.type ?? '')) return null;
   return parent.childForFieldName('value')?.id === node.id ? parent : null;
 }
 
@@ -56,6 +65,13 @@ function exportedLater(tree: Tree): Set<string> {
   return names;
 }
 
+/** Class members that are symbols. */
+const MEMBERS = new Set([
+  'method_definition',
+  'abstract_method_signature',
+  'public_field_definition',
+]);
+
 function isHidden(method: Node): boolean {
   if (method.childForFieldName('name')?.type === 'private_property_identifier') return true;
   return method.children.some((c) => c?.type === 'accessibility_modifier' && c.text !== 'public');
@@ -67,10 +83,10 @@ function isHidden(method: Node): boolean {
  * class is exported with it.
  */
 export function isExportedJs(node: Node): boolean {
-  const declared = node.parent?.type === 'variable_declarator' ? node.parent : node;
+  const declared = node.parent && Object.hasOwn(BINDERS, node.parent.type) ? node.parent : node;
   const statement = declared.type === 'variable_declarator' ? declared.parent : declared;
   if (!statement) return false;
-  if (statement.type === 'method_definition') {
+  if (MEMBERS.has(statement.type)) {
     const owner = statement.parent?.type === 'class_body' ? statement.parent.parent : null;
     return owner !== null && !isHidden(statement) && isExportedJs(owner);
   }

@@ -18,7 +18,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ratio } from './score.js';
 
-export type KnownIssue = 874 | 875 | 876 | 877 | 886;
+export type KnownIssue = 874 | 875 | 876 | 886;
 
 export interface Verdict {
   /** Whether the wanted behaviour holds. */

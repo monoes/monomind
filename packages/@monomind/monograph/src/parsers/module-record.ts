@@ -5,6 +5,7 @@
  */
 import type { Node, Tree } from 'web-tree-sitter';
 import { type CallRecord, type Declarations, readCalls } from './call-record.js';
+import type { TypeUse } from './type-uses.js';
 
 export type SpecifierKind = 'static' | 'require' | 'dynamic' | 'mock' | 'reexport';
 
@@ -44,6 +45,8 @@ export interface ModuleRecord {
   calls: CallRecord[];
   /** Top-level declarations and class members, for typing receivers. */
   declarations: Declarations;
+  /** Heritage clauses and type references (#877). */
+  types: TypeUse[];
 }
 
 const named = (node: Node | null): Node[] =>
@@ -314,7 +317,8 @@ function readCall(call: Node, record: ModuleRecord): void {
 }
 
 export function readModuleRecord(tree: Tree): ModuleRecord {
-  const record: ModuleRecord = { specifiers: [], imports: [], exports: [], ...readCalls(tree) };
+  const { types, ...read } = readCalls(tree);
+  const record: ModuleRecord = { specifiers: [], imports: [], exports: [], types: [], ...read };
   const root = tree.rootNode;
   for (const node of root.descendantsOfType(['import_statement', 'call_expression'])) {
     if (node?.type === 'import_statement') readImport(node, record);
@@ -324,5 +328,6 @@ export function readModuleRecord(tree: Tree): ModuleRecord {
   for (const node of named(root)) {
     if (node.type === 'export_statement') readExport(node, record);
   }
+  record.types = types.known(record.imports.map((i) => i.local));
   return record;
 }

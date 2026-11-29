@@ -1,10 +1,10 @@
 {
   "calls.precision": {
-    "found": 23,
-    "total": 24
+    "found": 24,
+    "total": 25
   },
   "calls.recall": {
-    "found": 23,
+    "found": 24,
     "total": 24
   },
   "calls.crossPackage.precision": {

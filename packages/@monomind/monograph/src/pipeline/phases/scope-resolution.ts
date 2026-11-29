@@ -26,6 +26,7 @@ import {
   findEnclosingSymbolId,
 } from './scope-resolution-function-index.js';
 import { resolveTarget, type SymbolIndex } from './scope-resolution-target.js';
+import { writeTypeEdges } from './type-edges.js';
 import { UntracedImports } from './untraced-imports.js';
 
 export {
@@ -224,6 +225,13 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         }
       });
       insertReexports();
+      // After the re-export references, which a type reference does not repeat.
+      writeTypeEdges(
+        ctx.db,
+        links,
+        fileIdByPath,
+        (fileId) => allImportMaps.get(fileId) ?? NO_IMPORTS,
+      );
     }
 
     let orphanImportsRemoved = 0;

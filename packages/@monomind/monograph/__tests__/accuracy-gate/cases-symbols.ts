@@ -2,7 +2,7 @@
 
 import { evaluateRetrieval } from '../../src/search/eval.js';
 import type { Corpus } from './corpus.js';
-import type { GateCase, KnownIssue } from './gate.js';
+import type { GateCase } from './gate.js';
 import { retrievalCases } from './retrieval.js';
 
 const core = (name: string): string => `packages/core/src/${name}.ts`;
@@ -61,11 +61,10 @@ const symbols: GateCase<Corpus>[] = [
   },
 ];
 
-function nodeCase(id: string, name: string, knownFailure: KnownIssue): GateCase<Corpus> {
+function nodeCase(id: string, name: string): GateCase<Corpus> {
   return {
     id,
     wants: `${name} of shapes.ts has a node`,
-    knownFailure,
     check(corpus) {
       const found = corpus.nodes(SHAPES, name);
       return { holds: found.length > 0, observed: `${found.length} node(s)` };
@@ -77,7 +76,6 @@ function heritageCase(id: string, relation: string, target: string): GateCase<Co
   return {
     id,
     wants: `${relation} Impl -> ${target}`,
-    knownFailure: 877,
     check(corpus) {
       const found = corpus.edges(
         relation,
@@ -90,14 +88,13 @@ function heritageCase(id: string, relation: string, target: string): GateCase<Co
 }
 
 const heritage: GateCase<Corpus>[] = [
-  nodeCase('types/abstract-class', 'Base', 877),
-  nodeCase('types/class-field-arrow', 'handler', 877),
+  nodeCase('types/abstract-class', 'Base'),
+  nodeCase('types/class-field-arrow', 'handler'),
   heritageCase('types/extends', 'EXTENDS', 'Base'),
   heritageCase('types/implements', 'IMPLEMENTS', 'Runner'),
   {
     id: 'types/impact-of-interface',
     wants: 'impact of an implemented and used interface is not empty',
-    knownFailure: 877,
     check(corpus) {
       const result = corpus.impact(SHAPES, 'Runner');
       const count = result.directCallers.length;
