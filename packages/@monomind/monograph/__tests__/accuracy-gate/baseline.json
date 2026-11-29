@@ -24,11 +24,11 @@
     "total": 1
   },
   "retrieval.recallAt5": {
-    "found": 7,
+    "found": 8,
     "total": 8
   },
   "retrieval.mrr": {
-    "found": 7,
+    "found": 7.5,
     "total": 8
   }
 }

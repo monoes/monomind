@@ -116,6 +116,7 @@ The graph is stored in a WAL-mode SQLite database (`PRAGMA journal_mode = WAL`) 
 - **`file_cache`**: SHA-256 incremental parse cache (`file_path`, `content_hash`, `last_parsed`, `node_count`, `edge_count`).
 - **`nodes_fts`**: Trigram-tokenized FTS5 virtual table (`tokenize='trigram'`) indexing `name`, `norm_label`, and `file_path` with sync triggers for rapid symbol and fuzzy text queries.
 - **`index_meta`**: Key-value system index metadata (including `last_commit_hash`).
+- **`node_bodies_fts`** / **`node_bodies`**: Contentless FTS5 index over code bodies, one or more rows per symbol, with identifiers kept whole and split into their parts. Queries of two or more words search it alongside names and summaries, unless they ask about an agent or a skill.
 - Further tables (`node_summaries_fts`, `node_embeddings`, `wiki_pages`, `node_properties`, `suppressions`, `agent_interactions`) support summaries, embeddings, wiki pages and agent history.
 
 ## Relationship Types
