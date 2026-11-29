@@ -12,8 +12,9 @@
  * cycle; a fresh run starts at zero. Every update loads, changes and saves the
  * file in one synchronous step, so the role loops of a run never interleave.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeJsonFileAtomic } from '../shared/json-file.js';
 
 export interface SessionCap {
   tasks?: number;
@@ -96,10 +97,11 @@ export function saveCounters(
   state: GenerationState,
 ): void {
   try {
-    mkdirSync(runDir, { recursive: true });
-    writeFileSync(
+    // Atomic: truncated counters read as fresh ones and reset the cap.
+    writeJsonFileAtomic(
       join(runDir, FILE),
-      JSON.stringify({ ...readStore(runDir), [`${role}|${key}`]: state }),
+      { ...readStore(runDir), [`${role}|${key}`]: state },
+      false,
     );
   } catch {
     /* a run directory being torn down must never fail a turn */

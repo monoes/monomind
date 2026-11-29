@@ -15,8 +15,8 @@
  * state dir, and scoped to the run because task ids (`task-N`) repeat across
  * runs while `org run --resume` keeps the run id.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeJsonFileAtomic } from '../shared/json-file.js';
 import type { EnvelopeVerify } from './documents/envelope.js';
 import type { OrgDef, OrgRole } from './types.js';
 
@@ -218,11 +218,9 @@ export class SessionLedger {
   private save(): void {
     if (!this.file) return;
     try {
-      mkdirSync(dirname(this.file), { recursive: true });
-      writeFileSync(
-        this.file,
-        JSON.stringify({ records: [...this.records.values()], runs: this.history }, null, 2),
-      );
+      // Atomic: a write cut short must not leave a truncated ledger, which
+      // reads as empty and resumes every role cold.
+      writeJsonFileAtomic(this.file, { records: [...this.records.values()], runs: this.history });
     } catch {
       // Best-effort audit trail: a full disk must not crash a role mid-task.
     }
