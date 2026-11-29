@@ -135,15 +135,24 @@ export class HttpTransport extends HttpTransportBase implements ITransport {
       });
     });
 
-    this.app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-      this.logger.error('Express error', { error: err });
-      this.errors++;
-      res.status(500).json({
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32603, message: 'Internal error' },
-      });
-    });
+    this.app.use(
+      (err: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+        this.logger.error('Express error', { error: err });
+        this.errors++;
+        // body-parser failures are client errors, not internal ones
+        const [status, code, message] =
+          err.type === 'entity.parse.failed'
+            ? [400, -32700, 'Parse error']
+            : err.type === 'entity.too.large'
+              ? [413, -32600, 'Request body too large']
+              : [500, -32603, 'Internal error'];
+        res.status(status).json({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code, message },
+        });
+      },
+    );
   }
 
   private setupWebSocketHandlers(): void {
@@ -289,7 +298,7 @@ export class HttpTransport extends HttpTransportBase implements ITransport {
       if (message.jsonrpc !== '2.0') {
         res.status(400).json({
           jsonrpc: '2.0',
-          id: message.id || null,
+          id: message.id ?? null,
           error: { code: -32600, message: 'Invalid JSON-RPC version' },
         });
         return;
@@ -298,7 +307,7 @@ export class HttpTransport extends HttpTransportBase implements ITransport {
       if (!message.method) {
         res.status(400).json({
           jsonrpc: '2.0',
-          id: message.id || null,
+          id: message.id ?? null,
           error: { code: -32600, message: 'Missing method' },
         });
         return;
@@ -371,14 +380,28 @@ export class HttpTransport extends HttpTransportBase implements ITransport {
 
     const connectionId = this.getOrCreateWsConnectionId(ws);
 
+    let message: any;
     try {
-      const message = JSON.parse(data);
+      message = JSON.parse(data);
+    } catch (error) {
+      this.errors++;
+      this.logger.error('WebSocket parse error', { error });
+      ws.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'Parse error' },
+        }),
+      );
+      return;
+    }
 
-      if (message.jsonrpc !== '2.0') {
+    try {
+      if (message?.jsonrpc !== '2.0') {
         ws.send(
           JSON.stringify({
             jsonrpc: '2.0',
-            id: message.id || null,
+            id: message?.id ?? null,
             error: { code: -32600, message: 'Invalid JSON-RPC version' },
           }),
         );
@@ -408,25 +431,16 @@ export class HttpTransport extends HttpTransportBase implements ITransport {
     } catch (error) {
       this.errors++;
       this.logger.error('WebSocket message error', { error });
-
-      try {
-        const parsed = JSON.parse(data);
-        ws.send(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: parsed.id || null,
-            error: { code: -32700, message: 'Parse error' },
-          }),
-        );
-      } catch {
-        ws.send(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: null,
-            error: { code: -32700, message: 'Parse error' },
-          }),
-        );
-      }
+      ws.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: message.id ?? null,
+          error: {
+            code: -32603,
+            message: error instanceof Error ? error.message : 'Internal error',
+          },
+        }),
+      );
     }
   }
 }
