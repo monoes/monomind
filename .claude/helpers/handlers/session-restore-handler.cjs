@@ -140,13 +140,17 @@ module.exports = {
       // itself, or a nested package), where a bare CWD-only check would miss the
       // monorepo root and wrongly treat the dev repo as a regular consumer project,
       // letting the heal logic below silently overwrite the actual dev-repo SOURCE
-      // helpers (packages/@monomind/cli/.claude/helpers/*) with a stale published
-      // version pulled from node_modules/global npm.
+      // helpers (the root .claude/helpers/*) with a stale published version
+      // pulled from node_modules/global npm. Known by tracked files only:
+      // packages/@monomind/cli/.claude is generated and gitignored, so a fresh
+      // clone or a new worktree has not got it before the first build/sync.
       var _isDevRepo = (function() {
         var dir = CWD;
         for (var _d = 0; _d < 6; _d++) {
-          if (fs.existsSync(path.join(dir, 'packages', '@monomind', 'cli', 'package.json')) &&
-              fs.existsSync(path.join(dir, 'packages', '@monomind', 'cli', '.claude', 'helpers'))) {
+          var _cliPkg = null;
+          try { _cliPkg = JSON.parse(fs.readFileSync(path.join(dir, 'packages', '@monomind', 'cli', 'package.json'), 'utf-8')); } catch (_) {}
+          if (_cliPkg && _cliPkg.name === '@monoes/monomindcli' &&
+              fs.existsSync(path.join(dir, 'scripts', 'sync-claude-trees.mjs'))) {
             return true;
           }
           var _parent = path.dirname(dir);

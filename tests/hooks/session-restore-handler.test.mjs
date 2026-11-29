@@ -337,20 +337,67 @@ describe('session-restore-handler', () => {
     expect(fs.statSync(checkPath).mtimeMs).toBe(mtime);
   });
 
+  // The dev repo is known by tracked files: the CLI's package.json (by its
+  // real name) and scripts/sync-claude-trees.mjs. packages/@monomind/cli/.claude
+  // is generated and gitignored, so a fresh clone or a new worktree lacks it.
+  function makeDevRepoMarkers(root) {
+    fs.mkdirSync(path.join(root, 'packages', '@monomind', 'cli'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, 'packages', '@monomind', 'cli', 'package.json'),
+      JSON.stringify({ name: '@monoes/monomindcli', version: '1.0.0' }),
+    );
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'scripts', 'sync-claude-trees.mjs'), '');
+  }
+
+  async function runWithoutPath(hCtx) {
+    // Nothing on PATH: even a regression cannot reach the real npx.
+    const savedPath = process.env.PATH;
+    process.env.PATH = path.join(tmpDir, 'no-bin');
+    try {
+      return await runCapture(hCtx);
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  }
+
   it('suppresses [STALE_HELPERS] when running inside the monomind dev repo', async () => {
-    // Create the dev-repo sentinels the handler checks for: BOTH
-    // packages/@monomind/cli/package.json AND packages/@monomind/cli/.claude/helpers.
-    // The handler requires both to avoid false positives; the real dev repo has both.
-    fs.mkdirSync(path.join(tmpDir, 'packages', '@monomind', 'cli', '.claude', 'helpers'), {
-      recursive: true,
-    });
+    makeDevRepoMarkers(tmpDir);
+    const hCtx = makeHCtx({ CWD: tmpDir });
+    const lines = await runWithoutPath(hCtx);
+    expect(lines.find((l) => l.includes('[STALE_HELPERS]'))).toBeUndefined();
+  });
+
+  it('never heals source helpers or spawns doctor --fix in a dev repo without the generated tree', async () => {
+    makeDevRepoMarkers(tmpDir);
+    const bundled = path.join(tmpDir, 'bundled-h1');
+    fs.mkdirSync(bundled, { recursive: true });
+    fs.writeFileSync(path.join(bundled, 'hook-handler.cjs'), '// published copy\n');
+    const local = path.join(tmpDir, '.claude', 'helpers', 'hook-handler.cjs');
+    fs.mkdirSync(path.dirname(local), { recursive: true });
+    fs.writeFileSync(local, '// source of truth\n');
+    const lines = await runWithoutPath(makeHCtx({ CWD: tmpDir, helpersDir: bundled }));
+    expect(fs.readFileSync(local, 'utf-8')).toBe('// source of truth\n');
+    expect(lines.find((l) => l.includes('[STALE_HELPERS]'))).toBeUndefined();
+    // The doctor --fix spawn is gated on writing this marker first.
+    expect(fs.existsSync(path.join(tmpDir, '.monomind', 'helpers-heal-check.json'))).toBe(false);
+  });
+
+  it('does not take a lookalike package.json for the dev repo', async () => {
+    makeDevRepoMarkers(tmpDir);
     fs.writeFileSync(
       path.join(tmpDir, 'packages', '@monomind', 'cli', 'package.json'),
-      '{"version":"1.0.0"}',
+      JSON.stringify({ name: 'someone-else' }),
     );
-    const hCtx = makeHCtx({ CWD: tmpDir });
-    const lines = await runCapture(hCtx);
-    expect(lines.find((l) => l.includes('[STALE_HELPERS]'))).toBeUndefined();
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'helpers-heal-check.json'),
+      JSON.stringify({ ts: Date.now() }),
+    );
+    const bundled = path.join(tmpDir, 'bundled-h1');
+    fs.mkdirSync(bundled, { recursive: true });
+    fs.writeFileSync(path.join(bundled, 'hook-handler.cjs'), '// published copy\n');
+    const lines = await runWithoutPath(makeHCtx({ CWD: tmpDir, helpersDir: bundled }));
+    expect(lines.find((l) => l.includes('[STALE_HELPERS]'))).toContain('hook-handler.cjs');
   });
 
   it('does not probe [CONTROL_UI] when daemon.pid and monomind.config.json are both absent', async () => {

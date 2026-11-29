@@ -151,11 +151,41 @@ async function _detectStaleGeminiHelpers(): Promise<string[]> {
 }
 
 /**
+ * The monomind dev repo, from `dir` or up to 5 parents: its root
+ * .claude/helpers is the source the published copy is built from. Known by
+ * tracked files, as session-restore-handler.cjs does: the package's
+ * .claude tree is generated and gitignored.
+ */
+function _isMonomindDevRepo(dir: string): boolean {
+  for (let d = 0; d < 6; d++) {
+    try {
+      const pkg = JSON.parse(
+        readFileSync(join(dir, 'packages', '@monomind', 'cli', 'package.json'), 'utf8'),
+      );
+      if (
+        pkg.name === '@monoes/monomindcli' &&
+        existsSync(join(dir, 'scripts', 'sync-claude-trees.mjs'))
+      )
+        return true;
+    } catch {
+      /* not here */
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return false;
+}
+
+/**
  * Refresh stale and missing helpers through the edit-preserving guard: one the
  * user wrote or edited is kept, with the new version beside it (#911).
  * `keepExisting` (`init --if-missing`) only creates missing files.
  */
 export async function fixStaleHelpers(options: { keepExisting?: boolean } = {}): Promise<boolean> {
+  // Dev repo: skipped. Copying the published helpers here would overwrite
+  // the source files.
+  if (_isMonomindDevRepo(process.cwd())) return false;
   const { stale } = await _detectStaleHelpers();
   const targets = stale.map((name) => ({ name, local: join(process.cwd(), CLAUDE_HELPERS, name) }));
   if (existsSync(join(process.cwd(), GEMINI_HELPERS))) {

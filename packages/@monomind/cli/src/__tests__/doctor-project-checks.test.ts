@@ -969,6 +969,26 @@ describe('doctor-project-checks', () => {
       expect(after.status).toBe('pass');
     });
 
+    // In the monomind dev repo the root .claude/helpers is the source the
+    // published copy is built from: never overwrite it. Detected by tracked
+    // files, since packages/@monomind/cli/.claude is generated and gitignored.
+    it('fixStaleHelpers skips the dev repo and leaves its source helpers alone', async () => {
+      if (!existsSync(join(realHelpersDir, 'hook-handler.cjs'))) return;
+      copyRealHelpersInto(dir);
+      mkdirSync(join(dir, 'packages', '@monomind', 'cli'), { recursive: true });
+      writeFileSync(
+        join(dir, 'packages', '@monomind', 'cli', 'package.json'),
+        JSON.stringify({ name: '@monoes/monomindcli', version: '0.0.0' }),
+      );
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(join(dir, 'scripts', 'sync-claude-trees.mjs'), '');
+      const localPath = join(dir, '.claude', 'helpers', 'hook-handler.cjs');
+      writeFileSync(localPath, '// in-progress source edit\n');
+
+      expect(await fixStaleHelpers()).toBe(false);
+      expect(readFileSync(localPath, 'utf-8')).toBe('// in-progress source edit\n');
+    });
+
     it('fixStaleHelpers is a no-op returning false when nothing is stale', async () => {
       if (!existsSync(realHelpersDir)) return;
       copyRealHelpersInto(dir);
