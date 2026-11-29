@@ -247,6 +247,16 @@ export async function createBrowserPage(
     );
   }
 
+  const closeTab = async (): Promise<void> => {
+    try {
+      await fetch(`http://127.0.0.1:${port}/json/close/${encodeURIComponent(target.id)}`, {
+        method: 'GET',
+      });
+    } catch {
+      // best-effort: tab may already be gone
+    }
+  };
+
   const client = new CdpClient();
   try {
     await client.connect(wsDebuggerUrl);
@@ -266,18 +276,10 @@ export async function createBrowserPage(
     ]);
   } catch (err) {
     client.close();
+    // The tab was opened above; leaving it would orphan one per failed call.
+    await closeTab();
     throw err;
   }
-
-  const closeTab = async (): Promise<void> => {
-    try {
-      await fetch(`http://127.0.0.1:${port}/json/close/${encodeURIComponent(target.id)}`, {
-        method: 'GET',
-      });
-    } catch {
-      // best-effort: tab may already be gone
-    }
-  };
 
   return {
     url: async () => {
