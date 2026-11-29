@@ -200,6 +200,25 @@ describe('monomind init --json (workspace init, #358)', () => {
     expect(json.skipped).not.toContain('.gitignore');
   });
 
+  // #911: neither init's own writers nor its doctor pass may touch a helper
+  // that already exists, and no `.monomind-new` appears under --if-missing.
+  it('--if-missing leaves the user’s own helpers byte-identical (#911)', () => {
+    const mine = ['statusline.cjs', 'hook-handler.cjs', 'handlers/gates-handler.cjs'].map((rel) =>
+      join(cwd, '.claude', 'helpers', rel),
+    );
+    mkdirSync(join(cwd, '.claude', 'helpers', 'handlers'), { recursive: true });
+    for (const file of mine) writeFileSync(file, '// my own helper\n');
+
+    const { status } = runInit(cwd, home, ['--if-missing', '--json', '--yes']);
+
+    expect(status).toBe(0);
+    for (const file of mine) {
+      expect(readFileSync(file, 'utf-8'), file).toBe('// my own helper\n');
+      expect(existsSync(`${file}.monomind-new`), file).toBe(false);
+    }
+    expect(existsSync(join(cwd, '.claude', 'helpers', 'handlers', 'route-handler.cjs'))).toBe(true);
+  });
+
   it('--project <dir> is equivalent to `cd <dir> && monomind init`', () => {
     const viaProject = runInit(home, home, ['--project', cwd, '--json', '--yes']);
     expect(viaProject.status).toBe(0);

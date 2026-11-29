@@ -130,10 +130,15 @@ export async function writeHelpers(
     ] as const) {
       for (const name of OBSOLETE_HELPER_NAMES) {
         const obsoletePath = path.join(dir, name);
-        if (fs.existsSync(obsoletePath)) {
-          fs.rmSync(obsoletePath);
-          result.created.files.push(`[removed] ${label}/${name} (renamed upstream)`);
+        if (!fs.existsSync(obsoletePath)) continue;
+        if (!guard.owns(obsoletePath)) {
+          (result.warnings ??= []).push(
+            `${label}/${name} is no longer shipped, but you wrote or edited it, so it was kept.`,
+          );
+          continue;
         }
+        fs.rmSync(obsoletePath);
+        result.created.files.push(`[removed] ${label}/${name} (renamed upstream)`);
       }
     }
   }

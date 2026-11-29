@@ -11,10 +11,12 @@
  * too, so deleting the file on a non-force run would leave a still-referenced
  * hook pointing at nothing.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { recordManifestHashes } from '../init/init-manifest.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
 import { writeHelpers } from '../init/write-claude.js';
 
@@ -40,7 +42,12 @@ beforeEach(() => {
   projectDir = join(tmp, 'project');
   mkdirSync(join(projectDir, '.claude', 'helpers'), { recursive: true });
   obsoletePath = join(projectDir, '.claude', 'helpers', 'graphify-freshen.cjs');
-  writeFileSync(obsoletePath, '// stub from before the monograph rename\n');
+  const stub = '// stub from before the monograph rename\n';
+  writeFileSync(obsoletePath, stub);
+  // Recorded as monomind's own: an unrecorded one is the user's and is kept.
+  recordManifestHashes(projectDir, 'files', {
+    '.claude/helpers/graphify-freshen.cjs': createHash('sha256').update(stub).digest('hex'),
+  });
 });
 
 afterEach(() => {

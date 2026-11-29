@@ -159,9 +159,13 @@ export function findSourceHelpersDir(sourceBaseDir?: string): string | null {
   return null;
 }
 
-/** Helper-dir files generated per project, never copied from the package:
- *  a shipped skill index lists the package's skills, not the project's. */
-export const GENERATED_HELPERS = new Set(['skill-registry.json']);
+/** Hashes of every helper some release shipped (see helper-ownership.ts). */
+export const SHIPPED_HASHES_FILE = 'shipped-hashes.json';
+
+/** Helper-dir files never copied from the package into a project: a shipped
+ *  skill index lists the package's skills, not the project's, and the shipped
+ *  hash list is read from the package itself. */
+export const GENERATED_HELPERS = new Set(['skill-registry.json', SHIPPED_HASHES_FILE]);
 
 /**
  * (Re)generates `<targetDir>/.claude/helpers/skill-registry.json` from the

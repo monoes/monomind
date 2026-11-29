@@ -69,27 +69,27 @@ export async function writeGeminiFiles(
   // the same tree here so the status bar works — into .gemini/helpers only,
   // so no Claude helpers or hooks are installed.
   const sourceHelpersDir = findSourceHelpersDir(options.sourceBaseDir);
+  const guard = guardFor(targetDir, options, result);
   if (!options.components.helpers && sourceHelpersDir) {
-    fs.cpSync(sourceHelpersDir, geminiHelpersDir, {
-      recursive: true,
-      force: options.force === true,
-      filter: (src) => {
-        const name = path.basename(src);
-        return !name.startsWith('._') && !GENERATED_HELPERS.has(name);
-      },
+    // Without --force only missing files are copied; with it, a file the user
+    // edited is still kept (file-guard.ts).
+    guard.copyDir(sourceHelpersDir, geminiHelpersDir, (src) => {
+      if (GENERATED_HELPERS.has(path.basename(src))) return true;
+      const dest = path.join(geminiHelpersDir, path.relative(sourceHelpersDir, src));
+      return !options.force && fs.existsSync(dest) && !fs.statSync(src).isDirectory();
     });
     result.created.files.push('.gemini/helpers/ (helper tree for the status bar)');
   }
   const statuslineShPath = path.join(geminiHelpersDir, 'statusline.sh');
   if (!fs.existsSync(statuslineShPath) || options.force) {
-    atomicWriteFile(statuslineShPath, generateStatuslineSh());
-    guardFor(targetDir, options, result).record(statuslineShPath);
-    try {
-      fs.chmodSync(statuslineShPath, 0o755);
-    } catch {
-      /* ignore on Windows */
+    if (guard.write(statuslineShPath, generateStatuslineSh()) !== 'kept') {
+      try {
+        fs.chmodSync(statuslineShPath, 0o755);
+      } catch {
+        /* ignore on Windows */
+      }
+      result.created.files.push('.gemini/helpers/statusline.sh');
     }
-    result.created.files.push('.gemini/helpers/statusline.sh');
   } else {
     result.skipped.push('.gemini/helpers/statusline.sh');
   }

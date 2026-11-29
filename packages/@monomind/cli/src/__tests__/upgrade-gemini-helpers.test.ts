@@ -5,6 +5,7 @@
 // `.claude/helpers`, so the Gemini copy kept whatever the first `init` wrote.
 // It must now get the same refresh, and only where that copy was installed.
 
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -61,11 +62,13 @@ describe('init upgrade refreshes the Gemini helper copy', () => {
     const gemini = join(target, '.gemini', 'helpers');
     expect(existsSync(join(gemini, 'statusline.cjs'))).toBe(true);
 
-    // Simulate an install made by an older release: it recorded no file
-    // hashes (a recorded file that changed would be a user edit, and kept).
+    // Simulate an install made by an older release: the manifest records what
+    // that release wrote (any other content would be the user's, and kept).
     const manifestPath = join(target, '.monomind', 'init-manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    delete manifest.files;
+    for (const rel of ['statusline.cjs', 'hook-handler.cjs', 'utils/fs-helpers.cjs']) {
+      manifest.files[`.gemini/helpers/${rel}`] = createHash('sha256').update(STALE).digest('hex');
+    }
     writeFileSync(manifestPath, JSON.stringify(manifest));
     writeFileSync(join(gemini, 'statusline.cjs'), STALE);
     writeFileSync(join(gemini, 'hook-handler.cjs'), STALE);
