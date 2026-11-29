@@ -30,7 +30,8 @@ npx monomind hooks pre-task --description "Implement OAuth with Google" --auto-s
 ### Route + spawn in one step
 
 ```bash
-npx monomind hooks route --task "Build REST API" --include-explanation
+npx monomind hooks route --task "Build REST API"
+npx monomind hooks explain --task "Build REST API"   # why that agent was picked
 npx monomind hooks pre-task --description "Build REST API" --auto-spawn
 ```
 

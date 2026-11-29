@@ -10,7 +10,7 @@ description: Set up Monomind hooks — generate the .claude/settings.json hook c
 ### 1. Initialize with Hooks
 
 ```bash
-npx monomind init --hooks
+npx monomind init hooks
 ```
 
 This automatically creates `.claude/settings.json` with hook configurations.

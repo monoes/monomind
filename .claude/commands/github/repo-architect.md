@@ -123,7 +123,8 @@ mcp__github__push_files {
 \`\`\`bash
 npx monomind init
 npm install
-npx monomind start --ui
+npx monomind start
+npx monomind ui   # dashboard
 \`\`\`
 
 ## Features

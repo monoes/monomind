@@ -15,7 +15,7 @@ At session end, automatically saves:
 - Active agents and specializations
 - Task history and patterns
 - Performance metrics
-- Neural network weights
+- A session summary record (tasks completed, patterns learned) in the SQLite memory store
 - Knowledge base updates
 
 ### 2. Session Restoration
@@ -28,7 +28,7 @@ mcp__monomind__session_restore({
 
 **Fallback with npx:**
 ```bash
-npx monomind hooks session-restore --id "sess-123"
+npx monomind hooks session-restore --session-id "sess-123"
 ```
 
 ### 3. Memory Types
@@ -61,9 +61,6 @@ mcp__monomind__memory_health({})
 ```bash
 # List saved sessions
 npx monomind session list
-
-# Disable memory persistence
-export MONOMIND_MEMORY_PERSIST=false
 ```
 
 ## Benefits
