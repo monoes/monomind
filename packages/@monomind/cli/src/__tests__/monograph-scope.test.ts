@@ -100,6 +100,12 @@ describe('monograph_build', () => {
     await mcpBuild({ codeOnly: true });
     expect(stored()).toEqual({ scope: 'code', documents: 0 });
   }, 60_000);
+
+  it('skips a fresh index with incremental: true (#912)', async () => {
+    await mcpBuild();
+
+    expect(await mcpBuild({ incremental: true })).toContain('already fresh');
+  }, 60_000);
 });
 
 describe('monomind monograph build', () => {

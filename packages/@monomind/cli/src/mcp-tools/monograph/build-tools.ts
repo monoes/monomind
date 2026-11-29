@@ -31,8 +31,7 @@ export const monographBuildTool: MCPTool = {
       },
       incremental: {
         type: 'boolean',
-        description:
-          'Skip rebuild when index already matches HEAD (default false). Use when you want a no-op if the graph is fresh.',
+        description: 'Skip rebuild if the index is current: at HEAD, clean tree (default false)',
       },
     },
   },
