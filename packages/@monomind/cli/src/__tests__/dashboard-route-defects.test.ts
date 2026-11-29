@@ -4,6 +4,7 @@
  * the events stream's debounce / missing-dir fallback, /api/git-user and the
  * org-live routes' malformed-name handling.
  */
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleRoutesData } from '../ui/server-routes-data.mjs';
 import { handleRoutesEvents } from '../ui/server-routes-events.mjs';
 import { handleRoutesMisc } from '../ui/server-routes-misc.mjs';
+import { handleRoutesPages } from '../ui/server-routes-pages.mjs';
 import { pathToSlug } from '../ui/server-slug.mjs';
 import { dashboardScript, loadPageFunctions } from './dashboard-script.js';
 
@@ -305,5 +307,45 @@ describe('dashboard live refresh', () => {
     expect(ctx._sseRetryMs).toBe(2000);
     listeners.nowatch();
     expect(ctx.startPolling).toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/git-user', () => {
+  function repo(remote: string) {
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', join(home, 'no-gitconfig'));
+    const dir = join(home, 'repo');
+    mkdirSync(dir, { recursive: true });
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+    git('init', '-q');
+    git('config', 'user.name', 'Ada');
+    git('remote', 'add', 'origin', remote);
+    return dir;
+  }
+  async function gitUser(projectDir: string) {
+    const res = fakeRes();
+    await handleRoutesPages({ method: 'GET', url: '/api/git-user' }, res, '/api/git-user', '', {
+      projectDir,
+      tokenState: {},
+    });
+    return JSON.parse(res.body);
+  }
+
+  it('keeps user.name when user.email is unset', async () => {
+    const data = await gitUser(repo('https://example.com/o/r.git'));
+    expect(data.name).toBe('Ada');
+    expect(data.email).toBe('');
+    expect(data.remoteUrl).toBe('https://example.com/o/r');
+  });
+
+  it('strips userinfo from an https remote', async () => {
+    const data = await gitUser(repo('https://u:p4ss@example.com/o/r.git'));
+    expect(data.remoteUrl).toBe('https://example.com/o/r');
+    expect(JSON.stringify(data)).not.toContain('p4ss');
+  });
+
+  it('leaves an scp-style remote as it was normalised before', async () => {
+    const data = await gitUser(repo('git@example.com:o/r.git'));
+    expect(data.remoteUrl).toBe('https://example.com/o/r');
   });
 });

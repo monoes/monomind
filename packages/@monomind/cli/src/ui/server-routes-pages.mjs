@@ -161,12 +161,31 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
     try {
       const { execSync: gitExec } = await import('node:child_process');
       const cwd = projectDir || process.cwd();
-      const name = gitExec('git config user.name', { cwd, encoding: 'utf8' }).trim();
-      const email = gitExec('git config user.email', { cwd, encoding: 'utf8' }).trim();
-      let remoteUrl = '';
-      try {
-        remoteUrl = gitExec('git remote get-url origin', { cwd, encoding: 'utf8' }).trim();
-      } catch {}
+      // Each value on its own: an unset user.email must not discard user.name.
+      const gitValue = (cmd) => {
+        try {
+          return gitExec(cmd, { cwd, encoding: 'utf8' }).trim();
+        } catch {
+          return '';
+        }
+      };
+      const name = gitValue('git config user.name');
+      const email = gitValue('git config user.email');
+      let remoteUrl = gitValue('git remote get-url origin');
+      // Drop credentials embedded in a URL remote (https://user:token@host/...).
+      // scp-style remotes (git@host:path) are not URLs and are left as they are.
+      if (remoteUrl.includes('://')) {
+        try {
+          const u = new URL(remoteUrl);
+          if (u.username || u.password) {
+            u.username = '';
+            u.password = '';
+            remoteUrl = u.toString();
+          }
+        } catch {
+          remoteUrl = '';
+        }
+      }
       // Normalise SSH remote to HTTPS URL for browser linking
       if (remoteUrl.startsWith('git@')) {
         remoteUrl = remoteUrl.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '');
