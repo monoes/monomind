@@ -35,7 +35,7 @@ Pending tool approvals from a running org: `monomind org approvals <org>`, then 
 
 ```bash
 # Initialize project
-npx monomind init --wizard
+npx monomind init wizard
 
 # Start the orchestration system (there is no background daemon)
 npx monomind start
@@ -47,7 +47,7 @@ npx monomind doctor --fix
 npx monomind agent spawn -t coder --name my-coder
 npx monomind agent list
 npx monomind agent status --id <agent-id>
-npx monomind agent stop --id <agent-id>
+npx monomind agent stop <agent-id>
 
 # Memory operations
 npx monomind memory store --key "my-key" --value "my-value" --namespace patterns
@@ -75,7 +75,7 @@ npx monomind hooks post-task --task-id "id" --success true
 npx monomind hooks route --task "task description"
 
 # Session management
-npx monomind session restore --latest
+npx monomind session restore <session-id>   # id from: npx monomind session list
 npx monomind session save
 
 # Security

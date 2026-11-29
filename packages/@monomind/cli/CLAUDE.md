@@ -171,7 +171,7 @@ emitted for new projects by `src/init/claudemd-generator.ts` stops at code 9.
 
 ```bash
 # Initialize project
-npx monomind@latest init --wizard
+npx monomind@latest init wizard
 
 # Spawn an agent
 npx monomind@latest agent spawn -t coder --name my-coder
