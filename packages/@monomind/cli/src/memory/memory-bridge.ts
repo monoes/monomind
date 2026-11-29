@@ -55,8 +55,11 @@ export {
 } from './memory-bridge-entries.js';
 export {
   bridgeApplyFeedback,
+  bridgeRecordAccess,
   bridgeRecordFeedback,
+  bridgeRecordSearch,
   bridgeRecordUsage,
+  bridgeSearchUsage,
 } from './memory-bridge-feedback.js';
 export type { BackfillResult, StoreCompaction } from './memory-bridge-maintenance.js';
 export {

@@ -35,6 +35,7 @@ import { sqlBackendEmbeddingMethods } from './sql-backend-embeddings.js';
 import { sqlBackendIntrospectMethods } from './sql-backend-introspect.js';
 import { sqlBackendMaintenanceMethods } from './sql-backend-maintenance.js';
 import { sqlBackendReadMethods } from './sql-backend-reads.js';
+import { type SearchUsage, sqlBackendUsageMethods } from './sql-backend-usage.js';
 import { sqlBackendWriteMethods } from './sql-backend-writes.js';
 import type { SqlDriver } from './sql-driver.js';
 import { hasFTS5Table, initializeSchema, type MigrationReport } from './sql-schema.js';
@@ -397,6 +398,20 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
 
   async listNamespaces(): Promise<string[]> {
     return sqlBackendReadMethods.listNamespaces.call(this);
+  }
+
+  // ===== Usage records (sql-backend-usage.ts) ================================
+
+  recordAccess(ids: readonly string[], at?: number): number {
+    return sqlBackendUsageMethods.recordAccess.call(this, ids, at);
+  }
+
+  recordSearch(surface: string, method: string, zeroHit: boolean): void {
+    sqlBackendUsageMethods.recordSearch.call(this, surface, method, zeroHit);
+  }
+
+  searchUsage(): SearchUsage {
+    return sqlBackendUsageMethods.searchUsage.call(this);
   }
 
   // ===== Introspection ======================================================

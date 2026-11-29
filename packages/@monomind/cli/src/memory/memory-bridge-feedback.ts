@@ -1,10 +1,11 @@
 /**
  * Memory Bridge — the usage/feedback closed loop: usage capture
- * (frequency_weight), EWMA feedback weighting with an idempotency ledger,
- * and feedback records. Split out of memory-bridge.ts, which re-exports the
- * public symbols.
+ * (access counts and frequency_weight), search counters, EWMA feedback
+ * weighting with an idempotency ledger, and feedback records. Split out of
+ * memory-bridge.ts, which re-exports the public symbols.
  */
 
+import type { SearchUsage } from '@monoes/memory';
 import { flushBackend, getBackend } from './memory-bridge-backend.js';
 import { entryWeights, FEEDBACK_EWMA_ALPHA, logBridgeError } from './memory-bridge-core.js';
 import type { SkippedEntry } from './memory-bridge-store.js';
@@ -27,15 +28,59 @@ export async function bridgeRecordUsage(options: {
   const backend = await getBackend(options.dbPath);
   if (!backend) return null;
   try {
-    const { updated, skipped } = await recordUsageOnBackend(
-      backend,
-      (options.entryIds ?? []).slice(0, 100),
-    );
+    const ids = (options.entryIds ?? []).slice(0, 100);
+    const { updated, skipped } = await recordUsageOnBackend(backend, ids);
+    backend.recordAccess?.(ids.filter((id) => typeof id === 'string'));
     if (updated) await flushBackend(backend);
     return skipped.length ? { success: true, updated, skipped } : { success: true, updated };
   } catch (e) {
     logBridgeError('bridgeRecordUsage', e);
     return { success: false, updated: 0 };
+  }
+}
+
+/** Count entries a search returned. Not a rating: ranking weights and entry
+ *  revisions stay as they are. */
+export async function bridgeRecordAccess(options: {
+  entryIds: string[];
+  dbPath?: string;
+}): Promise<void> {
+  const backend = await getBackend(options.dbPath);
+  if (!backend) return;
+  try {
+    if (backend.recordAccess?.(options.entryIds)) await flushBackend(backend);
+  } catch (e) {
+    logBridgeError('bridgeRecordAccess', e);
+  }
+}
+
+/** Count one search of a surface, and whether it returned nothing. */
+export async function bridgeRecordSearch(options: {
+  surface: string;
+  method: string;
+  zeroHit: boolean;
+  dbPath?: string;
+}): Promise<void> {
+  const backend = await getBackend(options.dbPath);
+  if (!backend) return;
+  try {
+    backend.recordSearch?.(options.surface, options.method, options.zeroHit);
+    await flushBackend(backend);
+  } catch (e) {
+    logBridgeError('bridgeRecordSearch', e);
+  }
+}
+
+export async function bridgeSearchUsage(options?: {
+  dbPath?: string;
+}): Promise<SearchUsage | null> {
+  const backend = await getBackend(options?.dbPath);
+  if (!backend) return null;
+  try {
+    return backend.searchUsage?.() ?? null;
+  } catch (e) {
+    logBridgeError('bridgeSearchUsage', e);
+    return null;
   }
 }
 

@@ -144,6 +144,14 @@ Both are set in `.monomind/automem-config.json`, read from the working directory
 
 ---
 
+### 5. Usage records
+
+`knowledge_search`, `doc search`, `memory search` and the dashboard's `/api/knowledge/search` each count the search per surface and method, with whether it found nothing, in the project store ([`sql-backend-usage.ts`](packages/@monomind/memory/src/sql-backend-usage.ts)). `memory stats` shows the totals, the zero-hit rate and the method mix. No query text is stored.
+
+Each entry a search returns has its access count and last-used time updated in the store that holds it (`memory_pattern-search`, hierarchical recall and the dashboard also raise `frequency_weight`; the other three leave ranking weights alone). An access counts as use: it restarts the age decay and cut, and consolidation keeps an entry that has been returned at least once.
+
+---
+
 ## 4. Open Knowledge Format (OKF) & 20 MCP Tools
 
 ### OKF Transfer Engine
@@ -173,7 +181,8 @@ monomind memory retrieve -k <key>                # retrieve entry by key
 monomind memory search -q "query"                # semantic and keyword results fused (FTS5)
 monomind memory list                             # list entries (--namespace, --limit)
 monomind memory delete -k <key>                  # delete entry
-monomind memory stats                            # view table counts and vector status
+monomind memory stats                            # view table counts, vector status and search usage
+monomind memory cleanup                          # list rows left by tests (--apply deletes them)
 monomind memory export --format okf -o <dir>     # export to OKF Markdown bundle
 monomind memory import -i <dir>                 # import from OKF Markdown bundle
 ```
@@ -275,6 +284,10 @@ The two graphs that matter operationally are the **Monograph code graph** and th
 | **Best for** | "What depends on X?", blast radius, dead code | "What did we conclude about auth?", durable rules and decisions carried across sessions and runs |
 
 The boundary is **how knowledge is obtained, validated, owned, and queried** — not "code files versus other files". Monograph derives facts from source it can re-parse; the memory knowledge graph accumulates remembered claims whose only guarantee is their provenance ref. Treat graph triplets as *asserted*, not verified.
+
+### The memory graph index
+
+Without an index, `memory_kg_search` reads every edge of a graph, up to 50,000, after which it reports the answer as truncated. A derived index of each entity's edges avoids that ([`memory-kg-rebuild.ts → kgRebuildIndex`](packages/@monomind/cli/src/memory/memory-kg-rebuild.ts#kgRebuildIndex)). `monomind doctor -c kg-index` reports each graph (project and orgs): edges, index state, and edges whose endpoints are gone. It warns from 10,000 edges without an index, or when an index is unfinished or failed, and `--fix` builds it. A built index is kept up to date by ingest and rollback. A graph with an entity on more than 2,000 edges, or one `originRef` behind more than 5,000 entries, cannot be indexed: the build fails, names it, and search keeps scanning. Dangling edges are only reported.
 
 ### Facts that change
 

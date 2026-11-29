@@ -27,11 +27,11 @@
 // schema — the fixtures ARE the ground truth, checked directly against
 // what the real functions return.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { kgIngest, kgIngestRules, kgListRules, kgRollback, kgSearch } from '../memory/memory-kg.js';
+import { tempStoreDir } from './temp-store.js';
 
 // Issue #228: the header above has always CLAIMED keyword mode, but nothing
 // actually set this — it only held where the model happened not to be cached
@@ -43,7 +43,7 @@ import { kgIngest, kgIngestRules, kgListRules, kgRollback, kgSearch } from '../m
 const PRIOR_NO_EMBEDDINGS = process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
 process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';
 
-const STORE = mkdtempSync(join(process.cwd(), '.tmp-kg-eval-'));
+const STORE = tempStoreDir('kg-eval-');
 
 /** One row per measured fixture, printed as a summary table at the end —
  *  the "reproducible runner" output the handoff doc's stage-4 deliverable

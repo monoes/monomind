@@ -32,6 +32,7 @@ import { downgradeFreshInstallWarnings } from './doctor-fresh-install.js';
 import { checkHookMonograph } from './doctor-hook-monograph-checks.js';
 import { checkHookSettings } from './doctor-hook-settings-checks.js';
 import { type DoctorResult, doctorJsonPayload } from './doctor-json.js';
+import { checkMemoryKgIndex, fixMemoryKgIndex } from './doctor-kg-index-checks.js';
 import {
   DOCTOR_MODE_OPTIONS,
   doctorError,
@@ -98,7 +99,7 @@ export const doctorCommand: Command = {
       name: 'fix',
       short: 'f',
       description:
-        'Apply local fixes (helper files, monoes tool shims, .gitignore entries) and show fix commands for the rest',
+        'Apply local fixes (helper files, monoes tool shims, .gitignore entries, memory graph index) and show fix commands for the rest',
       type: 'boolean',
       default: false,
     },
@@ -113,7 +114,7 @@ export const doctorCommand: Command = {
       name: 'component',
       short: 'c',
       description:
-        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, mcp, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
+        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
       type: 'string',
     },
     { name: 'verbose', short: 'v', description: 'Verbose output', type: 'boolean', default: false },
@@ -247,6 +248,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['security-audit', checkSecurityAuditFindings],
     ['second-brain', checkSecondBrainModel],
     ['kg', checkMemoryKnowledgeGraph],
+    ['kg-index', () => checkMemoryKgIndex({ cwd })],
     ['embeddings', checkEmbeddingCoverage],
     ['appledouble', () => checkAppleDoubleSidecars(cwd)],
     ['documents', checkDocumentExtractors],
@@ -305,6 +307,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     disk: checkDiskSpace,
     'second-brain': checkSecondBrainModel,
     kg: checkMemoryKnowledgeGraph,
+    'kg-index': () => checkMemoryKgIndex({ cwd }),
     embeddings: checkEmbeddingCoverage,
     appledouble: () => checkAppleDoubleSidecars(cwd),
     sidecars: () => checkAppleDoubleSidecars(cwd),
@@ -466,6 +469,13 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
         'gitignore',
         () => fixGitignoreCoverage(ctx.cwd || process.cwd()),
         () => checkGitignoreCoverage(ctx.cwd || process.cwd()),
+      );
+    if (showFix && needsFix('Memory KG Index'))
+      await applyFix(
+        'Memory KG Index',
+        'kg-index',
+        () => fixMemoryKgIndex({ cwd }),
+        () => checkMemoryKgIndex({ cwd }),
       );
     if (needsFix('AppleDouble Sidecars'))
       await applyFix(

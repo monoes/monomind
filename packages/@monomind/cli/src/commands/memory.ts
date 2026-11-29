@@ -5,15 +5,17 @@
  * Split into sub-modules:
  *   memory-crud.ts     — store, retrieve, search
  *   memory-list.ts     — list, edit, templates
- *   memory-admin.ts    — delete, stats, configure, cleanup
+ *   memory-admin.ts    — delete, stats, configure
  *   memory-transfer.ts — compress, export, import
  *   memory-backfill.ts — backfill
+ *   memory-cleanup.ts  — cleanup
  */
 
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { configureCommand, deleteCommand, statsCommand } from './memory-admin.js';
 import { backfillCommand } from './memory-backfill.js';
+import { cleanupMemoryCommand } from './memory-cleanup.js';
 import { retrieveCommand, searchCommand, storeCommand } from './memory-crud.js';
 import { editCommand, listCommand, templatesCommand } from './memory-list.js';
 import { exportCommand, importCommand } from './memory-transfer.js';
@@ -330,6 +332,7 @@ export const memoryCommand: Command = {
     templatesCommand,
     statsCommand,
     backfillCommand,
+    cleanupMemoryCommand,
     configureCommand,
     exportCommand,
     importCommand,
@@ -358,6 +361,7 @@ export const memoryCommand: Command = {
       `${output.highlight('templates')}   - Show best-practice entry templates`,
       `${output.highlight('stats')}       - Show statistics`,
       `${output.highlight('backfill')}    - Embed entries stored without a vector`,
+      `${output.highlight('cleanup')}     - List or delete rows left by tests`,
       `${output.highlight('configure')}   - Configure backend`,
       `${output.highlight('export')}      - Export memory to file`,
       `${output.highlight('import')}      - Import from file`,

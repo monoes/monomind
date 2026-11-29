@@ -101,6 +101,11 @@ const SKIPS: Record<string, { name: string; when: SkipReason[]; why: string; pro
     when: ['read-only'],
     why: 'counting it opens the memory database, which writes to it',
   },
+  'kg-index': {
+    name: 'Memory KG Index',
+    when: ['read-only'],
+    why: 'reading the graph opens the memory database, which writes to it',
+  },
   embeddings: {
     name: 'Embedding Coverage',
     when: ['read-only'],

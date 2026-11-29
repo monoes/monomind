@@ -9,8 +9,7 @@
 // last into the Map, silently returning the wrong entry's content/namespace.
 // Fixed by indexing chunks by array position instead of key.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../utils/transformers-loader.js', async (orig) => ({
@@ -23,8 +22,9 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
 }));
 
 import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory/memory-bridge.js';
+import { tempStoreDir } from './temp-store.js';
 
-const FIXTURE_DIR = mkdtempSync(join(process.cwd(), '.tmp-bm25-collision-'));
+const FIXTURE_DIR = tempStoreDir('bm25-collision-');
 
 describe('#126 review: BM25 fallback does not collide entries sharing a key across namespaces', () => {
   beforeAll(async () => {

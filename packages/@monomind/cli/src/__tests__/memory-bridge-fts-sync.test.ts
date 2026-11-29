@@ -24,10 +24,11 @@
 // memory-retrieval-quality.test.ts), not a mocked bridge: these are bugs in
 // the backend's own SQL/trigger behaviour, which a mock cannot reproduce.
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory/memory-bridge.js';
+import { tempStoreDir } from './temp-store.js';
 
 // Issue #228: both bugs above live in the FTS5 KEYWORD path, so the semantic
 // path must be off for these assertions to measure it. Without this, a machine
@@ -40,7 +41,7 @@ import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory
 const PRIOR_NO_EMBEDDINGS = process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
 process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';
 
-const STORE = mkdtempSync(join(process.cwd(), '.tmp-fts-sync-'));
+const STORE = tempStoreDir('fts-sync-');
 
 afterAll(async () => {
   await shutdownBridge();

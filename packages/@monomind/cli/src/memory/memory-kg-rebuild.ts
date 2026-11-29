@@ -144,6 +144,14 @@ export async function kgRebuildIndex(options?: {
     { phase: 'rules', namespace: ns.rules },
   ];
 
+  // The first entry the index refused (a failed write, or a node or origin past
+  // its cap). It fails the build: an index missing it would hide edges from
+  // search and rollback, and validation only samples. Checkpointed, so a
+  // resumed build still knows.
+  const accepted = (ok: boolean, what: string): void => {
+    if (!ok) status.refused ??= what;
+  };
+
   try {
     for (const { phase, namespace } of phases) {
       if (phaseOrder(status.cursor?.phase) > phaseOrder(phase)) continue; // already scanned
@@ -170,17 +178,21 @@ export async function kgRebuildIndex(options?: {
             const src = String(md.src ?? '');
             const dst = String(md.dst ?? '');
             if (src) {
-              await addToAdj(ns, src, e.key, dbPath);
+              const ok = await addToAdj(ns, src, e.key, dbPath);
+              accepted(ok, `adjacency index refused an edge of ${src}`);
               noteEntity(src);
             }
             if (dst && dst !== src) {
-              await addToAdj(ns, dst, e.key, dbPath);
+              const ok = await addToAdj(ns, dst, e.key, dbPath);
+              accepted(ok, `adjacency index refused an edge of ${dst}`);
               noteEntity(dst);
             }
           }
           if (phase === 'nodes') noteEntity(e.key);
           for (const originRef of originsOf(e)) {
-            await addToOriginIndex(ns, originRef, { ns: namespace, key: e.key }, dbPath);
+            const ref = { ns: namespace, key: e.key };
+            const ok = await addToOriginIndex(ns, originRef, ref, dbPath);
+            accepted(ok, `origin index refused an entry of ${originRef}`);
             noteOrigin(originRef);
           }
         }
@@ -198,7 +210,7 @@ export async function kgRebuildIndex(options?: {
     status = { ...status, state: 'validating' };
     await writeIndexStatus(ns, status, dbPath);
 
-    const mismatches: string[] = [];
+    const mismatches: string[] = status.refused ? [status.refused] : [];
     for (const id of seenEntities) {
       const indexed = await kgIndexedEdgesByEndpoint(ns, id, dbPath);
       const reference = await kgReferenceEdges({ endpointId: id, scope: options?.scope, dbPath });
@@ -244,6 +256,7 @@ export async function kgRebuildIndex(options?: {
       status = {
         ...status,
         state: 'failed',
+        resumable: false,
         error: `validation failed: ${summary}${mismatches.length > 5 ? ` (+${mismatches.length - 5} more)` : ''}`,
       };
       await writeIndexStatus(ns, status, dbPath);

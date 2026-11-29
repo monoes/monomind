@@ -690,10 +690,10 @@ describe('Metrics-Producing Workers', () => {
     const result = await manager.runWorker('consolidate');
 
     expect(result.success).toBe(true);
-    expect((result.data as Record<string, unknown>)?.mode).toBe('raptor');
+    expect((result.data as Record<string, unknown>)?.mode).toBe('kg-digest');
 
     const onDisk = await readMetricsFile('consolidation.json');
-    expect(onDisk.mode).toBe('raptor');
+    expect(onDisk.mode).toBe('kg-digest');
     expect(onDisk.timestamp).toBeTypeOf('string');
     // Real consolidation work: ~3.2s alone, but it tipped past the 5s default
     // under full-suite load and failed intermittently. 30s is headroom, not a

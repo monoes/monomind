@@ -10,8 +10,7 @@
 // These tests pin the honest behaviour: the reported method is always what
 // actually ran, and keyword scores stay raw token-overlap fractions.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /** Flipped between tests to force each degradation path. */
@@ -42,10 +41,9 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
 }));
 
 import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory/memory-bridge.js';
+import { tempStoreDir } from './temp-store.js';
 
-// The bridge's traversal guard only accepts dbPaths under cwd or the project
-// data dir, so the fixture store must live inside cwd.
-const FIXTURE_DIR = mkdtempSync(join(process.cwd(), '.tmp-search-method-'));
+const FIXTURE_DIR = tempStoreDir('search-method-');
 const NS = 'knowledge:search-method';
 
 describe('memory search reports the method that actually ran', () => {

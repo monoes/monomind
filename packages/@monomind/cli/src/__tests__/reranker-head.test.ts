@@ -5,6 +5,7 @@
 // the reranker from loading (and costing ~2s per search) when it cannot score.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -77,12 +78,12 @@ describe('resolveRerankerSource', () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   it('returns null when neither a full export nor the head files are present — the reranker must not load', () => {
-    root = mkdtempSync(join(process.cwd(), '.tmp-reranker-src-'));
+    root = mkdtempSync(join(tmpdir(), 'reranker-src-'));
     expect(resolveRerankerSource(root)).toBeNull();
   });
 
   it('prefers a full ONNX export with logits when one exists', () => {
-    root = mkdtempSync(join(process.cwd(), '.tmp-reranker-src-'));
+    root = mkdtempSync(join(tmpdir(), 'reranker-src-'));
     mkdirSync(join(root, 'ettin-reranker-32m-v1-onnx', 'onnx'), { recursive: true });
     writeFileSync(join(root, 'ettin-reranker-32m-v1-onnx', 'onnx', 'model.onnx'), 'x');
     expect(resolveRerankerSource(root)).toEqual({
@@ -92,7 +93,7 @@ describe('resolveRerankerSource', () => {
   });
 
   it('uses the JS head only when all three head files are present', () => {
-    root = mkdtempSync(join(process.cwd(), '.tmp-reranker-src-'));
+    root = mkdtempSync(join(tmpdir(), 'reranker-src-'));
     const headDir = join(root, 'ettin-reranker-32m-v1-head');
     for (const [i, rel] of ETTIN_HEAD_FILES.entries()) {
       if (i === 2) break;

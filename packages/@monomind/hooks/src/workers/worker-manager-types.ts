@@ -240,7 +240,7 @@ export const WORKER_CONFIGS: Record<string, WorkerConfig> = {
   },
   consolidate: {
     name: 'consolidate',
-    description: 'RAPTOR memory consolidation — writes .monomind/metrics/consolidation.json',
+    description: 'Knowledge-graph description digest — writes .monomind/metrics/consolidation.json',
     interval: 21_600_000,
     enabled: false,
     priority: WorkerPriority.Low,

@@ -13,7 +13,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type DetectSecretsInput,
   handler,
@@ -40,9 +40,20 @@ async function run(input: DetectSecretsInput) {
   return JSON.parse(result.content[0].text);
 }
 
+// A fixture must live inside process.cwd() to be scannable (the containment
+// checked below), so this file works in a temp directory of its own.
+const originalCwd = process.cwd();
+let workspace = '';
+beforeAll(() => {
+  workspace = mkdtempSync(join(tmpdir(), 'detect-secrets-'));
+  process.chdir(workspace);
+});
+afterAll(() => {
+  process.chdir(originalCwd);
+  rmSync(workspace, { recursive: true, force: true });
+});
+
 describe('detect-secrets — context redaction', () => {
-  // Must live inside process.cwd() — the path-containment fix (below) rejects
-  // anything outside it, and this fixture needs to actually be scannable.
   let dir: string;
 
   beforeEach(() => {

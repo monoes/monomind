@@ -164,7 +164,7 @@ There is no separate background daemon. All <!-- doc-count:workers -->9<!-- /doc
 | `map` | 6 hours | Normal | Codebase mapping → `.monomind/metrics/codebase-map.json` |
 | `progress` | 6 hours | Normal | Implementation metrics → `.monomind/metrics/progress.json` |
 | `ddd` | 10 min | Low | Track DDD domain implementation progress |
-| `consolidate` | 6 hours | Low | RAPTOR memory consolidation → `.monomind/metrics/consolidation.json` |
+| `consolidate` | 6 hours | Low | Knowledge-graph description digest → `.monomind/metrics/consolidation.json`; stores no memory entries |
 | `cache` | 1 hour | Background | Clean temp files, old logs, stale cache |
 | `reflexion` | 1 hour | Normal | Turns failed routed tasks in `route-outcomes.jsonl` into templated notes with keywords in `.monomind/reflexion-store.json`, for keyword lookup later (disabled by default) |
 
