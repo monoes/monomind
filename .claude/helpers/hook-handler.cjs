@@ -186,6 +186,9 @@ const [,, command, ...args] = process.argv;
 // Hard cap at 1 MiB: a legitimate hook payload (tool name + input) is at most
 // a few KB; anything larger is either a bug or an adversarial OOM attempt.
 const MAX_STDIN_BYTES = 1 * 1024 * 1024; // 1 MiB
+// Set when readStdin discarded an oversized payload. Non-gate hooks treat that
+// as an empty payload; the pre-bash/pre-write gates block on it instead.
+var _stdinTruncated = false;
 async function readStdin() {
   if (process.stdin.isTTY) return '';
   return new Promise((resolve) => {
@@ -203,6 +206,7 @@ async function readStdin() {
       byteCount += Buffer.byteLength(chunk, 'utf8');
       if (byteCount > MAX_STDIN_BYTES) {
         truncated = true;
+        _stdinTruncated = true;
         process.stdin.pause();
         clearTimeout(timer);
         resolve(''); // discard oversized input to prevent OOM
@@ -452,6 +456,12 @@ const handlers = {
     // work even starts; enrichment output is still attached afterward if
     // there's time left in the process's lifetime.
     var gates = require('./handlers/gates-handler.cjs');
+    if (_stdinTruncated) {
+      gates.emitBlock('[gates] Hook payload too large to check (over 1 MiB). Failing CLOSED — ' +
+        'the command was not evaluated.', { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD });
+      _securityGateCompleted = true;
+      return;
+    }
     await gates.handlePreBash(hCtx);
     _securityGateCompleted = true;
     if (process.exitCode === 2) return; // blocked — skip enrichment entirely
@@ -712,6 +722,13 @@ const handlers = {
     // Enforcement gate: secrets detection + monofence-ai threat scan before
     // Write/Edit/MultiEdit/NotebookEdit content lands on disk
     var gates = require('./handlers/gates-handler.cjs');
+    if (_stdinTruncated) {
+      gates.emitBlock('[gates] Hook payload too large to check (over 1 MiB). Failing CLOSED — ' +
+        'the content was not scanned for secrets. Write it in smaller parts.',
+        { source: 'secrets', tool: hCtx.toolName, cwd: hCtx.CWD });
+      _securityGateCompleted = true;
+      return;
+    }
     await gates.handlePreWrite(hCtx);
     _securityGateCompleted = true;
   },

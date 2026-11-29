@@ -400,6 +400,34 @@ function checkSecrets(content, patterns) {
   };
 }
 
+// Scan all of the content in overlapping windows, so regex cost stays bounded
+// per window while a secret anywhere in the content is still seen. The overlap
+// is longer than any secret pattern needs to match across a window edge.
+const SECRET_SCAN_WINDOW = 524288; // 512 KiB
+const SECRET_SCAN_OVERLAP = 4096;
+const SECRET_SCAN_BUDGET_MS = 2000;
+
+function checkSecretsWindowed(content, patterns) {
+  if (content.length <= SECRET_SCAN_WINDOW) return checkSecrets(content, patterns);
+  var deadline = Date.now() + SECRET_SCAN_BUDGET_MS;
+  var found = new Set();
+  for (var start = 0; start < content.length; start += SECRET_SCAN_WINDOW - SECRET_SCAN_OVERLAP) {
+    if (Date.now() > deadline) {
+      throw new Error('content scan exceeded ' + SECRET_SCAN_BUDGET_MS + 'ms');
+    }
+    var r = checkSecrets(content.slice(start, start + SECRET_SCAN_WINDOW), patterns);
+    if (r.triggered) for (const m of r.redacted) found.add(m);
+    if (start + SECRET_SCAN_WINDOW >= content.length) break;
+  }
+  if (found.size === 0) return { triggered: false };
+  return {
+    triggered: true,
+    count: found.size,
+    redacted: [...found],
+    reason: `Potential secret(s) detected in file content (${found.size} match${found.size > 1 ? 'es' : ''}): ${[...found].join(', ')}. Move secrets to environment variables or a .env file (add to .gitignore).`,
+  };
+}
+
 // ─── Block emission ───────────────────────────────────────────────────────────
 
 /**
@@ -545,14 +573,11 @@ async function handlePreWrite(hCtx) {
     return;
   }
   if (!content) return;
-  // Cap content at 512 KiB before regex scanning to prevent DoS
-  var MAX_SCAN = 524288;
-  if (content.length > MAX_SCAN) content = content.slice(0, MAX_SCAN);
 
   var result;
   try {
     var config = loadCompiledConfig(hCtx.CWD);
-    result = checkSecrets(content, config.secretPatterns);
+    result = checkSecretsWindowed(content, config.secretPatterns);
   } catch (e) {
     failClosed('secrets', e, { tool: hCtx.toolName, cwd: hCtx.CWD, path: writePath });
     return;
@@ -564,8 +589,10 @@ async function handlePreWrite(hCtx) {
 
   // Additional layer: monofence-ai threat detection on the content being written.
   // Fails open — never blocks a write just because monofence is unavailable/slow.
-  var mf = await monofenceScan(content);
-  var worst = monofenceWorstThreat(mf, content);
+  // It sees the first SECRET_SCAN_WINDOW chars only, as before.
+  var mfInput = content.length > SECRET_SCAN_WINDOW ? content.slice(0, SECRET_SCAN_WINDOW) : content;
+  var mf = await monofenceScan(mfInput);
+  var worst = monofenceWorstThreat(mf, mfInput);
   if (worst) {
     emitBlock('[monofence] Threat detected in written content — ' + worst.type +
       ' (confidence ' + Math.round(worst.confidence * 100) + '%): ' + worst.description,
