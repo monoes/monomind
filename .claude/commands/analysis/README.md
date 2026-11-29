@@ -15,4 +15,3 @@ Commands and guidance for performance analysis and token optimization in Monomin
 ## Guidance Docs (contextual reference)
 
 - [performance-bottlenecks](./performance-bottlenecks.md) — common bottleneck patterns and MCP-based detection
-- [token-efficiency](./token-efficiency.md) — strategies for reducing token consumption
