@@ -15,13 +15,35 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { bridgeGetDbPath } from '../memory/memory-bridge.js';
+import { forgetRecords } from './document-index.js';
 import { withVersionLock } from './document-lock.js';
-import { readMetadataLog } from './document-metadata-log.js';
+import { readMetadata, readMetadataLog } from './document-metadata-log.js';
 import { getBridge, getKnowledgeRoot, KNOWLEDGE_NS_PREFIX, storeDbPath } from './document-store.js';
+import type { DocumentMeta } from './document-types.js';
 import { heldElsewhere, neededVersions } from './document-versions.js';
+import { isDotName } from './document-walk.js';
 
 /** An unrecorded version younger than this may still be committing. */
 const RECENT_MS = 60 * 60 * 1000;
+
+/** Written once the dot-directory records of a knowledge base were cleared. */
+const DOT_CLEANUP_MARKER = 'dot-dir-cleanup.json';
+
+/**
+ * Records of files in a dot directory under `rootDir` (the generated agent
+ * trees among them). No directory ingest takes those any more (#416), so the
+ * ones on file are left over. Captures are never among them, and after one
+ * cleanup there are none to report: a file ingested by name afterwards stays.
+ */
+function leftoverDotRecords(rootDir: string, marker: string): DocumentMeta[] {
+  if (fs.existsSync(marker)) return [];
+  return readMetadata(rootDir).filter((m) => {
+    if (m.canonicalUrl || m.provenance) return false;
+    const parts = path.relative(rootDir, m.filePath).split(path.sep);
+    if (parts[0] === '..' || path.isAbsolute(parts[0])) return false;
+    return parts.slice(0, -1).some(isDotName);
+  });
+}
 
 export interface GcReport {
   applied: boolean;
@@ -33,6 +55,11 @@ export interface GcReport {
   keptForeignRows: number;
   /** Why no chunk row was judged, when none was. */
   documentsSkipped?: string;
+  /** Documents from dot directories forgotten, or on a dry run to be. Their
+   *  rows go on the next run. */
+  dotDirRecords: string[];
+  /** Where their records were archived. */
+  dotDirArchive?: string;
   orphans: { fts: number; embeddings: number; tags: number };
   annCacheBytes: number;
   dbBytesBefore: number;
@@ -69,6 +96,7 @@ export async function collectGarbage(options: {
     supersededVersions: 0,
     keptRecentRows: 0,
     keptForeignRows: 0,
+    dotDirRecords: [],
     orphans: { fts: 0, embeddings: 0, tags: 0 },
     annCacheBytes: 0,
     dbBytesBefore: databaseBytes(dbPath),
@@ -122,6 +150,18 @@ export async function collectGarbage(options: {
       }
     }
     report.supersededVersions = versions.size;
+
+    // After the chunk pass, so these rows stay until the next run and the
+    // archive can still bring the documents back.
+    const marker = path.join(rootDir, '.monomind', 'knowledge', DOT_CLEANUP_MARKER);
+    const leftover = leftoverDotRecords(rootDir, marker);
+    report.dotDirRecords = leftover.map((m) => m.filePath);
+    if (apply) {
+      if (leftover.length > 0) {
+        report.dotDirArchive = forgetRecords(rootDir, leftover, 'dot-dirs');
+      }
+      fs.writeFileSync(marker, `${JSON.stringify({ at: new Date().toISOString() })}\n`);
+    }
   }
 
   Object.assign(report, await bridge.bridgeCompactStore({ apply, dbPath }));

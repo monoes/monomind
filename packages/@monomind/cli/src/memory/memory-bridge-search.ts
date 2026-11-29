@@ -32,6 +32,7 @@ import {
 } from './memory-bridge-fusion.js';
 import { keywordMatches } from './memory-bridge-keyword.js';
 import { GLOBAL_BRAIN, getGlobalBrainDir, getProjectRoot } from './memory-bridge-paths.js';
+import { distinctBy } from './text-tokens.js';
 
 export async function bridgeSearchEntries(options: {
   query: string;
@@ -126,6 +127,8 @@ export async function bridgeSearchEntries(options: {
       _knowledgeLive && _knowledgeHasMeta ? { liveDocHashes: [..._knowledgeLive] } : {};
 
     let vectorHits: VectorHit[] = [];
+    // Whole entry texts: a hit's `content` is capped.
+    const wholeText = new Map<string, string>();
     // Reported to callers so "(semantic)" can never be printed over keyword hits.
     // The two reasons for skipping the vector path are distinct and must not be
     // conflated: a healthy model given an empty query is not a missing model.
@@ -155,6 +158,7 @@ export async function bridgeSearchEntries(options: {
             const weights = entryWeights(r.entry.metadata);
             // Blend only here (semantic path): r.score is a genuine cosine similarity.
             const blended = blendScore(r.score, weights, feedbackInfluence);
+            wholeText.set(r.entry.id, r.entry.content || '');
             return {
               id: r.entry.id,
               key: r.entry.key,
@@ -213,6 +217,26 @@ export async function bridgeSearchEntries(options: {
       hits = hits.filter(
         (r) => !_isSupersededKey?.(String(r.key ?? ''), _knowledgeLive!, _knowledgeHasMeta),
       );
+    }
+
+    // Document hits cite a document that is still indexed, and each text takes
+    // one place in the page (#901).
+    if (namespace?.startsWith('knowledge:')) {
+      try {
+        const { citeLiveSources } = await import('../knowledge/document-sources.js');
+        const root =
+          options.dbPath === GLOBAL_BRAIN
+            ? getGlobalBrainDir()
+            : (options.rootDir ?? getProjectRoot());
+        hits = citeLiveSources(hits, root, namespace.slice('knowledge:'.length));
+      } catch (e) {
+        logBridgeError('bridgeSearchEntries.knowledgeSources', e); /* keep the stored tags */
+      }
+      // A search of old versions asks to see them all.
+      if (!options.includeSuperseded) {
+        for (const c of keyword?.candidates ?? []) wholeText.set(c.id, c.content);
+        hits = distinctBy(hits, (h) => wholeText.get(h.id)?.replace(/\s+/g, ' ').trim());
+      }
     }
 
     // ── Cross-encoder reranking ──────────────────────────────────────

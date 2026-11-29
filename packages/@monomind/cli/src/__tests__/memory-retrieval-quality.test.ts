@@ -312,18 +312,15 @@ describe('global second brain (cross-project store)', () => {
       const pRes = await ingestDocument(pDoc, 'shared', projRoot);
       expect(pRes.chunksIndexed).toBeGreaterThan(0);
 
-      // merged search sees both; identical content → project must rank first (tie boost)
+      // identical content is one hit in a merged search (#901), and the
+      // project's copy is the one returned (tie boost)
       const all = await searchKnowledge('adjusting espresso grind for sour shots', {
         rootDir: projRoot,
         limit: 5,
         minScore: 0.1,
         store: 'all',
       });
-      expect(all.length).toBeGreaterThanOrEqual(2);
-      const scopes = all.map((e) => e.scope);
-      expect(scopes).toContain('global');
-      expect(scopes).toContain('shared');
-      expect(all[0].scope).toBe('shared'); // project wins the tie
+      expect(all.map((e) => [e.scope, e.filePath])).toEqual([['shared', pDoc]]);
 
       // global-only search excludes project results
       const gOnly = await searchKnowledge('espresso grind', {

@@ -31,6 +31,8 @@ export interface IngestResult {
    *  hash, so nothing was written. Reported as "unchanged" rather than as a
    *  skip with an error, because nothing went wrong. */
   unchanged?: boolean;
+  /** A `.monomindignore` pattern names the file, so it was not read. */
+  excluded?: boolean;
   /** RCL-06: 1 for a first ingest, incremented for each stored revision. */
   version?: number;
   /** RCL-06: contentHash of the version this one replaced, when there was one. */
@@ -51,6 +53,12 @@ export interface BatchIngestResult {
   unembeddedChunks: number;
   /** Chunks of unchanged documents that got a missing vector. */
   reembeddedChunks?: number;
+  /** Documents under the directory forgotten because their file is gone. */
+  forgotten?: string[];
+  /** Where their records were archived. */
+  forgottenArchive?: string;
+  /** Why missing documents were kept instead. */
+  forgetSkipped?: string;
   errors: string[];
   results: IngestResult[];
 }

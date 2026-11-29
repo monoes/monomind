@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
+import { gitIgnoredUnder, isGitIgnored, monomindIgnore } from './document-ignore.js';
 
 const IGNORE_DIRS = new Set([
   'node_modules',
@@ -30,12 +31,22 @@ export function isGeneratedDocument(filePath: string): boolean {
   return GENERATED_DOCUMENTS.has(path.basename(filePath));
 }
 
+/** Dotfiles and dot-dirs (incl. exFAT `._*` junk, and the generated agent
+ *  trees) — except `.monodesign`, whose critique snapshots are markdown worth
+ *  surfacing in the Second Brain. */
+export function isDotName(name: string): boolean {
+  return name.startsWith('.') && name !== '.monodesign';
+}
+
 /** Every indexable document under `dirPath`, skipping dependency, build and
- *  dot directories and generated reports. */
+ *  dot directories, generated reports and ignored files (document-ignore.ts). */
 export function walkDocuments(dirPath: string): string[] {
   const files: string[] = [];
+  const root = path.resolve(dirPath);
+  const ignore = monomindIgnore();
+  const gitIgnored = gitIgnoredUnder(root);
 
-  function walk(dir: string, depth = 0) {
+  function walk(dir: string, depth: number, insideIgnored: boolean) {
     if (depth > 10) return;
     let entries: fs.Dirent[];
     try {
@@ -45,19 +56,31 @@ export function walkDocuments(dirPath: string): string[] {
     }
 
     for (const entry of entries) {
-      // Skip dotfiles/dot-dirs (incl. exFAT `._*` junk) — except `.monodesign`,
-      // whose critique snapshots are markdown worth surfacing in the Second Brain.
-      if (entry.name.startsWith('.') && entry.name !== '.monodesign') continue;
+      if (isDotName(entry.name)) continue;
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!IGNORE_DIRS.has(entry.name)) walk(full, depth + 1);
-      } else if (entry.isFile()) {
+      const isDirectory = entry.isDirectory();
+      if (isDirectory ? IGNORE_DIRS.has(entry.name) : !entry.isFile()) continue;
+      const verdict = ignore.verdict(full, isDirectory);
+      if (verdict === 'excluded') continue;
+      const ignored = verdict !== 'included' && (insideIgnored || gitIgnored.has(full));
+      if (isDirectory) {
+        if (!ignored || ignore.mayInclude(full)) walk(full, depth + 1, ignored);
+      } else if (!ignored) {
         const ext = path.extname(entry.name).toLowerCase();
         if (DOC_EXTENSIONS.has(ext) && !isGeneratedDocument(entry.name)) files.push(full);
       }
     }
   }
 
-  walk(dirPath);
+  walk(root, 0, false);
   return files;
+}
+
+/** Whether a sweep of `root` would take this one file: what a watcher asks. */
+export function isSweptDocument(root: string, filePath: string): boolean {
+  const parts = path.relative(root, filePath).split(path.sep);
+  if (parts.some(isDotName) || parts.slice(0, -1).some((p) => IGNORE_DIRS.has(p))) return false;
+  if (isGeneratedDocument(filePath)) return false;
+  const verdict = monomindIgnore().verdict(filePath);
+  return verdict === 'included' || (verdict !== 'excluded' && !isGitIgnored(filePath));
 }

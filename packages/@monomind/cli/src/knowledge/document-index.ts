@@ -282,9 +282,36 @@ export function isResourceFork(filePath: string): boolean {
   return path.basename(filePath).startsWith('._');
 }
 
+/** True only when nothing is at `filePath`: a permission or I/O error is not a
+ *  deletion. */
+function isGone(filePath: string): boolean {
+  try {
+    fs.statSync(filePath);
+    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
+}
+
+/** Tombstone `records`, writing them to `<label>-<time>.jsonl` in the archive
+ *  first, inside the operation so no caller can bypass it by forgetting — the
+ *  same precondition rule the delete path uses. Returns the archive's path. */
+export function forgetRecords(rootDir: string, records: DocumentMeta[], label: string): string {
+  const dir = path.join(rootDir, '.monomind', 'knowledge', 'archive');
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const archivePath = path.join(dir, `${label}-${stamp}.jsonl`);
+  const lines = records.map((m) => `${JSON.stringify(m)}\n`).join('');
+  fs.appendFileSync(archivePath, lines, 'utf-8');
+  for (const m of records) removeMetadataEntry(rootDir, m.filePath, m.scope);
+  return archivePath;
+}
+
 /**
  * Reconcile the document index against the filesystem: find index entries whose
  * source file no longer exists and, only when explicitly asked, tombstone them.
+ * `under` limits it to the files inside one directory.
  *
  * WHY — `removeDocument` only ever tombstoned metadata, and nothing has ever
  * compared the index against the disk, so a deleted file stayed searchable
@@ -317,7 +344,7 @@ export function isResourceFork(filePath: string): boolean {
  */
 export async function reconcileIndex(
   rootDir = getProjectRoot(),
-  opts?: { scope?: string; apply?: boolean },
+  opts?: { scope?: string; apply?: boolean; under?: string },
 ): Promise<ReconcileReport> {
   const apply = opts?.apply === true;
 
@@ -336,26 +363,16 @@ export async function reconcileIndex(
     );
   }
 
-  const records = readMetadata(rootDir).filter((m) => !opts?.scope || m.scope === opts.scope);
-  const missing = records.filter((m) => !fs.existsSync(m.filePath));
+  const inScope = (m: DocumentMeta) => !opts?.scope || m.scope === opts.scope;
+  const isUnder = (m: DocumentMeta) =>
+    !opts?.under || m.filePath.startsWith(path.join(path.resolve(opts.under), path.sep));
+  const records = readMetadata(rootDir).filter((m) => inScope(m) && isUnder(m));
+  const missing = records.filter((m) => isGone(m.filePath));
 
   if (!apply || missing.length === 0) {
     return { missing, scanned: records.length, applied: apply, removed: 0 };
   }
 
-  // Archive BEFORE removing, inside the operation so no caller can bypass it
-  // by forgetting — the same precondition rule the delete path uses.
-  const dir = path.join(rootDir, '.monomind', 'knowledge', 'archive');
-  fs.mkdirSync(dir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const archivePath = path.join(dir, `reconcile-${stamp}.jsonl`);
-  fs.writeFileSync(archivePath, `${missing.map((m) => JSON.stringify(m)).join('\n')}\n`, 'utf-8');
-
-  let removed = 0;
-  for (const m of missing) {
-    removeMetadataEntry(rootDir, m.filePath, m.scope);
-    removed++;
-  }
-
-  return { missing, scanned: records.length, applied: true, removed, archivePath };
+  const archivePath = forgetRecords(rootDir, missing, 'reconcile');
+  return { missing, scanned: records.length, applied: true, removed: missing.length, archivePath };
 }

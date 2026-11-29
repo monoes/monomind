@@ -62,6 +62,8 @@ const knowledgeIngest: MCPTool = {
                 filesSkipped: result.filesSkipped,
                 totalChunks: result.totalChunks,
                 ...unembedded(result.unembeddedChunks),
+                forgotten: result.forgotten?.length,
+                forgetSkipped: result.forgetSkipped,
                 errors: result.errors,
               }),
             },

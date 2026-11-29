@@ -369,6 +369,7 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
         key: string;
         content: string;
         namespace: string;
+        tags: string[];
         rank: number;
         updatedAt: number;
         lastAccessedAt: number;

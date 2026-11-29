@@ -125,6 +125,13 @@ for (const { name, create } of BACKENDS) {
       expect(any.map((h) => h.key).sort()).toEqual(['both', 'doc:aaa:0']);
     });
 
+    it('keywordSearch returns each hit with its tags', async () => {
+      await store('doc:aaa:0', 0);
+      const hits = await backend.keywordSearch('rollback', { namespace: NS });
+      // null where the driver has no FTS5 — query() returns whole entries.
+      if (hits) expect(hits.map((h) => h.tags)).toEqual([['src:/docs/aaa.md']]);
+    });
+
     it('listKeyGroups reports each version with its size, age and sources', async () => {
       await store('doc:aaa:0', 0);
       await store('doc:aaa:1', 0);

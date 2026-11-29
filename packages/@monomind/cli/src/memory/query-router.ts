@@ -14,6 +14,8 @@
  * @module v1/cli/memory/query-router
  */
 
+import { chunkKey, distinctBy } from './text-tokens.js';
+
 export type RetrievalSurface = 'chunks' | 'kg' | 'rules' | 'memory';
 
 // ── Retrieval contract (graph-boundaries review B3) ──────────────────
@@ -227,8 +229,9 @@ export function rrfFuse<T extends FusableResult>(
       else byId.set(item.id, { item, rrf: contribution });
     });
   }
-  return [...byId.values()]
-    .sort((a, b) => b.rrf - a.rrf)
+  const ranked = [...byId.values()].sort((a, b) => b.rrf - a.rrf);
+  // Two stores can hold one document chunk under two ids (#901).
+  return distinctBy(ranked, ({ item }) => chunkKey(item.key))
     .slice(0, take)
     .map(({ item, rrf }) => ({ ...item, rrf }));
 }

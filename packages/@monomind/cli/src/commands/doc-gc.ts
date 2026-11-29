@@ -57,6 +57,24 @@ export const gcDocCommand: Command = {
         `${orphans.fts} orphan full-text row(s), ${orphans.embeddings} orphan vector(s), ${orphans.tags} orphan tag(s)`,
         `unused ANN cache: ${megabytes(report.annCacheBytes)}`,
       ]);
+      if (report.dotDirRecords.length) {
+        output.writeln(
+          `  ${apply ? 'Forgot' : 'Would forget'} ${report.dotDirRecords.length} document(s) in dot directories (the files stay on disk):`,
+        );
+        for (const file of report.dotDirRecords.slice(0, 20)) {
+          output.writeln(output.dim(`    ${file}`));
+        }
+        if (report.dotDirRecords.length > 20) {
+          output.writeln(output.dim(`    ... and ${report.dotDirRecords.length - 20} more`));
+        }
+        if (report.dotDirArchive) {
+          output.writeln(
+            output.dim(
+              `    Archived to ${report.dotDirArchive}; their rows are deleted by the next run.`,
+            ),
+          );
+        }
+      }
       if (report.keptRecentRows) {
         output.writeln(
           output.dim(

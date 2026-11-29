@@ -30,11 +30,14 @@ import {
 } from './capture-envelope.js';
 import { embedMissingChunks, storeChunks } from './document-chunk-store.js';
 import { chunkDocument, enrichChunks, type TextChunk } from './document-chunking.js';
+import { IGNORE_FILE, monomindIgnore } from './document-ignore.js';
 import {
   appendMetadata,
   createMetadataCache,
+  hasKnowledgeMetadata,
   isResourceFork,
   type MetadataCache,
+  reconcileIndex,
   removeMetadataEntry,
 } from './document-index.js';
 import { withVersionLock } from './document-lock.js';
@@ -109,6 +112,19 @@ export async function ingestDocument(
 
   if (!fs.existsSync(resolved)) {
     return { filePath: resolved, chunksIndexed: 0, scope, skipped: true, error: 'file not found' };
+  }
+
+  // At the boundary for the same reason as the resource-fork guard: a file a
+  // `.monomindignore` names is not indexed, whoever asks.
+  if (monomindIgnore().verdict(resolved) === 'excluded') {
+    return {
+      filePath: resolved,
+      chunksIndexed: 0,
+      scope,
+      skipped: true,
+      excluded: true,
+      error: `excluded by ${IGNORE_FILE}`,
+    };
   }
 
   // RCL-01/RCL-06: one capture envelope is ONE document, whichever of its
@@ -368,6 +384,31 @@ export async function ingestDocument(
   };
 }
 
+/** Forget the documents under `scanDir` whose file is gone. A directory with
+ *  nothing at all in it is also what an unmounted volume looks like. */
+async function forgetDeleted(
+  scanDir: string,
+  scope: string,
+  rootDir: string,
+  result: BatchIngestResult,
+): Promise<void> {
+  if (!hasKnowledgeMetadata(rootDir)) return;
+  let empty: boolean;
+  try {
+    empty = fs.readdirSync(scanDir).length === 0;
+  } catch {
+    return; // nothing below an unreadable directory can be judged
+  }
+  const report = await reconcileIndex(rootDir, { scope, under: scanDir, apply: !empty });
+  if (report.missing.length === 0) return;
+  if (empty) {
+    result.forgetSkipped = `${scanDir} is empty, which an unmounted volume also looks like: kept ${report.missing.length} document(s) ('monomind doc reconcile --apply' forgets them)`;
+    return;
+  }
+  result.forgotten = report.missing.map((m) => m.filePath);
+  result.forgottenArchive = report.archivePath;
+}
+
 export async function ingestDirectory(
   dirPath: string,
   scope = 'shared',
@@ -420,5 +461,8 @@ export async function ingestDirectory(
     }
   }
 
+  // After the ingests, so a moved capture has its new record before the old
+  // path is judged.
+  await forgetDeleted(scanDir, scope, rootDir, result);
   return result;
 }

@@ -115,6 +115,14 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       );
       if (result.reembeddedChunks) reportReembedded(result.reembeddedChunks);
       if (result.unembeddedChunks) output.printWarning(unembeddedWarning(result.unembeddedChunks));
+      if (result.forgotten) {
+        output.writeln(
+          output.dim(
+            `  Forgot ${result.forgotten.length} document(s) whose file is gone (archived to ${result.forgottenArchive})`,
+          ),
+        );
+      }
+      if (result.forgetSkipped) output.printWarning(result.forgetSkipped);
       if (result.errors.length) {
         output.writeln(output.dim(`  Errors: ${result.errors.length}`));
         for (const err of result.errors.slice(0, 5)) {
@@ -128,6 +136,8 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
         spinner.result(
           `Already indexed: ${path.basename(resolved)} (${result.chunksIndexed} chunks)`,
         );
+      } else if (result.excluded) {
+        spinner.result(`Skipped ${path.basename(resolved)}: ${result.error}`);
       } else if (result.error) {
         spinner.fail(result.error);
         return { success: false };

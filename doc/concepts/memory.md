@@ -252,7 +252,13 @@ Ingestion produces **chunks and document metadata only**. It does not extract en
 
 **Cleanup:** `monomind doc gc` reports what a store no longer needs, and `monomind doc gc --apply` deletes it and shrinks the database: superseded chunks (including those of removed documents), orphan full-text, vector and tag rows, and an `hnsw-index.json` cache that search does not use. `--global` and `--scope profile:<id>` pick another store. It deletes no chunk without a readable metadata log, and keeps chunks another knowledge base may own and uncommitted ones written within the last hour.
 
-Directory ingest and the automatic re-ingest skip the generated `GRAPH_REPORT.md`.
+Once per knowledge base, `doc gc --apply` also forgets the documents that sit in a dot directory under it (`.agents/`, `.gemini/`, `.kimi-code/` and the like; `.monodesign/` and captured pages are kept). It lists them on a dry run, archives their records under `.monomind/knowledge/archive/`, leaves the files alone and deletes their rows on the next run.
+
+**What a sweep takes:** directory ingest and the automatic re-ingest skip dot directories, dependency and build directories, the generated `GRAPH_REPORT.md`, files git ignores (a gitignored directory named as the one to ingest is still read) and files matched by a `.monomindignore`. That file uses `.gitignore` syntax, may sit in any directory, and a `!` pattern in it re-includes a gitignored file, for example `!docs/**`. `.monomindignore` also applies to a file ingested by name; `.gitignore` does not. Documents already indexed are not removed by either.
+
+**Deleted files:** a directory ingest forgets the documents under that directory whose file is gone, archiving their records first (their rows stay until `doc gc --apply`). It keeps them when the directory is completely empty, as an unmounted volume is. Session start reports, without changing anything, indexed documents that are no longer on disk; `monomind doc reconcile --apply` forgets them.
+
+**Citations:** identical files share chunks. A search returns each text once and cites a file that is still indexed.
 
 ### The two graphs
 

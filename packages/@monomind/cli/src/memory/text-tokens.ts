@@ -12,6 +12,22 @@
  * @module v1/cli/memory/text-tokens
  */
 
+/** The first item of each key, in order. Items without a key are all kept. */
+export function distinctBy<T>(items: readonly T[], keyOf: (item: T) => string | undefined): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = keyOf(item);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** A document chunk's key names its content: the same one in any store. */
+export const chunkKey = (key: unknown): string | undefined =>
+  typeof key === 'string' && key.startsWith('doc:') ? key : undefined;
+
 export const STOPWORDS = new Set([
   'a',
   'an',

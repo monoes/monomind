@@ -472,6 +472,46 @@ describe('session-restore-handler', () => {
       );
     });
 
+    // #901: session start reports indexed files that are gone, and changes
+    // nothing.
+    describe('indexed documents that are gone', () => {
+      const logOf = (root) => path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
+      const append = (root, name, extra = {}) =>
+        fs.appendFileSync(
+          logOf(root),
+          `${JSON.stringify({
+            filePath: path.join(root, name),
+            contentHash: 'h',
+            chunkCount: 1,
+            scope: 'shared',
+            ...extra,
+          })}\n`,
+        );
+      const stale = async () =>
+        (await runCapture(makeHCtx({ CWD: tmpDir }))).find((l) => l.includes('[KNOWLEDGE_STALE]'));
+
+      it('reports them with the command that previews the reconcile', async () => {
+        seedKnowledge(tmpDir);
+        append(tmpDir, 'gone.md');
+        const before = fs.readFileSync(logOf(tmpDir), 'utf-8');
+
+        const line = await stale();
+
+        expect(line).toContain('1 of 2');
+        expect(line).toContain('gone.md');
+        expect(line).toContain('monomind doc reconcile');
+        expect(fs.readFileSync(logOf(tmpDir), 'utf-8')).toBe(before);
+      });
+
+      it('says nothing when every indexed file exists or was already removed', async () => {
+        seedKnowledge(tmpDir);
+        append(tmpDir, 'removed.md');
+        append(tmpDir, 'removed.md', { contentHash: '', chunkCount: -1 });
+
+        expect(await stale()).toBeUndefined();
+      });
+    });
+
     // #416: the background reindex ran `npx -y monomind@latest doc ingest .`
     // over the whole repo — a different version than installed, and 2,400
     // files incl. package READMEs, duplicates and org run logs.

@@ -19,6 +19,8 @@
  *  - `document-versions.ts` which versions to keep, and deleting the rest.
  *  - `document-gc.ts`       reclaiming what a store no longer needs.
  *  - `document-walk.ts`     which files a directory ingest takes.
+ *  - `document-ignore.ts`   `.gitignore` and `.monomindignore`.
+ *  - `document-sources.ts`  which indexed document a chunk hit is cited as.
  *  - `document-ingest.ts`   file → extracted → chunked → stored → committed.
  *  - `document-search.ts`   query → live chunks, decorated for citation.
  *  - `okf-bundle.ts`        export to / import from a portable OKF bundle.
@@ -48,5 +50,5 @@ export type {
   KnowledgeExcerpt,
   ReconcileReport,
 } from './document-types.js';
-export { isGeneratedDocument } from './document-walk.js';
+export { isGeneratedDocument, isSweptDocument } from './document-walk.js';
 export { exportToOKF, importFromOKF } from './okf-bundle.js';

@@ -308,6 +308,7 @@ export const sqlBackendReadMethods = {
         key: string;
         content: string;
         namespace: string;
+        tags: string[];
         rank: number;
         updatedAt: number;
         lastAccessedAt: number;
@@ -341,7 +342,8 @@ export const sqlBackendReadMethods = {
     ];
     const search = (match: string) =>
       d.all(
-        `SELECT f.entry_id, f.key, f.content, e.namespace, e.updated_at, e.last_accessed_at, rank
+        `SELECT f.entry_id, f.key, f.content, e.namespace, e.tags, e.updated_at,
+                e.last_accessed_at, rank
            FROM memory_entries_fts f
            JOIN memory_entries e ON e.id = f.entry_id
           WHERE memory_entries_fts MATCH ?
@@ -365,6 +367,7 @@ export const sqlBackendReadMethods = {
       key: String(r.key),
       content: String(r.content),
       namespace: String(r.namespace),
+      tags: JSON.parse(String(r.tags)) as string[],
       updatedAt: Number(r.updated_at),
       lastAccessedAt: Number(r.last_accessed_at),
       // FTS5 rank is negative (lower = better match); invert to a 0–1 score.

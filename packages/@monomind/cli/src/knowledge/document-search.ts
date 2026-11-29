@@ -16,6 +16,7 @@
 // be duplicated — two copies of "which directory is this project" is exactly the
 // bug this default exists to fix.
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import { chunkKey, distinctBy } from '../memory/text-tokens.js';
 import type { CaptureProvenance } from './capture-envelope.js';
 import { citationAnchor, parseSpanTag } from './citation.js';
 import { hasKnowledgeMetadata, isSupersededKey, readMetadata } from './document-index.js';
@@ -130,6 +131,10 @@ export async function searchKnowledge(
         // hash→file map can misattribute when two documents share identical
         // content, and goes empty when a re-ingested file's hash changed.
         const srcTag = (r.tags ?? []).find((tag: string) => tag.startsWith('src:'));
+        const filePath = srcTag ? srcTag.slice(4) : (hashToFile.get(hash) ?? '');
+        // Identical files share a row: the provenance is the cited file's.
+        const cited = meta.find((m) => m.contentHash === hash && m.filePath === filePath);
+        const provenance = cited ? cited.provenance : hashToProvenance.get(hash);
         const superseded = includeSuperseded && isSupersededKey(String(r.key ?? ''), live, hasMeta);
         // RCL-10: offsets ride on the chunk's own `span:` tag, so citing a hit
         // costs nothing here. Chunks stored before span tags simply have none,
@@ -137,7 +142,7 @@ export async function searchKnowledge(
         const span = parseSpanTag(r.tags as string[] | undefined);
         const excerpt: KnowledgeExcerpt = {
           id: r.id,
-          filePath: srcTag ? srcTag.slice(4) : (hashToFile.get(hash) ?? ''),
+          filePath,
           // Serve the head of the chunk only — chunks are heading-anchored, so the
           // head carries the most relevant text, and full chunks (up to ~3.2K
           // chars) bloat every search response.
@@ -153,7 +158,7 @@ export async function searchKnowledge(
           // RCL-07: only LIVE versions carry provenance here — a superseded
           // chunk's record is no longer in the live metadata. Its `url:` tag
           // still identifies the page it came from.
-          ...(hashToProvenance.has(hash) ? { provenance: hashToProvenance.get(hash) } : {}),
+          ...(provenance ? { provenance } : {}),
           ...(span
             ? {
                 startChar: span.startChar,
@@ -162,16 +167,16 @@ export async function searchKnowledge(
               }
             : {}),
         };
-        return { excerpt, rankScore: r.rankScore + t.boost };
+        return { excerpt, rankScore: r.rankScore + t.boost, key: r.key };
       });
     }),
   );
 
   opts?.onMethod?.(combineSearchMethods(reports));
   // Merged by rank score: the two methods' scores are not comparable.
-  return perTarget
-    .flat()
-    .sort((a, b) => b.rankScore - a.rankScore)
+  const merged = perTarget.flat().sort((a, b) => b.rankScore - a.rankScore);
+  // Both stores can hold one chunk; a search of old versions asks to see all.
+  return (includeSuperseded ? merged : distinctBy(merged, (hit) => chunkKey(hit.key)))
     .slice(0, limit)
     .map((hit) => hit.excerpt);
 }

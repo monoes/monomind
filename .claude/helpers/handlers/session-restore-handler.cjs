@@ -42,6 +42,24 @@ function knowledgeIngestCommand(root, pathEnv) {
   return null;
 }
 
+// #901: a dry-run `doc reconcile` — the indexed documents whose file is gone.
+// Reads the log and stats the paths; changes nothing.
+function missingDocuments(metadataFile) {
+  var latest = new Map(); // last record per (path, scope) wins
+  fs.readFileSync(metadataFile, 'utf-8').split('\n').forEach(function(line) {
+    try {
+      var m = JSON.parse(line);
+      latest.set(m.filePath + '\0' + m.scope, m);
+    } catch (_) { /* blank or torn line */ }
+  });
+  var indexed = Array.from(latest.values()).filter(function(m) { return m.chunkCount >= 0; });
+  var missing = indexed.filter(function(m) {
+    try { fs.statSync(m.filePath); return false; }
+    catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR'; }
+  });
+  return { total: indexed.length, missing: missing.map(function(m) { return m.filePath; }) };
+}
+
 // Run by the detached refresher as `node -e`; argv: [bin, cacheFile, cwd].
 // Writes the scan to the cache via temp file + rename, so a reader never
 // sees a partial file and a failed scan leaves the old cache in place.
@@ -447,6 +465,14 @@ module.exports = {
             _kbMarkerOk = true;
           } catch (_) {}
           if (!_kbMarkerOk) throw new Error('reindex marker unwritable — skipping scan');
+          var _kbGone = missingDocuments(_kbMetaPath);
+          if (_kbGone.missing.length > 0) {
+            log('[KNOWLEDGE_STALE] ' + _kbGone.missing.length + ' of ' + _kbGone.total +
+              ' indexed documents are no longer on disk (' +
+              _kbGone.missing.slice(0, 3).map(function(f) { return path.relative(_kbRoot, f); }).join(', ') +
+              (_kbGone.missing.length > 3 ? ', ...' : '') +
+              ') — list: monomind doc reconcile · forget: monomind doc reconcile --apply');
+          }
           // Cheap bounded scan: any document changed since the last ingest?
           var _DOC_EXT = { '.md': 1, '.txt': 1, '.pdf': 1, '.docx': 1 };
           var _kbDirty = false;
