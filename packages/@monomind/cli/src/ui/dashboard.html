@@ -2873,10 +2873,15 @@ async function loadFeed() {
 async function loadFeedSilent() {
   if (!DIR || !allSessions.length) return;
   try {
+    const prevId = allSessions[sessionIdx]?.id;
     const { sessions = [] } = await apiFetch(`/api/session-journal?dir=${enc(DIR)}`);
     allSessions = sessions;
     if (!sessions.length) return;
-    const currentSess = allSessions[sessionIdx] || sessions[0];
+    // A new session file shifts the list: follow the shown session by id, not by position.
+    const idx = liveTailMode ? -1 : sessions.findIndex(s => s.id === prevId);
+    sessionIdx = idx >= 0 ? idx : 0;
+    const currentSess = sessions[sessionIdx];
+    if (currentSess.id !== prevId) { await loadFeedForSession(currentSess); return; }
     if (!currentSess?.file) return;
     const data = await apiFetch(`/api/session?dir=${enc(DIR)}&file=${enc(currentSess.file)}&limit=120`);
     renderFeedEvents(data.events || [], true);
