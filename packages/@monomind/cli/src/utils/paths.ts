@@ -33,9 +33,10 @@ import { dirname, join, resolve } from 'node:path';
  * `monomind init` ever creates, while doctor already checked the paths below
  * and passed).
  */
+// Same order as CONFIG_FILENAMES in services/config-file-manager.ts (the file the CLI loads).
 export const CONFIG_JSON_CANDIDATE_PATHS = [
-  '.monomind/config.json',
   'monomind.config.json',
+  '.monomind/config.json',
   '.monomind.json',
 ];
 export const CONFIG_YAML_CANDIDATE_PATHS = [

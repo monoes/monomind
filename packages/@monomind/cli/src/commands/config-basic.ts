@@ -51,6 +51,12 @@ export const initCommand: Command = {
   },
 };
 
+/** One stderr warning (per process) when the config file exists but does not parse */
+function warnUnreadableConfig(): void {
+  const warning = configManager.takeLoadWarning();
+  if (warning) output.printWarning(warning);
+}
+
 // Get configuration
 export const getCommand: Command = {
   name: 'get',
@@ -76,6 +82,7 @@ export const getCommand: Command = {
     if (!key) {
       // Show all config from actual config file (fall back to defaults)
       const config = configManager.getConfig(ctx.cwd);
+      warnUnreadableConfig();
       const flatEntries: Record<string, unknown> = {};
       const flatten = (obj: Record<string, unknown>, prefix = '') => {
         for (const [k, v] of Object.entries(obj)) {
@@ -122,6 +129,7 @@ export const getCommand: Command = {
     }
 
     const value = key === 'claude.path' ? operatorClaudePath() : configManager.get(ctx.cwd, key);
+    warnUnreadableConfig();
 
     if (value === undefined) {
       output.printError(`Configuration key not found: ${key}`);

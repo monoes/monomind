@@ -84,6 +84,38 @@ describe('ConfigFileManager.set() does not silently discard a corrupt config fil
   });
 });
 
+describe('ConfigFileManager.load() records a parse error', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'config-file-manager-load-test-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('exposes the error for invalid JSON and warns about it once', () => {
+    const manager = new ConfigFileManager();
+    const file = join(dir, 'monomind.config.json');
+    writeFileSync(file, '{ broken', 'utf-8');
+
+    expect(manager.load(dir)).toBeNull();
+    expect(manager.loadError?.path).toBe(file);
+    expect(manager.loadError?.message).toBeTruthy();
+    expect(manager.takeLoadWarning()).toContain(file);
+    expect(manager.takeLoadWarning()).toBeNull();
+  });
+
+  it('has no error for a valid file', () => {
+    const manager = new ConfigFileManager();
+    writeFileSync(join(dir, 'monomind.config.json'), '{"version":"3.5"}', 'utf-8');
+    expect(manager.load(dir)).toEqual({ version: '3.5' });
+    expect(manager.loadError).toBeNull();
+    expect(manager.takeLoadWarning()).toBeNull();
+  });
+});
+
 describe('ConfigFileManager.importFrom() merge option', () => {
   let dir: string;
   let manager: ConfigFileManager;

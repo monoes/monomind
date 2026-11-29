@@ -6,8 +6,9 @@
 import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
+import { configManager } from '../services/config-file-manager.js';
 import { CONFIG_JSON_CANDIDATE_PATHS, CONFIG_YAML_CANDIDATE_PATHS } from '../utils/paths.js';
 import { type HealthCheck, MAX_DOCTOR_CONFIG_BYTES } from './doctor-env-checks.js';
 
@@ -33,7 +34,11 @@ export { checkMetricsFreshness, checkSecurityAuditFindings } from './doctor-work
 export type { HealthCheck };
 
 export async function checkConfigFile(): Promise<HealthCheck> {
-  const jsonPaths = CONFIG_JSON_CANDIDATE_PATHS;
+  // Validate the file the CLI actually loads first (findConfig also honours MONOMIND_CONFIG).
+  const loaded = configManager.findConfig(process.cwd());
+  const jsonPaths = loaded
+    ? [relative(process.cwd(), loaded), ...CONFIG_JSON_CANDIDATE_PATHS]
+    : CONFIG_JSON_CANDIDATE_PATHS;
   for (const configPath of jsonPaths) {
     if (existsSync(configPath) && statSync(configPath).size <= MAX_DOCTOR_CONFIG_BYTES) {
       try {

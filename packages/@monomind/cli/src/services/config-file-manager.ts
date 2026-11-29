@@ -119,9 +119,26 @@ function cloneDefaultConfig(): Record<string, unknown> {
  */
 export { DEFAULT_CONFIG };
 
+/** Top-level sections `set()` and `importFrom()` accept */
+const KNOWN_SECTIONS = new Set([
+  'version',
+  'agents',
+  'monoswarm', // legacy spelling of `coordination`, migrated on read
+  'coordination',
+  'memory',
+  'mcp',
+  'cli',
+  'hooks',
+  'neural',
+  'providers',
+]);
+
 export class ConfigFileManager {
   private configPath: string | null = null;
   private config: Record<string, unknown> | null = null;
+  /** The file and reason of the last load() that found a config but could not read/parse it */
+  loadError: { path: string; message: string } | null = null;
+  private loadErrorWarned = false;
 
   /** Find config file in search paths starting from cwd */
   findConfig(cwd: string): string | null {
@@ -184,17 +201,28 @@ export class ConfigFileManager {
     this.configPath = this.findConfig(cwd);
     if (!this.configPath) {
       this.config = null;
+      this.loadError = null;
       return null;
     }
     try {
       const content = fs.readFileSync(this.configPath, 'utf-8');
       const parsed = JSON.parse(content);
       this.config = migrateLegacyConfig(sanitizeConfigObject(parsed) as Record<string, unknown>);
+      this.loadError = null;
       return this.config;
-    } catch {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.loadError = { path: this.configPath, message };
       this.config = null;
       return null;
     }
+  }
+
+  /** A warning for the current load error, returned once per process (then null) */
+  takeLoadWarning(): string | null {
+    if (!this.loadError || this.loadErrorWarned) return null;
+    this.loadErrorWarned = true;
+    return `Ignoring unreadable config file ${this.loadError.path} (${this.loadError.message}); using defaults`;
   }
 
   /** Get the current config, loading if needed */
@@ -222,22 +250,10 @@ export class ConfigFileManager {
    * drop the first writer's API key.
    */
   set(cwd: string, key: string, value: unknown): void {
-    const KNOWN_SET_SECTIONS = new Set([
-      'version',
-      'agents',
-      'monoswarm', // legacy spelling of `coordination`, migrated on read
-      'coordination',
-      'memory',
-      'mcp',
-      'cli',
-      'hooks',
-      'neural',
-      'providers',
-    ]);
     const topSection = String(key).split('.')[0];
-    if (!KNOWN_SET_SECTIONS.has(topSection)) {
+    if (!KNOWN_SECTIONS.has(topSection)) {
       throw new Error(
-        `Unknown config section: "${topSection}". Allowed: ${[...KNOWN_SET_SECTIONS].join(', ')}`,
+        `Unknown config section: "${topSection}". Allowed: ${[...KNOWN_SECTIONS].join(', ')}`,
       );
     }
     const sanitisedValue = sanitizeConfigObject(value);
@@ -253,13 +269,9 @@ export class ConfigFileManager {
     return this.configPath ?? this.findConfig(cwd) ?? path.resolve(cwd, CONFIG_FILENAMES[0]);
   }
 
-  /**
-   * Re-read from disk inside the write window so we operate on the latest
-   * bytes, not on a possibly-stale this.config cache. This still isn't
-   * cross-process atomic without an OS-level flock, but combined with the
-   * O_EXCL atomic rename it prevents the most common credential-clobber
-   * window where two CLIs interleave their getConfig→set→write cycles.
-   */
+  /** Re-read from disk inside the write window, not a possibly-stale this.config cache: not
+   * cross-process atomic without a flock, but with the atomic rename it closes the common
+   * credential-clobber window where two CLIs interleave their getConfig→set→write cycles. */
   private readOnDisk(targetPath: string): Record<string, unknown> {
     let onDisk: Record<string, unknown> = cloneDefaultConfig();
     if (fs.existsSync(targetPath)) {
@@ -354,18 +366,6 @@ export class ConfigFileManager {
     const imported = migrateLegacyConfig(
       sanitizeConfigObject(importedRaw) as Record<string, unknown>,
     );
-    const KNOWN_SECTIONS = new Set([
-      'version',
-      'agents',
-      'monoswarm', // legacy spelling of `coordination`, migrated on read
-      'coordination',
-      'memory',
-      'mcp',
-      'cli',
-      'hooks',
-      'neural',
-      'providers',
-    ]);
     for (const key of Object.keys(imported)) {
       if (!KNOWN_SECTIONS.has(key)) {
         throw new Error(`Unknown config section: "${key}"`);

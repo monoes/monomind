@@ -164,6 +164,15 @@ describe('doctor-project-checks', () => {
       expect(result.fix).toBe('Fix JSON syntax in config file');
     });
 
+    it('validates the config file the CLI loads (monomind.config.json first) and fails when it is corrupt', async () => {
+      mkdirSync(join(dir, '.monomind'), { recursive: true });
+      writeFileSync(join(dir, '.monomind', 'config.json'), JSON.stringify({ a: 1 }));
+      writeFileSync(join(dir, 'monomind.config.json'), '{ not valid json');
+      const result = await checkConfigFile();
+      expect(result.status).toBe('fail');
+      expect(result.message).toBe('Invalid JSON: monomind.config.json');
+    });
+
     it('accepts a YAML config when no JSON config exists', async () => {
       writeFileSync(join(dir, 'monomind.config.yaml'), 'key: value\n');
       const result = await checkConfigFile();

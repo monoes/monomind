@@ -64,6 +64,8 @@ export async function loadCliConfig(
 
   try {
     const raw = configManager.load(process.cwd());
+    const warning = configManager.takeLoadWarning();
+    if (warning) output.printWarning(warning); // stderr: keeps --json stdout clean
     if (!raw) return undefined;
     return raw as unknown as MonomindConfig;
   } catch (error) {
