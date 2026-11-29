@@ -167,8 +167,9 @@ describe('ignore rules', () => {
 
   it('reads the .gitignore above a scanned subdirectory', async () => {
     gitInit();
-    write('.gitignore', 'docs/*\n!docs/public/\n');
-    write('docs/local.md', body('amber'));
+    write('.gitignore', '*.local.md\n/docs/private/\n');
+    write('docs/notes.local.md', body('amber'));
+    write('docs/private/key.md', body('opal'));
     write('docs/public/page.md', body('jade'));
 
     await sweep(join(root, 'docs'));

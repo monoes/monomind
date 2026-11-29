@@ -1,13 +1,15 @@
 /**
  * What a document sweep leaves out: files git ignores, and files named by a
  * `.monomindignore` (gitignore syntax, in any directory above the file). A `!`
- * pattern there also re-includes a file git ignores.
+ * pattern there also re-includes a file git ignores. A directory named as the
+ * one to ingest is read even when git ignores it.
  *
  * @module v1/cli/knowledge/document-ignore
  */
 
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 
 export const IGNORE_FILE = '.monomindignore';
@@ -58,6 +60,41 @@ function parseRule(base: string, line: string): Rule[] {
   }
 }
 
+/** The patterns of one ignore file, relative to `base`; none if unreadable. */
+function readRules(file: string, base: string): Rule[] {
+  try {
+    return fs
+      .readFileSync(file, 'utf-8')
+      .split('\n')
+      .flatMap((line) => parseRule(base, line));
+  } catch {
+    return [];
+  }
+}
+
+/** The pattern that decides `target`: the last one that matches it. */
+function lastMatch(rules: Rule[], target: string, isDirectory: boolean): Rule | undefined {
+  let found: Rule | undefined;
+  for (const rule of rules) {
+    if (rule.directoriesOnly && !isDirectory) continue;
+    const relative = path.relative(rule.base, target).split(path.sep).join('/');
+    if (relative.startsWith('../')) continue; // outside the pattern's directory
+    if (rule.pattern.test(relative)) found = rule;
+  }
+  return found;
+}
+
+/** `/a/b` → `['/', '/a', '/a/b']`. */
+function chain(target: string): string[] {
+  const dirs = [path.resolve(target)];
+  while (path.dirname(dirs[0]) !== dirs[0]) dirs.unshift(path.dirname(dirs[0]));
+  return dirs;
+}
+
+/** The part of `target`'s chain below `directory`, which contains it. */
+const below = (directory: string, target: string): string[] =>
+  chain(target).slice(chain(directory).length);
+
 export interface MonomindIgnore {
   verdict(filePath: string, isDirectory?: boolean): IgnoreVerdict;
   /** Whether a `!` pattern could re-include something inside `directory`. */
@@ -70,23 +107,10 @@ export function monomindIgnore(): MonomindIgnore {
   const rulesIn = (dir: string): Rule[] => {
     let rules = cache.get(dir);
     if (!rules) {
-      try {
-        rules = fs
-          .readFileSync(path.join(dir, IGNORE_FILE), 'utf-8')
-          .split('\n')
-          .flatMap((line) => parseRule(dir, line));
-      } catch {
-        rules = []; // none here, or unreadable
-      }
+      rules = readRules(path.join(dir, IGNORE_FILE), dir);
       cache.set(dir, rules);
     }
     return rules;
-  };
-  /** `/a/b` → `['/', '/a', '/a/b']`. */
-  const chain = (target: string): string[] => {
-    const dirs = [path.resolve(target)];
-    while (path.dirname(dirs[0]) !== dirs[0]) dirs.unshift(path.dirname(dirs[0]));
-    return dirs;
   };
 
   return {
@@ -97,16 +121,11 @@ export function monomindIgnore(): MonomindIgnore {
       for (let i = 1; i < dirs.length; i++) {
         rules.push(...rulesIn(dirs[i - 1]));
         const directory = i < dirs.length - 1 || isDirectory;
-        let own: IgnoreVerdict;
-        // The last matching pattern wins.
-        for (const rule of rules) {
-          if (rule.directoriesOnly && !directory) continue;
-          const relative = path.relative(rule.base, dirs[i]).split(path.sep).join('/');
-          if (rule.pattern.test(relative)) own = rule.negated ? 'included' : 'excluded';
-        }
+        const rule = lastMatch(rules, dirs[i], directory);
+        if (!rule) continue;
         // Nothing below an excluded directory can be brought back.
-        if (own === 'excluded') return own;
-        result = own ?? result;
+        if (!rule.negated) return 'excluded';
+        result = 'included';
       }
       return result;
     },
@@ -137,26 +156,108 @@ function git(cwd: string, args: string[]): string | undefined {
 }
 
 /** Whether git ignores `target`. Tracked files never count as ignored. */
-export function isGitIgnored(target: string): boolean {
+function isGitIgnored(target: string): boolean {
   const resolved = path.resolve(target);
   const args = ['check-ignore', '-q', '--', path.basename(resolved)];
   return git(path.dirname(resolved), args) !== undefined;
 }
 
+/** Whether git ignores a path under the directory it was made for. */
+export type GitIgnore = (target: string, isDirectory: boolean) => boolean;
+
+/** A file name no pattern spells out. */
+const ANY_FILE = '\u0001\u0001';
+
 /**
- * Absolute paths under `directory` that git ignores, whole directories listed
- * once. Empty outside a work tree, and when `directory` is itself ignored:
- * naming it asked for its contents.
+ * Git's rules for a directory named as the one to ingest, when some of them
+ * exclude it: the patterns that exclude it, a directory above it, or its whole
+ * contents (`docs/*`) are left out, and every other pattern applies as usual.
+ * Undefined when none does, so git can be asked directly.
  */
-export function gitIgnoredUnder(directory: string): Set<string> {
+function namedDirectoryIgnore(root: string): GitIgnore | undefined {
+  const cdup = git(root, ['rev-parse', '--show-cdup']);
+  if (cdup === undefined) return undefined;
+  const top = path.resolve(root, cdup.trim() || '.');
+  if (top === root) return undefined;
+
+  // Lowest precedence first: the user's excludes file, info/exclude, then each
+  // .gitignore from the top of the work tree down.
+  const configured = git(root, ['config', '--path', '--get', 'core.excludesFile'])?.trim();
+  const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const userFile = configured
+    ? path.resolve(top, configured)
+    : path.join(configHome, 'git', 'ignore');
+  const infoFile = git(root, ['rev-parse', '--git-path', 'info/exclude'])?.trim();
+  const outer = [
+    ...readRules(userFile, top),
+    ...(infoFile ? readRules(path.resolve(root, infoFile), top) : []),
+  ];
+  const perDirectory = new Map<string, Rule[]>();
+  const rulesIn = (dir: string): Rule[] => {
+    let rules = perDirectory.get(dir);
+    if (!rules) {
+      rules = readRules(path.join(dir, '.gitignore'), dir);
+      perDirectory.set(dir, rules);
+    }
+    return rules;
+  };
+  const leftOut = new Set<Rule>();
+  const excluding = (target: string, isDirectory: boolean): Rule | undefined => {
+    const dirs = [top, ...below(top, path.dirname(target))];
+    const rules = [...outer, ...dirs.flatMap(rulesIn)].filter((rule) => !leftOut.has(rule));
+    const rule = lastMatch(rules, target, isDirectory);
+    return rule?.negated ? undefined : rule;
+  };
+
+  for (const dir of below(top, root)) {
+    for (let rule = excluding(dir, true); rule; rule = excluding(dir, true)) leftOut.add(rule);
+  }
+  // A pattern for the whole contents matches any file here, not any file
+  // anywhere: `*` at the top of the work tree is a general rule and stays.
+  const here = path.join(root, ANY_FILE);
+  const anywhere = path.join(top, ANY_FILE);
+  let rule = excluding(here, false);
+  while (rule && !lastMatch([rule], anywhere, false)) {
+    leftOut.add(rule);
+    rule = excluding(here, false);
+  }
+  if (leftOut.size === 0) return undefined;
+
+  // Git never ignores a tracked file, nor skips the directories leading to one.
+  const tracked = new Set(
+    (git(root, ['ls-files', '-z']) ?? '')
+      .split('\0')
+      .filter(Boolean)
+      .flatMap((entry) => below(root, path.resolve(root, entry))),
+  );
+  return (target, isDirectory) => {
+    if (tracked.has(path.resolve(target))) return false;
+    const parts = below(root, target);
+    return parts.some((p, i) => !!excluding(p, i < parts.length - 1 || isDirectory));
+  };
+}
+
+/**
+ * What git ignores under `directory`, as an ingest of that directory sees it.
+ * Nothing outside a work tree.
+ */
+export function gitIgnoreUnder(directory: string): GitIgnore {
   const root = path.resolve(directory);
+  const named = namedDirectoryIgnore(root);
+  if (named) return named;
   const listing = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'];
-  const out = git(root, listing);
-  if (!out || isGitIgnored(root)) return new Set();
-  return new Set(
-    out
+  // Whole ignored directories are listed once.
+  const ignored = new Set(
+    (git(root, listing) ?? '')
       .split('\0')
       .filter(Boolean)
       .map((entry) => path.resolve(root, entry)),
   );
+  return (target) => below(root, target).some((p) => ignored.has(p));
+}
+
+/** The same question about one file under `directory`, for a watcher of it. */
+export function isIgnoredByGit(directory: string, filePath: string): boolean {
+  const named = namedDirectoryIgnore(path.resolve(directory));
+  return named ? named(filePath, false) : isGitIgnored(filePath);
 }

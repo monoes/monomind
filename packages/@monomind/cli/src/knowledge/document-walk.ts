@@ -9,7 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
-import { gitIgnoredUnder, isGitIgnored, monomindIgnore } from './document-ignore.js';
+import { gitIgnoreUnder, isIgnoredByGit, monomindIgnore } from './document-ignore.js';
 
 const IGNORE_DIRS = new Set([
   'node_modules',
@@ -39,14 +39,15 @@ export function isDotName(name: string): boolean {
 }
 
 /** Every indexable document under `dirPath`, skipping dependency, build and
- *  dot directories, generated reports and ignored files (document-ignore.ts). */
+ *  dot directories, generated reports and ignored files. `dirPath` itself is
+ *  read even when git ignores it (document-ignore.ts). */
 export function walkDocuments(dirPath: string): string[] {
   const files: string[] = [];
   const root = path.resolve(dirPath);
   const ignore = monomindIgnore();
-  const gitIgnored = gitIgnoredUnder(root);
+  const gitIgnored = gitIgnoreUnder(root);
 
-  function walk(dir: string, depth: number, insideIgnored: boolean) {
+  function walk(dir: string, depth: number) {
     if (depth > 10) return;
     let entries: fs.Dirent[];
     try {
@@ -62,9 +63,9 @@ export function walkDocuments(dirPath: string): string[] {
       if (isDirectory ? IGNORE_DIRS.has(entry.name) : !entry.isFile()) continue;
       const verdict = ignore.verdict(full, isDirectory);
       if (verdict === 'excluded') continue;
-      const ignored = verdict !== 'included' && (insideIgnored || gitIgnored.has(full));
+      const ignored = verdict !== 'included' && gitIgnored(full, isDirectory);
       if (isDirectory) {
-        if (!ignored || ignore.mayInclude(full)) walk(full, depth + 1, ignored);
+        if (!ignored || ignore.mayInclude(full)) walk(full, depth + 1);
       } else if (!ignored) {
         const ext = path.extname(entry.name).toLowerCase();
         if (DOC_EXTENSIONS.has(ext) && !isGeneratedDocument(entry.name)) files.push(full);
@@ -72,7 +73,7 @@ export function walkDocuments(dirPath: string): string[] {
     }
   }
 
-  walk(root, 0, false);
+  walk(root, 0);
   return files;
 }
 
@@ -82,5 +83,5 @@ export function isSweptDocument(root: string, filePath: string): boolean {
   if (parts.some(isDotName) || parts.slice(0, -1).some((p) => IGNORE_DIRS.has(p))) return false;
   if (isGeneratedDocument(filePath)) return false;
   const verdict = monomindIgnore().verdict(filePath);
-  return verdict === 'included' || (verdict !== 'excluded' && !isGitIgnored(filePath));
+  return verdict === 'included' || (verdict !== 'excluded' && !isIgnoredByGit(root, filePath));
 }
