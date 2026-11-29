@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardScript, loadPageFunctions, UI_DIR } from './dashboard-script.js';
 
 const HTML = readFileSync(join(UI_DIR, 'dashboard.html'), 'utf-8');
@@ -102,5 +102,44 @@ describe('loop lists: Claude Code /loop entries', () => {
     await ctx.renderLoops();
     expect(els['loops-content'].innerHTML).toContain('loop-row');
     expect(els['loops-content'].innerHTML).not.toContain('stopLoop(');
+  });
+});
+
+describe('toggleMonoesConnection with a blocked popup', () => {
+  afterEach(() => vi.useRealTimers());
+
+  function load(popup: unknown) {
+    vi.useFakeTimers();
+    const showToast = vi.fn();
+    const ctx = loadPageFunctions(dashboardScript, ['toggleMonoesConnection'], {
+      setInterval,
+      clearInterval,
+      Date,
+      document: { getElementById: () => ({ dataset: {} }) },
+      fetch: async () => ({ json: async () => ({ authorizeUrl: 'https://monoes.me/authorize?x=1' }) }),
+      window: { open: () => popup },
+      alert: vi.fn(),
+      confirm: () => true,
+      showToast,
+      refreshMonoesStatus: vi.fn(async () => {}),
+    });
+    return { ctx, showToast };
+  }
+
+  it('leaves no timer running and tells the user the URL', async () => {
+    const { ctx, showToast } = load(null);
+    await ctx.toggleMonoesConnection();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0][1]).toContain('https://monoes.me/authorize?x=1');
+  });
+
+  it('stops polling a popup that never closes after ten minutes', async () => {
+    const { ctx } = load({ closed: false });
+    await ctx.toggleMonoesConnection();
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 2000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(ctx.refreshMonoesStatus).toHaveBeenCalled();
   });
 });

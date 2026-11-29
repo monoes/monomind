@@ -2740,8 +2740,13 @@ async function toggleMonoesConnection() {
     const { authorizeUrl, error } = await res.json();
     if (error || !authorizeUrl) { alert(`Could not start monoes.me connection: ${error || 'unknown error'}`); return; }
     const popup = window.open(authorizeUrl, 'monoes-connect', 'width=520,height=680');
+    if (!popup) {
+      showToast('Popup blocked', `Allow popups for this page, or open ${authorizeUrl} to connect monoes.me`, 'err', 15000);
+      return;
+    }
+    const pollUntil = Date.now() + 10 * 60 * 1000;
     const poll = setInterval(async () => {
-      if (popup?.closed) {
+      if (popup.closed || Date.now() > pollUntil) {
         clearInterval(poll);
         await refreshMonoesStatus();
       }
