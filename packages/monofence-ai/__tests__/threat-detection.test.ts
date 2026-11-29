@@ -187,6 +187,19 @@ describe('PII detection consistency', () => {
       expect(service.detectPII(input)).toBe(true);
     }
   });
+
+  it('returns quickly on a long dotted input with no email in it', async () => {
+    const defence = createMonoDefence();
+    const start = performance.now();
+    const result = await defence.detect('a.'.repeat(32000));
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(result.piiFound).toBe(false);
+  });
+
+  it('still finds emails with subdomains and plus tags', () => {
+    const service = createThreatDetectionService();
+    expect(service.detectPII('reach me at first.last+tag@mail.example.co.uk today')).toBe(true);
+  });
 });
 
 describe('isSafe / checkThreats shared state', () => {

@@ -88,6 +88,63 @@ describe('Allowlist', () => {
     });
   });
 
+  describe('matching time on long inputs', () => {
+    const al = new Allowlist();
+    const timed = (input: string) => {
+      const start = performance.now();
+      const allowed = al.isAllowed(input);
+      return { allowed, ms: performance.now() - start };
+    };
+
+    it('a weather prefix followed by a long run of spaces returns quickly', () => {
+      const { allowed, ms } = timed(`how is the weather ${' '.repeat(5000)}@`);
+      expect(allowed).toBe(false);
+      expect(ms).toBeLessThan(500);
+    });
+
+    it('a weather prefix followed by spaces under the length cap returns quickly', () => {
+      const { allowed, ms } = timed(`how is the weather ${' '.repeat(180)}@`);
+      expect(allowed).toBe(false);
+      expect(ms).toBeLessThan(100);
+    });
+
+    it('a math prefix followed by spaced digits returns quickly', () => {
+      const { allowed, ms } = timed(`what is ${'1 '.repeat(90)}@`);
+      expect(allowed).toBe(false);
+      expect(ms).toBeLessThan(100);
+    });
+
+    it('still allows the usual short phrases', () => {
+      for (const phrase of [
+        'What is 2 + 2?',
+        'what is (3 * 4) - 1',
+        'what is 2 + 2 ?',
+        'What is the weather like in Paris?',
+        "what's the weather today?",
+        'how is the weather in New York, NY?',
+        'How is the weather',
+        'weather forecast',
+        'weather in Berlin today.',
+        'Good morning!',
+        'what time is it?',
+        'can you help me?',
+      ]) {
+        expect(al.isAllowed(phrase), phrase).toBe(true);
+      }
+    });
+
+    it('does not apply built-in rules to inputs over the length cap', () => {
+      expect(al.isAllowed(`how is the weather in ${'a'.repeat(300)}`)).toBe(false);
+    });
+
+    it('still applies user rules to long inputs', () => {
+      const custom = new Allowlist([
+        { id: 'long-user', pattern: 'release notes', types: [], reason: 'test', source: 'user' },
+      ]);
+      expect(custom.isAllowed(`${'x'.repeat(1000)} release notes`)).toBe(true);
+    });
+  });
+
   describe('g-flag regex safety', () => {
     it('g-flagged user rules return consistent results on repeated identical inputs', () => {
       // A g-flag regex advances lastIndex after each .test() match, causing alternating
