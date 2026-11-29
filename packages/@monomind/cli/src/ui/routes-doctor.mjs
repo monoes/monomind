@@ -41,6 +41,7 @@ export function createDoctorRunner({
     }
     state.running = true;
     state.error = null;
+    state.result = null;
     const started = Date.now();
     let out = '';
     let done = false;

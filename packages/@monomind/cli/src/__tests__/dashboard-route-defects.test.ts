@@ -10,6 +10,7 @@ import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handleOrgLiveRoutes } from '../ui/routes-org-live.mjs';
 import { handleRoutesData } from '../ui/server-routes-data.mjs';
 import { handleRoutesEvents } from '../ui/server-routes-events.mjs';
 import { handleRoutesMisc } from '../ui/server-routes-misc.mjs';
@@ -347,5 +348,37 @@ describe('GET /api/git-user', () => {
   it('leaves an scp-style remote as it was normalised before', async () => {
     const data = await gitUser(repo('git@example.com:o/r.git'));
     expect(data.remoteUrl).toBe('https://example.com/o/r');
+  });
+});
+
+describe('org live routes', () => {
+  async function get(url: string) {
+    const res = fakeRes();
+    const ctx = {
+      projectDir: home,
+      activeOrgRuns: new Map(),
+      _getGitMonomindDir: () => null,
+    };
+    await handleOrgLiveRoutes({ method: 'GET', url }, res, url, '', ctx);
+    return res;
+  }
+
+  it('answers 400 JSON for a malformed % escape in the org name', async () => {
+    for (const url of ['/api/orgs/%E0%A4%A/runs/current', '/api/orgs/%E0%A4%A/memory']) {
+      const res = await get(url);
+      expect(res.status).toBe(400);
+      expect(res.headers['Content-Type']).toBe('application/json');
+    }
+  });
+
+  it('sends a JSON Content-Type on 400 and 404', async () => {
+    for (const url of ['/api/orgs/bad.name/runs/current', '/api/orgs/bad.name/memory']) {
+      const res = await get(url);
+      expect(res.status).toBe(400);
+      expect(res.headers['Content-Type']).toBe('application/json');
+    }
+    const missing = await get('/api/orgs/acme/runs/current');
+    expect(missing.status).toBe(404);
+    expect(missing.headers['Content-Type']).toBe('application/json');
   });
 });

@@ -10,6 +10,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Dashboard token usage.** "30 Days" showed today's numbers: the server now accepts `30d` as well as `30days`, and the Memory usage tab sends `30days`. Without the token tracker, week/month/30-day views show `—` (`partial: true`) instead of today's cost under the wrong label.
 - **Dashboard `/api/session-errors`** answers 400 when `id` is missing (it returned the first session's errors), matches `<id>.jsonl` exactly instead of by substring, and sends a JSON Content-Type on 404/500.
 - **Dashboard live updates.** The events stream sends at most one `update` per second (it sent one per transcript append) and the page runs one refresh at a time; a project with no transcript dir yet falls back to polling (`nowatch`) instead of never showing its first session; the pill returns to "live" when the stream reconnects; a stalled stream client is dropped by the shared backlog cap.
+- **Dashboard Health and org live routes.** A failed doctor re-run no longer shows the previous report beside the new error; a malformed `%` escape in an org name is a 400 instead of a 500 on `/api/orgs/:name/runs/current` and `/memory`, and their error responses carry a JSON Content-Type.
 
 ## [2.29.6] — 2026-11-27
 

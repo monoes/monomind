@@ -7,6 +7,7 @@ import path from 'node:path';
 // companionEvents() are pure — no filesystem or process side effects — so
 // importing them here doesn't pull in attachForwarder's spawn/heal logic.
 import { companionEvents, translate } from '../orgrt/forwarder.js';
+import { decodeHilSegment } from './routes-org-helpers.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
 import { getMmClientCount } from './sse-manager.mjs';
 
@@ -63,12 +64,12 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
   // GET /api/orgs/:name/runs/current — events from the active run file for an org
   if (req.method === 'GET' && /^\/api\/orgs\/[^/]+\/runs\/current$/.test(url)) {
     try {
-      const orgName = decodeURIComponent(url.split('/')[3]);
+      const orgName = decodeHilSegment(url.split('/')[3]);
       const _curQs = new URL(req.url, 'http://localhost').searchParams;
       const root = path.resolve(_curQs.get('dir') || ctx.projectDir || process.cwd());
       // Validate orgName
       if (!orgName || orgName.length > 64 || !/^[a-z0-9][a-z0-9_-]*$/i.test(orgName)) {
-        res.writeHead(400);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end('{"error":"invalid org name"}');
         return true;
       }
@@ -129,7 +130,7 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
         }
       }
       if (!runFile) {
-        res.writeHead(404);
+        res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end('{"events":[],"runId":null}');
         return true;
       }
@@ -159,7 +160,7 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
         JSON.stringify({ runId: detectedRunId, events, active: ctx.activeOrgRuns.has(orgName) }),
       );
     } catch (err) {
-      res.writeHead(500);
+      res.writeHead(err.status || 500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));
     }
     return true;
@@ -168,11 +169,11 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
   // GET /api/orgs/:name/memory — org knowledge-graph stats + glossary + rules
   if (req.method === 'GET' && /^\/api\/orgs\/[^/]+\/memory$/.test(url)) {
     try {
-      const orgName = decodeURIComponent(url.split('/')[3]);
+      const orgName = decodeHilSegment(url.split('/')[3]);
       const _memQs = new URL(req.url, 'http://localhost').searchParams;
       const root = path.resolve(_memQs.get('dir') || ctx.projectDir || process.cwd());
       if (!orgName || orgName.length > 64 || !/^[a-z0-9][a-z0-9_-]*$/i.test(orgName)) {
-        res.writeHead(400);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end('{"error":"invalid org name"}');
         return true;
       }
@@ -208,7 +209,7 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
         }),
       );
     } catch (err) {
-      res.writeHead(500);
+      res.writeHead(err.status || 500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));
     }
     return true;

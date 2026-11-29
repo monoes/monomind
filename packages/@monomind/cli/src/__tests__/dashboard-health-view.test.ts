@@ -75,6 +75,23 @@ describe('doctor runner', () => {
     expect(runner.start('/proj')).toBe(true); // a new run may start once the last one ended
   });
 
+  it('does not keep the previous report beside a failed re-run', () => {
+    const f = fakeSpawn();
+    const runner = createDoctorRunner({
+      spawnImpl: f.spawnImpl as never,
+      bin: () => '/x/bin/cli.js',
+    });
+    runner.start('/proj');
+    f.children[0].stdout.emit('data', JSON.stringify(REPORT));
+    f.children[0].emit('close', 1);
+    expect(runner.state.result).toEqual(REPORT);
+    runner.start('/proj');
+    f.children[1].stdout.emit('data', 'boom');
+    f.children[1].emit('close', 1);
+    expect(runner.state.error).toBe('doctor did not print a JSON report');
+    expect(runner.state.result).toBeNull();
+  });
+
   it('reports output that is not JSON as an error', () => {
     const f = fakeSpawn();
     const runner = createDoctorRunner({
