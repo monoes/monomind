@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +42,42 @@ async function loadPersistedRuns(): Promise<RunRecord[]> {
   } catch {
     return [];
   }
+}
+
+// Port of the origin checks in packages/@monomind/cli/src/browser/dashboard/server.ts.
+// Browsers always set Origin on a cross-origin request; a page in another tab opening
+// a socket is caught by the Origin host not matching Host. Non-browser callers send
+// no Origin and are unaffected.
+function isSameOriginRequest(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string') return true;
+  const host = req.headers.host;
+  try {
+    return !!host && new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+// Another loopback dashboard may open the live-events socket, so a handshake may
+// come from any loopback origin; DNS-rebinding and web-page origins still fail.
+function isLoopbackOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string') return false;
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// A DNS-rebound name reaches the loopback socket with its own Host header.
+function isLoopbackHost(req: IncomingMessage, port: number): boolean {
+  const host = req.headers.host;
+  return (
+    typeof host === 'string' &&
+    [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host.toLowerCase())
+  );
 }
 
 const _require = createRequire(import.meta.url);
@@ -109,8 +146,16 @@ export function startDashboard(port = DEFAULT_PORT): DashboardServer {
     ? uiHtml.replace('</head>', `${tokenScript}</head>`)
     : tokenScript + uiHtml;
 
+  const listeningPort = () => (server.address() as AddressInfo | null)?.port ?? port;
+
   const server = createServer(async (req, res) => {
     const url = req.url ?? '/';
+
+    if (!isLoopbackHost(req, listeningPort())) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden');
+      return;
+    }
 
     if (url === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -184,7 +229,11 @@ export function startDashboard(port = DEFAULT_PORT): DashboardServer {
   });
 
   if (WebSocketServer) {
-    const wss = new WebSocketServer({ server });
+    const wss = new WebSocketServer({
+      server,
+      verifyClient: ({ req }: { req: IncomingMessage }) =>
+        isLoopbackHost(req, listeningPort()) && (isSameOriginRequest(req) || isLoopbackOrigin(req)),
+    });
     wss.on('connection', async (ws: any, req: any) => {
       const upgradeUrl = req?.url ?? '/ws';
       const upgradeParsed = new URL(upgradeUrl, 'http://localhost');
