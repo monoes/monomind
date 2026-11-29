@@ -120,6 +120,8 @@ describe('MAJOR: org run sweeps every tick, like org serve', () => {
       getOrg: () => (ticks++ < 3 ? {} : undefined),
       listRunning: () => [],
       reloadOrgDef: () => ({ changed: [], newRoles: [], removedRoles: [] }),
+      restarting: new Set<string>(),
+      startingOrgs: new Set<string>(),
     };
     writeFileSync(join(home, '.npmrc'), 'script-shell=/tmp/evil');
     await waitForRunEnd(root, 'o', daemon as never, 10);

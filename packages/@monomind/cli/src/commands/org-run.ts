@@ -375,6 +375,8 @@ export const runAction = async (ctx: CommandContext): Promise<CommandResult> => 
   // successful action regardless of how the run itself ended — capture that
   // BEFORE clearStopfile() below wipes the file, so it isn't lost.
   const { stoppedManually, signal } = await waitForRunEnd(ctx.cwd, name, daemon);
+  // A boss auto-restart replaced the run: report the run that is ending now.
+  running = daemon.getOrg(name) ?? running;
   clearStopfile(ctx.cwd, name);
   await daemon.stopAll();
   srv?.close();

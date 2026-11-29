@@ -24,11 +24,17 @@ const log = (text: string): void => {
  *  `org serve` read the reload file, so `org reload` against an `org run`
  *  process printed "picks it up within ~2s", exited 0, and changed nothing —
  *  a rotated endpoint URL kept receiving deliveries until it went dead.
- *  SIGINT/SIGTERM also end the wait (reported as `signal: true`). */
+ *  SIGINT/SIGTERM also end the wait (reported as `signal: true`). A boss
+ *  auto-restart stops the org and starts it again, so while the name is in
+ *  `restarting` or `startingOrgs` the run has not ended (scheduled-run.ts
+ *  waits on `restarting` for the same reason). */
 export async function waitForRunEnd(
   cwd: string,
   name: string,
-  daemon: Pick<OrgDaemon, 'getOrg' | 'listRunning' | 'reloadOrgDef'>,
+  daemon: Pick<
+    OrgDaemon,
+    'getOrg' | 'listRunning' | 'reloadOrgDef' | 'restarting' | 'startingOrgs'
+  >,
   intervalMs = 2000,
 ): Promise<{ stoppedManually: boolean; signal?: true }> {
   const stopfile = join(cwd, ORG_DIR, name, 'stop');
@@ -44,7 +50,7 @@ export async function waitForRunEnd(
       if (existsSync(stopfile)) {
         finish(true);
       } else if (!daemon.getOrg(name)) {
-        finish(false);
+        if (!daemon.restarting.has(name) && !daemon.startingOrgs.has(name)) finish(false);
       } else {
         pollReloadfiles(cwd, daemon as OrgDaemon).catch((err) => {
           console.error('[org run] reloadfile poll failed:', err);

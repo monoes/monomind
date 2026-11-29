@@ -38,6 +38,8 @@ vi.mock('../orgrt/daemon.js', () => ({
       fakeDaemon.reloads++;
       return { changed: [], newRoles: [], removedRoles: [] };
     };
+    restarting = new Set<string>();
+    startingOrgs = new Set<string>();
     stopAll = async () => {};
     persistCrashStateAll = () => {};
   },
@@ -56,6 +58,8 @@ function stubDaemon(name: string, opts: { failReload?: boolean } = {}) {
       state.reloads++;
       return { changed: [`role:${n}-bot:endpoint`], newRoles: [], removedRoles: [] };
     },
+    restarting: new Set<string>(),
+    startingOrgs: new Set<string>(),
   };
   return { daemon: daemon as unknown as OrgDaemon, state };
 }
@@ -170,6 +174,44 @@ describe('org run applies org reload', () => {
     state.running = false;
     await wait;
     expect(process.listenerCount('SIGINT')).toBe(before);
+  });
+});
+
+describe('org run waits through a boss auto-restart', () => {
+  let cwd: string;
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), 'org-run-restart-'));
+  });
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  // scheduleBossRestart stops the org (getOrg -> undefined) and only then
+  // starts it again: the gap is far longer than one poll, and the run must
+  // not be treated as ended while `restarting` (then `startingOrgs`) holds it.
+  it('does not resolve while the org is restarting or starting, then resolves', async () => {
+    const restarting = new Set<string>(['growth']);
+    const startingOrgs = new Set<string>();
+    const daemon = {
+      getOrg: () => undefined,
+      listRunning: () => [],
+      reloadOrgDef: () => ({ changed: [], newRoles: [], removedRoles: [] }),
+      restarting,
+      startingOrgs,
+    } as unknown as OrgDaemon;
+    let settled = false;
+    const wait = waitForRunEnd(cwd, 'growth', daemon, TICK).then((r) => {
+      settled = true;
+      return r;
+    });
+    await sleep(TICK * 3 + 5);
+    expect(settled).toBe(false);
+    restarting.delete('growth');
+    startingOrgs.add('growth');
+    await sleep(TICK * 3 + 5);
+    expect(settled).toBe(false);
+    startingOrgs.delete('growth');
+    await expect(wait).resolves.toEqual({ stoppedManually: false });
   });
 });
 
