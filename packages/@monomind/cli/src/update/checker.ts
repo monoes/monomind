@@ -191,6 +191,22 @@ function shouldAutoUpdate(
   return false;
 }
 
+// `npm prefix -g` (3 s timeout) resolved once per process, failures included:
+// the update check asks for it once per not-locally-installed package.
+let globalPrefix: string | null | undefined;
+function npmGlobalPrefix(): string | null {
+  if (globalPrefix !== undefined) return globalPrefix;
+  try {
+    globalPrefix = execFileSync(...npmInvocation(['prefix', '-g']), {
+      encoding: 'utf8',
+      timeout: 3000,
+    }).trim();
+  } catch {
+    globalPrefix = null; // npm unavailable
+  }
+  return globalPrefix;
+}
+
 export function getInstalledVersion(packageName: string): string | null {
   if (!isValidNpmName(packageName)) return null;
   try {
@@ -219,10 +235,8 @@ export function getInstalledVersion(packageName: string): string | null {
 
     // Attempt 3: npm global prefix (covers `npm i -g monomind`)
     try {
-      const prefix = execFileSync(...npmInvocation(['prefix', '-g']), {
-        encoding: 'utf8',
-        timeout: 3000,
-      }).trim();
+      const prefix = npmGlobalPrefix();
+      if (!prefix) return null;
       const globalPkg = require(
         require.resolve(`${packageName}/package.json`, { paths: [`${prefix}/lib/node_modules`] }),
       );
