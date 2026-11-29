@@ -358,7 +358,7 @@ monomind org memory <name> <subcommand>
 | Subcommand | Purpose |
 |---|---|
 | `stats` (default) | Node/edge/rule counts, per-namespace entry counts |
-| `search <query>` | Semantic search of cross-run memory |
+| `search <query>` | Semantic search of cross-run memory; `--include-history` also shows superseded graph facts |
 | `rules` | List up to 50 stored "when X do Y" rules |
 | `rollback <run-ref>` | Withdraw one run's support from this org's knowledge graph (entries shared with other origins are retained) |
 | `promote <run-ref>` | Share one run's claims with project-wide knowledge; the output names the origin ref that withdraws the promotion |

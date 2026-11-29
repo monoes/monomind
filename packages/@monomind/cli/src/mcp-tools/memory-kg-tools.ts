@@ -12,6 +12,7 @@ import {
   validatePositiveInt,
   validateMcpString as validateString,
 } from '../utils/input-guards.js';
+import * as facts from './memory-kg-fact-schema.js';
 import type { MCPTool } from './types.js';
 
 // ===== memory_causal_edge — Record causal relationships =====
@@ -121,7 +122,7 @@ const relationReason = (v: string) =>
 /** One item the boundary refused. `index: -1` means the container itself
  *  (e.g. `nodes` was not an array) rather than an element of it. */
 interface KgReject {
-  field: 'nodes' | 'edges' | 'rules';
+  field: 'nodes' | 'edges' | 'rules' | 'invalidate';
   index: number;
   reason: string;
 }
@@ -164,9 +165,12 @@ function checkEdge(item: unknown): string | null {
   return (
     checkOptionalText(o, 'description', KG_MAX_TEXT) ??
     checkOptionalText(o, 'sourceType', KG_MAX_NAME) ??
-    checkOptionalText(o, 'targetType', KG_MAX_NAME)
+    checkOptionalText(o, 'targetType', KG_MAX_NAME) ??
+    facts.checkEdgeFactFields(o, isRelationLabel)
   );
 }
+
+const isRelationLabel = (v: string) => KG_RELATION_RE.test(v);
 
 function checkRule(item: unknown): string | null {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return 'must be an object';
@@ -180,12 +184,14 @@ const KG_CHECKS: Record<KgReject['field'], { check: (i: unknown) => string | nul
     nodes: { check: checkNode, cap: KG_MAX_NODES },
     edges: { check: checkEdge, cap: KG_MAX_EDGES },
     rules: { check: checkRule, cap: KG_MAX_RULES },
+    invalidate: { check: (i) => facts.checkFactRef(i, isRelationLabel), cap: KG_MAX_EDGES },
   };
 
 interface KgPayload {
   nodes: unknown[];
   edges: unknown[];
   rules: unknown[];
+  invalidate: unknown[];
   /** Items dropped for exceeding a per-call cap, by field. Only present when
    *  something was actually dropped. */
   truncated?: Partial<Record<KgReject['field'], number>>;
@@ -198,10 +204,15 @@ interface KgPayload {
  *  happens once this returns `ok`. */
 function validateKgPayload(params: Record<string, unknown>): KgPayload & { rejected: KgReject[] } {
   const rejected: KgReject[] = [];
-  const accepted: Record<KgReject['field'], unknown[]> = { nodes: [], edges: [], rules: [] };
+  const accepted: Record<KgReject['field'], unknown[]> = {
+    nodes: [],
+    edges: [],
+    rules: [],
+    invalidate: [],
+  };
   const truncated: Partial<Record<KgReject['field'], number>> = {};
 
-  for (const field of ['nodes', 'edges', 'rules'] as const) {
+  for (const field of ['nodes', 'edges', 'rules', 'invalidate'] as const) {
     const raw = params[field];
     if (raw === undefined || raw === null) continue;
     if (!Array.isArray(raw)) {
@@ -227,24 +238,20 @@ function validateKgPayload(params: Record<string, unknown>): KgPayload & { rejec
 export const memoryKgIngest: MCPTool = {
   name: 'memory_kg_ingest',
   description:
-    'Merge LLM-extracted entities/relations/rules into the persistent knowledge graph; same-name entities merge idempotently. The whole payload is validated before anything is written, and the result reports accepted/rejected/truncated counts.',
+    'Merge extracted entities/relations/rules into the knowledge graph. The payload is validated before any write; the result counts accepted, rejected and truncated items.',
   inputSchema: {
     type: 'object',
     properties: {
       nodes: {
         type: 'array',
         maxItems: KG_MAX_NODES,
-        description: `Entities (max ${KG_MAX_NODES} per call; the excess is reported as truncated)`,
         items: {
           type: 'object',
           properties: {
-            name: {
-              type: 'string',
-              description: 'Entity name — this IS the identity; same name merges',
-            },
-            type: { type: 'string', description: "Basic type: 'Person', 'Service', 'Tool'" },
-            description: { type: 'string', description: 'One-sentence concrete fact' },
-            nodeSet: { type: 'string', description: "Optional grouping, e.g. 'rules'" },
+            name: { type: 'string', description: 'The identity: same name merges' },
+            type: { type: 'string', description: "e.g. 'Person', 'Service'" },
+            description: { type: 'string', description: 'One-sentence fact' },
+            nodeSet: { type: 'string', description: "Grouping, e.g. 'rules'" },
           },
           required: ['name'],
         },
@@ -252,34 +259,32 @@ export const memoryKgIngest: MCPTool = {
       edges: {
         type: 'array',
         maxItems: KG_MAX_EDGES,
-        description: `Relations (max ${KG_MAX_EDGES} per call; the excess is reported as truncated)`,
         items: {
           type: 'object',
           properties: {
-            source: { type: 'string', description: 'Source entity name' },
-            target: { type: 'string', description: 'Target entity name' },
+            source: { type: 'string' },
+            target: { type: 'string' },
             relation: {
               type: 'string',
-              description: "snake_case label, e.g. 'causes', 'fixed_by' — not free text",
+              description: "snake_case label, e.g. 'causes', 'fixed_by'",
             },
-            description: {
-              type: 'string',
-              description: 'One-sentence concrete fact using the endpoint names',
-            },
+            description: { type: 'string', description: 'One-sentence fact naming both' },
             sourceType: { type: 'string' },
             targetType: { type: 'string' },
+            ...facts.edgeFactProperties,
           },
           required: ['source', 'target', 'relation'],
         },
       },
+      invalidate: facts.invalidateSchema,
       rules: {
         type: 'array',
         maxItems: KG_MAX_RULES,
-        description: `Distilled durable rules, deduped semantically against existing rules (max ${KG_MAX_RULES} per call)`,
+        description: 'Durable rules, deduped semantically',
         items: {
           type: 'object',
           properties: {
-            rule: { type: 'string', description: 'The durable rule, in one sentence' },
+            rule: { type: 'string', description: 'One sentence' },
             context: { type: 'string', description: 'When the rule applies' },
           },
           required: ['rule'],
@@ -287,12 +292,11 @@ export const memoryKgIngest: MCPTool = {
       },
       rawText: {
         type: 'string',
-        description: 'Fallback: raw text for regex-based extraction (no LLM)',
+        description: 'Fallback: text for regex extraction',
       },
       originRef: {
         type: 'string',
-        description:
-          'Provenance ref (session/run/doc id) — enables memory_kg_rollback. Use a ref unique to this operation so a rollback withdraws only its work.',
+        description: 'Unique session/run/doc id; memory_kg_rollback undoes it',
       },
     },
     required: ['originRef'],
@@ -313,6 +317,7 @@ export const memoryKgIngest: MCPTool = {
 
       const kg = await import('../memory/memory-kg.js');
       let { nodes, edges } = payload;
+      const invalidate = payload.invalidate as any[];
       // A caller-supplied payload is an assertion; text run through the
       // extractor is an inference. Which one produced these elements is stored
       // on the claim, so retrieval can weigh them differently.
@@ -330,8 +335,14 @@ export const memoryKgIngest: MCPTool = {
       }
 
       const graph =
-        nodes.length || edges.length
-          ? await kg.kgIngest({ nodes: nodes as any[], edges: edges as any[], originRef, method })
+        nodes.length || edges.length || invalidate.length
+          ? await kg.kgIngest({
+              nodes: nodes as any[],
+              edges: edges as any[],
+              invalidate,
+              originRef,
+              method,
+            })
           : { success: true, nodesAdded: 0, nodesMerged: 0, edgesAdded: 0, edgesMerged: 0 };
       const rules = payload.rules.length
         ? await kg.kgIngestRules({ rules: payload.rules as any[], originRef })
@@ -363,13 +374,14 @@ export const memoryKgIngest: MCPTool = {
 export const memoryKgSearch: MCPTool = {
   name: 'memory_kg_search',
   description:
-    'Search the memory knowledge graph (remembered entities and relations — not the Monograph code graph): entities are seeded via the memory bridge (semantic when embeddings are available, keyword otherwise) and expanded to ranked relationship triplets. `method` reports which retrieval actually ran. Each triplet carries how it was obtained — `asserted` (someone stated it) or `heuristic` (inferred from co-occurrence, lower trust) — and `conflict` when its origins disagree; absent `method` means the edge predates that recording. Returns rendered context lines plus seed entry ids (rate them via memory_feedback).',
+    'Search the memory knowledge graph (remembered facts, not the Monograph code graph): seed entities (semantic or keyword; `method` says which ran) expanded to ranked triplets, closed facts excluded. Triplet `method`: `asserted`, or inferred and lower trust (`heuristic`); absent on old edges. `conflict`: an unsettled contradiction. Returns context lines and seed ids (rate via memory_feedback).',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Natural-language query' },
       limit: { type: 'number', description: 'Max triplets (default 8)' },
       nodeSet: { type: 'string', description: "Filter to a node set (e.g. 'rules')" },
+      ...facts.searchHistoryProperties,
     },
     required: ['query'],
   },
@@ -377,11 +389,16 @@ export const memoryKgSearch: MCPTool = {
     try {
       const query = validateString(params.query, 'query', 2000);
       if (!query) return { success: false, error: 'query is required' };
+      const asOf = facts.parseAsOf(params.asOf);
+      if (asOf === null)
+        return { success: false, error: 'asOf must be an ISO 8601 date or ms since epoch' };
       const kg = await import('../memory/memory-kg.js');
       return await kg.kgSearch({
         query,
         limit: validatePositiveInt(params.limit, 8, 50),
         nodeSet: validateString(params.nodeSet, 'nodeSet', 100) ?? undefined,
+        includeHistory: params.includeHistory === true,
+        asOf,
       });
     } catch (error) {
       return { success: false, error: sanitizeError(error) };

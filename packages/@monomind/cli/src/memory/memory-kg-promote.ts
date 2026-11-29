@@ -5,6 +5,8 @@
  */
 
 import { bridgeCountEntries } from './memory-bridge.js';
+import type { KgExtractionMethod } from './memory-kg-claims.js';
+import { claimFor } from './memory-kg-claims.js';
 import { kgIngest } from './memory-kg-ingest.js';
 import type { KgEdgeInput, KgIngestResult, KgNodeInput, KgScope } from './memory-kg-model.js';
 import {
@@ -17,6 +19,7 @@ import {
 } from './memory-kg-model.js';
 import { kgIngestRules } from './memory-kg-rules.js';
 import { collectByOrigin, FailureLog, scanNamespace } from './memory-kg-scan.js';
+import { declaresSingle, isCurrentFact } from './memory-kg-validity.js';
 
 // ── Promotion (org-owned → project-shared, explicit) ────────────────
 
@@ -88,31 +91,45 @@ export async function kgPromote(options: {
         error: failures.summary(),
       };
 
+    // A shared copy keeps how this origin obtained the claim, so an inference
+    // does not become a statement (and so supersede shared facts) by being
+    // promoted. A claim older than method recording is promoted as asserted.
+    const methodOf = (md: Record<string, unknown>): KgExtractionMethod =>
+      claimFor(md, sourceRef)?.method ?? 'asserted';
+
     // Rule NODES are re-created by kgIngestRules; promoting them again through
     // kgIngest would double-count and strip their rules-namespace entry.
-    const nodes: KgNodeInput[] = nodeHits.entries
+    const nodes = nodeHits.entries
       .filter((e) => {
         const md = (e.metadata ?? {}) as Record<string, unknown>;
         return md.node_set !== 'rules' && String(md.type ?? '').toLowerCase() !== 'rule';
       })
       .map((e) => {
         const md = (e.metadata ?? {}) as Record<string, unknown>;
-        return {
+        const node: KgNodeInput = {
           name: String(md.name ?? e.key),
           type: String(md.type ?? 'entity'),
           description: String(md.description ?? ''),
           nodeSet: typeof md.node_set === 'string' ? md.node_set : undefined,
         };
+        return { method: methodOf(md), item: node };
       });
-    const edges: KgEdgeInput[] = edgeHits.entries.map((e) => {
-      const md = (e.metadata ?? {}) as Record<string, unknown>;
-      return {
-        source: String(md.source_name ?? md.src ?? ''),
-        target: String(md.target_name ?? md.dst ?? ''),
-        relation: String(md.relation ?? 'related_to'),
-        description: String(md.description ?? ''),
-      };
-    });
+    // Only facts that still hold, and that this origin asserted rather than
+    // merely closed.
+    const edges = edgeHits.entries
+      .map((e) => (e.metadata ?? {}) as Record<string, unknown>)
+      .filter((md) => isCurrentFact(md) && claimFor(md, sourceRef))
+      .map((md) => {
+        const edge: KgEdgeInput = {
+          source: String(md.source_name ?? md.src ?? ''),
+          target: String(md.target_name ?? md.dst ?? ''),
+          relation: String(md.relation ?? 'related_to'),
+          description: String(md.description ?? ''),
+          ...(typeof md.qualifier === 'string' ? { qualifier: md.qualifier } : {}),
+          ...(declaresSingle(md) ? { singleValued: true } : {}),
+        };
+        return { method: methodOf(md), item: edge };
+      });
     const rules = ruleHits.entries.map((e) => {
       const md = (e.metadata ?? {}) as Record<string, unknown>;
       return { rule: String(md.rule ?? e.content.split('\n')[0]) };
@@ -133,24 +150,30 @@ export async function kgPromote(options: {
     // kgIngest caps a call at 500 nodes / 1000 edges, so a large origin has to
     // be promoted in batches rather than silently truncated. Nodes go first so
     // every edge endpoint already exists when the edges land.
-    for (let i = 0; i < nodes.length; i += MAX_NODES_PER_CALL) {
-      const res = await kgIngest({
-        nodes: nodes.slice(i, i + MAX_NODES_PER_CALL),
-        originRef: promotedAs,
-        dbPath: options.dbPath,
-      });
-      promotedNodes += res.nodesAdded + res.nodesMerged;
-      carry(res, 'promoted nodes');
+    for (const [method, group] of byMethod(nodes)) {
+      for (let i = 0; i < group.length; i += MAX_NODES_PER_CALL) {
+        const res = await kgIngest({
+          nodes: group.slice(i, i + MAX_NODES_PER_CALL),
+          originRef: promotedAs,
+          method,
+          dbPath: options.dbPath,
+        });
+        promotedNodes += res.nodesAdded + res.nodesMerged;
+        carry(res, 'promoted nodes');
+      }
     }
-    for (let i = 0; i < edges.length; i += MAX_EDGES_PER_CALL) {
-      const res = await kgIngest({
-        nodes: [],
-        edges: edges.slice(i, i + MAX_EDGES_PER_CALL),
-        originRef: promotedAs,
-        dbPath: options.dbPath,
-      });
-      promotedEdges += res.edgesAdded + res.edgesMerged;
-      carry(res, 'promoted edges');
+    for (const [method, group] of byMethod(edges)) {
+      for (let i = 0; i < group.length; i += MAX_EDGES_PER_CALL) {
+        const res = await kgIngest({
+          nodes: [],
+          edges: group.slice(i, i + MAX_EDGES_PER_CALL),
+          originRef: promotedAs,
+          method,
+          dbPath: options.dbPath,
+        });
+        promotedEdges += res.edgesAdded + res.edgesMerged;
+        carry(res, 'promoted edges');
+      }
     }
     for (let i = 0; i < rules.length; i += MAX_RULES_PER_CALL) {
       const res = await kgIngestRules({
@@ -181,6 +204,14 @@ export async function kgPromote(options: {
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+function byMethod<T>(
+  items: { method: KgExtractionMethod; item: T }[],
+): Map<KgExtractionMethod, T[]> {
+  const groups = new Map<KgExtractionMethod, T[]>();
+  for (const { method, item } of items) groups.set(method, [...(groups.get(method) ?? []), item]);
+  return groups;
 }
 
 // ── Consolidation candidates (cognee consolidate_entity_descriptions) ──
@@ -219,6 +250,7 @@ export async function kgConsolidateCandidates(options?: {
   await scanNamespace(ns.edges, options?.dbPath, (page) => {
     for (const e of page) {
       const md = e.metadata as Record<string, unknown>;
+      if (!isCurrentFact(md)) continue;
       for (const end of [String(md.src ?? ''), String(md.dst ?? '')]) {
         if (!end) continue;
         const slot = degree.get(end) ?? { count: 0, facts: [] };

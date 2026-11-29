@@ -288,25 +288,22 @@ describe('triplet ranking weighs the recorded evidence', () => {
   });
 
   it('demotes a disputed edge and says that it is disputed', async () => {
-    await kgIngest({
-      nodes: [{ name: 'Payments' }, { name: 'Ledger' }],
-      edges: [
-        { source: 'Payments', target: 'Ledger', relation: 'writes_to', description: 'Writes v1.' },
-        { source: 'Payments', target: 'Ledger', relation: 'reads_from' },
-      ],
-      originRef: 'run:1',
+    // Two values asserted at once for a relation declared single-valued: an
+    // explicit contradiction the graph must not settle itself (#905).
+    const writes = (target: string) => ({
+      source: 'Payments',
+      target,
+      relation: 'writes_to',
+      singleValued: true,
     });
-    // A second origin contradicts the first about the same edge.
     await kgIngest({
       nodes: [],
-      edges: [
-        {
-          source: 'Payments',
-          target: 'Ledger',
-          relation: 'writes_to',
-          description: 'Does not write; the batch job does.',
-        },
-      ],
+      edges: [writes('Ledger'), writes('Archive')],
+      originRef: 'run:1',
+    });
+    await kgIngest({
+      nodes: [],
+      edges: [{ source: 'Payments', target: 'Ledger', relation: 'reads_from' }],
       originRef: 'run:2',
     });
     seedRanking = [
@@ -315,10 +312,10 @@ describe('triplet ranking weighs the recorded evidence', () => {
     ];
 
     const res = await kgSearch({ query: 'payments ledger' });
-    const by = new Map(res.triplets.map((t) => [t.relation, t]));
+    const by = new Map(res.triplets.map((t) => [`${t.relation}:${t.target}`, t]));
 
-    expect(by.get('writes_to')?.conflict).toBe(true);
-    expect(by.get('writes_to')?.score).toBeLessThan(by.get('reads_from')?.score ?? 0);
+    expect(by.get('writes_to:Ledger')?.conflict).toBe(true);
+    expect(by.get('writes_to:Ledger')?.score).toBeLessThan(by.get('reads_from:Ledger')?.score ?? 0);
   });
 
   it('does not penalize an edge whose method was never recorded', async () => {

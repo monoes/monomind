@@ -26,12 +26,19 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
         res.end(JSON.stringify({ error: result?.error || 'Failed to list entries' }));
         return true;
       }
+      // Closed knowledge-graph facts show only with ?history=1 (#905).
+      const { isClosedFactRow } = await import('../memory/memory-kg-validity.js');
+      const entries =
+        qs.get('history') === '1'
+          ? result.entries
+          : result.entries.filter((e) => !isClosedFactRow(e.namespace, e.metadata));
+      const total = result.total - (result.entries.length - entries.length);
       res.writeHead(200, {
         'Content-Type': 'application/json',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
         'Cache-Control': 'no-cache',
       });
-      res.end(JSON.stringify({ entries: result.entries, total: result.total }));
+      res.end(JSON.stringify({ entries, total }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));
@@ -63,6 +70,14 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
         res.end(JSON.stringify({ error: result?.error || 'Search failed' }));
         return true;
       }
+      const { dropClosedFacts } = await import('../memory/memory-kg-validity.js');
+      const results =
+        qs.get('history') === '1'
+          ? result.results
+          : await dropClosedFacts(result.results, async (r) => {
+              const row = { key: r.key, namespace: r.namespace };
+              return (await bridge.bridgeGetEntry(row))?.entry?.metadata;
+            });
       res.writeHead(200, {
         'Content-Type': 'application/json',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
@@ -70,7 +85,7 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
       });
       res.end(
         JSON.stringify({
-          results: result.results,
+          results,
           searchTime: result.searchTime,
           searchMethod: result.searchMethod,
         }),

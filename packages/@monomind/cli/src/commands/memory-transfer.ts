@@ -5,6 +5,7 @@
 
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { historyOption, wantsHistory } from './history-flag.js';
 
 // Export command
 export const exportCommand: Command = {
@@ -32,6 +33,7 @@ export const exportCommand: Command = {
       description: 'Export specific namespace',
       type: 'string',
     },
+    historyOption('Also export knowledge-graph facts that have been closed'),
   ],
   examples: [
     {
@@ -62,7 +64,8 @@ export const exportCommand: Command = {
         const { listEntries, getEntry } = await import('../memory/memory-initializer.js');
 
         const namespace = ctx.flags.namespace as string | undefined;
-        const listed = await listEntries({ namespace, limit: 10000 });
+        const includeHistory = wantsHistory(ctx);
+        const listed = await listEntries({ namespace, limit: 10000, includeHistory });
         if (!listed.success) {
           output.printError(`Failed to list entries: ${listed.error}`);
           return { success: false, exitCode: 1 };
@@ -70,7 +73,8 @@ export const exportCommand: Command = {
 
         let written = 0;
         for (const entry of listed.entries) {
-          const got = await getEntry({ key: entry.key, namespace: entry.namespace });
+          const row = { key: entry.key, namespace: entry.namespace };
+          const got = await getEntry({ ...row, includeHistory });
           if (!got.found || !got.entry) continue;
           const { key, namespace: ns, content, tags, createdAt } = got.entry;
           const safeKey = key.replace(/[/\\:*?"<>|]/g, '-');

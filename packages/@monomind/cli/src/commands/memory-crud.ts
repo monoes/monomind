@@ -7,6 +7,7 @@ import { DEFAULT_SEARCH_THRESHOLD } from '../memory/memory-bridge-core.js';
 import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { historyOption, wantsHistory } from './history-flag.js';
 
 // Store command
 export const storeCommand: Command = {
@@ -198,6 +199,7 @@ export const retrieveCommand: Command = {
       type: 'string',
       default: 'default',
     },
+    historyOption('Also return a knowledge-graph fact that has been closed'),
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const key = (ctx.flags.key as string) || ctx.args[0];
@@ -211,7 +213,7 @@ export const retrieveCommand: Command = {
     // Use sql.js directly for consistent data access
     try {
       const { getEntry } = await import('../memory/memory-initializer.js');
-      const result = await getEntry({ key, namespace });
+      const result = await getEntry({ key, namespace, includeHistory: wantsHistory(ctx) });
 
       if (!result.success) {
         output.printError(`Failed to retrieve: ${result.error}`);
@@ -302,6 +304,7 @@ export const searchCommand: Command = {
       type: 'boolean',
       default: false,
     },
+    historyOption('Also return knowledge-graph facts that have been closed'),
   ],
   examples: [
     {
@@ -371,16 +374,10 @@ export const searchCommand: Command = {
     output.printInfo(`Searching: "${query}" (requested: ${searchType})`);
     output.writeln();
 
-    // Use direct sql.js search with vector similarity
     try {
       const { searchEntries } = await import('../memory/memory-initializer.js');
-
-      const searchResult = await searchEntries({
-        query,
-        namespace,
-        limit,
-        threshold,
-      });
+      const options = { query, namespace, limit, threshold, includeHistory: wantsHistory(ctx) };
+      const searchResult = await searchEntries(options);
 
       if (!searchResult.success) {
         output.printError(searchResult.error || 'Search failed');

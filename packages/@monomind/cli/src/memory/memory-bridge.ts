@@ -19,9 +19,10 @@ import {
   generateId,
   logBridgeError,
 } from './memory-bridge-core.js';
-import { bridgeDeleteEntry } from './memory-bridge-entries.js';
+import { bridgeDeleteEntry, bridgeGetEntry } from './memory-bridge-entries.js';
 import { bridgeSearchEntries } from './memory-bridge-search.js';
 import { bridgeStoreEntry } from './memory-bridge-store.js';
+import { dropClosedFacts } from './memory-kg-validity.js';
 
 export {
   BRIDGE_RERANKER_MODEL,
@@ -362,20 +363,25 @@ export async function bridgeContextSynthesize(params: {
     limit: params.maxEntries ?? 5,
   });
   if (!result?.success) return null;
+  // Closed graph facts are never injected (#905).
+  const sources = await dropClosedFacts(result.results, async (r) => {
+    const row = { key: r.key, namespace: r.namespace };
+    return (await bridgeGetEntry(row))?.entry?.metadata;
+  });
 
   // Per-entry head cap plus a total budget — this block is injected verbatim
   // into prompts, so unbounded entries here were a token sink.
   const CONTEXT_TOTAL_CAP = 2560; // ~2.5 KB
   let total = 0;
   const lines: string[] = [];
-  for (const r of result.results) {
+  for (const r of sources) {
     const line = `[${r.key}]: ${capResultContent(r.content)}`;
     if (total + line.length > CONTEXT_TOTAL_CAP) break;
     lines.push(line);
     total += line.length + 1;
   }
   const context = lines.join('\n');
-  return { success: true, context, sources: result.results.length };
+  return { success: true, context, sources: sources.length };
 }
 
 // ===== Semantic routing =====

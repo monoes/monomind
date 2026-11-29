@@ -8,6 +8,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { isClosedFactRow } from './memory-kg-validity.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
 import { getBridge, MAX_DB_FILE_BYTES } from './memory-read-bridge.js';
 
@@ -20,6 +21,8 @@ export async function getEntry(options: {
   dbPath?: string;
   /** Agent ID for collaborative memory promotion tracking */
   agentId?: string;
+  /** Also return a knowledge-graph fact that has been closed (#905). */
+  includeHistory?: boolean;
 }): Promise<{
   success: boolean;
   found: boolean;
@@ -40,7 +43,12 @@ export async function getEntry(options: {
   const bridge = await getBridge();
   if (bridge) {
     const bridgeResult = await bridge.bridgeGetEntry(options);
-    if (bridgeResult) return bridgeResult;
+    if (bridgeResult) {
+      const entry = bridgeResult.entry;
+      if (!options.includeHistory && isClosedFactRow(entry?.namespace, entry?.metadata))
+        return { success: true, found: false };
+      return bridgeResult;
+    }
   }
 
   // Fallback: raw sql.js

@@ -120,7 +120,7 @@ const knowledgeSearch: MCPTool = {
       includeSuperseded: {
         type: 'boolean',
         description:
-          'Also return stored older versions of documents, flagged superseded. Default false.',
+          'Also return superseded document versions and closed graph facts. Default false.',
       },
     },
     required: ['query'],
@@ -184,7 +184,9 @@ const knowledgeSearch: MCPTool = {
           ? attempt(() => searchKnowledge(query, chunkOpts))
           : Promise.resolve(null),
         projectSurfaces && surfaces.includes('kg')
-          ? attempt(() => kg.kgSearch({ query, limit: 6 }))
+          ? attempt(() =>
+              kg.kgSearch({ query, limit: 6, includeHistory: chunkOpts.includeSuperseded }),
+            )
           : Promise.resolve(null),
         projectSurfaces && surfaces.includes('rules')
           ? attempt(() =>

@@ -118,6 +118,31 @@ export interface KgEdgeInput {
   description?: string;
   sourceType?: string;
   targetType?: string;
+  /** The subject has one value of this relation (per `qualifier`): an asserted
+   *  new target closes the old fact. Remembered for the slot afterwards. */
+  singleValued?: boolean;
+  /** Separates slots of one relation, e.g. 'staging' and 'production'. */
+  qualifier?: string;
+  /** Facts this asserted one replaces; they are closed and kept. */
+  supersedes?: KgEdgeRef[];
+}
+
+/** Names one recorded fact. The types disambiguate same-name entities. */
+export interface KgEdgeRef {
+  source: string;
+  relation: string;
+  target: string;
+  qualifier?: string;
+  sourceType?: string;
+  targetType?: string;
+}
+
+/** A fact this call closed. */
+export interface KgSupersededFact {
+  key: string;
+  fact: string;
+  /** Edge that replaced it; absent for an invalidation. */
+  supersededBy?: string;
 }
 
 export interface KgIngestResult {
@@ -152,6 +177,13 @@ export interface KgIngestResult {
   /** Elements whose support ledger hit `MAX_CLAIMS` on this call, so their
    *  oldest provenance was dropped. Never silent. */
   provenanceTruncated?: number;
+  /** Facts this call closed (rolling back its originRef reopens them). */
+  superseded?: KgSupersededFact[];
+  /** Facts this call left contradicting a single-valued slot, one message
+   *  each, for the calling agent to settle. */
+  contested?: string[];
+  /** Closures asked for, or implied, that did not happen, and why. */
+  closuresRefused?: string[];
 }
 
 /** cognee DataPoint normalization: lowercase, spaces→_, strip apostrophes. */
@@ -167,8 +199,16 @@ export function normalizeName(name: string): string {
 /** Edge identity: the endpoint IDs (already collision-free) plus the relation,
  *  hashed injectively so a relation containing the old `|` separator can no
  *  longer forge a different edge's key. */
-export function edgeKey(srcKey: string, relation: string, dstKey: string): string {
-  return `e:${hashTuple([String(KG_ID_VERSION), srcKey, canonicalName(relation), dstKey])}`;
+export function edgeKey(
+  srcKey: string,
+  relation: string,
+  dstKey: string,
+  qualifier?: string,
+): string {
+  const parts = [String(KG_ID_VERSION), srcKey, canonicalName(relation), dstKey];
+  // Appended only when present, so unqualified edges keep their keys.
+  if (qualifier?.trim()) parts.push(canonicalName(qualifier));
+  return `e:${hashTuple(parts)}`;
 }
 
 /** The pre-`KG_ID_VERSION` edge key, for the same in-place adoption as

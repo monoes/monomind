@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { historyOption, wantsHistory } from './history-flag.js';
 import { validateOrgName } from './org-control.js';
 
 const log = (text: string): void => {
@@ -16,6 +17,7 @@ export const memorySubcommand: Command = {
   name: 'memory',
   description:
     "Inspect an org's cross-run memory and knowledge graph (stats | search <query> | rules | rollback <run-ref> | promote <run-ref>)",
+  options: [historyOption('search: also show superseded or invalidated graph facts')],
   examples: [
     { command: 'monomind org memory growth stats', description: 'KG size and namespaces' },
     {
@@ -102,7 +104,7 @@ export const memorySubcommand: Command = {
             limit: 5,
             dbPath,
           }),
-          kg.kgSearch({ query: q, dbPath, limit: 8, scope }),
+          kg.kgSearch({ query: q, dbPath, limit: 8, scope, includeHistory: wantsHistory(ctx) }),
         ]);
         if (ctx.flags.format === 'json') {
           const payload = {

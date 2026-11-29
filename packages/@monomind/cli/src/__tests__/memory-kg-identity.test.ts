@@ -388,10 +388,10 @@ describe('corrections supersede, and rollback puts the previous claim back', () 
     // "Longest description wins" measured verbosity, so the correction was
     // discarded and the entity kept claiming MySQL.
     expect(nodeOf('Service', 'Store')?.metadata.description).toBe(CORRECTION);
-    // Both origins still support the entity, and the graph records that they
-    // disagree rather than presenting the winner as settled.
+    // Both origins still support the entity. Two wordings are not an explicit
+    // contradiction (#905), so nothing is flagged.
     expect(nodeOf('Service', 'Store')?.metadata.origin_refs).toEqual(['run:stale', 'run:fix']);
-    expect(nodeOf('Service', 'Store')?.metadata.conflict).toBe(true);
+    expect(nodeOf('Service', 'Store')?.metadata.conflict).toBe(false);
   });
 
   it('restores the previous description when the update is rolled back', async () => {
