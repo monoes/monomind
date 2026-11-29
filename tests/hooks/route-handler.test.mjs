@@ -517,10 +517,10 @@ describe('route-handler second-brain gate', () => {
     const lines = fs.readFileSync(telemetry(cwd), 'utf-8').trim().split('\n');
     return JSON.parse(lines[lines.length - 1]);
   };
-  const serve = (results) =>
+  const serve = (results, meta = { method: 'semantic' }) =>
     vi.fn(async (url) =>
       String(url).includes('/api/knowledge/search')
-        ? new Response(JSON.stringify({ method: 'semantic', results }), { status: 200 })
+        ? new Response(JSON.stringify({ ...meta, results }), { status: 200 })
         : new Response('{}', { status: 404 }),
     );
   const hit = (key, score) => ({
@@ -630,6 +630,32 @@ describe('route-handler second-brain gate', () => {
     expect(out).toContain('section: Guide · Setup > Install');
     expect(out).toContain('run the installer first');
     expect(out).not.toContain('[SECOND_BRAIN]');
+  });
+
+  it('says why the document store answered with keyword matching (#894)', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    const out = await runCaptured(
+      serve([hit('a', 0.82)], { method: 'keyword', fallbackReason: 'no-embedding-model' }),
+    );
+    expect(out).toContain('(keyword: no embedding model, run `monomind download-embeddings`)');
+  });
+
+  it('adds the reason to a no-match answer too (#894)', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    const out = await runCaptured(
+      serve([], { method: 'keyword', fallbackReason: 'no-embedding-model' }),
+    );
+    expect(out).toContain('no match for this prompt');
+    expect(out).toContain('keyword: no embedding model');
+  });
+
+  it('prints no reason for a semantic answer', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    const out = await runCaptured(serve([hit('a', 0.82)]));
+    expect(out).toContain('(semantic) from the Second Brain document store');
   });
 
   it('injects exactly one excerpt when only the top result is strong', async () => {

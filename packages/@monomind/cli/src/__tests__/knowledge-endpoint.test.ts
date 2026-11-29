@@ -22,6 +22,8 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const CLI_ROOT = path.resolve(__dirname, '..', '..');
@@ -297,6 +299,38 @@ describe('POST /api/knowledge/search (warm Second Brain endpoint)', () => {
     expect(res.status).toBe(200);
     const data = (await res.json()) as Record<string, unknown>;
     expect(Array.isArray(data.results)).toBe(true);
+  }, 30_000);
+});
+
+describe('POST /api/knowledge/search reports how the documents were searched (#894)', () => {
+  it('passes keyword and its reason through, so the injection banner can say why', async () => {
+    const { handleOrgKnowledgeRoutes } = await import(
+      pathToFileURL(path.join(CLI_ROOT, 'dist', 'src', 'ui', 'routes-org-knowledge.mjs')).href
+    );
+    const bridge = {
+      bridgeSearchEntries: async () => ({
+        success: true,
+        results: [],
+        searchMethod: 'keyword',
+        fallbackReason: 'no-embedding-model',
+      }),
+    };
+    const req = new PassThrough() as PassThrough & { method: string };
+    req.method = 'POST';
+    const body = new Promise<string>((resolve) => {
+      void handleOrgKnowledgeRoutes(
+        req,
+        { writeHead: () => {}, end: resolve },
+        '/api/knowledge/search',
+        null,
+        { _getKnowledgeBridge: async () => bridge },
+      );
+    });
+    req.end(JSON.stringify({ query: 'rollback procedure', scope: 'global' }));
+    expect(JSON.parse(await body)).toMatchObject({
+      method: 'keyword',
+      fallbackReason: 'no-embedding-model',
+    });
   }, 30_000);
 });
 

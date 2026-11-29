@@ -1,3 +1,4 @@
+import { describeSearchMethod, type SearchMethodReport } from '../knowledge/search-method.js';
 import type { FusableResult } from '../memory/query-router.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -91,17 +92,25 @@ export const searchDocCommand: Command = {
         ? route.surfaces
         : ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
 
+    // How the document search really ran: keyword must not pass as semantic.
+    let chunkMethod: SearchMethodReport = {};
+    const chunkOpts = {
+      scope: String(ctx.flags.scope || 'shared'),
+      limit,
+      minScore: Number(ctx.flags['min-score'] || 0.3),
+      store: (storeFlag === 'project' || storeFlag === 'global' ? storeFlag : 'all') as
+        | 'project'
+        | 'global'
+        | 'all',
+      onMethod: (report: typeof chunkMethod) => {
+        chunkMethod = report;
+      },
+    };
+
     const bridge = await import('../memory/memory-bridge.js');
     const kg = await import('../memory/memory-kg.js');
     const [excerpts, graph, rules, memories] = await Promise.all([
-      surfaces.includes('chunks')
-        ? searchKnowledge(query, {
-            scope: String(ctx.flags.scope || 'shared'),
-            limit,
-            minScore: Number(ctx.flags['min-score'] || 0.3),
-            store: storeFlag === 'project' || storeFlag === 'global' ? storeFlag : 'all',
-          })
-        : [],
+      surfaces.includes('chunks') ? searchKnowledge(query, chunkOpts) : [],
       surfaces.includes('kg') ? kg.kgSearch({ query, limit: 6 }).catch(() => null) : null,
       surfaces.includes('rules')
         ? bridge
@@ -127,12 +136,7 @@ export const searchDocCommand: Command = {
     ) {
       fellBack = true;
       recordRouteOverride(surfaces[0] as 'chunks' | 'kg' | 'rules' | 'memory', 'chunks');
-      chunkExcerpts = await searchKnowledge(query, {
-        scope: String(ctx.flags.scope || 'shared'),
-        limit,
-        minScore: Number(ctx.flags['min-score'] || 0.3),
-        store: storeFlag === 'project' || storeFlag === 'global' ? storeFlag : 'all',
-      });
+      chunkExcerpts = await searchKnowledge(query, chunkOpts);
     }
 
     // RCL-09: a library filter narrows the CHUNK surface only — the graph,
@@ -162,6 +166,7 @@ export const searchDocCommand: Command = {
       [
         chunkExcerpts.map((e) => ({
           ...e,
+          ...chunkMethod,
           id: e.id || `${e.filePath}#${e.chunkIndex}`,
           kind: 'excerpt' as const,
         })),
@@ -194,8 +199,13 @@ export const searchDocCommand: Command = {
       return { success: true, data: fused };
     }
 
+    const method = chunkMethod.searchMethod
+      ? `documents searched: ${describeSearchMethod(chunkMethod)}`
+      : undefined;
+
     if (!fused.length) {
       output.writeln(output.dim('No results found.'));
+      if (method) output.writeln(output.dim(method));
       return { success: true, data: [] };
     }
 
@@ -204,6 +214,7 @@ export const searchDocCommand: Command = {
         `${fused.length} results ${output.dim(`(surfaces: ${fellBack ? `${surfaces.join(',')} → chunks fallback` : surfaces.join(',')})`)}:`,
       ),
     );
+    if (method) output.writeln(output.dim(method));
     output.writeln();
 
     for (let i = 0; i < fused.length; i++) {

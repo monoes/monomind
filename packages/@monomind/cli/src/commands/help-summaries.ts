@@ -135,7 +135,7 @@ export const HELP_SUMMARIES: Record<
     },
     {
       name: 'download-embeddings',
-      description: 'Download the semantic-routing embedding model (opt-in, ~88 MB)',
+      description: 'Download the local embedding models (opt-in, ~240 MB)',
     },
   ],
 };

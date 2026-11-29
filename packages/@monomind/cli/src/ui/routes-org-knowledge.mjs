@@ -240,14 +240,15 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           'Content-Type': 'application/json',
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
         });
+        // How the DOCUMENT stores were searched speaks for the answer; the
+        // auxiliary surfaces only when no document store reported.
+        const documents = [projRaw, globRaw].some((r) => r?.searchMethod);
+        const { combineSearchMethods } = await import('../knowledge/search-method.js');
+        const ran = combineSearchMethods(documents ? [projRaw, globRaw] : [rules, mems]);
         res.end(
           JSON.stringify({
-            method:
-              projRaw?.searchMethod ||
-              globRaw?.searchMethod ||
-              rules?.searchMethod ||
-              mems?.searchMethod ||
-              (merged.length ? 'mixed' : 'none'),
+            method: ran.searchMethod || (merged.length ? 'mixed' : 'none'),
+            ...(ran.fallbackReason ? { fallbackReason: ran.fallbackReason } : {}),
             results: merged,
           }),
         );

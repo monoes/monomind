@@ -40,6 +40,8 @@ export type Transformers = any;
 export interface LoadTransformersOptions {
   /** Install the runtime when it is missing (default true). */
   install?: boolean;
+  /** The user asked for it now: try even if an install failed within the hour. */
+  retry?: boolean;
   /** Resolution and install hooks; tests replace them. */
   ensure?: EnsureOptions;
 }
@@ -90,14 +92,18 @@ function pointCacheAtModels(hf: Transformers, env: NodeJS.ProcessEnv): void {
   if (rel && rel !== '..' && !rel.startsWith(`..${sep}`)) hfEnv.cacheDir = modelCacheDir(env);
 }
 
-async function load(install: boolean, ensure: EnsureOptions): Promise<Transformers> {
+async function load(
+  install: boolean,
+  retry: boolean,
+  ensure: EnsureOptions,
+): Promise<Transformers> {
   const env = ensure.env ?? process.env;
   if (!install && !transformersInstalled(ensure)) {
     throw new OptionalDependencyError(
       `${NAME} is not installed; run \`monomind download-embeddings\` to install it.`,
     );
   }
-  if (install && !transformersInstalled(ensure) && recentlyFailed(env)) {
+  if (install && !retry && !transformersInstalled(ensure) && recentlyFailed(env)) {
     throw new OptionalDependencyError(
       `${NAME} could not be installed a moment ago; not retrying for an hour. ` +
         'Run `monomind download-embeddings` to try again.',
@@ -118,7 +124,7 @@ async function load(install: boolean, ensure: EnsureOptions): Promise<Transforme
 /** The loaded `@huggingface/transformers` module; rejects when unavailable. */
 export function loadTransformers(opts: LoadTransformersOptions = {}): Promise<Transformers> {
   const install = opts.install !== false;
-  const p = (loaded.value ??= load(install, opts.ensure ?? {}));
+  const p = (loaded.value ??= load(install, opts.retry === true, opts.ensure ?? {}));
   p.catch(() => {
     if (loaded.value === p) loaded.value = undefined;
   });

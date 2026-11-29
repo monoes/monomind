@@ -27,8 +27,8 @@ import { output } from '../output.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { confirm } from '../prompt.js';
 import {
-  downloadEmbeddingModel,
-  EMBEDDING_MODEL_SIZE_LABEL,
+  downloadEmbeddingModels,
+  EMBEDDING_MODELS_SIZE_LABEL,
   embeddingDownloadDecision,
   isEmbeddingModelCached,
 } from '../routing/model-download.js';
@@ -434,10 +434,10 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       await runEmbeddingsStep(embeddingModel);
     }
 
-    // Semantic routing needs the arctic-embed weights (~88 MB) cached on disk;
-    // on a fresh install they are absent and routing silently falls back to
-    // keyword mode. Downloading must be OPT-IN: ask interactively, default No,
-    // and never download from a non-TTY/CI run.
+    // Semantic search and routing need the embedding models cached on disk; on
+    // a fresh install they are absent and both fall back to keyword mode.
+    // Downloading must be OPT-IN: ask interactively, default No, and never
+    // download from a non-TTY/CI run.
     const embeddingDecision = embeddingDownloadDecision({
       cached: isEmbeddingModelCached(),
       stdinTTY: process.stdin.isTTY === true,
@@ -447,28 +447,28 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
 
     if (embeddingDecision === 'non-interactive') {
       output.printInfo(
-        '◈ Semantic-routing embedding model not downloaded (non-interactive run) — ' +
-          'run `monomind download-embeddings` later to enable semantic routing',
+        '◈ Embedding models not downloaded (non-interactive run) — ' +
+          'run `monomind download-embeddings` later to enable semantic search and routing',
       );
     } else if (embeddingDecision === 'prompt') {
       output.writeln();
       const wantsModel = await confirm({
-        message: `Download semantic-routing embedding model (${EMBEDDING_MODEL_SIZE_LABEL})?`,
+        message: `Download the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})?`,
         default: false,
       });
       if (wantsModel) {
         try {
-          await downloadEmbeddingModel((line) => output.writeln(output.dim(`  ${line}`)));
-          output.printSuccess('  ✓ Embedding model cached — semantic routing enabled');
+          await downloadEmbeddingModels((line) => output.writeln(output.dim(`  ${line}`)));
+          output.printSuccess('  ✓ Embedding models cached — semantic search and routing enabled');
         } catch (e) {
           output.printWarning(
             `  Embedding model download failed (${e instanceof Error ? e.message : String(e)}) — ` +
-              'semantic routing will use keyword fallback. Retry with `monomind download-embeddings`.',
+              'search and routing will use keyword fallback. Retry with `monomind download-embeddings`.',
           );
         }
       } else {
         output.printInfo(
-          '  Skipped — semantic routing falls back to keyword mode. ' +
+          '  Skipped — search and routing fall back to keyword mode. ' +
             'Download later with `monomind download-embeddings`.',
         );
       }

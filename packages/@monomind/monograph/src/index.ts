@@ -17,6 +17,7 @@ export * from './cli/eval-server.js';
 export * from './cli/hooks-install.js';
 export * from './cli/setup.js';
 export * from './cli/skill-gen.js';
+export * from './embeddings/model-weights.js';
 export * from './embeddings/store.js';
 export * from './embeddings/transformers-embedder.js';
 export * from './export/adjacency-matrix.js';

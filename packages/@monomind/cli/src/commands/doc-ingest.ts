@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { unembeddedWarning } from '../knowledge/search-method.js';
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -109,6 +110,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       spinner.result(
         `Indexed ${result.totalChunks} chunks from ${result.filesProcessed} files (${result.filesSkipped} skipped)`,
       );
+      if (result.unembeddedChunks) output.printWarning(unembeddedWarning(result.unembeddedChunks));
       if (result.errors.length) {
         output.writeln(output.dim(`  Errors: ${result.errors.length}`));
         for (const err of result.errors.slice(0, 5)) {
@@ -128,6 +130,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       } else {
         spinner.result(`Indexed ${result.chunksIndexed} chunks from ${path.basename(resolved)}`);
       }
+      if (result.unembeddedChunks) output.printWarning(unembeddedWarning(result.unembeddedChunks));
       return { success: true, data: result };
     }
   } catch (err) {

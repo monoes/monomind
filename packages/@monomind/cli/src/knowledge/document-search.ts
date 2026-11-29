@@ -27,6 +27,7 @@ import {
 import { GLOBAL_BRAIN_SENTINEL, getBridge, globalBrainRoot, namespace } from './document-store.js';
 import type { KnowledgeExcerpt } from './document-types.js';
 import { profileStoreDir } from './profile-store.js';
+import { combineSearchMethods, type SearchMethodReport } from './search-method.js';
 
 // Head-of-chunk cap for text served by searchKnowledge — chunks are
 // heading-anchored, so the head carries the most relevant content.
@@ -50,6 +51,8 @@ export async function searchKnowledge(
     includeSuperseded?: boolean;
     /** Skip cross-encoder reranking. Default false. */
     skipRerank?: boolean;
+    /** Told once how the search actually ran across the searched stores. */
+    onMethod?: (report: SearchMethodReport) => void;
   },
 ): Promise<KnowledgeExcerpt[]> {
   const bridge = await getBridge();
@@ -90,6 +93,7 @@ export async function searchKnowledge(
   }
 
   const includeSuperseded = opts?.includeSuperseded === true;
+  const reports: SearchMethodReport[] = [];
 
   const perTarget = await Promise.all(
     targets.map(async (t) => {
@@ -112,6 +116,7 @@ export async function searchKnowledge(
           rootDir: t.root,
         })
         .catch(() => null);
+      if (result?.success) reports.push(result);
       if (!result?.success || !result.results.length) return [];
       const hashToFile = new Map<string, string>();
       const hashToProvenance = new Map<string, CaptureProvenance>();
@@ -165,6 +170,7 @@ export async function searchKnowledge(
     }),
   );
 
+  opts?.onMethod?.(combineSearchMethods(reports));
   return perTarget
     .flat()
     .sort((a, b) => b.similarity - a.similarity)

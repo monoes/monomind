@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
 import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
 import {
@@ -227,6 +228,14 @@ async function loadEmbedder(): Promise<void> {
     _embedderPromise = (async () => {
       try {
         const hf = await loadTransformers();
+        const cacheDir = (hf as any).env?.cacheDir;
+        if (typeof cacheDir === 'string') {
+          const missing = missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheDir);
+          if (missing.length)
+            throw new Error(
+              `model not on disk (missing ${missing.join(', ')}) — run \`monomind download-embeddings\``,
+            );
+        }
         // revision must be a git ref — 'main' is the HF default; 'default' 404s and
         // silently killed embeddings (every search degraded to keyword matching)
         // dtype pinned explicitly: transformers.js logs a "dtype not specified"

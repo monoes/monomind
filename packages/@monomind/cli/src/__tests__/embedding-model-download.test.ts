@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { getCommandAsync } from '../commands/index.js';
 import {
-  EMBEDDING_MODEL_ID,
   embeddingDownloadDecision,
   findTransformersCacheDir,
   isEmbeddingModelCached,
@@ -74,9 +73,9 @@ describe('standalone downloader script', () => {
     expect(existsSync(script)).toBe(true);
   });
 
-  it('targets the same model as the semantic router', () => {
+  it('downloads through the same step as the command, not a copy of it', () => {
     const src = readFileSync(script, 'utf-8');
-    expect(src).toContain(EMBEDDING_MODEL_ID);
+    expect(src).toContain('downloadEmbeddingModels');
     // Must not download when weights are already present.
     expect(src).toContain('already cached');
   });

@@ -1,28 +1,23 @@
 /**
- * Opt-in download of the semantic-routing embedding model.
+ * Opt-in download of the local embedding models.
  *
- * The semantic router (`routing/embedder.ts`) needs the weights of
- * Snowflake/snowflake-arctic-embed-xs (~88 MB) cached on disk by
- * `@huggingface/transformers`. On a fresh install they are absent, so the
- * router silently falls back to keyword + hash routing. Nothing may download
- * them implicitly — this module exists so `monomind init` can ASK first, and
- * so users can fetch the model later via `monomind download-embeddings` (or
- * `scripts/download-embedding-model.mjs` on a source checkout).
+ * Memory and document search embed with one model, semantic routing and graph
+ * search with another (see `utils/embedding-models.ts`). On a fresh install
+ * both are absent and everything falls back to keyword matching. Nothing may
+ * download them implicitly — this module exists so `monomind init` can ASK
+ * first, and so users can fetch them via `monomind download-embeddings` (or
+ * `scripts/download-embedding-model.mjs`).
  *
  * Kept dependency-light and free of CLI I/O so it is unit-testable: the
  * prompt/TTY decisions live in `embeddingDownloadDecision()`, the actual
- * download in `downloadEmbeddingModel()`.
+ * download in `downloadEmbeddingModels()`.
  */
 
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { EMBEDDING_MODELS, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 
-/** HuggingFace model id — kept in sync with `routing/embedder.ts`. */
-export const EMBEDDING_MODEL_ID = 'Snowflake/snowflake-arctic-embed-xs';
-
-/** Approximate download size, used only for prompt/UX copy. */
-export const EMBEDDING_MODEL_SIZE_LABEL = '~88 MB';
+/** Approximate download size of both models, used only for prompt/UX copy. */
+export const EMBEDDING_MODELS_SIZE_LABEL = '~240 MB';
 
 /**
  * Locate the cache directory `@huggingface/transformers` writes model weights
@@ -34,13 +29,10 @@ export function findTransformersCacheDir(): string | null {
   return transformersCacheDir();
 }
 
-/** True when the embedding model weights are already cached on disk. */
+/** True when the weights of every embedding model are already on disk. */
 export function isEmbeddingModelCached(): boolean {
   const cache = findTransformersCacheDir();
-  if (!cache) return false;
-  // 'Xenova' covers checkouts where a Xenova-mirrored model populated the
-  // same cache (same check the semantic-routing tests use).
-  return existsSync(join(cache, 'Snowflake')) || existsSync(join(cache, 'Xenova'));
+  return EMBEDDING_MODELS.every((m) => missingEmbeddingFiles(m, cache).length === 0);
 }
 
 export type EmbeddingDownloadReason =
@@ -64,37 +56,47 @@ export function embeddingDownloadDecision(input: {
 }
 
 /**
- * Download the embedding model by loading the feature-extraction pipeline
- * once, which populates the transformers.js cache. Progress is reported via
+ * Download whichever embedding models are not on disk by loading each
+ * feature-extraction pipeline once, which populates the transformers.js cache
+ * (installing the runtime first when it is missing). Progress is reported via
  * the optional `onProgress` callback (human-readable lines).
  *
- * Throws when `@huggingface/transformers` is not installed or the download
- * fails — callers decide how to present that.
+ * Throws when the runtime is unavailable, a download fails, or a model's files
+ * are still missing afterwards — callers decide how to present that.
  */
-export async function downloadEmbeddingModel(onProgress?: (line: string) => void): Promise<void> {
+export async function downloadEmbeddingModels(onProgress?: (line: string) => void): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let hf: any;
   try {
-    hf = await loadTransformers();
+    hf = await loadTransformers({ retry: true });
   } catch (err) {
     throw new Error(
       `The embedding runtime (@huggingface/transformers) is not available: ${(err as Error).message}`,
     );
   }
 
-  const seen = new Set<string>();
-  await hf.pipeline('feature-extraction', EMBEDDING_MODEL_ID, {
-    dtype: 'fp32',
-    progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
-      if (!onProgress || !p) return;
-      if (p.status === 'downloading' && p.file && !seen.has(p.file)) {
-        seen.add(p.file);
-        onProgress(`Downloading ${p.file}...`);
-      } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
-        onProgress(`Downloading ${p.file}... ${Math.floor(p.progress)}%`);
-      } else if (p.status === 'done' && p.file) {
-        onProgress(`Downloaded ${p.file}`);
-      }
-    },
-  });
+  const cacheDir: string | null = hf.env?.cacheDir ?? findTransformersCacheDir();
+  for (const model of EMBEDDING_MODELS) {
+    if (missingEmbeddingFiles(model, cacheDir).length === 0) continue;
+    onProgress?.(`Fetching ${model.id} (${model.use})...`);
+    const seen = new Set<string>();
+    await hf.pipeline('feature-extraction', model.id, {
+      revision: 'main',
+      dtype: model.dtype,
+      progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
+        if (!onProgress || !p) return;
+        if (p.status === 'downloading' && p.file && !seen.has(p.file)) {
+          seen.add(p.file);
+          onProgress(`Downloading ${p.file}...`);
+        } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
+          onProgress(`Downloading ${p.file}... ${Math.floor(p.progress)}%`);
+        } else if (p.status === 'done' && p.file) {
+          onProgress(`Downloaded ${p.file}`);
+        }
+      },
+    });
+    const missing = missingEmbeddingFiles(model, cacheDir);
+    if (missing.length)
+      throw new Error(`${model.id} is still missing ${missing.join(', ')} under ${cacheDir}`);
+  }
 }

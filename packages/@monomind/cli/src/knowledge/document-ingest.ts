@@ -241,6 +241,7 @@ export async function ingestDocument(
   const chunks = enrichChunks(rawChunks, fullContent, resolved);
   const bridge = await getBridge();
   let indexed = 0;
+  let unembedded = 0;
   // The first reason a store gave for refusing a chunk. Without it a refusal
   // reached the caller as a bare "all chunk stores failed", and the actual
   // cause (a rejected tag) was only visible with MONOMIND_DEBUG set.
@@ -276,8 +277,10 @@ export async function ingestDocument(
           upsert: true,
           dbPath: storeDbPath(scope),
         });
-        if (storeResult?.success) indexed++;
-        else storeError ??= storeResult?.error;
+        if (storeResult?.success) {
+          indexed++;
+          if (!storeResult.embedding) unembedded++;
+        } else storeError ??= storeResult?.error;
       } catch (e) {
         storeError ??= String(e);
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
@@ -378,6 +381,7 @@ export async function ingestDocument(
     chunksIndexed: indexed,
     scope,
     skipped: false,
+    ...(unembedded ? { unembeddedChunks: unembedded } : {}),
     ...(complete ? { version, ...(supersedes ? { supersedes } : {}) } : {}),
     ...(provenance ? { provenance } : {}),
     ...(highlights ? { highlights } : {}),
@@ -447,6 +451,7 @@ export async function ingestDirectory(
     filesProcessed: 0,
     filesSkipped: 0,
     totalChunks: 0,
+    unembeddedChunks: 0,
     errors: [],
     results: [],
   };
@@ -461,6 +466,7 @@ export async function ingestDirectory(
     } else {
       result.filesProcessed++;
       result.totalChunks += r.chunksIndexed;
+      result.unembeddedChunks += r.unembeddedChunks ?? 0;
     }
 
     if (r.error && !r.skipped) {

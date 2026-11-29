@@ -36,8 +36,8 @@ vi.mock('../init/init-post-steps.js', () => ({
   runDoctorFix: vi.fn(async () => calls.push('runDoctorFix')),
 }));
 vi.mock('../routing/model-download.js', () => ({
-  EMBEDDING_MODEL_SIZE_LABEL: '0 MB',
-  downloadEmbeddingModel: vi.fn(),
+  EMBEDDING_MODELS_SIZE_LABEL: '0 MB',
+  downloadEmbeddingModels: vi.fn(),
   embeddingDownloadDecision: vi.fn(() => {
     calls.push('embeddingDecision');
     return 'already-cached';

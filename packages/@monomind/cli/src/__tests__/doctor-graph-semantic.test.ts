@@ -65,9 +65,20 @@ describe('checkMonographSemantic', () => {
   // reason: node:sqlite needs Node >= 22.13; the check reads the graph with it and reports 'could not check' without
   it.skipIf(!HAS_NODE_SQLITE)('passes when everything is embedded', async () => {
     graph(3, 3);
-    const r = await checkMonographSemantic(dir);
+    const r = await checkMonographSemantic(dir, async () => true);
     expect(r).toMatchObject({ status: 'pass', message: '3/3 summaries embedded (toy)' });
   });
+
+  // reason: node:sqlite needs Node >= 22.13; the check reads the graph with it and reports 'could not check' without
+  it.skipIf(!HAS_NODE_SQLITE)(
+    'warns when everything is embedded but no model can embed the query (#894)',
+    async () => {
+      graph(3, 3);
+      const r = await checkMonographSemantic(dir, async () => false);
+      expect(r.status).toBe('warn');
+      expect(r.fix).toBe('monomind download-embeddings');
+    },
+  );
 
   // reason: node:sqlite needs Node >= 22.13; the check reads the graph with it and reports 'could not check' without
   it.skipIf(!HAS_NODE_SQLITE)(

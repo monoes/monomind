@@ -22,6 +22,9 @@ export interface IngestResult {
    *  none), and re-ingesting repairs it. Absent means the ingest was complete —
    *  a caller must not read `chunksIndexed > 0` alone as success. */
   partial?: boolean;
+  /** Chunks stored with no vector because no embedding model produced one:
+   *  searchable by keyword only. Absent when there were none. */
+  unembeddedChunks?: number;
   /** RCL-06: the document was already indexed at this exact extracted-text
    *  hash, so nothing was written. Reported as "unchanged" rather than as a
    *  skip with an error, because nothing went wrong. */
@@ -42,6 +45,8 @@ export interface BatchIngestResult {
   filesProcessed: number;
   filesSkipped: number;
   totalChunks: number;
+  /** Chunks across the batch stored without vectors. */
+  unembeddedChunks: number;
   errors: string[];
   results: IngestResult[];
 }

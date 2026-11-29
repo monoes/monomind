@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { missingModelFiles } from './model-weights.js';
 import type { Embedder } from './store.js';
 
 /**
@@ -12,9 +11,9 @@ const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: '
 
 type Pipeline = (input: string | string[], opts: Record<string, unknown>) => Promise<any>;
 
-/** Whether the model's files are already on disk under transformers.js' cache directory. */
+/** Whether the model can load from transformers.js' cache directory without a download. */
 export function isModelCached(cacheDir: string | undefined): boolean {
-  return !!cacheDir && existsSync(join(cacheDir, EMBEDDING_MODEL));
+  return missingModelFiles(cacheDir, EMBEDDING_MODEL, 'fp32').length === 0;
 }
 
 /**

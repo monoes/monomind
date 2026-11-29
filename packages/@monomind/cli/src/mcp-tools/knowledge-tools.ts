@@ -2,6 +2,7 @@
  * MCP Knowledge Tools — Second Brain document ingest and search
  */
 
+import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
 import { validateInput } from '../utils/input-guards.js';
 import { captureResourceTools } from './capture-resource-tools.js';
 import type { MCPTool, MCPToolResult } from './types.js';
@@ -37,6 +38,10 @@ const knowledgeIngest: MCPTool = {
 
     const target = pathMod.resolve(pathCheck.sanitized!);
     const scope = String(input.scope || 'shared');
+    const unembedded = (count = 0) => ({
+      unembeddedChunks: count,
+      ...(count ? { warning: unembeddedWarning(count) } : {}),
+    });
 
     try {
       const stat = fs.statSync(target);
@@ -56,6 +61,7 @@ const knowledgeIngest: MCPTool = {
                 filesProcessed: result.filesProcessed,
                 filesSkipped: result.filesSkipped,
                 totalChunks: result.totalChunks,
+                ...unembedded(result.unembeddedChunks),
                 errors: result.errors,
               }),
             },
@@ -71,6 +77,7 @@ const knowledgeIngest: MCPTool = {
                 success: !result.error || result.skipped,
                 filePath: result.filePath,
                 chunksIndexed: result.chunksIndexed,
+                ...unembedded(result.unembeddedChunks),
                 skipped: result.skipped,
                 error: result.error,
               }),
@@ -145,12 +152,17 @@ const knowledgeSearch: MCPTool = {
       const store: 'project' | 'global' | 'all' =
         rawStore === 'project' || rawStore === 'global' ? rawStore : 'all';
 
+      // How the document search really ran: keyword must not pass as semantic.
+      let chunkMethod: SearchMethodReport = {};
       const chunkOpts = {
         scope: input.scope ? String(input.scope) : undefined,
         limit,
         minScore: input.minScore ? Number(input.minScore) : undefined,
         store,
         includeSuperseded: input.includeSuperseded === true,
+        onMethod: (report: typeof chunkMethod) => {
+          chunkMethod = report;
+        },
       };
 
       const bridge = await import('../memory/memory-bridge.js');
@@ -249,7 +261,7 @@ const knowledgeSearch: MCPTool = {
           surfaces.includes('chunks') || fellBack,
           fellBack ? null : excerptsRes,
           chunkExcerpts.length,
-          { method: 'document-index' },
+          bridgeMeta(chunkMethod),
         ),
         outcome(
           SURFACE_IDS.kg,

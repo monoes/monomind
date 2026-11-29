@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,10 +25,22 @@ describe('createTransformersEmbedder never downloads on its own', () => {
 
   const fakeHf = (pipeline: () => unknown) => async () => ({ env: { cacheDir }, pipeline });
 
-  it('reports whether the model directory exists', () => {
+  /** The files transformers.js opens for the model; weights are sparse. */
+  const cacheModel = () => {
+    const dir = join(cacheDir, EMBEDDING_MODEL);
+    mkdirSync(join(dir, 'onnx'), { recursive: true });
+    for (const f of ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model.onnx'])
+      writeFileSync(join(dir, f), '{}');
+    truncateSync(join(dir, 'onnx/model.onnx'), 2_000_000);
+  };
+
+  it('reports whether the model weights are on disk', () => {
     expect(isModelCached(cacheDir)).toBe(false);
     expect(isModelCached(undefined)).toBe(false);
     mkdirSync(join(cacheDir, EMBEDDING_MODEL), { recursive: true });
+    writeFileSync(join(cacheDir, EMBEDDING_MODEL, 'config.json'), '{}');
+    expect(isModelCached(cacheDir)).toBe(false); // config-only: nothing to load (#894)
+    cacheModel();
     expect(isModelCached(cacheDir)).toBe(true);
   });
 
@@ -39,7 +51,7 @@ describe('createTransformersEmbedder never downloads on its own', () => {
   });
 
   it('loads the model when it is cached', async () => {
-    mkdirSync(join(cacheDir, EMBEDDING_MODEL), { recursive: true });
+    cacheModel();
     const pipeline = vi.fn(async () => async () => ({ data: new Float32Array(384) }));
     const embedder = await createTransformersEmbedder(fakeHf(pipeline));
     expect(embedder?.model).toBe(EMBEDDING_MODEL);
@@ -54,7 +66,7 @@ describe('createTransformersEmbedder never downloads on its own', () => {
   });
 
   it('stays off when MONOGRAPH_EMBED=0, even with the model cached', async () => {
-    mkdirSync(join(cacheDir, EMBEDDING_MODEL), { recursive: true });
+    cacheModel();
     process.env.MONOGRAPH_EMBED = '0';
     const pipeline = vi.fn();
     expect(await createTransformersEmbedder(fakeHf(pipeline))).toBeNull();

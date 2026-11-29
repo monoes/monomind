@@ -207,6 +207,15 @@ function sbLog(msg) {
   console.log(msg);
 }
 
+// Why the document store answered with keyword matching (#894). Only these
+// fixed texts are printed, never a string from the response.
+var SB_FALLBACK_REASONS = {
+  'no-embedding-model': 'no embedding model, run `monomind download-embeddings`',
+  'embedding-failed': 'embedding generation failed',
+  'empty-query': 'empty query',
+  'no-semantic-matches': 'nothing above the similarity threshold',
+};
+
 async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
   // ── Second Brain: per-request knowledge injection ──────────────────
   // When the project has an indexed knowledge base, surface the most
@@ -279,6 +288,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         // document store was searched, so an empty answer is a real no-match
         // rather than an unreachable store (#722).
         var sbServerAnswered = false;
+        // Set when the server searched the document store by keyword only.
+        var sbWhy = '';
 
         // Semantic path: warm control-server endpoint (strictly local traffic;
         // sbAuth is the local dashboard session value from .monomind, same one
@@ -325,6 +336,10 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           if (sbResp.ok) {
             sbServerAnswered = true;
             var sbData = await sbResp.json();
+            if (sbData && sbData.method !== 'semantic'
+                && Object.prototype.hasOwnProperty.call(SB_FALLBACK_REASONS, sbData.fallbackReason)) {
+              sbWhy = SB_FALLBACK_REASONS[sbData.fallbackReason];
+            }
             if (sbData && Array.isArray(sbData.results) && sbData.results.length > 0) {
               sbHits = sbData.results.map(function(r) {
                 var src = (r.tags || []).find(function(t) { return t.indexOf('src:') === 0; });
@@ -408,7 +423,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           var sbSource = sbCorpus === 'second-brain'
             ? 'the Second Brain document store'
             : 'project instructions only (CLAUDE.md/todo — Second Brain store unreachable)';
-          var sbLines = ['[SECOND BRAIN] ' + sbHits.length + ' relevant excerpt(s) (' + sbMethod + ') from ' + sbSource + ':'];
+          var sbHow = sbCorpus === 'second-brain' && sbWhy ? sbMethod + ': ' + sbWhy : sbMethod;
+          var sbLines = ['[SECOND BRAIN] ' + sbHits.length + ' relevant excerpt(s) (' + sbHow + ') from ' + sbSource + ':'];
           for (var sbI = 0; sbI < sbHits.length; sbI++) {
             var sbH = sbHits[sbI];
             var sbSrc = (sbH.metadata && sbH.metadata.filePath) ? String(sbH.metadata.filePath).split('/').slice(-2).join('/') : sbH.key;
@@ -428,7 +444,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           // project-instructions fallback says nothing about the user's
           // documents, so it is reported as skipped (store unreachable).
           if (sbCorpus === 'second-brain' || sbServerAnswered) {
-            advisoryLog('[SECOND BRAIN] no match for this prompt (searched the Second Brain document store)');
+            advisoryLog('[SECOND BRAIN] no match for this prompt (searched the Second Brain document store'
+              + (sbWhy ? '; keyword: ' + sbWhy : '') + ')');
           } else {
             advisoryLog('[SECOND BRAIN] skipped: document store unreachable (server down or warming; only project instructions were searched)');
           }

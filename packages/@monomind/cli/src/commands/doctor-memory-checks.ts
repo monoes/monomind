@@ -6,6 +6,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
 import { transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
@@ -154,7 +155,7 @@ async function countBrainDocs(root: string): Promise<number> {
  * (search degrades to keyword matching), so surface it here instead. */
 export async function checkSecondBrainModel(): Promise<HealthCheck> {
   const name = 'Second Brain Model';
-  const { BRIDGE_EMBEDDING_MODEL, getGlobalBrainDir, getProjectRoot } = await import(
+  const { getGlobalBrainDir, getProjectRoot, localEmbeddingsDisabled } = await import(
     '../memory/memory-bridge.js'
   );
   const projectDocs = await countBrainDocs(getProjectRoot());
@@ -176,6 +177,14 @@ export async function checkSecondBrainModel(): Promise<HealthCheck> {
     .filter(Boolean)
     .join(' · ');
 
+  if (localEmbeddingsDisabled()) {
+    return {
+      name,
+      status: 'warn',
+      message: `Local embeddings are switched off (MONOMIND_NO_LOCAL_EMBEDDINGS=1) — searches use keyword matching (${indexed})`,
+      fix: 'unset MONOMIND_NO_LOCAL_EMBEDDINGS',
+    };
+  }
   const cacheRoot = transformersCacheDir();
   if (!cacheRoot) {
     return {
@@ -183,13 +192,13 @@ export async function checkSecondBrainModel(): Promise<HealthCheck> {
       status: 'warn',
       message:
         'Embedding runtime not installed — semantic search degraded to keyword matching until first use',
-      fix: 'run `monomind download-embeddings` (installs @huggingface/transformers into ~/.monomind/deps and fetches the model)',
+      fix: 'run `monomind download-embeddings` once while online (installs @huggingface/transformers into ~/.monomind/deps and fetches the models)',
     };
   }
-  // The cached model is whichever one the bridge actually loads. This used to
-  // look for '.cache/Xenova', a model the bridge stopped using — so the check
-  // reported "not downloaded" with a fully provisioned cache sitting on disk.
-  if (existsSync(join(cacheRoot, ...BRIDGE_EMBEDDING_MODEL.split('/')))) {
+  // The weights the bridge opens, not just the model's directory: an
+  // interrupted download leaves a directory holding only config.json (#894).
+  const missing = missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheRoot);
+  if (!missing.length) {
     return {
       name,
       status: 'pass',
@@ -199,10 +208,9 @@ export async function checkSecondBrainModel(): Promise<HealthCheck> {
   return {
     name,
     status: 'warn',
-    message: 'Embedding model not downloaded yet — searches use keyword matching until it is',
-    // Query-time paths all pass local_files_only and never fetch; this is the
-    // one command that downloads the weights.
-    fix: 'run once while online: monomind doc eval --provision-model (downloads ~270MB locally, one time)',
+    message: `Embedding model not downloaded (missing ${missing.join(', ')}) — searches use keyword matching until it is`,
+    // Query-time paths all pass local_files_only and never fetch.
+    fix: 'run `monomind download-embeddings` once while online (~240 MB, one time)',
   };
 }
 

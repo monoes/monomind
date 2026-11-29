@@ -108,6 +108,7 @@ export async function importFromOKF(
     filesProcessed: 0,
     filesSkipped: 0,
     totalChunks: 0,
+    unembeddedChunks: 0,
     errors: [],
     results: [],
   };
@@ -120,6 +121,7 @@ export async function importFromOKF(
     } else {
       result.filesProcessed++;
       result.totalChunks += r.chunksIndexed;
+      result.unembeddedChunks += r.unembeddedChunks ?? 0;
     }
     if (r.error && !r.skipped) result.errors.push(`${r.filePath}: ${r.error}`);
   }

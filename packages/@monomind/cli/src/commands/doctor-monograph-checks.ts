@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { missingEmbeddingFiles, ROUTING_EMBEDDING_MODEL } from '../utils/embedding-models.js';
 import {
   classifyNativeModuleError,
   extractNativeModulePackageName,
@@ -417,14 +418,17 @@ export async function checkMonographSemantic(
         message: 'Graph has no symbol summaries (built before they existed) — keyword search only',
         fix: 'mcp__monomind__monograph_build force:true',
       };
-    if (status.embedded >= status.total)
+    if (process.env.MONOGRAPH_EMBED === '0')
       return {
         name,
-        status: 'pass',
-        message: `${status.embedded}/${status.total} summaries embedded (${status.model})`,
+        status: 'warn',
+        message: 'Switched off (MONOGRAPH_EMBED=0) — plain-language search is keyword only',
+        fix: 'unset MONOGRAPH_EMBED',
       };
+    // Stored vectors are no use without a model to embed the query with (#894).
+    // Checked on disk: doctor neither loads nor downloads the model.
     const available = await (
-      modelAvailable ?? (await import('../mcp-tools/monograph/semantic.js')).semanticModelAvailable
+      modelAvailable ?? (async () => missingEmbeddingFiles(ROUTING_EMBEDDING_MODEL).length === 0)
     )();
     if (!available)
       return {
@@ -432,6 +436,12 @@ export async function checkMonographSemantic(
         status: 'warn',
         message: `Embedding model not installed — plain-language search is keyword only (${status.embedded}/${status.total} embedded)`,
         fix: 'monomind download-embeddings',
+      };
+    if (status.embedded >= status.total)
+      return {
+        name,
+        status: 'pass',
+        message: `${status.embedded}/${status.total} summaries embedded (${status.model})`,
       };
     return {
       name,
