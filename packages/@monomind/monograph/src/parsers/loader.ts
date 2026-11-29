@@ -230,6 +230,8 @@ export interface ParseResult {
   nodes: import('../types.js').MonographNode[];
   edges: import('../types.js').MonographEdge[];
   parseErrors: string[];
+  /** Imports and exports of a JavaScript or TypeScript module. */
+  module?: import('./module-record.js').ModuleRecord;
 }
 
 export async function parseFile(

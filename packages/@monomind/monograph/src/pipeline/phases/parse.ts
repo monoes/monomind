@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { ExtractionCache } from '../../cache/extraction-cache.js';
 import { parseFile } from '../../parsers/loader.js';
+import type { ModuleRecord } from '../../parsers/module-record.js';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
@@ -14,6 +15,8 @@ export interface ParseOutput {
   allEdges: MonographEdge[];
   parseErrors: string[];
   fileContents: Map<string, string>;
+  /** Imports and exports of every JavaScript and TypeScript file, cached ones included. */
+  moduleRecords: Map<string, ModuleRecord>;
   cacheStats: { hits: number; misses: number };
 }
 
@@ -29,6 +32,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
     const allEdges: MonographEdge[] = [];
     const parseErrors: string[] = [];
     const fileContents = new Map<string, string>();
+    const moduleRecords = new Map<string, ModuleRecord>();
     let processed = 0;
     let cacheHits = 0;
     let cacheMisses = 0;
@@ -70,6 +74,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         symbolNodes.push(...cached.nodes);
         allEdges.push(...cached.edges);
         parseErrors.push(...(cached.parseErrors ?? []));
+        if (cached.module) moduleRecords.set(fileNode.filePath ?? absPath, cached.module);
         cacheHits++;
       } else {
         let source: string;
@@ -84,6 +89,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         const fileSymbols: MonographNode[] = [...result.nodes];
         const fileEdges: MonographEdge[] = [...result.edges];
         parseErrors.push(...result.parseErrors);
+        if (result.module) moduleRecords.set(fileNode.filePath ?? absPath, result.module);
 
         if (ext === '.cs') {
           const csNamespaces = extractCsharpNamespaces(source, fileNode.filePath ?? '');
@@ -109,7 +115,8 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         if (!result.parseErrors.some((e) => e.includes('grammar load failed'))) {
           try {
             const fileHash = cache.hashContent(source);
-            const from = { stamp, parseErrors: result.parseErrors };
+            const { parseErrors: warnings, module } = result;
+            const from = { stamp, parseErrors: warnings, module };
             cache.setDeferred(absPath, fileHash, fileSymbols, fileEdges, from);
           } catch {
             /* non-fatal */
@@ -185,6 +192,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
       allEdges,
       parseErrors,
       fileContents,
+      moduleRecords,
       cacheStats: { hits: cacheHits, misses: cacheMisses },
     };
   },

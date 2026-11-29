@@ -182,6 +182,8 @@ export function runAudit(
       SELECT source_id, target_id
       FROM edges
       WHERE relation = 'IMPORTS'
+        -- a lazy import() or a mock closes no cycle at load time
+        AND IFNULL(reason, '') NOT IN ('dynamic import', 'vi.mock')
     `)
       .all() as EdgeRow[];
 

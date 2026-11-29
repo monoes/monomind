@@ -31,6 +31,8 @@ export interface MonographBrief {
     riskScore: number;
     affectedFiles: string[];
     affectedTests: string[];
+    /** Callers may be missing: see `MonographImpactResult.possiblyIncomplete`. */
+    possiblyIncomplete: boolean;
   } | null;
 }
 
@@ -114,6 +116,7 @@ export async function getMonographBrief(
       riskScore: result.riskScore,
       affectedFiles: result.affectedFiles,
       affectedTests: result.affectedTests,
+      possiblyIncomplete: result.possiblyIncomplete,
     };
   }
   return { task, relevant: entryPoints.length + docs.length > 0, entryPoints, docs, impact };

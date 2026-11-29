@@ -31,6 +31,10 @@ export interface MonographImpactResult {
   affectedFiles: string[];
   /** Test files covering the node, its callers, or any affected file — what to run after a change. */
   affectedTests: string[];
+  /** True while a file imports the node, or its module, with no call traced: callers may be missing. */
+  possiblyIncomplete: boolean;
+  /** Those files. */
+  untracedImporters: string[];
   riskScore: number;
   riskLevel: RiskLevel;
   /** True when `name` matched several nodes and nothing narrowed it to one. */
@@ -123,6 +127,8 @@ export function getMonographImpact(
       transitiveCallers: [],
       affectedFiles: [],
       affectedTests: [],
+      possiblyIncomplete: false,
+      untracedImporters: [],
       riskScore: 0,
       riskLevel: 'LOW',
       ambiguous: candidates.length > 1,
@@ -185,14 +191,38 @@ function extractCallerResult(
   const rawScore = Math.min(Math.log2(totalCallerCount + 1), 10);
   const riskScore = rawScore / 10;
 
+  const untracedImporters = findUntracedImporters(db, startNodeId);
+
   return {
     directCallers,
     transitiveCallers,
     affectedFiles,
     affectedTests,
+    possiblyIncomplete: untracedImporters.length > 0,
+    untracedImporters,
     riskScore,
     riskLevel: computeRiskLevel(riskScore),
   };
+}
+
+/**
+ * Files recorded as importing, with no call traced, the node, its file (the
+ * module as a whole) or, for a method, its class. For a File node: anything in it.
+ */
+function findUntracedImporters(db: Database.Database, nodeId: string): string[] {
+  const rows = db
+    .prepare(
+      `WITH start AS (SELECT id, label, file_path FROM nodes WHERE id = ?)
+       SELECT DISTINCT f.value AS p
+       FROM nodes n, start s, json_each(n.properties, '$.untracedImporters') f
+       WHERE n.file_path = s.file_path AND json_valid(n.properties)
+         AND (s.label = 'File' OR n.id = s.id OR n.label = 'File' OR (
+           n.label = 'Class' AND n.id IN
+             (SELECT source_id FROM edges WHERE target_id = s.id AND relation = 'CONTAINS')))
+       ORDER BY p`,
+    )
+    .all(nodeId) as { p: string }[];
+  return rows.map((r) => r.p);
 }
 
 /** Test files with a TESTS edge to any impacted node or any impacted file. */
@@ -242,6 +272,8 @@ export async function monographImpact(
       transitiveCallers: [],
       affectedFiles: [],
       affectedTests: [],
+      possiblyIncomplete: false,
+      untracedImporters: [],
       riskScore: 0,
       riskLevel: 'LOW',
     };

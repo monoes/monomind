@@ -5,6 +5,7 @@ import { CONFIDENCE_SCORE, fileId, makeId, symbolId, toNormLabel } from '../type
 import { bindingDeclarator } from './js-bindings.js';
 import type { LanguageConfig } from './language-config.js';
 import type { ParseResult } from './loader.js';
+import { readModuleRecord } from './module-record.js';
 
 export function extractSymbols(
   tree: Parser.Tree,
@@ -125,7 +126,7 @@ export function extractSymbols(
         ? binding.childForFieldName('name')
         : node.childForFieldName(config.nameField);
       const rawName = nameNode?.text ?? node.text.split('\n')[0].slice(0, 40);
-      let name = config.nameRefiner ? config.nameRefiner(node, rawName) : rawName;
+      const name = config.nameRefiner ? config.nameRefiner(node, rawName) : rawName;
       if (
         !nameNode &&
         (isFunction || isMethod) &&
@@ -203,14 +204,8 @@ export function extractSymbols(
   // Re-export detection: export { ... } from '...' or export * from '...'
   // These create RE_EXPORTS edges from this file to the re-exported module.
   // Only applicable for TypeScript/JavaScript files.
-  if (
-    ext === '.ts' ||
-    ext === '.tsx' ||
-    ext === '.js' ||
-    ext === '.jsx' ||
-    ext === '.mjs' ||
-    ext === '.cjs'
-  ) {
+  const isModule = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].includes(ext);
+  if (isModule) {
     const reExportPattern = /export\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g;
     let reMatch: RegExpExecArray | null;
     while ((reMatch = reExportPattern.exec(source)) !== null) {
@@ -228,7 +223,7 @@ export function extractSymbols(
     }
   }
 
-  return { nodes, edges, parseErrors };
+  return { nodes, edges, parseErrors, module: isModule ? readModuleRecord(tree) : undefined };
 }
 
 function isNodeExported(node: Parser.Node, _source: string): boolean {

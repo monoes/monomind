@@ -80,14 +80,14 @@ export const monographBriefTool: MCPTool = {
         const i = brief.impact;
         lines.push(
           '',
-          `Blast radius of ${i.name}: risk ${i.riskLevel} (${i.riskScore.toFixed(2)}), ${i.affectedFiles.length} files`,
+          `Blast radius of ${i.name}: risk ${i.riskLevel} (${i.riskScore.toFixed(2)}), ${i.affectedFiles.length} files${i.possiblyIncomplete ? ', possibly incomplete (imports with no call traced)' : ''}`,
         );
         if (i.affectedTests.length > 0) {
           lines.push(
             `  tests to run (${i.affectedTests.length}): ${i.affectedTests.slice(0, 8).join(', ')}${i.affectedTests.length > 8 ? ' …' : ''}`,
           );
         } else {
-          lines.push('  tests to run: none found linked to it or its callers');
+          lines.push('  tests to run: none found by static analysis');
         }
       }
 

@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import type { ModuleRecord } from '../parsers/module-record.js';
 import { type MonographEdge, type MonographNode, SYMBOL_ID_VERSION } from '../types.js';
 import { extractorFingerprint } from './extractor-fingerprint.js';
 
@@ -18,7 +19,7 @@ import { extractorFingerprint } from './extractor-fingerprint.js';
  * bump: every entry also records the extractor that wrote it (see
  * extractorFingerprint) and any other entry is a miss.
  */
-export const EXTRACTION_CACHE_VERSION = 2;
+export const EXTRACTION_CACHE_VERSION = 3;
 
 // SYMBOL_ID_VERSION is imported from ../types.js, which owns it. Cached
 // nodes/edges are keyed by symbol ID, so an identity-scheme change makes every
@@ -42,6 +43,8 @@ export interface CacheEntry {
   extractor?: string;
   /** Parser warnings for this file, replayed on a hit so a rebuild still reports them. */
   parseErrors?: string[];
+  /** The module's imports and exports, for JavaScript and TypeScript files. */
+  module?: ModuleRecord;
 }
 
 /** The file's mtime and size, taken before its content was read. */
@@ -53,6 +56,7 @@ export interface FileStamp {
 export interface ParsedFrom {
   stamp?: FileStamp;
   parseErrors?: string[];
+  module?: ModuleRecord;
 }
 
 /** An entry is reusable only if the format, identity scheme and extractor all match. */
@@ -181,7 +185,7 @@ export class ExtractionCache {
     fileHash: string,
     nodes: MonographNode[],
     edges: MonographEdge[],
-    { stamp, parseErrors }: ParsedFrom = {},
+    { stamp, parseErrors, module }: ParsedFrom = {},
   ): string {
     let at = stamp;
     if (!at) {
@@ -201,6 +205,7 @@ export class ExtractionCache {
       symbolIdVersion: SYMBOL_ID_VERSION,
       extractor: extractorFingerprint(),
       parseErrors: parseErrors?.length ? parseErrors : undefined,
+      module,
     };
     return JSON.stringify(entry);
   }

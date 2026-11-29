@@ -129,60 +129,50 @@ const imports: GateCase<Corpus>[] = [
     'imports/named-reexport',
     call(core('barrel-caller'), 'callThroughBarrel'),
     call(IMPL, 'viaBarrel'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/star-reexport',
     call(core('star-caller'), 'callThroughStar'),
     call(IMPL, 'viaStar'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/renamed-binding',
     call(core('alias-caller'), 'callThroughAlias'),
     call(IMPL, 'viaAlias'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/default-import',
     call(core('default-caller'), 'callDefaultImport'),
     call(IMPL, 'viaDefault'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/dynamic-destructured',
     call(core('dynamic-caller'), 'callDestructuredImport'),
     call(IMPL, 'viaDynamic'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/dynamic-member',
     call(core('dynamic-caller'), 'callImportMember'),
     call(IMPL, 'viaDynamicMember'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/cross-package-named-reexport',
     call(WEB, 'boot'),
     call(core('money'), 'formatMoney'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/cross-package-star-reexport',
     call(WEB, 'boot'),
     call(core('ledger'), 'postEntry'),
-    { knownFailure: 875 },
   ),
   edgeCase(
     'imports/package-exports-call',
     call(WEB, 'boot'),
     call('packages/lib/lib/main.ts', 'greet'),
-    { knownFailure: 875 },
   ),
   {
     id: 'imports/package-exports-import',
     wants: 'IMPORTS apps/web main.ts -> a package entry named by `exports`',
-    knownFailure: 875,
     check(corpus) {
       const found = corpus.edges('IMPORTS', { file: WEB }, { file: 'packages/lib/lib/main.ts' });
       return { holds: found.length > 0, observed: `${found.length} edge(s)` };
@@ -192,7 +182,6 @@ const imports: GateCase<Corpus>[] = [
     'imports/tsconfig-paths',
     call(WEB, 'boot'),
     call('apps/web/src/util.ts', 'debounce'),
-    { knownFailure: 875 },
   ),
 ];
 

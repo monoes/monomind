@@ -1,6 +1,6 @@
 import type { CallSite } from './call-site-extractors.js';
-
-// Split out of scope-resolution.ts (file-size sweep). Pure move: no behaviour change.
+import type { ExportResolver } from './export-resolution.js';
+import type { BoundImport, FileImports } from './module-resolution.js';
 
 // ── Target resolution ────────────────────────────────────────────────────────
 
@@ -16,59 +16,114 @@ export function pickBestId(ids: string[], site: CallSite): string | null {
   return match ?? ids[0];
 }
 
+/** The file a call is in. */
+export interface Caller {
+  filePath: string;
+  imports: FileImports;
+  /** JavaScript and TypeScript: a bare name means only what the file declares or imports. */
+  lexical: boolean;
+}
+
+export interface Resolution {
+  targetId: string;
+  /** The import the call went through. */
+  through?: BoundImport;
+}
+
+const holds = (binding: BoundImport, offset: number): boolean =>
+  !binding.range || (offset >= binding.range[0] && offset < binding.range[1]);
+
+const width = (binding: BoundImport): number =>
+  binding.range ? binding.range[1] - binding.range[0] : Number.MAX_SAFE_INTEGER;
+
+/** The innermost binding of `local` that holds at `offset`. */
+function bindingAt(
+  imports: FileImports,
+  local: string,
+  offset: number,
+  accept: (binding: BoundImport) => boolean = () => true,
+): BoundImport | undefined {
+  let best: BoundImport | undefined;
+  for (const binding of imports.bindings.get(local) ?? []) {
+    if (!holds(binding, offset) || !accept(binding)) continue;
+    if (!best || width(binding) < width(best)) best = binding;
+  }
+  return best;
+}
+
+/** Files the caller imports something from, as seen at `offset`. */
+function visibleFiles(imports: FileImports, offset: number): string[] {
+  const files = new Set<string>();
+  for (const list of imports.bindings.values()) {
+    for (const binding of list) {
+      if (!holds(binding, offset)) continue;
+      if (binding.module) files.add(binding.module);
+      if (binding.file) files.add(binding.file);
+    }
+  }
+  return [...files];
+}
+
 export function resolveTarget(
   site: CallSite,
-  callerFilePath: string,
-  importMap: Map<string, string>,
+  caller: Caller,
   fnIndex: Map<string, Map<string, string[]>>,
+  exportOf: ExportResolver,
   ctorMap: Map<string, string> | undefined,
-  importedFiles: string[],
-): { targetId: string } | null {
-  const methodName = site.methodName;
+): Resolution | null {
+  const { methodName, receiverName } = site;
   if (!methodName) return null;
+  const { filePath, imports, lexical } = caller;
+  const offset = site.offset ?? 0;
 
-  let candidateFilePaths: string[];
-
-  if (site.form === 'method' && site.receiverName) {
-    const receiverPath = importMap.get(site.receiverName);
-    if (receiverPath) {
-      candidateFilePaths = [receiverPath];
-    } else {
-      const className = ctorMap?.get(site.receiverName);
-      const classFilePath = className ? importMap.get(className) : undefined;
-      if (classFilePath) {
-        candidateFilePaths = [classFilePath, callerFilePath];
-      } else {
-        const sameFileIds = fnIndex.get(callerFilePath)?.get(methodName);
-        if (sameFileIds && sameFileIds.length > 0) {
-          return { targetId: pickBestId(sameFileIds, site)! };
-        }
-        const matches = importedFiles.filter((fp) => fnIndex.get(fp)?.has(methodName));
-        if (matches.length === 1) {
-          const ids = fnIndex.get(matches[0])?.get(methodName)!;
-          return { targetId: pickBestId(ids, site)! };
-        }
-        return null;
-      }
+  const at = (files: string[], name: string, through?: BoundImport): Resolution | null => {
+    for (const file of files) {
+      const ids = fnIndex.get(file)?.get(name);
+      const targetId = ids ? pickBestId(ids, site) : null;
+      if (targetId) return { targetId, through };
     }
-  } else if (site.form === 'direct') {
-    const importedFrom = importMap.get(methodName);
-    if (importedFrom) {
-      candidateFilePaths = [importedFrom, callerFilePath];
-    } else {
-      candidateFilePaths = [callerFilePath, ...importedFiles];
-    }
-  } else {
     return null;
-  }
+  };
+  /** A member of a module object: one of its exports. */
+  const member = (module: BoundImport, name: string): Resolution | null => {
+    const definition = module.file ? exportOf(module.file, name) : null;
+    return definition?.name ? at([definition.file], definition.name, module) : null;
+  };
 
-  for (const fp of candidateFilePaths) {
-    const ids = fnIndex.get(fp)?.get(methodName);
-    if (ids && ids.length > 0) {
-      const best = pickBestId(ids, site);
-      if (best) return { targetId: best };
+  if (site.form === 'direct') {
+    const bound = bindingAt(imports, methodName, offset);
+    if (!bound) {
+      const own = [filePath];
+      return at(lexical ? own : [...own, ...visibleFiles(imports, offset)], methodName);
     }
+    if (!bound.module) return null; // an outside module's name
+    if (bound.file && !bound.name) return member(bound, 'default') ?? member(bound, methodName);
+    const found = bound.file ? at([bound.file], bound.name!, bound) : null;
+    return found ?? at([filePath], methodName);
   }
 
-  return null;
+  if (site.form !== 'method') return null;
+
+  if (!receiverName) {
+    // `(await import('./x.js')).f()` binds `f` to no name, over just that expression.
+    const inline = bindingAt(imports, '', offset, (b) => b.imported === methodName);
+    return inline?.name ? at([inline.file!], inline.name, inline) : null;
+  }
+
+  const receiver = bindingAt(imports, receiverName, offset);
+  if (receiver) {
+    if (!receiver.module) return null;
+    if (receiver.file && !receiver.name) return member(receiver, methodName);
+    // A class or object: its member is declared beside it (or in the module named).
+    return at([receiver.file ?? receiver.module], methodName, receiver);
+  }
+
+  const className = ctorMap?.get(receiverName);
+  const constructed = className ? bindingAt(imports, className, offset) : undefined;
+  if (constructed?.file) return at([constructed.file, filePath], methodName, constructed);
+
+  const same = at([filePath], methodName);
+  if (same) return same;
+  const matches = visibleFiles(imports, offset).filter((f) => fnIndex.get(f)?.has(methodName));
+  return matches.length === 1 ? at(matches, methodName) : null;
 }

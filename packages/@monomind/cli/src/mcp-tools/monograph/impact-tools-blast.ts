@@ -80,9 +80,20 @@ export const monographImpactTool: MCPTool = {
         `Blast radius: ${callers.length} symbols across ${result.affectedFiles.length} files`,
         // Risk label comes from the library's own computeRiskLevel thresholds so
         // the severity shown here can never disagree with the score beside it.
-        `Risk: ${result.riskLevel} (${result.riskScore.toFixed(2)})`,
+        `Risk: ${result.riskLevel} (${result.riskScore.toFixed(2)})${result.possiblyIncomplete ? ', possibly incomplete' : ''}`,
         '',
       ];
+      if (result.possiblyIncomplete) {
+        const MAX_LISTED_IMPORTERS = 10;
+        const { untracedImporters } = result;
+        lines.push(
+          `Imported with no call traced (${untracedImporters.length}), so callers may be missing:`,
+        );
+        for (const f of untracedImporters.slice(0, MAX_LISTED_IMPORTERS)) lines.push(`  ${f}`);
+        if (untracedImporters.length > MAX_LISTED_IMPORTERS)
+          lines.push(`  … ${untracedImporters.length - MAX_LISTED_IMPORTERS} more`);
+        lines.push('');
+      }
       if (result.affectedTests.length > 0) {
         const MAX_LISTED_TESTS = 15;
         lines.push(`Tests to run (${result.affectedTests.length}):`);
@@ -91,7 +102,7 @@ export const monographImpactTool: MCPTool = {
           lines.push(`  … ${result.affectedTests.length - MAX_LISTED_TESTS} more`);
         lines.push('');
       } else {
-        lines.push('Tests to run: none found linked to this symbol or its callers.', '');
+        lines.push('Tests to run: none found by static analysis.', '');
       }
 
       if (callers.length > 0) {
