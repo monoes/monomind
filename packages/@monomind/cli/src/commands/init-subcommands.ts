@@ -13,15 +13,7 @@ import {
 import { parsePackList } from '../init/packs.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-
-function isInitialized(cwd: string): { claude: boolean; monomind: boolean } {
-  const claudePath = path.join(cwd, '.claude', 'settings.json');
-  const monomindPath = path.join(cwd, '.monomind', 'config.yaml');
-  return {
-    claude: fs.existsSync(claudePath),
-    monomind: fs.existsSync(monomindPath),
-  };
-}
+import { isInitialized } from './init-action.js';
 
 export const checkCommand: Command = {
   name: 'check',
