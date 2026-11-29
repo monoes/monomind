@@ -148,6 +148,7 @@ export function mergeSettingsForUpgrade(
       command:
         existingStatusLine.command ||
         `node -e "var c=require('child_process'),p=require('path'),r;try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');process.argv.splice(1,0,s);require(s)"`,
+      ...(existingStatusLine.padding !== undefined ? { padding: existingStatusLine.padding } : {}),
       // Remove invalid fields: refreshMs, enabled (not supported by Claude Code)
     };
   }

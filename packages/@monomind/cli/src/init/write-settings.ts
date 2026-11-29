@@ -95,9 +95,10 @@ export async function writeSettings(
         merged = true;
       }
 
-      // Merge env vars (MONOMIND_* env, etc.)
+      // Merge env vars (MONOMIND_* env, etc.): add the ones the file lacks; a
+      // value the user set (e.g. MONOMIND_HOOK_QUIET=0) is kept.
       if (generated.env) {
-        existing.env = { ...(existing.env || {}), ...generated.env };
+        existing.env = { ...generated.env, ...(existing.env || {}) };
         merged = true;
       }
 
