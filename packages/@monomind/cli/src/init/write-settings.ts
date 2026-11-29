@@ -96,9 +96,14 @@ export async function writeSettings(
       }
 
       // Merge env vars (MONOMIND_* env, etc.): add the ones the file lacks; a
-      // value the user set (e.g. MONOMIND_HOOK_QUIET=0) is kept.
+      // value the user set (e.g. MONOMIND_HOOK_QUIET=0) is kept, unless a flag
+      // passed on this run asks for it (--agent-teams).
       if (generated.env) {
-        existing.env = { ...generated.env, ...(existing.env || {}) };
+        existing.env = {
+          ...generated.env,
+          ...(existing.env || {}),
+          ...(options.agentTeams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' } : {}),
+        };
         merged = true;
       }
 

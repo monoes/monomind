@@ -44,6 +44,21 @@ describe('init keeps a user-set env value', () => {
       expect(env.MONOMIND_HOOKS_ENABLED).toBe('true');
     });
   }
+
+  it('an explicit --agent-teams wins over CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0 in the file', async () => {
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '0', MONOMIND_HOOK_QUIET: '0' } }),
+    );
+    await writeSettings(
+      dir,
+      { ...DEFAULT_INIT_OPTIONS, targetDir: dir, agentTeams: true },
+      freshResult(),
+    );
+    const env = JSON.parse(readFileSync(settingsPath, 'utf-8')).env;
+    expect(env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS).toBe('1');
+    expect(env.MONOMIND_HOOK_QUIET).toBe('0');
+  });
 });
 
 describe('init upgrade keeps statusLine.padding', () => {
