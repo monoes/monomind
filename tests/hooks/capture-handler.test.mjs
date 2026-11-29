@@ -10,7 +10,7 @@
  * swarm topology).
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
@@ -572,4 +572,29 @@ describe('readStdin timer', () => {
     });
     expect(Date.now() - start).toBeLessThan(1000);
   });
+
+  it('exits after the stdin-read timeout when stdin is left open', async () => {
+    const child = spawn('node', [CH_PATH, 'pretool'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+      env: {
+        ...process.env,
+        CLAUDE_PROJECT_DIR: projectDir,
+        HOME: projectDir,
+        USERPROFILE: projectDir,
+      },
+    });
+    const start = Date.now();
+    const exited = await new Promise((resolve) => {
+      const kill = setTimeout(() => {
+        child.kill();
+        resolve(false);
+      }, 6000);
+      child.on('exit', () => {
+        clearTimeout(kill);
+        resolve(true);
+      });
+    });
+    expect(exited).toBe(true);
+    expect(Date.now() - start).toBeLessThan(4500);
+  }, 10000);
 });

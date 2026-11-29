@@ -2,6 +2,8 @@
 const { VALID_MODES, setMode, clearMode, isDeactivationCommand } = require('./monolean-config.cjs');
 
 let data = '';
+// stdin left open: give up after 3 s instead of running until killed.
+setTimeout(() => process.stdin.destroy(), 3000).unref();
 process.stdin.on('data', d => data += d);
 process.stdin.on('end', () => {
   try {

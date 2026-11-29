@@ -81,7 +81,8 @@ function readStdin() {
     let data = '';
     process.stdin.on('data', c => data += c);
     process.stdin.on('end', () => { try { resolve(JSON.parse(data)); } catch { resolve({}); } });
-    setTimeout(() => resolve({}), 3000).unref();
+    // stdin left open: give up, and destroy it so its listener stops keeping the process alive.
+    setTimeout(() => { process.stdin.destroy(); resolve({}); }, 3000).unref();
   });
 }
 
