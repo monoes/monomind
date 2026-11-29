@@ -68,3 +68,28 @@ describe('task status', () => {
     expect(out).toContain('Task not found');
   });
 });
+
+describe('not-found paths exit 1 and never print [OK]', () => {
+  it('task cancel', async () => {
+    const r = await run(cancelCommand, ['nope'], { force: true });
+    expect(r.exitCode).toBe(1);
+    expect(out).not.toContain('[OK]');
+    expect(out).toContain('Task not found');
+  });
+
+  it('task assign', async () => {
+    const r = await run(assignCommand, ['nope'], { agent: 'agent-1' });
+    expect(r.exitCode).toBe(1);
+    expect(out).not.toContain('[OK]');
+    expect(out).toContain('Task not found');
+  });
+});
+
+describe('task cancel of a real task', () => {
+  it('reports the previous status', async () => {
+    const id = await createTask();
+    const r = await run(cancelCommand, [id], { force: true });
+    expect(r.success).toBe(true);
+    expect(out).toContain('Previous status: pending');
+  });
+});

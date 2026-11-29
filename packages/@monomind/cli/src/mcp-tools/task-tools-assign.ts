@@ -135,6 +135,7 @@ export const taskCancelTool: MCPTool = {
     const task = store.tasks[taskId];
 
     if (task) {
+      const previousStatus = task.status;
       task.status = 'cancelled';
       task.completedAt = new Date().toISOString();
       // Cap reason: persisted verbatim to the task store on disk.
@@ -153,6 +154,7 @@ export const taskCancelTool: MCPTool = {
         success: true,
         taskId: task.taskId,
         status: task.status,
+        previousStatus,
         cancelledAt: task.completedAt,
       };
     }

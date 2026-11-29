@@ -49,14 +49,23 @@ export const cancelCommand: Command = {
 
     try {
       const result = await callMCPTool<{
+        success?: boolean;
+        error?: string;
         taskId: string;
-        cancelled: boolean;
-        previousStatus: string;
-        cancelledAt: string;
+        status?: string;
+        previousStatus?: string;
+        cancelledAt?: string;
       }>('task_cancel', {
         taskId,
         reason: reason || 'Cancelled by user via CLI',
       });
+
+      // The tool resolves (does not throw) with {success:false, error} for a
+      // missing task; callMCPTool only throws for registry/infra errors.
+      if (result.success === false || result.error) {
+        output.printError(`Failed to cancel task: ${result.error || 'unknown error'}`);
+        return { success: false, exitCode: 1 };
+      }
 
       output.writeln();
       output.printSuccess(`Task ${taskId} cancelled`);

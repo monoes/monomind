@@ -42,8 +42,16 @@ export const deleteCommand: Command = {
       const result = await callMCPTool<{
         sessionId: string;
         deleted: boolean;
-        deletedAt: string;
+        deletedAt?: string;
+        success?: boolean;
+        error?: string;
       }>('session_delete', { sessionId });
+
+      // session_delete resolves with {deleted:false, error} for a missing id.
+      if (result.success === false || result.error || result.deleted === false) {
+        output.printError(`Failed to delete session: ${result.error || 'unknown error'}`);
+        return { success: false, exitCode: 1 };
+      }
 
       output.writeln();
       output.printSuccess(`Session ${sessionId} deleted`);

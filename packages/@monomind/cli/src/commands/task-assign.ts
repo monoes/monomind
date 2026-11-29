@@ -62,6 +62,8 @@ export const assignCommand: Command = {
 
           // Continue with assignment
           const result = await callMCPTool<{
+            success?: boolean;
+            error?: string;
             taskId: string;
             assignedTo: string[];
             previouslyAssigned: string[];
@@ -69,6 +71,13 @@ export const assignCommand: Command = {
             taskId,
             agentIds: selectedAgents,
           });
+
+          // The tool resolves (does not throw) with {success:false, error} for a
+          // missing task; callMCPTool only throws for registry/infra errors.
+          if (result.success === false || result.error) {
+            output.printError(`Failed to assign task: ${result.error || 'unknown error'}`);
+            return { success: false, exitCode: 1 };
+          }
 
           output.writeln();
           output.printSuccess(`Task ${taskId} assigned to ${result.assignedTo.join(', ')}`);
@@ -89,6 +98,8 @@ export const assignCommand: Command = {
 
     try {
       const result = await callMCPTool<{
+        success?: boolean;
+        error?: string;
         taskId: string;
         assignedTo: string[];
         previouslyAssigned: string[];
@@ -103,6 +114,13 @@ export const assignCommand: Command = {
               .slice(0, 20),
         unassign,
       });
+
+      // The tool resolves (does not throw) with {success:false, error} for a
+      // missing task; callMCPTool only throws for registry/infra errors.
+      if (result.success === false || result.error) {
+        output.printError(`Failed to assign task: ${result.error || 'unknown error'}`);
+        return { success: false, exitCode: 1 };
+      }
 
       output.writeln();
       if (unassign) {

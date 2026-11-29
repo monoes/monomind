@@ -1,7 +1,6 @@
 import { callMCPTool, MCPClientError } from '../mcp-client.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { formatDuration, formatStatus } from './session-shared.js';
 
 // Current subcommand
 export const currentCommand: Command = {
@@ -9,18 +8,21 @@ export const currentCommand: Command = {
   description: 'Show current active session',
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     try {
+      // Shape session_info really returns (mcp-tools/session-tools-query.ts):
+      // the most recently saved session, or {sessionId, error} when none is.
       const result = await callMCPTool<{
-        sessionId: string;
+        sessionId: string | null;
         name?: string;
-        status: string;
-        startedAt: string;
-        stats: {
-          agentCount: number;
-          taskCount: number;
-          memoryEntries: number;
-          duration: number;
-        };
+        savedAt?: string;
+        stats?: { agents?: number; tasks?: number; memoryEntries?: number };
+        error?: string;
       }>('session_info', { includeStats: true });
+
+      if (result.error) {
+        output.printError(result.error);
+        output.printInfo('Save a session with "monomind session save"');
+        return { success: false, exitCode: 1 };
+      }
 
       if (ctx.flags.format === 'json') {
         output.printJson(result);
@@ -39,12 +41,13 @@ export const currentCommand: Command = {
         data: [
           { property: 'Session ID', value: result.sessionId },
           { property: 'Name', value: result.name || '-' },
-          { property: 'Status', value: formatStatus(result.status) },
-          { property: 'Started', value: new Date(result.startedAt).toLocaleString() },
-          { property: 'Duration', value: formatDuration(result.stats.duration) },
-          { property: 'Agents', value: result.stats.agentCount },
-          { property: 'Tasks', value: result.stats.taskCount },
-          { property: 'Memory Entries', value: result.stats.memoryEntries },
+          {
+            property: 'Saved',
+            value: result.savedAt ? new Date(result.savedAt).toLocaleString() : '-',
+          },
+          { property: 'Agents', value: result.stats?.agents ?? 0 },
+          { property: 'Tasks', value: result.stats?.tasks ?? 0 },
+          { property: 'Memory Entries', value: result.stats?.memoryEntries ?? 0 },
         ],
       });
 
