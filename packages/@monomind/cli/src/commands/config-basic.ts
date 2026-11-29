@@ -175,7 +175,7 @@ export const setCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const key = ((ctx.flags.key as string) || ctx.args[0] || '').slice(0, 256);
-    const value = (ctx.flags.value as string) ?? ctx.args[1] ?? '';
+    const value = (ctx.flags.value as string | undefined) ?? ctx.args[1];
 
     if (!key || value === undefined) {
       output.printError('Both key and value are required');

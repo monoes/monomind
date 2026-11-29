@@ -110,9 +110,9 @@ export const importCommand: Command = {
     {
       name: 'file',
       short: 'f',
-      description: 'Configuration file path',
+      // Not `required: true`: the action also takes the file as a positional arg.
+      description: 'Configuration file path (or pass as first positional arg)',
       type: 'string',
-      required: true,
     },
     {
       name: 'merge',

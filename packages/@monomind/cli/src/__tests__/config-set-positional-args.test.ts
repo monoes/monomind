@@ -20,7 +20,7 @@
  * user chose.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -96,5 +96,60 @@ describe('`config set` accepts key/value positionally, as its own example docume
     const commandResult = await setCommand?.action?.(ctx);
 
     expect(commandResult?.success).toBe(false);
+  });
+
+  it('fails, and leaves the config file untouched, when only a key is given', async () => {
+    const file = join(cwd, 'monomind.config.json');
+    const before = JSON.stringify({ version: '3.5', cli: { verbosity: 'normal' } });
+    writeFileSync(file, before, 'utf-8');
+    const parser = realParser();
+    const result = parser.parse(['config', 'set', 'cli.verbosity']);
+    const ctx: CommandContext = {
+      args: result.positional,
+      flags: result.flags,
+      cwd,
+      interactive: false,
+    };
+    const commandResult = await setCommand?.action?.(ctx);
+
+    expect(commandResult).toMatchObject({ success: false, exitCode: 1 });
+    expect(readFileSync(file, 'utf-8')).toBe(before);
+  });
+
+  it('still accepts an explicit empty value (-v "")', async () => {
+    const parser = realParser();
+    const result = parser.parse(['config', 'set', '-k', 'cli.verbosity', '-v', '']);
+    const ctx: CommandContext = {
+      args: result.positional,
+      flags: result.flags,
+      cwd,
+      interactive: false,
+    };
+    const commandResult = await setCommand?.action?.(ctx);
+
+    expect(commandResult?.success).toBe(true);
+    expect(configManager.get(cwd, 'cli.verbosity')).toBe('');
+  });
+});
+
+describe('`config import <file>` accepts the file positionally', () => {
+  const importCommand = configCommand.subcommands?.find((sc) => sc.name === 'import');
+
+  it('the parser does not demand --file and the import runs', async () => {
+    writeFileSync(join(cwd, 'in.json'), JSON.stringify({ mcp: { serverPort: 4100 } }), 'utf-8');
+    const parser = realParser();
+    const result = parser.parse(['config', 'import', 'in.json']);
+    expect(parser.validateFlags(result.flags, importCommand)).toEqual([]);
+
+    const ctx: CommandContext = {
+      args: result.positional,
+      flags: result.flags,
+      cwd,
+      interactive: false,
+    };
+    const commandResult = await importCommand?.action?.(ctx);
+
+    expect(commandResult?.success).toBe(true);
+    expect(configManager.get(cwd, 'mcp.serverPort')).toBe(4100);
   });
 });
