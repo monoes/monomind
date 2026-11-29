@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Fails on a NEW `.skip` / `.todo` / `.skipIf` in test files that has no
+ * Fails on a NEW `.skip` / `.todo` / `.skipIf` / `.runIf` (also chained, as in
+ * `it.concurrent.skip`) or `ctx.skip()` in test files that has no
  * justification comment.
  *
  * A skip is justified when its line, or the line directly above it, carries a
@@ -21,7 +22,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const allowlistPath = join(dirname(fileURLToPath(import.meta.url)), 'check-skips.allowlist.json');
 
 const TEST_FILE = /(^tests\/|(^|\/)__tests__\/|\.(test|spec)\.[cm]?[jt]sx?$)/;
-const SKIP = /\b(?:it|test|describe|suite)\.(?:skip|todo|skipIf)\b|\b(?:xit|xtest|xdescribe)\(/;
+const SKIP =
+  /\b(?:it|test|describe|suite)(?:\.(?:concurrent|sequential|only|shuffle|fails))*\.(?:skip|todo|skipIf|runIf)\b|\b(?:xit|xtest|xdescribe)\(|\bctx\.skip\(/;
 const JUSTIFIED = /\/\/.*(?:#\d+|GH-\d+|reason:)|\/\*.*(?:#\d+|GH-\d+|reason:)/i;
 
 const files = execFileSync('git', ['ls-files', '-z'], {
