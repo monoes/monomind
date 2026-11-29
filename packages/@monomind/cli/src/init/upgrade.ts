@@ -28,6 +28,7 @@ import {
 } from './upgrade-steps.js';
 import { writeCapabilitiesDoc } from './write-capabilities.js';
 import { writeClaudeMd } from './write-claude.js';
+import { keepUnmergedSettings, readSettingsObject, SETTINGS_TOO_LARGE } from './write-settings.js';
 
 export type { UpgradeResult };
 
@@ -288,9 +289,11 @@ export async function executeUpgrade(
     // 3. Merge settings if requested
     if (upgradeSettings) {
       const settingsPath = path.join(targetDir, '.claude', 'settings.json');
-      if (fs.existsSync(settingsPath) && fs.statSync(settingsPath).size <= MAX_EXEC_FILE_BYTES) {
+      if (fs.existsSync(settingsPath) && fs.statSync(settingsPath).size > MAX_EXEC_FILE_BYTES) {
+        guard.warnings.push(SETTINGS_TOO_LARGE); // the user's file: never replaced
+      } else if (fs.existsSync(settingsPath)) {
         try {
-          const existingSettings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+          const existingSettings = readSettingsObject(settingsPath);
           const hookReport: string[] = [];
           const mergedSettings = mergeSettingsForUpgrade(existingSettings, hookReport);
           // #655: a retired Agent Teams flag is the one value upgrade removes; keep the
@@ -305,8 +308,8 @@ export async function executeUpgrade(
             'hooks.TaskCompleted (removed — not a valid Claude Code hook)',
           ];
         } catch (settingsError) {
-          result.errors.push(
-            `Settings merge failed: ${settingsError instanceof Error ? settingsError.message : String(settingsError)}`,
+          guard.warnings.push(
+            keepUnmergedSettings(settingsPath, targetDir, settingsError, guard.backupDir),
           );
         }
       } else {

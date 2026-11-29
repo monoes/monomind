@@ -48,15 +48,13 @@ export async function writeSettings(
     // An existing file init cannot read or merge is the user's: keep it as it
     // is and say so, never replace it with generated defaults.
     if (fs.statSync(settingsPath).size > MAX_EXEC_FILE_BYTES) {
-      warn(result, '.claude/settings.json: larger than 10 MB; left as it is, nothing merged');
+      warn(result, SETTINGS_TOO_LARGE);
       result.skipped.push('.claude/settings.json');
       return;
     }
     // Merge hooks/env/permissions into existing settings instead of skipping
     try {
-      const existing = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
-      if (!existing || typeof existing !== 'object' || Array.isArray(existing))
-        throw new Error('not a JSON object');
+      const existing = readSettingsObject(settingsPath);
       let merged = false;
 
       // Merge hooks (the critical missing piece — #1484).
@@ -121,13 +119,7 @@ export async function writeSettings(
         result.skipped.push('.claude/settings.json');
       }
     } catch (e) {
-      // Not valid JSON, or a shape the merge cannot handle: keep the user's
-      // file, back it up, and report it.
-      const copy = backup(settingsPath, targetDir);
-      warn(
-        result,
-        `.claude/settings.json: could not be merged (${e instanceof Error ? e.message : String(e)}); left as it is${copy ? `, backup at ${path.relative(targetDir, copy)}` : ''}`,
-      );
+      warn(result, keepUnmergedSettings(settingsPath, targetDir, e));
       result.skipped.push('.claude/settings.json');
     }
     return;
@@ -135,6 +127,32 @@ export async function writeSettings(
 
   atomicWriteFile(settingsPath, `${JSON.stringify(generated, null, 2)}\n`);
   result.created.files.push('.claude/settings.json');
+}
+
+/** Warning for an existing settings.json too large to read: it is left as it is. */
+export const SETTINGS_TOO_LARGE =
+  '.claude/settings.json: larger than 10 MB; left as it is, nothing merged';
+
+/** Parse an existing settings.json, throwing unless it is a JSON object. */
+export function readSettingsObject(settingsPath: string): Record<string, any> {
+  const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('not a JSON object');
+  return parsed;
+}
+
+/**
+ * Not valid JSON, or a shape the merge cannot handle: keep the user's file,
+ * back it up, and return the warning that says so.
+ */
+export function keepUnmergedSettings(
+  settingsPath: string,
+  targetDir: string,
+  error: unknown,
+  backupDir?: string,
+): string {
+  const copy = backup(settingsPath, targetDir, false, backupDir);
+  return `.claude/settings.json: could not be merged (${error instanceof Error ? error.message : String(error)}); left as it is${copy ? `, backup at ${path.relative(targetDir, copy)}` : ''}`;
 }
 
 function warn(result: InitResult, message: string): void {
