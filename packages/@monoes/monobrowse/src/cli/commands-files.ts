@@ -131,12 +131,11 @@ export const downloadCommand: Command = {
     if (!refOrSel || !savePath)
       throw new Error('Usage: monomind browse download @e1|selector <save-path>');
 
-    const { mkdir } = await import('node:fs/promises');
+    const { mkdir, mkdtemp } = await import('node:fs/promises');
     const { dirname } = await import('node:path');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const downloadDir = join(tmpdir(), `mm-download-${Date.now()}`);
-    await mkdir(downloadDir, { recursive: true });
+    const downloadDir = await mkdtemp(join(tmpdir(), 'mm-download-'));
 
     // Enable Page.downloadWillBegin / Page.downloadProgress events
     await client
