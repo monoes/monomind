@@ -2,11 +2,19 @@ import type Database from 'better-sqlite3';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
+import { isTestDeclaration } from './declaration.js';
 
 // ── Output types ───────────────────────────────────────────────────────────────
 
 export interface MonographApiImpactResult {
-  route: { method: string; path: string; nodeId: string } | null;
+  route: {
+    method: string;
+    path: string;
+    nodeId: string;
+    /** Where the route is declared. */
+    filePath: string | null;
+    line: number | null;
+  } | null;
   handler: MonographNode | null;
   callees: Array<{ depth: number; node: MonographNode }>;
   affectedProcesses: Array<{ id: string; name: string }>;
@@ -49,15 +57,20 @@ function forwardBfs(
 
 export function getMonographApiImpact(
   db: Database.Database,
-  input: { routePath: string; method?: string },
+  input: { routePath: string; method?: string; includeTests?: boolean },
 ): MonographApiImpactResult {
   const MAX_DEPTH = 5;
 
   // 1. Find the Route node matching routePath
   const likePattern = `%${input.routePath}%`;
   let routeRows = db
-    .prepare("SELECT * FROM nodes WHERE label = 'Route' AND name LIKE ?")
+    .prepare(
+      "SELECT * FROM nodes WHERE label = 'Route' AND name LIKE ? ORDER BY file_path, start_line",
+    )
     .all(likePattern) as Record<string, unknown>[];
+  if (!input.includeTests) {
+    routeRows = routeRows.filter((row) => !isTestDeclaration(row.file_path));
+  }
 
   // If method provided, narrow down by method prefix
   if (input.method && routeRows.length > 0) {
@@ -91,7 +104,13 @@ export function getMonographApiImpact(
   const method = spaceIdx >= 0 ? routeName.slice(0, spaceIdx) : 'ANY';
   const path = spaceIdx >= 0 ? routeName.slice(spaceIdx + 1) : routeName;
 
-  const route = { method, path, nodeId: routeNodeId };
+  const route = {
+    method,
+    path,
+    nodeId: routeNodeId,
+    filePath: (routeRow.file_path as string | null) ?? null,
+    line: (routeRow.start_line as number | null) || null,
+  };
 
   // 2. Find handler via HANDLES_ROUTE edge
   const handlerRow = db

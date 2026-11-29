@@ -3,6 +3,7 @@ import louvain from 'graphology-communities-louvain';
 import type { MonographDb } from '../../storage/db.js';
 import type { EdgeRelation } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
+import { type LabelNode, labelCommunities } from './community-labels.js';
 import { leiden } from './leiden.js';
 
 export interface CommunitiesOutput {
@@ -272,18 +273,14 @@ export const communitiesPhase: PipelinePhase<CommunitiesOutput> = {
     const memberships = new Map<string, number>(
       Object.entries(communities).map(([k, v]) => [k, v]),
     );
-    const communityLabels = new Map<number, string>();
-
-    const communityDegrees = new Map<number, Map<string, number>>();
-    for (const [nodeId, commId] of memberships) {
-      if (!communityDegrees.has(commId)) communityDegrees.set(commId, new Map());
-      const deg = graph.degree(nodeId) ?? 0;
-      communityDegrees.get(commId)?.set(nodeId, deg);
-    }
-    for (const [commId, nodeDegs] of communityDegrees) {
-      const topNode = [...nodeDegs.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-      communityLabels.set(commId, `community-${commId}(${topNode.slice(0, 20)})`);
-    }
+    const rows = ctx.db
+      .prepare('SELECT id, label, name, file_path AS filePath FROM nodes')
+      .all() as Array<LabelNode & { id: string }>;
+    const communityLabels = labelCommunities(
+      memberships,
+      new Map(rows.map((r) => [r.id, r])),
+      (nodeId) => graph.degree(nodeId),
+    );
 
     // Compute all cohesion scores in one O(N+E) pass instead of O(K*(N+E))
     const cohesionScores = computeAllCohesionScores(memberships, allUsedEdges);

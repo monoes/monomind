@@ -5,7 +5,12 @@ import type {
   TestCommands,
 } from '@monoes/monograph';
 import { getProjectCwd, type MCPTool } from '../types.js';
-import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
+import {
+  ambiguityResult,
+  declaredAt,
+  guessedLines,
+  includeTestsProperty,
+} from './impact-tools-shared.js';
 import { sourceRootOf } from './index-location.js';
 import {
   fitted,
@@ -203,6 +208,7 @@ export const monographApiImpactTool: MCPTool = {
     properties: {
       routePath: { type: 'string', description: 'Route path to analyze (e.g. /api/users)' },
       method: { type: 'string', description: 'Optional HTTP method filter: GET, POST, etc.' },
+      includeTests: includeTestsProperty,
     },
     required: ['routePath'],
   },
@@ -214,6 +220,7 @@ export const monographApiImpactTool: MCPTool = {
       const result = getMonographApiImpact(db, {
         routePath: input.routePath as string,
         method: input.method as string | undefined,
+        includeTests: input.includeTests === true,
       });
       if (!result.route)
         return text(
@@ -221,16 +228,17 @@ export const monographApiImpactTool: MCPTool = {
         );
       const riskLabel =
         result.riskScore >= 0.7 ? 'HIGH' : result.riskScore >= 0.4 ? 'MEDIUM' : 'LOW';
+      // Without a handler there are no callees to rate.
+      const risk = result.handler ? `${riskLabel} (${result.riskScore.toFixed(2)})` : 'unknown';
       const lines: string[] = [
-        `Route: ${result.route.method} ${result.route.path}  risk=${riskLabel} (${result.riskScore.toFixed(2)})`,
+        `Route: ${result.route.method} ${result.route.path}  risk=${risk}`,
+        `Declared: ${declaredAt(result.route.filePath, result.route.line)}`,
       ];
       if (result.handler) {
-        const hLoc = result.handler.filePath
-          ? result.handler.startLine != null
-            ? `${result.handler.filePath}:${result.handler.startLine}`
-            : result.handler.filePath
-          : '';
-        lines.push(`Handler: ${result.handler.name}${hLoc ? `  ${hLoc}` : ''}`);
+        const { name, filePath, startLine } = result.handler;
+        lines.push(`Handler: ${name}  ${declaredAt(filePath, startLine)}`);
+      } else {
+        lines.push('Handler: not resolved to a symbol (an inline function, or an unknown name)');
       }
       if (result.callees.length > 0) {
         lines.push(`Callees (${result.callees.length}):`);

@@ -1,12 +1,16 @@
 import { readFileSync, statSync } from 'node:fs';
 import type Database from 'better-sqlite3';
 import { extractMiddlewareChain } from '../pipeline/phases/middleware-extractor.js';
+import { isTestDeclaration } from './declaration.js';
 
 // ── Output types ───────────────────────────────────────────────────────────────
 
 export interface RouteMapEntry {
   method: string;
   path: string;
+  /** Where the route is declared. */
+  filePath: string | null;
+  line: number | null;
   handlerName: string | null;
   handlerFile: string | null;
   handlerLine: number | null;
@@ -17,6 +21,8 @@ export interface RouteMapEntry {
 export interface MonographRouteMapResult {
   routes: RouteMapEntry[];
   total: number;
+  /** Matching routes declared in test files and left out. */
+  excludedTests: number;
 }
 
 const MAX_FILE_BYTES = 1_048_576; // 1 MiB guard for middleware source reads
@@ -25,7 +31,13 @@ const MAX_FILE_BYTES = 1_048_576; // 1 MiB guard for middleware source reads
 
 export function getMonographRouteMap(
   db: Database.Database,
-  input: { prefix?: string; method?: string; includeMiddleware?: boolean; repoPath?: string },
+  input: {
+    prefix?: string;
+    method?: string;
+    includeMiddleware?: boolean;
+    repoPath?: string;
+    includeTests?: boolean;
+  },
 ): MonographRouteMapResult {
   // 1. Build SQL-level filters to avoid loading the whole Route table into JS
   const conditions: string[] = ["label = 'Route'"];
@@ -43,8 +55,11 @@ export function getMonographRouteMap(
     params.push(`${methodUpper} %`, 'ANY %');
   }
 
-  const sql = `SELECT * FROM nodes WHERE ${conditions.join(' AND ')}`;
-  const routeRows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+  const sql = `SELECT * FROM nodes WHERE ${conditions.join(' AND ')} ORDER BY file_path, start_line`;
+  const matching = db.prepare(sql).all(...params) as Record<string, unknown>[];
+  const routeRows = input.includeTests
+    ? matching
+    : matching.filter((row) => !isTestDeclaration(row.file_path));
 
   // 2. For each route, find handler via HANDLES_ROUTE edge (prepared once)
   const handlerStmt = db.prepare(
@@ -86,6 +101,8 @@ export function getMonographRouteMap(
     return {
       method,
       path,
+      filePath: (row.file_path as string | null) ?? null,
+      line: (row.start_line as number | null) || null,
       handlerName: handlerRow?.name ?? null,
       handlerFile: handlerRow?.file_path ?? null,
       handlerLine: handlerRow?.start_line ?? null,
@@ -94,5 +111,5 @@ export function getMonographRouteMap(
     };
   });
 
-  return { routes, total: routes.length };
+  return { routes, total: routes.length, excludedTests: matching.length - routeRows.length };
 }

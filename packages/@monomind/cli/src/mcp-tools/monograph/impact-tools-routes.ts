@@ -1,5 +1,6 @@
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { declaredAt, includeTestsProperty } from './impact-tools-shared.js';
 import { fitted, pageArgs, rowsFor } from './listing.js';
 import { getDbPath, text } from './shared.js';
 
@@ -26,6 +27,7 @@ export const monographRouteMapTool: MCPTool = {
         type: 'boolean',
         description: 'Include middleware/use routes (default: false)',
       },
+      includeTests: includeTestsProperty,
       limit: { type: 'number' },
       offset: { type: 'number' },
     },
@@ -39,9 +41,14 @@ export const monographRouteMapTool: MCPTool = {
         prefix: input.prefix as string | undefined,
         method: input.method as string | undefined,
         includeMiddleware: input.includeMiddleware as boolean | undefined,
+        includeTests: input.includeTests === true,
       });
+      const hidden =
+        result.excludedTests > 0
+          ? `\n  ${result.excludedTests} in test files not listed: includeTests=true`
+          : '';
       if (result.routes.length === 0)
-        return text('No routes found. Run monograph_build first or adjust your filters.');
+        return text(`No routes found. Run monograph_build first or adjust your filters.${hidden}`);
       const page = pageArgs(input);
       const render = (scale: number): string => {
         const shown = result.routes.slice(
@@ -50,16 +57,12 @@ export const monographRouteMapTool: MCPTool = {
         );
         const lines = [`Routes (${result.total} total):`];
         for (const r of shown) {
-          const loc = r.handlerFile
-            ? r.handlerLine != null
-              ? `${r.handlerFile}:${r.handlerLine}`
-              : r.handlerFile
+          const handler = r.handlerName
+            ? ` → ${r.handlerName}  (${declaredAt(r.handlerFile, r.handlerLine)})`
             : '';
           const mw =
             r.middlewareChain.length > 0 ? `  middleware: ${r.middlewareChain.join(' → ')}` : '';
-          lines.push(
-            `  ${r.method} ${r.path}${r.handlerName ? ` → ${r.handlerName}` : ''}${loc ? `  (${loc})` : ''}${mw}`,
-          );
+          lines.push(`  ${r.method} ${r.path}  ${declaredAt(r.filePath, r.line)}${handler}${mw}`);
         }
         const next = page.offset + shown.length;
         if (next < result.routes.length) {
@@ -67,7 +70,7 @@ export const monographRouteMapTool: MCPTool = {
             `  … ${result.routes.length - next} more: offset=${next}, or narrow with prefix or method`,
           );
         }
-        return lines.join('\n');
+        return lines.join('\n') + hidden;
       };
       return text(fitted(render));
     } finally {

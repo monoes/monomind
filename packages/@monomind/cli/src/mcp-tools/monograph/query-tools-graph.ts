@@ -5,6 +5,7 @@
  */
 
 import type { MCPTool } from '../types.js';
+import { declaredAt } from './impact-tools-shared.js';
 import { pageArgs, symbolLine } from './listing.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
 
@@ -12,8 +13,7 @@ import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shar
 
 export const monographGodNodesTool: MCPTool = {
   name: 'monograph_god_nodes',
-  description:
-    'Return the top-N most connected real code entities (excludes File/Folder/Community nodes).',
+  description: 'Return the top-N most connected code symbols (no files, processes, docs or tests).',
   inputSchema: {
     type: 'object',
     properties: { limit: { type: 'number', description: 'Max nodes to return (default 20)' } },
@@ -21,7 +21,7 @@ export const monographGodNodesTool: MCPTool = {
   handler: async (input) => {
     const dbPath = getDbPath();
     if (!_isValidDb(dbPath)) return noIndexResult();
-    const { openDb, closeDb } = await import('@monoes/monograph');
+    const { openDb, closeDb, queryGodNodes } = await import('@monoes/monograph');
     const db = openDb(dbPath, { fileMustExist: true });
     try {
       // Cap limit: passed directly to the SQL LIMIT clause.
@@ -31,31 +31,13 @@ export const monographGodNodesTool: MCPTool = {
         Number.isFinite(rawGodLimit) && rawGodLimit > 0
           ? Math.min(Math.floor(rawGodLimit), MAX_GOD_NODES_LIMIT)
           : 20;
-      const excluded = ['File', 'Folder', 'Community', 'Concept'];
-      const rows = db
-        .prepare(`
-        SELECT n.id, n.label, n.name, n.file_path, n.start_line,
-               COUNT(DISTINCT e1.id) + COUNT(DISTINCT e2.id) AS degree,
-               COUNT(DISTINCT e2.id) AS in_degree,
-               COUNT(DISTINCT e1.id) AS out_degree
-        FROM nodes n
-        LEFT JOIN edges e1 ON e1.source_id = n.id
-        LEFT JOIN edges e2 ON e2.target_id = n.id
-        WHERE n.label NOT IN (${excluded.map(() => '?').join(',')})
-        GROUP BY n.id HAVING degree > 0
-        ORDER BY degree DESC LIMIT ?
-      `)
-        .all(...excluded, limit) as any[];
+      const rows = queryGodNodes(db, limit);
 
       if (rows.length === 0) return text('No god nodes found. Run monograph_build first.');
-      const lines = rows.map((r) => {
-        const loc = r.file_path
-          ? r.start_line != null
-            ? `${r.file_path}:${r.start_line}`
-            : r.file_path
-          : '';
-        return `[${r.label}] ${r.name}  degree=${r.degree} (↑${r.out_degree} ↓${r.in_degree})  ${loc}`;
-      });
+      const lines = rows.map(
+        (r) =>
+          `[${r.label}] ${r.name}  degree=${r.degree} (↑${r.outDegree} ↓${r.inDegree})  ${declaredAt(r.filePath, r.startLine)}`,
+      );
       return text(lines.join('\n'));
     } finally {
       closeDb(db);

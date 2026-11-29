@@ -1,10 +1,18 @@
 import { readFileSync, statSync } from 'node:fs';
 import { extname } from 'node:path';
+import type Database from 'better-sqlite3';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { makeId, toNormLabel } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
+import {
+  callArguments,
+  createHandlerResolver,
+  type HandlerTarget,
+  isHandlerName,
+  lineOf,
+} from './handler-resolver.js';
 import type { StructureOutput } from './structure.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -38,16 +46,24 @@ const EXPORTED_TOOL_CONST_RE =
 const TOOLS_ARRAY_VAR_RE =
   /(?:export\s+)?(?:const|let|var)\s+(\w*[Tt][Oo][Oo][Ll][Ss]?\w*)\s*(?::\s*\w+\[\])?\s*=\s*\[/g;
 
+/** `handler: name` in a tool object; an inline function does not match. */
+const HANDLER_PROPERTY_RE = /\bhandler\s*:\s*([A-Za-z_$][\w$.]*)\s*(?=[,}\r\n])/;
+
+/** How far after its name an object-style definition's handler is looked for. */
+const MAX_DEFINITION_LENGTH = 4000;
+
 // ── Phase ─────────────────────────────────────────────────────────────────────
 
 export const toolsPhase: PipelinePhase<ToolsOutput> = {
   name: 'tools',
-  deps: ['parse', 'structure'],
+  // After scope-resolution, whose import edges lead to imported handlers.
+  deps: ['parse', 'structure', 'scope-resolution'],
   async execute(ctx, deps) {
     const { fileNodes } = deps.get('structure') as StructureOutput;
     const toolDefs: ToolDef[] = [];
     const toolNodes: MonographNode[] = [];
     const handlesEdges: MonographEdge[] = [];
+    const findHandler = ctx.db ? handlerFinder(ctx.db) : undefined;
 
     for (const fileNode of fileNodes) {
       const relPath = fileNode.filePath ?? '';
@@ -58,95 +74,41 @@ export const toolsPhase: PipelinePhase<ToolsOutput> = {
       const source = safeReadSource(`${ctx.repoPath}/${relPath}`, ctx.options.maxFileSizeBytes);
       if (!source) continue;
 
-      const detectedNames = new Set<string>();
-
-      // ── 1. server.tool('name', ...) pattern ───────────────────────────────
-      const serverToolRe = new RegExp(SERVER_TOOL_RE.source, 'g');
-      let m: RegExpExecArray | null;
-      while ((m = serverToolRe.exec(source)) !== null) {
-        detectedNames.add(m[1]);
-      }
-
-      // ── 2. Exported constant tool pattern ─────────────────────────────────
-      const exportedToolRe = new RegExp(EXPORTED_TOOL_CONST_RE.source, 'g');
-      while ((m = exportedToolRe.exec(source)) !== null) {
-        detectedNames.add(m[1]);
-      }
-
-      // ── 3. TOOLS array pattern ────────────────────────────────────────────
-      const toolsArrayRe = new RegExp(TOOLS_ARRAY_VAR_RE.source, 'g');
-      while ((m = toolsArrayRe.exec(source)) !== null) {
-        const arrayStart = m.index + m[0].length;
-        // Extract the array block (up to 4000 chars to avoid huge allocations)
-        const block = source.slice(arrayStart, arrayStart + 4000);
-        // Only match if array contains a description property (reduces false positives)
-        if (!block.includes('description')) continue;
-        // Find all name: 'foo' entries in the block
-        const nameRe = /name:\s*['"]([^'"]+)['"]/g;
-        let nm: RegExpExecArray | null;
-        while ((nm = nameRe.exec(block)) !== null) {
-          detectedNames.add(nm[1]);
-        }
-      }
-
       // ── Create nodes & edges for each detected tool ───────────────────────
-      for (const toolName of detectedNames) {
-        const toolNodeId = makeId('tool', toolName, relPath);
+      const detected = detectTools(source);
+      for (const [i, tool] of detected.entries()) {
+        const toolNodeId = makeId('tool', tool.name, relPath);
+        const line = lineOf(source, tool.offset);
 
-        const toolNode: MonographNode = {
+        toolNodes.push({
           id: toolNodeId,
           label: 'Tool',
-          name: toolName,
-          normLabel: toNormLabel(toolName),
+          name: tool.name,
+          normLabel: toNormLabel(tool.name),
           filePath: relPath,
-          startLine: 0,
-          endLine: 0,
+          startLine: line,
+          endLine: line,
           isExported: true,
           language: langFromExt(ext),
-        };
-        toolNodes.push(toolNode);
+        });
 
-        const def: ToolDef = { name: toolName, filePath: relPath, toolNodeId };
-
-        // Attempt handler lookup in the DB
-        if (ctx.db) {
-          const lowerTool = toolName.toLowerCase().replace(/[_-]/g, '');
-          // Query Function/Method nodes in the same file
-          const rows = ctx.db
-            .prepare(
-              `SELECT id, name FROM nodes
-               WHERE file_path = ?
-               AND label IN ('Function', 'Method')`,
-            )
-            .all(relPath) as { id: string; name: string }[];
-
-          // Find nodes whose name contains the tool name (case-insensitive, stripped)
-          const matches = rows.filter((row) => {
-            const n = row.name.toLowerCase().replace(/[_-]/g, '');
-            return n.includes(lowerTool) || (n.length > 0 && lowerTool.includes(n));
+        const def: ToolDef = { name: tool.name, filePath: relPath, toolNodeId };
+        // The definition ends where the next one starts.
+        const end = Math.min(
+          detected[i + 1]?.offset ?? source.length,
+          tool.offset + MAX_DEFINITION_LENGTH,
+        );
+        const target = findHandler?.(relPath, source, tool, end);
+        if (target) {
+          handlesEdges.push({
+            id: makeId(toolNodeId, target.id, 'handles_tool'),
+            sourceId: toolNodeId,
+            targetId: target.id,
+            relation: 'HANDLES_TOOL',
+            confidence: target.imported ? 'INFERRED' : 'EXTRACTED',
+            confidenceScore: target.imported ? 0.7 : 0.9,
           });
-
-          if (matches.length >= 1) {
-            // Pick best match: exact name > name contains tool > tool contains name
-            const scored = matches
-              .map((row) => {
-                const n = row.name.toLowerCase().replace(/[_-]/g, '');
-                const score = n === lowerTool ? 3 : n.includes(lowerTool) ? 2 : 1;
-                return { row, score };
-              })
-              .sort((a, b) => b.score - a.score);
-            const { row: best, score } = scored[0];
-            const edgeId = makeId(toolNodeId, best.id, 'handles_tool');
-            handlesEdges.push({
-              id: edgeId,
-              sourceId: toolNodeId,
-              targetId: best.id,
-              relation: 'HANDLES_TOOL',
-              confidence: 'EXTRACTED',
-              confidenceScore: score === 3 ? 0.95 : 0.75,
-            });
-            def.handlerNodeId = best.id;
-          }
+          def.handlerNodeId = target.id;
         }
 
         toolDefs.push(def);
@@ -161,6 +123,92 @@ export const toolsPhase: PipelinePhase<ToolsOutput> = {
     return { toolDefs };
   },
 };
+
+// ── Detection ─────────────────────────────────────────────────────────────────
+
+interface DetectedTool {
+  name: string;
+  /** Where the name is declared in the source. */
+  offset: number;
+  /** The `(` of the `server.tool(` call, when declared by one. */
+  call?: number;
+}
+
+/** The tools a file declares, in source order, each name once. */
+function detectTools(source: string): DetectedTool[] {
+  const detected = new Map<string, DetectedTool>();
+  const add = (tool: DetectedTool) => {
+    if (!detected.has(tool.name)) detected.set(tool.name, tool);
+  };
+
+  // ── 1. server.tool('name', ...) pattern ───────────────────────────────
+  for (const m of source.matchAll(SERVER_TOOL_RE)) {
+    add({ name: m[1], offset: m.index, call: source.indexOf('(', m.index) });
+  }
+
+  // ── 2. Exported constant tool pattern ─────────────────────────────────
+  for (const m of source.matchAll(EXPORTED_TOOL_CONST_RE)) {
+    // The match ends with the name and its closing quote.
+    add({ name: m[1], offset: m.index + m[0].length - m[1].length - 1 });
+  }
+
+  // ── 3. TOOLS array pattern ────────────────────────────────────────────
+  for (const m of source.matchAll(TOOLS_ARRAY_VAR_RE)) {
+    const arrayStart = m.index + m[0].length;
+    // Extract the array block (up to 4000 chars to avoid huge allocations)
+    const block = source.slice(arrayStart, arrayStart + 4000);
+    // Only match if array contains a description property (reduces false positives)
+    if (!block.includes('description')) continue;
+    // Find all name: 'foo' entries in the block
+    for (const nm of block.matchAll(/name:\s*['"]([^'"]+)['"]/g)) {
+      add({ name: nm[1], offset: arrayStart + nm.index });
+    }
+  }
+
+  return [...detected.values()].sort((a, b) => a.offset - b.offset);
+}
+
+/**
+ * A tool's handler, only where the source ties one to it: the last argument of
+ * `server.tool`, a `handler` property or method of its definition, or a function
+ * of the same file named after the tool.
+ */
+function handlerFinder(db: Database.Database) {
+  const resolve = createHandlerResolver(db);
+  const method = db.prepare(
+    `SELECT id FROM nodes WHERE file_path = ? AND name = 'handler' AND label IN ('Function', 'Method')
+       AND start_line BETWEEN ? AND ? ORDER BY start_line LIMIT 1`,
+  );
+  const functions = db.prepare(
+    `SELECT id, name FROM nodes WHERE file_path = ? AND label IN ('Function', 'Method')`,
+  );
+  const plain = (name: string) => name.toLowerCase().replace(/[_-]/g, '');
+
+  return (
+    filePath: string,
+    source: string,
+    tool: DetectedTool,
+    end: number,
+  ): HandlerTarget | undefined => {
+    if (tool.call !== undefined) {
+      const last = callArguments(source, tool.call)?.at(-1);
+      if (last && isHandlerName(last)) return resolve(filePath, last);
+    } else {
+      const named = HANDLER_PROPERTY_RE.exec(source.slice(tool.offset, end))?.[1];
+      if (named && isHandlerName(named)) return resolve(filePath, named);
+      const own = method.get(filePath, lineOf(source, tool.offset), lineOf(source, end - 1)) as
+        | { id: string }
+        | undefined;
+      if (own) return { id: own.id, imported: false };
+    }
+    const wanted = plain(tool.name);
+    const names = [wanted, `${wanted}handler`, `handle${wanted}`];
+    const match = (functions.all(filePath) as { id: string; name: string }[]).find((row) =>
+      names.includes(plain(row.name)),
+    );
+    return match && { id: match.id, imported: false };
+  };
+}
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 

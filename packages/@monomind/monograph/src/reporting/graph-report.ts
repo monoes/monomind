@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { MIN_LISTED_COMMUNITY_SIZE } from '../pipeline/phases/community-labels.js';
 import { checkStaleness } from '../staleness/git-staleness.js';
 import type { MonographDb } from '../storage/db.js';
 import { closeDb, openDb } from '../storage/db.js';
+import { type GodNodeRow, queryGodNodes } from '../storage/god-node-query.js';
 import type { SuggestedQuestion } from '../types.js';
 
 export interface GraphReportResult {
@@ -25,12 +27,7 @@ interface EdgeRelationStat {
   count: number;
 }
 
-interface TopDegreeNode {
-  id: string;
-  name: string;
-  label: string;
-  degree: number;
-}
+type TopDegreeNode = Pick<GodNodeRow, 'id' | 'name' | 'label' | 'degree'>;
 
 interface CommunityStat {
   id: number;
@@ -53,25 +50,6 @@ function queryEdgesByRelation(db: MonographDb): EdgeRelationStat[] {
     SELECT relation, COUNT(*) as count FROM edges GROUP BY relation ORDER BY count DESC
   `)
     .all() as { relation: string; count: number }[];
-  return rows;
-}
-
-function queryTopNodesByDegree(db: MonographDb, limit = 10): TopDegreeNode[] {
-  const rows = db
-    .prepare(`
-    SELECT n.id, n.name, n.label, COALESCE(d.degree, 0) AS degree
-    FROM nodes n
-    LEFT JOIN (
-      SELECT node_id, SUM(cnt) AS degree FROM (
-        SELECT source_id AS node_id, COUNT(*) AS cnt FROM edges GROUP BY source_id
-        UNION ALL
-        SELECT target_id AS node_id, COUNT(*) AS cnt FROM edges GROUP BY target_id
-      ) GROUP BY node_id
-    ) d ON d.node_id = n.id
-    ORDER BY degree DESC
-    LIMIT ?
-  `)
-    .all(limit) as TopDegreeNode[];
   return rows;
 }
 
@@ -262,9 +240,16 @@ function buildMarkdown(
   lines.push('## Communities');
   lines.push('');
   if (communities.length > 0) {
-    for (const c of communities) {
+    const listed = communities.filter((c) => c.memberCount >= MIN_LISTED_COMMUNITY_SIZE);
+    for (const c of listed) {
       const name = c.label ?? `Community ${c.id}`;
       lines.push(`- **${name}** (id: ${c.id}) — ${c.memberCount} members`);
+    }
+    const small = communities.length - listed.length;
+    if (small > 0) {
+      lines.push(
+        `_${small} communities with fewer than ${MIN_LISTED_COMMUNITY_SIZE} members not listed._`,
+      );
     }
   } else {
     lines.push('_No communities detected._');
@@ -353,7 +338,7 @@ export function generateGraphReportFromDb(db: MonographDb, outputPath: string): 
   const edgeCount = queryEdgeCount(db);
   const nodesByType = queryNodesByType(db);
   const edgesByRelation = queryEdgesByRelation(db);
-  const topNodes = queryTopNodesByDegree(db, 10);
+  const topNodes = queryGodNodes(db, 10, { includeFiles: true });
   const communities = queryCommunities(db);
   const confidenceSection = buildConfidenceAuditSection(db);
 
@@ -422,7 +407,7 @@ export function generateGraphReport(
       const edgeCount = queryEdgeCount(db);
       const nodesByType = queryNodesByType(db);
       const edgesByRelation = queryEdgesByRelation(db);
-      const topNodes = queryTopNodesByDegree(db, 10);
+      const topNodes = queryGodNodes(db, 10, { includeFiles: true });
       const communities = queryCommunities(db);
 
       // Stale files from git-staleness

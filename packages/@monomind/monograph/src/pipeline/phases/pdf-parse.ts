@@ -1,58 +1,15 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, extname, join, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename, extname, relative } from 'node:path';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { CONFIDENCE_SCORE, fileId, makeId, toNormLabel } from '../../types.js';
 import type { PipelineContext, PipelinePhase } from '../types.js';
-
-const IGNORE_DIRS = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  'build',
-  '__pycache__',
-  '.cache',
-  'coverage',
-  '.monomind',
-  'vendor',
-  'target',
-  '.worktrees',
-]);
+import { listDocumentFiles } from './scan.js';
 
 export interface PdfParseOutput {
   sectionNodes: MonographNode[];
   pdfFiles: number;
-}
-
-function walkPdfs(dir: string, _repoPath: string, ignore: string[]): string[] {
-  const extraIgnore = new Set(ignore);
-  const results: string[] = [];
-  function walk(d: string) {
-    let entries: string[];
-    try {
-      entries = readdirSync(d);
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (IGNORE_DIRS.has(entry) || extraIgnore.has(entry)) continue;
-      const full = join(d, entry);
-      let st;
-      try {
-        st = statSync(full);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (extname(entry).toLowerCase() === '.pdf') results.push(full);
-    }
-  }
-  walk(dir);
-  return results;
 }
 
 export const pdfParsePhase: PipelinePhase<PdfParseOutput> = {
@@ -78,7 +35,9 @@ export const pdfParsePhase: PipelinePhase<PdfParseOutput> = {
       return { sectionNodes: [], pdfFiles: 0 };
     }
 
-    const pdfPaths = walkPdfs(ctx.repoPath, ctx.repoPath, ctx.options.ignore);
+    const pdfPaths = listDocumentFiles(ctx.repoPath, ctx.options.ignore).filter(
+      (p) => extname(p).toLowerCase() === '.pdf',
+    );
     if (pdfPaths.length === 0) return { sectionNodes: [], pdfFiles: 0 };
 
     const sectionNodes: MonographNode[] = [];

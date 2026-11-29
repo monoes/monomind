@@ -40,7 +40,7 @@ monomind monograph stats
 # Embed graph nodes for semantic search
 monomind monograph embed
 
-# Watch for changes and rebuild incrementally
+# Watch for changes and rebuild (full pipeline; unchanged files come from the parse cache)
 monomind monograph watch
 
 # Start the LSP server for editor integration
@@ -75,21 +75,27 @@ When used via Monomind's MCP server, monograph exposes 20 tools by default (+27 
 | `monograph_query` | BM25 keyword search with PPR graph reranking |
 | `monograph_brief` | Task text to entry points, covering docs and blast radius |
 | `monograph_impact` | Blast radius analysis (upstream + downstream) |
-| `monograph_god_nodes` | High-centrality internal files |
+| `monograph_god_nodes` | Most connected code symbols (no files, processes, documents or tests) |
 | `monograph_context` | 360° view of a file |
 | `monograph_neighbors` | Direct neighbors of a node |
 | `monograph_stats` | Graph size statistics |
 | `monograph_get_node` | Fetch one node by id |
-| `monograph_api_impact` | Impact analysis for API changes |
+| `monograph_api_impact` | Where a route is declared, its handler and the handler's callees |
 | `monograph_doctor` | Index health diagnostics |
 | `monograph_augment` | Graph-RAG context retrieval |
 | `monograph_dead_code` | Dead exports, orphan files, stale dist |
 | `monograph_detect_changes` | Map git diff to affected graph nodes |
-| `monograph_route_map` | List HTTP routes with handlers |
-| `monograph_watch` | Start incremental file watcher — rebuilds on file changes |
+| `monograph_route_map` | HTTP routes with their file and line, and the handler when the source names one |
+| `monograph_watch` | Start the file watcher — a full rebuild on file changes |
 | `monograph_watch_stop` | Stop the incremental file watcher |
 | `monograph_health` | Manual, on-demand staleness check |
 | `monograph_staleness` | Staleness check — auto-triggers a background rebuild when the index is 2 or more commits behind HEAD |
+
+`monograph_route_map`, `monograph_api_impact` and `monograph_tool_map` leave out declarations in test files unless called with `includeTests: true`. A handler is linked only where the source names it (the last argument of a route or `server.tool` call, a `handler` property or method, a decorated method, a default export), in the declaring file or a file it imports, or where a function of the same file is named after the tool; an inline function has no symbol, so only the declaration's file and line are given.
+
+## Files left out of the index
+
+Besides ignored directories, symlinks, `.gitignore` and `.monographignore`, files whose names mark them as credential material are never indexed (`.env*`, private keys, `credentials.json` and the like, and data files or files without an extension under `keystore/`, `passwd/` and similar directories). Matching uses the file name and the repository-relative path, so source code under such a directory is indexed. The scan reports how many files it skipped this way.
 
 ## Supported languages & Parsers
 
@@ -172,7 +178,7 @@ Monograph calculates downstream cascade impact using the multi-hop `rippleImpact
 
 ## Graph Freshness & Git Staleness Tracking
 
-Monograph maintains graph synchronization with git repository state without full re-indexes ([`git-staleness.ts`](src/staleness/git-staleness.ts)):
+Monograph detects when the graph is behind the git repository ([`git-staleness.ts`](src/staleness/git-staleness.ts)). Detection reads only git; bringing the graph up to date, by `incremental` build or watcher, runs the full pipeline again:
 
 - **Commit Verification**: Compares stored `last_commit_hash` in `index_meta` against `git rev-parse HEAD`.
 - **Change Diffing**: If hashes diverge, executes `git diff --name-only <indexedCommit>..HEAD` to populate `changedSince` files.

@@ -5,6 +5,7 @@ import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { makeId, toNormLabel } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
+import { callArguments, createHandlerResolver, isHandlerName, lineOf } from './handler-resolver.js';
 import type { StructureOutput } from './structure.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -39,28 +40,50 @@ export interface RoutesOutput {
 
 export const routesPhase: PipelinePhase<RoutesOutput> = {
   name: 'routes',
-  deps: ['parse', 'structure'],
+  // After scope-resolution, whose import edges lead to imported handlers.
+  deps: ['parse', 'structure', 'scope-resolution'],
   async execute(ctx, deps) {
     const { fileNodes } = deps.get('structure') as StructureOutput;
     const routeRegistry: RouteEntry[] = [];
     const routeNodes: MonographNode[] = [];
     const handlesEdges: MonographEdge[] = [];
+    const resolve = ctx.db ? createHandlerResolver(ctx.db) : undefined;
 
-    // ── Preload handler index: name:filePath → nodeId (one DB query vs N per route) ──
-    // Keyed as `${name}\0${filePath}` for O(1) lookup during route extraction.
-    const handlerIndex = new Map<string, string>();
-    if (ctx.db) {
-      const handlerRows = ctx.db
-        .prepare(`SELECT id, name, file_path FROM nodes WHERE file_path IS NOT NULL`)
-        .all() as { id: string; name: string; file_path: string }[];
-      for (const row of handlerRows) {
-        handlerIndex.set(`${row.name}\0${row.file_path}`, row.id);
+    function addRoute(relPath: string, ext: string, route: DetectedRoute, localOnly = false) {
+      const routeNodeId = makeId('route', route.method, route.path, relPath);
+      const name = `${route.method} ${route.path}`;
+      routeNodes.push({
+        id: routeNodeId,
+        label: 'Route',
+        name,
+        normLabel: toNormLabel(name),
+        filePath: relPath,
+        startLine: route.line,
+        endLine: route.line,
+        isExported: false,
+        language: langFromExt(ext),
+      });
+
+      const entry: RouteEntry = {
+        method: route.method,
+        path: route.path,
+        filePath: relPath,
+        routeNodeId,
+        middlewareChain: [],
+      };
+      const target = route.handlerName ? resolve?.(relPath, route.handlerName) : undefined;
+      if (target && !(localOnly && target.imported)) {
+        handlesEdges.push({
+          id: makeId(routeNodeId, target.id, 'handles_route'),
+          sourceId: routeNodeId,
+          targetId: target.id,
+          relation: 'HANDLES_ROUTE',
+          confidence: target.imported ? 'INFERRED' : 'EXTRACTED',
+          confidenceScore: target.imported ? 0.7 : 0.9,
+        });
+        entry.handlerNodeId = target.id;
       }
-    }
-
-    /** O(1) handler lookup using the preloaded index */
-    function lookupHandler(handlerName: string, filePath: string): string | undefined {
-      return handlerIndex.get(`${handlerName}\0${filePath}`);
+      routeRegistry.push(entry);
     }
 
     for (const fileNode of fileNodes) {
@@ -69,154 +92,34 @@ export const routesPhase: PipelinePhase<RoutesOutput> = {
 
       if (!CODE_EXTENSIONS.has(ext)) continue;
 
+      const source = safeReadSource(`${ctx.repoPath}/${relPath}`, ctx.options.maxFileSizeBytes);
+
       // ── 1. Next.js file-based routing ──────────────────────────────────────
       const isNextPages = PAGES_RE.test(relPath);
       const isNextAppRoute = APP_ROUTE_RE.test(relPath);
 
       if (isNextPages || isNextAppRoute) {
-        const routePath = isNextPages ? pagesPathToRoute(relPath) : appPathToRoute(relPath);
-        const method = 'ANY';
-        const routeNodeId = makeId('route', method, routePath, relPath);
-        const name = `${method} ${routePath}`;
-
-        const routeNode: MonographNode = {
-          id: routeNodeId,
-          label: 'Route',
-          name,
-          normLabel: toNormLabel(name),
-          filePath: relPath,
-          startLine: 0,
-          endLine: 0,
-          isExported: false,
-          language: langFromExt(ext),
-        };
-        routeNodes.push(routeNode);
-
-        const entry: RouteEntry = {
-          method,
-          path: routePath,
-          filePath: relPath,
-          routeNodeId,
-          middlewareChain: [],
-        };
-
-        if (ctx.db) {
-          const source = safeReadSource(`${ctx.repoPath}/${relPath}`, ctx.options.maxFileSizeBytes);
-          if (source) {
-            const handlerName = extractDefaultExportName(source);
-            if (handlerName) {
-              const targetId = lookupHandler(handlerName, relPath);
-              if (targetId) {
-                const edgeId = makeId(routeNodeId, targetId, 'handles_route');
-                handlesEdges.push({
-                  id: edgeId,
-                  sourceId: routeNodeId,
-                  targetId,
-                  relation: 'HANDLES_ROUTE',
-                  confidence: 'EXTRACTED',
-                  confidenceScore: 0.9,
-                });
-                entry.handlerNodeId = targetId;
-              }
-            }
-          }
-        }
-
-        routeRegistry.push(entry);
+        const defaultExport = source?.search(/export\s+default\b/) ?? -1;
+        addRoute(relPath, ext, {
+          method: 'ANY',
+          path: isNextPages ? pagesPathToRoute(relPath) : appPathToRoute(relPath),
+          line: source && defaultExport >= 0 ? lineOf(source, defaultExport) : 1,
+          handlerName: source ? extractDefaultExportName(source) : undefined,
+        });
         continue;
       }
 
-      // ── 2. Express / Fastify app.METHOD() style ────────────────────────────
-      const source = safeReadSource(`${ctx.repoPath}/${relPath}`, ctx.options.maxFileSizeBytes);
       if (!source) continue;
 
-      const expressEntries = extractExpressRoutes(source, relPath, ext);
-      for (const e of expressEntries) {
-        const routeNodeId = makeId('route', e.method, e.path, relPath);
-        const name = `${e.method} ${e.path}`;
-        const routeNode: MonographNode = {
-          id: routeNodeId,
-          label: 'Route',
-          name,
-          normLabel: toNormLabel(name),
-          filePath: relPath,
-          startLine: 0,
-          endLine: 0,
-          isExported: false,
-          language: langFromExt(ext),
-        };
-        routeNodes.push(routeNode);
-
-        const entry: RouteEntry = {
-          method: e.method,
-          path: e.path,
-          filePath: relPath,
-          routeNodeId,
-          middlewareChain: [],
-        };
-
-        if (ctx.db && e.handlerName) {
-          const targetId = lookupHandler(e.handlerName, relPath);
-          if (targetId) {
-            const edgeId = makeId(routeNodeId, targetId, 'handles_route');
-            handlesEdges.push({
-              id: edgeId,
-              sourceId: routeNodeId,
-              targetId,
-              relation: 'HANDLES_ROUTE',
-              confidence: 'EXTRACTED',
-              confidenceScore: 0.9,
-            });
-            entry.handlerNodeId = targetId;
-          }
-        }
-
-        routeRegistry.push(entry);
+      // ── 2. Express / Fastify app.METHOD() style ────────────────────────────
+      for (const route of extractExpressRoutes(source, relPath, ext)) {
+        addRoute(relPath, ext, route);
       }
 
       // ── 3. NestJS / TypeScript decorator routing ───────────────────────────
-      const nestEntries = extractNestRoutes(source, relPath, ext);
-      for (const e of nestEntries) {
-        const routeNodeId = makeId('route', e.method, e.path, relPath);
-        const name = `${e.method} ${e.path}`;
-        const routeNode: MonographNode = {
-          id: routeNodeId,
-          label: 'Route',
-          name,
-          normLabel: toNormLabel(name),
-          filePath: relPath,
-          startLine: 0,
-          endLine: 0,
-          isExported: false,
-          language: langFromExt(ext),
-        };
-        routeNodes.push(routeNode);
-
-        const entry: RouteEntry = {
-          method: e.method,
-          path: e.path,
-          filePath: relPath,
-          routeNodeId,
-          middlewareChain: [],
-        };
-
-        if (ctx.db && e.handlerName) {
-          const targetId = lookupHandler(e.handlerName, relPath);
-          if (targetId) {
-            const edgeId = makeId(routeNodeId, targetId, 'handles_route');
-            handlesEdges.push({
-              id: edgeId,
-              sourceId: routeNodeId,
-              targetId,
-              relation: 'HANDLES_ROUTE',
-              confidence: 'EXTRACTED',
-              confidenceScore: 0.9,
-            });
-            entry.handlerNodeId = targetId;
-          }
-        }
-
-        routeRegistry.push(entry);
+      // A decorated handler is a method of the same file.
+      for (const route of extractNestRoutes(source, relPath, ext)) {
+        addRoute(relPath, ext, route, true);
       }
     }
 
@@ -295,11 +198,12 @@ export function extractDefaultExportName(source: string): string | undefined {
 interface DetectedRoute {
   method: string;
   path: string;
+  line: number;
   handlerName?: string;
 }
 
 const EXPRESS_ROUTE_RE =
-  /(?:app|router|server)\s*\.\s*(get|post|put|delete|patch|use)\s*\(\s*['"]([^'"]+)['"]\s*(?:,\s*([A-Za-z_$][A-Za-z0-9_$]*))?/gi;
+  /(?:app|router|server)\s*\.\s*(get|post|put|delete|patch|use)\s*\(\s*['"]([^'"]+)['"]/gi;
 
 export function extractExpressRoutes(
   source: string,
@@ -312,8 +216,15 @@ export function extractExpressRoutes(
   while ((match = re.exec(source)) !== null) {
     const httpMethod = match[1].toUpperCase() as HttpMethod;
     const routePath = match[2];
-    const handlerName = match[3];
-    results.push({ method: httpMethod, path: routePath, handlerName });
+    // Express runs the last argument last: the earlier ones are middleware.
+    const args = callArguments(source, source.indexOf('(', match.index)) ?? [];
+    const last = args.length > 1 ? args[args.length - 1] : undefined;
+    results.push({
+      method: httpMethod,
+      path: routePath,
+      line: lineOf(source, match.index),
+      handlerName: last && isHandlerName(last) ? last : undefined,
+    });
   }
   return results;
 }
@@ -349,7 +260,8 @@ export function extractNestRoutes(
     const full = controllerPrefix
       ? `/${controllerPrefix}/${methodPath}`.replace(/\/+/g, '/')
       : `/${methodPath}`;
-    results.push({ method: httpMethod, path: full, handlerName });
+    const line = lineOf(source, match.index);
+    results.push({ method: httpMethod, path: full, line, handlerName });
   }
   return results;
 }

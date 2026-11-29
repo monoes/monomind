@@ -29,4 +29,37 @@ describe('isSensitiveFile', () => {
     expect(isSensitiveFile('README.md')).toBe(false);
     expect(isSensitiveFile('token-manager.ts')).toBe(false);
   });
+
+  // #884: a directory name alone must not hide source files.
+  it.each([
+    'keystore/index.ts',
+    'src/keystore/store.ts',
+    'src/passwd/check.py',
+    'crates/vault-token/src/lib.rs',
+    'src/secret_key/derive.go',
+    'src/aws_credentials/provider.ts',
+    'passwd/README.md',
+  ])('allows source under a directory named for secrets: %s', (path) => {
+    expect(isSensitiveFile(path)).toBe(false);
+  });
+
+  it.each([
+    'keystore/UTC--2020-01-01T00-00-00.000Z--0a1b',
+    'keystore/wallet.json',
+    'release.keystore',
+    'etc/passwd',
+    'passwd/shadow',
+    'secret_key/value.txt',
+    'vault-token/prod.env',
+    'aws_credentials/default.ini',
+    'credentials/prod.json',
+    'config/secrets/db.yaml',
+    'passwords/list.txt',
+    'token/session.txt',
+    'service_account/prod.json',
+    'src/keystore/id_rsa',
+    'src/passwd/.env',
+  ])('still blocks credential data: %s', (path) => {
+    expect(isSensitiveFile(path)).toBe(true);
+  });
 });

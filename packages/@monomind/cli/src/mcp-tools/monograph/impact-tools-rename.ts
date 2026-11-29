@@ -1,6 +1,11 @@
 import type { MonographRenameResult } from '@monoes/monograph';
 import type { MCPTool } from '../types.js';
-import { nodeLocation, textWithData } from './impact-tools-shared.js';
+import {
+  declaredAt,
+  includeTestsProperty,
+  nodeLocation,
+  textWithData,
+} from './impact-tools-shared.js';
 import { getDbPath, text } from './shared.js';
 
 // ── monograph_rename ──────────────────────────────────────────────────────────
@@ -111,6 +116,7 @@ export const monographToolMapTool: MCPTool = {
     type: 'object',
     properties: {
       tool: { type: 'string', description: 'Filter by tool name substring' },
+      includeTests: includeTestsProperty,
     },
   },
   handler: async (input) => {
@@ -118,17 +124,17 @@ export const monographToolMapTool: MCPTool = {
     const { getToolMap } = await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
-      const results = getToolMap(db, { tool: input.tool as string | undefined });
-      if (results.length === 0) return text('No tools found. Run monograph_build first.');
+      const includeTests = input.includeTests === true;
+      const results = getToolMap(db, { tool: input.tool as string | undefined, includeTests });
+      const hidden = includeTests ? '' : '\nTest files are not listed: includeTests=true';
+      if (results.length === 0) return text(`No tools found. Run monograph_build first.${hidden}`);
       const lines = results.map((r) => {
-        const loc = r.handlerFile
-          ? r.handlerLine != null
-            ? `${r.handlerFile}:${r.handlerLine}`
-            : r.handlerFile
-          : (r.filePath ?? '');
-        return `${r.name}${r.handlerName ? ` → ${r.handlerName}` : ''}${loc ? `  (${loc})` : ''}`;
+        const handler = r.handlerName
+          ? ` → ${r.handlerName}  (${declaredAt(r.handlerFile, r.handlerLine)})`
+          : '';
+        return `${r.name}  ${declaredAt(r.filePath, r.line)}${handler}`;
       });
-      return text(`Tools (${results.length}):\n${lines.join('\n')}`);
+      return text(`Tools (${results.length}):\n${lines.join('\n')}${hidden}`);
     } finally {
       closeDb(db);
     }

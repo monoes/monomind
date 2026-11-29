@@ -28,6 +28,17 @@ export function nodeLocation(node: Pick<MonographNode, 'filePath' | 'startLine'>
   return node.startLine != null ? `${node.filePath}:${node.startLine}` : node.filePath;
 }
 
+/** `file:line` of a row that may lack either; the file alone, or empty. */
+export function declaredAt(filePath: string | null | undefined, line: number | null | undefined) {
+  if (!filePath) return '';
+  return line ? `${filePath}:${line}` : filePath;
+}
+
+export const includeTestsProperty = {
+  type: 'boolean',
+  description: 'Also list declarations in test files (default: false)',
+} as const;
+
 const MAX_LISTED_GUESSES = 5;
 
 /**

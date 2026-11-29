@@ -104,7 +104,7 @@ export const buildCommand: Command = {
 
     // Pre-scan to show what will be indexed
     if (!codeOnly) {
-      const docs = walkDocs(root, []);
+      const docs = await walkDocs(root, []);
       const byExt = new Map<string, number>();
       for (const { ext } of docs) byExt.set(ext, (byExt.get(ext) ?? 0) + 1);
       if (docs.length > 0) {
