@@ -93,8 +93,8 @@ npx monomind performance benchmark --suite all
 
 ```javascript
 // Memory
-mcp__monomind__memory_pattern-store({ key: "...", value: "...", namespace: "..." })
-mcp__monomind__memory_pattern-search({ query: "...", namespace: "..." })
+mcp__monomind__memory_pattern-store({ pattern: "...", type: "..." })
+mcp__monomind__memory_pattern-search({ query: "..." })
 
 // Knowledge graph
 mcp__monomind__monograph_suggest({ task: "..." })

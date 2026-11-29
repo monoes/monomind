@@ -93,7 +93,7 @@ mcp__monomind__memory_health({})
 mcp__monomind__task_summary({})
 
 // Agent list
-mcp__monomind__agent_list({ includeMetrics: true, status: "all" })
+mcp__monomind__agent_list({ status: "all" })
 ```
 
 ## See Also

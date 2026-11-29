@@ -160,10 +160,10 @@ npx monomind memory import --input ./backup.json --namespace archive
 
 ```javascript
 // Store
-mcp__monomind__memory_pattern-store({ key: "pattern/auth", value: "JWT + refresh", namespace: "patterns" })
+mcp__monomind__memory_pattern-store({ pattern: "auth: JWT + refresh", type: "auth" })
 
 // Search
-mcp__monomind__memory_pattern-search({ query: "authentication", namespace: "patterns" })
+mcp__monomind__memory_pattern-search({ query: "authentication" })
 
 // Retrieve (CLI only — no MCP tool)
 // npx monomind@latest memory retrieve --key "pattern/auth" --namespace patterns

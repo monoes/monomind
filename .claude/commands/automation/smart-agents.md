@@ -36,11 +36,10 @@ The system monitors workload and spawns additional agents when:
 ```javascript
 // Monitor agent status and health
 mcp__monomind__agent_status({
-  id: "agent-123"
+  agentId: "agent-123"
 })
 mcp__monomind__agent_health({
-  id: "agent-123",
-  detailed: true
+  agentId: "agent-123"
 })
 ```
 
@@ -51,9 +50,8 @@ Uses Monomind MCP tools for agent coordination:
 ```javascript
 // Spawn agents based on file type
 mcp__monomind__agent_spawn({
-  "type": "coder",
-  "name": "JavaScript Handler",
-  "capabilities": ["javascript", "typescript"]
+  "agentType": "coder",
+  "agentId": "javascript-handler"
 })
 ```
 

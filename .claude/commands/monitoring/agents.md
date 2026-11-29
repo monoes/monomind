@@ -60,7 +60,6 @@ npx monomind agent list
 
 ```javascript
 mcp__monomind__agent_list({
-  includeMetrics: true,
   status: "all"
 })
 ```

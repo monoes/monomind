@@ -137,9 +137,8 @@ Use memory tools to persist chain results for future sessions:
 
 ```javascript
 mcp__monomind__memory_pattern-store({
-  key: "stream-chain-result",
-  value: "summary of findings",
-  namespace: "stream-chain"
+  pattern: "stream-chain-result: summary of findings",
+  type: "stream-chain"
 })
 ```
 

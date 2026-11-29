@@ -47,9 +47,8 @@ The `pre-task` hook analyzes the task description and automatically selects and 
 ```javascript
 // Spawn the appropriate agent type
 mcp__monomind__agent_spawn({
-  type: "coder",
-  name: "Task Handler",
-  capabilities: ["typescript", "api"]
+  agentType: "coder",
+  agentId: "task-handler"
 })
 ```
 

@@ -142,10 +142,10 @@ All GitHub modes can be enhanced with swarm coordination:
 
 ```javascript
 // Spawn agents for GitHub workflow
-mcp__monomind__agent_spawn { type: "coordinator", name: "GitHub Coordinator" }
-mcp__monomind__agent_spawn { type: "reviewer", name: "Code Reviewer" }
-mcp__monomind__agent_spawn { type: "tester", name: "QA Agent" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "github-coordinator" }
+mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "code-reviewer" }
+mcp__monomind__agent_spawn { agentType: "tester", agentId: "qa-agent" }
 
 // Execute GitHub workflow with coordination
-mcp__monomind__task_create { description: "GitHub workflow", agents: ["coordinator", "reviewer", "tester"], strategy: "parallel" }
+mcp__monomind__task_create { type: "feature", description: "GitHub workflow", assignTo: ["github-coordinator", "code-reviewer", "qa-agent"] }
 ```

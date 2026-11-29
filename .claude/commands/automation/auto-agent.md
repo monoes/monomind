@@ -65,10 +65,9 @@ npx monomind agent status --id <agent-id>
 ```javascript
 // Spawn a single specialized agent
 mcp__monomind__agent_spawn({
-  type: "coder",
-  name: "API Builder",
-  task: "Build authentication system",
-  capabilities: ["typescript", "rest-api"]
+  agentType: "coder",
+  agentId: "api-builder",
+  task: "Build authentication system"
 })
 ```
 

@@ -72,8 +72,7 @@ Typically wired to run at conversation end:
 
 ```javascript
 mcp__monomind__hooks_session-end({
-  saveState: true,
-  timestamp: Date.now()
+  saveState: true
 })
 ```
 

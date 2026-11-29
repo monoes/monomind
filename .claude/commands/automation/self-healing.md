@@ -53,10 +53,8 @@ Each recovery improves future prevention:
 ```javascript
 // Store error patterns
 mcp__monomind__memory_pattern-store({
-  key: "error-pattern-" + Date.now(),
-  value: JSON.stringify(errorData),
-  namespace: "error-patterns",
-  ttl: 2592000 // 30 days
+  pattern: JSON.stringify(errorData),
+  type: "error-recovery"
 })
 
 // Analyze patterns
@@ -71,15 +69,14 @@ mcp__monomind__hooks_intelligence_pattern-search({
 ```javascript
 // Spawn recovery agents
 mcp__monomind__agent_spawn({
-  "type": "monitor",
-  "name": "Error Monitor",
-  "capabilities": ["error-detection", "recovery"]
+  "agentType": "monitor",
+  "agentId": "error-monitor"
 })
 
 // Orchestrate recovery
 mcp__monomind__task_create({
   description: "recover from error",
-  strategy: "sequential",
+  type: "bugfix",
   priority: "critical"
 })
 ```

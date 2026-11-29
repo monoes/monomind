@@ -68,9 +68,7 @@ Typically fired automatically via `settings.json`:
 mcp__monomind__hooks_pre-edit({
   filePath: "src/auth/login.ts",
   operation: "update",
-  context: "Adding JWT refresh logic",
-  includePatterns: true,
-  includeRisks: true
+  context: "Adding JWT refresh logic"
 })
 ```
 

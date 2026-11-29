@@ -61,9 +61,7 @@ Then use the agent suggestions to guide your approach.
 ```javascript
 mcp__monomind__hooks_pre-task({
   taskId: "task-123",
-  description: "Implement authentication",
-  autoSpawn: false,
-  timestamp: Date.now()
+  description: "Implement authentication"
 })
 ```
 

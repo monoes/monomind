@@ -51,8 +51,7 @@ mcp__monomind__hooks_post-task({
   taskId: "task-123",
   success: true,
   quality: 0.95,
-  agent: "coder",
-  timestamp: Date.now()
+  agent: "coder"
 })
 ```
 

@@ -56,7 +56,7 @@ mcp__monomind__agent_health({})
 
 ```javascript
 // Pattern confidence scores
-mcp__monomind__hooks_intelligence_stats({ verbose: true })
+mcp__monomind__hooks_intelligence_stats({ detailed: true })
 mcp__monomind__hooks_intelligence_pattern-search({ query: "verification", topK: 10 })
 
 // Hooks intelligence stats (routing accuracy)
@@ -100,7 +100,7 @@ When invoked, run these checks in parallel:
 // Batch all checks in one message for speed
 mcp__monomind__system_health({})
 mcp__monomind__agent_health({})
-mcp__monomind__hooks_intelligence_stats({ verbose: true })
+mcp__monomind__hooks_intelligence_stats({ detailed: true })
 mcp__monomind__memory_health({})
 mcp__monomind__performance_report({ format: "detailed" })
 ```

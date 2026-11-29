@@ -54,9 +54,8 @@ npx monomind agent spawn --type coder --auto-tools --timeout 300
 
 ```javascript
 mcp__monomind__agent_spawn({
-  type: "coder",
-  name: "API Builder",
-  capabilities: ["typescript", "rest-api"]
+  agentType: "coder",
+  agentId: "api-builder"
 })
 ```
 

@@ -30,9 +30,9 @@ Intelligent issue management and project coordination with monomind swarm integr
 ### 1. Create Coordinated Issue with Swarm Tracking
 ```javascript
 // Spawn issue management agents
-mcp__monomind__agent_spawn { type: "coordinator", name: "Issue Coordinator" }
-mcp__monomind__agent_spawn { type: "researcher", name: "Requirements Analyst" }
-mcp__monomind__agent_spawn { type: "coder", name: "Implementation Planner" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "issue-coordinator" }
+mcp__monomind__agent_spawn { agentType: "researcher", agentId: "requirements-analyst" }
+mcp__monomind__agent_spawn { agentType: "coder", agentId: "implementation-planner" }
 
 // Create comprehensive issue
 mcp__github__create_issue {
@@ -59,8 +59,8 @@ mcp__github__create_issue {
 // Set up automated tracking
 mcp__monomind__task_create {
   description: "Monitor and coordinate issue progress with automated updates",
-  agents: ["coordinator", "researcher", "coder"],
-  strategy: "parallel"
+  assignTo: ["issue-coordinator", "requirements-analyst", "implementation-planner"],
+  type: "tracking"
 }
 ```
 
@@ -99,8 +99,8 @@ mcp__github__add_issue_comment {
 
 // Store progress in swarm memory
 mcp__monomind__memory_pattern-store {
-  key: "issue/54/latest_update",
-  value: { timestamp: Date.now(), progress: "89%", status: "near_completion" }
+  pattern: "issue/54/latest_update: " + JSON.stringify({ timestamp: Date.now(), progress: "89%", status: "near_completion" }),
+  type: "issue-progress"
 }
 ```
 
@@ -130,9 +130,9 @@ mcp__github__update_issue {
 ```javascript
 [Single Message - Issue Lifecycle Management]:
   // Spawn issue coordination agents
-  mcp__monomind__agent_spawn { type: "coordinator", name: "Issue Manager" }
-  mcp__monomind__agent_spawn { type: "analyst", name: "Progress Tracker" }
-  mcp__monomind__agent_spawn { type: "researcher", name: "Context Gatherer" }
+  mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "issue-manager" }
+  mcp__monomind__agent_spawn { agentType: "analyst", agentId: "progress-tracker" }
+  mcp__monomind__agent_spawn { agentType: "researcher", agentId: "context-gatherer" }
   
   // Create multiple related issues using gh CLI
   Bash(`gh issue create \
@@ -163,8 +163,8 @@ mcp__github__update_issue {
   
   // Store initial coordination state
   mcp__monomind__memory_pattern-store {
-    key: "project/github_integration/issues",
-    value: { created: Date.now(), total_issues: 3, status: "initialized" }
+    pattern: "project/github_integration/issues: " + JSON.stringify({ created: Date.now(), total_issues: 3, status: "initialized" }),
+    type: "issue-progress"
   }
 ```
 

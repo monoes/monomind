@@ -29,10 +29,10 @@ Multi-package synchronization and version alignment with monomind swarm coordina
 ### 1. Synchronize Package Dependencies
 ```javascript
 // Spawn sync coordination agents
-mcp__monomind__agent_spawn { type: "coordinator", name: "Sync Coordinator" }
-mcp__monomind__agent_spawn { type: "analyst", name: "Dependency Analyzer" }
-mcp__monomind__agent_spawn { type: "coder", name: "Integration Developer" }
-mcp__monomind__agent_spawn { type: "tester", name: "Validation Engineer" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "sync-coordinator" }
+mcp__monomind__agent_spawn { agentType: "analyst", agentId: "dependency-analyzer" }
+mcp__monomind__agent_spawn { agentType: "coder", agentId: "integration-developer" }
+mcp__monomind__agent_spawn { agentType: "tester", agentId: "validation-engineer" }
 
 // Analyze current package states
 Read("package.json")
@@ -52,8 +52,8 @@ Bash(`gh api repos/:owner/:repo/contents/packages/@monomind/cli/package.json \
 // Orchestrate validation
 mcp__monomind__task_create {
   description: "Validate package synchronization and run integration tests",
-  agents: ["coordinator", "analyst", "tester"],
-  strategy: "parallel"
+  assignTo: ["sync-coordinator", "dependency-analyzer", "validation-engineer"],
+  type: "sync"
 }
 ```
 
@@ -77,8 +77,8 @@ Bash(`gh api repos/:owner/:repo/contents/packages/@monomind/cli/CLAUDE.md \
 
 // Store sync state in memory
 mcp__monomind__memory_pattern-store {
-  key: "sync/documentation/status",
-  value: { timestamp: Date.now(), status: "synchronized", files: ["CLAUDE.md"] }
+  pattern: "sync/documentation/status: " + JSON.stringify({ timestamp: Date.now(), status: "synchronized", files: ["CLAUDE.md"] }),
+  type: "sync-status"
 }
 ```
 
@@ -149,11 +149,11 @@ Generated with Claude Code using Monomind swarm coordination`
 ```javascript
 [Single Message - Complete Synchronization]:
   // Spawn comprehensive sync agents
-  mcp__monomind__agent_spawn { type: "coordinator", name: "Master Sync Coordinator" }
-  mcp__monomind__agent_spawn { type: "analyst", name: "Package Analyzer" }
-  mcp__monomind__agent_spawn { type: "coder", name: "Integration Coder" }
-  mcp__monomind__agent_spawn { type: "tester", name: "Validation Tester" }
-  mcp__monomind__agent_spawn { type: "reviewer", name: "Quality Reviewer" }
+  mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "master-sync-coordinator" }
+  mcp__monomind__agent_spawn { agentType: "analyst", agentId: "package-analyzer" }
+  mcp__monomind__agent_spawn { agentType: "coder", agentId: "integration-coder" }
+  mcp__monomind__agent_spawn { agentType: "tester", agentId: "validation-tester" }
+  mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "quality-reviewer" }
   
   // Read current state of packages
   Read("package.json")
@@ -184,14 +184,14 @@ Generated with Claude Code using Monomind swarm coordination`
   
   // Store comprehensive sync state
   mcp__monomind__memory_pattern-store {
-    key: "sync/complete/status",
-    value: {
+    pattern: "sync/complete/status: " + JSON.stringify({
       timestamp: Date.now(),
       version_alignment: "completed",
       documentation_sync: "completed",
       github_integration: "completed",
       validation_status: "passed"
-    }
+    }),
+    type: "sync-status"
   }
 ```
 

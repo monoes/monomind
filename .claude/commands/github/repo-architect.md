@@ -33,10 +33,10 @@ Repository structure optimization and multi-repo management with Monomind swarm 
 
 ```javascript
 // Spawn architecture analysis agents
-mcp__monomind__agent_spawn { type: "analyst", name: "Structure Analyzer" }
-mcp__monomind__agent_spawn { type: "architect", name: "Repository Architect" }
-mcp__monomind__agent_spawn { type: "optimizer", name: "Structure Optimizer" }
-mcp__monomind__agent_spawn { type: "coordinator", name: "Multi-Repo Coordinator" }
+mcp__monomind__agent_spawn { agentType: "analyst", agentId: "structure-analyzer" }
+mcp__monomind__agent_spawn { agentType: "architect", agentId: "repository-architect" }
+mcp__monomind__agent_spawn { agentType: "optimizer", agentId: "structure-optimizer" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "multi-repo-coordinator" }
 
 // Analyze current repository structure
 LS(".")
@@ -51,8 +51,8 @@ mcp__github__search_repositories {
 // Orchestrate structure optimization
 mcp__monomind__task_create {
   description: "Analyze and optimize repository structure for scalability and maintainability",
-  agents: ["analyst", "architect", "optimizer"],
-  strategy: "parallel"
+  assignTo: ["structure-analyzer", "repository-architect", "structure-optimizer"],
+  type: "refactor"
 }
 ```
 
@@ -174,11 +174,11 @@ jobs:
 ```javascript
 [Single Message - Repository Architecture Review]:
   // Spawn comprehensive architecture agents
-  mcp__monomind__agent_spawn { type: "architect", name: "Senior Architect" }
-  mcp__monomind__agent_spawn { type: "analyst", name: "Structure Analyst" }
-  mcp__monomind__agent_spawn { type: "optimizer", name: "Performance Optimizer" }
-  mcp__monomind__agent_spawn { type: "researcher", name: "Best Practices Researcher" }
-  mcp__monomind__agent_spawn { type: "coordinator", name: "Multi-Repo Coordinator" }
+  mcp__monomind__agent_spawn { agentType: "architect", agentId: "senior-architect" }
+  mcp__monomind__agent_spawn { agentType: "analyst", agentId: "structure-analyst" }
+  mcp__monomind__agent_spawn { agentType: "optimizer", agentId: "performance-optimizer" }
+  mcp__monomind__agent_spawn { agentType: "researcher", agentId: "best-practices-researcher" }
+  mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "multi-repo-coordinator" }
 
   // Analyze current repository structures
   LS(".")
@@ -226,13 +226,13 @@ jobs:
 
   // Store architecture analysis
   mcp__monomind__memory_pattern-store {
-    key: "architecture/analysis/results",
-    value: {
+    pattern: "architecture/analysis/results: " + JSON.stringify({
       timestamp: Date.now(),
       optimization_areas: ["structure", "workflows", "templates", "documentation"],
       recommendations: ["standardize_structure", "improve_workflows", "enhance_templates"],
       implementation_status: "in_progress"
-    }
+    }),
+    type: "architecture-analysis"
   }
 ```
 

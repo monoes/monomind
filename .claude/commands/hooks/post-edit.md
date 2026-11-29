@@ -66,10 +66,7 @@ Typically fired automatically via `settings.json`:
 ```javascript
 mcp__monomind__hooks_post-edit({
   filePath: "src/utils.ts",
-  success: true,
-  outcome: "Added error handling",
-  metrics: { time: 200, quality: 0.9 },
-  timestamp: Date.now()
+  success: true
 })
 ```
 
