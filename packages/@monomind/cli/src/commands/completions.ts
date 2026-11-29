@@ -21,7 +21,7 @@ async function getRegistry(): Promise<Command[]> {
 }
 
 function topLevelCommandNames(commands: Command[]): string[] {
-  return [...commands.map((c) => c.name), 'help', 'version'];
+  return commands.map((c) => c.name);
 }
 
 /** Map of command name (and aliases) -> subcommand names, for commands that have subcommands. */
@@ -77,7 +77,6 @@ complete -F _monomind_completions monomind
 function generateZshCompletion(commandList: Command[], subMap: Record<string, string[]>): string {
   const commandsBlock = commandList
     .map((c) => `        '${c.name}:${c.description.replace(/'/g, '')}'`)
-    .concat([`        'help:Show help'`, `        'version:Show version'`])
     .join('\n');
 
   const caseArms = Object.entries(subMap)
