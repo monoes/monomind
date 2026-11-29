@@ -1,0 +1,377 @@
+{
+  "review": "Questions phrased as a user of this repository asks them; each label and answer string was checked against the fixture document by the author of #893. Not yet reviewed by a second person.",
+  "documents": [
+    {
+      "id": "root-tests",
+      "title": "Testing",
+      "heading": "Root and package suites",
+      "body": "pnpm test runs only the root project under tests/. A change can pass it and still fail the pipeline, which runs pnpm run test:all:run and so includes every package's own tests."
+    },
+    {
+      "id": "tmp-quota",
+      "title": "Test environment",
+      "heading": "Temporary directory",
+      "body": "On hosts where /tmp has a per-user quota, tests report that the disk quota is exceeded. Point TMPDIR at a directory with room, for example under /var/tmp."
+    },
+    {
+      "id": "temp-home",
+      "title": "Experiments",
+      "heading": "Isolating the home directory",
+      "body": "Never probe or move files against the real home directory. Create a throwaway one with mktemp -d and point the XDG variables inside it."
+    },
+    {
+      "id": "prompt-injection",
+      "title": "Second Brain",
+      "heading": "Per-prompt injection",
+      "body": "Document excerpts are added to a prompt from the document store only while the dashboard server is listening on localhost port 4242. Otherwise project instruction files are matched by keyword."
+    },
+    {
+      "id": "global-brain",
+      "title": "Second Brain",
+      "heading": "Personal cross-project store",
+      "body": "Knowledge shared between all projects is kept in ~/.monomind/global-brain. Searches merge it with project knowledge and project results win ties."
+    },
+    {
+      "id": "doc-remove",
+      "title": "Second Brain",
+      "heading": "Retracting a document",
+      "body": "Call knowledge_remove to retract a wrong or stale document. It is hidden from search at once, and ingesting the file again brings it back."
+    },
+    {
+      "id": "impact",
+      "title": "Code graph",
+      "heading": "Blast radius",
+      "body": "Before changing a function call monograph_impact. It lists what depends on the symbol, so you see what could break, and which tests to run."
+    },
+    {
+      "id": "languages",
+      "title": "Code graph",
+      "heading": "Parsed languages",
+      "body": "Fourteen programming languages are parsed with tree-sitter and five more are read with regular expressions into one SQLite graph."
+    },
+    {
+      "id": "worktrees",
+      "title": "Contributing",
+      "heading": "Where changes start",
+      "body": "Every new change is made on a git worktree rather than in the main checkout. Merge the branch back when done and remove the worktree."
+    },
+    {
+      "id": "authorship",
+      "title": "Contributing",
+      "heading": "Commit messages",
+      "body": "Commits use the configured global author. Messages and pull request descriptions carry no Co-Authored-By trailers."
+    },
+    {
+      "id": "asset-trees",
+      "title": "Contributing",
+      "heading": "Skills and agent definitions",
+      "body": "Edit the root .claude copy of a skill, command or agent, then run pnpm run sync:claude-trees to regenerate the other copies."
+    },
+    {
+      "id": "doctor",
+      "title": "Troubleshooting",
+      "heading": "Health checks",
+      "body": "monomind doctor --fix diagnoses an installation: the Node version, the memory database, MCP servers, API keys and disk space."
+    },
+    {
+      "id": "model-download",
+      "title": "Troubleshooting",
+      "heading": "Keyword-only search",
+      "body": "When search matches keywords only, the embedding model is missing. Run monomind download-embeddings to fetch its weights."
+    },
+    {
+      "id": "ann-index",
+      "title": "Memory",
+      "heading": "Vector search at scale",
+      "body": "Vector search compares every row by cosine until the store passes MONOMIND_HNSW_THRESHOLD entries; above that an approximate nearest neighbour index is used."
+    },
+    {
+      "id": "reranker",
+      "title": "Memory",
+      "heading": "Cross-encoder",
+      "body": "A cross-encoder reorders search results when its weights are present. Set MONOMIND_RERANKER=0 to disable it."
+    },
+    {
+      "id": "org-run",
+      "title": "Organisations",
+      "heading": "Starting a run",
+      "body": "monomind org run followed by the organisation name starts its team of autonomous roles on the task you give."
+    },
+    {
+      "id": "org-approvals",
+      "title": "Organisations",
+      "heading": "Approvals",
+      "body": "A role that needs permission pauses and raises an approval request. Answer it with monomind org approve or org deny."
+    },
+    {
+      "id": "picker",
+      "title": "Routing",
+      "heading": "Choosing a specialist",
+      "body": "monomind pick ranks installed agents and skills for a task. A keyword ranker chooses the specialist unless a decision model is configured."
+    },
+    {
+      "id": "agent-exec",
+      "title": "Routing",
+      "heading": "Other coding agents",
+      "body": "monomind agent exec hands a prompt to another installed coding agent such as codex or grok. Add --access full when it must write files."
+    },
+    {
+      "id": "memory-store",
+      "title": "Memory",
+      "heading": "Saving a pattern",
+      "body": "Save a successful pattern for later with monomind memory store, giving a key, a value and a namespace."
+    },
+    {
+      "id": "security",
+      "title": "Security",
+      "heading": "Checks after a change",
+      "body": "Run pnpm audit for vulnerable dependencies and monomind security scan for leaked secrets and risky code patterns."
+    },
+    {
+      "id": "file-size",
+      "title": "Architecture",
+      "heading": "File length",
+      "body": "Keep each source file under 500 lines and expose typed interfaces for public APIs."
+    },
+    {
+      "id": "workers",
+      "title": "Hooks",
+      "heading": "Background workers",
+      "body": "Hooks log edits and outcomes and provide nine background workers that run on demand."
+    },
+    {
+      "id": "bumps",
+      "title": "Releasing",
+      "heading": "Package versions",
+      "body": "Publishing refuses a package whose shipped code changed without a version bump, because its dependents would resolve the old tarball."
+    },
+    {
+      "id": "versions",
+      "title": "Second Brain",
+      "heading": "Re-ingesting a file",
+      "body": "Ingesting a changed file again creates a new content hash. Chunks of the previous version are filtered out of search."
+    },
+    {
+      "id": "kg-ingest",
+      "title": "Knowledge graph",
+      "heading": "Recording insights",
+      "body": "At the end of a session distil durable entities, relations and rules once with memory_kg_ingest, using the session id as the origin reference."
+    },
+    {
+      "id": "kg-rollback",
+      "title": "Knowledge graph",
+      "heading": "Undoing an ingest",
+      "body": "If wrong facts were stored in the graph, undo that ingest with memory_kg_rollback and its origin reference."
+    },
+    {
+      "id": "feedback",
+      "title": "Memory",
+      "heading": "Rating results",
+      "body": "Tell the system that a search result was useful with memory_feedback. The rating trains ranking once for each task id."
+    },
+    {
+      "id": "sqlite-fallback",
+      "title": "Memory",
+      "heading": "Database engine",
+      "body": "The store uses better-sqlite3. When that native module cannot be loaded, the bridge falls back to sql.js, a WebAssembly build."
+    },
+    {
+      "id": "teardown",
+      "title": "Architecture",
+      "heading": "Quitting after the model loads",
+      "body": "Once the embedding runtime is loaded, calling process.exit aborts the program with a mutex crash. Let the process end on its own."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-ci-fails",
+      "query": "why did my change pass locally but fail in the pipeline",
+      "relevant": ["root-tests"],
+      "answer": "test:all:run"
+    },
+    {
+      "id": "q-quota",
+      "query": "tests die saying the disk quota is exceeded, what should I change",
+      "relevant": ["tmp-quota"],
+      "answer": "TMPDIR"
+    },
+    {
+      "id": "q-sandbox-home",
+      "query": "how can I try something without touching my real home folder",
+      "relevant": ["temp-home"],
+      "answer": "mktemp"
+    },
+    {
+      "id": "q-port",
+      "query": "which port has to be listening for documents to reach my prompts",
+      "relevant": ["prompt-injection"],
+      "answer": "4242"
+    },
+    {
+      "id": "q-shared",
+      "query": "where is knowledge shared between all my projects stored",
+      "relevant": ["global-brain"],
+      "answer": "global-brain"
+    },
+    {
+      "id": "q-retract",
+      "query": "how do I get an outdated document out of search results",
+      "relevant": ["doc-remove"],
+      "answer": "knowledge_remove"
+    },
+    {
+      "id": "q-breaks",
+      "query": "what shows me what could break if I change a function",
+      "relevant": ["impact"],
+      "answer": "monograph_impact"
+    },
+    {
+      "id": "q-languages",
+      "query": "how many programming languages are parsed with tree-sitter",
+      "relevant": ["languages"],
+      "answer": "Fourteen"
+    },
+    {
+      "id": "q-branch",
+      "query": "where am I supposed to make a new change",
+      "relevant": ["worktrees"],
+      "answer": "worktree"
+    },
+    {
+      "id": "q-trailers",
+      "query": "may commit messages include co-author trailers",
+      "relevant": ["authorship"],
+      "answer": "Co-Authored-By"
+    },
+    {
+      "id": "q-regenerate",
+      "query": "I edited an agent definition, what rebuilds the other copies",
+      "relevant": ["asset-trees"],
+      "answer": "sync:claude-trees"
+    },
+    {
+      "id": "q-diagnose",
+      "query": "which command diagnoses a broken setup",
+      "relevant": ["doctor"],
+      "answer": "doctor"
+    },
+    {
+      "id": "q-keyword-only",
+      "query": "search only matches exact words, how do I fetch the model",
+      "relevant": ["model-download"],
+      "answer": "download-embeddings"
+    },
+    {
+      "id": "q-ann",
+      "query": "when does similarity search switch to an approximate index",
+      "relevant": ["ann-index"],
+      "answer": "MONOMIND_HNSW_THRESHOLD"
+    },
+    {
+      "id": "q-rerank-off",
+      "query": "how can I turn off the model that reorders results",
+      "relevant": ["reranker"],
+      "answer": "MONOMIND_RERANKER"
+    },
+    {
+      "id": "q-start-team",
+      "query": "how do I set a team of autonomous roles to work on a job",
+      "relevant": ["org-run"],
+      "answer": "org run"
+    },
+    {
+      "id": "q-waiting",
+      "query": "a role is waiting for my permission, how do I respond",
+      "relevant": ["org-approvals"],
+      "answer": "org approve"
+    },
+    {
+      "id": "q-specialist",
+      "query": "how is the best specialist chosen for a task",
+      "relevant": ["picker"],
+      "answer": "monomind pick"
+    },
+    {
+      "id": "q-codex",
+      "query": "can I send a prompt to codex from here",
+      "relevant": ["agent-exec"],
+      "answer": "agent exec"
+    },
+    {
+      "id": "q-save-pattern",
+      "query": "how do I keep something that worked so I can find it later",
+      "relevant": ["memory-store"],
+      "answer": "memory store"
+    },
+    {
+      "id": "q-vulnerable",
+      "query": "what checks for vulnerable dependencies",
+      "relevant": ["security"],
+      "answer": "pnpm audit"
+    },
+    {
+      "id": "q-length",
+      "query": "what is the maximum number of lines for a source file",
+      "relevant": ["file-size"],
+      "answer": "500"
+    },
+    {
+      "id": "q-workers",
+      "query": "how many background workers do the hooks have",
+      "relevant": ["workers"],
+      "answer": "nine"
+    },
+    {
+      "id": "q-publish",
+      "query": "why does publishing refuse a package after its code changed",
+      "relevant": ["bumps"],
+      "answer": "version bump"
+    },
+    {
+      "id": "q-old-version",
+      "query": "what happens to the earlier text when a file is ingested a second time",
+      "relevant": ["versions"],
+      "answer": "content hash"
+    },
+    {
+      "id": "q-insights",
+      "query": "how should I record lasting insights when a session ends",
+      "relevant": ["kg-ingest"],
+      "answer": "memory_kg_ingest"
+    },
+    {
+      "id": "q-undo",
+      "query": "I stored incorrect facts, how can they be reverted",
+      "relevant": ["kg-rollback"],
+      "answer": "memory_kg_rollback"
+    },
+    {
+      "id": "q-useful",
+      "query": "how do I tell it that a search hit helped",
+      "relevant": ["feedback"],
+      "answer": "memory_feedback"
+    },
+    {
+      "id": "q-engine",
+      "query": "which database is used if the native sqlite module is missing",
+      "relevant": ["sqlite-fallback"],
+      "answer": "sql.js"
+    },
+    {
+      "id": "q-crash-exit",
+      "query": "why does the program crash on quitting after the model was loaded",
+      "relevant": ["teardown"],
+      "answer": "process.exit"
+    }
+  ],
+  "unanswerable": [
+    "what is our parental leave policy",
+    "how do I claim travel expenses from finance",
+    "who approved the marketing budget for next year",
+    "what time does the cafeteria close on Friday",
+    "which airline do we book for conferences",
+    "how many vacation days carry over",
+    "what colour is the new office carpet",
+    "who sits on the interview panel for the designer role"
+  ]
+}
