@@ -25,6 +25,7 @@ import {
   listDocuments,
   listDocumentVersions,
   liveContentHashes,
+  readMetadataLog,
   removeDocument,
 } from '../knowledge/document-index.js';
 
@@ -88,7 +89,9 @@ describe('document metadata log', () => {
     expect(history.length).toBeGreaterThanOrEqual(20);
     expect(history.at(-1)).toBe(800);
     // A removed document stays removed, and its history is still on record.
-    expect(listDocumentVersions(root, join(root, 'gone.md'))).toHaveLength(1);
+    expect(
+      readMetadataLog(root).filter((m) => m.filePath.endsWith('gone.md') && m.chunkCount >= 0),
+    ).toHaveLength(1);
   });
 
   it('does not rewrite a large log whose lines are live', () => {

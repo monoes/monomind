@@ -337,6 +337,14 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
     return sqlBackendMaintenanceMethods.reclaimSpace.call(this);
   }
 
+  async discardAnnCache(): Promise<void> {
+    return sqlBackendMaintenanceMethods.discardAnnCache.call(this);
+  }
+
+  async eraseDeletedData(): Promise<void> {
+    return sqlBackendMaintenanceMethods.eraseDeletedData.call(this);
+  }
+
   // ===== Reads ==============================================================
   // Bodies live in sql-backend-reads.ts (file-size sweep).
 

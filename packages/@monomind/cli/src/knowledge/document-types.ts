@@ -98,6 +98,16 @@ export interface DocumentMeta {
   provenance?: CaptureProvenance;
 }
 
+export interface RemovalReport {
+  /** Chunk and highlight rows deleted from the store. */
+  deletedRows: number;
+  /** The store's files were rewritten without the deleted data. */
+  purged: boolean;
+  /** Why the deletion or the purge did not finish. The document is hidden
+   *  from search all the same. */
+  error?: string;
+}
+
 export interface ReconcileReport {
   /** Indexed documents whose source file is no longer on disk. */
   missing: DocumentMeta[];

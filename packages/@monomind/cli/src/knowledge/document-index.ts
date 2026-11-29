@@ -34,7 +34,9 @@ import {
   readMetadata,
   readMetadataLog,
 } from './document-metadata-log.js';
-import type { DocumentMeta, ReconcileReport } from './document-types.js';
+import { getBridge, storeDbPath } from './document-store.js';
+import type { DocumentMeta, ReconcileReport, RemovalReport } from './document-types.js';
+import { forgetVersions, identity, indexedRecords } from './document-versions.js';
 
 export { appendMetadata, METADATA_FILE, metadataPath, readMetadata, readMetadataLog };
 
@@ -197,8 +199,7 @@ export function listDocuments(rootDir = getProjectRoot(), scope?: string): Docum
  *
  * `target` is either an indexed file path or a capture's `canonicalUrl`. Read
  * from the append-only log rather than the last-wins view, which is how a
- * superseded version stays addressable after its record has been replaced or
- * tombstoned.
+ * replaced version stays addressable. A document no longer indexed has none.
  *
  * History is bounded: compacting the log keeps each document's newest version
  * records only. The `supersedes` pointer on each record is the durable part.
@@ -209,8 +210,7 @@ export function listDocumentVersions(
   scope?: string,
 ): DocumentMeta[] {
   const resolved = target ? path.resolve(target) : undefined;
-  return readMetadataLog(rootDir)
-    .filter((m) => m.chunkCount >= 0)
+  return indexedRecords(rootDir)
     .filter((m) => !scope || m.scope === scope)
     .filter(
       (m) =>
@@ -223,9 +223,9 @@ export function listDocumentVersions(
  * The indexed record for whatever a caller wrote down: a file path, a
  * capture's `canonicalUrl` (fragment ignored), or the `<scope>:<path>` docId.
  *
- * Live records win. A superseded version is only reached through the
- * append-only log, and only when nothing live matches — otherwise citing a
- * re-captured page would resolve against the version it replaced.
+ * Live records win. A superseded version of an indexed document is only reached
+ * through the append-only log, and only when nothing live matches — otherwise
+ * citing a re-captured page would resolve against the version it replaced.
  */
 export function findDocumentRecord(
   rootDir = getProjectRoot(),
@@ -253,19 +253,53 @@ export function findDocumentRecord(
   if (live.length) {
     return live.sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
   }
-  const historical = readMetadataLog(rootDir)
-    .filter((m) => m.chunkCount >= 0)
-    .filter(matches);
+  const historical = indexedRecords(rootDir).filter(matches);
   return historical.sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
 }
 
+/**
+ * Forget one document: drop its index record, then delete the chunks and
+ * highlight notes of every version of it that no other document needs. `purge`
+ * also rewrites the store's files so nothing of them is left behind.
+ *
+ * The record goes first, so a failed deletion still hides the document; the
+ * failure is reported, and `doc gc` removes the chunks later.
+ */
 export async function removeDocument(
   filePath: string,
   scope = 'shared',
   rootDir = getProjectRoot(),
-): Promise<void> {
-  removeMetadataEntry(rootDir, path.resolve(filePath), scope);
-  // The chunk rows are now superseded: hidden from search, deleted by `doc gc`.
+  options: { purge?: boolean } = {},
+): Promise<RemovalReport> {
+  const resolved = path.resolve(filePath);
+  const log = readMetadataLog(rootDir).filter((m) => m.chunkCount >= 0);
+  const removed = new Set(
+    log.filter((m) => m.filePath === resolved && m.scope === scope).map(identity),
+  );
+  const history = log.filter((m) => removed.has(identity(m)));
+  const hashes = new Set(history.map((m) => m.contentHash));
+  const paths = new Set([resolved, ...history.map((m) => m.filePath)]);
+  removeMetadataEntry(rootDir, resolved, scope);
+  const report: RemovalReport = { deletedRows: 0, purged: false };
+  try {
+    report.deletedRows = await forgetVersions(rootDir, scope, hashes, paths);
+    const purge = options.purge === true;
+    await (await getBridge())?.bridgeDiscardDeleted({ erase: purge, dbPath: storeDbPath(scope) });
+    report.purged = purge;
+  } catch (e) {
+    report.error = e instanceof Error ? e.message : String(e);
+  }
+  return report;
+}
+
+/** Content hashes of every stored version of the documents indexed in `scope`
+ *  (or in all scopes): what `includeSuperseded` may return. */
+export function indexedVersionHashes(rootDir: string, scope?: string): Set<string> {
+  return new Set(
+    indexedRecords(rootDir)
+      .filter((m) => m.contentHash && (!scope || m.scope === scope))
+      .map((m) => m.contentHash),
+  );
 }
 
 // ── Filesystem reconciliation (item 4b-i) ──────────────────────────

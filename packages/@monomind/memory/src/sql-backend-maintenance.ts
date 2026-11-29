@@ -111,7 +111,32 @@ export const sqlBackendMaintenanceMethods = {
     this.ensureInitialized();
     const d = this.driver!;
     d.exec('VACUUM');
-    d.pragma('wal_checkpoint(TRUNCATE)');
+    // 1: a reader blocked the checkpoint, so the log keeps its old frames.
+    if (d.pragma('wal_checkpoint(TRUNCATE)') === 1) {
+      throw new Error('another connection holds the database; its write-ahead log was kept');
+    }
     await d.persist();
+  },
+
+  /** Drop the ANN graph, in memory and on disk. It holds copies of entry
+   *  content; the next search that needs it rebuilds it. */
+  async discardAnnCache(this: SqlBackend): Promise<void> {
+    this.ensureInitialized();
+    this._annIndex = null;
+    this._annEntries = new Map();
+    this._annBuiltForCount = -1;
+    const cache = this.annCachePath();
+    if (cache) rmSync(cache, { force: true });
+  },
+
+  /** Leave nothing of deleted rows behind in the store's files: merge the
+   *  full-text segments, rewrite the database and empty its log. */
+  async eraseDeletedData(this: SqlBackend): Promise<void> {
+    this.ensureInitialized();
+    if (this._fts5Available) {
+      this.driver!.exec("INSERT INTO memory_entries_fts(memory_entries_fts) VALUES ('optimize')");
+    }
+    await this.discardAnnCache();
+    await this.reclaimSpace();
   },
 };

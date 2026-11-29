@@ -26,7 +26,7 @@ import type { DocumentMeta } from './document-types.js';
 
 /** What makes two records versions of one document: the page for a capture
  *  (the same member of it), else the path. */
-const identity = (m: DocumentMeta): string =>
+export const identity = (m: DocumentMeta): string =>
   m.canonicalUrl
     ? `${m.scope}\0${m.canonicalUrl}\0${path.basename(m.filePath)}`
     : `${m.scope}\0${m.filePath}`;
@@ -112,6 +112,67 @@ export async function pruneVersions(
       const sources = (await bridge.bridgeListKeyGroups(store)).flatMap((g) => g.sources);
       if (heldElsewhere(rootDir, scope, hash, sources)) return 0;
       return bridge.bridgeDeleteByKeyPrefix(store);
+    });
+  }
+  return removed;
+}
+
+/**
+ * The log's version records of documents that are still indexed. An ordinary
+ * file's history starts again after its record is dropped; a captured page's
+ * spans the paths it was captured under.
+ */
+export function indexedRecords(rootDir: string): DocumentMeta[] {
+  const indexed = new Set(readMetadata(rootDir).map(identity));
+  const log = readMetadataLog(rootDir);
+  const key = (m: DocumentMeta) => `${m.filePath}\0${m.scope}`;
+  const dropped = new Map<string, number>();
+  log.forEach((m, i) => {
+    if (m.chunkCount < 0) dropped.set(key(m), i);
+  });
+  return log.filter(
+    (m, i) =>
+      m.chunkCount >= 0 &&
+      indexed.has(identity(m)) &&
+      (!!m.canonicalUrl || i > (dropped.get(key(m)) ?? -1)),
+  );
+}
+
+/**
+ * Delete everything the store holds for a document that has just been removed:
+ * the chunks and highlight notes of `hashes` (the versions its log history
+ * names) and of any version stored under its `paths`. A version another
+ * document still needs stays. Returns the rows removed.
+ */
+export async function forgetVersions(
+  rootDir: string,
+  scope: string,
+  hashes: Iterable<string>,
+  paths: ReadonlySet<string>,
+): Promise<number> {
+  const bridge = await getBridge();
+  if (!bridge) throw new Error('memory bridge unavailable');
+  const dbPath = storeDbPath(scope);
+  // Rows an older version left behind may be gone from the log's history.
+  const stored = await bridge.bridgeListKeyGroups({
+    namespace: namespace(scope),
+    prefix: 'doc:',
+    dbPath,
+  });
+  const all = new Set(hashes);
+  for (const g of stored) if (g.sources.some((s) => paths.has(s))) all.add(g.group);
+  let removed = 0;
+  for (const hash of all) {
+    removed += await withVersionLock(rootDir, hash, async () => {
+      if (neededVersions(rootDir, scope).has(hash)) return 0;
+      const target = { namespace: namespace(scope), dbPath };
+      const chunks = { ...target, prefix: `doc:${hash}:` };
+      const sources = (await bridge.bridgeListKeyGroups(chunks)).flatMap((g) => g.sources);
+      if (heldElsewhere(rootDir, scope, hash, sources)) return 0;
+      return (
+        (await bridge.bridgeDeleteByKeyPrefix(chunks)) +
+        (await bridge.bridgeDeleteByKeyPrefix({ ...target, prefix: `highlight:${hash}:` }))
+      );
     });
   }
   return removed;

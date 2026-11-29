@@ -30,6 +30,7 @@ export { chunkSpans } from './document-chunking.js';
 export {
   findDocumentRecord,
   hasKnowledgeMetadata,
+  indexedVersionHashes,
   isResourceFork,
   isSupersededKey,
   listDocuments,
@@ -47,6 +48,7 @@ export type {
   IngestResult,
   KnowledgeExcerpt,
   ReconcileReport,
+  RemovalReport,
 } from './document-types.js';
 export { isGeneratedDocument } from './document-walk.js';
 export { exportToOKF, importFromOKF } from './okf-bundle.js';

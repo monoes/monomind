@@ -103,6 +103,17 @@ export async function bridgeBackfillEmbeddings(options: {
   return result;
 }
 
+/** After rows were deleted: drop the cached ANN graph, and with `erase` also
+ *  rewrite the store's files so the deleted data is gone from them. */
+export async function bridgeDiscardDeleted(options: {
+  erase: boolean;
+  dbPath?: string;
+}): Promise<void> {
+  const backend = await requireBackend(options.dbPath);
+  if (options.erase) await backend.eraseDeletedData();
+  else await backend.discardAnnCache();
+}
+
 export interface StoreCompaction {
   orphans: OrphanRows;
   /** Size of an ANN cache search does not use. */
