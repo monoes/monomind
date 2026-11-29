@@ -98,23 +98,24 @@ export const restoreCommand: Command = {
 
       const result = await callMCPTool<{
         sessionId: string;
-        restoredAt: string;
-        restored: {
-          memory: boolean;
-          agents: boolean;
-          tasks: boolean;
-        };
-        stats: {
-          agentsRestored: number;
-          tasksRestored: number;
-          memoryEntriesRestored: number;
-        };
+        restored: boolean;
+        error?: string;
+        restoredAt?: string;
+        components?: { memory: boolean; agents: boolean; tasks: boolean };
+        stats?: { tasks: number; agents: number; memoryEntries: number };
       }>('session_restore', {
         sessionId,
         restoreMemory,
         restoreAgents,
         restoreTasks,
       });
+
+      if (!result.restored || !result.components || !result.stats) {
+        spinner.fail('Failed to restore session');
+        output.printError(`Session not found: ${sessionId}`);
+        return { success: false, exitCode: 1 };
+      }
+      const { components, stats } = result;
 
       spinner.succeed('Session restored');
       output.writeln();
@@ -128,18 +129,18 @@ export const restoreCommand: Command = {
         data: [
           {
             component: 'Memory',
-            status: result.restored.memory ? output.success('Restored') : output.dim('Skipped'),
-            count: result.stats.memoryEntriesRestored,
+            status: components.memory ? output.success('Restored') : output.dim('Skipped'),
+            count: components.memory ? stats.memoryEntries : 0,
           },
           {
             component: 'Agents',
-            status: result.restored.agents ? output.success('Restored') : output.dim('Skipped'),
-            count: result.stats.agentsRestored,
+            status: components.agents ? output.success('Restored') : output.dim('Skipped'),
+            count: components.agents ? stats.agents : 0,
           },
           {
             component: 'Tasks',
-            status: result.restored.tasks ? output.success('Restored') : output.dim('Skipped'),
-            count: result.stats.tasksRestored,
+            status: components.tasks ? output.success('Restored') : output.dim('Skipped'),
+            count: components.tasks ? stats.tasks : 0,
           },
         ],
       });
