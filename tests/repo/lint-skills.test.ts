@@ -14,6 +14,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +26,15 @@ import {
   loadCliCommands,
   unresolvedReason,
 } from '../../scripts/lint-skills.mjs';
+import {
+  brokenMdLinks,
+  loadCliOptionTree,
+  loadSlashCommands,
+  relativeMdLinks,
+  slashCommandRefs,
+  unknownFlagsOnLine,
+  unresolvedSlash,
+} from '../../scripts/lint-skills-refs.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = join(REPO_ROOT, 'scripts', 'lint-skills.mjs');
@@ -131,4 +142,122 @@ describe('lint-skills description cap', () => {
   it('ignores a file without frontmatter', () => {
     expect(descriptionTooLong('# Just a heading\n')).toBeNull();
   });
+});
+
+describe('lint-skills relative .md links', () => {
+  it('collects relative .md links from prose only', () => {
+    const md = [
+      'See [a](./a.md), [b](../x/b.md#part) and [web](https://x.dev/c.md).',
+      '[abs](/root.md), [anchor](#top), [img](pic.png), [ph](<name>.md)',
+      '`[code](./code.md)`',
+      '```md',
+      '[fenced](./fenced.md)',
+      '```',
+    ].join('\n');
+    expect(relativeMdLinks(md)).toEqual(['./a.md', '../x/b.md']);
+  });
+
+  it('reports a link whose target file does not exist', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lint-links-'));
+    try {
+      writeFileSync(join(dir, 'here.md'), '# here');
+      const file = join(dir, 'doc.md');
+      expect(brokenMdLinks('[ok](./here.md) [gone](./token-efficiency.md)', file)).toEqual([
+        './token-efficiency.md',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('lint-skills slash-command references', () => {
+  it('resolves /ns:name against .claude/commands/<ns>/<name>.md', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lint-slash-'));
+    try {
+      mkdirSync(join(dir, 'mastermind'));
+      writeFileSync(join(dir, 'mastermind', 'review.md'), '# review');
+      writeFileSync(join(dir, 'top.md'), '# top');
+      const known = loadSlashCommands(dir);
+      const why = (text: string) => slashCommandRefs(text).map((r) => unresolvedSlash(r, known));
+      expect(why('Run `/mastermind:review` now')).toEqual([null]);
+      expect(why('then /mastermind:costs --org x')).toEqual([
+        '/mastermind:costs is not a command (no .claude/commands/mastermind/costs.md)',
+      ]);
+      // Unknown namespaces, URLs and doc-count markers are not commands.
+      expect(why('<!-- /doc-count:workers --> /flux:card https://x.dev/mastermind:y')).toEqual([
+        null,
+        null,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('lint-skills flag check', () => {
+  // A hand-made option tree with the shape loadCliOptionTree returns.
+  const node = (
+    opts: Array<[string, string?, boolean?]>,
+    subs: Record<string, ReturnType<typeof node>> = {},
+  ) => ({
+    names: new Set(opts.flatMap(([n, s]) => [`--${n}`, ...(s ? [`-${s}`] : [])])),
+    booleans: new Set(opts.filter(([, , b]) => b).map(([n]) => n)),
+    subs: new Map(Object.entries(subs)),
+  });
+  const tree = {
+    commands: new Map([
+      [
+        'hooks',
+        node([], {
+          'post-task': node([
+            ['task-id', 'i'],
+            ['success', 's', true],
+          ]),
+        }),
+      ],
+      ['agent', node([], { stop: node([['force', 'f', true]]), metrics: node([]) })],
+      ['browse', node([])],
+    ]),
+    globals: node([['format'], ['quiet', 'q', true], ['help', 'h', true]]),
+  };
+  const unknown = (line: string) => unknownFlagsOnLine(line, tree)?.unknown ?? null;
+
+  it('reports flags the resolved subcommand does not declare', () => {
+    expect(unknown('monomind hooks post-task -i t1 --success false --agent coder -q')).toEqual([
+      '--agent',
+    ]);
+    expect(unknown('monomind agent stop --id a1')).toEqual(['--id']);
+    expect(unknown('monomind agent metrics --period 7d --format json')).toEqual(['--period']);
+  });
+
+  it('accepts globals, --no-<boolean>, --flag=value, combined shorts and negative numbers', () => {
+    expect(unknown('monomind agent stop a1 --no-force -fq --format=json -1')).toEqual([]);
+  });
+
+  it('ignores quoted values, placeholders and what follows a shell operator', () => {
+    expect(
+      unknown('monomind agent stop "a --id b" --<flag> | grep --count x && monomind --zzz'),
+    ).toEqual([]);
+  });
+
+  it('skips passthrough and unknown commands', () => {
+    expect(unknown('monomind browse open --anything')).toBeNull();
+    expect(unknown('monomind nope --x')).toBeNull();
+  });
+
+  it(
+    'loads the option tree from the built CLI',
+    async () => {
+      const real = await loadCliOptionTree(REPO_ROOT);
+      expect(real).not.toBeNull();
+      expect(unknownFlagsOnLine('monomind init --hooks', real)?.unknown).toEqual(['--hooks']);
+      expect(unknownFlagsOnLine('monomind init wizard', real)?.unknown).toEqual([]);
+      expect(
+        unknownFlagsOnLine('monomind hooks session-restore --session-id s1', real)?.unknown,
+      ).toEqual([]);
+      expect(unknownFlagsOnLine('monomind start --ui', real)?.unknown).toEqual(['--ui']);
+    },
+    CLI_LOAD_TIMEOUT_MS,
+  );
 });

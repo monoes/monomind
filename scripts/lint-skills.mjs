@@ -16,11 +16,24 @@
 // cross-tree drift, or a shipped skill/command/agent description over
 // DESCRIPTION_MAX_CHARS (GH #411). A word after a command that has no subcommands is taken as
 // a positional argument and not checked.
+//
+// Also (scripts/lint-skills-refs.mjs): relative `.md` links and `/ns:name`
+// slash commands in the root .claude tree must resolve, and every flag on a
+// `monomind …` line in code (root .claude tree, doc/, READMEs) must be an
+// option of that command or a global option.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
+import {
+  brokenMdLinks,
+  loadCliOptionTree,
+  loadSlashCommands,
+  slashCommandRefs,
+  unknownFlagsOnLine,
+  unresolvedSlash,
+} from './lint-skills-refs.mjs';
 
 const ROOT = process.cwd();
 const SKILL_TREES = [
@@ -129,7 +142,12 @@ export function extractCommandRefs(content) {
     for (const m of region.matchAll(CMD_REF)) {
       const lineStart = region.lastIndexOf('\n', m.index) + 1;
       if (!COMMAND_POSITION.test(region.slice(lineStart, m.index))) continue;
-      refs.push({ command: m[1], sub: m[2], text: m[0].trim() });
+      // The whole command line (backslash continuations joined), for the flag check.
+      const lineEnd = region.slice(m.index).search(/(?<!\\)\n/);
+      const line = region
+        .slice(m.index, lineEnd === -1 ? undefined : m.index + lineEnd)
+        .replace(/\\\n/g, ' ');
+      refs.push({ command: m[1], sub: m[2], text: m[0].trim(), line });
     }
   }
   return refs;
@@ -370,15 +388,81 @@ function checkDescriptionLengths() {
   if (why) errors.push(`${monodesign}: ${why}`);
 }
 
+// --- Links, slash commands and flags (scripts/lint-skills-refs.mjs) ---
+const ROOT_CLAUDE = join(ROOT, '.claude');
+const rel = (f) => f.replace(`${ROOT}/`, '');
+// Files whose relative links are sample content of a template (a README or
+// SKILL.md skeleton with nested code fences), not links of the file itself.
+const LINK_CHECK_SKIP = new Set([
+  '.claude/agents/engineering/engineering-technical-writer.md',
+  '.claude/skills/skill-builder/SKILL.md',
+]);
+
+/** (a) relative .md links and (b) /ns:name commands in the root .claude tree. */
+function checkLinksAndSlashCommands() {
+  const known = loadSlashCommands(join(ROOT_CLAUDE, 'commands'));
+  for (const kind of ['agents', 'commands', 'skills']) {
+    for (const file of walkMarkdownFiles(join(ROOT_CLAUDE, kind))) {
+      const content = readFileSync(file, 'utf8');
+      for (const target of LINK_CHECK_SKIP.has(rel(file)) ? [] : brokenMdLinks(content, file)) {
+        errors.push(`${rel(file)}: link to ${target} does not resolve to a file`);
+      }
+      for (const ref of slashCommandRefs(content)) {
+        const why = unresolvedSlash(ref, known);
+        if (why) errors.push(`${rel(file)}: ${why}`);
+      }
+    }
+  }
+}
+
+/** Markdown files whose `monomind …` examples get the flag check. */
+function flagCheckFiles() {
+  const files = [
+    ...['agents', 'commands', 'skills'].flatMap((k) => walkMarkdownFiles(join(ROOT_CLAUDE, k))),
+    ...walkMarkdownFiles(join(ROOT, 'doc')),
+    join(ROOT, 'README.md'),
+  ];
+  const packages = join(ROOT, 'packages');
+  for (const scope of readdirSync(packages)) {
+    const dirs = scope.startsWith('@')
+      ? readdirSync(join(packages, scope)).map((d) => join(packages, scope, d))
+      : [join(packages, scope)];
+    for (const d of dirs) if (existsSync(join(d, 'README.md'))) files.push(join(d, 'README.md'));
+  }
+  return files.filter((f) => existsSync(f));
+}
+
+/** (c) every flag on a `monomind <cmd> …` line in code is an option of that command. */
+async function checkFlags() {
+  const tree = await loadCliOptionTree(ROOT);
+  if (!tree) {
+    warnings.push('Flag check skipped: the CLI is not built (pnpm -r run build)');
+    return;
+  }
+  for (const file of flagCheckFiles()) {
+    for (const ref of extractCommandRefs(readFileSync(file, 'utf8'))) {
+      const res = unknownFlagsOnLine(ref.line, tree);
+      for (const flag of res?.unknown ?? []) {
+        errors.push(
+          `${rel(file)}: '${ref.line.trim()}' — ${flag} is not an option of 'monomind ${res.chain.join(' ')}' (unknown flags are silently ignored)`,
+        );
+      }
+    }
+  }
+}
+
 // --- Run ---
 async function main() {
+  checkLinksAndSlashCommands();
   let cli;
   try {
     cli = await loadCliCommands();
   } catch (err) {
+    for (const e of errors) console.error(`  ${e}`);
     console.error(`❌ ${err.message}`);
     return 1;
   }
+  await checkFlags();
   for (const tree of SKILL_TREES) {
     lintTree(tree, tree.replace(`${ROOT}/`, ''), cli);
   }
