@@ -172,7 +172,7 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
       const name = gitValue('git config user.name');
       const email = gitValue('git config user.email');
       let remoteUrl = gitValue('git remote get-url origin');
-      // Drop credentials embedded in a URL remote (https://user:token@host/...).
+      // Drop credentials embedded in a URL remote (the userinfo part before the host).
       // scp-style remotes (git@host:path) are not URLs and are left as they are.
       if (remoteUrl.includes('://')) {
         try {

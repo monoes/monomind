@@ -272,15 +272,17 @@ vi.mock('../src/mcp-client.js', () => ({
       return {
         sessionId: input.sessionId,
         restoredAt: new Date().toISOString(),
-        restored: {
+        // The shape session_restore really returns (session-tools-save.ts).
+        restored: true,
+        components: {
           memory: input.restoreMemory !== false,
           agents: input.restoreAgents !== false,
           tasks: input.restoreTasks !== false
         },
         stats: {
-          agentsRestored: 3,
-          tasksRestored: 5,
-          memoryEntriesRestored: 100
+          agents: 3,
+          tasks: 5,
+          memoryEntries: 100
         }
       };
     }
