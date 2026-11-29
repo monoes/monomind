@@ -1,0 +1,1 @@
+{ "name": "gate-corpus", "private": true, "workspaces": ["packages/*", "apps/*"] }

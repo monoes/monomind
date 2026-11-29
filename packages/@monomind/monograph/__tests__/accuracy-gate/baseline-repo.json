@@ -1,0 +1,203 @@
+{
+  "commit": "98661f25f",
+  "timings": {
+    "queryP50": 30.5,
+    "queryP95": 92.9,
+    "freshBuild": 163877,
+    "noChangeBuild": 173303
+  },
+  "metrics": {
+    "calls.monograph.precision": {
+      "found": 921,
+      "total": 991
+    },
+    "calls.monograph.recall": {
+      "found": 921,
+      "total": 977
+    },
+    "calls.monograph.recallAllForms": {
+      "found": 921,
+      "total": 989
+    },
+    "calls.cli.precision": {
+      "found": 7140,
+      "total": 7714
+    },
+    "calls.cli.recall": {
+      "found": 7131,
+      "total": 8228
+    },
+    "calls.cli.recallAllForms": {
+      "found": 7140,
+      "total": 8545
+    },
+    "calls.cliCrossFile.precision": {
+      "found": 4485,
+      "total": 4800
+    },
+    "calls.cliCrossFile.recall": {
+      "found": 4476,
+      "total": 5307
+    },
+    "calls.cliCrossFile.recallAllForms": {
+      "found": 4485,
+      "total": 5623
+    },
+    "calls.crossPackage.precision": {
+      "found": 0,
+      "total": 0
+    },
+    "calls.crossPackage.recall": {
+      "found": 0,
+      "total": 39
+    },
+    "calls.crossPackage.recallAllForms": {
+      "found": 0,
+      "total": 208
+    },
+    "testImports.static": {
+      "found": 3666,
+      "total": 3672
+    },
+    "testImports.dynamic": {
+      "found": 0,
+      "total": 277
+    },
+    "gold.substring.recallAt10": {
+      "found": 48,
+      "total": 67
+    },
+    "gold.substring.mrr": {
+      "found": 35.38,
+      "total": 67
+    },
+    "gold.substring.exact.recallAt10": {
+      "found": 12,
+      "total": 12
+    },
+    "gold.substring.exact.mrr": {
+      "found": 12,
+      "total": 12
+    },
+    "gold.substring.natural.recallAt10": {
+      "found": 8,
+      "total": 13
+    },
+    "gold.substring.natural.mrr": {
+      "found": 4.268,
+      "total": 13
+    },
+    "gold.substring.ambiguous.recallAt10": {
+      "found": 4,
+      "total": 4
+    },
+    "gold.substring.ambiguous.mrr": {
+      "found": 4,
+      "total": 4
+    },
+    "gold.substring.doc.recallAt10": {
+      "found": 4,
+      "total": 4
+    },
+    "gold.substring.doc.mrr": {
+      "found": 2.75,
+      "total": 4
+    },
+    "gold.substring.agent.recallAt10": {
+      "found": 3,
+      "total": 6
+    },
+    "gold.substring.agent.mrr": {
+      "found": 2.143,
+      "total": 6
+    },
+    "gold.substring.natural-heldout.recallAt10": {
+      "found": 17,
+      "total": 28
+    },
+    "gold.substring.natural-heldout.mrr": {
+      "found": 10.219,
+      "total": 28
+    },
+    "gold.recallAt10": {
+      "found": 41,
+      "total": 67
+    },
+    "gold.mrr": {
+      "found": 28.64,
+      "total": 67
+    },
+    "gold.exact.recallAt10": {
+      "found": 12,
+      "total": 12
+    },
+    "gold.exact.mrr": {
+      "found": 12,
+      "total": 12
+    },
+    "gold.natural.recallAt10": {
+      "found": 6,
+      "total": 13
+    },
+    "gold.natural.mrr": {
+      "found": 3.194,
+      "total": 13
+    },
+    "gold.ambiguous.recallAt10": {
+      "found": 4,
+      "total": 4
+    },
+    "gold.ambiguous.mrr": {
+      "found": 4,
+      "total": 4
+    },
+    "gold.doc.recallAt10": {
+      "found": 4,
+      "total": 4
+    },
+    "gold.doc.mrr": {
+      "found": 2.75,
+      "total": 4
+    },
+    "gold.agent.recallAt10": {
+      "found": 1,
+      "total": 6
+    },
+    "gold.agent.mrr": {
+      "found": 1,
+      "total": 6
+    },
+    "gold.natural-heldout.recallAt10": {
+      "found": 14,
+      "total": 28
+    },
+    "gold.natural-heldout.mrr": {
+      "found": 5.696,
+      "total": 28
+    },
+    "goldCross.recallAt10": {
+      "found": 10,
+      "total": 17
+    },
+    "goldCross.mrr": {
+      "found": 9.1,
+      "total": 17
+    },
+    "goldCross.cross-package.recallAt10": {
+      "found": 8,
+      "total": 8
+    },
+    "goldCross.cross-package.mrr": {
+      "found": 8,
+      "total": 8
+    },
+    "goldCross.plain.recallAt10": {
+      "found": 2,
+      "total": 9
+    },
+    "goldCross.plain.mrr": {
+      "found": 1.1,
+      "total": 9
+    }
+  }
+}

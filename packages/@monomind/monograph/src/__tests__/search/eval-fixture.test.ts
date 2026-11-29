@@ -53,4 +53,18 @@ describe('graph-search retrieval benchmark (keyword only)', () => {
   it(`overall MRR stays >= ${MIN_OVERALL_MRR}`, () => {
     expect(report.mrr).toBeGreaterThanOrEqual(MIN_OVERALL_MRR);
   });
+
+  it('counts a hit by symbol or basename equality, substring only on request (#873)', async () => {
+    const found = async (expect_: string, match?: 'substring') => {
+      const cases = [{ query: 'password hasher', expect: [expect_] }];
+      const r = await evaluateRetrieval(db, cases, { k: 10, embedder: null, match });
+      return r.results[0]!.rank !== null;
+    };
+    // A basename, with or without extension, and trailing path segments.
+    expect(await found('password-hasher')).toBe(true);
+    expect(await found('Password-Hasher.ts')).toBe(true);
+    // Part of a name or path is not the name.
+    expect(await found('password-h')).toBe(false);
+    expect(await found('password-h', 'substring')).toBe(true);
+  });
 });

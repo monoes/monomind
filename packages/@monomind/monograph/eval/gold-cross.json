@@ -1,0 +1,55 @@
+[
+  { "kind": "cross-package", "query": "createWorkerManager", "expect": ["createWorkerManager"] },
+  { "kind": "cross-package", "query": "chunkDocument", "expect": ["chunkDocument"] },
+  { "kind": "cross-package", "query": "createMCPServer", "expect": ["createMCPServer"] },
+  { "kind": "cross-package", "query": "launchBrowser", "expect": ["launchBrowser"] },
+  { "kind": "cross-package", "query": "HookRegistry", "expect": ["HookRegistry"] },
+  { "kind": "cross-package", "query": "ThreatDetectionService", "expect": ["ThreatDetectionService"] },
+  { "kind": "cross-package", "query": "isBlockedModel", "expect": ["isBlockedModel"] },
+  { "kind": "cross-package", "query": "cosineSimilarity", "expect": ["cosineSimilarity"] },
+  {
+    "kind": "plain",
+    "query": "split a document into chunks for the knowledge base",
+    "expect": ["chunkDocument", "document-chunker"]
+  },
+  {
+    "kind": "plain",
+    "query": "start a chrome browser and connect to it",
+    "expect": ["launchBrowser", "browser-launch"]
+  },
+  {
+    "kind": "plain",
+    "query": "run the background workers registered by hooks",
+    "expect": ["WorkerManager", "worker-manager"]
+  },
+  {
+    "kind": "plain",
+    "query": "detect prompt injection attempts in user input",
+    "expect": ["ThreatDetectionService", "threat-detection-service"]
+  },
+  {
+    "kind": "plain",
+    "query": "refuse a model that must never be used",
+    "expect": ["isBlockedModel", "model-guard"]
+  },
+  {
+    "kind": "plain",
+    "query": "how are org budgets enforced per role",
+    "expect": ["policy", "effective-role-policy", "budget-closure"]
+  },
+  {
+    "kind": "plain",
+    "query": "only one daemon may run an org at a time",
+    "expect": ["daemon-lock"]
+  },
+  {
+    "kind": "plain",
+    "query": "queue messages sent to an agent role until it reads them",
+    "expect": ["Mailbox", "mailbox"]
+  },
+  {
+    "kind": "plain",
+    "query": "stop agents from reading secret files",
+    "expect": ["policy-secrets"]
+  }
+]

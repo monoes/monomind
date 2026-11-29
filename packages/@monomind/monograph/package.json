@@ -50,7 +50,8 @@
     "build": "tsc && node ../../../scripts/build-fs.mjs clean dist/wasm && node ../../../scripts/build-fs.mjs copy-dir wasm dist/wasm",
     "prepublishOnly": "npm run build && node ../../../scripts/check-monograph-exports.mjs",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "eval:accuracy": "vitest run --mode accuracy-repo __tests__/accuracy-gate/repo-benchmark.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { createTransformersEmbedder } from '../../embeddings/transformers-embedder.js';
-import { type EvalCase, evaluateRetrieval } from '../../search/eval.js';
+import { type EvalCase, type EvalMatch, evaluateRetrieval } from '../../search/eval.js';
 
 // Live-graph retrieval benchmark. Skipped unless MONOGRAPH_EVAL_DB points at a
 // built monograph.db of this repository (with vectors from `monomind monograph
@@ -28,14 +28,18 @@ describe.skipIf(!dbPath)('live retrieval benchmark', () => {
     const embedder = hf
       ? await createTransformersEmbedder(() => import(pathToFileURL(hf).href))
       : null;
-    const summarize = async (e: typeof embedder) => {
-      const r = await evaluateRetrieval(db, cases, { k: 10, embedder: e });
+    const summarize = async (e: typeof embedder, match: EvalMatch) => {
+      const r = await evaluateRetrieval(db, cases, { k: 10, embedder: e, match });
       const misses = r.results.filter((x) => x.rank === null).map((x) => `${x.kind}: ${x.query}`);
       return { recallAtK: r.recallAtK, mrr: r.mrr, byKind: r.byKind, misses };
     };
+    // `lexical`/`fused` keep the substring measure the #682 threshold below was
+    // set with; the `exact` pair is the symbol-or-basename measure of #873.
     const out = {
-      lexical: await summarize(null),
-      fused: embedder ? await summarize(embedder) : null,
+      lexical: await summarize(null, 'substring'),
+      fused: embedder ? await summarize(embedder, 'substring') : null,
+      lexicalExact: await summarize(null, 'exact'),
+      fusedExact: embedder ? await summarize(embedder, 'exact') : null,
     };
     db.close();
     // MONOGRAPH_EVAL_OUT: where to write the comparison (stdout is swallowed by vitest).

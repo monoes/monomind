@@ -1,0 +1,1 @@
+{ "name": "@gate/lib", "version": "1.0.0", "private": true, "exports": { ".": "./lib/main.ts" } }
