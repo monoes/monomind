@@ -24,7 +24,7 @@ const createMockLogger = (): ILogger => ({
 });
 
 const initializeParams = {
-  protocolVersion: { major: 2025, minor: 11, patch: 25 },
+  protocolVersion: '2025-11-25',
   capabilities: {},
   clientInfo: { name: 'test-client', version: '1.0.0' },
 };

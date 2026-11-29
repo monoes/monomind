@@ -11,6 +11,10 @@
 
 export type JsonRpcVersion = '2.0';
 
+/**
+ * Legacy object form of a protocol version, still accepted on `initialize`
+ * input. On the wire MCP versions are date strings such as "2025-11-25".
+ */
 export interface MCPProtocolVersion {
   major: number;
   minor: number;
@@ -139,7 +143,7 @@ export interface MCPSession {
   isInitialized: boolean;
   isAuthenticated: boolean;
   clientInfo?: MCPClientInfo;
-  protocolVersion?: MCPProtocolVersion;
+  protocolVersion?: string | MCPProtocolVersion;
   capabilities?: MCPCapabilities;
   metadata?: Record<string, unknown>;
 }
@@ -172,13 +176,13 @@ export interface MCPCapabilities {
 }
 
 export interface MCPInitializeParams {
-  protocolVersion: MCPProtocolVersion;
+  protocolVersion: string | MCPProtocolVersion;
   capabilities: MCPCapabilities;
   clientInfo: MCPClientInfo;
 }
 
 export interface MCPInitializeResult {
-  protocolVersion: MCPProtocolVersion;
+  protocolVersion: string;
   capabilities: MCPCapabilities;
   serverInfo: {
     name: string;

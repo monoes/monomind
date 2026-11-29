@@ -19,13 +19,15 @@ import type {
   ILogger,
   ITransport,
   MCPCapabilities,
-  MCPProtocolVersion,
   MCPResponse,
   MCPServerConfig,
   MCPServerMetrics,
   MCPSession,
   MCPTool,
 } from './types.js';
+
+/** Protocol versions this server speaks, newest first. */
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 const DEFAULT_CONFIG: Partial<MCPServerConfig> = {
   name: 'Monomind MCP Server V1',
@@ -75,12 +77,8 @@ export abstract class MCPServerCore extends EventEmitter {
     version: '3.0.0',
   };
 
-  // MCP 2025-11-25 protocol version
-  protected readonly protocolVersion: MCPProtocolVersion = {
-    major: 2025,
-    minor: 11,
-    patch: 25,
-  };
+  // Latest MCP protocol version this server supports
+  protected readonly protocolVersion = SUPPORTED_PROTOCOL_VERSIONS[0];
 
   // Full MCP 2025-11-25 capabilities
   protected capabilities: MCPCapabilities = {
@@ -88,7 +86,6 @@ export abstract class MCPServerCore extends EventEmitter {
     tools: { listChanged: true },
     resources: { listChanged: true, subscribe: true },
     prompts: { listChanged: true },
-    sampling: {},
   };
 
   protected requestStats = {

@@ -238,7 +238,7 @@ describe('@monoes/mcp', () => {
     it('should initialize a session', () => {
       const session = manager.createSession('stdio');
       manager.initializeSession(session.id, {
-        protocolVersion: { major: 2024, minor: 11, patch: 5 },
+        protocolVersion: '2024-11-05',
         capabilities: { tools: { listChanged: true } },
         clientInfo: { name: 'test-client', version: '1.0.0' },
       });

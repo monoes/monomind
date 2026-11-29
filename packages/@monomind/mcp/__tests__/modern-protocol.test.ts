@@ -94,7 +94,7 @@ describe('legacy clients are unaffected', () => {
     await call(server, {
       jsonrpc: '2.0', id: 1, method: 'initialize',
       params: {
-        protocolVersion: { major: 2025, minor: 11, patch: 25 },
+        protocolVersion: '2025-11-25',
         capabilities: {},
         clientInfo: { name: 'legacy', version: '1' },
       },
@@ -102,6 +102,30 @@ describe('legacy clients are unaffected', () => {
     const res = await call(server, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     expect(res.error).toBeUndefined();
     expect(Array.isArray((res.result as any).tools)).toBe(true);
+  });
+
+  const initialize = (protocolVersion: unknown) =>
+    call(server, {
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion, capabilities: {}, clientInfo: { name: 'legacy', version: '1' } } as any,
+    });
+
+  it('replies with a date-string protocolVersion, echoing a supported request', async () => {
+    const res = await initialize('2025-06-18');
+    const r = res.result as any;
+    expect(typeof r.protocolVersion).toBe('string');
+    expect(r.protocolVersion).toBe('2025-06-18');
+    expect(r.capabilities.sampling).toBeUndefined();
+  });
+
+  it('replies with its latest version when the requested one is unsupported', async () => {
+    const res = await initialize('1999-01-01');
+    expect((res.result as any).protocolVersion).toBe('2025-11-25');
+  });
+
+  it('still accepts the legacy object form on input', async () => {
+    const res = await initialize({ major: 2024, minor: 11, patch: 5 });
+    expect((res.result as any).protocolVersion).toBe('2024-11-05');
   });
 });
 

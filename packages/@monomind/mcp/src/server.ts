@@ -5,6 +5,7 @@
  */
 
 import { buildDiscoverResult, checkRequestedVersion, isModernRequest } from './modern.js';
+import { SUPPORTED_PROTOCOL_VERSIONS } from './server-core.js';
 import { MCPServerRouting } from './server-routing.js';
 import { createTransport } from './transport/index.js';
 import type {
@@ -283,12 +284,13 @@ export class MCPServer extends MCPServerRouting implements IMCPServer {
       return this.createErrorResponse(request.id, ErrorCodes.INVALID_PARAMS, 'Invalid params');
     }
 
+    const protocolVersion = this.negotiateProtocolVersion(params.protocolVersion);
     const session = this.sessionManager.createSession(this.config.transport);
-    this.sessionManager.initializeSession(session.id, params);
+    this.sessionManager.initializeSession(session.id, { ...params, protocolVersion });
     this.bindSessionToConnection(session, connectionId);
 
     const result: MCPInitializeResult = {
-      protocolVersion: this.protocolVersion,
+      protocolVersion,
       capabilities: this.capabilities,
       serverInfo: this.serverInfo,
       instructions: 'Monomind MCP Server V1 ready for tool execution',
@@ -304,6 +306,18 @@ export class MCPServer extends MCPServerRouting implements IMCPServer {
       id: request.id,
       result,
     };
+  }
+
+  /**
+   * The client's requested version when supported, else the latest one. The
+   * legacy `{major, minor, patch}` object is read as its date string.
+   */
+  private negotiateProtocolVersion(requested: MCPInitializeParams['protocolVersion']): string {
+    const version =
+      typeof requested === 'object' && requested !== null
+        ? `${requested.major}-${String(requested.minor).padStart(2, '0')}-${String(requested.patch).padStart(2, '0')}`
+        : requested;
+    return SUPPORTED_PROTOCOL_VERSIONS.includes(version) ? version : this.protocolVersion;
   }
 }
 
