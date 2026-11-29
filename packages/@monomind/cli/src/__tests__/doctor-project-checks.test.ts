@@ -618,7 +618,7 @@ describe('doctor-project-checks', () => {
       const result = await checkMonographFreshness();
       expect(result.status).toBe('warn');
       expect(result.message).toBe('No monograph graph built yet');
-      expect(result.fix).toBe('mcp__monomind__monograph_build codeOnly:true');
+      expect(result.fix).toBe('mcp__monomind__monograph_build');
     });
 
     it('reports an in-progress build when build.lock exists, instead of "no graph built yet"', async () => {
@@ -781,7 +781,7 @@ describe('doctor-project-checks', () => {
       const result = await checkMonographFreshness();
       expect(result.status).toBe('warn');
       expect(result.message).toMatch(/^\d+ commit\(s\) behind — built/);
-      expect(result.fix).toBe('mcp__monomind__monograph_build codeOnly:true');
+      expect(result.fix).toBe('mcp__monomind__monograph_build');
     });
 
     it('fails as STALE when more than 5 commits landed after the graph was built', async () => {
@@ -849,7 +849,7 @@ describe('doctor-project-checks', () => {
       expect(result.status).toBe('warn');
       expect(result.message).toContain('better-sqlite3');
       expect(result.message).toContain('more recently');
-      expect(result.fix).toBe('mcp__monomind__monograph_build codeOnly:true');
+      expect(result.fix).toBe('mcp__monomind__monograph_build');
     });
 
     it('keeps reporting fail when the implicated module has NOT been touched since the log entry (genuinely still broken)', async () => {

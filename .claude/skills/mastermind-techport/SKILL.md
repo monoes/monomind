@@ -44,7 +44,7 @@ Steps 0B–0D run in parallel with Phase 1. Phase 0A runs first in sequence.
 ```
 Call mcp__monomind__monograph_health({})
 IF health.commitsBehind > 0 OR health.status != "fresh":
-  Call mcp__monomind__monograph_build({ codeOnly: true })
+  Call mcp__monomind__monograph_build({})
   // monograph_build runs in the background. Poll freshness by re-calling monograph_health
   // every ~10s until health.status == "fresh" or health.commitsBehind == 0, then proceed to Step 2.
 // If index is already fresh, skip monograph_build and proceed directly to Step 2
@@ -698,7 +698,7 @@ cat {written_file} | grep -E "^export class|^export interface|^export function" 
 
 ```bash
 # Rebuild monomind graph
-Call mcp__monomind__monograph_build({ codeOnly: true })
+Call mcp__monomind__monograph_build({})
 
 # Show what changed
 git diff --stat $SNAPSHOT_SHA

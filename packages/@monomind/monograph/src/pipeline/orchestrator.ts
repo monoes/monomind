@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
+import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
 import { closeDb, openDb } from '../storage/db.js';
@@ -16,7 +17,7 @@ import {
   writeIndexScope,
   writeToolAssets,
 } from './index-scope.js';
-import { writeManifest } from './manifest.js';
+import { readManifest, writeManifest } from './manifest.js';
 import { agentRegistryPhase } from './phases/agent-registry.js';
 import { bridgeResolverPhase } from './phases/bridge-resolver.js';
 import { communitiesPhase } from './phases/communities.js';
@@ -67,7 +68,12 @@ function getCurrentCommitHash(repoPath: string): string | null {
 export interface BuildOptions extends Partial<PipelineOptions> {
   onProgress?: (p: PipelineProgress) => void;
   force?: boolean;
-  /** When true, skip the full rebuild if the index is already fresh (matches HEAD). Default false. */
+  /**
+   * When true, skip the full rebuild if the index is already current: it matches
+   * HEAD, the worktree is clean, no refresh has failed since, and it was built by
+   * this extractor with the scope and tool-asset setting asked for. Parser
+   * warnings alone do not force a rebuild. Default false.
+   */
   incremental?: boolean;
   /**
    * Where to write GRAPH_REPORT.md; a relative path resolves against the repo.
@@ -101,6 +107,14 @@ function countGraph(db: ReturnType<typeof openDb>): { nodes: number; edges: numb
   const count = (table: string): number =>
     (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
   return { nodes: count('nodes'), edges: count('edges') };
+}
+
+/** Whether the stored graph came from this extractor, with the settings this build asks for. */
+function matchesRequest(db: ReturnType<typeof openDb>, options: BuildOptions): boolean {
+  if (readManifest(db)?.extractor !== extractorFingerprint()) return false;
+  const { codeOnly, includeToolAssets } = options;
+  if (codeOnly !== undefined && scopeForOptions(codeOnly) !== readIndexScope(db)) return false;
+  return includeToolAssets === undefined || includeToolAssets === readToolAssets(db);
 }
 
 export async function buildAsync(
@@ -142,7 +156,7 @@ async function buildAsyncLocked(
       const { checkStaleness } = await import('../staleness/git-staleness.js');
       const tmpDb = openDb(dbPath);
       try {
-        const report = checkStaleness(tmpDb, resolve(repoPath));
+        const report = checkStaleness(tmpDb, resolve(repoPath), { holdsBuildLock: true });
         // Gate on the explicit state, not the legacy `isStale` boolean.
         // `isStale` only reflects commit divergence, so it stays false for an
         // index whose commit matches HEAD but whose worktree has uncommitted
@@ -150,9 +164,14 @@ async function buildAsyncLocked(
         // require. It is also false when git is unavailable, where nothing is
         // actually known. `state === 'fresh'` is true only when the commit
         // matches AND the worktree is clean AND that was determinable, so it
-        // subsumes the old currentCommit !== null check.
-        if (report.state === 'fresh') {
-          const message = 'Index is fresh — skipping rebuild';
+        // subsumes the old currentCommit !== null check. `partial` means the same
+        // but for a recorded problem: a failed refresh is retried, while parser
+        // warnings would only be recorded again (#912).
+        const warned = report.state === 'partial' && !report.lastRefreshError;
+        if ((report.state === 'fresh' || warned) && matchesRequest(tmpDb, options)) {
+          const message = warned
+            ? `Index is up to date, with ${report.parserWarningCount} parser warning(s) — skipping rebuild`
+            : 'Index is fresh — skipping rebuild';
           options.onProgress?.({ phase: 'skip', message });
           return { status: 'skipped', reason: 'fresh', message }; // Already up-to-date
         }

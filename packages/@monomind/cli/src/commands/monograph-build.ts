@@ -8,7 +8,7 @@ import {
   runNativeRebuild,
 } from '../utils/native-binding.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
-import { walkDocs } from './monograph-shared.js';
+import { readStoredScope, walkDocs } from './monograph-shared.js';
 import { printStats } from './monograph-stats.js';
 
 // ── build subcommand ──────────────────────────────────────────────────────────
@@ -18,7 +18,12 @@ export const buildCommand: Command = {
   description: 'Build the knowledge graph from code, docs (md/txt/rst), and PDFs',
   options: [
     { name: 'path', short: 'p', type: 'string', description: 'Root path to index (default: cwd)' },
-    { name: 'code-only', type: 'boolean', description: 'Index only code files, skip documents' },
+    {
+      name: 'code-only',
+      type: 'boolean',
+      description:
+        'Index only code files and remove documents from the index. The choice is remembered for this project (--no-code-only indexes documents again)',
+    },
     {
       name: 'llm',
       type: 'boolean',
@@ -55,7 +60,7 @@ export const buildCommand: Command = {
       command: 'monomind monograph build --llm',
       description: 'Also extract semantic relationships with Claude',
     },
-    { command: 'monomind monograph build --code-only', description: 'Code only, skip docs' },
+    { command: 'monomind monograph build --code-only', description: 'Code only, drop docs' },
     { command: 'monomind monograph build -p ./docs', description: 'Index a specific path' },
     {
       command: 'monomind monograph build --report-path GRAPH_REPORT.md',
@@ -64,7 +69,9 @@ export const buildCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const root = resolve((ctx.flags.path as string | undefined) ?? process.cwd());
-    const codeOnly = ctx.flags['code-only'] === true;
+    // Unstated keeps the stored scope (#871): `true` removes documents.
+    const codeOnlyFlag =
+      typeof ctx.flags['code-only'] === 'boolean' ? ctx.flags['code-only'] : undefined;
     const force = ctx.flags.force === true;
     const reportPath = (ctx.flags['report-path'] as string | undefined) || undefined;
     const toolAssets =
@@ -79,11 +86,17 @@ export const buildCommand: Command = {
       output.printWarning('--llm passed but Claude Code CLI not found — LLM extraction disabled');
     }
 
+    const codeOnly = codeOnlyFlag ?? (await readStoredScope(root)) === 'code';
+    const kept =
+      codeOnly && codeOnlyFlag === undefined
+        ? ' (stored scope; --no-code-only indexes documents)'
+        : '';
+
     output.writeln();
     output.writeln(output.bold('Monograph — Knowledge Graph Build'));
     output.writeln(output.dim('─'.repeat(60)));
     output.writeln(`  Path    : ${root}`);
-    output.writeln(`  Mode    : ${codeOnly ? 'Code only' : 'Code + Documents + PDFs'}`);
+    output.writeln(`  Mode    : ${codeOnly ? 'Code only' : 'Code + Documents + PDFs'}${kept}`);
     if (llmMaxSections > 0) {
       output.writeln(`  Claude  : Enriching up to ${llmMaxSections} sections`);
     }
@@ -112,7 +125,7 @@ export const buildCommand: Command = {
     const runBuild = async () => {
       const { buildAsync } = await import('@monoes/monograph');
       return buildAsync(root, {
-        codeOnly,
+        codeOnly: codeOnlyFlag,
         force,
         includeToolAssets: toolAssets,
         llmMaxSections,

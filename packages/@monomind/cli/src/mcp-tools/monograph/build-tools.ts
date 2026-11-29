@@ -20,7 +20,10 @@ export const monographBuildTool: MCPTool = {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'Absolute path to the repo (defaults to project cwd)' },
-      codeOnly: { type: 'boolean', description: 'Only index code files (skip docs, config)' },
+      codeOnly: {
+        type: 'boolean',
+        description: 'true drops docs from the index; omit to keep scope',
+      },
       force: { type: 'boolean', description: 'Force full rebuild even if index is fresh' },
       toolAssets: {
         type: 'boolean',
@@ -28,8 +31,7 @@ export const monographBuildTool: MCPTool = {
       },
       incremental: {
         type: 'boolean',
-        description:
-          'Skip rebuild when index already matches HEAD (default false). Use when you want a no-op if the graph is fresh.',
+        description: 'Skip rebuild if the index is current: at HEAD, clean tree (default false)',
       },
     },
   },
@@ -40,7 +42,7 @@ export const monographBuildTool: MCPTool = {
     let outcome: Awaited<ReturnType<typeof buildAsync>> | undefined;
     try {
       outcome = await buildAsync(repoPath, {
-        codeOnly: (input.codeOnly as boolean | undefined) ?? false,
+        codeOnly: input.codeOnly as boolean | undefined,
         force: (input.force as boolean | undefined) ?? false,
         includeToolAssets: input.toolAssets as boolean | undefined,
         incremental: (input.incremental as boolean | undefined) ?? false,

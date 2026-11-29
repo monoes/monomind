@@ -18,7 +18,7 @@ npx monomind monograph build [options]
 | Flag | Short | Type | Default | Description |
 |---|---|---|---|---|
 | `--path` | `-p` | string | cwd | Root path to index |
-| `--code-only` | — | boolean | `false` | Index only code files, skip documents |
+| `--code-only` | — | boolean | stored scope | Index only code files and remove documents from the index. Remembered per project; `--no-code-only` indexes documents again |
 | `--llm` | — | boolean | `false` | Enable Claude semantic extraction (requires `ANTHROPIC_API_KEY`) |
 | `--llm-sections` | — | number | `50` | Max sections to enrich with LLM |
 | `--force` | `-f` | boolean | `false` | Force full rebuild even if index is fresh |
@@ -27,10 +27,10 @@ npx monomind monograph build [options]
 ## Examples
 
 ```bash
-# Build code + all documents (default)
+# Build with the project's stored scope (code + all documents on a first build)
 npx monomind monograph build
 
-# Code only — skip docs and PDFs
+# Code only — removes docs and PDFs from the index
 npx monomind monograph build --code-only
 
 # With Claude semantic extraction
@@ -71,10 +71,11 @@ After build, the graph is stored at `.monomind/monograph.db`. Run `monograph sta
 ```javascript
 mcp__monomind__monograph_build({
   path: "./",
-  codeOnly: false,
   force: false
 })
 ```
+
+Omit `codeOnly` to keep the stored scope: `true` removes documents from the index, `false` includes them.
 
 ## See Also
 

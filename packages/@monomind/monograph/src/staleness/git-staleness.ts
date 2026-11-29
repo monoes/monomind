@@ -237,12 +237,17 @@ function stateForMatchingCommit(
   return { state: 'fresh', reason: 'Index matches HEAD and the working tree is clean.' };
 }
 
-export function checkStaleness(db: MonographDb, repoPath: string): StalenessReport {
+export function checkStaleness(
+  db: MonographDb,
+  repoPath: string,
+  /** `holdsBuildLock`: the caller is the build, so the lock is its own (#912). */
+  options: { holdsBuildLock?: boolean } = {},
+): StalenessReport {
   const meta = readMeta(db);
   const problems = recordedProblems(db, meta);
   const indexedCommitFull = meta.get('last_commit_hash') ?? null;
   const indexedCommitShort = indexedCommitFull ? indexedCommitFull.slice(0, 7) : null;
-  const building = isBuildInProgress(db);
+  const building = !options.holdsBuildLock && isBuildInProgress(db);
 
   // 1. Current HEAD (full SHA — `--short` output length varies by repo size)
   let currentCommit: string | null = null;
