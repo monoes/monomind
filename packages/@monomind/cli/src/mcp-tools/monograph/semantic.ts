@@ -38,7 +38,7 @@ export function triggerBackgroundEmbed(dbPath: string): boolean {
     const embedder = await getEmbedder();
     if (!embedder) return;
     const { openDb, closeDb, embedPending } = await import('@monoes/monograph');
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       await embedPending(db, embedder, { maxMs: MAX_EMBED_MS });
     } finally {

@@ -43,7 +43,7 @@ export const embedCommand: Command = {
     }
     const maxSeconds = Number(ctx.flags['max-seconds']);
     const { openDb, closeDb, embedPending, embeddingStatus } = await import('@monoes/monograph');
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       let lastShown = 0;
       const { embedded, remaining } = await embedPending(db, embedder, {

@@ -54,7 +54,7 @@ export const statsCommand: Command = {
 
 export async function printStats(root: string, topN = 10, detailed = false): Promise<void> {
   const { openDb, closeDb } = await import('@monoes/monograph');
-  const db = openDb(getDbPath(root));
+  const db = openDb(getDbPath(root), { fileMustExist: true });
 
   try {
     type Row = Record<string, unknown>;

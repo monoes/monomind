@@ -25,7 +25,7 @@ export const monographCommunityTool: MCPTool = {
     }
     const communityId = rawId;
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const rows = db
         .prepare('SELECT id, label, name, file_path, start_line FROM nodes WHERE community_id = ?')
@@ -60,7 +60,7 @@ export const monographSurprisesTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap limit: passed directly to the SQL LIMIT clause.
       const MAX_SURPRISES_LIMIT = 1_000;

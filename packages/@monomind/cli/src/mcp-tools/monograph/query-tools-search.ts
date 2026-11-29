@@ -12,6 +12,7 @@ import {
   computeCommitsBehind,
   expandWithNeighbors,
   getDbPath,
+  noIndexResult,
   STALENESS_THRESHOLD,
   text,
   triggerBackgroundBuildIfNeeded,
@@ -57,10 +58,9 @@ export const monographQueryTool: MCPTool = {
   },
   handler: async (input) => {
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text('Monograph index not built yet. Run monograph_build first.');
+    if (!_isValidDb(dbPath)) return noIndexResult();
     const { openDb, closeDb, searchGraphFused } = await import('@monoes/monograph');
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       // Cap limit: passed directly to SQLite queries and searchGraph; an
       // unlimited value saturates memory with rows.
@@ -236,14 +236,11 @@ export const monographSuggestTool: MCPTool = {
       stalenessAnnotation = `\n_staleness: ${JSON.stringify({ commitsBehind, status, triggered })}`;
     }
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text(
-        `Monograph index not built yet. Run monograph_build first.${stalenessAnnotation}`,
-      );
+    if (!_isValidDb(dbPath)) return noIndexResult(undefined, stalenessAnnotation);
     const { openDb, closeDb, searchGraphFused, assessRelevance } = await import(
       '@monoes/monograph'
     );
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       // "Run monograph_build" is only true when the graph has no nodes; a
       // built graph that has no answer for a query must say so instead.

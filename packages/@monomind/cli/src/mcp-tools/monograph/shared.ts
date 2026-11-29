@@ -1,11 +1,10 @@
-import { execSync } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { getProjectCwd } from '../types.js';
+import { _isValidDb, indexPathOf, locateIndex } from './index-location.js';
 import { triggerBackgroundEmbed } from './semantic.js';
 
-let _cachedDbPath: string | undefined;
-let _cachedCwd: string | undefined;
+export { _isValidDb };
+
 // P2: staleness cache for computeCommitsBehind. Keyed by repoPath, TTL 30s.
 // Cuts the per-call git rev-list spawn from "every monograph_* tool call"
 // down to one per 30s per repo — a 50-100ms saving on the hottest path.
@@ -13,52 +12,34 @@ const _stalenessCache = new Map<
   string,
   { ts: number; value: { commitsBehind: number; lastCommit: string } | null }
 >();
-export function _isValidDb(p: string): boolean {
-  try {
-    return statSync(p).size >= 100;
-  } catch {
-    return false;
-  }
-}
 /**
- * Resolve the monograph DB path for a given repo root (defaults to project cwd).
- * Falls back to searching up to the git root when the DB isn't directly under
- * `<cwd>/.monomind` — e.g. when called from a subdirectory of the repo. Only
- * the no-arg (project cwd) form is cached; explicit `repoPath` overrides are
- * cheap one-off lookups (staleness checks with a user-supplied path) so caching
- * them isn't worth the invalidation complexity.
+ * Resolve the monograph DB path for a given repo root (defaults to project cwd):
+ * its own index, the one at its worktree root (a call from a subdirectory), or
+ * from a linked worktree the main checkout's. With none, the path a build of
+ * this directory would write; read paths open with `fileMustExist`.
  */
 export function getDbPath(repoPathOverride?: string): string {
   const cwd = repoPathOverride ?? getProjectCwd();
-  const useCache = repoPathOverride === undefined;
-  // Invalidate cache when project root changes (e.g. MONOMIND_CWD set after initialize)
-  if (useCache && _cachedDbPath && _cachedCwd === cwd) return _cachedDbPath;
-  if (useCache) {
-    _cachedCwd = cwd;
-    _cachedDbPath = undefined;
-  }
+  return locateIndex(cwd)?.dbPath ?? indexPathOf(cwd);
+}
 
-  const direct = join(cwd, '.monomind', 'monograph.db');
-  if (_isValidDb(direct)) {
-    if (useCache) _cachedDbPath = direct;
-    return direct;
-  }
-  try {
-    const root = execSync('git rev-parse --show-toplevel', { cwd, encoding: 'utf8' }).trim();
-    const candidate = join(root, '.monomind', 'monograph.db');
-    if (_isValidDb(candidate)) {
-      if (useCache) _cachedDbPath = candidate;
-      return candidate;
-    }
-  } catch {
-    /* not in a git repo */
-  }
-  // Don't cache failures — the DB may be created by a subsequent build
-  return direct;
+/** The checkout that owns the index `getDbPath` resolves to. */
+export function getIndexRoot(repoPathOverride?: string): string {
+  return dirname(dirname(getDbPath(repoPathOverride)));
 }
 
 export function text(t: string) {
   return { content: [{ type: 'text' as const, text: t }] };
+}
+
+/** The explicit answer when there is no index to read. `note` is appended as is. */
+export function noIndexResult(repoPath = getProjectCwd(), note = '') {
+  return {
+    ...text(
+      `Monograph index not built yet. Run monograph_build first. (No monograph index for ${repoPath}, nor in a main checkout of it.)${note}`,
+    ),
+    isError: true,
+  };
 }
 
 // ── Shared one-hop neighbor expansion ───────────────────────────────────────
@@ -249,10 +230,7 @@ export async function computeCommitsBehind(
   const { execFileSync } = await import('node:child_process');
   const dbPath = getDbPath(repoPath);
   if (!_isValidDb(dbPath)) return null;
-  // openDb's fileMustExist option isn't in the currently-published
-  // @monoes/monograph release this CLI depends on — _isValidDb above is the
-  // real guard against openDb silently creating an empty DB at a missing path.
-  const db = openDb(dbPath);
+  const db = openDb(dbPath, { fileMustExist: true });
   try {
     const meta =
       (db.prepare("SELECT value FROM index_meta WHERE key = 'last_commit_hash'").get() as
@@ -301,6 +279,11 @@ export function triggerBackgroundBuildIfNeeded(
   threshold = STALENESS_THRESHOLD + 1,
 ): boolean {
   if (commitsBehind < threshold) return false;
+  // A shared index belongs to another checkout: refreshing it from here would
+  // either index that checkout again and again or create a second index.
+  const location = locateIndex(repoPath);
+  if (location?.shared) return false;
+  const root = location?.root ?? repoPath;
   if (_buildInProgress) return false;
   _buildInProgress = true;
   void import('@monoes/monograph')
@@ -308,8 +291,8 @@ export function triggerBackgroundBuildIfNeeded(
     // last built with. Forcing `codeOnly: true` made this refresh delete every
     // previously-indexed Document node, silently narrowing the graph.
     .then(async ({ buildAsync }) => {
-      await buildAsync(repoPath);
-      triggerBackgroundEmbed(join(repoPath, '.monomind', 'monograph.db'));
+      await buildAsync(root);
+      triggerBackgroundEmbed(join(root, '.monomind', 'monograph.db'));
     })
     .catch((e) => {
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)

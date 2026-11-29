@@ -45,6 +45,7 @@ import {
   monographShapeCheckTool,
   monographToolMapTool,
 } from './impact-tools.js';
+import { guardIndexTool } from './index-guard.js';
 import {
   monographAugmentTool,
   monographContextTool,
@@ -131,6 +132,10 @@ const advancedMonographTools: MCPTool[] = [
  * Full tool list regardless of gating — used by tests that need the advanced
  * set (e.g. monograph_community) even when it isn't exposed over MCP.
  */
-export const allMonographTools: MCPTool[] = [...coreMonographTools, ...advancedMonographTools];
+export const allMonographTools: MCPTool[] = [...coreMonographTools, ...advancedMonographTools].map(
+  guardIndexTool,
+);
 
-export const monographTools: MCPTool[] = ADVANCED ? allMonographTools : coreMonographTools;
+export const monographTools: MCPTool[] = ADVANCED
+  ? allMonographTools
+  : allMonographTools.slice(0, coreMonographTools.length);

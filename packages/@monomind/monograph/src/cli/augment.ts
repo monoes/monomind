@@ -52,7 +52,7 @@ export async function augmentContext(options: AugmentContextOptions): Promise<st
   if (cached !== undefined) return cached;
 
   const dbPath = join(repoPath, '.monomind', 'monograph.db');
-  const db = openDb(dbPath);
+  const db = openDb(dbPath, { fileMustExist: true });
 
   let results: BM25Result[];
   try {

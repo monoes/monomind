@@ -34,35 +34,23 @@ export const monographDeadCodeTool: MCPTool = {
     const result: Record<string, unknown> = {};
 
     const dbPath = getDbPath(repoPath);
-    // openDb's fileMustExist option isn't in the currently-published
-    // @monoes/monograph release this CLI depends on — check validity
-    // ourselves so a missing DB doesn't get silently auto-created empty.
-    if (!_isValidDb(dbPath)) {
-      return text(
-        JSON.stringify({ error: 'No monograph index found. Run monograph_build first.' }),
-      );
-    }
+    const noIndex = () => ({
+      ...text(JSON.stringify({ error: 'No monograph index found. Run monograph_build first.' })),
+      isError: true,
+    });
+    if (!_isValidDb(dbPath)) return noIndex();
     let db: ReturnType<typeof openDb> | null = null;
     try {
-      db = openDb(dbPath);
+      db = openDb(dbPath, { fileMustExist: true });
       // _isValidDb's size check can't distinguish a real index from an
-      // empty-but-schema-migrated DB (better-sqlite3 auto-creates + migrates
-      // on open, and other unguarded openDb() call sites in this file can
-      // create exactly that as a side effect of an unrelated tool call before
-      // monograph_build ever runs). Verify actual content post-open so this
-      // reports "never built" instead of a misleading "0 dead functions found".
+      // empty-but-schema-migrated DB: verify actual content, so this reports
+      // "never built" instead of a misleading "0 dead functions found".
       const { count } = db.prepare('SELECT COUNT(*) as count FROM nodes').get() as {
         count: number;
       };
-      if (count === 0) {
-        return text(
-          JSON.stringify({ error: 'No monograph index found. Run monograph_build first.' }),
-        );
-      }
+      if (count === 0) return noIndex();
     } catch {
-      return text(
-        JSON.stringify({ error: 'No monograph index found. Run monograph_build first.' }),
-      );
+      return noIndex();
     }
 
     try {

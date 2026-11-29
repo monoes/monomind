@@ -40,7 +40,7 @@ export type SearchResult = BM25Result;
  */
 export function createEvalServer(repoPath: string, _port?: number): EvalServerHandle {
   const dbPath = `${repoPath}/.monomind/monograph.db`;
-  const db = openDb(dbPath);
+  const db = openDb(dbPath, { fileMustExist: true });
 
   let server: Server | null = null;
 

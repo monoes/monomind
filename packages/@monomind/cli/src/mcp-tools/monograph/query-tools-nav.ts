@@ -42,7 +42,7 @@ export const monographContextTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographContext } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap name and filePath: forwarded to parameterized SQL via getMonographContext.
       // Very long strings waste memory before the query even executes.
@@ -138,7 +138,7 @@ export const monographNeighborsTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb, getMonographNeighbors } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const result = getMonographNeighbors(db, {
         name: input.name as string | undefined,
@@ -206,7 +206,7 @@ export const monographGetNodeTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb, getNode } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       let node = getNode(db, input.id as string);
       if (!node) {

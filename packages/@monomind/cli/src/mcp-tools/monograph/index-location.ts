@@ -1,0 +1,164 @@
+/**
+ * Where a project's monograph index is (#879).
+ *
+ * A linked git worktree usually has no index of its own; read tools then answer
+ * from the main checkout's index and say so. Nothing here creates a database.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+
+export interface IndexLocation {
+  dbPath: string;
+  /** The checkout that owns the index. */
+  root: string;
+  /** The index belongs to the main checkout of the linked worktree asked about. */
+  shared: boolean;
+}
+
+const MAX_LISTED_FILES = 5;
+
+/** Databases found never built (no nodes, no build record): skipped when resolving. */
+const _unbuilt = new Set<string>();
+
+export const indexPathOf = (root: string): string => join(root, '.monomind', 'monograph.db');
+
+export function _isValidDb(p: string): boolean {
+  try {
+    return statSync(p).size >= 100;
+  } catch {
+    return false;
+  }
+}
+
+export function gitOutput(cwd: string, args: string[]): string | null {
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 10_000,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** The worktree containing `cwd`, and its main checkout when it is a linked one. */
+function gitRoots(cwd: string): { toplevel: string; mainRoot: string | null } | null {
+  const out = gitOutput(cwd, [
+    'rev-parse',
+    '--show-toplevel',
+    '--git-dir',
+    '--git-common-dir',
+  ])?.trim();
+  if (!out) return null;
+  const [toplevel, gitDir, commonDir] = out.split('\n');
+  if (!toplevel || !gitDir || !commonDir) return null;
+  const common = resolve(cwd, commonDir);
+  // A bare repository or a submodule has no main checkout next to its git dir.
+  const linked = resolve(cwd, gitDir) !== common && basename(common) === '.git';
+  return { toplevel, mainRoot: linked ? dirname(common) : null };
+}
+
+/** The first usable index for `cwd`: its own, its worktree's, then the main checkout's. */
+export function locateIndex(cwd: string): IndexLocation | null {
+  const usable = (root: string, shared: boolean): IndexLocation | null => {
+    const dbPath = indexPathOf(root);
+    return _isValidDb(dbPath) && !_unbuilt.has(dbPath) ? { dbPath, root, shared } : null;
+  };
+  const direct = usable(cwd, false);
+  if (direct) return direct;
+  const roots = gitRoots(cwd);
+  if (!roots) return null;
+  return usable(roots.toplevel, false) ?? (roots.mainRoot ? usable(roots.mainRoot, true) : null);
+}
+
+async function readIndex<T>(dbPath: string, read: (db: any) => T, fallback: T): Promise<T> {
+  try {
+    const { openDb, closeDb } = await import('@monoes/monograph');
+    const db = openDb(dbPath, { fileMustExist: true });
+    try {
+      return read(db);
+    } finally {
+      closeDb(db);
+    }
+  } catch {
+    return fallback;
+  }
+}
+
+/** False only when the database provably holds no build; unreadable ones are left to the tool. */
+function isBuilt(dbPath: string): Promise<boolean> {
+  return readIndex(
+    dbPath,
+    (db) => {
+      const row = db
+        .prepare(
+          "SELECT EXISTS(SELECT 1 FROM nodes) OR EXISTS(SELECT 1 FROM index_meta WHERE key = 'indexed_at') AS built",
+        )
+        .get() as { built?: number } | undefined;
+      return row?.built !== 0;
+    },
+    true,
+  );
+}
+
+/** `locateIndex`, after passing over databases that were never built. */
+export async function resolveIndex(cwd: string): Promise<IndexLocation | null> {
+  for (const dbPath of _unbuilt) {
+    if (existsSync(dbPath) && (await isBuilt(dbPath))) _unbuilt.delete(dbPath);
+  }
+  let location = locateIndex(cwd);
+  while (location && !(await isBuilt(location.dbPath))) {
+    _unbuilt.add(location.dbPath);
+    location = locateIndex(cwd);
+  }
+  return location;
+}
+
+export function indexedRevision(dbPath: string): Promise<string | null> {
+  return readIndex(
+    dbPath,
+    (db) => {
+      const row = db
+        .prepare(
+          "SELECT value FROM index_meta WHERE key IN ('last_commit_hash','lastCommit') ORDER BY key = 'last_commit_hash' DESC LIMIT 1",
+        )
+        .get() as { value?: string } | undefined;
+      const value = row?.value ?? '';
+      return /^[0-9a-f]{7,40}$/i.test(value) ? value : null;
+    },
+    null,
+  );
+}
+
+/** Files whose content in `cwd`'s worktree differs from `revision`, untracked ones included. */
+function differingFiles(cwd: string, revision: string): string[] | null {
+  const top = gitOutput(cwd, ['rev-parse', '--show-toplevel'])?.trim();
+  if (!top) return null;
+  const changed = gitOutput(top, ['diff', '--name-only', '--no-renames', revision, '--']);
+  const untracked = gitOutput(top, ['ls-files', '--others', '--exclude-standard']);
+  if (changed === null || untracked === null) return null;
+  const files = `${changed}\n${untracked}`.split('\n').filter(Boolean);
+  return [...new Set(files)].filter((f) => !f.startsWith('.monomind/')).sort();
+}
+
+/** What a caller must know about an answer that came from another checkout's index. */
+export async function sharedIndexNotice(cwd: string, location: IndexLocation): Promise<string> {
+  const revision = await indexedRevision(location.dbPath);
+  const files = revision ? differingFiles(cwd, revision) : null;
+  let differs = 'The files that differ in this worktree could not be determined.';
+  if (files?.length === 0) differs = 'No files differ in this worktree.';
+  else if (files) {
+    const more = files.length - MAX_LISTED_FILES;
+    differs = `${files.length} file(s) differ in this worktree and are not reflected: ${files.slice(0, MAX_LISTED_FILES).join(', ')}${more > 0 ? ` (+${more} more)` : ''}.`;
+  }
+  return (
+    `Note: this worktree has no built index of its own; answered from the shared index of the main checkout (${location.root}), ` +
+    `built at ${revision ? revision.slice(0, 7) : 'an unrecorded revision'}. ${differs} Run monograph_build to index this worktree.`
+  );
+}

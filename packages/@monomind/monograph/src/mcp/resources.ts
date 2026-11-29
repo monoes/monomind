@@ -32,7 +32,7 @@ export const monographResources: MCPResource[] = [
     description: 'Full graph context summary for the indexed repository',
     mimeType: 'application/json',
     handler: async (_uri) => {
-      const db = openDb(getDbPath());
+      const db = openDb(getDbPath(), { fileMustExist: true });
       try {
         const nodes = countNodes(db);
         const edges = countEdges(db);
@@ -52,7 +52,7 @@ export const monographResources: MCPResource[] = [
     description: 'Community cluster summary with sizes and labels',
     mimeType: 'application/json',
     handler: async (_uri) => {
-      const db = openDb(getDbPath());
+      const db = openDb(getDbPath(), { fileMustExist: true });
       try {
         const communities = db.prepare('SELECT * FROM communities ORDER BY size DESC').all();
         return { content: JSON.stringify(communities, null, 2) };
@@ -76,7 +76,7 @@ export const monographResources: MCPResource[] = [
     description: 'Node label and edge relation types present in this repo',
     mimeType: 'application/json',
     handler: async (_uri) => {
-      const db = openDb(getDbPath());
+      const db = openDb(getDbPath(), { fileMustExist: true });
       try {
         const labels = db
           .prepare(
@@ -109,7 +109,7 @@ export const monographTools: MCPToolDef[] = [
       'List all registered typed property definitions in the node property registry, including their types, cardinalities, view contexts, and queryability.',
     inputSchema: { type: 'object', properties: {} },
     handler: async () => {
-      const db = openDb(getDbPath());
+      const db = openDb(getDbPath(), { fileMustExist: true });
       try {
         const props = listProperties(db);
         return text(JSON.stringify(props, null, 2));
@@ -140,7 +140,7 @@ export const monographTools: MCPToolDef[] = [
       required: ['ident', 'value'],
     },
     handler: async (input) => {
-      const db = openDb(getDbPath());
+      const db = openDb(getDbPath(), { fileMustExist: true });
       try {
         const ident = input.ident as string;
         const value = input.value as string;

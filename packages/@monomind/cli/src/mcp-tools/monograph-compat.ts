@@ -100,7 +100,7 @@ export async function getGroupContracts(
     const dbPath = join(repoPath, '.monomind', 'monograph.db');
     if (!existsSync(dbPath)) continue;
     try {
-      const db = openDb(dbPath);
+      const db = openDb(dbPath, { fileMustExist: true });
       const exported = db
         .prepare(
           "SELECT * FROM nodes WHERE is_exported = 1 AND label NOT IN ('File','Folder','Community','Concept') LIMIT 100",
@@ -159,7 +159,7 @@ export async function getGroupStatus(configPath: string): Promise<{
       continue;
     }
     try {
-      const db = openDb(dbPath);
+      const db = openDb(dbPath, { fileMustExist: true });
       const nc = countNodes(db);
       const contracts = db.prepare("SELECT COUNT(*) as n FROM nodes WHERE label = 'Route'").get() as
         | { n?: number }

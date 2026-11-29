@@ -30,7 +30,7 @@ export const monographRouteMapTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographRouteMap } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const result = getMonographRouteMap(db, {
         prefix: input.prefix as string | undefined,
@@ -77,7 +77,7 @@ export const monographShapeCheckTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getShapeCheck } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     const repoPath = getProjectCwd();
     try {
       const result = getShapeCheck(db, repoPath, {

@@ -3,7 +3,7 @@ import { explainMonographError } from '../../utils/native-binding.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { triggerBackgroundEmbed } from './semantic.js';
-import { _isValidDb, getDbPath, text } from './shared.js';
+import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
 
 // ── Active watcher registry ──────────────────────────────────────────────────
 const _activeWatchers = new Map<string, any>();
@@ -141,7 +141,7 @@ export const monographDetectChangesTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { detectMonographChanges } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const result = detectMonographChanges(
         db,
@@ -235,9 +235,10 @@ export const monographSkillGenTool: MCPTool = {
         return text(`Error: outputDir must be within the project directory (${allowedRoot})`);
       }
     }
+    // The graph may be the main checkout's; the files always go into this one.
     const result = await generateSkillFiles(
-      repoPath,
-      input.outputDir ? resolve(input.outputDir as string) : undefined,
+      getIndexRoot(),
+      input.outputDir ? resolve(input.outputDir as string) : join(repoPath, '.monomind', 'skills'),
     );
     const dir =
       result.filesWritten.length > 0
@@ -285,17 +286,12 @@ export const monographInstallSkillsTool: MCPTool = {
 
     // Load community data from graph
     const dbPath = getDbPath(repoPath);
-    // openDb's fileMustExist option isn't in the currently-published
-    // @monoes/monograph release this CLI depends on — check validity
-    // ourselves so a missing DB doesn't get silently auto-created empty.
-    if (!_isValidDb(dbPath)) {
-      return text('Graph not built yet. Run monograph_build first.');
-    }
+    if (!_isValidDb(dbPath)) return noIndexResult(repoPath);
     let db: ReturnType<typeof openDb>;
     try {
-      db = openDb(dbPath);
+      db = openDb(dbPath, { fileMustExist: true });
     } catch {
-      return text('Graph not built yet. Run monograph_build first.');
+      return noIndexResult(repoPath);
     }
 
     let communities: Array<{ name: string; symbols: string[] }>;

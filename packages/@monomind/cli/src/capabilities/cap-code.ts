@@ -61,7 +61,7 @@ export const codeCapability: CapabilityModule = {
 
     try {
       const { openDb, closeDb, ftsSearch } = await import('@monoes/monograph');
-      const db = openDb(dbPath);
+      const db = openDb(dbPath, { fileMustExist: true });
       try {
         const rows = ftsSearch(db, query, limit);
         return rows

@@ -30,7 +30,7 @@ export const monographImpactTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographImpact } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap name/filePath; enforce depth ≤ 6 as documented in the schema description.
       const MAX_IMPACT_NAME_LEN = 512;
@@ -133,7 +133,7 @@ export const monographApiImpactTool: MCPTool = {
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographApiImpact } = await import('@monoes/monograph');
-    const db = openDb(getDbPath());
+    const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const result = getMonographApiImpact(db, {
         routePath: input.routePath as string,

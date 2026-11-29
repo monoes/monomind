@@ -7,7 +7,7 @@
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { semanticEmbedder } from './semantic.js';
-import { _isValidDb, computeCommitsBehind, getDbPath, text } from './shared.js';
+import { _isValidDb, computeCommitsBehind, getDbPath, noIndexResult, text } from './shared.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
@@ -29,8 +29,7 @@ export const monographBriefTool: MCPTool = {
   },
   handler: async (input) => {
     const dbPath = getDbPath();
-    if (!_isValidDb(dbPath))
-      return text('Monograph index not built yet. Run monograph_build first.');
+    if (!_isValidDb(dbPath)) return noIndexResult();
     const raw = typeof input.task === 'string' ? input.task.trim() : '';
     if (!raw) return text('monograph_brief needs a task description.');
     const task = raw.slice(0, MAX_TASK_LEN);
@@ -38,7 +37,7 @@ export const monographBriefTool: MCPTool = {
       typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 10) : dflt;
 
     const { openDb, closeDb, getMonographBrief } = await import('@monoes/monograph');
-    const db = openDb(dbPath);
+    const db = openDb(dbPath, { fileMustExist: true });
     try {
       const brief = await getMonographBrief(db, task, {
         embedder: await semanticEmbedder(db, dbPath),
