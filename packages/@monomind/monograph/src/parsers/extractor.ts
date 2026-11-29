@@ -2,6 +2,7 @@ import type Parser from 'web-tree-sitter';
 import { isAnonymousClosure } from '../storage/anonymous-closure.js';
 import type { MonographEdge, MonographNode } from '../types.js';
 import { CONFIDENCE_SCORE, fileId, makeId, symbolId, toNormLabel } from '../types.js';
+import { bindingDeclarator } from './js-bindings.js';
 import type { LanguageConfig } from './language-config.js';
 import type { ParseResult } from './loader.js';
 
@@ -52,7 +53,7 @@ export function extractSymbols(
     parentId: string | undefined,
     scope: readonly string[],
   ): void {
-    if (scope.length > 0) return;
+    if (scope.length > 0 || config.variableFilter?.(node) === false) return;
     // childrenForFieldName() also yields the anonymous separators between the
     // names (the commas), so keep only the named identifier nodes.
     const nameNodes = node
@@ -117,7 +118,12 @@ export function extractSymbols(
     const isConstructor = config.constructorNodeTypes.has(type);
 
     if (isClass || isStruct || isEnum || isFunction || isMethod || isInterface || isConstructor) {
-      const nameNode = node.childForFieldName(config.nameField);
+      // A function or class expression bound to a name is that binding's symbol: it
+      // takes the name and the first line of the declarator.
+      const binding = bindingDeclarator(node);
+      const nameNode = binding
+        ? binding.childForFieldName('name')
+        : node.childForFieldName(config.nameField);
       const rawName = nameNode?.text ?? node.text.split('\n')[0].slice(0, 40);
       let name = config.nameRefiner ? config.nameRefiner(node, rawName) : rawName;
       if (
@@ -126,15 +132,9 @@ export function extractSymbols(
         isAnonymousClosure({ label: 'Function', name })
       ) {
         // An anonymous closure is not a symbol: its calls fold into the enclosing named
-        // callable (the scope-resolution index only holds nodes that exist). A closure bound
-        // to a file-level const is the one exception — it is that const's function.
-        const binding = node.parent?.type === 'variable_declarator' ? node.parent : null;
-        const bound = binding?.childForFieldName('name');
-        if (scope.length > 0 || bound?.type !== 'identifier') {
-          for (let i = 0; i < node.childCount; i++) walk(node.child(i)!, parentId, scope);
-          return;
-        }
-        name = bound.text;
+        // callable (the scope-resolution index only holds nodes that exist).
+        for (let i = 0; i < node.childCount; i++) walk(node.child(i)!, parentId, scope);
+        return;
       }
       // When a node type is in BOTH functionNodeTypes and methodNodeTypes (e.g. Python
       // `function_definition`), check parent chain to disambiguate: a function_definition
@@ -168,8 +168,8 @@ export function extractSymbols(
         name,
         normLabel: toNormLabel(name),
         filePath: repoPath,
-        startLine: node.startPosition.row + 1,
-        endLine: node.endPosition.row + 1,
+        startLine: (binding ?? node).startPosition.row + 1,
+        endLine: (binding ?? node).endPosition.row + 1,
         isExported,
         language,
       });

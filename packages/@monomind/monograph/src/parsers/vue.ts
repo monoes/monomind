@@ -1,3 +1,4 @@
+import { isExportedJs } from './js-bindings.js';
 import type { LanguageConfig } from './language-config.js';
 
 /**
@@ -27,6 +28,7 @@ export const vueConfig: LanguageConfig = {
     'function_declaration',
     'function',
     'arrow_function',
+    'function_expression',
     'generator_function_declaration',
     'generator_function',
   ]),
@@ -46,10 +48,7 @@ export const vueConfig: LanguageConfig = {
     }
     return null;
   },
-  exportDetector: (node, _source) => {
-    const parent = node.parent;
-    return parent?.type === 'export_statement' || parent?.type === 'export_default_declaration';
-  },
+  exportDetector: isExportedJs,
 };
 
 /**

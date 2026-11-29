@@ -42,7 +42,6 @@ import { summariesPhase } from './phases/summaries.js';
 import { surprisesPhase } from './phases/surprises.js';
 import { testsEdgesPhase } from './phases/tests-edges.js';
 import { toolsPhase } from './phases/tools.js';
-import { variablesPhase } from './phases/variables-phase.js';
 import { wildcardSynthesisPhase } from './phases/wildcard-phase.js';
 import { PipelineRunner } from './runner.js';
 import type { PipelineContext, PipelineOptions } from './types.js';
@@ -227,7 +226,6 @@ async function buildAsyncLocked(
       frameworkDetectPhase,
       structurePhase,
       parsePhase,
-      variablesPhase,
       markdownPhase,
       docsParsePhase,
       pdfParsePhase,

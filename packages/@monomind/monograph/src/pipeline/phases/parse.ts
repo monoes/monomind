@@ -8,7 +8,6 @@ import type { MonographEdge, MonographNode } from '../../types.js';
 import { symbolId } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
 import type { StructureOutput } from './structure.js';
-import { extractVariables, variableToNode } from './variables.js';
 
 export interface ParseOutput {
   symbolNodes: MonographNode[];
@@ -20,9 +19,6 @@ export interface ParseOutput {
 
 /** Rows per insert call; one progress event is emitted per chunk. */
 const INSERT_CHUNK = 2000;
-
-/** Extensions the regex variable extractor reads beyond the four handled below. */
-const MODULE_JS_FILE = /\.[cm][jt]s$/;
 
 export const parsePhase: PipelinePhase<ParseOutput> = {
   name: 'parse',
@@ -103,42 +99,10 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
               label: 'Namespace',
               normLabel: 'namespace',
               filePath: ns.filePath,
-              line: ns.line,
+              startLine: ns.line,
               isExported: true,
             } as import('../../types.js').MonographNode);
           }
-        }
-
-        if (['.ts', '.tsx', '.js', '.jsx'].includes(ext)) {
-          const varInfos = extractVariables(source, fileNode.filePath ?? '');
-          fileSymbols.push(...varInfos.map((v) => variableToNode(v)));
-
-          const arrowFns = extractArrowFunctions(source, fileNode.filePath ?? '');
-          const known = new Set(fileSymbols.map((n) => n.id));
-          for (const fn of arrowFns) {
-            const id = symbolId({
-              filePath: fn.filePath,
-              scope: [],
-              name: fn.name,
-              kind: 'Function',
-            });
-            // The tree-sitter node of a file-level const arrow already has the line range.
-            if (known.has(id)) continue;
-            fileSymbols.push({
-              id,
-              name: fn.name,
-              label: 'Function',
-              normLabel: 'function',
-              filePath: fn.filePath,
-              line: fn.line,
-              isExported: fn.isExported,
-            } as import('../../types.js').MonographNode);
-          }
-        } else if (MODULE_JS_FILE.test(ext)) {
-          // Extracted here so that a cache hit replays them too.
-          const known = new Set(fileSymbols.map((n) => n.id));
-          const vars = extractVariables(source, fileNode.filePath ?? '').map(variableToNode);
-          fileSymbols.push(...vars.filter((n) => !known.has(n.id)));
         }
 
         // A grammar that failed to load may load next time: don't keep that result.
@@ -238,29 +202,5 @@ export function extractCsharpNamespaces(
     const line = (charsBefore.match(/\n/g)?.length ?? 0) + 1;
     results.push({ name: m[1]!, label: 'Namespace', filePath, line });
   }
-  return results;
-}
-
-export function extractArrowFunctions(
-  source: string,
-  filePath: string,
-): Array<{ name: string; isExported: boolean; line: number; filePath: string }> {
-  const results: Array<{ name: string; isExported: boolean; line: number; filePath: string }> = [];
-  // Match: (export)? const/let NAME = (async)? (...) =>
-  const re = /^([ \t]*)(export\s+)?(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>/gm;
-
-  let m: RegExpExecArray | null;
-  re.lastIndex = 0;
-  while ((m = re.exec(source)) !== null) {
-    const charsBefore = source.slice(0, m.index);
-    const lineNum = (charsBefore.match(/\n/g)?.length ?? 0) + 1;
-    results.push({
-      name: m[3]!,
-      isExported: !!m[2]?.trim(),
-      line: lineNum,
-      filePath,
-    });
-  }
-
   return results;
 }

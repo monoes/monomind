@@ -239,7 +239,6 @@ export const communitiesPhase: PipelinePhase<CommunitiesOutput> = {
   name: 'communities',
   deps: [
     'parse',
-    'variables',
     'markdown',
     'docs-parse',
     'pdf-parse',

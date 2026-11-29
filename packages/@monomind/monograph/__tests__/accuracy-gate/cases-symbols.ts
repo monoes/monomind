@@ -15,16 +15,10 @@ function declaredAt(corpus: Corpus, file: string, name: string): number {
   return corpus.source(file).split('\n').findIndex((l) => declaration.test(l)) + 1;
 }
 
-function lineCase(
-  id: string,
-  file: string,
-  names: string[],
-  knownFailure?: KnownIssue,
-): GateCase<Corpus> {
+function lineCase(id: string, file: string, names: string[]): GateCase<Corpus> {
   return {
     id,
     wants: `every node of ${names.join(', ')} starts on its declaring line`,
-    knownFailure,
     check(corpus) {
       const seen = names.map((name) => {
         const lines = corpus.nodes(file, name).map((n) => n.start_line);
@@ -41,16 +35,14 @@ function lineCase(
 
 const symbols: GateCase<Corpus>[] = [
   lineCase('symbols/function-lines', core('widget'), ['renderLabel', 'Widget']),
-  lineCase(
-    'symbols/lines-after-multiline-text',
-    LINES,
-    ['banner', 'exportedArrow', 'SCOPE_LABELS'],
-    876,
-  ),
+  lineCase('symbols/lines-after-multiline-text', LINES, [
+    'banner',
+    'exportedArrow',
+    'SCOPE_LABELS',
+  ]),
   {
     id: 'symbols/one-node-per-binding',
     wants: 'an arrow function bound to a const is one node',
-    knownFailure: 876,
     check(corpus) {
       const labels = corpus.nodes(LINES, 'exportedArrow').map((n) => n.label);
       return { holds: labels.length === 1, observed: labels.join(', ') || 'none' };
@@ -59,7 +51,6 @@ const symbols: GateCase<Corpus>[] = [
   {
     id: 'symbols/exported-arrow',
     wants: '`export const f = () => ..` is exported on every node it has',
-    knownFailure: 876,
     check(corpus) {
       const flags = corpus.nodes(LINES, 'exportedArrow').map((n) => n.is_exported);
       return {

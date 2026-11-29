@@ -144,7 +144,8 @@ export function synthesizeWildcardImports(
   // Build a name→node[] index restricted to exported nodes
   const nameIndex = new Map<string, MonographNode[]>();
   for (const node of nodes) {
-    if (!node.isExported) continue;
+    // `ns.name` reaches the module's own exports, never a method of an exported class.
+    if (!node.isExported || node.label === 'Method') continue;
     const existing = nameIndex.get(node.name) ?? [];
     existing.push(node);
     nameIndex.set(node.name, existing);

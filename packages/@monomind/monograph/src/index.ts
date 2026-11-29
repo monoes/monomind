@@ -80,8 +80,6 @@ export * from './pipeline/phases/evidence.js';
 export * from './pipeline/phases/field-access.js';
 export * from './pipeline/phases/framework-detect.js';
 export * from './pipeline/phases/import-resolver.js';
-export * from './pipeline/phases/variables.js';
-export * from './pipeline/phases/variables-phase.js';
 export * from './pipeline/phases/wildcard-phase.js';
 export * from './pipeline/phases/wildcard-synthesis.js';
 export * from './pipeline/runner.js';

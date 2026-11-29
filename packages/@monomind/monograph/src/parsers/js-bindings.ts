@@ -1,0 +1,81 @@
+/**
+ * What a JavaScript/TypeScript declaration binds and whether the module exports
+ * it. Shared by the TypeScript, TSX and Vue configs (#876).
+ */
+import type { Node, Tree } from 'web-tree-sitter';
+
+/** Values whose binding is the symbol itself: it gets their node, not a Variable. */
+const SYMBOL_VALUES = new Set([
+  'arrow_function',
+  'function_expression',
+  'generator_function',
+  'class',
+]);
+
+/** The `name = ..` declarator that binds this function or class expression, if one does. */
+export function bindingDeclarator(node: Node): Node | null {
+  const parent = node.parent;
+  if (parent?.type !== 'variable_declarator') return null;
+  if (parent.childForFieldName('name')?.type !== 'identifier') return null;
+  return parent.childForFieldName('value')?.id === node.id ? parent : null;
+}
+
+/**
+ * A declarator that is a Variable of the module: declared at its top level under
+ * a plain name, and not already the node of the function or class it holds.
+ */
+export function isModuleVariable(declarator: Node): boolean {
+  if (declarator.childForFieldName('name')?.type !== 'identifier') return false;
+  const value = declarator.childForFieldName('value');
+  if (value && SYMBOL_VALUES.has(value.type)) return false;
+  const holder = declarator.parent?.parent;
+  const scope = holder?.type === 'export_statement' ? holder.parent : holder;
+  return scope?.type === 'program';
+}
+
+const localExports = new WeakMap<Tree, Set<string>>();
+
+/** Names a module exports apart from their declaration: `export { a }`, `export default a`. */
+function exportedLater(tree: Tree): Set<string> {
+  let names = localExports.get(tree);
+  if (names) return names;
+  names = new Set();
+  for (const statement of tree.rootNode.namedChildren) {
+    if (statement?.type !== 'export_statement' || statement.childForFieldName('source')) continue;
+    const value = statement.childForFieldName('value');
+    if (value?.type === 'identifier') names.add(value.text);
+    for (const clause of statement.namedChildren) {
+      if (clause?.type !== 'export_clause') continue;
+      for (const specifier of clause.namedChildren) {
+        const name = specifier?.childForFieldName('name');
+        if (name) names.add(name.text);
+      }
+    }
+  }
+  localExports.set(tree, names);
+  return names;
+}
+
+function isHidden(method: Node): boolean {
+  if (method.childForFieldName('name')?.type === 'private_property_identifier') return true;
+  return method.children.some((c) => c?.type === 'accessibility_modifier' && c.text !== 'public');
+}
+
+/**
+ * Whether the module exports what `node` declares. `node` is a declaration, a
+ * declarator's name or value, or a class member: a public method of an exported
+ * class is exported with it.
+ */
+export function isExportedJs(node: Node): boolean {
+  const declared = node.parent?.type === 'variable_declarator' ? node.parent : node;
+  const statement = declared.type === 'variable_declarator' ? declared.parent : declared;
+  if (!statement) return false;
+  if (statement.type === 'method_definition') {
+    const owner = statement.parent?.type === 'class_body' ? statement.parent.parent : null;
+    return owner !== null && !isHidden(statement) && isExportedJs(owner);
+  }
+  if (statement.parent?.type === 'export_statement') return true;
+  if (statement.parent?.type !== 'program') return false;
+  const name = declared.childForFieldName('name')?.text;
+  return name !== undefined && exportedLater(statement.tree).has(name);
+}

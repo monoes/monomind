@@ -36,6 +36,8 @@ export function detectDuplicateExports(db: MonographDb): DuplicateExportsResult 
       `SELECT id, name, file_path, start_line, label
      FROM nodes
      WHERE is_exported = 1
+       -- a JS/TS method is exported with its class: its name is not an export of the module
+       AND NOT (label = 'Method' AND IFNULL(language, '') IN ('typescript', 'javascript', 'vue'))
        AND label IN ('Function','Class','Method','Interface','Const','TypeAlias','Enum','Variable')`,
     )
     .all() as ExportedRow[];
