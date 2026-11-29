@@ -93,3 +93,26 @@ describe('task cancel of a real task', () => {
     expect(out).toContain('Previous status: pending');
   });
 });
+
+describe('task status names', () => {
+  it('default list includes a task after assign (in_progress)', async () => {
+    const id = await createTask();
+    const a = await run(assignCommand, [id], { agent: 'agent-1' });
+    expect(a.success).toBe(true);
+    const r = await run(listCommand, []);
+    expect(r.success).toBe(true);
+    const data = r.data as { tasks: Array<{ taskId: string; status: string }> };
+    expect(data.tasks.map((t) => t.taskId)).toContain(id);
+  });
+
+  it('accepts --status in_progress and the running alias', async () => {
+    const id = await createTask();
+    await run(assignCommand, [id], { agent: 'agent-1' });
+    for (const status of ['in_progress', 'running']) {
+      const r = await run(listCommand, [], { status });
+      const data = r.data as { tasks: Array<{ taskId: string }> };
+      expect(data.tasks.map((t) => t.taskId)).toEqual([id]);
+    }
+    expect(listCommand.options?.find((o) => o.name === 'status')?.choices).toContain('in_progress');
+  });
+});

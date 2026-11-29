@@ -12,9 +12,9 @@ export const listCommand: Command = {
     {
       name: 'status',
       short: 's',
-      description: 'Filter by status',
+      description: 'Filter by status (running is an alias for in_progress)',
       type: 'string',
-      choices: ['pending', 'running', 'completed', 'failed', 'cancelled', 'all'],
+      choices: ['pending', 'in_progress', 'running', 'completed', 'failed', 'cancelled', 'all'],
     },
     {
       name: 'type',
@@ -49,7 +49,14 @@ export const listCommand: Command = {
     },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    const status = ctx.flags.all ? 'all' : (ctx.flags.status as string) || 'pending,running';
+    // The task store uses 'in_progress' (task-tools-core.ts); 'running' is kept
+    // as a CLI alias for it.
+    const status = ctx.flags.all
+      ? 'all'
+      : ((ctx.flags.status as string) || 'pending,in_progress')
+          .split(',')
+          .map((s) => (s.trim() === 'running' ? 'in_progress' : s.trim()))
+          .join(',');
     const limit = Math.min(Math.max(1, (ctx.flags.limit as number) || 20), MAX_LIMIT);
 
     try {
