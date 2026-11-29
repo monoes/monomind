@@ -2,6 +2,7 @@ import { agentNames } from '../decision/catalogs.js';
 import { callMCPTool, MCPClientError } from '../mcp-client.js';
 import { output } from '../output.js';
 import { select } from '../prompt.js';
+import { pickAgents } from '../routing/agent-pick.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { getProjectCwd } from '../utils/paths.js';
 import {
@@ -88,6 +89,25 @@ export const spawnCommand: Command = {
         );
       } catch {
         // RouteLayer unavailable — fall through to error below
+      }
+      // The route layer can name an agent this registry lacks (opt-in pack
+      // defaults, ALL_ROUTES, general-purpose): check it as --type is checked.
+      if (agentType) {
+        const names = agentNames(root);
+        const resolved = resolveAgentType(agentType, names);
+        if (resolved) {
+          agentType = resolved;
+        } else {
+          const top = (await pickAgents(taskDescription, 1, root)).agents[0]?.type;
+          if (!top || !names.has(top)) {
+            output.printError(
+              `Unknown agent type "${agentType}". Use a registry agent name (see \`monomind route list-agents\`).`,
+            );
+            return { success: false, exitCode: 1 };
+          }
+          process.stderr.write(`[route] "${agentType}" is not installed; spawning "${top}"\n`);
+          agentType = top;
+        }
       }
     }
 
