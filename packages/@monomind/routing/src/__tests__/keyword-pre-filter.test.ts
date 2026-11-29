@@ -202,4 +202,19 @@ describe('KeywordPreFilter', () => {
       );
     });
   });
+
+  // A `\b` before `.` needs a word character in front, so these never matched.
+  describe('dot-prefixed paths', () => {
+    it('routes a .github/workflows path to DevOps Automator', () => {
+      const result = filter.match('edit .github/workflows/ci.yml');
+      expect(result?.agentSlug).toBe('DevOps Automator');
+      expect(result?.routeName).toBe('github-workflows');
+    });
+
+    it('routes .gql files to Backend Architect', () => {
+      const result = filter.match('update the .gql files');
+      expect(result?.agentSlug).toBe('Backend Architect');
+      expect(result?.routeName).toBe('graphql');
+    });
+  });
 });

@@ -77,7 +77,7 @@ export const DEFAULT_KEYWORD_ROUTES: KeywordRule[] = [
     description: 'GitHub Actions workflow',
   },
   {
-    pattern: /\b\.github\/workflows\b/i,
+    pattern: /\.github\/workflows\b/i,
     agentSlug: 'DevOps Automator',
     routeName: 'github-workflows',
     description: 'GitHub workflow file',
@@ -184,7 +184,7 @@ export const DEFAULT_KEYWORD_ROUTES: KeywordRule[] = [
 
   // GraphQL
   {
-    pattern: /\bgraphql\b|\b\.graphql\b|\b\.gql\b/i,
+    pattern: /\bgraphql\b|\.(?:graphql|gql)\b/i,
     agentSlug: 'Backend Architect',
     routeName: 'graphql',
     description: 'GraphQL development',
