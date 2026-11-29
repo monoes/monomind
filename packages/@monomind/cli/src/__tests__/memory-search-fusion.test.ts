@@ -18,6 +18,7 @@ import {
   keywordMatches,
   queryTerms,
 } from '../memory/memory-bridge-keyword.js';
+import { kgIngest, kgSearch } from '../memory/memory-kg.js';
 import { fuseSurfaces, routeQuery, surfacesFor } from '../memory/query-router.js';
 
 const vectorHit = (key: string, cosine: number): VectorHit => ({
@@ -148,6 +149,41 @@ describe('keyword search over a real store', () => {
     expect(partial.score).toBeGreaterThan(0.3);
     expect(partial.score).toBeLessThan(0.8);
   });
+
+  it.each([undefined, { org: 'acme' }])(
+    'seeds a graph search from named entities in a small store, scope %o (#913)',
+    async (scope) => {
+      const type = 'component';
+      await kgIngest({
+        nodes: [
+          { name: 'AlphaService', type, description: 'The alpha orchestration service' },
+          { name: 'BetaStore', type, description: 'The beta persistence store' },
+        ],
+        edges: [
+          {
+            source: 'AlphaService',
+            sourceType: type,
+            relation: 'uses',
+            target: 'BetaStore',
+            targetType: type,
+            description: 'AlphaService persists run state into BetaStore',
+          },
+        ],
+        originRef: 'fusion-913',
+        dbPath: store,
+        scope,
+      });
+      const found = await kgSearch({
+        query: 'how does AlphaService relate to BetaStore?',
+        dbPath: store,
+        scope,
+      });
+      expect(found.method).toBe('keyword');
+      expect(found.triplets.map((t) => [t.source, t.relation, t.target])).toEqual([
+        ['AlphaService', 'uses', 'BetaStore'],
+      ]);
+    },
+  );
 
   it('covers a term the same way when the store has no FTS5', async () => {
     const backend = {

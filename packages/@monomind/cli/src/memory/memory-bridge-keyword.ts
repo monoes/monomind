@@ -8,6 +8,7 @@
  */
 
 import { lastUsedAt } from './memory-bridge-age.js';
+import { KG_NODES_NS } from './memory-kg-model.js';
 import { STOPWORDS } from './text-tokens.js';
 
 /** A pasted prompt can be very long; each term costs one store query. */
@@ -87,6 +88,24 @@ interface Scope {
   liveDocHashes?: string[];
 }
 
+/**
+ * `termMatches` over one namespace instead of the whole store. A knowledge graph
+ * repeats each entity name in its edges and name index, so in a small store a
+ * named entity looked like a common word and fell under kgSearch's floor (#913).
+ */
+async function namespaceTermMatches(backend: any, terms: string[], namespace: string) {
+  const [total, ...found]: [number, ...any[][]] = await Promise.all([
+    backend.count(namespace),
+    ...terms.map((term) =>
+      backend.keywordSearch(term, { namespace, limit: SCAN_LIMIT, anyTerm: true }),
+    ),
+  ]);
+  return {
+    total,
+    terms: found.map((rows) => ({ count: rows.length, ids: rows.map((r) => String(r.id)) })),
+  };
+}
+
 /** FTS5 path; null when the store cannot serve it. */
 async function fromIndex(
   backend: any,
@@ -104,7 +123,9 @@ async function fromIndex(
       anyTerm: true,
     });
     if (hits === null) return null;
-    const matches = await backend.termMatches(terms, [...hits.map((h) => h.id), ...alsoScore]);
+    const matches = scope.namespace?.startsWith(KG_NODES_NS)
+      ? await namespaceTermMatches(backend, terms, scope.namespace)
+      : await backend.termMatches(terms, [...hits.map((h) => h.id), ...alsoScore]);
     if (matches === null) return null;
     const matched = new Map<string, Set<number>>();
     matches.terms.forEach((term: { ids: string[] }, i: number) => {
