@@ -19,7 +19,7 @@ import { extractorFingerprint } from './extractor-fingerprint.js';
  * bump: every entry also records the extractor that wrote it (see
  * extractorFingerprint) and any other entry is a miss.
  */
-export const EXTRACTION_CACHE_VERSION = 3;
+export const EXTRACTION_CACHE_VERSION = 4;
 
 // SYMBOL_ID_VERSION is imported from ../types.js, which owns it. Cached
 // nodes/edges are keyed by symbol ID, so an identity-scheme change makes every
@@ -43,7 +43,7 @@ export interface CacheEntry {
   extractor?: string;
   /** Parser warnings for this file, replayed on a hit so a rebuild still reports them. */
   parseErrors?: string[];
-  /** The module's imports and exports, for JavaScript and TypeScript files. */
+  /** The module's imports, exports and call sites, for JavaScript and TypeScript files. */
   module?: ModuleRecord;
 }
 

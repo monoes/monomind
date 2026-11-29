@@ -86,9 +86,27 @@ describe('monograph_impact adapter renders the library result', () => {
     ],
     affectedFiles: ['src/b.ts', 'src/c.ts'],
     affectedTests: ['src/__tests__/b.test.ts'],
+    guessedCallers: [] as Record<string, unknown>[],
     riskScore: 0.3,
     riskLevel: 'MEDIUM',
   };
+
+  it('lists guessed callers apart, capped, with their count (#874)', async () => {
+    mocks.getMonographImpact.mockReturnValue({
+      ...impactResult,
+      guessedCallers: Array.from({ length: 7 }, (_, i) =>
+        node({ id: `g${i}`, name: `guess${i}`, filePath: 'src/g.ts', startLine: i + 1 }),
+      ),
+    });
+    const res = await callTool('monograph_impact', { name: 'doWork' });
+
+    expect(prose(res)).toContain('Blast radius: 3 symbols across 2 files');
+    expect(prose(res)).toContain(
+      'Guessed callers (7, unverified: matched by name only, not counted above):\n  [Function] guess0  src/g.ts:1',
+    );
+    expect(prose(res)).toContain('… 2 more');
+    expect(prose(res)).not.toContain('guess5');
+  });
 
   it('uses the library riskLevel instead of recomputing a label locally', async () => {
     // 0.30 is MEDIUM per the library's computeRiskLevel thresholds, but LOW
@@ -146,6 +164,7 @@ describe('monograph_impact adapter renders the library result', () => {
       transitiveCallers: [],
       affectedFiles: [],
       affectedTests: [],
+      guessedCallers: [],
       riskScore: 0,
       riskLevel: 'LOW',
     });
@@ -215,8 +234,13 @@ describe('impact/context list candidates when a name matches several definitions
       node: node({ id: 'real', name: 'bridgeStoreEntry', filePath: 'src/memory/bridge.ts', startLine: 12 }),
       callers: [node({ id: 'c1', name: 'storeA', filePath: 'src/a.ts', startLine: 1 })],
       callees: [],
+      guessedCallers: [node({ id: 'g1', name: 'maybeStore', filePath: 'src/g.ts', startLine: 2 })],
+      guessedCallees: [],
+      guessedCounts: { callers: 1, callees: 0 },
       imports: [],
       importedBy: [],
+      testedBy: [],
+      fileTests: [],
       community: null,
       inProcesses: [],
       ambiguous: false,
@@ -227,6 +251,9 @@ describe('impact/context list candidates when a name matches several definitions
       filePath: 'src/memory/bridge.ts',
     });
     expect(prose(res)).toContain('Callers (1):');
+    expect(prose(res)).toContain(
+      'Guessed callers (1, unverified: matched by name only, not counted above):\n  [Function] maybeStore  src/g.ts:2',
+    );
     expect(prose(res)).not.toContain('matches');
   });
 });

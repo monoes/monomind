@@ -6,12 +6,10 @@ import type { PipelineContext } from '../types.js';
 
 export function buildFunctionIndex(ctx: PipelineContext): {
   byFilePath: Map<string, Map<string, string[]>>;
-  nameCounts: Map<string, number>;
 } {
   const byFilePath = new Map<string, Map<string, string[]>>();
-  const nameCounts = new Map<string, number>();
 
-  if (!ctx.db) return { byFilePath, nameCounts };
+  if (!ctx.db) return { byFilePath };
 
   const rows = ctx.db
     .prepare(
@@ -31,10 +29,32 @@ export function buildFunctionIndex(ctx: PipelineContext): {
       fileMap.set(row.name, ids);
     }
     ids.push(row.id);
-    nameCounts.set(row.name, (nameCounts.get(row.name) ?? 0) + 1);
   }
 
-  return { byFilePath, nameCounts };
+  return { byFilePath };
+}
+
+/** The methods each class declares: class node id → method name → method node id. */
+export function buildClassMembers(ctx: PipelineContext): Map<string, Map<string, string>> {
+  const members = new Map<string, Map<string, string>>();
+  if (!ctx.db) return members;
+  const rows = ctx.db
+    .prepare(
+      `SELECT e.source_id AS owner, n.name, n.id FROM edges e
+        JOIN nodes c ON c.id = e.source_id AND c.label = 'Class'
+        JOIN nodes n ON n.id = e.target_id AND n.label IN ('Method', 'Constructor', 'Function')
+        WHERE e.relation = 'CONTAINS'`,
+    )
+    .all() as { owner: string; name: string; id: string }[];
+  for (const row of rows) {
+    let methods = members.get(row.owner);
+    if (!methods) {
+      methods = new Map();
+      members.set(row.owner, methods);
+    }
+    methods.set(row.name, row.id);
+  }
+  return members;
 }
 
 /** A callable node with a known line range, used to attribute a call to its caller. */
@@ -107,14 +127,21 @@ export function lineAtOffset(lineOffsets: number[], offset: number): number {
 /**
  * The innermost callable containing `offset`, or null when the call sits at
  * module top level — which is genuinely file-scoped, so the file node stays
- * the correct source for those.
+ * the correct source for those. `within`, from the syntax tree, names it
+ * exactly where lines cannot: `f(); const g = () => 1;` calls `f` outside `g`.
  */
 export function findEnclosingSymbolId(
   enclosing: EnclosingSymbol[] | undefined,
   lineOffsets: number[],
   offset: number | undefined,
+  within?: [number, number] | null,
 ): string | null {
-  if (!enclosing || enclosing.length === 0 || offset === undefined) return null;
+  if (!enclosing || enclosing.length === 0 || offset === undefined || within === null) return null;
+  if (within) {
+    const [first, last] = within;
+    const exact = enclosing.find((s) => s.startLine === first && s.endLine === last);
+    if (exact) return exact.id;
+  }
   const line = lineAtOffset(lineOffsets, offset);
   for (const sym of enclosing) {
     if (line >= sym.startLine && line <= sym.endLine) return sym.id;

@@ -8,51 +8,51 @@
   },
   "metrics": {
     "calls.monograph.precision": {
-      "found": 968,
-      "total": 1038
+      "found": 986,
+      "total": 1009
     },
     "calls.monograph.recall": {
-      "found": 956,
+      "found": 974,
       "total": 977
     },
     "calls.monograph.recallAllForms": {
-      "found": 968,
+      "found": 986,
       "total": 989
     },
     "calls.cli.precision": {
-      "found": 7960,
-      "total": 8443
+      "found": 8483,
+      "total": 8689
     },
     "calls.cli.recall": {
-      "found": 7653,
+      "found": 8172,
       "total": 8228
     },
     "calls.cli.recallAllForms": {
-      "found": 7960,
+      "found": 8483,
       "total": 8545
     },
     "calls.cliCrossFile.precision": {
-      "found": 5094,
-      "total": 5322
+      "found": 5562,
+      "total": 5696
     },
     "calls.cliCrossFile.recall": {
-      "found": 4787,
+      "found": 5251,
       "total": 5307
     },
     "calls.cliCrossFile.recallAllForms": {
-      "found": 5094,
+      "found": 5562,
       "total": 5623
     },
     "calls.crossPackage.precision": {
-      "found": 195,
-      "total": 199
+      "found": 206,
+      "total": 209
     },
     "calls.crossPackage.recall": {
-      "found": 26,
+      "found": 37,
       "total": 39
     },
     "calls.crossPackage.recallAllForms": {
-      "found": 195,
+      "found": 206,
       "total": 208
     },
     "testImports.static": {

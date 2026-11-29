@@ -4,6 +4,7 @@
  * never reads imports with a regex.
  */
 import type { Node, Tree } from 'web-tree-sitter';
+import { type CallRecord, type Declarations, readCalls } from './call-record.js';
 
 export type SpecifierKind = 'static' | 'require' | 'dynamic' | 'mock' | 'reexport';
 
@@ -39,6 +40,10 @@ export interface ModuleRecord {
   specifiers: ModuleSpecifier[];
   imports: ImportBinding[];
   exports: ExportEntry[];
+  /** Call sites with their receivers (#874). */
+  calls: CallRecord[];
+  /** Top-level declarations and class members, for typing receivers. */
+  declarations: Declarations;
 }
 
 const named = (node: Node | null): Node[] =>
@@ -309,7 +314,7 @@ function readCall(call: Node, record: ModuleRecord): void {
 }
 
 export function readModuleRecord(tree: Tree): ModuleRecord {
-  const record: ModuleRecord = { specifiers: [], imports: [], exports: [] };
+  const record: ModuleRecord = { specifiers: [], imports: [], exports: [], ...readCalls(tree) };
   const root = tree.rootNode;
   for (const node of root.descendantsOfType(['import_statement', 'call_expression'])) {
     if (node?.type === 'import_statement') readImport(node, record);

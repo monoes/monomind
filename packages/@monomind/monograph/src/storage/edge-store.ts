@@ -44,6 +44,16 @@ export function insertEdges(db: Database.Database, edges: MonographEdge[]): void
   insertMany(edges);
 }
 
+/**
+ * SQL predicate: edge row `e` is not a guessed call, one resolved from the name
+ * alone (#874). Impact, context and the derived edges follow only the rest.
+ *
+ * A query by `source_id` must write its relation test as `+relation`: with this
+ * predicate SQLite otherwise walks every edge of that relation for each source.
+ */
+export const resolvedEdgeSql = (e = 'edges'): string =>
+  `NOT (${e}.relation = 'CALLS' AND ${e}.confidence = 'AMBIGUOUS')`;
+
 /** Batch-fetch edges for multiple source IDs using a single SQL IN query. Batches at 50 IDs. */
 export function getEdgesForSources(db: Database.Database, sourceIds: string[]): MonographEdge[] {
   if (sourceIds.length === 0) return [];

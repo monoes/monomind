@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import type { Embedder } from '../embeddings/store.js';
 import { searchGraphFused } from '../search/fused-search.js';
 import { assessRelevance } from '../search/relevance.js';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
 import { monographImpact, type RiskLevel } from './impact.js';
@@ -46,7 +47,7 @@ function related(
   const rows = db
     .prepare(
       `SELECT n.* FROM nodes n JOIN edges e ON n.id = e.${joinCol}
-       WHERE e.${filterCol} = ? AND e.relation = 'CALLS' LIMIT ?`,
+       WHERE e.${filterCol} = ? AND +e.relation = 'CALLS' AND ${resolvedEdgeSql('e')} LIMIT ?`,
     )
     .all(nodeId, limit) as Record<string, unknown>[];
   return rows.map(rowToNode);

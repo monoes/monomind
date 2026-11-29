@@ -35,12 +35,11 @@ describe('monographImpact filtering', () => {
     expect(callerIds).not.toContain('n3');
   });
 
-  it('without filter returns all callers', async () => {
+  it('without filter lists a guessed call apart from the callers (#874)', async () => {
     const db = makeDb();
     const result = await monographImpact(db, 'n1', {});
-    const callerIds = result.directCallers.map((n) => n.id);
-    expect(callerIds).toContain('n2');
-    expect(callerIds).toContain('n3');
+    expect(result.directCallers.map((n) => n.id)).toEqual(['n2']);
+    expect(result.guessedCallers.map((n) => n.id)).toEqual(['n3']);
   });
 
   it('relationTypes restricts edge traversal', async () => {

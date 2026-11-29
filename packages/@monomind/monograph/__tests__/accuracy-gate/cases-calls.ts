@@ -77,7 +77,6 @@ const extraction: GateCase<Corpus>[] = [
   {
     id: 'calls/comment-and-string',
     wants: 'a call written in a comment or a string yields no CALLS edge',
-    knownFailure: 874,
     check(corpus) {
       const from = core('mentions');
       const found = ['describeNamespace', undefined].flatMap((name) =>
@@ -90,18 +89,15 @@ const extraction: GateCase<Corpus>[] = [
     'calls/after-less-than-first',
     call(core('generic-gap'), 'afterComparison'),
     call(IMPL, 'viaNamespace'),
-    { knownFailure: 874 },
   ),
   edgeCase(
     'calls/after-less-than-second',
     call(core('generic-gap'), 'afterComparison'),
     call(IMPL, 'viaDynamic'),
-    { knownFailure: 874 },
   ),
   {
     id: 'calls/no-site-from-comparison',
     wants: '`if (n < 1) .. () => (` is not read as a call of `n`',
-    knownFailure: 874,
     check(corpus) {
       const file = core('generic-gap');
       const found = corpus.edges('CALLS', call(file, 'afterComparison'), call(file, 'n'));
@@ -111,7 +107,6 @@ const extraction: GateCase<Corpus>[] = [
   {
     id: 'calls/unrelated-receiver',
     wants: '`array.push()` in a file importing Mailbox yields no EXTRACTED edge to Mailbox.push',
-    knownFailure: 874,
     check(corpus) {
       const found = corpus.edges(
         'CALLS',

@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type Database from 'better-sqlite3';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
 
@@ -62,7 +63,7 @@ export function getMonographRename(
     .prepare(
       `SELECT DISTINCT n.id, n.file_path, n.start_line FROM nodes n
        JOIN edges e ON n.id = e.source_id
-       WHERE e.target_id = ? AND e.relation IN ('CALLS', 'IMPORTS')
+       WHERE e.target_id = ? AND e.relation IN ('CALLS', 'IMPORTS') AND ${resolvedEdgeSql('e')}
        AND n.file_path IS NOT NULL`,
     )
     .all(nodeId) as Array<{ id: string; file_path: string; start_line: number | null }>;

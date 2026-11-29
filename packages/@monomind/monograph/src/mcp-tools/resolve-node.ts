@@ -59,6 +59,9 @@ export function resolveNodeByName(
     const exact = rows.filter((r) => r.file_path === filePath);
     matches = exact.length > 0 ? exact : rows.filter((r) => matchesFilePath(r, filePath));
   }
+  // A Process node borrows its entry symbol's name: it is not a second definition (#874).
+  const definitions = matches.filter((r) => r.label !== 'Process');
+  if (definitions.length > 0) matches = definitions;
 
   if (matches.length === 0) return { candidates: [] };
   if (matches.length === 1) return { row: matches[0], candidates: [] };

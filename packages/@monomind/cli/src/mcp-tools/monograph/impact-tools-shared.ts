@@ -28,6 +28,27 @@ export function nodeLocation(node: Pick<MonographNode, 'filePath' | 'startLine'>
   return node.startLine != null ? `${node.filePath}:${node.startLine}` : node.filePath;
 }
 
+const MAX_LISTED_GUESSES = 5;
+
+/**
+ * Calls resolved from the name alone, listed apart from the resolved ones so a
+ * guess never reads as a caller (#874). `total` counts any not in `nodes`.
+ */
+export function guessedLines(
+  title: string,
+  nodes: Array<Pick<MonographNode, 'name' | 'label' | 'filePath' | 'startLine'>>,
+  total = nodes.length,
+): string[] {
+  if (total === 0) return [];
+  const shown = nodes.slice(0, MAX_LISTED_GUESSES);
+  return [
+    '',
+    `${title} (${total}, unverified: matched by name only, not counted above):`,
+    ...shown.map((n) => `  [${n.label}] ${n.name}  ${nodeLocation(n)}`),
+    ...(total > shown.length ? [`  … ${total - shown.length} more`] : []),
+  ];
+}
+
 /**
  * A name that matched several definitions: list them (non-test first, as the
  * library ranks them) instead of answering about one. A confident verdict on

@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
 
@@ -23,7 +24,9 @@ function forwardBfs(
   const queue: Array<{ id: string; depth: number }> = [{ id: startId, depth: 0 }];
   const result: Array<{ depth: number; nodeId: string }> = [];
 
-  const stmt = db.prepare(`SELECT target_id FROM edges WHERE source_id = ? AND relation = 'CALLS'`);
+  const stmt = db.prepare(
+    `SELECT target_id FROM edges WHERE source_id = ? AND +relation = 'CALLS' AND ${resolvedEdgeSql()}`,
+  );
 
   while (queue.length > 0) {
     const { id, depth } = queue.shift()!;

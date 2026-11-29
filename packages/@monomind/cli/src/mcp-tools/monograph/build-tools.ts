@@ -162,8 +162,7 @@ function renderChanges(r: MonographDetectChangesResult): string {
   });
   section('Direct callers', r.affectedCallers, 20, (n) => `[${n.label}] ${n.name}  ${at(n)}`);
   section('Tests to run', r.affectedTests, 20, (t) => t);
-  if (r.affectedTests.length === 0)
-    lines.push('', 'Tests to run: none found linked to these changes.');
+  if (r.affectedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
   section('Affected processes', r.affectedProcesses, 10, (p) => p.name);
   return lines.join('\n');
 }

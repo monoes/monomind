@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
 import { resolveNodeByName, type SymbolCandidate } from './resolve-node.js';
@@ -35,6 +36,11 @@ export interface MonographImpactResult {
   possiblyIncomplete: boolean;
   /** Those files. */
   untracedImporters: string[];
+  /**
+   * Direct callers guessed from the name alone (`AMBIGUOUS` calls): unverified,
+   * and left out of the caller lists, files, tests and risk, whatever the options.
+   */
+  guessedCallers: MonographNode[];
   riskScore: number;
   riskLevel: RiskLevel;
   /** True when `name` matched several nodes and nothing narrowed it to one. */
@@ -68,7 +74,8 @@ function reverseBfs(
     'RE_EXPORTS',
   ];
   const placeholders = relations.map(() => '?').join(',');
-  const baseQuery = `SELECT source_id FROM edges WHERE target_id = ? AND relation IN (${placeholders})`;
+  const baseQuery = `SELECT source_id FROM edges WHERE target_id = ? AND relation IN (${placeholders})
+    AND ${resolvedEdgeSql()}`;
   const query =
     options.minConfidenceScore !== undefined ? `${baseQuery} AND confidence_score >= ?` : baseQuery;
 
@@ -129,6 +136,7 @@ export function getMonographImpact(
       affectedTests: [],
       possiblyIncomplete: false,
       untracedImporters: [],
+      guessedCallers: [],
       riskScore: 0,
       riskLevel: 'LOW',
       ambiguous: candidates.length > 1,
@@ -200,9 +208,26 @@ function extractCallerResult(
     affectedTests,
     possiblyIncomplete: untracedImporters.length > 0,
     untracedImporters,
+    guessedCallers: findGuessedCallers(db, startNodeId, visited),
     riskScore,
     riskLevel: computeRiskLevel(riskScore),
   };
+}
+
+/** Direct callers by an `AMBIGUOUS` edge that no resolved path already lists. */
+function findGuessedCallers(
+  db: Database.Database,
+  nodeId: string,
+  visited: Map<string, number>,
+): MonographNode[] {
+  const rows = db
+    .prepare(
+      `SELECT source_id FROM edges WHERE target_id = ? AND relation = 'CALLS'
+         AND NOT (${resolvedEdgeSql()})`,
+    )
+    .all(nodeId) as { source_id: string }[];
+  const ids = [...new Set(rows.map((r) => r.source_id))].filter((id) => !visited.has(id));
+  return getNodesByIds(db, ids);
 }
 
 /**
@@ -274,6 +299,7 @@ export async function monographImpact(
       affectedTests: [],
       possiblyIncomplete: false,
       untracedImporters: [],
+      guessedCallers: [],
       riskScore: 0,
       riskLevel: 'LOW',
     };

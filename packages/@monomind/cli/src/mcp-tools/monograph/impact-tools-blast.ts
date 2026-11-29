@@ -1,6 +1,6 @@
 import type { MonographImpactResult, MonographNode } from '@monoes/monograph';
 import type { MCPTool } from '../types.js';
-import { ambiguityResult, nodeLocation } from './impact-tools-shared.js';
+import { ambiguityResult, guessedLines, nodeLocation } from './impact-tools-shared.js';
 import { getDbPath, text } from './shared.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
@@ -116,6 +116,7 @@ export const monographImpactTool: MCPTool = {
           lines.push(`  … ${callers.length - shown.length} more`);
         }
       }
+      lines.push(...guessedLines('Guessed callers', result.guessedCallers));
 
       // One block of prose: a JSON copy of the same result doubled the output.
       return text(lines.join('\n').trim());

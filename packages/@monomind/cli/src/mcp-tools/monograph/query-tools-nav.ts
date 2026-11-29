@@ -4,7 +4,7 @@
  */
 
 import type { MCPTool } from '../types.js';
-import { ambiguityResult } from './impact-tools-shared.js';
+import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
 import { getDbPath, text } from './shared.js';
 
 /** Node fields read for display; rows may be camelCase (typed nodes) or snake_case (raw SQL rows). */
@@ -90,6 +90,13 @@ export const monographContextTool: MCPTool = {
 
       formatNodes(result.callers as DisplayNode[], 'Callers');
       formatNodes(result.callees as DisplayNode[], 'Callees');
+      for (const [title, nodes, total] of [
+        ['Guessed callers', result.guessedCallers, result.guessedCounts.callers],
+        ['Guessed callees', result.guessedCallees, result.guessedCounts.callees],
+      ] as const) {
+        const guessed = guessedLines(title, nodes, total);
+        if (guessed.length > 0) lines.push(...guessed.slice(1), '');
+      }
       formatNodes(result.imports as DisplayNode[], 'Imports');
       formatNodes(result.importedBy as DisplayNode[], 'ImportedBy');
       formatNodes(result.testedBy, 'Tested by (calls this symbol)');
@@ -182,7 +189,9 @@ export const monographNeighborsTool: MCPTool = {
           const fp = (n.node as DisplayNode).filePath ?? (n.node as DisplayNode).file_path ?? '';
           const ln = (n.node as DisplayNode).startLine ?? (n.node as DisplayNode).start_line;
           const loc = fp ? (ln != null ? `${fp}:${ln}` : fp) : '';
-          return `  ${n.direction === 'inbound' ? '←' : '→'} [${n.node.label}] ${n.node.name}  (${n.relation})  ${loc}`;
+          // A guessed call (name only, #874) must not read as a resolved one.
+          const guessed = n.relation === 'CALLS' && n.confidence === 'AMBIGUOUS' ? ', guessed' : '';
+          return `  ${n.direction === 'inbound' ? '←' : '→'} [${n.node.label}] ${n.node.name}  (${n.relation}${guessed})  ${loc}`;
         }),
       ];
       return text(lines.join('\n'));

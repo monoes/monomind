@@ -1,6 +1,6 @@
 import { basename, extname } from 'node:path';
 import type Database from 'better-sqlite3';
-import { insertEdges } from '../../storage/edge-store.js';
+import { insertEdges, resolvedEdgeSql } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { makeId, toNormLabel } from '../../types.js';
@@ -35,7 +35,7 @@ function bfsCallChain(startNodeId: string, db: Database.Database, maxDepth = 8):
   const queue: Array<{ id: string; depth: number }> = [{ id: startNodeId, depth: 0 }];
 
   const calleesStmt = db.prepare(`
-    SELECT target_id FROM edges WHERE source_id = ? AND relation = 'CALLS'
+    SELECT target_id FROM edges WHERE source_id = ? AND +relation = 'CALLS' AND ${resolvedEdgeSql()}
   `);
 
   while (queue.length > 0) {
@@ -90,6 +90,7 @@ function scoreEntryPoints(db: Database.Database): ScoredNode[] {
          COUNT(CASE WHEN e.relation = 'HANDLES_TOOL'  THEN 1 END) AS tool_count
        FROM nodes n
        LEFT JOIN edges e ON e.target_id = n.id AND e.relation IN ('CALLS','HANDLES_ROUTE','HANDLES_TOOL')
+         AND ${resolvedEdgeSql('e')}
        WHERE n.label IN ('Function','Method','Class')
        GROUP BY n.id`,
     )

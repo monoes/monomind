@@ -1,12 +1,14 @@
+import type { EdgeConfidence } from '../../types.js';
 import { makeId } from '../../types.js';
+import type { How } from './scope-resolution-target.js';
 
-// Split out of scope-resolution.ts (file-size sweep). Pure move: no behaviour change.
+// Split out of scope-resolution.ts (file-size sweep).
 
 // ── Edge emission ────────────────────────────────────────────────────────────
 
 export interface PreparedEdgeStmts {
   selectExisting: import('better-sqlite3').Statement;
-  updateScore: import('better-sqlite3').Statement;
+  upgrade: import('better-sqlite3').Statement;
   insertNew: import('better-sqlite3').Statement;
 }
 
@@ -15,39 +17,50 @@ export function prepareEdgeStmts(db: import('better-sqlite3').Database): Prepare
     selectExisting: db.prepare(
       `SELECT id, confidence_score FROM edges WHERE source_id = ? AND target_id = ? AND relation = 'CALLS'`,
     ),
-    updateScore: db.prepare(
-      `UPDATE edges SET confidence_score = ?, confidence = 'EXTRACTED' WHERE id = ?`,
+    upgrade: db.prepare(
+      `UPDATE edges SET confidence = ?, confidence_score = ?, reason = ? WHERE id = ?`,
     ),
     insertNew: db.prepare(
-      `INSERT OR IGNORE INTO edges (id, source_id, target_id, relation, confidence, confidence_score) VALUES (?, ?, ?, 'CALLS', 'EXTRACTED', ?)`,
+      `INSERT OR IGNORE INTO edges (id, source_id, target_id, relation, confidence, confidence_score, reason) VALUES (?, ?, ?, 'CALLS', ?, ?, ?)`,
     ),
   };
 }
 
 export const RESOLVED_CONFIDENCE_SCORE = 0.75;
 
+/** `AMBIGUOUS` edges are guesses: impact and context list them apart (#874). */
+const TRUST: Record<How, [EdgeConfidence, number]> = {
+  'same-file': ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
+  import: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
+  this: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
+  'receiver-type': ['INFERRED', 0.7],
+  'name-only': ['AMBIGUOUS', 0.2],
+};
+
+/** One edge per caller and target, recording the most trusted way it was resolved. */
 export function emitEdge(
   stmts: PreparedEdgeStmts,
   sourceId: string,
   targetId: string,
+  how: How,
 ): 'inserted' | 'upgraded' | 'skipped' {
   if (sourceId === targetId) return 'skipped';
+  const [confidence, score] = TRUST[how];
+  const reason = `heuristic: ${how}`;
 
   const existing = stmts.selectExisting.get(sourceId, targetId) as
     | { id: string; confidence_score: number }
     | undefined;
 
   if (existing) {
-    const newScore = Math.max(existing.confidence_score, RESOLVED_CONFIDENCE_SCORE);
-    if (newScore > existing.confidence_score) {
-      stmts.updateScore.run(newScore, existing.id);
-    }
+    if (score > existing.confidence_score)
+      stmts.upgrade.run(confidence, score, reason, existing.id);
     return 'upgraded';
   }
 
   const edgeId = makeId(sourceId, targetId, 'calls_resolved');
   try {
-    stmts.insertNew.run(edgeId, sourceId, targetId, RESOLVED_CONFIDENCE_SCORE);
+    stmts.insertNew.run(edgeId, sourceId, targetId, confidence, score, reason);
     return 'inserted';
   } catch {
     return 'skipped';

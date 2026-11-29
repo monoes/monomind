@@ -6,6 +6,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **Monograph call edges come from the syntax tree (#874).** Comments and strings no longer create `CALLS` edges, calls after a `<` are no longer skipped, and a method call needs evidence about its receiver: one resolved from the name alone is `AMBIGUOUS`. `monograph_impact` and `monograph_context` list such guessed callers apart, and each call edge records how it was resolved. A Process node no longer makes a symbol name ambiguous. Existing graphs improve at their next build.
 - **A monograph build no longer stalls the MCP server (#880).** `monograph_build`, `monograph_watch` and the staleness-triggered refresh build in a child process, so other tool calls are answered during a build; a build process that dies is reported by the next answer's freshness line. The embedding job no longer waits inside SQLite for a running build.
 - **The monograph watcher rebuilds on document edits** (`.md`, `.mdx`, `.txt`, `.rst`, `.pdf`), as documented, except for a code-only index and the build's own report.
 - **`monograph wiki` exits 1** when another build holds the lock, instead of reporting success.

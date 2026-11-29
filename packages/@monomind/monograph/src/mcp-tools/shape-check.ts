@@ -7,6 +7,7 @@ import {
   extractHandlerReturnKeys,
   type RouteShape,
 } from '../analysis/shape-extractor.js';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 
 // ── Output types ───────────────────────────────────────────────────────────────
 
@@ -138,7 +139,7 @@ export function getShapeCheck(
          OR
          (e.target_id = ? AND e.relation = 'FETCHES')
        )
-       AND n.file_path IS NOT NULL`,
+       AND n.file_path IS NOT NULL AND ${resolvedEdgeSql('e')}`,
     )
     .all(handlerRow.id, routeId) as { id: string; name: string; file_path: string }[];
 

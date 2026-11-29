@@ -6,7 +6,6 @@ import type { PipelinePhase } from '../types.js';
 import {
   CJS_MJS_EXTS,
   extractCallSites,
-  extractConstructorAssignments,
   isSupportedExt,
   TS_JS_EXTS,
 } from './call-site-extractors.js';
@@ -17,14 +16,16 @@ import {
   linkModules,
 } from './module-resolution.js';
 import type { ParseOutput } from './parse.js';
+import { ReceiverTypes } from './receiver-types.js';
 import { emitEdge, prepareEdgeStmts } from './scope-resolution-edges.js';
 import {
+  buildClassMembers,
   buildEnclosingIndex,
   buildFunctionIndex,
   buildLineOffsets,
   findEnclosingSymbolId,
 } from './scope-resolution-function-index.js';
-import { resolveTarget } from './scope-resolution-target.js';
+import { resolveTarget, type SymbolIndex } from './scope-resolution-target.js';
 import { UntracedImports } from './untraced-imports.js';
 
 export {
@@ -105,7 +106,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
       fileContents,
       links,
     );
-    const { byFilePath: fnIndex, nameCounts } = buildFunctionIndex(ctx);
+    const { byFilePath: fnIndex } = buildFunctionIndex(ctx);
     const enclosingIndex = buildEnclosingIndex(ctx);
     const fileOfId = new Map<string, string>();
     for (const [filePath, names] of fnIndex) {
@@ -114,6 +115,18 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     const fileIdByPath = new Map<string, string>();
     for (const [fp, node] of fileNodesByPath) fileIdByPath.set(fp, node.id);
     const untraced = new UntracedImports(fnIndex, fileIdByPath);
+    const index: SymbolIndex = {
+      fnIndex,
+      members: buildClassMembers(ctx),
+      callables: enclosingIndex,
+      exportOf: links.exportOf,
+      types: new ReceiverTypes(
+        (file) => moduleRecords.get(file)?.declarations,
+        (file) => allImportMaps.get(fileIdByPath.get(file) ?? '') ?? NO_IMPORTS,
+        links.exportOf,
+        links.resolve,
+      ),
+    };
 
     const edgeStmts = ctx.db ? prepareEdgeStmts(ctx.db) : null;
     const resolveAllCalls = ctx.db?.transaction(() => {
@@ -130,12 +143,12 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
           }
         }
 
-        const callSites = extractCallSites(source, filePath, fileNode.id, ext);
+        const record = moduleRecords.get(filePath);
+        const callSites = extractCallSites(source, filePath, fileNode.id, ext, record);
         const lineOffsets = buildLineOffsets(source);
         const enclosing = enclosingIndex.get(filePath);
         const imports = allImportMaps.get(fileNode.id) ?? NO_IMPORTS;
         const lexical = TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext);
-        const ctorMap = lexical ? extractConstructorAssignments(source) : undefined;
         const caller = { filePath, imports, lexical };
         const through = new Set<BoundImport>();
         const reached = new Set<string>();
@@ -146,28 +159,31 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
             continue;
           }
 
-          const resolved = resolveTarget(site, caller, fnIndex, links.exportOf, ctorMap);
+          const resolved = resolveTarget(site, caller, index);
           if (!resolved) continue;
-          if (resolved.through) through.add(resolved.through);
-          const targetFile = fileOfId.get(resolved.targetId);
-          if (targetFile) reached.add(targetFile);
-
-          if (site.methodName && (nameCounts.get(site.methodName) ?? 0) > 1) {
-            ambiguous++;
+          // A guess traces nothing: the import stays open for impact to report.
+          if (resolved.how === 'name-only') ambiguous++;
+          else {
+            if (resolved.through) through.add(resolved.through);
+            const targetFile = fileOfId.get(resolved.targetId);
+            if (targetFile) reached.add(targetFile);
           }
 
           // Attribute the call to the function it sits in; fall back to the
           // file node for genuine module-top-level calls.
           const sourceId =
-            findEnclosingSymbolId(enclosing, lineOffsets, site.offset) ?? site.callerFileNodeId;
+            findEnclosingSymbolId(enclosing, lineOffsets, site.offset, site.within) ??
+            site.callerFileNodeId;
 
-          const result = edgeStmts ? emitEdge(edgeStmts, sourceId, resolved.targetId) : 'skipped';
+          const result = edgeStmts
+            ? emitEdge(edgeStmts, sourceId, resolved.targetId, resolved.how)
+            : 'skipped';
           if (result === 'inserted' || result === 'upgraded') {
             resolvedEdges++;
           }
         }
         if (lexical) {
-          untraced.collect(filePath, imports, through, reached, moduleRecords.get(filePath));
+          untraced.collect(filePath, imports, through, reached, record);
         }
       }
       if (ctx.db) untraced.write(ctx.db);

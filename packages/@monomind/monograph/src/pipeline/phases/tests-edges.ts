@@ -1,3 +1,4 @@
+import { resolvedEdgeSql } from '../../storage/edge-store.js';
 import type { PipelinePhase } from '../types.js';
 
 /** SQL predicate: `col` is the path of a test file. */
@@ -10,7 +11,8 @@ export function testPathSql(col: string): string {
  * ask "what covers this?" and "what should I run after changing it?":
  *  - a test file that IMPORTS a non-test file tests that file (INFERRED: an
  *    import shows the test touches the file, not that it asserts anything);
- *  - a test-file function that CALLS a non-test symbol tests that symbol.
+ *  - a test-file function that CALLS a non-test symbol tests that symbol
+ *    (a guessed call links nothing).
  * Always rebuilt from scratch from the committed IMPORTS/CALLS edges, so it can
  * never drift from them.
  */
@@ -40,7 +42,7 @@ export const testsEdgesPhase: PipelinePhase<{ edges: number }> = {
       JOIN nodes s ON s.id = e.source_id
       JOIN nodes f ON f.label = 'File' AND f.file_path = s.file_path
       JOIN nodes t ON t.id = e.target_id
-      WHERE e.relation = 'CALLS' AND t.label != 'File'
+      WHERE e.relation = 'CALLS' AND t.label != 'File' AND ${resolvedEdgeSql('e')}
         AND ${testPathSql('s.file_path')} AND NOT ${testPathSql('t.file_path')}`);
 
     const { n } = db.prepare("SELECT COUNT(*) AS n FROM edges WHERE relation = 'TESTS'").get() as {

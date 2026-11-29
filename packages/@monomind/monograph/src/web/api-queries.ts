@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
 import { type IndexScope, readIndexScope } from '../pipeline/index-scope.js';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { ftsSearch } from '../storage/fts-store.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -158,7 +159,7 @@ export function queryNode(db: Database.Database, id: string): NodeDetail {
     .prepare(
       `SELECT n.id, n.name, n.label, n.file_path, n.start_line, n.end_line, n.community_id
        FROM nodes n JOIN edges e ON n.id = e.source_id
-       WHERE e.target_id = ? AND e.relation = 'CALLS' LIMIT 20`,
+       WHERE e.target_id = ? AND e.relation = 'CALLS' AND ${resolvedEdgeSql('e')} LIMIT 20`,
     )
     .all(id) as Record<string, unknown>[];
 
@@ -166,7 +167,7 @@ export function queryNode(db: Database.Database, id: string): NodeDetail {
     .prepare(
       `SELECT n.id, n.name, n.label, n.file_path, n.start_line, n.end_line, n.community_id
        FROM nodes n JOIN edges e ON n.id = e.target_id
-       WHERE e.source_id = ? AND e.relation = 'CALLS' LIMIT 20`,
+       WHERE e.source_id = ? AND +e.relation = 'CALLS' AND ${resolvedEdgeSql('e')} LIMIT 20`,
     )
     .all(id) as Record<string, unknown>[];
 

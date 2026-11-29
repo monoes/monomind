@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
 import { resolveNodeByName, type SymbolCandidate } from './resolve-node.js';
@@ -9,6 +10,11 @@ export interface MonographContextResult {
   node: MonographNode | null;
   callers: MonographNode[];
   callees: MonographNode[];
+  /** Callers and callees guessed from the name alone: unverified, not in the lists above. */
+  guessedCallers: MonographNode[];
+  guessedCallees: MonographNode[];
+  /** How many there are of each (the lists are capped). */
+  guessedCounts: { callers: number; callees: number };
   imports: MonographNode[];
   importedBy: MonographNode[];
   /** Test files that call this symbol directly (TESTS edges to the node). */
@@ -31,15 +37,19 @@ function queryRelated(
   relation: string,
   inbound: boolean,
   limit = 50,
+  guessed = false,
 ): MonographNode[] {
   // inbound=true  → this node is the target; source nodes are the result
   // inbound=false → this node is the source; target nodes are the result
   const [filterCol, joinCol] = inbound ? ['target_id', 'source_id'] : ['source_id', 'target_id'];
+  // By source, keep SQLite on the source index (see `resolvedEdgeSql`).
+  const relationColumn = inbound ? 'e.relation' : '+e.relation';
 
   const rows = db
     .prepare(
       `SELECT n.* FROM nodes n JOIN edges e ON n.id = e.${joinCol}
-       WHERE e.${filterCol} = ? AND e.relation = ? LIMIT ?`,
+       WHERE e.${filterCol} = ? AND ${relationColumn} = ?
+         AND ${guessed ? 'NOT ' : ''}(${resolvedEdgeSql('e')}) LIMIT ?`,
     )
     .all(nodeId, relation, limit) as Record<string, unknown>[];
 
@@ -75,6 +85,9 @@ export function getMonographContext(
       node: null,
       callers: [],
       callees: [],
+      guessedCallers: [],
+      guessedCallees: [],
+      guessedCounts: { callers: 0, callees: 0 },
       imports: [],
       importedBy: [],
       testedBy: [],
@@ -92,6 +105,17 @@ export function getMonographContext(
   // 2–5. Callers / callees / imports / importedBy via shared helper
   const callers = queryRelated(db, nodeId, 'CALLS', true, LIMIT);
   const callees = queryRelated(db, nodeId, 'CALLS', false, LIMIT);
+  const guessedCallers = queryRelated(db, nodeId, 'CALLS', true, LIMIT, true);
+  const guessedCallees = queryRelated(db, nodeId, 'CALLS', false, LIMIT, true);
+  const countGuessed = (column: 'source_id' | 'target_id'): number =>
+    (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM edges WHERE ${column} = ? AND +relation = 'CALLS'
+             AND NOT (${resolvedEdgeSql()})`,
+        )
+        .get(nodeId) as { n: number }
+    ).n;
   const imports = queryRelated(db, nodeId, 'IMPORTS', false, LIMIT);
   const importedBy = queryRelated(db, nodeId, 'IMPORTS', true, LIMIT);
 
@@ -129,6 +153,9 @@ export function getMonographContext(
     node,
     callers,
     callees,
+    guessedCallers,
+    guessedCallees,
+    guessedCounts: { callers: countGuessed('target_id'), callees: countGuessed('source_id') },
     imports,
     importedBy,
     testedBy,

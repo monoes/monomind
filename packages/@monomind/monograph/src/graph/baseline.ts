@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
+import { resolvedEdgeSql } from '../storage/edge-store.js';
 
 function fingerprintFinding(type: string, ...parts: string[]): string {
   return createHash('sha256')
@@ -273,14 +274,15 @@ export function extractFindingsFromDb(
     });
   }
 
-  // Ambiguous edges: edges with AMBIGUOUS confidence
+  // Ambiguous edges: edges with AMBIGUOUS confidence. A call guessed from its name
+  // is expected output (#874), not a finding.
   const ambiguousEdges = db
     .prepare(`
     SELECT DISTINCT e.id as edge_id, e.source_id, e.target_id,
            n.name as src_name, n.file_path as src_file, n.start_line as src_line
     FROM edges e
     JOIN nodes n ON n.id = e.source_id
-    WHERE e.confidence = 'AMBIGUOUS'
+    WHERE e.confidence = 'AMBIGUOUS' AND ${resolvedEdgeSql('e')}
     LIMIT 200
   `)
     .all() as {
