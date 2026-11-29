@@ -13,6 +13,20 @@
 export const MODERN_PROTOCOL_VERSION = '2026-07-28';
 export const SUPPORTED_MODERN_VERSIONS = [MODERN_PROTOCOL_VERSION];
 
+/**
+ * Versions the `initialize` handshake speaks, newest first. Kept equal to
+ * @monoes/mcp's SUPPORTED_PROTOCOL_VERSIONS (server-core.ts) by a test: that
+ * package is an optional dependency, too heavy to load on the stdio path.
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+
+/** The client's requested `initialize` version when supported, else the newest. */
+export function negotiateProtocolVersion(requested: unknown): string {
+  return typeof requested === 'string' && SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+    ? requested
+    : SUPPORTED_PROTOCOL_VERSIONS[0];
+}
+
 /** JSON-RPC code for UnsupportedProtocolVersionError (spec range -32020..-32099). */
 export const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 

@@ -4,6 +4,7 @@
  */
 
 import type { MCPServerOptions } from './mcp-server-types.js';
+import { packageVersion } from './mcp-stdio-handler.js';
 
 /**
  * Start the in-process HTTP/WS server and return it so the caller can close
@@ -57,7 +58,7 @@ export async function startHttpTransport(
   const mcpServer = createMCPServer(
     {
       name: 'Monomind MCP Server V1',
-      version: '3.0.0',
+      version: packageVersion(),
       transport: options.transport as 'http' | 'websocket',
       host: options.host,
       port: options.port,
@@ -74,8 +75,10 @@ export async function startHttpTransport(
   // Without this the server only exposes its 4 built-in tools.
   try {
     const { getAllMCPTools } = await import('./mcp-client.js');
+    const allowed = Array.isArray(options.tools) ? options.tools : undefined;
+    const tools = (await getAllMCPTools()).filter((t) => !allowed || allowed.includes(t.name));
     const registered = mcpServer.registerTools(
-      (await getAllMCPTools()) as Parameters<typeof mcpServer.registerTools>[0],
+      tools as Parameters<typeof mcpServer.registerTools>[0],
     );
     console.error(`[monomind-mcp] HTTP/WS server registered ${registered.registered} tools`);
   } catch (e) {

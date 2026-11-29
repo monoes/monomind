@@ -8,7 +8,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
-import { isMonomindMcpServer } from './mcp-pid-owner.js';
+import { isMonomindMcpServer, processCwd } from './mcp-pid-owner.js';
 import type { MCPServerOptions, McpRuntimeMeta } from './mcp-server-types.js';
 
 type PidOptions = Required<MCPServerOptions>;
@@ -21,29 +21,53 @@ export function metaFilePath(pidFile: string): string {
   return `${pidFile.replace(/\.pid$/, '')}.json`;
 }
 
+/**
+ * Every server publishes its own record, `mcp-servers/<pid>.pid` (a bare PID)
+ * plus the `.json` sidecar, next to `options.pidFile`. One shared file let
+ * concurrent servers overwrite each other, so `mcp stop` in one project could
+ * kill another session's server. `options.pidFile` itself is now only read,
+ * for servers an older version started.
+ */
+export function serverPidFile(pidFile: string, pid: number): string {
+  return path.join(path.dirname(pidFile), 'mcp-servers', `${pid}.pid`);
+}
+
+/** The project a server belongs to: the directory it was started for. */
+export function projectDir(): string {
+  return path.resolve(process.env.MONOMIND_CWD || process.cwd());
+}
+
+export interface McpServerRecord {
+  pid: number;
+  /** The pid file the record came from. */
+  pidFile: string;
+  meta: McpRuntimeMeta | null;
+  /** From the old shared `mcp.pid`. */
+  legacy: boolean;
+}
+
 export async function writePidFile(
   options: PidOptions,
   startTime: Date | undefined,
   childPid: number | undefined,
 ): Promise<void> {
   const pid = childPid || process.pid;
+  const file = serverPidFile(options.pidFile, pid);
   // Ensure the state dir exists (user-private, not /tmp)
-  const dir = path.dirname(options.pidFile);
-  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+  await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   // wx flag = O_CREAT | O_EXCL: fails fast on a pre-existing path including
   // a symlinked one, so we never follow an attacker-staged link to write
   // PIDs into ~/.ssh/authorized_keys or similar.
   try {
-    await fs.promises.writeFile(options.pidFile, String(pid), { flag: 'wx', mode: 0o600 });
+    await fs.promises.writeFile(file, String(pid), { flag: 'wx', mode: 0o600 });
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') {
-      // Stale PID file (the existence-check + isProcessRunning gate above
-      // already passed, so the file belongs to a dead daemon). Replace it
-      // by unlinking-then-creating with O_EXCL again — never write through
-      // an existing path that might be a symlink.
-      await fs.promises.unlink(options.pidFile);
-      await fs.promises.writeFile(options.pidFile, String(pid), { flag: 'wx', mode: 0o600 });
+      // A record left by a dead process that had this PID. Replace it by
+      // unlinking-then-creating with O_EXCL again — never write through an
+      // existing path that might be a symlink.
+      await fs.promises.unlink(file);
+      await fs.promises.writeFile(file, String(pid), { flag: 'wx', mode: 0o600 });
     } else {
       throw e;
     }
@@ -64,64 +88,100 @@ export async function writeRuntimeMeta(
     host: options.host,
     port: options.port,
     startedAt: (startTime ?? new Date()).toISOString(),
+    cwd: projectDir(),
   };
   try {
-    await fs.promises.writeFile(metaFilePath(options.pidFile), JSON.stringify(meta), {
-      mode: 0o600,
-    });
+    await fs.promises.writeFile(
+      metaFilePath(serverPidFile(options.pidFile, pid)),
+      JSON.stringify(meta),
+      { mode: 0o600 },
+    );
   } catch {
     // Best-effort: a missing sidecar only costs status its extra detail,
     // it must never fail an otherwise healthy start.
   }
 }
 
-/** Read back the sidecar, if the running server left one. */
-export async function readRuntimeMeta(options: PidOptions): Promise<McpRuntimeMeta | null> {
+async function readMetaAt(pidFile: string): Promise<McpRuntimeMeta | null> {
   try {
-    const parsed = JSON.parse(await fs.promises.readFile(metaFilePath(options.pidFile), 'utf8'));
+    const parsed = JSON.parse(await fs.promises.readFile(metaFilePath(pidFile), 'utf8'));
     return parsed && typeof parsed === 'object' ? (parsed as McpRuntimeMeta) : null;
   } catch {
     return null;
   }
 }
 
-/**
- * Read PID file
- */
-export async function readPidFile(options: PidOptions): Promise<number | null> {
+async function readPidAt(pidFile: string): Promise<number | null> {
   try {
-    const content = await fs.promises.readFile(options.pidFile, 'utf8');
-    const pid = parseInt(content.trim(), 10);
-    return Number.isNaN(pid) ? null : pid;
+    const pid = parseInt((await fs.promises.readFile(pidFile, 'utf8')).trim(), 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
   } catch {
     return null;
   }
 }
 
-/**
- * Remove PID file
- */
-export async function removePidFile(options: PidOptions): Promise<void> {
+/** Every published record, liveness unchecked; the old shared file last. */
+export async function readServerRecords(options: PidOptions): Promise<McpServerRecord[]> {
+  const records: McpServerRecord[] = [];
+  const dir = path.dirname(serverPidFile(options.pidFile, 1));
+  let names: string[] = [];
   try {
-    await fs.promises.unlink(options.pidFile);
+    names = await fs.promises.readdir(dir);
+  } catch {
+    /* no server has published a record yet */
+  }
+  for (const name of names.sort()) {
+    const m = /^(\d+)\.pid$/.exec(name);
+    if (!m) continue;
+    const file = path.join(dir, name);
+    const pid = await readPidAt(file);
+    // A record names itself: a file whose content disagrees was not ours.
+    if (pid === null || pid !== Number(m[1])) continue;
+    records.push({ pid, pidFile: file, meta: await readMetaAt(file), legacy: false });
+  }
+  const legacyPid = await readPidAt(options.pidFile);
+  if (legacyPid !== null && !records.some((r) => r.pid === legacyPid)) {
+    records.push({
+      pid: legacyPid,
+      pidFile: options.pidFile,
+      meta: await readMetaAt(options.pidFile),
+      legacy: true,
+    });
+  }
+  return records;
+}
+
+/** The project directory a server runs for; for an old-file record, its cwd. */
+export function recordCwd(r: McpServerRecord): string | undefined {
+  return r.meta?.cwd ?? (r.legacy ? processCwd(r.pid) : undefined);
+}
+
+/** True only when the record positively names this project. */
+export function isProjectRecord(r: McpServerRecord): boolean {
+  const cwd = recordCwd(r);
+  return cwd !== undefined && path.resolve(cwd) === projectDir();
+}
+
+export function summarizeRecord(r: McpServerRecord) {
+  return { pid: r.pid, transport: r.meta?.transport, port: r.meta?.port, cwd: recordCwd(r) };
+}
+
+/** Remove one server's pid file and sidecar. */
+export async function removeServerRecord(record: Pick<McpServerRecord, 'pidFile' | 'legacy'>) {
+  try {
+    await fs.promises.unlink(record.pidFile);
   } catch {
     // Ignore errors
   }
   try {
-    await fs.promises.unlink(metaFilePath(options.pidFile));
+    await fs.promises.unlink(metaFilePath(record.pidFile));
   } catch {
     // Ignore — the sidecar is optional (older servers left none).
   }
+  if (!record.legacy) return;
   // Also clean up legacy PID file location from older versions
   try {
-    const legacyPath = path.join(
-      process.env.MONOMIND_CWD || process.cwd(),
-      '.monomind',
-      'mcp-server.pid',
-    );
-    if (legacyPath !== options.pidFile) {
-      await fs.promises.unlink(legacyPath);
-    }
+    await fs.promises.unlink(path.join(projectDir(), '.monomind', 'mcp-server.pid'));
   } catch {
     // Ignore — file may not exist
   }

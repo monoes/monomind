@@ -22,9 +22,9 @@
  * after the child has published it in the PID file that `mcp status` reads.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type SpawnArgs = [string, string[], Record<string, unknown>];
@@ -58,10 +58,12 @@ beforeEach(async () => {
   // so the modules have to be (re)imported after HOME is redirected.
   vi.resetModules();
   const { getDefaultMcpPaths } = await import('../mcp-server.js');
-  pidFile = getDefaultMcpPaths().pidFile;
+  // The child publishes its own record, mcp-servers/<pid>.pid.
+  pidFile = join(dirname(getDefaultMcpPaths().pidFile), 'mcp-servers', '424242.pid');
+  mkdirSync(dirname(pidFile), { recursive: true });
   launchMcpDaemon = (await import('../commands/mcp-daemon.js')).launchMcpDaemon;
 
-  // Stand in for a healthy child: publish the PID file the way a real
+  // Stand in for a healthy child: publish the pid record the way a real
   // `mcp start` child does once its server is up.
   spawnImpl = () => {
     writeFileSync(pidFile, '424242');

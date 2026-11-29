@@ -9,13 +9,14 @@
  * Backgrounding is done the only way that actually outlives the parent: re-exec
  * the CLI as a `detached` child with its stdio pointed at a log file instead of
  * the terminal, unref it, and let the child publish its own PID through the
- * same PID file `mcp status`/`mcp stop` read.
+ * per-server record `mcp status`/`mcp stop` read.
  */
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDefaultMcpPaths } from '../mcp-server.js';
+import { serverPidFile } from '../mcp-server-process.js';
 
 export interface McpDaemonOptions {
   transport: 'stdio' | 'http' | 'websocket';
@@ -51,10 +52,10 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** True once the child has written *its own* PID to the shared PID file. */
+/** True once the child has published *its own* pid record. */
 function hasPublishedPid(pidFile: string, pid: number): boolean {
   try {
-    return fs.readFileSync(pidFile, 'utf8').trim() === String(pid);
+    return fs.readFileSync(serverPidFile(pidFile, pid), 'utf8').trim() === String(pid);
   } catch {
     return false;
   }

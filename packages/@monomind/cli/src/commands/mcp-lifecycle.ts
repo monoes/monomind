@@ -5,29 +5,13 @@
  * @module @monomind/cli/commands/mcp-lifecycle
  */
 
-import { listMCPTools } from '../mcp-client.js';
+import { hasTool, listMCPTools } from '../mcp-client.js';
 import { isMonomindMcpServer } from '../mcp-pid-owner.js';
 import { getMCPServerStatus, getServerManager, type MCPServerOptions } from '../mcp-server.js';
+import { isProjectRecord } from '../mcp-server-process.js';
 import { output } from '../output.js';
 import { confirm } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-
-/**
- * Format uptime for display
- */
-function formatUptime(seconds: number): string {
-  if (seconds < 60) {
-    return `${seconds}s`;
-  }
-  if (seconds < 3600) {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}m ${secs}s`;
-  }
-  const hours = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  return `${hours}h ${mins}m`;
-}
 
 // Start MCP server
 export const startCommand: Command = {
@@ -64,7 +48,7 @@ export const startCommand: Command = {
     },
     {
       name: 'tools',
-      description: 'Tools to enable (comma-separated or "all")',
+      description: 'Only expose these tools (comma-separated names, or "all")',
       type: 'string',
       default: 'all',
     },
@@ -88,6 +72,7 @@ export const startCommand: Command = {
     { command: 'monomind mcp start -p 8080 -t http', description: 'Start HTTP server' },
     { command: 'monomind mcp start -d', description: 'Start as daemon' },
     { command: 'monomind mcp start -f', description: 'Force restart (kill existing)' },
+    { command: 'monomind mcp start --tools pick,system_info', description: 'Expose two tools' },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const rawPort = (ctx.flags.port as number) ?? 3000;
@@ -101,25 +86,47 @@ export const startCommand: Command = {
     const rawTools = (ctx.flags.tools as string) || 'all';
     // Cap tools string to prevent DoS via oversized comma-separated lists
     const tools = typeof rawTools === 'string' ? rawTools.slice(0, 2000) : 'all';
+    const toolList =
+      tools === 'all'
+        ? undefined
+        : tools
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean);
     const daemon = (ctx.flags.daemon as boolean) ?? false;
     const force = (ctx.flags.force as boolean) ?? false;
 
     // On stdio, stdout is the JSON-RPC stream: human output goes to stderr.
     if (transport === 'stdio') output.setOutputStream(process.stderr);
 
+    if (toolList) {
+      const unknown: string[] = [];
+      for (const name of toolList) if (!(await hasTool(name))) unknown.push(name);
+      if (toolList.length === 0 || unknown.length > 0) {
+        output.printError(
+          toolList.length === 0
+            ? '--tools needs tool names (comma-separated) or "all"'
+            : `Unknown tool${unknown.length > 1 ? 's' : ''} in --tools: ${unknown.join(', ')}`,
+        );
+        output.writeln(output.dim('List the tool names with: monomind mcp tools'));
+        return { success: false, exitCode: 1 };
+      }
+    }
+
     output.writeln();
     output.printInfo('Starting MCP Server...');
     output.writeln();
 
-    // Check if already running (skip self-detection for stdio — getStatus()
-    // reports the current process as "running" when transport=stdio and no
-    // PID file exists, which would cause us to SIGKILL ourselves)
-    const existingStatus = await getMCPServerStatus();
+    // Check if this project's server is already running. A stdio start skips
+    // this: a stdio server belongs to the client that spawned it, so another
+    // one (say, a second Claude Code session) is not ours to restart. It used
+    // to be SIGKILLed here, taking that session's tools down with it.
+    const existingStatus =
+      transport === 'stdio' ? { running: false, pid: undefined } : await getMCPServerStatus();
     const isSelfDetected = existingStatus.pid === process.pid;
     if (existingStatus.running && !isSelfDetected) {
-      // For stdio transport, always force restart since we can't health check it
-      // For other transports, check health unless --force is specified
-      const shouldForceRestart = force || transport === 'stdio';
+      // Check health unless --force is specified
+      const shouldForceRestart = force;
 
       if (!shouldForceRestart) {
         // Verify the server is actually healthy/responsive
@@ -148,7 +155,7 @@ export const startCommand: Command = {
           }
         }
         const manager = getServerManager();
-        await manager.stop();
+        await manager.stop(false, existingStatus.pid);
         output.writeln(output.dim('  Cleaned up existing server'));
       } catch {
         // Continue anyway - the stop/cleanup may partially fail
@@ -199,7 +206,7 @@ export const startCommand: Command = {
       transport,
       host,
       port,
-      tools: !tools || tools === 'all' ? 'all' : tools.split(','),
+      tools: toolList ?? 'all',
       daemonize: daemon,
     };
 
@@ -227,7 +234,7 @@ export const startCommand: Command = {
       const status = await manager.start();
 
       let toolsValue: string;
-      if (!tools || tools === 'all') {
+      if (!toolList) {
         // Report the real count of tools that will actually be advertised,
         // rather than a hardcoded figure — this varies with MONOMIND_MCP_FULL
         // and any disabled-tools config.
@@ -235,7 +242,7 @@ export const startCommand: Command = {
         const enabledCount = registeredTools.filter((t) => t.enabled).length;
         toolsValue = `${enabledCount} enabled`;
       } else {
-        toolsValue = `${tools.split(',').length} enabled`;
+        toolsValue = `${toolList.length} enabled`;
       }
 
       output.writeln();
@@ -284,20 +291,61 @@ export const stopCommand: Command = {
       type: 'boolean',
       default: false,
     },
+    {
+      name: 'pid',
+      description: 'Stop the MCP server with this PID (see "monomind mcp status")',
+      type: 'number',
+    },
+  ],
+  examples: [
+    { command: 'monomind mcp stop', description: "Stop this project's MCP server" },
+    { command: 'monomind mcp stop --pid 12345', description: 'Stop one server by PID' },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const force = ctx.flags.force as boolean;
+    const pidFlag = ctx.flags.pid as number | undefined;
 
-    // Check if server is running
-    const status = await getMCPServerStatus();
-    if (!status.running) {
-      output.printInfo('MCP Server is not running');
-      return { success: true };
+    // Only a server this project published a record for, or the one --pid
+    // names; every MCP server of this user shares the state directory.
+    const manager = getServerManager();
+    const servers = await manager.listServers();
+    let pid: number;
+    if (pidFlag !== undefined) {
+      if (!servers.some((r) => r.pid === pidFlag)) {
+        output.printError(`No monomind MCP server with PID ${pidFlag} (see "monomind mcp status")`);
+        return { success: false, exitCode: 1 };
+      }
+      pid = pidFlag;
+    } else {
+      const mine = servers.filter(isProjectRecord);
+      if (mine.length === 0) {
+        output.printInfo('MCP Server is not running');
+        if (servers.length > 0) {
+          output.writeln(
+            output.dim(
+              `  ${servers.length} server(s) run for other projects; stop one with --pid (see "monomind mcp status")`,
+            ),
+          );
+        }
+        return { success: true };
+      }
+      if (mine.length > 1) {
+        output.printError(
+          `${mine.length} MCP servers run for this project (PIDs ${mine.map((r) => r.pid).join(', ')}); choose one with --pid`,
+        );
+        return { success: false, exitCode: 1 };
+      }
+      pid = mine[0].pid;
+    }
+    // #502 review: never signal a pid whose command line is not our server.
+    if (pid !== process.pid && !isMonomindMcpServer(pid)) {
+      output.printError(`PID ${pid} is not a monomind MCP server; not stopping it`);
+      return { success: false, exitCode: 1 };
     }
 
     if (!force && ctx.interactive) {
       const confirmed = await confirm({
-        message: `Stop MCP server (PID: ${status.pid})?`,
+        message: `Stop MCP server (PID: ${pid})?`,
         default: false,
       });
 
@@ -310,14 +358,12 @@ export const stopCommand: Command = {
     output.printInfo('Stopping MCP Server...');
 
     try {
-      const manager = getServerManager();
-
       if (!force) {
         output.writeln(output.dim('  Completing pending requests...'));
         output.writeln(output.dim('  Closing connections...'));
       }
 
-      await manager.stop(force);
+      await manager.stop(force, pid);
 
       output.writeln(output.dim('  Releasing resources...'));
       output.printSuccess('MCP Server stopped');
@@ -330,107 +376,7 @@ export const stopCommand: Command = {
   },
 };
 
-// MCP status
-export const statusCommand: Command = {
-  name: 'status',
-  description: 'Show MCP server status',
-  action: async (ctx: CommandContext): Promise<CommandResult> => {
-    try {
-      let status = await getMCPServerStatus();
-
-      // If PID-based check says not running, detect stdio mode.
-      // SECURITY/CORRECTNESS: must NOT use a TTY heuristic here — any
-      // non-interactive invocation (piped, CI, scripted) has
-      // `!process.stdin.isTTY === true`, which previously reported
-      // "running" even when nothing was actually running. Only the
-      // explicit stdio-transport env var counts as a real signal.
-      if (!status.running) {
-        const envTransport = process.env.MONOMIND_MCP_TRANSPORT;
-        if (envTransport === 'stdio') {
-          status = {
-            running: true,
-            pid: process.pid,
-            transport: 'stdio',
-          };
-        }
-      }
-
-      if (ctx.flags.format === 'json') {
-        output.printJson(status);
-        return { success: true, data: status };
-      }
-
-      output.writeln();
-      output.writeln(output.bold('MCP Server Status'));
-      output.writeln();
-
-      if (!status.running) {
-        output.printTable({
-          columns: [
-            { key: 'metric', header: 'Metric', width: 20 },
-            { key: 'value', header: 'Value', width: 20, align: 'right' },
-          ],
-          data: [{ metric: 'Status', value: output.error('Stopped') }],
-        });
-
-        output.writeln();
-        output.writeln(output.dim('Run "monomind mcp start" to start the server'));
-        return { success: true, data: status };
-      }
-
-      const displayData: Array<{ metric: string; value: unknown }> = [
-        { metric: 'Status', value: output.success('Running') },
-        { metric: 'PID', value: status.pid },
-        { metric: 'Transport', value: status.transport },
-      ];
-
-      // Only show host/port for non-stdio transports
-      if (status.transport !== 'stdio') {
-        displayData.push({ metric: 'Host', value: status.host });
-        displayData.push({ metric: 'Port', value: status.port });
-      }
-
-      if (status.uptime !== undefined) {
-        displayData.push({ metric: 'Uptime', value: formatUptime(status.uptime) });
-      }
-
-      if (status.startedAt) {
-        displayData.push({ metric: 'Started At', value: status.startedAt });
-      }
-
-      if (status.health) {
-        displayData.push({
-          metric: 'Health',
-          value: status.health.healthy
-            ? output.success('Healthy')
-            : output.error(status.health.error || 'Unhealthy'),
-        });
-
-        if (status.health.metrics) {
-          for (const [key, value] of Object.entries(status.health.metrics)) {
-            displayData.push({
-              metric: `  ${key}`,
-              value: String(value),
-            });
-          }
-        }
-      }
-
-      output.printTable({
-        columns: [
-          { key: 'metric', header: 'Metric', width: 20 },
-          { key: 'value', header: 'Value', width: 25, align: 'right' },
-        ],
-        data: displayData,
-      });
-
-      return { success: true, data: status };
-    } catch (error) {
-      output.printError(`Failed to get status: ${(error as Error).message}`);
-      return { success: false, exitCode: 1 };
-    }
-  },
-};
+export { statusCommand } from './mcp-status-command.js';
 
 // Restart command
 export const restartCommand: Command = {

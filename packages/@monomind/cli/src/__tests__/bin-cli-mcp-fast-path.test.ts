@@ -85,12 +85,13 @@ describe('bin/cli.js MCP fast-path gate', () => {
   it('writes a PID file compatible with MCPServerManager so `mcp status` can see the fast path', () => {
     const src = readBin();
 
-    // Same directory/filename MCPServerManager.writePidFile() uses
-    // (getDefaultStateDir() = join(os.homedir(), '.monomind'), file
-    // 'mcp.pid') so a separate `mcp status`/`mcp health` process reads the
-    // same file this path writes.
-    expect(src).toMatch(/'\.monomind'/);
-    expect(src).toMatch(/'mcp\.pid'/);
+    // Same record MCPServerManager.writePidFile() writes
+    // (join(os.homedir(), '.monomind', 'mcp-servers', '<pid>.pid') plus the
+    // .json sidecar) so a separate `mcp status`/`mcp health` process reads
+    // what this path writes.
+    expect(src).toMatch(/'\.monomind', 'mcp-servers'/);
+    expect(src).toMatch(/`\$\{process\.pid\}\.pid`/);
+    expect(src).toMatch(/cwd: pathResolve\(/);
 
     // Same O_CREAT|O_EXCL ('wx') + stale-file replace-on-EEXIST shape as
     // MCPServerManager.writePidFile(), so this path can't be tricked into
