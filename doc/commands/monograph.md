@@ -77,6 +77,8 @@ Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integrat
 
 The advanced set adds, among others, `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_rename`, `monograph_snapshot`, `monograph_diff`, `monograph_visualize` and the `monograph_group_*` tools.
 
+For a symbol of a language whose call edges are missing or partial, `monograph_impact` and `monograph_context` end with a note naming the language: "0 callers" there does not mean unused (matrix: `packages/@monomind/monograph/README.md#call-edge-support`).
+
 `monograph_shortest_path` (`source`, `target`, `maxDepth`, `relations`) takes node ids, `path:Qualified.Name` ids or names, lists the candidates of an ambiguous name, and labels each hop with its relation. `monograph_community` (`id`) lists 30 nodes by default.
 
 ### Listings and paging

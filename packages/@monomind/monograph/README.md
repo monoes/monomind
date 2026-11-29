@@ -106,6 +106,37 @@ Monograph utilizes a dual-tier parsing strategy for extracting code structure an
 2. **Regex Fallback Parsers (5 languages, 6 including the `dart` fallback when its tree-sitter grammar fails validation)**:
    - Lightweight regex-based symbol extractors used when a language has no tree-sitter grammar or its grammar fails validation: **Scala**, **Lua**, **Zig**, **PowerShell**, **Elixir**, and (fallback-only) **Dart** ([`language-parsers.ts`](src/parsers/language-parsers.ts)).
 
+### Call edge support
+
+Parsing a language does not mean its calls are in the graph. Each cell says whether that call yields a resolved `CALLS` edge; "—" marks a shape the language does not have. Guesses from a name alone (`AMBIGUOUS`) do not count. [`call-support-matrix.test.ts`](__tests__/integration/call-support-matrix.test.ts) builds a fixture for every extension and fails when a cell differs from the graph. `monograph_impact` and `monograph_context` add a note to an answer about a symbol of any row that is not all "yes": there, "0 callers" does not mean unused.
+
+| Language | Extensions | Calls read from | Bare call, same file | Method on `this` / `self` | Call into another file |
+|---|---|---|---|---|---|
+| TypeScript, JavaScript | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` | syntax tree | yes | yes | yes |
+| Python | `.py` | regex | yes | yes | yes |
+| Java | `.java` | regex | no | yes | yes |
+| Rust | `.rs` | regex | no | yes | no |
+| Go | `.go` | regex | no | no | no |
+| C | `.c` `.h` | not read | no | — | no |
+| C++ | `.cpp` `.cc` `.cxx` `.hpp` `.hxx` | not read | no | no | no |
+| C# | `.cs` | not read | no | no | no |
+| Ruby | `.rb` | not read | no | no | no |
+| Swift | `.swift` | not read | no | no | no |
+| PHP | `.php` | not read | no | no | no |
+| Vue | `.vue` | not read | no | no | no |
+| Kotlin | `.kt` `.kts` | not read | no | no | no |
+| Dart | `.dart` | not read | no | no | no |
+| Scala | `.scala` `.sc` | not read | no | no | no |
+| Lua | `.lua` | not read | no | no | no |
+| Zig | `.zig` | not read | no | — | no |
+| PowerShell | `.ps1` `.psm1` | not read | no | — | no |
+| Elixir | `.ex` `.exs` | not read | no | — | no |
+
+- The "another file" calls tested are an imported function (TypeScript, JavaScript, Python), a static method of an imported class (Java), a `use`d function (Rust), a package function under a `go.mod` module path (Go) and the language's usual include, import or same-module call for the rest.
+- Go does resolve two unusual shapes: a method on a receiver named `self`, and `pkg.F()` when the import path is itself a directory of the repository.
+- A `.vue` symbol can still have callers: calls in TypeScript and JavaScript files that import it are read. Calls written inside `.vue` files are not.
+- A Wails, Tauri or Electron bridge adds `CALLS` edges across languages, whatever this table says.
+
 ## SQLite Database Schema
 
 The graph is stored in a WAL-mode SQLite database (`PRAGMA journal_mode = WAL`) managed in [`schema.ts`](src/storage/schema.ts) and [`db.ts`](src/storage/db.ts):
@@ -124,7 +155,7 @@ Monograph defines typed edges ([`types.ts`](src/types.ts), `EdgeRelation`) categ
 
 - **`CONTAINS`**: Parent container to child element (e.g. File contains Class/Function, Class contains Method).
 - **`IMPORTS`**: File/Module import dependency (`import { x } from './y'`). In JavaScript and TypeScript, literal `import()`, `require()` and `vi.mock()` count too, named in the edge's `reason`. Specifiers resolve through workspace packages (`exports`, `main`) and `tsconfig` `paths`.
-- **`CALLS`**: Function/Method invocation between symbols. JavaScript and TypeScript call sites come from the syntax tree; other languages are read with regexes. Each edge's `reason` records how it was resolved (`heuristic: same-file`, `import`, `this` — `EXTRACTED`; `receiver-type`, from an annotation, `new` or a return type — `INFERRED`; `name-only` — `AMBIGUOUS`, a guess). Impact, context, tests and processes follow only the first four; guessed callers are listed apart.
+- **`CALLS`**: Function/Method invocation between symbols. JavaScript and TypeScript call sites come from the syntax tree; Python, Java, Rust and Go are read with regexes; other languages get no call edges ([Call edge support](#call-edge-support)). Each edge's `reason` records how it was resolved (`heuristic: same-file`, `import`, `this` — `EXTRACTED`; `receiver-type`, from an annotation, `new` or a return type — `INFERRED`; `name-only` — `AMBIGUOUS`, a guess). Impact, context, tests and processes follow only the first four; guessed callers are listed apart.
 - **`ENTRY_POINT_OF`**: Entry point symbol associated with an agent process or application workflow.
 - **`EXTENDS` / `IMPLEMENTS`**: JavaScript and TypeScript heritage clauses, resolved through the imports and re-exports. A `REFERENCES` edge with the reason `type reference` links the symbol around a type name to its declaration. A name that resolves to nothing in the repository gets no edge. Impact follows all three; context lists what a symbol extends and implements, and who does either to it.
 - Additional relations include `DEFINES`, `METHOD_OVERRIDES`, `METHOD_IMPLEMENTS`, `MEMBER_OF`, `STEP_IN_PROCESS`, `PARENT_SECTION`, `TAGGED_AS`, `TESTS`, `HAS_FIELD`, `RE_EXPORTS`, `EXTENDS`, `IMPLEMENTS`, `HAS_METHOD`, `HAS_PROPERTY`, `ACCESSES`, `HANDLES_ROUTE`, `FETCHES`, `HANDLES_TOOL`, `WRAPS`, `QUERIES`, `REFERENCES`, `CO_OCCURS`, and LLM-inferred semantic relations (`DESCRIBES`, `CAUSES`, `CONTRASTS_WITH`, `PART_OF`, `RELATED_TO`, `USES`, `STRUCTURALLY_SIMILAR`).

@@ -61,6 +61,8 @@ Defined in `packages/@monomind/monograph/src/storage/schema.ts`:
 
 In JavaScript and TypeScript, `EXTENDS` and `IMPLEMENTS` come from heritage clauses and a `REFERENCES` edge with the reason `type reference` links the symbol around a type name to the class, interface, type alias or enum it names. Names are followed through the imports and re-exports; one that resolves to nothing in the repository (a global, an outside package, a mixin call) gets no edge. Both are `EXTRACTED` with a score of `0.9`.
 
+Call edges are not extracted for every parsed language: JavaScript, TypeScript and Python have them, Java and Rust in part, the rest not. `monograph_impact` and `monograph_context` say so in an answer about a symbol of such a language; the matrix is in `packages/@monomind/monograph/README.md#call-edge-support`.
+
 ### Confidence Levels
 - `EXTRACTED` (`1.0`): Exact Tree-sitter AST parse.
 - `INFERRED` (`0.5`): Heuristic symbol or import resolution.

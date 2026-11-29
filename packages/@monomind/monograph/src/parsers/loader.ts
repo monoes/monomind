@@ -147,44 +147,46 @@ export async function getParser(
   }
 }
 
+/** Every extension a build parses; the README's call edge matrix has a row for each. */
+export const SUPPORTED_EXTENSIONS: readonly string[] = [
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.py',
+  '.go',
+  '.rs',
+  '.java',
+  '.c',
+  '.h',
+  '.cpp',
+  '.cc',
+  '.cxx',
+  '.hpp',
+  '.hxx',
+  '.cs',
+  '.rb',
+  '.swift',
+  '.php',
+  '.vue',
+  '.kt',
+  '.kts',
+  '.dart',
+  // Regex-based extractors (no tree-sitter grammar required) — see extractSymbolsForLanguage.
+  '.scala',
+  '.sc',
+  '.lua',
+  '.zig',
+  '.ps1',
+  '.psm1',
+  '.ex',
+  '.exs',
+];
+
 export function isSupportedExtension(ext: string): boolean {
-  const supported = [
-    '.ts',
-    '.tsx',
-    '.js',
-    '.jsx',
-    '.mjs',
-    '.cjs',
-    '.py',
-    '.go',
-    '.rs',
-    '.java',
-    '.c',
-    '.h',
-    '.cpp',
-    '.cc',
-    '.cxx',
-    '.hpp',
-    '.hxx',
-    '.cs',
-    '.rb',
-    '.swift',
-    '.php',
-    '.vue',
-    '.kt',
-    '.kts',
-    '.dart',
-    // Regex-based extractors (no tree-sitter grammar required) — see extractSymbolsForLanguage.
-    '.scala',
-    '.sc',
-    '.lua',
-    '.zig',
-    '.ps1',
-    '.psm1',
-    '.ex',
-    '.exs',
-  ];
-  return supported.includes(ext);
+  return SUPPORTED_EXTENSIONS.includes(ext);
 }
 
 export function getLanguageForExt(ext: string): string {
