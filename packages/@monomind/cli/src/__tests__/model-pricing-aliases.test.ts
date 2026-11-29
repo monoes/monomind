@@ -19,4 +19,17 @@ describe('model-pricing short-name aliases point at the current Claude models', 
     expect(getModelPrice('claude-sonnet-4-6')).toBe(MODEL_PRICING['claude-sonnet-4-6']);
     expect(getModelPrice('claude-opus-4-6')).toBe(MODEL_PRICING['claude-opus-4-6']);
   });
+
+  it('prices claude-haiku-5-5 at its base tier, with or without a date suffix', () => {
+    const row = { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6 };
+    expect(getModelPrice('claude-haiku-5-5')).toEqual(row);
+    expect(getModelPrice('claude-haiku-5-5-20261001')).toEqual(row);
+  });
+
+  it('prices the gemini-3.8-flash effort ids from the one base row', () => {
+    const row = { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 };
+    expect(MODEL_PRICING['gemini-3.8-flash']).toEqual(row);
+    expect(getModelPrice('gemini-3.8-flash-high')).toBe(MODEL_PRICING['gemini-3.8-flash']);
+    expect(getModelPrice('gemini-3.8-flash-low')).toBe(MODEL_PRICING['gemini-3.8-flash']);
+  });
 });

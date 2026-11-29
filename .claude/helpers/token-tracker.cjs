@@ -27,12 +27,14 @@ const FALLBACK_PRICING = {
   'claude-sonnet-4':  { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
   'claude-3-7-sonnet':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
   'claude-3-5-sonnet':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
+  'claude-haiku-5-5': { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6, fast: 1 }, // base tier (<=100K prompt)
   'claude-haiku-4-5': { in: 1e-6, out: 5e-6,  cw: 1.25e-6, cr: 0.1e-6,  fast: 1 },
   'claude-haiku-4':   { in: 0.8e-6, out: 4e-6, cw: 1e-6,   cr: 0.08e-6, fast: 1 },
   'claude-3-5-haiku': { in: 0.8e-6, out: 4e-6, cw: 1e-6,   cr: 0.08e-6, fast: 1 },
   'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
   'gpt-4o-mini':      { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6, fast: 1 },
   'gemini-2.5-pro':   { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6, fast: 1 },
+  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1 }, // doubles 2027-01-01
   'gpt-5':            { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
 };
 
@@ -50,6 +52,7 @@ const SHORT_MODEL_NAMES = {
   'claude-sonnet-4':   'Sonnet 4',
   'claude-3-7-sonnet': 'Sonnet 3.7',
   'claude-3-5-sonnet': 'Sonnet 3.5',
+  'claude-haiku-5-5':  'Haiku 5.5',
   'claude-haiku-4-5':  'Haiku 4.5',
   'claude-haiku-4':    'Haiku 4',
   'claude-3-5-haiku':  'Haiku 3.5',
@@ -57,6 +60,7 @@ const SHORT_MODEL_NAMES = {
   'gpt-4o':      'GPT-4o',
   'gpt-5':       'GPT-5',
   'gemini-2.5-pro': 'Gemini 2.5 Pro',
+  'gemini-3.8-flash': 'Gemini 3.8 Flash',
 };
 
 // Short-name aliases -> canonical model keys. The other three pricing

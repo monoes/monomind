@@ -46,6 +46,9 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   'claude-3-7-sonnet': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
   'claude-3-5-sonnet': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
   // ── Haiku ───────────────────────────────────────────────────────────────────
+  // Base tier (prompts up to 100K tokens); beyond 100K it is $0.50 / $2.50 per
+  // 1M, which this flat table cannot express.
+  'claude-haiku-5-5': { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6 },
   'claude-haiku-4-5': { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.1e-6 },
   'claude-haiku-4': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6 },
   'claude-3-5-haiku': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6 },
@@ -55,6 +58,8 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   'gpt-4o-mini': { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6 },
   // ── Google ──────────────────────────────────────────────────────────────────
   'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
+  // Also prices the -high/-low effort ids by prefix. Rises to $1.50 / $7.50 (cache read $0.15) per 1M on 2027-01-01.
+  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 },
 };
 
 /** Short-name aliases → canonical model keys. */
