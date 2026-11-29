@@ -169,7 +169,12 @@ describe('writeSettings --force preserves original hook block order', () => {
         (g: { matcher?: string }) => g.matcher ?? '',
       );
       const afterM: string[] = after.hooks[event].map((g: { matcher?: string }) => g.matcher ?? '');
-      expect(afterM.filter((m) => beforeM.includes(m))).toEqual(beforeM);
+      // A subsequence, not an equal list: when the file's block holds only the
+      // user's hooks and the template has one for the same matcher (Stop), the
+      // two end up as separate blocks, so a matcher can appear once more.
+      let found = 0;
+      for (const m of afterM) if (m === beforeM[found]) found++;
+      expect(beforeM.slice(0, found)).toEqual(beforeM);
     }
   });
 

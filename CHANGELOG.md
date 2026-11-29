@@ -4,6 +4,16 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- **A substantive Claude Code session is asked once to record what it learned (#903).** A new `Stop` hook (`hook-handler.cjs kg-distill`) sends a model-visible request after 3 or more file edits or 15 or more tool calls, unless the session already called `memory_kg_ingest`; it costs one extra model turn. Never in org roles, `agent exec` or headless runs; `MONOMIND_KG_NUDGE=false` turns it off. The answers are unverified session notes: stored apart from the knowledge graph as `heuristic` claims with no rules, never searched or injected, readable with `memory_kg_search` `unverified: true`. Existing projects get the hook from `monomind init upgrade`.
+- **`doctor` reports the knowledge graph's last-ingest age and share of heuristic nodes**, plus the size of the session-note store.
+
+### Removed
+
+- **The `hooks_post-task` knowledge-graph write (#903).** It added a contentless `<taskId> → outcome-<taskId>` pair per task. `monomind doctor -c kg --fix` removes what it wrote and nothing else.
+- **The empty-graph nudges** in `hooks_session-end` (its `kgNudge` result field) and in the fallback hook handler's `[KG_NUDGE]` lines, replaced by the `Stop` request.
+
 ### Fixed
 
 - **`org reload` no longer lazily spawns a role it removed.** A removed role is dropped from the pending, budget-held and deferred spawns; a running session of it is left alone.

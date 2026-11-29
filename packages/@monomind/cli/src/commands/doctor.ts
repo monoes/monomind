@@ -71,6 +71,7 @@ import {
   checkSecurityAuditFindings,
   fixAppleDoubleSidecars,
   fixGitignoreCoverage,
+  fixPostTaskGraphEntries,
   fixStaleHelpers,
 } from './doctor-project-checks.js';
 import { checkRuntimeReadiness } from './doctor-runtime-readiness.js';
@@ -486,6 +487,14 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
             cwd,
           }),
         () => checkHelpersFresh(cwd),
+      );
+    // The graph check reads this process's project, so never clean it for another `cwd`.
+    if (needsFix('Memory Knowledge Graph') && path.resolve(cwd) === process.cwd())
+      await applyFix(
+        'Memory Knowledge Graph',
+        'kg',
+        fixPostTaskGraphEntries,
+        checkMemoryKnowledgeGraph,
       );
   }
 

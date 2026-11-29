@@ -21,6 +21,7 @@ export {
   checkMemoryProficiency,
   checkProjectRoot,
   checkSecondBrainModel,
+  fixPostTaskGraphEntries,
 } from './doctor-memory-checks.js';
 export {
   checkMonoesMemory,

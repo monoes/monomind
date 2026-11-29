@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { HELPER_FILES, OBSOLETE_HELPER_NAMES } from '../init/helpers-generator.js';
 import { hookIdentity } from '../init/hook-identity.js';
 import { generateSettings } from '../init/settings-generator.js';
-import { DEFAULT_INIT_OPTIONS } from '../init/types.js';
+import { DEFAULT_INIT_OPTIONS, MINIMAL_INIT_OPTIONS } from '../init/types.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
@@ -35,8 +35,16 @@ describe('dead hooks are not registered (#417)', () => {
   it('the generator writes none of them', () => {
     const hooks = (generateSettings(DEFAULT_INIT_OPTIONS) as { hooks: Hooks }).hooks;
     assertNoDeadHooks(hooks);
-    expect(hooks.Stop).toBeUndefined();
     expect(hooks.Notification).toBeUndefined();
+  });
+
+  it('Stop carries only the session distil request, and only when enabled (#903)', () => {
+    const stop = (options: typeof DEFAULT_INIT_OPTIONS) =>
+      (generateSettings(options) as { hooks: Hooks }).hooks.Stop;
+    expect(commands({ Stop: stop(DEFAULT_INIT_OPTIONS) })).toEqual([
+      expect.stringMatching(/hook-handler\.cjs" kg-distill'$/),
+    ]);
+    expect(stop(MINIMAL_INIT_OPTIONS)).toBeUndefined();
   });
 
   for (const rel of ['.claude/settings.json', 'packages/@monomind/cli/.claude/settings.json']) {

@@ -311,6 +311,18 @@ export const memoryKgIngest: MCPTool = {
           rejected: payload.rejected,
         };
 
+      // Session notes (#903): a separate, never-recalled store, always as
+      // `heuristic`. No rules — those are injected as standing guidance.
+      const distill = await import('../memory/memory-kg-distill.js');
+      const unverified = distill.isSessionDistillOrigin(originRef);
+      if (unverified && payload.rules.length)
+        return {
+          success: false,
+          error: 'rules are not accepted in session distillation; nothing was written',
+          rejected: [],
+        };
+      const dbPath = unverified ? distill.openUnverifiedKgStore() : undefined;
+
       const kg = await import('../memory/memory-kg.js');
       let { nodes, edges } = payload;
       // A caller-supplied payload is an assertion; text run through the
@@ -329,9 +341,17 @@ export const memoryKgIngest: MCPTool = {
         method = 'heuristic';
       }
 
+      if (unverified) method = 'heuristic';
+
       const graph =
         nodes.length || edges.length
-          ? await kg.kgIngest({ nodes: nodes as any[], edges: edges as any[], originRef, method })
+          ? await kg.kgIngest({
+              nodes: nodes as any[],
+              edges: edges as any[],
+              originRef,
+              method,
+              dbPath,
+            })
           : { success: true, nodesAdded: 0, nodesMerged: 0, edgesAdded: 0, edgesMerged: 0 };
       const rules = payload.rules.length
         ? await kg.kgIngestRules({ rules: payload.rules as any[], originRef })
@@ -353,6 +373,7 @@ export const memoryKgIngest: MCPTool = {
          *  Compare against nodesAdded+nodesMerged to see what actually landed. */
         accepted: { nodes: nodes.length, edges: edges.length, rules: payload.rules.length },
         ...(payload.truncated ? { truncated: payload.truncated } : {}),
+        ...(unverified ? { unverified, notice: distill.UNVERIFIED_NOTICE } : {}),
       };
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
@@ -370,6 +391,7 @@ export const memoryKgSearch: MCPTool = {
       query: { type: 'string', description: 'Natural-language query' },
       limit: { type: 'number', description: 'Max triplets (default 8)' },
       nodeSet: { type: 'string', description: "Filter to a node set (e.g. 'rules')" },
+      unverified: { type: 'boolean', description: 'Search unverified session notes' },
     },
     required: ['query'],
   },
@@ -378,11 +400,15 @@ export const memoryKgSearch: MCPTool = {
       const query = validateString(params.query, 'query', 2000);
       if (!query) return { success: false, error: 'query is required' };
       const kg = await import('../memory/memory-kg.js');
-      return await kg.kgSearch({
+      const search = {
         query,
         limit: validatePositiveInt(params.limit, 8, 50),
         nodeSet: validateString(params.nodeSet, 'nodeSet', 100) ?? undefined,
-      });
+      };
+      if (params.unverified !== true) return await kg.kgSearch(search);
+      const distill = await import('../memory/memory-kg-distill.js');
+      const result = await kg.kgSearch({ ...search, dbPath: distill.openUnverifiedKgStore() });
+      return { ...result, unverified: true, notice: distill.UNVERIFIED_NOTICE };
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
     }
@@ -408,7 +434,11 @@ export const memoryKgRollback: MCPTool = {
       const originRef = validateString(params.originRef, 'originRef', 500);
       if (!originRef) return { success: false, error: 'originRef is required' };
       const kg = await import('../memory/memory-kg.js');
-      return await kg.kgRollback({ originRef });
+      const distill = await import('../memory/memory-kg-distill.js');
+      const dbPath = distill.isSessionDistillOrigin(originRef)
+        ? distill.openUnverifiedKgStore()
+        : undefined;
+      return await kg.kgRollback({ originRef, dbPath });
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
     }

@@ -325,8 +325,16 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
     },
   ];
 
-  // NOTE: Stop and Notification get no hook: their only hooks (the
-  // auto-memory sync and hook-handler `notify`) did nothing (#417).
+  // Stop — once per substantive session, ask the model to record session
+  // notes (#903; handlers/kg-distill-handler.cjs).
+  if (config.stop) {
+    hooks.Stop = [
+      { hooks: [{ type: 'command', command: hookHandlerCmd('kg-distill'), timeout: 5 }] },
+    ];
+  }
+
+  // NOTE: Notification gets no hook: its only hook (hook-handler `notify`) did
+  // nothing (#417).
   // NOTE: TeammateIdle, TaskCompleted, and PostCompact are NOT accepted by
   // Claude Code's settings.json validator (rejected as "Invalid key in record").
   // Agent Teams coordination lives in monomind.agentTeams.hooks instead.

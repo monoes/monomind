@@ -79,6 +79,7 @@ describe('mergeMonomindHooks on 2.16.2 settings', () => {
       'PreToolUse: hook-handler.cjs pre-agent',
       'UserPromptSubmit: mesh-inbox.cjs',
       'SessionStart: mesh-title.cjs',
+      'Stop: hook-handler.cjs kg-distill',
     ]);
     expect(msTimeoutHooks(old.hooks).length).toBeGreaterThan(20);
   });
@@ -89,6 +90,7 @@ describe('mergeMonomindHooks on 2.16.2 settings', () => {
       'PreToolUse: hook-handler.cjs pre-agent',
       'UserPromptSubmit: mesh-inbox.cjs',
       'SessionStart: mesh-title.cjs',
+      'Stop: hook-handler.cjs kg-distill',
     ]);
     const agentGroup = hooks.PreToolUse.find((g) => g.matcher === 'Task|Agent');
     expect(agentGroup?.hooks?.map((h) => monomindHookId(h.command))).toEqual([
