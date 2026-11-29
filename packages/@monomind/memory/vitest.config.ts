@@ -1,10 +1,16 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+
+// Moves every worker off the developer's real HOME (#347).
+const home = (f: string) => fileURLToPath(new URL(`../../../tests/setup/${f}`, import.meta.url));
 
 export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', '__tests__/**/*.test.ts'],
     exclude: ['node_modules', 'dist', '**/._*'],
+    globalSetup: [home('isolated-home.global.ts')],
+    setupFiles: [home('isolated-home.setup.ts')],
     testTimeout: 15000,
     hookTimeout: 10000,
     globals: false,

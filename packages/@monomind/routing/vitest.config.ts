@@ -2,13 +2,15 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 // agent-slugs.test.ts reads the CLI's generated .claude/agents tree, which a
-// fresh checkout does not have until the generator has run.
+// fresh checkout does not have until the generator has run. The isolated-home
+// files move every worker off the developer's real HOME (#347).
 const home = (f: string) => fileURLToPath(new URL(`../../../tests/setup/${f}`, import.meta.url));
 
 export default defineConfig({
   test: {
     environment: 'node',
-    globalSetup: [home('claude-trees.global.ts')],
+    globalSetup: [home('claude-trees.global.ts'), home('isolated-home.global.ts')],
+    setupFiles: [home('isolated-home.setup.ts')],
     include: ['src/**/*.test.ts', '__tests__/**/*.test.ts'],
     exclude: ['**/._*', '**/node_modules/**'],
     testTimeout: 10000,
