@@ -124,7 +124,10 @@ describe('init budgets', () => {
     }
     expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(true);
     expect(fs.existsSync(path.join(project, '.mcp.json'))).toBe(true);
-    expect(countFiles(project)).toBeLessThan(300);
+    // Includes the ~60 helpers init's doctor pass supplies for the settings hooks.
+    // The old limit of 300 held only while that pass wrote them into process.cwd(),
+    // not the project this in-process init targets.
+    expect(countFiles(project)).toBeLessThan(400);
   }, 180000);
 
   it('--minimal --target keeps the named platform as the one primary platform', async () => {
