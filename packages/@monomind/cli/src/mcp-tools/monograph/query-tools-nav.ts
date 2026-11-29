@@ -17,12 +17,26 @@ import {
 } from './listing.js';
 import { getDbPath, getIndexRoot, text } from './shared.js';
 
-type ContextList = 'callers' | 'callees' | 'imports' | 'importedBy' | 'testedBy' | 'fileTests';
+type ContextList =
+  | 'callers'
+  | 'callees'
+  | 'extends'
+  | 'implements'
+  | 'extendedBy'
+  | 'implementedBy'
+  | 'imports'
+  | 'importedBy'
+  | 'testedBy'
+  | 'fileTests';
 
 /** The lists of `monograph_context`: title, rows by default, whether rows quote a line. */
 const CONTEXT_LISTS: [ContextList, string, number, boolean][] = [
   ['callers', 'Callers', 50, true],
   ['callees', 'Callees', 20, true],
+  ['extends', 'Extends', 20, false],
+  ['implements', 'Implements', 20, false],
+  ['extendedBy', 'Extended by', 20, false],
+  ['implementedBy', 'Implemented by', 20, false],
   ['imports', 'Imports', 20, false],
   ['importedBy', 'ImportedBy', 20, false],
   ['testedBy', 'Tested by (calls this symbol)', 20, false],
@@ -43,18 +57,18 @@ function listHeader(title: string, shown: number, total: number, offset: number)
 export const monographContextTool: MCPTool = {
   name: 'monograph_context',
   description:
-    '360° symbol view: callers, callees, imports, tests, community, processes; production first, paged. Several definitions list candidates (pick by nodeId or filePath).',
+    '360° symbol view: callers, callees, heritage, imports, tests, community, processes; production first, paged. Ambiguous names list candidates.',
   inputSchema: {
     type: 'object',
     properties: {
       name: { type: 'string', description: 'Name or path:Qualified.Name' },
       nodeId: {
         type: 'string',
-        description: 'Node id (preferred when known)',
+        description: 'Node id',
       },
       filePath: {
         type: 'string',
-        description: 'File path, or a trailing part, to pick one',
+        description: 'File path or suffix, to pick one',
       },
       category: { type: 'string', enum: CONTEXT_LISTS.map(([key]) => key) },
       ...pageProperties,

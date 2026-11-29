@@ -49,6 +49,10 @@ function files(): Record<string, string> {
       { length: 80 },
       (_, n) => `export function neverUsed${pad(n)}(): number {\n  return ${n};\n}\n`,
     ).join('\n'),
+    'src/shape.ts': 'export interface Shape {\n  area(): number;\n}\n',
+    'src/square.ts':
+      "import type { Shape } from './shape.js';\n\n" +
+      'export class Square implements Shape {\n  area(): number {\n    return 1;\n  }\n}\n',
     '.gitignore': '.monomind/\n',
   };
   for (let n = 0; n < PRODUCTION_CALLERS; n++) {
@@ -204,6 +208,17 @@ describe('monograph compact output', () => {
         pathFilter: 'c0',
       });
       expect(text).toContain('Callers (10):');
+    });
+
+    it('lists what implements an interface, and what a class implements', async () => {
+      const shape = (await call('monograph_context', { name: 'Shape' })).text;
+      expect(section(shape, 'Implemented by')).toEqual([
+        expect.stringContaining('src/square.ts:Square'),
+      ]);
+      const square = (await call('monograph_context', { name: 'Square' })).text;
+      expect(section(square, 'Implements')).toEqual([
+        expect.stringContaining('src/shape.ts:Shape'),
+      ]);
     });
 
     it('accepts a path:Qualified.Name id as name or nodeId', async () => {
