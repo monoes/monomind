@@ -97,7 +97,7 @@ const knowledgeIngest: MCPTool = {
 const knowledgeSearch: MCPTool = {
   name: 'knowledge_search',
   description:
-    'Search the Second Brain. A rule-based router picks the retrieval surfaces per query — document excerpts, memory knowledge-graph entities and relations, distilled rules, patterns-namespace memories — and fuses them by reciprocal rank. Does NOT search the Monograph code graph: for "what calls/imports X", use monograph_query / monograph_impact. Every response reports which surfaces were requested, executed, failed or unsupported, and the retrieval method each actually used. Excerpt ids can be rated via memory_feedback.',
+    'Search the Second Brain. Always searches document excerpts; a rule-based router adds memory knowledge-graph entities and relations, distilled rules and patterns-namespace memories, and fuses them by reciprocal rank. Does NOT search the Monograph code graph: for "what calls/imports X", use monograph_query / monograph_impact. Every response reports which surfaces were requested, executed, failed or unsupported, and the retrieval method each actually used. Excerpt ids can be rated via memory_feedback.',
   category: 'knowledge',
   tags: ['documents', 'search', 'second-brain', 'rag'],
   inputSchema: {
@@ -106,7 +106,7 @@ const knowledgeSearch: MCPTool = {
       query: { type: 'string', description: 'Search query' },
       scope: { type: 'string', description: 'Knowledge scope (default: shared)' },
       limit: { type: 'number', description: 'Max results (default: 10)' },
-      minScore: { type: 'number', description: 'Minimum similarity threshold (default: 0.3)' },
+      minScore: { type: 'number', description: 'Minimum excerpt score (default: per method)' },
       surfaces: {
         type: 'array',
         items: { type: 'string' },
@@ -127,10 +127,9 @@ const knowledgeSearch: MCPTool = {
   },
   handler: async (input): Promise<MCPToolResult> => {
     const { searchKnowledge } = await import('../knowledge/document-pipeline.js');
-    const { buildRetrievalReport, routeQuery, rrfFuse, recordRouteOverride, SURFACE_IDS } =
+    const { buildRetrievalReport, routeQuery, fuseSurfaces, surfacesFor, SURFACE_IDS } =
       await import('../memory/query-router.js');
     type SurfaceOutcome = import('../memory/query-router.js').SurfaceOutcome;
-    type FusableResult = import('../memory/query-router.js').FusableResult;
 
     try {
       const query = String(input.query);
@@ -140,11 +139,7 @@ const knowledgeSearch: MCPTool = {
         Array.isArray(input.surfaces) && (input.surfaces as string[]).length
           ? (input.surfaces as string[])
           : null;
-      const surfaces =
-        explicitSurfaces ??
-        (route.confident
-          ? route.surfaces
-          : ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')]);
+      const surfaces: string[] = explicitSurfaces ?? surfacesFor(route);
 
       // Same validation as `doc search --store`: anything unrecognised falls
       // back to 'all' rather than erroring, so a typo still returns knowledge.
@@ -157,7 +152,7 @@ const knowledgeSearch: MCPTool = {
       const chunkOpts = {
         scope: input.scope ? String(input.scope) : undefined,
         limit,
-        minScore: input.minScore ? Number(input.minScore) : undefined,
+        minScore: input.minScore == null ? undefined : Number(input.minScore),
         store,
         includeSuperseded: input.includeSuperseded === true,
         onMethod: (report: typeof chunkMethod) => {
@@ -200,32 +195,10 @@ const knowledgeSearch: MCPTool = {
           ? attempt(() => bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }))
           : Promise.resolve(null),
       ]);
-      const excerpts = excerptsRes && 'value' in excerptsRes ? excerptsRes.value : [];
+      const chunkExcerpts = excerptsRes && 'value' in excerptsRes ? excerptsRes.value : [];
       const graph = graphRes && 'value' in graphRes ? graphRes.value : null;
       const rules = rulesRes && 'value' in rulesRes ? rulesRes.value : null;
       const memories = memoriesRes && 'value' in memoriesRes ? memoriesRes.value : null;
-
-      // Confident non-chunk routing against an empty surface (e.g. a project
-      // with no KG yet) must not read as "no knowledge" — fall back to chunks.
-      // Same rule the CLI `doc search` path applies; without it agents got
-      // "no results" where the CLI returned document excerpts.
-      let fellBack = false;
-      let chunkExcerpts = excerpts;
-      if (
-        !explicitSurfaces &&
-        !chunkExcerpts.length &&
-        !graph?.triplets?.length &&
-        // An isolated entity IS a knowledge-graph answer — falling back past it
-        // discarded the only result the requested surface had.
-        !graph?.seeds?.length &&
-        !rules?.results?.length &&
-        !memories?.results?.length &&
-        !surfaces.includes('chunks')
-      ) {
-        fellBack = true;
-        recordRouteOverride(surfaces[0] as 'chunks' | 'kg' | 'rules' | 'memory', 'chunks');
-        chunkExcerpts = await searchKnowledge(query, chunkOpts);
-      }
 
       // Entities whose relations are not (yet) in the graph — kgSearch returns
       // them as `seeds`, and fusing only triplets dropped them entirely, so a
@@ -258,8 +231,8 @@ const knowledgeSearch: MCPTool = {
       const outcomes: SurfaceOutcome[] = [
         outcome(
           SURFACE_IDS.chunks,
-          surfaces.includes('chunks') || fellBack,
-          fellBack ? null : excerptsRes,
+          surfaces.includes('chunks'),
+          excerptsRes,
           chunkExcerpts.length,
           bridgeMeta(chunkMethod),
         ),
@@ -319,43 +292,57 @@ const knowledgeSearch: MCPTool = {
           }
       const retrieval = buildRetrievalReport(outcomes);
 
-      // Rank-fuse heterogeneous lists (raw scores aren't comparable). The type
-      // argument is explicit because the lists are five different shapes: left
-      // to infer, TS pins T to whichever list comes first and rejects the rest.
-      const fused = rrfFuse<FusableResult>(
+      // Rank-fuse heterogeneous lists (raw scores aren't comparable).
+      const fused = fuseSurfaces(
         [
-          chunkExcerpts.map((e) => ({
-            ...e,
-            id: e.id || `${e.filePath}#${e.chunkIndex}`,
-            kind: 'excerpt' as const,
-          })),
-          (graph?.triplets ?? []).map((t, i) => ({
-            ...t,
-            id: `kg:${i}:${t.source}|${t.relation}|${t.target}`,
-            kind: 'triplet' as const,
-          })),
-          entities.map((s) => ({
-            id: `kgent:${s.id || s.name}`,
-            kind: 'entity' as const,
-            name: s.name,
-            entityType: s.type,
-            text: s.description,
-            score: s.score,
-          })),
-          (rules?.results ?? []).map((r) => ({
-            id: r.id,
-            kind: 'rule' as const,
-            key: r.key,
-            text: r.content,
-            importance: 0.7,
-          })),
-          (memories?.results ?? []).map((r) => ({
-            id: r.id,
-            kind: 'memory' as const,
-            key: r.key,
-            text: r.content,
-          })),
+          {
+            surface: 'chunks',
+            items: chunkExcerpts.map((e) => ({
+              ...e,
+              id: e.id || `${e.filePath}#${e.chunkIndex}`,
+              kind: 'excerpt' as const,
+            })),
+          },
+          {
+            surface: 'kg',
+            items: (graph?.triplets ?? []).map((t, i) => ({
+              ...t,
+              id: `kg:${i}:${t.source}|${t.relation}|${t.target}`,
+              kind: 'triplet' as const,
+            })),
+          },
+          {
+            surface: 'kg',
+            items: entities.map((s) => ({
+              id: `kgent:${s.id || s.name}`,
+              kind: 'entity' as const,
+              name: s.name,
+              entityType: s.type,
+              text: s.description,
+              score: s.score,
+            })),
+          },
+          {
+            surface: 'rules',
+            items: (rules?.results ?? []).map((r) => ({
+              id: r.id,
+              kind: 'rule' as const,
+              key: r.key,
+              text: r.content,
+              importance: 0.7,
+            })),
+          },
+          {
+            surface: 'memory',
+            items: (memories?.results ?? []).map((r) => ({
+              id: r.id,
+              kind: 'memory' as const,
+              key: r.key,
+              text: r.content,
+            })),
+          },
         ],
+        route,
         limit,
       );
 
@@ -370,7 +357,6 @@ const knowledgeSearch: MCPTool = {
                 surfaces,
                 store,
                 confident: route.confident,
-                fellBackToChunks: fellBack,
                 codeQuery: route.codeQuery,
               },
               retrieval,

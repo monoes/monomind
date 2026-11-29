@@ -58,7 +58,21 @@ The `@monoes/memory` store (the bridge's `memory.db` under `~/.monomind/projects
 
 ## 3. Retrieval & Hybrid Search Architecture
 
-Within one memory-store surface, search merges semantic (dense vector) hits with keyword hits: a union deduplicated by key, where the semantic hit wins on duplicates ([`memory-bridge-search.ts → bridgeSearchEntries`](packages/@monomind/cli/src/memory/memory-bridge-search.ts#bridgeSearchEntries)). Keyword matching runs in SQLite FTS5; the JS Okapi BM25 index runs only when FTS5 is unavailable or returns nothing, and only for up to 1,500 entries (`MONOMIND_BM25=0` turns it off). `knowledge_search` and `monomind doc search` then fuse the per-surface result lists with Reciprocal Rank Fusion (RRF). RRF never fuses a dense arm against a BM25 arm, and `monomind memory search` does no RRF at all.
+Within one memory-store surface, search fuses vector and keyword results into one ranking ([`memory-bridge-search.ts → bridgeSearchEntries`](packages/@monomind/cli/src/memory/memory-bridge-search.ts#bridgeSearchEntries), [`memory-bridge-fusion.ts → fuseHits`](packages/@monomind/cli/src/memory/memory-bridge-fusion.ts#fuseHits)). `knowledge_search` and `monomind doc search` then fuse the per-surface result lists with Reciprocal Rank Fusion (RRF); `monomind memory search` searches one surface and does no RRF.
+
+**Keyword score.** The query is split into whole words with stop words removed, and an entry's score is the IDF-weighted share of those words it contains, from 0 to 1 ([`memory-bridge-keyword.ts → keywordMatches`](packages/@monomind/cli/src/memory/memory-bridge-keyword.ts#keywordMatches)). A word the store has never seen weighs the most. The score is not relative to the other results, so the best match of a query nothing answers still scores low. Matching runs in SQLite FTS5 (stemmed whole words; `auth` does not match `authentication`). Without FTS5 the rows are scanned with light stemming, and up to 1,500 of them are ordered by Okapi BM25 where coverage ties (`MONOMIND_BM25=0` turns that off).
+
+**Ranking.** Each hit's rank is `0.6 × vector score + 0.4 × keyword coverage`. A hit the vector search did not return (no vector, or under the floor) counts a vector score of 0.5, so it needs clearly better word evidence than an embedded hit to rank above it. Project and global documents are merged by the same rank, with a small boost for the project. One slot of the page is kept for an entry whose key is exactly the query.
+
+**`minScore` per method.** Each result names its `method`; its `score` (`similarity` for documents) means what that method measures. Without a `minScore` (or `threshold`), the defaults below apply; a value you pass applies to both methods as is.
+
+| `method` | `score` | Default floor |
+|---|---|---|
+| `semantic` | cosine similarity | 0.3. A document chunk that shares almost none of the query's words (coverage under 0.2) needs 0.55 |
+| `hybrid` (vector and keyword) | cosine similarity | as `semantic`; it also reached the keyword floor |
+| `keyword` | query coverage | 0.3 |
+
+The 0.55 floor is calibrated for the default embedding model, which scores unrelated English text up to about 0.52. A question that nothing answers returns no documents.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -76,8 +90,8 @@ Within one memory-store surface, search merges semantic (dense vector) hits with
 │  knowledge:<scope>   rules namespace  patterns namespace  memory graph      │
 │        └──────────────────┴─────────┬────────┴──────────────────┘           │
 │   chunks/rules/memory: dense hits (Alibaba-NLP/gte-modernbert-base 768d,    │
-│   ONNX; brute-force cosine, HNSW above MONOMIND_HNSW_THRESHOLD) merged with │
-│   keyword hits (SQLite FTS5; Okapi BM25 k1=1.2, b=0.75 only as fallback)    │
+│   ONNX; brute-force cosine, HNSW above MONOMIND_HNSW_THRESHOLD) fused with  │
+│   keyword hits (SQLite FTS5; rank = 0.6 cosine + 0.4 query coverage)        │
 │                                     ▼                                       │
 │                       Reciprocal Rank Fusion (RRF) across surfaces          │
 │         Score(d) = Σ [ 1 / (rrf_k + rank + 1) ] * (0.75 + 0.5 * importance) │
@@ -156,7 +170,7 @@ monomind memory init                             # create the legacy fallback da
 monomind memory store -k <key> --value <val>     # store entry (--namespace, --tags, --ttl, --vector, --upsert)
 monomind memory edit -k <key> --value <val>      # update memory entry
 monomind memory retrieve -k <key>                # retrieve entry by key
-monomind memory search -q "query"                # semantic search merged with keyword hits (FTS5, BM25 fallback)
+monomind memory search -q "query"                # semantic and keyword results fused (FTS5)
 monomind memory list                             # list entries (--namespace, --limit)
 monomind memory delete -k <key>                  # delete entry
 monomind memory stats                            # view table counts and vector status
@@ -279,7 +293,7 @@ Consequences worth knowing:
 - **Ingesting a document adds nothing to the graph.** `monomind doc ingest` and the init auto-ingest write chunks; entity counts stay at zero.
 - **The graph fills up in projects with no documents at all.** Post-task hooks and org runs write to it regardless of whether Second Brain is active.
 - **`memory_kg_ingest` has no document reader.** To move a document's claims into the graph, read or search the document first and pass `nodes`/`edges`/`rules`, or pass the text as `rawText` — which falls back to regex `heuristicExtract`, noticeably lower quality than LLM extraction.
-- **`knowledge_search` is a retrieval interface, not a store.** Its rule-based router picks among the `chunks`, `kg`, `rules`, and `memory` surfaces (the `memory` surface searches only the `patterns` namespace) and fuses them by reciprocal rank ([`knowledge-tools.ts → knowledgeSearch`](packages/@monomind/cli/src/mcp-tools/knowledge-tools.ts#knowledgeSearch)). Passing `store: 'global'` searches the personal cross-project brain's documents only — the KG, rules, and pattern surfaces are project-scoped and are deliberately excluded. Ask for `surfaces` explicitly when you need a specific one.
+- **`knowledge_search` is a retrieval interface, not a store.** It always searches the `chunks` (documents) surface; its rule-based router adds the `kg`, `rules`, and `memory` surfaces the query points at (the `memory` surface searches only the `patterns` namespace), gives a confidently routed one more weight, and fuses them by reciprocal rank, with the added surfaces holding at most half of the results while documents can fill the rest ([`knowledge-tools.ts → knowledgeSearch`](packages/@monomind/cli/src/mcp-tools/knowledge-tools.ts#knowledgeSearch)). Passing `store: 'global'` searches the personal cross-project brain's documents only — the KG, rules, and pattern surfaces are project-scoped and are deliberately excluded. Ask for `surfaces` explicitly when you need a specific one.
 - **Code questions are not routed to the memory graph.** Phrases like "what calls X" or "what imports X" used to score for the `kg` surface — the *memory* graph, not Monograph — so the answer came from what someone once asserted rather than from parsed code. They are now recognised as code questions ([`query-router.ts → CODE_QUERY_RE`](packages/@monomind/cli/src/memory/query-router.ts#CODE_QUERY_RE)) and `knowledge_search` reports the code graph as an `unsupported` surface, naming the `monograph_*` tools, instead of answering from remembered claims. Call `monograph_query` / `monograph_impact` directly for real dependencies.
 
 ### Supported Document Formats (19 extensions, plus saved web pages)
@@ -459,7 +473,7 @@ Every session, every agent, every org writes to a persistent memory store that s
 ```mermaid
 graph TD
     Q["Query"]
-    H["Hybrid search\nRRF of dense vectors + BM25\n(k1=1.2, b=0.75)"]
+    H["Hybrid search\ncosine and keyword coverage\nfused into one ranking"]
     E["Episodic and semantic memory\nmemory_entries, default or custom namespace"]
     S["Second Brain documents\nnamespace knowledge:scope"]
     K["Memory knowledge graph\nkg:nodes, kg:edges, rules"]

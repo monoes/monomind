@@ -96,6 +96,35 @@ for (const { name, create } of BACKENDS) {
       if (hits) expect(hits.map((h) => h.key).sort()).toEqual(['doc:live:0', 'note:plain']);
     });
 
+    it('termMatches counts whole stemmed words and says which of the ids contain them', async () => {
+      await store('doc:aaa:0', 0);
+      await backend.store(createDefaultEntry({ key: 'other', content: 'owner', namespace: 'x' }));
+      const wanted = (await backend.getByKey(NS, 'doc:aaa:0'))!;
+      const found = await backend.termMatches(['rollbacks', 'roll', 'owner'], [wanted.id]);
+      // null where the driver has no FTS5 — the bridge then scans the rows.
+      if (found)
+        expect(found).toEqual({
+          total: 2,
+          terms: [
+            { count: 1, ids: [wanted.id] },
+            { count: 0, ids: [] },
+            { count: 1, ids: [] },
+          ],
+        });
+    });
+
+    it('keywordSearch with anyTerm returns rows that match only some of the tokens', async () => {
+      await store('doc:aaa:0', 0);
+      await backend.store(
+        createDefaultEntry({ key: 'both', content: 'rollback owner', namespace: NS }),
+      );
+      const strict = await backend.keywordSearch('rollback owner', { namespace: NS });
+      const any = await backend.keywordSearch('rollback owner', { namespace: NS, anyTerm: true });
+      if (!strict || !any) return;
+      expect(strict.map((h) => h.key)).toEqual(['both']);
+      expect(any.map((h) => h.key).sort()).toEqual(['both', 'doc:aaa:0']);
+    });
+
     it('listKeyGroups reports each version with its size, age and sources', async () => {
       await store('doc:aaa:0', 0);
       await store('doc:aaa:1', 0);

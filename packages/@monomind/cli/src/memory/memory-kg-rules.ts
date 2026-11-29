@@ -93,8 +93,8 @@ export async function kgIngestRules(options: {
       }
 
       // Several candidates: a keyword-only hit (a rule stored without a
-      // vector) is merged ahead of the cut and would otherwise push the
-      // semantic match out of a single slot (#897).
+      // vector) can rank above the semantic match and would otherwise push it
+      // out of a single slot (#897).
       const similar = await bridgeSearchEntries({
         query: rule,
         namespace: ns.rules,
@@ -103,13 +103,9 @@ export async function kgIngestRules(options: {
         dbPath: options.dbPath,
         skipRerank: true,
       });
-      // Issue #111: FTS5 keyword scores are min-max normalized per batch.
-      // The best keyword result always scores 1.0 — any rule sharing even one
-      // keyword was falsely marked as a duplicate.
-      //
-      // Only trust embedding-backed (semantic) cosine scores for dedup.
-      // Keyword-only matches can't distinguish paraphrases from merely
-      // overlapping vocabulary — fall back to exact-text comparison.
+      // Only trust embedding-backed (semantic) cosine scores for dedup (#111).
+      // A keyword score is word coverage: it can't distinguish paraphrases from
+      // merely overlapping vocabulary — fall back to exact-text comparison.
       // (Key-based upsert on store already handles identical keys.)
       const normalized = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
       const top = (similar?.results ?? []).find((r) =>

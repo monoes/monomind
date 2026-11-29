@@ -9,6 +9,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SQLiteBackend } from '@monoes/memory';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -105,15 +106,28 @@ async function storeAged(
 const MODES = [
   { mode: 'semantic', embed: true, query: 'gateway timeout', method: 'semantic' },
   { mode: 'keyword (FTS5)', embed: false, query: 'gateway timeout', method: 'keyword-fallback' },
-  // Partial tokens miss FTS5, so this runs the JS scan fallback.
-  { mode: 'keyword (JS scan)', embed: false, query: 'gatew timeo', method: 'keyword-fallback' },
+  // As on a store without FTS5: the backend counts no terms, so the rows are scanned.
+  {
+    mode: 'keyword (JS scan)',
+    embed: false,
+    query: 'gateway timeout',
+    method: 'keyword-fallback',
+    scan: true,
+  },
 ];
 
-describe.each(MODES)('age in $mode search', ({ mode, embed, query, method }) => {
+describe.each(MODES)('age in $mode search', ({ mode, embed, query, method, scan }) => {
+  let noIndex: { mockRestore(): void } | undefined;
+  beforeAll(() => {
+    if (scan) noIndex = vi.spyOn(SQLiteBackend.prototype, 'termMatches').mockResolvedValue(null);
+  });
+  afterAll(() => noIndex?.mockRestore());
+
   const ns = (name: string) => `${name}-${mode.replace(/[^a-z0-9]+/gi, '-')}`;
   const search = async (namespace: string) => {
     const res = await bridgeSearchEntries({ query, namespace, dbPath: store });
     if (res?.results.length) expect(res.searchMethod).toBe(method);
+    if (scan) expect(SQLiteBackend.prototype.termMatches).toHaveBeenCalled();
     return res?.results ?? [];
   };
 

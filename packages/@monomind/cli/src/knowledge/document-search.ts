@@ -2,8 +2,8 @@
  * Knowledge search — the read side of the pipeline.
  *
  * Fans a query out across the requested stores (project, global, or both),
- * drops chunks belonging to superseded document versions, and decorates each
- * surviving hit with what a caller needs to cite it: the source path, capture
+ * merges their rankings, drops chunks belonging to superseded document
+ * versions, and decorates each surviving hit with what a caller needs to cite it: the source path, capture
  * provenance, and the chunk's character span.
  *
  * Split out of document-pipeline.ts.
@@ -29,7 +29,8 @@ import { combineSearchMethods, type SearchMethodReport } from './search-method.j
 const SEARCH_EXCERPT_TEXT_CAP = 800;
 
 /** Small additive boost so project knowledge wins ties against the global
- *  brain — local context is more likely to be what the user means. */
+ *  brain — local context is more likely to be what the user means. Applied to
+ *  the reported similarity and to the rank score that merges the stores. */
 const PROJECT_SCOPE_BOOST = 0.05;
 
 export async function searchKnowledge(
@@ -37,6 +38,9 @@ export async function searchKnowledge(
   opts?: {
     scope?: string;
     limit?: number;
+    /** Minimum score for both methods: cosine for a vector hit, share of the
+     *  query's words for a keyword hit. Omit for the per-method defaults, which
+     *  also require a chunk sharing no query word to be clearly similar. */
     minScore?: number;
     rootDir?: string;
     /** which store(s): project-only, global-only, or both (default). */
@@ -55,7 +59,6 @@ export async function searchKnowledge(
 
   const scope = opts?.scope ?? 'shared';
   const limit = opts?.limit ?? 10;
-  const minScore = opts?.minScore ?? 0.3;
   const store = opts?.store ?? 'all';
 
   const targets: Array<{
@@ -101,7 +104,7 @@ export async function searchKnowledge(
           query,
           namespace: t.ns,
           limit,
-          threshold: minScore,
+          threshold: opts?.minScore,
           dbPath: t.dbPath,
           skipRerank: opts?.skipRerank,
           includeSuperseded,
@@ -119,7 +122,7 @@ export async function searchKnowledge(
       const kept = includeSuperseded
         ? result.results
         : result.results.filter((r: any) => !isSupersededKey(String(r.key ?? ''), live, hasMeta));
-      return kept.slice(0, limit).map((r: any) => {
+      return kept.slice(0, limit).map((r) => {
         const parts = r.key.startsWith('doc:') ? r.key.split(':') : [];
         const hash = parts[1] ?? '';
         const idx = parseInt(parts[2] ?? '0', 10);
@@ -132,7 +135,7 @@ export async function searchKnowledge(
         // costs nothing here. Chunks stored before span tags simply have none,
         // and `doc cite --chunk` recomputes them from the document.
         const span = parseSpanTag(r.tags as string[] | undefined);
-        return {
+        const excerpt: KnowledgeExcerpt = {
           id: r.id,
           filePath: srcTag ? srcTag.slice(4) : (hashToFile.get(hash) ?? ''),
           // Serve the head of the chunk only — chunks are heading-anchored, so the
@@ -143,6 +146,7 @@ export async function searchKnowledge(
               ? r.content.slice(0, SEARCH_EXCERPT_TEXT_CAP)
               : r.content,
           similarity: r.score + t.boost,
+          method: r.method,
           chunkIndex: Number.isNaN(idx) ? 0 : idx,
           scope: t.label,
           ...(superseded ? { superseded: true } : {}),
@@ -158,13 +162,16 @@ export async function searchKnowledge(
               }
             : {}),
         };
+        return { excerpt, rankScore: r.rankScore + t.boost };
       });
     }),
   );
 
   opts?.onMethod?.(combineSearchMethods(reports));
+  // Merged by rank score: the two methods' scores are not comparable.
   return perTarget
     .flat()
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, limit);
+    .sort((a, b) => b.rankScore - a.rankScore)
+    .slice(0, limit)
+    .map((hit) => hit.excerpt);
 }

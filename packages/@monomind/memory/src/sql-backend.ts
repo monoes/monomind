@@ -362,7 +362,7 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
 
   async keywordSearch(
     queryText: string,
-    options: { namespace?: string; limit?: number; liveDocHashes?: readonly string[] } = {},
+    options: Parameters<typeof sqlBackendReadMethods.keywordSearch>[1] = {},
   ): Promise<
     | {
         id: string;
@@ -376,6 +376,13 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
     | null
   > {
     return sqlBackendReadMethods.keywordSearch.call(this, queryText, options);
+  }
+
+  async termMatches(
+    terms: readonly string[],
+    ids: readonly string[],
+  ): ReturnType<typeof sqlBackendReadMethods.termMatches> {
+    return sqlBackendReadMethods.termMatches.call(this, terms, ids);
   }
 
   /** Whether FTS5 full-text search is available on this backend instance. */

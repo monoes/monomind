@@ -153,8 +153,8 @@ describe('searchKnowledge hides superseded document versions', () => {
   }, 600_000);
 });
 
-describe('knowledge_search matches the CLI fallback behaviour', () => {
-  it('falls back to chunks when a confident non-chunk route finds nothing', async () => {
+describe('knowledge_search searches documents whatever the route says', () => {
+  it('returns excerpts for a query routed confidently away from them (#895)', async () => {
     const { ingestDocument } = await import('../knowledge/document-pipeline.js');
     const { routeQuery } = await import('../memory/query-router.js');
     const { knowledgeTools } = await import('../mcp-tools/knowledge-tools.js');
@@ -171,7 +171,7 @@ describe('knowledge_search matches the CLI fallback behaviour', () => {
     const ing = await ingestDocument(docPath, 'shared', ROOT);
     expect(ing.chunksIndexed).toBeGreaterThan(0);
 
-    // The premise of the fallback: this query routes confidently AWAY from chunks.
+    // The premise: this query routes confidently AWAY from chunks.
     const query = 'what did we decide previously';
     const route = routeQuery(query);
     expect(route.confident).toBe(true);
@@ -184,7 +184,8 @@ describe('knowledge_search matches the CLI fallback behaviour', () => {
     const payload = JSON.parse(res.content[0].text);
 
     expect(payload.success).toBe(true);
-    expect(payload.routing.fellBackToChunks).toBe(true);
+    expect(payload.routing.surfaces).toEqual(['chunks', 'memory']);
+    expect(payload.retrieval.executed).toContain('documents');
     expect(payload.excerpts.length).toBeGreaterThan(0);
     // excerpts is now an id/metadata-only projection (token-efficiency fix) —
     // full chunk text lives only in the canonical `results` list.

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type GateStore, REAL_MODEL, withStore } from './store.js';
 
-export type KnownIssue = 895 | 896 | 899 | 905;
+export type KnownIssue = 896 | 899 | 905;
 
 export interface Verdict {
   /** Whether the wanted behaviour holds. */

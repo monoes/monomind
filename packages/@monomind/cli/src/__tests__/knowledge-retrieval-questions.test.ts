@@ -40,8 +40,8 @@ vi.mock('../utils/transformers-loader.js', async (original) => {
  * it measured when the floor was set. Raise a floor when a change earns it.
  */
 const FLOORS = REAL_MODEL
-  ? { dev: { mrr: 0.65, recall5: 0.7 }, test: { mrr: 0.85, recall5: 0.8 } }
-  : { dev: { mrr: 0.7, recall5: 0.8 }, test: { mrr: 0.85, recall5: 0.9 } };
+  ? { dev: { mrr: 0.85, recall5: 0.85 }, test: { mrr: 0.85, recall5: 0.8 } }
+  : { dev: { mrr: 0.82, recall5: 0.85 }, test: { mrr: 0.9, recall5: 0.9 } };
 
 type Name = 'pipeline' | 'dense' | 'bm25' | 'random' | 'shuffled-headings';
 
@@ -136,7 +136,7 @@ afterAll(() => {
     ),
     '',
     `Queries worse than the best single retriever (${best}): ${(worseThanBest * 100).toFixed(1)}%.`,
-    `Unanswerable questions answered with nothing: ${(abstained * 100).toFixed(0)}% (#895).`,
+    `Unanswerable questions answered with nothing: ${(abstained * 100).toFixed(0)}%.`,
     `Dev queries the pipeline loses to ${best}: ${
       perQuery
         .filter((q) => q.delta < 0)
@@ -176,6 +176,10 @@ describe('knowledge retrieval gate, question set', () => {
       expect(score.mrrAt10).toBeGreaterThanOrEqual(FLOORS[split].mrr);
       expect(score.recallAt5).toBeGreaterThanOrEqual(FLOORS[split].recall5);
     });
+
+  it('answers none of the unanswerable questions', () => {
+    expect(answeredUnanswerable).toBe(0);
+  });
 
   it('tells the shipped search apart from random retrieval', () => {
     const d = pairedDeltas(reciprocal(results.pipeline), reciprocal(results.random));

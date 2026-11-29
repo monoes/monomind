@@ -49,16 +49,21 @@ export function dropPastCutoff<T extends AgedResult>(
   });
 }
 
-/** Order results by score discounted for age. Reported scores are not changed,
- *  so a caller's score threshold never turns the decay into a filter. */
-export function rankByAge<T extends AgedResult>(results: T[], halfLifeDays: number): T[] {
+/** Order results by `value` (their score) discounted for age. Reported scores
+ *  are not changed, so a caller's score threshold never turns the decay into a
+ *  filter. */
+export function rankByAge<T extends AgedResult>(
+  results: T[],
+  halfLifeDays: number,
+  value: (r: T) => number = (r) => r.score,
+): T[] {
   if (halfLifeDays <= 0) return results;
   const now = Date.now();
   const rank = (r: T): number => {
-    if (!r._lastUsed || isDurableNamespace(String(r.namespace ?? ''))) return r.score;
+    if (!r._lastUsed || isDurableNamespace(String(r.namespace ?? ''))) return value(r);
     const ageDays = Math.max(0, now - r._lastUsed) / DAY_MS;
     const freshness = 0.5 ** (ageDays / halfLifeDays);
-    return r.score * (AGE_DECAY_FLOOR + (1 - AGE_DECAY_FLOOR) * freshness);
+    return value(r) * (AGE_DECAY_FLOOR + (1 - AGE_DECAY_FLOOR) * freshness);
   };
   return [...results].sort((a, b) => rank(b) - rank(a));
 }

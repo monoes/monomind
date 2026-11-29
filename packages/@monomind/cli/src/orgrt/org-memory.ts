@@ -146,7 +146,7 @@ export async function recallOrgMemory(
       ...(shared?.results ?? []),
       ...(priv?.results ?? []).map((r) => ({ ...r, key: `${r.key} (private)` })),
     ]
-      .sort((a, b) => b.score - a.score)
+      .sort((a, b) => (b.rankScore ?? b.score) - (a.rankScore ?? a.score))
       .slice(0, 6);
     // `context` already renders standalone entities when there are no triplets,
     // so an org whose graph holds only isolated entities still answers.

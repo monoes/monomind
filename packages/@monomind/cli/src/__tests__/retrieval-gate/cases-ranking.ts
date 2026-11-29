@@ -10,7 +10,7 @@ import { bridgeSearchEntries } from '../../memory/memory-bridge.js';
 import { kgIngest } from '../../memory/memory-kg.js';
 import { routeQuery } from '../../memory/query-router.js';
 import type { GateCase } from './gate.js';
-import { type GateStore, ingestText, type Mode, REAL_MODEL, storeEntry, useMode } from './store.js';
+import { type GateStore, ingestText, type Mode, storeEntry, useMode } from './store.js';
 
 const NS = 'gate-ranking';
 const QUERY = 'refresh token rotation schedule';
@@ -34,7 +34,6 @@ async function search(query: string, limit = 5) {
 const junkSlots: GateCase = {
   id: 'ranking/junk-keyword-slots',
   wants: 'semantic hits lead and fill most of the page beside near-empty keyword-only entries',
-  knownFailure: 895,
   async run() {
     await useMode('semantic');
     await storeRelevant();
@@ -89,7 +88,6 @@ function abstains(mode: Mode): GateCase {
   return {
     id: `abstain/unanswerable-${mode}`,
     wants: `an unanswerable question returns nothing (${mode} mode)`,
-    knownFailure: 895,
     async run(store) {
       await useMode(mode);
       await ingestCorpus(store);
@@ -113,8 +111,6 @@ function noOverlap(mode: Mode): GateCase {
   return {
     id: `abstain/no-shared-word-${mode}`,
     wants: `a query sharing no word with any document returns nothing (${mode} mode)`,
-    // The real model scores unrelated text above the default floor.
-    ...(REAL_MODEL && mode === 'semantic' ? { knownFailure: 895 as const } : {}),
     async run(store) {
       await useMode(mode);
       await ingestCorpus(store);
@@ -145,7 +141,6 @@ function exactTerm(mode: Mode): GateCase {
 const crossStore: GateCase = {
   id: 'ranking/weak-global-keyword-hit',
   wants: 'a weak global keyword hit does not outrank a strong project semantic hit',
-  knownFailure: 895,
   async run(store) {
     // The global document is stored without vectors and mentions the words in passing.
     await useMode('keyword');
@@ -199,7 +194,6 @@ function routed(
   return {
     id: `routing/${id}`,
     wants: `a query routed to ${surface} still searches documents`,
-    knownFailure: 895,
     async run(store) {
       await useMode('semantic');
       await ingestText(store, `${id}.md`, doc);

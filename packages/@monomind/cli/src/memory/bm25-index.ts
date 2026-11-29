@@ -4,13 +4,12 @@
  *
  * WIRING STATUS (#126)
  * ---------------------
- * As of this change, `memory-bridge-search.ts`'s `bridgeSearchEntries()` calls this
- * as its JS-fallback keyword scorer (replacing a naive token-overlap-fraction
- * scan) WHEN the FTS5 fast path is unavailable/empty AND the queried entry
- * set is small enough to build cheaply (currently capped at 1,500 entries —
- * see BM25_ENTRY_CAP in memory-bridge-search.ts; this module's own measured cost of
+ * `memory-bridge-keyword.ts` uses this on a store without FTS5, to order entries
+ * of equal query coverage (#895: the reported score is the coverage), WHEN the
+ * queried entry set is small enough to build cheaply (currently capped at 1,500
+ * entries — see BM25_ENTRY_CAP there; this module's own measured cost of
  * ~1.7s/12.5k chunks is why a cap exists at all). Above the cap, or with
- * `MONOMIND_BM25=0`, the old token-overlap scan still runs. The 0.697
+ * `MONOMIND_BM25=0`, ties keep their stored order. The 0.697
  * Recall@5 cited below was measured by the EVAL HARNESS's separate scorer
  * (`knowledge/eval/retrievers.ts`) against the full corpus with no size cap
  * and no FTS5-availability branching — it does NOT automatically transfer to

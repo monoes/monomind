@@ -298,6 +298,9 @@ export const sqlBackendReadMethods = {
       namespace?: string;
       limit?: number;
       liveDocHashes?: readonly string[];
+      /** Match any token from the start, ranked by BM25, for a caller that
+       *  scores coverage itself. */
+      anyTerm?: boolean;
     } = {},
   ): Promise<
     | {
@@ -353,8 +356,9 @@ export const sqlBackendReadMethods = {
     // Preserve the precise all-terms query first. Natural-language queries
     // often contain context words absent from the target document, though; a
     // zero-result strict search should still surface the best lexical leads.
-    let rows = search(tokens.join(' '));
-    if (rows.length === 0 && tokens.length > 1) rows = search(tokens.join(' OR '));
+    let rows = options.anyTerm ? [] : search(tokens.join(' '));
+    if (rows.length === 0 && (options.anyTerm || tokens.length > 1))
+      rows = search(tokens.join(' OR '));
 
     return rows.map((r) => ({
       id: String(r.entry_id),
@@ -366,6 +370,57 @@ export const sqlBackendReadMethods = {
       // FTS5 rank is negative (lower = better match); invert to a 0–1 score.
       rank: Number(r.rank),
     }));
+  },
+
+  /**
+   * How many entries in the store contain each term, and which of `ids` do —
+   * the numbers behind IDF-weighted query coverage. Matching is FTS5's (whole,
+   * stemmed words). Returns `null` without FTS5.
+   *
+   * The counts cover the whole store, whatever the namespace: counting inside
+   * the FTS index costs a fraction of a join per term.
+   */
+  async termMatches(
+    this: SqlBackend,
+    terms: readonly string[],
+    ids: readonly string[],
+  ): Promise<{ total: number; terms: { count: number; ids: string[] }[] } | null> {
+    this.ensureInitialized();
+    if (!this._fts5Available) return null;
+
+    const d = this.driver!;
+    // One pass maps the ids to FTS rowids, which MATCH can look up directly.
+    const byRowid = new Map(
+      d
+        .all(
+          `SELECT rowid AS row, entry_id FROM memory_entries_fts
+            WHERE entry_id IN (SELECT value FROM json_each(?))`,
+          [JSON.stringify(ids)],
+        )
+        .map((r) => [Number(r.row), String(r.entry_id)]),
+    );
+    const rowids = JSON.stringify([...byRowid.keys()]);
+    const total = d.get('SELECT COUNT(*) AS n FROM memory_entries');
+
+    return {
+      total: Number(total?.n ?? 0),
+      terms: terms.map((term) => {
+        const match = `"${term.replace(/"/g, '')}"`;
+        const count = d.get(
+          'SELECT COUNT(*) AS n FROM memory_entries_fts WHERE memory_entries_fts MATCH ?',
+          [match],
+        );
+        const hits = d.all(
+          `SELECT rowid AS row FROM memory_entries_fts
+            WHERE memory_entries_fts MATCH ? AND rowid IN (SELECT value FROM json_each(?))`,
+          [match, rowids],
+        );
+        return {
+          count: Number(count?.n ?? 0),
+          ids: hits.map((r) => byRowid.get(Number(r.row))!),
+        };
+      }),
+    };
   },
 
   async count(this: SqlBackend, namespace?: string): Promise<number> {

@@ -60,7 +60,12 @@ export interface KnowledgeExcerpt {
   id: string;
   filePath: string;
   text: string;
+  /** The score of the method that found the chunk (see `method`), plus the
+   *  project boost. Results are ordered by rank fusion, not by this value. */
   similarity: number;
+  /** `semantic`: `similarity` is a cosine. `keyword`: it is the share of the
+   *  query's words found. `hybrid`: both found it; it is the cosine. */
+  method?: 'semantic' | 'keyword' | 'hybrid';
   chunkIndex: number;
   scope: string;
   /** True when this chunk belongs to a document version that has since been

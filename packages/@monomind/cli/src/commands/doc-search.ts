@@ -1,5 +1,4 @@
 import { describeSearchMethod, type SearchMethodReport } from '../knowledge/search-method.js';
-import type { FusableResult } from '../memory/query-router.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { FILTER_OPTIONS, hasFilter, libraryFilterFromFlags } from './doc-filters.js';
@@ -25,9 +24,9 @@ export const searchDocCommand: Command = {
     },
     {
       name: 'min-score',
-      description: 'Minimum similarity (default: 0.3)',
+      description:
+        'Minimum score for both methods (default per method: 0.3; 0.55 cosine without a shared word)',
       type: 'number',
-      default: 0.3,
     },
     {
       name: 'store',
@@ -39,7 +38,7 @@ export const searchDocCommand: Command = {
     {
       name: 'surfaces',
       description:
-        'Override routing: comma list of chunks,kg,rules,memory (default: rule-based router picks)',
+        'Override routing: comma list of chunks,kg,rules,memory (default: chunks plus the router picks)',
       type: 'string',
     },
     // RCL-09: the same library facets as `doc list`, applied to chunk hits.
@@ -64,13 +63,12 @@ export const searchDocCommand: Command = {
     }
 
     const { searchKnowledge } = await import('../knowledge/document-pipeline.js');
-    const { routeQuery, rrfFuse, recordRouteOverride } = await import('../memory/query-router.js');
+    const { routeQuery, fuseSurfaces, surfacesFor } = await import('../memory/query-router.js');
     const storeFlag = String(ctx.flags.store || 'all');
     const limit = Number(ctx.flags.limit || 10);
 
-    // Same surface routing as the MCP knowledge_search tool and the warm
-    // /api/knowledge/search endpoint: the rule-based router picks which
-    // retrieval surfaces to spend queries on; --surfaces overrides it.
+    // Same surface routing as the MCP knowledge_search tool: documents plus the
+    // surfaces the rule-based router points at; --surfaces overrides it.
     const route = routeQuery(query);
     const VALID_SURFACES = ['chunks', 'kg', 'rules', 'memory'];
     const rawSurfaces = String(ctx.flags.surfaces || '')
@@ -86,18 +84,14 @@ export const searchDocCommand: Command = {
         ),
       );
     }
-    const surfaces = requested.length
-      ? requested
-      : route.confident
-        ? route.surfaces
-        : ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
+    const surfaces: string[] = requested.length ? requested : surfacesFor(route);
 
     // How the document search really ran: keyword must not pass as semantic.
     let chunkMethod: SearchMethodReport = {};
     const chunkOpts = {
       scope: String(ctx.flags.scope || 'shared'),
       limit,
-      minScore: Number(ctx.flags['min-score'] || 0.3),
+      minScore: ctx.flags['min-score'] === undefined ? undefined : Number(ctx.flags['min-score']),
       store: (storeFlag === 'project' || storeFlag === 'global' ? storeFlag : 'all') as
         | 'project'
         | 'global'
@@ -122,27 +116,11 @@ export const searchDocCommand: Command = {
         : null,
     ]);
 
-    // Confident non-chunk routing against an empty surface (e.g. a project
-    // with no KG yet) must not read as "no knowledge" — fall back to chunks.
-    let fellBack = false;
-    let chunkExcerpts = excerpts;
-    if (
-      !requested.length &&
-      !chunkExcerpts.length &&
-      !graph?.triplets?.length &&
-      !rules?.results?.length &&
-      !memories?.results?.length &&
-      !surfaces.includes('chunks')
-    ) {
-      fellBack = true;
-      recordRouteOverride(surfaces[0] as 'chunks' | 'kg' | 'rules' | 'memory', 'chunks');
-      chunkExcerpts = await searchKnowledge(query, chunkOpts);
-    }
-
     // RCL-09: a library filter narrows the CHUNK surface only — the graph,
     // rule and memory surfaces have no capture provenance to filter on, and
     // silently dropping them would change what `--site` appears to mean.
     const filter = libraryFilterFromFlags(ctx);
+    let chunkExcerpts = excerpts;
     if (hasFilter(filter)) {
       const { matchesLibraryFilter } = await import('../knowledge/library.js');
       chunkExcerpts = chunkExcerpts.filter((e) =>
@@ -162,35 +140,48 @@ export const searchDocCommand: Command = {
       );
     }
 
-    const fused = rrfFuse<FusableResult>(
+    const fused = fuseSurfaces(
       [
-        chunkExcerpts.map((e) => ({
-          ...e,
-          ...chunkMethod,
-          id: e.id || `${e.filePath}#${e.chunkIndex}`,
-          kind: 'excerpt' as const,
-        })),
-        (graph?.triplets ?? []).map((t, i) => ({
-          ...t,
-          id: `kg:${i}:${t.source}|${t.relation}|${t.target}`,
-          kind: 'triplet' as const,
-        })),
-        (rules?.results ?? []).map((r) => ({
-          id: r.id,
-          kind: 'rule' as const,
-          key: r.key,
-          text: r.content,
-          score: r.score,
-          importance: 0.7,
-        })),
-        (memories?.results ?? []).map((r) => ({
-          id: r.id,
-          kind: 'memory' as const,
-          key: r.key,
-          text: r.content,
-          score: r.score,
-        })),
+        {
+          surface: 'chunks',
+          items: chunkExcerpts.map((e) => ({
+            ...e,
+            ...chunkMethod,
+            id: e.id || `${e.filePath}#${e.chunkIndex}`,
+            kind: 'excerpt' as const,
+          })),
+        },
+        {
+          surface: 'kg',
+          items: (graph?.triplets ?? []).map((t, i) => ({
+            ...t,
+            id: `kg:${i}:${t.source}|${t.relation}|${t.target}`,
+            kind: 'triplet' as const,
+          })),
+        },
+        {
+          surface: 'rules',
+          items: (rules?.results ?? []).map((r) => ({
+            id: r.id,
+            kind: 'rule' as const,
+            key: r.key,
+            text: r.content,
+            score: r.score,
+            importance: 0.7,
+          })),
+        },
+        {
+          surface: 'memory',
+          items: (memories?.results ?? []).map((r) => ({
+            id: r.id,
+            kind: 'memory' as const,
+            key: r.key,
+            text: r.content,
+            score: r.score,
+          })),
+        },
       ],
+      route,
       limit,
     );
 
@@ -210,9 +201,7 @@ export const searchDocCommand: Command = {
     }
 
     output.writeln(
-      output.bold(
-        `${fused.length} results ${output.dim(`(surfaces: ${fellBack ? `${surfaces.join(',')} → chunks fallback` : surfaces.join(',')})`)}:`,
-      ),
+      output.bold(`${fused.length} results ${output.dim(`(surfaces: ${surfaces.join(',')})`)}:`),
     );
     if (method) output.writeln(output.dim(method));
     output.writeln();

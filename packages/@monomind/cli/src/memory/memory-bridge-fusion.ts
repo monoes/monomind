@@ -1,0 +1,148 @@
+/**
+ * Memory Bridge — one ranking from the vector and keyword results (#895).
+ *
+ * Each hit gets a rank score: its vector score and its keyword coverage,
+ * weighted (score interpolation; on the retrieval gate's dev split it ranked
+ * better with the real model than static reciprocal rank fusion). A hit the
+ * vector path did not return (no vector, or under the floor) is given a low
+ * assumed vector score, so it needs clearly better keyword evidence than an
+ * embedded hit to rank above it. The reported `score` stays what the method
+ * measured; the rank score orders results, also across stores.
+ *
+ * The constants are calibrated for gte-modernbert-base on the gate's dev split.
+ */
+
+import { DEFAULT_SEARCH_THRESHOLD } from './memory-bridge-core.js';
+import type { KeywordMatches } from './memory-bridge-keyword.js';
+
+/** Weight of the vector score in the rank score; keyword coverage has the rest. */
+const DENSE_WEIGHT = 0.6;
+/** Vector score assumed for a hit the vector path did not return: about what
+ *  the model gives a weakly related text. */
+const UNSCORED_DENSE = 0.5;
+/** Cosine at which a document chunk counts as relevant although the query's
+ *  words do not support it. The model scores unrelated English text up to
+ *  about 0.52. */
+const UNSUPPORTED_DOCUMENT_FLOOR = 0.55;
+/** Query coverage that supports a document chunk under that cosine. */
+const WORD_SUPPORT_COVERAGE = 0.2;
+
+export interface SearchFloors {
+  /** Minimum cosine of a vector hit. */
+  semantic: number;
+  /** Minimum query coverage of a keyword hit. */
+  keyword: number;
+  /** Minimum cosine of a vector hit without word support. */
+  unsupported: number;
+}
+
+/** A caller's threshold applies to both methods; without one each has its own
+ *  default, and documents must be supported by words or be clearly similar. */
+export function searchFloors(namespace?: string, threshold?: number): SearchFloors {
+  if (threshold !== undefined)
+    return { semantic: threshold, keyword: threshold, unsupported: threshold };
+  return {
+    semantic: DEFAULT_SEARCH_THRESHOLD,
+    keyword: DEFAULT_SEARCH_THRESHOLD,
+    unsupported: namespace?.startsWith('knowledge:')
+      ? UNSUPPORTED_DOCUMENT_FLOOR
+      : DEFAULT_SEARCH_THRESHOLD,
+  };
+}
+
+export type HitMethod = 'semantic' | 'keyword' | 'hybrid';
+
+export interface SearchHit {
+  id: string;
+  key: string;
+  content: string;
+  /** What `method` measured: the (feedback-blended) cosine of a semantic or
+   *  hybrid hit, the query coverage of a keyword hit, or the reranker's score. */
+  score: number;
+  namespace: string;
+  provenance: string;
+  tags: string[];
+  method: HitMethod;
+  /** Orders hits, within a store and across stores. */
+  rankScore: number;
+  /** `lastUsedAt` of the underlying entry. */
+  _lastUsed?: number;
+}
+
+export type VectorHit = Omit<SearchHit, 'method' | 'rankScore'> & {
+  /** The unblended cosine, which the floors apply to. */
+  cosine: number;
+};
+
+const rank = (dense: number, covered: number): number =>
+  DENSE_WEIGHT * dense + (1 - DENSE_WEIGHT) * covered;
+
+/** Gate both result sets by their own floor and merge them, best first. Ties
+ *  keep vector hits ahead, then each method's own order. */
+export function fuseHits(
+  vector: VectorHit[],
+  keyword: KeywordMatches | null,
+  floors: SearchFloors,
+  cap: (content: string) => string,
+): SearchHit[] {
+  const covered = (id: string): number => keyword?.coverage(id) ?? 0;
+  const matches = (id: string): boolean => covered(id) > 0 && covered(id) >= floors.keyword;
+
+  const hits: SearchHit[] = vector
+    .filter((v) => v.cosine >= floors.unsupported || covered(v.id) >= WORD_SUPPORT_COVERAGE)
+    .map(({ cosine: _cosine, ...hit }) => ({
+      ...hit,
+      method: matches(hit.id) ? 'hybrid' : 'semantic',
+      rankScore: rank(hit.score, covered(hit.id)),
+    }));
+
+  const seen = new Set(hits.map((h) => h.id));
+  for (const c of keyword?.candidates ?? []) {
+    if (seen.has(c.id) || !matches(c.id)) continue;
+    seen.add(c.id);
+    const score = covered(c.id);
+    const engine = keyword?.engine === 'scan' ? 'keyword' : `keyword-${keyword?.engine}`;
+    hits.push({
+      id: c.id,
+      key: c.key,
+      content: cap(c.content),
+      score,
+      namespace: c.namespace,
+      provenance: `${engine}:${score.toFixed(2)}`,
+      tags: c.tags,
+      method: 'keyword',
+      rankScore: rank(UNSCORED_DENSE, score),
+      _lastUsed: c.lastUsed,
+    });
+  }
+  return hits.sort((a, b) => b.rankScore - a.rankScore);
+}
+
+/** Put `reordered` hits (a reranker's order) on the rank scores they had as a
+ *  set, so the order holds when stores are merged. */
+export function keepRankScale(reordered: SearchHit[]): SearchHit[] {
+  const scores = reordered.map((h) => h.rankScore).sort((a, b) => b - a);
+  return reordered.map((h, i) => ({ ...h, rankScore: scores[i] }));
+}
+
+const asWords = (text: string): string =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(' ');
+
+/** The first `limit` of `ranked`. One slot goes to an entry whose key is the
+ *  query when ranking left every such entry out. */
+export function pageWithExactKey(
+  ranked: SearchHit[],
+  all: SearchHit[],
+  query: string,
+  limit: number,
+): SearchHit[] {
+  const page = ranked.slice(0, limit);
+  const wanted = asWords(query);
+  if (!wanted || limit < 1 || page.some((h) => asWords(h.key) === wanted)) return page;
+  const exact = all.find((h) => asWords(h.key) === wanted);
+  return exact ? [...page.slice(0, limit - 1), exact] : page;
+}

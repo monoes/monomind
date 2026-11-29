@@ -4,8 +4,8 @@
  * routeQuery: cognee's rule-based (non-LLM) recall router scaled to our four
  * retrieval surfaces — document chunks, knowledge-graph triplets, distilled
  * rules, and org/pattern memories. Weighted regex rules with a negation
- * window, a confidence gate (winner must be ≥2× runner-up), and an in-memory
- * misroute counter for debuggability.
+ * window and a confidence gate (winner must be ≥2× runner-up). Documents are
+ * always searched; the route adds surfaces and weights them (#895).
  *
  * rrfFuse: Reciprocal Rank Fusion across result lists whose raw scores are
  * not comparable (cosine vs blended vs keyword) — `Σ 1/(rrf_k + rank + 1)`
@@ -13,9 +13,6 @@
  *
  * @module v1/cli/memory/query-router
  */
-
-import fs from 'node:fs';
-import path from 'node:path';
 
 export type RetrievalSurface = 'chunks' | 'kg' | 'rules' | 'memory';
 
@@ -151,39 +148,17 @@ const CODE_QUERY_RE =
 const NEGATION_RE = /\b(not?|without|except|ignore|don'?t|excluding)\b[^.!?]{0,20}$/i;
 
 export interface RouteDecision {
-  /** Surfaces to hit, best first. Always non-empty ('chunks' is the fallback). */
+  /** Surfaces the route points at, best first. Always non-empty ('chunks' is
+   *  the fallback). `surfacesFor` says what to search. */
   surfaces: RetrievalSurface[];
-  /** Winner's score ≥ 2× runner-up (cognee's confidence gate). Low-confidence
-   *  routes should hit ALL surfaces and fuse. */
+  /** Winner's score ≥ 2× runner-up (cognee's confidence gate). A confident
+   *  winner ranks higher in the fused results. */
   confident: boolean;
   scores: Record<RetrievalSurface, number>;
   /** The query asks about code structure (callers/imports/references). No
    *  knowledge-search surface can answer it — Monograph can. Callers must
    *  either route to Monograph or report `code_graph` as not searched. */
   codeQuery: boolean;
-}
-
-const overrideCounts: Record<string, number> = {};
-
-/** Overrides persist across processes (the CLI is one-shot — an in-memory
- *  counter alone evaporates before doctor/debugging can read it). Best-effort
- *  read-merge-write of a tiny JSON file; never throws into the caller. */
-const OVERRIDES_FILE = ['.monomind', 'metrics', 'route-overrides.json'];
-function persistOverride(key: string): void {
-  try {
-    const file = path.join(process.cwd(), ...OVERRIDES_FILE);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    let disk: Record<string, number> = {};
-    try {
-      disk = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, number>;
-    } catch {
-      /* fresh file */
-    }
-    disk[key] = (typeof disk[key] === 'number' ? disk[key] : 0) + 1;
-    fs.writeFileSync(file, JSON.stringify(disk, null, 2));
-  } catch {
-    /* telemetry must never block or throw */
-  }
 }
 
 export function routeQuery(query: string): RouteDecision {
@@ -217,25 +192,10 @@ export function routeQuery(query: string): RouteDecision {
   return { surfaces: surfaces.length ? surfaces : ['chunks'], confident, scores, codeQuery };
 }
 
-/** Call when a route proved wrong (caller retried another surface) — counts
- *  feed debugging, mirroring cognee's record_override telemetry. */
-export function recordRouteOverride(from: RetrievalSurface, to: RetrievalSurface): void {
-  const key = `${from}->${to}`;
-  overrideCounts[key] = (overrideCounts[key] ?? 0) + 1;
-  persistOverride(key);
-}
-/** In-memory counts from this process only; pass merged=true to include the
- *  persisted cross-process counts from .monomind/metrics/route-overrides.json. */
-export function getRouteOverrides(merged = false): Record<string, number> {
-  if (!merged) return { ...overrideCounts };
-  try {
-    const disk = JSON.parse(
-      fs.readFileSync(path.join(process.cwd(), ...OVERRIDES_FILE), 'utf-8'),
-    ) as Record<string, number>;
-    return { ...disk }; // disk already includes this process's persisted increments
-  } catch {
-    return { ...overrideCounts };
-  }
+/** What a knowledge search reads for a route: documents always, so a routing
+ *  guess can never hide them, plus the surfaces the route points at. */
+export function surfacesFor(route: RouteDecision): RetrievalSurface[] {
+  return ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
 }
 
 // ── Reciprocal Rank Fusion ──────────────────────────────────────────
@@ -249,10 +209,12 @@ export interface FusableResult {
 }
 
 /** Fuse ranked lists via RRF × importance factor (cognee hybrid/ranking.py).
- *  Input lists must each be ranked best-first; raw scores are ignored. */
+ *  Input lists must each be ranked best-first; raw scores are ignored. `topK`
+ *  sets rrf_k; `take` (default `topK`) is how many are returned. */
 export function rrfFuse<T extends FusableResult>(
   lists: T[][],
   topK: number,
+  take = topK,
 ): (T & { rrf: number })[] {
   const rrfK = Math.max(30, Math.min(60, 20 + 2 * topK));
   const byId = new Map<string, { item: T; rrf: number }>();
@@ -267,6 +229,35 @@ export function rrfFuse<T extends FusableResult>(
   }
   return [...byId.values()]
     .sort((a, b) => b.rrf - a.rrf)
-    .slice(0, topK)
+    .slice(0, take)
     .map(({ item, rrf }) => ({ ...item, rrf }));
+}
+
+/** Importance of the surface a confident route names (others default to 0.5). */
+const ROUTED_IMPORTANCE = 0.8;
+
+/**
+ * One page across surfaces. The route only weights the lists, and the graph,
+ * rules and memories share capped slots: they take at most half of the page
+ * while documents have enough results to fill the rest.
+ */
+export function fuseSurfaces(
+  lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
+  route: RouteDecision,
+  limit: number,
+): (FusableResult & { rrf: number })[] {
+  const documents = new Set<string>();
+  const weighted = lists.map(({ surface, items }) => {
+    if (surface === 'chunks') for (const item of items) documents.add(item.id);
+    if (!route.confident || route.surfaces[0] !== surface) return items;
+    return items.map((item) => ({
+      ...item,
+      importance: Math.max(item.importance ?? 0, ROUTED_IMPORTANCE),
+    }));
+  });
+  let sideSlots = Math.max(Math.floor(limit / 2), limit - documents.size);
+  const total = weighted.reduce((n, list) => n + list.length, 0);
+  return rrfFuse(weighted, limit, total)
+    .filter((item) => documents.has(item.id) || sideSlots-- > 0)
+    .slice(0, limit);
 }
