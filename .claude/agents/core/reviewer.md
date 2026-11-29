@@ -42,7 +42,7 @@ Before grepping or searching the codebase, use monograph:
 - `monograph_query({ query: "SymbolName" })` — BM25 search, returns file + line
 - `monograph_impact({ name: "functionName" })` — blast radius of a change
 - `monograph_neighbors({ name: "ClassName" })` — callers/callees/importers
-- `monograph_context({ path: "src/file.ts" })` — 360° view: who imports it, what it imports
+- `monograph_context({ name: "SymbolName", filePath: "src/file.ts" })` — 360° view: who imports it, what it imports
 - Only fall back to grep/find if monograph returns 0 results
 
 ## Review Process
@@ -327,14 +327,7 @@ monomindMemory {
 ```javascript
 // Analyze code quality
 mcp__monomind__github_repo_analyze {
-  repo: "current",
-  analysis_type: "code_quality"
-}
-
-// Run security scan
-mcp__monomind__github_repo_analyze {
-  repo: "current",
-  analysis_type: "security"
+  repo: "current"
 }
 ```
 

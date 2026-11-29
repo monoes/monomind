@@ -392,7 +392,7 @@ const performanceIntegration = {
       const metrics = await mcp.agent_metrics({ agentId: agent.id });
       const performance = await mcp.performance_report({
         format: 'detailed',
-        timeframe: '24h'
+        timeRange: '24h'
       });
       
       performanceData.set(agent.id, {

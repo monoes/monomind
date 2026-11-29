@@ -26,11 +26,11 @@ Automated release coordination and deployment with Monomind swarm orchestration 
 
 ```javascript
 // Spawn release management agents
-mcp__monomind__agent_spawn { type: "coordinator", name: "Release Coordinator" }
-mcp__monomind__agent_spawn { type: "tester", name: "QA Engineer" }
-mcp__monomind__agent_spawn { type: "reviewer", name: "Release Reviewer" }
-mcp__monomind__agent_spawn { type: "coder", name: "Version Manager" }
-mcp__monomind__agent_spawn { type: "analyst", name: "Deployment Analyst" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "release-coordinator" }
+mcp__monomind__agent_spawn { agentType: "tester", agentId: "qa-engineer" }
+mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "release-reviewer" }
+mcp__monomind__agent_spawn { agentType: "coder", agentId: "version-manager" }
+mcp__monomind__agent_spawn { agentType: "analyst", agentId: "deployment-analyst" }
 
 // Create release preparation branch
 mcp__github__create_branch {
@@ -43,7 +43,7 @@ mcp__github__create_branch {
 // Orchestrate release preparation
 mcp__monomind__task_create {
   description: "Prepare release v1.8.0 with comprehensive testing and validation",
-  strategy: "sequential",
+  type: "release",
   priority: "critical"
 }
 ```
@@ -141,11 +141,11 @@ mcp__github__create_pull_request {
 ```javascript
 [Single Message - Complete Release Management]:
   // Spawn comprehensive release agents
-  mcp__monomind__agent_spawn { type: "coordinator", name: "Release Director" }
-  mcp__monomind__agent_spawn { type: "tester", name: "QA Lead" }
-  mcp__monomind__agent_spawn { type: "reviewer", name: "Senior Reviewer" }
-  mcp__monomind__agent_spawn { type: "coder", name: "Version Controller" }
-  mcp__monomind__agent_spawn { type: "analyst", name: "Performance Analyst" }
+  mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "release-director" }
+  mcp__monomind__agent_spawn { agentType: "tester", agentId: "qa-lead" }
+  mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "senior-reviewer" }
+  mcp__monomind__agent_spawn { agentType: "coder", agentId: "version-controller" }
+  mcp__monomind__agent_spawn { agentType: "analyst", agentId: "performance-analyst" }
 
   // Create release branch
   Bash("gh api repos/:owner/:repo/git/refs --method POST -f ref='refs/heads/release/v1.8.0' -f sha=$(gh api repos/:owner/:repo/git/refs/heads/main --jq '.object.sha')")
@@ -178,16 +178,15 @@ mcp__github__create_pull_request {
 
   // Store release state
   mcp__monomind__memory_pattern-store {
-    action: "store",
-    key: "release/v1.8.0/status",
-    value: {
+    pattern: "release/v1.8.0/status: " + JSON.stringify({
       timestamp: Date.now(),
       version: "1.8.0",
       stage: "validation_complete",
       packages: ["@monomind/cli"],
       validation_passed: true,
       ready_for_review: true
-    }
+    }),
+    type: "release-status"
   }
 ```
 

@@ -227,7 +227,7 @@ const mcpIntegration = {
   
   // Load balancing coordination
   async coordinateLoadBalancing(swarmId) {
-    const agents = await mcp.agent_list({ swarmId });
+    const agents = await mcp.agent_list({});
     const metrics = await mcp.agent_metrics({});
     
     // Implement load balancing based on agent metrics

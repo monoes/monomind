@@ -135,10 +135,9 @@ plan:
 ```javascript
 // Orchestrate complex tasks
 mcp__monomind__task_create {
+  type: "feature",
   description: "Implement authentication system",
-  strategy: "parallel",
-  priority: "high",
-  maxAgents: 5
+  priority: "high"
 }
 
 // Share task breakdown

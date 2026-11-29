@@ -163,9 +163,8 @@ monomindMemory {
 
 // Check prior research
 mcp__monomind__memory_pattern-search {
-  pattern: "swarm/shared/research-*",
-  namespace: "coordination",
-  limit: 10
+  query: "swarm/shared/research",
+  topK: 10
 }
 ```
 
@@ -173,8 +172,7 @@ mcp__monomind__memory_pattern-search {
 ```javascript
 // Analyze codebase
 mcp__monomind__github_repo_analyze {
-  repo: "current",
-  analysis_type: "code_quality"
+  repo: "current"
 }
 
 // Track research metrics

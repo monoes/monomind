@@ -23,9 +23,9 @@ Comprehensive pull request management with swarm coordination for automated revi
 ### 1. Create and Manage PR with Swarm Coordination
 ```javascript
 // Spawn review agents
-mcp__monomind__agent_spawn { type: "reviewer", name: "Code Quality Reviewer" }
-mcp__monomind__agent_spawn { type: "tester", name: "Testing Agent" }
-mcp__monomind__agent_spawn { type: "coordinator", name: "PR Coordinator" }
+mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "code-quality-reviewer" }
+mcp__monomind__agent_spawn { agentType: "tester", agentId: "testing-agent" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "pr-coordinator" }
 
 // Create PR and orchestrate review
 mcp__github__create_pull_request {
@@ -40,7 +40,7 @@ mcp__github__create_pull_request {
 // Orchestrate review process
 mcp__monomind__task_create {
   description: "Complete PR review with testing and validation",
-  strategy: "parallel",
+  type: "review",
   priority: "high"
 }
 ```
@@ -81,9 +81,8 @@ mcp__github__merge_pull_request {
 
 // Post-merge coordination
 mcp__monomind__memory_pattern-store {
-  action: "store",
-  key: "pr/54/merged",
-  value: { timestamp: Date.now(), status: "success" }
+  pattern: "pr/54/merged: " + JSON.stringify({ timestamp: Date.now(), status: "success" }),
+  type: "pr-status"
 }
 ```
 
@@ -93,9 +92,9 @@ mcp__monomind__memory_pattern-store {
 ```javascript
 [Single Message - Complete PR Management]:
   // Spawn coordination agents
-  mcp__monomind__agent_spawn { type: "reviewer", name: "Senior Reviewer" }
-  mcp__monomind__agent_spawn { type: "tester", name: "QA Engineer" }
-  mcp__monomind__agent_spawn { type: "coordinator", name: "Merge Coordinator" }
+  mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "senior-reviewer" }
+  mcp__monomind__agent_spawn { agentType: "tester", agentId: "qa-engineer" }
+  mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "merge-coordinator" }
   
   // Create and manage PR using gh CLI
   Bash("gh pr create --repo :owner/:repo --title '...' --head '...' --base 'main'")

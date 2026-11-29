@@ -253,14 +253,12 @@ monomindMemory {
 ```javascript
 // Track implementation metrics
 mcp__monomind__performance_benchmark {
-  type: "code",
   iterations: 10
 }
 
 // Analyze bottlenecks
 mcp__monomind__performance_bottleneck {
-  component: "api-endpoint",
-  metrics: ["response-time", "memory-usage"]
+  component: "api-endpoint"
 }
 ```
 

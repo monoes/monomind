@@ -32,10 +32,10 @@ Multi-package synchronization and version alignment with Monomind coordination f
 ### 1. Synchronize Package Dependencies
 ```javascript
 // Spawn sync coordination agents
-mcp__monomind__agent_spawn { type: "coordinator", name: "Sync Coordinator" }
-mcp__monomind__agent_spawn { type: "analyst", name: "Dependency Analyzer" }
-mcp__monomind__agent_spawn { type: "coder", name: "Integration Developer" }
-mcp__monomind__agent_spawn { type: "tester", name: "Validation Engineer" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "sync-coordinator" }
+mcp__monomind__agent_spawn { agentType: "analyst", agentId: "dependency-analyzer" }
+mcp__monomind__agent_spawn { agentType: "coder", agentId: "integration-developer" }
+mcp__monomind__agent_spawn { agentType: "tester", agentId: "validation-engineer" }
 
 // Analyze current package states
 Read("packages/@monomind/cli/package.json")
@@ -56,7 +56,7 @@ Bash(`gh api repos/:owner/:repo/contents/packages/@monomind/cli/package.json \
 // Orchestrate validation
 mcp__monomind__task_create {
   description: "Validate package synchronization and run integration tests",
-  strategy: "parallel",
+  type: "sync",
   priority: "high"
 }
 ```
@@ -80,9 +80,8 @@ Bash(`gh api repos/:owner/:repo/contents/packages/@monomind/cli/CLAUDE.md \
 
 // Store sync state in memory
 mcp__monomind__memory_pattern-store {
-  action: "store",
-  key: "sync/documentation/status",
-  value: { timestamp: Date.now(), status: "synchronized", files: ["CLAUDE.md"] }
+  pattern: "sync/documentation/status: " + JSON.stringify({ timestamp: Date.now(), status: "synchronized", files: ["CLAUDE.md"] }),
+  type: "sync-status"
 }
 ```
 
@@ -140,11 +139,11 @@ Bash(`gh pr create \
 ```javascript
 [Single Message - Complete Synchronization]:
   // Spawn comprehensive sync agents
-  mcp__monomind__agent_spawn { type: "coordinator", name: "Master Sync Coordinator" }
-  mcp__monomind__agent_spawn { type: "analyst", name: "Package Analyzer" }
-  mcp__monomind__agent_spawn { type: "coder", name: "Integration Coder" }
-  mcp__monomind__agent_spawn { type: "tester", name: "Validation Tester" }
-  mcp__monomind__agent_spawn { type: "reviewer", name: "Quality Reviewer" }
+  mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "master-sync-coordinator" }
+  mcp__monomind__agent_spawn { agentType: "analyst", agentId: "package-analyzer" }
+  mcp__monomind__agent_spawn { agentType: "coder", agentId: "integration-coder" }
+  mcp__monomind__agent_spawn { agentType: "tester", agentId: "validation-tester" }
+  mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "quality-reviewer" }
 
   // Read current state of packages
   Read("packages/@monomind/cli/package.json")
@@ -177,16 +176,15 @@ Bash(`gh pr create \
 
   // Store comprehensive sync state
   mcp__monomind__memory_pattern-store {
-    action: "store",
-    key: "sync/complete/status",
-    value: {
+    pattern: "sync/complete/status: " + JSON.stringify({
       timestamp: Date.now(),
       packages_synced: ["@monomind/cli", "@monoes/hooks"],
       version_alignment: "completed",
       documentation_sync: "completed",
       github_integration: "completed",
       validation_status: "passed"
-    }
+    }),
+    type: "sync-status"
   }
 ```
 
@@ -269,51 +267,41 @@ const testMatrix = {
 
 ### Multi-Agent Coordination Architecture
 ```bash
-mcp__monomind__agent_spawn { type: "coordinator", name: "Master Sync Coordinator" }
-mcp__monomind__agent_spawn { type: "analyst", name: "Dependency Analyzer" }
-mcp__monomind__agent_spawn { type: "coder", name: "Integration Developer" }
-mcp__monomind__agent_spawn { type: "tester", name: "Validation Engineer" }
-mcp__monomind__agent_spawn { type: "reviewer", name: "Quality Assurance" }
-mcp__monomind__agent_spawn { type: "monitor", name: "Sync Monitor" }
+mcp__monomind__agent_spawn { agentType: "coordinator", agentId: "master-sync-coordinator" }
+mcp__monomind__agent_spawn { agentType: "analyst", agentId: "dependency-analyzer" }
+mcp__monomind__agent_spawn { agentType: "coder", agentId: "integration-developer" }
+mcp__monomind__agent_spawn { agentType: "tester", agentId: "validation-engineer" }
+mcp__monomind__agent_spawn { agentType: "reviewer", agentId: "quality-assurance" }
+mcp__monomind__agent_spawn { agentType: "monitor", agentId: "sync-monitor" }
 
 mcp__monomind__task_create {
   description: "Execute comprehensive multi-repository synchronization with validation",
-  strategy: "adaptive",
-  priority: "critical",
-  dependencies: ["version_analysis", "dependency_resolution", "integration_testing"]
+  type: "sync",
+  priority: "critical"
 }
 
-mcp__monomind__claims_rebalance {
-  swarmId: "sync-coordination-swarm",
-  tasks: [
-    "package_json_sync",
-    "documentation_alignment",
-    "version_compatibility_check",
-    "integration_test_execution"
-  ]
-}
+mcp__monomind__claims_rebalance {}
 ```
 
 ### Intelligent Conflict Resolution
 ```javascript
 const syncConflictResolver = async (conflicts) => {
-  await mcp__monomind__agent_spawn({ type: "analyst", name: "Conflict Analyzer" });
-  await mcp__monomind__agent_spawn({ type: "coder", name: "Resolution Developer" });
-  await mcp__monomind__agent_spawn({ type: "reviewer", name: "Solution Validator" });
+  await mcp__monomind__agent_spawn({ agentType: "analyst", agentId: "conflict-analyzer" });
+  await mcp__monomind__agent_spawn({ agentType: "coder", agentId: "resolution-developer" });
+  await mcp__monomind__agent_spawn({ agentType: "reviewer", agentId: "solution-validator" });
 
   await mcp__monomind__memory_pattern-store({
-    action: "store",
-    key: "sync/conflicts/current",
-    value: {
+    pattern: "sync/conflicts/current: " + JSON.stringify({
       conflicts,
       resolution_strategy: "automated_with_validation",
       priority_order: conflicts.sort((a, b) => b.impact - a.impact)
-    }
+    }),
+    type: "sync-status"
   });
 
   return await mcp__monomind__task_create({
     description: "Resolve synchronization conflicts with multi-agent validation",
-    strategy: "sequential",
+    type: "bugfix",
     priority: "high"
   });
 };
@@ -323,15 +311,13 @@ const syncConflictResolver = async (conflicts) => {
 
 ### Swarm-Coordinated Error Recovery
 ```bash
-mcp__monomind__agent_spawn { type: "monitor", name: "Error Monitor" }
-mcp__monomind__agent_spawn { type: "analyst", name: "Failure Analyzer" }
-mcp__monomind__agent_spawn { type: "coder", name: "Recovery Developer" }
+mcp__monomind__agent_spawn { agentType: "monitor", agentId: "error-monitor" }
+mcp__monomind__agent_spawn { agentType: "analyst", agentId: "failure-analyzer" }
+mcp__monomind__agent_spawn { agentType: "coder", agentId: "recovery-developer" }
 
 
 mcp__monomind__memory_pattern-store {
-  action: "store",
-  key: "sync/recovery/state",
-  value: {
+  pattern: "sync/recovery/state: " + JSON.stringify({
     error_type: "version_conflict",
     recovery_strategy: "incremental_rollback",
     agent_assignments: {
@@ -339,7 +325,8 @@ mcp__monomind__memory_pattern-store {
       "validation": "Failure Analyzer",
       "monitoring": "Error Monitor"
     }
-  }
+  }),
+  type: "sync-status"
 }
 ```
 

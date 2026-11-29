@@ -307,7 +307,6 @@ monomindMemory {
 ```javascript
 // Run performance benchmarks
 mcp__monomind__performance_benchmark {
-  type: "test",
   iterations: 100
 }
 
