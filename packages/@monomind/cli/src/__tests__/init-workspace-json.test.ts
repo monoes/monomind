@@ -236,6 +236,7 @@ describe('monomind init --json (workspace init, #358)', () => {
     expect(existsSync(join(sub, '.claude'))).toBe(true);
     expect(existsSync(join(sub, '.monomind'))).toBe(true);
     expect(existsSync(join(cwd, '.monomind'))).toBe(false);
+    expect(existsSync(join(cwd, '.claude'))).toBe(false);
     // Not yet asserted: no `.claude/` in the parent. The doctor pass's helper
     // fix still writes to process.cwd() (fixStaleHelpers takes no directory).
   });

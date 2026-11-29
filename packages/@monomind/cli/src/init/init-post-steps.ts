@@ -160,7 +160,15 @@ export async function runDoctorFix(
       // gitignore coverage) running even when `install` is false — only the
       // Claude Code CLI's global npm install is gated by `install`.
       // `problemsOnly` (#425): print just the post-fix warnings/failures.
-      flags: { install, fix: true, problemsOnly: true, keepGitignore, keepHelpers: ifMissing },
+      // `skipClaudeHelpers` (internal): Claude Code was not selected for this init.
+      flags: {
+        install,
+        fix: true,
+        problemsOnly: true,
+        keepGitignore,
+        keepHelpers: ifMissing,
+        skipClaudeHelpers: !claudeSelected,
+      },
       cwd: targetDir,
     } as never);
     const data = (

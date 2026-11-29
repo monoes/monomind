@@ -234,7 +234,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['disk', checkDiskSpace],
     ['monograph', checkMonograph],
     ['memory-pkg', checkMonoesMemory],
-    ['helpers', checkHelpersFresh],
+    ['helpers', () => checkHelpersFresh(cwd)],
     ['monoes', checkMonoesIntegration],
     ['gates', () => checkGuidanceGates(cwd)],
     ['hook-settings', () => checkHookSettings(ctx.cwd || process.cwd())],
@@ -313,7 +313,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     native: checkNativeBindings,
     'native-modules': checkNativeBindings,
     'memory-pkg': checkMonoesMemory,
-    helpers: checkHelpersFresh,
+    helpers: () => checkHelpersFresh(cwd),
     monoes: checkMonoesIntegration,
     gates: () => checkGuidanceGates(cwd),
     'hook-settings': () => checkHookSettings(ctx.cwd || process.cwd()),
@@ -476,8 +476,13 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
       await applyFix(
         'Helper Files',
         'helpers',
-        () => fixStaleHelpers({ keepExisting: ctx.flags.keepHelpers === true }),
-        checkHelpersFresh,
+        () =>
+          fixStaleHelpers({
+            keepExisting: ctx.flags.keepHelpers === true,
+            claude: ctx.flags.skipClaudeHelpers !== true,
+            cwd,
+          }),
+        () => checkHelpersFresh(cwd),
       );
   }
 

@@ -97,7 +97,10 @@ function _bundledTopLevelHelperNames(): string[] {
 const CLAUDE_HELPERS = join('.claude', 'helpers');
 const GEMINI_HELPERS = join('.gemini', 'helpers');
 
-async function _detectStaleHelpers(helpersDir: string = CLAUDE_HELPERS): Promise<{
+async function _detectStaleHelpers(
+  helpersDir: string = CLAUDE_HELPERS,
+  cwd: string = process.cwd(),
+): Promise<{
   stale: string[];
   missing: string[];
   orphaned: string[];
@@ -111,7 +114,7 @@ async function _detectStaleHelpers(helpersDir: string = CLAUDE_HELPERS): Promise
   // and only `init --force` (which also refreshes settings.json in the same
   // pass) can safely remove it. See writeHelpers/writeSettings.
   const orphaned = OBSOLETE_HELPER_NAMES.filter((name) =>
-    existsSync(join(process.cwd(), '.claude', 'helpers', name)),
+    existsSync(join(cwd, '.claude', 'helpers', name)),
   );
   const crypto = await import('node:crypto');
   const hashChecked = new Set(_allTrackedHelperNames());
@@ -125,7 +128,7 @@ async function _detectStaleHelpers(helpersDir: string = CLAUDE_HELPERS): Promise
       missing.push(name);
       continue;
     }
-    const local = join(process.cwd(), helpersDir, name);
+    const local = join(cwd, helpersDir, name);
     if (!existsSync(local)) {
       stale.push(name);
       continue;
@@ -144,9 +147,9 @@ async function _detectStaleHelpers(helpersDir: string = CLAUDE_HELPERS): Promise
 }
 
 /** Stale helpers in the Gemini copy, as `.gemini/helpers/<name>`; none if not installed. */
-async function _detectStaleGeminiHelpers(): Promise<string[]> {
-  if (!existsSync(join(process.cwd(), GEMINI_HELPERS))) return [];
-  const { stale } = await _detectStaleHelpers(GEMINI_HELPERS);
+async function _detectStaleGeminiHelpers(cwd: string = process.cwd()): Promise<string[]> {
+  if (!existsSync(join(cwd, GEMINI_HELPERS))) return [];
+  const { stale } = await _detectStaleHelpers(GEMINI_HELPERS, cwd);
   return stale.map((name) => `.gemini/helpers/${name.split(sep).join('/')}`);
 }
 
@@ -182,18 +185,23 @@ function _isMonomindDevRepo(dir: string): boolean {
  * user wrote or edited is kept, with the new version beside it (#911).
  * `keepExisting` (`init --if-missing`) only creates missing files.
  */
-export async function fixStaleHelpers(options: { keepExisting?: boolean } = {}): Promise<boolean> {
+export async function fixStaleHelpers(
+  options: { keepExisting?: boolean; cwd?: string; claude?: boolean } = {},
+): Promise<boolean> {
+  const cwd = options.cwd ?? process.cwd();
   // Dev repo: skipped. Copying the published helpers here would overwrite
   // the source files.
-  if (_isMonomindDevRepo(process.cwd())) return false;
-  const { stale } = await _detectStaleHelpers();
-  const targets = stale.map((name) => ({ name, local: join(process.cwd(), CLAUDE_HELPERS, name) }));
-  if (existsSync(join(process.cwd(), GEMINI_HELPERS))) {
-    for (const name of (await _detectStaleHelpers(GEMINI_HELPERS)).stale) {
-      targets.push({ name, local: join(process.cwd(), GEMINI_HELPERS, name) });
+  if (_isMonomindDevRepo(cwd)) return false;
+  // `claude: false`: an init that did not select Claude Code gets no .claude/helpers.
+  const stale =
+    options.claude === false ? [] : (await _detectStaleHelpers(CLAUDE_HELPERS, cwd)).stale;
+  const targets = stale.map((name) => ({ name, local: join(cwd, CLAUDE_HELPERS, name) }));
+  if (existsSync(join(cwd, GEMINI_HELPERS))) {
+    for (const name of (await _detectStaleHelpers(GEMINI_HELPERS, cwd)).stale) {
+      targets.push({ name, local: join(cwd, GEMINI_HELPERS, name) });
     }
   }
-  const guard = new FileGuard(process.cwd(), {
+  const guard = new FileGuard(cwd, {
     replaceUnrecorded: false,
     ifMissing: options.keepExisting,
   });
@@ -215,10 +223,14 @@ export async function fixStaleHelpers(options: { keepExisting?: boolean } = {}):
   return fixed > 0;
 }
 
-export async function checkHelpersFresh(): Promise<HealthCheck> {
+export async function checkHelpersFresh(cwd: string = process.cwd()): Promise<HealthCheck> {
   try {
-    const { stale: claudeStale, missing, orphaned } = await _detectStaleHelpers();
-    const stale = [...claudeStale, ...(await _detectStaleGeminiHelpers())];
+    const {
+      stale: claudeStale,
+      missing,
+      orphaned,
+    } = await _detectStaleHelpers(CLAUDE_HELPERS, cwd);
+    const stale = [...claudeStale, ...(await _detectStaleGeminiHelpers(cwd))];
     if (orphaned.length > 0) {
       return {
         name: 'Helper Files',
