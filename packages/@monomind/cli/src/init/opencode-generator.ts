@@ -328,7 +328,7 @@ export function generateAgentsMd(pin?: string): string {
     '',
     '## Memory',
     'Persist insights across sessions: `memory_pattern-store` to save, `memory_pattern-search` to',
-    'recall. Use namespacing to keep project/agent memory separate.',
+    'recall. Give each pattern a `type` to group project/agent memory.',
     '',
     '## Security',
     '- NEVER hardcode secrets/keys in source. NEVER commit .env.',
