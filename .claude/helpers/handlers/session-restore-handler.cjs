@@ -40,6 +40,46 @@ function knowledgeIngestCommand(root, pathEnv) {
   return null;
 }
 
+// Run by the detached refresher as `node -e`; argv: [bin, cacheFile, cwd].
+// Writes the scan to the cache via temp file + rename, so a reader never
+// sees a partial file and a failed scan leaves the old cache in place.
+var AGENT_SCAN_SCRIPT = [
+  "var cp = require('child_process'), fs = require('fs');",
+  'var bin = process.argv[1], file = process.argv[2];',
+  "var out = cp.execFileSync(bin, ['agent', 'scan', '--json'], { cwd: process.argv[3], timeout: 120000,",
+  "  encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32', windowsHide: true });",
+  'var scan = JSON.parse(out);',
+  'if (!scan || !Array.isArray(scan.agents)) process.exit(1);',
+  "var tmp = file + '.' + process.pid + '.tmp';",
+  "fs.writeFileSync(tmp, JSON.stringify(scan), 'utf-8');",
+  'fs.renameSync(tmp, file);',
+].join('\n');
+
+// Start `monomind agent scan --json` detached and unref'd, its output going to
+// the runtimes cache. A "tried at" marker, written before the spawn (fail
+// closed), keeps a scan that keeps failing to one attempt an hour.
+function refreshAgentRuntimesInBackground(root, rtFile) {
+  var markerFile = path.join(root, '.monomind', 'agent-runtimes-scan.json');
+  try {
+    if (Date.now() - (JSON.parse(fs.readFileSync(markerFile, 'utf-8')).ts || 0) < 3600000) return;
+  } catch (_) { /* no marker yet */ }
+  var bin = require('../utils/monograph-resolve.cjs').findMonomindBin(root);
+  if (!bin) return;
+  try {
+    fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+    fs.writeFileSync(markerFile, JSON.stringify({ ts: Date.now() }), 'utf-8');
+  } catch (_) { return; }
+  var child = require('child_process').spawn(process.execPath, ['-e', AGENT_SCAN_SCRIPT, bin, rtFile, root], {
+    cwd: root,
+    detached: true,
+    stdio: 'ignore',
+    env: Object.assign({}, process.env, { MONOMIND_EXEC_TREE: '' }),
+    windowsHide: true,
+  });
+  child.on('error', function() { /* node unavailable — retried within the hour */ });
+  child.unref();
+}
+
 module.exports = {
   knowledgeIngestCommand: knowledgeIngestCommand,
   handleRestore: async function(hCtx) {
@@ -585,34 +625,18 @@ module.exports = {
     // Agent runtimes — one line naming the coding-agent CLIs installed here
     // (from `monomind agent scan --json`, cached a day in
     // .monomind/agent-runtimes.json) so the model knows what it can hand work to.
+    // Never scanned inline: the scan can outlast the hook, so a missing or
+    // expired cache is refreshed in the background for the next session, and
+    // an expired one is still printed now (#676).
     try {
       var rtFile = path.join(CWD, '.monomind', 'agent-runtimes.json');
       var rtScan = null;
-      var rtStale = null; // expired or unparsable-now cache: better than no line when a rescan fails (#676)
       var rtFresh = false;
       try {
-        var rtCached = JSON.parse(fs.readFileSync(rtFile, 'utf-8'));
-        if (Date.now() - fs.statSync(rtFile).mtimeMs < 86400000) { rtScan = rtCached; rtFresh = true; }
-        else rtStale = rtCached;
+        rtScan = JSON.parse(fs.readFileSync(rtFile, 'utf-8'));
+        rtFresh = Date.now() - fs.statSync(rtFile).mtimeMs < 86400000;
       } catch (_) { /* no usable cache */ }
-      if (!rtFresh) {
-        try {
-          var rtBin = require('../utils/monograph-resolve.cjs').findMonomindBin(CWD);
-          if (rtBin) {
-            var rtOut = require('child_process').execFileSync(rtBin, ['agent', 'scan', '--json'], {
-              cwd: CWD, timeout: 8000, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'],
-              env: Object.assign({}, process.env, { MONOMIND_EXEC_TREE: '' }),
-              shell: process.platform === 'win32',
-            });
-            rtScan = JSON.parse(rtOut);
-            fs.mkdirSync(path.dirname(rtFile), { recursive: true });
-            var rtTmp = rtFile + '.' + process.pid + '.tmp';
-            fs.writeFileSync(rtTmp, JSON.stringify(rtScan), 'utf-8');
-            fs.renameSync(rtTmp, rtFile);
-          }
-        } catch (_) { /* scan unavailable or timed out — fall back to the stale cache */ }
-        if (!rtScan) rtScan = rtStale;
-      }
+      if (!rtFresh) refreshAgentRuntimesInBackground(CWD, rtFile);
       var rtIds = ((rtScan && rtScan.agents) || [])
         .filter(function(a) { return a.installed && a.execution_supported; })
         .map(function(a) {

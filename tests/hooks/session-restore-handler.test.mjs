@@ -177,6 +177,91 @@ describe('session-restore-handler', () => {
     expect(lines.find((l) => l.includes('[AGENT_RUNTIMES]'))).toContain('codex');
   });
 
+  describe('agent runtime scan never blocks session start', () => {
+    const rtFile = () => path.join(tmpDir, '.monomind', 'agent-runtimes.json');
+
+    // A `monomind` the binary lookup finds first (node_modules/.bin), run by
+    // node so it needs nothing on PATH. PATH points nowhere during the run, so
+    // nothing else (npm, npx) is reachable either.
+    function stubMonomind(body) {
+      const binDir = path.join(tmpDir, 'node_modules', '.bin');
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.writeFileSync(path.join(binDir, 'monomind'), `#!${process.execPath}\n${body}\n`, {
+        mode: 0o755,
+      });
+      // The 6-hourly helper self-heal would otherwise spawn npx here.
+      fs.writeFileSync(
+        path.join(tmpDir, '.monomind', 'helpers-heal-check.json'),
+        JSON.stringify({ ts: Date.now() }),
+      );
+    }
+
+    async function timedRun() {
+      const savedPath = process.env.PATH;
+      process.env.PATH = path.join(tmpDir, 'no-bin');
+      const t0 = Date.now();
+      try {
+        const lines = await runCapture(makeHCtx({ CWD: tmpDir }));
+        return { lines, ms: Date.now() - t0 };
+      } finally {
+        process.env.PATH = savedPath;
+      }
+    }
+
+    async function waitFor(check, ms = 5000) {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (check()) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return check();
+    }
+
+    it('returns fast with a 10 s scan and still prints a stale cache', async () => {
+      stubMonomind('setTimeout(() => {}, 10000);');
+      fs.writeFileSync(
+        rtFile(),
+        JSON.stringify({ agents: [{ id: 'codex', installed: true, execution_supported: true }] }),
+      );
+      const old = new Date(Date.now() - 3 * 86400000);
+      fs.utimesSync(rtFile(), old, old);
+      const { lines, ms } = await timedRun();
+      expect(ms).toBeLessThan(1000);
+      expect(lines.find((l) => l.includes('[AGENT_RUNTIMES]'))).toContain('codex');
+    }, 15000);
+
+    it('returns fast with no cache and prints no runtimes line', async () => {
+      stubMonomind('setTimeout(() => {}, 10000);');
+      const { lines, ms } = await timedRun();
+      expect(ms).toBeLessThan(1000);
+      expect(lines.find((l) => l.includes('[AGENT_RUNTIMES]'))).toBeUndefined();
+    }, 15000);
+
+    it('the background scan writes the cache for the next session', async () => {
+      stubMonomind(
+        `process.stdout.write(JSON.stringify({ agents: [{ id: 'grok', installed: true, execution_supported: true }] }));`,
+      );
+      await timedRun();
+      expect(await waitFor(() => fs.existsSync(rtFile()))).toBe(true);
+      expect(JSON.parse(fs.readFileSync(rtFile(), 'utf-8')).agents[0].id).toBe('grok');
+      const { lines } = await timedRun();
+      expect(lines.find((l) => l.includes('[AGENT_RUNTIMES]'))).toContain('grok');
+    }, 15000);
+
+    it('retries a failing scan at most once an hour', async () => {
+      const counter = path.join(tmpDir, 'scans-h1');
+      stubMonomind(
+        `require('fs').appendFileSync(${JSON.stringify(counter)}, 'x'); process.exit(1);`,
+      );
+      await timedRun();
+      expect(await waitFor(() => fs.existsSync(counter))).toBe(true);
+      await timedRun();
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(fs.readFileSync(counter, 'utf-8')).toBe('x');
+      expect(fs.existsSync(rtFile())).toBe(false);
+    }, 15000);
+  });
+
   it('surfaces [UPDATE_AVAILABLE] when pending-update.json has from≠to', async () => {
     const updatePath = path.join(tmpDir, '.monomind', 'pending-update.json');
     fs.writeFileSync(updatePath, JSON.stringify({ from: '1.10.28', to: '1.10.29' }));
