@@ -64,7 +64,6 @@
   "packages/@monomind/cli/src/__tests__/smoke/codex.smoke.test.ts": 1,
   "packages/@monomind/cli/src/__tests__/smoke/vercel-glm.smoke.test.ts": 1,
   "packages/@monomind/hooks/__tests__/worker-security.test.ts": 2,
-  "packages/@monomind/memory/src/delete-by-key-prefix.test.ts": 15,
   "packages/@monomind/memory/src/superseded-predicate.test.ts": 10,
   "packages/@monomind/monograph/__tests__/pipeline/build-lock.test.ts": 1,
   "packages/@monomind/monograph/src/__tests__/search/eval-live.test.ts": 1,

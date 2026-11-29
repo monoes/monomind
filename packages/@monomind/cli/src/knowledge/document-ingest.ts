@@ -28,7 +28,7 @@ import {
   envelopePrimaryDocument,
   readCaptureProvenance,
 } from './capture-envelope.js';
-import { spanTag } from './citation.js';
+import { storeChunks } from './document-chunk-store.js';
 import { chunkDocument, enrichChunks, type TextChunk } from './document-chunking.js';
 import {
   appendMetadata,
@@ -37,24 +37,14 @@ import {
   type MetadataCache,
   removeMetadataEntry,
 } from './document-index.js';
-import { contentHash, effectiveRoot, getBridge, namespace, storeDbPath } from './document-store.js';
+import { withVersionLock } from './document-lock.js';
+import { contentHash, effectiveRoot, getBridge, storeDbPath } from './document-store.js';
 import type { BatchIngestResult, IngestResult } from './document-types.js';
+import { outgrownVersions, pruneVersions } from './document-versions.js';
+import { walkDocuments } from './document-walk.js';
 import { captureScope } from './profile-store.js';
 
-const IGNORE_DIRS = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  '.monomind',
-  '.claude',
-  '.next',
-  '__pycache__',
-  '.venv',
-  'vendor',
-]);
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
-/** Mirrors `SqlBackend.MAX_TAG_LEN` in @monomind/memory: a longer tag fails the whole store. */
-const MAX_TAG_LENGTH = 512;
 
 /** @internal — shared with okf-bundle, which extracts text the same way. */
 export function toFileEntry(filePath: string): FileEntry {
@@ -240,57 +230,7 @@ export async function ingestDocument(
   // monolean: [re-enabled] item 2 shipped 768d gte-modernbert-base — capacity handles enrichment
   const chunks = enrichChunks(rawChunks, fullContent, resolved);
   const bridge = await getBridge();
-  let indexed = 0;
-  let unembedded = 0;
-  // The first reason a store gave for refusing a chunk. Without it a refusal
-  // reached the caller as a bare "all chunk stores failed", and the actual
-  // cause (a rejected tag) was only visible with MONOMIND_DEBUG set.
-  let storeError: string | undefined;
   let highlights: IngestResult['highlights'];
-  // The backend refuses a whole entry over one tag longer than 512 chars, so
-  // a very long page URL would fail every chunk. The URL is still recorded in
-  // the version's metadata; only the redundant per-chunk tag is dropped.
-  const urlTag =
-    canonicalUrl && `url:${canonicalUrl}`.length <= MAX_TAG_LENGTH
-      ? `url:${canonicalUrl}`
-      : undefined;
-
-  for (const chunk of chunks) {
-    const key = `doc:${hash}:${chunk.chunkIndex}`;
-
-    if (bridge) {
-      try {
-        const storeResult = await bridge.bridgeStoreEntry({
-          key,
-          value: chunk.text,
-          namespace: namespace(scope),
-          generateEmbeddingFlag: true,
-          tags: [
-            'document',
-            ext,
-            `src:${resolved}`,
-            // RCL-10: the chunk's span against the extracted text, so a search
-            // hit can cite a passage without re-reading the document.
-            spanTag(chunk.startChar, chunk.endChar),
-            ...(urlTag ? [urlTag] : []),
-          ],
-          upsert: true,
-          dbPath: storeDbPath(scope),
-        });
-        if (storeResult?.success) {
-          indexed++;
-          if (!storeResult.embedding) unembedded++;
-        } else storeError ??= storeResult?.error;
-      } catch (e) {
-        storeError ??= String(e);
-        if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-          console.error(
-            `[ingestDocument] failed to store chunk ${chunk.chunkIndex} of ${resolved}:`,
-            e,
-          );
-      }
-    }
-  }
 
   // Commit the document version ONLY when EVERY chunk stored. Recording the
   // content hash after a partial store was the worse half of this bug: the
@@ -304,12 +244,23 @@ export async function ingestDocument(
   // same bytes rewrites the same keys and fills the gaps. Until it succeeds the
   // partially-written chunks sit under a hash that is not live, and superseded
   // filtering keeps them out of search (see `liveContentHashes`).
-  const complete = indexed === chunks.length;
-  if (complete) {
+  //
+  // Under the version's lock from the first chunk to the commit, so a cleanup
+  // cannot delete these rows while nothing yet records them as current (#896).
+  const stored = await withVersionLock(rootDir, hash, async () => {
+    const outcome = await storeChunks(bridge, {
+      chunks,
+      contentHash: hash,
+      scope,
+      filePath: resolved,
+      extension: ext,
+      canonicalUrl,
+    });
+    if (outcome.indexed !== chunks.length) return outcome;
     const record = {
       filePath: resolved,
       contentHash: hash,
-      chunkCount: indexed,
+      chunkCount: outcome.indexed,
       indexedAt: new Date().toISOString(),
       scope,
       size: stat.size,
@@ -336,6 +287,20 @@ export async function ingestDocument(
     if (existing && existing.filePath !== resolved) {
       removeMetadataEntry(rootDir, existing.filePath, scope);
       metaCache.forget(rootDir, existing.filePath, scope);
+    }
+    return { ...outcome, record };
+  });
+  const { indexed, unembedded, error: storeError } = stored;
+  const complete = indexed === chunks.length;
+  if ('record' in stored) {
+    // The replaced version's rows go now that its successor is committed.
+    // Outside the lock above: no caller holds two version locks.
+    try {
+      await pruneVersions(rootDir, scope, outgrownVersions(rootDir, stored.record));
+    } catch (e) {
+      // The version is committed either way; `doc gc` removes what stayed.
+      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+        console.error(`[ingestDocument] pruning old versions of ${resolved}:`, e);
     }
 
     // RCL-04: the reader's own highlights, stored as notes linked to this
@@ -416,32 +381,7 @@ export async function ingestDirectory(
   // again inside `ingestDocument` (where a capture may re-route the scope to a
   // profile) resolves to the same place.
   const rootDir = effectiveRoot(scope, path.resolve(opts?.rootDir ?? getProjectRoot()));
-  const files: string[] = [];
-
-  function walk(dir: string, depth = 0) {
-    if (depth > 10) return;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      // Skip dotfiles/dot-dirs (incl. exFAT `._*` junk) — except `.monodesign`,
-      // whose critique snapshots are markdown worth surfacing in the Second Brain.
-      if (entry.name.startsWith('.') && entry.name !== '.monodesign') continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!IGNORE_DIRS.has(entry.name)) walk(full, depth + 1);
-      } else if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (DOC_EXTENSIONS.has(ext)) files.push(full);
-      }
-    }
-  }
-
-  walk(scanDir);
+  const files = walkDocuments(scanDir);
 
   // One view of the log for the whole sweep, updated by each ingest that
   // commits — see `createMetadataCache`. Still one read per store, which is

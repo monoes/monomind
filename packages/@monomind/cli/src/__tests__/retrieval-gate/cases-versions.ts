@@ -35,7 +35,6 @@ async function ingestVersions(store: GateStore, count: number): Promise<void> {
 const manyVersionsSearch: GateCase = {
   id: 'versions/320-semantic',
   wants: 'after 320 versions of one file, search returns the current one',
-  knownFailure: 896,
   async run(store) {
     await useMode('semantic');
     await ingestVersions(store, 320);
@@ -50,7 +49,6 @@ const manyVersionsSearch: GateCase = {
 const manyVersionsRows: GateCase = {
   id: 'versions/320-retained-rows',
   wants: `after 320 versions of one file, at most ${MAX_RETAINED_ROWS} chunk rows remain`,
-  knownFailure: 896,
   async run(store) {
     await useMode('keyword');
     await ingestVersions(store, 320);
@@ -65,7 +63,6 @@ const keywordPath: GateCase = {
   id: 'versions/30-keyword-bridge',
   wants:
     'after 30 versions, the keyword path behind `memory search` and embeddings_search returns the current one',
-  knownFailure: 896,
   async run(store) {
     await useMode('keyword');
     await ingestVersions(store, 30);
@@ -95,7 +92,6 @@ const currentAfterEdit: GateCase = {
 const readOnlyReads: GateCase = {
   id: 'versions/reads-leave-metadata-log',
   wants: 'reading the document index never rewrites its metadata log',
-  knownFailure: 896,
   async run(store) {
     const dir = path.join(store.root, '.monomind', 'knowledge');
     const log = path.join(dir, 'doc-metadata.jsonl');

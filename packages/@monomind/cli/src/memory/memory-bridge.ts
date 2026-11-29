@@ -57,6 +57,12 @@ export {
   bridgeRecordFeedback,
   bridgeRecordUsage,
 } from './memory-bridge-feedback.js';
+export type { StoreCompaction } from './memory-bridge-maintenance.js';
+export {
+  bridgeCompactStore,
+  bridgeDeleteByKeyPrefix,
+  bridgeListKeyGroups,
+} from './memory-bridge-maintenance.js';
 export type { ProjectRootResolution } from './memory-bridge-paths.js';
 export {
   bridgeGetDbPath,

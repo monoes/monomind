@@ -155,7 +155,7 @@ export function lookupUrl(rawUrl: string, opts: LookupOptions = {}): UrlLookup {
   const prov = provenanceOf(best);
 
   // The version COUNT is the larger of the record's own number and what
-  // the append-only log still holds: the log is compacted past 1MB, and
+  // the append-only log still holds: compaction bounds that history, and
   // the `version` field is the durable count. Reading only the log would
   // under-report a long-lived document.
   let logged = 0;

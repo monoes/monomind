@@ -12,9 +12,13 @@
  *                           bridge that reaches it.
  *  - `document-chunking.ts` text → heading-anchored, context-enriched chunks
  *                           (and the spans that make one citable).
- *  - `document-index.ts`    the append-only metadata log: versions,
- *                           tombstones, lookups, superseded filtering,
- *                           filesystem reconciliation.
+ *  - `document-metadata-log.ts` the append-only metadata log: reads, locked
+ *                           appends, compaction.
+ *  - `document-index.ts`    versions, tombstones, lookups, superseded
+ *                           filtering, filesystem reconciliation.
+ *  - `document-versions.ts` which versions to keep, and deleting the rest.
+ *  - `document-gc.ts`       reclaiming what a store no longer needs.
+ *  - `document-walk.ts`     which files a directory ingest takes.
  *  - `document-ingest.ts`   file → extracted → chunked → stored → committed.
  *  - `document-search.ts`   query → live chunks, decorated for citation.
  *  - `okf-bundle.ts`        export to / import from a portable OKF bundle.
@@ -33,7 +37,6 @@ export {
   liveContentHashes,
   reconcileIndex,
   removeDocument,
-  supersededOverfetchLimit,
 } from './document-index.js';
 export { ingestDirectory, ingestDocument } from './document-ingest.js';
 export { searchKnowledge } from './document-search.js';
@@ -45,4 +48,5 @@ export type {
   KnowledgeExcerpt,
   ReconcileReport,
 } from './document-types.js';
+export { isGeneratedDocument } from './document-walk.js';
 export { exportToOKF, importFromOKF } from './okf-bundle.js';

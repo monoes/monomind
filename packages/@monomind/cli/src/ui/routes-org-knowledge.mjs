@@ -80,8 +80,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         // would inject old document versions the Second Brain itself hides.
         let liveProj = new Set(),
           liveGlob = new Set(),
-          isSuperseded = () => false,
-          overfetch = (n) => n;
+          isSuperseded = () => false;
         // metaProj/metaGlob distinguish "no metadata log" (cannot judge, keep
         // everything) from "log exists and is empty" (every document was
         // removed, keep nothing). Without them, `doc remove` of the last
@@ -116,7 +115,6 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           metaProj = dp.hasKnowledgeMetadata?.(projRoot) ?? liveProj.size > 0;
           metaGlob = dp.hasKnowledgeMetadata?.(globRoot) ?? liveGlob.size > 0;
           isSuperseded = dp.isSupersededKey;
-          overfetch = dp.supersededOverfetchLimit;
         } catch {
           /* pipeline unavailable — no filtering, same as before */
         }
@@ -126,16 +124,14 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             .slice(0, limit);
         const [projRaw, globRaw, rules, graph, mems] = await Promise.all([
           scope !== 'global'
-            ? bridge
-                .bridgeSearchEntries({ query, namespace, limit: overfetch(limit, liveProj) })
-                .catch(() => null)
+            ? bridge.bridgeSearchEntries({ query, namespace, limit }).catch(() => null)
             : null,
           scope !== 'project'
             ? bridge
                 .bridgeSearchEntries({
                   query,
                   namespace: 'knowledge:global',
-                  limit: overfetch(limit, liveGlob),
+                  limit,
                   dbPath: '@global',
                 })
                 .catch(() => null)

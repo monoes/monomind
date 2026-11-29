@@ -231,6 +231,12 @@ Ingestion produces **chunks and document metadata only**. It does not extract en
 **Document metadata:** `<project>/.monomind/knowledge/doc-metadata.jsonl` ([`document-index.ts → metadataPath`](packages/@monomind/cli/src/knowledge/document-index.ts#metadataPath)).
 **Global brain:** scope `global` routes to `~/.monomind/global-brain`, persisting documents across projects.
 
+**Versions:** a re-ingest of a changed document deletes the chunks of the version it replaced, unless another live document in the same scope still uses them. `MONOMIND_DOC_KEEP_VERSIONS=<n>` keeps the newest `n` replaced versions per document (default 0); `knowledge_search` returns them only with `includeSuperseded`. The metadata log keeps a bounded version history either way: reads never change it, and a write compacts it, under a lock, once it passes 1 MiB and most of its lines are dead.
+
+**Cleanup:** `monomind doc gc` reports what a store no longer needs, and `monomind doc gc --apply` deletes it and shrinks the database: superseded chunks (including those of removed documents), orphan full-text, vector and tag rows, and an `hnsw-index.json` cache that search does not use. `--global` and `--scope profile:<id>` pick another store. It deletes no chunk without a readable metadata log, and keeps chunks another knowledge base may own and uncommitted ones written within the last hour.
+
+Directory ingest and the automatic re-ingest skip the generated `GRAPH_REPORT.md`.
+
 ### The two graphs
 
 The two graphs that matter operationally are the **Monograph code graph** and the **memory knowledge graph**. The Second Brain document index is not a third one — it holds chunks, not entities and edges.
@@ -304,6 +310,7 @@ Legacy binary `.doc`/`.ppt` and `.pages` shell out to macOS's `textutil`, which 
 monomind doc ingest <path>    # Index documents from file or directory
 monomind doc search -q "q"    # Search indexed documents
 monomind doc list             # List indexed documents with chunk counts
+monomind doc gc [--apply]     # Report (or reclaim) superseded versions and dead rows
 monomind doc export           # Export as OKF bundle
 ```
 

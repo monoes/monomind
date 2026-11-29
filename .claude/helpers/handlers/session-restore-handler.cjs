@@ -28,7 +28,9 @@ function knowledgeIngestCommand(root, pathEnv) {
   });
   try {
     fs.readdirSync(root).filter(function(n) {
-      return n.toLowerCase().endsWith('.md') && fs.statSync(path.join(root, n)).isFile();
+      // GRAPH_REPORT.md is rewritten by every graph build (#896).
+      return n.toLowerCase().endsWith('.md') && n !== 'GRAPH_REPORT.md' &&
+        fs.statSync(path.join(root, n)).isFile();
     }).sort().forEach(function(n) { targets.push(n); });
   } catch (_) {}
   if (targets.length === 0) return null;

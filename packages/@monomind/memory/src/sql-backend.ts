@@ -32,6 +32,7 @@ import { EventEmitter } from 'node:events';
 import type { HNSWIndex } from './hnsw-index.js';
 import { sqlBackendAnnMethods } from './sql-backend-ann.js';
 import { sqlBackendIntrospectMethods } from './sql-backend-introspect.js';
+import { sqlBackendMaintenanceMethods } from './sql-backend-maintenance.js';
 import { sqlBackendReadMethods } from './sql-backend-reads.js';
 import { sqlBackendWriteMethods } from './sql-backend-writes.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -41,10 +42,12 @@ import type {
   EmbeddingGenerator,
   HealthCheckResult,
   IMemoryBackend,
+  KeyGroup,
   MemoryEntry,
   MemoryEntryUpdate,
   MemoryQuery,
   MemoryType,
+  OrphanRows,
   SearchOptions,
   SearchResult,
 } from './types.js';
@@ -274,6 +277,29 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
     return sqlBackendWriteMethods.clearNamespace.call(this, namespace);
   }
 
+  // ===== Maintenance ========================================================
+  // Bodies live in sql-backend-maintenance.ts.
+
+  async deleteByKeyPrefix(namespace: string, prefix: string): Promise<number> {
+    return sqlBackendMaintenanceMethods.deleteByKeyPrefix.call(this, namespace, prefix);
+  }
+
+  async listKeyGroups(namespace: string, prefix: string): Promise<KeyGroup[]> {
+    return sqlBackendMaintenanceMethods.listKeyGroups.call(this, namespace, prefix);
+  }
+
+  async purgeOrphans(apply: boolean): Promise<OrphanRows> {
+    return sqlBackendMaintenanceMethods.purgeOrphans.call(this, apply);
+  }
+
+  async removeUnusedAnnCache(apply: boolean): Promise<number> {
+    return sqlBackendMaintenanceMethods.removeUnusedAnnCache.call(this, apply);
+  }
+
+  async reclaimSpace(): Promise<void> {
+    return sqlBackendMaintenanceMethods.reclaimSpace.call(this);
+  }
+
   // ===== Reads ==============================================================
   // Bodies live in sql-backend-reads.ts (file-size sweep).
 
@@ -299,7 +325,7 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
 
   async keywordSearch(
     queryText: string,
-    options: { namespace?: string; limit?: number } = {},
+    options: { namespace?: string; limit?: number; liveDocHashes?: readonly string[] } = {},
   ): Promise<
     | {
         id: string;

@@ -1,0 +1,83 @@
+/**
+ * Writing one document version's chunks to its store.
+ *
+ * Split out of document-ingest.ts.
+ *
+ * @module v1/cli/knowledge/document-chunk-store
+ */
+
+import { spanTag } from './citation.js';
+import type { TextChunk } from './document-chunking.js';
+import { type getBridge, namespace, storeDbPath } from './document-store.js';
+
+/** Mirrors `SqlBackend.MAX_TAG_LEN` in @monomind/memory: a longer tag fails the whole store. */
+const MAX_TAG_LENGTH = 512;
+
+export interface ChunkStoreRequest {
+  chunks: TextChunk[];
+  contentHash: string;
+  scope: string;
+  filePath: string;
+  extension: string;
+  canonicalUrl?: string;
+}
+
+export interface ChunkStoreOutcome {
+  indexed: number;
+  /** Stored without a vector. */
+  unembedded: number;
+  /** The first reason a store gave for refusing a chunk. Without it a refusal
+   *  reached the caller as a bare "all chunk stores failed", and the actual
+   *  cause (a rejected tag) was only visible with MONOMIND_DEBUG set. */
+  error?: string;
+}
+
+export async function storeChunks(
+  bridge: Awaited<ReturnType<typeof getBridge>>,
+  request: ChunkStoreRequest,
+): Promise<ChunkStoreOutcome> {
+  const { chunks, contentHash, scope, filePath, extension, canonicalUrl } = request;
+  const outcome: ChunkStoreOutcome = { indexed: 0, unembedded: 0 };
+  // The backend refuses a whole entry over one tag longer than 512 chars, so
+  // a very long page URL would fail every chunk. The URL is still recorded in
+  // the version's metadata; only the redundant per-chunk tag is dropped.
+  const urlTag =
+    canonicalUrl && `url:${canonicalUrl}`.length <= MAX_TAG_LENGTH
+      ? `url:${canonicalUrl}`
+      : undefined;
+  if (!bridge) return outcome;
+
+  for (const chunk of chunks) {
+    try {
+      const storeResult = await bridge.bridgeStoreEntry({
+        key: `doc:${contentHash}:${chunk.chunkIndex}`,
+        value: chunk.text,
+        namespace: namespace(scope),
+        generateEmbeddingFlag: true,
+        tags: [
+          'document',
+          extension,
+          `src:${filePath}`,
+          // RCL-10: the chunk's span against the extracted text, so a search
+          // hit can cite a passage without re-reading the document.
+          spanTag(chunk.startChar, chunk.endChar),
+          ...(urlTag ? [urlTag] : []),
+        ],
+        upsert: true,
+        dbPath: storeDbPath(scope),
+      });
+      if (storeResult?.success) {
+        outcome.indexed++;
+        if (!storeResult.embedding) outcome.unembedded++;
+      } else outcome.error ??= storeResult?.error;
+    } catch (e) {
+      outcome.error ??= String(e);
+      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+        console.error(
+          `[ingestDocument] failed to store chunk ${chunk.chunkIndex} of ${filePath}:`,
+          e,
+        );
+    }
+  }
+  return outcome;
+}

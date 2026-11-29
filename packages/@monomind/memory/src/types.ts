@@ -24,6 +24,8 @@ export type {
   HNSWConfig,
   HNSWStats,
   IMemoryBackend,
+  KeyGroup,
+  OrphanRows,
   QuantizationConfig,
 } from './types-backend.js';
 export type {

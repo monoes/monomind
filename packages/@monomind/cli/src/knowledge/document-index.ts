@@ -2,8 +2,9 @@
  * The document index — the append-only metadata log that records which
  * documents are indexed, at which version, and whether that is still true.
  *
- * The log (`.monomind/knowledge/doc-metadata.jsonl`) is the pipeline's source
- * of truth. Everything here reads or writes it:
+ * The log (`.monomind/knowledge/doc-metadata.jsonl`, see
+ * document-metadata-log.ts) is the pipeline's source of truth. Everything here
+ * reads or writes it:
  *
  *  - WRITE: append a version record, tombstone a removed one.
  *  - READ:  the last-wins live view, the full history, and lookups by path,
@@ -12,7 +13,7 @@
  *           superseded, and which indexed files no longer exist on disk.
  *
  * Nothing here touches the vector store. Removal tombstones metadata and lets
- * the superseded filter hide the chunks — mark, don't destroy.
+ * the superseded filter hide the chunks; `doc gc` reclaims them.
  *
  * Split out of document-pipeline.ts.
  *
@@ -26,77 +27,16 @@ import * as path from 'node:path';
 // be duplicated — two copies of "which directory is this project" is exactly the
 // bug this default exists to fix.
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import {
+  appendMetadata,
+  METADATA_FILE,
+  metadataPath,
+  readMetadata,
+  readMetadataLog,
+} from './document-metadata-log.js';
 import type { DocumentMeta, ReconcileReport } from './document-types.js';
 
-export const METADATA_FILE = 'doc-metadata.jsonl';
-
-// ── Metadata log ───────────────────────────────────────────────────
-
-export function metadataPath(rootDir: string): string {
-  const dir = path.join(rootDir, '.monomind', 'knowledge');
-  fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, METADATA_FILE);
-}
-
-/** Every record ever appended, in order, including superseded versions and
- *  removal tombstones. Reads the path directly instead of via `metadataPath`,
- *  which mkdir's. */
-export function readMetadataLog(rootDir: string): DocumentMeta[] {
-  const file = path.join(rootDir, '.monomind', 'knowledge', METADATA_FILE);
-  if (!fs.existsSync(file)) return [];
-  const out: DocumentMeta[] = [];
-  for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      out.push(JSON.parse(line) as DocumentMeta);
-    } catch {
-      /* torn line */
-    }
-  }
-  return out;
-}
-
-export function readMetadata(rootDir: string): DocumentMeta[] {
-  const file = metadataPath(rootDir);
-  if (!fs.existsSync(file)) return [];
-  // Last-wins per (filePath, scope): the file is append-only under concurrent
-  // ingests (session-start detached reindex + a manual `doc ingest` can
-  // overlap), so duplicates are expected and the newest record is truth.
-  // Corrupt lines (torn concurrent writes) are skipped, not fatal.
-  const latest = new Map<string, DocumentMeta>();
-  for (const l of fs.readFileSync(file, 'utf-8').split('\n')) {
-    if (!l.trim()) continue;
-    try {
-      const m = JSON.parse(l) as DocumentMeta;
-      latest.set(`${m.filePath} ${m.scope}`, m);
-    } catch {
-      /* torn line */
-    }
-  }
-  // chunkCount -1 records are removal tombstones (see removeMetadataEntry)
-  const live = [...latest.values()].filter((m) => m.chunkCount >= 0);
-  // Occasional compaction: append-only + tombstones grow without bound; when
-  // the log gets big, rewrite it deduped (atomic rename — a concurrent append
-  // in the tiny window loses only its own record and self-heals on re-ingest).
-  try {
-    if (fs.statSync(file).size > 1024 * 1024) {
-      const tmp = `${file}.${process.pid}.compact`;
-      fs.writeFileSync(
-        tmp,
-        live.map((r) => JSON.stringify(r)).join('\n') + (live.length ? '\n' : ''),
-        'utf-8',
-      );
-      fs.renameSync(tmp, file);
-    }
-  } catch {
-    /* compaction is best-effort */
-  }
-  return live;
-}
-
-export function appendMetadata(rootDir: string, meta: DocumentMeta): void {
-  fs.appendFileSync(metadataPath(rootDir), `${JSON.stringify(meta)}\n`, 'utf-8');
-}
+export { appendMetadata, METADATA_FILE, metadataPath, readMetadata, readMetadataLog };
 
 /**
  * One ingest's live view of the metadata log — the answer to "what is already
@@ -194,24 +134,23 @@ export function removeMetadataEntry(rootDir: string, filePath: string, scope: st
 
 // ── Superseded-version filtering ───────────────────────────────────
 //
-// Chunk keys are `doc:<contentHash>:<chunkIndex>`. Re-ingesting a changed file
-// produces a NEW contentHash, so its chunks land under new keys — the previous
-// version's rows are never touched (`removeDocument` only tombstones metadata;
-// the bridge exposes no delete-by-prefix). The store therefore accumulates every
-// version a document has ever had, and all of them stay searchable.
+// Chunk keys are `doc:<contentHash>:<chunkIndex>`, so re-ingesting a changed
+// file stores its chunks under new keys. Ingest then deletes the version it
+// replaced (document-versions.ts, which can keep a bounded history) and
+// `doc gc` removes whatever older rows a store still holds.
 //
-// Measured on this repo's own store (2026-07-26): 9,067 `doc:`-keyed rows in
-// `knowledge:shared` spanning 798 distinct content hashes, of which only 139
-// are current — 8,542 rows (94.2%) are orphaned older versions.
-//
-// Nothing is deleted here. The current-hash set from doc-metadata.jsonl is used
-// to decide what search RETURNS; `includeSuperseded` puts the old versions back
-// (flagged `superseded: true`) for anyone who wants document history.
+// Until a row is deleted, the current-hash set from the metadata log decides
+// what search RETURNS: the store applies it inside each query, and
+// `includeSuperseded` puts retained old versions back (flagged
+// `superseded: true`).
 
-/** Content hashes of the documents currently indexed under `rootDir`. */
-export function liveContentHashes(rootDir: string): Set<string> {
+/** Content hashes of the documents currently indexed under `rootDir`, in one
+ *  `scope` or in all of them. */
+export function liveContentHashes(rootDir: string, scope?: string): Set<string> {
   const live = new Set<string>();
-  for (const m of readMetadata(rootDir)) if (m.contentHash) live.add(m.contentHash);
+  for (const m of readMetadata(rootDir)) {
+    if (m.contentHash && (!scope || m.scope === scope)) live.add(m.contentHash);
+  }
   return live;
 }
 
@@ -246,17 +185,6 @@ export function isSupersededKey(
   return !live.has(key.split(':')[1] ?? '');
 }
 
-/** How many rows to ask the backend for per requested result when superseded
- *  filtering is active — most rows in a long-lived store are old versions, so
- *  a 1:1 fetch would return an almost-empty page. */
-const SUPERSEDED_OVERFETCH = 20;
-const SUPERSEDED_OVERFETCH_CAP = 300;
-
-export function supersededOverfetchLimit(limit: number, live: Set<string>): number {
-  if (live.size === 0) return limit;
-  return Math.min(Math.max(limit * SUPERSEDED_OVERFETCH, limit), SUPERSEDED_OVERFETCH_CAP);
-}
-
 // ── List / lookup ──────────────────────────────────────────────────
 
 export function listDocuments(rootDir = getProjectRoot(), scope?: string): DocumentMeta[] {
@@ -272,9 +200,8 @@ export function listDocuments(rootDir = getProjectRoot(), scope?: string): Docum
  * superseded version stays addressable after its record has been replaced or
  * tombstoned.
  *
- * Best-effort by design: `readMetadata` compacts the log once it passes 1MB
- * and keeps only live records, so history older than a compaction is gone.
- * The `supersedes` pointer on each record is the durable part.
+ * History is bounded: compacting the log keeps each document's newest version
+ * records only. The `supersedes` pointer on each record is the durable part.
  */
 export function listDocumentVersions(
   rootDir = getProjectRoot(),
@@ -338,8 +265,7 @@ export async function removeDocument(
   rootDir = getProjectRoot(),
 ): Promise<void> {
   removeMetadataEntry(rootDir, path.resolve(filePath), scope);
-  // SQLite cleanup: bridge doesn't expose delete-by-key, so metadata removal is sufficient.
-  // Orphaned SQLite entries get swept on next full re-index or TTL expiry.
+  // The chunk rows are now superseded: hidden from search, deleted by `doc gc`.
 }
 
 // ── Filesystem reconciliation (item 4b-i) ──────────────────────────
@@ -385,10 +311,9 @@ export function isResourceFork(filePath: string): boolean {
  * genuinely gone. A missing root means nothing beneath it is knowable and
  * nothing may be removed — hence throw rather than reconcile.
  *
- * Removal tombstones metadata; it does not delete store rows. Chunks stay on
- * disk and fall out of search through the existing superseded filter, which
- * keeps this consistent with the mark-don't-destroy rule and leaves the whole
- * operation reversible from the archive.
+ * Removal tombstones metadata; it does not delete store rows. Chunks fall out
+ * of search through the existing superseded filter and stay on disk until
+ * `doc gc --apply`, so until then the operation is reversible from the archive.
  */
 export async function reconcileIndex(
   rootDir = getProjectRoot(),

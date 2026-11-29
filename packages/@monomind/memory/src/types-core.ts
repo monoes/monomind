@@ -177,6 +177,10 @@ export interface MemoryQuery {
   /** Key prefix to match */
   keyPrefix?: string;
 
+  /** When set, `doc:<hash>:<index>` keys match only for these hashes; other
+   *  keys are unaffected. Applied before any limit. */
+  liveDocHashes?: readonly string[];
+
   /** Namespace filter */
   namespace?: string;
 

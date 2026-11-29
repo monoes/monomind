@@ -18,12 +18,7 @@
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import type { CaptureProvenance } from './capture-envelope.js';
 import { citationAnchor, parseSpanTag } from './citation.js';
-import {
-  hasKnowledgeMetadata,
-  isSupersededKey,
-  readMetadata,
-  supersededOverfetchLimit,
-} from './document-index.js';
+import { hasKnowledgeMetadata, isSupersededKey, readMetadata } from './document-index.js';
 import { GLOBAL_BRAIN_SENTINEL, getBridge, globalBrainRoot, namespace } from './document-store.js';
 import type { KnowledgeExcerpt } from './document-types.js';
 import { profileStoreDir } from './profile-store.js';
@@ -101,14 +96,11 @@ export async function searchKnowledge(
       const hasMeta = hasKnowledgeMetadata(t.root);
       const live = new Set<string>();
       for (const m of meta) if (m.contentHash) live.add(m.contentHash);
-      // Old versions dominate a long-lived store, so a 1:1 fetch would come back
-      // nearly empty once they are filtered out. Over-fetch, then trim.
-      const fetchLimit = includeSuperseded ? limit : supersededOverfetchLimit(limit, live);
       const result = await bridge
         .bridgeSearchEntries({
           query,
           namespace: t.ns,
-          limit: fetchLimit,
+          limit,
           threshold: minScore,
           dbPath: t.dbPath,
           skipRerank: opts?.skipRerank,

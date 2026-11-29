@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const ORIGINAL_CWD = process.cwd();
 const ORIGINAL_GLOBAL = process.env.MONOMIND_GLOBAL_BRAIN_DIR;
+const ORIGINAL_KEEP = process.env.MONOMIND_DOC_KEEP_VERSIONS;
 let ROOT = '';
 
 beforeAll(() => {
@@ -30,6 +31,8 @@ beforeAll(() => {
 
 afterAll(() => {
   process.chdir(ORIGINAL_CWD);
+  if (ORIGINAL_KEEP === undefined) delete process.env.MONOMIND_DOC_KEEP_VERSIONS;
+  else process.env.MONOMIND_DOC_KEEP_VERSIONS = ORIGINAL_KEEP;
   if (ORIGINAL_GLOBAL === undefined) delete process.env.MONOMIND_GLOBAL_BRAIN_DIR;
   else process.env.MONOMIND_GLOBAL_BRAIN_DIR = ORIGINAL_GLOBAL;
   try {
@@ -50,13 +53,6 @@ describe('superseded-version predicates', () => {
     expect(isSupersededKey('', live)).toBe(false);
     // No metadata must not read as "everything is stale".
     expect(isSupersededKey('doc:bbb:0', new Set())).toBe(false);
-  });
-
-  it('over-fetches only when filtering can actually happen', async () => {
-    const { supersededOverfetchLimit } = await import('../knowledge/document-pipeline.js');
-    expect(supersededOverfetchLimit(10, new Set())).toBe(10); // nothing to filter
-    expect(supersededOverfetchLimit(10, new Set(['a']))).toBe(200); // 20x
-    expect(supersededOverfetchLimit(100, new Set(['a']))).toBe(300); // capped
   });
 
   it('liveContentHashes reads the current hash per document from the metadata log', async () => {
@@ -89,7 +85,9 @@ describe('superseded-version predicates', () => {
 });
 
 describe('searchKnowledge hides superseded document versions', () => {
-  it('returns only the current version after a re-ingest, and keeps the old rows retrievable on request', async () => {
+  it('returns only the current version after a re-ingest, and keeps retained old rows retrievable on request', async () => {
+    // Ingest keeps no replaced version unless asked to (#896).
+    process.env.MONOMIND_DOC_KEEP_VERSIONS = '1';
     const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
     const docPath = join(ROOT, 'runbook.md');
 
@@ -139,7 +137,7 @@ describe('searchKnowledge hides superseded document versions', () => {
     expect(currentText).not.toContain('zebracorn');
     expect(current.every((e) => e.superseded === undefined)).toBe(true);
 
-    // Nothing was deleted: opting in brings the old version back, flagged.
+    // The retained version comes back on request, flagged.
     const withOld = await searchKnowledge('who owns the rollback procedure', {
       rootDir: ROOT,
       limit: 20,

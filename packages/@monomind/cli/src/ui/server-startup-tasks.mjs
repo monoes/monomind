@@ -67,6 +67,7 @@ function setupKnowledgeBridgeWarmup({
                     try {
                       if (!fs.existsSync(full)) return; // deleted — session-start reindex handles removal
                       const pipeline = await import('../knowledge/document-pipeline.js');
+                      if (pipeline.isGeneratedDocument(full)) return;
                       const r = await pipeline.ingestDocument(full, 'shared', _sbRoot);
                       if (r.chunksIndexed > 0 && !r.skipped) {
                         console.log(
@@ -144,6 +145,7 @@ function setupKnowledgeBridgeWarmup({
             if (changed.length) {
               const pipeline = await import('../knowledge/document-pipeline.js');
               for (const f of changed) {
+                if (pipeline.isGeneratedDocument(f)) continue;
                 try {
                   const r = await pipeline.ingestDocument(f, 'shared', _sbSweepRoot);
                   if (r.chunksIndexed > 0 && !r.skipped)

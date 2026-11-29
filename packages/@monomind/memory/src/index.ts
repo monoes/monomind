@@ -27,6 +27,7 @@ export type {
   HNSWStats,
   // Backend Types
   IMemoryBackend,
+  KeyGroup,
   LearningPattern,
   MemoryEntry,
   MemoryEntryInput,
@@ -44,6 +45,7 @@ export type {
   MigrationResult,
   // Migration Types
   MigrationSource,
+  OrphanRows,
   QuantizationConfig,
   // Query Types
   QueryType,

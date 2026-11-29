@@ -6,6 +6,7 @@ import { output } from '../output.js';
 import type { Command, CommandResult } from '../types.js';
 import { evalCommand } from './doc-eval.js';
 import { exportDocCommand } from './doc-export.js';
+import { gcDocCommand } from './doc-gc.js';
 import { importDocCommand } from './doc-import.js';
 import { ingestCommand } from './doc-ingest.js';
 import { libraryCommands } from './doc-library.js';
@@ -27,6 +28,7 @@ export const docCommand: Command = {
     importDocCommand,
     removeDocCommand,
     reconcileDocCommand,
+    gcDocCommand,
     evalCommand,
   ],
   options: [],
@@ -47,6 +49,7 @@ export const docCommand: Command = {
     { command: 'monomind doc export', description: 'Export as OKF bundle' },
     { command: 'monomind doc import ./bundle', description: 'Import an OKF bundle' },
     { command: 'monomind doc remove ./docs/old.md', description: 'Forget an indexed document' },
+    { command: 'monomind doc gc --apply', description: 'Reclaim superseded versions' },
     { command: 'monomind doc eval', description: 'Score retrieval quality on the golden set' },
   ],
   action: async (): Promise<CommandResult> => {
@@ -67,6 +70,7 @@ export const docCommand: Command = {
       `${output.highlight('export')}  - Export as OKF bundle (markdown + frontmatter)`,
       `${output.highlight('import')}  - Import an OKF bundle produced by export`,
       `${output.highlight('remove')}  - Forget an indexed document (aliases: rm, forget)`,
+      `${output.highlight('gc')}      - Reclaim superseded versions and dead rows (--apply)`,
       `${output.highlight('eval')}    - Retrieval-quality scoreboard: Recall@1/5/10, MRR@10`,
     ]);
     return { success: true };

@@ -116,6 +116,10 @@ export interface IMemoryBackend {
   /** Bulk delete entries */
   bulkDelete(ids: string[]): Promise<number>;
 
+  /** Delete the entries of one namespace whose key starts with `prefix`
+   *  (matched literally; an empty prefix is refused). */
+  deleteByKeyPrefix(namespace: string, prefix: string): Promise<number>;
+
   /** Get entry count */
   count(namespace?: string): Promise<number>;
 
@@ -130,6 +134,22 @@ export interface IMemoryBackend {
 
   /** Perform health check */
   healthCheck(): Promise<HealthCheckResult>;
+}
+
+/** One `<prefix><group>:…` key family, as `listKeyGroups` reports it. */
+export interface KeyGroup {
+  group: string;
+  rows: number;
+  newestUpdatedAt: number;
+  /** Distinct `src:` tag values across the rows. */
+  sources: string[];
+}
+
+/** Rows left behind by an entry that no longer exists. */
+export interface OrphanRows {
+  fts: number;
+  embeddings: number;
+  tags: number;
 }
 
 /**

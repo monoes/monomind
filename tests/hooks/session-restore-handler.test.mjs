@@ -500,6 +500,15 @@ describe('session-restore-handler', () => {
         expect(JSON.stringify(c)).not.toContain('@latest');
       });
 
+      it('leaves generated reports out of the background reindex (#896)', () => {
+        layout(tmpDir);
+        fs.writeFileSync(path.join(tmpDir, 'GRAPH_REPORT.md'), '# generated\n');
+        const bin = path.join(tmpDir, 'node_modules', '.bin', 'monomind');
+        fs.mkdirSync(path.dirname(bin), { recursive: true });
+        fs.writeFileSync(bin, '#!/bin/sh\n');
+        expect(cmd(tmpDir).targets).not.toContain('GRAPH_REPORT.md');
+      });
+
       it('falls back to the monorepo CLI entry with node', () => {
         layout(tmpDir);
         const cli = path.join(tmpDir, 'packages', '@monomind', 'cli', 'bin', 'cli.js');

@@ -120,7 +120,7 @@ const knowledgeSearch: MCPTool = {
       includeSuperseded: {
         type: 'boolean',
         description:
-          'Also return chunks from older, re-ingested versions of a document (flagged superseded). Default false.',
+          'Also return stored older versions of documents, flagged superseded. Default false.',
       },
     },
     required: ['query'],
@@ -470,7 +470,7 @@ const knowledgeRemove: MCPTool = {
               filePath: target,
               scope,
               store: isGlobal ? 'global' : 'project',
-              note: 'Hidden from search immediately; storage reclaimed on the next full re-index.',
+              note: 'Hidden from search immediately; `monomind doc gc --apply` reclaims the storage.',
             }),
           },
         ],

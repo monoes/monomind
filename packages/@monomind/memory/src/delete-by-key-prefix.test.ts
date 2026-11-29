@@ -65,13 +65,8 @@ function vec(seed: number, dims = 8): Float32Array {
   return v;
 }
 
-// ─── STAGED RED — skipped until item 4 lands ──────────────────────────────
-// These pin the contract for `markSupersededByKeyPrefix` / `deleteByKeyPrefix`,
-// which do not exist yet. They are skipped so one author's red tests do not
-// become every other role's red test run. Un-skip in the commit that
-// implements them.
 for (const backendCase of BACKENDS) {
-  describe.skip(`deleteByKeyPrefix — ${backendCase.name}`, () => {
+  describe(`deleteByKeyPrefix — ${backendCase.name}`, () => {
     let backend: IMemoryBackend & {
       deleteByKeyPrefix?(namespace: string, prefix: string): Promise<number>;
     };
@@ -100,7 +95,7 @@ for (const backendCase of BACKENDS) {
 
     // ---- The capability exists at all ------------------------------------
 
-    it.skip('is implemented on the backend interface', () => {
+    it('is implemented on the backend interface', () => {
       expect(
         typeof backend.deleteByKeyPrefix,
         'deleteByKeyPrefix must exist on every IMemoryBackend implementation — ' +
@@ -122,7 +117,7 @@ for (const backendCase of BACKENDS) {
         await store('pattern:oldhash:0'); // not a document chunk at all
       });
 
-      it.skip('removes every chunk of the superseded version and nothing else', async () => {
+      it('removes every chunk of the superseded version and nothing else', async () => {
         const deleted = await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:oldhash:');
         expect(deleted).toBe(3);
         expect(await keysIn('knowledge:shared')).toEqual([
@@ -133,25 +128,25 @@ for (const backendCase of BACKENDS) {
         ]);
       });
 
-      it.skip('matches only at the START of the key, never as a substring', async () => {
+      it('matches only at the START of the key, never as a substring', async () => {
         // 'oldhash:' appears inside 'pattern:oldhash:0' but not at position 0.
         await backend.deleteByKeyPrefix?.('knowledge:shared', 'oldhash:');
         expect(await keysIn('knowledge:shared')).toContain('pattern:oldhash:0');
       });
 
-      it.skip('reports the number of rows actually deleted', async () => {
+      it('reports the number of rows actually deleted', async () => {
         expect(await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:newhash:')).toBe(2);
         expect(await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:newhash:')).toBe(0);
       });
 
-      it.skip('is idempotent — deleting an already-deleted prefix is a no-op, not an error', async () => {
+      it('is idempotent — deleting an already-deleted prefix is a no-op, not an error', async () => {
         await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:oldhash:');
         await expect(backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:oldhash:')).resolves.toBe(
           0,
         );
       });
 
-      it.skip('a prefix matching nothing leaves the store untouched', async () => {
+      it('a prefix matching nothing leaves the store untouched', async () => {
         const before = await keysIn('knowledge:shared');
         expect(await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:nosuchhash:')).toBe(0);
         expect(await keysIn('knowledge:shared')).toEqual(before);
@@ -160,7 +155,7 @@ for (const backendCase of BACKENDS) {
 
     // ---- Namespace scoping ------------------------------------------------
 
-    it.skip('never crosses a namespace boundary', async () => {
+    it('never crosses a namespace boundary', async () => {
       await store('doc:samehash:0', 'knowledge:shared');
       await store('doc:samehash:0', 'knowledge:global');
       await store('doc:samehash:1', 'knowledge:global');
@@ -176,7 +171,7 @@ for (const backendCase of BACKENDS) {
 
     // ---- Embeddings must go too -------------------------------------------
 
-    it.skip('deletes the embedding rows, not just the entries', async () => {
+    it('deletes the embedding rows, not just the entries', async () => {
       await store('doc:oldhash:0', 'knowledge:shared', vec(1));
       await store('doc:oldhash:1', 'knowledge:shared', vec(2));
       await store('doc:newhash:0', 'knowledge:shared', vec(3));
@@ -209,17 +204,17 @@ for (const backendCase of BACKENDS) {
         await store('note:ccc:0');
       });
 
-      it.skip('rejects an empty prefix instead of deleting the namespace', async () => {
+      it('rejects an empty prefix instead of deleting the namespace', async () => {
         await expect(backend.deleteByKeyPrefix?.('knowledge:shared', '')).rejects.toThrow();
         expect(await keysIn('knowledge:shared')).toHaveLength(3);
       });
 
-      it.skip('rejects a whitespace-only prefix', async () => {
+      it('rejects a whitespace-only prefix', async () => {
         await expect(backend.deleteByKeyPrefix?.('knowledge:shared', '   ')).rejects.toThrow();
         expect(await keysIn('knowledge:shared')).toHaveLength(3);
       });
 
-      it.skip('treats LIKE metacharacters literally — `%` must not widen the match', async () => {
+      it('treats LIKE metacharacters literally — `%` must not widen the match', async () => {
         // If the implementation interpolates into LIKE without escaping, this
         // deletes every doc chunk in the namespace. It must instead match the
         // literal key prefix "doc:%" — which nothing has — and delete nothing.
@@ -228,14 +223,14 @@ for (const backendCase of BACKENDS) {
         expect(await keysIn('knowledge:shared')).toEqual(['doc:aaa:0', 'doc:bbb:0', 'note:ccc:0']);
       });
 
-      it.skip('treats `_` as a literal character, not a single-char wildcard', async () => {
+      it('treats `_` as a literal character, not a single-char wildcard', async () => {
         // Unescaped, "doc_aaa:" LIKE-matches "doc:aaa:" and deletes it.
         const deleted = await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc_aaa:');
         expect(deleted).toBe(0);
         expect(await keysIn('knowledge:shared')).toContain('doc:aaa:0');
       });
 
-      it.skip('does not treat a backslash in the prefix as an escape character', async () => {
+      it('does not treat a backslash in the prefix as an escape character', async () => {
         await store('doc:a\\b:0');
         const deleted = await backend.deleteByKeyPrefix?.('knowledge:shared', 'doc:a\\b:');
         expect(deleted).toBe(1);
@@ -244,7 +239,7 @@ for (const backendCase of BACKENDS) {
 
     // ---- Scale ------------------------------------------------------------
 
-    it.skip('deletes a realistic superseded version in one call', async () => {
+    it('deletes a realistic superseded version in one call', async () => {
       // A large markdown file chunks into the low hundreds; the real store had
       // 10,848 dead rows across ~840 dead hashes.
       for (let i = 0; i < 250; i++) await store(`doc:bulkhash:${i}`);

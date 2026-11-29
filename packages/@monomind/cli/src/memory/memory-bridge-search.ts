@@ -82,9 +82,9 @@ export async function bridgeSearchEntries(options: {
 
     // ── Knowledge removal support (issue #106) ──────────────────────
     // Pre-compute live document hashes for knowledge namespaces so we can
-    // (a) over-fetch to compensate for superseded entries being filtered,
-    // (b) filter them out after retrieval — ensuring removed documents
-    //     are invisible to EVERY caller, not just searchKnowledge.
+    // (a) have the store leave superseded rows out of every query (#896),
+    // (b) filter again after retrieval — ensuring removed documents are
+    //     invisible to EVERY caller, not just searchKnowledge.
     // Dynamic import breaks the circular dependency: document-pipeline
     // imports getProjectRoot from this module.
     let _knowledgeLive: Set<string> | null = null;
@@ -100,7 +100,9 @@ export async function bridgeSearchEntries(options: {
           options.dbPath === GLOBAL_BRAIN
             ? getGlobalBrainDir()
             : (options.rootDir ?? getProjectRoot());
-        _knowledgeLive = dp.liveContentHashes(rootDir);
+        // The namespace's own scope: a version only another scope still uses
+        // is superseded here all the same.
+        _knowledgeLive = dp.liveContentHashes(rootDir, namespace?.slice('knowledge:'.length));
         _knowledgeHasMeta = dp.hasKnowledgeMetadata(rootDir);
         _isSupersededKey = dp.isSupersededKey;
       } catch (e) {
@@ -113,16 +115,12 @@ export async function bridgeSearchEntries(options: {
 
     // Over-retrieve when the reranker is available: fetch more candidates so the
     // cross-encoder can reshuffle them. The reranker trims back to `limit`.
-    // For knowledge namespaces, also over-fetch to compensate for superseded
-    // document versions that will be filtered out below.
     const rerankerActive = !options.skipRerank && _reranker !== null && !rerankerDisabled();
-    const knowledgeLimit =
-      _knowledgeLive && _knowledgeLive.size > 0
-        ? Math.min(Math.max(limit * 20, limit), 300)
-        : limit;
-    const retrieveK = rerankerActive
-      ? Math.min(knowledgeLimit * 3, Math.max(20, knowledgeLimit))
-      : knowledgeLimit;
+    const retrieveK = rerankerActive ? Math.min(limit * 3, Math.max(20, limit)) : limit;
+    // Applied inside the store query: filtering a fetched page afterwards left
+    // nothing once old versions outnumbered it.
+    const liveDocHashes =
+      _knowledgeLive && _knowledgeHasMeta ? { liveDocHashes: [..._knowledgeLive] } : {};
 
     let results: any[] = [];
     let searchMethod: 'semantic' | 'keyword' | 'keyword-fallback' = 'keyword';
@@ -148,7 +146,7 @@ export async function bridgeSearchEntries(options: {
         const searchResults = await backend.search(queryEmbedding, {
           k: retrieveK,
           threshold,
-          filters: namespace ? { type: 'exact', namespace } : undefined,
+          filters: namespace ? { type: 'exact', namespace, ...liveDocHashes } : undefined,
         });
         const { feedbackInfluence } = getAutomemConfig();
         results = searchResults
@@ -202,7 +200,9 @@ export async function bridgeSearchEntries(options: {
         // ── FTS5 fast path ──────────────────────────────────────────
         const fts5Results: any[] | null =
           typeof backend.keywordSearch === 'function'
-            ? await backend.keywordSearch(queryStr, { namespace, limit }).catch(() => null)
+            ? await backend
+                .keywordSearch(queryStr, { namespace, limit, ...liveDocHashes })
+                .catch(() => null)
             : null;
 
         if (fts5Results !== null && fts5Results.length > 0) {
@@ -240,6 +240,7 @@ export async function bridgeSearchEntries(options: {
           const entries = await backend.query({
             type: 'exact',
             ...(namespace ? { namespace } : {}),
+            ...liveDocHashes,
             limit: 50000,
           });
 

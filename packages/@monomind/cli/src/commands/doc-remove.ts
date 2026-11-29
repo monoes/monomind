@@ -64,11 +64,10 @@ export const removeDocCommand: Command = {
     await removeDocument(resolved, scope, root);
     output.writeln(`Forgot ${output.highlight(path.basename(resolved))} (${scope})`);
     // Honest about what happened on disk: the tombstone hides the chunks from
-    // every search surface, but the bridge exposes no delete-by-prefix, so the
-    // rows themselves go on the next full re-index.
+    // every search surface; the rows themselves stay until `doc gc`.
     output.writeln(
       output.dim(
-        '  Chunks are hidden from search immediately; storage is reclaimed on the next full re-index.',
+        '  Chunks are hidden from search immediately; `monomind doc gc --apply` reclaims the storage.',
       ),
     );
     return { success: true, data: { filePath: resolved, scope } };

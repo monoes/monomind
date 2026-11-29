@@ -7,6 +7,7 @@
  * @module v1/memory/sql-backend-reads
  */
 
+import { liveDocHashesParam, liveDocKeyFilter, liveDocSql } from './doc-version-filter.js';
 import { cosineSimilarity } from './math-utils.js';
 import type { SqlBackend } from './sql-backend.js';
 import type { SqlParam } from './sql-driver.js';
@@ -100,6 +101,10 @@ export const sqlBackendReadMethods = {
     if (query.keyPrefix) {
       sql += ' AND key LIKE ?';
       params.push(`${query.keyPrefix}%`);
+    }
+    if (query.liveDocHashes) {
+      sql += ` AND ${liveDocSql('key')}`;
+      params.push(liveDocHashesParam(query.liveDocHashes));
     }
     if (query.memoryType) {
       sql += ' AND type = ?';
@@ -204,6 +209,8 @@ export const sqlBackendReadMethods = {
   ): Promise<SearchResult[]> {
     this.ensureInitialized();
     const ns = options.filters?.namespace;
+    const liveHashes = options.filters?.liveDocHashes;
+    const isLive = liveDocKeyFilter(liveHashes);
 
     const ann = await this.getAnnIndex(embedding.length).catch(() => null);
     if (ann) {
@@ -213,6 +220,7 @@ export const sqlBackendReadMethods = {
           const entry = ann.entries.get(r.id);
           if (!entry) continue;
           if (ns && entry.namespace !== ns) continue;
+          if (isLive && !isLive(entry.key)) continue;
           const score = 1 - r.distance;
           if (options.threshold !== undefined && score < options.threshold) continue;
           out.push({ entry, score, distance: r.distance });
@@ -234,7 +242,7 @@ export const sqlBackendReadMethods = {
       // There's no way to know how deep those matches rank without searching
       // further, so the only correct fallback is to widen all the way to the
       // full index rather than guessing a bigger-but-still-arbitrary number.
-      if (ns && results.length < options.k && ann.entries.size > overFetch) {
+      if ((ns || isLive) && results.length < options.k && ann.entries.size > overFetch) {
         results = applyFilters(await ann.index.search(embedding, ann.entries.size));
       }
 
@@ -242,14 +250,18 @@ export const sqlBackendReadMethods = {
       return results;
     }
 
+    const params: SqlParam[] = [Date.now()];
+    if (ns) params.push(ns);
+    if (liveHashes) params.push(liveDocHashesParam(liveHashes));
     const rows =
       this.driver?.iterate(
         `SELECT e.*, emb.embedding AS _emb
          FROM memory_entries e
          JOIN memory_embeddings emb ON emb.entry_id = e.id
         WHERE (e.expires_at IS NULL OR e.expires_at = 0 OR e.expires_at > ?)
-        ${ns ? 'AND e.namespace = ?' : ''}`,
-        ns ? [Date.now(), ns] : [Date.now()],
+        ${ns ? 'AND e.namespace = ?' : ''}
+        ${liveHashes ? `AND ${liveDocSql('e.key')}` : ''}`,
+        params,
       ) ?? [];
 
     const results: SearchResult[] = [];
@@ -285,6 +297,7 @@ export const sqlBackendReadMethods = {
     options: {
       namespace?: string;
       limit?: number;
+      liveDocHashes?: readonly string[];
     } = {},
   ): Promise<
     | {
@@ -317,6 +330,12 @@ export const sqlBackendReadMethods = {
     const d = this.driver!;
     const ns = options.namespace;
 
+    const live = options.liveDocHashes;
+    const filters: SqlParam[] = [
+      Date.now(),
+      ...(ns ? [ns] : []),
+      ...(live ? [liveDocHashesParam(live)] : []),
+    ];
     const search = (match: string) =>
       d.all(
         `SELECT f.entry_id, f.key, f.content, e.namespace, e.updated_at, e.last_accessed_at, rank
@@ -325,9 +344,10 @@ export const sqlBackendReadMethods = {
           WHERE memory_entries_fts MATCH ?
             AND (e.expires_at IS NULL OR e.expires_at = 0 OR e.expires_at > ?)
             ${ns ? 'AND e.namespace = ?' : ''}
+            ${live ? `AND ${liveDocSql('e.key')}` : ''}
           ORDER BY rank
           LIMIT ?`,
-        ns ? [match, Date.now(), ns, limit] : [match, Date.now(), limit],
+        [match, ...filters, limit],
       );
 
     // Preserve the precise all-terms query first. Natural-language queries
