@@ -163,6 +163,13 @@ export function reloadOrgDef(
   for (const id of existingRoleIds) {
     if (!newRoleIds.has(id)) removedRoles.push(id);
   }
+  // A removed role keeps a running session, but nothing lazily spawns it any
+  // more: a deleted deferredSpawns entry stops its retry loop.
+  for (const id of removedRoles) {
+    running.pendingRoles?.delete(id);
+    running.orgBudgetPendingRoles?.delete(id);
+    running.deferredSpawns?.delete(id);
+  }
 
   running.bus.emit({
     type: 'audit',
