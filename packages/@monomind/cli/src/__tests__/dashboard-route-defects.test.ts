@@ -9,6 +9,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleRoutesData } from '../ui/server-routes-data.mjs';
+import { handleRoutesMisc } from '../ui/server-routes-misc.mjs';
+
+// Lets a test make the bundled token tracker fail to load, so the route's fallback answers.
+const mocks = vi.hoisted(() => ({ trackerThrows: false }));
+vi.mock('node:module', async (orig) => {
+  const actual = await orig<typeof import('node:module')>();
+  const createRequire = (...a: Parameters<typeof actual.createRequire>) => {
+    const real = actual.createRequire(...a);
+    return Object.assign((id: string) => {
+      if (mocks.trackerThrows && id.endsWith('token-tracker.cjs')) throw new Error('no tracker');
+      return real(id);
+    }, real);
+  };
+  return { ...actual, createRequire, default: { ...actual, createRequire } };
+});
 
 const tmp = (p: string) => mkdtempSync(join(process.env.TMPDIR || tmpdir(), p));
 
@@ -34,6 +49,7 @@ beforeEach(() => {
   vi.stubEnv('HOME', home);
 });
 afterEach(() => {
+  mocks.trackerThrows = false;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   rmSync(home, { recursive: true, force: true });
@@ -77,5 +93,44 @@ describe('GET /api/session', () => {
     expect(spy.mock.calls.some((c) => String(c[0]) === f)).toBe(false);
     expect(data.truncated).toBe(true);
     expect(data.shown).toBe(50);
+  });
+});
+
+async function getTokenUsage(qs: string, projectDir: string) {
+  const res = fakeRes();
+  const url = `/api/token-usage?${qs}`;
+  await handleRoutesMisc({ method: 'GET', url }, res, url, '', { projectDir });
+  return JSON.parse(res.body);
+}
+
+describe('GET /api/token-usage', () => {
+  it('accepts 30d as an alias for 30days', async () => {
+    expect((await getTokenUsage('period=30d', home)).periodLabel).toBe('30days');
+    expect((await getTokenUsage('period=30days', home)).periodLabel).toBe('30days');
+  });
+
+  it('without the tracker, does not label today’s numbers as another period', async () => {
+    mocks.trackerThrows = true;
+    mkdirSync(join(home, '.monomind', 'metrics'), { recursive: true });
+    writeFileSync(
+      join(home, '.monomind', 'metrics', 'token-summary.json'),
+      JSON.stringify({ todayCost: 1.5, todayCalls: 7 }),
+    );
+    const today = await getTokenUsage('period=today', home);
+    expect(today.summary.cost).toBe(1.5);
+    expect(today.summary.calls).toBe(7);
+    expect(today.partial).toBeUndefined();
+    for (const period of ['week', '30d', 'month']) {
+      const d = await getTokenUsage(`period=${period}`, home);
+      expect(d.partial).toBe(true);
+      expect(d.summary).toMatchObject({
+        todayCost: null,
+        cost: null,
+        todayCalls: null,
+        calls: null,
+      });
+      expect(d.totalCost).toBeNull();
+      expect(d.totalCalls).toBeNull();
+    }
   });
 });

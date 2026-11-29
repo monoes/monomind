@@ -7,6 +7,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Fixed
 
 - **Dashboard `/api/session`** tails the transcript (last 4 MB) instead of reading it whole, falls back to 600 lines when `limit` is not a positive number (it returned every line), and reports `truncated` when older lines were skipped.
+- **Dashboard token usage.** "30 Days" showed today's numbers: the server now accepts `30d` as well as `30days`, and the Memory usage tab sends `30days`. Without the token tracker, week/month/30-day views show `—` (`partial: true`) instead of today's cost under the wrong label.
 
 ## [2.29.6] — 2026-11-27
 

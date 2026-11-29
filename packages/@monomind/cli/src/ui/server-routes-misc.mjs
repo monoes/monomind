@@ -64,7 +64,8 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
     try {
       const qs = new URL(req.url, 'http://localhost').searchParams;
       // Frontend sends ?range=..., older callers use ?period=... — accept both
-      const _periodRaw = qs.get('period') || qs.get('range');
+      let _periodRaw = qs.get('period') || qs.get('range');
+      if (_periodRaw === '30d') _periodRaw = '30days';
       const period = ['today', 'week', '30days', 'month'].includes(_periodRaw)
         ? _periodRaw
         : 'today';
@@ -85,11 +86,16 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
           'Cache-Control': 'no-cache',
         });
+        // token-summary.json only holds today's numbers: for any other period say
+        // they are unknown (partial) rather than label today's cost as week/month.
+        const partial = period !== 'today';
+        const fbCost = partial ? null : summary.todayCost || 0;
+        const fbCalls = partial ? null : summary.todayCalls || 0;
         const fbSum = {
-          todayCost: summary.todayCost || 0,
-          cost: summary.todayCost || 0,
-          todayCalls: summary.todayCalls || 0,
-          calls: summary.todayCalls || 0,
+          todayCost: fbCost,
+          cost: fbCost,
+          todayCalls: fbCalls,
+          calls: fbCalls,
           totalTokens: 0,
           totalTokensIn: 0,
           totalTokensOut: 0,
@@ -99,8 +105,8 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
         res.end(
           JSON.stringify({
             summary: fbSum,
-            totalCost: summary.todayCost || 0,
-            totalCalls: summary.todayCalls || 0,
+            totalCost: fbCost,
+            totalCalls: fbCalls,
             totalIn: 0,
             totalOut: 0,
             totalCR: 0,
@@ -116,6 +122,7 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
             toolBreakdown: {},
             mcpBreakdown: {},
             periodLabel: period,
+            ...(partial ? { partial: true } : {}),
           }),
         );
       };

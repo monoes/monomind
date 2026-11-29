@@ -3595,7 +3595,7 @@ async function loadMemUsage() {
     <div class="tok-periods" style="margin-bottom:14px">
       <button class="tok-period-btn active" data-period="today" onclick="loadMemUsagePeriod(this,'today')">Today</button>
       <button class="tok-period-btn" data-period="week" onclick="loadMemUsagePeriod(this,'week')">Week</button>
-      <button class="tok-period-btn" data-period="30d" onclick="loadMemUsagePeriod(this,'30d')">30 Days</button>
+      <button class="tok-period-btn" data-period="30days" onclick="loadMemUsagePeriod(this,'30days')">30 Days</button>
       <button class="tok-period-btn" data-period="month" onclick="loadMemUsagePeriod(this,'month')">Month</button>
     </div>
     <div id="mem-usage-content"><div class="loading-txt">Loading…</div></div>
@@ -3655,8 +3655,8 @@ async function loadMemUsagePeriod(btn, period) {
     content.innerHTML = `
       <!-- Overview stats -->
       <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border)">
-        ${totalCost !== null ? `<div class="chunk-stat"><div class="chunk-stat-val" style="color:var(--accent)">$${totalCost.toFixed(3)}</div><div class="chunk-stat-lbl">Total Cost</div></div>` : ''}
-        ${s.todayCalls != null || s.calls != null ? `<div class="chunk-stat"><div class="chunk-stat-val">${(s.todayCalls ?? s.calls ?? 0).toLocaleString()}</div><div class="chunk-stat-lbl">API Calls</div></div>` : ''}
+        ${totalCost !== null ? `<div class="chunk-stat"><div class="chunk-stat-val" style="color:var(--accent)">$${totalCost.toFixed(3)}</div><div class="chunk-stat-lbl">Total Cost</div></div>` : data?.partial ? '<div class="chunk-stat"><div class="chunk-stat-val">—</div><div class="chunk-stat-lbl">Total Cost</div></div>' : ''}
+        ${s.todayCalls != null || s.calls != null ? `<div class="chunk-stat"><div class="chunk-stat-val">${(s.todayCalls ?? s.calls ?? 0).toLocaleString()}</div><div class="chunk-stat-lbl">API Calls</div></div>` : data?.partial ? '<div class="chunk-stat"><div class="chunk-stat-val">—</div><div class="chunk-stat-lbl">API Calls</div></div>' : ''}
         ${s.totalTokensIn != null ? `<div class="chunk-stat"><div class="chunk-stat-val">${Number(s.totalTokensIn).toLocaleString()}</div><div class="chunk-stat-lbl">Tokens In</div></div>` : ''}
         ${s.totalTokensOut != null ? `<div class="chunk-stat"><div class="chunk-stat-val">${Number(s.totalTokensOut).toLocaleString()}</div><div class="chunk-stat-lbl">Tokens Out</div></div>` : ''}
         ${cacheEff !== null ? `<div class="chunk-stat"><div class="chunk-stat-val" style="color:var(--green)">${cacheEff}%</div><div class="chunk-stat-lbl">Cache Eff.</div></div>` : ''}
