@@ -1,10 +1,10 @@
 {
   "commit": "98661f25f",
   "timings": {
-    "queryP50": 30.5,
-    "queryP95": 92.9,
-    "freshBuild": 163877,
-    "noChangeBuild": 173303
+    "queryP50": 18.7,
+    "queryP95": 56,
+    "freshBuild": 71509,
+    "noChangeBuild": 35772
   },
   "metrics": {
     "calls.monograph.precision": {
