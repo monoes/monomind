@@ -140,6 +140,15 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         // document left its chunks being injected into every prompt.
         let metaProj = false,
           metaGlob = false;
+        // What a captured web page or a note on one came from, else null.
+        const capturedPages = new Map();
+        const captureOf = (row) => {
+          const key = String(row.key || '');
+          const tag = (row.tags || []).find((t) => String(t).startsWith('url:'));
+          const page = capturedPages.get(key.startsWith('doc:') ? key.split(':')[1] : '');
+          if (!page && !tag && !key.startsWith('highlight:')) return null;
+          return { ...page, url: page?.url ?? tag?.slice(4) };
+        };
         try {
           const dp = await import('../knowledge/document-pipeline.js');
           // CLAUDE_PROJECT_DIR is whatever directory the user opened, which
@@ -167,13 +176,24 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           liveGlob = dp.liveContentHashes(globRoot);
           metaProj = dp.hasKnowledgeMetadata?.(projRoot) ?? liveProj.size > 0;
           metaGlob = dp.hasKnowledgeMetadata?.(globRoot) ?? liveGlob.size > 0;
+          for (const doc of [projRoot, globRoot].flatMap((root) => dp.listDocuments(root)))
+            if (doc.canonicalUrl || doc.provenance)
+              capturedPages.set(doc.contentHash, {
+                url: doc.canonicalUrl ?? doc.provenance?.url,
+                capturedAt: doc.provenance?.capturedAt,
+              });
           isSuperseded = dp.isSupersededKey;
         } catch {
           /* pipeline unavailable — no filtering, same as before */
         }
+        // A caller putting results straight into a prompt leaves captures out.
+        const excludeCaptures = payload.excludeCaptures === true;
+        // Fetch spare rows then, so captures do not take every document slot.
+        const documentLimit = excludeCaptures ? limit * 10 : limit;
         const keepLive = (rows, live, hasMeta) =>
           (rows || [])
             .filter((r) => !isSuperseded(String(r.key || ''), live, hasMeta))
+            .filter((r) => !excludeCaptures || !captureOf(r))
             .slice(0, limit);
         // Documents are what the caller came for; under a deadline the other
         // surfaces run after them, in the time that is left. The cross-encoder
@@ -193,13 +213,15 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             .catch(() => null);
         const documentSearches = [
           () =>
-            scope !== 'global' ? within('documents', () => search({ namespace, limit })) : null,
+            scope !== 'global'
+              ? within('documents', () => search({ namespace, limit: documentLimit }))
+              : null,
           () =>
             scope !== 'project'
               ? within('documents', () =>
                   search({
                     namespace: 'knowledge:global',
-                    limit,
+                    limit: documentLimit,
                     dbPath: '@global',
                   }),
                 )
@@ -318,6 +340,8 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
                 });
                 m.content = excerpt.text;
                 m.tags = excerpt.tags;
+                const capture = captureOf(m);
+                if (capture) m.capture = capture;
               }),
           );
         } catch {

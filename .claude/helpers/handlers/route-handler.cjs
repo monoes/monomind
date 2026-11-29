@@ -314,6 +314,12 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         var sbSkip = null;
         // Set when the server searched the document store by keyword only.
         var sbWhy = '';
+        // .monomind/second-brain.json: relevanceFloor, injectionLimit, injectCaptures.
+        var sbConf = {};
+        try { sbConf = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'second-brain.json'), 'utf-8')) || {}; } catch (_) {}
+        // Captured web pages are injected only when the project asks for them.
+        var sbCaptures = sbConf.injectCaptures === true;
+        var sbBlock = require('./knowledge-block.cjs');
 
         // Semantic path: warm control-server endpoint (strictly local traffic;
         // sbAuth is the local dashboard session value from .monomind, same one
@@ -349,6 +355,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             body: JSON.stringify({
               query: sbPrompt, namespace: 'knowledge:shared', limit: 3,
               deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS,
+              excludeCaptures: !sbCaptures,
             }),
             signal: AbortSignal.timeout(SB_TIMEOUT_MS),
           });
@@ -364,9 +371,10 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
                   && Object.prototype.hasOwnProperty.call(SB_FALLBACK_REASONS, sbData.fallbackReason)) {
                 sbWhy = SB_FALLBACK_REASONS[sbData.fallbackReason];
               }
-              sbHits = sbResults.map(function(r) {
+              // Filtered here too: a server from an older version ignores the request.
+              sbHits = sbResults.filter(function(r) { return sbCaptures || !sbBlock.isCapture(r); }).map(function(r) {
                 var src = (r.tags || []).find(function(t) { return t.indexOf('src:') === 0; });
-                return { key: r.key, value: r.content, score: r.score, global: !!r.global, metadata: src ? { filePath: src.slice(4) } : {} };
+                return { key: r.key, value: r.content, score: r.score, global: !!r.global, kind: sbBlock.kindOf(r), metadata: src ? { filePath: src.slice(4) } : {} };
               });
               sbMethod = sbData && sbData.method === 'semantic' ? 'semantic' : 'keyword';
               sbCorpus = 'second-brain';
@@ -395,11 +403,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         // prose in the same repo routinely lands at 0.4–0.6.
         var sbFloor = sbMethod === 'keyword' ? 0.5 : 0.65;
         var sbInjectionLimit = 3;
-        try {
-          var sbConf = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'second-brain.json'), 'utf-8'));
-          if (typeof sbConf.relevanceFloor === 'number') sbFloor = sbConf.relevanceFloor;
-          if (typeof sbConf.injectionLimit === 'number' && sbConf.injectionLimit > 0) sbInjectionLimit = sbConf.injectionLimit;
-        } catch (_) {}
+        if (typeof sbConf.relevanceFloor === 'number') sbFloor = sbConf.relevanceFloor;
+        if (typeof sbConf.injectionLimit === 'number' && sbConf.injectionLimit > 0) sbInjectionLimit = sbConf.injectionLimit;
         if (sbHits) sbHits = sbHits.filter(function(h) { return (h.score || 0) >= sbFloor; });
         if (sbServerAnswered && !sbSkip && !sbHits.length) sbSkip = 'below-floor';
         // One excerpt by default; a runner-up only rides along when it
@@ -455,17 +460,16 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             : 'project instructions only (CLAUDE.md/todo — Second Brain store unreachable)';
           var sbHow = sbCorpus === 'second-brain' && sbWhy ? sbMethod + ': ' + sbWhy : sbMethod;
           var sbLines = ['[SECOND BRAIN] ' + sbHits.length + ' relevant excerpt(s) (' + sbHow + ') from ' + sbSource + ':'];
-          for (var sbI = 0; sbI < sbHits.length; sbI++) {
-            var sbH = sbHits[sbI];
+          var sbShown = sbHits.map(function(sbH) {
             var sbSrc = (sbH.metadata && sbH.metadata.filePath) ? String(sbH.metadata.filePath).split('/').slice(-2).join('/') : sbH.key;
             // Chunks carry a leading "§ Title · A > B" line: the section path.
             var sbRaw = String(sbH.value || '');
             var sbSecM = /^\s*§\s*([^\n]+)\n?/.exec(sbRaw);
             var sbSection = sbSecM ? sbSecM[1].trim() : '';
-            var sbText = (sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw).replace(/\s+/g, ' ').slice(0, SB_EXCERPT_CHARS);
-            sbLines.push('  • [' + sbSrc + (sbH.global ? ' · global' : '') + ']'
-              + (sbSection ? ' section: ' + sbSection + ' —' : '') + ' ' + sbText);
-          }
+            var sbText = sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw;
+            return { source: sbSrc, global: sbH.global, kind: sbH.kind || 'project file', section: sbSection, text: sbText };
+          });
+          sbLines = sbLines.concat(sbBlock.format(sbShown, SB_EXCERPT_CHARS));
           sbLines.push('  (deeper lookup: mcp__monomind__knowledge_search or `monomind doc search -q "..."`)');
           sbLog(sbLines.join('\n'));
         } else {
