@@ -178,11 +178,13 @@ monomind org deny <org> <role> "<action>"
 # Stop a running org:
 monomind org stop <org>
 
-# Check costs:
-/mastermind:costs --org <org> --action report
+# Check costs (latest run; --run <run-id> for another):
+monomind org costs <org>
 
-# Set budget:
-/mastermind:costs --org <org> --action set-budget --budget-tokens 500000
+# Set budget: there is no CLI flag for it. Edit the org config
+# (roles[].budget_tokens, run_config.budget_tokens) with the mastermind-budgets
+# skill, then hot-reload a running org:
+monomind org reload <org>
 ```
 
 ---
