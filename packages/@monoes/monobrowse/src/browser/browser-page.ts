@@ -40,13 +40,20 @@ export async function connectToTarget(
   const client = new CdpClient();
   await client.connect(wsUrl);
 
-  const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
-    targetId: target.id,
-    flatten: true,
-  });
+  try {
+    const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
+      targetId: target.id,
+      flatten: true,
+    });
 
-  await enableSessionDomains(client, sessionId);
-  return { client, target, sessionId };
+    await enableSessionDomains(client, sessionId);
+    return { client, target, sessionId };
+  } catch (err) {
+    // The caller only keeps the client on success; an open socket left here
+    // would hold the process alive until the force-exit watchdog.
+    client.close();
+    throw err;
+  }
 }
 
 export async function openUrl(client: CdpClient, sessionId: string, url: string): Promise<void> {
