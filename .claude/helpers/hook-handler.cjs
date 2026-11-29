@@ -124,34 +124,37 @@ async function _ensureHooksModule() {
 // optionalDependencies:"*", which npm silently skips) — NOT a problem with
 // the user's own project setup. Historically this failed completely
 // silently (see docs/AUDIT-BACKLOG.md P1-1), burning debugging time on the
-// wrong target. Warned once per session (file-marker keyed by session id,
-// same pattern as the once-per-day update check below) since every hook
-// event is its own fresh `node` process and would otherwise spam this on
-// every single tool call.
+// wrong target. Warned once per session since every hook event is its own
+// fresh `node` process and would otherwise spam this on every single tool
+// call: one marker file per session id in .monomind/hooks-bridge-warned/, so
+// concurrent sessions do not overwrite each other's. Markers older than a
+// week are pruned. An event without a session id cannot be deduplicated
+// and does not warn.
+var HOOKS_BRIDGE_MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 function _warnHooksBridgeUnavailable() {
   try {
     var sessId = _hookSessionId;
-    var flagFile = path.join(CWD, '.monomind', 'hooks-bridge-warned.json');
-    var alreadyWarned = false;
-    if (sessId && fs.existsSync(flagFile)) {
-      try {
-        var flagData = JSON.parse(fs.readFileSync(flagFile, 'utf-8'));
-        if (flagData && flagData.sessionId === sessId) alreadyWarned = true;
-      } catch (e) { /* corrupt/unreadable flag file — warn again to be safe */ }
-    }
-    if (alreadyWarned) return;
+    if (!sessId) return;
+    var markerDir = path.join(CWD, '.monomind', 'hooks-bridge-warned');
+    var marker = path.join(markerDir, sessId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128));
+    if (fs.existsSync(marker)) return;
+    try {
+      fs.mkdirSync(markerDir, { recursive: true });
+      fs.writeFileSync(marker, '', 'utf-8');
+    } catch (e) { /* non-fatal — worst case we warn again next event */ }
+    try {
+      var now = Date.now();
+      fs.readdirSync(markerDir).forEach(function(name) {
+        var p = path.join(markerDir, name);
+        try { if (now - fs.statSync(p).mtimeMs > HOOKS_BRIDGE_MARKER_MAX_AGE_MS) fs.unlinkSync(p); } catch (_) {}
+      });
+    } catch (e) { /* non-fatal */ }
     process.stderr.write(
       '[WARN] @monoes/hooks could not be loaded (bare specifier and dev-repo fallback both failed) — ' +
       'background workers (metrics, security scan, DDD tracking, etc.) are unavailable this session. ' +
       'This is not a problem with your project configuration — the package is not resolvable via npm ' +
       'from this install. See docs/AUDIT-BACKLOG.md P1-1 or https://github.com/monoes/monomind/issues.\n'
     );
-    if (sessId) {
-      try {
-        fs.mkdirSync(path.join(CWD, '.monomind'), { recursive: true });
-        fs.writeFileSync(flagFile, JSON.stringify({ sessionId: sessId, warnedAt: new Date().toISOString() }), 'utf-8');
-      } catch (e) { /* non-fatal — worst case we warn again next event */ }
-    }
   } catch (e) { /* never let the warning itself break a hook event */ }
 }
 

@@ -196,4 +196,47 @@ describe('hook-handler.cjs @monoes/hooks bridge warning', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  const warnings = (r) => r.stderr.split('@monoes/hooks could not be loaded').length - 1;
+
+  it('keeps one marker per session, so concurrent sessions each warn once', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hh-bridge-'));
+    try {
+      let total = 0;
+      for (const id of ['sess-a', 'sess-b', 'sess-a', 'sess-b']) {
+        total += warnings(run('pre-task', { cwd: dir, stdin: stdin(id) }));
+      }
+      expect(total).toBe(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not warn for an event without a session id', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hh-bridge-'));
+    try {
+      const r = run('pre-task', { cwd: dir, stdin: JSON.stringify({ prompt: 'do a thing' }) });
+      expect(warnings(r)).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names a marker by the sanitised session id and prunes markers days old', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hh-bridge-'));
+    try {
+      const markers = path.join(dir, '.monomind', 'hooks-bridge-warned');
+      fs.mkdirSync(markers, { recursive: true });
+      const old = path.join(markers, 'old-session');
+      fs.writeFileSync(old, '');
+      const then = new Date(Date.now() - 30 * 86400000);
+      fs.utimesSync(old, then, then);
+      run('pre-task', { cwd: dir, stdin: stdin('../../evil/id') });
+      expect(fs.existsSync(old)).toBe(false);
+      expect(fs.readdirSync(markers)).toEqual(['______evil_id']);
+      expect(fs.existsSync(path.join(dir, 'evil'))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
