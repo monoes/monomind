@@ -13,7 +13,7 @@ import {
 } from './checkpoint.js';
 import type { OrgDaemon, RunningOrg } from './daemon.js';
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
-import { type BusEvent, ORG_DIR, OrgDefSchema } from './types.js';
+import { type BusEvent, ORG_DIR, OrgDefSchema, RUN_ID_RE } from './types.js';
 
 /** Time-travel debugging: replay from a specific checkpoint by run ID.
  *  Creates a fresh daemon instance and replays events from the target run's bus.jsonl. */
@@ -22,6 +22,12 @@ export async function replayFrom(
   name: string,
   run: string,
 ): Promise<RunningOrg | null> {
+  if (!RUN_ID_RE.test(run)) throw new Error(`invalid run id: ${run}`);
+  // The replay registers under the org's name and writes runtime.json: over a
+  // live, starting or stopping run it would clobber that run's state.
+  if (daemon.orgs.has(name) || daemon.startingOrgs.has(name) || daemon.stopping.has(name)) {
+    throw new Error(`org ${name} is running — stop it before replaying`);
+  }
   const runDir = join(daemon.root, ORG_DIR, name, run);
   if (!existsSync(runDir)) return null;
 

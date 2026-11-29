@@ -1,4 +1,5 @@
 import { listRunDirs, readRunEvents } from '../orgrt/reporting.js';
+import { RUN_ID_RE } from '../orgrt/types.js';
 import { generateMermaidFlow } from '../orgrt/visualization.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
@@ -9,9 +10,7 @@ const log = (text: string): void => {
 
 // Run ids are joined into filesystem paths — enforce the daemon's own id shape
 // so a crafted --run can't traverse out of the org directory (same reason the
-// org-name guard exists).
-const RUN_ID_RE = /^run-[A-Za-z0-9-]+$/;
-
+// org-name guard exists): RUN_ID_RE.
 const resolveRun = (cwd: string, name: string, runFlag: unknown): string | null => {
   if (typeof runFlag === 'string' && runFlag) return RUN_ID_RE.test(runFlag) ? runFlag : null;
   return listRunDirs(cwd, name)[0] ?? null;

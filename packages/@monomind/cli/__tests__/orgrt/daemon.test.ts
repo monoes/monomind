@@ -803,10 +803,44 @@ describe('OrgDaemon — P1 critical paths (Batch 2)', () => {
         fixture(root, 'alpha');
         const d = new OrgDaemon(root, { queryFn: echoQuery as any, forward: false });
 
-        const result = await d.replayFrom('alpha', 'nonexistent-run');
+        const result = await d.replayFrom('alpha', 'run-nonexistent');
         expect(result).toBeNull();
 
         await d.stopAll();
+      } finally {
+        const { rmSync } = await import('node:fs');
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 10_000);
+
+    it('refuses to replay over a running org and leaves the live run untouched', async () => {
+      const root = mkdtempSync(join(tmpdir(), 'daemon-replay-live-'));
+      try {
+        fixture(root, 'alpha');
+        const d = new OrgDaemon(root, { queryFn: echoQuery as any, forward: false });
+        const first = await d.startOrg('alpha');
+        await d.stopOrg('alpha');
+        const live = await d.startOrg('alpha');
+
+        await expect(d.replayFrom('alpha', first.run)).rejects.toThrow(/running/);
+        expect(d.getOrg('alpha')).toBe(live);
+
+        await d.stopAll();
+      } finally {
+        const { rmSync } = await import('node:fs');
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 20_000);
+
+    it('rejects a run id that is not a run-id (path traversal)', async () => {
+      const root = mkdtempSync(join(tmpdir(), 'daemon-replay-traversal-'));
+      try {
+        fixture(root, 'alpha');
+        const d = new OrgDaemon(root, { queryFn: echoQuery as any, forward: false });
+        await expect(d.replayFrom('alpha', '../beta/run-1')).rejects.toThrow(/invalid run id/);
+        await expect(d.replayFrom('alpha', 'run-1/..')).rejects.toThrow(/invalid run id/);
+        await expect(d.replayFrom('alpha', 'run-..')).rejects.toThrow(/invalid run id/);
+        expect(d.getOrg('alpha')).toBeUndefined();
       } finally {
         const { rmSync } = await import('node:fs');
         rmSync(root, { recursive: true, force: true });

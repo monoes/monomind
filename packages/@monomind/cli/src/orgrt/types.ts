@@ -364,6 +364,10 @@ export const ORG_DIR = '.monomind/orgs';
  *  under ORG_DIR and the broker registry, so this also blocks traversal. */
 export const ORG_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
+/** A run id, `run-<UTC YYYYMMDDHHMMSS>-<random>` (org-start-steps.ts). Run ids
+ *  are joined into paths, so a caller-supplied one must match this first. */
+export const RUN_ID_RE = /^run-[A-Za-z0-9-]+$/;
+
 /**
  * Recommended org_send handoff format for inter-role communication:
  *
