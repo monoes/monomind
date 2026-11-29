@@ -197,6 +197,55 @@ describe('CLI surfaces unknown commands', () => {
   });
 });
 
+describe('an unknown subcommand of a help-only group is an error', () => {
+  let stdout: string[];
+  let stderr: string[];
+
+  beforeEach(() => {
+    stdout = [];
+    stderr = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((s: string | Uint8Array) => {
+      stdout.push(String(s));
+      return true;
+    });
+    vi.spyOn(process.stderr, 'write').mockImplementation((s: string | Uint8Array) => {
+      stderr.push(String(s));
+      return true;
+    });
+    vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
+      throw new Error(`process.exit: ${code}`);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(['task', 'session', 'config', 'memory', 'hooks'])(
+    '`%s bogus` exits 1 with "Unknown subcommand" on stderr',
+    async (group) => {
+      await expect(
+        new CLI({ interactive: false }).run([group, 'bogus', '--no-update']),
+      ).rejects.toThrow('process.exit: 1');
+      expect(stderr.join('')).toContain('Unknown subcommand: bogus');
+    },
+  );
+
+  it('suggests a near-miss subcommand of the group', async () => {
+    await expect(
+      new CLI({ interactive: false }).run(['task', 'lst', '--no-update']),
+    ).rejects.toThrow('process.exit: 1');
+    expect(stderr.join('')).toContain('list');
+  });
+
+  it('`task` alone and `task --help` still print help and exit 0', async () => {
+    await new CLI({ interactive: false }).run(['task', '--no-update']);
+    await new CLI({ interactive: false }).run(['task', '--help', '--no-update']);
+    expect(stderr.join('')).not.toContain('Unknown subcommand');
+    expect(stdout.join('')).toContain('create');
+  });
+});
+
 describe('a global option value before the command is not taken as the command', () => {
   afterEach(() => {
     vi.restoreAllMocks();

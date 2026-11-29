@@ -36,6 +36,7 @@ export { statusCommand } from './task-status.js';
 export const taskCommand: Command = {
   name: 'task',
   description: 'Task management commands',
+  groupOnly: true,
   subcommands: [createCommand, listCommand, statusCommand, cancelCommand, assignCommand],
   options: [],
   examples: [

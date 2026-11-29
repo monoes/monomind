@@ -17,6 +17,7 @@ export { providersCommand } from './config-providers.js';
 export const configCommand: Command = {
   name: 'config',
   description: 'Configuration management',
+  groupOnly: true,
   subcommands: [
     initCommand,
     getCommand,

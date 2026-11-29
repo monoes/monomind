@@ -316,6 +316,7 @@ const initMemoryCommand: Command = {
 export const memoryCommand: Command = {
   name: 'memory',
   description: 'Memory management commands',
+  groupOnly: true,
   subcommands: [
     initMemoryCommand,
     storeCommand,

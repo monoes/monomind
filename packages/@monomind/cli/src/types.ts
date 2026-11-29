@@ -29,6 +29,11 @@ export interface Command {
   examples?: CommandExample[];
   action?: CommandAction;
   hidden?: boolean;
+  /**
+   * The action only prints help and takes no positional arguments: a
+   * non-flag first argument that names no subcommand is an error.
+   */
+  groupOnly?: boolean;
 }
 
 export interface CommandOption {

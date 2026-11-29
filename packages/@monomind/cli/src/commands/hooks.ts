@@ -59,6 +59,7 @@ export const hooksCommand: Command = {
   name: 'hooks',
   description:
     'Lifecycle hooks: log edits, outcomes and trajectories to local pattern files and route tasks to agents (no model is trained)',
+  groupOnly: true,
   subcommands: [
     preEditCommand,
     postEditCommand,

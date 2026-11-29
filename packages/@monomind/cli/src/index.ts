@@ -297,6 +297,24 @@ export class CLI {
         subcommandArgs = subcommandArgs.slice(consumed);
       }
 
+      // A help-only group given a token that names none of its subcommands:
+      // fail like an unknown top-level command instead of printing help.
+      const attemptedSub = subcommandArgs[0];
+      if (targetCommand.groupOnly && attemptedSub && !attemptedSub.startsWith('-')) {
+        this.output.printError(`Unknown subcommand: ${attemptedSub}`);
+        const names = (targetCommand.subcommands ?? []).flatMap((sc) => [
+          sc.name,
+          ...(sc.aliases ?? []),
+        ]);
+        const { suggestions, message } = suggestCommand(attemptedSub, names);
+        this.output.writeErrorln(
+          this.output.dim(
+            `  ${suggestions.length > 0 ? message : `Run "${this.name} ${resolvedPath.join(' ')} --help" to see its subcommands.`}`,
+          ),
+        );
+        process.exit(1);
+      }
+
       // Validate flags
       const validationErrors = this.parser.validateFlags(flags, targetCommand);
       if (validationErrors.length > 0) {

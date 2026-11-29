@@ -24,6 +24,7 @@ export { formatDate, formatDuration, formatSize, formatStatus } from './session-
 export const sessionCommand: Command = {
   name: 'session',
   description: 'Session management commands',
+  groupOnly: true,
   subcommands: [
     listCommand,
     saveCommand,
