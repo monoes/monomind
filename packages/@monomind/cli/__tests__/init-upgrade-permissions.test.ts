@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MONOMIND_ALLOW_RULES } from '../src/init/settings-generator.js';
+import { MONOMIND_ALLOW_RULES, MONOMIND_DENY_RULES } from '../src/init/settings-generator.js';
 import { executeUpgrade } from '../src/init/upgrade.js';
 
 const PINNED = 'Bash(npx -y --package=@monoes/monomindcli@* monomind *)';
@@ -69,7 +69,7 @@ describe('executeUpgrade merges monomind allow rules into settings.json', () => 
     },
   };
 
-  it('appends the missing rules after the user rules, keeping deny/ask', async () => {
+  it('appends the missing rules after the user rules, keeping ask', async () => {
     write(user);
     const result = await executeUpgrade(dir);
     expect(result.errors).toEqual([]);
@@ -77,12 +77,23 @@ describe('executeUpgrade merges monomind allow rules into settings.json', () => 
     const missing = MONOMIND_ALLOW_RULES.filter((r) => !user.permissions.allow.includes(r));
     expect(s.permissions.allow).toEqual([...user.permissions.allow, ...missing]);
     expect(s.permissions.allow).toContain(PINNED);
-    expect(s.permissions.deny).toEqual(user.permissions.deny);
+    expect(s.permissions.deny).toEqual([...user.permissions.deny, ...MONOMIND_DENY_RULES]);
     expect(s.permissions.ask).toEqual(user.permissions.ask);
     expect(s.permissions.defaultMode).toBe('acceptEdits');
     expect(s.myKey).toBe('keep-me');
     expect(result.updated).toContain('.claude/settings.json');
     expect(result.settingsUpdated).toContain(`permissions.allow: ${PINNED}`);
+    expect(result.settingsUpdated).toContain(`permissions.deny: ${MONOMIND_DENY_RULES[0]}`);
+  });
+
+  it('adds only the deny rules the user lacks, keeping theirs first and in order', async () => {
+    const own = ['Bash(curl *)', MONOMIND_DENY_RULES[1], 'Read(./secrets/**)'];
+    write({ permissions: { allow: [...MONOMIND_ALLOW_RULES], deny: own } });
+    await executeUpgrade(dir);
+    expect(read().permissions.deny).toEqual([
+      ...own,
+      ...MONOMIND_DENY_RULES.filter((r) => !own.includes(r)),
+    ]);
   });
 
   it('backs the file up before writing', async () => {
@@ -108,7 +119,10 @@ describe('executeUpgrade merges monomind allow rules into settings.json', () => 
     write({ env: { FOO: '1' } });
     await executeUpgrade(dir);
     const s = read();
-    expect(s.permissions).toEqual({ allow: [...MONOMIND_ALLOW_RULES] });
+    expect(s.permissions).toEqual({
+      allow: [...MONOMIND_ALLOW_RULES],
+      deny: [...MONOMIND_DENY_RULES],
+    });
     expect(s.env).toEqual({ FOO: '1' });
   });
 

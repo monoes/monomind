@@ -11,7 +11,11 @@ import { atomicWriteFile } from './fs-helpers.js';
 import { FORCE_SYNC_GENERATORS, FORCE_SYNC_HELPERS, helperFileMode } from './helpers-generator.js';
 import { type HooksByEvent, mergeMonomindHooks } from './hook-settings.js';
 import { buildProjectIndexes, type ProjectIndexCounts } from './project-indexes.js';
-import { generateSettings, MONOMIND_ALLOW_RULES } from './settings-generator.js';
+import {
+  generateSettings,
+  MONOMIND_ALLOW_RULES,
+  MONOMIND_DENY_RULES,
+} from './settings-generator.js';
 import { GENERATED_HELPERS, MAX_EXEC_FILE_BYTES } from './shared.js';
 import { DEFAULT_INIT_OPTIONS } from './types.js';
 
@@ -154,25 +158,36 @@ export function mergeSettingsForUpgrade(
 }
 
 /**
- * Add the monomind allow rules (MONOMIND_ALLOW_RULES) that `settings` lacks to
- * the end of `permissions.allow`. The user's rules keep their order and every
- * other permissions key (deny, ask, ...) is left as it is. Returns the rules
- * added (none on a second run), or `null` when `permissions` or
- * `permissions.allow` has a shape this cannot extend without rewriting it.
+ * Add the monomind allow and deny rules (MONOMIND_ALLOW_RULES,
+ * MONOMIND_DENY_RULES) that `settings` lacks to the end of `permissions.allow`
+ * and `permissions.deny`. The user's rules keep their order and every other
+ * permissions key (ask, ...) is left as it is. Returns the rules added as
+ * `permissions.<key>: <rule>` (none on a second run), or `null` when
+ * `permissions`, `permissions.allow` or `permissions.deny` has a shape this
+ * cannot extend without rewriting it.
  */
-export function addMonomindAllowRules(settings: Record<string, unknown>): string[] | null {
+export function addMonomindPermissionRules(settings: Record<string, unknown>): string[] | null {
   const permissions = settings.permissions ?? {};
   if (typeof permissions !== 'object' || Array.isArray(permissions)) return null;
-  const perms = permissions as Record<string, unknown>;
-  const allow = perms.allow ?? [];
-  if (!Array.isArray(allow)) return null;
-  const added = MONOMIND_ALLOW_RULES.filter((rule) => !allow.includes(rule));
-  if (added.length > 0) settings.permissions = { ...perms, allow: [...allow, ...added] };
+  const perms = { ...(permissions as Record<string, unknown>) };
+  const added: string[] = [];
+  for (const [key, rules] of [
+    ['allow', MONOMIND_ALLOW_RULES],
+    ['deny', MONOMIND_DENY_RULES],
+  ] as const) {
+    const current = perms[key] ?? [];
+    if (!Array.isArray(current)) return null;
+    const missing = rules.filter((rule) => !current.includes(rule));
+    if (missing.length === 0) continue;
+    perms[key] = [...current, ...missing];
+    added.push(...missing.map((rule) => `permissions.${key}: ${rule}`));
+  }
+  if (added.length > 0) settings.permissions = perms;
   return added;
 }
 
 /**
- * `init upgrade` step: append the monomind allow rules an existing
+ * `init upgrade` step: append the monomind allow and deny rules an existing
  * `.claude/settings.json` lacks, backing the file up into the run's backup
  * directory first. Writes nothing when no rule is missing, and creates no file.
  */
@@ -191,11 +206,11 @@ export function addAllowRulesToSettings(
   }
   const added =
     settings && typeof settings === 'object' && !Array.isArray(settings)
-      ? addMonomindAllowRules(settings as Record<string, unknown>)
+      ? addMonomindPermissionRules(settings as Record<string, unknown>)
       : null;
   if (added === null) {
     guard.warnings.push(
-      '.claude/settings.json: not valid JSON or `permissions.allow` is not a list; monomind allow rules not added',
+      '.claude/settings.json: not valid JSON or `permissions.allow`/`permissions.deny` is not a list; monomind permission rules not added',
     );
     return;
   }
@@ -204,10 +219,7 @@ export function addAllowRulesToSettings(
   atomicWriteFile(settingsPath, JSON.stringify(settings, null, 2));
   if (!result.updated.includes('.claude/settings.json'))
     result.updated.push('.claude/settings.json');
-  result.settingsUpdated = [
-    ...(result.settingsUpdated ?? []),
-    ...added.map((rule) => `permissions.allow: ${rule}`),
-  ];
+  result.settingsUpdated = [...(result.settingsUpdated ?? []), ...added];
 }
 
 /**

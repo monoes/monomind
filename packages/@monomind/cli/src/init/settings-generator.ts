@@ -30,6 +30,26 @@ export const MONOMIND_ALLOW_RULES: readonly string[] = [
 ];
 
 /**
+ * The deny rules monomind owns in .claude/settings.json. `init` writes them;
+ * `init` on an existing file and `init upgrade` add any it lacks.
+ *
+ * SECURITY: an agent must not rewrite its own permissions, plant git hooks
+ * or redirect git's hook/ssh execution (all are code-execution footholds).
+ */
+export const MONOMIND_DENY_RULES: readonly string[] = [
+  'Read(./.env)',
+  'Read(./.env.*)',
+  'Write(./.claude/settings*)',
+  'Edit(./.claude/settings*)',
+  'Write(./.git/hooks/**)',
+  'Edit(./.git/hooks/**)',
+  'Bash(git config core.hooksPath*)',
+  'Bash(git config --global core.hooksPath*)',
+  'Bash(git config core.sshCommand*)',
+  'Bash(git config --global core.sshCommand*)',
+];
+
+/**
  * Generate the complete settings.json content
  */
 export function generateSettings(options: InitOptions): object {
@@ -45,23 +65,10 @@ export function generateSettings(options: InitOptions): object {
     settings.statusLine = generateStatusLineConfig(options);
   }
 
-  // Add permissions (allow list: MONOMIND_ALLOW_RULES above)
+  // Add permissions (MONOMIND_ALLOW_RULES and MONOMIND_DENY_RULES above)
   settings.permissions = {
     allow: [...MONOMIND_ALLOW_RULES],
-    // SECURITY: an agent must not rewrite its own permissions, plant git hooks
-    // or redirect git's hook/ssh execution (all are code-execution footholds).
-    deny: [
-      'Read(./.env)',
-      'Read(./.env.*)',
-      'Write(./.claude/settings*)',
-      'Edit(./.claude/settings*)',
-      'Write(./.git/hooks/**)',
-      'Edit(./.git/hooks/**)',
-      'Bash(git config core.hooksPath*)',
-      'Bash(git config --global core.hooksPath*)',
-      'Bash(git config core.sshCommand*)',
-      'Bash(git config --global core.sshCommand*)',
-    ],
+    deny: [...MONOMIND_DENY_RULES],
   };
 
   // Note: Claude Code expects 'model' to be a string, not an object

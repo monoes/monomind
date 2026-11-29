@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MONOMIND_DENY_RULES } from '../init/settings-generator.js';
 import { MAX_EXEC_FILE_BYTES } from '../init/shared.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
 import { writeSettings } from '../init/write-settings.js';
@@ -127,5 +128,21 @@ describe('writeSettings keeps an existing settings.json it cannot merge', () => 
     expect(readFileSync(settingsPath, 'utf-8')).toBe(big);
     expect(result.skipped).toContain('.claude/settings.json');
     expect(result.warnings?.some((w) => w.includes('.claude/settings.json'))).toBe(true);
+  });
+
+  it('merges the generated deny rules into an existing file, once', async () => {
+    const own = ['Bash(curl *)', MONOMIND_DENY_RULES[2]];
+    writeFileSync(settingsPath, JSON.stringify({ permissions: { deny: own } }));
+    const options = { ...DEFAULT_INIT_OPTIONS, targetDir: projectDir };
+
+    await writeSettings(projectDir, options, freshResult());
+    const once = readFileSync(settingsPath, 'utf-8');
+    expect(JSON.parse(once).permissions.deny).toEqual([
+      ...own,
+      ...MONOMIND_DENY_RULES.filter((r) => !own.includes(r)),
+    ]);
+
+    await writeSettings(projectDir, options, freshResult());
+    expect(readFileSync(settingsPath, 'utf-8')).toBe(once);
   });
 });

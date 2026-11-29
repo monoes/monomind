@@ -92,23 +92,25 @@ export async function writeSettings(
         merged = true;
       }
 
-      // Merge permissions (add monomind allow rules)
-      if (generated.permissions?.allow) {
+      // Merge permissions: append the monomind allow and deny rules the file
+      // lacks, after the user's own (never removed or reordered).
+      for (const key of ['allow', 'deny'] as const) {
+        if (!generated.permissions?.[key]) continue;
         const perms = existing.permissions ?? {};
-        const existingAllow = perms.allow ?? [];
-        if (typeof perms !== 'object' || Array.isArray(perms) || !Array.isArray(existingAllow)) {
+        const existingRules = perms[key] ?? [];
+        if (typeof perms !== 'object' || Array.isArray(perms) || !Array.isArray(existingRules)) {
           warn(
             result,
-            '.claude/settings.json: `permissions.allow` is not a list; monomind allow rules not added',
+            `.claude/settings.json: \`permissions.${key}\` is not a list; monomind ${key} rules not added`,
           );
-        } else {
-          const newRules = generated.permissions.allow.filter(
-            (r: string) => !existingAllow.includes(r),
-          );
-          if (newRules.length > 0) {
-            existing.permissions = { ...perms, allow: [...existingAllow, ...newRules] };
-            merged = true;
-          }
+          continue;
+        }
+        const newRules = generated.permissions[key].filter(
+          (r: string) => !existingRules.includes(r),
+        );
+        if (newRules.length > 0) {
+          existing.permissions = { ...perms, [key]: [...existingRules, ...newRules] };
+          merged = true;
         }
       }
 
