@@ -27,7 +27,7 @@ If `--loop` is present but does not match the pattern `repeat-<digits>-<digits>-
 
 **Examples:**
 ```
-/mastermind:repeat --every 5 --times 9 /mastermind:architect --iterate 2 review this project
+/mastermind:repeat --every 5 --times 9 /mastermind:understand this project
 /mastermind:repeat --every 1 --times 20 /mastermind:review check for security issues
 /mastermind:repeat --every 30 /mastermind:do --space abc --board def
 /mastermind:repeat check deployment status
@@ -42,7 +42,7 @@ If `$ARGUMENTS` is empty or contains only flags with no prompt, output this and 
 > **Tillend mode** (`--tillend`): runs until a complete round produces no findings and no actions. Safety cap: `--maxruns N` (default 50).
 >
 > This is the universal loop wrapper. Wrap any slash command to repeat it:
-> - `/mastermind:repeat --every 5 --times 9 /mastermind:architect review this project`
+> - `/mastermind:repeat --every 5 --times 9 /mastermind:understand this project`
 > - `/mastermind:repeat --every 1 --times 20 /mastermind:review check for security issues`
 > - `/mastermind:repeat --tillend /mastermind:review 1` ← runs until clean pass
 > - `/mastermind:repeat --every 30 /mastermind:do --space abc --board def`

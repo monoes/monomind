@@ -14,7 +14,7 @@ Commands for monitoring Monomind system health — agents, tasks, memory, and pe
 | `status agents` | Detailed agent table with uptime and success rate |
 | `status tasks` | Detailed task table with progress and priority |
 | `status memory` | Memory backend stats (SQLite + local embeddings; keyword fallback) |
-| `agent metrics` | Agent performance metrics by type and time period |
+| `agent metrics` | Agent performance metrics by type |
 | `agent health` | Per-agent health check with optional watch mode |
 
 ## Quick Reference
@@ -33,14 +33,14 @@ npx monomind status --health-check
 npx monomind status agents
 
 # Agent performance metrics
-npx monomind agent metrics --period 7d
+npx monomind agent metrics
 ```
 
 ## Files
 
 - [status.md](./status.md) — Full system status + watch mode + health checks
 - [agents.md](./agents.md) — `status agents` subcommand
-- [agent-metrics.md](./agent-metrics.md) — `agent metrics` by type and period
+- [agent-metrics.md](./agent-metrics.md) — `agent metrics` by type
 
 ## MCP Tools
 

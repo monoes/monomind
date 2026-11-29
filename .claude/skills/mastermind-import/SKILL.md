@@ -259,7 +259,7 @@ echo "  Collision:  ${collision:-skip}"
 echo "  Applied at: $ts"
 echo ""
 echo "  Run org:    /mastermind:runorg --org $importedOrgName"
-echo "  View chart: /mastermind:org-chart --org $importedOrgName"
+echo "  Status:     /mastermind:orgstatus --org $importedOrgName"
 ```
 
 ---
