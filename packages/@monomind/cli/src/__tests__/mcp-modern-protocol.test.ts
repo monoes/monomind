@@ -18,7 +18,9 @@ import {
 import { handleResourceMethod } from '../mcp-tools/resource-router.js';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ENTRY_POINTS = ['bin/cli.js', 'bin/mcp-server.js', 'src/mcp-stdio-handler.ts'];
+// bin/cli.js and bin/mcp-server.js delegate to this handler (asserted in
+// mcp-resources-entry-points.test.ts), so it is the one source to check.
+const ENTRY_POINTS = ['src/mcp-stdio-handler.ts'];
 const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
 
 describe('mcp-modern helper', () => {

@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'crypto';
 import { registerStandaloneStdioServer } from '../dist/src/mcp-server.js';
-import { listMCPTools, callMCPTool, hasTool } from '../dist/src/mcp-client.js';
+import { handleMCPMessage, sanitizeJsonRpcMessage } from '../dist/src/mcp-stdio-handler.js';
 
 const VERSION = '3.0.0';
 const sessionId = `mcp-${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -65,7 +65,7 @@ process.stdin.on('data', async (chunk) => {
         );
         console.log(JSON.stringify({
           jsonrpc: '2.0',
-          id: parsed.id ?? null,
+          id: parsed?.id ?? null,
           error: { code: -32603, message: error instanceof Error ? error.message : 'Internal error' },
         }));
       }
@@ -94,163 +94,26 @@ process.on('SIGTERM', () => {
 });
 
 /**
- * Handle MCP message
+ * Handle MCP message — one implementation of the protocol for every stdio
+ * entry point (src/mcp-stdio-handler.ts), after stripping prototype-pollution
+ * keys at this boundary.
  */
-async function handleMessage(message) {
-  if (!message.method) {
-    return {
-      jsonrpc: '2.0',
-      id: message.id,
-      error: { code: -32600, message: 'Invalid Request: missing method' },
-    };
-  }
+function handleMessage(message) {
+  return handleMCPMessage(sanitizeJsonRpcMessage(message), sessionId, {
+    version: VERSION,
+    onInitialize: setProjectRootFromInitialize,
+  });
+}
 
-  const params = message.params || {};
-
-  try {
-    // Only a request that declares a modern version (via _meta) needs the check;
-    // every legacy request skips loading the helper entirely.
-    if (params._meta !== undefined) {
-      const { checkRequestedVersion } = await import('../dist/src/mcp-tools/mcp-modern.js');
-      const versionError = checkRequestedVersion(params);
-      if (versionError) return { jsonrpc: '2.0', id: message.id, error: versionError };
+/** The client's first workspace root becomes the project root (MONOMIND_CWD). */
+function setProjectRootFromInitialize(params) {
+  const roots = params.roots ?? params.workspaceFolders ?? [];
+  if (roots.length > 0 && !process.env.MONOMIND_CWD) {
+    const rootUri = typeof roots[0] === 'string' ? roots[0] : (roots[0].uri ?? roots[0].path ?? '');
+    const rootPath = rootUri.startsWith('file://') ? decodeURIComponent(rootUri.slice(7)) : rootUri;
+    if (rootPath) {
+      process.env.MONOMIND_CWD = rootPath;
+      console.error(`[${new Date().toISOString()}] INFO [monomind-mcp] Project root set to ${rootPath}`);
     }
-
-    switch (message.method) {
-      case 'server/discover': {
-        const { buildDiscoverResult } = await import('../dist/src/mcp-tools/mcp-modern.js');
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: buildDiscoverResult(
-            { name: 'monomind', version: VERSION },
-            {
-              tools: { listChanged: true },
-              resources: { subscribe: false, listChanged: false },
-            },
-          ),
-        };
-      }
-
-      case 'initialize': {
-        const roots = params.roots ?? params.workspaceFolders ?? [];
-        if (roots.length > 0 && !process.env.MONOMIND_CWD) {
-          const rootUri = typeof roots[0] === 'string' ? roots[0] : (roots[0].uri ?? roots[0].path ?? '');
-          const rootPath = rootUri.startsWith('file://') ? decodeURIComponent(rootUri.slice(7)) : rootUri;
-          if (rootPath) {
-            process.env.MONOMIND_CWD = rootPath;
-            console.error(`[${new Date().toISOString()}] INFO [monomind-mcp] Project root set to ${rootPath}`);
-          }
-        }
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: {
-            protocolVersion: '2024-11-05',
-            serverInfo: { name: 'monomind', version: VERSION },
-            capabilities: {
-              tools: { listChanged: true },
-              // No server-initiated notifications on this stdio loop, so
-              // subscribe/listChanged are advertised as what they are.
-              resources: { subscribe: false, listChanged: false },
-            },
-          },
-        };
-      }
-
-      case 'tools/list': {
-        const tools = await listMCPTools();
-        const { withCacheHints } = await import('../dist/src/mcp-tools/mcp-modern.js');
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: withCacheHints({
-            resultType: 'complete',
-            tools: tools.map(tool => ({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-            })),
-          }),
-        };
-      }
-
-      case 'tools/call': {
-        const toolName = params.name;
-        const toolParams = params.arguments || {};
-
-        if (!await hasTool(toolName)) {
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            error: { code: -32601, message: `Tool not found: ${toolName}` },
-          };
-        }
-
-        try {
-          const result = await callMCPTool(toolName, toolParams, { sessionId });
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
-          };
-        } catch (error) {
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            error: {
-              code: -32603,
-              message: error instanceof Error ? error.message : 'Tool execution failed',
-            },
-          };
-        }
-      }
-
-      case 'resources/list':
-      case 'resources/templates/list':
-      case 'resources/read': {
-        // GLU-07: the resource surface (the code graph AND the capture
-        // library) has ONE implementation, in mcp-tools/resource-router.ts.
-        // This is the `monomind-mcp` entry point, one of three stdio loops
-        // that advertise a resources capability; without this delegation it
-        // answered "Method not found" to every resource request.
-        const { handleResourceMethod } = await import('../dist/src/mcp-tools/resource-router.js');
-        const handled = await handleResourceMethod(message.method, params);
-        if (handled) return { jsonrpc: '2.0', id: message.id, ...handled };
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          error: { code: -32601, message: `Method not found: ${message.method}` },
-        };
-      }
-
-      case 'notifications/initialized':
-        console.error(`[${new Date().toISOString()}] INFO [monomind-mcp] Client initialized`);
-        return null; // No response for notifications
-
-      case 'ping':
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: {},
-        };
-
-      default:
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          error: { code: -32601, message: `Method not found: ${message.method}` },
-        };
-    }
-  } catch (error) {
-    console.error(`[${new Date().toISOString()}] ERROR [monomind-mcp] ${message.method}:`, error);
-    return {
-      jsonrpc: '2.0',
-      id: message.id,
-      error: {
-        code: -32603,
-        message: error instanceof Error ? error.message : 'Internal error',
-      },
-    };
   }
 }

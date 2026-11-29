@@ -58,4 +58,65 @@ describe('stdio handler request tracking', () => {
     await call();
     expect(getRequestCounts()).toMatchObject({ total: 1, success: 1, errors: 0 });
   });
+
+  it('returns a thrown tool error as an isError result, not a JSON-RPC error', async () => {
+    callMCPTool.mockRejectedValue(
+      new Error("MCP tool 'some_tool' missing required parameter: task"),
+    );
+    const res = await call();
+    expect(res?.error).toBeUndefined();
+    expect(res?.result).toEqual({
+      content: [{ type: 'text', text: "MCP tool 'some_tool' missing required parameter: task" }],
+      isError: true,
+    });
+    expect(getRequestCounts()).toMatchObject({ total: 1, errors: 1 });
+  });
+});
+
+describe('stdio handler protocol edges', () => {
+  it.each([
+    ['null', null],
+    ['an array', []],
+    ['a number', 3],
+  ])('answers %s with -32600 and id null', async (_label, message) => {
+    const res = await handleMCPMessage(message, 's');
+    expect(res).toMatchObject({ jsonrpc: '2.0', id: null, error: { code: -32600 } });
+  });
+
+  it.each([
+    { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } },
+    { jsonrpc: '2.0', method: 'notifications/roots/list_changed' },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 7, result: {} },
+    { jsonrpc: '2.0', id: 7, error: { code: 1, message: 'x' } },
+    { jsonrpc: '2.0' },
+  ])('does not reply to %j', async (message) => {
+    expect(await handleMCPMessage(message, 's')).toBeNull();
+  });
+
+  it('still rejects a request with an id but no method', async () => {
+    const res = await handleMCPMessage({ jsonrpc: '2.0', id: 3 }, 's');
+    expect(res).toMatchObject({ id: 3, error: { code: -32600 } });
+  });
+
+  it.each([
+    [{ name: 5 }],
+    [{ name: ['pick'] }],
+    [{ name: 'pick', arguments: [] }],
+    [{ name: 'pick', arguments: 'x' }],
+  ])('rejects malformed tools/call params %j with -32602', async (params) => {
+    const res = await handleMCPMessage(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params },
+      's',
+    );
+    expect(res?.error?.code).toBe(-32602);
+  });
+
+  it('reports the caller-supplied server version', async () => {
+    const res = await handleMCPMessage({ jsonrpc: '2.0', id: 1, method: 'initialize' }, 's', {
+      version: '9.9.9',
+      onInitialize: () => {},
+    });
+    expect((res?.result as { serverInfo: { version: string } }).serverInfo.version).toBe('9.9.9');
+  });
 });

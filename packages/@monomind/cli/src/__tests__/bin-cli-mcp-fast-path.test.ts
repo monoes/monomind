@@ -45,13 +45,16 @@
  * the fix's commit message.
  */
 
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI_BIN = join(__dirname, '..', '..', 'bin', 'cli.js');
+const MCP_SERVER_BIN = join(__dirname, '..', '..', 'bin', 'mcp-server.js');
 
 function readBin(): string {
   return readFileSync(CLI_BIN, 'utf-8');
@@ -99,5 +102,118 @@ describe('bin/cli.js MCP fast-path gate', () => {
     // the SIGINT/SIGTERM handlers) so a fast path killed by any means still
     // removes its PID file before the process actually exits.
     expect(src).toMatch(/process\.on\('exit'/);
+  });
+});
+
+// The stdio loops a real client spawns (bare `mcp start`, and the
+// `monomind-mcp` binary), driven over a pipe. Needs the built dist/.
+type Reply = { id?: unknown; result?: any; error?: { code: number; message: string } };
+
+const children: ReturnType<typeof spawn>[] = [];
+const homes: string[] = [];
+afterEach(() => {
+  for (const c of children.splice(0)) c.kill();
+  for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true });
+});
+
+/** Send `lines` in one write; resolve once a reply with id `untilId` arrives. */
+function converse(bin: string, args: string[], lines: unknown[], untilId: number) {
+  const home = mkdtempSync(join(tmpdir(), 'mcp-fast-path-'));
+  homes.push(home);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, MONOMIND_AUTO_UPDATE: 'false' };
+  for (const x of ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME']) {
+    env[x] = join(home, x);
+  }
+  const cwd = join(home, 'cwd');
+  mkdirSync(cwd);
+  const child = spawn(process.execPath, [bin, ...args], {
+    cwd,
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  children.push(child);
+  let out = '';
+  return new Promise<{ replies: Reply[]; alive: boolean }>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`no reply ${untilId}; stdout: ${out}`)),
+      30_000,
+    );
+    child.on('exit', (code) => reject(new Error(`exited ${code}; stdout: ${out}`)));
+    child.stdout.on('data', (d) => {
+      out += d;
+      const replies = out
+        .split('\n')
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as Reply);
+      if (replies.some((r) => r.id === untilId)) {
+        clearTimeout(timer);
+        resolve({ replies, alive: child.exitCode === null && child.signalCode === null });
+      }
+    });
+    child.stdin.write(lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  });
+}
+
+const call = (id: number, params: unknown) => ({
+  jsonrpc: '2.0',
+  id,
+  method: 'tools/call',
+  params,
+});
+const PING = { jsonrpc: '2.0', id: 99, method: 'ping' };
+
+describe.each([
+  ['bin/cli.js mcp start', CLI_BIN, ['mcp', 'start']],
+  ['bin/mcp-server.js', MCP_SERVER_BIN, []],
+])('%s stdio protocol', (_label, bin, args) => {
+  it('passes an isError tool result through instead of re-encoding it', async () => {
+    const { replies } = await converse(
+      bin,
+      args,
+      [call(1, { name: 'pick', arguments: { task: 'x', top: 99 } })],
+      1,
+    );
+    const result = replies[0].result;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).not.toContain('"content"');
+    expect(JSON.parse(result.content[0].text).error).toMatch(/top/);
+  });
+
+  it('answers null and [] with -32600 and keeps running', async () => {
+    const { replies, alive } = await converse(bin, args, [null, [], PING], 99);
+    expect(replies).toHaveLength(3);
+    for (const r of replies.slice(0, 2)) {
+      expect(r.id).toBeNull();
+      expect(r.error?.code).toBe(-32600);
+    }
+    expect(replies[2]).toMatchObject({ id: 99, result: {} });
+    expect(alive).toBe(true);
+  });
+
+  it('never replies to a notification or a client response', async () => {
+    const { replies } = await converse(
+      bin,
+      args,
+      [
+        { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } },
+        { jsonrpc: '2.0', method: 'notifications/roots/list_changed' },
+        { jsonrpc: '2.0', id: 7, result: {} },
+        PING,
+      ],
+      99,
+    );
+    expect(replies).toEqual([{ jsonrpc: '2.0', id: 99, result: {} }]);
+  });
+
+  it('reports a missing required argument as an isError result', async () => {
+    const { replies } = await converse(bin, args, [call(1, { name: 'pick', arguments: {} })], 1);
+    expect(replies[0].error).toBeUndefined();
+    expect(replies[0].result.isError).toBe(true);
+    expect(replies[0].result.content[0].text).toMatch(/missing required parameter: task/);
+  });
+
+  it('rejects a non-string tool name with -32602', async () => {
+    const { replies } = await converse(bin, args, [call(1, { name: 5 })], 1);
+    expect(replies[0].error?.code).toBe(-32602);
   });
 });

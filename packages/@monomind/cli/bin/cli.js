@@ -72,7 +72,7 @@ if (isPlainVersionInvocation) {
   refreshUpdateCacheInBackground();
 } else if (isMCPMode) {
   // Run MCP server mode
-  const { listMCPTools, callMCPTool, hasTool } = await import('../dist/src/mcp-client.js');
+  const { handleMCPMessage, sanitizeJsonRpcMessage } = await import('../dist/src/mcp-stdio-handler.js');
 
   // Read version from package.json instead of hardcoding (prevents stale
   // version drift between bin entry and the published package).
@@ -220,7 +220,7 @@ if (isPlainVersionInvocation) {
       } catch (error) {
         await writeLine(JSON.stringify({
           jsonrpc: '2.0',
-          id: parsed.id ?? null,
+          id: parsed?.id ?? null,
           error: { code: -32603, message: error instanceof Error ? error.message : 'Internal error' },
         }));
       } finally {
@@ -238,136 +238,16 @@ if (isPlainVersionInvocation) {
     setTimeout(() => process.exit(0), EXIT_GRACE_MS).unref();
   });
 
-  async function handleMessage(message) {
-    if (!message.method) {
-      return {
-        jsonrpc: '2.0',
-        id: message.id,
-        error: { code: -32600, message: 'Invalid Request: missing method' },
-      };
-    }
-
-    const params = message.params || {};
-
-    // Only a request that declares a modern version (via _meta) needs the check;
-    // every legacy request skips loading the helper entirely.
-    if (params._meta !== undefined) {
-      const { checkRequestedVersion } = await import('../dist/src/mcp-tools/mcp-modern.js');
-      const versionError = checkRequestedVersion(params);
-      if (versionError) return { jsonrpc: '2.0', id: message.id, error: versionError };
-    }
-
-    switch (message.method) {
-      case 'server/discover': {
-        const { buildDiscoverResult } = await import('../dist/src/mcp-tools/mcp-modern.js');
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: buildDiscoverResult(
-            { name: 'monomind', version: VERSION },
-            {
-              tools: { listChanged: true },
-              resources: { subscribe: false, listChanged: false },
-            },
-          ),
-        };
-      }
-
-      case 'initialize':
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: {
-            protocolVersion: '2024-11-05',
-            serverInfo: { name: 'monomind', version: VERSION },
-            capabilities: {
-              tools: { listChanged: true },
-              // No server-initiated notifications on this stdio loop, so
-              // subscribe/listChanged are advertised as what they are.
-              resources: { subscribe: false, listChanged: false },
-            },
-          },
-        };
-
-      case 'tools/list': {
-        const tools = await listMCPTools();
-        const { withCacheHints } = await import('../dist/src/mcp-tools/mcp-modern.js');
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: withCacheHints({
-            resultType: 'complete',
-            tools: tools.map(tool => ({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-            })),
-          }),
-        };
-      }
-
-      case 'tools/call': {
-        const toolName = params.name;
-        const toolParams = params.arguments || {};
-
-        if (!await hasTool(toolName)) {
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            error: { code: -32601, message: `Tool not found: ${toolName}` },
-          };
-        }
-
-        try {
-          const result = await callMCPTool(toolName, toolParams, { sessionId });
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
-          };
-        } catch (error) {
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            error: {
-              code: -32603,
-              message: error instanceof Error ? error.message : 'Tool execution failed',
-            },
-          };
-        }
-      }
-
-      case 'resources/list':
-      case 'resources/templates/list':
-      case 'resources/read': {
-        // GLU-07: the resource surface (the code graph AND the capture
-        // library) has ONE implementation, in mcp-tools/resource-router.ts.
-        // This loop is what a client spawning a bare `monomind mcp start`
-        // runs, so without this delegation it advertised resources and then
-        // answered "Method not found" to every one of them.
-        const { handleResourceMethod } = await import('../dist/src/mcp-tools/resource-router.js');
-        const handled = await handleResourceMethod(message.method, params);
-        if (handled) return { jsonrpc: '2.0', id: message.id, ...handled };
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          error: { code: -32601, message: `Method not found: ${message.method}` },
-        };
-      }
-
-      case 'notifications/initialized':
-        return null;
-
-      case 'ping':
-        return { jsonrpc: '2.0', id: message.id, result: {} };
-
-      default:
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          error: { code: -32601, message: `Method not found: ${message.method}` },
-        };
-    }
+  // One implementation of the protocol for every stdio entry point
+  // (src/mcp-stdio-handler.ts): it validates the message, never answers a
+  // notification, and passes MCP-shaped tool results (isError included)
+  // through. Prototype-pollution keys are stripped at this boundary first.
+  // No mesh join on initialize here, as before.
+  function handleMessage(message) {
+    return handleMCPMessage(sanitizeJsonRpcMessage(message), sessionId, {
+      version: VERSION,
+      onInitialize: () => {},
+    });
   }
 } else {
   // Run normal CLI mode.

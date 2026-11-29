@@ -27,19 +27,58 @@ export function sanitizeJsonRpcMessage(value: unknown, depth = 0): unknown {
   return value;
 }
 
+/** What differs between the stdio entry points that share this handler. */
+export interface MCPMessageOptions {
+  /** serverInfo.version for initialize and server/discover (default '3.0.0'). */
+  version?: string;
+  /** Side effect of `initialize`; defaults to joining the mesh. */
+  onInitialize?: (params: Record<string, unknown>) => void;
+}
+
 /**
  * Handle incoming MCP message
  */
 export async function handleMCPMessage(
-  message: { jsonrpc: string; id?: string | number; method?: string; params?: unknown },
+  raw: unknown,
   sessionId: string,
+  options: MCPMessageOptions = {},
 ): Promise<{
   jsonrpc: string;
-  id?: string | number;
+  id?: string | number | null;
   result?: unknown;
   error?: { code: number; message: string };
 } | null> {
+  // A JSON-RPC message is an object; `null`, arrays (batches are not
+  // supported) and primitives cannot carry an id, so the reply's id is null.
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+  }
+  const message = raw as {
+    jsonrpc: string;
+    id?: string | number;
+    method?: string;
+    params?: unknown;
+  };
+  const version = options.version ?? '3.0.0';
   const { listMCPTools, callMCPTool, hasTool } = await import('./mcp-client.js');
+
+  // A message without an id (a notification) or a client's response to us
+  // never gets a reply.
+  if (
+    message.id === undefined ||
+    (!message.method && ('result' in message || 'error' in message))
+  ) {
+    if (message.method === 'notifications/initialized') {
+      console.error(
+        `[${new Date().toISOString()}] INFO [monomind-mcp] (${sessionId}) Client initialized`,
+      );
+    } else {
+      console.error(
+        `[${new Date().toISOString()}] INFO [monomind-mcp] (${sessionId}) No reply to ${JSON.stringify(message.method ?? 'a response')}`,
+      );
+    }
+    return null;
+  }
 
   if (!message.method) {
     return {
@@ -64,7 +103,7 @@ export async function handleMCPMessage(
           jsonrpc: '2.0',
           id: message.id,
           result: buildDiscoverResult(
-            { name: 'monomind', version: '3.0.0' },
+            { name: 'monomind', version },
             {
               tools: { listChanged: true },
               resources: { subscribe: false, listChanged: false },
@@ -73,15 +112,17 @@ export async function handleMCPMessage(
         };
 
       case 'initialize':
-        void import('./mcp-tools/mesh-tools.js').then((m) =>
-          m.joinMeshAtStart((params.clientInfo as { name?: unknown } | undefined)?.name),
-        );
+        if (options.onInitialize) options.onInitialize(params);
+        else
+          void import('./mcp-tools/mesh-tools.js').then((m) =>
+            m.joinMeshAtStart((params.clientInfo as { name?: unknown } | undefined)?.name),
+          );
         return {
           jsonrpc: '2.0',
           id: message.id,
           result: {
             protocolVersion: '2024-11-05',
-            serverInfo: { name: 'monomind', version: '3.0.0' },
+            serverInfo: { name: 'monomind', version },
             capabilities: {
               tools: { listChanged: true },
               resources: { subscribe: false, listChanged: false },
@@ -179,13 +220,12 @@ export async function handleMCPMessage(
               : error instanceof Error
                 ? error.message
                 : 'Tool execution failed';
+          // A failed tool call (including a missing required argument) is a
+          // tool result the model must see, not a protocol error (MCP spec).
           return {
             jsonrpc: '2.0',
             id: message.id,
-            error: {
-              code: -32603,
-              message: errMsg,
-            },
+            result: { content: [{ type: 'text', text: errMsg }], isError: true },
           };
         }
       }

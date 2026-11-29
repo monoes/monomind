@@ -27,9 +27,18 @@ import { describe, expect, it } from 'vitest';
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string) => fs.readFileSync(join(PKG, rel), 'utf-8');
 
-const ENTRY_POINTS = ['bin/cli.js', 'bin/mcp-server.js', 'src/mcp-stdio-handler.ts'];
+// The bin loops now delegate every message to handleMCPMessage, so the
+// handler is the one source that implements the resource methods.
+const ENTRY_POINTS = ['src/mcp-stdio-handler.ts'];
 
 describe('GLU-07 stdio entry points', () => {
+  it.each(['bin/cli.js', 'bin/mcp-server.js'])('%s delegates to handleMCPMessage', (file) => {
+    const source = read(file);
+    expect(source).toMatch(/dist\/src\/mcp-stdio-handler\.js/);
+    expect(source).toContain('handleMCPMessage(sanitizeJsonRpcMessage(');
+    expect(source).not.toContain("case 'tools/call':");
+  });
+
   it.each(ENTRY_POINTS)('%s answers resources/list, read and templates', (file) => {
     const source = read(file);
     expect(source).toContain("case 'resources/list':");
