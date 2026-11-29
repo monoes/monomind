@@ -287,7 +287,16 @@ export const sqlBackendReadMethods = {
       limit?: number;
     } = {},
   ): Promise<
-    { id: string; key: string; content: string; namespace: string; rank: number }[] | null
+    | {
+        id: string;
+        key: string;
+        content: string;
+        namespace: string;
+        rank: number;
+        updatedAt: number;
+        lastAccessedAt: number;
+      }[]
+    | null
   > {
     this.ensureInitialized();
     if (!this._fts5Available) return null;
@@ -310,7 +319,7 @@ export const sqlBackendReadMethods = {
 
     const search = (match: string) =>
       d.all(
-        `SELECT f.entry_id, f.key, f.content, e.namespace, rank
+        `SELECT f.entry_id, f.key, f.content, e.namespace, e.updated_at, e.last_accessed_at, rank
            FROM memory_entries_fts f
            JOIN memory_entries e ON e.id = f.entry_id
           WHERE memory_entries_fts MATCH ?
@@ -332,6 +341,8 @@ export const sqlBackendReadMethods = {
       key: String(r.key),
       content: String(r.content),
       namespace: String(r.namespace),
+      updatedAt: Number(r.updated_at),
+      lastAccessedAt: Number(r.last_accessed_at),
       // FTS5 rank is negative (lower = better match); invert to a 0–1 score.
       rank: Number(r.rank),
     }));

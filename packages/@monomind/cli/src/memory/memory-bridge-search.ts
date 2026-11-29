@@ -1,10 +1,11 @@
 /**
  * Memory Bridge — the read/search path: bridgeSearchEntries (semantic +
- * FTS5/BM25 keyword merge, stale and superseded-knowledge filtering,
+ * FTS5/BM25 keyword merge, age ranking and superseded-knowledge filtering,
  * cross-encoder reranking). Split out of memory-bridge.ts, which re-exports
  * it.
  */
 
+import { dropPastCutoff, lastUsedAt, rankByAge } from './memory-bridge-age.js';
 import {
   _embedder,
   _reranker,
@@ -163,7 +164,7 @@ export async function bridgeSearchEntries(options: {
               namespace: r.entry.namespace,
               provenance: `semantic:${r.score.toFixed(3)}${blended !== r.score ? `→${blended.toFixed(3)}` : ''}`,
               tags: r.entry.tags ?? [],
-              _createdAt: r.entry.createdAt || 0,
+              _lastUsed: lastUsedAt(r.entry),
             };
           })
           .sort((a: any, b: any) => b.score - a.score);
@@ -231,7 +232,7 @@ export async function bridgeSearchEntries(options: {
               namespace: r.namespace,
               provenance: `keyword-fts5:${score.toFixed(2)}`,
               tags: [] as string[],
-              _createdAt: 0,
+              _lastUsed: lastUsedAt(r),
             };
           });
         } else {
@@ -291,7 +292,7 @@ export async function bridgeSearchEntries(options: {
                   namespace: e.namespace,
                   provenance: `keyword-bm25:${normalized.toFixed(2)}`,
                   tags: e.tags ?? [],
-                  _createdAt: e.createdAt || 0,
+                  _lastUsed: lastUsedAt(e),
                 };
               });
               bm25Ok = true;
@@ -328,7 +329,7 @@ export async function bridgeSearchEntries(options: {
                 namespace: e.namespace,
                 provenance: `keyword:${score.toFixed(2)}`,
                 tags: e.tags ?? [],
-                _createdAt: e.createdAt || 0,
+                _lastUsed: lastUsedAt(e),
               }));
           }
         }
@@ -380,30 +381,9 @@ export async function bridgeSearchEntries(options: {
       }
     }
 
-    // Filter stale entries based on automem config — skip for knowledge
-    // namespaces (documents should remain searchable indefinitely)
-    // Stale filtering is per-RESULT namespace (documents stay searchable
-    // forever) — keying it on the query's namespace filter meant an
-    // all-namespace search silently dropped knowledge:* results past the
-    // stale cutoff.
-    // org:* (cross-run org memory) and rules are durable learned state like
-    // documents — the stale cliff silently erased org recall after a week.
-    const durableNs = (ns: string) =>
-      ns.startsWith('knowledge:') ||
-      ns.startsWith('org:') ||
-      ns.startsWith('agent:') ||
-      ns.startsWith('kg:') ||
-      ns === 'rules';
-    const isKnowledgeNs = namespace ? durableNs(namespace) : false;
-    if (!isKnowledgeNs) {
-      const { staleDays } = getAutomemConfig();
-      const staleCutoff = Date.now() - staleDays * 86400000;
-      results = results.filter(
-        (r: any) =>
-          durableNs(String(r.namespace ?? '')) || !r._createdAt || r._createdAt > staleCutoff,
-      );
-    }
-    results.forEach((r: any) => delete r._createdAt);
+    // Age hides a result only where its namespace opted into a hard cut (#898).
+    const { staleDays, decayHalfLifeDays } = getAutomemConfig();
+    results = dropPastCutoff(results, staleDays);
 
     // ── Knowledge superseded filtering (issue #106) ─────────────────
     // Remove document chunks whose content hash is no longer current
@@ -452,13 +432,20 @@ export async function bridgeSearchEntries(options: {
       }
     }
 
-    if (keywordOnlyResults.length) {
-      const keep = Math.max(0, limit - keywordOnlyResults.length);
-      results = [...rerankPool.slice(0, keep), ...keywordOnlyResults.slice(0, limit)];
+    // Age decay orders each group last, so the reranker cannot undo it.
+    rerankPool = rankByAge(rerankPool, decayHalfLifeDays);
+    const agedKeywordOnly = rankByAge(keywordOnlyResults, decayHalfLifeDays);
+
+    if (agedKeywordOnly.length) {
+      const keep = Math.max(0, limit - agedKeywordOnly.length);
+      results = [...rerankPool.slice(0, keep), ...agedKeywordOnly.slice(0, limit)];
     } else {
       results = rerankPool;
     }
-    results.forEach((r: any) => delete r._keywordOnly);
+    results.forEach((r: any) => {
+      delete r._keywordOnly;
+      delete r._lastUsed;
+    });
 
     return {
       success: true,

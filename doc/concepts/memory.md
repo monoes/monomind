@@ -100,6 +100,31 @@ Within one memory-store surface, search merges semantic (dense vector) hits with
 - **Gates:** 20-character negation pre-match window skips negated query terms ([`query-router.ts → NEGATION_RE`](packages/@monomind/cli/src/memory/query-router.ts#NEGATION_RE)). Top routing surface must score ≥ 2× runner-up; otherwise the query goes to `chunks` plus every surface that scored above zero ([`knowledge-tools.ts → knowledgeSearch`](packages/@monomind/cli/src/mcp-tools/knowledge-tools.ts#knowledgeSearch)).
 - **Telemetry:** Override telemetry is logged to `.monomind/metrics/route-overrides.json`.
 
+### 4. Age: Ranking Decay, Opt-in Cut, Consolidation
+
+Age orders memory-store search results; by default it never hides one. An entry's age is the time since it was last **updated or used** ([`memory-bridge-age.ts → lastUsedAt`](packages/@monomind/cli/src/memory/memory-bridge-age.ts#lastUsedAt)): storing it again, a recorded recall and a feedback rating each reset it.
+
+- **Decay:** results are ordered by `score × (0.8 + 0.2 × 0.5^(age / half-life))` ([`memory-bridge-age.ts → rankByAge`](packages/@monomind/cli/src/memory/memory-bridge-age.ts#rankByAge)), so age costs at most 20%. The reported `score` is not changed, so score thresholds never turn the decay into a filter. It applies to semantic and keyword results alike, after reranking, within the candidates the search retrieved; keyword-only additions to a semantic result are ordered among themselves. `knowledge:*`, `org:*`, `agent:*`, `kg:*` and `rules` do not decay.
+- **Hard cut (opt-in):** a namespace listed under `staleDays` drops results not updated or used for that many days, in both search paths ([`memory-bridge-age.ts → dropPastCutoff`](packages/@monomind/cli/src/memory/memory-bridge-age.ts#dropPastCutoff)). Namespaces are matched exactly. The entries stay stored.
+
+Both are set in `.monomind/automem-config.json`, read from the working directory:
+
+```json
+{
+  "scaffold": {
+    "decayHalfLifeDays": 30,
+    "staleDays": { "scratch": 14 }
+  }
+}
+```
+
+| Key (under `scaffold`) | Default | Meaning |
+|---|---|---|
+| `decayHalfLifeDays` | `30` | Half-life of the ranking decay; `0` turns it off |
+| `staleDays` | `{}` | Namespace → days before a result is dropped. A single number (the former global cut, which defaulted to 7) is ignored |
+
+**Consolidation** (`memory_consolidate`, [`memory-bridge.ts → bridgeConsolidate`](packages/@monomind/cli/src/memory/memory-bridge.ts#bridgeConsolidate)) deletes an entry only when all of these hold: it was not updated or used for `minAge` (default 7 days), it was rated unhelpful (`feedback_weight` below `0.5`), its `frequency_weight` is below 3, and its access count is 0. An entry nobody rated is never deleted, however old, because usage often goes unrecorded. `knowledge:*`, `org:*`, `agent:*`, `kg:*`, `rules` and `feedback` are never collected. `staleDays` does not delete anything.
+
 ---
 
 ## 4. Open Knowledge Format (OKF) & 20 MCP Tools
@@ -114,7 +139,7 @@ MonoMind supports export/import of memory entries and knowledge documents using 
 | Category | Tools | Description |
 |---|---|---|
 | **System & Health** | `memory_health`, `memory_controllers` | Subsystem status, table counts, controller listings |
-| **Pattern & Learning** | `memory_pattern-store`, `memory_pattern-search`, `memory_feedback`, `memory_consolidate` | Stores and searches routing patterns, EWMA feedback updates, weight-aware garbage collection of stale, unused entries |
+| **Pattern & Learning** | `memory_pattern-store`, `memory_pattern-search`, `memory_feedback`, `memory_consolidate` | Stores and searches routing patterns, EWMA feedback updates, garbage collection of entries rated unhelpful ([age and consolidation](#4-age-ranking-decay-opt-in-cut-consolidation)) |
 | **Knowledge Graph** | `memory_causal-edge`, `memory_kg_ingest`, `memory_kg_search`, `memory_kg_rollback`, `memory_kg_consolidate`, `memory_kg_stats` | Triplet ingest, edge creation, neighborhood search, extraction rollback, distilled rule ingest |
 | **Routing & Context** | `memory_route`, `memory_semantic-route`, `memory_context-synthesize` | Agent routing from past routing patterns, embedding-based route selection, a context block that concatenates the top matching memories (no summarization) |
 | **Sessions & Trees** | `memory_session-start`, `memory_session-end`, `memory_hierarchical-store`, `memory_hierarchical-recall`, `memory_batch` | Agent session tracking, tree-structured storage/recall, batch operations |

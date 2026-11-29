@@ -301,7 +301,16 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
     queryText: string,
     options: { namespace?: string; limit?: number } = {},
   ): Promise<
-    { id: string; key: string; content: string; namespace: string; rank: number }[] | null
+    | {
+        id: string;
+        key: string;
+        content: string;
+        namespace: string;
+        rank: number;
+        updatedAt: number;
+        lastAccessedAt: number;
+      }[]
+    | null
   > {
     return sqlBackendReadMethods.keywordSearch.call(this, queryText, options);
   }

@@ -67,12 +67,31 @@ export function capResultContent(content: string): string {
     : content;
 }
 
+/** `scaffold.staleDays` is a per-namespace map. A bare number (the old global
+ *  cut) is ignored: age never hides a namespace that did not opt in (#898). */
+function parseStaleDays(value: unknown): Map<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return new Map();
+  return new Map(
+    Object.entries(value).filter(
+      (e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0,
+    ),
+  );
+}
+
 export function getAutomemConfig(): {
   dedupThreshold: number;
-  staleDays: number;
+  /** Opt-in hard cut: namespace → days since last update or use. */
+  staleDays: Map<string, number>;
+  /** Half-life of the age ranking decay; 0 turns it off. */
+  decayHalfLifeDays: number;
   feedbackInfluence: number;
 } {
-  const defaults = { dedupThreshold: 0.85, staleDays: 7, feedbackInfluence: 0.2 };
+  const defaults = {
+    dedupThreshold: 0.85,
+    staleDays: new Map<string, number>(),
+    decayHalfLifeDays: 30,
+    feedbackInfluence: 0.2,
+  };
   try {
     const configPath = path.join(process.cwd(), '.monomind', 'automem-config.json');
     if (!fs.existsSync(configPath)) return defaults;
@@ -84,10 +103,11 @@ export function getAutomemConfig(): {
         typeof config?.scaffold?.dedupThreshold === 'number'
           ? config.scaffold.dedupThreshold
           : defaults.dedupThreshold,
-      staleDays:
-        typeof config?.scaffold?.staleDays === 'number'
-          ? config.scaffold.staleDays
-          : defaults.staleDays,
+      staleDays: parseStaleDays(config?.scaffold?.staleDays),
+      decayHalfLifeDays:
+        typeof config?.scaffold?.decayHalfLifeDays === 'number'
+          ? Math.max(0, config.scaffold.decayHalfLifeDays)
+          : defaults.decayHalfLifeDays,
       feedbackInfluence:
         typeof config?.scaffold?.feedbackInfluence === 'number'
           ? Math.max(0, Math.min(1, config.scaffold.feedbackInfluence))
@@ -107,7 +127,7 @@ export function getAutomemConfig(): {
 // JSON — deliberately NOT backend schema columns, so no @monoes/memory publish
 // is needed and both backends work unchanged.
 
-const DEFAULT_FEEDBACK_WEIGHT = 0.5;
+export const DEFAULT_FEEDBACK_WEIGHT = 0.5;
 export const FEEDBACK_EWMA_ALPHA = 0.1;
 /** frequency_weight normalization ceiling: 10+ uses counts as fully reinforced. */
 const FREQUENCY_NORM_CAP = 10;

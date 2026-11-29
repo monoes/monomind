@@ -10,9 +10,11 @@
  * @module v1/cli/memory-bridge
  */
 
+import { lastUsedAt } from './memory-bridge-age.js';
 import { flushBackend, getBackend } from './memory-bridge-backend.js';
 import {
   capResultContent,
+  DEFAULT_FEEDBACK_WEIGHT,
   entryWeights,
   generateId,
   logBridgeError,
@@ -261,7 +263,7 @@ export async function bridgeHierarchicalRecall(params: {
 const GC_PROTECTED_NS = /^(knowledge:|org:|agent:|kg:|rules$|feedback$)/;
 
 export async function bridgeConsolidate(params: {
-  /** Minimum age in MILLISECONDS since last update (default 7 days). */
+  /** Minimum age in MILLISECONDS since last update or use (default 7 days). */
   minAge?: number;
   maxEntries?: number;
   /** Namespace to GC; 'all' scans every non-protected namespace (default 'default'). */
@@ -284,15 +286,16 @@ export async function bridgeConsolidate(params: {
     let kept = 0;
     for (const e of entries) {
       if (GC_PROTECTED_NS.test(String(e.namespace ?? ''))) continue;
-      if (e.updatedAt >= cutoff) continue;
+      if (lastUsedAt(e) >= cutoff) continue;
       const { feedback, frequency } = entryWeights(e.metadata);
       // Weight-aware GC (first real consumer of the closed loop): entries the
-      // system learned are useful never age out; unused, unrated ones do.
+      // system learned are useful never age out; ones rated unhelpful do.
       if (feedback > 0.6 || frequency >= 3) {
         kept++;
         continue;
       }
-      if ((e.accessCount ?? 0) === 0) {
+      // Usage often goes unrecorded, so its absence alone deletes nothing (#898).
+      if (feedback < DEFAULT_FEEDBACK_WEIGHT && (e.accessCount ?? 0) === 0) {
         await backend.delete(e.id).catch(() => {
           /* non-fatal */
         });

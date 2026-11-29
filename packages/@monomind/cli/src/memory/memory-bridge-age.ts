@@ -1,0 +1,64 @@
+/**
+ * Memory Bridge — the age policy (#898). Age orders search results; it hides
+ * them only in a namespace listed under `scaffold.staleDays` in
+ * automem-config.json. Both search paths and consolidation measure age from the
+ * last update or use.
+ */
+
+const DAY_MS = 86_400_000;
+/** The most age can cost: however old, an entry ranks at 80% of its score or more. */
+const AGE_DECAY_FLOOR = 0.8;
+
+/** When an entry was last updated or used; 0 when unknown. */
+export function lastUsedAt(entry: {
+  createdAt?: number;
+  updatedAt?: number;
+  lastAccessedAt?: number;
+}): number {
+  return Math.max(entry.updatedAt || 0, entry.lastAccessedAt || 0) || entry.createdAt || 0;
+}
+
+/** Documents, org and agent memory, the knowledge graph and rules are durable
+ *  state: their age says nothing about their relevance. */
+function isDurableNamespace(ns: string): boolean {
+  return (
+    ns.startsWith('knowledge:') ||
+    ns.startsWith('org:') ||
+    ns.startsWith('agent:') ||
+    ns.startsWith('kg:') ||
+    ns === 'rules'
+  );
+}
+
+interface AgedResult {
+  score: number;
+  namespace?: string;
+  /** `lastUsedAt` of the underlying entry. */
+  _lastUsed?: number;
+}
+
+/** Apply the opt-in hard cut: namespace → maximum days since last update or use. */
+export function dropPastCutoff<T extends AgedResult>(
+  results: T[],
+  staleDays: ReadonlyMap<string, number>,
+): T[] {
+  const now = Date.now();
+  return results.filter((r) => {
+    const days = staleDays.get(String(r.namespace ?? ''));
+    return days === undefined || !r._lastUsed || r._lastUsed > now - days * DAY_MS;
+  });
+}
+
+/** Order results by score discounted for age. Reported scores are not changed,
+ *  so a caller's score threshold never turns the decay into a filter. */
+export function rankByAge<T extends AgedResult>(results: T[], halfLifeDays: number): T[] {
+  if (halfLifeDays <= 0) return results;
+  const now = Date.now();
+  const rank = (r: T): number => {
+    if (!r._lastUsed || isDurableNamespace(String(r.namespace ?? ''))) return r.score;
+    const ageDays = Math.max(0, now - r._lastUsed) / DAY_MS;
+    const freshness = 0.5 ** (ageDays / halfLifeDays);
+    return r.score * (AGE_DECAY_FLOOR + (1 - AGE_DECAY_FLOOR) * freshness);
+  };
+  return [...results].sort((a, b) => rank(b) - rank(a));
+}

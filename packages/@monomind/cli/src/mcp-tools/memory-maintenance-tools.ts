@@ -19,13 +19,14 @@ import type { MCPTool } from './types.js';
 export const memoryConsolidate: MCPTool = {
   name: 'memory_consolidate',
   description:
-    'Garbage-collect stale, unused memory entries. Weight-aware: entries with high feedback_weight or repeated usage are never collected.',
+    'Garbage-collect memory entries that were rated unhelpful (feedback_weight below 0.5) and have not been updated or used for minAge. Unrated entries are never collected, and neither are entries with repeated usage.',
   inputSchema: {
     type: 'object',
     properties: {
       minAge: {
         type: 'number',
-        description: 'Minimum age in hours since last update (optional, default 168 = 7 days)',
+        description:
+          'Minimum age in hours since last update or use (optional, default 168 = 7 days)',
       },
       maxEntries: { type: 'number', description: 'Maximum entries to scan (optional)' },
       namespace: {
