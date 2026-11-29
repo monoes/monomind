@@ -49,6 +49,7 @@ import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
 import { pushCredentialWarning } from './push-credentials.js';
 import * as questionOps from './questions.js';
 import { resolveRoleRunner } from './runner-resolve.js';
+import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import { ORG_DIR, type OrgDef, OrgDefSchema } from './types.js';
 
@@ -444,32 +445,38 @@ export async function startInboxAndDrain(
         running.pendingRoles.delete(msg.toRole);
         queueMessage(daemon.root, name, msg);
         daemon.scheduleConcurrencyDeferredSpawn(name, running, pending, running.spawnRole!);
+        continue;
       } else {
         running.pendingRoles.delete(msg.toRole);
         running.spawnRole?.(pending);
       }
     }
-    const agent = running.agents.get(msg.toRole);
-    if (agent && !agent.mailbox.isClosed) {
-      bus.emit({
-        type: 'xorg',
-        from: msg.fromQualified,
-        to: `${name}:${msg.toRole}`,
-        subject: msg.subject,
-        msg: msg.body,
-        data: { messageId: msg.messageId ?? newMessageId() },
-      });
-      await crossOrg.pushMessage(
-        daemon,
-        name,
-        running,
-        msg.toRole,
-        msg.fromQualified,
-        msg.subject,
-        msg.body,
-        `inbox-${msg.ts}-${Math.random().toString(36).slice(2, 8)}`,
-      );
+    // Re-queued messages land in the inbox file, not in `queued`: no loop.
+    const open = () => running.agents.get(msg.toRole)?.mailbox.isClosed === false;
+    if (!open()) {
+      requeueUndelivered(daemon, name, running, msg);
+      continue;
     }
+    bus.emit({
+      type: 'xorg',
+      from: msg.fromQualified,
+      to: `${name}:${msg.toRole}`,
+      subject: msg.subject,
+      msg: msg.body,
+      data: { messageId: msg.messageId ?? newMessageId() },
+    });
+    const pushed = await crossOrg.pushMessage(
+      daemon,
+      name,
+      running,
+      msg.toRole,
+      msg.fromQualified,
+      msg.subject,
+      msg.body,
+      `inbox-${msg.ts}-${Math.random().toString(36).slice(2, 8)}`,
+    );
+    // false with the mailbox still open is the fence's refusal: not re-queued.
+    if (!pushed && !open()) requeueUndelivered(daemon, name, running, msg);
   }
   if (queued.length)
     bus.emit({ type: 'status', msg: `drained ${queued.length} queued message(s) from inbox` });

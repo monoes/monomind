@@ -7,7 +7,7 @@ import { pushMessage } from './cross-org.js';
 import { activeRoleCount, OrgDaemon, type RunningOrg } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './decisions.js';
 import { EVAL_BOSS_CRASH_CLOSED_BY, isEvalMode } from './documents/eval-gate.js';
-import { newMessageId, peekInbox, queueMessage, takeQueued } from './inbox.js';
+import { newMessageId, peekInbox, type QueuedMessage, queueMessage, takeQueued } from './inbox.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import type { OrgRole } from './types.js';
 
@@ -74,6 +74,34 @@ export async function deliverQueuedFor(
       `inbox-${msg.ts}-${Math.random().toString(36).slice(2, 8)}`,
     );
   }
+}
+
+/** A drained message that found no open mailbox goes back into the inbox, so
+ *  it is not lost: its sender was already told "queued". One for a role the
+ *  definition no longer has is dropped, and an audit event names the role. */
+export function requeueUndelivered(
+  daemon: OrgDaemon,
+  name: string,
+  running: RunningOrg,
+  msg: QueuedMessage,
+): void {
+  if (!running.def.roles.some((r) => r.id === msg.toRole)) {
+    running.bus.emit({
+      type: 'audit',
+      reason: 'inbox-message-dropped',
+      msg: `dropped queued message "${msg.subject}" from ${msg.fromQualified}: role "${msg.toRole}" is not in the org definition`,
+      data: { toRole: msg.toRole, messageId: msg.messageId },
+    });
+    return;
+  }
+  queueMessage(daemon.root, name, msg);
+  running.bus.emit({
+    type: 'audit',
+    from: msg.toRole,
+    reason: 'inbox-message-requeued',
+    msg: `queued message "${msg.subject}" from ${msg.fromQualified} kept in the inbox: "${msg.toRole}" has no open mailbox`,
+    data: { toRole: msg.toRole, messageId: msg.messageId },
+  });
 }
 
 /** Start an offline org in the background so queued messages get drained.
