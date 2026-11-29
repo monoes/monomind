@@ -140,7 +140,7 @@ export const createCommand: Command = {
         type: taskType,
         description,
         priority: priority || 'normal',
-        assignedTo: ctx.flags.assign
+        assignTo: ctx.flags.assign
           ? [(ctx.flags.assign as string).slice(0, MAX_ASSIGN_LEN)]
           : undefined,
         parentId: ctx.flags.parent,

@@ -76,7 +76,7 @@ export const listCommand: Command = {
         status,
         type: ctx.flags.type,
         priority: ctx.flags.priority,
-        agentId: ctx.flags.agent,
+        assignedTo: ctx.flags.agent,
         limit,
         offset: 0,
       });

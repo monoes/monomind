@@ -22,7 +22,9 @@ function ctx(args: string[], flags: Record<string, unknown> = {}): CommandContex
 }
 
 async function run(
-  cmd: { action?: (c: CommandContext) => Promise<CommandResult | undefined> | CommandResult | undefined },
+  cmd: {
+    action?: (c: CommandContext) => Promise<CommandResult | undefined> | CommandResult | undefined;
+  },
   args: string[],
   flags: Record<string, unknown> = {},
 ): Promise<CommandResult> {
@@ -114,5 +116,41 @@ describe('task status names', () => {
       expect(data.tasks.map((t) => t.taskId)).toEqual([id]);
     }
     expect(listCommand.options?.find((o) => o.name === 'status')?.choices).toContain('in_progress');
+  });
+});
+
+describe('flags that reach the tool', () => {
+  it('task create --assign stores the assignee', async () => {
+    const r = await run(createCommand, [], {
+      type: 'implementation',
+      description: 'assigned on create',
+      priority: 'normal',
+      assign: 'agent-1',
+    });
+    expect(r.success).toBe(true);
+    const id = (r.data as { taskId: string }).taskId;
+    const s = await callMCPTool<{ assignedTo: string[] }>('task_status', { taskId: id });
+    expect(s.assignedTo).toEqual(['agent-1']);
+  });
+
+  it('task list --agent filters by assignee', async () => {
+    const a = await createTask('for a');
+    const b = await createTask('for b');
+    await run(assignCommand, [a], { agent: 'agent-a' });
+    await run(assignCommand, [b], { agent: 'agent-b' });
+    const r = await run(listCommand, [], { agent: 'agent-a', all: true });
+    const data = r.data as { tasks: Array<{ taskId: string }> };
+    expect(data.tasks.map((t) => t.taskId)).toEqual([a]);
+  });
+
+  it('total reflects the unsliced count', async () => {
+    await createTask('one');
+    await createTask('two');
+    await createTask('three');
+    const r = await run(listCommand, [], { limit: 1 });
+    const data = r.data as { tasks: unknown[]; total: number };
+    expect(data.tasks).toHaveLength(1);
+    expect(data.total).toBe(3);
+    expect(out).toContain('Showing 1 of 3 tasks');
   });
 });

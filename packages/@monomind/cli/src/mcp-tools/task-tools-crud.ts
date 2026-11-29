@@ -193,6 +193,8 @@ export const taskListTool: MCPTool = {
       Number.isFinite(rawLimit) && rawLimit > 0
         ? Math.min(Math.floor(rawLimit), MAX_TASK_LIMIT)
         : 50;
+    // Count the matches before slicing so callers can show "N of total".
+    const total = tasks.length;
     tasks = tasks.slice(0, limit);
 
     return {
@@ -206,7 +208,7 @@ export const taskListTool: MCPTool = {
         assignedTo: t.assignedTo,
         createdAt: t.createdAt,
       })),
-      total: tasks.length,
+      total,
       filters: {
         status: input.status,
         type: input.type,

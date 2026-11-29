@@ -14,7 +14,9 @@ let dir: string;
 let out: string;
 
 async function run(
-  cmd: { action?: (c: CommandContext) => Promise<CommandResult | undefined> | CommandResult | undefined },
+  cmd: {
+    action?: (c: CommandContext) => Promise<CommandResult | undefined> | CommandResult | undefined;
+  },
   args: string[],
   flags: Record<string, unknown> = {},
 ): Promise<CommandResult> {
