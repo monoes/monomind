@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { removeRetiredMonomindHooks } from '../init/hook-settings.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
 import { writeSettings } from '../init/write-settings.js';
 
@@ -61,7 +62,8 @@ describe('writeSettings --force preserves hooks the generator does not produce',
 
   it('keeps every pre-existing hook command after `init --force`', async () => {
     const before = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    const beforeCommands = allHookCommands(before.hooks);
+    // init removes a retired monomind hook (post-bash) on purpose.
+    const beforeCommands = allHookCommands(removeRetiredMonomindHooks(before.hooks).hooks);
     // Sanity: the fixture actually has hooks the generator wouldn't emit
     // (this is what makes the test meaningful — not just "file exists").
     expect(beforeCommands.size).toBeGreaterThan(10);

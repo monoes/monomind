@@ -8,6 +8,7 @@ import { backup } from '../platform-adapters/mutation.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { OBSOLETE_HELPER_NAMES } from './helpers-generator.js';
 import { hookKey } from './hook-identity.js';
+import { removeRetiredMonomindHooks } from './hook-settings.js';
 import { generateSettingsJson } from './settings-generator.js';
 import { MAX_EXEC_FILE_BYTES } from './shared.js';
 import type { InitOptions, InitResult } from './types.js';
@@ -56,6 +57,16 @@ export async function writeSettings(
     try {
       const existing = readSettingsObject(settingsPath);
       let merged = false;
+
+      // Drop monomind hooks that run a retired hook-handler.cjs subcommand
+      // (post-bash): with or without --force, they only cost a process spawn.
+      if (existing.hooks && typeof existing.hooks === 'object' && !Array.isArray(existing.hooks)) {
+        const retired = removeRetiredMonomindHooks(existing.hooks);
+        if (retired.removed.length > 0) {
+          existing.hooks = retired.hooks;
+          merged = true;
+        }
+      }
 
       // Merge hooks (the critical missing piece — #1484).
       // `--force` must still refresh monomind's own hook entries (that's the

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { removeRetiredMonomindHooks } from '../init/hook-settings.js';
 import { generateSettingsJson } from '../init/settings-generator.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
 import { writeSettings } from '../init/write-settings.js';
@@ -151,6 +152,8 @@ describe('writeSettings --force preserves original hook block order', () => {
     // allowed to be in sync, and this test must keep passing when they are.
     writeFileSync(settingsPath, readFileSync(ROOT_SETTINGS, 'utf-8'));
     const before = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    // init removes a retired monomind hook (post-bash) on purpose.
+    before.hooks = removeRetiredMonomindHooks(before.hooks).hooks;
 
     await writeSettings(
       projectDir,
