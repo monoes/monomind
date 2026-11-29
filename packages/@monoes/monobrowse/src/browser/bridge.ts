@@ -190,7 +190,14 @@ export class BridgeTransport implements CdpTransport {
       close: () => {},
       error: () => {},
     });
-    const reply = await this.command('cdp_attach', undefined, this.attachTimeoutMs);
+    let reply: BridgeReply;
+    try {
+      reply = await this.command('cdp_attach', undefined, this.attachTimeoutMs);
+    } catch (err) {
+      // A timed-out or unsendable attach must not leave the relay socket open.
+      this.sock.close();
+      throw err;
+    }
     if (reply.success === false) {
       this.sock.close();
       const where = this.tabId ? `tab ${this.tabId}` : 'the active tab';
@@ -402,7 +409,13 @@ export async function connectBridge(
   await client.connectTransport(transport);
   const sessionId = transport.sessionId;
   if (opts.enableDomains !== false) {
-    await enableSessionDomains(client, sessionId);
+    try {
+      await enableSessionDomains(client, sessionId);
+    } catch (err) {
+      // Closing detaches the debugger, which takes the banner off the user's tab.
+      client.close();
+      throw err;
+    }
   }
   return { client, sessionId, tabId: transport.attachedTabId, transport };
 }

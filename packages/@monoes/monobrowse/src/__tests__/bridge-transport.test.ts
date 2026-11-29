@@ -16,6 +16,7 @@ import {
   BridgeTransport,
   bridgeSessionId,
   bridgeTargetId,
+  connectBridge,
 } from '../browser/bridge.js';
 import { CdpClient } from '../browser/cdp.js';
 import {
@@ -253,6 +254,31 @@ describe('BridgeTransport framing', () => {
     await client.connectTransport(new BridgeTransport({ tabId: 42, socket }));
     client.close();
 
+    expect(socket.lastOf('cdp_detach')).toMatchObject({ tabId: 42 });
+    expect(socket.closed).toBe(true);
+  });
+
+  it('closes the relay socket when the attach handshake times out', async () => {
+    const socket = new ScriptedSocket(); // never answers cdp_attach
+    const t = new BridgeTransport({ tabId: 42, socket, attachTimeoutMs: 20 });
+    await expect(t.open({ message: () => {}, close: () => {}, error: () => {} })).rejects.toThrow(
+      /cdp_attach timed out/,
+    );
+    expect(socket.closed).toBe(true);
+  });
+
+  it('detaches the debugger when connectBridge fails to enable the session domains', async () => {
+    const socket = okSocket();
+    const ok = socket.autoReply!;
+    socket.autoReply = (env) => {
+      const method = (env.params as { method?: string } | undefined)?.method;
+      if (env.type === 'cdp' && method === 'Page.enable') {
+        return { id: env.id, success: false, error: 'Page.enable refused' };
+      }
+      return ok(env);
+    };
+
+    await expect(connectBridge({ tabId: 42, socket })).rejects.toThrow(/Page.enable refused/);
     expect(socket.lastOf('cdp_detach')).toMatchObject({ tabId: 42 });
     expect(socket.closed).toBe(true);
   });
