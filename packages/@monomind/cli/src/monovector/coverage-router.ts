@@ -148,7 +148,10 @@ export function readCoverage(cwd: string = getProjectCwd()): CoverageData {
   const nyc = join(cwd, '.nyc_output', 'out.json');
   if (existsSync(nyc) && statSync(nyc).size <= MAX_COVERAGE_JSON_BYTES) {
     try {
-      return parseSummaryJson(JSON.parse(readFileSync(nyc, 'utf-8')), '.nyc_output/out.json');
+      return parseSummaryJson(
+        rawMapToSummary(JSON.parse(readFileSync(nyc, 'utf-8'))),
+        '.nyc_output/out.json',
+      );
     } catch {
       /* malformed */
     }
@@ -160,6 +163,22 @@ export function readCoverage(cwd: string = getProjectCwd()): CoverageData {
 function pct(covered: number | undefined, total: number | undefined, fallback = 100): number {
   if (total == null || total === 0) return fallback;
   return ((covered ?? 0) / total) * 100;
+}
+
+/** nyc writes a raw coverage map ({path: {s, f, b}} hit counts): convert it to summary shape. */
+function rawMapToSummary(data: Record<string, unknown>): Record<string, unknown> {
+  const count = (hits?: Record<string, number | number[]>) => {
+    const all = Object.values(hits ?? {}).flat();
+    return { total: all.length, covered: all.filter((n) => n > 0).length };
+  };
+  const out: Record<string, unknown> = {};
+  for (const [filePath, raw] of Object.entries(data)) {
+    const r = raw as Record<'s' | 'f' | 'b', Record<string, number | number[]> | undefined>;
+    if (!r || typeof r !== 'object' || !r.s) return data; // already a summary
+    const statements = count(r.s); // statements stand in for lines
+    out[filePath] = { lines: statements, statements, functions: count(r.f), branches: count(r.b) };
+  }
+  return out;
 }
 
 function parseSummaryJson(data: Record<string, unknown>, source: string): CoverageData {
