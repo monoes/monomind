@@ -11,8 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const TEST_FILE = /(^tests\/|\/__tests__\/|^packages\/.+\/tests\/|\.test\.)[^\n]*\.[cm]?[jt]sx?$/;
-/** `mkdtempSync(join(process.cwd(), '<prefix>'))`, or the same with a local
- *  `cwd`. A path that leaves the directory (`'..'`) is a deliberate choice. */
+/** A temp directory joined onto `process.cwd()` or a local `cwd`. A path that
+ *  leaves the directory (`'..'`) is a deliberate choice. */
 const IN_CWD =
   /mkdtemp(Sync)?\(\s*(path\.)?(join|resolve)\(\s*(process\.cwd\(\)|cwd),\s*['"`](?!\.\.['"`])/;
 /** Files that first change into a temp directory of their own. */

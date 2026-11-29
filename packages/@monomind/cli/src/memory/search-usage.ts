@@ -4,6 +4,8 @@
  * store that holds it. Shown by `memory stats`. No query text is stored.
  */
 
+import type { SearchUsage } from '@monoes/memory';
+
 export type SearchSurface = 'knowledge_search' | 'doc_search' | 'memory_search';
 
 export interface SearchHitRef {
@@ -58,10 +60,17 @@ export interface SearchUsageSummary {
   accessedEntries: number;
 }
 
-/** The project store's totals, or null when the store cannot be read. */
+/** The project store's totals, or null when they cannot be read: `memory stats`
+ *  shows the other statistics all the same. */
 export async function searchUsageSummary(): Promise<SearchUsageSummary | null> {
-  const { bridgeSearchUsage } = await import('./memory-bridge.js');
-  const usage = await bridgeSearchUsage();
+  let usage: SearchUsage | null = null;
+  try {
+    const { bridgeSearchUsage } = await import('./memory-bridge.js');
+    usage = await bridgeSearchUsage();
+  } catch (error) {
+    if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+      console.error('[search-usage] could not read the counters:', error);
+  }
   if (!usage) return null;
   const summary: SearchUsageSummary = {
     searches: 0,
