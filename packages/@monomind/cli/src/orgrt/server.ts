@@ -35,27 +35,31 @@ export interface ServerOpts {
 const MAX_BODY = 1_000_000; // 1MB — prevents OOM from oversized POSTs
 
 /** Parse a JSON POST body with a size guard. Rejects oversized or malformed bodies. */
-function parseBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+export function parseBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    let body = '';
+    // Collect raw bytes and decode once on end: decoding per chunk turns a
+    // multi-byte UTF-8 character split across chunks into U+FFFD.
+    const chunks: Buffer[] = [];
+    let size = 0;
     const onError = (err: Error) => {
       req.destroy();
       reject(err);
     };
-    req.on('data', (c: string) => {
+    req.on('data', (c: Buffer) => {
       // Abort if client disconnected
       if (req.destroyed) {
         onError(new Error('client disconnected'));
         return;
       }
-      body += c;
-      // Use Buffer.byteLength for accurate multi-byte payload size (fixes DoS vulnerability)
-      if (Buffer.byteLength(body, 'utf8') > MAX_BODY) {
+      chunks.push(c);
+      size += c.length;
+      if (size > MAX_BODY) {
         onError(new Error('body too large'));
       }
     });
     req.on('end', () => {
       try {
+        const body = Buffer.concat(chunks).toString('utf8');
         resolve(JSON.parse(body || '{}') as Record<string, unknown>);
       } catch {
         reject(new Error('invalid JSON'));
