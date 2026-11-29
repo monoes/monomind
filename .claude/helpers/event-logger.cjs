@@ -22,6 +22,40 @@ safety.unref();
 
 const MAX_STDIN = 1024 * 1024; // 1 MiB
 
+// Logged payload fields are redacted and capped: the logs are kept for 14 days
+// and the pre-tool entry is written even when a gate blocks the tool call.
+let redactHead = null;
+try { redactHead = require('./redact-secrets.cjs').redactHead; } catch {}
+const MAX_FIELD_CHARS = 2048;
+// Written content; the pre-tool entry already holds it (redacted, capped).
+const POST_TOOL_DROP = ['content', 'new_string', 'old_string', 'edits'];
+
+function sanitizeString(s) {
+  const clean = redactHead ? redactHead(s) : '[omitted]';
+  return s.length > MAX_FIELD_CHARS
+    ? clean.slice(0, MAX_FIELD_CHARS) + `…[truncated, ${s.length} chars]`
+    : clean;
+}
+
+function sanitize(value, depth) {
+  if (typeof value === 'string') return sanitizeString(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > 6) return '[omitted]';
+  if (Array.isArray(value)) return value.map(v => sanitize(v, depth + 1));
+  const out = {};
+  for (const k of Object.keys(value)) out[k] = sanitize(value[k], depth + 1);
+  return out;
+}
+
+function sanitizeToolInput(toolInput, eventType) {
+  if (!toolInput || typeof toolInput !== 'object' || Array.isArray(toolInput)) {
+    return sanitize(toolInput, 0);
+  }
+  const kept = { ...toolInput };
+  if (eventType === 'post-tool') POST_TOOL_DROP.forEach(k => delete kept[k]);
+  return sanitize(kept, 0);
+}
+
 // P3-16: mirrors hook-handler.cjs's readStdin — byte-counted, discard-whole-
 // payload-on-overflow. The old version did `if (data.length < MAX_STDIN)
 // data += c`, which silently DROPPED characters once the cap was hit instead
@@ -107,15 +141,16 @@ async function main() {
     || 'unknown';
   const sessionId = String(rawSessionId).slice(0, MAX_SESSION_ID).replace(/[^a-zA-Z0-9_\-]/g, '_');
 
+  const toolInput = payload.toolInput || payload.tool_input || undefined;
   const entry = {
     hookType: eventType,
     ts: Date.now(),
     sessionId,
     toolName: payload.toolName || payload.tool_name || undefined,
-    toolInput: payload.toolInput || payload.tool_input || undefined,
-    toolResult: payload.toolResult || payload.tool_result || undefined,
-    message: payload.message || payload.notification || payload.prompt || undefined,
-    raw: (raw.length < 4096) ? payload : undefined,
+    toolInput: toolInput === undefined ? undefined : sanitizeToolInput(toolInput, eventType),
+    toolResult: sanitize(payload.toolResult || payload.tool_result || undefined, 0),
+    message: sanitize(payload.message || payload.notification || payload.prompt || undefined, 0),
+    raw: (raw.length < 4096) ? sanitize(payload, 0) : undefined,
     truncated: stdinTruncated || undefined,
   };
 
