@@ -364,7 +364,7 @@ if (isPlainVersionInvocation) {
     reportAndExit(safeMsg(msg) || 'unhandledRejection', reason instanceof Error ? reason.stack : undefined);
   });
 
-  const { CLI } = await import('../dist/src/index.js');
+  const { CLI } = await import('../dist/src/cli-app.js');
   const cli = new CLI();
   // A detached daemon child (`start --daemon --foreground-worker-internal`,
   // see src/commands/start.ts) intentionally keeps a ref'd setInterval alive
