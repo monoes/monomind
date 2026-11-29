@@ -14,7 +14,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WORKER_CONFIGS, WorkerPriority } from '@monoes/hooks';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workerCommand } from '../commands/hooks-workers.js';
 import type { CommandContext } from '../types.js';
 
@@ -79,6 +79,25 @@ describe('hooks worker list', () => {
 
     const cache = data.workers.find((w) => w.name === 'cache')!;
     expect(cache.priority).toBe(WorkerPriority[WORKER_CONFIGS.cache.priority]);
+  });
+
+  it('--format json prints only the JSON document on stdout', async () => {
+    const chunks: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((s: string | Uint8Array) => {
+      chunks.push(String(s));
+      return true;
+    });
+    try {
+      const result = await workerListCommand.action?.(makeCtx([], { format: 'json' }));
+      expect(result?.success).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    const doc = JSON.parse(chunks.join(''));
+    expect(doc.total).toBe(Object.keys(WORKER_CONFIGS).length);
+    expect(doc.workers.map((w: { name: string }) => w.name).sort()).toEqual(
+      Object.keys(WORKER_CONFIGS).sort(),
+    );
   });
 });
 

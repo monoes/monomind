@@ -19,7 +19,7 @@ const workerListCommand: Command = {
   description: 'List all @monoes/hooks background workers',
   options: [],
   examples: [{ command: 'monomind hooks worker list', description: 'List all workers' }],
-  action: async (): Promise<CommandResult> => {
+  action: async (ctx: CommandContext): Promise<CommandResult> => {
     try {
       const hooks = await import('@monoes/hooks');
       const workers = Object.values(hooks.WORKER_CONFIGS).map((w) => ({
@@ -28,6 +28,11 @@ const workerListCommand: Command = {
         priority: hooks.WorkerPriority[w.priority],
         enabled: w.enabled ? 'yes' : 'no',
       }));
+
+      if (ctx.flags.format === 'json') {
+        output.printJson({ workers, total: workers.length });
+        return { success: true, data: { workers, total: workers.length } };
+      }
 
       output.writeln();
       output.writeln(output.bold(`Background Workers (${workers.length} Total)`));
