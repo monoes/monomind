@@ -2531,6 +2531,33 @@ describe('Cursor hook scripts', () => {
     assert.match(payload.user_message, /side-tab/);
   });
 
+  it('preToolUse applies replace_all to every occurrence when projecting Edit and edits[] content', () => {
+    const sideTab = '<div style="border-left: 4px solid #7c3aed; border-radius: 16px;">Hello</div>';
+    const clean = '<div>Hello</div>';
+    const runEdit = (name, toolInput) => {
+      const filePath = path.join(cwd, `src/${name}.html`);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, `${sideTab}\n<p>Between</p>\n${sideTab}\n`);
+      const out = execFileSync(process.execPath, [path.join('skill', 'scripts', 'hook-before-edit.mjs')], {
+        cwd: path.resolve('.'),
+        input: JSON.stringify({
+          hook_event_name: 'preToolUse',
+          cwd,
+          tool_name: 'Edit',
+          tool_input: { file_path: filePath, ...toolInput },
+        }),
+        env: { ...process.env, MONODESIGN_HOOK_LOG: '' },
+        encoding: 'utf-8',
+      });
+      return JSON.parse(out);
+    };
+
+    assert.deepEqual(runEdit('ReplaceAllCard', { old_string: sideTab, new_string: clean, replace_all: true }), { permission: 'allow' });
+    assert.deepEqual(runEdit('ReplaceAllEdits', { edits: [{ old_string: sideTab, new_string: clean, replaceAll: true }] }), { permission: 'allow' });
+    // Without the flag only the first occurrence changes, so the second still lands on disk.
+    assert.equal(runEdit('ReplaceOnceCard', { old_string: sideTab, new_string: clean }).permission, 'deny');
+  });
+
   it('preToolUse allows fragment-only edits instead of denying on partial context', () => {
     const filePath = path.join(cwd, 'src/MissingEditCard.html');
     const out = execFileSync(process.execPath, [path.join('skill', 'scripts', 'hook-before-edit.mjs')], {

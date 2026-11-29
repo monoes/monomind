@@ -134,7 +134,7 @@ function projectedEditContent(input, filePath, cwd) {
     if (singleOld === undefined || singleNew === undefined) return { skipped: 'fragment-only-edit' };
     const original = readExistingProjectFile(filePath, cwd);
     if (original === null) return { skipped: 'edit-original-unreadable' };
-    const projected = replaceOnce(original, singleOld, singleNew);
+    const projected = replaceString(original, singleOld, singleNew, wantsReplaceAll(input));
     return projected === null ? { skipped: 'edit-old-string-missing' } : projected;
   }
 
@@ -148,7 +148,7 @@ function projectedEditContent(input, filePath, cwd) {
     const oldString = firstString(edit, ['old_string', 'oldString', 'old_str', 'target']);
     const newString = firstString(edit, ['new_string', 'newString', 'new_str', 'replacement']);
     if (oldString === undefined || newString === undefined) return { skipped: 'fragment-only-edit' };
-    const next = replaceOnce(projected, oldString, newString);
+    const next = replaceString(projected, oldString, newString, wantsReplaceAll(edit));
     if (next === null) return { skipped: 'edit-old-string-missing' };
     projected = next;
   }
@@ -162,10 +162,15 @@ function firstString(obj, keys) {
   return undefined;
 }
 
-function replaceOnce(original, oldString, newString) {
+function wantsReplaceAll(obj) {
+  return obj?.replace_all === true || obj?.replaceAll === true;
+}
+
+function replaceString(original, oldString, newString, all) {
   if (oldString === '') return null;
   const index = original.indexOf(oldString);
   if (index === -1) return null;
+  if (all) return original.split(oldString).join(newString);
   return `${original.slice(0, index)}${newString}${original.slice(index + oldString.length)}`;
 }
 
