@@ -261,15 +261,9 @@ export async function checkHelpersFresh(): Promise<HealthCheck> {
   }
 }
 
-export async function checkGuidanceGates(): Promise<HealthCheck> {
-  const settingsPath = join(process.cwd(), '.claude', 'settings.json');
-  const gatesHandlerPath = join(
-    process.cwd(),
-    '.claude',
-    'helpers',
-    'handlers',
-    'gates-handler.cjs',
-  );
+export async function checkGuidanceGates(cwd: string = process.cwd()): Promise<HealthCheck> {
+  const settingsPath = join(cwd, '.claude', 'settings.json');
+  const gatesHandlerPath = join(cwd, '.claude', 'helpers', 'handlers', 'gates-handler.cjs');
   if (!existsSync(gatesHandlerPath)) {
     return {
       name: 'Guidance Gates',

@@ -48,8 +48,10 @@ export async function runCommand(
   command: string,
   timeoutMs = 5000,
   env: NodeJS.ProcessEnv = {},
+  cwd?: string,
 ): Promise<string> {
   const { stdout } = await execAsync(command, {
+    cwd,
     encoding: 'utf8' as BufferEncoding,
     timeout: timeoutMs,
     shell: process.platform === 'win32' ? 'cmd.exe' : '/bin/sh',
@@ -168,9 +170,9 @@ export async function checkGit(): Promise<HealthCheck> {
   }
 }
 
-export async function checkGitRepo(): Promise<HealthCheck> {
+export async function checkGitRepo(cwd: string = process.cwd()): Promise<HealthCheck> {
   try {
-    await runCommand('git rev-parse --git-dir');
+    await runCommand('git rev-parse --git-dir', 5000, {}, cwd);
     return { name: 'Git Repository', status: 'pass', message: 'In a git repository' };
   } catch {
     return {
@@ -215,10 +217,10 @@ export async function checkDiskSpace(): Promise<HealthCheck> {
   }
 }
 
-export async function checkBuildTools(): Promise<HealthCheck> {
+export async function checkBuildTools(cwd: string = process.cwd()): Promise<HealthCheck> {
   // Only meaningful for Node/TS projects — a Go, Python, or Rust repo has no
   // reason to install TypeScript, and warning about it there is just noise.
-  if (!existsSync(join(process.cwd(), 'package.json'))) {
+  if (!existsSync(join(cwd, 'package.json'))) {
     return {
       name: 'TypeScript',
       status: 'pass',
@@ -229,9 +231,7 @@ export async function checkBuildTools(): Promise<HealthCheck> {
   // TypeScript, npx downloads the unrelated `tsc` package from the registry
   // (issue #335 — doctor must not use the network or write npm's cache).
   try {
-    const pkgPath = createRequire(join(process.cwd(), 'package.json')).resolve(
-      'typescript/package.json',
-    );
+    const pkgPath = createRequire(join(cwd, 'package.json')).resolve('typescript/package.json');
     const { version } = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };
     if (!version) throw new Error('no version');
     return { name: 'TypeScript', status: 'pass', message: `v${version}` };

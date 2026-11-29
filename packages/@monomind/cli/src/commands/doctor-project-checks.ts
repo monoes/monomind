@@ -343,13 +343,13 @@ async function probeConfiguredMcpServer(
  * Reported here rather than swept silently, because deleting files under
  * `.claude/` should be something the operator sees. `doctor --fix` removes them.
  */
-export async function checkAppleDoubleSidecars(): Promise<HealthCheck> {
+export async function checkAppleDoubleSidecars(cwd: string = process.cwd()): Promise<HealthCheck> {
   const name = 'AppleDouble Sidecars';
-  const found = findAppleDoubleSidecars(process.cwd());
+  const found = findAppleDoubleSidecars(cwd);
   if (found.length === 0) return { name, status: 'pass', message: 'None under .claude/' };
   const shown = found
     .slice(0, 3)
-    .map((p) => p.replace(`${process.cwd()}/`, ''))
+    .map((p) => p.replace(`${cwd}/`, ''))
     .join(', ');
   return {
     name,

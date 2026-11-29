@@ -183,6 +183,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   const say = (line?: string) => !problemsOnly && output.writeln(line);
   const mode = resolveDoctorMode(ctx.flags);
   if (mode.error) return doctorError(mode.error);
+  const cwd = ctx.cwd || process.cwd(); // `init --project <dir>` runs doctor on <dir>
   const checkPlatforms = async (): Promise<HealthCheck> => {
     const reports = await runPlatformsDoctor({ path: ctx.cwd, scope: 'project' });
     const lines = reports.map((report) => {
@@ -208,7 +209,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   let isCodeProject = true;
   try {
     const { loadFingerprint } = await import('../capabilities/index.js');
-    const monomindDir = path.join(process.cwd(), '.monomind');
+    const monomindDir = path.join(cwd, '.monomind');
     const fingerprint = await loadFingerprint(monomindDir);
     isCodeProject = !fingerprint || fingerprint.capabilities.code.confidence >= 0.1;
   } catch {
@@ -235,9 +236,9 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['memory-pkg', checkMonoesMemory],
     ['helpers', checkHelpersFresh],
     ['monoes', checkMonoesIntegration],
-    ['gates', checkGuidanceGates],
+    ['gates', () => checkGuidanceGates(cwd)],
     ['hook-settings', () => checkHookSettings(ctx.cwd || process.cwd())],
-    ['registry', () => checkAgentRegistry({ readOnly: mode.readOnly })],
+    ['registry', () => checkAgentRegistry({ readOnly: mode.readOnly, cwd })],
     ['git', checkGit],
     ['api', checkApiKeys],
     ['memory-proficiency', checkMemoryProficiency],
@@ -245,7 +246,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['security-audit', checkSecurityAuditFindings],
     ['second-brain', checkSecondBrainModel],
     ['kg', checkMemoryKnowledgeGraph],
-    ['appledouble', checkAppleDoubleSidecars],
+    ['appledouble', () => checkAppleDoubleSidecars(cwd)],
     ['documents', checkDocumentExtractors],
     // Config-only (no network), and only when Jev env is set: an unconfigured
     // full doctor run prints exactly what it printed before. `-c jev` probes.
@@ -262,14 +263,14 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['deprecated', () => checkDeprecatedSkills(ctx.cwd || process.cwd())],
   ];
   const codeOnlyChecks: [string, CheckFn][] = [
-    ['git-repo', checkGitRepo],
+    ['git-repo', () => checkGitRepo(cwd)],
     ['native', checkNativeBindings],
     ['mcp', checkMcpServers],
     ['mcp-running', () => checkRunningMcpServer(ctx.cwd || process.cwd())],
-    ['typescript', checkBuildTools],
+    ['typescript', () => checkBuildTools(cwd)],
     ['graph-freshness', checkMonographFreshness],
     ['graph-semantic', () => checkMonographSemantic(ctx.cwd || process.cwd())],
-    ['hook-monograph', () => checkHookMonograph(process.cwd(), { readOnly: mode.readOnly })],
+    ['hook-monograph', () => checkHookMonograph(cwd, { readOnly: mode.readOnly })],
     ['gitignore', () => checkGitignoreCoverage(ctx.cwd || process.cwd())],
     ['monoes-token', checkMonoesTokenExposure],
     ['platforms', checkPlatforms],
@@ -302,23 +303,23 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     disk: checkDiskSpace,
     'second-brain': checkSecondBrainModel,
     kg: checkMemoryKnowledgeGraph,
-    appledouble: checkAppleDoubleSidecars,
-    sidecars: checkAppleDoubleSidecars,
-    typescript: checkBuildTools,
+    appledouble: () => checkAppleDoubleSidecars(cwd),
+    sidecars: () => checkAppleDoubleSidecars(cwd),
+    typescript: () => checkBuildTools(cwd),
     monograph: checkMonograph,
     'graph-freshness': checkMonographFreshness,
     'graph-semantic': () => checkMonographSemantic(),
-    'hook-monograph': () => checkHookMonograph(process.cwd(), { readOnly: mode.readOnly }),
+    'hook-monograph': () => checkHookMonograph(cwd, { readOnly: mode.readOnly }),
     native: checkNativeBindings,
     'native-modules': checkNativeBindings,
     'memory-pkg': checkMonoesMemory,
     helpers: checkHelpersFresh,
     monoes: checkMonoesIntegration,
-    gates: checkGuidanceGates,
+    gates: () => checkGuidanceGates(cwd),
     'hook-settings': () => checkHookSettings(ctx.cwd || process.cwd()),
     gitignore: () => checkGitignoreCoverage(ctx.cwd || process.cwd()),
     'cost-settings': () => checkTokenCostSettings(ctx.cwd || process.cwd()),
-    registry: () => checkAgentRegistry({ readOnly: mode.readOnly }),
+    registry: () => checkAgentRegistry({ readOnly: mode.readOnly, cwd }),
     'memory-proficiency': checkMemoryProficiency,
     'monoes-tools': checkMonoesTools,
     'monoes-token': checkMonoesTokenExposure,
@@ -458,8 +459,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
       await applyFix(
         'AppleDouble Sidecars',
         'appledouble',
-        async () => fixAppleDoubleSidecars(process.cwd()) > 0,
-        checkAppleDoubleSidecars,
+        async () => fixAppleDoubleSidecars(cwd) > 0,
+        () => checkAppleDoubleSidecars(cwd),
       );
     if (needsFix('Helper Files'))
       // `keepHelpers` (internal, #911): `init --if-missing` only creates helpers.

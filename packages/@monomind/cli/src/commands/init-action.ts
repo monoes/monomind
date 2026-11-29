@@ -223,7 +223,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     if (!noWatch && !skipNonInteractive) {
       try {
         const { spawn } = await import('node:child_process');
-        const pidFile = path.join(ctx.cwd, '.monomind', 'monograph.watch.pid');
+        const pidFile = path.join(cwd, '.monomind', 'monograph.watch.pid');
         let alreadyRunning = false;
         if (fs.existsSync(pidFile) && fs.statSync(pidFile).size <= 32) {
           const existingPid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
@@ -237,13 +237,13 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
           }
         }
         if (!alreadyRunning) {
-          const logPath = path.join(ctx.cwd, '.monomind', 'monograph.watch.log');
+          const logPath = path.join(cwd, '.monomind', 'monograph.watch.log');
           const { openSync } = fs;
           const logFd = openSync(logPath, 'a');
           const proc = spawn(process.execPath, [process.argv[1], 'monograph', 'watch'], {
             detached: true,
             stdio: ['ignore', logFd, logFd],
-            cwd: ctx.cwd,
+            cwd,
             env: process.env,
           });
           fs.writeFileSync(pidFile, String(proc.pid));
@@ -377,7 +377,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
           output.writeln(output.dim('  Seeding worker metrics...'));
           const hooksMod = await import('@monoes/hooks').catch(() => null);
           if (hooksMod?.createWorkerManager) {
-            const manager = hooksMod.createWorkerManager(ctx.cwd);
+            const manager = hooksMod.createWorkerManager(cwd);
             await manager.ensureMetricsDir();
             const seeded: string[] = [];
             for (const workerName of ['map', 'audit']) {

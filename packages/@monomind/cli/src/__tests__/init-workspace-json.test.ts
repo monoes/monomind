@@ -227,6 +227,19 @@ describe('monomind init --json (workspace init, #358)', () => {
     expect(readFileSync(join(cwd, 'CLAUDE.md'), 'utf-8')).toMatch(/monomind|Monomind/);
   });
 
+  it('--project <dir> writes no metrics or registry into the directory it is run from', () => {
+    const sub = join(cwd, 'sub');
+    mkdirSync(sub);
+    spawnSync('git', ['init', '-q'], { cwd: sub });
+    const res = runInit(cwd, home, ['--project', 'sub', '--yes']);
+    expect(res.status).toBe(0);
+    expect(existsSync(join(sub, '.claude'))).toBe(true);
+    expect(existsSync(join(sub, '.monomind'))).toBe(true);
+    expect(existsSync(join(cwd, '.monomind'))).toBe(false);
+    // Not yet asserted: no `.claude/` in the parent. The doctor pass's helper
+    // fix still writes to process.cwd() (fixStaleHelpers takes no directory).
+  });
+
   it('--target claude adds only Claude Code files — no .gemini/ or .agents/ (#372)', () => {
     const { status, json } = runInit(cwd, home, ['--if-missing', '--json', '--yes']);
     expect(status).toBe(0);

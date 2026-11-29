@@ -127,14 +127,16 @@ export async function checkMonoesIntegration(): Promise<HealthCheck> {
   }
 }
 
-export async function checkAgentRegistry(opts: { readOnly?: boolean } = {}): Promise<HealthCheck> {
+export async function checkAgentRegistry(
+  opts: { readOnly?: boolean; cwd?: string } = {},
+): Promise<HealthCheck> {
   try {
     const { buildUnifiedRegistry, computeAgentRoots } = await import(
       '../agents/registry-builder.js'
     );
     const { findProjectRoot, registryPath } = await import('../agents/registry-freshness.js');
-    const project = findProjectRoot(process.cwd());
-    const cwd = project ?? process.cwd();
+    const project = findProjectRoot(opts.cwd ?? process.cwd());
+    const cwd = project ?? opts.cwd ?? process.cwd();
     const roots = computeAgentRoots(cwd);
     const write = project !== null && !opts.readOnly;
     if (write) mkdirSync(join(cwd, '.monomind'), { recursive: true });
