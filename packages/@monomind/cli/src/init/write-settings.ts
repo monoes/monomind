@@ -4,6 +4,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { backup } from '../platform-adapters/mutation.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { OBSOLETE_HELPER_NAMES } from './helpers-generator.js';
 import { hookKey } from './hook-identity.js';
@@ -13,7 +14,7 @@ import type { InitOptions, InitResult } from './types.js';
 
 /** A single hook command entry inside a hook group's `hooks` array. */
 interface HookEntry {
-  command: string;
+  command?: string;
   [key: string]: unknown;
 }
 
@@ -43,10 +44,19 @@ export async function writeSettings(
 
   const generated = JSON.parse(generateSettingsJson(options));
 
-  if (fs.existsSync(settingsPath) && fs.statSync(settingsPath).size <= MAX_EXEC_FILE_BYTES) {
+  if (fs.existsSync(settingsPath)) {
+    // An existing file init cannot read or merge is the user's: keep it as it
+    // is and say so, never replace it with generated defaults.
+    if (fs.statSync(settingsPath).size > MAX_EXEC_FILE_BYTES) {
+      warn(result, '.claude/settings.json: larger than 10 MB; left as it is, nothing merged');
+      result.skipped.push('.claude/settings.json');
+      return;
+    }
     // Merge hooks/env/permissions into existing settings instead of skipping
     try {
       const existing = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+      if (!existing || typeof existing !== 'object' || Array.isArray(existing))
+        throw new Error('not a JSON object');
       let merged = false;
 
       // Merge hooks (the critical missing piece — #1484).
@@ -84,14 +94,21 @@ export async function writeSettings(
 
       // Merge permissions (add monomind allow rules)
       if (generated.permissions?.allow) {
-        const existingAllow = existing.permissions?.allow || [];
-        const newRules = generated.permissions.allow.filter(
-          (r: string) => !existingAllow.includes(r),
-        );
-        if (newRules.length > 0) {
-          existing.permissions = existing.permissions || {};
-          existing.permissions.allow = [...existingAllow, ...newRules];
-          merged = true;
+        const perms = existing.permissions ?? {};
+        const existingAllow = perms.allow ?? [];
+        if (typeof perms !== 'object' || Array.isArray(perms) || !Array.isArray(existingAllow)) {
+          warn(
+            result,
+            '.claude/settings.json: `permissions.allow` is not a list; monomind allow rules not added',
+          );
+        } else {
+          const newRules = generated.permissions.allow.filter(
+            (r: string) => !existingAllow.includes(r),
+          );
+          if (newRules.length > 0) {
+            existing.permissions = { ...perms, allow: [...existingAllow, ...newRules] };
+            merged = true;
+          }
         }
       }
 
@@ -102,20 +119,29 @@ export async function writeSettings(
         result.skipped.push('.claude/settings.json');
       }
     } catch (e) {
-      // Existing file is corrupt — overwrite
-      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-        console.error(
-          '[writeSettings] existing settings.json unparseable, overwriting with generated defaults:',
-          e,
-        );
-      atomicWriteFile(settingsPath, `${JSON.stringify(generated, null, 2)}\n`);
-      result.created.files.push('.claude/settings.json');
+      // Not valid JSON, or a shape the merge cannot handle: keep the user's
+      // file, back it up, and report it.
+      const copy = backup(settingsPath, targetDir);
+      warn(
+        result,
+        `.claude/settings.json: could not be merged (${e instanceof Error ? e.message : String(e)}); left as it is${copy ? `, backup at ${path.relative(targetDir, copy)}` : ''}`,
+      );
+      result.skipped.push('.claude/settings.json');
     }
     return;
   }
 
   atomicWriteFile(settingsPath, `${JSON.stringify(generated, null, 2)}\n`);
   result.created.files.push('.claude/settings.json');
+}
+
+function warn(result: InitResult, message: string): void {
+  (result.warnings ??= []).push(message);
+}
+
+/** A hook entry's command, or undefined for one without (e.g. `type: "prompt"`). */
+function commandOf(h: HookEntry): string | undefined {
+  return typeof h?.command === 'string' ? h.command : undefined;
 }
 
 /**
@@ -135,7 +161,7 @@ function stripObsoleteHookCommands(
       .map((group) => ({
         ...group,
         hooks: (group.hooks ?? []).filter(
-          (h) => !OBSOLETE_HELPER_NAMES.some((name) => h.command.includes(name)),
+          (h) => !OBSOLETE_HELPER_NAMES.some((name) => commandOf(h)?.includes(name)),
         ),
       }))
       .filter((group) => (group.hooks?.length ?? 0) > 0);
@@ -159,8 +185,10 @@ function stripSupersededHookCommands(
   for (const [event, groups] of Object.entries(generated))
     for (const g of groups)
       for (const h of g.hooks ?? []) {
-        const k = hookKey(event, g.matcher, h.command);
-        (current.get(k) ?? current.set(k, new Set()).get(k)!).add(h.command);
+        const command = commandOf(h);
+        if (command === undefined) continue;
+        const k = hookKey(event, g.matcher, command);
+        (current.get(k) ?? current.set(k, new Set()).get(k)!).add(command);
       }
   const result: Record<string, HookGroup[]> = {};
   for (const [event, groups] of Object.entries(hooks)) {
@@ -168,8 +196,10 @@ function stripSupersededHookCommands(
       .map((g) => ({
         ...g,
         hooks: (g.hooks ?? []).filter((h) => {
-          const same = current.get(hookKey(event, g.matcher, h.command));
-          return !same || same.has(h.command);
+          const command = commandOf(h);
+          if (command === undefined) return true;
+          const same = current.get(hookKey(event, g.matcher, command));
+          return !same || same.has(command);
         }),
       }))
       .filter((g) => (g.hooks?.length ?? 0) > 0);
@@ -269,7 +299,7 @@ function mergeEventGroupsPreservingOrder(
   const matcherKey = (group: HookGroup): string => group.matcher ?? '';
 
   const knownCommands = new Set(
-    generatedGroups.flatMap((group) => (group.hooks ?? []).map((h) => h.command)),
+    generatedGroups.flatMap((group) => (group.hooks ?? []).map(commandOf)),
   );
 
   const generatedByMatcher = new Map<string, HookGroup[]>();
@@ -286,7 +316,9 @@ function mergeEventGroupsPreservingOrder(
   for (const existingGroup of existingGroups) {
     const key = matcherKey(existingGroup);
     const candidate = (generatedByMatcher.get(key) ?? []).find((group) => !used.has(group));
-    const unknownHooks = (existingGroup.hooks ?? []).filter((h) => !knownCommands.has(h.command));
+    const unknownHooks = (existingGroup.hooks ?? []).filter(
+      (h) => commandOf(h) === undefined || !knownCommands.has(commandOf(h)),
+    );
 
     if (candidate) {
       used.add(candidate);
