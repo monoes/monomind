@@ -12,7 +12,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { extractToolRefs, loadMcpToolNames, toolResolves } from '../../scripts/lint-tool-refs.mjs';
+import {
+  checkToolCall,
+  extractToolCalls,
+  extractToolRefs,
+  loadMcpToolNames,
+  toolResolves,
+} from '../../scripts/lint-tool-refs.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = join(REPO_ROOT, 'scripts', 'lint-tool-refs.mjs');
@@ -66,6 +72,95 @@ describe('lint-tool-refs', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  describe('tool-call arguments', () => {
+    const schemas = new Map<string, unknown>([
+      [
+        'agent_spawn',
+        {
+          type: 'object',
+          properties: { agentType: {}, agentId: {}, config: {} },
+          required: ['agentType'],
+        },
+      ],
+      ['agent_list', { type: 'object', properties: { status: {} } }],
+    ]);
+    const check = (md: string) =>
+      extractToolCalls(md, schemas).map((c) => ({
+        name: c.name,
+        line: c.line,
+        keys: c.keys,
+        problems: checkToolCall(c, schemas.get(c.name)),
+      }));
+
+    it('reports an unknown key and a missing required key', () => {
+      const [call] = check('mcp__monomind__agent_spawn { type: "reviewer", name: "R" }');
+      expect(call.keys).toEqual(['type', 'name']);
+      expect(call.problems).toEqual([
+        "missing required argument 'agentType'",
+        "unknown argument 'type' (schema has: agentType, agentId, config)",
+        "unknown argument 'name' (schema has: agentType, agentId, config)",
+      ]);
+    });
+
+    it('passes a correct call: multi-line, nested values, quoted keys, comments, trailing comma', () => {
+      const md = [
+        'text',
+        'await agent_spawn({',
+        '  "agentType": "coder", // the type',
+        "  config: { nested: { name: 'x, y' }, list: [1, { type: 2 }] },",
+        '  agentId: `id-${n}`,',
+        '})',
+        'and agent_list {}',
+      ].join('\n');
+      expect(check(md)).toEqual([
+        { name: 'agent_spawn', line: 2, keys: ['agentType', 'config', 'agentId'], problems: [] },
+        { name: 'agent_list', line: 7, keys: [], problems: [] },
+      ]);
+    });
+
+    it('a `...` placeholder skips the required check but still flags unknown keys', () => {
+      expect(check('agent_spawn({ ... })')[0].problems).toEqual([]);
+      expect(check('agent_spawn({ verbose: true, ... })')[0].problems).toEqual([
+        "unknown argument 'verbose' (schema has: agentType, agentId, config)",
+      ]);
+    });
+
+    it('skips an unparseable call instead of crashing', () => {
+      const calls = check('agent_spawn { don\'t know }\nagent_spawn { agentType: "x"');
+      expect(calls.map((c) => c.keys)).toEqual([null, null]);
+      expect(calls.flatMap((c) => c.problems)).toEqual([]);
+    });
+
+    it('ignores names that only contain a tool name, and non-literal arguments', () => {
+      expect(check('my_agent_spawn { type: 1 } and agent_spawn(opts)')).toEqual([]);
+    });
+
+    it('fails the lint on a wrong argument in a shipped skill', () => {
+      const root = mkdtempSync(join(tmpdir(), 'mm-toolargs-'));
+      try {
+        const cliDir = join(root, 'packages', '@monomind', 'cli');
+        mkdirSync(cliDir, { recursive: true });
+        symlinkSync(join(REPO_ROOT, 'packages', '@monomind', 'cli', 'dist'), join(cliDir, 'dist'));
+        const skillDir = join(root, '.claude', 'skills', 'bad');
+        mkdirSync(skillDir, { recursive: true });
+        writeFileSync(
+          join(skillDir, 'SKILL.md'),
+          '```js\nmcp__monomind__agent_status({ id: "a-1" })\nmcp__monomind__agent_status({ agentId: "a-1" })\n```\n',
+        );
+
+        const run = spawnSync('node', [SCRIPT], { cwd: root, encoding: 'utf8' });
+        expect(run.status).toBe(1);
+        expect(run.stderr).toMatch(
+          /\.claude\/skills\/bad\/SKILL\.md:2: agent_status — missing required argument 'agentId'/,
+        );
+        expect(run.stderr).toMatch(/SKILL\.md:2: agent_status — unknown argument 'id'/);
+        expect(run.stderr).not.toMatch(/SKILL\.md:3:/); // the correct call passes
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
   });
 
   it('passes on the repo', () => {
