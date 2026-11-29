@@ -10,19 +10,6 @@ export const listCommand: Command = {
   description: 'List all sessions',
   options: [
     {
-      name: 'active',
-      short: 'a',
-      description: 'Show only active sessions',
-      type: 'boolean',
-      default: false,
-    },
-    {
-      name: 'all',
-      description: 'Include archived sessions',
-      type: 'boolean',
-      default: false,
-    },
-    {
       name: 'limit',
       short: 'l',
       description: 'Maximum sessions to show',
@@ -31,8 +18,6 @@ export const listCommand: Command = {
     },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    const activeOnly = ctx.flags.active as boolean;
-    const includeArchived = ctx.flags.all as boolean;
     const rawLimit = ctx.flags.limit as number;
     // Cap limit to prevent unbounded MCP calls
     const limit =
@@ -55,10 +40,7 @@ export const listCommand: Command = {
           };
         }>;
         total: number;
-      }>('session_list', {
-        status: activeOnly ? 'active' : includeArchived ? 'all' : 'active,saved',
-        limit,
-      });
+      }>('session_list', { limit });
 
       if (ctx.flags.format === 'json') {
         output.printJson(result);

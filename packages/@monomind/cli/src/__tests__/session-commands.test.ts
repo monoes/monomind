@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentCommand } from '../commands/session-current.js';
 import { deleteCommand } from '../commands/session-delete.js';
+import { listCommand } from '../commands/session-list.js';
 import { callMCPTool } from '../mcp-client.js';
 import type { CommandContext, CommandResult } from '../types.js';
 
@@ -71,5 +72,20 @@ describe('session current', () => {
     expect(out).toContain(saved.sessionId);
     expect(out).toContain('my-c1');
     expect(out).not.toContain('Unexpected error');
+  });
+});
+
+describe('session list', () => {
+  it('declares no --active/--all: saved sessions carry no status to filter on', () => {
+    const names = (listCommand.options ?? []).map((o) => o.name);
+    expect(names).not.toContain('active');
+    expect(names).not.toContain('all');
+  });
+
+  it('lists a saved session', async () => {
+    await callMCPTool('session_save', { name: 'list-c2' });
+    const r = await run(listCommand, [], { limit: 20 });
+    expect(r.success).toBe(true);
+    expect(out).toContain('list-c2');
   });
 });
