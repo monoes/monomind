@@ -5579,6 +5579,12 @@ function fmtInterval(minutes) {
 // ── loops ──────────────────────────────────────────────────
 const LOOP_STALE_MS = 2 * 60 * 60 * 1000;
 
+// Entries read from Claude Code's own /loop state carry a session id, which
+// /api/loops/stop rejects (it only stops loop-* ids): they are stopped in that session.
+function isClaudeCodeLoop(l) {
+  return l.source === 'scheduled_tasks_lock' || l.source === 'schedule_wakeup_hook';
+}
+
 async function renderLoops() {
   const el = document.getElementById('loops-content');
   el.innerHTML = '<div class="loading-txt">Loading…</div>';
@@ -5622,9 +5628,11 @@ async function renderLoops() {
       const cdownSpan = (running && nextAt)
         ? ` <span class="loop-cdown" data-nextat="${nextAt}">${fmtCountdown(nextAt)}</span>`
         : '';
-      const stopBtn = (running || isHil)
-        ? `<button class="loop-stop-btn" data-loop-id="${esc(l.id || l.name || String(idx))}" onclick="stopLoop(event, this.dataset.loopId)">■ Stop</button>`
-        : '';
+      const stopBtn = !(running || isHil)
+        ? ''
+        : isClaudeCodeLoop(l)
+          ? `<span style="font-size:10px;color:var(--text-lo)" title="Stop it from that Claude Code session">Claude Code /loop: stop it in its session</span>`
+          : `<button class="loop-stop-btn" data-loop-id="${esc(l.id || l.name || String(idx))}" onclick="stopLoop(event, this.dataset.loopId)">■ Stop</button>`;
       const typeBadge = isTillend
         ? `<span class="loop-type-badge" title="till-end loop">∞</span>`
         : `<span class="loop-type-badge rep" title="repeat loop">↺</span>`;
@@ -12871,7 +12879,8 @@ async function mmRenderLoops(body) {
           <span style="font-size:13px;color:var(--text-hi);flex:1">${esc(name)}</span>
           ${isHil ? '<span style="color:oklch(78% 0.18 80);font-size:10px">⚠ HIL</span>' : ''}
           <span class="ss-pill ${running ? 'on' : ''}">${running ? 'active' : isFinished ? 'done' : 'stopped'}</span>
-          ${(running || isHil) ? `<button class="btn" style="font-size:10px;color:var(--red);border-color:var(--red)" data-lid="${esc(l.id||l.name||'')}" onclick="stopLoop(event,this.dataset.lid);mmSwitchTab('loops')">■ Stop</button>` : ''}
+          ${(running || isHil) && isClaudeCodeLoop(l) ? '<span style="font-size:10px;color:var(--text-lo)" title="Stop it from that Claude Code session">Claude Code /loop: stop it in its session</span>' : ''}
+          ${(running || isHil) && !isClaudeCodeLoop(l) ? `<button class="btn" style="font-size:10px;color:var(--red);border-color:var(--red)" data-lid="${esc(l.id||l.name||'')}" onclick="stopLoop(event,this.dataset.lid);mmSwitchTab('loops')">■ Stop</button>` : ''}
         </div>
         <div style="font-size:11px;color:var(--text-lo);margin-top:4px;font-family:var(--mono)">${esc(fmtInterval(l.interval||l.schedule||''))} ${cdown ? `· ${cdown}` : ''} ${curRep != null ? `· run ${curRep}${isTillend ? '/∞' : maxReps ? `/${maxReps}` : ''}` : ''}</div>
       </div>`;

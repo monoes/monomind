@@ -50,3 +50,57 @@ describe('loadFeedSilent', () => {
     expect(ctx.loadFeedForSession).toHaveBeenCalledWith(N);
   });
 });
+
+describe('loop lists: Claude Code /loop entries', () => {
+  const lockLoop = {
+    id: '0b6e1f0e-session-id',
+    sessionId: '0b6e1f0e-session-id',
+    type: 'do',
+    status: 'running',
+    prompt: '(active session)',
+    source: 'scheduled_tasks_lock',
+  };
+  const ownLoop = { ...lockLoop, id: 'loop-123-abcde', source: undefined };
+  const stubs = {
+    LOOP_STALE_MS: 2 * 60 * 60 * 1000,
+    DIR: '/proj',
+    enc: encodeURIComponent,
+    relTime: () => 'now',
+    fmtCountdown: () => '1m',
+    buildLoopSparkline: () => '',
+    startCountdowns: () => {},
+    markLiveGlow: () => {},
+  };
+  const load = (loops: unknown[], globals = {}) =>
+    loadPageFunctions(dashboardScript, ['isClaudeCodeLoop', 'esc', 'fmtInterval', 'mmRenderLoops', 'renderLoops'], {
+      ...stubs,
+      apiFetch: async () => ({ loops }),
+      ...globals,
+    });
+
+  it('Mastermind Loops tab renders no stop handler for a lock-derived entry', async () => {
+    const ctx = load([lockLoop]);
+    const body = { innerHTML: '' };
+    await ctx.mmRenderLoops(body);
+    expect(body.innerHTML).not.toContain('stopLoop(');
+    expect(body.innerHTML).toContain('Claude Code /loop');
+  });
+
+  it('Mastermind Loops tab still offers Stop for a dashboard loop', async () => {
+    const ctx = load([ownLoop]);
+    const body = { innerHTML: '' };
+    await ctx.mmRenderLoops(body);
+    expect(body.innerHTML).toContain('stopLoop(');
+  });
+
+  it('Sessions view loop list renders no stop handler for a lock-derived entry', async () => {
+    const els: Record<string, { innerHTML: string; textContent: string }> = {};
+    const document = {
+      getElementById: (id: string) => (els[id] ??= { innerHTML: '', textContent: '' }),
+    };
+    const ctx = load([lockLoop], { document });
+    await ctx.renderLoops();
+    expect(els['loops-content'].innerHTML).toContain('loop-row');
+    expect(els['loops-content'].innerHTML).not.toContain('stopLoop(');
+  });
+});
