@@ -14,7 +14,7 @@ export async function checkEmbeddingCoverage(): Promise<HealthCheck> {
       '../memory/embedding-coverage.js'
     );
     const bridge = await import('../memory/memory-bridge.js');
-    const covered = [];
+    const covered: Awaited<ReturnType<typeof storeCoverage>>[] = [];
     // One store at a time: the bridge keeps a handful of databases open.
     for (const store of listMemoryStores()) covered.push(await storeCoverage(store));
     await bridge.shutdownBridge().catch(() => {

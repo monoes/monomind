@@ -42,7 +42,13 @@ export const backfillCommand: Command = {
       return { success: true, data: { stores: [] } };
     }
 
-    const report = [];
+    const report: Array<{
+      store: string;
+      embedded: number;
+      failed: number;
+      coverage: { total: number; embedded: number };
+      error?: string;
+    }> = [];
     for (const store of stores) {
       const done = dryRun ? undefined : await backfillStore(store);
       if (done && !done.available) {
