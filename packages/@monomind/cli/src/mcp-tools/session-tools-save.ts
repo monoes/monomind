@@ -101,6 +101,17 @@ export const sessionSaveTools: MCPTool[] = [
       properties: {
         sessionId: { type: 'string', description: 'Session ID to restore' },
         name: { type: 'string', description: 'Session name to restore' },
+        restoreMemory: {
+          type: 'boolean',
+          description: 'Restore the memory store',
+          default: true,
+        },
+        restoreAgents: {
+          type: 'boolean',
+          description: 'Restore the agent store',
+          default: true,
+        },
+        restoreTasks: { type: 'boolean', description: 'Restore the task store', default: true },
       },
     },
     handler: async (input) => {
@@ -127,8 +138,13 @@ export const sessionSaveTools: MCPTool[] = [
       }
 
       if (session) {
+        const components = {
+          memory: input.restoreMemory !== false && !!session.data?.memory,
+          agents: input.restoreAgents !== false && !!session.data?.agents,
+          tasks: input.restoreTasks !== false && !!session.data?.tasks,
+        };
         // Restore data to respective stores (legacy JSON for backward compat)
-        if (session.data?.memory) {
+        if (components.memory && session.data?.memory) {
           const memoryDir = join(getMonomindDataRoot(), 'memory');
           if (!existsSync(memoryDir)) mkdirSync(memoryDir, { recursive: true });
           const memoryStorePath = join(memoryDir, 'store.json');
@@ -171,7 +187,7 @@ export const sessionSaveTools: MCPTool[] = [
             // Legacy JSON restore is the fallback -- sql.js import may not be available
           }
         }
-        if (session.data?.tasks) {
+        if (components.tasks && session.data?.tasks) {
           const taskDir = join(getMonomindDataRoot(), 'tasks');
           if (!existsSync(taskDir)) mkdirSync(taskDir, { recursive: true });
           const taskStorePath = join(taskDir, 'store.json');
@@ -181,7 +197,7 @@ export const sessionSaveTools: MCPTool[] = [
             renameSync(tmp, taskStorePath);
           }
         }
-        if (session.data?.agents) {
+        if (components.agents && session.data?.agents) {
           const agentDir = join(getMonomindDataRoot(), 'agents');
           if (!existsSync(agentDir)) mkdirSync(agentDir, { recursive: true });
           const agentStorePath = join(agentDir, 'store.json');
@@ -196,6 +212,7 @@ export const sessionSaveTools: MCPTool[] = [
           sessionId: session.sessionId,
           name: session.name,
           restored: true,
+          components,
           restoredAt: new Date().toISOString(),
           stats: session.stats,
         };
