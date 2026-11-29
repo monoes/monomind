@@ -241,14 +241,26 @@ export class ConfigFileManager {
       );
     }
     const sanitisedValue = sanitizeConfigObject(value);
-    const targetPath =
-      this.configPath ?? this.findConfig(cwd) ?? path.resolve(cwd, CONFIG_FILENAMES[0]);
+    const targetPath = this.writeTarget(cwd);
+    const onDisk = this.readOnDisk(targetPath);
+    setNestedValue(onDisk, normalizeConfigKey(key), sanitisedValue);
+    this.writeAtomic(targetPath, onDisk);
+    this.config = onDisk;
+    this.configPath = targetPath;
+  }
 
-    // Re-read from disk inside the write window so we operate on the latest
-    // bytes, not on a possibly-stale this.config cache. This still isn't
-    // cross-process atomic without an OS-level flock, but combined with the
-    // O_EXCL atomic rename it prevents the most common credential-clobber
-    // window where two CLIs interleave their getConfig→set→write cycles.
+  private writeTarget(cwd: string): string {
+    return this.configPath ?? this.findConfig(cwd) ?? path.resolve(cwd, CONFIG_FILENAMES[0]);
+  }
+
+  /**
+   * Re-read from disk inside the write window so we operate on the latest
+   * bytes, not on a possibly-stale this.config cache. This still isn't
+   * cross-process atomic without an OS-level flock, but combined with the
+   * O_EXCL atomic rename it prevents the most common credential-clobber
+   * window where two CLIs interleave their getConfig→set→write cycles.
+   */
+  private readOnDisk(targetPath: string): Record<string, unknown> {
     let onDisk: Record<string, unknown> = cloneDefaultConfig();
     if (fs.existsSync(targetPath)) {
       try {
@@ -267,10 +279,7 @@ export class ConfigFileManager {
         );
       }
     }
-    setNestedValue(onDisk, normalizeConfigKey(key), sanitisedValue);
-    this.writeAtomic(targetPath, onDisk);
-    this.config = onDisk;
-    this.configPath = targetPath;
+    return onDisk;
   }
 
   /** Create a new config file with defaults */
@@ -310,8 +319,8 @@ export class ConfigFileManager {
     this.writeAtomic(resolved, config);
   }
 
-  /** Import config from a specific path */
-  importFrom(cwd: string, importPath: string): void {
+  /** Import config from a specific path; `merge` deep-merges it onto the on-disk config */
+  importFrom(cwd: string, importPath: string, options: { merge?: boolean } = {}): void {
     const resolved = path.resolve(cwd, importPath);
     // Guard against path traversal: the resolved path must be within the
     // project cwd or the user's home directory.  Without this check an
@@ -362,9 +371,10 @@ export class ConfigFileManager {
         throw new Error(`Unknown config section: "${key}"`);
       }
     }
-    const targetPath = this.configPath ?? path.resolve(cwd, CONFIG_FILENAMES[0]);
-    this.writeAtomic(targetPath, imported);
-    this.config = imported;
+    const targetPath = this.writeTarget(cwd);
+    const next = options.merge ? deepMerge(this.readOnDisk(targetPath), imported) : imported;
+    this.writeAtomic(targetPath, next);
+    this.config = next;
     this.configPath = targetPath;
   }
 
@@ -421,6 +431,17 @@ function sanitizeConfigObject(value: unknown, depth = 0): unknown {
     return out;
   }
   return value;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Merge `source` onto `target`: nested objects merge, everything else (arrays too) is replaced */
+function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>) {
+  for (const [k, v] of Object.entries(source)) {
+    target[k] = isPlainObject(v) && isPlainObject(target[k]) ? deepMerge(target[k], v) : v;
+  }
+  return target;
 }
 
 /** Get a nested value by dot-separated key */

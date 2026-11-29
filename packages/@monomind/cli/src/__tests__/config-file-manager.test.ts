@@ -83,3 +83,52 @@ describe('ConfigFileManager.set() does not silently discard a corrupt config fil
     expect(onDisk.cli.verbosity).toBe('quiet');
   });
 });
+
+describe('ConfigFileManager.importFrom() merge option', () => {
+  let dir: string;
+  let manager: ConfigFileManager;
+  let configPath: string;
+  const existing = {
+    version: '3.5',
+    providers: { anthropic: { model: 'x' } },
+    cli: { verbosity: 'normal', colorOutput: true },
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'config-file-manager-import-test-'));
+    manager = new ConfigFileManager();
+    configPath = join(dir, 'monomind.config.json');
+    writeFileSync(configPath, JSON.stringify(existing, null, 2), 'utf-8');
+    writeFileSync(
+      join(dir, 'import.json'),
+      JSON.stringify({ cli: { verbosity: 'debug' }, mcp: { serverPort: 4000 } }),
+      'utf-8',
+    );
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('with merge keeps existing sections and deep-merges the imported ones', () => {
+    manager.importFrom(dir, 'import.json', { merge: true });
+    const onDisk = JSON.parse(readFileSync(configPath, 'utf-8'));
+    expect(onDisk.providers).toEqual(existing.providers);
+    expect(onDisk.cli).toEqual({ verbosity: 'debug', colorOutput: true });
+    expect(onDisk.mcp).toEqual({ serverPort: 4000 });
+  });
+
+  it('without merge replaces the whole config as before', () => {
+    manager.importFrom(dir, 'import.json');
+    const onDisk = JSON.parse(readFileSync(configPath, 'utf-8'));
+    expect(onDisk).toEqual({ cli: { verbosity: 'debug' }, mcp: { serverPort: 4000 } });
+  });
+
+  it('with merge refuses a corrupt on-disk config and leaves it untouched', () => {
+    writeFileSync(configPath, '{ nope', 'utf-8');
+    expect(() => manager.importFrom(dir, 'import.json', { merge: true })).toThrow(
+      /unreadable\/corrupt/i,
+    );
+    expect(readFileSync(configPath, 'utf-8')).toBe('{ nope');
+  });
+});
