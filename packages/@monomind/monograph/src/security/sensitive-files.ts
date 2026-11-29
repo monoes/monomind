@@ -36,7 +36,7 @@ const SENSITIVE_PATH_PATTERNS: RegExp[] = [
 /** Directories whose data files, and files without an extension, are key material. */
 const KEY_DIRECTORY = /\b(aws_credentials|secret[_-]?key|passwd|keystore|vault[_-]?token)\b/i;
 const DATA_FILE =
-  /\.(json|yaml|yml|toml|ini|cfg|conf|txt|env|properties|jks|jceks|bks|dat|bin|bak|enc|gpg|asc)$/i;
+  /\.(json|yaml|yml|toml|ini|cfg|conf|txt|env|properties|xml|sql|log|csv|tsv|xlsx?|ods|docx?|odt|rtf|pdf|db|sqlite|kdbx?|crt|cer|der|ppk|keystore|jks|jceks|bks|dat|bin|bak|enc|gpg|asc)$/i;
 /** A dot followed by a digit is no extension: wallet files end in `.<timestamp>--<address>`. */
 const EXTENSION = /\.[a-z][a-z0-9_-]*$/i;
 

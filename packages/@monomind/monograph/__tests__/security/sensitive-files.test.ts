@@ -59,6 +59,15 @@ describe('isSensitiveFile', () => {
     'service_account/prod.json',
     'src/keystore/id_rsa',
     'src/passwd/.env',
+    // Tables, office documents, logs and certificates hold data, not source.
+    'passwd/users.csv',
+    'keystore/export.xlsx',
+    'secret_key/notes.docx',
+    'vault_token/audit.log',
+    'passwd/scan.pdf',
+    'keystore/config.xml',
+    'keystore/server.crt',
+    'keystore/vault.kdbx',
   ])('still blocks credential data: %s', (path) => {
     expect(isSensitiveFile(path)).toBe(true);
   });
