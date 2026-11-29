@@ -5,9 +5,8 @@
  */
 
 import type { MCPTool } from '../types.js';
-import { getProjectCwd } from '../types.js';
 import { semanticEmbedder } from './semantic.js';
-import { _isValidDb, computeCommitsBehind, getDbPath, noIndexResult, text } from './shared.js';
+import { _isValidDb, getDbPath, noIndexResult, text } from './shared.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
@@ -92,13 +91,6 @@ export const monographBriefTool: MCPTool = {
         }
       }
 
-      const staleness = await computeCommitsBehind(getProjectCwd());
-      if (staleness && staleness.commitsBehind > 0) {
-        lines.push(
-          '',
-          `⚠ Index is ${staleness.commitsBehind} commit(s) behind HEAD — verify against the working tree.`,
-        );
-      }
       return text(lines.join('\n'));
     } finally {
       closeDb(db);

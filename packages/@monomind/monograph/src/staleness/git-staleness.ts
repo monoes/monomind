@@ -1,6 +1,8 @@
 import { execSync } from 'node:child_process';
 import { liveBuildLockHolder } from '../pipeline/build-lock.js';
+import { readManifest } from '../pipeline/manifest.js';
 import type { MonographDb } from '../storage/db.js';
+import { readRefreshFailure } from './refresh-status.js';
 
 /**
  * Explicit index freshness. A boolean cannot distinguish "proven up to date"
@@ -52,9 +54,11 @@ export interface StalenessReport {
   dirtyPaths: string[];
   /** True number of uncommitted paths, null when undetermined. */
   dirtyFileCount: number | null;
-  /** Parser warnings recorded by the last build, null when none recorded. */
+  /** Parser warnings recorded by the last build (a sample), null when none recorded. */
   parserWarnings: string[] | null;
-  /** Error recorded by the last refresh attempt, null when none recorded. */
+  /** True number of those warnings, null when none recorded. */
+  parserWarningCount: number | null;
+  /** Error of a refresh attempted since the last successful build, null when none. */
   lastRefreshError: string | null;
   /** A build lock is currently held by a live process. */
   buildInProgress: boolean;
@@ -91,6 +95,27 @@ function parseWarnings(raw: string | undefined): string[] | null {
     .map((l) => l.trim())
     .filter(Boolean);
   return lines.length > 0 ? lines : null;
+}
+
+interface Problems {
+  warnings: string[] | null;
+  warningCount: number | null;
+  refreshError: string | null;
+}
+
+/** What is known to be wrong with the index, wherever it was recorded. */
+function recordedProblems(db: MonographDb, meta: Map<string, string>): Problems {
+  const listed = parseWarnings(meta.get('parser_warnings') ?? meta.get('parse_errors'));
+  const manifest = listed ? null : readManifest(db)?.parseWarnings;
+  const warnings = listed ?? (manifest?.count ? manifest.sample : null);
+  const dbPath = typeof db.name === 'string' && db.name !== ':memory:' ? db.name : '';
+  return {
+    warnings,
+    warningCount: listed?.length ?? (manifest?.count || null),
+    refreshError:
+      meta.get('last_refresh_error') ??
+      (dbPath ? readRefreshFailure(dbPath, meta.get('indexed_at')) : null),
+  };
 }
 
 /**
@@ -148,7 +173,11 @@ interface ReportParts {
   dirty: DirtyWorktree;
 }
 
-function buildReport(meta: Map<string, string>, parts: ReportParts): StalenessReport {
+function buildReport(
+  meta: Map<string, string>,
+  problems: Problems,
+  parts: ReportParts,
+): StalenessReport {
   return {
     isStale: parts.isStale,
     indexedAt: meta.get('indexed_at') ?? null,
@@ -163,8 +192,9 @@ function buildReport(meta: Map<string, string>, parts: ReportParts): StalenessRe
     dirtyWorktree: parts.dirty.dirty,
     dirtyPaths: parts.dirty.paths,
     dirtyFileCount: parts.dirty.count,
-    parserWarnings: parseWarnings(meta.get('parser_warnings') ?? meta.get('parse_errors')),
-    lastRefreshError: meta.get('last_refresh_error') ?? null,
+    parserWarnings: problems.warnings,
+    parserWarningCount: problems.warningCount,
+    lastRefreshError: problems.refreshError,
     buildInProgress: parts.state === 'building',
     mayBeIncomplete: parts.state !== 'fresh',
   };
@@ -176,7 +206,7 @@ function buildReport(meta: Map<string, string>, parts: ReportParts): StalenessRe
  * probe may have failed, or the last build may have recorded problems.
  */
 function stateForMatchingCommit(
-  meta: Map<string, string>,
+  problems: Problems,
   dirty: DirtyWorktree,
 ): { state: IndexFreshnessState; reason: string } {
   if (dirty.dirty === null) {
@@ -192,18 +222,16 @@ function stateForMatchingCommit(
       reason: `Index matches HEAD but ${dirty.count} path(s) have uncommitted changes that are not in the graph.`,
     };
   }
-  const warnings = parseWarnings(meta.get('parser_warnings') ?? meta.get('parse_errors'));
-  const refreshError = meta.get('last_refresh_error') ?? null;
-  if (warnings) {
+  if (problems.refreshError) {
     return {
       state: 'partial',
-      reason: `Index matches HEAD but the last build recorded ${warnings.length} parser warning(s); some symbols may be missing.`,
+      reason: `Index matches HEAD but the last refresh reported an error: ${problems.refreshError}`,
     };
   }
-  if (refreshError) {
+  if (problems.warningCount) {
     return {
       state: 'partial',
-      reason: `Index matches HEAD but the last refresh reported an error: ${refreshError}`,
+      reason: `Index matches HEAD but the last build recorded ${problems.warningCount} parser warning(s); some symbols may be missing.`,
     };
   }
   return { state: 'fresh', reason: 'Index matches HEAD and the working tree is clean.' };
@@ -211,6 +239,7 @@ function stateForMatchingCommit(
 
 export function checkStaleness(db: MonographDb, repoPath: string): StalenessReport {
   const meta = readMeta(db);
+  const problems = recordedProblems(db, meta);
   const indexedCommitFull = meta.get('last_commit_hash') ?? null;
   const indexedCommitShort = indexedCommitFull ? indexedCommitFull.slice(0, 7) : null;
   const building = isBuildInProgress(db);
@@ -227,7 +256,7 @@ export function checkStaleness(db: MonographDb, repoPath: string): StalenessRepo
   } catch {
     // Not a git repo, no git binary, or a broken checkout. Nothing is known
     // about freshness here — `unknown`, never `fresh`.
-    return buildReport(meta, {
+    return buildReport(meta, problems, {
       isStale: false,
       indexedCommit: null,
       currentCommit: null,
@@ -247,8 +276,8 @@ export function checkStaleness(db: MonographDb, repoPath: string): StalenessRepo
 
   // 2. Commits match → freshness still depends on worktree state and warnings.
   if (indexedCommitShort === currentCommitShort) {
-    const { state, reason } = stateForMatchingCommit(meta, dirty);
-    return buildReport(meta, {
+    const { state, reason } = stateForMatchingCommit(problems, dirty);
+    return buildReport(meta, problems, {
       isStale: false,
       indexedCommit: indexedCommitShort,
       currentCommit: currentCommitShort,
@@ -264,7 +293,7 @@ export function checkStaleness(db: MonographDb, repoPath: string): StalenessRepo
   // 3. No recorded revision → staleness is unknown, not merely "stale".
   //    `isStale` stays true so the rebuild guard keeps its conservative behavior.
   if (!indexedCommitFull) {
-    return buildReport(meta, {
+    return buildReport(meta, problems, {
       isStale: true,
       indexedCommit: null,
       currentCommit: currentCommitShort,
@@ -281,7 +310,7 @@ export function checkStaleness(db: MonographDb, repoPath: string): StalenessRepo
 
   // Guard: indexedCommitFull is read from SQLite — validate before shell interpolation
   if (!/^[0-9a-f]{7,40}$/i.test(indexedCommitFull)) {
-    return buildReport(meta, {
+    return buildReport(meta, problems, {
       isStale: true,
       indexedCommit: indexedCommitShort,
       currentCommit: currentCommitShort,
@@ -321,7 +350,7 @@ export function checkStaleness(db: MonographDb, repoPath: string): StalenessRepo
   }
 
   const dirtyNote = dirty.dirty ? ` ${dirty.count} path(s) also have uncommitted changes.` : '';
-  return buildReport(meta, {
+  return buildReport(meta, problems, {
     isStale: true,
     indexedCommit: indexedCommitShort,
     currentCommit: currentCommitShort,

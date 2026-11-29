@@ -330,3 +330,80 @@ describe('monograph-freshen: auto-build rate limit', () => {
     expect(r.stdout).toContain('background build started for');
   });
 });
+
+// ── #872: freshness is commit equality, and failures are reported ───────────
+
+// An index recorded at a commit that is ahead of the checked-out one.
+function commitGraphAhead(dir) {
+  const g = (...a) =>
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], {
+      cwd: dir,
+      encoding: 'utf-8',
+    }).stdout.trim();
+  commitGraphBehind(dir, 0);
+  const older = g('rev-parse', 'HEAD');
+  g('commit', '-q', '--allow-empty', '-m', 'newer');
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(dir, '.monomind', 'monograph.db'));
+  db.prepare("UPDATE index_meta SET value = ? WHERE key = 'last_commit_hash'").run(
+    g('rev-parse', 'HEAD'),
+  );
+  db.close();
+  g('checkout', '-q', older);
+}
+
+const statusFile = () => path.join(tmpDir, '.monomind', 'graph', 'rebuild-status.json');
+
+function recordFailure() {
+  fs.mkdirSync(path.dirname(statusFile()), { recursive: true });
+  fs.writeFileSync(
+    statusFile(),
+    JSON.stringify({ ok: false, reason: 'build', message: 'disk full', at: Date.now() }),
+  );
+}
+
+describe('monograph-freshen: commit equality', () => {
+  it('skips the build when the index is at HEAD', () => {
+    createFakeMonograph(tmpDir);
+    commitGraphBehind(tmpDir, 0);
+    const r = run({ CLAUDE_PROJECT_DIR: tmpDir }, { cwd: tmpDir });
+    expect(r.stdout).toContain('index is fresh');
+  });
+
+  it('rebuilds after an ancestor of the indexed commit is checked out', () => {
+    createFakeMonograph(tmpDir);
+    commitGraphAhead(tmpDir);
+    const r = run({ CLAUDE_PROJECT_DIR: tmpDir }, { cwd: tmpDir });
+    expect(r.stdout).toContain('background build started for');
+  });
+
+  it('warns about such a checkout when it cannot rebuild', () => {
+    commitGraphAhead(tmpDir);
+    const r = run(isolatedEnv(), { cwd: tmpDir });
+    expect(r.stdout).toMatch(/\[MONOGRAPH_WARN\] The monograph graph was built at [0-9a-f]{7}/);
+  });
+});
+
+describe('monograph-freshen: failed rebuild', () => {
+  it('is announced at session start while another rebuild is attempted', () => {
+    createFakeMonograph(tmpDir);
+    commitGraphBehind(tmpDir, 2);
+    recordFailure();
+    const r = run({ CLAUDE_PROJECT_DIR: tmpDir }, { cwd: tmpDir });
+    expect(r.stdout).toContain('[MONOGRAPH_WARN]');
+    expect(r.stdout).toContain('last rebuild failed: disk full');
+    expect(r.stdout).toContain('background build started for');
+  });
+
+  it('is not overwritten by a rebuild that was skipped because of the build lock', async () => {
+    createFakeMonograph(tmpDir);
+    fs.writeFileSync(
+      path.join(tmpDir, 'dist', 'src', 'index.js'),
+      "export async function buildAsync() { return { status: 'skipped', reason: 'locked' }; }\n",
+    );
+    recordFailure();
+    run({ CLAUDE_PROJECT_DIR: tmpDir }, { cwd: tmpDir });
+    await waitForRebuildExit();
+    expect(JSON.parse(fs.readFileSync(statusFile(), 'utf-8')).ok).toBe(false);
+  });
+});

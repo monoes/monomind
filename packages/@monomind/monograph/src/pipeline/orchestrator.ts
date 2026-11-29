@@ -4,6 +4,7 @@ import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
+import { recordRefreshFailure } from '../staleness/refresh-status.js';
 import { closeDb, openDb } from '../storage/db.js';
 import type { PipelineProgress, SuggestedQuestion } from '../types.js';
 import { acquireBuildLock, type BuildLockHolder, describeBuildLockHolder } from './build-lock.js';
@@ -116,6 +117,9 @@ export async function buildAsync(
   }
   try {
     return await buildAsyncLocked(repoPath, dbPath, fullOptions, options);
+  } catch (err) {
+    recordRefreshFailure(dbPath, err);
+    throw err;
   } finally {
     lock.release();
   }

@@ -42,9 +42,15 @@ if (!isGitWorkTree(projectDir)) {
 
 // Skip if index is already fresh — don't waste CPU on every session start
 const dbPath = path.join(projectDir, '.monomind', 'monograph.db');
-if (fs.existsSync(dbPath) && mg.commitsBehind(projectDir, mg.readIndexedCommit(dbPath)) === 0) {
+if (fs.existsSync(dbPath) && mg.matchesHead(projectDir, mg.readIndexedCommit(dbPath))) {
   if (!quiet) console.log('[graph] index is fresh — skipping rebuild');
   process.exit(0);
+}
+
+// A rebuild that failed last time is worth saying even though another is tried.
+if ((mg.readRebuildStatus(projectDir) || {}).ok === false) {
+  const failed = mg.sessionWarning(mg.diagnose(projectDir));
+  if (failed) console.log(failed);
 }
 
 // Skip if another build is already in progress (avoids SQLite BUSY on concurrent init + session-start)

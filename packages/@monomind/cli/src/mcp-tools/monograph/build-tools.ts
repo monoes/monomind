@@ -37,8 +37,9 @@ export const monographBuildTool: MCPTool = {
     const { buildAsync } = await import('@monoes/monograph');
     const repoPath = (input.path as string | undefined) ?? getProjectCwd();
     let progressLog = '';
+    let outcome: Awaited<ReturnType<typeof buildAsync>> | undefined;
     try {
-      await buildAsync(repoPath, {
+      outcome = await buildAsync(repoPath, {
         codeOnly: (input.codeOnly as boolean | undefined) ?? false,
         force: (input.force as boolean | undefined) ?? false,
         includeToolAssets: input.toolAssets as boolean | undefined,
@@ -53,7 +54,13 @@ export const monographBuildTool: MCPTool = {
         isError: true,
       };
     }
-    const skipped = progressLog.includes('skipping rebuild');
+    if (outcome?.status === 'skipped' && outcome.reason === 'locked') {
+      return {
+        ...text(`Monograph index for ${repoPath} was not built. ${outcome.message}.`),
+        isError: true,
+      };
+    }
+    const skipped = outcome?.status === 'skipped' || progressLog.includes('skipping rebuild');
     if (!skipped) triggerBackgroundEmbed(join(resolve(repoPath), '.monomind', 'monograph.db'));
     const summary = skipped
       ? `Index was already fresh — no rebuild needed for ${repoPath}`

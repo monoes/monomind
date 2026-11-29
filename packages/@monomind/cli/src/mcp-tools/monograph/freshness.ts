@@ -1,0 +1,52 @@
+/**
+ * The one freshness check behind every index-reading tool (#872): indexed
+ * commit against HEAD, uncommitted paths, parser warnings and the last failed
+ * refresh, as a single line appended to any answer that is not fresh.
+ */
+
+import type { IndexLocation } from './index-location.js';
+import { triggerBackgroundBuild } from './shared.js';
+
+/**
+ * Null when the index is fresh, or when freshness cannot be examined at all.
+ * With `refresh`, an index built from another commit than HEAD is rebuilt in
+ * the background.
+ */
+export async function freshnessLine(
+  repoPath: string,
+  location: IndexLocation,
+  refresh: boolean,
+): Promise<string | null> {
+  try {
+    const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
+    const db = openDb(location.dbPath, { fileMustExist: true });
+    let report: ReturnType<typeof checkStaleness>;
+    try {
+      report = checkStaleness(db, repoPath);
+    } finally {
+      closeDb(db);
+    }
+    if (report.state === 'fresh') return null;
+
+    const { indexedCommit, currentCommit } = report;
+    const moved = Boolean(indexedCommit && currentCommit && indexedCommit !== currentCommit);
+    const triggered =
+      refresh && moved && !report.buildInProgress
+        ? triggerBackgroundBuild(repoPath, currentCommit as string)
+        : false;
+
+    const facts = [`built at ${indexedCommit ?? 'an unrecorded commit'}`];
+    if (moved) facts.push(`HEAD is ${currentCommit}`);
+    if (report.dirtyFileCount) {
+      facts.push(`${report.dirtyFileCount} uncommitted path(s) may not be in the graph`);
+    }
+    if (report.parserWarningCount) facts.push(`${report.parserWarningCount} parser warning(s)`);
+    if (report.lastRefreshError) facts.push(`last refresh failed: ${report.lastRefreshError}`);
+    if (report.buildInProgress) facts.push('a rebuild is running');
+    else if (triggered) facts.push('refresh triggered');
+    if (report.state === 'unknown') facts.push(report.reason);
+    return `Index not fresh (${report.state}): ${facts.join('; ')}.`;
+  } catch {
+    return null;
+  }
+}

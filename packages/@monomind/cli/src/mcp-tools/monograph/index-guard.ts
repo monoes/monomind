@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs';
 import type { MCPTool, MCPToolResult } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { freshnessLine } from './freshness.js';
 import { resolveIndex, sharedIndexNotice } from './index-location.js';
 import { getDbPath, noIndexResult } from './shared.js';
 
@@ -32,6 +33,9 @@ const REPORTS_MISSING = new Set([
   'monograph_stats',
   'monograph_dead_code',
 ]);
+
+/** Tools whose answer is itself a freshness report. */
+const REPORTS_FRESHNESS = new Set(['monograph_doctor', 'monograph_health', 'monograph_staleness']);
 
 /** The argument naming the repository, for the tools that take one. */
 const REPO_ARGUMENT: Record<string, string> = {
@@ -82,9 +86,14 @@ export function guardIndexTool(tool: MCPTool): MCPTool {
         if (!location && !existsSync(getDbPath(repo))) return noIndexResult(repo);
         throw err;
       }
-      return location?.shared
-        ? withNotice(result, await sharedIndexNotice(repo, location))
-        : result;
+      if (!location) return result;
+      const notes: string[] = [];
+      if (location.shared) notes.push(await sharedIndexNotice(repo, location));
+      if (!REPORTS_FRESHNESS.has(tool.name)) {
+        const line = await freshnessLine(repo, location, input?.checkStaleness !== false);
+        if (line) notes.push(line);
+      }
+      return notes.length > 0 ? withNotice(result, notes.join('\n')) : result;
     },
   };
 }

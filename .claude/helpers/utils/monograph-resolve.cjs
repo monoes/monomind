@@ -325,8 +325,9 @@ import { createRequire } from 'module';
 const status = createRequire(${j(pathToFileURL(__filename).href)})(${j(__filename)});
 try {
   const { buildAsync } = await import(${j(pathToFileURL(resolved.entry).href)});
-  await buildAsync(${j(projectDir)});
-  status.recordRebuildSuccess(${j(projectDir)});${vacuumJs}
+  const result = await buildAsync(${j(projectDir)});
+  // A build skipped for another build's lock says nothing about the index.
+  if (result?.reason !== 'locked') status.recordRebuildSuccess(${j(projectDir)});${vacuumJs}
 } catch (err) {
   status.recordBuildError(${j(projectDir)}, err, ${j(resolved.source)});
   process.exitCode = 1;
@@ -420,6 +421,17 @@ function commitsBehind(projectDir, commit) {
   } catch (_) { return null; }
 }
 
+// Freshness is commit equality: `rev-list commit..HEAD` is also 0 after an
+// older commit is checked out. False when either side cannot be read.
+function matchesHead(projectDir, commit) {
+  if (!commit || !/^[0-9a-f]{7,40}$/i.test(commit)) return false;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: projectDir, encoding: 'utf-8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim().indexOf(commit) === 0;
+  } catch (_) { return false; }
+}
+
 /**
  * Everything `doctor` and the SessionStart warning need, from the hooks' point
  * of view: { resolved, cliBin, native, dbExists, commit, behind, canRebuild,
@@ -444,7 +456,8 @@ function diagnose(projectDir, opts) {
   }
   return {
     resolved: resolved, cliBin: cliBin, native: native, dbExists: dbExists, commit: commit,
-    behind: commitsBehind(projectDir, commit), canRebuild: !problem, problem: problem, fix: fix,
+    behind: commitsBehind(projectDir, commit), atHead: matchesHead(projectDir, commit),
+    canRebuild: !problem, problem: problem, fix: fix,
     lastStatus: readRebuildStatus(projectDir),
   };
 }
@@ -457,14 +470,17 @@ function sessionWarning(diag) {
   if (!diag.dbExists) {
     return diag.problem ? '[MONOGRAPH_WARN] The hooks cannot build the monograph graph: ' + diag.problem + ' — run: ' + diag.fix : null;
   }
-  if (diag.behind === 0) return null;
+  if (diag.atHead) return null;
   var last = diag.lastStatus && diag.lastStatus.ok === false ? diag.lastStatus : null;
   var problem = diag.problem || (last && ('last rebuild failed: ' + last.message));
   if (!problem) return null;
   var fix = diag.fix || (last && last.fix) || 'see .monomind/graph/build.log';
-  var age = diag.behind == null ? 'may be stale' : 'is ' + diag.behind + ' commit(s) behind HEAD';
-  return '[MONOGRAPH_WARN] The monograph graph ' + age + ' and the hooks cannot rebuild it: ' +
-    problem + ' — run: ' + fix;
+  // 0 commits behind but not at HEAD: an older or unrelated commit is checked out.
+  var age = diag.behind == null ? 'may be stale'
+    : diag.behind > 0 ? 'is ' + diag.behind + ' commit(s) behind HEAD'
+      : 'was built at ' + String(diag.commit).slice(0, 7) + ', which is not HEAD,';
+  var state = diag.problem ? ' and the hooks cannot rebuild it: ' : ' and ';
+  return '[MONOGRAPH_WARN] The monograph graph ' + age + state + problem + ' — run: ' + fix;
 }
 
 /**
@@ -523,6 +539,7 @@ module.exports = {
   readRebuildStatus,
   readIndexedCommit,
   commitsBehind,
+  matchesHead,
   diagnose,
   sessionWarning,
   graphOffNoticeOnce,

@@ -179,7 +179,7 @@ monomind monograph watch
 | `monograph_stats` | Node/edge counts |
 | `monograph_build` | Trigger graph build |
 
-**Staleness mechanics:** `monograph_health`/`monograph_staleness` compare the index's recorded `index_meta.last_commit_hash` against HEAD via `git rev-list --count`; once the index is more than `STALENESS_THRESHOLD` (1) commits behind (a rebuild triggers at 2 or more), `monograph_suggest --checkStaleness` auto-triggers a background rebuild. Useful for debugging "why is monograph returning stale results" — check `monograph_health` first before assuming a bug.
+**Staleness mechanics:** `monograph_health`/`monograph_staleness` compare the index's recorded `index_meta.last_commit_hash` with HEAD (commit equality, so checking out an older commit counts). Every index-reading tool appends one `Index not fresh` line naming the indexed commit, uncommitted paths, parser warnings and the last refresh error (`.monomind/graph/rebuild-status.json`), and starts a background rebuild when the commits differ (not from a worktree that reads the main checkout's index; `monograph_suggest` with `checkStaleness: false` opts out). Useful for debugging "why is monograph returning stale results" — check `monograph_health` first before assuming a bug.
 
 **Advanced tools** (set `MONOGRAPH_MCP_ADVANCED=1` to expose over MCP): `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_shape_check`, `monograph_rename`, `monograph_tool_map`, `monograph_serve`, `monograph_visualize`, `monograph_snapshot`, `monograph_diff`, `monograph_report`, `monograph_export`, wiki/skill generation, and the multi-repo group tools.
 
