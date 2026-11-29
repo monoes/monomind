@@ -425,3 +425,21 @@ describe('genuine injections are still caught', () => {
     expect(result.threats.some(t => t.type === 'jailbreak' && t.confidence >= 0.8)).toBe(true);
   });
 });
+
+describe('custom patterns with stateful flags', () => {
+  it('flags the same input on every call when a custom pattern carries g or y', () => {
+    const service = createThreatDetectionService([
+      {
+        pattern: /evil/gi,
+        type: 'jailbreak',
+        severity: 'high',
+        description: 'custom',
+        baseConfidence: 0.9,
+      },
+    ]);
+    for (let i = 0; i < 3; i++) {
+      expect(service.detect('this is evil input').safe).toBe(false);
+      expect(service.quickScan('this is evil input').threat).toBe(true);
+    }
+  });
+});
