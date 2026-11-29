@@ -22,9 +22,16 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadAllCommands } from '../commands/index.js';
-import { CLI } from '../index.js';
+import { statusCommand } from '../commands/task-status.js';
+import { CLI, firstCommandToken } from '../index.js';
 import { CommandParser } from '../parser.js';
-import type { Command } from '../types.js';
+import type { Command, CommandContext, CommandResult } from '../types.js';
+
+// A dispatched action must not refresh the repo's agent registry from a test.
+vi.mock('../cli-startup.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../cli-startup.js')>()),
+  initCliSubsystems: vi.fn(async () => {}),
+}));
 
 async function realParser(): Promise<CommandParser> {
   const parser = new CommandParser({ allowUnknownFlags: true });
@@ -187,5 +194,42 @@ describe('CLI surfaces unknown commands', () => {
     const text = out.join('');
     expect(text).toContain('USAGE:');
     expect(text).toContain('GLOBAL OPTIONS:');
+  });
+});
+
+describe('a global option value before the command is not taken as the command', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('skips the value of --format / -c given without "="', () => {
+    const globals = new CommandParser().getGlobalOptions();
+    expect(firstCommandToken(['--format', 'json', 'task', 'status'], globals)).toBe('task');
+    expect(firstCommandToken(['-c', 'x.json', 'task'], globals)).toBe('task');
+    expect(firstCommandToken(['--format=json', 'task'], globals)).toBe('task');
+    expect(firstCommandToken(['--verbose', 'task'], globals)).toBe('task');
+  });
+
+  it('`--format json task status --logs T1` scopes --logs to task status', async () => {
+    vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
+      throw new Error(`process.exit: ${code}`);
+    });
+    const action = vi
+      .spyOn(statusCommand, 'action')
+      .mockResolvedValue({ success: true } as CommandResult);
+    await new CLI({ interactive: false }).run([
+      '--format',
+      'json',
+      'task',
+      'status',
+      '--logs',
+      'T1',
+      '--no-update',
+    ]);
+    expect(action).toHaveBeenCalledTimes(1);
+    const ctx = action.mock.calls[0][0] as CommandContext;
+    expect(ctx.args).toEqual(['T1']);
+    expect(ctx.flags.logs).toBe(true);
+    expect(ctx.flags.format).toBe('json');
   });
 });

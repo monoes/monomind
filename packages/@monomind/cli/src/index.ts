@@ -21,7 +21,7 @@ import { type OutputFormatter, output } from './output.js';
 import { type CommandParser, commandParser } from './parser.js';
 import { recordUsage } from './services/usage-counters.js';
 import { suggestCommand } from './suggest.js';
-import type { Command, CommandContext } from './types.js';
+import type { Command, CommandContext, CommandOption } from './types.js';
 import { refreshUpdateCacheInBackground } from './update/index.js';
 
 // Read version from package.json at runtime
@@ -64,6 +64,30 @@ export function isReadOnlyProbe(words: string[], flags: Record<string, unknown> 
   return w[0] === 'agent' && w[1] === 'scan';
 }
 
+/**
+ * The first non-flag token, skipping the value of a global value-taking
+ * option given without `=` (`--format json task ...`), so that value is not
+ * mistaken for the command name. Exported for tests.
+ */
+export function firstCommandToken(
+  args: string[],
+  globalOptions: CommandOption[],
+): string | undefined {
+  const takesValue = new Set<string>();
+  for (const opt of globalOptions) {
+    if (opt.type === 'boolean') continue;
+    takesValue.add(`--${opt.name}`);
+    if (opt.short) takesValue.add(`-${opt.short}`);
+  }
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') return undefined;
+    if (!a.startsWith('-')) return a;
+    if (takesValue.has(a)) i++;
+  }
+  return undefined;
+}
+
 export class CLI {
   private name: string;
   private description: string;
@@ -93,7 +117,7 @@ export class CLI {
       // real Command object, not just its name) while never importing the
       // other 31 commands. `--version` and friends need no command at all,
       // so they skip this without importing anything.
-      const firstPositional = args.find((a) => !a.startsWith('-'));
+      const firstPositional = firstCommandToken(args, this.parser.getGlobalOptions());
       if (
         firstPositional &&
         hasCommand(firstPositional) &&
