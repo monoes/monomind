@@ -1,6 +1,12 @@
-import type { MonographImpactResult, MonographNode, SymbolRef } from '@monoes/monograph';
-import type { MCPTool } from '../types.js';
+import type {
+  MonographImpactResult,
+  MonographNode,
+  SymbolRef,
+  TestCommands,
+} from '@monoes/monograph';
+import { getProjectCwd, type MCPTool } from '../types.js';
 import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
+import { sourceRootOf } from './index-location.js';
 import {
   fitted,
   matchesPath,
@@ -11,6 +17,7 @@ import {
   symbolLine,
 } from './listing.js';
 import { getDbPath, getIndexRoot, text } from './shared.js';
+import { runLines, testLine } from './test-lines.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
@@ -42,9 +49,8 @@ export const monographImpactTool: MCPTool = {
   },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
-    const { getMonographImpact, placeRank, productionFirst, symbolRefs } = await import(
-      '@monoes/monograph'
-    );
+    const { getMonographImpact, placeRank, productionFirst, symbolRefs, testCommands } =
+      await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       // Cap name/filePath; enforce depth ≤ 6 as documented in the schema description.
@@ -95,8 +101,10 @@ export const monographImpactTool: MCPTool = {
 
       const ref = symbolRefs(db, getIndexRoot());
       const page = pageArgs(input);
+      const source = sourceRootOf(getProjectCwd());
+      const run = (files: string[]) => testCommands(source, files);
       // One block of prose: a JSON copy of the same result doubled the output.
-      return text(fitted((scale) => renderImpact(result, root, callers, ref, page, scale)));
+      return text(fitted((scale) => renderImpact(result, root, callers, ref, run, page, scale)));
     } finally {
       closeDb(db);
     }
@@ -113,6 +121,7 @@ function renderImpact(
   root: MonographNode,
   allCallers: Caller[],
   ref: (node: MonographNode, mention?: string) => SymbolRef,
+  run: (files: string[]) => TestCommands,
   page: PageArgs,
   scale: number,
 ): string {
@@ -152,9 +161,13 @@ function renderImpact(
     );
   }
   if (wanted('tests')) {
-    const tests = result.affectedTests.filter((f) => matchesPath(page, f));
-    if (tests.length > 0) paths(`Tests to run (${tests.length}):`, 'tests', tests, TEST_ROWS);
-    if (result.affectedTests.length === 0) {
+    const tests = result.rankedTests.filter((t) => matchesPath(page, t.filePath));
+    if (tests.length > 0) {
+      const { shown, more } = paged('tests', tests, TEST_ROWS);
+      lines.push(`Tests to run (${tests.length}, closest first):`, ...shown.map(testLine), ...more);
+      lines.push(...runLines(run(shown.map((t) => t.filePath))), '');
+    }
+    if (result.rankedTests.length === 0) {
       lines.push('Tests to run: none found by static analysis.', '');
     }
   }

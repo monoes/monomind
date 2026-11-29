@@ -1,5 +1,5 @@
 import { join, resolve, sep } from 'node:path';
-import type { MonographDetectChangesResult } from '@monoes/monograph';
+import type { MonographDetectChangesResult, TestCommands } from '@monoes/monograph';
 import { explainMonographError } from '../../utils/native-binding.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
@@ -7,6 +7,7 @@ import { buildInChild } from './build-process.js';
 import { sourceRootOf } from './index-location.js';
 import { triggerBackgroundEmbed } from './semantic.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
+import { dependentLines, runLines, testLine } from './test-lines.js';
 
 // ── Active watcher registry ──────────────────────────────────────────────────
 const _activeWatchers = new Map<string, any>();
@@ -141,8 +142,13 @@ export const monographWatchStopTool: MCPTool = {
 
 // ── monograph_detect_changes ──────────────────────────────────────────────────
 
+const MAX_CHANGE_TESTS = 20;
+
 /** Render a change report for direct LLM navigation instead of raw JSON. */
-function renderChanges(r: MonographDetectChangesResult): string {
+function renderChanges(
+  r: MonographDetectChangesResult,
+  run: (files: string[]) => TestCommands,
+): string {
   if (r.changedFiles.length === 0) return `No changes. Compared: ${r.comparison}.`;
   const lines: string[] = [`Compared: ${r.comparison}.`];
   const section = <T>(title: string, items: T[], max: number, line: (item: T) => string) => {
@@ -161,8 +167,11 @@ function renderChanges(r: MonographDetectChangesResult): string {
     return `[${s.label}] ${s.name}  ${at(s)}${state}`;
   });
   section('Direct callers', r.affectedCallers, 20, (n) => `[${n.label}] ${n.name}  ${at(n)}`);
-  section('Tests to run', r.affectedTests, 20, (t) => t);
-  if (r.affectedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
+  section('Tests to run', r.rankedTests, MAX_CHANGE_TESTS, (t) => testLine(t).trimStart());
+  const listed = r.rankedTests.slice(0, MAX_CHANGE_TESTS).map((t) => t.filePath);
+  lines.push(...runLines(run(listed)));
+  if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
+  lines.push(...dependentLines(r.uneditedDependents));
   section('Affected processes', r.affectedProcesses, 10, (p) => p.name);
   return lines.join('\n');
 }
@@ -179,21 +188,24 @@ export const monographDetectChangesTool: MCPTool = {
     },
   },
   handler: async (input) => {
-    const { openDb, closeDb, detectMonographChanges } = await import('@monoes/monograph');
+    const { openDb, closeDb, detectMonographChanges, testCommands } = await import(
+      '@monoes/monograph'
+    );
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
+      const source = sourceRootOf(getProjectCwd());
       const result = await detectMonographChanges(
         db,
         {
           baseBranch: input.baseBranch as string | undefined,
           includeTests: input.includeTests as boolean | undefined,
         },
-        sourceRootOf(getProjectCwd()),
+        source,
       );
       if (result.error) {
         return { ...text(`monograph_detect_changes failed: ${result.error}`), isError: true };
       }
-      return text(renderChanges(result));
+      return text(renderChanges(result, (files) => testCommands(source, files)));
     } finally {
       closeDb(db);
     }

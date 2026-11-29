@@ -29,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   }),
   placeRank: () => 0,
   productionFirst: () => 0,
+  testCommands: (_root: string, files: string[]) => ({
+    commands: files.map((f) => `run ${f}`),
+    unrunnable: [],
+  }),
 }));
 
 vi.mock('@monoes/monograph', () => mocks);
@@ -94,6 +98,7 @@ describe('monograph_impact adapter renders the library result', () => {
     ],
     affectedFiles: ['src/b.ts', 'src/c.ts'],
     affectedTests: ['src/__tests__/b.test.ts'],
+    rankedTests: [{ filePath: 'src/__tests__/b.test.ts', tier: 'direct', score: 0.95, hops: 1 }],
     guessedCallers: [] as Record<string, unknown>[],
     riskScore: 0.3,
     riskLevel: 'MEDIUM',
@@ -139,8 +144,9 @@ describe('monograph_impact adapter renders the library result', () => {
     mocks.getMonographImpact.mockReturnValue(impactResult);
     const res = await callTool('monograph_impact', { name: 'doWork' });
 
-    expect(prose(res)).toContain('Tests to run (1):');
-    expect(prose(res)).toContain('src/__tests__/b.test.ts');
+    expect(prose(res)).toContain('Tests to run (1, closest first):');
+    expect(prose(res)).toContain('src/__tests__/b.test.ts  [direct]');
+    expect(prose(res)).toContain('Run those listed:\n  run src/__tests__/b.test.ts');
   });
 
   it('preserves per-caller source locations and the depth from the grouping', async () => {

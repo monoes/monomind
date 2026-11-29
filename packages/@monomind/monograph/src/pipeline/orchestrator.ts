@@ -7,6 +7,7 @@ import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
 import { closeDb, openDb } from '../storage/db.js';
+import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
 import type { PipelineProgress, SuggestedQuestion } from '../types.js';
 import { acquireBuildLock, type BuildLockHolder, describeBuildLockHolder } from './build-lock.js';
 import { resetGraph } from './graph-reset.js';
@@ -22,6 +23,7 @@ import { agentRegistryPhase } from './phases/agent-registry.js';
 import { bridgeResolverPhase } from './phases/bridge-resolver.js';
 import { communitiesPhase } from './phases/communities.js';
 import { contextualProximityPhase } from './phases/contextual-proximity.js';
+import { coverageEdgesPhase } from './phases/coverage-edges.js';
 import { crossFilePhase } from './phases/cross-file.js';
 import { docsParsePhase } from './phases/docs-parse.js';
 import { frameworkDetectPhase } from './phases/framework-detect.js';
@@ -109,11 +111,24 @@ function countGraph(db: ReturnType<typeof openDb>): { nodes: number; edges: numb
 }
 
 /** Whether the stored graph came from this extractor, with the settings this build asks for. */
-function matchesRequest(db: ReturnType<typeof openDb>, options: BuildOptions): boolean {
+function matchesRequest(
+  db: ReturnType<typeof openDb>,
+  repoPath: string,
+  options: BuildOptions,
+): boolean {
   if (readManifest(db)?.extractor !== extractorFingerprint()) return false;
+  // Coverage reports are usually ignored by git: new ones must still be read.
+  if (readCoverageFingerprint(db) !== coverageFingerprint(repoPath)) return false;
   const { codeOnly, includeToolAssets } = options;
   if (codeOnly !== undefined && scopeForOptions(codeOnly) !== readIndexScope(db)) return false;
   return includeToolAssets === undefined || includeToolAssets === readToolAssets(db);
+}
+
+function readCoverageFingerprint(db: ReturnType<typeof openDb>): string {
+  const row = db.prepare("SELECT value FROM index_meta WHERE key = 'test_coverage'").get() as
+    | { value: string }
+    | undefined;
+  return row ? (JSON.parse(row.value) as { fingerprint: string }).fingerprint : '';
 }
 
 export async function buildAsync(
@@ -167,7 +182,10 @@ async function buildAsyncLocked(
         // but for a recorded problem: a failed refresh is retried, while parser
         // warnings would only be recorded again (#912).
         const warned = report.state === 'partial' && !report.lastRefreshError;
-        if ((report.state === 'fresh' || warned) && matchesRequest(tmpDb, options)) {
+        if (
+          (report.state === 'fresh' || warned) &&
+          matchesRequest(tmpDb, resolve(repoPath), options)
+        ) {
           const message = warned
             ? `Index is up to date, with ${report.parserWarningCount} parser warning(s) — skipping rebuild`
             : 'Index is fresh — skipping rebuild';
@@ -269,6 +287,7 @@ async function buildAsyncLocked(
       agentRegistryPhase,
       summariesPhase,
       testsEdgesPhase,
+      coverageEdgesPhase,
     ]);
 
     const outputs = await runner.run(ctx);

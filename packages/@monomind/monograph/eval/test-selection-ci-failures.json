@@ -1,0 +1,827 @@
+{
+ "skipped": {
+  "noTestFailure": 76,
+  "missingCommit": 0,
+  "passedOnRerun": 0,
+  "noGreenBase": 4
+ },
+ "cases": [
+  {
+   "run": 34595445100,
+   "base": "43fbc5f1ff8fc6dacc527152f3963c38da866875",
+   "head": "425a891ac0a2c83595b5530acf4a28e9aee94da5",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 34637664857,
+   "base": "527514f0caff6e41cd08a5d7dd5c2ecab693bd65",
+   "head": "a0ded4d77d95ac631928f1d0989bd0cd1f020217",
+   "failed": [
+    "tests/repo/publish-freshness.test.ts"
+   ]
+  },
+  {
+   "run": 34642900516,
+   "base": "ba706ede966bfa2463f6798b03fb5a133d64065e",
+   "head": "246e1a527be4778273cede72b46777fe1e58595d",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 34751139380,
+   "base": "c77791d6734abe6cd50559afb1aa068184121292",
+   "head": "470632fa33ca0cabcc0c4f9be3e74c0c80a931b8",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 34792026894,
+   "base": "97c7d783c30c3f4faab9ba93195d41993be35e90",
+   "head": "739f5278c581fbd28227700c64e699e692255a92",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 34819431499,
+   "base": "c8a5187a6ffab91accf43cfd98a3dd32a478385e",
+   "head": "eea9c61c01c3d1e0dfdce0f5937225286d2c303c",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 34878825177,
+   "base": "7f71a49b660aa6c90b345839181beec58810e6bb",
+   "head": "1d4e08c1d1fce8c84159379f41a10e58f9e8360c",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 34938666223,
+   "base": "9e810e4c2691535e741ad33e8b5083713b950d44",
+   "head": "b16e5c07b043d596f4e5a8d0b3b13bd32395fa8f",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 35194326292,
+   "base": "c87c22771c6980d72665704430e2a0d847eb01c9",
+   "head": "ed6d5264c08c526dd16581241475854601609a36",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 35262148617,
+   "base": "37015c647424d8cc11728ceb13501be5e3da9ad8",
+   "head": "75f26513660c284b8903d9902eff9a5307cee209",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 35266049752,
+   "base": "0450ecc97407ff240ae6ea525420ddb963d967df",
+   "head": "13d87a9050d64fa0bd0c1d59cd708e0a0b37be11",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 35281376648,
+   "base": "3ee810a276888a3493e4b9ba1fe84ab2e6a0a464",
+   "head": "645acb04febaf4c2cdf38e6bd7f51319f987e6d9",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/close-browser.test.ts"
+   ]
+  },
+  {
+   "run": 35326494295,
+   "base": "317a743cef238013fd677e48509e6c1f6f7b3259",
+   "head": "f03f9adf81aadecf3a1673b0cb2176e49da2df9c",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/write-settings-preserves-hook-order.test.ts"
+   ]
+  },
+  {
+   "run": 35330940947,
+   "base": "317a743cef238013fd677e48509e6c1f6f7b3259",
+   "head": "350275c9444982692a837df728fabd5d1e0a910c",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/daemon.test.ts"
+   ]
+  },
+  {
+   "run": 35331160267,
+   "base": "92c34e9fef7a6180ce5db7d88d1c6e10fbca0a7c",
+   "head": "ea1797315a9eab69b50b98944fd15d4740341721",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/daemon.test.ts"
+   ]
+  },
+  {
+   "run": 35344429632,
+   "base": "033a4a3e0d0788c89dd8e750c283972ebb318a97",
+   "head": "b73a0a3a7c75c5f75bd213068284b77b2b0469c5",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/doc-eval-asserts-fire.test.ts"
+   ]
+  },
+  {
+   "run": 35439271779,
+   "base": "831de37d26455f8a13d7182fb1c5850660381ec5",
+   "head": "ddc88ddfca5fdb9797721705a3a96b299a1f300c",
+   "failed": [
+    "packages/@monomind/monograph/src/__tests__/cli/hooks-install.test.ts",
+    "packages/@monomind/monograph/src/__tests__/cli/hooks-marker.test.ts",
+    "packages/@monomind/monograph/src/__tests__/cli/hooks-status.test.ts"
+   ]
+  },
+  {
+   "run": 35604729790,
+   "base": "d929bc1617f08e504ace060e92f63bdb37c3b2ad",
+   "head": "869ebe0eeb3d1948a42d02d52ef1f281152bf054",
+   "failed": [
+    "packages/@monomind/hooks/__tests__/executor-security-wiring.test.ts"
+   ]
+  },
+  {
+   "run": 36015089474,
+   "base": "1c7bf533aac78a9f258ea62628a0970a8f45e414",
+   "head": "c84bc411c39a8a80a9e8ce12cb5b4076867b872f",
+   "failed": [
+    "tests/hooks/edit-handler.test.mjs"
+   ]
+  },
+  {
+   "run": 36019919237,
+   "base": "1c7bf533aac78a9f258ea62628a0970a8f45e414",
+   "head": "51b6f5b1f423615a9e896492e0779137a301555e",
+   "failed": [
+    "packages/@monomind/cli/__tests__/decision/jev-redaction.test.ts"
+   ]
+  },
+  {
+   "run": 36020454365,
+   "base": "1c7bf533aac78a9f258ea62628a0970a8f45e414",
+   "head": "e03d92aa10832be573ff71af457e6d1c60add02b",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/browse-concurrency.test.ts"
+   ]
+  },
+  {
+   "run": 36237097801,
+   "base": "4ae6e5d7da9156b2d5fb6bf2736c72686ab6dd9e",
+   "head": "e8b4f740ff415342bafb01b8ba15b6747b5ec176",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/browse-concurrency.test.ts"
+   ]
+  },
+  {
+   "run": 36244098305,
+   "base": "4ae6e5d7da9156b2d5fb6bf2736c72686ab6dd9e",
+   "head": "ee186c45fbe35d320d20cb38b806253345ce0de8",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/init-watch-non-interactive.test.ts"
+   ]
+  },
+  {
+   "run": 36244896241,
+   "base": "4ae6e5d7da9156b2d5fb6bf2736c72686ab6dd9e",
+   "head": "ebe974bb5e3447174c7e0878f26a12d1b94dbb4e",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/sandbox-stubs.test.ts"
+   ]
+  },
+  {
+   "run": 36488257487,
+   "base": "ab3fb83f106932886d12706b8752f62dc7769e38",
+   "head": "b5ada9c4e9c4f741abf37fea7d5507f83f217212",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/profile-store-real-ingest.test.ts"
+   ]
+  },
+  {
+   "run": 36551697379,
+   "base": "a8bc91b3c6ee54017831b31e19c410212e4216d6",
+   "head": "e928a9c041e97dab52b089f084ddc51dc3d17c02",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/agent-exec-no-transitive-escalation.test.ts"
+   ]
+  },
+  {
+   "run": 36566642491,
+   "base": "5be512d2597778bdcfaa2004ef6a4f5e6368846f",
+   "head": "c3851cdcb929b749a4f8910e44a26e2a7fc7e9de",
+   "failed": [
+    "tests/orgrt/org-config-home-paths.test.ts"
+   ]
+  },
+  {
+   "run": 36568296349,
+   "base": "1cccac94d03c42cd0c14e91c5d3dd9b53caa3509",
+   "head": "aa2eaa3c50dc1fa71c2b8bad36c2249c7bb81603",
+   "failed": [
+    "tests/hooks/control-start.test.mjs"
+   ]
+  },
+  {
+   "run": 36570633325,
+   "base": "94e91ef7dc734a9b79347b300c4ce93ee419fc12",
+   "head": "b5efa9e26a76d531a3ae6edb3b3ccf5cdc75c292",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/doc-eval-metrics.test.ts"
+   ]
+  },
+  {
+   "run": 36571311975,
+   "base": "94e91ef7dc734a9b79347b300c4ce93ee419fc12",
+   "head": "9188afa01e967abbef84de95d7a84d9f69173cff",
+   "failed": [
+    "tests/orgrt/org-config-home-paths.test.ts"
+   ]
+  },
+  {
+   "run": 36612844203,
+   "base": "3a447c81eef3cf8813e40dd82f7f1d09b08b8db8",
+   "head": "a562f4b46878fbc22a6f72dabacfbb9c4f8abea6",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/role-tmpdir.test.ts"
+   ]
+  },
+  {
+   "run": 36629440912,
+   "base": "4708053ac7a0f5645615f44053c558099012fcc8",
+   "head": "46469f64d685becf3f65d9e5183955712766bac0",
+   "failed": [
+    "tests/orgrt/session-tools.test.ts"
+   ]
+  },
+  {
+   "run": 36678774403,
+   "base": "0d5673518ebffea8a0deb14deff7d84eaaec258a",
+   "head": "be8b0cdf447e2b2aef9599762725eef46b4d3571",
+   "failed": [
+    "tests/orgrt/org-config-home-paths.test.ts"
+   ]
+  },
+  {
+   "run": 36683853094,
+   "base": "0d5673518ebffea8a0deb14deff7d84eaaec258a",
+   "head": "85d5b504c55cc2bbee45e181b5331ae4c0bc695c",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review2.test.ts"
+   ]
+  },
+  {
+   "run": 36693887200,
+   "base": "33a9a07397d379b0f08d4bc7d5d874e0f9e70ad2",
+   "head": "784bb3745882facb3ff33abc690f99130d71e341",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/operator-toolchain-paths.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts"
+   ]
+  },
+  {
+   "run": 36699600522,
+   "base": "c05c7d768b8615a934a36f198935364beadfbac8",
+   "head": "879b6b1df64ef2946887af1ee87c5a77647016b1",
+   "failed": [
+    "tests/orgrt/org-config-home-paths.test.ts"
+   ]
+  },
+  {
+   "run": 36737576891,
+   "base": "eacf19e004bc5c6c8935c927871c49685f78cce5",
+   "head": "8d52ed35f6934d80e73d346b4345cbb02152e52c",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/concurrency-deferral.test.ts"
+   ]
+  },
+  {
+   "run": 36755588470,
+   "base": "513a3d76b27665e2a6355e675b12bbab52701d87",
+   "head": "bf852b09d7e2cac09f0664dd9048cf2fcd8127c9",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/concurrency-deferral.test.ts"
+   ]
+  },
+  {
+   "run": 37185520152,
+   "base": "9332d4db922f1db0e13afa7c93f08834b23e9464",
+   "head": "7b94837cb2823a248b7e0aab5fa6735fb9e370ba",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/env-boundary.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/tool-round-cap.test.ts"
+   ]
+  },
+  {
+   "run": 37193214046,
+   "base": "9332d4db922f1db0e13afa7c93f08834b23e9464",
+   "head": "2a7b87d3d944f34ba1c3f57a899e7da6b493c281",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/gate-parity.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/home-write-deny.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/sections-off-golden.test.ts"
+   ]
+  },
+  {
+   "run": 37194242786,
+   "base": "9332d4db922f1db0e13afa7c93f08834b23e9464",
+   "head": "871dde915ac1bc9e3e56fad4633da2f1e81c5300",
+   "failed": [
+    "tests/eval/org/pilot/runtime-switch.test.ts",
+    "tests/eval/org/smoke/scenarios/parallel-sweep-3/dryrun-v2.test.ts"
+   ]
+  },
+  {
+   "run": 37243835034,
+   "base": "bc879dd88f9c4ef14920fec2216d1ca4425fbbc6",
+   "head": "76c93719317103257deadecf09bab678b664410b",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/awaiting-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/check-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/deliverable-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/documents-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/budget.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/combined.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/crash-resume.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/lead-rights.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/loops.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/parity.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/reload-guard.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/rework.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/consistency.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/crash-resume.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/full-queue.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/gate-parity.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/r24.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/routing-access.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/sweep-loop.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/guidance-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/lead-rules-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/loops-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/mail-isolation.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/notice-wake-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/phase4-guidance-fingerprints.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/phase4-inert-pins.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/relay-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/reload-guard-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/rework-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/section-budget-daemon-scopes.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/section-budget-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/section-budget-report.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/sections-on-fingerprints.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/unread-watch-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/writer-daemon.test.ts",
+    "tests/eval/org/pilot/handoff-runtime-differences.test.ts",
+    "tests/eval/org/pilot/handoff-runtime-mode.test.ts",
+    "tests/eval/org/pilot/run-org-gate.test.ts",
+    "tests/eval/org/pilot/runtime-view.test.ts"
+   ]
+  },
+  {
+   "run": 37245940599,
+   "base": "44ce25a862dc57aaf6173aca347f64ab1a6cbee2",
+   "head": "c494d723b60dd215e50571d34e3876e460ef2df5",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/mail-integrity.test.ts"
+   ]
+  },
+  {
+   "run": 37273200030,
+   "base": "88c7be9b7161cc853175bb980f5d8fdb8d599110",
+   "head": "ad7aa77d5ba02b4bfe8ba09e227470510161eee5",
+   "failed": [
+    "tests/orgrt/org-config-home-paths.test.ts"
+   ]
+  },
+  {
+   "run": 37276246287,
+   "base": "c1b6a1451a1bf7ec829f4eadc9c6dd9f3a0c267d",
+   "head": "041e514f01d3cac2e18deaa1af86c9341dc57873",
+   "failed": [
+    "tests/hooks/control-start.test.mjs"
+   ]
+  },
+  {
+   "run": 37279127375,
+   "base": "b7ba56a2742c1a593924b69caef931da9bf09b33",
+   "head": "94f495b50119522a0dffa621bbc0948092d9bb82",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/hardening-probes.test.ts",
+    "packages/@monomind/cli/src/__tests__/doctor-hook-monograph-checks.test.ts"
+   ]
+  },
+  {
+   "run": 37291727995,
+   "base": "07c44714a0760542010df8539c12e8486cb7a44b",
+   "head": "011357ca50d973ed083e222d3d874eb3f407193c",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/scan.test.ts",
+    "packages/@monomind/cli/src/__tests__/auto-install.test.ts"
+   ]
+  },
+  {
+   "run": 37324101627,
+   "base": "63bf7f6964b83464ff606862c6799e7ef3e7ac86",
+   "head": "5962a0c5c98ffcc88311b4917a82fca701651cc1",
+   "failed": [
+    "packages/@monoes/monobrowse/src/__tests__/browse-concurrency.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/cycles.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/dead-code.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/edge-filter.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/import-chain.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/node-search.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/pagerank.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/prune.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/regex-search.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/statistics.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/subgraph.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/topo-sort.test.ts",
+    "packages/@monomind/monograph/src/__tests__/graph/wcc.test.ts"
+   ]
+  },
+  {
+   "run": 37328038515,
+   "base": "06520de2eb9b5c38a9b662f5dd19875556ec3fdd",
+   "head": "478e74aac12790269a3ac092fb5f65af07688568",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/schedule-boss-restart.test.ts"
+   ]
+  },
+  {
+   "run": 37638854166,
+   "base": "182df8ee31f073fb2061f1c546d43632e65f3efa",
+   "head": "f8a4077f95b61f167e7d10074d49814d335bf735",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/projection-jev.test.ts"
+   ]
+  },
+  {
+   "run": 37649655547,
+   "base": "802994f1a65fa8a79b5d77d2ded229d3a7d9440f",
+   "head": "b3c1cf763fc626c0bb70e3a4a404a1d99152669d",
+   "failed": [
+    "tests/hooks/monograph-resolve.test.mjs"
+   ]
+  },
+  {
+   "run": 37938272446,
+   "base": "3fd680dca90431bb060fe91697485ea9636e2eaa",
+   "head": "27f7951e67215b2b65cbd02b2f8debc34ccdd901",
+   "failed": [
+    "tests/hooks/monograph-freshen.test.mjs"
+   ]
+  },
+  {
+   "run": 38173008716,
+   "base": "8255703f14a261826644b9813ce90de5e5dc0232",
+   "head": "7ce14827736b0bd9d1319d63dd72f6d6c77b7744",
+   "failed": [
+    "packages/@monomind/cli/__tests__/markdown.test.ts"
+   ]
+  },
+  {
+   "run": 38178178367,
+   "base": "8255703f14a261826644b9813ce90de5e5dc0232",
+   "head": "c97ce0a2f3481580e0f6d83c17a62cf54ada0d14",
+   "failed": [
+    "tests/hooks/monograph-freshen.test.mjs"
+   ]
+  },
+  {
+   "run": 39314548665,
+   "base": "49bcda82551bd4f5954e3d80706e6e931ba5c023",
+   "head": "6a11772d301aa56e4fb6a1198df4f8db2b9ab024",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/claude-sdk-pin.test.ts"
+   ]
+  },
+  {
+   "run": 40105531222,
+   "base": "3a305b1b6c678be79cab87b61a226f859bdda4cd",
+   "head": "a67055a4f3d482d9006dbf25b25c73e8e2f48290",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/mcp-roster-filter.test.ts"
+   ]
+  },
+  {
+   "run": 40121688185,
+   "base": "7b96c992c3338ba45ff18dc49de2ca88c638f6d7",
+   "head": "eccd9b6b39a2b27b06347b171ea8797676319a64",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/checkpoint-migration.test.ts"
+   ]
+  },
+  {
+   "run": 41537699886,
+   "base": "3a3b67e3565578d28c6da314faa1d6bae0d78889",
+   "head": "5d8bd8a21de2187c70f6ca1202278e1429cc174b",
+   "failed": [
+    "tests/eval/retrieval/lib.test.ts"
+   ]
+  },
+  {
+   "run": 41618753779,
+   "base": "3a3b67e3565578d28c6da314faa1d6bae0d78889",
+   "head": "ed686e619e63869e0938051aef13dc92fe4e7d03",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/privacy-claims.test.ts"
+   ]
+  },
+  {
+   "run": 41627017073,
+   "base": "0e1e4784b7bcf8a2332c9b692df7bf68fec0fac2",
+   "head": "a8bc1918c1373ba37fac32c7d4ed2ec644b32e63",
+   "failed": [
+    "packages/@monomind/cli/__tests__/init-coder-targets.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review2.test.ts"
+   ]
+  },
+  {
+   "run": 41628592820,
+   "base": "0e1e4784b7bcf8a2332c9b692df7bf68fec0fac2",
+   "head": "2576df11d39e92ab8ac046bb7874b3f274fe7660",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/budget-closure.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/checkpoint-resume.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/concurrency-deferral.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/cross-process.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/copy-inventory.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/documents-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/rework.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e/gate-parity.e2e.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/envelope.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/hardening-probes.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/mail-integrity.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/mail-isolation.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/phase4-guidance-fingerprints.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/preflight.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/sections-on-fingerprints.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/documents/writer-daemon.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/endpoint-roles.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/fence.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/issue-140.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/lead-watch.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/operator-xdeliver.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-resume-stale-session-149.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/packet.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/session-stop-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/task-sessions-d3-mail.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/tool-providers.test.ts",
+    "packages/@monomind/cli/src/__tests__/agent-exec-full-access-tools.test.ts",
+    "packages/@monomind/cli/src/__tests__/claude-sdk.test.ts",
+    "packages/@monomind/cli/src/__tests__/codex-agy-budget-metering.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps-pins.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 41858234052,
+   "base": "2bb4140f5c5a702547697b95ce24c5d63f8f0e79",
+   "head": "7dd101c66c7595a734f7bbfdbc734415501fc111",
+   "failed": [
+    "tests/repo/publish-bumps.test.ts"
+   ]
+  },
+  {
+   "run": 41858910600,
+   "base": "2bb4140f5c5a702547697b95ce24c5d63f8f0e79",
+   "head": "780098e53772890d22c1ed6cf8725d9241e3e399",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/section-budget-daemon.test.ts",
+    "tests/repo/publish-bumps.test.ts"
+   ]
+  },
+  {
+   "run": 41860404579,
+   "base": "2bb4140f5c5a702547697b95ce24c5d63f8f0e79",
+   "head": "4933cbef8e8de3ea46f6b1e1d2160d157ad3eba0",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/scan.test.ts",
+    "packages/@monomind/cli/src/__tests__/auto-install.test.ts"
+   ]
+  },
+  {
+   "run": 41861194253,
+   "base": "2bb4140f5c5a702547697b95ce24c5d63f8f0e79",
+   "head": "3bec7cfb8ee1b788d68d2455a64dc5cb33176a12",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 41868314861,
+   "base": "5d1a4186834ee825e2a3577a174e33706a2cb249",
+   "head": "f43f603f80cd888cf40d9225a8c63dc0f21e2485",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/e2e-phase4/budget.e2e.test.ts"
+   ]
+  },
+  {
+   "run": 41880350908,
+   "base": "41e3380006acddc9f21b34a4d2b48eb8d864dd75",
+   "head": "9d818226f9a7456f76473d7dde076a6a6806e059",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/catalog-protect-576.test.ts",
+    "packages/@monomind/cli/__tests__/catalog/command.test.ts",
+    "packages/@monomind/cli/__tests__/catalog/stage.test.ts",
+    "packages/@monomind/cli/src/__tests__/auto-install.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps-pins.test.ts",
+    "packages/@monomind/cli/src/__tests__/redteam-command.test.ts"
+   ]
+  },
+  {
+   "run": 42078276867,
+   "base": "346d426accef9b635f9b664aebb93c56abe3636c",
+   "head": "592ecc1ae409bde3870d31294abb95bd87ce9a8a",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 43397605037,
+   "base": "346d426accef9b635f9b664aebb93c56abe3636c",
+   "head": "06c670625904842972b2f33fddc6a3e00a6549d2",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 43410152287,
+   "base": "346d426accef9b635f9b664aebb93c56abe3636c",
+   "head": "66d08914bd854ca1af095d764878cda8a61c1e8f",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/scan.test.ts",
+    "packages/@monomind/cli/src/__tests__/auto-install.test.ts"
+   ]
+  },
+  {
+   "run": 43414362361,
+   "base": "346d426accef9b635f9b664aebb93c56abe3636c",
+   "head": "5f8fd5e1ec2a98bae8f7dac3598eb02ab4ce0262",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/scan.test.ts",
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts"
+   ]
+  },
+  {
+   "run": 43442531998,
+   "base": "69a22806f5136f182ccf34a6a832dd54428e1c1f",
+   "head": "91ffff64fd79aaf476d7610738887c9fff211f3c",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "tests/repo/biome-test-trees-in-scope.test.ts"
+   ]
+  },
+  {
+   "run": 43763421163,
+   "base": "69a22806f5136f182ccf34a6a832dd54428e1c1f",
+   "head": "10ffc97d6fcb459f4488accd370cb7eb9149d88f",
+   "failed": [
+    "packages/@monomind/cli/__tests__/catalog/scan.test.ts",
+    "packages/@monomind/cli/src/__tests__/auto-install.test.ts"
+   ]
+  },
+  {
+   "run": 43836543346,
+   "base": "0ad514ca3d5c7adbe3658317ab28c657a7d5dee9",
+   "head": "5bcf65a7a00573d81e3ea9c1c2e0cd2734ea3616",
+   "failed": [
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 44185268825,
+   "base": "7eeeeebf007681fc7d27c2c9e980e7f4582cd816",
+   "head": "603b0ade14412588aab662f928dc2de1c9e3a531",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/exec-deny.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/home-write-deny.test.ts",
+    "tests/eval/org/pilot/runtime-switch.test.ts",
+    "tests/eval/org/smoke/scenarios/parallel-sweep-2/dryrun.test.ts",
+    "tests/eval/org/smoke/scenarios/parallel-sweep-3/dryrun-v2.test.ts",
+    "tests/eval/org/smoke/scenarios/parallel-sweep-3/dryrun.test.ts",
+    "tests/eval/org/smoke/scenarios/parallel-sweep/dryrun.test.ts"
+   ]
+  },
+  {
+   "run": 44369153019,
+   "base": "7eeeeebf007681fc7d27c2c9e980e7f4582cd816",
+   "head": "68303d416ebd94300832973b091ced3452615d2f",
+   "failed": [
+    "packages/@monomind/cli/__tests__/orgrt/documents/hardening-probes.test.ts"
+   ]
+  },
+  {
+   "run": 44750428296,
+   "base": "b2fb3b945839eab64e5f8765f2155188e7000eb7",
+   "head": "0cef4d1d04199bd42554f91e7ce43bc645be3c23",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 44895676529,
+   "base": "c73764e2a77862eb9623ff71f4f52c3996b916c0",
+   "head": "da47c3e3c4c8ada54170ae94bddb293cf668534b",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/concurrency-deferral.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 44919921832,
+   "base": "fca1638f8be83c529c778966260667e96e8ac6e8",
+   "head": "dfb52d4e8f817d6207d44ae93ea741307fd1a953",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/concurrency-deferral.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 44921420346,
+   "base": "e27dae2dbe4423424a9e08c55c51c32241128bab",
+   "head": "84baa8b725f0391cceeb026aa765b1574cdd49c0",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 44950750125,
+   "base": "8f2aa98a17eb56fba8cb001ba527b9f4bcc65e82",
+   "head": "a07c662cfadbd40732efb047859ee45ff4ee76e8",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/external-abort.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/org-signature-review.test.ts",
+    "packages/@monomind/cli/__tests__/orgrt/runner-abort.test.ts",
+    "packages/@monomind/cli/src/__tests__/optional-deps.test.ts"
+   ]
+  },
+  {
+   "run": 44985787728,
+   "base": "0ee74de4cb752cae9107d6deec2561aafb606806",
+   "head": "eadb2daf2fc542f4a5d028f09ac0cdb6aef8b83f",
+   "failed": [
+    "packages/@monomind/cli/__tests__/cleanup-after-init-e2e.test.ts",
+    "packages/@monomind/cli/__tests__/init-reports-errors.test.ts"
+   ]
+  },
+  {
+   "run": 44995782380,
+   "base": "953c51f8b59766c6c5047e020a87f63ab85a64d7",
+   "head": "7f729544c043df800f6326b79e5fe486ce0f447d",
+   "failed": [
+    "tests/repo/sections-hardening-mutations.test.ts"
+   ]
+  }
+ ]
+}

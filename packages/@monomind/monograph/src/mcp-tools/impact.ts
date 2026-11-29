@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
+import { type RankedTest, rankAffectedTests } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
 import { resolveNode, type SymbolCandidate } from './resolve-node.js';
 
@@ -30,8 +31,10 @@ export interface MonographImpactResult {
   directCallers: MonographNode[];
   transitiveCallers: Array<{ depth: number; nodes: MonographNode[] }>;
   affectedFiles: string[];
-  /** Test files covering the node, its callers, or any affected file — what to run after a change. */
+  /** Test files to run after a change to the node, the closest first. */
   affectedTests: string[];
+  /** The same tests, each with how it reaches the node (its tier). */
+  rankedTests: RankedTest[];
   /** True while a file imports the node, or its module, with no call traced: callers may be missing. */
   possiblyIncomplete: boolean;
   /** Those files. */
@@ -102,6 +105,15 @@ function reverseBfs(
   return visited;
 }
 
+/** The symbols that call, import or extend a node directly. */
+export function directDependentsOf(db: Database.Database, nodeId: string): MonographNode[] {
+  const reached = [...reverseBfs(nodeId, db, 1).keys()];
+  return getNodesByIds(
+    db,
+    reached.filter((id) => id !== nodeId),
+  );
+}
+
 // ── Implementation ─────────────────────────────────────────────────────────────
 
 /**
@@ -128,6 +140,7 @@ export function getMonographImpact(
       transitiveCallers: [],
       affectedFiles: [],
       affectedTests: [],
+      rankedTests: [],
       possiblyIncomplete: false,
       untracedImporters: [],
       guessedCallers: [],
@@ -143,7 +156,8 @@ export function getMonographImpact(
 
   // Reverse BFS to find all callers (depth 0 = start node)
   const visited = reverseBfs(nodeId, db, maxDepth, {});
-  return { node, ...extractCallerResult(db, nodeId, visited), ambiguous: false, candidates: [] };
+  const result = extractCallerResult(db, nodeId, visited, maxDepth);
+  return { node, ...result, ambiguous: false, candidates: [] };
 }
 
 // ── Shared helper: turn a visited map into structured caller lists ─────────────
@@ -152,6 +166,7 @@ function extractCallerResult(
   db: Database.Database,
   startNodeId: string,
   visited: Map<string, number>,
+  maxDepth: number,
 ): Omit<MonographImpactResult, 'node'> {
   const directCallerIds: string[] = [];
   const byDepth = new Map<number, string[]>();
@@ -183,11 +198,11 @@ function extractCallerResult(
   const own = db.prepare('SELECT file_path FROM nodes WHERE id = ?').get(startNodeId) as
     | { file_path: string | null }
     | undefined;
-  const affectedTests = findAffectedTests(
-    db,
-    [...visited.keys()],
-    own?.file_path ? [own.file_path, ...affectedFiles] : affectedFiles,
-  );
+  const rankedTests = rankAffectedTests(db, {
+    targets: [startNodeId],
+    files: own?.file_path ? [own.file_path] : [],
+    depth: maxDepth,
+  });
 
   const totalCallerCount = visited.size - 1; // exclude start node
   const rawScore = Math.min(Math.log2(totalCallerCount + 1), 10);
@@ -199,7 +214,8 @@ function extractCallerResult(
     directCallers,
     transitiveCallers,
     affectedFiles,
-    affectedTests,
+    affectedTests: rankedTests.map((t) => t.filePath),
+    rankedTests,
     possiblyIncomplete: untracedImporters.length > 0,
     untracedImporters,
     guessedCallers: findGuessedCallers(db, startNodeId, visited),
@@ -244,33 +260,6 @@ function findUntracedImporters(db: Database.Database, nodeId: string): string[] 
   return rows.map((r) => r.p);
 }
 
-/** Test files with a TESTS edge to any impacted node or any impacted file. */
-function findAffectedTests(db: Database.Database, nodeIds: string[], files: string[]): string[] {
-  const targets = new Set(nodeIds);
-  if (files.length > 0) {
-    const rows = db
-      .prepare(
-        `SELECT id FROM nodes WHERE label = 'File' AND file_path IN (${files.map(() => '?').join(',')})`,
-      )
-      .all(...files) as { id: string }[];
-    for (const r of rows) targets.add(r.id);
-  }
-  const ids = [...targets];
-  const found = new Set<string>();
-  const CHUNK = 500;
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
-    const rows = db
-      .prepare(
-        `SELECT DISTINCT s.file_path AS p FROM edges e JOIN nodes s ON s.id = e.source_id
-         WHERE e.relation = 'TESTS' AND e.target_id IN (${chunk.map(() => '?').join(',')})`,
-      )
-      .all(...chunk) as { p: string | null }[];
-    for (const r of rows) if (r.p) found.add(r.p);
-  }
-  return [...found].sort();
-}
-
 // ── id-based impact with filtering options ────────────────────────────────────
 
 export async function monographImpact(
@@ -291,6 +280,7 @@ export async function monographImpact(
       transitiveCallers: [],
       affectedFiles: [],
       affectedTests: [],
+      rankedTests: [],
       possiblyIncomplete: false,
       untracedImporters: [],
       guessedCallers: [],
@@ -301,5 +291,5 @@ export async function monographImpact(
 
   const node = rowToNode(nodeRow);
   const visited = reverseBfs(nodeId, db, maxDepth, options);
-  return { node, ...extractCallerResult(db, nodeId, visited) };
+  return { node, ...extractCallerResult(db, nodeId, visited, maxDepth) };
 }

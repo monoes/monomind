@@ -3,6 +3,13 @@ import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
 import { parseFile } from '../parsers/loader.js';
+import { type RankedTest, rankAffectedTests } from '../test-impact/select.js';
+import {
+  type SignatureChange,
+  signatureChanges,
+  type UneditedDependents,
+  uneditedDependents,
+} from '../test-impact/unedited-dependents.js';
 import {
   fileAt,
   fileHunks,
@@ -10,7 +17,7 @@ import {
   type LineRange,
   listChanges,
 } from './detect-changes-git.js';
-import { getMonographImpact } from './impact.js';
+import { directDependentsOf } from './impact.js';
 
 // ── Output type ────────────────────────────────────────────────────────────────
 
@@ -41,8 +48,12 @@ export interface MonographDetectChangesResult {
     label: string;
     startLine: number | null;
   }>;
-  /** Test files to run: changed ones and those linked to the changes or their callers. */
+  /** Test files to run: changed ones and those reaching the changes, closest first. */
   affectedTests: string[];
+  /** The same tests, each with how it reaches the change (its tier). */
+  rankedTests: RankedTest[];
+  /** What depends on a changed or removed signature and was not edited. */
+  uneditedDependents: UneditedDependents[];
   affectedProcesses: Array<{ id: string; name: string }>;
   baseBranch: string;
   mergeBase: string | null;
@@ -55,7 +66,7 @@ export interface MonographDetectChangesResult {
 
 const MAX_FILES = 200; // cap on changed-file count to bound parsing and queries
 const MAX_PARSE_BYTES = 1_048_576;
-const MAX_IMPACT_SYMBOLS = 100;
+const MAX_CALLER_SYMBOLS = 100;
 
 interface Span {
   name: string;
@@ -152,7 +163,10 @@ async function symbolsOfFile(
   mergeBase: string,
   path: string,
   untracked: boolean,
-): Promise<ChangedSymbol[]> {
+): Promise<{
+  symbols: ChangedSymbol[];
+  signatures: Array<SignatureChange & { id?: string }>;
+}> {
   const before = untracked ? null : fileAt(repoPath, mergeBase, path);
   const after = readWorktreeFile(repoPath, path);
   const parse = (source: string | null) =>
@@ -160,13 +174,18 @@ async function symbolsOfFile(
       ? Promise.resolve([])
       : parsedSpans(repoPath, path, source);
   let [oldSpans, newSpans] = await Promise.all([parse(before), parse(after)]);
+  const signatures = signatureChanges(
+    path,
+    { source: before ?? '', spans: oldSpans },
+    { source: after ?? '', spans: newSpans },
+  ).map((c) => ({ ...c, id: toSymbol(db, path, c, c.change === 'removed').id }));
   if (oldSpans.length === 0 && newSpans.length === 0) {
     const known = indexedSpans(db, path);
     oldSpans = before === null ? [] : known;
     newSpans = after === null ? [] : known;
   }
   // Nothing to map lines onto (and no need to read a large patch).
-  if (oldSpans.length === 0 && newSpans.length === 0) return [];
+  if (oldSpans.length === 0 && newSpans.length === 0) return { symbols: [], signatures };
   const everything = [{ start: 1, end: Number.MAX_SAFE_INTEGER }];
   const hunks = untracked ? null : fileHunks(repoPath, mergeBase, path);
 
@@ -184,22 +203,20 @@ async function symbolsOfFile(
     const current = newSpans.find((n) => key(n) === key(s));
     add(current ?? s, !surviving.has(key(s)));
   }
-  return [...found.values()];
+  return { symbols: [...found.values()], signatures };
 }
 
 // ── What depends on the touched symbols ────────────────────────────────────────
 
-function dependents(
+function callersOf(
   db: Database.Database,
   symbols: ChangedSymbol[],
-  files: string[],
-): Pick<MonographDetectChangesResult, 'affectedCallers' | 'affectedTests'> {
+): MonographDetectChangesResult['affectedCallers'] {
   const changed = new Set(symbols.map((s) => s.id));
   const callers = new Map<string, MonographDetectChangesResult['affectedCallers'][number]>();
-  const tests = new Set<string>();
-  for (const symbol of symbols.filter((s) => s.id).slice(0, MAX_IMPACT_SYMBOLS)) {
-    const impact = getMonographImpact(db, { name: symbol.name, nodeId: symbol.id });
-    for (const node of impact.directCallers) {
+  const known = symbols.flatMap((s) => (s.id ? [s.id] : []));
+  for (const id of known.slice(0, MAX_CALLER_SYMBOLS)) {
+    for (const node of directDependentsOf(db, id)) {
       if (node.label === 'File' || changed.has(node.id)) continue;
       callers.set(node.id, {
         name: node.name,
@@ -208,20 +225,8 @@ function dependents(
         startLine: node.startLine ?? null,
       });
     }
-    for (const test of impact.affectedTests) tests.add(test);
   }
-  // Tests of a changed file as a whole, whichever lines changed.
-  const covering = db.prepare(
-    `SELECT DISTINCT s.file_path AS p FROM edges e
-     JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id
-     WHERE e.relation = 'TESTS' AND t.label = 'File' AND t.file_path = ?`,
-  );
-  for (const file of files) {
-    for (const row of covering.all(file) as Array<{ p: string | null }>) {
-      if (row.p) tests.add(row.p);
-    }
-  }
-  return { affectedCallers: [...callers.values()], affectedTests: [...tests].sort() };
+  return [...callers.values()];
 }
 
 /** Processes that contain any of the affected symbols as steps (process → step_symbol). */
@@ -262,6 +267,8 @@ export async function detectMonographChanges(
     affectedSymbols: [],
     affectedCallers: [],
     affectedTests: [],
+    rankedTests: [],
+    uneditedDependents: [],
     affectedProcesses: [],
     baseBranch,
     mergeBase: null,
@@ -286,22 +293,26 @@ export async function detectMonographChanges(
     result.untrackedFiles = files.filter((f) => untracked.has(f));
     result.omittedFiles = all.length - files.length;
 
+    const signatures: Array<SignatureChange & { id?: string }> = [];
     for (const file of files) {
-      result.affectedSymbols.push(
-        ...(await symbolsOfFile(db, repoPath, mergeBase, file, untracked.has(file))),
-      );
+      const found = await symbolsOfFile(db, repoPath, mergeBase, file, untracked.has(file));
+      result.affectedSymbols.push(...found.symbols);
+      signatures.push(...found.signatures);
     }
 
-    const { affectedCallers, affectedTests } = dependents(db, result.affectedSymbols, files);
-    const changedTests = files.filter(
-      (f) => isTestPath(f) && readWorktreeFile(repoPath, f) !== null,
-    );
-    result.affectedCallers = affectedCallers;
-    result.affectedTests = [...new Set([...affectedTests, ...changedTests])].sort();
-    result.affectedProcesses = processesOf(
-      db,
-      result.affectedSymbols.flatMap((s) => (s.id ? [s.id] : [])),
-    );
+    const ids = result.affectedSymbols.flatMap((s) => (s.id ? [s.id] : []));
+    result.affectedCallers = callersOf(db, result.affectedSymbols);
+    result.rankedTests = rankAffectedTests(db, {
+      targets: ids,
+      files,
+      changedFiles: files.filter((f) => readWorktreeFile(repoPath, f) !== null),
+    });
+    result.affectedTests = result.rankedTests.map((t) => t.filePath);
+    result.uneditedDependents = uneditedDependents(db, repoPath, signatures, {
+      symbols: new Set(ids),
+      files: new Set(files),
+    });
+    result.affectedProcesses = processesOf(db, ids);
     return result;
   } catch (err) {
     return { ...result, error: err instanceof Error ? err.message : String(err) };

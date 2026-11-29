@@ -58,7 +58,7 @@ Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integrat
 | `monograph_query` | `query` (required), `limit`, `label`, `mode`, `scope`, `expandNeighbors`, `damping`, `tokenBudget` | Search by name and by plain-language description. Lexical ranking (BM25 over names and stemmed summaries, LIKE and fuzzy fallback; `mode=bm25` for BM25 only) is fused with semantic similarity once the index has been embedded; `scope` picks code, docs or agents. |
 | `monograph_suggest` | `task`, `limit`, `checkStaleness` | Nodes most relevant to a task, with `file:line`; without `task`, graph-topology questions. |
 | `monograph_brief` | `task` (required), `entryPoints` (default 5, max 10), `docs` (default 3, max 10) | Task in plain words to the best code entry points (callers, callees, covering tests), the docs that describe it, and the top hit's blast radius (risk, files, tests to run). Use instead of chaining suggest, context and impact. |
-| `monograph_impact` | `name` (required), `nodeId`, `filePath`, `depth`, `category` + [paging](#listings-and-paging) | Blast radius: direct and transitive callers of a symbol (30 by default, production code first), the tests to run and a risk score. When a name matches several definitions the candidates are listed; re-query with `nodeId` or `filePath`. |
+| `monograph_impact` | `name` (required), `nodeId`, `filePath`, `depth`, `category` + [paging](#listings-and-paging) | Blast radius: direct and transitive callers of a symbol (30 by default, production code first), the [tests to run](#tests-to-run) and a risk score. When a name matches several definitions the candidates are listed; re-query with `nodeId` or `filePath`. |
 | `monograph_context` | `name` (required), `nodeId`, `filePath`, `category` + [paging](#listings-and-paging) | 360-degree view of a symbol: callers (50 by default), callees, imports, importedBy and tests (20 each), community and processes. |
 | `monograph_neighbors` | `name`, `nodeId`, `filePath`, `relationFilter`, `includeInbound` (default true) + [paging](#listings-and-paging) | Directly connected nodes with their relation types, 30 per direction by default, with the totals. |
 | `monograph_dead_code` | `path`, `categories` + [paging](#listings-and-paging) | Exported functions with no inbound references, code files nothing imports, stale `dist` artifacts, as JSON under 8,000 characters by default. Files re-exported or loaded with `import()` are left out; a candidate named elsewhere is marked `confidence: low` and listed last. Verify candidates before deleting. |
@@ -66,7 +66,7 @@ Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integrat
 | `monograph_health` | *(none)* | Index freshness as an explicit state (fresh, stale, building, partial, unknown) with indexed revision, scope, dirty-worktree status and last refresh error. |
 | `monograph_augment` | `query` (required), `topK`, `format` | Graph-RAG context block for injection into a prompt. |
 | `monograph_god_nodes` | `limit` | Most connected real code entities. |
-| `monograph_detect_changes` | `baseBranch`, `includeTests` | Changes since the merge-base with the base branch (committed, staged, unstaged and untracked) mapped to the symbols the changed lines fall in, with their direct callers and the tests to run. |
+| `monograph_detect_changes` | `baseBranch`, `includeTests` | Changes since the merge-base with the base branch (committed, staged, unstaged and untracked) mapped to the symbols the changed lines fall in, with their direct callers, the [tests to run](#tests-to-run) and the unedited dependents of changed signatures. |
 | `monograph_get_node` | `id` (required) | One node by exact ID or name. |
 | `monograph_api_impact` | `routePath` (required), `method` | Blast radius of an HTTP route: finds the handler and walks forward through call edges. |
 | `monograph_route_map` | `prefix`, `method`, `includeMiddleware`, `limit` (default 50), `offset` | HTTP routes with their handlers. |
@@ -91,6 +91,36 @@ For a symbol of a language whose call edges are missing or partial, `monograph_i
 - `format: "detailed"` adds node ids and longer pages. No answer passes about 8,000 tokens, whatever `limit` asks for.
 
 ---
+
+## Tests to run
+
+`monograph_impact`, `monograph_brief` and `monograph_detect_changes` list the tests of a change closest first, each with its tier, and print the commands that run the listed ones (one per package and runner: vitest, jest, mocha, ava, Playwright, `node --test`, `bun test`, pytest, `go test`, RSpec).
+
+| Tier | Weight | The test |
+|---|---|---|
+| `changed` | 1.00 | was edited itself |
+| `direct` | 0.95 | calls or names a changed symbol |
+| `coverage` | 0.80 | ran it, by its [coverage report](#per-test-coverage); `stale` when the report is older than the source or the test |
+| `transitive` | 0.70 | reaches it through other code (a helper, an intermediate caller, an overridden method) |
+| `import` | 0.50 | imports the changed file, directly or through other files |
+
+Within a tier, a test named after a changed file comes first, then fewer hops, more ways of reaching the change, and fewer imports. The selection comes from static analysis and any coverage: it does not see tests that read a file, spawn a process or load a module by a computed name, so run the whole suite before calling a change green.
+
+After edits, `monograph_detect_changes` also lists, for each function, method, class or type whose signature changed or which was removed, the callers, overrides and tests that were **not** edited (and, for a removed symbol, the importing files that still name it).
+
+### Per-test coverage
+
+A build reads the reports under `.monomind/test-coverage/` (lcov `.info`/`.lcov`, or `NODE_V8_COVERAGE` `.json`) and links each test to the functions it ran. Nothing is collected for you. A report belongs to the test its lcov `TN:` names, else the test its directory spells, so one run per test file is enough:
+
+```bash
+t=src/billing.test.ts   # repository-relative
+npx vitest run "$t" --coverage.enabled --coverage.reporter=lcovonly \
+  --coverage.reportsDirectory=".monomind/test-coverage/$t"
+# node:test
+NODE_V8_COVERAGE=".monomind/test-coverage/$t" node --test "$t"
+```
+
+In a monorepo, run from the package and point the directory at the repository root's `.monomind`. V8 offsets of a script with a source map are not translated: such a report links the test to the file only. A report older than its source or test is used by function name and marked stale. `monomind monograph build` picks up new or changed reports.
 
 ## Blast Radius Calculation (`monograph_impact`)
 

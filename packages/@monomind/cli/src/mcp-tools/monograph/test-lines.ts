@@ -1,0 +1,52 @@
+/** How the monograph tools print selected tests and unedited dependents (#889). */
+
+import type { RankedTest, TestCommands, UneditedDependents } from '@monoes/monograph';
+
+/** `direct`, `transitive, 2 hops`, `coverage, stale`: how a test reaches the change. */
+export function tierOf(test: RankedTest): string {
+  if (test.tier === 'transitive') return `transitive, ${test.hops} hops`;
+  return test.stale ? `${test.tier}, stale` : test.tier;
+}
+
+export const testLine = (test: RankedTest): string => `  ${test.filePath}  [${tierOf(test)}]`;
+
+/** The commands for the listed tests, under a heading; empty without any. */
+export function runLines({ commands, unrunnable }: TestCommands): string[] {
+  const lines = commands.length ? ['Run those listed:', ...commands.map((c) => `  ${c}`)] : [];
+  if (unrunnable.length > 0) {
+    lines.push(`No command: ${unrunnable.length} of them belong to no known test runner.`);
+  }
+  return lines;
+}
+
+const MAX_SYMBOLS = 10;
+const MAX_ENTRIES = 6;
+
+/** One block per changed signature: who depends on it and was not edited. */
+export function dependentLines(found: UneditedDependents[]): string[] {
+  if (found.length === 0) return [];
+  const lines = ['', `Unedited dependents of changed signatures (${found.length}):`];
+  for (const d of found.slice(0, MAX_SYMBOLS)) {
+    const change = d.change === 'removed' ? 'removed' : 'signature changed';
+    lines.push(`  ${d.name}  ${d.filePath}:${d.startLine}  (${change})`);
+    const list = (title: string, items: string[]) => {
+      if (items.length === 0) return;
+      const more = items.length > MAX_ENTRIES ? `, +${items.length - MAX_ENTRIES} more` : '';
+      lines.push(
+        `    ${title} (${items.length}): ${items.slice(0, MAX_ENTRIES).join(', ')}${more}`,
+      );
+    };
+    list(
+      'callers',
+      d.callers.map((c) => c.ref),
+    );
+    list(
+      'overrides',
+      d.overrides.map((c) => c.ref),
+    );
+    list('tests', d.tests);
+    list('still named in', d.mentions);
+  }
+  if (found.length > MAX_SYMBOLS) lines.push(`  … ${found.length - MAX_SYMBOLS} more symbols`);
+  return lines;
+}

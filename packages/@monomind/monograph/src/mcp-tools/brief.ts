@@ -4,6 +4,7 @@ import { searchGraphFused } from '../search/fused-search.js';
 import { assessRelevance } from '../search/relevance.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
+import type { RankedTest } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
 import { monographImpact, type RiskLevel } from './impact.js';
 
@@ -32,6 +33,7 @@ export interface MonographBrief {
     riskScore: number;
     affectedFiles: string[];
     affectedTests: string[];
+    rankedTests: RankedTest[];
     /** Callers may be missing: see `MonographImpactResult.possiblyIncomplete`. */
     possiblyIncomplete: boolean;
   } | null;
@@ -117,6 +119,7 @@ export async function getMonographBrief(
       riskScore: result.riskScore,
       affectedFiles: result.affectedFiles,
       affectedTests: result.affectedTests,
+      rankedTests: result.rankedTests,
       possiblyIncomplete: result.possiblyIncomplete,
     };
   }

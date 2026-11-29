@@ -10,7 +10,7 @@ function makeDb(): Database.Database {
       community_id INTEGER, is_exported INTEGER DEFAULT 0, language TEXT, properties TEXT);
     CREATE TABLE edges (id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL,
       relation TEXT NOT NULL, confidence TEXT DEFAULT 'EXTRACTED', confidence_score REAL DEFAULT 1.0,
-      properties TEXT);
+      properties TEXT, reason TEXT);
   `);
   db.prepare(
     `INSERT INTO nodes VALUES ('n1','Function','doA',null,'/a.ts',1,5,null,1,null,null)`,
@@ -21,8 +21,8 @@ function makeDb(): Database.Database {
   db.prepare(
     `INSERT INTO nodes VALUES ('n3','Function','doC',null,'/c.ts',1,3,null,1,null,null)`,
   ).run();
-  db.prepare(`INSERT INTO edges VALUES ('e1','n2','n1','CALLS','EXTRACTED',0.9,null)`).run();
-  db.prepare(`INSERT INTO edges VALUES ('e2','n3','n1','CALLS','AMBIGUOUS',0.2,null)`).run();
+  db.prepare(`INSERT INTO edges VALUES ('e1','n2','n1','CALLS','EXTRACTED',0.9,null,null)`).run();
+  db.prepare(`INSERT INTO edges VALUES ('e2','n3','n1','CALLS','AMBIGUOUS',0.2,null,null)`).run();
   return db;
 }
 
@@ -44,7 +44,9 @@ describe('monographImpact filtering', () => {
 
   it('relationTypes restricts edge traversal', async () => {
     const db = makeDb();
-    db.prepare(`INSERT INTO edges VALUES ('e3','n3','n1','IMPORTS','EXTRACTED',0.9,null)`).run();
+    db.prepare(
+      `INSERT INTO edges VALUES ('e3','n3','n1','IMPORTS','EXTRACTED',0.9,null,null)`,
+    ).run();
     const result = await monographImpact(db, 'n1', { relationTypes: ['IMPORTS'] });
     const callerIds = result.directCallers.map((n) => n.id);
     expect(callerIds).toContain('n3');

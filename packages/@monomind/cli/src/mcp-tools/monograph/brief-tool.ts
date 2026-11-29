@@ -4,9 +4,11 @@
  * radius of the best entry point.
  */
 
-import type { MCPTool } from '../types.js';
+import { getProjectCwd, type MCPTool } from '../types.js';
+import { sourceRootOf } from './index-location.js';
 import { semanticEmbedder } from './semantic.js';
 import { _isValidDb, getDbPath, noIndexResult, text } from './shared.js';
+import { tierOf } from './test-lines.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
@@ -35,7 +37,7 @@ export const monographBriefTool: MCPTool = {
     const clamp = (v: unknown, dflt: number) =>
       typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 10) : dflt;
 
-    const { openDb, closeDb, getMonographBrief } = await import('@monoes/monograph');
+    const { openDb, closeDb, getMonographBrief, testCommands } = await import('@monoes/monograph');
     const db = openDb(dbPath, { fileMustExist: true });
     try {
       const brief = await getMonographBrief(db, task, {
@@ -82,10 +84,15 @@ export const monographBriefTool: MCPTool = {
           '',
           `Blast radius of ${i.name}: risk ${i.riskLevel} (${i.riskScore.toFixed(2)}), ${i.affectedFiles.length} files${i.possiblyIncomplete ? ', possibly incomplete (imports with no call traced)' : ''}`,
         );
-        if (i.affectedTests.length > 0) {
+        if (i.rankedTests.length > 0) {
+          const shown = i.rankedTests.slice(0, 8);
+          const listed = shown.map((t) => `${t.filePath} [${tierOf(t)}]`).join(', ');
           lines.push(
-            `  tests to run (${i.affectedTests.length}): ${i.affectedTests.slice(0, 8).join(', ')}${i.affectedTests.length > 8 ? ' …' : ''}`,
+            `  tests to run (${i.rankedTests.length}): ${listed}${i.rankedTests.length > 8 ? ' …' : ''}`,
           );
+          const files = shown.map((t) => t.filePath);
+          const { commands } = testCommands(sourceRootOf(getProjectCwd()), files);
+          lines.push(...commands.map((c) => `  run: ${c}`));
         } else {
           lines.push('  tests to run: none found by static analysis');
         }
