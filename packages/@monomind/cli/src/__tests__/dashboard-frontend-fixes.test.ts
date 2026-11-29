@@ -173,3 +173,18 @@ describe('sidebar keyboard access', () => {
     }
   });
 });
+
+describe('accessible names', () => {
+  it('budget modal inputs have labels', () => {
+    for (const id of ['bm-daily', 'bm-monthly']) {
+      expect(HTML).toContain(`id="${id}"`);
+      expect(HTML).toMatch(new RegExp(`<label[^>]*for="${id}"`));
+    }
+  });
+
+  it('every button whose text is only ✕ has an aria-label', () => {
+    const buttons = [...HTML.matchAll(/<button((?:(?!<button)[^>])*)>\s*✕\s*<\/button>/g)];
+    expect(buttons.length).toBeGreaterThan(10);
+    for (const [tag, attrs] of buttons) expect(attrs, tag).toContain('aria-label=');
+  });
+});

@@ -1641,7 +1641,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
         <div id="feed-search">
           <input id="feed-search-input" type="text" placeholder="Search feed…" oninput="filterFeed(this.value)" onkeydown="if(event.key==='Escape')closeFeedSearch()">
           <span id="feed-search-count"></span>
-          <button id="feed-search-close" onclick="closeFeedSearch()">✕</button>
+          <button id="feed-search-close" onclick="closeFeedSearch()" aria-label="Close">✕</button>
         </div>
         <div id="sess-ctx">
           <button class="sctx-back" onclick="switchView('sessions')">← Sessions</button>
@@ -1656,7 +1656,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
           <button class="rp-btn" onclick="replayStep(1)" title="Step forward">›</button>
           <div id="rp-progress"><div id="rp-fill"></div></div>
           <span id="rp-counter">0 / 0</span>
-          <button class="rp-btn" onclick="stopReplay()" title="Exit replay">✕</button>
+          <button class="rp-btn" onclick="stopReplay()" title="Exit replay" aria-label="Exit replay">✕</button>
         </div>
         <div id="feed-timeline" title="Session tool activity timeline"></div>
         <div id="feed-time-filter">
@@ -1670,12 +1670,12 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
         <div id="weekly-card">
           <div class="weekly-header">
             <span class="weekly-title">This week</span>
-            <button class="weekly-dismiss" onclick="dismissWeekly()" title="Dismiss">✕</button>
+            <button class="weekly-dismiss" onclick="dismissWeekly()" title="Dismiss" aria-label="Dismiss">✕</button>
           </div>
           <div class="digest-row" id="weekly-stats"></div>
         </div>
         <div id="digest-card">
-          <div class="digest-title">Today's Digest <button class="digest-close" onclick="dismissDigest()" title="Dismiss">✕</button></div>
+          <div class="digest-title">Today's Digest <button class="digest-close" onclick="dismissDigest()" title="Dismiss" aria-label="Dismiss">✕</button></div>
           <div class="digest-row" id="digest-stats"></div>
         </div>
         <div id="feed-scroll-wrap">
@@ -1693,7 +1693,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
       <div id="detail-panel">
         <div id="detail-head">
           <h3 id="detail-title">Detail</h3>
-          <button id="detail-close" onclick="closeDetail()">✕</button>
+          <button id="detail-close" onclick="closeDetail()" aria-label="Close">✕</button>
         </div>
         <div id="detail-body"></div>
       </div>
@@ -1778,7 +1778,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
         </div>
         <div class="pg-sub" id="sess-pg-sub">Recent Claude Code sessions for this project</div>
         <div id="diff-panel">
-          <div class="diff-header"><span class="diff-title">Session Comparison</span><button class="diff-clear" onclick="clearDiff()" title="Clear">✕</button></div>
+          <div class="diff-header"><span class="diff-title">Session Comparison</span><button class="diff-clear" onclick="clearDiff()" title="Clear" aria-label="Clear">✕</button></div>
           <div class="diff-hint" id="diff-hint">Click two sessions below to compare them</div>
           <div class="diff-cols" id="diff-cols" style="display:none"></div>
         </div>
@@ -2341,7 +2341,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
     <div class="rp-head">
       <span class="rp-title">Report Card</span>
       <button class="rp-copy-btn" onclick="copyReportCard()">⎘ Copy</button>
-      <button class="rp-close-btn" onclick="closeReportCard()">✕</button>
+      <button class="rp-close-btn" onclick="closeReportCard()" aria-label="Close">✕</button>
     </div>
     <div id="report-content"><pre id="report-pre"></pre></div>
   </div>
@@ -2350,7 +2350,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
 <!-- shortcut help modal -->
 <div id="shortcut-modal" onclick="if(event.target===this)closeShortcutHelp()">
   <div id="shortcut-box">
-    <div class="sk-title">Keyboard Shortcuts <button class="sk-close" onclick="closeShortcutHelp()">✕</button></div>
+    <div class="sk-title">Keyboard Shortcuts <button class="sk-close" onclick="closeShortcutHelp()" aria-label="Close">✕</button></div>
     <div class="sk-section">Sessions view</div>
     <div class="sk-row"><span class="sk-desc">Navigate rows</span><span class="sk-keys"><kbd>J</kbd><kbd>K</kbd></span></div>
     <div class="sk-row"><span class="sk-desc">Open focused session</span><span class="sk-keys"><kbd>↵</kbd></span></div>
@@ -2378,11 +2378,11 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
   <div id="budget-box">
     <div class="bm-title">Set Cost Budget</div>
     <div class="bm-row">
-      <div class="bm-lbl">Daily limit ($)</div>
+      <label class="bm-lbl" for="bm-daily">Daily limit ($)</label>
       <input class="bm-input" id="bm-daily" type="number" min="0" step="1" placeholder="e.g. 20">
     </div>
     <div class="bm-row">
-      <div class="bm-lbl">Monthly limit ($)</div>
+      <label class="bm-lbl" for="bm-monthly">Monthly limit ($)</label>
       <input class="bm-input" id="bm-monthly" type="number" min="0" step="10" placeholder="e.g. 200">
     </div>
     <div class="bm-btns">
@@ -9047,7 +9047,7 @@ async function _v2ViewOrgFile(filePath, fileName) {
         (isImage ? '' : '<button class="btn" style="font-size:9px;padding:2px 7px" onclick="navigator.clipboard.writeText(_ofRawText).then(()=>{ if(typeof showToast===\'function\') showToast(\'Copied\',\'\',\'ok\'); })">Copy</button>') +
         (isImage ? `<button class="btn" style="font-size:9px;padding:2px 7px;border-color:oklch(68% 0.20 150);color:oklch(68% 0.20 150)" onclick="_ofSaveImage('${esc(String(fileName).replace(/['\\]/g,'\\$&'))}')">Save</button>`
                  : `<button class="btn" style="font-size:9px;padding:2px 7px;border-color:oklch(68% 0.20 150);color:oklch(68% 0.20 150)" onclick="_ofSaveFile('${esc(String(fileName).replace(/['\\]/g,'\\$&'))}')">Save</button>`) +
-        '<button class="btn" style="font-size:9px;padding:2px 7px" onclick="_ofModal&&(_ofModal.remove(),_ofModal=null)">✕</button>' +
+        '<button class="btn" style="font-size:9px;padding:2px 7px" onclick="_ofModal&&(_ofModal.remove(),_ofModal=null)" aria-label="Close">✕</button>' +
       '</div>' +
       '<div id="of-content" style="flex:1;overflow-y:auto;padding:16px 18px;font-size:12px;line-height:1.7;color:var(--text-mid);scrollbar-width:thin;scrollbar-color:var(--border) transparent">' +
         '<span style="color:var(--text-lo)">Loading…</span>' +
@@ -9966,7 +9966,7 @@ function showToast(title, msg, type = 'info', duration = 5000) {
       <div class="toast-title">${esc(title)}</div>
       <div class="toast-msg">${esc(msg)}</div>
     </div>
-    <button class="toast-close" onclick="this.closest('.toast').remove()">✕</button>`;
+    <button class="toast-close" onclick="this.closest('.toast').remove()" aria-label="Close">✕</button>`;
   rack.appendChild(div);
   if (duration > 0) setTimeout(() => { try { div.remove(); } catch {} }, duration);
 }
@@ -10513,7 +10513,7 @@ function _showCostExplainer(sessId, event) {
   // session total is a floor, not the actual spend.
     drawer.innerHTML = `<div class="err-drawer-head" style="color:oklch(70% 0.18 80)">
     <span>Cost anomaly — ${fmtCost(sess.totalCost, sess.costIncomplete, 3)} (${ratio}× median, top ${100-pct}%)</span>
-    <button class="err-close" onclick="this.closest('.err-drawer').classList.remove('open');this.closest('.err-drawer').innerHTML=''">✕</button>
+    <button class="err-close" onclick="this.closest('.err-drawer').classList.remove('open');this.closest('.err-drawer').innerHTML=''" aria-label="Close">✕</button>
   </div>
   <div class="err-drawer-body">
     <div class="err-item" style="color:var(--text-lo)">Tool calls: ${sess.toolCalls||0} · Messages: ${sess.totalMessages||0} · Tokens in: ${(sess.totalInputTokens||0).toLocaleString()}</div>
@@ -10692,14 +10692,14 @@ async function _toggleErrDrawer(sessId, event) {
   try {
     const data = await apiFetch(`/api/session-errors?dir=${enc(DIR)}&id=${enc(sessId)}`);
     if (!data.errors?.length) {
-      drawer.innerHTML = `<div class="err-drawer-head"><span>No error details found</span><button class="err-close" onclick="closeErrDrawer('${esc(String(sessId).replace(/['\\]/g,'\\$&'))}')">✕</button></div>`;
+      drawer.innerHTML = `<div class="err-drawer-head"><span>No error details found</span><button class="err-close" onclick="closeErrDrawer('${esc(String(sessId).replace(/['\\]/g,'\\$&'))}')" aria-label="Close">✕</button></div>`;
       return;
     }
     const items = data.errors.map(e => `<div class="err-item">${esc(e.text)}</div>`).join('');
-    drawer.innerHTML = `<div class="err-drawer-head"><span>${data.errors.length} error${data.errors.length !== 1 ? 's' : ''}</span><button class="err-close" onclick="closeErrDrawer('${esc(String(sessId).replace(/['\\]/g,'\\$&'))}')">✕</button></div>
+    drawer.innerHTML = `<div class="err-drawer-head"><span>${data.errors.length} error${data.errors.length !== 1 ? 's' : ''}</span><button class="err-close" onclick="closeErrDrawer('${esc(String(sessId).replace(/['\\]/g,'\\$&'))}')" aria-label="Close">✕</button></div>
       <div class="err-drawer-body">${items}</div>`;
   } catch (err) {
-    drawer.innerHTML = `<div class="err-drawer-head"><span>Could not load: ${esc(err.message)}</span><button class="err-close" onclick="closeErrDrawer('${esc(String(sessId).replace(/['\\]/g,'\\$&'))}')">✕</button></div>`;
+    drawer.innerHTML = `<div class="err-drawer-head"><span>Could not load: ${esc(err.message)}</span><button class="err-close" onclick="closeErrDrawer('${esc(String(sessId).replace(/['\\]/g,'\\$&'))}')" aria-label="Close">✕</button></div>`;
   }
 }
 
@@ -12597,7 +12597,7 @@ function _renderChunks(list) {
       '<div class="chunk-footer">' +
         (ns ? `<span class="chunk-ns">${esc(ns)}</span>` : '') +
         '<button class="btn" style="margin-left:auto;font-size:10px;padding:1px 7px" onclick="openChunkEditAt(' + i + ')">✎ Edit</button>' +
-        '<button class="btn" style="font-size:10px;padding:1px 7px;color:var(--red);border-color:var(--red)" onclick="deleteChunkAt(' + i + ')">✕</button>' +
+        '<button class="btn" style="font-size:10px;padding:1px 7px;color:var(--red);border-color:var(--red)" onclick="deleteChunkAt(' + i + ')" aria-label="Delete chunk">✕</button>' +
       '</div>' +
     '</div>';
   }).join('');
