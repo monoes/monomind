@@ -103,6 +103,9 @@ export function createKeywordRouter(_config?: KeywordRouterConfig): KeywordRoute
       const { pickAgents } = await import('../routing/agent-pick.js');
       const pick = await pickAgents(task, 4, process.cwd());
       const [primary, ...rest] = pick.agents;
+      if (!primary) {
+        return { agentType: '', confidence: 0, reasoning: `${pick.method} pick: none`, route: '' };
+      }
       return {
         agentType: primary.type,
         confidence: primary.confidence,

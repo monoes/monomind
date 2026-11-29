@@ -10,7 +10,11 @@ const agentCatalog = vi.fn();
 const taskSkillCatalog = vi.fn();
 
 vi.mock('../decision/picks.js', () => ({ rankForTask }));
-vi.mock('../decision/catalogs.js', () => ({ agentCatalog, taskSkillCatalog }));
+vi.mock('../decision/catalogs.js', () => ({
+  agentCatalog,
+  taskSkillCatalog,
+  agentNames: () => new Set<string>(),
+}));
 
 const { pickTool, pickTools } = await import('../mcp-tools/pick-tools.js');
 const { pickAgents, pickForTask, pickSummary } = await import('../routing/agent-pick.js');

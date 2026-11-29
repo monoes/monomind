@@ -5,7 +5,7 @@
  * they cannot disagree. Every agent returned carries `name` — the spawnable
  * Task subagent_type.
  */
-import { agentCatalog, taskSkillCatalog } from '../decision/catalogs.js';
+import { agentCatalog, agentNames, taskSkillCatalog } from '../decision/catalogs.js';
 import { keywordGateLeader } from '../decision/jev.js';
 import {
   type RankedEntry,
@@ -27,7 +27,8 @@ export interface PickRequest {
   options?: RankOptions;
 }
 
-/** A bundled core agent, used only when nothing in the registry ranks. */
+/** A bundled core agent, used only when nothing in the registry ranks and the
+ *  registry carries it (or there is no registry). */
 export const FALLBACK_AGENT = 'coder';
 
 export interface AgentSuggestion {
@@ -133,20 +134,29 @@ export function keywordLeader(ranked: RankedEntry[]): RankedEntry | null {
 }
 
 /** Ranked agents in the `{type, confidence, reason}` shape the routing hooks
- *  return; never empty — `FALLBACK_AGENT` when nothing ranks. */
+ *  return; `FALLBACK_AGENT` when nothing ranks, or empty when the registry
+ *  lacks it (it would fail as a Task subagent_type). */
 export async function pickAgents(task: string, top = 3, root?: string): Promise<AgentPick> {
   const ranking = await pickForTask({ task, kind: 'agents', top, root });
   const ranked = ranking.agents.ranked;
   const confident = pickConfident(ranking, 'agents');
   const summary = pickSummary(ranking, 'agents');
   if (ranked.length === 0) {
+    const names = agentNames(root ?? getProjectCwd());
     return {
       method: 'fallback',
       confident,
       summary,
-      agents: [
-        { type: FALLBACK_AGENT, confidence: 0.3, reason: 'No registry agent matched the task' },
-      ],
+      agents:
+        names.size === 0 || names.has(FALLBACK_AGENT)
+          ? [
+              {
+                type: FALLBACK_AGENT,
+                confidence: 0.3,
+                reason: 'No registry agent matched the task',
+              },
+            ]
+          : [],
     };
   }
   const method = ranking.agents.method;

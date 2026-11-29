@@ -11,7 +11,11 @@ const taskSkillCatalog = vi.fn();
 const recordRoute = vi.fn(async () => {});
 
 vi.mock('../decision/picks.js', () => ({ rankForTask }));
-vi.mock('../decision/catalogs.js', () => ({ agentCatalog, taskSkillCatalog }));
+vi.mock('../decision/catalogs.js', () => ({
+  agentCatalog,
+  taskSkillCatalog,
+  agentNames: () => new Set<string>(),
+}));
 vi.mock('../monovector/route-outcomes.js', async (orig) => ({
   ...(await orig<typeof import('../monovector/route-outcomes.js')>()),
   recordRoute,

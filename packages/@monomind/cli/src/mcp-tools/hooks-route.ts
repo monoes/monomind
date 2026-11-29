@@ -61,15 +61,17 @@ export const hooksRoute: MCPTool = {
 
     // Record the route recommendation so post-task can join the actual outcome
     const routeId = randomUUID();
-    await recordRoute(getRouteOutcomesBaseDir(), {
-      routeId,
-      ts: Date.now(),
-      task,
-      recommendedAgent: primary.type,
-      routingMethod,
-      confidence: primary.confidence,
-      learningMode: 'js' as const,
-    });
+    if (primary) {
+      await recordRoute(getRouteOutcomesBaseDir(), {
+        routeId,
+        ts: Date.now(),
+        task,
+        recommendedAgent: primary.type,
+        routingMethod,
+        confidence: primary.confidence,
+        learningMode: 'js' as const,
+      });
+    }
 
     return {
       routeId,
@@ -86,10 +88,10 @@ export const hooksRoute: MCPTool = {
       // pick's verdict: act on primaryAgent only when confident is true.
       confident: pick.confident,
       summary: pick.summary,
-      primaryAgent: primary,
+      primaryAgent: primary ?? null,
       alternativeAgents: alternatives,
       estimatedMetrics: {
-        successProbability: primary.confidence,
+        successProbability: primary?.confidence ?? 0,
         estimatedDuration: estimatedDuration(complexity),
         complexity,
       },
@@ -215,14 +217,16 @@ export const hooksExplain: MCPTool = {
       task,
       explanation:
         `The routing decision was made by the central picker: ${how}. ` +
-        `"${top.type}" ranked first with ${(top.confidence * 100).toFixed(0)}% confidence` +
-        (pick.confident ? '.' : ', below the pick bar (no confident match).'),
+        (top
+          ? `"${top.type}" ranked first with ${(top.confidence * 100).toFixed(0)}% confidence` +
+            (pick.confident ? '.' : ', below the pick bar (no confident match).')
+          : 'the default agent is not installed, so no agent was picked.'),
       confident: pick.confident,
       factors: [
         {
           factor: pick.method === 'jev' ? 'Decision Model' : 'Keyword Match',
           weight: 0.4,
-          value: top.confidence,
+          value: top?.confidence ?? 0,
           impact: 'Primary routing signal',
         },
         {
@@ -255,11 +259,11 @@ export const hooksExplain: MCPTool = {
               },
             ],
       decision: {
-        agent: top.type,
-        confidence: top.confidence,
+        agent: top?.type ?? null,
+        confidence: top?.confidence ?? 0,
         reasoning: [
           `Ranking method: ${pick.method} — ${how}`,
-          `"${top.type}" ranked first`,
+          top ? `"${top.type}" ranked first` : 'No installed agent ranked',
           pick.agents.length > 1
             ? `Alternatives: ${pick.agents
                 .slice(1)

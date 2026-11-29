@@ -4,14 +4,16 @@
  * whatever it ranks first is what each of them returns. `route task` is
  * `monomind pick --agents` (route-task-pick.test.ts).
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pickAgents = vi.fn();
 const recordRoute = vi.fn(async () => {});
 const agentCatalog = vi.fn();
+const agentNames = vi.fn(() => new Set<string>());
 
 vi.mock('../routing/agent-pick.js', async (orig) => ({
   ...(await orig<typeof import('../routing/agent-pick.js')>()),
@@ -21,7 +23,7 @@ vi.mock('../monovector/route-outcomes.js', async (orig) => ({
   ...(await orig<typeof import('../monovector/route-outcomes.js')>()),
   recordRoute,
 }));
-vi.mock('../decision/catalogs.js', () => ({ agentCatalog }));
+vi.mock('../decision/catalogs.js', () => ({ agentCatalog, agentNames }));
 vi.mock('../mcp-tools/hooks-embedding.js', async (orig) => ({
   ...(await orig<typeof import('../mcp-tools/hooks-embedding.js')>()),
   getRealSearchFunction: async () => null,
@@ -128,6 +130,50 @@ describe('monovector createKeywordRouter().route', () => {
     const d = await createKeywordRouter().route('secure the login');
     expect(d).toMatchObject({ route: 'Security Engineer', agentType: 'Security Engineer' });
     expect(d.alternatives?.map((a) => a.route)).toEqual(['coder', 'Code Reviewer']);
+  });
+});
+
+// Nothing ranks: the `coder` fallback is offered only when the registry has it
+// (or there is no registry); otherwise the list is empty and callers cope.
+describe('pickAgents fallback', () => {
+  const NONE = 'zzqx qqvv';
+  const root = mkdtempSync(join(tmpdir(), 'pick-fallback-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const realPick = async (names: string[]) => {
+    const { pickAgents: real } = await vi.importActual<typeof import('../routing/agent-pick.js')>(
+      '../routing/agent-pick.js',
+    );
+    agentCatalog.mockReturnValue(names.map((n) => ({ id: n, name: n, category: 'core' })));
+    agentNames.mockReturnValue(new Set(names));
+    return real(NONE, 3, root);
+  };
+
+  it('returns no agent when the registry lacks the fallback', async () => {
+    expect(await realPick(['tester'])).toMatchObject({ method: 'fallback', agents: [] });
+  });
+
+  it('returns the fallback when the registry carries it or is absent', async () => {
+    expect((await realPick(['coder', 'tester'])).agents.map((a) => a.type)).toEqual(['coder']);
+    expect((await realPick([])).agents.map((a) => a.type)).toEqual(['coder']);
+  });
+
+  it('the wrappers handle an empty pick', async () => {
+    pickAgents.mockResolvedValue({
+      method: 'fallback',
+      confident: false,
+      summary: 'no confident match',
+      agents: [],
+    });
+    const r = (await hooksRoute.handler({ task: NONE })) as { primaryAgent: unknown };
+    expect(r.primaryAgent).toBeNull();
+    expect(recordRoute).not.toHaveBeenCalled();
+    const e = (await hooksExplain.handler({ task: NONE })) as { decision: { agent: unknown } };
+    expect(e.decision.agent).toBeNull();
+    const t = (await hooksPreTask.handler({ taskId: 't2', description: NONE })) as {
+      suggestedAgents: unknown[];
+    };
+    expect(t.suggestedAgents).toEqual([]);
+    expect(await createKeywordRouter().route(NONE)).toMatchObject({ agentType: '', route: '' });
   });
 });
 
