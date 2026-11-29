@@ -37,7 +37,6 @@ async function backupHit(store: GateStore): Promise<KnowledgeExcerpt> {
 const returnedAnswer: GateCase = {
   id: 'excerpt/returned-contains-answer',
   wants: 'the excerpt knowledge search returns contains the answer of its chunk',
-  knownFailure: 899,
   async run(store) {
     const hit = await backupHit(store);
     return {
@@ -50,7 +49,6 @@ const returnedAnswer: GateCase = {
 const injectedAnswer: GateCase = {
   id: 'excerpt/injected-contains-answer',
   wants: 'the excerpt the prompt hook injects contains the answer',
-  knownFailure: 899,
   async run(store) {
     await backupHit(store);
     const injected = await injectedExcerpts(store, QUESTION);
@@ -87,7 +85,6 @@ function cleanHead(kind: keyof typeof HEADS, surface: 'returned' | 'injected'): 
   return {
     id: `excerpt/${surface}-skips-${kind}`,
     wants: `no ${surface} excerpt begins with ${kind === 'frontmatter' ? 'frontmatter' : 'raw HTML'}`,
-    knownFailure: 899,
     async run(store) {
       await useMode('semantic');
       await ingestText(store, 'orbit.md', twoSections(HEADS[kind], 'Orbit'));

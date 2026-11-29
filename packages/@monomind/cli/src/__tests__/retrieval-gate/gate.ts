@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type GateStore, REAL_MODEL, withStore } from './store.js';
 
-export type KnownIssue = 895 | 896 | 899 | 905;
+export type KnownIssue = 895 | 896 | 905;
 
 export interface Verdict {
   /** Whether the wanted behaviour holds. */
@@ -30,6 +30,8 @@ export interface GateCase {
   wants: string;
   /** The open issue that makes this case fail today. */
   knownFailure?: KnownIssue;
+  /** For a case that seeds a large store. Default 180 s. */
+  timeoutMs?: number;
   run(store: GateStore): Promise<Verdict>;
 }
 
@@ -70,7 +72,7 @@ export function runCases(title: string, cases: GateCase[]): void {
 
     for (const c of cases) {
       const mark = c.knownFailure ? ` [fails until #${c.knownFailure}]` : '';
-      it(`${c.id}: ${c.wants}${mark}`, { timeout: 180_000 }, async () => {
+      it(`${c.id}: ${c.wants}${mark}`, { timeout: c.timeoutMs ?? 180_000 }, async () => {
         const verdict = await withStore((store) => c.run(store));
         const status = verdict.holds ? 'holds' : c.knownFailure ? 'known failure' : 'REGRESSION';
         const observed = verdict.observed.replace(/\s+/g, ' ').replaceAll('|', '/').slice(0, 220);

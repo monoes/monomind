@@ -14,6 +14,7 @@
 import { vi } from 'vitest';
 import { EXCERPT_CASES } from './retrieval-gate/cases-excerpts.js';
 import { FACT_CASES } from './retrieval-gate/cases-facts.js';
+import { HOOK_CASES } from './retrieval-gate/cases-hook.js';
 import { RANKING_CASES } from './retrieval-gate/cases-ranking.js';
 import { VERSION_CASES } from './retrieval-gate/cases-versions.js';
 import { runCases } from './retrieval-gate/gate.js';
@@ -30,4 +31,5 @@ runCases('knowledge retrieval gate', [
   ...VERSION_CASES,
   ...EXCERPT_CASES,
   ...FACT_CASES,
+  ...HOOK_CASES,
 ]);

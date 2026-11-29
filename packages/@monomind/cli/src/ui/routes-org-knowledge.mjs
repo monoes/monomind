@@ -1,6 +1,52 @@
 import os from 'node:os';
 import path from 'node:path';
 
+// How long each auxiliary surface last took (milliseconds), and what one is
+// taken to need before it has ever run.
+const _surfaceMs = new Map();
+const UNMEASURED_SURFACE_MS = 50;
+
+/** Runs one search surface inside a request deadline (#899): an auxiliary
+ *  surface that is not expected to finish in time is not started, a surface
+ *  that overruns is left out, and both are named in `partial`. The documents
+ *  are what the caller came for, so they are always searched. Without a
+ *  deadline a surface just runs. */
+function underDeadline(deadlineAt, partial) {
+  return async (surface, run) => {
+    if (!deadlineAt) return run();
+    const left = deadlineAt - Date.now();
+    const expected = _surfaceMs.get(surface) ?? UNMEASURED_SURFACE_MS;
+    // A search blocks the process while it scans, so no timer can cut it off:
+    // start one only with room to spare.
+    if (surface !== 'documents' && left <= expected * 1.5) {
+      // Age the estimate so one slow run does not exclude the surface for good.
+      _surfaceMs.set(surface, expected * 0.8);
+      partial.add(surface);
+      return null;
+    }
+    const startedAt = Date.now();
+    let timer;
+    const done = run().then((value) => {
+      _surfaceMs.set(surface, Date.now() - startedAt);
+      return value;
+    });
+    const out = await Promise.race([
+      done,
+      new Promise((resolve) => {
+        timer = setTimeout(
+          () => {
+            partial.add(surface);
+            resolve(null);
+          },
+          Math.max(left, 0),
+        );
+      }),
+    ]);
+    clearTimeout(timer);
+    return out;
+  };
+}
+
 // Org dashboard routes: warm knowledge search.
 // Registered, in order, by handleOrgRoutes in routes-org.mjs.
 export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
@@ -25,6 +71,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
     });
     req.on('end', async () => {
       if (overLimit) return;
+      const receivedAt = Date.now();
       try {
         const payload = JSON.parse(body || '{}');
         const query = String(payload.query || '').slice(0, 2000);
@@ -44,6 +91,12 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           res.end('{"error":"knowledge bridge unavailable"}');
           return;
         }
+        // The prompt hook cannot wait for everything: past `deadlineMs` it gets
+        // what was found, and `excerptChars` bounds each document passage.
+        const deadlineMs = parseInt(payload.deadlineMs, 10);
+        const deadlineAt =
+          deadlineMs > 0 ? receivedAt + Math.min(Math.max(deadlineMs, 50), 10000) : 0;
+        const excerptChars = parseInt(payload.excerptChars, 10);
         // scope: project | global | all (default all) — project results get a
         // small tie boost; global hits are flagged so callers can show origin.
         const scope =
@@ -122,38 +175,65 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           (rows || [])
             .filter((r) => !isSuperseded(String(r.key || ''), live, hasMeta))
             .slice(0, limit);
-        const [projRaw, globRaw, rules, graph, mems] = await Promise.all([
-          scope !== 'global'
-            ? bridge.bridgeSearchEntries({ query, namespace, limit }).catch(() => null)
-            : null,
-          scope !== 'project'
-            ? bridge
-                .bridgeSearchEntries({
-                  query,
-                  namespace: 'knowledge:global',
-                  limit,
-                  dbPath: '@global',
-                })
-                .catch(() => null)
-            : null,
+        // Documents are what the caller came for; under a deadline the other
+        // surfaces run after them, in the time that is left. The cross-encoder
+        // and the full-namespace keyword scan take longer than a deadline
+        // allows, so such a request goes without both.
+        const partial = new Set();
+        const within = underDeadline(deadlineAt, partial);
+        const quick = deadlineAt > 0;
+        const search = (options) =>
+          bridge
+            .bridgeSearchEntries({
+              query,
+              skipRerank: quick,
+              indexedKeywordOnly: quick,
+              ...options,
+            })
+            .catch(() => null);
+        const documentSearches = [
+          () =>
+            scope !== 'global' ? within('documents', () => search({ namespace, limit })) : null,
+          () =>
+            scope !== 'project'
+              ? within('documents', () =>
+                  search({
+                    namespace: 'knowledge:global',
+                    limit,
+                    dbPath: '@global',
+                  }),
+                )
+              : null,
+        ];
+        const auxiliarySearches = [
           // Distilled rules ("when X do Y") learned from sessions/runs —
           // small namespace, high injection value, threshold keeps it quiet.
-          scope !== 'global' && wantRules
-            ? bridge
-                .bridgeSearchEntries({ query, namespace: 'rules', limit: 2, threshold: 0.45 })
-                .catch(() => null)
-            : null,
+          () =>
+            scope !== 'global' && wantRules
+              ? within('rules', () => search({ namespace: 'rules', limit: 2, threshold: 0.45 }))
+              : null,
           // Knowledge-graph triplets: relationship-shaped queries surface
           // facts no chunk contains. Triplet scores derive from seeded
           // cosine matches (≥0.35), so they clear callers' relevance floors.
-          scope !== 'global' && kgSearch ? kgSearch({ query, limit: 4 }).catch(() => null) : null,
+          () =>
+            scope !== 'global' && kgSearch
+              ? within('kg', () => kgSearch({ query, limit: 4 }).catch(() => null))
+              : null,
           // Past patterns/decisions for "last time / previously" queries.
-          scope !== 'global' && wantMemory
-            ? bridge
-                .bridgeSearchEntries({ query, namespace: 'patterns', limit: 2, threshold: 0.4 })
-                .catch(() => null)
-            : null,
-        ]);
+          () =>
+            scope !== 'global' && wantMemory
+              ? within('memory', () => search({ namespace: 'patterns', limit: 2, threshold: 0.4 }))
+              : null,
+        ];
+        const together = (searches) => Promise.all(searches.map((run) => run()));
+        const oneByOne = async (searches) => {
+          const out = [];
+          for (const run of searches) out.push(await run());
+          return out;
+        };
+        const [[projRaw, globRaw], [rules, graph, mems]] = deadlineAt
+          ? [await together(documentSearches), await oneByOne(auxiliarySearches)]
+          : await Promise.all([together(documentSearches), together(auxiliarySearches)]);
         const lists = [
           keepLive(projRaw?.results, liveProj, metaProj).map((r) => ({
             id: r.id,
@@ -221,16 +301,27 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
                 .sort((a, b) => b.score - a.score)
                 .slice(0, limit)
         ).map(({ importance, rrf, ...r }) => r);
-        // Served excerpts are (very likely) injected into the caller's prompt —
-        // that IS usage. Reinforce frequency_weight, per-store, fire-and-forget.
+        // Document hits are served as the passage that matches the query, cut
+        // from the whole chunk, not as the chunk's head (#899).
         try {
-          const projIds = merged.filter((m) => !m.global && !m.triplet && m.id).map((m) => m.id);
-          const globIds = merged.filter((m) => m.global && m.id).map((m) => m.id);
-          if (projIds.length) bridge.bridgeRecordUsage?.({ entryIds: projIds }).catch(() => {});
-          if (globIds.length)
-            bridge.bridgeRecordUsage?.({ entryIds: globIds, dbPath: '@global' }).catch(() => {});
+          const { excerptForHit, SEARCH_EXCERPT_CHARS } = await import('../knowledge/excerpt.js');
+          await Promise.all(
+            merged
+              .filter((m) => !m.rule && !m.triplet && !m.memory)
+              .map(async (m) => {
+                const excerpt = await excerptForHit(bridge, query, m, {
+                  namespace: m.global ? 'knowledge:global' : namespace,
+                  ...(m.global ? { dbPath: '@global' } : {}),
+                  ...(excerptChars > 0
+                    ? { maxChars: Math.min(Math.max(excerptChars, 80), 2000), singleLine: true }
+                    : { maxChars: SEARCH_EXCERPT_CHARS, sectionCounts: true }),
+                });
+                m.content = excerpt.text;
+                m.tags = excerpt.tags;
+              }),
+          );
         } catch {
-          /* best effort */
+          /* excerpt module unavailable — serve the head of each chunk */
         }
         res.writeHead(200, {
           'Content-Type': 'application/json',
@@ -245,9 +336,24 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           JSON.stringify({
             method: ran.searchMethod || (merged.length ? 'mixed' : 'none'),
             ...(ran.fallbackReason ? { fallbackReason: ran.fallbackReason } : {}),
+            ...(partial.size ? { partial: [...partial] } : {}),
             results: merged,
           }),
         );
+        // Served excerpts are (very likely) injected into the caller's prompt —
+        // that IS usage. Reinforce frequency_weight, per-store, fire-and-forget,
+        // once the answer is out: the write is slow on a large store (#899).
+        setImmediate(() => {
+          try {
+            const projIds = merged.filter((m) => !m.global && !m.triplet && m.id).map((m) => m.id);
+            const globIds = merged.filter((m) => m.global && m.id).map((m) => m.id);
+            if (projIds.length) bridge.bridgeRecordUsage?.({ entryIds: projIds }).catch(() => {});
+            if (globIds.length)
+              bridge.bridgeRecordUsage?.({ entryIds: globIds, dbPath: '@global' }).catch(() => {});
+          } catch {
+            /* best effort */
+          }
+        });
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: err.message }));

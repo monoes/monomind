@@ -676,6 +676,100 @@ describe('route-handler second-brain gate', () => {
     expect(out).not.toContain('excerpt c');
   });
 
+  describe('reaching the document store (#899)', () => {
+    const live = { url: 'http://127.0.0.1:4242', pid: process.pid };
+    const prepare = (ctl = live) => {
+      writeControl(tmpDir, ctl);
+      writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    };
+    const answer = (status, body = {}) =>
+      vi.fn(async (url) =>
+        String(url).includes('/api/knowledge/search')
+          ? new Response(JSON.stringify(body), { status })
+          : new Response('{}', { status: 404 }),
+      );
+    const hang = () =>
+      vi.fn((url, opts) =>
+        String(url).includes('/api/knowledge/search')
+          ? new Promise((_, reject) =>
+              opts.signal.addEventListener('abort', () => reject(opts.signal.reason)),
+            )
+          : Promise.resolve(new Response('{}', { status: 404 })),
+      );
+
+    it('tells the server its deadline and the excerpt length', async () => {
+      prepare();
+      const fetchSpy = serve([]);
+      await runCaptured(fetchSpy);
+      const body = JSON.parse(knowledgeCalls(fetchSpy)[0][1].body);
+      const { timeoutMs, deadlineMs, excerptChars } = loadRH().secondBrain;
+      expect(body).toMatchObject({ deadlineMs, excerptChars });
+      expect(deadlineMs).toBeLessThan(timeoutMs);
+      expect(timeoutMs).toBeLessThanOrEqual(600);
+    });
+
+    it('sends the port-scoped token of a server that is not the primary', async () => {
+      prepare();
+      fs.writeFileSync(path.join(tmpDir, '.monomind', 'dashboard-token'), 'primary');
+      fs.writeFileSync(path.join(tmpDir, '.monomind', 'dashboard-token-4242'), 'secondary');
+      const fetchSpy = serve([]);
+      await runCaptured(fetchSpy);
+      expect(knowledgeCalls(fetchSpy)[0][1].headers['x-monomind-token']).toBe('secondary');
+    });
+
+    it('does not replace an empty answer with project instructions', async () => {
+      prepare();
+      writeKnowledge(tmpDir, 'chunks.jsonl');
+      const fallback = vi.fn(async () => [{ key: 'c', value: 'from CLAUDE.md', score: 1 }]);
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.stubGlobal('fetch', serve([]));
+      await loadRH().handle(
+        makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: () => fallback }),
+      );
+      vi.unstubAllGlobals();
+      expect(fallback).not.toHaveBeenCalled();
+      expect(lastTelemetry(tmpDir)).toMatchObject({
+        corpus: 'second-brain',
+        injected: false,
+        skip_reason: 'empty',
+      });
+    });
+
+    it.each([
+      ['auth', () => answer(401), 'project-instructions'],
+      ['http-500', () => answer(500), 'project-instructions'],
+      ['timeout', hang, 'project-instructions'],
+      [
+        'timeout',
+        () => answer(200, { results: [], partial: ['documents'] }),
+        'project-instructions',
+      ],
+      [
+        'unreachable',
+        () => vi.fn(async () => Promise.reject(new TypeError('refused'))),
+        'project-instructions',
+      ],
+      ['below-floor', () => serve([hit('a', 0.4)]), 'second-brain'],
+    ])('logs skip_reason %s', async (reason, fetchSpy, corpus) => {
+      prepare();
+      await runCaptured(fetchSpy());
+      expect(lastTelemetry(tmpDir)).toMatchObject({ skip_reason: reason, corpus, injected: false });
+    });
+
+    it('logs skip_reason dead-pid', async () => {
+      const { spawnSync } = await import('node:child_process');
+      prepare({ ...live, pid: spawnSync(process.execPath, ['-e', '']).pid });
+      await runCaptured(serve([]));
+      expect(lastTelemetry(tmpDir).skip_reason).toBe('dead-pid');
+    });
+
+    it('logs no skip_reason when it injects', async () => {
+      prepare();
+      await runCaptured(serve([hit('a', 0.82)]));
+      expect(lastTelemetry(tmpDir)).not.toHaveProperty('skip_reason');
+    });
+  });
+
   describe('under MONOMIND_HOOK_QUIET=1 (exception: injection is always active)', () => {
     beforeEach(() => {
       process.env.MONOMIND_HOOK_QUIET = '1';

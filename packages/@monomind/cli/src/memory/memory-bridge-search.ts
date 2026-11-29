@@ -33,6 +33,9 @@ export async function bridgeSearchEntries(options: {
   dbPath?: string;
   /** Skip cross-encoder reranking even if the model is loaded. */
   skipRerank?: boolean;
+  /** Take an empty full-text result as the keyword answer: the fallback loads
+   *  the whole namespace, which a caller on a deadline cannot afford (#899). */
+  indexedKeywordOnly?: boolean;
   /** When true, superseded knowledge chunks are kept in the results
    *  (flagged by the caller). Default false — removed documents are
    *  filtered out for security. */
@@ -235,7 +238,7 @@ export async function bridgeSearchEntries(options: {
               _lastUsed: lastUsedAt(r),
             };
           });
-        } else {
+        } else if (fts5Results === null || !options.indexedKeywordOnly) {
           // ── JS fallback (no FTS5 or empty FTS5 result) ────────────
           const entries = await backend.query({
             type: 'exact',

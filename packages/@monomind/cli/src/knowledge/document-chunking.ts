@@ -18,6 +18,7 @@
 
 import * as path from 'node:path';
 import type { ChunkSpan } from './citation.js';
+import { stripFrontmatter, stripHtml } from './excerpt.js';
 
 export interface TextChunk {
   chunkId: string;
@@ -171,7 +172,8 @@ function extractDocTitle(text: string, filePath: string): string {
 }
 
 function extractDocSummary(text: string): string {
-  const lines = text.split('\n');
+  // Frontmatter and markup are not prose, so they never become the summary.
+  const lines = stripHtml(stripFrontmatter(text)).split('\n');
   let inFence = false;
   const parts: string[] = [];
   for (const line of lines) {

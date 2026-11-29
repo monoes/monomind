@@ -2,7 +2,7 @@
  * Item 6a — Contextual chunk enrichment QA tests.
  *
  * Tests enrichment behavior through the public pipeline API: ingestDocument
- * stores enriched chunks, searchKnowledge returns them.  The 5 private
+ * stores enriched chunks, searchKnowledge finds them.  The 5 private
  * enrichment functions (extractDocTitle, extractDocSummary,
  * buildHeadingHierarchy, headingPathAt, enrichChunks) are exercised
  * indirectly — we verify observable invariants on the stored output.
@@ -61,6 +61,14 @@ afterAll(() => {
   }
 });
 
+/** The hits with the stored chunk as their text: search returns an excerpt of it (#899). */
+async function asStored<T extends { id: string; text: string }>(hits: T[]): Promise<T[]> {
+  const { bridgeListEntries } = await import('../memory/memory-bridge.js');
+  const listed = await bridgeListEntries({ namespace: 'knowledge:shared', limit: 1000 });
+  const content = new Map(listed?.entries.map((e) => [e.id, e.content]));
+  return hits.map((h) => ({ ...h, text: content.get(h.id) ?? '' }));
+}
+
 /**
  * Build a markdown document big enough to produce multiple chunks.
  * DEFAULT_CHUNK_SIZE is 3200, DEFAULT_OVERLAP is 400, so we need >3200 chars
@@ -116,14 +124,16 @@ describe('chunk enrichment (item 6a)', () => {
 
     // Search for something in the first section — the result should contain
     // the first chunk which starts with `# Test Document Title`
-    const results = await searchKnowledge('Test Document Title', {
-      scope: 'shared',
-      limit: 20,
-      minScore: 0.01,
-      rootDir: ROOT,
-      store: 'project',
-      includeSuperseded: true,
-    });
+    const results = await asStored(
+      await searchKnowledge('Test Document Title', {
+        scope: 'shared',
+        limit: 20,
+        minScore: 0.01,
+        rootDir: ROOT,
+        store: 'project',
+        includeSuperseded: true,
+      }),
+    );
     // Find chunk 0
     const chunk0 = results.find((r) => r.chunkIndex === 0);
     if (chunk0) {
@@ -140,14 +150,16 @@ describe('chunk enrichment (item 6a)', () => {
     const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
     await ingestDocument(docPath, 'shared', ROOT);
 
-    const results = await searchKnowledge('Consectetur adipiscing', {
-      scope: 'shared',
-      limit: 20,
-      minScore: 0.01,
-      rootDir: ROOT,
-      store: 'project',
-      includeSuperseded: true,
-    });
+    const results = await asStored(
+      await searchKnowledge('Consectetur adipiscing', {
+        scope: 'shared',
+        limit: 20,
+        minScore: 0.01,
+        rootDir: ROOT,
+        store: 'project',
+        includeSuperseded: true,
+      }),
+    );
 
     // Find a later chunk (chunkIndex > 0)
     const laterChunk = results.find((r) => r.chunkIndex > 0);
@@ -166,14 +178,16 @@ describe('chunk enrichment (item 6a)', () => {
     const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
     await ingestDocument(docPath, 'shared', ROOT);
 
-    const results = await searchKnowledge('Lorem ipsum dolor sit amet', {
-      scope: 'shared',
-      limit: 20,
-      minScore: 0.01,
-      rootDir: ROOT,
-      store: 'project',
-      includeSuperseded: true,
-    });
+    const results = await asStored(
+      await searchKnowledge('Lorem ipsum dolor sit amet', {
+        scope: 'shared',
+        limit: 20,
+        minScore: 0.01,
+        rootDir: ROOT,
+        store: 'project',
+        includeSuperseded: true,
+      }),
+    );
 
     const chunk0 = results.find((r) => r.chunkIndex === 0);
     const laterChunks = results.filter((r) => r.chunkIndex > 0);
@@ -202,14 +216,16 @@ describe('chunk enrichment (item 6a)', () => {
     const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
     await ingestDocument(docPath, 'shared', ROOT);
 
-    const results = await searchKnowledge('Consectetur adipiscing', {
-      scope: 'shared',
-      limit: 20,
-      minScore: 0.01,
-      rootDir: ROOT,
-      store: 'project',
-      includeSuperseded: true,
-    });
+    const results = await asStored(
+      await searchKnowledge('Consectetur adipiscing', {
+        scope: 'shared',
+        limit: 20,
+        minScore: 0.01,
+        rootDir: ROOT,
+        store: 'project',
+        includeSuperseded: true,
+      }),
+    );
 
     const laterChunk = results.find((r) => r.chunkIndex > 0 && r.filePath.includes('long-summary'));
     if (!laterChunk) throw new Error('expected a later chunk from long-summary.md');
@@ -230,14 +246,16 @@ describe('chunk enrichment (item 6a)', () => {
     const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
     await ingestDocument(docPath, 'shared', ROOT);
 
-    const results = await searchKnowledge('Lorem ipsum dolor sit amet', {
-      scope: 'shared',
-      limit: 20,
-      minScore: 0.01,
-      rootDir: ROOT,
-      store: 'project',
-      includeSuperseded: true,
-    });
+    const results = await asStored(
+      await searchKnowledge('Lorem ipsum dolor sit amet', {
+        scope: 'shared',
+        limit: 20,
+        minScore: 0.01,
+        rootDir: ROOT,
+        store: 'project',
+        includeSuperseded: true,
+      }),
+    );
 
     // Invariant 6: "Fake Heading Inside Fence" should NOT appear in any § path
     for (const r of results) {
@@ -257,14 +275,16 @@ describe('chunk enrichment (item 6a)', () => {
     const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
     await ingestDocument(docPath, 'shared', ROOT);
 
-    const results = await searchKnowledge('Consectetur', {
-      scope: 'shared',
-      limit: 20,
-      minScore: 0.01,
-      rootDir: ROOT,
-      store: 'project',
-      includeSuperseded: true,
-    });
+    const results = await asStored(
+      await searchKnowledge('Consectetur', {
+        scope: 'shared',
+        limit: 20,
+        minScore: 0.01,
+        rootDir: ROOT,
+        store: 'project',
+        includeSuperseded: true,
+      }),
+    );
 
     for (const r of results) {
       if (r.text.startsWith('§')) {

@@ -216,6 +216,28 @@ var SB_FALLBACK_REASONS = {
   'no-semantic-matches': 'nothing above the similarity threshold',
 };
 
+// The whole wait for the warm server (#416: was 900 ms; a hung one must not
+// hold the prompt for long). The server gets less, so it can still answer with
+// what it has found when auxiliary searches run long (#899).
+var SB_TIMEOUT_MS = 600;
+var SB_DEADLINE_MS = 400;
+var SB_EXCERPT_CHARS = 160;
+
+// A server that is not the project's primary writes dashboard-token-<port>.
+function readDashboardToken(dirs, url) {
+  var port = new URL(url).port;
+  var names = port ? ['dashboard-token-' + port, 'dashboard-token'] : ['dashboard-token'];
+  for (var i = 0; i < dirs.length; i++) {
+    for (var j = 0; j < names.length; j++) {
+      try {
+        var token = fs.readFileSync(path.join(dirs[i], '.monomind', names[j]), 'utf-8').trim();
+        if (token) return token;
+      } catch (_) {}
+    }
+  }
+  return '';
+}
+
 async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
   // ── Second Brain: per-request knowledge injection ──────────────────
   // When the project has an indexed knowledge base, surface the most
@@ -288,6 +310,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         // document store was searched, so an empty answer is a real no-match
         // rather than an unreachable store (#722).
         var sbServerAnswered = false;
+        // Why nothing from the document store is injected; logged (#899).
+        var sbSkip = null;
         // Set when the server searched the document store by keyword only.
         var sbWhy = '';
 
@@ -314,44 +338,48 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           // missing/0 pid (not yet paired) can't be judged, so it is tried.
           if (Number.isInteger(sbCtrlPid) && sbCtrlPid > 0) {
             try { process.kill(sbCtrlPid, 0); } catch (e) {
-              if (!e || e.code !== 'EPERM') throw new Error('control server pid not alive');
+              if (!e || e.code !== 'EPERM') { sbSkip = 'dead-pid'; throw new Error('control server pid not alive'); }
             }
           }
-          var sbAuth = '';
-          for (var _sbAi = 0; _sbAi < _sbCfgDirs.length; _sbAi++) {
-            try {
-              sbAuth = fs.readFileSync(path.join(_sbCfgDirs[_sbAi], '.monomind', 'dashboard-token'), 'utf-8').trim();
-              if (sbAuth) break;
-            } catch (_) {}
-          }
-          if (!isLoopbackUrl(sbCtrlUrl)) throw new Error('control.json url is not loopback');
+          if (!isLoopbackUrl(sbCtrlUrl)) { sbSkip = 'not-loopback'; throw new Error('control.json url is not loopback'); }
+          var sbAuth = readDashboardToken(_sbCfgDirs, sbCtrlUrl);
           var sbResp = await fetch(sbCtrlUrl + '/api/knowledge/search', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-monomind-token': sbAuth },
-            body: JSON.stringify({ query: sbPrompt, namespace: 'knowledge:shared', limit: 3 }),
-            // A warm server answers in well under this; a hung one must
-            // not hold the prompt for long (#416: was 900 ms).
-            signal: AbortSignal.timeout(250),
+            body: JSON.stringify({
+              query: sbPrompt, namespace: 'knowledge:shared', limit: 3,
+              deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS,
+            }),
+            signal: AbortSignal.timeout(SB_TIMEOUT_MS),
           });
           if (sbResp.ok) {
-            sbServerAnswered = true;
             var sbData = await sbResp.json();
-            if (sbData && sbData.method !== 'semantic'
-                && Object.prototype.hasOwnProperty.call(SB_FALLBACK_REASONS, sbData.fallbackReason)) {
-              sbWhy = SB_FALLBACK_REASONS[sbData.fallbackReason];
-            }
-            if (sbData && Array.isArray(sbData.results) && sbData.results.length > 0) {
-              sbHits = sbData.results.map(function(r) {
+            var sbResults = sbData && Array.isArray(sbData.results) ? sbData.results : [];
+            if (!sbResults.length && sbData && Array.isArray(sbData.partial) && sbData.partial.indexOf('documents') !== -1) {
+              // The deadline passed before the documents were searched.
+              sbSkip = 'timeout';
+            } else {
+              sbServerAnswered = true;
+              if (sbData && sbData.method !== 'semantic'
+                  && Object.prototype.hasOwnProperty.call(SB_FALLBACK_REASONS, sbData.fallbackReason)) {
+                sbWhy = SB_FALLBACK_REASONS[sbData.fallbackReason];
+              }
+              sbHits = sbResults.map(function(r) {
                 var src = (r.tags || []).find(function(t) { return t.indexOf('src:') === 0; });
                 return { key: r.key, value: r.content, score: r.score, global: !!r.global, metadata: src ? { filePath: src.slice(4) } : {} };
               });
-              sbMethod = sbData.method === 'semantic' ? 'semantic' : 'keyword';
+              sbMethod = sbData && sbData.method === 'semantic' ? 'semantic' : 'keyword';
               sbCorpus = 'second-brain';
+              if (!sbHits.length) sbSkip = 'empty';
             }
+          } else {
+            sbSkip = sbResp.status === 401 || sbResp.status === 403 ? 'auth' : 'http-' + sbResp.status;
           }
-        } catch (_) { /* server down or warming — fall back below */ }
+        } catch (e) { /* server down or warming — fall back below */
+          if (!sbSkip) sbSkip = e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : 'unreachable';
+        }
 
-        if (!sbHits) {
+        if (!sbServerAnswered) {
           var sbSearch = hCtx._buildKnowledgeSearchFn(sbKnowledgeDir);
           sbHits = await hCtx.runWithTimeout(
             function() { return sbSearch(sbPrompt, { namespace: 'knowledge:shared', limit: 3, minScore: 0.45 }); },
@@ -373,6 +401,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           if (typeof sbConf.injectionLimit === 'number' && sbConf.injectionLimit > 0) sbInjectionLimit = sbConf.injectionLimit;
         } catch (_) {}
         if (sbHits) sbHits = sbHits.filter(function(h) { return (h.score || 0) >= sbFloor; });
+        if (sbServerAnswered && !sbSkip && !sbHits.length) sbSkip = 'below-floor';
         // One excerpt by default; a runner-up only rides along when it
         // scores within 0.03 of the top hit (a genuine tie, not a tail).
         if (sbHits && sbHits.length > 1) {
@@ -416,6 +445,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             corpus: sbCorpus,
             injected: !!(sbHits && sbHits.length > 0),
             store: _sbStore,
+            ...(sbSkip ? { skip_reason: sbSkip } : {}),
           }) + '\n', 'utf-8');
         } catch (_) { /* telemetry never blocks */ }
 
@@ -432,7 +462,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             var sbRaw = String(sbH.value || '');
             var sbSecM = /^\s*§\s*([^\n]+)\n?/.exec(sbRaw);
             var sbSection = sbSecM ? sbSecM[1].trim() : '';
-            var sbText = (sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw).replace(/\s+/g, ' ').slice(0, 160);
+            var sbText = (sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw).replace(/\s+/g, ' ').slice(0, SB_EXCERPT_CHARS);
             sbLines.push('  • [' + sbSrc + (sbH.global ? ' · global' : '') + ']'
               + (sbSection ? ' section: ' + sbSection + ' —' : '') + ' ' + sbText);
           }
@@ -463,6 +493,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
 module.exports = {
   routeDeadlineMs: routeDeadlineMs,
   isLoopbackUrl: isLoopbackUrl,
+  secondBrain: { timeoutMs: SB_TIMEOUT_MS, deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS },
   handle: async function(hCtx) {
     var hookStart = Date.now();
     var prompt = hCtx.prompt;
