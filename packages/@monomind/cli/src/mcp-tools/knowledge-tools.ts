@@ -350,6 +350,12 @@ const knowledgeSearch: MCPTool = {
         limit,
       );
 
+      const { recordSearchUsage } = await import('../memory/search-usage.js');
+      // How the documents were searched speaks for the call, as in the dashboard route.
+      const ran =
+        chunkMethod.searchMethod ?? rules?.searchMethod ?? memories?.searchMethod ?? graph?.method;
+      await recordSearchUsage('knowledge_search', ran, fused);
+
       return {
         content: [
           {

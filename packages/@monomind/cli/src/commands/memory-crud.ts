@@ -384,6 +384,9 @@ export const searchCommand: Command = {
         return { success: false, exitCode: 1 };
       }
 
+      const { recordSearchUsage } = await import('../memory/search-usage.js');
+      await recordSearchUsage('memory_search', searchResult.searchMethod, searchResult.results);
+
       const results = searchResult.results.map((r) => ({
         key: r.key,
         score: r.score,

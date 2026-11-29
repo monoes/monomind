@@ -4,12 +4,14 @@
  * .monomind/metrics/consolidation.json consumers (route-handler.cjs, doctor
  * metrics freshness) keep working.
  *
- * RAPTOR-style memory consolidation: cluster episodic entries by namespace,
- * generate a summary entry as 'contextual' type referencing source cluster.
- * Source: https://arxiv.org/abs/2401.18059 (RAPTOR — ICLR 2024)
+ * Extends the descriptions of well-connected knowledge-graph entities from
+ * their neighbourhood. It creates no memory entries: the "RAPTOR cluster"
+ * entries it used to add on every run summarised nothing and had no reader
+ * (#909).
  *
  * Output schema (unchanged): { timestamp, patternsConsolidated,
- * clustersCreated, memoryCleaned, duplicatesRemoved, mode }
+ * clustersCreated, memoryCleaned, duplicatesRemoved, mode }. The two cluster
+ * counts are always 0.
  */
 
 import * as fs from 'node:fs';
@@ -46,92 +48,21 @@ function findCliRootFrom(startDir: string): string | null {
 }
 
 /**
- * Resolve the CLI memory bridge (bridgeSearchEntries/bridgeStoreEntry).
- * The bridge lives in @monomind/cli, which this package must not depend on.
- * There is no existing cross-package "where is the CLI installed" convention
- * in this monorepo (no env var, no shared registry) — so this tries, in
- * order:
+ * Resolve the CLI knowledge-graph module (kgConsolidateCandidates/kgIngest).
+ * It lives in @monomind/cli, which this package must not depend on. There is no
+ * cross-package "where is the CLI installed" convention in this monorepo, so
+ * this tries, in order:
  *   1. Dev monorepo layout relative to projectRoot.
  *   2. projectRoot/node_modules/@monoes/monomindcli (CLI installed as a
  *      dependency of the target project).
- *   3. require.resolve('@monoes/monomindcli/package.json') from this
- *      module's own location — resolves via normal Node module resolution,
- *      which finds the CLI package wherever npm/npx actually placed it
- *      (works for local, global, and npx-cache installs) as long as hooks
- *      and cli end up as siblings/deps in the same resolution chain.
- *   4. Walk up from process.argv[1] (the actual running entry script) to
- *      find the CLI's own package.json — this is the case that matters most
- *      in practice: a globally-installed or npx-invoked CLI is *itself* the
- *      running process, so its own script location is the ground truth for
- *      where its dist/ lives, regardless of projectRoot.
- * Any candidate that doesn't resolve is skipped silently; if all fail,
- * consolidation reports zeros, honestly.
+ *   3. require.resolve('@monoes/monomindcli/package.json') from this module's
+ *      own location — normal Node resolution, which covers local, global and
+ *      npx-cache installs where hooks and cli share a resolution chain.
+ *   4. Walk up from process.argv[1] to the CLI's own package.json: a global or
+ *      npx CLI is itself the running process, wherever projectRoot is.
+ * A candidate that doesn't resolve is skipped; if all fail, the worker reports
+ * zeros.
  */
-async function loadMemoryBridge(projectRoot: string): Promise<{
-  bridgeSearchEntries: (
-    o: Record<string, unknown>,
-  ) => Promise<{ results?: Array<{ key: string }> } | null>;
-  bridgeStoreEntry: (o: Record<string, unknown>) => Promise<unknown>;
-} | null> {
-  const candidates: string[] = [
-    path.join(
-      projectRoot,
-      'packages',
-      '@monomind',
-      'cli',
-      'dist',
-      'src',
-      'memory',
-      'memory-bridge.js',
-    ),
-    path.join(
-      projectRoot,
-      'node_modules',
-      '@monoes',
-      'monomindcli',
-      'dist',
-      'src',
-      'memory',
-      'memory-bridge.js',
-    ),
-  ];
-
-  try {
-    const require = createRequire(import.meta.url);
-    const cliPkgPath = require.resolve('@monoes/monomindcli/package.json');
-    candidates.push(
-      path.join(path.dirname(cliPkgPath), 'dist', 'src', 'memory', 'memory-bridge.js'),
-    );
-  } catch {
-    /* @monoes/monomindcli not resolvable from here — try next strategy */
-  }
-
-  if (process.argv[1]) {
-    const cliRoot = findCliRootFrom(path.dirname(process.argv[1]));
-    if (cliRoot) {
-      candidates.push(path.join(cliRoot, 'dist', 'src', 'memory', 'memory-bridge.js'));
-    }
-  }
-
-  for (const candidate of candidates) {
-    if (!fs.existsSync(candidate)) continue;
-    try {
-      const mod = await import(pathToFileURL(candidate).href);
-      if (
-        typeof mod.bridgeSearchEntries === 'function' &&
-        typeof mod.bridgeStoreEntry === 'function'
-      ) {
-        return mod;
-      }
-    } catch {
-      /* try next */
-    }
-  }
-  return null;
-}
-
-/** Resolve the CLI knowledge-graph module (kgConsolidateCandidates/kgIngest)
- *  — sibling of memory-bridge.js, same resolution strategy. */
 async function loadMemoryKg(projectRoot: string): Promise<{
   kgConsolidateCandidates: (
     o?: Record<string, unknown>,
@@ -210,9 +141,6 @@ export function createConsolidateWorker(projectRoot: string): WorkerHandler {
       fs.mkdirSync(metricsDir, { recursive: true });
     }
 
-    let patternsConsolidated = 0;
-    let clustersCreated = 0;
-
     const writeMetrics = (data: Record<string, unknown>) => {
       // Atomic write: tmp + rename, so readers never see a partial file.
       const tmp = `${consolidateFile}.tmp`;
@@ -221,7 +149,7 @@ export function createConsolidateWorker(projectRoot: string): WorkerHandler {
     };
 
     // P2-52(b): a "the process might die mid-run" placeholder is genuinely
-    // useful here — the memory bridge loads an embedding model, which can
+    // useful here — opening the memory store loads an embedding model, which can
     // outlive the caller's timeout budget (session-start hooks abandon after
     // 1.5s and the hook process force-exits at 5s) — but it must never
     // clobber the last-known-good consolidation.json with zeros. Write the
@@ -236,62 +164,13 @@ export function createConsolidateWorker(projectRoot: string): WorkerHandler {
       clustersCreated: 0,
       memoryCleaned: 0,
       duplicatesRemoved: 0,
-      mode: 'raptor',
+      mode: 'kg-digest',
       status: 'in-progress',
     };
     try {
       fs.writeFileSync(inProgressFile, JSON.stringify(baseline, null, 2));
     } catch {
       /* non-critical */
-    }
-
-    try {
-      const bridge = await loadMemoryBridge(projectRoot);
-      if (bridge) {
-        // Retrieve recent episodic entries (short-term tier) for RAPTOR clustering
-        const episodic = await bridge.bridgeSearchEntries({
-          query: 'task outcome agent pattern',
-          namespace: 'patterns',
-          limit: 50,
-          threshold: 0.0,
-        });
-
-        if (episodic?.results && episodic.results.length >= 3) {
-          // Group into clusters of ~5 by simple sequential chunking
-          const CLUSTER_SIZE = 5;
-          for (let i = 0; i < episodic.results.length; i += CLUSTER_SIZE) {
-            const cluster = episodic.results.slice(i, i + CLUSTER_SIZE);
-            if (cluster.length < 2) continue;
-
-            // Build cluster summary (lightweight abstraction without LLM)
-            const keys = cluster.map((r) => r.key).join(', ');
-            const summary =
-              `RAPTOR cluster [${Math.floor(i / CLUSTER_SIZE)}]: ` +
-              `${cluster.length} patterns consolidated. Topics: ${keys.slice(0, 120)}`;
-
-            const stored = (await bridge.bridgeStoreEntry({
-              key: `raptor_cluster:${Date.now()}_${i}`,
-              value: summary,
-              namespace: 'contextual',
-              tags: ['raptor', 'cluster_summary'],
-            })) as { success?: boolean } | null;
-
-            // #293: bridgeStoreEntry RETURNS null when the backend cannot be
-            // loaded — it does not throw, so the catch below never fired and
-            // these counters reported clusters that were never written. A
-            // backend that is gone will not come back mid-loop: stop.
-            if (!stored?.success) break;
-
-            patternsConsolidated += cluster.length;
-            clustersCreated++;
-          }
-        }
-      }
-    } catch (e) {
-      // non-critical — bridge may be unavailable, but a mid-run failure here
-      // silently under-reports patternsConsolidated/clustersCreated.
-      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-        console.error('[worker-consolidate] RAPTOR clustering failed:', e);
     }
 
     // KG entity-description consolidation (cognee port, mechanical half).
@@ -325,13 +204,13 @@ export function createConsolidateWorker(projectRoot: string): WorkerHandler {
 
     const result = {
       timestamp: new Date().toISOString(),
-      patternsConsolidated,
-      clustersCreated,
+      patternsConsolidated: 0,
+      clustersCreated: 0,
       memoryCleaned: 0,
       duplicatesRemoved: 0,
       kgCandidates,
       kgDescriptionsExtended,
-      mode: 'raptor',
+      mode: 'kg-digest',
     };
 
     writeMetrics(result);

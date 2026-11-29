@@ -3,8 +3,7 @@
  * and surface fusion that cannot push documents off the page.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory/memory-bridge.js';
 import {
@@ -20,6 +19,7 @@ import {
 } from '../memory/memory-bridge-keyword.js';
 import { kgIngest, kgSearch } from '../memory/memory-kg.js';
 import { fuseSurfaces, routeQuery, surfacesFor } from '../memory/query-router.js';
+import { tempStoreDir } from './temp-store.js';
 
 const vectorHit = (key: string, cosine: number): VectorHit => ({
   id: key,
@@ -107,7 +107,7 @@ describe('fusion', () => {
 
 describe('keyword search over a real store', () => {
   const NS = 'fusion-keyword';
-  const store = mkdtempSync(join(process.cwd(), '.tmp-fusion-'));
+  const store = tempStoreDir('fusion-');
   const prior = process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
 
   const search = async (query: string, namespace = NS) =>

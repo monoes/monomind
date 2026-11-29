@@ -7,17 +7,16 @@
 //
 // This exercises the real store with the refs the boundary now mints.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { postTaskOriginRef } from '../mcp-tools/hooks-routing.js';
 import { causalEdgeOriginRef } from '../mcp-tools/memory-tools.js';
 import { bridgeGetEntry } from '../memory/memory-bridge.js';
 import { KG_NODES_NS, kgIngest, kgRollback, nodeKey } from '../memory/memory-kg.js';
+import { tempStoreDir } from './temp-store.js';
 
-// The bridge's traversal guard only allows dbPaths under cwd.
-const FIXTURE_DIR = mkdtempSync(join(process.cwd(), '.tmp-kg-origin-refs-'));
+const FIXTURE_DIR = tempStoreDir('kg-origin-refs-');
 
 /** Exactly what hooks_post-task writes, minus the store it writes it to. */
 async function recordTask(taskId: string) {

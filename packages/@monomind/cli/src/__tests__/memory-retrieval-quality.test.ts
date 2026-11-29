@@ -19,15 +19,14 @@
 // construction instead, which is what the wording above now says.
 
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bridgeGetDbPath, bridgeSearchEntries, bridgeStoreEntry } from '../memory/memory-bridge.js';
+import { tempStoreDir } from './temp-store.js';
 
-// The bridge resolves custom dbPaths through a traversal guard that only
-// allows paths under cwd or the per-project data dir — so the fixture store
-// must live inside cwd, not in os.tmpdir().
-const FIXTURE_DIR = mkdtempSync(join(process.cwd(), '.tmp-retrieval-quality-'));
+const FIXTURE_DIR = tempStoreDir('retrieval-quality-');
 
 /** Golden set: notes written in one vocabulary, queried in another. */
 const GOLDEN: Array<{ key: string; note: string; paraphrase: string; keywordQuery: string }> = [
@@ -289,9 +288,9 @@ describe('global second brain (cross-project store)', () => {
   it('global-scope ingest routes to the global store; merged search finds it with [global] scope and project wins ties', async () => {
     const { mkdirSync, writeFileSync } = await import('node:fs');
     // Env-overridden global brain — never touches the user's real one.
-    const globalDir = join(process.cwd(), `.tmp-global-brain-${process.pid}`);
+    const globalDir = join(tmpdir(), `global-brain-${process.pid}`);
     process.env.MONOMIND_GLOBAL_BRAIN_DIR = globalDir;
-    const projRoot = mkdtempSync(join(process.cwd(), '.tmp-proj-root-'));
+    const projRoot = mkdtempSync(join(tmpdir(), 'proj-root-'));
     try {
       const { ingestDocument, searchKnowledge } = await import('../knowledge/document-pipeline.js');
       // one doc only in the global brain
@@ -359,7 +358,7 @@ describe('global second brain (cross-project store)', () => {
     // so asserting zero hits was asserting store cleanliness, not behavior.
     // The tool contract is: string answer, non-negative hits, no throw.
     const { OrgDaemon } = await import('../orgrt/daemon.js');
-    const root = mkdtempSync(join(process.cwd(), '.tmp-orgkn-'));
+    const root = mkdtempSync(join(tmpdir(), 'orgkn-'));
     try {
       const d = new OrgDaemon(root, { forward: false });
       const res = await d.searchProjectKnowledge('completely unmatchable zzqx query about nothing');

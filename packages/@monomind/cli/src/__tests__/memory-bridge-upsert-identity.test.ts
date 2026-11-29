@@ -7,16 +7,13 @@
 // against a previously-returned id then found nothing and reported
 // `success: true, applied: 0` — success while training nothing.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { bridgeApplyFeedback, bridgeGetEntry, bridgeStoreEntry } from '../memory/memory-bridge.js';
+import { tempStoreDir } from './temp-store.js';
 
-// The bridge resolves custom dbPaths through a traversal guard that only allows
-// paths under cwd or the per-project data dir — the fixture store must live
-// inside cwd, not in os.tmpdir().
-const FIXTURE_DIR = mkdtempSync(join(process.cwd(), '.tmp-upsert-identity-'));
+const FIXTURE_DIR = tempStoreDir('upsert-identity-');
 const NS = 'kg:upsert-identity';
 
 /** Store with embeddings off so the test runs anywhere (no model download). */

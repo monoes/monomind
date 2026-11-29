@@ -38,7 +38,7 @@ export const WORKER_ROWS: WorkerRow[] = [
   {
     name: 'consolidate',
     priority: 'low',
-    description: 'RAPTOR memory consolidation — writes .monomind/metrics/consolidation.json',
+    description: 'Knowledge-graph description digest — writes .monomind/metrics/consolidation.json',
   },
   {
     name: 'progress',

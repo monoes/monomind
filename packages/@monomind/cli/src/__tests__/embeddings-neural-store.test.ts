@@ -10,6 +10,7 @@
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,7 +50,7 @@ beforeEach(() => {
   initialized = false;
   initSpy.mockClear();
   cwd = process.cwd();
-  tmp = mkdtempSync(join(cwd, '.tmp-embneural-'));
+  tmp = mkdtempSync(join(tmpdir(), 'embneural-'));
   mkdirSync(join(tmp, '.monomind'), { recursive: true });
   writeFileSync(
     join(tmp, '.monomind', 'embeddings.json'),

@@ -43,6 +43,7 @@ vi.mock('../../src/shared/resource-governor.js', () => ({
 import { OrgDaemon, resolveOrgComplete } from '../../src/orgrt/daemon.js';
 import type { BusEvent } from '../../src/orgrt/types.js';
 import { writeEntry } from '../catalog/fixtures.js';
+import { tempStoreDir } from '../../src/__tests__/temp-store.js';
 
 function fixture(root: string, name: string) {
   mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
@@ -658,9 +659,9 @@ describe('OrgDaemon — run history & cross-run memory', () => {
 
 describe('OrgDaemon — cross-run org memory (org_recall store side)', () => {
   it('persists the run outcome into the org memory store when the root passes the bridge path guard', async () => {
-    // Root must be inside cwd — the memory bridge's traversal guard rejects
-    // out-of-tree paths (and the daemon must then skip org memory entirely).
-    const root = mkdtempSync(join(process.cwd(), '.tmp-orgmem-'));
+    // The memory bridge's traversal guard rejects other paths, and the daemon
+    // must then skip org memory entirely.
+    const root = tempStoreDir('orgmem-');
     try {
       fixture(root, 'alpha');
       const d = new OrgDaemon(root, { queryFn: echoQuery as any, forward: false });

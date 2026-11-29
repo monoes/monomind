@@ -4,6 +4,7 @@
  */
 
 import type { StoreCoverage } from '../memory/embedding-coverage.js';
+import type { SearchUsageSummary } from '../memory/search-usage.js';
 import { output } from '../output.js';
 import { confirm, select } from '../prompt.js';
 import { configManager } from '../services/config-file-manager.js';
@@ -202,6 +203,32 @@ export const deleteCommand: Command = {
   },
 };
 
+/** `knowledge_search 4, doc_search 1`, largest first. */
+const mix = (counts: Record<string, number>): string =>
+  Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, n]) => `${name} ${n}`)
+    .join(', ') || 'N/A';
+
+function printSearchUsage(usage: SearchUsageSummary): void {
+  const rate = `${(usage.zeroHitRate * 100).toFixed(1)}% (${usage.zeroHits})`;
+  output.writeln();
+  output.writeln(output.bold('Search Usage'));
+  output.printTable({
+    columns: [
+      { key: 'metric', header: 'Metric', width: 20 },
+      { key: 'value', header: 'Value', width: 50, align: 'right' },
+    ],
+    data: [
+      { metric: 'Searches', value: usage.searches.toLocaleString() },
+      { metric: 'Found Nothing', value: usage.searches ? rate : 'N/A' },
+      { metric: 'Method', value: mix(usage.byMethod) },
+      { metric: 'Surface', value: mix(usage.bySurface) },
+      { metric: 'Entries Returned', value: usage.accessedEntries.toLocaleString() },
+    ],
+  });
+}
+
 // Stats command
 export const statsCommand: Command = {
   name: 'stats',
@@ -243,6 +270,8 @@ export const statsCommand: Command = {
         );
       }
       const projectVectors = coverage.find((c) => c.store === 'project')?.embedded ?? 0;
+      const { searchUsageSummary } = await import('../memory/search-usage.js');
+      const searchUsage = await searchUsageSummary();
 
       const statsResult = {
         totalEntries: entries.length,
@@ -274,6 +303,7 @@ export const statsCommand: Command = {
         oldestEntry: statsResult.oldestEntry,
         newestEntry: statsResult.newestEntry,
         embeddingCoverage: coverage,
+        searchUsage,
       };
 
       if (ctx.flags.format === 'json') {
@@ -330,6 +360,8 @@ export const statsCommand: Command = {
           output.writeln(output.dim('  Fill the gaps with `monomind memory backfill`.'));
         }
       }
+
+      if (searchUsage) printSearchUsage(searchUsage);
 
       return { success: true, data: stats };
     } catch (error) {

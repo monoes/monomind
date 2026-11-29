@@ -6,7 +6,7 @@
  * Runs against the real SQLite backend in keyword mode, in a temporary store.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { bridgeGetEntry, bridgeListEntries, bridgeStoreEntry } from '../memory/memory-bridge.js';
@@ -22,11 +22,12 @@ import {
   kgRollback,
   kgSearch,
 } from '../memory/memory-kg.js';
+import { tempStoreDir } from './temp-store.js';
 
 const PRIOR_NO_EMBEDDINGS = process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
 process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';
 
-const ROOT = mkdtempSync(join(process.cwd(), '.tmp-kg-supersede-'));
+const ROOT = tempStoreDir('kg-supersede-');
 let store = '';
 let stores = 0;
 

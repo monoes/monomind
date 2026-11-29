@@ -46,6 +46,8 @@ export interface KgIndexStatus {
   startedAt?: number;
   updatedAt?: number;
   error?: string;
+  /** The first entry the build in progress could not add. It fails validation. */
+  refused?: string;
   /** Only meaningful when `state === 'failed'`. True for a build-phase
    *  failure (the backend went unavailable mid-scan, or a dual-write hook
    *  hit an error after `ready`): everything already written is still

@@ -5,6 +5,7 @@
  */
 
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -17,7 +18,7 @@ import type { KgSearchResult } from '../memory/memory-kg.js';
 
 const ENV = ['MONOMIND_NO_LOCAL_EMBEDDINGS', 'MONOMIND_MEMORY_PATH'] as const;
 const prior = ENV.map((name) => process.env[name]);
-const ROOT = mkdtempSync(join(process.cwd(), '.tmp-kg-surfaces-'));
+const ROOT = mkdtempSync(join(tmpdir(), 'kg-surfaces-'));
 
 beforeAll(async () => {
   process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';

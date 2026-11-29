@@ -94,6 +94,7 @@ export type {
 export { PromptVersionStore } from './prompt-version-store.js';
 export type { SortDirection, SortField } from './query-builder.js';
 export { QueryBuilder, QueryTemplates, query } from './query-builder.js';
+export type { SearchCounter, SearchUsage } from './sql-backend-usage.js';
 export type { SQLiteBackendConfig } from './sqlite-backend.js';
 export type { SqlJsBackendConfig } from './sqljs-backend.js';
 export { SqlJsBackend } from './sqljs-backend.js';

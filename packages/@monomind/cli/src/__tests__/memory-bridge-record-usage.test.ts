@@ -7,14 +7,13 @@
 // handing it five stale ids got `{success: true, updated: 0}` with nothing to
 // distinguish "these entries were deleted" from "the write silently failed".
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { bridgeRecordUsage, bridgeStoreEntry } from '../memory/memory-bridge.js';
+import { tempStoreDir } from './temp-store.js';
 
-// The bridge's traversal guard only allows dbPaths under cwd.
-const FIXTURE_DIR = mkdtempSync(join(process.cwd(), '.tmp-record-usage-'));
+const FIXTURE_DIR = tempStoreDir('record-usage-');
 const NS = 'kg:record-usage';
 
 describe('bridgeRecordUsage reports unresolvable ids', () => {

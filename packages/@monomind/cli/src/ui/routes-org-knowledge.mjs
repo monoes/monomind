@@ -241,6 +241,9 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         const documents = [projRaw, globRaw].some((r) => r?.searchMethod);
         const { combineSearchMethods } = await import('../knowledge/search-method.js');
         const ran = combineSearchMethods(documents ? [projRaw, globRaw] : [rules, mems]);
+        // Counted for `memory stats` (#909); the hits were counted above.
+        const counted = { surface: 'api_knowledge_search', method: ran.searchMethod || 'unknown' };
+        bridge.bridgeRecordSearch?.({ ...counted, zeroHit: !merged.length }).catch(() => {});
         res.end(
           JSON.stringify({
             method: ran.searchMethod || (merged.length ? 'mixed' : 'none'),

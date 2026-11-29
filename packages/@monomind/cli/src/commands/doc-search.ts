@@ -185,6 +185,11 @@ export const searchDocCommand: Command = {
       limit,
     );
 
+    const { recordSearchUsage } = await import('../memory/search-usage.js');
+    const ran =
+      chunkMethod.searchMethod ?? rules?.searchMethod ?? memories?.searchMethod ?? graph?.method;
+    await recordSearchUsage('doc_search', ran, fused);
+
     if (ctx.flags.json === true) {
       output.writeln(JSON.stringify(fused, null, 2));
       return { success: true, data: fused };
