@@ -77,6 +77,14 @@ export function locateIndex(cwd: string): IndexLocation | null {
   return usable(roots.toplevel, false) ?? (roots.mainRoot ? usable(roots.mainRoot, true) : null);
 }
 
+/** The checkout whose files the index's paths describe: the caller's, even when the index is shared. */
+export function sourceRootOf(cwd: string): string {
+  const location = locateIndex(cwd);
+  if (!location) return cwd;
+  if (!location.shared) return location.root;
+  return gitOutput(cwd, ['rev-parse', '--show-toplevel'])?.trim() ?? cwd;
+}
+
 async function readIndex<T>(dbPath: string, read: (db: any) => T, fallback: T): Promise<T> {
   try {
     const { openDb, closeDb } = await import('@monoes/monograph');
