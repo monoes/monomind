@@ -226,7 +226,11 @@ export async function runExec(
     if (toolsFile && toolNames) {
       return usageError('--tools-file and --tool-names are mutually exclusive');
     }
-    toolSpecs = toolsFile ? loadToolSpecs(toolsFile) : toolNamesSpecs(toolNames);
+    try {
+      toolSpecs = toolsFile ? loadToolSpecs(toolsFile) : toolNamesSpecs(toolNames);
+    } catch (e) {
+      return usageError(e instanceof Error ? e.message : String(e));
+    }
     if (toolsFile && toolSpecs.length === 0)
       diagnostics.push('--tools-file contained no tool definitions');
   } else if (ctx.flags['tools-file'] || ctx.flags['tool-names']) {
@@ -277,9 +281,23 @@ export async function runExec(
     return usageError(e instanceof Error ? e.message : String(e));
   }
 
-  const prompt =
-    overrides.prompt ??
-    (promptFile ? readFileSync(resolve(promptFile), 'utf8') : (promptFlag as string));
+  // A NaN cap made `totals.usd > budgetUsd` always false: the spend cap was silently off.
+  const budgetFlag = ctx.flags['budget-usd'];
+  const budgetUsd = budgetFlag !== undefined ? Number(budgetFlag) : undefined;
+  if (budgetUsd !== undefined && !(Number.isFinite(budgetUsd) && budgetUsd > 0)) {
+    return usageError(`--budget-usd must be a number above 0 (got "${budgetFlag}")`);
+  }
+
+  let prompt = overrides.prompt ?? (promptFlag as string);
+  if (overrides.prompt === undefined && promptFile) {
+    try {
+      prompt = readFileSync(resolve(promptFile), 'utf8');
+    } catch (e) {
+      return usageError(
+        `--prompt-file ${promptFile} unreadable: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
 
   for (const d of diagnostics) errOut(output.warning(d));
 
@@ -311,8 +329,7 @@ export async function runExec(
       maxTurns: Number(ctx.flags['max-turns'] ?? 25) || 25,
       timeoutMs,
       toolTimeoutMs,
-      budgetUsd:
-        ctx.flags['budget-usd'] !== undefined ? Number(ctx.flags['budget-usd']) : undefined,
+      budgetUsd,
       env,
       toolSpecs: toolSpecs.length ? toolSpecs : null,
       stdioFrames: toolsMode === 'stdio',
