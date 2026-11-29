@@ -239,7 +239,11 @@ export const communitiesPhase: PipelinePhase<CommunitiesOutput> = {
   name: 'communities',
   deps: [
     'parse',
-    'stale-sweep',
+    'variables',
+    'markdown',
+    'docs-parse',
+    'pdf-parse',
+    'llm-extract',
     'cross-file',
     'mro',
     'routes',
@@ -251,9 +255,6 @@ export const communitiesPhase: PipelinePhase<CommunitiesOutput> = {
     'wildcard-synthesis',
   ],
   async execute(ctx) {
-    if (ctx.allFilesCached) {
-      return { memberships: new Map(), communityLabels: new Map(), cohesionScores: new Map() };
-    }
     const allUsedEdges = loadClusteringEdges(ctx.db);
 
     const graph = buildClusteringGraph(allUsedEdges);

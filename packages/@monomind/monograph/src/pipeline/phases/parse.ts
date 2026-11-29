@@ -2,8 +2,8 @@ import { readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { ExtractionCache } from '../../cache/extraction-cache.js';
 import { parseFile } from '../../parsers/loader.js';
-import { deleteEdgesForFile, insertEdges } from '../../storage/edge-store.js';
-import { deleteNodesForFile, insertNodes } from '../../storage/node-store.js';
+import { insertEdges } from '../../storage/edge-store.js';
+import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { symbolId } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
@@ -21,6 +21,9 @@ export interface ParseOutput {
 /** Rows per insert call; one progress event is emitted per chunk. */
 const INSERT_CHUNK = 2000;
 
+/** Extensions the regex variable extractor reads beyond the four handled below. */
+const MODULE_JS_FILE = /\.[cm][jt]s$/;
+
 export const parsePhase: PipelinePhase<ParseOutput> = {
   name: 'parse',
   deps: ['structure'],
@@ -28,7 +31,6 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
     const { fileNodes } = deps.get('structure') as StructureOutput;
     const symbolNodes: MonographNode[] = [];
     const allEdges: MonographEdge[] = [];
-    const staleFilePaths: string[] = [];
     const parseErrors: string[] = [];
     const fileContents = new Map<string, string>();
     let processed = 0;
@@ -45,6 +47,25 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         continue;
       }
 
+      const unreadable = (err: unknown) => {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        const detail = code || (err instanceof Error ? err.message : String(err));
+        parseErrors.push(`${fileNode.filePath}: unreadable (${detail})`);
+      };
+      // Taken before any read: the size limit applies to cached files too, and
+      // the cache records the version of the file that was actually parsed.
+      let stamp: { mtimeMs: number; size: number };
+      try {
+        stamp = statSync(absPath);
+      } catch (err) {
+        unreadable(err);
+        continue;
+      }
+      if (stamp.size > ctx.options.maxFileSizeBytes) {
+        parseErrors.push(`${fileNode.filePath}: skipped (too large)`);
+        continue;
+      }
+
       // Fast path: mtime+size check avoids reading file content entirely.
       // Skipped entirely under --force so a force rebuild is a genuine from-scratch
       // parse, not a replay of whatever extraction the cache happens to hold.
@@ -52,20 +73,14 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
       if (cached) {
         symbolNodes.push(...cached.nodes);
         allEdges.push(...cached.edges);
+        parseErrors.push(...(cached.parseErrors ?? []));
         cacheHits++;
       } else {
         let source: string;
         try {
-          const stat = statSync(absPath);
-          if (stat.size > ctx.options.maxFileSizeBytes) {
-            parseErrors.push(`${fileNode.filePath}: skipped (too large)`);
-            continue;
-          }
           source = readFileSync(absPath, 'utf-8');
         } catch (err) {
-          const code = (err as NodeJS.ErrnoException)?.code;
-          const detail = code || (err instanceof Error ? err.message : String(err));
-          parseErrors.push(`${fileNode.filePath}: unreadable (${detail})`);
+          unreadable(err);
           continue;
         }
         fileContents.set(fileNode.filePath ?? absPath, source);
@@ -119,20 +134,25 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
               isExported: fn.isExported,
             } as import('../../types.js').MonographNode);
           }
+        } else if (MODULE_JS_FILE.test(ext)) {
+          // Extracted here so that a cache hit replays them too.
+          const known = new Set(fileSymbols.map((n) => n.id));
+          const vars = extractVariables(source, fileNode.filePath ?? '').map(variableToNode);
+          fileSymbols.push(...vars.filter((n) => !known.has(n.id)));
         }
 
-        try {
-          const fileHash = cache.hashContent(source);
-          cache.setDeferred(absPath, fileHash, fileSymbols, fileEdges);
-        } catch {
-          /* non-fatal */
+        // A grammar that failed to load may load next time: don't keep that result.
+        if (!result.parseErrors.some((e) => e.includes('grammar load failed'))) {
+          try {
+            const fileHash = cache.hashContent(source);
+            const from = { stamp, parseErrors: result.parseErrors };
+            cache.setDeferred(absPath, fileHash, fileSymbols, fileEdges, from);
+          } catch {
+            /* non-fatal */
+          }
         }
         symbolNodes.push(...fileSymbols);
         allEdges.push(...fileEdges);
-        // This file was re-parsed (cache miss) — its OLD node/edge set (from the
-        // previous build) must be deleted before the fresh rows are inserted below,
-        // otherwise a renamed/removed symbol's old row survives forever (ghost rows).
-        if (fileNode.filePath) staleFilePaths.push(fileNode.filePath);
         cacheMisses++;
       }
       processed++;
@@ -150,26 +170,13 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
 
     if (ctx.db) {
       const db = ctx.db;
-      // Insert EVERY extracted node/edge, cache hits included. A cache hit used
-      // to skip insertion on the assumption that those rows were already in
-      // SQLite from a previous build — but the cache is flushed to disk before
-      // the build's SQL transaction commits, so that assumption breaks the
-      // moment the DB and the cache disagree: a build that rolls back (or a
-      // deleted/replaced database file) leaves a fully-populated cache in front
-      // of an empty database, and the next build then "succeeds" with zero
-      // nodes. Treating cached extraction as reusable INPUT that can repopulate
-      // storage on its own keeps the cache a pure parse accelerator instead of
-      // a store that another store's contents silently depend on. Node IDs are
-      // deterministic, so re-inserting an unchanged row is an idempotent upsert.
+      // Insert EVERY extracted node/edge, cache hits included: the build starts
+      // from an empty graph (see resetGraph), and the cache is only a parse
+      // accelerator, flushed before the build commits.
       const nodesToInsert = symbolNodes;
       const knownIds = new Set(symbolNodes.map((n) => n.id));
       const edgesToInsert = allEdges.filter((e) => knownIds.has(e.targetId));
 
-      // For every cache-miss file, purge its OLD node/edge set BEFORE inserting the
-      // fresh parse results, inside the same transaction — otherwise a renamed or
-      // removed symbol's old row would survive forever (INSERT OR REPLACE only
-      // overwrites rows whose id still matches; it never deletes rows whose id
-      // disappeared because the symbol was renamed).
       // Heartbeat: a large cached insert can run for minutes with no other output
       // (#680), so report every chunk — a healthy build must not look hung.
       const reportInsert = (kind: 'nodes' | 'edges', done: number, total: number) =>
@@ -180,10 +187,6 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
           message: `inserted ${done}/${total} ${kind}`,
         });
       const writeAll = db.transaction(() => {
-        for (const filePath of staleFilePaths) {
-          deleteEdgesForFile(db, filePath);
-          deleteNodesForFile(db, filePath);
-        }
         for (let i = 0; i < nodesToInsert.length; i += INSERT_CHUNK) {
           insertNodes(db, nodesToInsert.slice(i, i + INSERT_CHUNK));
           reportInsert(
@@ -202,10 +205,6 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         }
       });
       writeAll();
-    }
-
-    if (cacheHits > 0 && cacheMisses === 0) {
-      ctx.allFilesCached = true;
     }
 
     if (cacheHits > 0) {

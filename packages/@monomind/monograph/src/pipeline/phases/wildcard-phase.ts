@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import type { PipelineContext, PipelinePhase } from '../types.js';
 import type { CrossFileOutput } from './cross-file.js';
@@ -15,7 +17,6 @@ export const wildcardSynthesisPhase: PipelinePhase<WildcardSynthesisOutput> = {
     ctx: PipelineContext,
     deps: Map<string, unknown>,
   ): Promise<WildcardSynthesisOutput> {
-    if (ctx.allFilesCached) return { synthesizedCount: 0 };
     const { symbolNodes: allNodes, allEdges, fileContents } = deps.get('parse') as ParseOutput;
     const { resolvedEdges } = deps.get('cross-file') as CrossFileOutput;
 
@@ -34,12 +35,19 @@ export const wildcardSynthesisPhase: PipelinePhase<WildcardSynthesisOutput> = {
       VALUES (?, ?, ?, ?, ?, ?)
     `);
 
-    for (const [filePath, source] of fileContents) {
-      const fileNodeId = fileNodeIndex.get(filePath);
-      // No real node for this file (e.g. no parsed symbols) — there's no
-      // valid row to attach a source_id to, and fabricating one violates the
-      // edges table's FOREIGN KEY constraint on source_id (issue #40).
-      if (!fileNodeId) continue;
+    // Only files with a real node: there's no valid row to attach a source_id
+    // to otherwise, and fabricating one violates the edges table's FOREIGN KEY
+    // constraint on source_id (issue #40).
+    for (const [filePath, fileNodeId] of fileNodeIndex) {
+      // `fileContents` holds re-parsed files only; cached ones are read here.
+      let source = fileContents.get(filePath);
+      if (source === undefined) {
+        try {
+          source = readFileSync(join(ctx.repoPath, filePath), 'utf-8');
+        } catch {
+          continue;
+        }
+      }
       const { synthesizedEdges } = synthesizeWildcardImports(
         fileNodeId,
         source,

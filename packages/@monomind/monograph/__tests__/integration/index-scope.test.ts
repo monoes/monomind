@@ -6,11 +6,11 @@ import { readIndexScope } from '../../src/pipeline/index-scope.js';
 import { openDb, closeDb } from '../../src/storage/db.js';
 
 // Regression: the MCP staleness auto-refresh called buildAsync with
-// `{ codeOnly: true }`. The narrowed scan never listed documents, and the
-// orphan sweep then treated every absent file as deleted — erasing all
-// previously-indexed Document nodes from a graph whose doc files were still
-// on disk. The sweep is now confined to the scanned source domain, and the
-// scope a graph was built with is persisted and reused by later refreshes.
+// `{ codeOnly: true }`, erasing all previously-indexed Document nodes from a
+// graph whose doc files were still on disk. The scope a graph was built with is
+// persisted and reused by every refresh that does not state one. An explicit
+// scope is honoured in full (#871): documents kept in a code-only index were
+// never refreshed again, even after their files changed or were deleted.
 
 const tmpRepo = join(tmpdir(), `monograph-index-scope-${Date.now()}`);
 const dbPath = join(tmpRepo, '.monomind', 'monograph.db');
@@ -68,18 +68,14 @@ describe('index scope is preserved across refreshes', () => {
     expect(countByLabel('Document')).toBeGreaterThan(0);
   }, 60000);
 
-  it('keeps Document nodes through an explicitly code-only refresh', async () => {
-    const documentsBefore = countByLabel('Document');
+  it('drops documents when a build explicitly narrows the scope to code', async () => {
     const appNodesBefore = countForFile('src/app.ts');
-    expect(documentsBefore).toBeGreaterThan(0);
     expect(appNodesBefore).toBeGreaterThan(0);
 
-    // Even an explicit code-only build must not sweep rows for a domain it
-    // never scanned — docs/guide.md is still on disk.
     await buildAsync(tmpRepo, { codeOnly: true });
 
-    expect(countByLabel('Document')).toBe(documentsBefore);
-    expect(countForFile('docs/guide.md')).toBeGreaterThan(0);
+    expect(countByLabel('Document')).toBe(0);
+    expect(countForFile('docs/guide.md')).toBe(0);
     expect(countForFile('src/app.ts')).toBe(appNodesBefore);
     expect(withDb(readIndexScope)).toBe('code');
   }, 60000);

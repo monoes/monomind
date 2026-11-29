@@ -145,13 +145,14 @@ Monograph maintains graph synchronization with git repository state without full
 - **Commit Verification**: Compares stored `last_commit_hash` in `index_meta` against `git rev-parse HEAD`.
 - **Change Diffing**: If hashes diverge, executes `git diff --name-only <indexedCommit>..HEAD` to populate `changedSince` files.
 - **Divergence Timestamp**: Identifies `staleSince` ISO timestamp via `git log --format="%ai" <indexedCommit>..HEAD --reverse --max-count=1`.
-- **File Content Caching**: Computes SHA-256 hashes (`file_cache` table) to skip parsing untouched files during incremental builds.
+- **Parse Cache**: Unchanged files are not re-parsed (`.monomind/parse-cache`, keyed by mtime/size, content hash and extractor build). A new package version or changed extractor re-parses everything.
 
 ### Incremental Watch Mode
 
 `monomind monograph watch` (and the `monograph_watch` MCP tool) debounces file changes by 3s ([`watcher.ts`](src/watch/watcher.ts)), then runs a rebuild for the changed batch via `buildIncrementalAsync` ([`orchestrator.ts`](src/pipeline/orchestrator.ts)):
 
-- **Rebuild, not patch**: `buildIncrementalAsync` runs a full `buildAsync` so cross-file relationships and derived analyses (communities, god-nodes) stay correct; the `file_cache` content hashes let unchanged files skip re-parsing.
+- **Rebuild, not patch**: `buildIncrementalAsync` runs a full `buildAsync` so cross-file relationships and derived analyses (communities, god-nodes) stay correct; the parse cache lets unchanged files skip re-parsing.
+- **Same as a clean build**: every build rewrites the graph in one transaction, so it equals `--force` into an empty database. Narrowing the scope to code removes documents; a build that states no scope keeps the stored one. Only annotator properties and LLM-inferred concept relations carry over (`--force` drops them).
 - **Deferred Full Rebuild**: After `FULL_REBUILD_IDLE_MS` (60s) with no further activity, watch mode runs one more full rebuild to refresh aggregate phases (communities, god-nodes, surprises, churn, report).
 - **Idle stop**: The watcher stops itself after 30 minutes with no changes (`idleTimeoutMs`).
 
