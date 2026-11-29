@@ -1,9 +1,10 @@
 // packages/@monomind/cli/src/orgrt/forwarder.ts
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeJsonFileAtomic } from '../shared/json-file.js';
 import type { OrgBus } from './bus.js';
 import {
   assessDashboard,
@@ -55,6 +56,11 @@ function classifyStatus(msg: string): StatusKind {
   if (msg === 'org stopped') return 'stopped';
   return 'other';
 }
+/** Most bus events queued for forwarding at once. A live but hung dashboard
+ *  holds each POST up to its 3 s timeout; past this cap events are dropped
+ *  instead of piling up (each holds its full payload) for the whole run. */
+export const MAX_PENDING_FORWARDS = 1000;
+
 // Module-level single-flight so multiple orgs in one daemon don't double-spawn.
 const healAttempted = new Set<string>();
 
@@ -64,6 +70,8 @@ export function attachForwarder(
   probe: DashboardProbe = realDashboardProbe(),
 ) {
   let chain: Promise<void> = Promise.resolve();
+  let pending = 0;
+  let dropped = 0;
   let warnedNoDashboard = false;
   const projectDir = dirname(dirname(controlJsonPath));
   // The recorded dashboard is accepted only if its pid is alive, its server
@@ -96,8 +104,8 @@ export function attachForwarder(
     }
   };
   const writeControl = (c: ControlRecord): void => {
-    mkdirSync(dirname(controlJsonPath), { recursive: true });
-    writeFileSync(controlJsonPath, JSON.stringify(c));
+    // Atomic: other processes read control.json and must never see half a record.
+    writeJsonFileAtomic(controlJsonPath, c, false);
     assessed = null;
   };
   /** Stop a stale dashboard proven to be this project's own, and wait for it
@@ -230,6 +238,14 @@ export function attachForwarder(
   };
 
   const unsubscribe = bus.subscribe((e: BusEvent) => {
+    if (pending >= MAX_PENDING_FORWARDS) {
+      if (dropped++ === 0)
+        console.warn(
+          `[orgrt] Dashboard is not keeping up (${MAX_PENDING_FORWARDS} events pending) — dropping org events until it catches up.`,
+        );
+      return;
+    }
+    pending++;
     chain = chain
       .then(async () => {
         const url = baseUrl();
@@ -253,10 +269,21 @@ export function attachForwarder(
         for (const payload of companionEvents(e)) await post(url, payload);
         await post(url, translate(e));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (--pending === 0 && dropped > 0) {
+          console.warn(`[orgrt] Dashboard caught up; ${dropped} org events were dropped.`);
+          dropped = 0;
+        }
+      });
   });
 
-  return { settle: () => chain, unsubscribe };
+  return {
+    settle: () => chain,
+    unsubscribe,
+    pending: () => pending,
+    dropped: () => dropped,
+  };
 }
 
 const TEXTUAL_EXT = new Set([
