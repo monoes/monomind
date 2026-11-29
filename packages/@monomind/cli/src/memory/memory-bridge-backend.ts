@@ -9,8 +9,9 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
+import { childEmbedder, embedChildAvailable, shutdownEmbedChild } from './embed-child-client.js';
+import { loadLocalEmbedder } from './local-embedder.js';
 import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
 import {
   getDbPath,
@@ -41,9 +42,10 @@ export let _embedder: ((text: string) => Promise<Float32Array>) | null = null;
 let _embedderPromise: Promise<void> | null = null;
 const MAX_INIT_ATTEMPTS = 3;
 
-// Process-local kill switch for both local ONNX models (embedder + reranker):
-// the in-process equivalent of MONOMIND_NO_LOCAL_EMBEDDINGS=1 plus
-// MONOMIND_RERANKER=0. Org runs flip this instead of setting those env vars,
+// Process-local switch that keeps both local ONNX models (embedder + reranker)
+// out of THIS process. The reranker then stays off; the embedder runs in a
+// child process (#897), unless MONOMIND_NO_LOCAL_EMBEDDINGS=1 turns it off.
+// Org runs flip this instead of setting env vars,
 // because process.env is inherited by every child — each role's CLI and every
 // command a role runs through Bash — which silently degraded a role's own
 // `monomind memory search` to keyword-only (#249).
@@ -220,35 +222,19 @@ async function loadEmbedder(): Promise<void> {
   // (missing cache, bad revision, offline), not that. Everything that
   // reads _embedder already tolerates it being unset (keyword-only
   // fallback), so skipping the call is the only way to actually avoid the
-  // crash rather than just failing to catch it. Org runs disable it
-  // in-process (disableLocalModels()) since a crashed org is much worse than
-  // degraded search; anyone else can opt in with the env var.
-  if (localEmbeddingsDisabled()) return;
+  // crash rather than just failing to catch it. Anyone can opt in with the
+  // env var.
+  if (process.env.MONOMIND_NO_LOCAL_EMBEDDINGS === '1') return;
+  // Org runs (disableLocalModels()) must survive such a crash: they embed in a
+  // child process, so only the child can die.
+  if (_localModelsDisabled) {
+    if (embedChildAvailable()) _embedder = childEmbedder;
+    return;
+  }
   if (!_embedderPromise) {
     _embedderPromise = (async () => {
       try {
-        const hf = await loadTransformers();
-        const cacheDir = (hf as any).env?.cacheDir;
-        if (typeof cacheDir === 'string') {
-          const missing = missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheDir);
-          if (missing.length)
-            throw new Error(
-              `model not on disk (missing ${missing.join(', ')}) — run \`monomind download-embeddings\``,
-            );
-        }
-        // revision must be a git ref — 'main' is the HF default; 'default' 404s and
-        // silently killed embeddings (every search degraded to keyword matching)
-        // dtype pinned explicitly: transformers.js logs a "dtype not specified"
-        // warning to the console on every load otherwise (leaks into CLI output).
-        const extractor = await (hf as any).pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
-          revision: 'main',
-          dtype: 'q8',
-          local_files_only: true,
-        });
-        _embedder = async (text: string) => {
-          const output = await extractor(text, { pooling: 'cls', normalize: true });
-          return new Float32Array(output.data);
-        };
+        _embedder = await loadLocalEmbedder();
       } catch (e) {
         _embedderPromise = null; // allow retry (e.g. first call offline)
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
@@ -422,6 +408,7 @@ export async function shutdownBridge(): Promise<void> {
     }
   }
   backendSlots.clear();
+  shutdownEmbedChild();
   _embedder = null;
   _embedderPromise = null;
   _reranker = null;

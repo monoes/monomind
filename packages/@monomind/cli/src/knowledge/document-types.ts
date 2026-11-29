@@ -25,6 +25,8 @@ export interface IngestResult {
   /** Chunks stored with no vector because no embedding model produced one:
    *  searchable by keyword only. Absent when there were none. */
   unembeddedChunks?: number;
+  /** Chunks of an unchanged document that got the vector they were missing. */
+  reembeddedChunks?: number;
   /** RCL-06: the document was already indexed at this exact extracted-text
    *  hash, so nothing was written. Reported as "unchanged" rather than as a
    *  skip with an error, because nothing went wrong. */
@@ -47,6 +49,8 @@ export interface BatchIngestResult {
   totalChunks: number;
   /** Chunks across the batch stored without vectors. */
   unembeddedChunks: number;
+  /** Chunks of unchanged documents that got a missing vector. */
+  reembeddedChunks?: number;
   errors: string[];
   results: IngestResult[];
 }

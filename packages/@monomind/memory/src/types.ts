@@ -20,6 +20,7 @@ export type {
   CachedEntry,
   CacheStats,
   ComponentHealth,
+  EmbeddingCoverage,
   HealthCheckResult,
   HNSWConfig,
   HNSWStats,
@@ -27,6 +28,8 @@ export type {
   KeyGroup,
   OrphanRows,
   QuantizationConfig,
+  UnembeddedEntry,
+  UnembeddedQuery,
 } from './types-backend.js';
 export type {
   AccessLevel,

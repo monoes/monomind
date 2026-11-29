@@ -69,6 +69,9 @@ export interface MemoryEntry {
   /** Vector embedding for semantic search (Float32Array for efficiency) */
   embedding?: Float32Array;
 
+  /** Model that produced `embedding`, stored beside the vector. */
+  embeddingModel?: string;
+
   /** Type of memory */
   type: MemoryType;
 

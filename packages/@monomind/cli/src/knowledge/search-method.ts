@@ -53,6 +53,6 @@ export function describeSearchMethod(report: SearchMethodReport): string {
 export function unembeddedWarning(count: number): string {
   return (
     `stored ${count} chunk${count === 1 ? '' : 's'} without vectors — they match by keyword only. ` +
-    'Run `monomind doctor`; once the embedding model loads, `monomind doc remove <path>` and ingest again to embed them.'
+    'Run `monomind doctor`; once the embedding model loads, run `monomind memory backfill` (or ingest again) to embed them.'
   );
 }

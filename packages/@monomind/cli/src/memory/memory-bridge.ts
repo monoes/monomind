@@ -57,10 +57,12 @@ export {
   bridgeRecordFeedback,
   bridgeRecordUsage,
 } from './memory-bridge-feedback.js';
-export type { StoreCompaction } from './memory-bridge-maintenance.js';
+export type { BackfillResult, StoreCompaction } from './memory-bridge-maintenance.js';
 export {
+  bridgeBackfillEmbeddings,
   bridgeCompactStore,
   bridgeDeleteByKeyPrefix,
+  bridgeEmbeddingCoverage,
   bridgeListKeyGroups,
 } from './memory-bridge-maintenance.js';
 export type { ProjectRootResolution } from './memory-bridge-paths.js';

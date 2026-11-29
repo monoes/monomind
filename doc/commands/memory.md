@@ -13,7 +13,7 @@ Defined in `packages/@monomind/cli/src/commands/memory.ts` and `memory-transfer.
 
 ---
 
-## Subcommands (12)
+## Subcommands (13)
 
 | Subcommand | Usage | Description |
 |---|---|---|
@@ -26,6 +26,7 @@ Defined in `packages/@monomind/cli/src/commands/memory.ts` and `memory-transfer.
 | `delete` | `monomind memory delete -k <key> [-n <ns>] [-s lancedb\|palace\|knowledge] [--id <id>] [-f]` | Delete an entry. The default source is the SQLite store. The flag value is still `lancedb`, a historical name: the store is SQLite; `palace` (legacy, see `edit`) and `knowledge` delete by `--id`. `-f` skips the confirmation. Alias: `rm`. |
 | `templates` | `monomind memory templates [-t user\|feedback\|project\|reference]` | Print best-practice templates for memory entries. |
 | `stats` | `monomind memory stats` | Display memory subsystem database metrics, total entries, table counts, and vector index status. |
+| `backfill` | `monomind memory backfill [--store project\|global\|org\|profile:<id>] [--dry-run]` | Embed entries stored without a vector, in every store that exists (or the one named). Needs the embedding model (`monomind download-embeddings`). Safe to repeat and to interrupt; exits non-zero when an entry could not be embedded. `--dry-run` only reports coverage. |
 | `configure` | `monomind memory configure [-b <backend>] [--path <p>] [--cache-size <mb>] [--hnsw-m <n>] [--hnsw-ef <n>]` | Save memory settings to the project config. HNSW flag defaults: `M` 16, `ef` 200. These values are recorded but not applied: nothing reads them, and the HNSW index is built with its own defaults. Alias: `config`. |
 | `export` | `monomind memory export -o <dir> [-f okf] [-n <ns>]` | Export entries to an Open Knowledge Format (OKF) directory bundle: one Markdown file with YAML frontmatter per entry, in a directory per namespace. `okf` is the only format; at most 10,000 entries are exported. |
 | `import` | `monomind memory import -i <dir> [-m] [-n <ns>]` | Import an OKF directory of `.md` files. `--namespace` overrides the namespace in each file; `--merge` (default on) skips existing keys. |

@@ -1,5 +1,6 @@
 /**
- * Writing one document version's chunks to its store.
+ * Writing one document version's chunks to its store, and filling in vectors
+ * they were stored without.
  *
  * Split out of document-ingest.ts.
  *
@@ -30,6 +31,30 @@ export interface ChunkStoreOutcome {
    *  reached the caller as a bare "all chunk stores failed", and the actual
    *  cause (a rejected tag) was only visible with MONOMIND_DEBUG set. */
   error?: string;
+}
+
+/**
+ * Embed the chunks of a stored version that have no vector, now that a model may
+ * be available (#897). Returns how many got one; 0 without a model. Never
+ * fails the ingest: `memory backfill` covers what is left.
+ */
+export async function embedMissingChunks(
+  bridge: Awaited<ReturnType<typeof getBridge>>,
+  scope: string,
+  contentHash: string,
+): Promise<number> {
+  try {
+    const result = await bridge?.bridgeBackfillEmbeddings({
+      namespace: namespace(scope),
+      keyPrefix: `doc:${contentHash}:`,
+      dbPath: storeDbPath(scope),
+    });
+    return result?.embedded ?? 0;
+  } catch (e) {
+    if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+      console.error('[ingestDocument] embedding unchanged chunks:', e);
+    return 0;
+  }
 }
 
 export async function storeChunks(

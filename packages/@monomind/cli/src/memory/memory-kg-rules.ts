@@ -92,34 +92,32 @@ export async function kgIngestRules(options: {
         continue;
       }
 
+      // Several candidates: a keyword-only hit (a rule stored without a
+      // vector) is merged ahead of the cut and would otherwise push the
+      // semantic match out of a single slot (#897).
       const similar = await bridgeSearchEntries({
         query: rule,
         namespace: ns.rules,
-        limit: 1,
+        limit: 10,
         threshold,
         dbPath: options.dbPath,
+        skipRerank: true,
       });
-      const top = similar?.results?.[0];
       // Issue #111: FTS5 keyword scores are min-max normalized per batch.
-      // With limit:1, the sole result always scores 1.0 — any rule sharing
-      // even one keyword was falsely marked as a duplicate.
+      // The best keyword result always scores 1.0 — any rule sharing even one
+      // keyword was falsely marked as a duplicate.
       //
       // Only trust embedding-backed (semantic) cosine scores for dedup.
       // Keyword-only matches can't distinguish paraphrases from merely
       // overlapping vocabulary — fall back to exact-text comparison.
       // (Key-based upsert on store already handles identical keys.)
-      const provenance = top?.provenance;
-      let isDuplicate = false;
-      if (top && provenance?.startsWith('semantic:')) {
-        const rawCosine = parseFloat(provenance.slice('semantic:'.length));
-        isDuplicate = rawCosine >= threshold;
-      } else if (top) {
-        // Keyword-only: only suppress true near-exact duplicates.
-        const existing = (top.content || '').replace(/\s+/g, ' ').trim().toLowerCase();
-        const candidate = rule.replace(/\s+/g, ' ').trim().toLowerCase();
-        isDuplicate = existing === candidate;
-      }
-      if (isDuplicate && top?.key) {
+      const normalized = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+      const top = (similar?.results ?? []).find((r) =>
+        r.provenance?.startsWith('semantic:')
+          ? parseFloat(r.provenance.slice('semantic:'.length)) >= threshold
+          : normalized(r.content || '') === normalized(rule),
+      );
+      if (top?.key) {
         // `already_known` is a claim that this origin now supports the existing
         // rule. If reinforcement did not land, it does not — and a later
         // rollback of the OTHER origin would delete a rule this run believes it

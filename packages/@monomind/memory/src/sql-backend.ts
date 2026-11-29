@@ -31,6 +31,7 @@
 import { EventEmitter } from 'node:events';
 import type { HNSWIndex } from './hnsw-index.js';
 import { sqlBackendAnnMethods } from './sql-backend-ann.js';
+import { sqlBackendEmbeddingMethods } from './sql-backend-embeddings.js';
 import { sqlBackendIntrospectMethods } from './sql-backend-introspect.js';
 import { sqlBackendMaintenanceMethods } from './sql-backend-maintenance.js';
 import { sqlBackendReadMethods } from './sql-backend-reads.js';
@@ -39,6 +40,7 @@ import type { SqlDriver } from './sql-driver.js';
 import { hasFTS5Table, initializeSchema, type MigrationReport } from './sql-schema.js';
 import type {
   BackendStats,
+  EmbeddingCoverage,
   EmbeddingGenerator,
   HealthCheckResult,
   IMemoryBackend,
@@ -50,6 +52,8 @@ import type {
   OrphanRows,
   SearchOptions,
   SearchResult,
+  UnembeddedEntry,
+  UnembeddedQuery,
 } from './types.js';
 
 export interface SqlBackendConfig {
@@ -76,6 +80,8 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
   migrationReport: MigrationReport | null = null;
   /** Whether the FTS5 full-text index is available (Issue #66). */
   protected _fts5Available = false;
+  /** The vector table is known to have its model/dimensions columns. */
+  protected _embeddingInfoColumns = false;
 
   protected stats = { queryCount: 0, totalQueryTime: 0, writeCount: 0, totalWriteTime: 0 };
   /** Debounce counter: the agent_reads purge is expensive, so it is amortised. */
@@ -275,6 +281,37 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
 
   async clearNamespace(namespace: string): Promise<number> {
     return sqlBackendWriteMethods.clearNamespace.call(this, namespace);
+  }
+
+  // ===== Vectors ============================================================
+  // Bodies live in sql-backend-embeddings.ts.
+
+  protected ensureEmbeddingInfoColumns(): void {
+    sqlBackendEmbeddingMethods.ensureEmbeddingInfoColumns.call(this);
+  }
+
+  protected writeEmbedding(id: string, vector: Float32Array, model?: string): void {
+    sqlBackendEmbeddingMethods.writeEmbedding.call(this, id, vector, model);
+  }
+
+  async embeddingCoverage(
+    namespace: string,
+    liveDocHashes?: readonly string[],
+  ): Promise<EmbeddingCoverage> {
+    return sqlBackendEmbeddingMethods.embeddingCoverage.call(this, namespace, liveDocHashes);
+  }
+
+  async listUnembedded(query: UnembeddedQuery): Promise<UnembeddedEntry[]> {
+    return sqlBackendEmbeddingMethods.listUnembedded.call(this, query);
+  }
+
+  async setEmbedding(
+    id: string,
+    vector: Float32Array,
+    model: string,
+    updatedAt: number,
+  ): Promise<boolean> {
+    return sqlBackendEmbeddingMethods.setEmbedding.call(this, id, vector, model, updatedAt);
   }
 
   // ===== Maintenance ========================================================

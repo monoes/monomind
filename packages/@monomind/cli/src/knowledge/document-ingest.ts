@@ -28,7 +28,7 @@ import {
   envelopePrimaryDocument,
   readCaptureProvenance,
 } from './capture-envelope.js';
-import { storeChunks } from './document-chunk-store.js';
+import { embedMissingChunks, storeChunks } from './document-chunk-store.js';
 import { chunkDocument, enrichChunks, type TextChunk } from './document-chunking.js';
 import {
   appendMetadata,
@@ -202,10 +202,13 @@ export async function ingestDocument(
 
   const hash = contentHash(fullContent);
 
-  // RCL-06: same page, same extracted text — a no-op, not a duplicate row and
-  // not an error. `unchanged` is what a caller reports to the user.
+  // RCL-06: same page, same extracted text — no new version, not a duplicate
+  // row and not an error. `unchanged` is what a caller reports to the user.
+  // Chunks stored while no model was available get their vectors now (#897).
   if (existing && existing.contentHash === hash) {
+    const reembedded = await embedMissingChunks(await getBridge(), scope, hash);
     return {
+      ...(reembedded ? { reembeddedChunks: reembedded } : {}),
       filePath: resolved,
       chunksIndexed: existing.chunkCount,
       scope,
@@ -400,6 +403,9 @@ export async function ingestDirectory(
     opts?.onProgress?.(files[i], i, files.length);
     const r = await ingestDocument(files[i], scope, rootDir, metadataCache);
     result.results.push(r);
+    if (r.reembeddedChunks) {
+      result.reembeddedChunks = (result.reembeddedChunks ?? 0) + r.reembeddedChunks;
+    }
 
     if (r.skipped) {
       result.filesSkipped++;

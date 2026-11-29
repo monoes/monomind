@@ -68,6 +68,9 @@ export const ingestCommand: Command = {
   },
 };
 
+const reportReembedded = (count: number): void =>
+  output.writeln(output.dim(`  Added vectors to ${count} unchanged chunk(s)`));
+
 async function ingestTarget(ctx: CommandContext, target: string): Promise<CommandResult> {
   const { ingestDocument, ingestDirectory } = await import('../knowledge/document-pipeline.js');
   const fs = await import('node:fs');
@@ -110,6 +113,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       spinner.result(
         `Indexed ${result.totalChunks} chunks from ${result.filesProcessed} files (${result.filesSkipped} skipped)`,
       );
+      if (result.reembeddedChunks) reportReembedded(result.reembeddedChunks);
       if (result.unembeddedChunks) output.printWarning(unembeddedWarning(result.unembeddedChunks));
       if (result.errors.length) {
         output.writeln(output.dim(`  Errors: ${result.errors.length}`));
@@ -130,6 +134,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       } else {
         spinner.result(`Indexed ${result.chunksIndexed} chunks from ${path.basename(resolved)}`);
       }
+      if (result.reembeddedChunks) reportReembedded(result.reembeddedChunks);
       if (result.unembeddedChunks) output.printWarning(unembeddedWarning(result.unembeddedChunks));
       return { success: true, data: result };
     }

@@ -34,6 +34,7 @@ const OPTIONAL = new Set([
   'claude-runtime',
   'second-brain',
   'kg',
+  'embeddings',
   'monoes',
   'memory-pkg',
   'org-skills',

@@ -105,7 +105,7 @@ export async function recallOrgMemory(
   def: OrgDef,
   query: string,
   role?: string,
-): Promise<{ text: string; hits: number }> {
+): Promise<{ text: string; hits: number; method?: string }> {
   try {
     if (!(await orgMemoryUsable(daemon.root)))
       return { text: 'org memory is not available in this environment.', hits: 0 };
@@ -132,6 +132,16 @@ export async function recallOrgMemory(
         : null,
       kg.kgSearch({ query, dbPath, limit: 5, scope: orgKgScope(name) }).catch(() => null),
     ]);
+    // How flat memory was actually searched, so a keyword answer is not read
+    // as a semantic one (#897).
+    const { combineSearchMethods, describeSearchMethod } = await import(
+      '../knowledge/search-method.js'
+    );
+    const ran = combineSearchMethods([shared, priv]);
+    const method = ran.searchMethod ? { method: ran.searchMethod } : {};
+    const searched = ran.searchMethod
+      ? `\n\nOrg memory search method: ${describeSearchMethod(ran)}`
+      : '';
     const results = [
       ...(shared?.results ?? []),
       ...(priv?.results ?? []).map((r) => ({ ...r, key: `${r.key} (private)` })),
@@ -149,8 +159,9 @@ export async function recallOrgMemory(
           ? ' (the org knowledge graph could not be read, so this is not proof it holds nothing)'
           : '';
       return {
-        text: `No matching org memory or knowledge-graph facts found${why} — this may be the first run covering this topic.`,
+        text: `No matching org memory or knowledge-graph facts found${why} — this may be the first run covering this topic.${searched}`,
         hits: 0,
+        ...method,
       };
     }
 
@@ -186,7 +197,11 @@ export async function recallOrgMemory(
       sections.push(
         '(Knowledge-graph scan was incomplete — a relation that exists may be missing above.)',
       );
-    return { text: sections.join('\n\n'), hits: results.length + graphHits };
+    return {
+      text: `${sections.join('\n\n')}${searched}`,
+      hits: results.length + graphHits,
+      ...method,
+    };
   } catch (err) {
     return {
       text: `org memory unavailable (${err instanceof Error ? err.message : 'error'})`,

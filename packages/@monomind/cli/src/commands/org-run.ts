@@ -232,12 +232,12 @@ async function printDashboardUrl(cwd: string): Promise<void> {
 
 export const runAction = async (ctx: CommandContext): Promise<CommandResult> => {
   applyClaudePathFlag(ctx.flags);
-  // Org runs skip local embeddings entirely — on some machines
+  // This process never loads a local model — on some machines
   // @huggingface/transformers' native ONNX runtime crashes the whole
   // process (a libc++abi terminate, not a catchable JS error) the moment
   // any memory/KG lookup tries to load its model. A crashed unattended org
-  // run is much worse than one that falls back to keyword-only memory
-  // search — see the matching guards in memory-bridge.ts/embedding-operations.ts.
+  // run is much worse than degraded search, so embeddings come from a child
+  // process (#897) that can crash alone — see memory-bridge-backend.ts.
   // The embedding-model crash above has a sibling: loadReranker() in
   // memory-bridge.ts loads a SEPARATE cross-encoder model
   // (cross-encoder/ettin-reranker-32m-v1, its own tokenizer architecture)

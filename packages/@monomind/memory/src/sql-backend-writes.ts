@@ -16,6 +16,7 @@ export const sqlBackendWriteMethods = {
     this.ensureInitialized();
     const startTime = performance.now();
     this.validateTags(entry.tags);
+    this.ensureEmbeddingInfoColumns();
 
     this.driver?.transaction(() => this.storeSync(entry));
 
@@ -105,6 +106,7 @@ export const sqlBackendWriteMethods = {
   async storeIfAbsent(this: SqlBackend, entry: MemoryEntry): Promise<boolean> {
     this.ensureInitialized();
     this.validateTags(entry.tags);
+    this.ensureEmbeddingInfoColumns();
     const d = this.driver!;
     return d.transaction(() => {
       const changes = d.run(
@@ -141,15 +143,7 @@ export const sqlBackendWriteMethods = {
         ]);
       }
       if (entry.embedding && entry.embedding.byteLength > 0) {
-        const bytes = Buffer.from(
-          entry.embedding.buffer as ArrayBuffer,
-          entry.embedding.byteOffset,
-          entry.embedding.byteLength,
-        );
-        d.run('INSERT OR REPLACE INTO memory_embeddings (entry_id, embedding) VALUES (?, ?)', [
-          entry.id,
-          bytes,
-        ]);
+        this.writeEmbedding(entry.id, entry.embedding, entry.embeddingModel);
       }
       return true;
     });
@@ -163,10 +157,9 @@ export const sqlBackendWriteMethods = {
     // that would delete it — an entry updated without a vector must keep the
     // one it already had.
     let embeddingToStore = entry.embedding;
+    let model = entry.embeddingModel;
     if (!embeddingToStore) {
-      const existing = d.get('SELECT embedding FROM memory_embeddings WHERE entry_id = ?', [
-        entry.id,
-      ]);
+      const existing = d.get('SELECT * FROM memory_embeddings WHERE entry_id = ?', [entry.id]);
       const buf = existing?.embedding as Buffer | Uint8Array | undefined;
       if (buf && buf.byteLength > 0) {
         embeddingToStore = new Float32Array(
@@ -174,6 +167,7 @@ export const sqlBackendWriteMethods = {
           buf.byteOffset,
           buf.byteLength / 4,
         );
+        model = (existing?.model as string | null | undefined) ?? undefined;
       }
     }
 
@@ -212,25 +206,13 @@ export const sqlBackendWriteMethods = {
       ]);
     }
 
-    if (embeddingToStore) {
-      // Slice by byteOffset/byteLength: for copies under Node's 4KB pooling
-      // threshold, `.buffer` refers to the entire shared pool, so writing it
-      // whole silently stores unrelated memory.
-      const bytes = Buffer.from(
-        embeddingToStore.buffer as ArrayBuffer,
-        embeddingToStore.byteOffset,
-        embeddingToStore.byteLength,
-      );
-      d.run('INSERT OR REPLACE INTO memory_embeddings (entry_id, embedding) VALUES (?, ?)', [
-        entry.id,
-        bytes,
-      ]);
-    }
+    if (embeddingToStore) this.writeEmbedding(entry.id, embeddingToStore, model);
   },
 
   async bulkInsert(this: SqlBackend, entries: MemoryEntry[]): Promise<void> {
     this.ensureInitialized();
     for (const e of entries) this.validateTags(e.tags);
+    this.ensureEmbeddingInfoColumns();
     this.driver?.transaction(() => {
       for (const entry of entries) this.storeSync(entry);
     });

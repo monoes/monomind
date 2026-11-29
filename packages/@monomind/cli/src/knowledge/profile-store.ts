@@ -88,6 +88,18 @@ export function parseProfileScope(scope: unknown): string | undefined {
 /** True for a scope that names a profile. */
 export const isProfileScope = (scope: unknown): boolean => parseProfileScope(scope) !== undefined;
 
+/** The scope of every profile that has a store directory. Creates nothing. */
+export function listProfileScopes(): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(globalBrainRoot(), PROFILE_BRAIN_DIR))
+      .sort()
+      .flatMap((id) => profileScope(id) ?? []);
+  } catch {
+    return [];
+  }
+}
+
 // Directories already materialized in this process. See profileBrainDir.
 const created = new Set<string>();
 

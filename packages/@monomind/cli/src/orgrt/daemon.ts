@@ -436,7 +436,7 @@ export class OrgDaemon {
   /** @internal */
   async recallOrgMemory(
     ...args: DaemonArgs<typeof orgMemory.recallOrgMemory>
-  ): Promise<{ text: string; hits: number }> {
+  ): Promise<{ text: string; hits: number; method?: string }> {
     return orgMemory.recallOrgMemory(this, ...args);
   }
   async searchProjectKnowledge(query: string): Promise<{ text: string; hits: number }> {

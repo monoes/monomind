@@ -145,6 +145,28 @@ export interface KeyGroup {
   sources: string[];
 }
 
+/** How many entries of a namespace have a vector. */
+export interface EmbeddingCoverage {
+  total: number;
+  embedded: number;
+}
+
+export interface UnembeddedQuery {
+  namespace: string;
+  limit: number;
+  /** Resume after this entry id. */
+  afterId?: string;
+  keyPrefix?: string;
+  liveDocHashes?: readonly string[];
+}
+
+export interface UnembeddedEntry {
+  id: string;
+  key: string;
+  content: string;
+  updatedAt: number;
+}
+
 /** Rows left behind by an entry that no longer exists. */
 export interface OrphanRows {
   fts: number;

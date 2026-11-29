@@ -12,6 +12,7 @@ import type { Command, CommandContext, CommandResult } from '../types.js';
 import { checkCatalog, checkOrgSkills } from './doctor-catalog-checks.js';
 import { checkTokenCostSettings } from './doctor-cost-checks.js';
 import { checkDecisionModel, checkDecisionModelIfConfigured } from './doctor-decision-checks.js';
+import { checkEmbeddingCoverage } from './doctor-embedding-checks.js';
 import type { HealthCheck } from './doctor-env-checks.js';
 import {
   checkBuildTools,
@@ -246,6 +247,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['security-audit', checkSecurityAuditFindings],
     ['second-brain', checkSecondBrainModel],
     ['kg', checkMemoryKnowledgeGraph],
+    ['embeddings', checkEmbeddingCoverage],
     ['appledouble', () => checkAppleDoubleSidecars(cwd)],
     ['documents', checkDocumentExtractors],
     // Config-only (no network), and only when Jev env is set: an unconfigured
@@ -303,6 +305,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     disk: checkDiskSpace,
     'second-brain': checkSecondBrainModel,
     kg: checkMemoryKnowledgeGraph,
+    embeddings: checkEmbeddingCoverage,
     appledouble: () => checkAppleDoubleSidecars(cwd),
     sidecars: () => checkAppleDoubleSidecars(cwd),
     typescript: () => checkBuildTools(cwd),

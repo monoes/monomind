@@ -22,9 +22,9 @@ function resolveSubcommand(name: string): Command | undefined {
 }
 
 describe('memoryCommand registration', () => {
-  // CLAUDE.md documents "memory | 12" subcommands. Cross-check the actual
+  // doc/commands/memory.md documents 13 subcommands. Cross-check the actual
   // registered list against what the module wires up.
-  it('registers exactly the 12 documented subcommands', () => {
+  it('registers exactly the 13 documented subcommands', () => {
     const names = memoryCommand.subcommands?.map((c) => c.name).sort();
     expect(names).toEqual(
       [
@@ -38,6 +38,7 @@ describe('memoryCommand registration', () => {
         'retrieve',
         'search',
         'stats',
+        'backfill',
         'store',
         'templates',
       ].sort(),
@@ -77,8 +78,8 @@ describe('memoryCommand registration', () => {
     expect(init).not.toBe(listCommand);
   });
 
-  it('does not register anything beyond the 12 documented subcommands', () => {
-    expect(memoryCommand.subcommands).toHaveLength(12);
+  it('does not register anything beyond the 13 documented subcommands', () => {
+    expect(memoryCommand.subcommands).toHaveLength(13);
   });
 });
 

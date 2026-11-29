@@ -9,16 +9,9 @@
  */
 
 import { existsSync, rmSync, statSync } from 'node:fs';
+import { keyPrefixParams, keyPrefixSql } from './key-prefix.js';
 import type { SqlBackend } from './sql-backend.js';
 import type { KeyGroup, OrphanRows } from './types.js';
-
-/** Above every key that can follow a prefix, so the range uses the index. */
-const KEY_RANGE_END = String.fromCodePoint(0x10ffff);
-
-/** `[prefix, end, prefix, prefix]` for `KEY_PREFIX_SQL`. */
-const prefixParams = (prefix: string) => [prefix, prefix + KEY_RANGE_END, prefix, prefix];
-/** A literal prefix match: no LIKE, so `%`, `_` and `\` mean themselves. */
-const KEY_PREFIX_SQL = 'key >= ? AND key < ? AND substr(key, 1, length(?)) = ?';
 
 const ORPHAN_WHERE = 'entry_id NOT IN (SELECT id FROM memory_entries)';
 
@@ -29,8 +22,8 @@ export const sqlBackendMaintenanceMethods = {
       throw new Error('deleteByKeyPrefix: refusing an empty prefix');
     }
     const d = this.driver!;
-    const where = `namespace = ? AND ${KEY_PREFIX_SQL}`;
-    const params = [namespace, ...prefixParams(prefix)];
+    const where = `namespace = ? AND ${keyPrefixSql('key')}`;
+    const params = [namespace, ...keyPrefixParams(prefix)];
     const count = d.transaction(() => {
       for (const table of ['memory_entry_tags', 'memory_embeddings']) {
         d.run(
@@ -51,8 +44,8 @@ export const sqlBackendMaintenanceMethods = {
     const rest = 'substr(e.key, length(?) + 1)';
     const group = `substr(${rest}, 1, instr(${rest} || ':', ':') - 1)`;
     // `group` binds the prefix twice.
-    const params = [prefix, prefix, namespace, ...prefixParams(prefix)];
-    const where = `e.namespace = ? AND ${KEY_PREFIX_SQL.replace(/\bkey\b/g, 'e.key')}`;
+    const params = [prefix, prefix, namespace, ...keyPrefixParams(prefix)];
+    const where = `e.namespace = ? AND ${keyPrefixSql('e.key')}`;
 
     const groups = new Map<string, KeyGroup>();
     for (const row of d.all(

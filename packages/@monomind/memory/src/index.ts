@@ -19,6 +19,7 @@ export type {
   ComponentHealth,
   ConsistencyLevel,
   DistanceMetric,
+  EmbeddingCoverage,
   // Utility Types
   EmbeddingGenerator,
   HealthCheckResult,
@@ -53,6 +54,8 @@ export type {
   SearchResult,
   // SONA Types
   SONAMode,
+  UnembeddedEntry,
+  UnembeddedQuery,
 } from './types.js';
 
 // Utility Functions and Constants

@@ -1,12 +1,18 @@
 /**
- * Memory Bridge — store maintenance: listing and deleting key families, and
- * reclaiming what nothing can reach. Used by document ingest and `doc gc`
- * (#896). Re-exported by memory-bridge.ts.
+ * Memory Bridge — store maintenance: listing and deleting key families and
+ * reclaiming what nothing can reach, used by document ingest and `doc gc`
+ * (#896); vector coverage and backfill (#897). Re-exported by
+ * memory-bridge.ts.
  */
 
-import type { KeyGroup, OrphanRows } from '@monoes/memory';
-import { flushBackend, getBackend } from './memory-bridge-backend.js';
-import { logBridgeError } from './memory-bridge-core.js';
+import type { EmbeddingCoverage, KeyGroup, OrphanRows, UnembeddedEntry } from '@monoes/memory';
+import { _embedder, flushBackend, getBackend } from './memory-bridge-backend.js';
+import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
+
+/** Rows made durable per step, so an interrupted backfill keeps what it did. */
+const BACKFILL_BATCH = 100;
+/** Failures in a row after which the model, not an entry, is the problem. */
+const BACKFILL_GIVE_UP = 5;
 
 async function requireBackend(dbPath?: string): Promise<any> {
   const backend = await getBackend(dbPath);
@@ -35,6 +41,66 @@ export async function bridgeDeleteByKeyPrefix(options: {
   const deleted = await backend.deleteByKeyPrefix(options.namespace, options.prefix);
   if (deleted > 0) await flushBackend(backend);
   return deleted;
+}
+
+export async function bridgeEmbeddingCoverage(options: {
+  namespace: string;
+  liveDocHashes?: readonly string[];
+  dbPath?: string;
+}): Promise<EmbeddingCoverage> {
+  const backend = await requireBackend(options.dbPath);
+  return backend.embeddingCoverage(options.namespace, options.liveDocHashes);
+}
+
+export interface BackfillResult {
+  /** False when no embedding model could be used; nothing was attempted. */
+  available: boolean;
+  embedded: number;
+  failed: number;
+  /** Why the first failed entry failed. */
+  error?: string;
+}
+
+/** Embed every entry of a namespace that has no vector. Idempotent: a second
+ *  run finds only what the first one could not do. */
+export async function bridgeBackfillEmbeddings(options: {
+  namespace: string;
+  keyPrefix?: string;
+  liveDocHashes?: readonly string[];
+  dbPath?: string;
+}): Promise<BackfillResult> {
+  const { dbPath, ...query } = options;
+  const backend = await requireBackend(dbPath);
+  const embed = _embedder;
+  const result: BackfillResult = { available: !!embed, embedded: 0, failed: 0 };
+  if (!embed) return result;
+  let afterId: string | undefined;
+  let inARow = 0;
+  while (inARow < BACKFILL_GIVE_UP) {
+    const batch: UnembeddedEntry[] = await backend.listUnembedded({
+      ...query,
+      afterId,
+      limit: BACKFILL_BATCH,
+    });
+    if (!batch.length) break;
+    for (const entry of batch) {
+      afterId = entry.id;
+      try {
+        const vector = await embed(entry.content);
+        // False when the entry changed meanwhile: its writer embeds it.
+        if (await backend.setEmbedding(entry.id, vector, BRIDGE_EMBEDDING_MODEL, entry.updatedAt))
+          result.embedded++;
+        inARow = 0;
+      } catch (e) {
+        logBridgeError('bridgeBackfillEmbeddings', e);
+        result.failed++;
+        result.error ??= e instanceof Error ? e.message : String(e);
+        if (++inARow >= BACKFILL_GIVE_UP) break;
+      }
+    }
+    await flushBackend(backend);
+  }
+  return result;
 }
 
 export interface StoreCompaction {

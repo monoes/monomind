@@ -101,6 +101,11 @@ const SKIPS: Record<string, { name: string; when: SkipReason[]; why: string; pro
     when: ['read-only'],
     why: 'counting it opens the memory database, which writes to it',
   },
+  embeddings: {
+    name: 'Embedding Coverage',
+    when: ['read-only'],
+    why: 'counting it opens the memory databases, which writes to them',
+  },
   pick: {
     name: 'Agent/Skill Picking',
     when: ['read-only'],

@@ -7,11 +7,13 @@
  *   memory-list.ts     — list, edit, templates
  *   memory-admin.ts    — delete, stats, configure, cleanup
  *   memory-transfer.ts — compress, export, import
+ *   memory-backfill.ts — backfill
  */
 
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { configureCommand, deleteCommand, statsCommand } from './memory-admin.js';
+import { backfillCommand } from './memory-backfill.js';
 import { retrieveCommand, searchCommand, storeCommand } from './memory-crud.js';
 import { editCommand, listCommand, templatesCommand } from './memory-list.js';
 import { exportCommand, importCommand } from './memory-transfer.js';
@@ -327,6 +329,7 @@ export const memoryCommand: Command = {
     deleteCommand,
     templatesCommand,
     statsCommand,
+    backfillCommand,
     configureCommand,
     exportCommand,
     importCommand,
@@ -354,6 +357,7 @@ export const memoryCommand: Command = {
       `${output.highlight('delete')}      - Delete an entry (SQLite-backed, palace, knowledge)`,
       `${output.highlight('templates')}   - Show best-practice entry templates`,
       `${output.highlight('stats')}       - Show statistics`,
+      `${output.highlight('backfill')}    - Embed entries stored without a vector`,
       `${output.highlight('configure')}   - Configure backend`,
       `${output.highlight('export')}      - Export memory to file`,
       `${output.highlight('import')}      - Import from file`,

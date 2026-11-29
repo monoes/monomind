@@ -145,7 +145,10 @@ export async function bridgeStoreEntry(options: {
     });
     // Override id and set embedding
     entry.id = id;
-    if (embedding) entry.embedding = embedding;
+    if (embedding) {
+      entry.embedding = embedding;
+      entry.embeddingModel = BRIDGE_EMBEDDING_MODEL;
+    }
     if (existing) {
       // Carry the record's history forward. createdAt in particular anchors the
       // entry in the backend's `created_at DESC` ordering: a revision keeps its

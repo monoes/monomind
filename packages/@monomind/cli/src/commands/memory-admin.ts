@@ -3,6 +3,7 @@
  * deleteCommand, statsCommand, configureCommand
  */
 
+import type { StoreCoverage } from '../memory/embedding-coverage.js';
 import { output } from '../output.js';
 import { confirm, select } from '../prompt.js';
 import { configManager } from '../services/config-file-manager.js';
@@ -208,9 +209,7 @@ export const statsCommand: Command = {
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     // Compute stats directly from the memory bridge (there is no memory_stats MCP tool)
     try {
-      const { bridgeListEntries, bridgeGetBackendStats, bridgeGetDbPath } = await import(
-        '../memory/memory-bridge.js'
-      );
+      const { bridgeListEntries, bridgeGetDbPath } = await import('../memory/memory-bridge.js');
       const listed = await bridgeListEntries({ limit: 10000 });
       if (!listed?.success) throw new Error('memory backend unavailable');
       const entries = listed.entries;
@@ -227,8 +226,23 @@ export const statsCommand: Command = {
       // SQLite (better-sqlite3, sql.js WASM fallback — see memory-bridge.ts) —
       // report the real on-disk path, not the configured (but not-yet-wired)
       // backend's path.
-      const backendStats = await bridgeGetBackendStats();
       const realLocation = bridgeGetDbPath();
+      // Entries that should have a vector, and how many do, per store (#897).
+      // The other statistics are shown even when this cannot be computed.
+      const coverage: StoreCoverage[] = [];
+      let describeCoverage = (_: StoreCoverage): string => 'unknown';
+      try {
+        const embeddings = await import('../memory/embedding-coverage.js');
+        describeCoverage = embeddings.describeCoverage;
+        for (const store of embeddings.listMemoryStores(ctx.cwd)) {
+          coverage.push(await embeddings.storeCoverage(store));
+        }
+      } catch (e) {
+        output.printWarning(
+          `Embedding coverage unavailable: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      const projectVectors = coverage.find((c) => c.store === 'project')?.embedded ?? 0;
 
       const statsResult = {
         totalEntries: entries.length,
@@ -249,7 +263,7 @@ export const statsCommand: Command = {
         backend: statsResult.backend,
         entries: {
           total: statsResult.totalEntries,
-          vectors: backendStats?.totalEntries ?? statsResult.totalEntries,
+          vectors: projectVectors,
           text: statsResult.totalEntries,
         },
         storage: {
@@ -259,6 +273,7 @@ export const statsCommand: Command = {
         version: statsResult.version,
         oldestEntry: statsResult.oldestEntry,
         newestEntry: statsResult.newestEntry,
+        embeddingCoverage: coverage,
       };
 
       if (ctx.flags.format === 'json') {
@@ -297,6 +312,24 @@ export const statsCommand: Command = {
           { metric: 'Newest Entry', value: stats.newestEntry || 'N/A' },
         ],
       });
+
+      if (coverage.length) {
+        output.writeln();
+        output.writeln(output.bold('Embedding Coverage'));
+        output.printTable({
+          columns: [
+            { key: 'metric', header: 'Store', width: 20 },
+            { key: 'value', header: 'With a vector', width: 30, align: 'right' },
+          ],
+          data: coverage.map((c) => ({
+            metric: c.store,
+            value: c.error ? 'unreadable' : describeCoverage(c),
+          })),
+        });
+        if (coverage.some((c) => c.embedded < c.total)) {
+          output.writeln(output.dim('  Fill the gaps with `monomind memory backfill`.'));
+        }
+      }
 
       return { success: true, data: stats };
     } catch (error) {

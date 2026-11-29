@@ -275,7 +275,7 @@ export function buildRoleSessionOpts(
         from: r,
         reason: 'org-recall',
         msg: `recall: ${q.slice(0, 80)}`,
-        data: { hits: answer.hits },
+        data: { hits: answer.hits, ...(answer.method ? { method: answer.method } : {}) },
       });
       return answer.text;
     },
