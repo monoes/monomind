@@ -10,9 +10,31 @@ import { dependentLines, runLines, testLine } from './test-lines.js';
 /** Entries of each list on one page. */
 const PAGE = { files: 30, symbols: 40, callers: 20, tests: 20, processes: 10 };
 
+type Symbols = MonographDetectChangesResult['affectedSymbols'];
+
+/** One row per symbol, but a single one for each agent instruction file. */
+function symbolRows(symbols: Symbols, isInstructionFile: (path: string) => boolean): string[] {
+  const rows: string[] = [];
+  const sections = new Map<string, number>();
+  for (const s of symbols) {
+    if (isInstructionFile(s.filePath)) {
+      sections.set(s.filePath, (sections.get(s.filePath) ?? 0) + 1);
+      continue;
+    }
+    const at = s.startLine != null ? `${s.filePath}:${s.startLine}` : s.filePath;
+    const state = s.removed ? '  (removed)' : s.indexed ? '' : '  (not in the index)';
+    rows.push(`[${s.label}] ${s.name}  ${at}${state}`);
+  }
+  for (const [file, count] of sections) {
+    rows.push(`${file}  (${count} sections of an agent instruction file)`);
+  }
+  return rows;
+}
+
 /** Render a change report for direct LLM navigation instead of raw JSON. */
 function renderChanges(
   r: MonographDetectChangesResult,
+  symbols: string[],
   run: (files: string[]) => TestCommands,
   offset: number,
 ): string {
@@ -46,10 +68,7 @@ function renderChanges(
   if (r.omittedFiles > 0) {
     lines.push(`  The last ${r.omittedFiles} file(s) of this list were not analysed.`);
   }
-  section('Affected symbols', r.affectedSymbols, PAGE.symbols, (s) => {
-    const state = s.removed ? '  (removed)' : s.indexed ? '' : '  (not in the index)';
-    return `[${s.label}] ${s.name}  ${at(s)}${state}`;
-  });
+  section('Affected symbols', symbols, PAGE.symbols, (row) => row);
   section('Direct callers', r.affectedCallers, PAGE.callers, (n) => {
     return `[${n.label}] ${n.name}  ${at(n)}`;
   });
@@ -75,9 +94,8 @@ export const monographDetectChangesTool: MCPTool = {
     },
   },
   handler: async (input) => {
-    const { openDb, closeDb, detectMonographChanges, testCommands } = await import(
-      '@monoes/monograph'
-    );
+    const { openDb, closeDb, detectMonographChanges, isInstructionFile, testCommands } =
+      await import('@monoes/monograph');
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       const source = sourceRootOf(getProjectCwd());
@@ -93,7 +111,8 @@ export const monographDetectChangesTool: MCPTool = {
         return { ...text(`monograph_detect_changes failed: ${result.error}`), isError: true };
       }
       const offset = Math.floor((input.offset as number | undefined) ?? 0);
-      return text(renderChanges(result, (files) => testCommands(source, files), offset));
+      const symbols = symbolRows(result.affectedSymbols, isInstructionFile);
+      return text(renderChanges(result, symbols, (files) => testCommands(source, files), offset));
     } finally {
       closeDb(db);
     }

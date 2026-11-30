@@ -23,6 +23,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **An unknown subcommand exits 1.** `task`, `session`, `config`, `memory`, `hooks` and the other groups that only print help did so and exited 0; they now name the unknown subcommand and suggest one.
 - The CLI starts faster, and the published packages no longer include source maps whose sources were not shipped.
 - **`monograph_brief` and `monograph_suggest` answer with less noise.** `brief` computes the blast radius of the best function, method or class among its entry points, keeps markdown files out of them, and lists project documents before skill library documents, with agent instruction files last. `suggest` ranks the same way and no longer appends "Why does X call Y?" questions; without `task` it asks for one.
+- **`monograph_detect_changes` lists agent instruction files last.** `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` come after the other changed files, and each gets one affected-symbols row with its section count instead of a row per section.
 
 ### Fixed
 
