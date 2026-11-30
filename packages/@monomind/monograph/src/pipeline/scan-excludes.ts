@@ -1,30 +1,13 @@
 /** What the file scan never reads, shared with the freshness check. */
 
-export const DEFAULT_IGNORE = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  'build',
-  '__pycache__',
-  '.cache',
-  'coverage',
+/**
+ * Directories of agent tools: `monomind init` writes its assets there, plus the
+ * monograph cache and the agent mail dir — never user source (#404).
+ */
+export const TOOL_ASSET_DIRS = new Set([
   '.monomind',
-  'vendor',
-  'target',
-  '.worktrees',
   '.claude',
   '.claude-plugin',
-  '.github',
-  '.githooks',
-  '.next',
-  '.nuxt',
-  '.svelte-kit',
-  '.turbo',
-  '.vercel',
-  '.wrangler',
-  '.open-next',
-  // Platform asset mirrors `monomind init` writes next to .claude/, the
-  // monograph cache and the agent mail dir — never user source (#404).
   '.agents',
   '.gemini',
   '.kimi-code',
@@ -34,6 +17,38 @@ export const DEFAULT_IGNORE = new Set([
   '.mail',
   // pi's extension dir, written by `monomind init` — tool-managed, not user source.
   '.pi',
+]);
+
+/** The files `monomind init` writes at the repository root. */
+export const INIT_ROOT_FILES = new Set([
+  '.mcp.json',
+  'AGENTS.md',
+  'CLAUDE.md',
+  'GEMINI.md',
+  'opencode.json',
+]);
+
+export const DEFAULT_IGNORE = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '__pycache__',
+  '.cache',
+  'coverage',
+  'vendor',
+  'target',
+  '.worktrees',
+  '.github',
+  '.githooks',
+  '.next',
+  '.nuxt',
+  '.svelte-kit',
+  '.turbo',
+  '.vercel',
+  '.wrangler',
+  '.open-next',
+  ...TOOL_ASSET_DIRS,
 ]);
 
 export const GENERATED_PATTERNS = [

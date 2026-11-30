@@ -1,0 +1,104 @@
+/** monograph_detect_changes: what changed, what it reaches and what to run. */
+
+import type { MonographDetectChangesResult, TestCommands } from '@monoes/monograph';
+import type { MCPTool } from '../types.js';
+import { getProjectCwd } from '../types.js';
+import { sourceRootOf } from './index-location.js';
+import { getDbPath, text } from './shared.js';
+import { dependentLines, runLines, testLine } from './test-lines.js';
+
+/** Entries of each list on one page. */
+const PAGE = { files: 30, symbols: 40, callers: 20, tests: 20, processes: 10 };
+
+/** Render a change report for direct LLM navigation instead of raw JSON. */
+function renderChanges(
+  r: MonographDetectChangesResult,
+  run: (files: string[]) => TestCommands,
+  offset: number,
+): string {
+  const leftOut = r.assetFiles.length
+    ? [
+        `${r.assetFiles.length} untracked agent/tool asset file(s) not in the index are left out (.claude/, .agents/ and the like).`,
+      ]
+    : [];
+  if (r.changedFiles.length === 0) {
+    return [`No changes. Compared: ${r.comparison}.`, ...leftOut].join('\n');
+  }
+  const lines: string[] = [`Compared: ${r.comparison}.`, ...leftOut];
+  const section = <T>(title: string, items: T[], size: number, line: (item: T) => string) => {
+    if (items.length === 0) return;
+    if (offset >= items.length) {
+      lines.push('', `${title} (${items.length}): none from offset ${offset}.`);
+      return;
+    }
+    const from = offset > 0 ? `, from ${offset + 1}` : '';
+    lines.push('', `${title} (${items.length}${from}):`);
+    for (const item of items.slice(offset, offset + size)) lines.push(`  ${line(item)}`);
+    const more = items.length - offset - size;
+    if (more > 0) lines.push(`  … ${more} more (offset=${offset + size})`);
+  };
+  const at = (n: { filePath: string | null; startLine: number | null }) =>
+    n.filePath ? (n.startLine != null ? `${n.filePath}:${n.startLine}` : n.filePath) : '';
+  const untracked = new Set(r.untrackedFiles);
+  section('Changed files', [...r.changedFiles, ...r.unanalysedFiles], PAGE.files, (f) =>
+    untracked.has(f) ? `${f}  (untracked)` : f,
+  );
+  if (r.omittedFiles > 0) {
+    lines.push(`  The last ${r.omittedFiles} file(s) of this list were not analysed.`);
+  }
+  section('Affected symbols', r.affectedSymbols, PAGE.symbols, (s) => {
+    const state = s.removed ? '  (removed)' : s.indexed ? '' : '  (not in the index)';
+    return `[${s.label}] ${s.name}  ${at(s)}${state}`;
+  });
+  section('Direct callers', r.affectedCallers, PAGE.callers, (n) => {
+    return `[${n.label}] ${n.name}  ${at(n)}`;
+  });
+  section('Tests to run', r.rankedTests, PAGE.tests, (t) => testLine(t).trimStart());
+  const listed = r.rankedTests.slice(offset, offset + PAGE.tests).map((t) => t.filePath);
+  if (listed.length > 0) lines.push(...runLines(run(listed)));
+  if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
+  lines.push(...dependentLines(r.uneditedDependents, offset));
+  section('Affected processes', r.affectedProcesses, PAGE.processes, (p) => p.name);
+  return lines.join('\n');
+}
+
+export const monographDetectChangesTool: MCPTool = {
+  name: 'monograph_detect_changes',
+  description:
+    'Changes since the merge-base with the default branch (committed, staged, unstaged, untracked) → the symbols the changed lines fall in, their callers and the tests to run.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      baseBranch: {
+        type: 'string',
+        description: "Base to compare with (default: the repository's default branch)",
+      },
+      includeTests: { type: 'boolean', description: 'Include changed test files (default: true)' },
+      offset: { type: 'number', description: 'Skip this many entries of each list' },
+    },
+  },
+  handler: async (input) => {
+    const { openDb, closeDb, detectMonographChanges, testCommands } = await import(
+      '@monoes/monograph'
+    );
+    const db = openDb(getDbPath(), { fileMustExist: true });
+    try {
+      const source = sourceRootOf(getProjectCwd());
+      const result = await detectMonographChanges(
+        db,
+        {
+          baseBranch: (input.baseBranch as string | undefined) || undefined,
+          includeTests: input.includeTests as boolean | undefined,
+        },
+        source,
+      );
+      if (result.error) {
+        return { ...text(`monograph_detect_changes failed: ${result.error}`), isError: true };
+      }
+      const offset = Math.floor((input.offset as number | undefined) ?? 0);
+      return text(renderChanges(result, (files) => testCommands(source, files), offset));
+    } finally {
+      closeDb(db);
+    }
+  },
+};

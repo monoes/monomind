@@ -1,14 +1,11 @@
 import { join, resolve, sep } from 'node:path';
-import type { MonographDetectChangesResult, TestCommands } from '@monoes/monograph';
 import { explainMonographError } from '../../utils/native-binding.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { buildInChild } from './build-process.js';
 import { type BuildProgress, buildSummary } from './build-summary.js';
-import { sourceRootOf } from './index-location.js';
 import { triggerBackgroundEmbed } from './semantic.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
-import { dependentLines, runLines, testLine } from './test-lines.js';
 
 // ── Active watcher registry ──────────────────────────────────────────────────
 const _activeWatchers = new Map<string, any>();
@@ -138,78 +135,6 @@ export const monographWatchStopTool: MCPTool = {
     await watcher.stop();
     _activeWatchers.delete(repoPath);
     return text(`Monograph watcher stopped for ${repoPath}.`);
-  },
-};
-
-// ── monograph_detect_changes ──────────────────────────────────────────────────
-
-const MAX_CHANGE_TESTS = 20;
-
-/** Render a change report for direct LLM navigation instead of raw JSON. */
-function renderChanges(
-  r: MonographDetectChangesResult,
-  run: (files: string[]) => TestCommands,
-): string {
-  if (r.changedFiles.length === 0) return `No changes. Compared: ${r.comparison}.`;
-  const lines: string[] = [`Compared: ${r.comparison}.`];
-  const section = <T>(title: string, items: T[], max: number, line: (item: T) => string) => {
-    if (items.length === 0) return;
-    lines.push('', `${title} (${items.length}):`);
-    for (const item of items.slice(0, max)) lines.push(`  ${line(item)}`);
-    if (items.length > max) lines.push(`  … ${items.length - max} more`);
-  };
-  const at = (n: { filePath: string | null; startLine: number | null }) =>
-    n.filePath ? (n.startLine != null ? `${n.filePath}:${n.startLine}` : n.filePath) : '';
-  const untracked = new Set(r.untrackedFiles);
-  section('Changed files', r.changedFiles, 30, (f) => (untracked.has(f) ? `${f}  (untracked)` : f));
-  if (r.omittedFiles > 0) lines.push(`  ${r.omittedFiles} further file(s) were not analysed.`);
-  section('Affected symbols', r.affectedSymbols, 40, (s) => {
-    const state = s.removed ? '  (removed)' : s.indexed ? '' : '  (not in the index)';
-    return `[${s.label}] ${s.name}  ${at(s)}${state}`;
-  });
-  section('Direct callers', r.affectedCallers, 20, (n) => `[${n.label}] ${n.name}  ${at(n)}`);
-  section('Tests to run', r.rankedTests, MAX_CHANGE_TESTS, (t) => testLine(t).trimStart());
-  const listed = r.rankedTests.slice(0, MAX_CHANGE_TESTS).map((t) => t.filePath);
-  lines.push(...runLines(run(listed)));
-  if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
-  lines.push(...dependentLines(r.uneditedDependents));
-  section('Affected processes', r.affectedProcesses, 10, (p) => p.name);
-  return lines.join('\n');
-}
-
-export const monographDetectChangesTool: MCPTool = {
-  name: 'monograph_detect_changes',
-  description:
-    'Changes since the merge-base with the base branch (committed, staged, unstaged, untracked) → the symbols the changed lines fall in, their callers and the tests to run.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      baseBranch: { type: 'string', description: 'Base branch to compare with (default: main)' },
-      includeTests: { type: 'boolean', description: 'Include changed test files (default: true)' },
-    },
-  },
-  handler: async (input) => {
-    const { openDb, closeDb, detectMonographChanges, testCommands } = await import(
-      '@monoes/monograph'
-    );
-    const db = openDb(getDbPath(), { fileMustExist: true });
-    try {
-      const source = sourceRootOf(getProjectCwd());
-      const result = await detectMonographChanges(
-        db,
-        {
-          baseBranch: input.baseBranch as string | undefined,
-          includeTests: input.includeTests as boolean | undefined,
-        },
-        source,
-      );
-      if (result.error) {
-        return { ...text(`monograph_detect_changes failed: ${result.error}`), isError: true };
-      }
-      return text(renderChanges(result, (files) => testCommands(source, files)));
-    } finally {
-      closeDb(db);
-    }
   },
 };
 

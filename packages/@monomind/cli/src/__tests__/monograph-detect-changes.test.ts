@@ -90,6 +90,35 @@ describe('monograph_detect_changes', () => {
     expect(out).toContain('shared index of the main checkout');
   });
 
+  it('pages long listings with offset and says which assets it left out', async () => {
+    const names = Array.from({ length: 45 }, (_, i) => `part${String(i).padStart(2, '0')}`);
+    mkdirSync(join(main, '.claude/agents'), { recursive: true });
+    writeFileSync(join(main, '.claude/agents/coder.md'), '# coder\n');
+    for (const name of names) {
+      writeFileSync(join(main, `src/${name}.ts`), `export function ${name}() {}\n`);
+    }
+    try {
+      const first = (await detect(main)).out;
+      expect(first).toContain('Changed files (45):');
+      expect(first).toContain('… 15 more (offset=30)');
+      expect(first).toContain('1 untracked agent/tool asset file(s) not in the index are left out');
+      expect(first).not.toContain('coder.md');
+      expect(first).not.toContain('src/part30.ts  (untracked)');
+      const second = (await detect(main, { offset: 30 })).out;
+      expect(second).toContain('Changed files (45, from 31):');
+      expect(second).toContain('src/part30.ts  (untracked)');
+      expect(second).toContain('src/part44.ts  (untracked)');
+      expect(second).not.toContain('src/part29.ts');
+      expect(second).toContain('[Function] part44');
+      expect((await detect(main, { offset: 100 })).out).toContain(
+        'Changed files (45): none from offset 100.',
+      );
+    } finally {
+      for (const name of names) rmSync(join(main, `src/${name}.ts`));
+      rmSync(join(main, '.claude'), { recursive: true });
+    }
+  });
+
   it('reports a base that does not exist as an error', async () => {
     const { out, isError } = await detect(main, { baseBranch: 'nope' });
     expect(isError).toBe(true);

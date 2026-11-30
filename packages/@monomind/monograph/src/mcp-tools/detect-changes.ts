@@ -10,7 +10,9 @@ import {
   type UneditedDependents,
   uneditedDependents,
 } from '../test-impact/unedited-dependents.js';
+import { selectChangedFiles } from './detect-changes-files.js';
 import {
+  defaultBase,
   fileAt,
   fileHunks,
   findMergeBase,
@@ -34,11 +36,17 @@ export interface ChangedSymbol {
 }
 
 export interface MonographDetectChangesResult {
-  /** Everything that differs from the merge-base, untracked files included. */
+  /**
+   * What differs from the merge-base, untracked files included, as far as it was
+   * analysed: the user's source first.
+   */
   changedFiles: string[];
   untrackedFiles: string[];
   /** Changed files beyond the cap, not analysed. */
   omittedFiles: number;
+  unanalysedFiles: string[];
+  /** Untracked agent tool assets the index does not read, left out. */
+  assetFiles: string[];
   /** Symbols the changed lines fall in. */
   affectedSymbols: ChangedSymbol[];
   /** Direct callers and referrers of those symbols that did not change themselves. */
@@ -250,36 +258,40 @@ function processesOf(db: Database.Database, ids: string[]): Array<{ id: string; 
 // ── Implementation ─────────────────────────────────────────────────────────────
 
 /**
- * What changed since the working tree left `baseBranch`: committed, staged,
- * unstaged and untracked work, mapped from changed lines to symbols, with their
- * callers and tests. `repoPath` is the checkout the index's paths are relative to.
+ * What changed since the working tree left `baseBranch` (default: the
+ * repository's default branch): committed, staged, unstaged and untracked work,
+ * mapped from changed lines to symbols, with their callers and tests.
+ * `repoPath` is the checkout the index's paths are relative to.
  */
 export async function detectMonographChanges(
   db: Database.Database,
   input: { baseBranch?: string; includeTests?: boolean },
   repoPath: string,
 ): Promise<MonographDetectChangesResult> {
-  const baseBranch = input.baseBranch ?? 'main';
   const result: MonographDetectChangesResult = {
     changedFiles: [],
     untrackedFiles: [],
     omittedFiles: 0,
+    unanalysedFiles: [],
+    assetFiles: [],
     affectedSymbols: [],
     affectedCallers: [],
     affectedTests: [],
     rankedTests: [],
     uneditedDependents: [],
     affectedProcesses: [],
-    baseBranch,
+    baseBranch: input.baseBranch ?? '',
     mergeBase: null,
     comparison: '',
   };
   // Reject branch names that could be read as options or path traversal
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._\-/]*$/.test(baseBranch)) {
-    return { ...result, error: `Invalid branch name: ${baseBranch}` };
+  if (input.baseBranch !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9._\-/]*$/.test(input.baseBranch)) {
+    return { ...result, error: `Invalid branch name: ${input.baseBranch}` };
   }
 
   try {
+    const baseBranch = input.baseBranch ?? defaultBase(repoPath);
+    result.baseBranch = baseBranch;
     const mergeBase = findMergeBase(repoPath, baseBranch);
     result.mergeBase = mergeBase;
     result.comparison = `merge-base of ${baseBranch} and HEAD (${mergeBase.slice(0, 7)}) against the working tree: committed, staged, unstaged and untracked changes`;
@@ -287,11 +299,16 @@ export async function detectMonographChanges(
     const changes = listChanges(repoPath, mergeBase);
     const wanted = (f: string) => (input.includeTests ?? true) || !isTestPath(f);
     const untracked = new Set(changes.untracked.filter(wanted));
-    const all = [...new Set([...changes.tracked.filter(wanted), ...untracked])];
-    const files = all.slice(0, MAX_FILES);
+    const selected = selectChangedFiles(db, {
+      tracked: changes.tracked.filter(wanted),
+      untracked: [...untracked],
+    });
+    const files = selected.files.slice(0, MAX_FILES);
     result.changedFiles = files;
     result.untrackedFiles = files.filter((f) => untracked.has(f));
-    result.omittedFiles = all.length - files.length;
+    result.unanalysedFiles = selected.files.slice(MAX_FILES);
+    result.omittedFiles = result.unanalysedFiles.length;
+    result.assetFiles = selected.assets;
 
     const signatures: Array<SignatureChange & { id?: string }> = [];
     for (const file of files) {

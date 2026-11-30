@@ -23,10 +23,10 @@ const MAX_SYMBOLS = 10;
 const MAX_ENTRIES = 6;
 
 /** One block per changed signature: who depends on it and was not edited. */
-export function dependentLines(found: UneditedDependents[]): string[] {
-  if (found.length === 0) return [];
+export function dependentLines(found: UneditedDependents[], offset = 0): string[] {
+  if (found.length <= offset) return [];
   const lines = ['', `Unedited dependents of changed signatures (${found.length}):`];
-  for (const d of found.slice(0, MAX_SYMBOLS)) {
+  for (const d of found.slice(offset, offset + MAX_SYMBOLS)) {
     const change = d.change === 'removed' ? 'removed' : 'signature changed';
     lines.push(`  ${d.name}  ${d.filePath}:${d.startLine}  (${change})`);
     const list = (title: string, items: string[]) => {
@@ -47,6 +47,7 @@ export function dependentLines(found: UneditedDependents[]): string[] {
     list('tests', d.tests);
     list('still named in', d.mentions);
   }
-  if (found.length > MAX_SYMBOLS) lines.push(`  … ${found.length - MAX_SYMBOLS} more symbols`);
+  const more = found.length - offset - MAX_SYMBOLS;
+  if (more > 0) lines.push(`  … ${more} more symbols (offset=${offset + MAX_SYMBOLS})`);
   return lines;
 }

@@ -13,13 +13,13 @@ import {
 import { monographBriefTool } from './brief-tool.js';
 import {
   monographBuildTool,
-  monographDetectChangesTool,
   monographInjectContextTool,
   monographInstallSkillsTool,
   monographSkillGenTool,
   monographWatchStopTool,
   monographWatchTool,
 } from './build-tools.js';
+import { monographDetectChangesTool } from './detect-changes-tool.js';
 import {
   monographCommunityTool,
   monographGroupContractsTool,

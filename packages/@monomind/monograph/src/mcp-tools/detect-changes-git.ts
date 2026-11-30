@@ -37,6 +37,48 @@ const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-rena
 
 const nulList = (out: string): string[] => out.split('\0').filter(Boolean);
 
+/** What git prints, or '' when it fails. */
+function lookup(repoPath: string, args: string[]): string {
+  try {
+    return git(repoPath, args).trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The repository's default branch: the one the remote's HEAD names, else `main`,
+ * `master` or `init.defaultBranch`; the local branch, else the remote's.
+ */
+export function defaultBase(repoPath: string): string {
+  const exists = (ref: string) =>
+    lookup(repoPath, ['rev-parse', '--verify', '--quiet', ref]) !== '';
+  const remoteHead = lookup(repoPath, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']);
+  const names = [
+    remoteHead.replace('refs/remotes/origin/', ''),
+    'main',
+    'master',
+    lookup(repoPath, ['config', 'init.defaultBranch']),
+  ];
+  for (const name of names.filter(Boolean)) {
+    if (exists(`refs/heads/${name}`)) return name;
+    if (exists(`refs/remotes/origin/${name}`)) return `origin/${name}`;
+  }
+  // Throws git's own explanation outside a repository.
+  git(repoPath, ['rev-parse', '--git-dir']);
+  const local = lookup(repoPath, [
+    'for-each-ref',
+    '--count=10',
+    '--format=%(refname:short)',
+    'refs/heads',
+  ]);
+  throw new Error(
+    `no default branch found (looked for origin/HEAD, main, master and init.defaultBranch); pass baseBranch. ${
+      local ? `Local branches: ${local.split('\n').join(', ')}` : 'There is no commit yet.'
+    }`,
+  );
+}
+
 export function findMergeBase(repoPath: string, base: string): string {
   try {
     return git(repoPath, ['merge-base', base, 'HEAD']).trim();
