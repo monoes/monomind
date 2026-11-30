@@ -207,6 +207,7 @@ export class CommandParser {
     const aliases = this.buildScopedAliases(scope);
     const booleanFlags = this.getScopedBooleanFlags(scope);
     const arrayFlags = this.getScopedArrayFlags(scope);
+    const verbatimFlags = this.getScopedVerbatimFlags(scope);
 
     let i = 0;
     let parsingFlags = true;
@@ -229,7 +230,7 @@ export class CommandParser {
 
       // Handle flags
       if (parsingFlags && arg.startsWith('-')) {
-        const parseResult = this.parseFlag(args, i, aliases, booleanFlags);
+        const parseResult = this.parseFlag(args, i, aliases, booleanFlags, verbatimFlags);
 
         // Merge into result flags. A plain Object.assign here would silently
         // drop earlier values whenever the same flag is passed more than once
@@ -336,8 +337,16 @@ export class CommandParser {
     index: number,
     aliases: Record<string, string>,
     booleanFlags: Set<string>,
+    verbatimFlags: Set<string>,
   ): { flags: ParsedFlags; nextIndex: number } {
-    return parserFlagMethods.parseFlag.call(this, args, index, aliases, booleanFlags);
+    return parserFlagMethods.parseFlag.call(
+      this,
+      args,
+      index,
+      aliases,
+      booleanFlags,
+      verbatimFlags,
+    );
   }
 
   protected setBooleanFlag(
@@ -372,6 +381,10 @@ export class CommandParser {
 
   private getScopedArrayFlags(scope?: Command | Command[]): Set<string> {
     return parserAliasMethods.getScopedArrayFlags.call(this, scope);
+  }
+
+  private getScopedVerbatimFlags(scope?: Command | Command[]): Set<string> {
+    return parserAliasMethods.getScopedVerbatimFlags.call(this, scope);
   }
 
   protected getBooleanFlags(): Set<string> {

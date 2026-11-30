@@ -21,6 +21,7 @@ export const storeCommand: Command = {
       short: 'k',
       description: 'Storage key/namespace',
       type: 'string',
+      verbatim: true,
       required: true,
     },
     {
@@ -28,12 +29,14 @@ export const storeCommand: Command = {
       // Note: No short flag - global -v is reserved for verbose
       description: 'Value to store (use --value)',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'namespace',
       short: 'n',
       description: 'Memory namespace',
       type: 'string',
+      verbatim: true,
       default: 'default',
     },
     {
@@ -45,6 +48,7 @@ export const storeCommand: Command = {
       name: 'tags',
       description: 'Comma-separated tags',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'vector',
@@ -76,7 +80,9 @@ export const storeCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const key = ctx.flags.key as string;
-    let value = (ctx.flags.value as string) || ctx.args[0];
+    // A bare `--value` parses as `true`: that is no value.
+    const flagValue = typeof ctx.flags.value === 'string' ? ctx.flags.value : '';
+    let value = flagValue || ctx.args[0];
     // Issue #226: `-v` is the GLOBAL verbose flag, not a short form of
     // --value, so `store -k k -v "text"` sets verbose and leaves "text" as a
     // positional. The positional fallback above still stores it, so nothing is
@@ -196,12 +202,14 @@ export const retrieveCommand: Command = {
       short: 'k',
       description: 'Storage key',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'namespace',
       short: 'n',
       description: 'Memory namespace',
       type: 'string',
+      verbatim: true,
       default: 'default',
     },
     historyOption('Also return a knowledge-graph fact that has been closed'),
@@ -273,6 +281,7 @@ export const searchCommand: Command = {
       short: 'q',
       description: 'Search query',
       type: 'string',
+      verbatim: true,
       required: true,
     },
     {
@@ -280,6 +289,7 @@ export const searchCommand: Command = {
       short: 'n',
       description: 'Memory namespace',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'limit',

@@ -138,7 +138,8 @@ export function handleCliError(error: Error, output: OutputFormatter): void {
       output.writeln(output.dim(JSON.stringify(cliError.details, null, 2)));
     }
 
-    process.exit(cliError.exitCode);
+    // A Node error has a `code` too, but no exit code: that is still a failure.
+    process.exit(cliError.exitCode ?? 1);
   } else {
     // Generic error
     output.printError(error.message);

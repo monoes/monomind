@@ -111,6 +111,21 @@ export const parserAliasMethods = {
     return flags;
   },
 
+  /**
+   * Get flags declared `verbatim`, scoped to a specific command/subcommand chain.
+   */
+  getScopedVerbatimFlags(this: CommandParser, scope?: Command | Command[]): Set<string> {
+    const flags = new Set<string>();
+    for (const cmd of asChain(scope)) {
+      for (const opt of cmd.options ?? []) {
+        if (opt.verbatim) {
+          flags.add(this.normalizeKey(opt.name));
+        }
+      }
+    }
+    return flags;
+  },
+
   getBooleanFlags(this: CommandParser): Set<string> {
     const flags = new Set<string>();
 

@@ -33,12 +33,14 @@ export const deleteCommand: Command = {
       short: 'k',
       description: 'Storage key',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'namespace',
       short: 'n',
       description: 'Memory namespace',
       type: 'string',
+      verbatim: true,
       default: 'default',
     },
     {
@@ -53,6 +55,7 @@ export const deleteCommand: Command = {
       name: 'id',
       description: 'Entry ID (palace/knowledge)',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'force',
