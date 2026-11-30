@@ -41,7 +41,6 @@ Defined in `packages/@monomind/monograph/src/storage/schema.ts`:
 | `edges` | `id (PK)`, `source_id (FK)`, `target_id (FK)`, `relation`, `confidence`, `confidence_score`, `weight`, `reason`, `evidence` | Directed relationships between nodes. |
 | `communities` | `id (PK)`, `label`, `size`, `cohesion_score` | Leiden community clusters (Louvain only if Leiden fails). |
 | `index_meta` | `key (PK)`, `value` | Commit metadata (e.g. `last_commit_hash`). |
-| `file_cache` | `file_path (PK)`, `content_hash` (SHA-256), `last_parsed`, `node_count`, `edge_count` | Incremental parse cache tracking. |
 | `nodes_fts` | FTS5 Virtual Table (`name`, `norm_label`, `file_path`) | Trigram-tokenized full-text search with SQLite auto-sync triggers (`FTS_SYNC_TRIGGERS`). |
 | `node_embeddings` | `node_id (PK)`, `text_hash`, `vec` (int8 × 384) | Sentence embeddings of the summary text (`Snowflake/snowflake-arctic-embed-xs`, run locally). Filled by `embedPending` — incrementally, keyed by a hash of the text, resumable — in the background after a build or with `monomind monograph embed`; never by the build itself. `index_meta.embedding_model` invalidates every vector when the model changes. |
 | `node_summaries_fts` | FTS5 Virtual Table (`node_id`, `text`), `porter unicode61` | Stemmed natural-language handle on every code symbol and file: the words of its name, leading comment (JSDoc, `//`, `#`, docstring) and location — and, for agents and skills, their frontmatter. Rebuilt by the `summaries` phase each build; lets "which agent should handle a task" reach `pickAgents`. |
@@ -74,7 +73,7 @@ Each edge carries a label and a score set by the phase that wrote it. The label 
 
 ---
 
-## 4. Blast Radius Calculation & Ripple Impact
+## 4. Blast Radius Calculation
 
 `monograph_impact` ([`impact-tools-blast.ts → monographImpactTool`](packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts#monographImpactTool)) calls [`impact.ts → getMonographImpact`](packages/@monomind/monograph/src/mcp-tools/impact.ts#getMonographImpact):
 
@@ -84,25 +83,23 @@ Each edge carries a label and a score set by the phase that wrote it. The label 
 - **Result**: callers by depth, affected files, affected tests (from `TESTS` edges) and a risk score of `min(log2(callers + 1), 10) / 10`.
 - A name that matches several definitions returns the candidates instead of picking one.
 
-`packages/@monomind/monograph/src/graph/ripple-impact.ts` (`rippleImpactFromMap`, a forward BFS with 0.5^depth decay, and `formatRippleImpact`) is exported from the package but no MCP tool or CLI command calls it.
-
 ---
 
 ## 5. Graph Freshness & Staleness Detection
 
-Monograph detects likely staleness through a three-layer system. It reduces the chance of serving an outdated graph; it does not guarantee the index matches the working tree — see the limitations below before relying on a freshness result:
+Monograph detects likely staleness in two ways. They reduce the chance of serving an outdated graph; they do not guarantee the index matches the working tree — see the limitations below before relying on a freshness result:
 
 1. **Git Commit Hash Verification** ([`git-staleness.ts → checkStaleness`](packages/@monomind/monograph/src/staleness/git-staleness.ts#checkStaleness)):
    Compares `last_commit_hash` in `index_meta` against `git rev-parse HEAD`. If different, runs `git diff --name-only <indexed>..HEAD` and lists the changed files (`changedSince`) in the staleness report. It also runs `git status --porcelain` and compares each file with what the build read: a build records the content of every path that differed from HEAD (`index_meta.build_worktree`, [`worktree-state.ts`](packages/@monomind/monograph/src/staleness/worktree-state.ts)).
-2. **SHA-256 File Content Hashing** ([`file-cache.ts → hashFileContent`](packages/@monomind/monograph/src/storage/file-cache.ts#hashFileContent)):
-   Computes file content hashes and compares against the `file_cache` table, so that a build does not re-parse unchanged files. Every build, incremental or not, still runs the full pipeline.
-3. **Live File System Watcher** (`monograph_watch`, [`mcp-tools/monograph/build-tools.ts → monographWatchTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographWatchTool), backed by [`packages/@monomind/monograph/src/watch/watcher.ts`](packages/@monomind/monograph/src/watch/watcher.ts)):
+2. **Live File System Watcher** (`monograph_watch`, [`mcp-tools/monograph/build-tools.ts → monographWatchTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographWatchTool), backed by [`packages/@monomind/monograph/src/watch/watcher.ts`](packages/@monomind/monograph/src/watch/watcher.ts)):
    Listens for file system change events and keeps the graph in sync during an active editing session, with two timers:
    - **Rebuild on change** ([`orchestrator.ts → buildIncrementalAsync`](packages/@monomind/monograph/src/pipeline/orchestrator.ts#buildIncrementalAsync)) — each batch of changed files triggers a build that currently runs the same full pipeline as `monograph_build` with `incremental: false` (correctness over speed); there is no changed-file-count threshold. Code files and documents (`.md`, `.mdx`, `.txt`, `.rst`, `.pdf`) trigger it; documents do not for a code-only index, and neither does the build's own `GRAPH_REPORT.md` (or `MONOGRAPH_REPORT_PATH`).
    - **Builds run outside the MCP server** ([`mcp-tools/monograph/build-process.ts → buildInChild`](packages/@monomind/cli/src/mcp-tools/monograph/build-process.ts#buildInChild)) — `monograph_build`, the watcher and the staleness-triggered refresh each build in a child process, so queries keep being answered from the last committed graph. A failed or killed build is named by the next answer's freshness line.
    - **`FULL_REBUILD_IDLE_MS = 60_000`** ([`watch/watcher.ts → FULL_REBUILD_IDLE_MS`](packages/@monomind/monograph/src/watch/watcher.ts#FULL_REBUILD_IDLE_MS)) — after 60s of no further file-change events, the watcher schedules one deferred full rebuild to refresh the aggregate phases (communities, god nodes, surprises, churn, report).
 
    The watcher also auto-stops after 30 minutes without a change (`idleTimeoutMs`, default `30 * 60_000`), which is separate from the two timers above.
+
+The parse cache is not a freshness check: a build that is not skipped as current runs the full pipeline, and `.monomind/parse-cache` ([`extraction-cache.ts → ExtractionCache`](packages/@monomind/monograph/src/cache/extraction-cache.ts#ExtractionCache)) only spares unchanged files a second extraction.
 
 ### Known freshness limitations
 
@@ -113,9 +110,8 @@ The report's `isStale` field reflects commit divergence only. Its `state` field 
 - **`fresh`** requires the indexed commit to match `HEAD`, files that hold the indexed content, no source missing from the graph and no refresh error. Recovered syntax errors and source files over the size limit do not change the state; `monograph_health` lists them. Files no parser reads, such as binaries, are not warnings.
 - **`partial`** means source is missing: a grammar or language failed to load, or a source file could not be read or parsed (`missingSources`, `missingSourceCount`), or the last refresh failed. An incremental build does not retry missing source; `force` does.
 - **Source quotes** in listings come from the caller's checkout (a linked worktree's own files when it reads the main checkout's index). A file that differs from the indexed one is named as changed instead of quoted.
-- **A watcher is not always running.** Layers 2 and 3 only narrow the window while a
-  build or an active watch session is in progress; neither runs continuously by
-  default.
+- **A watcher is not always running.** It only narrows the window during an active
+  watch session; none runs by default.
 
 When coverage or freshness matters for a decision, read `state` rather than `isStale`, and
 verify against the files themselves rather than relying on the graph alone.
@@ -134,7 +130,7 @@ Arguments are checked before a tool runs: `relationFilter`, `label`, `category`,
 
 1. `monograph_build` ([`build-tools.ts → monographBuildTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographBuildTool)): Builds or rebuilds the knowledge graph. `incremental: true` only skips the build when the index is current: it matches HEAD and the files hold what was indexed, no refresh has failed since, and it was built by the installed extractor with the scope and tool-asset setting asked for (parser warnings do not force a build); otherwise the full pipeline runs, with the parse cache (`.monomind/parse-cache`) letting unchanged files skip re-extraction.
    - **Tool-managed assets** (`.pi/` and the Agent/Skill definitions under `.claude/`) are left out of the graph by default. A project opts in with `monomind monograph build --tool-assets` or `monograph_build toolAssets:true` (`--no-tool-assets` / `toolAssets:false` opts out). The choice is stored in the project's `index_meta` (`tool_assets`), like the code-only scope, so watcher, hook and auto-freshen rebuilds that state nothing keep it; `monograph_stats` and `doctor -c graph-freshness` show whether it is on.
-2. `monograph_watch` ([`build-tools.ts → monographWatchTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographWatchTool)): Starts the live file-watcher described in §5.3 above.
+2. `monograph_watch` ([`build-tools.ts → monographWatchTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographWatchTool)): Starts the live file-watcher described in §5.2 above.
 3. `monograph_query` ([`query-tools-search.ts → monographQueryTool`](packages/@monomind/cli/src/mcp-tools/monograph/query-tools-search.ts#monographQueryTool)): BM25/FTS search over names plus stemmed symbol summaries, with optional one-hop neighbor-expansion reranking (a single outgoing hop taking the maximum propagated score — not iterative Personalized PageRank). `scope` picks the part of the graph: `auto` (default) lists code first and fills with docs — a docs-flavoured query reverses that, a multi-word question that names an agent or skill puts agents first; `code`, `docs`, `agents` restrict (docs-scope search also matches words from the document body, not only titles and headings); `all` ranks by relevance alone. Test files rank below the code they exercise unless the query mentions tests. A query of two or more words also searches code bodies (`node_bodies_fts`, BM25), fused with the name-and-summary ranking by reciprocal rank at half its weight; the two best body matches rank no lower than a name match in sixth place, and variables a module does not export are down-weighted. Questions that mention an agent or a skill, and single-token queries, do not search bodies. When vectors exist, lexical and semantic rankings are fused by reciprocal rank (`searchGraphFused`): a one-token query favours lexical and pins an exact name match first, a sentence favours semantic. Keyword search's two best hits are never dropped by the fusion (a sentence that contains a real name keeps its keyword match). With no model, no vectors yet, or `MONOGRAPH_EMBED=0` it is lexical only — never an error. The ~88 MB model is never downloaded implicitly: without it on disk semantic search stays off (`monomind download-embeddings` installs it; `MONOGRAPH_ALLOW_DOWNLOAD=1` lets the background job fetch it). `monomind doctor -c graph-semantic` reports which of the three — no summaries, no model, vectors still catching up — applies.
 4. `monograph_stats` ([`health-tools.ts → monographStatsTool`](packages/@monomind/cli/src/mcp-tools/monograph/health-tools.ts#monographStatsTool)): Reports node/edge totals and the last build's manifest — generation, duration, scope, identity version, nodes per label, edges per relation, summarized symbols and parse warnings (`index_meta.manifest`).
 5. `monograph_health` ([`health-tools.ts → monographHealthTool`](packages/@monomind/cli/src/mcp-tools/monograph/health-tools.ts#monographHealthTool)): Reports index freshness as an explicit state (fresh / stale / building / partial / unknown) with the indexed revision, source scope, dirty-worktree status, parser warnings and last refresh error.
@@ -172,8 +168,9 @@ MCP tool suite above:
 - **Package export:** `@monoes/monograph` exposes a dedicated `./lsp` subpath
   ([`package.json`](packages/@monomind/monograph/package.json): `import "@monoes/monograph/lsp"` resolves to `dist/src/lsp/server.js`).
 - **CLI subcommand:** `monomind monograph lsp` ([`commands/monograph-lsp.ts → lspCommand`](packages/@monomind/cli/src/commands/monograph-lsp.ts#lspCommand)) starts it.
-- **Source:** [`packages/@monomind/monograph/src/lsp/`](packages/@monomind/monograph/src/lsp/).
-- **Test coverage:** 6 dedicated suites under [`tests/monograph/lsp/`](tests/monograph/lsp/) — `server`, `hover`, `code-lens`, `code-actions`, `diagnostics`, `diagnostics-ext`.
+- **Source:** [`packages/@monomind/monograph/src/lsp/server.ts`](packages/@monomind/monograph/src/lsp/server.ts).
+- **What it serves:** diagnostics only, read from the graph when the server starts and published when the client sends `initialized`: files with many incoming dependencies (`god-node`), `STRUCTURALLY_SIMILAR` pairs (`structurally-similar`) and files an annotator marked unreachable (`unreachable-file`; the build does not compute this). It offers no hover, code lens or code actions.
+- **Test coverage:** [`tests/monograph/lsp/server.test.ts`](tests/monograph/lsp/server.test.ts).
 
 
 ---
