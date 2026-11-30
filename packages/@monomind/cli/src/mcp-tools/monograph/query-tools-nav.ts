@@ -139,7 +139,7 @@ function renderContext(
     if (page.category && page.category !== key) continue;
     const all = result[key] ?? [];
     const nodes = all.filter((node) => matchesPath(page, node.filePath));
-    if (all.length === 0 && page.category) lines.push(`No ${key} for this symbol.`, '');
+    if (all.length === 0 && page.category) lines.push(`No ${key} found for this symbol.`, '');
     if (nodes.length === 0) {
       if (all.length > 0) excluded.push([all.length, key]);
       continue;

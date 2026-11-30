@@ -207,8 +207,12 @@ function renderImpact(
     ['importers', untraced.length, importers.length],
   ];
   const asked = totals.filter(([category]) => wanted(category));
-  for (const [category, total] of asked) {
-    if (total === 0 && page.category) lines.push('', `No ${category} for this symbol.`);
+  if (page.category === 'callers' && allCallers.length === 0) {
+    lines.push('', 'No callers found for this symbol.');
+  }
+  // Not "no importers": the list holds only those with no call traced.
+  if (page.category === 'importers' && untraced.length === 0) {
+    lines.push('', 'No importer without a traced call.');
   }
   const excluded = asked.filter(([, total, left]) => total > 0 && left === 0);
   lines.push(

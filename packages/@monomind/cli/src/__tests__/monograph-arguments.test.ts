@@ -179,7 +179,12 @@ describe('filters that exclude everything', () => {
 
   it('says an asked-for context list is empty', async () => {
     const { out } = await call('monograph_context', { name: 'openStore', category: 'extends' });
-    expect(out).toContain('No extends for this symbol.');
+    expect(out).toContain('No extends found for this symbol.');
+  });
+
+  it('does not call an empty untraced list "no importers"', async () => {
+    const { out } = await call('monograph_impact', { name: 'openStore', category: 'importers' });
+    expect(out).toContain('No importer without a traced call.');
   });
 
   it('names the filter that left no neighbor', async () => {

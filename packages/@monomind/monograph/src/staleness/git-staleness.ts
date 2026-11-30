@@ -287,7 +287,7 @@ export function checkStaleness(
   const currentCommitShort = currentCommit.slice(0, 7);
   const dirty = checkDirtyWorktree(repoPath, meta);
 
-  // 2. Commits match → freshness still depends on worktree state and warnings.
+  // 2. Commits match → freshness still depends on the files and the last refresh.
   if (indexedCommitShort === currentCommitShort) {
     const { state, reason } = stateForMatchingCommit(problems, dirty);
     return buildReport(meta, problems, {
