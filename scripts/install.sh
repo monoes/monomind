@@ -285,7 +285,7 @@ show_quickstart() {
 
     if [ "$GLOBAL" = "1" ]; then
         echo -e "  ${DIM}# Initialize project${NC}"
-        echo -e "  ${BOLD}monomind init --wizard${NC}"
+        echo -e "  ${BOLD}monomind init wizard${NC}"
         echo ""
         echo -e "  ${DIM}# Run system diagnostics${NC}"
         echo -e "  ${BOLD}monomind doctor${NC}"
@@ -294,7 +294,7 @@ show_quickstart() {
         echo -e "  ${BOLD}claude mcp add monomind -- monomind mcp start${NC}"
     else
         echo -e "  ${DIM}# Initialize project${NC}"
-        echo -e "  ${BOLD}npx monomind@latest init --wizard${NC}"
+        echo -e "  ${BOLD}npx monomind@latest init wizard${NC}"
         echo ""
         echo -e "  ${DIM}# Run system diagnostics${NC}"
         echo -e "  ${BOLD}npx monomind@latest doctor${NC}"
