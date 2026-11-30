@@ -49,6 +49,20 @@ export function dropPastCutoff<T extends AgedResult>(
   });
 }
 
+/** `r`'s `value` (default: its score) discounted for age: what orders it. */
+function ageDiscounted<T extends AgedResult>(
+  r: T,
+  halfLifeDays: number,
+  value: (r: T) => number,
+  now: number,
+): number {
+  if (halfLifeDays <= 0 || !r._lastUsed || isDurableNamespace(String(r.namespace ?? '')))
+    return value(r);
+  const ageDays = Math.max(0, now - r._lastUsed) / DAY_MS;
+  const freshness = 0.5 ** (ageDays / halfLifeDays);
+  return value(r) * (AGE_DECAY_FLOOR + (1 - AGE_DECAY_FLOOR) * freshness);
+}
+
 /** Order results by `value` (their score) discounted for age. Reported scores
  *  are not changed, so a caller's score threshold never turns the decay into a
  *  filter. */
@@ -59,11 +73,21 @@ export function rankByAge<T extends AgedResult>(
 ): T[] {
   if (halfLifeDays <= 0) return results;
   const now = Date.now();
-  const rank = (r: T): number => {
-    if (!r._lastUsed || isDurableNamespace(String(r.namespace ?? ''))) return value(r);
-    const ageDays = Math.max(0, now - r._lastUsed) / DAY_MS;
-    const freshness = 0.5 ** (ageDays / halfLifeDays);
-    return value(r) * (AGE_DECAY_FLOOR + (1 - AGE_DECAY_FLOOR) * freshness);
-  };
+  const rank = (r: T): number => ageDiscounted(r, halfLifeDays, value, now);
   return [...results].sort((a, b) => rank(b) - rank(a));
+}
+
+/** Give every result of an ordered page the value that ordered it, for display.
+ *  A result placed after a lower one (the exact-key slot) is shown no higher. */
+export function withOrderScores<T extends AgedResult>(
+  page: T[],
+  halfLifeDays: number,
+  value: (r: T) => number,
+): (T & { orderScore: number })[] {
+  const now = Date.now();
+  let ceiling = Number.POSITIVE_INFINITY;
+  return page.map((r) => {
+    ceiling = Math.min(ceiling, ageDiscounted(r, halfLifeDays, value, now));
+    return { ...r, orderScore: ceiling };
+  });
 }

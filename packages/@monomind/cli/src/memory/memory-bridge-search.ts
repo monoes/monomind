@@ -6,7 +6,7 @@
  */
 
 import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
-import { dropPastCutoff, lastUsedAt, rankByAge } from './memory-bridge-age.js';
+import { dropPastCutoff, lastUsedAt, rankByAge, withOrderScores } from './memory-bridge-age.js';
 import {
   _embedder,
   _reranker,
@@ -60,8 +60,9 @@ export async function bridgeSearchEntries(options: {
 }): Promise<{
   success: boolean;
   /** Best first. `method` says what found a hit and what `score` measures;
-   *  `rankScore` is the value to merge results of several searches by. */
-  results: Omit<SearchHit, '_lastUsed'>[];
+   *  `rankScore` is the value to merge results of several searches by;
+   *  `orderScore` is what ordered this page (`rankScore`, less for age). */
+  results: (Omit<SearchHit, '_lastUsed'> & { orderScore: number })[];
   searchTime: number;
   /** What actually ran, never what was requested. 'keyword-fallback' means the
    *  vector path was attempted and did not produce the results. */
@@ -266,7 +267,8 @@ export async function bridgeSearchEntries(options: {
 
     // Age decay orders last, so the reranker cannot undo it.
     ranked = rankByAge(ranked, decayHalfLifeDays, (r) => r.rankScore);
-    const results = pageWithExactKey(ranked, hits, queryStr, limit).map(
+    const page = pageWithExactKey(ranked, hits, queryStr, limit);
+    const results = withOrderScores(page, decayHalfLifeDays, (r) => r.rankScore).map(
       ({ _lastUsed, ...hit }) => hit,
     );
 

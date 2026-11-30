@@ -37,6 +37,8 @@ export async function searchEntries(options: {
     content: string;
     score: number;
     namespace: string;
+    /** What ordered the results, when that is not `score`. */
+    orderScore?: number;
   }[];
   searchTime: number;
   /** What actually ran — propagated from the bridge so callers can report the
