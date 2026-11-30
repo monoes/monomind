@@ -6,10 +6,15 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
+import { inspectStore, recoverySteps } from '../memory/memory-store-health.js';
+import {
+  embeddingModelLoadError,
+  MEMORY_EMBEDDING_MODEL,
+  missingEmbeddingFiles,
+} from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
-import { transformersCacheDir } from '../utils/transformers-loader.js';
+import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 /** o-16 (AC-6): the marker walk that resolves "this project" for the Memory
@@ -59,7 +64,41 @@ export async function checkProjectRoot(): Promise<HealthCheck> {
   return { name, status: 'info', message: `${root} (${reasonText[reason]})${invalidAnchorNote}` };
 }
 
+/** The stores memory and knowledge commands really open: this project's and
+ *  the global brain. Null when neither exists yet. */
+async function checkMemoryStores(): Promise<HealthCheck | null> {
+  const name = 'Memory Database';
+  const { bridgeGetDbPath, GLOBAL_BRAIN } = await import('../memory/memory-bridge.js');
+  const stores = [
+    { label: 'project', file: join(bridgeGetDbPath(), 'memory.db') },
+    { label: 'global brain', file: join(bridgeGetDbPath(GLOBAL_BRAIN), 'memory.db') },
+  ]
+    .map((store) => ({ ...store, health: inspectStore(store.file) }))
+    .filter((store) => store.health.state !== 'absent');
+  if (!stores.length) return null;
+
+  const describe = ({ label, file, health }: (typeof stores)[number]): string => {
+    if (health.state !== 'ok') return `${label} store ${file} is ${health.state}: ${health.reason}`;
+    const sizeMB = ((health.bytes ?? 0) / 1024 / 1024).toFixed(2);
+    return `${label} ${file} (${sizeMB} MB, ${health.entries} entries)`;
+  };
+  const message = stores.map(describe).join(' · ');
+  const damaged = stores.filter((store) => store.health.state === 'damaged');
+  if (damaged.length) {
+    return {
+      name,
+      status: 'fail',
+      message,
+      fix: damaged.map((store) => recoverySteps(store.file)).join('; '),
+    };
+  }
+  const unchecked = stores.some((store) => store.health.state === 'unchecked');
+  return { name, status: unchecked ? 'warn' : 'pass', message };
+}
+
 export async function checkMemoryDatabase(): Promise<HealthCheck> {
+  const stores = await checkMemoryStores();
+  if (stores) return stores;
   const dbPaths = MEMORY_DB_CANDIDATE_PATHS;
   for (const dbPath of dbPaths) {
     if (existsSync(dbPath)) {
@@ -215,6 +254,19 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
   // interrupted download leaves a directory holding only config.json (#894).
   const missing = missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheRoot);
   if (!missing.length) {
+    // Files that are there can still be cut off: only loading them tells.
+    const broken = await loadTransformers({ install: false })
+      .then((hf) => embeddingModelLoadError(hf, MEMORY_EMBEDDING_MODEL))
+      .catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+    if (broken) {
+      return {
+        name,
+        status: 'warn',
+        keepOnFreshInstall: true,
+        message: `Embedding model is on disk but cannot be loaded (${broken}) — searches use keyword matching`,
+        fix: 'run `monomind download-embeddings` once while online: it fetches a model that does not load again',
+      };
+    }
     return {
       name,
       status: 'pass',

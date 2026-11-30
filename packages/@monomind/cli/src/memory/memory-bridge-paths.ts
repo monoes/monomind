@@ -295,21 +295,32 @@ export function getProjectRoot(from: string = process.env.MONOMIND_CWD || proces
   return getProjectRootResolution(from).root;
 }
 
-export function projectDataDir(): string {
-  const resolved = path.resolve(getProjectRoot());
-  const hash = crypto.createHash('sha256').update(resolved).digest('hex').slice(0, 16);
-  const readable =
-    path
-      .basename(resolved)
-      .replace(/[^a-zA-Z0-9._-]+/g, '-')
-      .slice(0, 40) || 'project';
+/** The data directory of the project at `projectRoot`, and the path that keys
+ *  it: the real one, so every route to a directory shares one store. A store
+ *  already kept under the path as given (a symlinked root, from an earlier
+ *  release) stays in use. */
+export function projectStore(projectRoot = getProjectRoot()): { root: string; dir: string } {
   // MONOMIND_PROJECTS_DIR redirects the parent only (a harness keeping a run's state out of the
   // real home); the <name>-<hash> leaf, and so the project's identity, is the same either way.
   const override = process.env.MONOMIND_PROJECTS_DIR;
   if (override && !path.isAbsolute(override))
     throw new Error(`MONOMIND_PROJECTS_DIR must be an absolute path, got "${override}"`);
   const parent = override || path.join(os.homedir(), '.monomind', 'projects');
-  return path.join(parent, `${readable}-${hash}`);
+  const keyedBy = (root: string) => {
+    const hash = crypto.createHash('sha256').update(root).digest('hex').slice(0, 16);
+    const readable =
+      path
+        .basename(root)
+        .replace(/[^a-zA-Z0-9._-]+/g, '-')
+        .slice(0, 40) || 'project';
+    return { root, dir: path.join(parent, `${readable}-${hash}`) };
+  };
+  const given = keyedBy(path.resolve(projectRoot));
+  return fs.existsSync(given.dir) ? given : keyedBy(realOrResolved(given.root));
+}
+
+export function projectDataDir(): string {
+  return projectStore().dir;
 }
 
 /** Resolve symlinks so the traversal check below can't be bypassed by a link

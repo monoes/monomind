@@ -13,6 +13,7 @@ import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
 import { generateEmbedding } from './embedding-operations.js';
 import { safeParseEmbedding } from './memory-bridge.js';
 import { DEFAULT_SEARCH_THRESHOLD } from './memory-bridge-core.js';
+import { storeFailureOf } from './memory-crud-shared.js';
 import { dropClosedFacts } from './memory-kg-validity.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
 import { getBridge, MAX_DB_FILE_BYTES } from './memory-read-bridge.js';
@@ -70,6 +71,8 @@ export async function searchEntries(options: {
       });
       return { ...bridgeResult, results };
     }
+    const failure = storeFailureOf(bridge, options.dbPath);
+    if (failure) return { success: false, results: [], searchTime: 0, error: failure };
   }
 
   // Fallback: raw sql.js

@@ -32,6 +32,9 @@ const store = new Map<string, string>();
 let failStoreWhen: ((key: string) => boolean) | null = null;
 
 vi.mock('../memory/memory-bridge.js', () => ({
+  bridgeListKeyGroups: async (o: { prefix: string }) => [
+    { rows: [...store.keys()].filter((k) => k.startsWith(o.prefix)).length },
+  ],
   bridgeStoreEntry: async (o: { key: string; value: string }) => {
     if (failStoreWhen?.(o.key)) return { success: false, id: '', error: 'disk full (simulated)' };
     store.set(o.key, o.value);

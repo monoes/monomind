@@ -15,7 +15,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withDbLock } from '../utils/db-mutex.js';
 import { secureDbFilePermissions } from './file-permissions.js';
-import { getBridge, MAX_DB_FILE_BYTES } from './memory-crud-shared.js';
+import { getBridge, MAX_DB_FILE_BYTES, storeFailureOf } from './memory-crud-shared.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
 
 export { storeEntry } from './memory-crud-store.js';
@@ -64,6 +64,16 @@ export async function deleteEntry(options: {
       }
       return { ...bridgeResult, key: options.key, namespace: ns, remainingEntries };
     }
+    const failure = storeFailureOf(bridge, options.dbPath);
+    if (failure)
+      return {
+        success: false,
+        deleted: false,
+        key: options.key,
+        namespace: options.namespace ?? 'default',
+        remainingEntries: 0,
+        error: failure,
+      };
   }
 
   // Fallback: raw sql.js

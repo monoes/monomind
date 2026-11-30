@@ -13,7 +13,13 @@
  * download in `downloadEmbeddingModels()`.
  */
 
-import { EMBEDDING_MODELS, missingEmbeddingFiles } from '../utils/embedding-models.js';
+import { existsSync, renameSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  EMBEDDING_MODELS,
+  embeddingModelLoadError,
+  missingEmbeddingFiles,
+} from '../utils/embedding-models.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 
 /** Approximate download size of both models, used only for prompt/UX copy. */
@@ -55,16 +61,37 @@ export function embeddingDownloadDecision(input: {
   return 'prompt';
 }
 
+const UNUSABLE = '.unusable';
+
+/** Moves a model's cached files out of the way, so the runtime fetches them
+ *  again; they come back if it cannot. */
+function setAside(modelDir: string, files: string[]) {
+  const moved = files.map((file) => join(modelDir, file)).filter((file) => existsSync(file));
+  for (const file of moved) renameSync(file, `${file}${UNUSABLE}`);
+  return {
+    restore: () => {
+      for (const file of moved) renameSync(`${file}${UNUSABLE}`, file);
+    },
+    discard: () => {
+      for (const file of moved) rmSync(`${file}${UNUSABLE}`, { force: true });
+    },
+  };
+}
+
 /**
- * Download whichever embedding models are not on disk by loading each
- * feature-extraction pipeline once, which populates the transformers.js cache
- * (installing the runtime first when it is missing). Progress is reported via
- * the optional `onProgress` callback (human-readable lines).
+ * Make every embedding model loadable from the cache: fetch what is not on disk
+ * (installing the runtime first when it is missing), and fetch again a model
+ * whose files are there and do not load. Each is verified by loading its
+ * feature-extraction pipeline. Progress is reported via the optional
+ * `onProgress` callback (human-readable lines). Returns the models fetched.
  *
  * Throws when the runtime is unavailable, a download fails, or a model's files
- * are still missing afterwards — callers decide how to present that.
+ * are still missing afterwards — callers decide how to present that. A model
+ * that could not be fetched again keeps the files it had.
  */
-export async function downloadEmbeddingModels(onProgress?: (line: string) => void): Promise<void> {
+export async function downloadEmbeddingModels(
+  onProgress?: (line: string) => void,
+): Promise<{ fetched: string[] }> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let hf: any;
   try {
@@ -76,27 +103,44 @@ export async function downloadEmbeddingModels(onProgress?: (line: string) => voi
   }
 
   const cacheDir: string | null = hf.env?.cacheDir ?? findTransformersCacheDir();
+  const fetched: string[] = [];
   for (const model of EMBEDDING_MODELS) {
-    if (missingEmbeddingFiles(model, cacheDir).length === 0) continue;
+    let aside: ReturnType<typeof setAside> | undefined;
+    if (cacheDir && missingEmbeddingFiles(model, cacheDir).length === 0) {
+      const broken = await embeddingModelLoadError(hf, model);
+      if (!broken) continue;
+      onProgress?.(`${model.id} is on disk but cannot be loaded (${broken})`);
+      // With no cache dir every file the model needs counts as missing.
+      aside = setAside(join(cacheDir, model.id), missingEmbeddingFiles(model, null));
+    }
     onProgress?.(`Fetching ${model.id} (${model.use})...`);
     const seen = new Set<string>();
-    await hf.pipeline('feature-extraction', model.id, {
-      revision: 'main',
-      dtype: model.dtype,
-      progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
-        if (!onProgress || !p) return;
-        if (p.status === 'downloading' && p.file && !seen.has(p.file)) {
-          seen.add(p.file);
-          onProgress(`Downloading ${p.file}...`);
-        } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
-          onProgress(`Downloading ${p.file}... ${Math.floor(p.progress)}%`);
-        } else if (p.status === 'done' && p.file) {
-          onProgress(`Downloaded ${p.file}`);
-        }
-      },
-    });
-    const missing = missingEmbeddingFiles(model, cacheDir);
-    if (missing.length)
-      throw new Error(`${model.id} is still missing ${missing.join(', ')} under ${cacheDir}`);
+    try {
+      const pipe = await hf.pipeline('feature-extraction', model.id, {
+        revision: 'main',
+        dtype: model.dtype,
+        progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
+          if (!onProgress || !p) return;
+          if (p.status === 'downloading' && p.file && !seen.has(p.file)) {
+            seen.add(p.file);
+            onProgress(`Downloading ${p.file}...`);
+          } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
+            onProgress(`Downloading ${p.file}... ${Math.floor(p.progress)}%`);
+          } else if (p.status === 'done' && p.file) {
+            onProgress(`Downloaded ${p.file}`);
+          }
+        },
+      });
+      await pipe?.dispose?.();
+      const missing = missingEmbeddingFiles(model, cacheDir);
+      if (missing.length)
+        throw new Error(`${model.id} is still missing ${missing.join(', ')} under ${cacheDir}`);
+    } catch (e) {
+      aside?.restore();
+      throw e;
+    }
+    aside?.discard();
+    fetched.push(model.id);
   }
+  return { fetched };
 }

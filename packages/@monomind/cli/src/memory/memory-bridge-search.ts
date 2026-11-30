@@ -13,6 +13,7 @@ import {
   _rerankerPromise,
   getBackend,
   loadReranker,
+  noteStoreError,
   rerankerDisabled,
   rerankResults,
 } from './memory-bridge-backend.js';
@@ -283,6 +284,7 @@ export async function bridgeSearchEntries(options: {
     };
   } catch (e) {
     logBridgeError('bridgeSearchEntries', e);
+    noteStoreError(options.dbPath, e);
     return null;
   }
 }

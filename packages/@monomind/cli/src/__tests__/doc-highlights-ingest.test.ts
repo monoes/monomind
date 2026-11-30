@@ -20,6 +20,9 @@ const store = new Map<string, { value: string; tags: string[] }>();
 let breakHighlights = false;
 
 vi.mock('../memory/memory-bridge.js', () => ({
+  bridgeListKeyGroups: async (o: { prefix: string }) => [
+    { rows: [...store.keys()].filter((k) => k.startsWith(o.prefix)).length },
+  ],
   bridgeStoreEntry: async (o: { key: string; value: string; tags?: string[] }) => {
     if (breakHighlights && o.key.startsWith('highlight:')) throw new Error('store exploded');
     store.set(o.key, { value: o.value, tags: o.tags ?? [] });
@@ -162,7 +165,7 @@ describe('RCL-04 highlights through ingestDocument', () => {
     const { ingestDocument } = await import('../knowledge/document-pipeline.js');
     const file = envelope('same', twoHighlights);
     await ingestDocument(file, 'shared', ROOT);
-    store.clear();
+    for (const key of store.keys()) if (!key.startsWith('doc:')) store.delete(key);
 
     const again = await ingestDocument(file, 'shared', ROOT);
     expect(again.unchanged).toBe(true);

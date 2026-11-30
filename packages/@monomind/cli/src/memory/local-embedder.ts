@@ -8,6 +8,7 @@
  */
 
 import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
+import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { type LoadTransformersOptions, loadTransformers } from '../utils/transformers-loader.js';
 import { BRIDGE_EMBEDDING_MODEL } from './memory-bridge-core.js';
 
@@ -32,6 +33,7 @@ export async function loadLocalEmbedder(options?: LoadTransformersOptions): Prom
     revision: 'main',
     dtype: 'q8',
     local_files_only: true,
+    ...onnxThreadOptions(),
   });
   return async (text: string) => {
     const output = await extractor(text, { pooling: 'cls', normalize: true });

@@ -8,6 +8,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { storeFailureOf } from './memory-crud-shared.js';
 import { isClosedFactRow } from './memory-kg-validity.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
 import { getBridge, MAX_DB_FILE_BYTES } from './memory-read-bridge.js';
@@ -52,6 +53,9 @@ export async function getEntry(options: {
       return bridgeResult;
     }
   }
+
+  const failure = bridge ? storeFailureOf(bridge, options.dbPath) : null;
+  if (failure) return { success: false, found: false, error: failure };
 
   // Fallback: raw sql.js
   const { key, namespace = 'default', dbPath: customPath } = options;

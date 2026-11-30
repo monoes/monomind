@@ -5,9 +5,22 @@
  * Runs the whole path against a temp model cache with a fake runtime:
  * config-only cache, doctor warns and names a command, the command runs
  * "online", doctor passes and search is semantic. Nothing is downloaded.
+ *
+ * A truncated weights file had no repair path: doctor said semantic search was
+ * active and `download-embeddings` said "already cached". Both now load the
+ * model, and a model that cannot be loaded is fetched again.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +55,12 @@ async function fakePipeline(
     writeFileSync(path, '{}');
     if (rel.startsWith('onnx/')) truncateSync(path, 2_000_000);
   }
-  return async () => ({ data: new Float32Array([1, 0, 0, 0]) });
+  // As onnxruntime does with a cut-off file: it is there, and does not load.
+  if (statSync(join(runtime.cacheDir, model, WEIGHTS[dtype])).size !== 2_000_000)
+    throw new Error('Protobuf parsing failed.');
+  return Object.assign(async () => ({ data: new Float32Array([1, 0, 0, 0]) }), {
+    dispose: async () => {},
+  });
 }
 
 vi.mock('../utils/transformers-loader.js', async (orig) => ({
@@ -54,6 +72,7 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
   },
 }));
 
+import { downgradeFreshInstallWarnings } from '../commands/doctor-fresh-install.js';
 import { checkSecondBrainModel } from '../commands/doctor-memory-checks.js';
 import { downloadEmbeddingsCommand } from '../commands/download-embeddings.js';
 import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory/memory-bridge.js';
@@ -164,7 +183,7 @@ describe('a config-only model cache (#894)', () => {
     rmSync(join(runtime.cacheDir, ROUTING_MODEL, 'onnx'), { recursive: true });
     runtime.online = true;
     await downloadEmbeddings();
-    expect(runtime.calls.map((c) => c.model)).toEqual([ROUTING_MODEL]);
+    expect(runtime.calls.filter((c) => !c.localOnly).map((c) => c.model)).toEqual([ROUTING_MODEL]);
   });
 
   it('makes doctor warn when local embeddings are switched off', async () => {
@@ -176,5 +195,56 @@ describe('a config-only model cache (#894)', () => {
     } finally {
       delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
     }
+  });
+});
+
+describe('a truncated weights file', () => {
+  const weights = () => join(runtime.cacheDir, BRIDGE_MODEL, WEIGHTS.q8);
+  const leftovers = () =>
+    readdirSync(join(runtime.cacheDir, BRIDGE_MODEL), { recursive: true }).filter((f) =>
+      String(f).endsWith('.unusable'),
+    );
+
+  beforeAll(() => truncateSync(weights(), 1_500_000));
+
+  it('makes doctor warn that the model cannot be loaded', async () => {
+    const r = await checkSecondBrainModel();
+    expect(r.status).toBe('warn');
+    // A new project must not read this as expected.
+    const settled = [{ ...r, component: 'second-brain' }];
+    downgradeFreshInstallWarnings(settled, root);
+    expect(settled[0].status).toBe('warn');
+    expect(r.message).toContain('cannot be loaded');
+    expect(r.message).toContain('Protobuf parsing failed');
+    expect(r.fix).toContain('monomind download-embeddings');
+  });
+
+  it('is not reported as cached, and is left in place when offline', async () => {
+    runtime.online = false;
+    const r = await downloadEmbeddings();
+    expect(r?.success).toBe(false);
+    expect(r?.message).not.toBe('already cached');
+    expect(statSync(weights()).size).toBe(1_500_000);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('is fetched again by download-embeddings, which then passes', async () => {
+    runtime.online = true;
+    const r = await downloadEmbeddings();
+    expect(r?.success).toBe(true);
+    expect(runtime.calls.filter((c) => !c.localOnly).map((c) => c.model)).toEqual([BRIDGE_MODEL]);
+    expect(statSync(weights()).size).toBe(2_000_000);
+    expect(leftovers()).toEqual([]);
+    expect(await checkSecondBrainModel()).toMatchObject({ status: 'pass' });
+  });
+
+  it('says a healthy cache is already cached, having loaded it', async () => {
+    runtime.online = false;
+    const r = await downloadEmbeddings();
+    expect(r).toMatchObject({ success: true, message: 'already cached' });
+    expect(runtime.calls.map((c) => [c.model, c.localOnly])).toEqual([
+      [BRIDGE_MODEL, true],
+      [ROUTING_MODEL, true],
+    ]);
   });
 });

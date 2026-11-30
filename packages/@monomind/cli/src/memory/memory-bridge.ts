@@ -25,6 +25,7 @@ import { dropClosedFacts } from './memory-kg-validity.js';
 
 export {
   BRIDGE_RERANKER_MODEL,
+  bridgeStoreFailure,
   disableLocalModels,
   downloadEmbeddingModel,
   isBridgeAvailable,

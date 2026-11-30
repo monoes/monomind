@@ -7,7 +7,7 @@
  *   node packages/@monomind/cli/scripts/download-embedding-model.mjs   (from the repo root)
  *
  * Nothing downloads these weights implicitly. Exits 0 without downloading when
- * both models are already cached.
+ * both models are already cached and load.
  */
 
 async function main() {
@@ -22,19 +22,21 @@ async function main() {
     process.exit(1);
   }
 
-  if (download.isEmbeddingModelCached()) {
-    console.log('Embedding models already cached — nothing to download.');
+  let fetched;
+  try {
+    ({ fetched } = await download.downloadEmbeddingModels((line) => console.log(`  ${line}`)));
+  } catch (err) {
+    console.error(`Error: model download failed: ${err.message}`);
+    // Not process.exit(): with onnxruntime loaded it aborts (ADR-R001).
+    process.exitCode = 1;
     return;
   }
 
-  try {
-    await download.downloadEmbeddingModels((line) => console.log(`  ${line}`));
-  } catch (err) {
-    console.error(`Error: model download failed: ${err.message}`);
-    process.exit(1);
-  }
-
-  console.log('Embedding models cached — semantic search and routing are now available.');
+  console.log(
+    fetched.length
+      ? 'Embedding models cached — semantic search and routing are now available.'
+      : 'Embedding models already cached — nothing to download.',
+  );
 }
 
 main();

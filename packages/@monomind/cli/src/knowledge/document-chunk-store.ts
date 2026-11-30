@@ -7,6 +7,7 @@
  * @module v1/cli/knowledge/document-chunk-store
  */
 
+import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { spanTag } from './citation.js';
 import type { TextChunk } from './document-chunking.js';
 import { type getBridge, namespace, storeDbPath } from './document-store.js';
@@ -31,6 +32,33 @@ export interface ChunkStoreOutcome {
    *  reached the caller as a bare "all chunk stores failed", and the actual
    *  cause (a rejected tag) was only visible with MONOMIND_DEBUG set. */
   error?: string;
+}
+
+/**
+ * Whether the store holds every chunk of a version. The metadata log travels
+ * with the project and the store does not (a renamed project, a new HOME, a
+ * replaced database), so a record alone proves nothing. False when the store
+ * cannot answer: storing again then reports why.
+ */
+export async function versionStored(
+  bridge: Awaited<ReturnType<typeof getBridge>>,
+  scope: string,
+  contentHash: string,
+  chunkCount: number,
+): Promise<boolean> {
+  if (!bridge) return false;
+  try {
+    const groups = await bridge.bridgeListKeyGroups({
+      namespace: namespace(scope),
+      prefix: `doc:${contentHash}:`,
+      dbPath: storeDbPath(scope),
+    });
+    return groups.reduce((rows, group) => rows + group.rows, 0) >= chunkCount;
+  } catch (e) {
+    if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+      console.error('[ingestDocument] checking stored chunks:', e);
+    return false;
+  }
 }
 
 /**
@@ -94,7 +122,9 @@ export async function storeChunks(
       if (storeResult?.success) {
         outcome.indexed++;
         if (!storeResult.embedding) outcome.unembedded++;
-      } else outcome.error ??= storeResult?.error;
+      } else
+        outcome.error ??=
+          storeResult?.error ?? storeFailureOf(bridge, storeDbPath(scope)) ?? undefined;
     } catch (e) {
       outcome.error ??= String(e);
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
