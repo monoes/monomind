@@ -95,6 +95,27 @@ function isBindingLoadError(error: unknown): boolean {
 }
 
 /**
+ * Switch to WAL, retrying while the database is busy. A database not yet in WAL
+ * mode needs a lock for the switch that SQLite may refuse at once, without
+ * waiting the busy timeout, when another process holds one (typically: opening
+ * the same new database).
+ */
+function enableWal(db: { pragma(statement: string): unknown }, timeoutMs: number): void {
+  const deadline = Date.now() + timeoutMs;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      db.pragma('journal_mode = WAL');
+      return;
+    } catch (error) {
+      const busy = String((error as { code?: string }).code).startsWith('SQLITE_BUSY');
+      if (!busy || Date.now() >= deadline) throw error;
+      Atomics.wait(pause, 0, 0, 20);
+    }
+  }
+}
+
+/**
  * SQLite backend for structured memory storage.
  *
  * Provides ACID transactions, indexed lookups, and persistent storage with
@@ -147,7 +168,7 @@ export class SQLiteBackend extends SqlBackend {
 
     if (this.sqliteConfig.busyTimeoutMs > 0)
       db.pragma(`busy_timeout = ${this.sqliteConfig.busyTimeoutMs}`);
-    if (this.sqliteConfig.walMode) db.pragma('journal_mode = WAL');
+    if (this.sqliteConfig.walMode) enableWal(db, this.sqliteConfig.busyTimeoutMs);
     if (this.sqliteConfig.optimize) {
       db.pragma('synchronous = NORMAL');
       db.pragma('cache_size = 10000');

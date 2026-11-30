@@ -17,8 +17,9 @@
  *
  * Notable asymmetries handled here:
  *   - sql.js has no cursor: `iterate` is emulated by stepping a statement.
- *   - sql.js has no native transaction wrapper: emulated with BEGIN/COMMIT/
- *     ROLLBACK, which is what better-sqlite3's .transaction() does internally.
+ *   - sql.js has no native transaction wrapper: emulated with BEGIN IMMEDIATE/
+ *     COMMIT/ROLLBACK, which is what better-sqlite3's .transaction().immediate()
+ *     does internally.
  *   - sql.js is in-memory; durability requires an explicit export to disk.
  *     `persist()` is a no-op on better-sqlite3, which writes through.
  *   - PRAGMAs are meaningful only on better-sqlite3; ignored on sql.js.
@@ -48,7 +49,9 @@ export interface SqlDriver {
   iterate(sql: string, params?: SqlParam[]): Iterable<SqlRow>;
   /** Run one or more statements (DDL). */
   exec(sql: string): void;
-  /** Run fn inside a transaction, rolling back if it throws. */
+  /** Run fn inside a write transaction, rolling back if it throws. The write
+   *  lock is taken at the start, so another writer makes this one wait for the
+   *  busy timeout instead of failing it midway. */
   transaction<T>(fn: () => T): T;
   /** Read a pragma value. Returns undefined where pragmas are unsupported. */
   pragma(statement: string): unknown;
@@ -72,7 +75,7 @@ interface BetterSqliteDb {
   };
   exec(sql: string): unknown;
   pragma(statement: string, opts?: { simple?: boolean }): unknown;
-  transaction<T>(fn: (...args: unknown[]) => T): (...args: unknown[]) => T;
+  transaction<T>(fn: (...args: unknown[]) => T): { immediate(...args: unknown[]): T };
   close(): void;
 }
 
@@ -122,7 +125,10 @@ export class BetterSqliteDriver implements SqlDriver {
   }
 
   transaction<T>(fn: () => T): T {
-    return this.db.transaction(fn as (...a: unknown[]) => T)();
+    // IMMEDIATE: a deferred transaction that reads before it writes fails with
+    // SQLITE_BUSY_SNAPSHOT, which no busy timeout retries, as soon as another
+    // connection commits in between.
+    return this.db.transaction(fn as (...a: unknown[]) => T).immediate();
   }
 
   pragma(statement: string): unknown {
@@ -250,7 +256,7 @@ export class SqlJsDriver implements SqlDriver {
 
   transaction<T>(fn: () => T): T {
     // sql.js has no transaction wrapper; emulate what better-sqlite3 does.
-    this.db.run('BEGIN');
+    this.db.run('BEGIN IMMEDIATE');
     try {
       const result = fn();
       this.db.run('COMMIT');

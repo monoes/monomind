@@ -128,6 +128,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
         for (const err of result.errors.slice(0, 5)) {
           output.writeln(output.dim(`    ${err}`));
         }
+        return { success: false, exitCode: 1, data: result };
       }
       return { success: true, data: result };
     } else {

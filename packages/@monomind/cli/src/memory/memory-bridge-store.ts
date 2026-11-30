@@ -222,7 +222,9 @@ export async function bridgeStoreEntry(options: {
           };
         }
       }
-      await flushBackend(backend);
+      // Not flushBackend: the sql.js fallback refuses to overwrite a file another
+      // process changed, and a store that did not reach disk is not a success.
+      await backend.persist?.();
       return { success: true, id, embedding: embeddingInfo };
     }
 
@@ -239,7 +241,7 @@ export async function bridgeStoreEntry(options: {
       // window in which a failed store leaves the previous data destroyed.
       await backend.store(entry);
     }
-    await flushBackend(backend);
+    await backend.persist?.();
 
     return { success: true, id, embedding: embeddingInfo };
   } catch (err: unknown) {
