@@ -96,7 +96,7 @@
   "utils/doc-ignore.cjs": "b853d4e568f893c1",
   "utils/fs-helpers.cjs": "0d73a7419cbaf67f 1987e0167d4d468d fa1857ddc54bb8b0",
   "utils/helper-ownership.cjs": "208d799201471947",
-  "utils/micro-agents.cjs": "2e8a3b216df7c0ba 4d667de4d62b7a02 5911cac1bb31fdf3 7cbfc1e061f34970 f57e444dff386b30",
+  "utils/micro-agents.cjs": "2e8a3b216df7c0ba 4d667de4d62b7a02 5911cac1bb31fdf3 7cbfc1e061f34970 9efbfcc00f454bc4 f57e444dff386b30",
   "utils/monograph-record.cjs": "073c0cedd28ec9ec",
   "utils/monograph-resolve.cjs": "0187ce5108f22e9c 9d6e22a557110ed4 ca14897be7b78de1 cc2cacee61387743 d7187ddd8156d2e0 f393316eabe3bb69",
   "utils/monograph.cjs": "09086fb5ae44f78a 0becfab8dae7ec97 1117d16be7157080 1707b6f748391fcd 1eab946f19fb1940 1f600e17bb324b38 1f8659d7b71d3800 3d57cf619b6c994c 4f5debf111ce24f9 513d2a5d45929f68 5b4504428b851f90 611c05333c8c3746 61bdf7d7de7c5333 6f526a3a946c8579 7f501d52094e06c3 8569faa808babe88 9646a1cd7ba04792 9a3ad5d6d8027cad a99ec813dba5366b b13a77a5bd5eaaab b51124d63e8b59c0 b99d065017634e04 be4cb9c89dfd7876 d3b3cb0150bef18d d4169719cb70e5b0 de6eda8d7f7ea64e e1621f9b295d4def f5de09d2c514b654 fb63ca43d9bf4ae6",
