@@ -11,7 +11,7 @@
  * reaches the test worker alone; a process a test spawns flushes as usual.
  */
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { vi } from 'vitest';
 
 /** Keeps what a caller can observe: a closed or unknown descriptor still throws EBADF. */
@@ -21,7 +21,21 @@ export function skipFlush(fd: number): void {
 
 fs.fsyncSync = skipFlush;
 fs.fdatasyncSync = skipFlush;
-// `import { fsyncSync } from 'node:fs'` sees the replacement too.
+
+// node:sqlite, which test fixtures use to write graph databases.
+const sqlite = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+sqlite.DatabaseSync = class NoFlushDatabaseSync extends sqlite.DatabaseSync {
+  constructor(...args: ConstructorParameters<typeof import('node:sqlite').DatabaseSync>) {
+    super(...args);
+    try {
+      this.exec('PRAGMA synchronous = OFF');
+    } catch {
+      // Closed or not a usable database: the caller's own first query reports that.
+    }
+  }
+};
+
+// Named imports from the two builtins see the replacements too.
 syncBuiltinESMExports();
 
 type Driver = new (...args: unknown[]) => { pragma(source: string, options?: unknown): unknown };
