@@ -23,12 +23,9 @@ import {
   monomindIgnore,
   namedDirectoryIgnore,
 } from './document-ignore.js';
-import type { DocumentMeta } from './document-types.js';
+import type { DocumentMeta, ExcludedBy, ExcludedDocument } from './document-types.js';
 
 export const NAMED_PATHS_FILE = 'named-paths.jsonl';
-
-/** The rule that leaves a document out. */
-export type ExcludedBy = typeof IGNORE_FILE | '.gitignore';
 
 const namedFile = (rootDir: string) =>
   path.join(rootDir, '.monomind', 'knowledge', NAMED_PATHS_FILE);
@@ -82,15 +79,17 @@ function namingKeeps(named: string[]): (file: string) => boolean {
     });
 }
 
+type Judged = Pick<DocumentMeta, 'filePath' | 'canonicalUrl' | 'provenance'>;
+
 /**
- * Those of `documents` an ignore rule leaves out, with the rule. Git's rules
- * judge only files under `under` (the directory swept, or the knowledge base's
- * root), never captured pages, and not what `named` keeps.
+ * Those of `documents` an ignore rule leaves out, with the rule, and those git
+ * ignores that `named` keeps. Git's rules judge only files under `under` (the
+ * directory swept, or the knowledge base's root) and never captured pages.
  */
-export function excludedDocuments(
-  documents: Array<Pick<DocumentMeta, 'filePath' | 'canonicalUrl' | 'provenance'>>,
+export function judgeDocuments(
+  documents: Judged[],
   options: { under: string; named: string[] },
-): Map<string, ExcludedBy> {
+): { excluded: Map<string, ExcludedBy>; kept: string[] } {
   const ignore = monomindIgnore();
   const excluded = new Map<string, ExcludedBy>();
   const ask: string[] = [];
@@ -101,11 +100,33 @@ export function excludedDocuments(
       if (isInside(options.under, filePath)) ask.push(filePath);
     }
   }
-  const kept = namingKeeps(options.named);
-  for (const file of gitIgnoredFiles(ask)) {
-    if (!kept(file)) excluded.set(file, '.gitignore');
+  const keeps = namingKeeps(options.named);
+  const kept: string[] = [];
+  for (const file of gitIgnoredFiles(options.under, ask)) {
+    if (keeps(file)) kept.push(file);
+    else excluded.set(file, '.gitignore');
   }
-  return excluded;
+  return { excluded, kept };
+}
+
+/** The records of the knowledge base at `rootDir` that an ignore rule leaves
+ *  out, each scope judged by what was named in it, and by `named`. */
+export function excludedRecords(
+  rootDir: string,
+  records: DocumentMeta[],
+  under: string,
+  named: string[] = [],
+): ExcludedDocument[] {
+  const byScope = new Map<string, DocumentMeta[]>();
+  for (const m of records) byScope.set(m.scope, [...(byScope.get(m.scope) ?? []), m]);
+  return [...byScope].flatMap(([scope, inScope]) => {
+    const options = { under, named: [...namedTargets(rootDir, scope), ...named] };
+    const { excluded } = judgeDocuments(inScope, options);
+    return inScope.flatMap((m) => {
+      const excludedBy = excluded.get(m.filePath);
+      return excludedBy ? [{ ...m, excludedBy }] : [];
+    });
+  });
 }
 
 /** Why an ingest nobody asked for leaves `filePath` out, if it does. */
@@ -114,9 +135,9 @@ export function excludedFromAutomatic(
   scope: string,
   filePath: string,
 ): ExcludedBy | undefined {
-  const under = path.parse(filePath).root;
+  const under = path.dirname(filePath);
   const named = namedTargets(rootDir, scope);
-  return excludedDocuments([{ filePath }], { under, named }).get(filePath);
+  return judgeDocuments([{ filePath }], { under, named }).excluded.get(filePath);
 }
 
 const isDiscarded = (fd: number): boolean => {

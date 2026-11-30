@@ -9,7 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
-import { excludedDocuments } from './document-exclusion.js';
+import { judgeDocuments } from './document-exclusion.js';
 import { gitIgnoreUnder, isIgnoredByGit, monomindIgnore } from './document-ignore.js';
 
 const IGNORE_DIRS = new Set([
@@ -79,7 +79,7 @@ export function walkDocuments(dirPath: string, automatic?: { named: string[] }):
   walk(root, 0);
   if (!automatic) return files;
   const documents = files.map((filePath) => ({ filePath }));
-  const excluded = excludedDocuments(documents, { under: root, named: automatic.named });
+  const { excluded } = judgeDocuments(documents, { under: root, named: automatic.named });
   return files.filter((file) => !excluded.has(file));
 }
 

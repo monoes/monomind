@@ -27,6 +27,7 @@ import * as path from 'node:path';
 // be duplicated — two copies of "which directory is this project" is exactly the
 // bug this default exists to fix.
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import { excludedRecords } from './document-exclusion.js';
 import {
   appendMetadata,
   METADATA_FILE,
@@ -310,8 +311,10 @@ export function forgetRecords(rootDir: string, records: DocumentMeta[], label: s
 
 /**
  * Reconcile the document index against the filesystem: find index entries whose
- * source file no longer exists and, only when explicitly asked, tombstone them.
- * `under` limits it to the files inside one directory.
+ * source file no longer exists, or that an ignore rule now leaves out
+ * (document-exclusion.ts), and, only when explicitly asked, tombstone them.
+ * `under` limits it to the files inside one directory, which `named` then counts
+ * as named by the user; `within` limits it further.
  *
  * WHY — `removeDocument` only ever tombstoned metadata, and nothing has ever
  * compared the index against the disk, so a deleted file stayed searchable
@@ -344,7 +347,13 @@ export function forgetRecords(rootDir: string, records: DocumentMeta[], label: s
  */
 export async function reconcileIndex(
   rootDir = getProjectRoot(),
-  opts?: { scope?: string; apply?: boolean; under?: string },
+  opts?: {
+    scope?: string;
+    apply?: boolean;
+    under?: string;
+    named?: string[];
+    within?: (filePath: string) => boolean;
+  },
 ): Promise<ReconcileReport> {
   const apply = opts?.apply === true;
 
@@ -366,13 +375,22 @@ export async function reconcileIndex(
   const inScope = (m: DocumentMeta) => !opts?.scope || m.scope === opts.scope;
   const isUnder = (m: DocumentMeta) =>
     !opts?.under || m.filePath.startsWith(path.join(path.resolve(opts.under), path.sep));
-  const records = readMetadata(rootDir).filter((m) => inScope(m) && isUnder(m));
+  const records = readMetadata(rootDir).filter(
+    (m) => inScope(m) && isUnder(m) && (opts?.within?.(m.filePath) ?? true),
+  );
   const missing = records.filter((m) => isGone(m.filePath));
+  const present = records.filter((m) => !missing.includes(m));
+  const under = path.resolve(opts?.under ?? rootDir);
+  const excluded = excludedRecords(rootDir, present, under, opts?.named);
+  const report = { missing, excluded, scanned: records.length, applied: apply, removed: 0 };
+  if (!apply) return report;
 
-  if (!apply || missing.length === 0) {
-    return { missing, scanned: records.length, applied: apply, removed: 0 };
-  }
-
-  const archivePath = forgetRecords(rootDir, missing, 'reconcile');
-  return { missing, scanned: records.length, applied: true, removed: missing.length, archivePath };
+  return {
+    ...report,
+    removed: missing.length + excluded.length,
+    ...(missing.length ? { archivePath: forgetRecords(rootDir, missing, 'reconcile') } : {}),
+    ...(excluded.length
+      ? { excludedArchivePath: forgetRecords(rootDir, excluded, 'excluded') }
+      : {}),
+  };
 }

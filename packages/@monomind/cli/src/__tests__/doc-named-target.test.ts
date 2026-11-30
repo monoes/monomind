@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { rememberNamed } from '../knowledge/document-exclusion.js';
 import {
   ingestDirectory,
   ingestDocument,
@@ -199,13 +200,18 @@ describe('a named directory that git ignores', () => {
 describe('the deleted-file sweep and ignored files', () => {
   async function seeded() {
     localDocs();
+    // What `doc ingest docs` and `doc ingest docs/idea.draft.md` record.
+    rememberNamed(root, 'shared', join(root, 'docs'));
+    rememberNamed(root, 'shared', join(root, 'docs/idea.draft.md'));
     await sweep('docs');
     // Indexed by name, though a rule below docs/ matches it.
     await ingestDocument(join(root, 'docs/idea.draft.md'), 'shared', root);
+    await ingestDocument(join(root, 'docs/platforms/page.md'), 'shared', root);
     // Excluded after it was indexed.
     write('.monomindignore', 'docs/platforms/\n');
   }
-  const all = ['docs/idea.draft.md', 'docs/plan.md', 'docs/plans/q1.md', 'docs/platforms/page.md'];
+  // .monomindignore wins over a name: docs/platforms/ is forgotten.
+  const all = ['docs/idea.draft.md', 'docs/plan.md', 'docs/plans/q1.md'];
 
   it('forgets only the file that is gone from a named ignored directory', async () => {
     await seeded();
@@ -214,6 +220,9 @@ describe('the deleted-file sweep and ignored files', () => {
     const result = await sweep('docs');
 
     expect(result.forgotten?.map(relativeToRoot)).toEqual(['docs/plan.md']);
+    expect(result.excluded?.map((e) => relativeToRoot(e.filePath))).toEqual([
+      'docs/platforms/page.md',
+    ]);
     expect(indexed()).toEqual(all.filter((f) => f !== 'docs/plan.md'));
   });
 

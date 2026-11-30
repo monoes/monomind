@@ -46,7 +46,7 @@ export {
 export { ingestDocument } from './document-ingest.js';
 export { searchKnowledge } from './document-search.js';
 export { getKnowledgeRoot } from './document-store.js';
-export { ingestDirectory } from './document-sweep.js';
+export { forgetStaleAutomatic, ingestDirectory } from './document-sweep.js';
 export type {
   BatchIngestResult,
   DocumentMeta,

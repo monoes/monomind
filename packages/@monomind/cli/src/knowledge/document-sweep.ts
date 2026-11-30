@@ -1,6 +1,7 @@
 /**
  * Directory ingest: the documents a directory holds are ingested, and the index
- * under it is brought in step with what is there.
+ * under it is brought in step with what is there: records of files that are gone
+ * or that an ignore rule now leaves out are archived.
  *
  * Split out of document-ingest.ts.
  *
@@ -10,36 +11,79 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../memory/memory-bridge.js';
-import { namedTargets } from './document-exclusion.js';
-import { createMetadataCache, hasKnowledgeMetadata, reconcileIndex } from './document-index.js';
+import { judgeDocuments, namedTargets } from './document-exclusion.js';
+import {
+  createMetadataCache,
+  hasKnowledgeMetadata,
+  listDocuments,
+  reconcileIndex,
+} from './document-index.js';
 import { ingestDocument } from './document-ingest.js';
 import { effectiveRoot } from './document-store.js';
-import type { BatchIngestResult } from './document-types.js';
+import type { BatchIngestResult, ReconcileReport } from './document-types.js';
 import { walkDocuments } from './document-walk.js';
 
-/** Forget the documents under `scanDir` whose file is gone. A directory with
- *  nothing at all in it is also what an unmounted volume looks like. */
-async function forgetDeleted(
+/** Why the files below `dir` may not be judged, if they may not: it holds
+ *  nothing at all, which is also what an unmounted volume looks like, it is not
+ *  there, or it cannot be read. */
+function doubt(dir: string): 'empty' | 'missing' | 'unreadable' | undefined {
+  try {
+    return fs.readdirSync(dir).length === 0 ? 'empty' : undefined;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
+  }
+}
+
+/** Forget the documents under `scanDir` whose file is gone or is now excluded. */
+async function forgetStale(
   scanDir: string,
   scope: string,
   rootDir: string,
+  automatic: boolean,
   result: BatchIngestResult,
 ): Promise<void> {
   if (!hasKnowledgeMetadata(rootDir)) return;
-  let empty: boolean;
-  try {
-    empty = fs.readdirSync(scanDir).length === 0;
-  } catch {
-    return; // nothing below an unreadable directory can be judged
+  const unjudged = doubt(scanDir);
+  if (unjudged === 'missing' || unjudged === 'unreadable') return;
+  const report = await reconcileIndex(rootDir, {
+    scope,
+    under: scanDir,
+    named: automatic ? [] : [scanDir],
+    apply: !unjudged,
+  });
+  if (report.excluded.length && report.applied) {
+    result.excluded = report.excluded.map(({ filePath, excludedBy }) => ({ filePath, excludedBy }));
+    result.excludedArchive = report.excludedArchivePath;
   }
-  const report = await reconcileIndex(rootDir, { scope, under: scanDir, apply: !empty });
   if (report.missing.length === 0) return;
-  if (empty) {
+  if (unjudged) {
     result.forgetSkipped = `${scanDir} is empty, which an unmounted volume also looks like: kept ${report.missing.length} document(s) ('monomind doc reconcile --apply' forgets them)`;
     return;
   }
   result.forgotten = report.missing.map((m) => m.filePath);
   result.forgottenArchive = report.archivePath;
+}
+
+/**
+ * Bring the part of a project an automatic run takes (its top-level files,
+ * `docs/` and `doc/`) in step: archive the records of files there that are gone
+ * or excluded. A renamed top-level file has no directory sweep to do it.
+ */
+export async function forgetStaleAutomatic(
+  rootDir = getProjectRoot(),
+): Promise<ReconcileReport | undefined> {
+  const root = path.resolve(rootDir);
+  if (!hasKnowledgeMetadata(root)) return undefined;
+  // A docs/ that is gone was renamed or deleted: its files are gone with it.
+  const directories = ['docs', 'doc']
+    .map((name) => path.join(root, name))
+    .filter((dir) => (doubt(dir) ?? 'missing') === 'missing');
+  return reconcileIndex(root, {
+    scope: 'shared',
+    apply: true,
+    within: (file) =>
+      path.dirname(file) === root || directories.some((d) => file.startsWith(`${d}${path.sep}`)),
+  });
 }
 
 export async function ingestDirectory(
@@ -65,10 +109,18 @@ export async function ingestDirectory(
   // profile) resolves to the same place.
   const rootDir = effectiveRoot(scope, path.resolve(opts?.rootDir ?? getProjectRoot()));
   const automatic = opts?.automatic === true;
-  const files = walkDocuments(
-    scanDir,
-    automatic ? { named: namedTargets(rootDir, scope) } : undefined,
+  const named = namedTargets(rootDir, scope);
+  const files = walkDocuments(scanDir, automatic ? { named } : undefined);
+  // Indexed files the walk left out only because git ignores them, and that a
+  // name keeps: they are refreshed too.
+  const walked = new Set(files);
+  const left = listDocuments(rootDir, scope).filter(
+    (m) =>
+      !walked.has(m.filePath) &&
+      m.filePath.startsWith(path.join(scanDir, path.sep)) &&
+      fs.existsSync(m.filePath),
   );
+  files.push(...judgeDocuments(left, { under: scanDir, named }).kept);
 
   // One view of the log for the whole sweep, updated by each ingest that
   // commits — see `createMetadataCache`. Still one read per store, which is
@@ -106,6 +158,6 @@ export async function ingestDirectory(
 
   // After the ingests, so a moved capture has its new record before the old
   // path is judged.
-  await forgetDeleted(scanDir, scope, rootDir, result);
+  await forgetStale(scanDir, scope, rootDir, automatic, result);
   return result;
 }

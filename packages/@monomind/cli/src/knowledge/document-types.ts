@@ -59,6 +59,11 @@ export interface BatchIngestResult {
   forgottenArchive?: string;
   /** Why missing documents were kept instead. */
   forgetSkipped?: string;
+  /** Documents under the directory forgotten because an ignore rule now leaves
+   *  them out. */
+  excluded?: Array<{ filePath: string; excludedBy: ExcludedBy }>;
+  /** Where their records were archived. */
+  excludedArchive?: string;
   errors: string[];
   results: IngestResult[];
 }
@@ -111,6 +116,11 @@ export interface DocumentMeta {
   provenance?: CaptureProvenance;
 }
 
+/** The ignore rule that leaves a document out. */
+export type ExcludedBy = '.monomindignore' | '.gitignore';
+
+export type ExcludedDocument = DocumentMeta & { excludedBy: ExcludedBy };
+
 export interface ReconcileReport {
   /** Indexed documents whose source file is no longer on disk. */
   missing: DocumentMeta[];
@@ -118,8 +128,12 @@ export interface ReconcileReport {
   scanned: number;
   /** False for a dry run — the default. */
   applied: boolean;
+  /** Index entries whose file is there but an ignore rule leaves out. */
+  excluded: ExcludedDocument[];
   /** Entries actually tombstoned. Always 0 when `applied` is false. */
   removed: number;
-  /** Where removed records were archived, when anything was removed. */
+  /** Where the records of missing files were archived, when any were removed. */
   archivePath?: string;
+  /** The same for the excluded ones. */
+  excludedArchivePath?: string;
 }

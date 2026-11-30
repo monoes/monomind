@@ -66,6 +66,7 @@ const knowledgeIngest: MCPTool = {
                 totalChunks: result.totalChunks,
                 ...unembedded(result.unembeddedChunks),
                 forgotten: result.forgotten?.length,
+                excluded: result.excluded,
                 forgetSkipped: result.forgetSkipped,
                 errors: result.errors,
               }),

@@ -7,7 +7,8 @@
  * it deletes no chunk at all. Three kinds of non-current rows stay: retained
  * versions (see document-versions.ts), rows another knowledge root may own, and
  * rows of a version the log never recorded that were written within the last
- * hour — an ingest may still be about to commit them.
+ * hour — an ingest may still be about to commit them. It also reports, and
+ * leaves, the documents an ignore rule now excludes (document-exclusion.ts).
  *
  * @module v1/cli/knowledge/document-gc
  */
@@ -15,11 +16,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { bridgeGetDbPath } from '../memory/memory-bridge.js';
+import { excludedRecords } from './document-exclusion.js';
 import { forgetRecords } from './document-index.js';
 import { withVersionLock } from './document-lock.js';
 import { readMetadata, readMetadataLog } from './document-metadata-log.js';
 import { getBridge, getKnowledgeRoot, KNOWLEDGE_NS_PREFIX, storeDbPath } from './document-store.js';
-import type { DocumentMeta } from './document-types.js';
+import type { DocumentMeta, ExcludedDocument } from './document-types.js';
 import { heldElsewhere, neededVersions } from './document-versions.js';
 import { isDotName } from './document-walk.js';
 
@@ -60,6 +62,8 @@ export interface GcReport {
   dotDirRecords: string[];
   /** Where their records were archived. */
   dotDirArchive?: string;
+  /** Documents still indexed that an ignore rule excludes. gc leaves them. */
+  excludedDocuments: ExcludedDocument[];
   orphans: { fts: number; embeddings: number; tags: number };
   annCacheBytes: number;
   dbBytesBefore: number;
@@ -97,6 +101,7 @@ export async function collectGarbage(options: {
     keptRecentRows: 0,
     keptForeignRows: 0,
     dotDirRecords: [],
+    excludedDocuments: [],
     orphans: { fts: 0, embeddings: 0, tags: 0 },
     annCacheBytes: 0,
     dbBytesBefore: databaseBytes(dbPath),
@@ -150,6 +155,8 @@ export async function collectGarbage(options: {
       }
     }
     report.supersededVersions = versions.size;
+    const present = readMetadata(rootDir).filter((m) => fs.existsSync(m.filePath));
+    report.excludedDocuments = excludedRecords(rootDir, present, rootDir);
 
     // After the chunk pass, so these rows stay until the next run and the
     // archive can still bring the documents back.

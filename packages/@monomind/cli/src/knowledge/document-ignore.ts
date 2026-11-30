@@ -165,40 +165,21 @@ function isGitIgnored(target: string): boolean {
   return !!git(path.dirname(resolved), args);
 }
 
-/** The nearest directory above `file` that is the top of a work tree. */
-function workTreeOf(file: string): string | undefined {
-  for (const dir of chain(path.dirname(file)).reverse()) {
-    if (fs.existsSync(path.join(dir, '.git'))) return dir;
-  }
-  return undefined;
-}
-
-/** Those of `files` (absolute paths) that git ignores, each asked of the work
- *  tree that holds it. Tracked files never count as ignored. */
-export function gitIgnoredFiles(files: string[]): Set<string> {
-  const byTree = new Map<string, string[]>();
-  for (const file of files) {
-    const tree = workTreeOf(file);
-    if (!tree) continue;
-    const inside = byTree.get(tree);
-    if (inside) inside.push(file);
-    else byTree.set(tree, [file]);
-  }
-  const ignored = new Set<string>();
-  for (const [tree, inside] of byTree) {
-    const input = inside.map((file) => `${path.relative(tree, file)}\0`).join('');
-    const listed = git(tree, ['check-ignore', '-z', '--stdin'], input);
-    // One path git refuses (beyond a symlink, say) fails the whole batch.
-    const found =
-      listed === undefined
-        ? inside.filter(isGitIgnored)
-        : listed
-            .split('\0')
-            .filter(Boolean)
-            .map((entry) => path.join(tree, entry));
-    for (const file of found) ignored.add(file);
-  }
-  return ignored;
+/** Those of `files` (absolute paths) git ignores, judged by the work tree that
+ *  holds `directory`, as a sweep of it is. Tracked files never count. */
+export function gitIgnoredFiles(directory: string, files: string[]): Set<string> {
+  const tree = chain(directory)
+    .reverse()
+    .find((dir) => fs.existsSync(path.join(dir, '.git')));
+  if (!tree) return new Set();
+  const inside = files.filter((file) => !path.relative(tree, file).startsWith('..'));
+  if (inside.length === 0) return new Set();
+  const input = inside.map((file) => `${path.relative(tree, file)}\0`).join('');
+  const listed = git(tree, ['check-ignore', '-z', '--stdin'], input);
+  // One path git refuses (inside a submodule, say) fails the whole batch.
+  if (listed === undefined) return new Set(inside.filter(isGitIgnored));
+  const ignored = listed.split('\0').filter(Boolean);
+  return new Set(ignored.map((entry) => path.join(tree, entry)));
 }
 
 /** Whether git ignores a path under the directory it was made for. */

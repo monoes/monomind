@@ -3,6 +3,7 @@ import { unembeddedWarning } from '../knowledge/search-method.js';
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { reportSweep } from './doc-ingest-report.js';
 
 export const ingestCommand: Command = {
   name: 'ingest',
@@ -56,7 +57,7 @@ export const ingestCommand: Command = {
     // reindex passes its whole scope (docs/, doc/, top-level *.md) at once
     // rather than racing parallel ingests on one store (#416).
     const targets = ctx.args.length > 0 ? ctx.args : ['.'];
-    if (targets.length === 1) return ingestTarget(ctx, targets[0]);
+    if (targets.length === 1) return settle(ctx, await ingestTarget(ctx, targets[0]));
     let success = true;
     const data: unknown[] = [];
     for (const target of targets) {
@@ -64,9 +65,19 @@ export const ingestCommand: Command = {
       if (!r.success) success = false;
       data.push(r.data);
     }
-    return success ? { success, data } : { success, data, exitCode: 1 };
+    return settle(ctx, success ? { success, data } : { success, data, exitCode: 1 });
   },
 };
+
+/** After an automatic run, forget the stale records no target covered: a renamed
+ *  top-level file, or a `docs/` that is now excluded. */
+async function settle(ctx: CommandContext, result: CommandResult): Promise<CommandResult> {
+  const { isAutomaticRun } = await import('../knowledge/document-exclusion.js');
+  if (!isAutomaticRun()) return result;
+  const { forgetStaleAutomatic } = await import('../knowledge/document-pipeline.js');
+  await forgetStaleAutomatic(getProjectRoot(ctx.cwd || process.cwd()));
+  return result;
+}
 
 const reportReembedded = (count: number): void =>
   output.writeln(output.dim(`  Added vectors to ${count} unchanged chunk(s)`));
@@ -123,20 +134,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       );
       if (result.reembeddedChunks) reportReembedded(result.reembeddedChunks);
       if (result.unembeddedChunks) output.printWarning(unembeddedWarning(result.unembeddedChunks));
-      if (result.forgotten) {
-        output.writeln(
-          output.dim(
-            `  Forgot ${result.forgotten.length} document(s) whose file is gone (archived to ${result.forgottenArchive})`,
-          ),
-        );
-      }
-      if (result.forgetSkipped) output.printWarning(result.forgetSkipped);
-      if (result.errors.length) {
-        output.writeln(output.dim(`  Errors: ${result.errors.length}`));
-        for (const err of result.errors.slice(0, 5)) {
-          output.writeln(output.dim(`    ${err}`));
-        }
-      }
+      reportSweep(result);
       return { success: true, data: result };
     } else {
       const result = await ingestDocument(resolved, scope, undefined, undefined, { automatic });
