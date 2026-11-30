@@ -1,9 +1,11 @@
 /**
- * Input contract for the fact-supersession fields of the memory_kg_* tools
- * (#905): `singleValued`, `qualifier`, `supersedes`, `invalidate`, and the
- * `includeHistory` / `asOf` search options.
+ * Input contract for the fact fields of the memory_kg_* tools: supersession
+ * (#905: `singleValued`, `qualifier`, `supersedes`, `invalidate`, and the
+ * `includeHistory` / `asOf` search options) and source chunks (#907:
+ * `chunkIds`).
  */
 
+import { MAX_CHUNKS_PER_CLAIM } from '../memory/memory-kg-model.js';
 import { validateMcpString as validateString } from '../utils/input-guards.js';
 
 const MAX_NAME = 500;
@@ -27,6 +29,7 @@ export const edgeFactProperties = {
   },
   qualifier: { type: 'string' },
   supersedes: { type: 'array', items: factRefSchema, description: 'Facts this replaces' },
+  chunkIds: { type: 'array', items: { type: 'string' } },
 };
 
 export const invalidateSchema = {
@@ -57,12 +60,18 @@ export function checkFactRef(item: unknown, relationOk: (r: string) => boolean):
   return null;
 }
 
-/** Why an edge's supersession fields are unusable, or null. */
+/** Why an edge's fact fields are unusable, or null. */
 export function checkEdgeFactFields(
   edge: Record<string, unknown>,
   relationOk: (r: string) => boolean,
 ): string | null {
-  const { singleValued, qualifier, supersedes } = edge;
+  const { singleValued, qualifier, supersedes, chunkIds } = edge;
+  if (
+    chunkIds !== undefined &&
+    chunkIds !== null &&
+    !(Array.isArray(chunkIds) && chunkIds.length <= MAX_CHUNKS_PER_CLAIM && chunkIds.every(text))
+  )
+    return `chunkIds must be an array of at most ${MAX_CHUNKS_PER_CLAIM} search result ids or chunk keys`;
   if (singleValued !== undefined && typeof singleValued !== 'boolean')
     return 'singleValued must be a boolean';
   if (!absent(qualifier) && !text(qualifier)) return 'qualifier must be a string';

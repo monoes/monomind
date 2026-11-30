@@ -141,8 +141,9 @@ const knowledgeSearch: MCPTool = {
   },
   handler: async (input): Promise<MCPToolResult> => {
     const { searchKnowledge } = await import('../knowledge/document-pipeline.js');
-    const { buildRetrievalReport, routeQuery, fuseSurfaces, surfacesFor, SURFACE_IDS } =
-      await import('../memory/query-router.js');
+    const { buildRetrievalReport, routeQuery, surfacesFor, SURFACE_IDS } = await import(
+      '../memory/query-router.js'
+    );
     type SurfaceOutcome = import('../memory/query-router.js').SurfaceOutcome;
 
     const refused = refusedSearchArgs(input);
@@ -198,7 +199,12 @@ const knowledgeSearch: MCPTool = {
           : Promise.resolve(null),
         projectSurfaces && surfaces.includes('kg')
           ? attempt(() =>
-              kg.kgSearch({ query, limit: 6, includeHistory: chunkOpts.includeSuperseded }),
+              kg.kgSearch({
+                query,
+                limit: 6,
+                includeHistory: chunkOpts.includeSuperseded,
+                followSources: true,
+              }),
             )
           : Promise.resolve(null),
         projectSurfaces && surfaces.includes('rules')
@@ -309,8 +315,15 @@ const knowledgeSearch: MCPTool = {
           }
       const retrieval = buildRetrievalReport(outcomes);
 
-      // Rank-fuse heterogeneous lists (raw scores aren't comparable).
-      const fused = fuseSurfaces(
+      // Rank-fuse heterogeneous lists (raw scores aren't comparable); a fact
+      // that cites a document chunk points at it (#907).
+      const { fuseWithGraphSources } = await import('../knowledge/graph-sources.js');
+      const {
+        results: fused,
+        added,
+        graphSources,
+      } = await fuseWithGraphSources(
+        query,
         [
           {
             surface: 'chunks',
@@ -361,6 +374,8 @@ const knowledgeSearch: MCPTool = {
         ],
         route,
         limit,
+        chunkOpts,
+        graph,
       );
 
       const { recordSearchUsage } = await import('../memory/search-usage.js');
@@ -395,11 +410,12 @@ const knowledgeSearch: MCPTool = {
                 codeQuery: route.codeQuery,
               },
               retrieval,
+              ...(graphSources ? { graphSources } : {}),
               results: fused,
               // Back-compat: excerpt-only view for existing consumers. Id/metadata
               // projection only — `results` already carries the full chunk text, so
               // repeating it here doubled the payload of every search response.
-              excerpts: chunkExcerpts.map((e) => ({
+              excerpts: [...chunkExcerpts, ...added].map((e) => ({
                 id: e.id || `${e.filePath}#${e.chunkIndex}`,
                 filePath: e.filePath,
                 chunkIndex: e.chunkIndex,

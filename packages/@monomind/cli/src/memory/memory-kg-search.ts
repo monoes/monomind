@@ -5,10 +5,12 @@
  */
 
 import { bridgeGetEntry, bridgeSearchEntries } from './memory-bridge.js';
+import { factChunkIds } from './memory-kg-chunks.js';
 import type { KgExtractionMethod } from './memory-kg-claims.js';
 import { readAdj, readIndexStatus } from './memory-kg-index.js';
 import type { KgScope } from './memory-kg-model.js';
 import { kgNamespaces, normalizeName } from './memory-kg-model.js';
+import { type KgNeighbourFact, Neighbourhood } from './memory-kg-neighbours.js';
 import type { ScannedEntry } from './memory-kg-scan.js';
 import { SEARCH_EDGE_SCAN_MAX, scanNamespace } from './memory-kg-scan.js';
 import { factVisible, isContested, isCurrentFact } from './memory-kg-validity.js';
@@ -44,8 +46,14 @@ export interface KgSearchResult {
     /** The edge's stable graph key (`e:<hash>`, see `edgeKey`), for direct
      *  `bridgeGetEntry` lookup or diagnostics — distinct from `id` above. */
     key: string;
+    /** Keys of the document chunks the fact was read from, on an asserted,
+     *  undisputed fact that holds (#907). */
+    chunkIds?: string[];
   }[];
   seeds: { name: string; type: string; description: string; score: number; id: string }[];
+  /** With `followSources`: facts one step beyond the triplets that cite a
+   *  document chunk (#907). Not results of the search. */
+  neighbours?: KgNeighbourFact[];
   /** True when the edge scan did NOT cover the whole namespace — the scan hit
    *  `SEARCH_EDGE_SCAN_MAX`, or the backend became unreadable partway. A
    *  relationship that exists may be missing from `triplets`; absence here is
@@ -118,6 +126,9 @@ export async function kgSearch(options: {
   asOf?: number;
   /** Seed without the cross-encoder, as the prompt hook's search must. */
   skipRerank?: boolean;
+  /** Also return the citing facts one step beyond the results, for a caller
+   *  that follows their sources. Current facts only. */
+  followSources?: boolean;
 }): Promise<KgSearchResult> {
   try {
     const limit = options.limit ?? 8;
@@ -163,6 +174,10 @@ export async function kgSearch(options: {
     let scannedEdges = 0;
     let truncated = false;
 
+    // A historical read follows nothing: sources are those of current facts.
+    const around = options.followSources && options.asOf === undefined ? new Neighbourhood() : null;
+    const rows = new Map<string, ScannedEntry>();
+
     /** Score one edge against the seeded entities and, if relevant, push its
      *  triplet — shared by the indexed and exhaustive gathering paths below
      *  so ranking never depends on which one ran (K7). */
@@ -170,6 +185,7 @@ export async function kgSearch(options: {
       scannedEdges++;
       const md = (e.metadata ?? {}) as Record<string, unknown>;
       if (md?.kg !== 'edge' || !factVisible(md, options)) return;
+      around?.note(e);
       const src = String(md.src ?? '');
       const dst = String(md.dst ?? '');
       const sSrc = seedScore.get(src) ?? 0;
@@ -190,12 +206,14 @@ export async function kgSearch(options: {
       // Read from the claims: a stored `conflict` may predate #905, when it
       // only meant the wordings differed.
       const conflict = isContested(md);
+      const chunkIds = factChunkIds(md);
       const score = Math.max(
         0,
         relevance -
           (method && method !== 'asserted' ? HEURISTIC_PENALTY : 0) -
           (conflict ? CONFLICT_PENALTY : 0),
       );
+      if (around) rows.set(e.key, e);
       triplets.push({
         source: String(md.source_name ?? src),
         relation: String(md.relation ?? 'related_to'),
@@ -209,6 +227,7 @@ export async function kgSearch(options: {
         ...(typeof md.superseded_by === 'string' ? { supersededBy: md.superseded_by } : {}),
         id: e.id,
         key: e.key,
+        ...(chunkIds.length ? { chunkIds } : {}),
       });
     };
     // Scores are per-edge, so pruning to the running top-`limit` after every
@@ -289,12 +308,19 @@ export async function kgSearch(options: {
       ...(triplets.length ? [] : seeds.map((s) => `${s.name}: ${s.description}`)),
     ].join('\n');
 
+    const neighbours = await around?.beyond(
+      triplets.flatMap((t) => rows.get(t.key) ?? []),
+      seedScore,
+      usedIndex ? { ns, dbPath: options.dbPath } : null,
+    );
+
     return {
       success: true,
       context,
       triplets,
       seeds,
       scannedEdges,
+      ...(neighbours?.length ? { neighbours } : {}),
       ...(truncated && { truncated }),
       ...retrieval,
     };

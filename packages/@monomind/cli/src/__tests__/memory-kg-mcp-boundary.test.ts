@@ -98,6 +98,32 @@ describe('memory_kg_ingest boundary validation (K8)', () => {
     expect(kgIngest).not.toHaveBeenCalled();
   });
 
+  it('declares source chunk ids on edges and passes them through (#907)', async () => {
+    const { memoryKgIngest } = await import('../mcp-tools/memory-tools.js');
+    const props = memoryKgIngest.inputSchema.properties as Record<string, any>;
+    expect(props.edges.items.properties.chunkIds).toMatchObject({ type: 'array' });
+
+    const edge = { source: 'A', target: 'B', relation: 'causes', chunkIds: ['id-1'] };
+    expect((await ingest({ originRef: 'run-1', edges: [edge] })).success).toBe(true);
+    expect(kgIngest.mock.calls[0][0].edges).toEqual([edge]);
+  });
+
+  it.each([
+    ['not an array', 'id-1'],
+    ['more than eight', Array.from({ length: 9 }, (_, i) => `id-${i}`)],
+    ['an empty string', ['']],
+    ['not a string', [7]],
+    ['a control character', ['id\u0000']],
+  ])('rejects chunkIds that are %s before writing anything', async (_, chunkIds) => {
+    const res = await ingest({
+      originRef: 'run-1',
+      edges: [{ source: 'A', target: 'B', relation: 'causes', chunkIds }],
+    });
+    expect(res.rejected?.[0]).toMatchObject({ field: 'edges', index: 0 });
+    expect(res.rejected?.[0].reason).toContain('chunkIds');
+    expect(kgIngest).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-array nodes value instead of silently treating it as empty', async () => {
     const res = await ingest({ originRef: 'run-1', nodes: { name: 'Alpha' } });
     expect(res.success).toBe(false);

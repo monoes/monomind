@@ -68,7 +68,7 @@ export const searchDocCommand: Command = {
     }
 
     const { searchKnowledge } = await import('../knowledge/document-pipeline.js');
-    const { routeQuery, fuseSurfaces, surfacesFor } = await import('../memory/query-router.js');
+    const { routeQuery, surfacesFor } = await import('../memory/query-router.js');
     const storeFlag = String(ctx.flags.store || 'all');
     const limit = Number(ctx.flags.limit || 10);
 
@@ -109,7 +109,9 @@ export const searchDocCommand: Command = {
     const kg = await import('../memory/memory-kg.js');
     const [excerpts, graph, rules, memories] = await Promise.all([
       surfaces.includes('chunks') ? searchKnowledge(query, chunkOpts) : [],
-      surfaces.includes('kg') ? kg.kgSearch({ query, limit: 6 }).catch(() => null) : null,
+      surfaces.includes('kg')
+        ? kg.kgSearch({ query, limit: 6, followSources: true }).catch(() => null)
+        : null,
       surfaces.includes('rules')
         ? bridge
             .bridgeSearchEntries({ query, namespace: 'rules', limit: 3, threshold: 0.35 })
@@ -124,27 +126,28 @@ export const searchDocCommand: Command = {
     // rule and memory surfaces have no capture provenance to filter on, and
     // silently dropping them would change what `--site` appears to mean.
     const filter = libraryFilterFromFlags(ctx);
-    let chunkExcerpts = excerpts;
-    if (hasFilter(filter)) {
-      const { matchesLibraryFilter } = await import('../knowledge/library.js');
-      chunkExcerpts = chunkExcerpts.filter((e) =>
-        matchesLibraryFilter(
-          {
-            filePath: e.filePath,
-            scope: e.scope,
-            contentHash: '',
-            chunkCount: 0,
-            size: 0,
-            indexedAt: '',
-            ...(e.provenance?.canonicalUrl ? { canonicalUrl: e.provenance.canonicalUrl } : {}),
-            ...(e.provenance ? { provenance: e.provenance } : {}),
-          },
-          filter,
-        ),
+    const { matchesLibraryFilter } = await import('../knowledge/library.js');
+    const wanted = (e: (typeof excerpts)[number]) =>
+      !hasFilter(filter) ||
+      matchesLibraryFilter(
+        {
+          filePath: e.filePath,
+          scope: e.scope,
+          contentHash: '',
+          chunkCount: 0,
+          size: 0,
+          indexedAt: '',
+          ...(e.provenance?.canonicalUrl ? { canonicalUrl: e.provenance.canonicalUrl } : {}),
+          ...(e.provenance ? { provenance: e.provenance } : {}),
+        },
+        filter,
       );
-    }
+    const chunkExcerpts = excerpts.filter(wanted);
 
-    const fused = fuseSurfaces(
+    // A fact that cites a document chunk points at it (#907).
+    const { fuseWithGraphSources } = await import('../knowledge/graph-sources.js');
+    const { results: fused } = await fuseWithGraphSources(
+      query,
       [
         {
           surface: 'chunks',
@@ -187,6 +190,8 @@ export const searchDocCommand: Command = {
       ],
       route,
       limit,
+      { ...chunkOpts, keep: wanted },
+      graph,
     );
 
     const { recordSearchUsage } = await import('../memory/search-usage.js');
@@ -245,11 +250,17 @@ export const searchDocCommand: Command = {
         );
       } else {
         const origin = r.scope === 'global' ? ` ${output.dim('[global]')}` : '';
-        const sim = typeof r.similarity === 'number' ? `(${r.similarity.toFixed(3)}) ` : '';
+        const sim = r.via
+          ? '(cited by the graph) '
+          : typeof r.similarity === 'number'
+            ? `(${r.similarity.toFixed(3)}) `
+            : '';
         const prov = r.provenance as { title?: string; capturedAt?: string } | undefined;
         output.writeln(`${n} ${output.dim(sim)}${prov?.title ?? r.filePath ?? 'unknown'}${origin}`);
         const text = String(r.text || '');
         output.writeln(`   ${output.dim(text.length > 200 ? `${text.slice(0, 200)}...` : text)}`);
+        for (const line of (r.relations as string[] | undefined) ?? [])
+          output.writeln(output.dim(`   [kg] ${line}`));
         // RCL-10: the anchor is what turns this hit into a citation —
         // `monomind doc cite <doc> --anchor <anchor>` prints the passage.
         if (r.anchor) {

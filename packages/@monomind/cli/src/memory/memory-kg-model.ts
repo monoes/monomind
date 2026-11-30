@@ -41,6 +41,9 @@ export const MAX_RULES_PER_CALL = 50;
  *  old origin may find nothing to withdraw. */
 export const MAX_CLAIMS = 200;
 
+/** Source chunks one claim keeps, and one fact hands to a search (#907). */
+export const MAX_CHUNKS_PER_CLAIM = 8;
+
 // ── Identity ────────────────────────────────────────────────────────
 
 /**
@@ -125,6 +128,9 @@ export interface KgEdgeInput {
   qualifier?: string;
   /** Facts this asserted one replaces; they are closed and kept. */
   supersedes?: KgEdgeRef[];
+  /** The document chunks the fact was read from: chunk keys, or the ids of
+   *  document search results. Kept for asserted facts and their endpoints. */
+  chunkIds?: string[];
 }
 
 /** Names one recorded fact. The types disambiguate same-name entities. */
@@ -187,6 +193,8 @@ export interface KgIngestResult {
   contested?: string[];
   /** Closures asked for, or implied, that did not happen, and why. */
   closuresRefused?: string[];
+  /** `chunkIds` that name no document chunk, and so were not kept. */
+  chunkIdsUnresolved?: string[];
 }
 
 /** cognee DataPoint normalization: lowercase, spaces→_, strip apostrophes. */

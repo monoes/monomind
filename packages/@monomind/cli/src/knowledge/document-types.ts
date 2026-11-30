@@ -111,6 +111,8 @@ export interface KnowledgeExcerpt {
   endChar?: number;
   /** RCL-10: `<hash12>#<start>-<end>`, resolvable with `monomind doc cite`. */
   anchor?: string;
+  /** The chunk's key, on an excerpt read by key (#907). */
+  key?: string;
 }
 
 export interface DocumentMeta {

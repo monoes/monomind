@@ -5,6 +5,7 @@
  */
 
 import { bridgeGetEntry, bridgeStoreEntry } from './memory-bridge.js';
+import { citedChunks } from './memory-kg-chunks.js';
 import type { DerivedClaims, KgExtractionMethod } from './memory-kg-claims.js';
 import { applyClaim, claimTime } from './memory-kg-claims.js';
 import { onEdgeWritten, onEntrySupported } from './memory-kg-index.js';
@@ -136,6 +137,9 @@ export async function kgIngest(options: {
       const t = typeBucket(type);
       return `${t.length}:${t}${canonicalName(name)}`;
     };
+    // Document sources, kept only for what the caller states (#907).
+    const cited = await citedChunks(method === 'asserted' ? validEdges : [], memoKey);
+    report.chunkIdsUnresolved = cited.unresolved.slice(0, MAX_FAILURES);
 
     for (const { input: n, type, desc } of validNodes) {
       const target = await resolveEntity(n.name, type, ns, dbPath);
@@ -150,6 +154,7 @@ export async function kgIngest(options: {
         type,
         description: desc,
         nodeSet: n.nodeSet,
+        chunks: cited.endpoint.get(memoKey(n.name, type)),
         originRef,
         method,
         ns,
@@ -188,6 +193,7 @@ export async function kgIngest(options: {
         type: type ?? 'entity',
         description: '',
         placeholder: true,
+        chunks: cited.endpoint.get(memo),
         originRef,
         method,
         ns,
@@ -229,7 +235,8 @@ export async function kgIngest(options: {
         const existing = await bridgeGetEntry({ key, namespace: ns.edges, dbPath });
         isNew = !(existing?.found && existing.entry);
         md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
-        derived = applyClaim(md, originRef, desc, at, method, e.singleValued === true);
+        const single = e.singleValued === true;
+        derived = applyClaim(md, originRef, desc, at, method, single, cited.edge.get(e));
         const ver = existing?.entry?.version;
 
         return bridgeStoreEntry({
@@ -346,6 +353,7 @@ async function writeEntity(o: {
   description: string;
   nodeSet?: string;
   placeholder?: boolean;
+  chunks?: string[];
   originRef: string;
   method: KgExtractionMethod;
   ns: KgNamespaces;
@@ -363,7 +371,8 @@ async function writeEntity(o: {
     const existing = await bridgeGetEntry({ key: o.id, namespace: o.ns.nodes, dbPath: o.dbPath });
     isNew = !(existing?.found && existing.entry);
     md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
-    derived = applyClaim(md, o.originRef, o.description, Date.now(), o.method);
+    const now = Date.now();
+    derived = applyClaim(md, o.originRef, o.description, now, o.method, false, o.chunks);
 
     // Keep the most specific type: a generic heuristic 'entity' never
     // overwrites an LLM-assigned one, and a specific one promotes an untyped
@@ -420,6 +429,7 @@ class IngestReport {
   placeholders = 0;
   provenanceTruncated = 0;
   supersession?: SupersessionResult;
+  chunkIdsUnresolved: string[] = [];
   readonly rejections: string[] = [];
   readonly ambiguities: string[] = [];
   private readonly mapped = new Set<string>();
@@ -465,6 +475,7 @@ class IngestReport {
       ...(this.ambiguities.length ? { ambiguities: this.ambiguities } : {}),
       ...(this.mapped.size ? { relationsMapped: [...this.mapped] } : {}),
       ...(this.provenanceTruncated ? { provenanceTruncated: this.provenanceTruncated } : {}),
+      ...(this.chunkIdsUnresolved.length ? { chunkIdsUnresolved: this.chunkIdsUnresolved } : {}),
       ...Object.fromEntries(
         Object.entries(this.supersession ?? {}).filter(([, list]) => list.length),
       ),
