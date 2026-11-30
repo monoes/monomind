@@ -165,7 +165,7 @@ Packages are versioned **independently**. Do not switch to lockstep.
 Bump rules:
 
 - **Umbrella and CLI move together.** Edit both `package.json` versions; leave the umbrella's `workspace:*` pin alone.
-- **A sub-package whose shipped files changed since its version was set must be bumped** (patch or minor, by the change), and published before the CLI. "Shipped" excludes tests, vitest config and markdown, and manifest-only commits that touch no consumer-visible key.
+- **A sub-package whose shipped files changed since its version was set must be bumped** (patch or minor, by the change), and published before the CLI. "Shipped" excludes tests, vitest config and markdown, and a manifest that differs in no consumer-visible key. The version is set by the commit, merge commits included, that declares it while no parent does; its shipped files are compared with those at `HEAD`, and if branches set the same number apart, with each of them.
 - **A sub-package takes a major only with a breaking commit** (`type(scope)!:` or a `BREAKING CHANGE:` footer) touching it since the last release tag. Never copy the release number onto a sub-package (#636).
 - **A bump does not cascade.** Dependents use `workspace:*`, which pnpm rewrites to the exact version at pack time, so a bumped sub-package is picked up by the next CLI publish without editing the CLI.
 
