@@ -72,7 +72,7 @@ describe('filter values', () => {
     ['monograph_query', { query: 'openStore', label: 'Funtion' }, 'Function'],
     ['monograph_query', { query: 'openStore', mode: 'semantic' }, 'bm25, hybrid'],
     ['monograph_query', { query: 'openStore', scope: 'bogus' }, 'auto, code, docs'],
-    ['monograph_context', { name: 'openStore', category: 'bogus' }, 'callers, callees'],
+    ['monograph_context', { name: 'openStore', category: 'bogus' }, 'callers, viaCallers'],
     ['monograph_impact', { name: 'openStore', category: 'bogus' }, 'callers, tests'],
     ['monograph_context', { name: 'openStore', format: 'long' }, 'concise, detailed'],
     ['monograph_dead_code', { categories: ['bogus'] }, 'orphan-files'],

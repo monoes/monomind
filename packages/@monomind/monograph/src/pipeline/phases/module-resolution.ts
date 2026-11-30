@@ -6,6 +6,7 @@ import type { ModuleRecord, SpecifierKind } from '../../parsers/module-record.js
 import type { MonographNode } from '../../types.js';
 import { CJS_MJS_EXTS, TS_JS_EXTS } from './call-site-extractors.js';
 import { createExportResolver, type ExportResolver } from './export-resolution.js';
+import { PythonModules } from './python-modules.js';
 import { sourceFile } from './source-file.js';
 import { type AliasResolver, createAliasResolver } from './tsconfig-paths.js';
 import { buildWorkspacePackageMap, resolvePackageSpecifier } from './workspace-packages.js';
@@ -17,8 +18,6 @@ export {
 
 // ── Import regexes (languages without module records) ────────────────────────
 
-const PY_FROM_IMPORT_RE = /from\s+([\w.]+)\s+import\s+(.+)/g;
-const PY_IMPORT_RE = /^import\s+([\w.]+)(?:\s+as\s+(\w+))?/gm;
 const GO_IMPORT_RE = /import\s+(?:"([^"]+)"|(?:\w+\s+)?"([^"]+)"|\(\s*([\s\S]*?)\s*\))/g;
 const JAVA_IMPORT_RE = /import\s+(?:static\s+)?([\w.]+)\s*;/g;
 const RUST_USE_RE = /use\s+((?:crate|super|self)(?:::\w+)+)(?:::\{([^}]+)\})?;/g;
@@ -54,20 +53,6 @@ export function resolveModuleSpecifier(
     alias(importerPath, specifier) ??
     resolvePackageSpecifier(specifier, repoPath, knownFiles, workspaceMap)
   );
-}
-
-function resolvePythonModule(
-  importerPath: string,
-  modulePath: string,
-  knownFiles: Set<string>,
-): string | null {
-  const dir = dirname(importerPath);
-  for (const base of [`${dir}/${modulePath}`, modulePath]) {
-    for (const candidate of [`${base}.py`, `${base}/__init__.py`]) {
-      if (knownFiles.has(candidate)) return candidate;
-    }
-  }
-  return null;
 }
 
 function resolveGoPackage(
@@ -127,17 +112,34 @@ export interface ModuleLinks {
   records: Map<string, ModuleRecord>;
   resolve(importer: string, specifier: string): string | null;
   exportOf: ExportResolver;
+  python: PythonModules;
 }
 
 export function linkModules(
   repoPath: string,
   knownFiles: Set<string>,
   records: Map<string, ModuleRecord>,
+  fileContents?: Map<string, string>,
 ): ModuleLinks {
   const workspaceMap = buildWorkspacePackageMap(repoPath);
   const resolve = (importer: string, specifier: string) =>
     resolveModuleSpecifier(importer, specifier, repoPath, knownFiles, workspaceMap);
-  return { records, resolve, exportOf: createExportResolver(records, resolve) };
+  const python = new PythonModules(
+    knownFiles,
+    (file) => fileContents?.get(file) ?? readSource(repoPath, file),
+  );
+  const scripted = createExportResolver(records, resolve);
+  const exportOf: ExportResolver = (file, name) =>
+    file.endsWith('.py') ? python.definition(file, name) : scripted(file, name);
+  return { records, resolve, exportOf, python };
+}
+
+function readSource(repoPath: string, file: string): string | undefined {
+  try {
+    return readFileSync(join(repoPath, file), 'utf-8');
+  } catch {
+    return undefined;
+  }
 }
 
 // ── Build import maps ────────────────────────────────────────────────────────
@@ -155,6 +157,8 @@ export interface BoundImport {
   /** Source offsets between which the binding holds; absent for the whole file. */
   range?: [number, number];
   typeOnly?: boolean;
+  /** Not an import: a parameter or local hiding one of the same name. */
+  local?: boolean;
 }
 
 export interface FileImports {
@@ -204,56 +208,19 @@ export function buildAllImportMapsFromSource(
 
   for (const [filePath, fileNode] of fileNodesByPath) {
     const ext = extname(filePath).toLowerCase();
-    if (TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext)) {
-      const imports = importsOfRecord(filePath, links);
+    if (TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext) || PY_EXTS.has(ext)) {
+      const imports = PY_EXTS.has(ext)
+        ? links.python.imports(filePath)
+        : importsOfRecord(filePath, links);
       if (imports.bindings.size > 0 || imports.modules.size > 0) result.set(fileNode.id, imports);
       continue;
     }
     const importMap = new Map<string, string>();
 
-    let source: string | undefined = fileContents?.get(filePath);
-    if (!source) {
-      try {
-        source = readFileSync(join(repoPath, filePath), 'utf-8');
-      } catch {
-        continue;
-      }
-    }
+    const source = fileContents?.get(filePath) ?? readSource(repoPath, filePath);
+    if (!source) continue;
 
-    if (PY_EXTS.has(ext)) {
-      PY_FROM_IMPORT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = PY_FROM_IMPORT_RE.exec(source)) !== null) {
-        const modulePath = m[1].replace(/\./g, '/');
-        const resolved = resolvePythonModule(filePath, modulePath, knownFiles);
-        if (!resolved) continue;
-        for (const name of m[2]
-          .split(',')
-          .map((s) =>
-            s
-              .trim()
-              .split(/\s+as\s+/)
-              .pop()
-              ?.trim(),
-          )
-          .filter((name): name is string => Boolean(name))) {
-          importMap.set(name, resolved);
-        }
-        const baseName = resolved
-          .split('/')
-          .pop()
-          ?.replace(/\.\w+$/, '');
-        if (baseName) importMap.set(baseName, resolved);
-      }
-      PY_IMPORT_RE.lastIndex = 0;
-      while ((m = PY_IMPORT_RE.exec(source)) !== null) {
-        const modulePath = m[1].replace(/\./g, '/');
-        const resolved = resolvePythonModule(filePath, modulePath, knownFiles);
-        if (!resolved) continue;
-        const alias = m[2] ?? m[1].split('.').pop()!;
-        importMap.set(alias, resolved);
-      }
-    } else if (GO_EXTS.has(ext)) {
+    if (GO_EXTS.has(ext)) {
       GO_IMPORT_RE.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = GO_IMPORT_RE.exec(source)) !== null) {

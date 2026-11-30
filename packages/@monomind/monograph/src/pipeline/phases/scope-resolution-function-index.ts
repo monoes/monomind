@@ -34,14 +34,30 @@ export function buildFunctionIndex(ctx: PipelineContext): {
   return { byFilePath };
 }
 
-/** The methods each class declares: class node id → method name → method node id. */
+/** File → interface name → the ids of the interfaces declared under it. */
+export function buildInterfaceIndex(ctx: PipelineContext): Map<string, Map<string, string[]>> {
+  const byFile = new Map<string, Map<string, string[]>>();
+  if (!ctx.db) return byFile;
+  const rows = ctx.db
+    .prepare(
+      `SELECT id, name, file_path FROM nodes WHERE label = 'Interface' AND file_path IS NOT NULL`,
+    )
+    .all() as { id: string; name: string; file_path: string }[];
+  for (const row of rows) {
+    const names = byFile.get(row.file_path) ?? new Map<string, string[]>();
+    byFile.set(row.file_path, names.set(row.name, [...(names.get(row.name) ?? []), row.id]));
+  }
+  return byFile;
+}
+
+/** The methods each class or interface declares: its node id → method name → method node id. */
 export function buildClassMembers(ctx: PipelineContext): Map<string, Map<string, string>> {
   const members = new Map<string, Map<string, string>>();
   if (!ctx.db) return members;
   const rows = ctx.db
     .prepare(
       `SELECT e.source_id AS owner, n.name, n.id FROM edges e
-        JOIN nodes c ON c.id = e.source_id AND c.label = 'Class'
+        JOIN nodes c ON c.id = e.source_id AND c.label IN ('Class', 'Interface')
         JOIN nodes n ON n.id = e.target_id AND n.label IN ('Method', 'Constructor', 'Function')
         WHERE e.relation = 'CONTAINS'`,
     )

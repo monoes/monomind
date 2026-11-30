@@ -12,6 +12,15 @@ import { tierOf } from './test-lines.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
+/** Why callers of the blast radius may be missing; nothing when none are expected. */
+const incomplete = (impact: { possiblyIncomplete: boolean; overrides?: string[] }): string => {
+  if (!impact.possiblyIncomplete) return '';
+  const why = impact.overrides?.length
+    ? `overrides ${impact.overrides[0]}`
+    : 'imports with no call traced';
+  return `, possibly incomplete (${why})`;
+};
+
 const loc = (n: { filePath?: string; startLine?: number }): string =>
   n.filePath ? (n.startLine != null ? `${n.filePath}:${n.startLine}` : n.filePath) : '';
 
@@ -82,7 +91,7 @@ export const monographBriefTool: MCPTool = {
         const i = brief.impact;
         lines.push(
           '',
-          `Blast radius of ${i.name}: risk ${i.riskLevel} (${i.riskScore.toFixed(2)}), ${i.affectedFiles.length} files${i.possiblyIncomplete ? ', possibly incomplete (imports with no call traced)' : ''}`,
+          `Blast radius of ${i.name}: risk ${i.riskLevel} (${i.riskScore.toFixed(2)}), ${i.affectedFiles.length} files${incomplete(i)}`,
         );
         if (i.rankedTests.length > 0) {
           const shown = i.rankedTests.slice(0, 8);

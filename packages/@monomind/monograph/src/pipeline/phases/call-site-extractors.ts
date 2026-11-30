@@ -4,6 +4,7 @@
 
 import type { ModuleRecord } from '../../parsers/module-record.js';
 import type { TypeRef } from '../../parsers/type-record.js';
+import { maskPython } from './python-source.js';
 
 export interface CallSite {
   callerFileNodeId: string;
@@ -298,9 +299,12 @@ export function extractCallSites(
   const sites: CallSite[] = [];
 
   if (PY_EXTS.has(ext)) {
-    const methodPattern = /(\w+)\.(\w+)\s*\(/g;
+    // Comments and strings call nothing.
+    const code = maskPython(source);
+    // The receiver as written (`a.b`), which may be a module's dotted name.
+    const methodPattern = /\b((?:\w+\.)*\w+)\.(\w+)\s*\(/g;
     let m: RegExpExecArray | null;
-    while ((m = methodPattern.exec(source)) !== null) {
+    while ((m = methodPattern.exec(code)) !== null) {
       sites.push({
         offset: m.index,
         callerFileNodeId: fileNodeId,
@@ -312,8 +316,9 @@ export function extractCallSites(
       });
     }
 
-    const directPattern = /(?<![.[\w])([A-Za-z_][\w]*)\s*\(/g;
-    while ((m = directPattern.exec(source)) !== null) {
+    // Not the name a `def` or `class` declares.
+    const directPattern = /(?<![.[\w]|\b(?:def|class)\s+)([A-Za-z_][\w]*)\s*\(/g;
+    while ((m = directPattern.exec(code)) !== null) {
       const name = m[1];
       if (PY_KEYWORDS.has(name)) continue;
       sites.push({

@@ -22,12 +22,14 @@ import {
   buildClassMembers,
   buildEnclosingIndex,
   buildFunctionIndex,
+  buildInterfaceIndex,
   buildLineOffsets,
   findEnclosingSymbolId,
 } from './scope-resolution-function-index.js';
 import { resolveTarget, type SymbolIndex } from './scope-resolution-target.js';
 import { writeTypeEdges } from './type-edges.js';
 import { UntracedImports } from './untraced-imports.js';
+import { valueReferenceWriter } from './value-references.js';
 
 export {
   extractGoCallSites,
@@ -100,7 +102,8 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
       }
     }
 
-    const links = linkModules(ctx.repoPath, new Set(fileNodesByPath.keys()), moduleRecords);
+    const knownFiles = new Set(fileNodesByPath.keys());
+    const links = linkModules(ctx.repoPath, knownFiles, moduleRecords, fileContents);
     const allImportMaps = buildAllImportMapsFromSource(
       ctx.repoPath,
       fileNodesByPath,
@@ -119,6 +122,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     const index: SymbolIndex = {
       fnIndex,
       members: buildClassMembers(ctx),
+      interfaces: buildInterfaceIndex(ctx),
       callables: enclosingIndex,
       exportOf: links.exportOf,
       types: new ReceiverTypes(
@@ -130,6 +134,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     };
 
     const edgeStmts = ctx.db ? prepareEdgeStmts(ctx.db) : null;
+    const linkValues = ctx.db ? valueReferenceWriter(ctx.db, fnIndex) : null;
     const resolveAllCalls = ctx.db?.transaction(() => {
       for (const [filePath, fileNode] of fileNodesByPath) {
         const ext = extname(filePath).toLowerCase();
@@ -162,13 +167,6 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
 
           const resolved = resolveTarget(site, caller, index);
           if (!resolved) continue;
-          // A guess traces nothing: the import stays open for impact to report.
-          if (resolved.how === 'name-only') ambiguous++;
-          else {
-            if (resolved.through) through.add(resolved.through);
-            const targetFile = fileOfId.get(resolved.targetId);
-            if (targetFile) reached.add(targetFile);
-          }
 
           // Attribute the call to the function it sits in; fall back to the
           // file node for genuine module-top-level calls.
@@ -176,16 +174,27 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
             findEnclosingSymbolId(enclosing, lineOffsets, site.offset, site.within) ??
             site.callerFileNodeId;
 
-          const result = edgeStmts
-            ? emitEdge(edgeStmts, sourceId, resolved.targetId, resolved.how)
-            : 'skipped';
-          if (result === 'inserted' || result === 'upgraded') {
-            resolvedEdges++;
+          for (const target of [resolved, ...(resolved.also ?? [])]) {
+            const { targetId, how } = target;
+            // A guess traces nothing: the import stays open for impact to report.
+            if (how === 'name-only') ambiguous++;
+            else {
+              if (target.through) through.add(target.through);
+              const targetFile = fileOfId.get(targetId);
+              if (targetFile) reached.add(targetFile);
+            }
+            const result = edgeStmts
+              ? emitEdge(edgeStmts, sourceId, targetId, how, target.union)
+              : 'skipped';
+            if (result === 'inserted' || result === 'upgraded') resolvedEdges++;
           }
         }
         if (lexical) {
           untraced.collect(filePath, imports, through, reached, record);
         }
+        // After the file's calls, which a value reference does not repeat.
+        const from = { filePath, fileNodeId: fileNode.id, imports, lineOffsets };
+        if (record) linkValues?.({ ...from, callables: enclosing }, record.values);
       }
       if (ctx.db) untraced.write(ctx.db);
     });

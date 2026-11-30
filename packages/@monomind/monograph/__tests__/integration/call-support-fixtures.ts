@@ -11,6 +11,19 @@ export interface Fixture {
   files: Record<string, string>;
   /** The shapes the language can express: the others are "—" in the README. */
   shapes: Shape[];
+  /**
+   * Further ways to write a shape, each a `[caller, callee]` pair: a cell where
+   * some ways resolve and others do not is "partly".
+   */
+  also?: Partial<Record<Shape, Way[]>>;
+}
+
+/** One way to write a call, and whether the graph is expected to resolve it. */
+export interface Way {
+  way: string;
+  from: string;
+  to: string;
+  resolved: boolean;
 }
 
 const ALL: Shape[] = ['bare', 'self', 'across'];
@@ -122,6 +135,132 @@ function elixir(x: string): Fixture {
   };
 }
 
+/**
+ * Python's import layouts, each in a directory of its own under `ext_py/` with
+ * package names of its own, and the two method calls that stay unresolved.
+ */
+function python(): Fixture {
+  const files: Record<string, string> = {
+    'ext_py/same.py':
+      'def bareTo_py():\n    pass\n\ndef bareFrom_py():\n    bareTo_py()\n\n' +
+      'class Box_py:\n    def selfTo_py(self):\n        pass\n\n' +
+      '    def selfFrom_py(self):\n        self.selfTo_py()\n',
+    'ext_py/lib.py': 'def acrossTo_py():\n    pass\n',
+    'ext_py/main.py': 'from lib import acrossTo_py\n\ndef acrossFrom_py():\n    acrossTo_py()\n',
+  };
+  const ways: Way[] = [];
+  /** Adds the files of a way whose callee is `to_<key>_py`, called by `from_<key>_py`. */
+  const way = (
+    key: string,
+    name: string,
+    sources: (to: string, from: string) => Record<string, string>,
+    resolved = true,
+  ): Way => {
+    const [from, to] = [`from_${key}_py`, `to_${key}_py`];
+    for (const [file, text] of Object.entries(sources(to, from))) {
+      files[`ext_py/${key}/${file}`] = text;
+    }
+    return { way: name, from, to, resolved };
+  };
+  const def = (to: string) => `def ${to}():\n    pass\n`;
+  const caller = (from: string, imports: string, call: string) =>
+    `${imports}\n\ndef ${from}():\n    ${call}()\n`;
+  /** A package `pkg_<key>` declaring the callee in `helper.py`. */
+  const pkg = (key: string, to: string, init = '', at = '') => ({
+    [`${at}pkg_${key}/__init__.py`]: init,
+    [`${at}pkg_${key}/helper.py`]: def(to),
+  });
+
+  ways.push(
+    way('rel', 'a relative `from .mod import f`', (to, from) => ({
+      ...pkg('rel', to),
+      'pkg_rel/main.py': caller(from, `from .helper import ${to}`, to),
+    })),
+    way('up', 'a relative `from ..mod import f`', (to, from) => ({
+      ...pkg('up', to),
+      'pkg_up/sub/__init__.py': '',
+      'pkg_up/sub/main.py': caller(from, `from ..helper import ${to}`, to),
+    })),
+    way('abs', 'an absolute `from pkg.mod import f`', (to, from) => ({
+      ...pkg('abs', to),
+      'pkg_abs/main.py': caller(from, `from pkg_abs.helper import ${to}`, to),
+    })),
+    way('src', 'the same in a `src/` layout', (to, from) => ({
+      ...pkg('src', to, '', 'src/'),
+      'src/pkg_src/main.py': caller(from, `from pkg_src.helper import ${to}`, to),
+    })),
+    way('tests', 'a test importing a `src/` package', (to, from) => ({
+      ...pkg('tests', to, '', 'src/'),
+      'tests/test_helper.py': caller(from, `from pkg_tests.helper import ${to}`, to),
+    })),
+    way('taken', 'a name taken with `from mod import *`', (to, from) => ({
+      'helper_taken.py': def(to),
+      'main.py': caller(from, 'from helper_taken import *', to),
+    })),
+    way('alias', '`from mod import f as g`', (to, from) => ({
+      'helper_alias.py': def(to),
+      'main.py': caller(from, `from helper_alias import ${to} as renamed`, 'renamed'),
+    })),
+    way('lines', 'an import over several lines', (to, from) => ({
+      'helper_lines.py': def(to),
+      'main.py': caller(
+        from,
+        `from helper_lines import (  # (the callee)\n    ${to},\n)`,
+        to,
+      ),
+    })),
+    way('attr', '`import mod` then `mod.f()`', (to, from) => ({
+      'helper_attr.py': def(to),
+      'main.py': caller(from, 'import helper_attr', `helper_attr.${to}`),
+    })),
+    way('dotted', '`import pkg.mod` then `pkg.mod.f()`', (to, from) => ({
+      ...pkg('dotted', to),
+      'main.py': caller(from, 'import pkg_dotted.helper', `pkg_dotted.helper.${to}`),
+    })),
+    way('walk', '`import pkg` then `pkg.mod.f()`', (to, from) => ({
+      ...pkg('walk', to, 'from . import helper\n'),
+      'main.py': caller(from, 'import pkg_walk', `pkg_walk.helper.${to}`),
+    })),
+    way('dot', '`from . import mod`', (to, from) => ({
+      ...pkg('dot', to),
+      'pkg_dot/main.py': caller(from, 'from . import helper', `helper.${to}`),
+    })),
+    way('init', 'a name `__init__.py` imports and passes on', (to, from) => ({
+      ...pkg('init', to, `from .helper import ${to}\n`),
+      'main.py': caller(from, `from pkg_init import ${to}`, to),
+    })),
+    way('star', 'a name `__init__.py` takes with `*`', (to, from) => ({
+      ...pkg('star', to, 'from .helper import *\n'),
+      'main.py': caller(from, 'import pkg_star', `pkg_star.${to}`),
+    })),
+    way('local', 'an import inside the calling function', (to, from) => ({
+      'helper_local.py': def(to),
+      'main.py': `def ${from}():\n    from helper_local import ${to}\n    ${to}()\n`,
+    })),
+  );
+  const unresolved = way(
+    'object',
+    '`obj.method()` on an object of another file',
+    (to, from) => ({
+      'svc.py': `class Svc_object:\n    def ${to}(self):\n        pass\n`,
+      'main.py': `from svc import Svc_object\n\ndef ${from}():\n    s = Svc_object()\n    s.${to}()\n`,
+    }),
+    false,
+  );
+  const inherited = way(
+    'inherit',
+    '`self.method()` inherited from another file',
+    (to, from) => ({
+      'base_inherit.py': `class Root_inherit:\n    def ${to}(self):\n        pass\n`,
+      'main.py':
+        'from base_inherit import Root_inherit\n\n' +
+        `class Leaf_inherit(Root_inherit):\n    def ${from}(self):\n        self.${to}()\n`,
+    }),
+    false,
+  );
+  return { shapes: ALL, files, also: { self: [inherited], across: [...ways, unresolved] } };
+}
+
 /** Keyed by extension without the dot: every extension monograph parses. */
 export const FIXTURES: Record<string, Fixture> = {
   ts: script('ts'),
@@ -130,17 +269,7 @@ export const FIXTURES: Record<string, Fixture> = {
   jsx: script('jsx'),
   mjs: script('mjs'),
   cjs: script('cjs'),
-  py: {
-    shapes: ALL,
-    files: {
-      'ext_py/same.py':
-        'def bareTo_py():\n    pass\n\ndef bareFrom_py():\n    bareTo_py()\n\n' +
-        'class Box_py:\n    def selfTo_py(self):\n        pass\n\n' +
-        '    def selfFrom_py(self):\n        self.selfTo_py()\n',
-      'ext_py/lib.py': 'def acrossTo_py():\n    pass\n',
-      'ext_py/main.py': 'from lib import acrossTo_py\n\ndef acrossFrom_py():\n    acrossTo_py()\n',
-    },
-  },
+  py: python(),
   java: {
     shapes: ALL,
     files: {

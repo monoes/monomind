@@ -29,8 +29,10 @@ export interface Caller {
 /** What the graph holds, for finding a call's target in it. */
 export interface SymbolIndex {
   fnIndex: Map<string, Map<string, string[]>>;
-  /** Class node id → method name → method node id. */
+  /** Class or interface node id → method name → method node id. */
   members: Map<string, Map<string, string>>;
+  /** File → interface name → interface node ids. */
+  interfaces: Map<string, Map<string, string[]>>;
   /** The callables of each file with their lines, for the methods of object literals. */
   callables: Map<string, EnclosingSymbol[]>;
   exportOf: ExportResolver;
@@ -38,14 +40,28 @@ export interface SymbolIndex {
 }
 
 /** How a call was resolved: what its edge records, and how far to trust it. */
-export type How = 'same-file' | 'import' | 'this' | 'receiver-type' | 'name-only';
+export type How =
+  | 'same-file'
+  | 'import'
+  | 'this'
+  | 'super'
+  | 'receiver-type'
+  | 'union'
+  | 'name-only';
 
 export interface Resolution {
   targetId: string;
   how: How;
   /** The import the call went through. */
   through?: BoundImport;
+  /** With `union`: the type of the receiver, as written. */
+  union?: string;
+  /** Further targets of the same call: other members of a union, or a guess. */
+  also?: Resolution[];
 }
+
+/** How many interfaces up a method is looked for. */
+const MAX_BASES = 10;
 
 /** Files the caller imports something from, as seen at `offset`. */
 function visibleFiles(imports: FileImports, offset: number): string[] {
@@ -73,33 +89,35 @@ export function resolveTarget(
   const { filePath, imports, lexical } = caller;
   const { fnIndex, types } = index;
   const offset = site.offset ?? 0;
-  /** A bare JavaScript call never means a method. */
-  const bare = lexical && site.form === 'direct' && !site.calleeRaw.startsWith('new ');
+  /** A bare call never means a method in JavaScript or Python. */
+  const scoped = lexical || filePath.endsWith('.py');
+  const bare = scoped && site.form === 'direct' && !site.calleeRaw.startsWith('new ');
 
   const at = (
     files: string[],
     name: string,
     how: How,
     through?: BoundImport,
+    noMethods = bare,
   ): Resolution | null => {
     for (const file of files) {
       let ids = fnIndex.get(file)?.get(name);
-      if (bare) ids = ids?.filter((id) => !id.endsWith('_method'));
+      if (noMethods) ids = ids?.filter((id) => !id.endsWith('_method'));
       const targetId = ids ? pickBestId(ids, site) : null;
       if (targetId) return { targetId, how, through };
     }
     return null;
   };
-  /** A member of a module object: one of its exports. */
+  /** A member of a module object: one of its exports, never a method. */
   const exported = (file: string, name: string, how: How, through?: BoundImport) => {
     const definition = index.exportOf(file, name);
-    return definition?.name ? at([definition.file], definition.name, how, through) : null;
+    return definition?.name ? at([definition.file], definition.name, how, through, true) : null;
   };
 
   if (site.form === 'direct') {
     const bound = bindingAt(imports, methodName, offset);
     // A parameter or variable is called, unless an `import()` bound it.
-    if (site.local && !bound?.range) return null;
+    if (bound?.local || (site.local && !bound?.range)) return null;
     if (!bound) {
       const here = at([filePath], methodName, 'same-file');
       return here || lexical ? here : at(visibleFiles(imports, offset), methodName, 'name-only');
@@ -125,10 +143,38 @@ export function resolveTarget(
     const having = visibleFiles(imports, offset).filter((f) => fnIndex.get(f)?.has(methodName));
     return having.length === 1 ? at(having, methodName, 'name-only') : null;
   };
+  /** The method an interface, or one it extends, declares. */
+  const declaredBy = (owner: Owner): string | undefined => {
+    let next = owner;
+    for (let level = 0; level < MAX_BASES && next.kind === 'shape' && next.name; level++) {
+      for (const id of index.interfaces.get(next.file)?.get(next.name) ?? []) {
+        const method = index.members.get(id)?.get(methodName);
+        if (method) return method;
+      }
+      const base: string | undefined = next.members.extends;
+      next = base ? types.resolve({ name: base }, next.file) : UNKNOWN;
+    }
+    return undefined;
+  };
+  /** Every member of a union that has the method: the call may reach any. */
+  const anyOf = (
+    owner: Extract<Owner, { kind: 'union' }>,
+    through?: BoundImport,
+  ): Resolution | null => {
+    const ids = owner.members.flatMap((member) => {
+      const found = memberOf(member, 'receiver-type', through);
+      return found ? [found, ...(found.also ?? [])].map((r) => r.targetId) : [];
+    });
+    const [first, ...rest] = [...new Set(ids)].map(
+      (targetId): Resolution => ({ targetId, how: 'union', union: owner.name, through }),
+    );
+    return first ? { ...first, also: rest } : null;
+  };
   /** The method of what the receiver is; null when it has none. */
   const memberOf = (owner: Owner, how: How, through?: BoundImport): Resolution | null => {
     if (owner.kind === 'module') return exported(owner.file, methodName, 'import', through);
-    let targetId: string | undefined;
+    if (owner.kind === 'union') return anyOf(owner, through);
+    let targetId = owner.kind === 'shape' ? declaredBy(owner) : undefined;
     if (owner.kind === 'class') {
       for (const { file, name } of types.chain(owner.file, owner.name)) {
         const id = fnIndex
@@ -150,10 +196,28 @@ export function resolveTarget(
 
   const self = receiverName === 'this' || receiverName === 'super';
 
+  /** Python's `pkg.mod` where only `pkg` is bound: the module the rest of it names. */
+  const submodule = (dotted: string): BoundImport | undefined => {
+    const [head, ...rest] = dotted.split('.');
+    const from = bindingAt(imports, head!, offset);
+    if (!from?.file || from.name || rest.length === 0) return undefined;
+    let file = from.file;
+    for (const part of rest) {
+      const found = index.exportOf(file, part);
+      if (!found || found.name) return undefined;
+      file = found.file;
+    }
+    return { ...from, file, module: file };
+  };
+
   if (!lexical) {
     if (self || receiverName === 'self') return at([filePath], methodName, 'this') ?? guess();
-    const bound = receiverName ? bindingAt(imports, receiverName, offset) : undefined;
-    if (!bound) return guess();
+    const bound = receiverName
+      ? (bindingAt(imports, receiverName, offset) ??
+        (filePath.endsWith('.py') ? submodule(receiverName) : undefined))
+      : undefined;
+    // A parameter or local of an import's name is some other object.
+    if (!bound || bound.local) return guess();
     if (!bound.module) return null;
     if (bound.file && !bound.name) return exported(bound.file, methodName, 'import', bound);
     return at([bound.file ?? bound.module], methodName, 'import', bound);
@@ -172,12 +236,21 @@ export function resolveTarget(
     if (!bound.module) return null;
     if (bound.file && !bound.name) return exported(bound.file, methodName, 'import', bound);
     const owner = types.resolve({ name: receiverName! }, filePath, offset);
-    if (!vague(owner)) return memberOf(owner, 'import', bound);
+    const typed = vague(owner) ? null : memberOf(owner, 'import', bound);
+    if (typed || (!vague(owner) && owner.kind !== 'union')) return typed;
     // An object whose type is not shown: its member is declared beside it.
-    return at([bound.file ?? bound.module], methodName, 'import', bound);
+    const beside = at([bound.file ?? bound.module], methodName, 'import', bound);
+    return beside ?? memberOf(owner, 'receiver-type', bound);
   }
 
   const owner = type ? types.resolve(type, filePath, offset) : UNKNOWN;
-  if (vague(owner)) return guess();
-  return memberOf(owner, self ? 'this' : 'receiver-type');
+  if (owner.kind === 'unknown') return guess();
+  const how: How = receiverName === 'super' ? 'super' : self ? 'this' : 'receiver-type';
+  const found = memberOf(owner, how);
+  if (owner.kind === 'union') return found ?? guess();
+  if (owner.kind !== 'shape') return found;
+  // A call through an interface names its member; a guess at the code behind it stays beside.
+  const guessed = guess();
+  if (!found || !guessed) return found ?? guessed;
+  return guessed.targetId === found.targetId ? found : { ...found, also: [guessed] };
 }

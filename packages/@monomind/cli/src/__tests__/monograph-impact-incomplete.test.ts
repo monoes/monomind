@@ -70,8 +70,10 @@ describe('monograph_impact completeness', () => {
 
   it('says possibly incomplete and names the importer', async () => {
     const text = await impact('asCallback');
-    expect(text).toMatch(/Risk: LOW \(0\.00\), possibly incomplete/);
+    // `run` passes it on: listed as that, not as a call, and calls may still be missing.
+    expect(text).toMatch(/Risk: LOW \(0\.10\), possibly incomplete/);
     expect(text).toContain('src/passes.ts');
+    expect(text).toMatch(/passes\.ts:run .*\[value reference\]/);
     expect(text).toContain('Tests to run: none found by static analysis');
   });
 

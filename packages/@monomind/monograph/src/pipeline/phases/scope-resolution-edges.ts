@@ -15,7 +15,7 @@ export interface PreparedEdgeStmts {
 export function prepareEdgeStmts(db: import('better-sqlite3').Database): PreparedEdgeStmts {
   return {
     selectExisting: db.prepare(
-      `SELECT id, confidence_score FROM edges WHERE source_id = ? AND target_id = ? AND relation = 'CALLS'`,
+      `SELECT id, confidence_score, reason FROM edges WHERE source_id = ? AND target_id = ? AND relation = 'CALLS'`,
     ),
     upgrade: db.prepare(
       `UPDATE edges SET confidence = ?, confidence_score = ?, reason = ? WHERE id = ?`,
@@ -28,12 +28,20 @@ export function prepareEdgeStmts(db: import('better-sqlite3').Database): Prepare
 
 export const RESOLVED_CONFIDENCE_SCORE = 0.75;
 
+/** What the `reason` of a call on a union-typed receiver starts with, before the type. */
+export const UNION_REASON = 'heuristic: union ';
+export const SUPER_REASON = 'heuristic: super';
+export const THIS_REASON = 'heuristic: this';
+
 /** `AMBIGUOUS` edges are guesses: impact and context list them apart (#874). */
 const TRUST: Record<How, [EdgeConfidence, number]> = {
   'same-file': ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
   import: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
   this: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
+  // `super.m()` runs the method it names, never an override of it.
+  super: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
   'receiver-type': ['INFERRED', 0.7],
+  union: ['INFERRED', 0.6],
   'name-only': ['AMBIGUOUS', 0.2],
 };
 
@@ -43,17 +51,20 @@ export function emitEdge(
   sourceId: string,
   targetId: string,
   how: How,
+  union?: string,
 ): 'inserted' | 'upgraded' | 'skipped' {
   if (sourceId === targetId) return 'skipped';
   const [confidence, score] = TRUST[how];
-  const reason = `heuristic: ${how}`;
+  const reason = union ? `${UNION_REASON}${union}` : `heuristic: ${how}`;
 
   const existing = stmts.selectExisting.get(sourceId, targetId) as
-    | { id: string; confidence_score: number }
+    | { id: string; confidence_score: number; reason: string }
     | undefined;
 
   if (existing) {
-    if (score > existing.confidence_score)
+    // Any other resolved call says more than `super` about who may be reached.
+    const beyondSuper = existing.reason === SUPER_REASON && how !== 'super' && how !== 'name-only';
+    if (score > existing.confidence_score || beyondSuper)
       stmts.upgrade.run(confidence, score, reason, existing.id);
     return 'upgraded';
   }

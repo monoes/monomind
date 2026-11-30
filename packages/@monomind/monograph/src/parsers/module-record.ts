@@ -6,6 +6,7 @@
 import type { Node, Tree } from 'web-tree-sitter';
 import { type CallRecord, type Declarations, readCalls } from './call-record.js';
 import type { TypeUse } from './type-uses.js';
+import type { ValueRecord } from './value-refs.js';
 
 export type SpecifierKind = 'static' | 'require' | 'dynamic' | 'mock' | 'reexport';
 
@@ -43,6 +44,8 @@ export interface ModuleRecord {
   exports: ExportEntry[];
   /** Call sites with their receivers (#874). */
   calls: CallRecord[];
+  /** Where a function of the module, or an imported name, is used as a value. */
+  values: ValueRecord[];
   /** Top-level declarations and class members, for typing receivers. */
   declarations: Declarations;
   /** Heritage clauses and type references (#877). */
@@ -318,7 +321,8 @@ function readCall(call: Node, record: ModuleRecord): void {
 
 export function readModuleRecord(tree: Tree): ModuleRecord {
   const { types, ...read } = readCalls(tree);
-  const record: ModuleRecord = { specifiers: [], imports: [], exports: [], types: [], ...read };
+  const lists = { specifiers: [], imports: [], exports: [], types: [] };
+  const record: ModuleRecord = { ...lists, ...read };
   const root = tree.rootNode;
   for (const node of root.descendantsOfType(['import_statement', 'call_expression'])) {
     if (node?.type === 'import_statement') readImport(node, record);
@@ -329,5 +333,8 @@ export function readModuleRecord(tree: Tree): ModuleRecord {
     if (node.type === 'export_statement') readExport(node, record);
   }
   record.types = types.known(record.imports.map((i) => i.local));
+  // A global or an undeclared name is nobody's function.
+  const imported = new Set(record.imports.filter((i) => !i.typeOnly).map((i) => i.local));
+  record.values = record.values.filter((v) => v.declared || imported.has(v.name));
   return record;
 }

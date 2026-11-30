@@ -5,7 +5,7 @@
  * in the parse cache with the module record.
  */
 import type { Node, Tree } from 'web-tree-sitter';
-import { bindingDeclarator } from './js-bindings.js';
+import { bindingDeclarator, isModuleLoad, patternNames } from './js-bindings.js';
 import {
   BUILTIN,
   type Declared,
@@ -20,6 +20,7 @@ import {
   unwrap,
 } from './type-record.js';
 import { TYPE_NODES, TypeUses } from './type-uses.js';
+import { exportedValues, type Used, type ValueRecord, valueNodes } from './value-refs.js';
 
 export interface CallRecord {
   /** Source offset of the call expression. */
@@ -55,6 +56,8 @@ export interface Declarations {
 
 interface CallRead {
   calls: CallRecord[];
+  /** Names used as values that no parameter or variable holds. */
+  values: ValueRecord[];
   declarations: Declarations;
   /** Heritage and type names, read in the same walk (#877). */
   types: TypeUses;
@@ -64,6 +67,8 @@ interface Local {
   type: () => TypeRef | undefined;
   /** A parameter or variable, not a function or class declared under this name. */
   value: boolean;
+  /** The lines of the function symbol declared under this name. */
+  fn?: [number, number];
 }
 
 interface ClassScope {
@@ -110,30 +115,6 @@ const VISITED = [...SCOPES, ...OTHERS, ...TYPE_NODES];
 
 const field = (node: Node, name: string): Node | null => node.childForFieldName(name);
 
-/** `import(..)` or `require(..)`, awaited or a member of it: the module record binds those. */
-function isModuleLoad(value: Node): boolean {
-  let at = unwrap(value);
-  if (at.type === 'member_expression') at = unwrap(field(at, 'object') ?? at);
-  if (at.type === 'await_expression') at = unwrap(named(at)[0] ?? at);
-  const callee = at.type === 'call_expression' ? field(at, 'function') : null;
-  return callee?.type === 'import' || callee?.text === 'require';
-}
-
-/** Names a destructuring pattern binds. */
-function patternNames(pattern: Node): string[] {
-  if (pattern.type === 'identifier' || pattern.type === 'shorthand_property_identifier_pattern')
-    return [pattern.text];
-  if (pattern.type === 'pair_pattern') {
-    const value = field(pattern, 'value');
-    return value ? patternNames(value) : [];
-  }
-  if (pattern.type.endsWith('assignment_pattern')) {
-    const left = field(pattern, 'left');
-    return left ? patternNames(left) : [];
-  }
-  return named(pattern).flatMap(patternNames);
-}
-
 /** How many steps of members and calls a type is kept through. */
 const MAX_CHAIN = 5;
 
@@ -162,6 +143,8 @@ class Reader {
   private readonly parameters = new Set<string>();
   private readonly types = new TypeUses();
   private readonly calls: [Node, Scope][] = [];
+  private readonly values: [Used, Scope][] = [];
+  private readonly exported = new Set<number>();
   /** Types are read once every name is declared, so order does not matter. */
   private readonly later: (() => void)[] = [];
   private readonly assigned = new Map<Local, () => TypeRef | undefined>();
@@ -173,15 +156,40 @@ class Reader {
     this.scope = this.top;
   }
 
-  read(): CallRead {
+  read(used: Used[]): CallRead {
+    let next = 0;
+    /** The values before `offset`, each in the scope around it. */
+    const valuesBefore = (offset: number): void => {
+      for (; next < used.length && used[next]!.at < offset; next++) {
+        this.leave(used[next]!.at);
+        this.values.push([used[next]!, this.scope]);
+      }
+    };
     for (const node of this.root.descendantsOfType(VISITED)) {
       if (!node?.isNamed) continue;
-      while (node.startIndex >= this.scope.end) this.scope = this.scope.parent!;
+      const at = node.startIndex;
+      valuesBefore(at);
+      this.leave(at);
       this.visit(node);
     }
+    valuesBefore(Number.MAX_SAFE_INTEGER);
     for (const run of this.later) run();
     const calls = this.calls.flatMap(([node, scope]) => this.call(node, scope) ?? []);
-    return { calls, declarations: this.declarations, types: this.types };
+    const values = this.values.flatMap(([value, scope]) => this.value(value, scope) ?? []);
+    return { calls, values, declarations: this.declarations, types: this.types };
+  }
+
+  /** Back to the scope that holds `offset`. */
+  private leave(offset: number): void {
+    while (offset >= this.scope.end) this.scope = this.scope.parent!;
+  }
+
+  private value({ node, at }: Used, scope: Scope): ValueRecord | null {
+    const name = node.text;
+    const local = lookup(scope, name);
+    // A parameter, variable or class says nothing about a function of that name.
+    if (this.exported.has(at) || (local && !local.fn)) return null;
+    return { at, name, declared: local?.fn, within: scope.within };
   }
 
   private visit(node: Node): void {
@@ -215,7 +223,10 @@ class Reader {
     this.declarations.shapes[name] = { fields: {}, returns: {} };
     this.later.push(() => {
       const members = shapeOf(object ? value : null, this.parameters);
-      this.declarations.shapes[name] = { ...members, extends: base };
+      const alias =
+        value?.type === 'union_type' ? typeOfAnnotation(value, this.parameters) : undefined;
+      const union = alias && ('union' in alias ? alias.union : [alias]);
+      this.declarations.shapes[name] = { ...members, extends: base, union };
     });
   }
 
@@ -298,7 +309,7 @@ class Reader {
       return;
     }
     if (type.endsWith('_declaration') && name) {
-      this.declare(name, () => BUILTIN, false);
+      this.declare(name, () => BUILTIN, false).fn = lines(node);
       if (this.scope === this.top) this.returns(this.declarations.functions, name, node);
     }
     // A `function` has a `this` of its own; an arrow keeps the one around it.
@@ -343,6 +354,7 @@ class Reader {
     const isFunction = value !== null && FUNCTIONS.includes(value.type);
     const type = isClass ? () => ({ name }) : this.declaredType(node, scope);
     const local = this.declare(name, type, !isClass && !isFunction);
+    if (isFunction && !isClass) local.fn = lines(node);
     if (scope !== this.top || isClass) return;
     if (isFunction) this.returns(this.declarations.functions, name, value);
     else {
@@ -414,6 +426,7 @@ class Reader {
     const left = field(node, 'left');
     const right = field(node, 'right');
     const scope = this.scope;
+    for (const value of exportedValues(node)) this.exported.add(value.startIndex);
     if (left?.type === 'identifier') {
       const local = lookup(scope, left.text);
       // `x = await import(..)` binds the name, as the module record has it.
@@ -469,5 +482,5 @@ class Reader {
 }
 
 export function readCalls(tree: Tree): CallRead {
-  return new Reader(tree.rootNode).read();
+  return new Reader(tree.rootNode).read(valueNodes(tree));
 }

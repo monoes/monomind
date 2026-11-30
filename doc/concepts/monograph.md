@@ -61,7 +61,7 @@ Defined in `packages/@monomind/monograph/src/storage/schema.ts`:
 
 In JavaScript and TypeScript, `EXTENDS` and `IMPLEMENTS` come from heritage clauses and a `REFERENCES` edge with the reason `type reference` links the symbol around a type name to the class, interface, type alias or enum it names. Names are followed through the imports and re-exports; one that resolves to nothing in the repository (a global, an outside package, a mixin call) gets no edge. Both are `EXTRACTED` with a score of `0.9`.
 
-Call edges are not extracted for every parsed language: JavaScript, TypeScript and Python have them, Java and Rust in part, the rest not. `monograph_impact` and `monograph_context` say so in an answer about a symbol of such a language; the matrix is in `packages/@monomind/monograph/README.md#call-edge-support`.
+Call edges are not extracted for every parsed language: JavaScript and TypeScript have them, Python, Java and Rust in part, the rest not. `monograph_impact` and `monograph_context` say so in an answer about a symbol of such a language; the matrix is in `packages/@monomind/monograph/README.md#call-edge-support`.
 
 ### Confidence Levels
 Each edge carries a label and a score set by the phase that wrote it. The label says how the edge was obtained; it does not prove the edge is right, and call targets are resolved by name-based rules in every language.
@@ -77,6 +77,8 @@ Each edge carries a label and a score set by the phase that wrote it. The label 
 `monograph_impact` ([`impact-tools-blast.ts → monographImpactTool`](packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts#monographImpactTool)) calls [`impact.ts → getMonographImpact`](packages/@monomind/monograph/src/mcp-tools/impact.ts#getMonographImpact):
 
 - **Traversal**: reverse BFS from the symbol over **incoming** `CALLS`, `IMPORTS`, `REFERENCES`, `EXTENDS`, `IMPLEMENTS` and `RE_EXPORTS` edges, that is, its callers, importers, subclasses, implementers and type users, to depth 3 by default (at most 6).
+- **Dispatch**: a method that overrides or implements a base class or interface member also takes that member's callers, listed apart as "via `Type.method`", and so do the calls on a union-typed receiver. `super.m()` calls, and `this.m()` calls from a sibling class, are left out. The answer marks an overriding method as possibly incomplete.
+- **Value references**: a function passed on as a value (a `REFERENCES` edge with the reason `value reference`, JavaScript and TypeScript) is listed as that, not as a caller.
 - **Result**: callers by depth, affected files, affected tests (from `TESTS` edges) and a risk score of `min(log2(callers + 1), 10) / 10`.
 - A name that matches several definitions returns the candidates instead of picking one.
 

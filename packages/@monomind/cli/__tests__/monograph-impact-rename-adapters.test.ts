@@ -121,6 +121,37 @@ describe('monograph_impact adapter renders the library result', () => {
     expect(prose(res)).not.toContain('guess5');
   });
 
+  it('lists callers through a base type apart, and says what the node overrides', async () => {
+    mocks.getMonographImpact.mockReturnValue({
+      ...impactResult,
+      viaCallers: [node({ id: 'v1', name: 'save', filePath: 'src/d.ts', startLine: 3 })],
+      via: { v1: 'Driver.transaction' },
+      overrides: ['Driver.transaction'],
+      possiblyIncomplete: true,
+      untracedImporters: [],
+    });
+    const res = await callTool('monograph_impact', { name: 'doWork' });
+
+    expect(prose(res)).toContain('Blast radius: 4 symbols across 2 files');
+    expect(prose(res)).toContain('Risk: MEDIUM (0.30), possibly incomplete');
+    expect(prose(res)).toContain(
+      'Overrides Driver.transaction: a call of it may dispatch here, and not every such call is traced.',
+    );
+    expect(prose(res)).toContain('Callers (4: 1 via a base type or union, showing 4');
+    expect(prose(res)).toContain('[Function] src/d.ts:save  L3 [via Driver.transaction]');
+  });
+
+  it('lists what passes the symbol on as a value apart from its callers', async () => {
+    mocks.getMonographImpact.mockReturnValue({
+      ...impactResult,
+      valueReferences: [node({ id: 'v1', name: 'register', filePath: 'src/d.ts', startLine: 3 })],
+    });
+    const res = await callTool('monograph_impact', { name: 'doWork' });
+
+    expect(prose(res)).toContain('Callers (4: 1 by value, showing 4');
+    expect(prose(res)).toContain('[Function] src/d.ts:register  L3 [value reference]');
+  });
+
   it('uses the library riskLevel instead of recomputing a label locally', async () => {
     // 0.30 is MEDIUM per the library's computeRiskLevel thresholds, but LOW
     // under the adapter's old local thresholds (>=0.8 HIGH / >=0.5 MEDIUM).
@@ -221,6 +252,43 @@ describe('impact/context list candidates when a name matches several definitions
     expect(mocks.getMonographImpact).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ name: 'x', filePath: 'src/a.ts', nodeId: 'id1' }),
+    );
+  });
+
+  it('monograph_context lists callers through a base type with the member they call', async () => {
+    mocks.getMonographContext.mockReturnValue({
+      node: node({ id: 'root', name: 'find', filePath: 'src/a.ts', startLine: 2 }),
+      callers: [],
+      viaCallers: [node({ id: 'v1', name: 'search', filePath: 'src/b.ts', startLine: 9 })],
+      via: { v1: 'Bank.find' },
+      callees: [],
+      imports: [],
+      importedBy: [],
+      community: null,
+      inProcesses: [],
+    });
+    const res = await callTool('monograph_context', { name: 'find' });
+
+    expect(prose(res)).toContain(
+      'Callers via a base type or union (1):\n  [Function] src/b.ts:search  L9  via Bank.find',
+    );
+  });
+
+  it('monograph_context lists what passes the symbol on as a value', async () => {
+    mocks.getMonographContext.mockReturnValue({
+      node: node({ id: 'root', name: 'run', filePath: 'src/a.ts', startLine: 2 }),
+      callers: [],
+      valueReferences: [node({ id: 'v1', name: 'register', filePath: 'src/b.ts', startLine: 9 })],
+      callees: [],
+      imports: [],
+      importedBy: [],
+      community: null,
+      inProcesses: [],
+    });
+    const res = await callTool('monograph_context', { name: 'run' });
+
+    expect(prose(res)).toContain(
+      'Passed as a value by (not calls) (1):\n  [Function] src/b.ts:register  L9',
     );
   });
 
