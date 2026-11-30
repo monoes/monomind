@@ -1,16 +1,19 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type http from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  closeListeners,
+  genuine,
+  writeIdentity,
+} from '../../../../../tests/hooks/fake-dashboard.mjs';
 import { eventsCommand } from '../commands/events.js';
 import type { CommandContext } from '../types.js';
 
 describe('monomind events — headless JSONL tail of /api/mastermind-stream', () => {
   let cwd: string;
-  let server: http.Server;
-  let baseUrl: string;
   let receivedAuthHeader: string | undefined;
 
   beforeEach(async () => {
@@ -18,25 +21,30 @@ describe('monomind events — headless JSONL tail of /api/mastermind-stream', ()
     mkdirSync(join(cwd, '.monomind'), { recursive: true });
     receivedAuthHeader = undefined;
 
-    server = http.createServer((req, res) => {
-      receivedAuthHeader = req.headers['x-monomind-token'] as string | undefined;
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(': connected\n\n');
-      res.write(`data: ${JSON.stringify({ type: 'status', msg: 'hello' })}\n\n`);
-      res.write(': ping\n\n');
-      res.write(`data: ${JSON.stringify({ type: 'status', msg: 'world' })}\n\n`);
-      res.end();
+    const home = join(cwd, 'home');
+    writeIdentity(home);
+    // Spied, not set through HOME: a worker thread's env does not reach homedir().
+    vi.spyOn(createRequire(import.meta.url)('node:os'), 'homedir').mockReturnValue(home);
+    const dash = await genuine({
+      proves: { holds: 'test-token-xyz' },
+      reply: (req: http.IncomingMessage, res: http.ServerResponse) => {
+        receivedAuthHeader = req.headers['x-monomind-token'] as string | undefined;
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(': connected\n\n');
+        res.write(`data: ${JSON.stringify({ type: 'status', msg: 'hello' })}\n\n`);
+        res.write(': ping\n\n');
+        res.write(`data: ${JSON.stringify({ type: 'status', msg: 'world' })}\n\n`);
+        res.end();
+      },
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const addr = server.address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    writeFileSync(join(cwd, '.monomind', 'control.json'), JSON.stringify({ url: baseUrl }));
+    writeFileSync(join(cwd, '.monomind', 'control.json'), JSON.stringify({ url: dash.url }));
     writeFileSync(join(cwd, '.monomind', 'dashboard-token'), 'test-token-xyz');
   });
 
   afterEach(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    vi.restoreAllMocks();
+    await closeListeners();
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -71,7 +79,7 @@ describe('monomind events — headless JSONL tail of /api/mastermind-stream', ()
   });
 
   it('fails cleanly with a clear error when the dashboard is unreachable', async () => {
-    await server.close();
+    await closeListeners();
     const result = await eventsCommand.action?.(ctx());
     expect(result?.success).toBe(false);
     expect(result?.exitCode).toBe(1);

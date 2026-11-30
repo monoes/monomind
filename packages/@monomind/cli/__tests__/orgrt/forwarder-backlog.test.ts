@@ -4,9 +4,16 @@
 // (b) A live but hung dashboard must not grow the forward backlog for the
 //     whole run: beyond a cap, events are dropped and counted.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  closeListeners,
+  genuine,
+  PAIRED,
+  writeIdentity,
+} from '../../../../../tests/hooks/fake-dashboard.mjs';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 
 vi.mock('../../src/shared/json-file.js', async (importOriginal) => {
@@ -25,17 +32,16 @@ const { OrgBus } = await import('../../src/orgrt/bus.js');
 
 const probe = () => ({ isPidAlive: () => true, procInfo: () => null, exists: () => true, version: '9.9.9' });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
+afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  await closeListeners();
 });
 
 describe('forwarder control.json write', () => {
   it('writes control.json through writeJsonFileAtomic, compact as before', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('MONOMIND_CONTROL_NO_SPAWN', '');
-    vi.stubGlobal('fetch', vi.fn(async () => ({ body: null })));
     vi.mocked(findProjectDashboard).mockResolvedValueOnce({ pid: 4242, port: 4999 } as never);
     const root = mkdtempSync(join(tmpdir(), 'fwd-ctl-o2-'));
     const ctl = join(root, 'control.json');
@@ -54,10 +60,19 @@ describe('forwarder backlog cap', () => {
   it('drops events beyond the cap while the dashboard hangs, and logs start and total', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    vi.stubGlobal('fetch', vi.fn(() => gate.then(() => ({ body: null }))));
+    // The user's dashboard, holding every answer until released.
+    const dash = await genuine({
+      reply: (_req: unknown, res: import('node:http').ServerResponse) => {
+        void gate.then(() => res.end('{}'));
+      },
+    });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const root = mkdtempSync(join(tmpdir(), 'fwd-cap-o2-'));
-    writeFileSync(join(root, 'control.json'), JSON.stringify({ pid: process.pid, port: 1, url: 'http://127.0.0.1:1' }));
+    writeFileSync(join(root, 'control.json'), JSON.stringify({ pid: process.pid, port: dash.port, url: dash.url }));
+    writeFileSync(join(root, 'dashboard-token'), PAIRED);
+    writeIdentity(root);
+    // Spied, not set through HOME: a worker thread's env does not reach homedir().
+    vi.spyOn(createRequire(import.meta.url)('node:os'), 'homedir').mockReturnValue(root);
     const bus = new OrgBus('o', 'r', root);
     const done = attachForwarder(bus, join(root, 'control.json'), probe());
 

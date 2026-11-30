@@ -5,7 +5,11 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
-import { loopbackOrigin, readDashboardToken } from '../utils/dashboard-endpoint.js';
+import {
+  type DashboardPoster,
+  dashboardPoster,
+  loopbackOrigin,
+} from '../utils/dashboard-endpoint.js';
 import type { OrgBus } from './bus.js';
 import {
   assessDashboard,
@@ -204,38 +208,21 @@ export function attachForwarder(
   };
 
   // src/ui/server.mjs's startServer() writes a per-process auth credential
-  // to 'dashboard-token' next to control.json (same .monomind dir) and requires
-  // it via a header on every non-GET request. Read fresh each POST since the
-  // credential rotates whenever the server restarts.
-  // A server that found another live dashboard named in control.json when it
-  // started writes its credential to 'dashboard-token-<port>' instead; that
-  // per-port file wins when present.
-  const readAuthCredential = (url: string): string | null => {
-    const port = url.match(/:(\d+)\/?$/)?.[1];
-    for (const file of [port ? `dashboard-token-${port}` : null, 'dashboard-token']) {
-      if (!file) continue;
-      const value = readDashboardToken(join(dirname(controlJsonPath), file));
-      if (value) return value;
-    }
-    return null;
-  };
+  // to 'dashboard-token' next to control.json (same .monomind dir), or to
+  // 'dashboard-token-<port>' when another live dashboard is recorded there.
+  // Events and the credential go only to a server that proved, on that
+  // connection, that it holds it and is the user's dashboard; the files are read
+  // again for each new connection, as the credential rotates on restart.
+  let sender: { url: string; poster: DashboardPoster } | null = null;
 
   const post = async (url: string, payload: Record<string, unknown>): Promise<void> => {
-    const credential = readAuthCredential(url);
-    await fetch(`${url}/api/mastermind/event`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(credential ? { 'x-monomind-token': credential } : {}),
-      },
-      body: JSON.stringify(payload),
-      redirect: 'error',
+    if (sender?.url !== url) {
+      sender?.poster.close();
+      sender = { url, poster: dashboardPoster([dirname(controlJsonPath)], url) };
+    }
+    await sender.poster.post('/api/mastermind/event', JSON.stringify(payload), {
       signal: AbortSignal.timeout(3000),
-    })
-      .then((r) => {
-        r.body?.cancel();
-      })
-      .catch(() => {});
+    });
   };
 
   const unsubscribe = bus.subscribe((e: BusEvent) => {

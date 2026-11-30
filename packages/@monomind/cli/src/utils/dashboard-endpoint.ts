@@ -1,52 +1,79 @@
-// Where the CLI's dashboard clients may send the token, and how they read it.
-// The same rules as the hook helpers' .claude/helpers/utils/token-files.cjs
-// (dashboard-token-senders.test.ts holds the two together).
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  type Stats,
-} from 'node:fs';
-import { basename } from 'node:path';
+// Where the CLI's dashboard clients may send anything, and how. There is one
+// implementation, the hook helpers' utils/token-files.cjs and
+// utils/dashboard-link.cjs, loaded here from the copy this package ships.
+import { existsSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const TOKEN_NAME = /^dashboard-token(-\d+)?$/;
-// One word, as the server writes it: nothing structured is taken for a token.
-const TOKEN_VALUE = /^[A-Za-z0-9._~-]{1,256}$/;
-const MAX_TOKEN_BYTES = 512;
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+type Signalled = { signal?: AbortSignal };
 
-const isOwnFile = (st: Stats): boolean => st.isFile() && st.nlink === 1;
-
-/** The token in `file`, or '' unless it is a regular, singly linked file with a
- *  token file's name and content. */
-export function readDashboardToken(file: string): string {
-  let fd: number | undefined;
-  try {
-    if (!TOKEN_NAME.test(basename(file)) || !isOwnFile(lstatSync(file))) return '';
-    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
-    const st = fstatSync(fd);
-    if (!isOwnFile(st) || st.size > MAX_TOKEN_BYTES) return '';
-    const value = readFileSync(fd, 'utf8').trim();
-    return TOKEN_VALUE.test(value) ? value : '';
-  } catch {
-    return '';
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
+export interface DashboardRequest extends Signalled {
+  method?: string;
+  path: string;
+  headers?: Record<string, string>;
+  body?: string;
 }
+
+/** One connection to a dashboard that proved itself on it (dashboard-link.cjs). */
+export interface DashboardSession {
+  origin: string;
+  token: string;
+  identity: { pid?: number; dir?: string };
+  send(request: DashboardRequest): Promise<IncomingMessage>;
+  request(request: DashboardRequest): Promise<{ status: number; text: string }>;
+  close(): void;
+}
+
+export interface DashboardPoster {
+  /** The status code, or null when nothing was delivered. Never rejects. */
+  post(path: string, body?: string, options?: Signalled): Promise<number | null>;
+  close(): void;
+}
+
+interface DashboardLink {
+  dashboardTokens(dirs: string[], origin: string): string[];
+  openDashboard(
+    origin: string,
+    tokens: string[],
+    options?: Signalled,
+  ): Promise<DashboardSession | null>;
+  dashboardPoster(dirs: string[], url: string): DashboardPoster;
+}
+
+interface TokenFiles {
+  loopbackOrigin(raw: unknown): string;
+}
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** src/utils → ../.. is the package root; dist/src/utils → ../../.. */
+const ROOTS = [join(HERE, '..', '..'), join(HERE, '..', '..', '..')];
+
+function helper<T>(name: string): T {
+  const file = ROOTS.map((root) => join(root, '.claude', 'helpers', 'utils', name)).find((f) =>
+    existsSync(f),
+  );
+  if (!file) throw new Error(`${name} not found in the monomind package`);
+  return createRequire(import.meta.url)(file) as T;
+}
+
+const link = () => helper<DashboardLink>('dashboard-link.cjs');
 
 /** The origin of `raw` when it is an http(s) address of this machine's loopback
- *  interface without credentials, else ''. The dashboard binds 127.0.0.1, and
- *  nothing meant for it goes anywhere else. */
-export function loopbackOrigin(raw: unknown): string {
-  try {
-    const u = new URL(String(raw));
-    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return '';
-    return LOOPBACK_HOSTS.has(u.hostname) ? u.origin : '';
-  } catch {
-    return '';
-  }
-}
+ *  interface without credentials, else ''. */
+export const loopbackOrigin = (raw: unknown): string =>
+  helper<TokenFiles>('token-files.cjs').loopbackOrigin(raw);
+
+/** The tokens for `origin`'s port held in the `.monomind` directories `dirs`. */
+export const dashboardTokens = (dirs: string[], origin: string): string[] =>
+  link().dashboardTokens(dirs, origin);
+
+/** A session with the dashboard at `origin` once it has proven itself, or null
+ *  (nothing but a challenge sent). Rejects when nothing answers. */
+export const openDashboard: DashboardLink['openDashboard'] = (origin, tokens, options) =>
+  link().openDashboard(origin, tokens, options);
+
+/** Posts to the proven dashboard at `url` paired with `dirs`. */
+export const dashboardPoster = (dirs: string[], url: string): DashboardPoster =>
+  link().dashboardPoster(dirs, url);

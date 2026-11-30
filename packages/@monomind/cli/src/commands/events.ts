@@ -6,10 +6,18 @@
  */
 
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import { join, resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { loopbackOrigin, readDashboardToken } from '../utils/dashboard-endpoint.js';
+import {
+  type DashboardSession,
+  dashboardTokens,
+  loopbackOrigin,
+  openDashboard,
+} from '../utils/dashboard-endpoint.js';
+
+const CHECK_TIMEOUT_MS = 5_000;
 
 export const eventsCommand: Command = {
   name: 'events',
@@ -44,33 +52,45 @@ export const eventsCommand: Command = {
       return { success: false, exitCode: 1 };
     }
 
-    // '' without a regular token file: the server may be pre-auth.
-    const auth = readDashboardToken(join(cwd, '.monomind', 'dashboard-token'));
-
-    const streamUrl = `${origin}/api/mastermind-stream?project=${encodeURIComponent(cwd)}`;
     const controller = new AbortController();
+    // The time the server has to prove itself; the stream itself has no limit.
+    const check = new AbortController();
+    const timer = setTimeout(() => check.abort(), CHECK_TIMEOUT_MS);
 
-    let res: Response;
+    let session: DashboardSession | null = null;
+    let res: IncomingMessage;
     try {
-      res = await fetch(streamUrl, {
-        headers: auth ? { 'x-monomind-token': auth } : {},
-        redirect: 'error',
+      const tokens = dashboardTokens([join(cwd, '.monomind')], origin);
+      session = await openDashboard(origin, tokens, { signal: check.signal });
+      if (!session) {
+        output.printError(
+          `No verified dashboard at ${origin}, so nothing was sent to it.`,
+          'Start or restart "monomind ui" in this project: it must hold this project\'s dashboard-token.',
+        );
+        return { success: false, exitCode: 1 };
+      }
+      res = await session.send({
+        path: `/api/mastermind-stream?project=${encodeURIComponent(cwd)}`,
         signal: controller.signal,
       });
     } catch (err) {
+      session?.close();
       output.printError(
         `Dashboard unreachable at ${origin} — is "monomind ui" running?`,
         err instanceof Error ? err.message : String(err),
       );
       return { success: false, exitCode: 1 };
+    } finally {
+      clearTimeout(timer);
     }
 
-    if (!res.ok || !res.body) {
-      output.printError(`Dashboard rejected the events stream (HTTP ${res.status})`);
+    const status = res.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      session.close();
+      output.printError(`Dashboard rejected the events stream (HTTP ${status})`);
       return { success: false, exitCode: 1 };
     }
 
-    const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
 
@@ -78,10 +98,8 @@ export const eventsCommand: Command = {
     process.once('SIGINT', onSigint);
 
     try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      for await (const value of res) {
+        buffer += decoder.decode(value as Buffer, { stream: true });
 
         let sepIndex: number;
         while ((sepIndex = buffer.indexOf('\n\n')) !== -1) {
@@ -105,6 +123,7 @@ export const eventsCommand: Command = {
       }
     } finally {
       process.removeListener('SIGINT', onSigint);
+      session.close();
     }
 
     return { success: true };

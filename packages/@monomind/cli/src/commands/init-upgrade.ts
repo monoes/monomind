@@ -9,6 +9,7 @@ import { executeUpgrade, executeUpgradeWithMissing, findMonomindProjects } from 
 import { formatIndexSummary } from '../init/project-indexes.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { type DashboardPoster, dashboardPoster } from '../utils/dashboard-endpoint.js';
 import { staleRuntimeNotice, staleRuntimes } from '../utils/stale-runtimes.js';
 
 /** Updated asset files listed without --verbose. */
@@ -82,15 +83,13 @@ export const upgradeCommand: Command = {
         const ctrlPath = path.join(process.cwd(), '.monomind', 'control.json');
         if (fs.existsSync(ctrlPath) && fs.statSync(ctrlPath).size <= 4096) {
           const ctrlCfg = JSON.parse(fs.readFileSync(ctrlPath, 'utf-8'));
-          // Only allow localhost/127.0.0.1 URLs to prevent SSRF via attacker-controlled control.json
-          if (
-            typeof ctrlCfg.url === 'string' &&
-            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(ctrlCfg.url)
-          ) {
-            controlUrl = ctrlCfg.url;
-          }
+          // The sender below uses a loopback address only.
+          if (typeof ctrlCfg.url === 'string') controlUrl = ctrlCfg.url;
         }
       } catch {}
+      // Progress names project directories: it goes only to a server that
+      // proved it is the dashboard paired with this project.
+      let dashboard: DashboardPoster | undefined;
 
       const emitUpgradeProgress = async (
         projDir: string,
@@ -99,7 +98,7 @@ export const upgradeCommand: Command = {
         total: number,
       ): Promise<void> => {
         try {
-          const { default: http } = await import('node:http');
+          dashboard ??= dashboardPoster([path.join(process.cwd(), '.monomind')], controlUrl);
           const payload = JSON.stringify({
             type: 'upgrade:progress',
             project: projDir,
@@ -108,20 +107,9 @@ export const upgradeCommand: Command = {
             total,
             ts: Date.now(),
           });
-          const url = new URL(`${controlUrl}/api/mastermind/event`);
-          const req = http.request({
-            hostname: url.hostname,
-            port: parseInt(url.port || '4242', 10),
-            path: url.pathname,
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Content-Length': Buffer.byteLength(payload),
-            },
+          await dashboard.post('/api/mastermind/event', payload, {
+            signal: AbortSignal.timeout(1000),
           });
-          req.write(payload);
-          req.end();
-          req.on('error', () => {});
         } catch {}
       };
 

@@ -1,7 +1,14 @@
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  closeListeners,
+  genuine,
+  PAIRED,
+  writeIdentity,
+} from '../../../../../tests/hooks/fake-dashboard.mjs';
 import type { OrgBus } from '../orgrt/bus.js';
 import { attachForwarder } from '../orgrt/forwarder.js';
 
@@ -27,15 +34,15 @@ describe('forwarder no-dashboard handling (#136)', () => {
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     warnSpy.mockRestore();
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    await closeListeners();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it('warns exactly once when control.json is missing, and never posts', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ body: { cancel: () => {} } });
-    vi.stubGlobal('fetch', fetchMock);
+    const connect = vi.spyOn(createRequire(import.meta.url)('node:net'), 'connect');
     const bus = new StubBus();
     const fwd = attachForwarder(bus as unknown as OrgBus, controlJson);
     bus.emit({ type: 'status', msg: 'org started' });
@@ -44,7 +51,7 @@ describe('forwarder no-dashboard handling (#136)', () => {
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0][0]).toMatch(/No live dashboard/);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
     fwd.unsubscribe();
   });
 
@@ -64,21 +71,24 @@ describe('forwarder no-dashboard handling (#136)', () => {
   });
 
   it('posts translated events and does not warn when the dashboard is live', async () => {
+    const dash = await genuine();
+    const home = path.join(tmpDir, 'home');
+    writeIdentity(home);
+    // Spied, not set through HOME: a worker thread's env does not reach homedir().
+    vi.spyOn(createRequire(import.meta.url)('node:os'), 'homedir').mockReturnValue(home);
     fs.mkdirSync(path.dirname(controlJson), { recursive: true });
     fs.writeFileSync(
       controlJson,
-      JSON.stringify({ pid: process.pid, port: 4242, url: 'http://localhost:4242' }),
+      JSON.stringify({ pid: process.pid, port: dash.port, url: `http://localhost:${dash.port}` }),
     );
-    const fetchMock = vi.fn().mockResolvedValue({ body: { cancel: () => {} } });
-    vi.stubGlobal('fetch', fetchMock);
+    fs.writeFileSync(path.join(path.dirname(controlJson), 'dashboard-token'), PAIRED);
     const bus = new StubBus();
     const fwd = attachForwarder(bus as unknown as OrgBus, controlJson);
     bus.emit({ type: 'status', msg: 'org started', data: { goal: 'ship it' } });
     await fwd.settle();
 
     expect(warnSpy).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalled();
-    const body = JSON.parse(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][1].body);
+    const body = JSON.parse(dash.seen[dash.seen.length - 1].body);
     expect(body.type).toBe('org:start');
     expect(body.org).toBe('alpha');
     fwd.unsubscribe();

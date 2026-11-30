@@ -1,7 +1,13 @@
 // packages/@monomind/cli/__tests__/orgrt/forwarder.test.ts
-import { describe, it, expect, afterEach } from 'vitest';
-import http from 'node:http';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import {
+  closeListeners,
+  genuine,
+  PAIRED,
+  writeIdentity,
+} from '../../../../../tests/hooks/fake-dashboard.mjs';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,24 +33,44 @@ async function waitForReceived(received: unknown[], minLength: number): Promise<
   }
 }
 
+/** A root whose control.json points at `port`, holding `held` as its token. */
+function pairedRoot(prefix: string, port: number, record: object = {}, held = PAIRED): string {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  writeFileSync(join(root, 'control.json'),
+    JSON.stringify({ pid: 1, port, url: `http://127.0.0.1:${port}`, ...record }));
+  writeFileSync(join(root, 'dashboard-token'), held);
+  return root;
+}
+
+/** The user's dashboard, recording the events posted to it. */
+async function recordingDashboard(holds = PAIRED) {
+  const events: any[] = [];
+  const dash = await genuine({
+    proves: { holds },
+    reply: (req: any, res: any, body: string) => {
+      events.push({ url: req.url, auth: req.headers['x-monomind-token'], body: JSON.parse(body) });
+      res.end('{}');
+    },
+  });
+  return { port: dash.port as number, events };
+}
+
 describe('attachForwarder', () => {
-  let server: http.Server;
-  afterEach(() => server?.close());
+  beforeEach(() => {
+    const home = mkdtempSync(join(tmpdir(), 'fwd-home-'));
+    writeIdentity(home);
+    // Spied, not set through HOME: a worker thread's env does not reach homedir().
+    vi.spyOn(createRequire(import.meta.url)('node:os'), 'homedir').mockReturnValue(home);
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await closeListeners();
+  });
 
   it('POSTs each bus event to /api/mastermind/event, mapped to mastermind shape', async () => {
-    const received: any[] = [];
-    server = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', c => (body += c));
-      req.on('end', () => { received.push({ url: req.url, body: JSON.parse(body) }); res.end('{}'); });
-    });
-    await new Promise<void>(r => server.listen(0, r));
-    const port = (server.address() as any).port;
-
+    const { port, events: received } = await recordingDashboard();
     // control.json points at our fake server
-    const root = mkdtempSync(join(tmpdir(), 'fwd-'));
-    writeFileSync(join(root, 'control.json'),
-      JSON.stringify({ pid: 1, port, url: `http://127.0.0.1:${port}` }));
+    const root = pairedRoot('fwd-', port);
 
     const bus = new OrgBus('fwd-org', 'run-9', root);
     const done = attachForwarder(bus, join(root, 'control.json'));
@@ -129,23 +155,15 @@ describe('attachForwarder', () => {
     // src/ui/dashboard.html (_odtHandleLiveEvent) only adds a run to _odtChatSessions on session:start;
     // every later event (including org:start itself) is dropped client-side
     // if that record doesn't exist yet — order is load-bearing, not cosmetic.
-    const received: any[] = [];
-    const server = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', c => (body += c));
-      req.on('end', () => { received.push(JSON.parse(body)); res.end('{}'); });
-    });
-    await new Promise<void>(r => server.listen(0, r));
-    const port = (server.address() as any).port;
-    const root = mkdtempSync(join(tmpdir(), 'fwd3-'));
-    writeFileSync(join(root, 'control.json'), JSON.stringify({ pid: 1, port, url: `http://127.0.0.1:${port}` }));
+    const { port, events } = await recordingDashboard();
+    const root = pairedRoot('fwd3-', port);
 
     const bus = new OrgBus('fwd-org', 'run-1', root);
     const done = attachForwarder(bus, join(root, 'control.json'));
     bus.emit({ type: 'status', msg: 'org started (1 agents)', data: { goal: 'ship it' } });
     await done.settle();
-    await waitForReceived(received, 2);
-    server.close();
+    await waitForReceived(events, 2);
+    const received = events.map(e => e.body);
 
     expect(received.map(r => r.type)).toEqual(['session:start', 'org:start']);
     expect(received[0]).toMatchObject({ session: 'fwd-org__run-1', org: 'fwd-org', prompt: 'ship it' });
@@ -166,23 +184,9 @@ describe('attachForwarder', () => {
   });
 
   it('attaches the dashboard auth token from the sibling dashboard-token file', async () => {
-    const received: any[] = [];
-    server = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', c => (body += c));
-      req.on('end', () => {
-        received.push({ authHeader: req.headers['x-monomind-token'], body: JSON.parse(body) });
-        res.end('{}');
-      });
-    });
-    await new Promise<void>(r => server.listen(0, r));
-    const port = (server.address() as any).port;
-
-    const root = mkdtempSync(join(tmpdir(), 'fwd-auth-'));
-    writeFileSync(join(root, 'control.json'),
-      JSON.stringify({ pid: 1, port, url: `http://127.0.0.1:${port}` }));
     const fixtureAuthValue = 'fixture-value-for-forwarder-header-test';
-    writeFileSync(join(root, 'dashboard-token'), fixtureAuthValue);
+    const { port, events: received } = await recordingDashboard(fixtureAuthValue);
+    const root = pairedRoot('fwd-auth-', port, {}, fixtureAuthValue);
 
     const bus = new OrgBus('auth-org', 'run-1', root);
     const done = attachForwarder(bus, join(root, 'control.json'));
@@ -191,20 +195,11 @@ describe('attachForwarder', () => {
     await waitForReceived(received, 1);
 
     expect(received).toHaveLength(1);
-    expect(received[0].authHeader).toBe(fixtureAuthValue);
+    expect(received[0].auth).toBe(fixtureAuthValue);
   });
 
   // Improvement 11: a live pid is not enough — the recorded server entry must
   // still exist on disk and a recorded version must be this CLI's.
-  const recordingServer = async (received: unknown[]) => {
-    server = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', c => (body += c));
-      req.on('end', () => { received.push({ auth: req.headers['x-monomind-token'], body }); res.end('{}'); });
-    });
-    await new Promise<void>(r => server.listen(0, r));
-    return (server.address() as any).port as number;
-  };
   const probe = (over: Partial<import('../../src/orgrt/dashboard-health.js').DashboardProbe> = {}) => ({
     isPidAlive: () => true,
     procInfo: () => null,
@@ -214,12 +209,10 @@ describe('attachForwarder', () => {
   });
 
   it('does not forward to a live dashboard whose server entry no longer exists', async () => {
-    const received: unknown[] = [];
-    const port = await recordingServer(received);
-    const root = mkdtempSync(join(tmpdir(), 'fwd-stale-'));
-    writeFileSync(join(root, 'control.json'), JSON.stringify({
-      pid: process.pid, port, url: `http://127.0.0.1:${port}`, server: '/deleted-worktree/dist/src/ui/server.mjs',
-    }));
+    const { port, events: received } = await recordingDashboard();
+    const root = pairedRoot('fwd-stale-', port, {
+      pid: process.pid, server: '/deleted-worktree/dist/src/ui/server.mjs',
+    });
     const bus = new OrgBus('o', 'r', root);
     const done = attachForwarder(bus, join(root, 'control.json'), probe({ exists: () => false }));
     bus.emit({ type: 'chat', from: 'boss', msg: 'hi' });
@@ -229,9 +222,8 @@ describe('attachForwarder', () => {
   });
 
   it('does not forward to a dashboard recorded for another CLI version', async () => {
-    const received: unknown[] = [];
-    const port = await recordingServer(received);
-    const root = mkdtempSync(join(tmpdir(), 'fwd-ver-'));
+    const { port, events: received } = await recordingDashboard();
+    const root = pairedRoot('fwd-ver-', port);
     const ctl = { pid: process.pid, port, url: `http://127.0.0.1:${port}`, server: '/x/ui/server.mjs' };
     writeFileSync(join(root, 'control.json'), JSON.stringify({ ...ctl, version: '1.0.0' }));
     const bus = new OrgBus('o', 'r', root);
@@ -249,11 +241,8 @@ describe('attachForwarder', () => {
   });
 
   it('prefers the per-port dashboard-token a secondary server writes', async () => {
-    const received: any[] = [];
-    const port = await recordingServer(received);
-    const root = mkdtempSync(join(tmpdir(), 'fwd-tok-'));
-    writeFileSync(join(root, 'control.json'), JSON.stringify({ pid: 1, port, url: `http://127.0.0.1:${port}` }));
-    writeFileSync(join(root, 'dashboard-token'), 'primary-value');
+    const { port, events: received } = await recordingDashboard('per-port-value');
+    const root = pairedRoot('fwd-tok-', port, {}, 'primary-value');
     writeFileSync(join(root, `dashboard-token-${port}`), 'per-port-value');
     const bus = new OrgBus('o', 'r', root);
     const done = attachForwarder(bus, join(root, 'control.json'));

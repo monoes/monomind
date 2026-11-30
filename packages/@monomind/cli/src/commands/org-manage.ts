@@ -10,7 +10,12 @@ import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { ORG_DIR } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
-import { loopbackOrigin, readDashboardToken } from '../utils/dashboard-endpoint.js';
+import {
+  type DashboardSession,
+  dashboardTokens,
+  loopbackOrigin,
+  openDashboard,
+} from '../utils/dashboard-endpoint.js';
 import {
   listOrgConfigFiles,
   ORG_ARTIFACT_SUFFIXES,
@@ -337,25 +342,33 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
     /* default */
   }
   const origin = loopbackOrigin(ctrlUrl);
+  let session: DashboardSession | null = null;
   try {
     // The token is only sent to this machine.
     if (!origin) throw new Error('the url in control.json is not a loopback address');
-    // All dashboard /api routes are auth-gated — attach the local session token.
-    // '' without a regular token file: the server may be pre-auth.
-    const auth = readDashboardToken(join(cwd, '.monomind', 'dashboard-token'));
     // Bounded. Updating the dashboard is best-effort — the local state has
-    // already been cleared by this point — but the fetch had no timeout, so a
+    // already been cleared by this point — but the request had no timeout, so a
     // dashboard that holds the port without answering (a wedged build from an
     // earlier session; see the stale-dashboard issue) hung `mark-complete`
     // indefinitely. "Unreachable" and "not answering" must cost the same.
-    const res = await fetch(`${origin}/api/orgs/${encodeURIComponent(orgName)}/mark-complete`, {
+    const signal = AbortSignal.timeout(5_000);
+    // All dashboard /api routes are auth-gated: the project's token goes only to
+    // a server that first proved it is the dashboard paired with this project.
+    const tokens = dashboardTokens([join(cwd, '.monomind')], origin);
+    session = await openDashboard(origin, tokens, { signal });
+    if (!session) throw new Error('no verified dashboard for this project, nothing sent');
+    const res = await session.request({
       method: 'POST',
-      headers: auth ? { 'x-monomind-token': auth } : {},
-      redirect: 'error',
-      signal: AbortSignal.timeout(5_000),
+      path: `/api/orgs/${encodeURIComponent(orgName)}/mark-complete`,
+      signal,
     });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    let body: unknown = {};
+    try {
+      body = JSON.parse(res.text);
+    } catch {
+      /* no JSON answer */
+    }
+    if (res.status < 200 || res.status >= 300) {
       log(
         output.warning(
           `Dashboard not updated (${res.status}: ${(body as { error?: string }).error || 'unknown error'}) — ${local.cleared ? 'local state was cleared' : 'there was no local state to clear'}.`,
@@ -375,6 +388,8 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
         `Dashboard unreachable at ${origin || 'the configured address'} (${err instanceof Error ? err.message : 'error'}) — ${local.cleared ? 'local state was cleared' : 'there was no local state to clear'}.`,
       ),
     );
+  } finally {
+    session?.close();
   }
   return local.cleared
     ? { success: true, message: `run marked complete for ${orgName}` }
