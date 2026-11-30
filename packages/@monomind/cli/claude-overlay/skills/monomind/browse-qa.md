@@ -223,6 +223,6 @@ npx monomind task create \
 # Store QA session patterns for reuse
 npx monomind memory store \
   --namespace browse \
-  --key "qa-flow-<app>" \
+  --key "qa-flow-<app>" --upsert \
   --value "open → wait networkidle → screenshot → systematically test nav/forms/responsive"
 ```

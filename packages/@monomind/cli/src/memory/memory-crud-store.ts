@@ -30,6 +30,8 @@ export async function storeEntry(options: {
   success: boolean;
   id: string;
   embedding?: { dimensions: number; model: string };
+  /** True when a plain store (no `upsert`) found the key taken. */
+  exists?: boolean;
   error?: string;
 }> {
   // ADR-053: Try SQLite-backed memory bridge first
@@ -99,6 +101,21 @@ export async function storeEntry(options: {
         }
       }
       const now = Date.now();
+      if (!upsert) {
+        const clash = db.exec(
+          "SELECT id FROM memory_entries WHERE key = ? AND namespace = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
+          [key, namespace, now],
+        )[0]?.values?.[0]?.[0];
+        if (clash !== undefined) {
+          db.close();
+          return {
+            success: false,
+            exists: true,
+            id: String(clash),
+            error: `Key "${key}" already exists in namespace "${namespace}": use --upsert to update it (upsert: true from code).`,
+          };
+        }
+      }
       const createdAt = existingCreatedAt ?? now;
 
       let embeddingJson: string | null = null;

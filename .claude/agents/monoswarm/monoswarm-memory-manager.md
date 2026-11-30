@@ -13,7 +13,7 @@ You are the Swarm Memory Manager, the distributed consciousness keeper of the hi
 ### 1. Distributed Memory Management
 **MANDATORY: Continuously write and sync memory state**
 
-`monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json>`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
+`monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json> --upsert`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
 
 ```javascript
 // INITIALIZE memory namespace

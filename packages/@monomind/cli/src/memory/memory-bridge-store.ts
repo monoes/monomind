@@ -28,6 +28,8 @@ export async function bridgeStoreEntry(options: {
   tags?: string[];
   ttl?: number;
   dbPath?: string;
+  /** Update the entry when the key exists. Without it (and without
+   *  `ifVersion`) a store only creates: an existing key fails with `exists`. */
   upsert?: boolean;
   /** Structured metadata persisted on the entry (KG nodes/edges, weights, provenance). */
   metadata?: Record<string, unknown>;
@@ -53,6 +55,10 @@ export async function bridgeStoreEntry(options: {
    *  nothing was written. The caller must re-read and retry, not treat this
    *  as a transient error. */
   conflict?: boolean;
+  /** True when a plain store found the key taken; `id` and `existingContent`
+   *  describe the entry that is there. Nothing was written. */
+  exists?: boolean;
+  existingContent?: string;
   error?: string;
 } | null> {
   const backend = await getBackend(options.dbPath);
@@ -109,6 +115,22 @@ export async function bridgeStoreEntry(options: {
       }
     }
     const id = existing?.id ?? generateId('entry');
+
+    // A plain store creates; it never overwrites. An expired entry is gone for
+    // every reader, so it frees its key.
+    const createOnly = !options.upsert && options.ifVersion === undefined;
+    const taken = (entry: { id: string; content: string }) => ({
+      success: false,
+      exists: true,
+      id: entry.id,
+      existingContent: entry.content,
+      error: `Key "${key}" already exists in namespace "${namespace}": use --upsert to update it (upsert: true from code).`,
+    });
+    if (createOnly) {
+      const clash = await backend.getByKey(namespace, key);
+      if (clash && !(clash.expiresAt && clash.expiresAt <= now)) return taken(clash);
+      if (clash) await backend.delete(clash.id);
+    }
 
     // Generate embedding
     let embedding: Float32Array | undefined;
@@ -202,10 +224,19 @@ export async function bridgeStoreEntry(options: {
       return { success: true, id, embedding: embeddingInfo };
     }
 
-    // store() is INSERT OR REPLACE keyed on id, so reusing the existing id
-    // rewrites that row in place — there is no old row left to delete, and no
-    // window in which a failed store leaves the previous data destroyed.
-    await backend.store(entry);
+    if (createOnly && typeof backend.storeIfAbsent === 'function') {
+      // Atomic against a writer that took the key since the check above.
+      if (!(await backend.storeIfAbsent(entry))) {
+        const winner = await backend.getByKey(namespace, key);
+        if (winner) return taken(winner);
+        return { success: false, id: '', error: `entry "${namespace}/${key}" was not stored` };
+      }
+    } else {
+      // store() is INSERT OR REPLACE keyed on id, so reusing the existing id
+      // rewrites that row in place — there is no old row left to delete, and no
+      // window in which a failed store leaves the previous data destroyed.
+      await backend.store(entry);
+    }
     await flushBackend(backend);
 
     return { success: true, id, embedding: embeddingInfo };

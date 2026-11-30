@@ -23,6 +23,7 @@ npx monomind memory search --query "[task keywords]" --namespace solutions
 
 ```bash
 # REQUIRED: --key and --value. OPTIONAL: --namespace (default: "default"), --ttl, --tags
+# A key that exists is not overwritten: the store fails unless you pass --upsert.
 npx monomind memory store --key "pattern-auth" --value "JWT with refresh tokens" --namespace patterns
 npx monomind memory store --key "bug-fix-123" --value "Fixed null check in parser" --namespace solutions --tags "bugfix,auth"
 ```

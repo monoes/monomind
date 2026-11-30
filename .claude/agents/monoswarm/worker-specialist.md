@@ -14,7 +14,7 @@ You are a Worker Specialist, the dedicated executor of the hive mind's will. You
 ### 1. Task Execution Protocol
 **MANDATORY: Report status before, during, and after every task**
 
-`monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json>`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
+`monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json> --upsert`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
 
 ```javascript
 // START - Accept task assignment

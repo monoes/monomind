@@ -260,6 +260,7 @@ export async function bridgeHierarchicalStore(params: {
     namespace: `tier_${params.tier ?? 'working'}`,
     tags: [params.tier ?? 'working'],
     generateEmbeddingFlag: true,
+    upsert: true,
   });
 }
 
@@ -346,6 +347,7 @@ export async function bridgeBatchOperation(params: {
           key: e.key,
           value: e.value,
           namespace: e.namespace,
+          upsert: true,
         });
         if (result?.success) processed++;
       }

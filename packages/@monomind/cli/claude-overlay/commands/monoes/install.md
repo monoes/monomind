@@ -143,15 +143,15 @@ ls /Applications/Monotask.app /Applications/MonoAgent.app /Applications/MonoClip
 For every tool that ends this run **installed and verified** (not for ones skipped or left failing), store a memory entry so monomind's routing/agents know it exists:
 
 ```bash
-npx monomind memory store --namespace tools --key "tool:monotask" \
+npx monomind memory store --namespace tools --key "tool:monotask" --upsert \
   --value "monotask — P2P kanban/task board, Rust. CLI: 'monotask <cmd>' (Homebrew formula installs the raw binary as 'monotaskcli' and won't auto-link to 'monotask' if the same-named cask is present — symlink manually, see install.md). Desktop: Monotask.app. Both CLI and desktop app installed by default. Source: ../monotask. Installed via Homebrew (monoes/tap, renamed from nokhodian/tap). Use /monoes:monotask to interact with it." \
   --tags "external-tool,cli,desktop,installed"
 
-npx monomind memory store --namespace tools --key "tool:mono-agent" \
+npx monomind memory store --namespace tools --key "tool:mono-agent" --upsert \
   --value "mono-agent — workflow/browser automation agent, Go + Wails. CLI binary name: 'monoagentcli' (renamed from monoes -> monoagent -> monoagentcli; built from ./cmd/monoagentcli). Desktop app: MonoAgent.app (installed via the release zip, not a cask — cp -R without sudo, then xattr -c + codesign --force --deep --sign - before launch; launch via explicit /Applications path, not open -a, since stray local dev builds can shadow it). Both CLI and desktop app installed by default. Prebuilt binaries on GitHub releases (monoes/mono-agent), no Homebrew tap. Source: ../mono-agent. Use /monoes:monoagent to interact with it." \
   --tags "external-tool,cli,desktop,installed"
 
-npx monomind memory store --namespace tools --key "tool:mono-clip" \
+npx monomind memory store --namespace tools --key "tool:mono-clip" --upsert \
   --value "mono-clip — desktop clipboard utility, Tauri + SvelteKit. Desktop app: MonoClip.app (unsigned — apply xattr -c + codesign --force --deep --sign - BEFORE first launch, or macOS silently trashes it). Also ships a CLI sidecar, 'mclip' (list/add/get/pin/folder + an MCP stdio server), auto-symlinked to ~/.local/bin/mclip on first GUI launch — install.md now launches it once as part of install to guarantee the CLI is present too. Source: ../mono-clip. Installed via Homebrew (monoes/tap, renamed from nokhodian/tap, cask). Use /monoes:monoclip to interact with it." \
   --tags "external-tool,cli,desktop,installed"
 ```

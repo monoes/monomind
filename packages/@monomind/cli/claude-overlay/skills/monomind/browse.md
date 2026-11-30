@@ -664,7 +664,7 @@ AI_GATEWAY_MODEL=anthropic/claude-sonnet-5
 ```bash
 npx monomind memory store \
   --namespace browse \
-  --key "login-flow-<app>" \
+  --key "login-flow-<app>" --upsert \
   --value "open /login → snapshot -i → fill @e[email] → fill @e[pw] → click @e[submit] → wait **/dashboard"
 ```
 

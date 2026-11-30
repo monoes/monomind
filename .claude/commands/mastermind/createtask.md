@@ -77,7 +77,7 @@ Store `TASK_FILE`. You will write all tasks into this single file in Step 6.
 ```bash
 monotask board create "monomind-task" --json   # captures TASK_BOARD_ID from .id
 monotask space boards add $SPACE_ID $TASK_BOARD_ID
-npx monomind@latest memory store --key "monomind-task board_id" --value "$TASK_BOARD_ID" --namespace monomind
+npx monomind@latest memory store --key "monomind-task board_id" --value "$TASK_BOARD_ID" --namespace monomind --upsert
 ```
 Create columns in order: `Backlog` → `Todo` → `In Progress` → `Review` → `Human in Loop` → `Done`
 

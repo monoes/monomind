@@ -187,7 +187,7 @@ monomind memory export --format okf -o <dir>     # export to OKF Markdown bundle
 monomind memory import -i <dir>                 # import from OKF Markdown bundle
 ```
 
-A store is never dropped because it resembles another one. Entries stored under a key the caller chose are always written. Patterns (`memory_pattern-store`) and org memories (`org_remember`) get a key derived from their text: only the identical text (ignoring whitespace, and per task type for patterns) is not stored again, and the result then says so and returns the surviving text.
+A store never overwrites by accident and is never dropped because it resembles another one. `memory store` on a key that exists fails unless it passes `--upsert` (an expired entry no longer holds its key); a new key is always written. Patterns (`memory_pattern-store`) and org memories (`org_remember`) get a key derived from their text: only the identical text (ignoring whitespace, and per task type for patterns) is not stored again, and the result then says so and returns the surviving text.
 
 ---
 
