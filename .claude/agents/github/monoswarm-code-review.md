@@ -262,7 +262,7 @@ gh api "repos/{owner}/{repo}/pulls/comments?per_page=100" --paginate \
 
 # Keep recurring patterns for future reviews
 npx monomind memory store -k "review/patterns/$(date +%Y-%m)" \
-  --value "$(jq -r '.body' /tmp/past-review-comments.json | head -200)" -n reviews
+  --value "$(jq -r '.body' /tmp/past-review-comments.json | head -200)" -n reviews --upsert
 npx monomind memory search -q "review patterns auth" -n reviews
 ```
 

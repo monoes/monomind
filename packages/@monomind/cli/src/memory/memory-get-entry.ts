@@ -36,6 +36,8 @@ export async function getEntry(options: {
     updatedAt: string;
     hasEmbedding: boolean;
     tags: string[];
+    /** Epoch ms after which the entry is gone. */
+    expiresAt?: number;
   };
   error?: string;
 }> {
@@ -80,7 +82,7 @@ export async function getEntry(options: {
     const db = new SQL.Database(fileBuffer);
 
     const getStmt = db.prepare(`
-      SELECT id, key, namespace, content, embedding, access_count, created_at, updated_at, tags
+      SELECT id, key, namespace, content, embedding, access_count, created_at, updated_at, tags, expires_at
       FROM memory_entries
       WHERE status = 'active'
         AND key = ?
@@ -114,6 +116,7 @@ export async function getEntry(options: {
       ];
 
     db.close();
+    const expiresAt = Number(result[0].values[0][9] ?? 0);
 
     let tags: string[] = [];
     if (tagsJson) {
@@ -137,6 +140,7 @@ export async function getEntry(options: {
         updatedAt: updatedAt || new Date().toISOString(),
         hasEmbedding: !!embedding && embedding.length > 10,
         tags,
+        ...(expiresAt ? { expiresAt } : {}),
       },
     };
   } catch (error) {

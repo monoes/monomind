@@ -16,7 +16,8 @@ vi.mock('../memory/memory-bridge.js', () => ({ getProjectRoot: () => PROJECT }))
 vi.mock('../knowledge/document-pipeline.js', () => ({
   ingestDirectory: async (p: string) => {
     calls.push(p);
-    return { totalChunks: 1, filesProcessed: 1, filesSkipped: 0, errors: [], results: [] };
+    const errors = p.endsWith('broken') ? [`${p}/a.md: all chunk stores failed`] : [];
+    return { totalChunks: 1, filesProcessed: 1, filesSkipped: 0, errors, results: [] };
   },
   ingestDocument: async (p: string) => {
     calls.push(p);
@@ -53,5 +54,20 @@ describe('doc ingest with several paths', () => {
     } as never);
     expect(r?.success).toBe(false);
     expect(calls).toEqual([readme]);
+  });
+
+  it.each([
+    ['alone', []],
+    ['among several paths', ['README.md']],
+  ])('exits non-zero when a document in a directory fails (%s)', async (_name, rest) => {
+    const broken = path.join(PROJECT, 'broken');
+    fs.mkdirSync(broken, { recursive: true });
+    const r = await ingestCommand.action!({
+      args: [broken, ...rest.map((f) => path.join(PROJECT, f))],
+      flags: {},
+      cwd: PROJECT,
+    } as never);
+    expect(r?.success).toBe(false);
+    expect(r?.exitCode).toBe(1);
   });
 });

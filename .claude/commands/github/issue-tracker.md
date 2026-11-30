@@ -65,7 +65,7 @@ mcp__monomind__task_create {
 ```
 
 ### 2. Automated Progress Updates
-`monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json>`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
+`monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json> --upsert`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
 
 ```javascript
 // Update issue with progress from swarm memory

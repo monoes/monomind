@@ -24,12 +24,16 @@ export async function storeEntry(options: {
   generateEmbeddingFlag?: boolean;
   tags?: string[];
   ttl?: number;
+  /** Absolute expiry (epoch ms), for restoring an entry; overrides `ttl`. */
+  expiresAt?: number;
   dbPath?: string;
   upsert?: boolean;
 }): Promise<{
   success: boolean;
   id: string;
   embedding?: { dimensions: number; model: string };
+  /** True when a plain store (no `upsert`) found the key taken. */
+  exists?: boolean;
   error?: string;
 }> {
   // ADR-053: Try SQLite-backed memory bridge first
@@ -47,6 +51,7 @@ export async function storeEntry(options: {
     generateEmbeddingFlag = true,
     tags = [],
     ttl,
+    expiresAt,
     dbPath: customPath,
     upsert = false,
   } = options;
@@ -99,7 +104,23 @@ export async function storeEntry(options: {
         }
       }
       const now = Date.now();
+      if (!upsert) {
+        const clash = db.exec(
+          "SELECT id FROM memory_entries WHERE key = ? AND namespace = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
+          [key, namespace, now],
+        )[0]?.values?.[0]?.[0];
+        if (clash !== undefined) {
+          db.close();
+          return {
+            success: false,
+            exists: true,
+            id: String(clash),
+            error: `Key "${key}" already exists in namespace "${namespace}": use --upsert to update it (upsert: true from code).`,
+          };
+        }
+      }
       const createdAt = existingCreatedAt ?? now;
+      const expiry = expiresAt ?? (ttl ? now + ttl * 1000 : null);
 
       let embeddingJson: string | null = null;
       let embeddingDimensions: number | null = null;
@@ -135,7 +156,7 @@ export async function storeEntry(options: {
             embeddingModel,
             tags.length > 0 ? JSON.stringify(tags) : null,
             now,
-            ttl ? now + ttl * 1000 : null,
+            expiry,
             id,
           ],
         );
@@ -158,7 +179,7 @@ export async function storeEntry(options: {
           '{}',
           createdAt,
           now,
-          ttl ? now + ttl * 1000 : null,
+          expiry,
         ]);
       }
 

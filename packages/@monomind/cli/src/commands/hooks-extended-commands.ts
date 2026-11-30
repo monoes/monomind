@@ -353,7 +353,7 @@ export const notifyCommand: Command = {
     try {
       const { storeEntry } = await import('../memory/memory-initializer.js');
       await storeEntry({
-        key: `notify-${Date.now()}`,
+        key: `notify-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         value: `[${level}] ${message}`,
         namespace: 'notifications',
       });

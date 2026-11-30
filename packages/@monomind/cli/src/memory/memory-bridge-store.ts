@@ -1,8 +1,8 @@
 /**
- * Memory Bridge — the write path: bridgeStoreEntry (upsert identity, dedup
- * gate, compare-and-swap) and the usage-recording helper it shares with the
- * feedback loop. Split out of memory-bridge.ts, which re-exports the public
- * symbols.
+ * Memory Bridge — the write path: bridgeStoreEntry (upsert identity,
+ * compare-and-swap), bridgeStoreByText (unkeyed text, merged only when
+ * identical) and the usage-recording helper shared with the feedback loop.
+ * Split out of memory-bridge.ts, which re-exports the public symbols.
  */
 
 import { _embedder, flushBackend, getBackend } from './memory-bridge-backend.js';
@@ -12,11 +12,11 @@ import {
   BRIDGE_MAX_VALUE_LEN,
   entryWeights,
   generateId,
-  getAutomemConfig,
   logBridgeError,
   MAX_TAG_LEN,
   MAX_TAGS,
 } from './memory-bridge-core.js';
+import { normalizeText, textIdentity } from './text-identity.js';
 
 // ===== Core CRUD =====
 
@@ -27,7 +27,11 @@ export async function bridgeStoreEntry(options: {
   generateEmbeddingFlag?: boolean;
   tags?: string[];
   ttl?: number;
+  /** Absolute expiry (epoch ms), for restoring an entry; overrides `ttl`. */
+  expiresAt?: number;
   dbPath?: string;
+  /** Update the entry when the key exists. Without it (and without
+   *  `ifVersion`) a store only creates: an existing key fails with `exists`. */
   upsert?: boolean;
   /** Structured metadata persisted on the entry (KG nodes/edges, weights, provenance). */
   metadata?: Record<string, unknown>;
@@ -48,12 +52,15 @@ export async function bridgeStoreEntry(options: {
   guarded?: boolean;
   cached?: boolean;
   attested?: boolean;
-  duplicate?: boolean;
   /** True when `ifVersion` did not match the row's current state — the row
    *  changed (or was created) concurrently. `success` is false alongside this;
    *  nothing was written. The caller must re-read and retry, not treat this
    *  as a transient error. */
   conflict?: boolean;
+  /** True when a plain store found the key taken; `id` and `existingContent`
+   *  describe the entry that is there. Nothing was written. */
+  exists?: boolean;
+  existingContent?: string;
   error?: string;
 } | null> {
   const backend = await getBackend(options.dbPath);
@@ -111,6 +118,22 @@ export async function bridgeStoreEntry(options: {
     }
     const id = existing?.id ?? generateId('entry');
 
+    // A plain store creates; it never overwrites. An expired entry is gone for
+    // every reader, so it frees its key.
+    const createOnly = !options.upsert && options.ifVersion === undefined;
+    const taken = (entry: { id: string; content: string }) => ({
+      success: false,
+      exists: true,
+      id: entry.id,
+      existingContent: entry.content,
+      error: `Key "${key}" already exists in namespace "${namespace}": use --upsert to update it (upsert: true from code).`,
+    });
+    if (createOnly) {
+      const clash = await backend.getByKey(namespace, key);
+      if (clash && !(clash.expiresAt && clash.expiresAt <= now)) return taken(clash);
+      if (clash) await backend.delete(clash.id);
+    }
+
     // Generate embedding
     let embedding: Float32Array | undefined;
     let embeddingInfo: { dimensions: number; model: string } | undefined;
@@ -141,7 +164,7 @@ export async function bridgeStoreEntry(options: {
       metadata: existing
         ? { ...(existing.metadata ?? {}), ...(options.metadata ?? {}) }
         : options.metadata,
-      expiresAt: options.ttl ? now + options.ttl * 1000 : undefined,
+      expiresAt: options.expiresAt ?? (options.ttl ? now + options.ttl * 1000 : undefined),
     });
     // Override id and set embedding
     entry.id = id;
@@ -158,30 +181,6 @@ export async function bridgeStoreEntry(options: {
       entry.version = (existing.version ?? 1) + 1;
       entry.accessCount = existing.accessCount ?? 0;
       entry.lastAccessedAt = existing.lastAccessedAt ?? now;
-    }
-
-    // Dedup gate: skip if a near-duplicate already exists IN THIS NAMESPACE —
-    // an unscoped search let a similar entry in some other namespace swallow
-    // the store entirely (returned duplicate:true, nothing written where asked).
-    const automemCfg = getAutomemConfig();
-    if (embedding && !options.upsert) {
-      try {
-        const similar = await backend.search(embedding, {
-          k: 1,
-          threshold: automemCfg.dedupThreshold,
-          filters: { type: 'exact', namespace },
-        });
-        if (similar.length > 0 && similar[0].score >= automemCfg.dedupThreshold) {
-          // Re-storing near-identical content is a usage signal: the fact keeps
-          // being worth remembering. Reinforce the surviving entry.
-          await recordUsageOnBackend(backend, [similar[0].entry.id]).catch(() => {
-            /* best effort */
-          });
-          return { success: true, id: similar[0].entry.id, duplicate: true };
-        }
-      } catch (e) {
-        logBridgeError('bridgeStoreEntry.dedupSearch', e); /* non-fatal — store anyway */
-      }
     }
 
     // Compare-and-swap path (K5): a caller merging onto a row it read earlier
@@ -223,15 +222,26 @@ export async function bridgeStoreEntry(options: {
           };
         }
       }
-      await flushBackend(backend);
+      // Not flushBackend: the sql.js fallback refuses to overwrite a file another
+      // process changed, and a store that did not reach disk is not a success.
+      await backend.persist?.();
       return { success: true, id, embedding: embeddingInfo };
     }
 
-    // store() is INSERT OR REPLACE keyed on id, so reusing the existing id
-    // rewrites that row in place — there is no old row left to delete, and no
-    // window in which a failed store leaves the previous data destroyed.
-    await backend.store(entry);
-    await flushBackend(backend);
+    if (createOnly && typeof backend.storeIfAbsent === 'function') {
+      // Atomic against a writer that took the key since the check above.
+      if (!(await backend.storeIfAbsent(entry))) {
+        const winner = await backend.getByKey(namespace, key);
+        if (winner) return taken(winner);
+        return { success: false, id: '', error: `entry "${namespace}/${key}" was not stored` };
+      }
+    } else {
+      // store() is INSERT OR REPLACE keyed on id, so reusing the existing id
+      // rewrites that row in place — there is no old row left to delete, and no
+      // window in which a failed store leaves the previous data destroyed.
+      await backend.store(entry);
+    }
+    await backend.persist?.();
 
     return { success: true, id, embedding: embeddingInfo };
   } catch (err: unknown) {
@@ -239,6 +249,48 @@ export async function bridgeStoreEntry(options: {
     const message = err instanceof Error ? err.message : String(err);
     return { success: false, id: '', error: message };
   }
+}
+
+/** Store text under a key the caller did not choose (`keyPrefix` + a digest of
+ *  the normalised text). It is dropped only when that entry already holds the
+ *  identical text, and the drop is reported with the surviving text. Similar
+ *  texts are always both kept. */
+export async function bridgeStoreByText(
+  options: Omit<Parameters<typeof bridgeStoreEntry>[0], 'key' | 'upsert' | 'ifVersion'> & {
+    keyPrefix: string;
+    /** The text that gives the entry its identity. */
+    text: string;
+    /** That text, read back from a stored value (default: the value itself). */
+    textOf?: (content: string) => string;
+  },
+): Promise<
+  | (NonNullable<Awaited<ReturnType<typeof bridgeStoreEntry>>> & {
+      key: string;
+      /** True when nothing was written because `survivingText` already says it. */
+      duplicate?: boolean;
+      survivingText?: string;
+    })
+  | null
+> {
+  const { keyPrefix, text, textOf = (content: string) => content, ...entry } = options;
+  const key = `${keyPrefix}${textIdentity(text)}`;
+  const res = await bridgeStoreEntry({ ...entry, key, ifVersion: 'absent' });
+  if (!res) return null;
+  if (!res.conflict) return { ...res, key };
+
+  const backend = await getBackend(entry.dbPath);
+  const survivor = await backend?.getByKey(entry.namespace ?? 'default', key);
+  const survivingText = survivor ? textOf(survivor.content) : undefined;
+  if (survivingText !== undefined && normalizeText(survivingText) === normalizeText(text)) {
+    // Asserting the same text again is a usage signal: reinforce the survivor.
+    await recordUsageOnBackend(backend, [survivor.id]);
+    await flushBackend(backend);
+    return { success: true, id: survivor.id, key, duplicate: true, survivingText };
+  }
+  // The entry under this key was since edited to say something else: keep both.
+  const freshKey = generateId(key);
+  const stored = await bridgeStoreEntry({ ...entry, key: freshKey });
+  return stored ? { ...stored, key: freshKey } : null;
 }
 
 /** Ids a usage/feedback pass could not train, with why — so `updated: 0` and

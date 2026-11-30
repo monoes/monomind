@@ -3,6 +3,7 @@
  * Extracted from hooks-routing.ts.
  */
 
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { recordCommand } from '../monovector/command-outcomes.js';
@@ -219,10 +220,12 @@ export const hooksPostCommand: MCPTool = {
 
     // Persist command outcome via memory backend
     let _storedIn: 'sqlite' | 'json-store' | 'none' = 'none';
+    // Unique per record: two commands can finish in the same millisecond.
+    const key = `cmd-${Date.now()}-${randomBytes(4).toString('hex')}`;
     try {
       const bridge = await import('../memory/memory-bridge.js');
       const stored = await bridge.bridgeStoreEntry({
-        key: `cmd-${Date.now()}`,
+        key,
         value: JSON.stringify({ command, exitCode, success }),
         namespace: 'commands',
         tags: [success ? 'success' : 'error'],
@@ -237,7 +240,6 @@ export const hooksPostCommand: MCPTool = {
       // memory backend unavailable or refused the write — store in JSON
       try {
         const store = loadMemoryStore();
-        const key = `cmd-${Date.now()}`;
         store.entries[key] = {
           key,
           value: JSON.stringify({ command, exitCode, success }),

@@ -355,10 +355,10 @@ Run tests after file modifications (plain shell, no monomind command needed):
 
 The core hooks are also exposed as MCP tools, so agents can call them without a shell: `mcp__monomind__hooks_pre-task`, `mcp__monomind__hooks_post-task`, `mcp__monomind__hooks_pre-edit`, `mcp__monomind__hooks_post-edit`, `mcp__monomind__hooks_pre-command`, `mcp__monomind__hooks_post-command`, `mcp__monomind__hooks_route`, `mcp__monomind__hooks_explain`.
 
-To share context between agents, store it explicitly in memory:
+To share context between agents, store it explicitly in memory (`--upsert` updates an existing key; without it the store fails):
 
 ```bash
-npx monomind memory store --key "swarm/backend/auth-api" --value "JWT, refresh via /auth/refresh" --namespace coordination
+npx monomind memory store --key "swarm/backend/auth-api" --value "JWT, refresh via /auth/refresh" --namespace coordination --upsert
 npx monomind memory search --query "auth api" --namespace coordination
 ```
 
@@ -400,7 +400,7 @@ npx monomind hooks pre-task --description "Implement user authentication API" --
 npx monomind hooks pre-edit --file "api/auth.js"
 # ... edit via Claude Code Edit tool ...
 npx monomind hooks post-edit --file "api/auth.js" --success true
-npx monomind memory store --key "swarm/backend/auth-api" --value "endpoints: /login, /refresh" --namespace coordination
+npx monomind memory store --key "swarm/backend/auth-api" --value "endpoints: /login, /refresh" --namespace coordination --upsert
 npx monomind hooks post-task --task-id auth-api --success true
 
 # Agent 2: Test Engineer

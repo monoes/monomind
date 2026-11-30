@@ -116,6 +116,8 @@ export async function bridgeGetEntry(options: {
     hasEmbedding: boolean;
     tags: string[];
     metadata: Record<string, unknown>;
+    /** Epoch ms after which the entry is gone; absent when it does not expire. */
+    expiresAt?: number;
     /** The row's own revision counter (bumped on every store()/upsert),
      *  distinct from any KG-level metadata.version. A caller doing a
      *  read-merge-write passes this straight back as `bridgeStoreEntry`'s
@@ -150,6 +152,7 @@ export async function bridgeGetEntry(options: {
         hasEmbedding: !!(entry.embedding && (entry.embedding as any).length > 0),
         tags: entry.tags ?? [],
         metadata: entry.metadata ?? {},
+        ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
         ...(typeof entry.version === 'number' ? { version: entry.version } : {}),
       },
     };

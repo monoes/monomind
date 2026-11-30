@@ -48,7 +48,7 @@ count neither of its votes.
 
 - Claude Code's Task tool — spawn the voting agents in one message and read
   each agent's vote from its result.
-- `npx monomind memory store --namespace decisions --key <proposal-id> --value <json>`
+- `npx monomind memory store --namespace decisions --key <proposal-id> --value <json> --upsert`
   — persist the decision record; `npx monomind memory retrieve` reads it back.
 - `memory_pattern-store` — keep reusable decision context.
 

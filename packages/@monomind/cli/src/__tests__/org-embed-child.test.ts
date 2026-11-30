@@ -1,7 +1,7 @@
 /**
  * #897: an org run never loads ONNX in the daemon, still stores vectors (from a
- * child process), survives that child crashing, reports a paraphrased rule as
- * already known, and says how `org_recall` searched.
+ * child process), survives that child crashing, reports a paraphrased rule as a
+ * near match, and says how `org_recall` searched.
  *
  * The child is a fake speaking the real protocol; the store is real.
  */
@@ -108,7 +108,7 @@ describe('org memory is embedded without ONNX in the daemon', () => {
     expect(parent.loadedTransformers).toBe(false);
   }, 120_000);
 
-  it('reports a paraphrased rule as already known', async () => {
+  it('keeps a paraphrased rule and reports it as a near match', async () => {
     const first = await learnOrgKnowledge(daemon, 'alpha', 'r1', {
       rules: [{ rule: 'Run the smoke suite before every release goes out' }],
     });
@@ -116,7 +116,10 @@ describe('org memory is embedded without ONNX in the daemon', () => {
     const second = await learnOrgKnowledge(daemon, 'alpha', 'r2', {
       rules: [{ rule: 'Prior to shipping, always execute our quick checks' }],
     });
-    expect(second).toContain('rules: 0 accepted, 1 already known');
+    expect(second).toContain('rules: 1 accepted, 0 already known');
+    expect(second).toContain(
+      '"Prior to shipping, always execute our quick checks" ~ "Run the smoke suite before every release goes out"',
+    );
   });
 
   it('says how org_recall searched', async () => {

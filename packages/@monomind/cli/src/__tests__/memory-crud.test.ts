@@ -156,20 +156,18 @@ describe('memory-crud commands (sql.js fallback path)', () => {
       expect((withoutTtl.data as any).ttl).toBeUndefined();
     });
 
-    it('upsert=false leaves the original value on a duplicate key (sql.js fallback does a plain INSERT)', async () => {
-      // Note: the raw sql.js fallback path's INSERT (non-upsert) does not
-      // enforce a unique constraint on (key, namespace), so writing twice
-      // creates two rows. Retrieve (which does `LIMIT 1`) surfaces whichever
-      // the query planner returns first — this is a pre-existing property of
-      // the fallback path, not something introduced by this test. We only
-      // assert store itself succeeds both times without throwing.
+    it('upsert=false fails on an existing key and leaves the original value', async () => {
       const first = await run(storeCommand, ctx({ flags: { _: [], key: 'dup', value: 'first' } }));
       const second = await run(
         storeCommand,
         ctx({ flags: { _: [], key: 'dup', value: 'second' } }),
       );
       expect(first.success).toBe(true);
-      expect(second.success).toBe(true);
+      expect(second.success).toBe(false);
+      expect(second.exitCode).toBe(1);
+
+      const got = await run(retrieveCommand, ctx({ flags: { _: [], key: 'dup' } }));
+      expect((got.data as any).content).toBe('first');
     });
 
     it(

@@ -449,8 +449,19 @@ export function initializeSchema(driver: SqlDriver): MigrationReport {
   if (!report.legacyColumnFound) report.legacyColumnFound = hasLegacyInlineEmbedding(driver);
   // run.from >= 4: the repairs did not just run as migrations 3-4.
   const regressed = storedUserVersion < SCHEMA_VERSION && run.from >= 4;
-  if (regressed || !hasNamespaceKeyUniqueIndex(driver)) enforceNamespaceKeyUnique(driver);
-  createFTS5Index(driver, regressed);
+  // One transaction: the triggers are dropped and recreated, and a row another
+  // process wrote in between would be missing from the keyword index.
+  try {
+    driver.transaction(() => {
+      if (regressed || !hasNamespaceKeyUniqueIndex(driver)) enforceNamespaceKeyUnique(driver);
+      createFTS5Index(driver, regressed);
+    });
+  } catch (error) {
+    // A store that is read-only, or locked past the busy timeout, still opens:
+    // its triggers are as the last open left them.
+    const code = String((error as { code?: string }).code);
+    if (!/^SQLITE_(BUSY|READONLY)/.test(code)) throw error;
+  }
   try {
     driver.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   } catch {

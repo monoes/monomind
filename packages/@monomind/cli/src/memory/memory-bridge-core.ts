@@ -79,7 +79,6 @@ function parseStaleDays(value: unknown): Map<string, number> {
 }
 
 export function getAutomemConfig(): {
-  dedupThreshold: number;
   /** Opt-in hard cut: namespace → days since last update or use. */
   staleDays: Map<string, number>;
   /** Half-life of the age ranking decay; 0 turns it off. */
@@ -87,7 +86,6 @@ export function getAutomemConfig(): {
   feedbackInfluence: number;
 } {
   const defaults = {
-    dedupThreshold: 0.85,
     staleDays: new Map<string, number>(),
     decayHalfLifeDays: 30,
     feedbackInfluence: 0.2,
@@ -99,10 +97,6 @@ export function getAutomemConfig(): {
     if (stat.size > 64 * 1024) return defaults;
     const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
     return {
-      dedupThreshold:
-        typeof config?.scaffold?.dedupThreshold === 'number'
-          ? config.scaffold.dedupThreshold
-          : defaults.dedupThreshold,
       staleDays: parseStaleDays(config?.scaffold?.staleDays),
       decayHalfLifeDays:
         typeof config?.scaffold?.decayHalfLifeDays === 'number'

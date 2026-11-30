@@ -280,7 +280,7 @@ export const memoryKgIngest: MCPTool = {
       rules: {
         type: 'array',
         maxItems: KG_MAX_RULES,
-        description: 'Durable rules, deduped semantically',
+        description: 'Rules; only identical text merges',
         items: {
           type: 'object',
           properties: {

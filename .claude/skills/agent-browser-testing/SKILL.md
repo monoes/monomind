@@ -892,7 +892,7 @@ LCP: Xs  CLS: X  FCP: Xs  TTFB: Xms
 # Store successful test patterns after a passing run
 npx monomind memory store \
   --namespace ui-testing \
-  --key "login-flow-<app-name>" \
+  --key "login-flow-<app-name>" --upsert \
   --value "open→snapshot -i→fill @e1 email→fill @e2 pass→click @e3→wait dashboard"
 
 # Retrieve before re-testing the same app
