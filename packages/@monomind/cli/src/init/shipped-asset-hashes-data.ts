@@ -44,9 +44,9 @@ agents/consensus/raft-manager.md aac8aa6d2edcfdcc fbf05a0e1d8bccc3
 agents/consensus/security-manager.md 34b6159b55954974 368a57778c93da14 801f1c470c81b798
 agents/coordinator.md 25842ab60386b318 9a1fb89d44aa0b34
 agents/core/coder.md 08b4a017f6a2138f 0b7dd7a0dadfdba3 2fa3d36f241ade8c 3d2c05751cdf3d3d 4859951d50ce436d 65c1aba0e8a720ff 8576aecd3661d7d8 c1327ba2e759393c c74c4c7fa8cf5eca e81e4da21867237a ec6c4599e7af03e9 ee3e1ab22cbb1fbc
-agents/core/coordinator.md 23f12d5756bc8f95 25842ab60386b318 2738bcdb93bb7d19 2f37c0f5a3addfce 469a068c57e46937 5efe9aeb7e987432 5ffd983f67ee80f2 88d0c197ca40c833 ea569cc825066034
-agents/core/planner.md 0f4d0550fb782889 76e26b66e328d0e1 87d09bae44113493 94d8131eb7c54807 a08ea41013796391 c14e3b832f2b0737 c55bf1f576b54280 c6741937c8cdb59c c812072b2e60f71f e759c5a5f675f96b ea28fc5371ef3bdf
-agents/core/researcher.md 542a801c3a1b2208 5596678f5d00e449 5d8832d6bdf12036 5d98d48afe41bdf9 7a41bfa53f44184b 85e1ebaf0104652c b0a92c64a8462563 c503024287785aa8 c70e6a150a8c6cf8 de6a17604ecfc8a8 f4c782d18c8939e9 ff873c9f2b9d89c6
+agents/core/coordinator.md 23f12d5756bc8f95 25842ab60386b318 2738bcdb93bb7d19 2f37c0f5a3addfce 469a068c57e46937 5efe9aeb7e987432 5ffd983f67ee80f2 88d0c197ca40c833 b1fcffeaaba85446 ea569cc825066034
+agents/core/planner.md 0f4d0550fb782889 67b33246950240df 76e26b66e328d0e1 87d09bae44113493 94d8131eb7c54807 a08ea41013796391 c14e3b832f2b0737 c55bf1f576b54280 c6741937c8cdb59c c812072b2e60f71f e759c5a5f675f96b ea28fc5371ef3bdf
+agents/core/researcher.md 542a801c3a1b2208 5596678f5d00e449 5d8832d6bdf12036 5d98d48afe41bdf9 7a41bfa53f44184b 85e1ebaf0104652c b0a92c64a8462563 c503024287785aa8 c70e6a150a8c6cf8 d80caac136e550df de6a17604ecfc8a8 f4c782d18c8939e9 ff873c9f2b9d89c6
 agents/core/reviewer.md 0df8a7e801cad31a 1006bd840b8a86ee 1638ce42722b8249 17a72bd1c647ff64 22a86b70da59aa4e 4e8049a6c0c37a35 5ef04456792b1a36 86beec8651476f80 8a090b1b4bd6af77 c5fa3cbf5af000f6 e31f4a3a194b2942
 agents/core/tester.md 00157cba6f81f028 478348f1113b27b7 5ea9a5cafc5b1f4c 6b75b2f81108c1a6 71ecfccf42c716e0 a7c0fc6c1256f898 b5f9fa41e946d35c e0e8867f5180728b e40d1c9c757708a6 eca2253e84e6d273 f73e4dba9dbefa6c
 agents/cro-specialist.md 2237637c86ac8ef7 bab23e4534efbc15
@@ -349,7 +349,7 @@ agents/specialized/specialized-korean-business-navigator.md 7637b5382a79758d
 agents/specialized/specialized-mcp-builder.md 03ee0251718334b0 99f302e9423b82f9 9fc5317d03ca8ec0
 agents/specialized/specialized-model-qa.md 835a26b93003cfb8 941ed2e95320b02e c3f1a2b93493d234
 agents/specialized/specialized-salesforce-architect.md 2ee372cb9b4db0eb
-agents/specialized/specialized-workflow-architect.md 13e405a0db2f911c 4ca0a3b9a91ad32d 5b6d98e76e718084 7242e8ec03c4dfe3
+agents/specialized/specialized-workflow-architect.md 13e405a0db2f911c 4ca0a3b9a91ad32d 5b6d98e76e718084 7242e8ec03c4dfe3 8fedaf0b2bf00b91
 agents/specialized/study-abroad-advisor.md 995f93f47b454400
 agents/specialized/supply-chain-strategist.md b53e17c705286dfc
 agents/specialized/zk-steward.md 48ca0485aa1d0d66 e597ea5a30e91332 f3491ce54881c60a
@@ -574,7 +574,7 @@ commands/mastermind-techport.md 1c010e58ba0f6f14
 commands/mastermind-topology.md e7e608afccf2a2bb
 commands/mastermind-understand.md bc65761724a7d944
 commands/mastermind-worktree.md e5e3a141785d5348
-commands/mastermind.md 2e5e4ec72a979cdb 747396f630ebf116 85175f7c4af6aad0 953d502c727ae699 b8d5dbcf770744a4 cc98fbcadea523cd eeb88b2c16fbfba6
+commands/mastermind.md 0e0b4593f181b25a 2e5e4ec72a979cdb 747396f630ebf116 85175f7c4af6aad0 953d502c727ae699 b8d5dbcf770744a4 cc98fbcadea523cd eeb88b2c16fbfba6
 commands/mastermind/_repeat.md 0503176700a43e5b 0e50da2b48574f2b 29d93e81b9739168 2c1c7cae26e6af86 2fa22392e731b7a5 433ff1370d8840a1 85fde38130d5b7f9 b8bc5f8e9fdafd47 db8198f274397d6d f912cdfe806b2842
 commands/mastermind/_taskfile.md 97ef790bd7846ffa d90ae67f64953adf
 commands/mastermind/adr.md 252ee959febe5812 c82c44c84c29732e
@@ -666,11 +666,11 @@ commands/monograph-monograph-search.md b238f10a40536bab
 commands/monograph-monograph-stats.md f099bea1c87e37c7
 commands/monograph-monograph-watch.md 0daa5b2d7eaaa4ca
 commands/monograph-monograph-wiki.md 5d041a1a2fd4bf6d
-commands/monograph/README.md 2e93fa4f4f5349ab 61f3ab34bd673315 6326288b2ac19fe7 ada9e7b47a4913dd
+commands/monograph/README.md 0ba762a577935520 2e93fa4f4f5349ab 61f3ab34bd673315 6326288b2ac19fe7 ada9e7b47a4913dd
 commands/monograph/monograph-build.md 242820f9305a2938 a5facc91e8ad9dce b97c1a7d0a082243
 commands/monograph/monograph-search.md b238f10a40536bab
-commands/monograph/monograph-stats.md f099bea1c87e37c7
-commands/monograph/monograph-watch.md 0daa5b2d7eaaa4ca
+commands/monograph/monograph-stats.md d8ecf3fbeb2f35af f099bea1c87e37c7
+commands/monograph/monograph-watch.md 0daa5b2d7eaaa4ca a397994820c71c3d
 commands/monograph/monograph-wiki.md 5d041a1a2fd4bf6d
 commands/monomind-agents-agent-capabilities.md ffdec057b869e5e6
 commands/monomind-agents-agent-coordination.md e1295349e1b7170a
@@ -1394,7 +1394,7 @@ skills/mastermind-taskdev/implementer-prompt.md 7b07ae2242a040a3
 skills/mastermind-taskdev/spec-reviewer-prompt.md 155f0932798ae564
 skills/mastermind-tasks/SKILL.md 26a181b6926b5694 2d3760b81553c0cb a83679fe759c3c32 ddd4cb760a0a9ada e7d7c6d93152555b fe2c41b06fca974e
 skills/mastermind-tdd/SKILL.md 95cb21fbaf512831
-skills/mastermind-techport/SKILL.md 12c0e005832e5e78 2c46bd69f616de69 2e59f159ccb1bf15 8c2be33e543148db a6e2a5550adeb2c1 f746da6b47f617a0
+skills/mastermind-techport/SKILL.md 12c0e005832e5e78 2c46bd69f616de69 2e59f159ccb1bf15 8c2be33e543148db a6e2a5550adeb2c1 be4e8ab3b74d486d f746da6b47f617a0
 skills/mastermind-threads/SKILL.md 1fb0f52f214a82eb 3f2e468774698e2b 83477d57723980b4 c44c57a26d746fc2 f0d5155da032413c
 skills/mastermind-tree-control/SKILL.md 18c6253e35ad4eef a02f8fcee835ff6e d16d0b94d179d363 d9feb449954065a8 e560e6ef91257cbb
 skills/mastermind-verify/SKILL.md 88fed85fb03bc1ba
@@ -1746,7 +1746,7 @@ skills/monodesign/scripts/pin.mjs 6cbff52b665dce33
 skills/monodesign/shape.md 136d267275491e8b
 skills/monodesign/teach.md 7dd4bed5d5ca550f da9bccfba41faf54
 skills/monodesign/typeset.md 85db1ff7683f97e1
-skills/monodoc/SKILL.md f4df80abcb72176f
+skills/monodoc/SKILL.md 8bca415f023061a7 f4df80abcb72176f
 skills/monolean-audit/SKILL.md 01f29fbccd6af844 0cf187e91156d6a2 3a57709e6a63dfa2 df55ae4e108afcc2
 skills/monolean-debt/SKILL.md 01565d848a116c95 7c9936ed7d0de3dc
 skills/monolean-help/SKILL.md 19491d36684a2ae4 6d8946b7488158c9
