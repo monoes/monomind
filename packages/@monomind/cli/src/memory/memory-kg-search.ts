@@ -82,6 +82,11 @@ const HEURISTIC_PENALTY = 0.15;
  *  — a disputed fact is information — but it does not outrank a settled one. */
 const CONFLICT_PENALTY = 0.1;
 
+/** From the stored tags, `['kg', <type>, <node set>?]`. */
+function isRuleNode(r: { tags?: string[] }): boolean {
+  return r.tags?.[1] === 'rule' || Boolean(r.tags?.includes('rules'));
+}
+
 /** Best first; at equal score a fact that holds precedes a closed one. */
 function byRank(a: KgSearchResult['triplets'][number], b: typeof a): number {
   return b.score - a.score || Number(a.validTo !== undefined) - Number(b.validTo !== undefined);
@@ -117,15 +122,26 @@ export async function kgSearch(options: {
   try {
     const limit = options.limit ?? 8;
     const ns = kgNamespaces(options.scope);
-    const seedsRes = await bridgeSearchEntries({
-      query: options.query,
-      namespace: ns.nodes,
-      // Over-fetch when a set filter follows, so the cutoff lands AFTER it.
-      limit: options.nodeSet ? SEARCH_SEED_LIMIT * SEARCH_NODE_SET_OVERFETCH : SEARCH_SEED_LIMIT,
-      threshold: 0.25,
-      dbPath: options.dbPath,
-      skipRerank: options.skipRerank,
-    });
+    const seed = (candidates: number) =>
+      bridgeSearchEntries({
+        query: options.query,
+        namespace: ns.nodes,
+        limit: candidates,
+        threshold: 0.25,
+        dbPath: options.dbPath,
+        skipRerank: options.skipRerank,
+      });
+    const wide = SEARCH_SEED_LIMIT * SEARCH_NODE_SET_OVERFETCH;
+    // Over-fetch when a set filter follows, so the cutoff lands AFTER it.
+    let seedsRes = await seed(options.nodeSet ? wide : SEARCH_SEED_LIMIT);
+    // Rules seed a search only when their node set is asked for (#906). Where
+    // they took places on a full page, fetch wider so entities are not starved.
+    if (
+      !options.nodeSet &&
+      seedsRes?.results.length === SEARCH_SEED_LIMIT &&
+      seedsRes.results.some(isRuleNode)
+    )
+      seedsRes = await seed(wide);
     // What the retrieval actually was, carried on every return below: a keyword
     // fallback presented as vector-seeded search is the overclaim B5 names.
     const retrieval = {
@@ -133,12 +149,10 @@ export async function kgSearch(options: {
       ...(seedsRes?.fallbackReason ? { fallbackReason: seedsRes.fallbackReason } : {}),
       ...(seedsRes?.fallbackDetail ? { fallbackDetail: seedsRes.fallbackDetail } : {}),
     };
-    let seedResults = seedsRes?.results ?? [];
-    if (options.nodeSet) {
-      const setTag = normalizeName(options.nodeSet);
-      seedResults = seedResults.filter((r) => (r.tags ?? []).includes(setTag));
-    }
-    seedResults = seedResults.slice(0, SEARCH_SEED_LIMIT);
+    const setTag = options.nodeSet ? normalizeName(options.nodeSet) : undefined;
+    const seedResults = (seedsRes?.results ?? [])
+      .filter((r) => (setTag ? (r.tags ?? []).includes(setTag) : !isRuleNode(r)))
+      .slice(0, SEARCH_SEED_LIMIT);
     if (!seedResults.length)
       return { success: true, context: '', triplets: [], seeds: [], ...retrieval };
 
@@ -315,9 +329,11 @@ export async function kgGlossary(options?: {
     for (const e of page) {
       const md = e.metadata as Record<string, unknown>;
       // Glossary is for ENTITY name reuse — rule prose and extraction-source
-      // Session nodes would drown it.
+      // Session nodes would drown it, and a name only a regex guessed at is not
+      // one to hand an extraction prompt (#906).
       const t = String(md?.type ?? '').toLowerCase();
       if (md?.node_set === 'rules' || t === 'rule' || t === 'session') continue;
+      if (md?.method === 'heuristic') continue;
       const fw = typeof md.feedback_weight === 'number' ? md.feedback_weight : 0.5;
       const freq = typeof md.frequency_weight === 'number' ? md.frequency_weight : 0;
       const version = typeof md.version === 'number' ? md.version : 1;

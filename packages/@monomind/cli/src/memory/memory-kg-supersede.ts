@@ -18,6 +18,7 @@ import { onEntrySupported, readAdj, readIndexStatus } from './memory-kg-index.js
 import type { KgEdgeRef, KgNamespaces, KgSupersededFact } from './memory-kg-model.js';
 import { edgeKey, legacyEdgeKey, normalizeName } from './memory-kg-model.js';
 import { resolveEntity } from './memory-kg-names.js';
+import { canonicalRelation } from './memory-kg-relations.js';
 import type { FailureLog, ScannedEntry } from './memory-kg-scan.js';
 import { MAX_FAILURES, scanNamespace, withCasRetry } from './memory-kg-scan.js';
 import { declaresSingle, isContested, isCurrentFact } from './memory-kg-validity.js';
@@ -58,8 +59,9 @@ function note(list: string[], message: string): void {
   if (list.length < MAX_FAILURES) list.push(message);
 }
 
+/** Rows recorded under different spellings of one relation share a slot. */
 function slotKey(src: unknown, relation: unknown, qualifier: unknown): string {
-  return JSON.stringify([src, relation, qualifier ?? '']);
+  return JSON.stringify([src, canonicalRelation(String(relation)), qualifier ?? '']);
 }
 
 export async function applySupersession(
@@ -80,7 +82,7 @@ export async function applySupersession(
 async function settleSlots(ctx: Context, all: WrittenEdge[]): Promise<void> {
   if (!all.length) return;
   const relations = await declaredRelations(ctx, all);
-  const written = relations ? all.filter((w) => relations.has(w.relation)) : all;
+  const written = relations ? all.filter((w) => relations.has(canonicalRelation(w.relation))) : all;
   if (!written.length) return;
   const slots = new Map<string, WrittenEdge[]>();
   for (const w of written) {
@@ -130,13 +132,15 @@ async function declaredRelations(
 ): Promise<Set<string> | null> {
   const row = { key: DECLARED_KEY, namespace: ctx.ns.indexStatus, dbPath: ctx.dbPath };
   const declared =
-    ctx.method === 'asserted' ? written.filter((w) => w.single).map((w) => w.relation) : [];
+    ctx.method === 'asserted'
+      ? written.filter((w) => w.single).map((w) => canonicalRelation(w.relation))
+      : [];
   let known: Set<string> | null = null;
   const res = await withCasRetry(async () => {
     const current = await bridgeGetEntry(row);
     if (!current) return null;
     const stored = current.entry?.metadata?.relations;
-    known = new Set(Array.isArray(stored) ? (stored as string[]) : []);
+    known = new Set(Array.isArray(stored) ? (stored as string[]).map(canonicalRelation) : []);
     const size = known.size;
     for (const relation of declared) known.add(relation);
     if (known.size === size) return { success: true, id: current.entry?.id ?? '' };
@@ -232,17 +236,21 @@ async function findFacts(ctx: Context, ref: KgEdgeRef): Promise<string[] | null>
   const targets = await ids(ref.target, ref.targetType);
   if (!sources || !targets) return null;
   const found = new Set<string>();
-  for (const src of sources) {
-    for (const dst of targets) {
-      const keys = [edgeKey(src, ref.relation, dst, ref.qualifier)];
-      if (!ref.qualifier?.trim()) keys.push(legacyEdgeKey(src, ref.relation, dst));
-      for (const key of keys) {
-        const res = await bridgeGetEntry({ key, namespace: ctx.ns.edges, dbPath: ctx.dbPath });
-        if (!res) return null;
-        const md = res.entry?.metadata;
-        if (md && md.relation === normalizeName(ref.relation)) found.add(key);
+  // The spelling as asked first, then the vocabulary's name for it.
+  for (const relation of [ref.relation, canonicalRelation(ref.relation)]) {
+    for (const src of sources) {
+      for (const dst of targets) {
+        const keys = [edgeKey(src, relation, dst, ref.qualifier)];
+        if (!ref.qualifier?.trim()) keys.push(legacyEdgeKey(src, relation, dst));
+        for (const key of keys) {
+          const res = await bridgeGetEntry({ key, namespace: ctx.ns.edges, dbPath: ctx.dbPath });
+          if (!res) return null;
+          const md = res.entry?.metadata;
+          if (md && md.relation === normalizeName(relation)) found.add(key);
+        }
       }
     }
+    if (found.size) break;
   }
   return [...found];
 }

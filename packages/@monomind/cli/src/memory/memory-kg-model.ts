@@ -165,6 +165,9 @@ export interface KgIngestResult {
    *  a silent `.slice()`. */
   nodesTruncated?: number;
   edgesTruncated?: number;
+  /** Relations stored under the vocabulary's name for them, as `written ->
+   *  stored` (see memory-kg-relations.ts). */
+  relationsMapped?: string[];
   /** Why items were rejected, one message each (capped at MAX_FAILURES). */
   rejections?: string[];
   /** Endpoint entities created because an edge named them and they did not
@@ -222,6 +225,13 @@ export function legacyEdgeKey(srcKey: string, relation: string, dstKey: string):
  *  at 120 characters, so two rules sharing a long preamble were one rule. */
 export function ruleKey(rule: string): string {
   return `rule:${hashTuple([String(KG_ID_VERSION), canonicalName(rule)])}`;
+}
+
+/** The name of a rule's graph node. The rule's text lives in the `rules`
+ *  namespace and in the node's description; as a name it put whole paragraphs
+ *  into every place that lists entities (#906). Same identity as `ruleKey`. */
+export function ruleNodeName(rule: string): string {
+  return `rule-${ruleKey(rule).slice('rule:'.length, 'rule:'.length + 12)}`;
 }
 
 export function legacyRuleKey(rule: string): string {

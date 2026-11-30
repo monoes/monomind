@@ -292,7 +292,7 @@ export const memoryKgIngest: MCPTool = {
       },
       rawText: {
         type: 'string',
-        description: 'Fallback: text for regex extraction',
+        description: 'Fallback: mines code ids and known names',
       },
       originRef: {
         type: 'string',
@@ -330,9 +330,8 @@ export const memoryKgIngest: MCPTool = {
       const kg = await import('../memory/memory-kg.js');
       let { nodes, edges } = payload;
       const invalidate = payload.invalidate as any[];
-      // A caller-supplied payload is an assertion; text run through the
-      // extractor is an inference. Which one produced these elements is stored
-      // on the claim, so retrieval can weigh them differently.
+      // A caller-supplied payload is an assertion; extracted text is an
+      // inference. The claim stores which, so retrieval can weigh them.
       let method: 'asserted' | 'heuristic' = unverified ? 'heuristic' : 'asserted';
       if (
         !nodes.length &&
@@ -340,7 +339,8 @@ export const memoryKgIngest: MCPTool = {
         typeof params.rawText === 'string' &&
         params.rawText.trim()
       ) {
-        const extracted = kg.heuristicExtract(params.rawText, { sourceName: originRef });
+        const known = await kg.kgKnownNames({ dbPath });
+        const extracted = kg.heuristicExtract(params.rawText, { known });
         nodes = extracted.nodes.slice(0, KG_MAX_NODES);
         edges = extracted.edges.slice(0, KG_MAX_EDGES);
         method = 'heuristic';

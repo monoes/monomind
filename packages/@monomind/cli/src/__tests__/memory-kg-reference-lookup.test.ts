@@ -227,7 +227,8 @@ describe('kgReferenceEdges is exhaustive across scan pages', () => {
     expect(res.success).toBe(true);
     expect(res.truncated).toBeFalsy();
     expect(res.edges).toHaveLength(2);
-    expect(res.edges.map((e) => e.relation).sort()).toEqual(['relates_to', 'special_relation']);
+    // `relates_to` is stored under the vocabulary's name for it.
+    expect(res.edges.map((e) => e.relation).sort()).toEqual(['related_to', 'special_relation']);
 
     // The scan really paged rather than reading one oversized list.
     expect(listCalls.length).toBeGreaterThan(1);
