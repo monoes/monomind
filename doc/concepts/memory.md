@@ -315,6 +315,19 @@ A graph fact (an edge) that stops holding is **closed, not deleted**: it gets `v
 
 Node descriptions and rules are not closed by any of this; a description is still the latest asserted claim.
 
+### Facts that cite documents
+
+An edge of `memory_kg_ingest` takes `chunkIds`: the document chunks the fact was read from, as the excerpt ids `knowledge_search` returns or as chunk keys (`doc:<hash>:<n>`), at most eight. The asserted claim keeps them, and so do the claims on the edge's two entities; ids that name no document chunk are listed in `chunkIdsUnresolved`. `memory_kg_search` returns `chunkIds` only on an asserted fact that holds and is not disputed ([`memory-kg-chunks.ts → factChunkIds`](packages/@monomind/cli/src/memory/memory-kg-chunks.ts#factChunkIds)).
+
+When `knowledge_search` or `doc search` searches the graph, those facts point at their evidence instead of competing with it ([`graph-source-fusion.ts → fuseWithLinks`](packages/@monomind/cli/src/memory/graph-source-fusion.ts#fuseWithLinks)):
+
+- A cited excerpt carries the fact as a line in `relations`, apart from its text, and the fact is then not listed a second time.
+- The search's own first documents keep their places, the first half of the page. Below them a cited excerpt ranks higher, and up to three cited chunks the search did not find join (`via: "knowledge-graph"`), only beside documents it did find, and not under a `minScore`.
+- Facts one step beyond the results (about the other entity of a returned fact) are followed the same way, and appear only as `relations` lines ([`memory-kg-neighbours.ts → Neighbourhood`](packages/@monomind/cli/src/memory/memory-kg-neighbours.ts#Neighbourhood)).
+- An answer shows at most 8 relation lines of 200 characters, 3 on one excerpt, and reports their size in `graphSources`.
+
+A chunk key names one document version, so a changed, removed or excluded document drops its citations. Inferred, consolidated, disputed and closed facts are never followed, unverified session notes are not searched, and prompt injection does not use citations. Nothing cites chunks on its own: without `chunkIds` a search answers as before.
+
 ### Heuristic extraction
 
 The fallback that runs without a model (`rawText`, and an org run whose coordinator never called `org_learn`) names two things only ([`memory-kg-extract.ts → heuristicExtract`](packages/@monomind/cli/src/memory/memory-kg-extract.ts#heuristicExtract)):
