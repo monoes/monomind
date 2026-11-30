@@ -7,10 +7,14 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspectStore, recoverySteps } from '../memory/memory-store-health.js';
-import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
+import {
+  embeddingModelLoadError,
+  MEMORY_EMBEDDING_MODEL,
+  missingEmbeddingFiles,
+} from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
-import { transformersCacheDir } from '../utils/transformers-loader.js';
+import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 /** o-16 (AC-6): the marker walk that resolves "this project" for the Memory
@@ -250,6 +254,19 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
   // interrupted download leaves a directory holding only config.json (#894).
   const missing = missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheRoot);
   if (!missing.length) {
+    // Files that are there can still be cut off: only loading them tells.
+    const broken = await loadTransformers({ install: false })
+      .then((hf) => embeddingModelLoadError(hf, MEMORY_EMBEDDING_MODEL))
+      .catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+    if (broken) {
+      return {
+        name,
+        status: 'warn',
+        keepOnFreshInstall: true,
+        message: `Embedding model is on disk but cannot be loaded (${broken}) — searches use keyword matching`,
+        fix: 'run `monomind download-embeddings` once while online: it fetches a model that does not load again',
+      };
+    }
     return {
       name,
       status: 'pass',

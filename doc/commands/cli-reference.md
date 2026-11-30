@@ -46,7 +46,7 @@
 | `ui` | Start the Monomind Neural Control Room (web UI dashboard). Alias: `dashboard`. | 2 — open, logout. `monomind dashboard logout` revokes every dashboard browser session. `monomind dashboard open` logs a browser in to the running dashboard with a **one-time login link** (valid once, for 10 minutes; the browser then stays logged in for 30 days, so re-run it after that, after `monomind dashboard logout`, or after clearing cookies); since 2.15.0 the dashboard's pages and human-decision routes require that login, so a bare `http://localhost:4242` visit is no longer enough. `--print` emits the link instead of opening a browser, for use over SSH. |
 | `events` | Stream events from the running dashboard to stdout as JSONL (pipe into `jq` to filter) | 0 — flat command, flags only |
 | `mesh` | See and message the other agents running on this host (Monomind Mesh). `agent exec` runtimes get their mesh name and `mesh send` in the prompt preamble. | 3 — who, send, inbox (plus a hidden `hub` that runs the mesh hub in the foreground) |
-| `download-embeddings` | Download the local embedding models (opt-in, ~240 MB) | 0 — flat command, flags only |
+| `download-embeddings` | Download the local embedding models (opt-in, ~240 MB); loads cached ones and fetches again a model that does not load | 0 — flat command, flags only |
 | `deps` | Install the pinned Claude Agent SDK into `~/.monomind/deps`, for the operator to run outside any org role, where that directory is read-only (#559). Runs even with `MONOMIND_NO_AUTO_INSTALL` set, which only turns off automatic installs | 1 — install |
 | `report-crash` | File a GitHub issue for a crash (internal; used by panic handlers) | – |
 | `crash-reporting` | Configure crash reporting | 3 — enable, disable, status |

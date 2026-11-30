@@ -12,19 +12,26 @@ import {
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
 const downloadEmbeddingsAction = async (_ctx: CommandContext): Promise<CommandResult> => {
-  if (isEmbeddingModelCached()) {
-    output.printInfo(`Embedding models already cached — nothing to download.`);
-    return { success: true, message: 'already cached' };
-  }
+  output.printInfo(
+    isEmbeddingModelCached()
+      ? 'Checking that the cached embedding models load...'
+      : `Downloading the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})...`,
+  );
 
-  output.printInfo(`Downloading the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})...`);
-
+  let fetched: string[];
   try {
-    await downloadEmbeddingModels((line) => output.writeln(output.dim(`  ${line}`)));
+    ({ fetched } = await downloadEmbeddingModels((line) =>
+      output.writeln(output.dim(`  ${line}`)),
+    ));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     output.printError(`Embedding model download failed: ${message}`);
     return { success: false, exitCode: 1, message };
+  }
+
+  if (!fetched.length) {
+    output.printInfo(`Embedding models already cached — nothing to download.`);
+    return { success: true, message: 'already cached' };
   }
 
   output.printSuccess('Embedding models cached — semantic search and routing are now available.');

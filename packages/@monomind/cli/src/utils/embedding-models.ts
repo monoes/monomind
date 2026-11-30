@@ -2,11 +2,12 @@
  * The two local embedding models monomind uses, and whether each is on disk.
  *
  * `monomind download-embeddings` fetches both; `doctor`, the init prompt and
- * the model loader all ask the same question here (#894).
+ * the model loader all ask the same question here (#894). `doctor` and the
+ * download command also load them: files can be there and still be unusable.
  */
 import { type ModelDtype, missingModelFiles } from '@monoes/monograph/model-weights';
 import { BRIDGE_EMBEDDING_MODEL } from '../memory/memory-bridge-core.js';
-import { transformersCacheDir } from './transformers-loader.js';
+import { type Transformers, transformersCacheDir } from './transformers-loader.js';
 
 export interface EmbeddingModelSpec {
   /** HuggingFace model id. */
@@ -38,4 +39,26 @@ export function missingEmbeddingFiles(
   cacheDir: string | null = transformersCacheDir(),
 ): string[] {
   return missingModelFiles(cacheDir, model.id, model.dtype);
+}
+
+/**
+ * Why `model` cannot be loaded from the cache, or null when it can. A weights
+ * file that was cut off or damaged has a plausible name and size; only loading
+ * it tells. Never uses the network.
+ */
+export async function embeddingModelLoadError(
+  hf: Transformers,
+  model: EmbeddingModelSpec,
+): Promise<string | null> {
+  try {
+    const loaded = await hf.pipeline('feature-extraction', model.id, {
+      revision: 'main',
+      dtype: model.dtype,
+      local_files_only: true,
+    });
+    await loaded?.dispose?.();
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
 }
