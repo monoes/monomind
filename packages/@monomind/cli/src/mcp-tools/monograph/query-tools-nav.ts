@@ -34,6 +34,7 @@ type ContextList =
   | 'implements'
   | 'extendedBy'
   | 'implementedBy'
+  | 'typeUsers'
   | 'imports'
   | 'importedBy'
   | 'testedBy'
@@ -41,14 +42,15 @@ type ContextList =
 
 /** The lists of `monograph_context`: title, rows by default, whether rows quote a line. */
 const CONTEXT_LISTS: [ContextList, string, number, boolean][] = [
+  ['extendedBy', 'Extended by', 20, false],
+  ['implementedBy', 'Implemented by', 20, false],
+  ['extends', 'Extends', 20, false],
+  ['implements', 'Implements', 20, false],
   ['callers', 'Callers', 50, true],
   ['viaCallers', 'Callers via a base type or union', 20, true],
   ['valueReferences', 'Passed as a value by (not calls)', 20, true],
+  ['typeUsers', 'Used as a type by', 10, true],
   ['callees', 'Callees', 20, true],
-  ['extends', 'Extends', 20, false],
-  ['implements', 'Implements', 20, false],
-  ['extendedBy', 'Extended by', 20, false],
-  ['implementedBy', 'Implemented by', 20, false],
   ['imports', 'Imports', 20, false],
   ['importedBy', 'ImportedBy', 20, false],
   ['testedBy', 'Tested by (calls this symbol)', 20, false],
@@ -152,7 +154,7 @@ function renderContext(
     lines.push(listHeader(title, shown.length, nodes.length, page.offset));
     for (const node of shown) {
       // A caller is quoted where it names the symbol, a callee where it starts.
-      const naming = key === 'callers' || key === 'viaCallers' || key === 'valueReferences';
+      const naming = ['callers', 'viaCallers', 'valueReferences', 'typeUsers'].includes(key);
       const at = ref(node, naming ? root.name : undefined);
       const note = key === 'viaCallers' ? `via ${result.via[node.id]}` : undefined;
       lines.push(`  ${symbolLine(node, at, page, { quote: quoted, note })}`);

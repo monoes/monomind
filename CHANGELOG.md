@@ -24,6 +24,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - The CLI starts faster, and the published packages no longer include source maps whose sources were not shipped.
 - **`monograph_brief` and `monograph_suggest` answer with less noise.** `brief` computes the blast radius of the best function, method or class among its entry points, keeps markdown files out of them, and lists project documents before skill library documents, with agent instruction files last. `suggest` ranks the same way and no longer appends "Why does X call Y?" questions; without `task` it asks for one.
 - **`monograph_detect_changes` lists agent instruction files last.** `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` come after the other changed files, and each gets one affected-symbols row with its section count instead of a row per section.
+- **`monograph_impact` and `monograph_context` separate real callers from noise.** Documents that mention a symbol and what reaches it only through type references beyond its direct users are listed apart (`category=documents`, `category=types`) and no longer count in the blast radius, files or risk. Subclasses and implementers come first, tagged `[extends]` or `[implements]`, direct type uses are tagged `[type use]`, and a file that extends a class is no longer reported as an importer with no call traced. `context` lists implementers and subclasses first and adds the users of a type.
 
 ### Fixed
 

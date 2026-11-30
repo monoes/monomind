@@ -10,6 +10,9 @@ import type { Definition } from './export-resolution.js';
 import type { FileImports, ModuleLinks } from './module-resolution.js';
 import { bindingAt } from './receiver-types.js';
 
+/** The `reason` of the edge from the user of a type, by name, to the type. */
+export const TYPE_REASON = 'type reference';
+
 interface Declared {
   id: string;
   label: string;
@@ -192,6 +195,6 @@ export function writeTypeEdges(
   db.transaction(() => {
     for (const edge of heritage.values()) add(...edge, null);
     for (const [source, target] of references.values())
-      add(source, target, 'REFERENCES', 'type reference');
+      add(source, target, 'REFERENCES', TYPE_REASON);
   })();
 }
