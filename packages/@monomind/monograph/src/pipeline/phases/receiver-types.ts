@@ -12,7 +12,9 @@ export type Owner =
   | { kind: 'module'; file: string }
   | { kind: 'object'; file: string; lines: [number, number] }
   /** An interface or object type: typed members, but any implementation behind it. */
-  | { kind: 'shape'; file: string; members: Members }
+  | { kind: 'shape'; file: string; members: Members; name?: string }
+  /** One of several types; `name` is the alias, else the union as written. */
+  | { kind: 'union'; name: string; members: Owner[] }
   /** A builtin or a module outside the repository: no symbol of the graph. */
   | { kind: 'outside'; element?: { type: TypeRef; file: string } }
   /** The sources do not say. */
@@ -79,6 +81,10 @@ export class ReceiverTypes {
       }
       if ('object' in type) return { kind: 'object', file, lines: type.object };
       if ('shape' in type) return { kind: 'shape', file, members: type.shape };
+      if ('union' in type) {
+        const names = type.union.map((t) => ('name' in t ? t.name : '?')).join(' | ');
+        return this.union(type.union, file, `(${names})`, offset);
+      }
       if ('module' in type) {
         const module = this.fileOf(file, type.module);
         return module ? { kind: 'module', file: module } : OUTSIDE;
@@ -94,6 +100,11 @@ export class ReceiverTypes {
     } finally {
       this.depth--;
     }
+  }
+
+  private union(types: TypeRef[], file: string, name: string, offset = -1): Owner {
+    const members = types.map((type) => this.resolve(type, file, offset));
+    return members.length === 1 ? members[0]! : { kind: 'union', name, members };
   }
 
   /** The class and the classes it extends, as far as the repository declares them. */
@@ -125,7 +136,8 @@ export class ReceiverTypes {
     if (!found) return UNKNOWN;
     if (own(found.classes, name)) return { kind: 'class', file, name };
     const members = own(found.shapes, name);
-    if (members) return { kind: 'shape', file, members };
+    if (members?.union) return this.union(members.union, file, name);
+    if (members) return { kind: 'shape', file, members, name };
     const value = own(found.values, name);
     if (value !== undefined) return value ? this.resolve(value, file) : UNKNOWN;
     return own(found.functions, name) === undefined ? undefined : OUTSIDE;

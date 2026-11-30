@@ -22,6 +22,7 @@ import {
   buildClassMembers,
   buildEnclosingIndex,
   buildFunctionIndex,
+  buildInterfaceIndex,
   buildLineOffsets,
   findEnclosingSymbolId,
 } from './scope-resolution-function-index.js';
@@ -119,6 +120,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     const index: SymbolIndex = {
       fnIndex,
       members: buildClassMembers(ctx),
+      interfaces: buildInterfaceIndex(ctx),
       callables: enclosingIndex,
       exportOf: links.exportOf,
       types: new ReceiverTypes(
@@ -162,13 +164,6 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
 
           const resolved = resolveTarget(site, caller, index);
           if (!resolved) continue;
-          // A guess traces nothing: the import stays open for impact to report.
-          if (resolved.how === 'name-only') ambiguous++;
-          else {
-            if (resolved.through) through.add(resolved.through);
-            const targetFile = fileOfId.get(resolved.targetId);
-            if (targetFile) reached.add(targetFile);
-          }
 
           // Attribute the call to the function it sits in; fall back to the
           // file node for genuine module-top-level calls.
@@ -176,11 +171,19 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
             findEnclosingSymbolId(enclosing, lineOffsets, site.offset, site.within) ??
             site.callerFileNodeId;
 
-          const result = edgeStmts
-            ? emitEdge(edgeStmts, sourceId, resolved.targetId, resolved.how)
-            : 'skipped';
-          if (result === 'inserted' || result === 'upgraded') {
-            resolvedEdges++;
+          for (const target of [resolved, ...(resolved.also ?? [])]) {
+            const { targetId, how } = target;
+            // A guess traces nothing: the import stays open for impact to report.
+            if (how === 'name-only') ambiguous++;
+            else {
+              if (target.through) through.add(target.through);
+              const targetFile = fileOfId.get(targetId);
+              if (targetFile) reached.add(targetFile);
+            }
+            const result = edgeStmts
+              ? emitEdge(edgeStmts, sourceId, targetId, how, target.union)
+              : 'skipped';
+            if (result === 'inserted' || result === 'upgraded') resolvedEdges++;
           }
         }
         if (lexical) {

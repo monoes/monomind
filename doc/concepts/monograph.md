@@ -77,6 +77,7 @@ Each edge carries a label and a score set by the phase that wrote it. The label 
 `monograph_impact` ([`impact-tools-blast.ts → monographImpactTool`](packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts#monographImpactTool)) calls [`impact.ts → getMonographImpact`](packages/@monomind/monograph/src/mcp-tools/impact.ts#getMonographImpact):
 
 - **Traversal**: reverse BFS from the symbol over **incoming** `CALLS`, `IMPORTS`, `REFERENCES`, `EXTENDS`, `IMPLEMENTS` and `RE_EXPORTS` edges, that is, its callers, importers, subclasses, implementers and type users, to depth 3 by default (at most 6).
+- **Dispatch**: a method that overrides or implements a base class or interface member also takes that member's callers, listed apart as "via `Type.method`", and so do the calls on a union-typed receiver. `super.m()` calls, and `this.m()` calls from a sibling class, are left out. The answer marks an overriding method as possibly incomplete.
 - **Result**: callers by depth, affected files, affected tests (from `TESTS` edges) and a risk score of `min(log2(callers + 1), 10) / 10`.
 - A name that matches several definitions returns the candidates instead of picking one.
 

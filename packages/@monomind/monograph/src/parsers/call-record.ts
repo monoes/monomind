@@ -215,7 +215,10 @@ class Reader {
     this.declarations.shapes[name] = { fields: {}, returns: {} };
     this.later.push(() => {
       const members = shapeOf(object ? value : null, this.parameters);
-      this.declarations.shapes[name] = { ...members, extends: base };
+      const alias =
+        value?.type === 'union_type' ? typeOfAnnotation(value, this.parameters) : undefined;
+      const union = alias && ('union' in alias ? alias.union : [alias]);
+      this.declarations.shapes[name] = { ...members, extends: base, union };
     });
   }
 

@@ -1,7 +1,8 @@
 import type Database from 'better-sqlite3';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
-import { rowToNode } from '../storage/node-store.js';
+import { getNodesByIds, rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
+import { dispatchOf } from './dispatch-callers.js';
 import { resolveNode, type SymbolCandidate } from './resolve-node.js';
 import { productionFirst } from './symbol-ref.js';
 
@@ -9,6 +10,7 @@ import { productionFirst } from './symbol-ref.js';
 
 export type ContextList =
   | 'callers'
+  | 'viaCallers'
   | 'callees'
   | 'imports'
   | 'importedBy'
@@ -21,6 +23,7 @@ export type ContextList =
 
 const NO_COUNTS: Record<ContextList, number> = {
   callers: 0,
+  viaCallers: 0,
   callees: 0,
   imports: 0,
   importedBy: 0,
@@ -35,6 +38,10 @@ const NO_COUNTS: Record<ContextList, number> = {
 export interface MonographContextResult {
   node: MonographNode | null;
   callers: MonographNode[];
+  /** Callers through a base type or union member (see `MonographImpactResult.viaCallers`). */
+  viaCallers: MonographNode[];
+  /** For each of `viaCallers`, by node id: the `Type.method` it calls. */
+  via: Record<string, string>;
   callees: MonographNode[];
   /** Callers and callees guessed from the name alone: unverified, not in the lists above. */
   guessedCallers: MonographNode[];
@@ -89,6 +96,31 @@ function queryRelated(
   return rows.map(rowToNode).sort(productionFirst);
 }
 
+/** The callers that name the node, and those that may dispatch to it, apart. */
+function queryCallers(db: Database.Database, nodeId: string) {
+  const dispatch = dispatchOf(db);
+  const rows = db
+    .prepare(
+      `SELECT source_id AS id, reason FROM edges
+       WHERE target_id = ? AND relation = 'CALLS' AND ${resolvedEdgeSql()}`,
+    )
+    .all(nodeId) as { id: string; reason: string | null }[];
+  const direct = new Set<string>();
+  const via: Record<string, string> = {};
+  for (const { id, reason } of rows) {
+    const union = dispatch.unionCall(reason, nodeId);
+    if (union) via[id] = union;
+    else direct.add(id);
+  }
+  for (const caller of dispatch.callers(nodeId)) via[caller.id] ??= caller.via;
+  for (const id of [...direct, nodeId]) delete via[id];
+  return {
+    callers: getNodesByIds(db, [...direct]).sort(productionFirst),
+    viaCallers: getNodesByIds(db, Object.keys(via)).sort(productionFirst),
+    via,
+  };
+}
+
 // ── Implementation ─────────────────────────────────────────────────────────────
 
 /**
@@ -112,6 +144,8 @@ export function getMonographContext(
     return {
       node: null,
       callers: [],
+      viaCallers: [],
+      via: {},
       callees: [],
       guessedCallers: [],
       guessedCallees: [],
@@ -136,7 +170,7 @@ export function getMonographContext(
   const nodeId = node.id;
 
   // 2–5. Callers / callees / imports / importedBy via shared helper
-  const callers = queryRelated(db, nodeId, 'CALLS', true);
+  const { callers, viaCallers, via } = queryCallers(db, nodeId);
   const callees = queryRelated(db, nodeId, 'CALLS', false);
   const guessedCallers = queryRelated(db, nodeId, 'CALLS', true, true);
   const guessedCallees = queryRelated(db, nodeId, 'CALLS', false, true);
@@ -160,7 +194,8 @@ export function getMonographContext(
     extendedBy: queryRelated(db, nodeId, 'EXTENDS', true),
     implementedBy: queryRelated(db, nodeId, 'IMPLEMENTS', true),
   };
-  const lists = { callers, callees, imports, importedBy, testedBy, fileTests, ...heritage };
+  const calls = { callers, viaCallers, callees };
+  const lists = { ...calls, imports, importedBy, testedBy, fileTests, ...heritage };
   const counts = { ...NO_COUNTS };
   for (const key of Object.keys(lists) as ContextList[]) counts[key] = lists[key].length;
 
@@ -185,6 +220,8 @@ export function getMonographContext(
   return {
     node,
     callers: callers.slice(0, LIMIT),
+    viaCallers: viaCallers.slice(0, LIMIT),
+    via,
     callees: callees.slice(0, LIMIT),
     guessedCallers: guessedCallers.slice(0, LIMIT),
     guessedCallees: guessedCallees.slice(0, LIMIT),

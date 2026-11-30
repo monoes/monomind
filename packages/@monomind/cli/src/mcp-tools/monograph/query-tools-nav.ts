@@ -27,6 +27,7 @@ import { getDbPath, text } from './shared.js';
 
 type ContextList =
   | 'callers'
+  | 'viaCallers'
   | 'callees'
   | 'extends'
   | 'implements'
@@ -40,6 +41,7 @@ type ContextList =
 /** The lists of `monograph_context`: title, rows by default, whether rows quote a line. */
 const CONTEXT_LISTS: [ContextList, string, number, boolean][] = [
   ['callers', 'Callers', 50, true],
+  ['viaCallers', 'Callers via a base type or union', 20, true],
   ['callees', 'Callees', 20, true],
   ['extends', 'Extends', 20, false],
   ['implements', 'Implements', 20, false],
@@ -148,8 +150,9 @@ function renderContext(
     lines.push(listHeader(title, shown.length, nodes.length, page.offset));
     for (const node of shown) {
       // A caller is quoted where it calls the symbol, a callee where it starts.
-      const at = ref(node, key === 'callers' ? root.name : undefined);
-      lines.push(`  ${symbolLine(node, at, page, { quote: quoted })}`);
+      const at = ref(node, key === 'callers' || key === 'viaCallers' ? root.name : undefined);
+      const note = key === 'viaCallers' ? `via ${result.via[node.id]}` : undefined;
+      lines.push(`  ${symbolLine(node, at, page, { quote: quoted, note })}`);
     }
     const next = page.offset + shown.length;
     if (next < nodes.length) {

@@ -3,6 +3,7 @@ import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
 import { type RankedTest, rankAffectedTests } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
+import { dispatchOf } from './dispatch-callers.js';
 import { resolveNode, type SymbolCandidate } from './resolve-node.js';
 
 // ── Risk level ─────────────────────────────────────────────────────────────────
@@ -29,13 +30,25 @@ export interface ImpactOptions {
 export interface MonographImpactResult {
   node: MonographNode | null;
   directCallers: MonographNode[];
+  /**
+   * Callers that name a base type or union member instead: their call may
+   * dispatch to the node. Not in `directCallers`.
+   */
+  viaCallers: MonographNode[];
+  /** For each of `viaCallers`, by node id: the `Type.method` it calls. */
+  via: Record<string, string>;
   transitiveCallers: Array<{ depth: number; nodes: MonographNode[] }>;
   affectedFiles: string[];
   /** Test files to run after a change to the node, the closest first. */
   affectedTests: string[];
   /** The same tests, each with how it reaches the node (its tier). */
   rankedTests: RankedTest[];
-  /** True while a file imports the node, or its module, with no call traced: callers may be missing. */
+  /** The base members the node overrides or implements, as `Type.method`. */
+  overrides: string[];
+  /**
+   * True while callers may be missing: a file imports the node, or its module,
+   * with no call traced, or the node overrides a member other code may call.
+   */
   possiblyIncomplete: boolean;
   /** Those files. */
   untracedImporters: string[];
@@ -52,16 +65,55 @@ export interface MonographImpactResult {
   candidates?: SymbolCandidate[];
 }
 
+/** The answer about a node that was not found. */
+const nothingReached = (): Omit<MonographImpactResult, 'node'> => ({
+  directCallers: [],
+  viaCallers: [],
+  via: {},
+  transitiveCallers: [],
+  affectedFiles: [],
+  affectedTests: [],
+  rankedTests: [],
+  overrides: [],
+  possiblyIncomplete: false,
+  untracedImporters: [],
+  guessedCallers: [],
+  riskScore: 0,
+  riskLevel: 'LOW',
+});
+
 // ── Reverse BFS on CALLS edges ────────────────────────────────────────────────
+
+/** How a node reaches the one before it: by name, or through a base type or union. */
+type Kind = 'direct' | 'via';
+/** The closest kinds first: a node reached several ways at one depth keeps the first. */
+const KIND_RANK: Record<Kind, number> = { direct: 0, via: 1 };
+
+interface Reached {
+  depth: number;
+  kind: Kind;
+  /** With `via`: the `Type.method` the call names. */
+  via?: string;
+}
 
 function reverseBfs(
   startNodeId: string,
   db: Database.Database,
   maxDepth: number,
   options: ImpactOptions = {},
-): Map<string, number> {
-  const visited = new Map<string, number>([[startNodeId, 0]]);
+): Map<string, Reached> {
+  const visited = new Map<string, Reached>([[startNodeId, { depth: 0, kind: 'direct' }]]);
   const queue: Array<{ id: string; depth: number }> = [{ id: startNodeId, depth: 0 }];
+  const dispatch = dispatchOf(db);
+  const reach = (id: string, found: Reached): void => {
+    const known = visited.get(id);
+    if (!known) {
+      visited.set(id, found);
+      queue.push({ id, depth: found.depth });
+    } else if (known.depth === found.depth && KIND_RANK[found.kind] < KIND_RANK[known.kind]) {
+      visited.set(id, found);
+    }
+  };
 
   // Default to a broad set of relation types, not just CALLS — a class extended
   // in 20 files, or a function only ever referenced via import/re-export (never
@@ -78,8 +130,8 @@ function reverseBfs(
     'RE_EXPORTS',
   ];
   const placeholders = relations.map(() => '?').join(',');
-  const baseQuery = `SELECT source_id FROM edges WHERE target_id = ? AND relation IN (${placeholders})
-    AND ${resolvedEdgeSql()}`;
+  const baseQuery = `SELECT source_id, reason FROM edges
+    WHERE target_id = ? AND relation IN (${placeholders}) AND ${resolvedEdgeSql()}`;
   const query =
     options.minConfidenceScore !== undefined ? `${baseQuery} AND confidence_score >= ?` : baseQuery;
 
@@ -93,19 +145,22 @@ function reverseBfs(
     if (options.minConfidenceScore !== undefined) {
       params.push(options.minConfidenceScore);
     }
-    const callers = stmt.all(...params) as Array<{ source_id: string }>;
-    for (const { source_id } of callers) {
-      if (!visited.has(source_id)) {
-        visited.set(source_id, depth + 1);
-        queue.push({ id: source_id, depth: depth + 1 });
-      }
+    const callers = stmt.all(...params) as Array<{ source_id: string; reason: string | null }>;
+    for (const { source_id, reason } of callers) {
+      const via = dispatch.unionCall(reason, id);
+      reach(source_id, { depth: depth + 1, ...(via ? { kind: 'via', via } : { kind: 'direct' }) });
+    }
+    if (!relations.includes('CALLS')) continue;
+    for (const caller of dispatch.callers(id)) {
+      if (caller.score < (options.minConfidenceScore ?? 0)) continue;
+      reach(caller.id, { depth: depth + 1, kind: 'via', via: caller.via });
     }
   }
 
   return visited;
 }
 
-/** The symbols that call, import or extend a node directly. */
+/** The symbols that call, import or extend a node directly, or may dispatch to it. */
 export function directDependentsOf(db: Database.Database, nodeId: string): MonographNode[] {
   const reached = [...reverseBfs(nodeId, db, 1).keys()];
   return getNodesByIds(
@@ -136,16 +191,7 @@ export function getMonographImpact(
   if (!nodeRow) {
     return {
       node: null,
-      directCallers: [],
-      transitiveCallers: [],
-      affectedFiles: [],
-      affectedTests: [],
-      rankedTests: [],
-      possiblyIncomplete: false,
-      untracedImporters: [],
-      guessedCallers: [],
-      riskScore: 0,
-      riskLevel: 'LOW',
+      ...nothingReached(),
       ambiguous: candidates.length > 1,
       candidates,
     };
@@ -165,16 +211,18 @@ export function getMonographImpact(
 function extractCallerResult(
   db: Database.Database,
   startNodeId: string,
-  visited: Map<string, number>,
+  visited: Map<string, Reached>,
   maxDepth: number,
 ): Omit<MonographImpactResult, 'node'> {
   const directCallerIds: string[] = [];
+  const via: Record<string, string> = {};
   const byDepth = new Map<number, string[]>();
 
-  for (const [id, depth] of visited.entries()) {
+  for (const [id, { depth, kind, via: through }] of visited.entries()) {
     if (id === startNodeId) continue;
     if (depth === 1) {
-      directCallerIds.push(id);
+      if (kind === 'via') via[id] = through!;
+      else directCallerIds.push(id);
     } else {
       const existing = byDepth.get(depth) ?? [];
       existing.push(id);
@@ -183,6 +231,7 @@ function extractCallerResult(
   }
 
   const directCallers = getNodesByIds(db, directCallerIds);
+  const viaCallers = getNodesByIds(db, Object.keys(via));
 
   const transitiveCallers: Array<{ depth: number; nodes: MonographNode[] }> = [];
   const sortedDepths = Array.from(byDepth.keys()).sort((a, b) => a - b);
@@ -190,7 +239,11 @@ function extractCallerResult(
     transitiveCallers.push({ depth, nodes: getNodesByIds(db, byDepth.get(depth)!) });
   }
 
-  const allAffectedNodes = [...directCallers, ...transitiveCallers.flatMap((t) => t.nodes)];
+  const allAffectedNodes = [
+    ...directCallers,
+    ...viaCallers,
+    ...transitiveCallers.flatMap((t) => t.nodes),
+  ];
   const affectedFiles = [
     ...new Set(allAffectedNodes.map((n) => n.filePath).filter((p): p is string => p != null)),
   ];
@@ -209,14 +262,18 @@ function extractCallerResult(
   const riskScore = rawScore / 10;
 
   const untracedImporters = findUntracedImporters(db, startNodeId);
+  const overrides = dispatchOf(db).overrides(startNodeId);
 
   return {
     directCallers,
+    viaCallers,
+    via,
     transitiveCallers,
     affectedFiles,
     affectedTests: rankedTests.map((t) => t.filePath),
     rankedTests,
-    possiblyIncomplete: untracedImporters.length > 0,
+    overrides,
+    possiblyIncomplete: untracedImporters.length > 0 || overrides.length > 0,
     untracedImporters,
     guessedCallers: findGuessedCallers(db, startNodeId, visited),
     riskScore,
@@ -228,7 +285,7 @@ function extractCallerResult(
 function findGuessedCallers(
   db: Database.Database,
   nodeId: string,
-  visited: Map<string, number>,
+  visited: Map<string, Reached>,
 ): MonographNode[] {
   const rows = db
     .prepare(
@@ -273,21 +330,7 @@ export async function monographImpact(
     | Record<string, unknown>
     | undefined;
 
-  if (!nodeRow) {
-    return {
-      node: null,
-      directCallers: [],
-      transitiveCallers: [],
-      affectedFiles: [],
-      affectedTests: [],
-      rankedTests: [],
-      possiblyIncomplete: false,
-      untracedImporters: [],
-      guessedCallers: [],
-      riskScore: 0,
-      riskLevel: 'LOW',
-    };
-  }
+  if (!nodeRow) return { node: null, ...nothingReached() };
 
   const node = rowToNode(nodeRow);
   const visited = reverseBfs(nodeId, db, maxDepth, options);

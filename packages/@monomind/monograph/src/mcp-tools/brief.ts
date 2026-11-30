@@ -36,6 +36,8 @@ export interface MonographBrief {
     rankedTests: RankedTest[];
     /** Callers may be missing: see `MonographImpactResult.possiblyIncomplete`. */
     possiblyIncomplete: boolean;
+    /** See `MonographImpactResult.overrides`. */
+    overrides: string[];
   } | null;
 }
 
@@ -121,6 +123,7 @@ export async function getMonographBrief(
       affectedTests: result.affectedTests,
       rankedTests: result.rankedTests,
       possiblyIncomplete: result.possiblyIncomplete,
+      overrides: result.overrides,
     };
   }
   return { task, relevant: entryPoints.length + docs.length > 0, entryPoints, docs, impact };

@@ -153,7 +153,8 @@ describe('receiver evidence', () => {
 
   it('marks a call resolved by name alone as a guess', () => {
     expect(callsOf('untyped')).toEqual(['save AMBIGUOUS name-only']);
-    expect(callsOf('viaInterface')).toEqual(['drain AMBIGUOUS name-only']);
+    // A call through an interface names the interface's member.
+    expect(callsOf('viaInterface')).toEqual(['drain INFERRED receiver-type']);
     // Interfaces that extend each other end the search instead of looping.
     expect(callsOf('cyclic').every((c) => c.includes('AMBIGUOUS'))).toBe(true);
   });

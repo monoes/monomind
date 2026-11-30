@@ -97,15 +97,17 @@ export const monographImpactTool: MCPTool = {
       // each node with the depth the library reported it at.
       const callers: Caller[] = [
         ...result.directCallers.map((node) => ({ node, depth: 1 })),
+        ...(result.viaCallers ?? []).map((node) => ({ node, depth: 1, via: result.via[node.id] })),
         ...result.transitiveCallers.flatMap((group) =>
           group.nodes.map((node) => ({ node, depth: group.depth })),
         ),
       ];
-      // Production before tests, then the closest first.
+      // Production before tests, then the closest first, those naming the symbol first.
       callers.sort(
         (a, b) =>
           placeRank(a.node) - placeRank(b.node) ||
           a.depth - b.depth ||
+          Number(!!a.via) - Number(!!b.via) ||
           productionFirst(a.node, b.node),
       );
 
@@ -124,6 +126,22 @@ export const monographImpactTool: MCPTool = {
 interface Caller {
   node: MonographNode;
   depth: number;
+  /** The base type or union member the call names instead of the symbol. */
+  via?: string;
+}
+
+/** Base members named in the note about an overriding symbol. */
+const OVERRIDDEN_NAMED = 5;
+
+/** Why an overriding symbol's callers may be missing; nothing for any other. */
+function overrideNote(overrides: string[]): string[] {
+  if (overrides.length === 0) return [];
+  const rest = overrides.length - OVERRIDDEN_NAMED;
+  const named = overrides.slice(0, OVERRIDDEN_NAMED).join(', ');
+  const more = rest > 0 ? ` (+${rest} more)` : '';
+  return [
+    `Overrides ${named}${more}: a call of it may dispatch here, and not every such call is traced.`,
+  ];
 }
 
 function renderImpact(
@@ -143,6 +161,7 @@ function renderImpact(
     // Risk label comes from the library's own computeRiskLevel thresholds so
     // the severity shown here can never disagree with the score beside it.
     `Risk: ${result.riskLevel} (${result.riskScore.toFixed(2)})${result.possiblyIncomplete ? ', possibly incomplete' : ''}`,
+    ...overrideNote(result.overrides ?? []),
     '',
   ];
   const wanted = (category: string) => !page.category || page.category === category;
@@ -188,12 +207,16 @@ function renderImpact(
     const hint = ', or narrow with pathFilter';
     const { shown, more } = paged('callers', callers, CALLER_ROWS, hint);
     const from = page.offset ? ` from offset ${page.offset}` : '';
-    lines.push(`Callers (${callers.length}, showing ${shown.length}${from}, production first):`);
-    for (const { node, depth } of shown) {
+    const dispatched = callers.filter((c) => c.via).length;
+    const apart = dispatched ? `: ${dispatched} via a base type or union` : '';
+    lines.push(
+      `Callers (${callers.length}${apart}, showing ${shown.length}${from}, production first):`,
+    );
+    for (const { node, depth, via } of shown) {
       // Only a direct caller names the symbol itself.
       const at = ref(node, depth === 1 ? root.name : undefined);
       const line = symbolLine(node, at, page, { quote: depth === 1 });
-      lines.push(`  ${line} [depth ${depth}]`);
+      lines.push(`  ${line} [${via ? `via ${via}` : `depth ${depth}`}]`);
     }
     lines.push(...more);
   }

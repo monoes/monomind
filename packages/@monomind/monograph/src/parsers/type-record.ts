@@ -16,6 +16,8 @@ export type TypeRef =
   | { object: [number, number] }
   /** An object type written in place. */
   | { shape: Members }
+  /** One of several named types: `Foo | Bar`. */
+  | { union: TypeRef[] }
   /** The module object `import('x')` loads, and its type. */
   | { module: string }
   | { promise: TypeRef }
@@ -36,6 +38,8 @@ export interface Members {
   fields: Declared;
   /** Methods and what they return. */
   returns: Declared;
+  /** A type alias naming other types rather than members: `type X = Foo | Bar`. */
+  union?: TypeRef[];
 }
 
 /** The type a name has where a call uses it; `undefined` when the file does not say. */
@@ -81,6 +85,8 @@ const LITERALS = new Set([
   'generator_function',
 ]);
 
+/** A union of more types than this says too little about the value to link them all. */
+const MAX_UNION = 8;
 /** Primitive keywords that say nothing about the value. */
 const OPEN_KEYWORDS = new Set(['any', 'unknown', 'object', 'never']);
 /** Generic types that stand for their argument. */
@@ -131,7 +137,11 @@ export function typeOfAnnotation(
     }
     case 'union_type': {
       const members = unionMembers(type).filter((m) => !NOTHING.has(m.text));
-      return members.length === 1 ? typeOfAnnotation(members[0], parameters) : undefined;
+      if (members.length === 1) return typeOfAnnotation(members[0], parameters);
+      if (members.length > MAX_UNION) return undefined;
+      const union = members.map((m) => typeOfAnnotation(m, parameters));
+      // Only a union of named types: a value of any other may be anything.
+      return union.every((t) => t && 'name' in t) ? { union: union as TypeRef[] } : undefined;
     }
     case 'parenthesized_type':
       return typeOfAnnotation(named(type)[0], parameters);
