@@ -44,6 +44,21 @@ export function isEmbeddingModelCached(): boolean {
   return EMBEDDING_MODELS.every((m) => missingEmbeddingFiles(m, cache).length === 0);
 }
 
+/** What a setup run that downloads nothing says about what is missing. */
+export function notDownloadedNotice(): string {
+  const cache = findTransformersCacheDir();
+  const missing = cache ? [] : ['the embedding runtime (@huggingface/transformers, about 500 MB)'];
+  for (const model of EMBEDDING_MODELS) {
+    if (missingEmbeddingFiles(model, cache).length)
+      missing.push(`the model for ${model.use} (${model.id})`);
+  }
+  return (
+    `◈ Embedding models not downloaded (non-interactive run). Missing: ${missing.join(', ')}. ` +
+    'Setup does not install these on its own — run `monomind download-embeddings` ' +
+    '(or `monomind init --with-embeddings` for memory search) to enable semantic search and routing'
+  );
+}
+
 export type EmbeddingDownloadReason =
   | 'already-cached' // weights on disk — never prompt, never download
   | 'non-interactive' // no TTY or CI — skip silently apart from a hint

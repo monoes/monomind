@@ -5,13 +5,23 @@
 
 import { DEFAULT_INIT_OPTIONS } from '../init/index.js';
 import type { Command } from '../types.js';
+import { withoutRuntimeInstall } from '../utils/transformers-loader.js';
 import { initAction } from './init-action.js';
 import { quickstartCommand } from './init-quickstart.js';
 import { checkCommand, hooksCommand, skillsCommand } from './init-subcommands.js';
 import { upgradeCommand } from './init-upgrade.js';
 import { wizardCommand } from './init-wizard.js';
 
-export const initCommand: Command = {
+/** Setup never installs the model runtime on its own: it says what is missing.
+ *  `--with-embeddings` and an accepted download prompt still install. */
+const asSetup = (command: Command): Command => {
+  const { action } = command;
+  return action
+    ? { ...command, action: (ctx) => withoutRuntimeInstall(() => action(ctx)) }
+    : command;
+};
+
+export const initCommand: Command = asSetup({
   name: 'init',
   description: 'Initialize MonoMind in the current directory',
   subcommands: [
@@ -21,7 +31,7 @@ export const initCommand: Command = {
     hooksCommand,
     upgradeCommand,
     quickstartCommand,
-  ],
+  ].map(asSetup),
   options: [
     {
       name: 'force',
@@ -331,6 +341,6 @@ export const initCommand: Command = {
     },
   ],
   action: initAction,
-};
+});
 
 export default initCommand;
