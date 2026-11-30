@@ -288,7 +288,9 @@ export const upgradeCommand: Command = {
         output.writeln();
       }
 
-      output.printSuccess('Your statusline helper has been updated to the latest version');
+      if ([...result.updated, ...result.created].includes('.claude/helpers/statusline.cjs')) {
+        output.printSuccess('Your statusline helper has been updated to the latest version');
+      }
       output.printInfo('Existing metrics and learning data were preserved');
 
       if (upgradeSettings && result.settingsUpdated && result.settingsUpdated.length > 0) {

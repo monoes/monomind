@@ -15,6 +15,7 @@ import {
   recordHelpersVersion,
 } from './helper-version.js';
 import { FORCE_SYNC_GENERATORS, helperFileMode } from './helpers-generator.js';
+import { upgradeClaudeMd } from './instruction-owner.js';
 import { keptPinWarning, repinMcpConfig, repinnedLabel } from './mcp-pin.js';
 import { retireRemovedFiles } from './retired-files.js';
 import { generateSettings } from './settings-generator.js';
@@ -31,7 +32,6 @@ import {
   type UpgradeResult,
 } from './upgrade-steps.js';
 import { writeCapabilitiesDoc } from './write-capabilities.js';
-import { writeClaudeMd } from './write-claude.js';
 import { keepUnmergedSettings, readSettingsObject, SETTINGS_TOO_LARGE } from './write-settings.js';
 
 export type { UpgradeResult };
@@ -146,7 +146,7 @@ export async function executeUpgrade(
         const written = fs.existsSync(targetPath) ? result.updated : result.created;
         // Atomic write (the guard writes via a PID-suffixed rename) so a
         // partial hook-handler.cjs cannot ship if init is interrupted.
-        if (guard.write(targetPath, content, helperFileMode(helperName)) !== 'kept') {
+        if (guard.write(targetPath, content, helperFileMode(helperName)) === 'written') {
           written.push(`.claude/helpers/${helperName}`);
         }
       }
@@ -161,7 +161,7 @@ export async function executeUpgrade(
     ) {
       const statuslineContent = generateStatuslineScript(upgradeOptions);
       const written = fs.existsSync(statuslinePath) ? result.updated : result.created;
-      if (guard.write(statuslinePath, statuslineContent) !== 'kept') {
+      if (guard.write(statuslinePath, statuslineContent) === 'written') {
         written.push('.claude/helpers/statusline.cjs');
       }
     }
@@ -204,7 +204,7 @@ export async function executeUpgrade(
     const capabilitiesBefore = capabilitiesExisted
       ? fs.readFileSync(capabilitiesPath, 'utf-8')
       : null;
-    await writeClaudeMd(targetDir, upgradeOptions, docsResult);
+    await upgradeClaudeMd(targetDir, upgradeOptions, docsResult);
     await writeCapabilitiesDoc(targetDir, upgradeOptions, docsResult);
     if (!claudeMdExisted) {
       result.created.push('CLAUDE.md');
@@ -312,12 +312,17 @@ export async function executeUpgrade(
           // file as it was so the removal can be undone by hand.
           if (hookReport.some((r) => r.startsWith('env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS')))
             fs.copyFileSync(settingsPath, `${settingsPath}.bak-agent-teams`);
-          atomicWriteFile(settingsPath, JSON.stringify(mergedSettings, null, 2));
-          result.updated.push('.claude/settings.json');
+          // Read again: the merge shares objects with `existingSettings`.
+          const before = readSettingsObject(settingsPath);
+          if (JSON.stringify(before) !== JSON.stringify(mergedSettings)) {
+            atomicWriteFile(settingsPath, JSON.stringify(mergedSettings, null, 2));
+            result.updated.push('.claude/settings.json');
+          }
           result.settingsUpdated = [
             ...hookReport,
-            'hooks.TeammateIdle (removed — not a valid Claude Code hook)',
-            'hooks.TaskCompleted (removed — not a valid Claude Code hook)',
+            ...['TeammateIdle', 'TaskCompleted']
+              .filter((event) => before.hooks && event in before.hooks)
+              .map((event) => `hooks.${event} (removed — not a valid Claude Code hook)`),
           ];
         } catch (settingsError) {
           guard.warnings.push(

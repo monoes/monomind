@@ -14,7 +14,6 @@ import { DEFAULT_INIT_OPTIONS, executeInit } from '../init/index.js';
 import { reportProjectMemory } from '../init/init-memory.js';
 import { runDoctorFix } from '../init/init-post-steps.js';
 import { listingBudgetWarning } from '../init/listing-size.js';
-import { wantsAgentsDirs, wantsGeminiDirs } from '../init/platform-dirs.js';
 import { formatIndexSummary } from '../init/project-indexes.js';
 import { resolveInitOptions } from '../init/resolve-options.js';
 import {
@@ -34,6 +33,7 @@ import {
   isEmbeddingModelCached,
 } from '../routing/model-download.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { integrationRows } from './init-integrations.js';
 
 export function isInitialized(cwd: string): { claude: boolean; monomind: boolean } {
   const claudePath = path.join(cwd, '.claude', 'settings.json');
@@ -303,33 +303,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       options.components.agents
     ) {
       output.printBox(
-        [
-          options.components.claudeMd ? `CLAUDE.md:   Swarm guidance & configuration` : '',
-          options.components.settings ? `Settings:    .claude/settings.json` : '',
-          options.components.skills
-            ? `Skills:      ${[
-                '.claude/skills/',
-                wantsGeminiDirs(options) ? '.gemini/skills/' : '',
-                wantsAgentsDirs(options) ? '.agents/skills/' : '',
-              ]
-                .filter(Boolean)
-                .join(', ')} (${result.summary.skillsCount} skills)`
-            : '',
-          options.components.commands
-            ? `Commands:    .claude/commands/ (${result.summary.commandsCount} commands)`
-            : '',
-          options.components.agents
-            ? `Agents:      .claude/agents/ (${result.summary.agentsCount} agents)`
-            : '',
-          options.components.helpers ? `Helpers:     .claude/helpers/` : '',
-          options.components.mcp ? `MCP:         .mcp.json` : '',
-          options.components.antigravity ? `Antigravity: GEMINI.md + .gemini/` : '',
-          options.components.opencode ? `OpenCode:    opencode.json + .opencode/` : '',
-          options.components.kimicode ? `Kimi Code:   .kimi-code/` : '',
-          options.components.codex ? `Codex:       .codex/config.toml + AGENTS.md` : '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
+        integrationRows(options, result.summary).join('\n'),
         'Coding System Integrations',
       );
       output.writeln();

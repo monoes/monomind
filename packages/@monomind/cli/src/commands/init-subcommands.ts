@@ -185,7 +185,11 @@ export const hooksCommand: Command = {
     const result = await executeInit(options);
 
     if (result.success) {
-      spinner.succeed(`Created settings.json with ${result.summary.hooksEnabled} hooks enabled`);
+      const wrote = result.created.files.some((f) => f.startsWith('.claude/settings.json'));
+      spinner.succeed(
+        `${wrote ? 'Wrote' : 'Left unchanged:'} .claude/settings.json — ${result.summary.hooksEnabled} hook types enabled`,
+      );
+      for (const warning of result.warnings ?? []) output.printWarning(warning);
     } else {
       spinner.fail('Failed to create hooks configuration');
       for (const error of result.errors) {

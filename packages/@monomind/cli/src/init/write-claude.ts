@@ -7,6 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { VERSION } from '../index.js';
+import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { generateClaudeMd } from './claudemd-generator.js';
 import { guardFor } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
@@ -26,6 +27,14 @@ import { keptPinWarning, repinMcpConfig, repinnedLabel } from './mcp-pin.js';
 import { findSourceClaudeDir, findSourceHelpersDir, GENERATED_HELPERS } from './shared.js';
 import { generateStatuslineScript } from './statusline-generator.js';
 import type { InitOptions, InitResult } from './types.js';
+
+function namesMonomindServer(mcpPath: string): boolean {
+  try {
+    return !!JSON.parse(fs.readFileSync(mcpPath, 'utf-8'))?.mcpServers?.monomind;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Write .mcp.json
@@ -65,6 +74,12 @@ export async function writeMCPConfig(
     }
     if (repin?.status === 'kept') {
       (result.warnings ??= []).push(keptPinWarning(repin.from, repin.why));
+    }
+    if (options.mcp.monomind && !namesMonomindServer(mcpPath)) {
+      const add = mcpAddHint(options.mcp.pin).replace('mcp add', 'mcp add -s project');
+      (result.warnings ??= []).push(
+        `.mcp.json: left unchanged, and it has no monomind server. Add it with \`${add}\`.`,
+      );
     }
     result.skipped.push('.mcp.json');
     return;

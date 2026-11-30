@@ -49,6 +49,7 @@ function claudeOnlyMemorySeeds(targetDir: string): ReturnType<typeof generateMem
   }
 }
 
+import { missingHooksWarning, settingsHookStatus } from './settings-hook-status.js';
 import type { InitOptions, InitResult } from './types.js';
 import { detectPlatform } from './types.js';
 import { writeAgentsMd, writeAgentsOnly } from './write-agents.js';
@@ -423,8 +424,12 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
       }
     }
 
-    // Count enabled hooks
-    result.summary.hooksEnabled = countEnabledHooks(options);
+    // Count the hooks settings.json really holds, and say which are not there.
+    if (options.components.settings) {
+      const hooks = settingsHookStatus(options);
+      result.summary.hooksEnabled = hooks.enabled;
+      if (hooks.missing) (result.warnings ??= []).push(missingHooksWarning(hooks.missing));
+    }
 
     // Build the Monograph code graph in background (non-blocking) — code-project only
     if (options.components.monograph && (capMgr === null || capMgr.isActive('code'))) {
@@ -495,22 +500,6 @@ async function createDirectories(
       result.created.directories.push(dir);
     }
   }
-}
-
-/**
- * Count enabled hooks
- */
-function countEnabledHooks(options: InitOptions): number {
-  const hooks = options.hooks;
-  let count = 0;
-
-  if (hooks.preToolUse) count++;
-  if (hooks.postToolUse) count++;
-  if (hooks.userPromptSubmit) count++;
-  if (hooks.sessionStart) count++;
-  if (hooks.preCompact) count++;
-
-  return count;
 }
 
 export default executeInit;
