@@ -151,7 +151,7 @@ describe('feedback loop', () => {
     assert.ok(targetAfter.score > target.score);
   });
 
-  it('usage capture increments frequency and dedup-store reinforces', {
+  it('usage capture increments frequency', {
     timeout: 60_000,
   }, async () => {
     const stored = await bridge.bridgeStoreEntry({
