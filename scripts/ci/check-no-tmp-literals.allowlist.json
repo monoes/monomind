@@ -55,6 +55,10 @@
     "count": 1,
     "reason": "data: path string handed to mocked/stubbed code; never created on disk"
   },
+  "packages/@monomind/cli/__tests__/helpers/protected-dir.ts": {
+    "count": 1,
+    "reason": "data: temporary roots a candidate directory is compared against; never created"
+  },
   "packages/@monomind/cli/__tests__/init-wizard-skill-sets.test.ts": {
     "count": 1,
     "reason": "data: path string handed to mocked/stubbed code; never created on disk"
