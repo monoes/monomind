@@ -1,5 +1,10 @@
 import type { MonographDb } from '../storage/db.js';
-import { CREATE_NODE_SUMMARIES_FTS, FTS_SYNC_TRIGGERS } from '../storage/schema.js';
+import {
+  CREATE_NODE_BODIES,
+  CREATE_NODE_BODIES_FTS,
+  CREATE_NODE_SUMMARIES_FTS,
+  FTS_SYNC_TRIGGERS,
+} from '../storage/schema.js';
 import { ALLOWED_RELATIONS } from './phases/llm-extract.js';
 
 /**
@@ -77,6 +82,11 @@ export function resetGraph(
   // every rebuild; a new table starts as small as in a first build (#881).
   db.exec('DROP TABLE IF EXISTS node_summaries_fts');
   db.exec(CREATE_NODE_SUMMARIES_FTS);
+  // The body index likewise; a build also needs it when its migration still waits.
+  db.exec('DROP TABLE IF EXISTS node_bodies_fts');
+  db.exec('DROP TABLE IF EXISTS node_bodies');
+  db.exec(CREATE_NODE_BODIES);
+  db.exec(CREATE_NODE_BODIES_FTS);
 
   return () => {
     const restore = db.prepare(

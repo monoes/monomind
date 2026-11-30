@@ -72,6 +72,11 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
   },
 }));
 
+// The reranker step of the command has its own test (reranker-provisioning).
+vi.mock('../routing/reranker-download.js', () => ({
+  downloadReranker: vi.fn(async () => 'cached'),
+}));
+
 import { downgradeFreshInstallWarnings } from '../commands/doctor-fresh-install.js';
 import { checkSecondBrainModel } from '../commands/doctor-memory-checks.js';
 import { downloadEmbeddingsCommand } from '../commands/download-embeddings.js';

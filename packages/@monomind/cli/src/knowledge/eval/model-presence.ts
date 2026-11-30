@@ -236,7 +236,7 @@ export async function provisionRerankerHead(log: (m: string) => void): Promise<s
     if (fs.existsSync(dest)) continue;
     const url = `https://huggingface.co/${RERANKER_MODEL_ID}/resolve/main/${rel}`;
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`[doc eval] reranker head fetch failed: ${res.status} ${url}`);
+    if (!res.ok) throw new Error(`reranker head fetch failed: ${res.status} ${url}`);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     // Write to a temp name first so an interrupted download never looks complete.
     fs.writeFileSync(`${dest}.part`, Buffer.from(await res.arrayBuffer()));

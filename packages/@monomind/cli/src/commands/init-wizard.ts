@@ -19,6 +19,7 @@ import {
 import { reportProjectMemory } from '../init/init-memory.js';
 import { OPTIONAL_PACKS } from '../init/packs.js';
 import { ingestDirectory } from '../knowledge/document-pipeline.js';
+import { unembeddedWarning } from '../knowledge/search-method.js';
 import { output } from '../output.js';
 import { monomindNpxArgs } from '../platform-adapters/renderers/mcp.js';
 import { confirm, input, multiSelect, select } from '../prompt.js';
@@ -27,6 +28,7 @@ import type { Command, CommandContext, CommandResult } from '../types.js';
 export const wizardCommand: Command = {
   name: 'wizard',
   description: 'Interactive setup wizard for comprehensive configuration',
+  options: [{ name: 'pin', description: 'Version to pin in MCP config', type: 'string' }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     output.writeln();
     output.writeln(output.bold('Monomind Setup Wizard'));
@@ -297,6 +299,7 @@ export const wizardCommand: Command = {
       spinner.succeed('Setup complete!');
 
       reportProjectMemory(result.memory);
+      for (const warning of result.warnings ?? []) output.printWarning(warning);
 
       let embeddingsInitialized = false;
       if (enableEmbeddings) {
@@ -395,6 +398,8 @@ export const wizardCommand: Command = {
           } else {
             docSpinner.succeed('No supported documents found');
           }
+          if (batchResult.unembeddedChunks)
+            output.printWarning(unembeddedWarning(batchResult.unembeddedChunks));
           if (batchResult.errors.length > 0) {
             output.writeln(
               output.dim(`  ${batchResult.errors.length} file(s) skipped due to errors`),

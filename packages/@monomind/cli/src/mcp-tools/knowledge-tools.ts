@@ -470,13 +470,14 @@ const knowledgeRemove: MCPTool = {
     try {
       const indexed = listDocuments(root, scope);
       if (!indexed.some((d) => pathMod.resolve(d.filePath) === target)) {
+        const { otherStoreHint } = await import('./knowledge-remove-hint.js');
         return {
           content: [
             {
               type: 'text',
               text: JSON.stringify({
                 success: false,
-                error: `Not indexed under scope '${scope}': ${target}`,
+                error: `Not indexed under scope '${scope}': ${target}${otherStoreHint(target, isGlobal)}`,
                 indexedCount: indexed.length,
               }),
             },

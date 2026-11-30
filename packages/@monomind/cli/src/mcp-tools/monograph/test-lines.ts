@@ -10,6 +10,31 @@ export function tierOf(test: RankedTest): string {
 
 export const testLine = (test: RankedTest): string => `  ${test.filePath}  [${tierOf(test)}]`;
 
+/** The tiers, best first. */
+const TIERS: RankedTest['tier'][] = [
+  'changed',
+  'direct',
+  'coverage',
+  'transitive',
+  'import',
+  'distant',
+];
+
+/** `2 direct, 5 import, 40 distant`: how many of all the tests are in each tier. */
+export function tierCounts(tests: RankedTest[]): string {
+  const counts = TIERS.map((tier) => [tests.filter((t) => t.tier === tier).length, tier] as const);
+  return counts.flatMap(([n, tier]) => (n ? [`${n} ${tier}`] : [])).join(', ');
+}
+
+/** The line counting each tier under a list of tests; nothing for a single test. */
+export function tierLines(tests: RankedTest[]): string[] {
+  if (tests.length < 2) return [];
+  const distant = tests.some((t) => t.tier === 'distant')
+    ? ' (distant: only a longer import chain or a type reference leads there)'
+    : '';
+  return [`By tier: ${tierCounts(tests)}${distant}`];
+}
+
 /** The commands for the listed tests, under a heading; empty without any. */
 export function runLines({ commands, unrunnable }: TestCommands): string[] {
   const lines = commands.length ? ['Run those listed:', ...commands.map((c) => `  ${c}`)] : [];

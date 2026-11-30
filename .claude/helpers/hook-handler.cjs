@@ -404,6 +404,12 @@ const handlers = {
   },
 
 
+  // Stop: the once-per-session knowledge distil request (#903).
+  'kg-distill': () => {
+    require('./handlers/kg-distill-handler.cjs').handle(hCtx);
+  },
+
+
   'pre-task': async () => {
     const h = require('./handlers/task-handler.cjs');
     await h.handlePreTask(hCtx);
@@ -952,7 +958,7 @@ if (command && handlers[command]) {
     // SubagentStart runs `status`: an acknowledgement only, silent under QUIET.
     if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') console.log('[OK] Hook: ' + command);
   } else {
-    console.log('Usage: hook-handler.cjs <route|pre-agent|pre-bash|pre-search|post-edit|post-graph-tool|session-restore|session-end|pre-task|post-task|compact-manual|compact-auto>');
+    console.log('Usage: hook-handler.cjs <route|pre-agent|pre-bash|pre-search|post-edit|post-graph-tool|session-restore|session-end|kg-distill|pre-task|post-task|compact-manual|compact-auto>');
   }
 }
 

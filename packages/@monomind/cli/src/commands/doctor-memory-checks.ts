@@ -118,15 +118,33 @@ export async function checkMemoryDatabase(): Promise<HealthCheck> {
   };
 }
 
+function age(at: number | null): string {
+  if (at === null) return 'never';
+  const hours = Math.floor((Date.now() - at) / 3_600_000);
+  if (hours < 1) return 'under 1h ago';
+  return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
 /** Memory knowledge graph (cognee port): entities/relations/rules distilled
  * from sessions and org runs. Informational — an empty graph on a fresh
- * project is normal, so it never fails. */
+ * project is normal, so it never fails; leftover post-task entries warn. */
 export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
   const name = 'Memory Knowledge Graph';
   try {
     const kg = await import('../memory/memory-kg.js');
     const bridge = await import('../memory/memory-bridge.js');
     const project = await kg.kgStats();
+    const { kgHealth } = await import('../memory/memory-kg-health.js');
+    const health = await kgHealth();
+    // Session notes live outside the graph (#903); only look when one exists.
+    const distill = await import('../memory/memory-kg-distill.js');
+    let notes: string | null = null;
+    if (existsSync(distill.unverifiedKgPath())) {
+      const dbPath = distill.openUnverifiedKgStore();
+      const s = await kg.kgStats({ dbPath });
+      if (s.nodes)
+        notes = `session notes (unverified) ${s.nodes}n/${s.edges}e, last ${age((await kgHealth(dbPath)).lastIngestAt)}`;
+    }
     // Org KG facts are namespaced per org (kg:nodes:org:<name> etc.), so an
     // unscoped kgStats against the org store reads the now-unused flat
     // namespaces and reports zero for every org. Sum each org's own scope
@@ -154,7 +172,7 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     const total = project.nodes + (org?.nodes ?? 0);
     const fmt = (s: { nodes: number; edges: number; rules: number }): string =>
       `${s.nodes}n/${s.edges}e/${s.rules}r`;
-    if (total === 0) {
+    if (total === 0 && !notes) {
       return {
         name,
         status: 'warn',
@@ -162,17 +180,45 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
         fix: 'org runs call org_learn automatically; sessions use memory_kg_ingest',
       };
     }
-    return {
-      name,
-      status: 'pass',
-      message: `project ${fmt(project)}${org ? ` · org ${fmt(org)}` : ''}`,
-    };
+    const heuristic = health.nodes
+      ? `, ${Math.round((health.heuristicNodes / health.nodes) * 100)}% heuristic nodes`
+      : '';
+    const message = [
+      `project ${fmt(project)}, last ingest ${age(health.lastIngestAt)}${heuristic}`,
+      org ? `org ${fmt(org)}` : null,
+      notes,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (health.postTaskEntries) {
+      return {
+        name,
+        status: 'warn',
+        message: `${health.postTaskEntries} contentless post-task entries · ${message}`,
+        fix: 'monomind doctor -c kg --fix   (removes only what hooks-post-task wrote)',
+      };
+    }
+    return { name, status: 'pass', message };
   } catch (err) {
     return {
       name,
       status: 'warn',
       message: `Check failed: ${err instanceof Error ? err.message : String(err)}`,
     };
+  }
+}
+
+/** `doctor --fix`: remove the post-task entries (#903). Null: there are none. */
+export async function fixPostTaskGraphEntries(): Promise<boolean | null> {
+  const { kgHealth, kgRemovePostTaskEntries } = await import('../memory/memory-kg-health.js');
+  try {
+    if (!(await kgHealth()).postTaskOrigins.length) return null;
+    return (await kgRemovePostTaskEntries()).success;
+  } finally {
+    const bridge = await import('../memory/memory-bridge.js');
+    await bridge.shutdownBridge().catch(() => {
+      /* best effort */
+    });
   }
 }
 
@@ -278,7 +324,7 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
     status: 'warn',
     message: `Embedding model not downloaded (missing ${missing.join(', ')}) — searches use keyword matching until it is`,
     // Query-time paths all pass local_files_only and never fetch.
-    fix: 'run `monomind download-embeddings` once while online (~240 MB, one time)',
+    fix: 'run `monomind download-embeddings` once while online (~240 MB, plus the ~132 MB search reranker, one time)',
   };
 }
 

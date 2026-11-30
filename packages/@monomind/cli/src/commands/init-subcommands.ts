@@ -60,6 +60,12 @@ export const skillsCommand: Command = {
   description: 'Initialize only skills',
   options: [
     {
+      name: 'force',
+      description: 'Overwrite files you changed',
+      type: 'boolean',
+      default: false,
+    },
+    {
       name: 'all',
       description: 'Install the skills of every pack',
       type: 'boolean',
@@ -131,6 +137,12 @@ export const hooksCommand: Command = {
   name: 'hooks',
   description: 'Initialize only hooks configuration',
   options: [
+    {
+      name: 'force',
+      description: 'Overwrite files you changed',
+      type: 'boolean',
+      default: false,
+    },
     { name: 'all', description: 'Enable all hooks', type: 'boolean', default: true },
     {
       name: 'minimal',

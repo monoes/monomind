@@ -23,6 +23,7 @@ import {
   snapshotInitFiles,
 } from '../init/written-files.js';
 import { ingestDirectory } from '../knowledge/document-pipeline.js';
+import { unembeddedWarning } from '../knowledge/search-method.js';
 import { output } from '../output.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { confirm } from '../prompt.js';
@@ -31,6 +32,7 @@ import {
   EMBEDDING_MODELS_SIZE_LABEL,
   embeddingDownloadDecision,
   isEmbeddingModelCached,
+  notDownloadedNotice,
 } from '../routing/model-download.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { integrationRows } from './init-integrations.js';
@@ -422,10 +424,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     });
 
     if (embeddingDecision === 'non-interactive') {
-      output.printInfo(
-        '◈ Embedding models not downloaded (non-interactive run) — ' +
-          'run `monomind download-embeddings` later to enable semantic search and routing',
-      );
+      output.printInfo(notDownloadedNotice());
     } else if (embeddingDecision === 'prompt') {
       output.writeln();
       const wantsModel = await confirm({
@@ -474,6 +473,8 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
           } else {
             docSpinner.succeed('No supported documents found');
           }
+          if (batchResult.unembeddedChunks)
+            output.printWarning(unembeddedWarning(batchResult.unembeddedChunks));
           if (batchResult.errors.length > 0) {
             output.writeln(
               output.dim(`  ${batchResult.errors.length} file(s) skipped due to errors`),

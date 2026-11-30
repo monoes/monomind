@@ -69,7 +69,7 @@ export interface HooksConfig {
   userPromptSubmit: boolean;
   /** Enable SessionStart hooks */
   sessionStart: boolean;
-  /** No longer generates a hook (#417); kept so existing option objects stay valid */
+  /** Enable the Stop hook: the once-per-session knowledge distil request (#903) */
   stop: boolean;
   /** Enable PreCompact hooks (context preservation before compaction) */
   preCompact: boolean;

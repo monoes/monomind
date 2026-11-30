@@ -25,6 +25,8 @@ export const scanCommand: Command = {
       description: 'Target path to scan',
       default: '.',
     },
+    // The installed edit hook suggests this spelling.
+    { name: 'path', type: 'string', description: 'Same as --target', hidden: true },
     {
       name: 'depth',
       short: 'd',
@@ -62,7 +64,7 @@ export const scanCommand: Command = {
 };
 
 async function runScan(ctx: CommandContext): Promise<CommandResult> {
-  const target = (ctx.flags.target as string) || '.';
+  const target = (ctx.flags.path as string) || (ctx.flags.target as string) || '.';
   const depth = (ctx.flags.depth as string) || 'standard';
   const scanType = (ctx.flags.type as string) || 'all';
   const fix = ctx.flags.fix as boolean;

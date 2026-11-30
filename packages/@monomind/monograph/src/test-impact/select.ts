@@ -2,6 +2,7 @@
 
 import { basename } from 'node:path';
 import type Database from 'better-sqlite3';
+import { TYPE_REASON } from '../pipeline/phases/type-edges.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { coverageHits } from './coverage-hits.js';
 import { overridesOf } from './overrides.js';
@@ -10,17 +11,20 @@ import { testClassifier } from './test-files.js';
 /**
  * How a test reaches the change, best first: it was edited itself; it calls or
  * names a changed symbol; its coverage shows it ran one; it reaches one through
- * other code; or it only imports the changed file, directly or through others.
+ * other code; it imports the changed file or one calling the change, also by
+ * way of re-exports; or it is distant: only a longer chain of imports, or one
+ * through a type reference, leads there.
  */
-export type TestTier = 'changed' | 'direct' | 'coverage' | 'transitive' | 'import';
+export type TestTier = 'changed' | 'direct' | 'coverage' | 'transitive' | 'import' | 'distant';
 
-/** TDAD's weights (arXiv 2603.17973), plus 1 for a changed test. */
+/** TDAD's weights (arXiv 2603.17973), plus 1 for a changed test and 0.2 for a distant one. */
 export const TIER_SCORE: Record<TestTier, number> = {
   changed: 1,
   direct: 0.95,
   coverage: 0.8,
   transitive: 0.7,
   import: 0.5,
+  distant: 0.2,
 };
 
 export interface RankedTest {
@@ -42,6 +46,8 @@ export interface TestSelectionInput {
   changedFiles?: string[];
   /** How far to follow callers and importers (default 3). */
   depth?: number;
+  /** Where the runner configurations are read (default: the index's repository). */
+  root?: string;
 }
 
 const CALLER_RELATIONS = "('CALLS','REFERENCES','EXTENDS','IMPLEMENTS')";
@@ -82,6 +88,8 @@ function nodesById(db: Database.Database): (id: string) => FileNode | undefined 
  * Walks callers outwards from the changed symbols. A test file reached is
  * selected and not walked past; a helper is walked through. Returns the files
  * of the code reached, with their distance: their importers may be tests too.
+ * With `typeReferences`, uses of a name as a type are walked as well, and a
+ * test further than one step away is only distant.
  */
 function followCallers(
   db: Database.Database,
@@ -89,12 +97,14 @@ function followCallers(
   depth: number,
   classify: ReturnType<typeof testClassifier>,
   selection: Selection,
+  typeReferences: boolean,
 ): Map<string, number> {
   const node = nodesById(db);
   const callers = db.prepare(
     `SELECT source_id AS id FROM edges WHERE target_id = ? AND relation IN ${CALLER_RELATIONS}
-       AND ${resolvedEdgeSql()}`,
+       AND ${resolvedEdgeSql()} AND (? OR reason IS NOT '${TYPE_REASON}')`,
   );
+  const further: TestTier = typeReferences ? 'distant' : 'transitive';
   // A call to an overridden or implemented method may dispatch to this one.
   const { above } = overridesOf(db);
   const reachedFiles = new Map<string, number>();
@@ -118,12 +128,12 @@ function followCallers(
       }
     }
     for (const id of frontier) {
-      for (const row of callers.all(id) as { id: string }[]) {
+      for (const row of callers.all(id, Number(typeReferences)) as { id: string }[]) {
         const caller = node(row.id);
         if (!caller?.filePath) continue;
         const kind = classify(caller.filePath);
         if (kind === 'test') {
-          selection.add(caller.filePath, hops === 1 ? 'direct' : 'transitive', hops);
+          selection.add(caller.filePath, hops === 1 ? 'direct' : further, hops);
         }
         if (seen.has(caller.id) || kind === 'test' || hops > depth) continue;
         seen.add(caller.id);
@@ -136,7 +146,37 @@ function followCallers(
   return reachedFiles;
 }
 
-/** Selects the tests importing the seed files, directly or through other files. */
+/**
+ * Selects the tests importing one of the near files (the changed ones, and
+ * those calling the change), directly or through files that re-export it.
+ */
+function nearImports(
+  db: Database.Database,
+  near: Map<string, number>,
+  classify: ReturnType<typeof testClassifier>,
+  selection: Selection,
+): void {
+  const importers = db.prepare(
+    `SELECT DISTINCT s.file_path AS p, e.relation = 'RE_EXPORTS' AS reexports FROM nodes t
+     JOIN edges e ON e.target_id = t.id AND e.relation IN ('IMPORTS','RE_EXPORTS')
+     JOIN nodes s ON s.id = e.source_id
+     WHERE t.label = 'File' AND t.file_path = ?`,
+  );
+  const seen = new Set(near.keys());
+  const queue = [...near];
+  for (const [file, at] of queue) {
+    for (const { p, reexports } of importers.all(file) as { p: string; reexports: number }[]) {
+      const kind = classify(p);
+      if (kind === 'test') selection.add(p, 'import', at + 1);
+      else if (reexports && !seen.has(p)) {
+        seen.add(p);
+        queue.push([p, at + 1]);
+      }
+    }
+  }
+}
+
+/** Selects as distant the tests importing the seed files, directly or through others. */
 function followImports(
   db: Database.Database,
   seeds: Map<string, number>,
@@ -157,7 +197,7 @@ function followImports(
       for (const { p } of importers.all(file) as { p: string | null }[]) {
         if (!p) continue;
         const kind = classify(p);
-        if (kind === 'test') selection.add(p, 'import', d + 1);
+        if (kind === 'test') selection.add(p, 'distant', d + 1);
         else if (d < depth && (distance.get(p) ?? Number.MAX_SAFE_INTEGER) > d + 1) {
           distance.set(p, d + 1);
         }
@@ -194,20 +234,26 @@ function nameAffinity(test: string, files: string[]): number {
  */
 export function rankAffectedTests(db: Database.Database, input: TestSelectionInput): RankedTest[] {
   const depth = Math.min(input.depth ?? 3, 6);
-  const classify = testClassifier(db);
+  const classify = testClassifier(db, input.root);
   const selection = new Selection();
 
   for (const file of input.changedFiles ?? []) {
     if (classify(file) === 'test') selection.add(file, 'changed', 0);
   }
-  const reached = followCallers(db, input.targets, depth, classify, selection);
+  const called = followCallers(db, input.targets, depth, classify, selection, false);
+  const named = followCallers(db, input.targets, depth, classify, selection, true);
   for (const hit of coverageHits(db, input.targets, input.files)) {
     if (classify(hit.test) === 'test') {
       selection.add(hit.test, 'coverage', hit.exact ? 1 : 2, hit.stale);
     }
   }
-  for (const file of input.files) reached.set(file, 0);
-  followImports(db, reached, depth, classify, selection);
+  const near = new Map([...called].filter(([, hops]) => hops === 1));
+  for (const file of input.files) {
+    near.set(file, 0);
+    named.set(file, 0);
+  }
+  nearImports(db, near, classify, selection);
+  followImports(db, named, depth, classify, selection);
 
   const imports = db.prepare(
     `SELECT COUNT(*) AS n FROM nodes s JOIN edges e ON e.source_id = s.id AND +e.relation = 'IMPORTS'

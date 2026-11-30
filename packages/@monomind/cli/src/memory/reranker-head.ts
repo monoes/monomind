@@ -11,7 +11,15 @@
  */
 
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
+
+export const BRIDGE_RERANKER_MODEL = 'cross-encoder/ettin-reranker-32m-v1';
+
+/** Where reranker export / head files live. */
+export function rerankerModelsDir(): string {
+  return path.join(os.homedir(), '.monomind', 'models');
+}
 
 export const ETTIN_EXPORT_DIRNAME = 'ettin-reranker-32m-v1-onnx';
 export const ETTIN_HEAD_DIRNAME = 'ettin-reranker-32m-v1-head';

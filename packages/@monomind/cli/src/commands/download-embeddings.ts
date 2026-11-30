@@ -1,51 +1,76 @@
 /**
  * CLI Download-Embeddings Command
- * Explicitly fetch the local embedding models (opt-in pre-seed).
+ * Explicitly fetch the local embedding models and the search reranker (opt-in
+ * pre-seed).
  */
 
+import { rerankerDisabled } from '../memory/memory-bridge.js';
+import { missingRerankerFiles, RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
 import {
   downloadEmbeddingModels,
   EMBEDDING_MODELS_SIZE_LABEL,
   isEmbeddingModelCached,
 } from '../routing/model-download.js';
+import { downloadReranker, type RerankerDownload } from '../routing/reranker-download.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
 const downloadEmbeddingsAction = async (_ctx: CommandContext): Promise<CommandResult> => {
+  const wanted = [
+    isEmbeddingModelCached() ? '' : `the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})`,
+    rerankerDisabled() || !missingRerankerFiles().length
+      ? ''
+      : `the search reranker (${RERANKER_SIZE_LABEL})`,
+  ].filter(Boolean);
   output.printInfo(
-    isEmbeddingModelCached()
-      ? 'Checking that the cached embedding models load...'
-      : `Downloading the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})...`,
+    wanted.length
+      ? `Downloading ${wanted.join(' and ')}...`
+      : 'Checking that the cached models load...',
   );
+  const progress = (line: string): void => output.writeln(output.dim(`  ${line}`));
 
   let fetched: string[];
   try {
-    ({ fetched } = await downloadEmbeddingModels((line) =>
-      output.writeln(output.dim(`  ${line}`)),
-    ));
+    ({ fetched } = await downloadEmbeddingModels(progress));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     output.printError(`Embedding model download failed: ${message}`);
     return { success: false, exitCode: 1, message };
   }
+  if (fetched.length)
+    output.printSuccess('Embedding models cached — semantic search and routing are now available.');
+  else output.printInfo('Embedding models already cached — nothing to download.');
 
-  if (!fetched.length) {
-    output.printInfo(`Embedding models already cached — nothing to download.`);
-    return { success: true, message: 'already cached' };
+  let reranker: RerankerDownload;
+  try {
+    reranker = await downloadReranker(progress);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    output.printError(
+      `Search reranker download failed: ${message} — search works without it; ` +
+        'run `monomind download-embeddings` again to get it.',
+    );
+    return { success: false, exitCode: 1, message };
   }
+  if (reranker === 'fetched')
+    output.printSuccess('Search reranker cached — knowledge and memory search rerank results.');
+  else if (reranker === 'cached')
+    output.printInfo('Search reranker already cached — nothing to download.');
+  else output.printInfo('Search reranker not downloaded: switched off (MONOMIND_RERANKER=0).');
 
-  output.printSuccess('Embedding models cached — semantic search and routing are now available.');
-  return { success: true };
+  return fetched.length || reranker === 'fetched'
+    ? { success: true }
+    : { success: true, message: 'already cached' };
 };
 
 export const downloadEmbeddingsCommand: Command = {
   name: 'download-embeddings',
-  description: `Download the local embedding models (opt-in, ${EMBEDDING_MODELS_SIZE_LABEL})`,
+  description: `Download the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL}) and search reranker (${RERANKER_SIZE_LABEL}), opt-in`,
   options: [],
   examples: [
     {
       command: 'monomind download-embeddings',
-      description: 'Fetch and cache the search and routing models',
+      description: 'Fetch and cache the search, routing and reranking models',
     },
   ],
   action: downloadEmbeddingsAction,

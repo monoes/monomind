@@ -33,6 +33,7 @@ const OPTIONAL = new Set([
   'agent-runtimes',
   'claude-runtime',
   'second-brain',
+  'reranker',
   'kg',
   'kg-index',
   'embeddings',

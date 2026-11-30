@@ -44,6 +44,13 @@ function hookHandlerCmd(subcommand: string): string {
   return hookCmd('.claude/helpers/hook-handler.cjs', subcommand);
 }
 
+/** A hook-handler command that exits at once, without starting `node`, unless
+ *  the environment variable `flag` is `true`. */
+function optInHookCmd(flag: string, subcommand: string): string {
+  const guard = `[ "$${flag}" = true ] || exit 0;`;
+  return hookHandlerCmd(subcommand).replace("sh -c '", `sh -c '${guard} `);
+}
+
 /** Shorthand for capture-handler (agent telemetry for org dashboard) */
 function captureHandlerCmd(subcommand: string): string {
   // capture-handler reads stdin directly — no sh -c/exec wrapper, so the
@@ -325,8 +332,15 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
     },
   ];
 
-  // NOTE: Stop and Notification get no hook: their only hooks (the
-  // auto-memory sync and hook-handler `notify`) did nothing (#417).
+  // Stop — the opt-in session distil request (#903;
+  // handlers/kg-distill-handler.cjs). Inert unless MONOMIND_KG_NUDGE=true.
+  if (config.stop) {
+    const command = optInHookCmd('MONOMIND_KG_NUDGE', 'kg-distill');
+    hooks.Stop = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
+  }
+
+  // NOTE: Notification gets no hook: its only hook (hook-handler `notify`) did
+  // nothing (#417).
   // NOTE: TeammateIdle, TaskCompleted, and PostCompact are NOT accepted by
   // Claude Code's settings.json validator (rejected as "Invalid key in record").
   // Agent Teams coordination lives in monomind.agentTeams.hooks instead.

@@ -249,6 +249,13 @@ const num = (ctx: CommandContext, name: string): number | undefined => {
 };
 const nameArg = (ctx: CommandContext) => ({ name: str(ctx, 'name') ?? ctx.args?.[0] });
 
+const jsonOption = {
+  name: 'json',
+  short: 'j',
+  type: 'boolean',
+  description: 'Output as JSON',
+} as const;
+
 const nameOption = {
   name: 'name',
   short: 'n',
@@ -285,6 +292,10 @@ const configureCommand: Command = {
     { name: 'local', type: 'boolean', description: 'A local server: cost is 0' },
     { name: 'price-in', type: 'number', description: 'USD per million input tokens' },
     { name: 'price-out', type: 'number', description: 'USD per million output tokens' },
+    jsonOption,
+    // Declared so that passing a key gets configure's own refusal.
+    { name: 'key', type: 'string', description: 'Refused', hidden: true },
+    { name: 'api-key', type: 'string', description: 'Refused', hidden: true },
   ],
   examples: [
     {
@@ -323,7 +334,7 @@ const testCommand: Command = {
 const listCommand: Command = {
   name: 'list',
   description: 'List named providers (never shows a key)',
-  options: [{ name: 'json', short: 'j', type: 'boolean', description: 'Output as JSON' }],
+  options: [jsonOption],
   action: wrap(
     runList,
     () => ({}),
@@ -347,7 +358,7 @@ const listCommand: Command = {
 const removeCommand: Command = {
   name: 'remove',
   description: 'Remove a named provider',
-  options: [{ ...nameOption, required: true }],
+  options: [{ ...nameOption, required: true }, jsonOption],
   action: wrap(runRemove, nameArg),
 };
 

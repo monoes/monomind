@@ -12508,7 +12508,7 @@ async function _secondBrainSearch() {
     const r = await fetch('/api/knowledge/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: q, limit: 5, scope: scopeSel ? scopeSel.value : 'all' }),
+      body: JSON.stringify({ query: q, limit: 5, scope: scopeSel ? scopeSel.value : 'all', rerank: true }),
     });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();

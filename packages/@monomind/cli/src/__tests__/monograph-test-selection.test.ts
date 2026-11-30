@@ -75,6 +75,7 @@ describe('test tiers and commands in monograph tool answers', () => {
       /Tests to run \(2, closest first\):\s+tests\/direct\.test\.ts {2}\[direct\]\s+tests\/indirect\.test\.ts {2}\[transitive, 2 hops\]/,
     );
     expect(out).toContain(`Run those listed:\n  ${COMMAND}`);
+    expect(out).toContain('By tier: 1 direct, 1 transitive');
   });
 
   it('impact pages the tests, and the command follows the page', async () => {

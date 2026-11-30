@@ -9,6 +9,8 @@ import { runEmbeddingsStep } from '../init/embeddings-step.js';
 import { DEFAULT_EMBEDDING_MODEL } from '../init/types.js';
 import { output } from '../output.js';
 
+const downloadReranker = async () => 'fetched' as const;
+
 function captureOutput(): string[] {
   const lines: string[] = [];
   vi.spyOn(output, 'writeln').mockImplementation((t?: string) => {
@@ -25,9 +27,13 @@ describe('init --with-embeddings step', () => {
     const writeConfig = vi.fn(async () => ({ success: true }));
     const downloadModel = vi.fn(async () => {});
 
-    const r = await runEmbeddingsStep(DEFAULT_EMBEDDING_MODEL, { writeConfig, downloadModel });
+    const r = await runEmbeddingsStep(DEFAULT_EMBEDDING_MODEL, {
+      writeConfig,
+      downloadModel,
+      downloadReranker,
+    });
 
-    expect(r).toEqual({ configured: true, modelReady: true });
+    expect(r).toEqual({ configured: true, modelReady: true, rerankerReady: true });
     expect(writeConfig).toHaveBeenCalledWith(DEFAULT_EMBEDDING_MODEL);
     expect(downloadModel).toHaveBeenCalledOnce();
     expect(lines.join('\n')).toContain('Embedding model ready');
@@ -41,13 +47,14 @@ describe('init --with-embeddings step', () => {
       downloadModel: async () => {
         throw new Error('fetch failed');
       },
+      downloadReranker,
     });
 
-    expect(r).toEqual({ configured: true, modelReady: false });
+    expect(r).toEqual({ configured: true, modelReady: false, rerankerReady: false });
     const text = lines.join('\n');
     expect(text).toContain('fetch failed');
     expect(text).toContain('keyword matching');
-    expect(text).toContain('monomind doc eval --provision-model');
+    expect(text).toContain('monomind download-embeddings');
   });
 
   it('survives a config write that throws', async () => {
@@ -57,8 +64,9 @@ describe('init --with-embeddings step', () => {
         throw new Error('EACCES');
       },
       downloadModel: async () => {},
+      downloadReranker,
     });
-    expect(r).toEqual({ configured: false, modelReady: true });
+    expect(r).toEqual({ configured: false, modelReady: true, rerankerReady: true });
   });
 
   it('says a non-default model is not what memory embeds with', async () => {
@@ -66,6 +74,7 @@ describe('init --with-embeddings step', () => {
     await runEmbeddingsStep('Xenova/all-MiniLM-L6-v2', {
       writeConfig: async () => ({ success: true }),
       downloadModel: async () => {},
+      downloadReranker,
     });
     expect(lines.join('\n')).toContain(`always embed with ${DEFAULT_EMBEDDING_MODEL}`);
   });

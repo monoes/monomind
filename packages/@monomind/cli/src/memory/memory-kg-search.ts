@@ -111,6 +111,8 @@ export async function kgSearch(options: {
   includeHistory?: boolean;
   /** Return the facts that held at this time (ms since epoch). */
   asOf?: number;
+  /** Seed without the cross-encoder, as the prompt hook's search must. */
+  skipRerank?: boolean;
 }): Promise<KgSearchResult> {
   try {
     const limit = options.limit ?? 8;
@@ -122,6 +124,7 @@ export async function kgSearch(options: {
       limit: options.nodeSet ? SEARCH_SEED_LIMIT * SEARCH_NODE_SET_OVERFETCH : SEARCH_SEED_LIMIT,
       threshold: 0.25,
       dbPath: options.dbPath,
+      skipRerank: options.skipRerank,
     });
     // What the retrieval actually was, carried on every return below: a keyword
     // fallback presented as vector-seeded search is the overclaim B5 names.

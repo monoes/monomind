@@ -85,18 +85,26 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           res.end('{"error":"query required"}');
           return;
         }
-        const bridge = await ctx._getKnowledgeBridge();
-        if (!bridge) {
-          res.writeHead(503, { 'Content-Type': 'application/json' });
-          res.end('{"error":"knowledge bridge unavailable"}');
-          return;
-        }
         // The prompt hook cannot wait for everything: past `deadlineMs` it gets
         // what was found, and `excerptChars` bounds each document passage.
         const deadlineMs = parseInt(payload.deadlineMs, 10);
         const deadlineAt =
           deadlineMs > 0 ? receivedAt + Math.min(Math.max(deadlineMs, 50), 10000) : 0;
         const excerptChars = parseInt(payload.excerptChars, 10);
+        // The prompt hook's wait and 0.65 score floor assume no cross-encoder,
+        // which also takes longer than a deadline allows: only a caller that
+        // asks and sets no deadline (the dashboard's search box) is reranked.
+        const skipRerank = payload.rerank !== true || deadlineAt > 0;
+        const loaded = await ctx._getKnowledgeBridge();
+        const bridge = loaded && {
+          ...loaded,
+          bridgeSearchEntries: (options) => loaded.bridgeSearchEntries({ ...options, skipRerank }),
+        };
+        if (!bridge) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end('{"error":"knowledge bridge unavailable"}');
+          return;
+        }
         // scope: project | global | all (default all) — project results get a
         // small tie boost; global hits are flagged so callers can show origin.
         const scope =
@@ -122,7 +130,8 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         let kgSearch = null;
         if (wantKg && scope !== 'global') {
           try {
-            kgSearch = (await import('../memory/memory-kg.js')).kgSearch;
+            const graphSearch = (await import('../memory/memory-kg.js')).kgSearch;
+            kgSearch = (options) => graphSearch({ ...options, skipRerank });
           } catch {
             /* kg unavailable */
           }
@@ -196,19 +205,11 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             .filter((r) => !excludeCaptures || !captureOf(r))
             .slice(0, limit);
         // Documents are what the caller came for; under a deadline the other
-        // surfaces run after them, in the time that is left. The cross-encoder
-        // takes longer than a deadline allows, so such a request goes without it.
+        // surfaces run after them, in the time that is left.
         const partial = new Set();
         const within = underDeadline(deadlineAt, partial);
-        const quick = deadlineAt > 0;
         const search = (options) =>
-          bridge
-            .bridgeSearchEntries({
-              query,
-              skipRerank: quick,
-              ...options,
-            })
-            .catch(() => null);
+          bridge.bridgeSearchEntries({ query, ...options }).catch(() => null);
         const documentSearches = [
           () =>
             scope !== 'global'

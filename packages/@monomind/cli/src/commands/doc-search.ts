@@ -80,16 +80,15 @@ export const searchDocCommand: Command = {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const requested = rawSurfaces.filter((s) => VALID_SURFACES.includes(s));
+    // A typo must not search places the caller did not ask for.
     const invalidSurfaces = rawSurfaces.filter((s) => !VALID_SURFACES.includes(s));
     if (invalidSurfaces.length) {
-      output.writeln(
-        output.dim(
-          `ignoring unknown surface(s): ${invalidSurfaces.join(',')} (valid: ${VALID_SURFACES.join(',')})`,
-        ),
+      output.printError(
+        `Unknown surface(s): ${invalidSurfaces.join(', ')}. Use any of: ${VALID_SURFACES.join(', ')}`,
       );
+      return { success: false, exitCode: 1 };
     }
-    const surfaces: string[] = requested.length ? requested : surfacesFor(route);
+    const surfaces: string[] = rawSurfaces.length ? rawSurfaces : surfacesFor(route);
 
     // How the document search really ran: keyword must not pass as semantic.
     let chunkMethod: SearchMethodReport = {};

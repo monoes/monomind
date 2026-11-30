@@ -114,8 +114,43 @@ describe('monograph_suggest task= (#406)', () => {
     expect(noTask).toMatch(/Run monograph_build first/);
   });
 
-  it('without task on a built graph with no open questions, does not claim it is unbuilt', async () => {
+  it('without task on a built graph, asks for one instead of claiming it is unbuilt', async () => {
     const out = await suggest(builtRepo, {});
     expect(out).not.toMatch(/monograph_build/);
+    expect(out).toMatch(/Pass task=/);
+  });
+
+  it('lists no generated questions, with or without a task', async () => {
+    const repo = makeRepo(true);
+    const db = openDb(join(repo, '.monomind', 'monograph.db'));
+    insertEdge(db, {
+      id: 'e_log_proc',
+      sourceId: 'fn_log_payment',
+      targetId: 'cls_payment_processor',
+      relation: 'CALLS',
+      confidence: 'INFERRED',
+      confidenceScore: 0.7,
+    } as never);
+    closeDb(db);
+    const withTask = await suggest(repo, { task: 'fix PaymentProcessor logging' });
+    expect(withTask).not.toMatch(/Why does|Open questions/);
+    expect(await suggest(repo, {})).not.toMatch(/Why does/);
+  });
+
+  it('lists agent instruction files after the code', async () => {
+    const repo = makeRepo(true);
+    const db = openDb(join(repo, '.monomind', 'monograph.db'));
+    insertNode(db, {
+      id: 'file_agents',
+      label: 'File',
+      name: 'PaymentProcessor',
+      normLabel: 'paymentprocessor',
+      filePath: 'AGENTS.md',
+      isExported: false,
+    } as never);
+    closeDb(db);
+    const out = await suggest(repo, { task: 'PaymentProcessor' });
+    expect(out.indexOf('src/payments/processor.ts')).toBeGreaterThan(-1);
+    expect(out.indexOf('AGENTS.md')).toBeGreaterThan(out.indexOf('src/payments/processor.ts'));
   });
 });

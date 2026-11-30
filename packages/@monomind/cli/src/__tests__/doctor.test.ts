@@ -163,14 +163,14 @@ describe('doctorCommand', () => {
     expect(typeof r.success).toBe('boolean');
     const data = resultData(result);
     expect(Array.isArray(data.results)).toBe(true);
-    // alwaysOnChecks (31, including the embedding coverage and memory KG index checks,  #502 review's org-skills, planted-config and MCP-approval and i-055 doctor follow-up's crash-reporting
+    // alwaysOnChecks (32, including the search reranker, embedding coverage and memory KG index checks,  #502 review's org-skills, planted-config and MCP-approval and i-055 doctor follow-up's crash-reporting
     // check, o-16's Project Root disclosure check, the hook-settings
     // check and the surface-reduction Deprecated Skills check) + codeOnlyChecks (11,
     // including platform adapters, the native-binding probe, i-066's
     // monoes token-exposure check, the graph semantic-search check, #328's hook graph rebuild check and the
     // running MCP server version check) + the opt-in usage-counters row — no
     // fingerprint present, so isCodeProject defaults to true and the full set runs.
-    expect(data.results.length).toBe(47 + JEV_ROW);
+    expect(data.results.length).toBe(48 + JEV_ROW);
     expect(data.results.map((r) => r.name)).toEqual(
       expect.arrayContaining(['Claude runtime', 'Agent runtime readiness']),
     );
@@ -239,7 +239,7 @@ describe('doctorCommand', () => {
     expect(names).toContain('Crash Reporting');
     expect(names).toContain('Memory Project Root');
     expect(names).toContain('Usage Counters');
-    expect(data.results.length).toBe(36 + JEV_ROW);
+    expect(data.results.length).toBe(37 + JEV_ROW);
   }, 60000); // full default check set shells out — see the bare-project test above
 
   it('--fix applies the real local Helper Files fix and re-checks it in place', async () => {

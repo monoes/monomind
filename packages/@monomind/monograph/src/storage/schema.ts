@@ -68,6 +68,27 @@ CREATE VIRTUAL TABLE IF NOT EXISTS node_summaries_fts USING fts5(
 )`;
 
 /**
+ * The words of each code symbol's body, with identifiers split (#886). A
+ * contentless index: it stores no copy of the source. `node_bodies` maps its
+ * rows to nodes (a long body has several). Created by the schema version 3
+ * migration, recreated at the start of a build and filled by the summaries phase.
+ */
+export const CREATE_NODE_BODIES = `
+CREATE TABLE IF NOT EXISTS node_bodies (
+  rowid INTEGER PRIMARY KEY,
+  node_id TEXT NOT NULL
+)`;
+
+export const CREATE_NODE_BODIES_FTS = `
+CREATE VIRTUAL TABLE IF NOT EXISTS node_bodies_fts USING fts5(
+  name,
+  summary,
+  body,
+  content='',
+  tokenize='porter unicode61'
+)`;
+
+/**
  * int8 (x * 127) sentence embeddings of the node_summaries_fts text, one per
  * node, tagged with a hash of the text they were made from. Filled lazily by
  * `embedPending`, never by the build itself.

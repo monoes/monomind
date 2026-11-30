@@ -212,6 +212,7 @@ export const testLoopSubcommand: Command = {
   description: 'Run the org e2e verification loop N times',
   options: [
     { name: 'times', short: 'n', description: 'Iterations', type: 'number', default: 5 },
+    { name: 'n', description: 'Same as --times', type: 'number' },
     {
       name: 'scenario',
       description:

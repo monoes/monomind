@@ -7,7 +7,6 @@
  */
 
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
@@ -16,7 +15,8 @@ import { loadLocalEmbedder } from './local-embedder.js';
 import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
 import { getDbPath, getGlobalBrainDir, projectStore } from './memory-bridge-paths.js';
 import { isDamageError, storeFailureMessage } from './memory-store-health.js';
-import { ettinHeadLogit, loadEttinHead, resolveRerankerSource } from './reranker-head.js';
+import { rerankerModelsDir, resolveRerankerSource } from './reranker-head.js';
+import { loadRerankerScorer } from './reranker-scorer.js';
 
 // ===== Lazy per-path backend cache =====
 //
@@ -93,17 +93,13 @@ export function rerankerDisabled(): boolean {
 //  - a self-exported ONNX with the head baked in (scripts/export-ettin-onnx.py,
 //    needs PyTorch) under ~/.monomind/models/ettin-reranker-32m-v1-onnx/
 //  - the upstream encoder plus the head applied in JS (reranker-head.ts), from
-//    head files fetched by `doc eval --provision-model` into
-//    ~/.monomind/models/ettin-reranker-32m-v1-head/
+//    head files in ~/.monomind/models/ettin-reranker-32m-v1-head/.
+// `download-embeddings`, `init --with-embeddings` and `doc eval
+// --provision-model` fetch the encoder and head; search never downloads them.
 // With neither, the reranker does not load: the upstream encoder alone cannot
 // score, and loading it anyway ran the model on every search for nothing.
 
-export const BRIDGE_RERANKER_MODEL = 'cross-encoder/ettin-reranker-32m-v1';
-
-/** Where reranker export / head files live. */
-export function rerankerModelsDir(): string {
-  return path.join(os.homedir(), '.monomind', 'models');
-}
+export { BRIDGE_RERANKER_MODEL, rerankerModelsDir } from './reranker-head.js';
 
 /** How the reranker is scoring, or null when it is not loaded. */
 let _rerankerKind: 'export' | 'head' | null = null;
@@ -127,44 +123,11 @@ export async function loadReranker(): Promise<void> {
         if (!source) return; // nothing that can score — stay unloaded (no per-search cost)
 
         const hf = await loadTransformers({ install: false });
-        const opts = { local_files_only: true, ...onnxThreadOptions() };
-        const sigmoid = (logit: number) => 1 / (1 + Math.exp(-logit));
-        if (source.kind === 'export') {
-          const tokenizer = await (hf as any).AutoTokenizer.from_pretrained(source.dir, opts);
-          const model = await (hf as any).AutoModelForSequenceClassification.from_pretrained(
-            source.dir,
-            opts,
-          );
-          _reranker = async (query: string, passage: string) => {
-            const inputs = await tokenizer(query, {
-              text_pair: passage,
-              padding: true,
-              truncation: true,
-            });
-            const output = await model(inputs);
-            // num_labels=1 → [1,1] regression score, apply sigmoid
-            return sigmoid((output.logits.data as Float32Array)[0]);
-          };
-        } else {
-          const head = loadEttinHead(source.dir);
-          const tokenizer = await (hf as any).AutoTokenizer.from_pretrained(
-            BRIDGE_RERANKER_MODEL,
-            opts,
-          );
-          const model = await (hf as any).AutoModel.from_pretrained(BRIDGE_RERANKER_MODEL, {
-            ...opts,
-            dtype: 'fp32',
-          });
-          _reranker = async (query: string, passage: string) => {
-            const inputs = await tokenizer(query, {
-              text_pair: passage,
-              padding: true,
-              truncation: true,
-            });
-            const output = await model(inputs);
-            return sigmoid(ettinHeadLogit(head, output.last_hidden_state.data as Float32Array));
-          };
-        }
+        const scorer = await loadRerankerScorer(hf, source, {
+          local_files_only: true,
+          ...onnxThreadOptions(),
+        });
+        _reranker = scorer.score;
         _rerankerKind = source.kind;
       } catch (e) {
         _rerankerPromise = null; // allow retry

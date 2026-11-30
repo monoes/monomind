@@ -18,10 +18,14 @@
  *   - After an upgrade that moved the pin (only an older version in the deps
  *     dir), nothing downloads on its own: a search must not start a 500 MB
  *     install. `retry` (the user asked) installs it.
+ *   - Setup (`init` and its subcommands, inside `withoutRuntimeInstall`)
+ *     never installs it on the side of seeding documents or running doctor;
+ *     only a `retry` request there does.
  *
  * Teardown: onnxruntime is loaded by the same entry as before, so the
  * process-exit constraint of ADR-R001 is unchanged.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import {
@@ -52,6 +56,15 @@ export interface LoadTransformersOptions {
 }
 
 const loaded: { value?: Promise<Transformers> } = {};
+
+/** Set while setup runs: see `withoutRuntimeInstall`. */
+const setupScope = new AsyncLocalStorage<true>();
+
+/** Runs `fn`, and everything it awaits, without first-use installs of the
+ *  runtime. A `retry` call (the user asked for the download) still installs. */
+export function withoutRuntimeInstall<T>(fn: () => T): T {
+  return setupScope.run(true, fn);
+}
 
 /** Where a runtime installed in the deps dir keeps model weights. */
 export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -105,7 +118,10 @@ async function load(
   const env = ensure.env ?? process.env;
   if (!install && !transformersInstalled(ensure)) {
     throw new OptionalDependencyError(
-      `${NAME} is not installed; run \`monomind download-embeddings\` to install it.`,
+      setupScope.getStore()
+        ? `${NAME} is not installed and setup does not install it; run ` +
+            '`monomind download-embeddings` or `monomind init --with-embeddings`.'
+        : `${NAME} is not installed; run \`monomind download-embeddings\` to install it.`,
     );
   }
   const stale = install && !retry ? staleRuntime(NAME, ensure) : undefined;
@@ -130,8 +146,9 @@ async function load(
 
 /** The loaded `@huggingface/transformers` module; rejects when unavailable. */
 export function loadTransformers(opts: LoadTransformersOptions = {}): Promise<Transformers> {
-  const install = opts.install !== false;
-  const p = (loaded.value ??= load(install, opts.retry === true, opts.ensure ?? {}));
+  const retry = opts.retry === true;
+  const install = opts.install !== false && (retry || !setupScope.getStore());
+  const p = (loaded.value ??= load(install, retry, opts.ensure ?? {}));
   p.catch(() => {
     if (loaded.value === p) loaded.value = undefined;
   });

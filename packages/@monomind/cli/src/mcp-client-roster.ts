@@ -60,9 +60,9 @@ export const CORE_ADVERTISED_TOOLS = new Set([
   'monodesign_detect',
   'monodesign_fix',
   'monodesign_palette',
-  // memory: the Memory Loop in the generated CLAUDE.md/GEMINI.md/AGENTS.md
-  // (pattern-store, kg_search, kg_ingest, feedback) and the KG_NUDGE
-  // session-end hook (kg_stats glossary) name these tools directly.
+  // memory: the Memory Loop in the generated GEMINI.md/AGENTS.md names these
+  // tools directly (kg_stats for its glossary), and the Stop hook's session
+  // distil request names kg_ingest.
   'memory_pattern-store',
   'memory_feedback',
   'memory_kg_ingest',
