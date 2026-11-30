@@ -37,8 +37,11 @@ export interface IngestResult {
   unreadable?: boolean;
   /** Text indexed earlier is kept, and served marked as stale. */
   stale?: boolean;
-  /** The file has no text left, so its record was archived. */
+  /** The file has no text left, so its record was archived. Also set when a
+   *  bundle concept that is no longer current left the index. */
   retired?: boolean;
+  /** The `status` of a bundle concept that is not current, so not indexed. */
+  notCurrent?: string;
   /** RCL-06: 1 for a first ingest, incremented for each stored revision. */
   version?: number;
   /** RCL-06: contentHash of the version this one replaced, when there was one. */

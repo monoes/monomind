@@ -67,8 +67,10 @@ export async function ingestDocument(
   scope = 'shared',
   rootDir = getProjectRoot(),
   _metadataCache?: MetadataCache,
-  /** `automatic`: nobody asked for this ingest, so git's ignore rules apply. */
-  options?: { automatic?: boolean },
+  /** `automatic`: nobody asked for this ingest, so git's ignore rules apply.
+   *  `bundle`: a file of an imported bundle, which stands alone: no capture
+   *  sidecar beside it chooses its store, identity or notes. */
+  options?: { automatic?: boolean; bundle?: boolean },
 ): Promise<IngestResult> {
   // Both are reassigned once, by the capture-envelope redirect below: an
   // archived `page.html` IS its envelope's `readable.md` as far as indexing is
@@ -172,7 +174,7 @@ export async function ingestDocument(
   // `page.pdf` is refused outright: its text differs from the readable pass,
   // so ingesting it alongside would version-flip the same page back and forth
   // on every sweep.
-  const envelopePrimary = envelopePrimaryDocument(path.dirname(resolved));
+  const envelopePrimary = options?.bundle ? null : envelopePrimaryDocument(path.dirname(resolved));
   if (envelopePrimary && envelopePrimary !== resolved) {
     const isMember = (ENVELOPE_DOCUMENTS as readonly string[]).includes(path.basename(resolved));
     const redirectsToPrimary =
@@ -199,7 +201,7 @@ export async function ingestDocument(
   // A capture that names a profile belongs to that profile's store, whoever
   // is ingesting it and whatever scope they reached for — see
   // knowledge/profile-store.ts. A no-op for everything else.
-  scope = captureScope(scope, resolved);
+  if (!options?.bundle) scope = captureScope(scope, resolved);
   rootDir = effectiveRoot(scope, rootDir);
   if (stat.size > MAX_FILE_SIZE) {
     return unreadableResult(rootDir, scope, resolved, 'file too large (>50MB)');
@@ -212,7 +214,7 @@ export async function ingestDocument(
   // RCL-07: provenance is read before extraction so it is recorded even when a
   // later step degrades. Absent, truncated or wrong-typed `meta.json` yields
   // null and never throws — see capture-envelope.
-  const provenance = readCaptureProvenance(resolved);
+  const provenance = options?.bundle ? null : readCaptureProvenance(resolved);
   const canonicalUrl = captureIdentityUrl(provenance);
 
   // RCL-06: identity is the PAGE, not the path. A re-capture lands in a new
@@ -387,7 +389,7 @@ export async function ingestDocument(
     // own shortfall through `IngestResult.highlights`.
     try {
       const { ingestHighlights, readHighlightsFor } = await import('./highlights.js');
-      const found = readHighlightsFor(resolved);
+      const found = options?.bundle ? [] : readHighlightsFor(resolved);
       if (found.length) {
         const result = await ingestHighlights(
           {

@@ -58,7 +58,7 @@ The `QueryRouter` (`query-router.ts`) evaluates queries across 4 target surfaces
 ## Open Knowledge Format (OKF) Bundles
 
 Supports document and memory export/import via Open Knowledge Format (OKF) Markdown files with YAML frontmatter headers:
-- **Document OKF**: Exported via `exportToOKF()` with frontmatter (`type: Document`, `title`, `description`, `resource`, `tags`, `timestamp`, `contentHash`, `chunkCount`) and an `index.md` manifest.
+- **Document OKF**: Exported via `exportToOKF()` as OKF 0.3, with frontmatter (`type: Document`, `title`, `description`, `resource`, `tags`, `sources`, `generated`, `x-monomind-*` keys) and an `index.md` that declares `okf_version`.
 - **Memory Transfer OKF**: CLI commands `monomind memory export` and `import` export/restore key-value memory entries across namespace directory trees.
 
 ## EWC Pattern Consolidation & SONA Router

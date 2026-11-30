@@ -158,7 +158,7 @@ Each entry a search returns has its access count and last-used time updated in t
 
 ### OKF Transfer Engine
 MonoMind supports export/import of memory entries and knowledge documents using the Open Knowledge Format (OKF):
-- **Document OKF:** [`document-pipeline.ts → exportToOKF`](packages/@monomind/cli/src/knowledge/document-pipeline.ts#exportToOKF) exports/imports documents with standard YAML frontmatter headers and `index.md` manifest logs.
+- **Document OKF:** [`document-pipeline.ts → exportToOKF`](packages/@monomind/cli/src/knowledge/document-pipeline.ts#exportToOKF) exports/imports documents as an OKF 0.3 bundle ([what it writes and reads](../commands/memory.md#okf-transfer-format)).
 - **Memory OKF:** [`memory-transfer.ts → exportCommand`](packages/@monomind/cli/src/commands/memory-transfer.ts#exportCommand) transfers memory key-values across filesystem boundaries (`monomind memory export --format okf`).
 
 ### 20 MCP Memory Tools (`packages/@monomind/cli/src/mcp-tools/memory-tools.ts`)
@@ -408,7 +408,7 @@ monomind doc export           # Export as OKF bundle
 
 ### OKF — Open Knowledge Format
 
-Portable interchange format for knowledge bases. Each document becomes a Markdown file with YAML frontmatter plus an `index.md` linking them all. Use it to move knowledge between projects or back up your Second Brain.
+Portable interchange format for knowledge bases. Each document becomes a Markdown file with YAML frontmatter plus an `index.md` linking them all, in [OKF 0.3](../commands/memory.md#okf-transfer-format). Use it to move knowledge between projects or back up your Second Brain.
 
 ```bash
 monomind doc export -o ./bundle -s shared    # Export
