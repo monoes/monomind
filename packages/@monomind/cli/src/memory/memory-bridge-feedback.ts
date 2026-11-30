@@ -7,7 +7,12 @@
 
 import type { SearchUsage } from '@monoes/memory';
 import { flushBackend, getBackend } from './memory-bridge-backend.js';
-import { entryWeights, FEEDBACK_EWMA_ALPHA, logBridgeError } from './memory-bridge-core.js';
+import {
+  entryWeights,
+  FEEDBACK_EWMA_ALPHA,
+  generateId,
+  logBridgeError,
+} from './memory-bridge-core.js';
 import type { SkippedEntry } from './memory-bridge-store.js';
 import { bridgeStoreEntry, recordUsageOnBackend } from './memory-bridge-store.js';
 
@@ -177,7 +182,7 @@ export async function bridgeRecordFeedback(options: {
   dbPath?: string;
 }): Promise<{ success: boolean; id: string; error?: string } | null> {
   return bridgeStoreEntry({
-    key: `feedback_${options.taskType}_${Date.now()}`,
+    key: generateId(`feedback_${options.taskType}`),
     value: JSON.stringify({
       taskType: options.taskType,
       action: options.action,

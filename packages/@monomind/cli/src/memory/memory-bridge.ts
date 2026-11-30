@@ -16,12 +16,11 @@ import {
   capResultContent,
   DEFAULT_FEEDBACK_WEIGHT,
   entryWeights,
-  generateId,
   logBridgeError,
 } from './memory-bridge-core.js';
 import { bridgeDeleteEntry, bridgeGetEntry } from './memory-bridge-entries.js';
 import { bridgeSearchEntries } from './memory-bridge-search.js';
-import { bridgeStoreEntry } from './memory-bridge-store.js';
+import { bridgeStoreByText, bridgeStoreEntry } from './memory-bridge-store.js';
 import { dropClosedFacts } from './memory-kg-validity.js';
 
 export {
@@ -83,7 +82,7 @@ export {
   bridgeSessionEnd,
   bridgeSessionStart,
 } from './memory-bridge-sessions.js';
-export { bridgeStoreEntry } from './memory-bridge-store.js';
+export { bridgeStoreByText, bridgeStoreEntry } from './memory-bridge-store.js';
 
 // ===== Pattern store =====
 
@@ -93,9 +92,17 @@ export async function bridgeStorePattern(options: {
   outcome?: string;
   confidence?: number;
   dbPath?: string;
-}): Promise<{ success: boolean; id: string; error?: string } | null> {
-  return bridgeStoreEntry({
-    key: `pattern_${options.taskType ?? 'general'}_${generateId('p')}`,
+}): ReturnType<typeof bridgeStoreByText> {
+  return bridgeStoreByText({
+    keyPrefix: `pattern_${options.taskType ?? 'general'}_`,
+    text: options.pattern,
+    textOf: (content) => {
+      try {
+        return String(JSON.parse(content).pattern);
+      } catch {
+        return content;
+      }
+    },
     value: JSON.stringify({
       pattern: options.pattern,
       taskType: options.taskType,

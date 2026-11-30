@@ -42,7 +42,13 @@ export const hooksPatternStore: MCPTool = {
     const patternId = `pattern-${Date.now()}-${Math.random().toString(36).substring(7)}`;
 
     // Phase 3: Try ReasoningBank via bridge first
-    let reasoningResult: { success: boolean; id?: string; error?: string } | null = null;
+    let reasoningResult: {
+      success: boolean;
+      id?: string;
+      error?: string;
+      duplicate?: boolean;
+      survivingText?: string;
+    } | null = null;
     try {
       const bridge = await import('../memory/memory-bridge.js');
       reasoningResult = await bridge.bridgeStorePattern({ pattern, taskType: type, confidence });
@@ -90,6 +96,10 @@ export const hooksPatternStore: MCPTool = {
       type,
       confidence,
       indexed: success,
+      // Identical text already stored: nothing was written, this one survives.
+      ...(reasoningResult?.duplicate
+        ? { duplicate: true, survivingText: reasoningResult.survivingText }
+        : {}),
       hnswIndexed: success && (!!storeResult.embedding || controller === 'sqlite'),
       embedding: storeResult.embedding,
       timestamp,

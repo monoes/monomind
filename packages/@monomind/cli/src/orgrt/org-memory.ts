@@ -73,18 +73,21 @@ export async function rememberOrgMemory(
 ): Promise<string> {
   try {
     if (!(await orgMemoryUsable(root))) return 'org memory is not available in this environment.';
-    const { bridgeStoreEntry } = await import('../memory/memory-bridge.js');
+    const { bridgeStoreByText } = await import('../memory/memory-bridge.js');
     const namespace =
       scope === 'agent' ? agentMemoryNamespace(name, def, role) : orgMemoryNamespace(name, def);
-    const res = await bridgeStoreEntry({
-      key: `mem-${run}-${Date.now().toString(36)}`,
-      value: content.slice(0, 20_000),
+    const text = content.slice(0, 20_000);
+    const res = await bridgeStoreByText({
+      keyPrefix: 'mem-',
+      text,
+      value: text,
       namespace,
       dbPath: orgMemoryDbPath(root),
       tags: [scope, role],
       metadata: { origin_refs: [`run:${run}`], by: role },
     });
-    if (res?.duplicate) return `Already remembered (near-duplicate exists) — reinforced instead.`;
+    if (res?.duplicate)
+      return `Not stored again: identical text is already remembered (${scope} scope) — "${res.survivingText?.slice(0, 400)}"`;
     return res?.success
       ? `Remembered (${scope} scope).`
       : `Could not store memory${res?.error ? `: ${res.error}` : ''}.`;
