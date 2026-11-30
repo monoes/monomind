@@ -88,8 +88,8 @@ export const exportCommand: Command = {
           for (const { key, namespace: ns } of listed.entries) {
             const got = await getEntry({ key, namespace: ns, includeHistory });
             if (!got.success) errors.push(`${ns}/${key}: ${got.error}`);
+            else if (got.expired) expired++;
             else if (!got.found || !got.entry) closed++;
-            else if (got.entry.expiresAt && got.entry.expiresAt <= Date.now()) expired++;
             else {
               const { content, tags, createdAt, expiresAt } = got.entry;
               const md = formatOkf({

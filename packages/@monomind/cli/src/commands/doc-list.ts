@@ -10,6 +10,7 @@ import { getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { FILTER_OPTIONS, hasFilter, libraryFilterFromFlags } from './doc-filters.js';
+import { numberValue } from './number-option.js';
 
 export const listDocCommand: Command = {
   name: 'list',
@@ -31,7 +32,13 @@ export const listDocCommand: Command = {
       default: 'captured',
     },
     { name: 'asc', description: 'Oldest first (default: newest first)', type: 'boolean' },
-    { name: 'limit', short: 'l', description: 'Max rows', type: 'number' },
+    {
+      name: 'limit',
+      short: 'l',
+      description: 'Max rows',
+      type: 'number',
+      validate: numberValue('limit'),
+    },
     { name: 'json', description: 'Emit JSON for programmatic use', type: 'boolean' },
     { name: 'facets', description: 'Show site/tag/collection/source counts', type: 'boolean' },
   ],

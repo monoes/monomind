@@ -129,10 +129,13 @@ export const parserFlagMethods = {
     index: number,
     aliases: Record<string, string>,
     booleanFlags: Set<string>,
+    verbatimFlags: Set<string>,
   ): { flags: ParsedFlags; nextIndex: number } {
     const flags: ParsedFlags = { _: [] };
     const arg = args[index];
     let nextIndex = index + 1;
+    const read = (key: string, value: string) =>
+      verbatimFlags.has(key) ? value : this.parseValue(value);
 
     if (arg.startsWith('--')) {
       // Long flag
@@ -142,7 +145,8 @@ export const parserFlagMethods = {
         // --flag=value
         const key = arg.slice(2, equalIndex);
         const value = arg.slice(equalIndex + 1);
-        this.setFlagSafe(flags, this.normalizeKey(key), this.parseValue(value));
+        const normalizedKey = this.normalizeKey(key);
+        this.setFlagSafe(flags, normalizedKey, read(normalizedKey, value));
       } else if (arg.startsWith('--no-')) {
         // --no-flag (boolean negation) — only accept for declared boolean flags
         // so attackers can't covertly toggle off arbitrary security controls
@@ -168,7 +172,7 @@ export const parserFlagMethods = {
           nextIndex < args.length &&
           (!args[nextIndex].startsWith('-') || this.looksLikeNegativeNumber(args[nextIndex]))
         ) {
-          this.setFlagSafe(flags, normalizedKey, this.parseValue(args[nextIndex]));
+          this.setFlagSafe(flags, normalizedKey, read(normalizedKey, args[nextIndex]));
           nextIndex++;
         } else {
           this.setFlagSafe(flags, normalizedKey, true);
@@ -189,7 +193,7 @@ export const parserFlagMethods = {
           nextIndex < args.length &&
           (!args[nextIndex].startsWith('-') || this.looksLikeNegativeNumber(args[nextIndex]))
         ) {
-          this.setFlagSafe(flags, normalizedKey, this.parseValue(args[nextIndex]));
+          this.setFlagSafe(flags, normalizedKey, read(normalizedKey, args[nextIndex]));
           nextIndex++;
         } else {
           this.setFlagSafe(flags, normalizedKey, true);

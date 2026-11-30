@@ -7,6 +7,7 @@ import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { historyOption, wantsHistory } from './history-flag.js';
+import { countValue } from './number-option.js';
 
 // Helper function to format relative time
 export function formatRelativeTime(isoDate: string): string {
@@ -36,18 +37,21 @@ export const listCommand: Command = {
       short: 'n',
       description: 'Filter by namespace',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'tags',
       short: 't',
       description: 'Filter by tags (comma-separated)',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'limit',
       short: 'l',
       description: 'Maximum entries',
       type: 'number',
+      validate: countValue('limit'),
       default: 20,
     },
     historyOption('Also list knowledge-graph facts that have been closed'),
@@ -122,15 +126,16 @@ export const editCommand: Command = {
   name: 'edit',
   description: 'Edit a memory entry (SQLite-backed, Memory Palace, or knowledge chunk)',
   options: [
-    { name: 'key', short: 'k', description: 'Storage key', type: 'string' },
+    { name: 'key', short: 'k', description: 'Storage key', type: 'string', verbatim: true },
     {
       name: 'namespace',
       short: 'n',
       description: 'Memory namespace',
       type: 'string',
+      verbatim: true,
       default: 'default',
     },
-    { name: 'value', description: 'New value/content', type: 'string' },
+    { name: 'value', description: 'New value/content', type: 'string', verbatim: true },
     {
       name: 'source',
       short: 's',
@@ -139,7 +144,7 @@ export const editCommand: Command = {
       default: 'sqlite',
       choices: ['sqlite', 'palace', 'knowledge'],
     },
-    { name: 'id', description: 'Entry ID (palace/knowledge)', type: 'string' },
+    { name: 'id', description: 'Entry ID (palace/knowledge)', type: 'string', verbatim: true },
   ],
   examples: [
     {
@@ -157,7 +162,8 @@ export const editCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const source = (ctx.flags.source as string) || 'sqlite';
-    let value = (ctx.flags.value as string) || ctx.args[0];
+    const flagValue = typeof ctx.flags.value === 'string' ? ctx.flags.value : '';
+    let value = flagValue || ctx.args[0];
     const fs = await import('node:fs');
     const path = await import('node:path');
 
@@ -179,11 +185,25 @@ export const editCommand: Command = {
         return { success: false, exitCode: 1 };
       }
       try {
-        const { storeEntry } = await import('../memory/memory-initializer.js');
+        const { getEntry, storeEntry } = await import('../memory/memory-initializer.js');
+        // An edit changes an entry that exists, and keeps its tags and expiry.
+        const current = await getEntry({ key, namespace, includeHistory: true });
+        if (!current.success) {
+          output.printError(`Failed to edit: ${current.error}`);
+          return { success: false, exitCode: 1 };
+        }
+        if (!current.entry) {
+          output.printError(
+            `Key not found: "${key}" in namespace "${namespace}". To create it, use memory store.`,
+          );
+          return { success: false, exitCode: 1 };
+        }
         const result = await storeEntry({
           key,
           value,
           namespace,
+          tags: current.entry.tags,
+          expiresAt: current.entry.expiresAt,
           generateEmbeddingFlag: true,
           upsert: true,
         });

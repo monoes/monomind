@@ -19,8 +19,9 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { docCommand } from '../commands/doc.js';
+import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
 const ORIGINAL_CWD = process.cwd();
@@ -156,5 +157,47 @@ describe('doc remove', () => {
     expect(hasKnowledgeMetadata(ROOT)).toBe(true);
     // Every surviving chunk of every removed document is now filtered out.
     expect(isSupersededKey('doc:anything:0', live, hasKnowledgeMetadata(ROOT))).toBe(true);
+  });
+});
+
+describe('doc remove of a document in the other store', () => {
+  const said = async (path: string, flags: Record<string, unknown> = {}) => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(output, 'writeln').mockImplementation((text = '') => {
+      lines.push(text);
+    });
+    const result = await run('remove', [path], flags);
+    spy.mockRestore();
+    return { result, text: lines.join('\n') };
+  };
+
+  it('says to add --global for a document in the global brain', async () => {
+    const note = join(ROOT, 'global-note.md');
+    fs.writeFileSync(note, 'Personal sprocket note.\n');
+    await run('ingest', [note], { global: true });
+
+    const { result, text } = await said(note);
+
+    expect(result).toMatchObject({ success: false, exitCode: 1 });
+    expect(text).toContain(`monomind doc remove ${note} --global`);
+    expect((await said(note, { global: true })).result.success).toBe(true);
+  });
+
+  it('says to drop --global for a document of the project', async () => {
+    const local = join(ROOT, 'local-note.md');
+    fs.writeFileSync(local, 'Project sprocket note.\n');
+    await run('ingest', [local]);
+
+    const { result, text } = await said(local, { global: true });
+
+    expect(result.success).toBe(false);
+    expect(text).toContain(`monomind doc remove ${local}`);
+    expect(text).not.toContain(`${local} --global`);
+  });
+
+  it('suggests nothing for a document neither store has', async () => {
+    const { text } = await said(join(ROOT, 'nowhere.md'));
+
+    expect(text).not.toContain('monomind doc remove');
   });
 });

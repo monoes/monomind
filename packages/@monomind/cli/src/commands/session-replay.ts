@@ -1,5 +1,6 @@
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { numberValue } from './number-option.js';
 import { formatDate, formatDuration } from './session-shared.js';
 
 // Replay subcommand (session replay and inspection, merged from `replay` command)
@@ -86,7 +87,14 @@ const replayListCommand: Command = {
   name: 'list',
   description: 'List available session replays',
   options: [
-    { name: 'limit', short: 'n', type: 'number', description: 'Max entries', default: 20 },
+    {
+      name: 'limit',
+      short: 'n',
+      type: 'number',
+      validate: numberValue('limit'),
+      description: 'Max entries',
+      default: 20,
+    },
     { name: 'json', type: 'boolean', description: 'Output as JSON', default: false },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {

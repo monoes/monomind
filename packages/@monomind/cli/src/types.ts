@@ -41,6 +41,8 @@ export interface CommandOption {
   short?: string;
   description: string;
   type: 'string' | 'boolean' | 'number' | 'array';
+  /** Keep the value as typed: no conversion to a number or boolean. */
+  verbatim?: boolean;
   default?: unknown;
   required?: boolean;
   choices?: string[];

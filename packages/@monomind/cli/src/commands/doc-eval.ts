@@ -1,6 +1,7 @@
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { numberValue } from './number-option.js';
 
 export const evalCommand: Command = {
   name: 'eval',
@@ -13,7 +14,13 @@ export const evalCommand: Command = {
       type: 'string',
       default: 'dev',
     },
-    { name: 'k', description: 'Retrieval cutoff (default: 10)', type: 'number', default: 10 },
+    {
+      name: 'k',
+      description: 'Retrieval cutoff (default: 10)',
+      type: 'number',
+      validate: numberValue('k'),
+      default: 10,
+    },
     { name: 'json', description: 'Emit the machine-readable report only', type: 'boolean' },
     { name: 'out', short: 'o', description: 'Write the JSON report to this path', type: 'string' },
     {

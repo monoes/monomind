@@ -214,7 +214,9 @@ function deriveClaims(
     method: deriveMethod(claims),
     closures: log.length ? log : undefined,
     valid_to: holding.length ? holding[0].at : null,
-    superseded_by: [...holding].reverse().find((c) => c.by)?.by,
+    // What replaced it when it stopped holding: a closure made later (a newer
+    // value closes every older one again, for rollback) did not replace it.
+    superseded_by: holding.find((c) => c.by && c.at === holding[0].at)?.by,
   };
 }
 

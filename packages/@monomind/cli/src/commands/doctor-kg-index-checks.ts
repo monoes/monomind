@@ -66,6 +66,13 @@ async function graphs(options: KgIndexCheckOptions): Promise<Graph[]> {
   return found;
 }
 
+/** The command that rolls one origin back in the graph labelled `label`. */
+function rollbackCommand(label: string): string {
+  return label.startsWith('org:')
+    ? `monomind org memory ${label.slice('org:'.length)} rollback <originRef>`
+    : `monomind mcp exec -t memory_kg_rollback -p '{"originRef":"<originRef>"}'`;
+}
+
 export async function checkMemoryKgIndex(options: KgIndexCheckOptions = {}): Promise<HealthCheck> {
   const name = 'Memory KG Index';
   try {
@@ -74,11 +81,13 @@ export async function checkMemoryKgIndex(options: KgIndexCheckOptions = {}): Pro
     const parts: string[] = [];
     let dangling = 0;
     let needsBuild = false;
+    const rollbacks = new Set<string>();
     for (const graph of await graphs(options)) {
       const integrity = await kgIntegrityCheck(graph);
       if (!integrity.success) throw new Error(integrity.error);
       const broken = integrity.dangling.length;
       dangling += broken;
+      if (broken) rollbacks.add(rollbackCommand(graph.label));
       needsBuild ||= graph.needsBuild;
       const note = broken ? `, ${broken} dangling edge${broken === 1 ? '' : 's'}` : '';
       const why = graph.error ? ` (${graph.error})` : '';
@@ -96,7 +105,7 @@ export async function checkMemoryKgIndex(options: KgIndexCheckOptions = {}): Pro
       message,
       fix: needsBuild
         ? 'monomind doctor -c kg-index --fix (builds the index)'
-        : 'ingest the missing entity again, or roll back the origin that wrote the edge (memory_kg_rollback)',
+        : `ingest the missing entity again, or roll back the origin that wrote the edge: ${[...rollbacks].join(' or ')}`,
     };
   } catch (err) {
     return {

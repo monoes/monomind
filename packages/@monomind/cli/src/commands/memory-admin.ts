@@ -9,6 +9,7 @@ import { output } from '../output.js';
 import { confirm, select } from '../prompt.js';
 import { configManager } from '../services/config-file-manager.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { numberValue } from './number-option.js';
 
 // Memory backends (needed for configureCommand)
 const BACKENDS = [
@@ -33,12 +34,14 @@ export const deleteCommand: Command = {
       short: 'k',
       description: 'Storage key',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'namespace',
       short: 'n',
       description: 'Memory namespace',
       type: 'string',
+      verbatim: true,
       default: 'default',
     },
     {
@@ -53,6 +56,7 @@ export const deleteCommand: Command = {
       name: 'id',
       description: 'Entry ID (palace/knowledge)',
       type: 'string',
+      verbatim: true,
     },
     {
       name: 'force',
@@ -396,17 +400,20 @@ export const configureCommand: Command = {
       name: 'cache-size',
       description: 'Cache size in MB',
       type: 'number',
+      validate: numberValue('cache-size'),
     },
     {
       name: 'hnsw-m',
       description: 'HNSW M parameter',
       type: 'number',
+      validate: numberValue('hnsw-m'),
       default: 16,
     },
     {
       name: 'hnsw-ef',
       description: 'HNSW ef parameter',
       type: 'number',
+      validate: numberValue('hnsw-ef'),
       default: 200,
     },
   ],
