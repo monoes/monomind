@@ -1,11 +1,13 @@
 import type Database from 'better-sqlite3';
 import type { Embedder } from '../embeddings/store.js';
+import { isTestPath } from '../health/hotspot-utils.js';
 import { searchGraphFused } from '../search/fused-search.js';
 import { assessRelevance } from '../search/relevance.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { RankedTest } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
+import { isDocumentFile, rankDocuments } from './doc-rank.js';
 import { monographImpact, type RiskLevel } from './impact.js';
 
 export interface BriefSymbol {
@@ -25,7 +27,7 @@ export interface MonographBrief {
   entryPoints: BriefSymbol[];
   /** Documentation sections about the task. */
   docs: MonographNode[];
-  /** Blast radius of the single best entry point. */
+  /** Blast radius of the best entry point that is a function, method or class. */
   impact: {
     nodeId: string;
     name: string;
@@ -68,11 +70,33 @@ function testsFor(db: Database.Database, node: MonographNode): string[] {
   return rows.flatMap((r) => (r.p ? [r.p] : [])).sort();
 }
 
+const CHANGEABLE = new Set(['Function', 'Method', 'Class']);
+/** Hits whose blast radius says little: a whole file, or a constant. */
+const COARSE = new Set(['File', 'Variable']);
+/** Hits ranked to choose from: library documents often fill the first places. */
+const MIN_CANDIDATES = 15;
+
+/**
+ * The entry point to compute the blast radius of: the best function, method or
+ * class, production code first; then another symbol; the best hit only when
+ * there is nothing else.
+ */
+function impactTarget(entryPoints: BriefSymbol[]): MonographNode | undefined {
+  const nodes = entryPoints.map((e) => e.node);
+  const changeable = nodes.filter((n) => CHANGEABLE.has(n.label));
+  return (
+    changeable.find((n) => !isTestPath(`/${n.filePath ?? ''}`)) ??
+    changeable[0] ??
+    nodes.find((n) => !COARSE.has(n.label)) ??
+    nodes[0]
+  );
+}
+
 /**
  * One call that answers "where do I start on this task": the best code entry
  * points with their callers, callees and tests, the docs that cover it, and the
- * blast radius of the top hit — what an agent otherwise assembles from four or
- * five separate tool calls.
+ * blast radius of the best function or class among them — what an agent
+ * otherwise assembles from four or five separate tool calls.
  */
 export async function getMonographBrief(
   db: Database.Database,
@@ -82,10 +106,16 @@ export async function getMonographBrief(
   const nEntry = options.entryPoints ?? 5;
   const nDocs = options.docs ?? 3;
   const { embedder } = options;
-  const rawCode = await searchGraphFused(db, task, { limit: nEntry, scope: 'code', embedder });
-  const rawDocs = await searchGraphFused(db, task, { limit: nDocs, scope: 'docs', embedder });
+  // The code scope matches a markdown file by its `File` node: those are docs.
+  const codeLimit = Math.max(nEntry * 3, MIN_CANDIDATES);
+  const found = await searchGraphFused(db, task, { limit: codeLimit, scope: 'code', embedder });
+  const rawCode = found.filter((h) => !isDocumentFile(h.filePath ?? '')).slice(0, nEntry);
+  const docLimit = Math.max(nDocs * 5, MIN_CANDIDATES);
+  const rawDocs = await searchGraphFused(db, task, { limit: docLimit, scope: 'docs', embedder });
   const code = assessRelevance(db, task, rawCode).relevant ? rawCode : [];
-  const docHits = assessRelevance(db, task, rawDocs).relevant ? rawDocs : [];
+  const docHits = assessRelevance(db, task, rawDocs).relevant
+    ? rankDocuments(db, rawDocs).slice(0, nDocs)
+    : [];
 
   const entryPoints: BriefSymbol[] = [];
   for (const hit of code) {
@@ -110,7 +140,7 @@ export async function getMonographBrief(
     return row ? [rowToNode(row)] : [];
   });
 
-  const top = entryPoints[0]?.node;
+  const top = impactTarget(entryPoints);
   let impact: MonographBrief['impact'] = null;
   if (top) {
     const result = await monographImpact(db, top.id, { maxDepth: 3 });

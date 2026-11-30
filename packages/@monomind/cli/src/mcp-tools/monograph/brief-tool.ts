@@ -1,14 +1,14 @@
 /**
  * monograph_brief — one call that turns a task description into a starting
  * packet: entry points with callers/callees/tests, covering docs, and the blast
- * radius of the best entry point.
+ * radius of the best function or class among them.
  */
 
 import { getProjectCwd, type MCPTool } from '../types.js';
 import { sourceRootOf } from './index-location.js';
 import { semanticEmbedder } from './semantic.js';
 import { _isValidDb, getDbPath, noIndexResult, text } from './shared.js';
-import { tierOf } from './test-lines.js';
+import { tierCounts, tierOf } from './test-lines.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
@@ -27,7 +27,7 @@ const loc = (n: { filePath?: string; startLine?: number }): string =>
 export const monographBriefTool: MCPTool = {
   name: 'monograph_brief',
   description:
-    "Task in plain words → best code entry points with callers, callees and tests, covering docs, and the top hit's blast radius (risk, files, tests to run). Use instead of chaining suggest, context and impact.",
+    'Task in plain words → best code entry points with callers, callees and tests, covering docs, and the blast radius (risk, files, tests to run) of the best function or class. Use instead of chaining suggest, context and impact.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -97,7 +97,7 @@ export const monographBriefTool: MCPTool = {
           const shown = i.rankedTests.slice(0, 8);
           const listed = shown.map((t) => `${t.filePath} [${tierOf(t)}]`).join(', ');
           lines.push(
-            `  tests to run (${i.rankedTests.length}): ${listed}${i.rankedTests.length > 8 ? ' …' : ''}`,
+            `  tests to run (${i.rankedTests.length}: ${tierCounts(i.rankedTests)}): ${listed}${i.rankedTests.length > 8 ? ' …' : ''}`,
           );
           const files = shown.map((t) => t.filePath);
           const { commands } = testCommands(sourceRootOf(getProjectCwd()), files);

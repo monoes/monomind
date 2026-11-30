@@ -141,6 +141,27 @@ describe('the changed files', () => {
     expect(result.assetFiles).toEqual([]);
   }, 120_000);
 
+  it('puts agent instruction files last, and their sections after other symbols', async () => {
+    await repository('main');
+    write('AGENTS.md', '# Agents\n\n## Rules\n');
+    write('CLAUDE.md', '# Claude\n\n## Rules\n');
+    git('add', '-A');
+    git('commit', '-qm', 'instructions');
+    git('checkout', '-q', '-b', 'feature', 'HEAD');
+    await buildAsync(repo, { onProgress: () => {} });
+    write('AGENTS.md', '# Agents\n\n## Rules\n\nMore.\n');
+    write('CLAUDE.md', '# Claude\n\n## Rules\n\nMore.\n');
+    write('docs/guide.md', '# Guide\n\nMore.\n');
+    write('zz/new.ts', fn('brandNew'));
+
+    const result = await detect({ baseBranch: 'feature' });
+
+    expect(result.changedFiles).toEqual(['zz/new.ts', 'docs/guide.md', 'AGENTS.md', 'CLAUDE.md']);
+    const files = result.affectedSymbols.map((s) => s.filePath);
+    expect(files.indexOf('zz/new.ts')).toBe(0);
+    expect(files.lastIndexOf('docs/guide.md')).toBeLessThan(files.indexOf('AGENTS.md'));
+  }, 120_000);
+
   it('analyses the user source first when there are too many files', async () => {
     await repository('main');
     for (let i = 0; i < 230; i++) write(`data/row${String(i).padStart(3, '0')}.txt`);

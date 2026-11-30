@@ -119,6 +119,25 @@ describe('monograph_detect_changes', () => {
     }
   });
 
+  it('gives each agent instruction file one symbol row, after the code', async () => {
+    const sections = Array.from({ length: 12 }, (_, i) => `## Rule ${i}\n\nText.\n`).join('\n');
+    writeFileSync(join(main, 'AGENTS.md'), `# Agents\n\n${sections}`);
+    writeFileSync(join(main, 'src/util.ts'), source(4));
+    const { buildAsync } = await import('@monoes/monograph');
+    await buildAsync(main, { codeOnly: false, onProgress: () => {} });
+    try {
+      const { out } = await detect(main);
+      expect(out).toMatch(
+        /\[Function\] helper {2}src\/util\.ts:1\n {2}AGENTS\.md {2}\(\d+ sections of an agent instruction file\)/,
+      );
+      expect(out).not.toContain('Rule 3');
+      expect(out).toContain('Affected symbols (2):');
+    } finally {
+      git(main, 'checkout', '-q', '--', 'src/util.ts');
+      rmSync(join(main, 'AGENTS.md'));
+    }
+  });
+
   it('reports a base that does not exist as an error', async () => {
     const { out, isError } = await detect(main, { baseBranch: 'nope' });
     expect(isError).toBe(true);

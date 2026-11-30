@@ -323,6 +323,7 @@ export async function detectMonographChanges(
       targets: ids,
       files,
       changedFiles: files.filter((f) => readWorktreeFile(repoPath, f) !== null),
+      root: repoPath,
     });
     result.affectedTests = result.rankedTests.map((t) => t.filePath);
     result.uneditedDependents = uneditedDependents(db, repoPath, signatures, {
