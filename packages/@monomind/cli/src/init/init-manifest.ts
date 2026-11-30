@@ -57,6 +57,8 @@ export interface InitManifest {
    *  Absent in manifests written before this field existed; normalised to
    *  an empty list on read, which the sweep treats as "delete nothing". */
   opencodeSkills: string[];
+  /** The version the user pinned the MCP server to (`init --pin <version>`). */
+  mcpUserPin?: string;
   /** Opt-in packs installed on top of core (GH #411). Absent on a manifest
    *  written before packs existed — see `installedPacks`. */
   packs?: string[];
@@ -110,6 +112,7 @@ export function readInitManifest(targetDir: string): InitManifest | null {
       opencodeSkills: Array.isArray(parsed.opencodeSkills)
         ? parsed.opencodeSkills.filter((s: unknown) => typeof s === 'string')
         : [],
+      ...(typeof parsed.mcpUserPin === 'string' ? { mcpUserPin: parsed.mcpUserPin } : {}),
       ...(Array.isArray(parsed.packs)
         ? { packs: parsed.packs.filter((s: unknown) => typeof s === 'string') }
         : {}),
@@ -205,6 +208,30 @@ export function recordGenerated(
     atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   } catch {
     // Non-fatal: without a manifest the next run simply deletes nothing.
+  }
+}
+
+/** Record, or forget, the version the user pinned the MCP server to. */
+export function recordMcpUserPin(targetDir: string, pin: string | undefined): void {
+  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const existing = readInitManifest(targetDir);
+  if (!pin && !existing?.mcpUserPin) return;
+  const manifest: InitManifest = existing ?? {
+    version: 1,
+    skills: [],
+    commands: [],
+    agents: [],
+    kimiSkills: [],
+    kimiPluginCommands: [],
+    opencodeSkills: [],
+  };
+  if (pin) manifest.mcpUserPin = pin;
+  else delete manifest.mcpUserPin;
+  try {
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  } catch {
+    // Non-fatal: without it the pin is treated as monomind's own.
   }
 }
 

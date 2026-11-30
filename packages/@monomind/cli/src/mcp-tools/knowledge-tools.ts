@@ -227,10 +227,11 @@ const knowledgeSearch: MCPTool = {
         return { surface, status: results > 0 ? 'executed' : 'empty', scope, results, ...extra };
       };
       const bridgeMeta = (
-        r: { searchMethod?: string; fallbackReason?: string } | null,
+        r: { searchMethod?: string; fallbackReason?: string; fallbackDetail?: string } | null,
       ): Partial<SurfaceOutcome> => ({
         ...(r?.searchMethod ? { method: r.searchMethod } : {}),
         ...(r?.fallbackReason ? { fallbackReason: r.fallbackReason } : {}),
+        ...(r?.fallbackDetail ? { fallbackDetail: r.fallbackDetail } : {}),
       });
       const outcomes: SurfaceOutcome[] = [
         outcome(
@@ -252,6 +253,7 @@ const knowledgeSearch: MCPTool = {
             // (it is the graph's own answer, not a bridge passthrough).
             ...(graph?.method ? { method: graph.method } : {}),
             ...(graph?.fallbackReason ? { fallbackReason: graph.fallbackReason } : {}),
+            ...(graph?.fallbackDetail ? { fallbackDetail: graph.fallbackDetail } : {}),
             ...(graph?.truncated ? { truncated: true } : {}),
             ...(graph?.error ? { detail: graph.error } : {}),
           },

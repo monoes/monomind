@@ -113,7 +113,7 @@ claude mcp add monomind -- npx -y monomind@latest mcp start
 
 ### Generated entries are version-pinned
 
-`init` pins the MCP entries it generates (`.mcp.json`, Codex, OpenCode, Kimi Code, Antigravity) to the monomind version that ran it: `npx -y --package=@monoes/monomindcli@<version> monomind mcp start`. A floating `@latest` re-resolves the npm dist-tag on every start (3–4 s), can hang on a cold npx cache, and can change version mid-session. Pass `--pin latest` (or `--no-pin`) to keep `monomind@latest`, or `--pin <version>` for another version; after upgrading monomind, run `monomind init --force` to re-pin (`monomind update` does not rewrite these configs).
+`init` pins the MCP entries it generates (`.mcp.json`, Codex, OpenCode, Kimi Code, Antigravity) to the monomind version that ran it: `npx -y --package=@monoes/monomindcli@<version> monomind mcp start`. A floating `@latest` re-resolves the npm dist-tag on every start (3–4 s), can hang on a cold npx cache, and can change version mid-session. Pass `--pin latest` (or `--no-pin`) to keep `monomind@latest`, or `--pin <version>` for another version. After upgrading monomind, `monomind init upgrade` or `doctor --fix` moves the generated `.mcp.json` pin ([rules](../commands/mcp.md#generated-mcp-entries)) and `monomind init --force` re-pins the other platforms' configs (`monomind update` rewrites none of them).
 
 ### Explicit HTTP / WebSocket Transports
 

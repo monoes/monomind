@@ -19,6 +19,7 @@ import {
   usageCountersEnabled,
   usageCountersPath,
 } from '../services/usage-counters.js';
+import { describeStaleRuntime, staleRuntime } from '../utils/stale-runtimes.js';
 
 export const MAX_DOCTOR_PKG_BYTES = 1024 * 1024; // 1 MB
 export const MAX_DOCTOR_CONFIG_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -42,6 +43,8 @@ export interface HealthCheck {
    * (see FIX_APPLY in doctor-json.ts); `doctor --json`'s `fix_safety`.
    */
   fixSafety?: 'auto' | 'confirm' | 'manual';
+  /** A warning that a new install cannot explain: never relabelled as expected. */
+  keepOnFreshInstall?: boolean;
 }
 
 export async function runCommand(
@@ -441,10 +444,13 @@ export async function installClaudeCode(): Promise<boolean> {
 
 export async function checkClaudeRuntime(): Promise<HealthCheck> {
   const info = await claudeCodeInfo();
+  const stale = staleRuntime('@anthropic-ai/claude-agent-sdk');
+  const message = `Using ${info.used} (${info.version})${info.skipped.length ? `; skipped ${info.skipped.map((s) => `${s.path}: ${s.reason}`).join('; ')}` : ''}`;
   return {
     name: 'Claude runtime',
-    status: info.skipped.length ? 'info' : 'pass',
+    status: stale ? 'warn' : info.skipped.length ? 'info' : 'pass',
     claude_code: info,
-    message: `Using ${info.used} (${info.version})${info.skipped.length ? `; skipped ${info.skipped.map((s) => `${s.path}: ${s.reason}`).join('; ')}` : ''}`,
+    message: stale ? `${message}; ${describeStaleRuntime(stale)}` : message,
+    ...(stale ? { fix: 'monomind deps install', fixSafety: 'confirm' as const } : {}),
   };
 }

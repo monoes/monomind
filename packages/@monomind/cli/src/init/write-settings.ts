@@ -112,9 +112,13 @@ export async function writeSettings(
         }
       }
 
-      if (merged) {
+      // Only a real change is written, and reported as what it was.
+      const before = readSettingsObject(settingsPath);
+      if (merged && JSON.stringify(existing) !== JSON.stringify(before)) {
         atomicWriteFile(settingsPath, `${JSON.stringify(existing, null, 2)}\n`);
-        result.created.files.push('.claude/settings.json (merged hooks)');
+        const what =
+          JSON.stringify(existing.hooks) === JSON.stringify(before.hooks) ? 'settings' : 'hooks';
+        result.created.files.push(`.claude/settings.json (merged ${what})`);
       } else {
         result.skipped.push('.claude/settings.json');
       }

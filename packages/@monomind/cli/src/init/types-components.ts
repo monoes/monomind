@@ -141,10 +141,12 @@ export interface MCPConfig {
   /**
    * Exact version to pin the generated MCP entry to (`monomind init --pin`).
    * Undefined — the default — pins to the running CLI's version (#419);
-   * `latest` keeps the floating `monomind@latest` command. `init --force`
-   * refreshes the pin after an upgrade.
+   * `latest` keeps the floating `monomind@latest` command. A generated pin
+   * follows the CLI on `init`, `init upgrade` and `doctor --fix` (mcp-pin.ts).
    */
   pin?: string;
+  /** `pin` is a version the user named (`--pin <version>`): never moved for them. */
+  userPin?: boolean;
 }
 
 /**

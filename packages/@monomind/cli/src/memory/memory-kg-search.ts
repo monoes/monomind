@@ -59,6 +59,8 @@ export interface KgSearchResult {
   method?: 'semantic' | 'keyword' | 'keyword-fallback';
   /** Why the vector path did not serve the seeds (absent when it did). */
   fallbackReason?: string;
+  /** Why no embedding model could be used, and what to run about it. */
+  fallbackDetail?: string;
   error?: string;
 }
 
@@ -126,6 +128,7 @@ export async function kgSearch(options: {
     const retrieval = {
       ...(seedsRes?.searchMethod ? { method: seedsRes.searchMethod } : {}),
       ...(seedsRes?.fallbackReason ? { fallbackReason: seedsRes.fallbackReason } : {}),
+      ...(seedsRes?.fallbackDetail ? { fallbackDetail: seedsRes.fallbackDetail } : {}),
     };
     let seedResults = seedsRes?.results ?? [];
     if (options.nodeSet) {

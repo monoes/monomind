@@ -234,7 +234,7 @@ export function resolveInitOptions(
     selectedTargets.delete('claude');
     selectedPlatforms = selectedPlatforms.filter((platform) => platform !== 'claude');
   }
-  if (pin) options.mcp = { ...options.mcp, pin };
+  if (pin) options.mcp = { ...options.mcp, pin, userPin: typeof pinFlag === 'string' };
   options.selectedPlatforms = selectedPlatforms;
   options.enablePlatformHooks = enablePlatformHooks;
   options.components.antigravity = selectedTargets.has('antigravity');

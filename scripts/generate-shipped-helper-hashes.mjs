@@ -7,6 +7,9 @@
  * its content is in this list or recorded in the project's init manifest; any
  * other helper is the user's and is kept.
  *
+ * It also writes and checks the same list for agents, commands and skills
+ * (shipped-asset-hashes.mjs), which `init upgrade --add-missing` reads.
+ *
  *     node scripts/generate-shipped-helper-hashes.mjs          add every
  *         version in the history of HEAD and the tags, plus the working tree
  *     node scripts/generate-shipped-helper-hashes.mjs --check  exit 1 if a
@@ -21,6 +24,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { shippedAssetHashes } from './shipped-asset-hashes.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = '.claude/helpers/shipped-hashes.json';
@@ -71,6 +75,8 @@ const current = git(['ls-files', '-z', '-co', '--exclude-standard', '--', ...TRE
   .filter((path) => helperName(path) && existsSync(join(ROOT, path)))
   .map((path) => [helperName(path), contentHash(readFileSync(join(ROOT, path), 'utf8'))]);
 
+const assetsOk = shippedAssetHashes({ root: ROOT, git, check: process.argv.includes('--check') });
+
 if (process.argv.includes('--check')) {
   const missing = current.filter(([name, hash]) => !hashes.get(name)?.has(hash));
   if (missing.length > 0) {
@@ -81,6 +87,7 @@ if (process.argv.includes('--check')) {
     process.exit(1);
   }
   console.log(`${OUT}: every current helper is listed`);
+  if (!assetsOk) process.exit(1);
 } else {
   for (const [name, hash] of current) add(name, hash);
   const log = git([

@@ -60,6 +60,8 @@ const bodyOf = (text: string): string => text.replace(FRONTMATTER, '');
 export function refreshBundledAgents(
   agentsDir: string,
   sourceAgentsDir: string,
+  /** Whether the user changed the installed file since monomind wrote it. */
+  isEdited: (rel: string, content: string) => boolean = () => false,
 ): AgentRefreshResult {
   const result: AgentRefreshResult = { refreshed: [], kept: [] };
   if (!fs.existsSync(agentsDir) || !fs.existsSync(sourceAgentsDir)) return result;
@@ -81,7 +83,7 @@ export function refreshBundledAgents(
     if (!sourceRel) continue;
     const bundled = read(path.join(sourceAgentsDir, sourceRel));
     if (bundled === undefined || bundled === installed) continue;
-    if (bodyOf(installed) !== bodyOf(bundled)) {
+    if (bodyOf(installed) !== bodyOf(bundled) || isEdited(rel, installed)) {
       result.kept.push(rel);
       continue;
     }

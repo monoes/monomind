@@ -223,6 +223,9 @@ module.exports = {
           // nothing is overwritten; `doctor --fix` below restores it.
           try {
             var synced = require('../utils/helper-ownership.cjs').syncHelpers(CWD, bundledDir, names);
+            if (synced.newer) {
+              log('[STALE_HELPERS] Not refreshed: the installed monomind (' + synced.newer.bundled + ') is older than ' + synced.newer.project + ', which wrote these helpers. Update it: npm install -g monomind@latest');
+            }
             if (synced.written.length > 0) {
               log('[STALE_HELPERS] Refreshed ' + synced.written.length + ' helper(s) from bundled version: ' + synced.written.join(', '));
             }

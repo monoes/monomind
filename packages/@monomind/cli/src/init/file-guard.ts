@@ -17,7 +17,8 @@
  *    `.monomind/backups/<run>/`.
  *  - helpers (#911): content some release shipped is replaced whatever is
  *    recorded, and a helper that is neither that nor recorded is the user's:
- *    it is kept, even by `--force` and `upgrade`.
+ *    it is kept, even by `--force` and `upgrade`. Content some release shipped
+ *    as an agent, command or skill is replaced the same way.
  * Hashes are taken at the end of the run (`finalize`), because platform
  * adapters and doctor rewrite some of these files after they are copied.
  *
@@ -34,7 +35,7 @@ import { withoutSkillOwnership } from '../platform-adapters/merge.js';
 import { backup } from '../platform-adapters/mutation.js';
 import type { ManagedBlockForm } from '../platform-adapters/types.js';
 import { atomicWriteFile } from './fs-helpers.js';
-import { helperName, isShippedHelper } from './helper-ownership.js';
+import { helperName, isShippedAsset, isShippedHelper } from './helper-ownership.js';
 import { readInitManifest, recordManifestHashes } from './init-manifest.js';
 import { mergeGeneratedBlock, readGeneratedBlock } from './managed-block.js';
 import type { InitResult } from './types.js';
@@ -177,11 +178,11 @@ export class FileGuard {
   }
 
   /** Whether `disk` is what monomind left at `rel`: the recorded content, or
-   *  for a helper any shipped version. */
+   *  any version some release shipped there. */
   private isOurs(rel: string, disk: Buffer): boolean {
     const helper = helperName(rel);
     if (helper !== null && isShippedHelper(helper, disk)) return true;
-    return this.files[rel] === sha256(disk);
+    return this.files[rel] === sha256(disk) || isShippedAsset(rel, disk);
   }
 
   /** `isOurs` for an existing file, for writers that remove rather than write. */

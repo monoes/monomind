@@ -6,18 +6,35 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { VERSION } from '../index.js';
+import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { generateClaudeMd } from './claudemd-generator.js';
 import { guardFor } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
+import {
+  newerHelpersVersion,
+  olderInstallWarning,
+  recordHelpersVersion,
+} from './helper-version.js';
 import {
   helperFileMode,
   INIT_FALLBACK_HELPERS,
   OBSOLETE_HELPER_NAMES,
 } from './helpers-generator.js';
+import { recordMcpUserPin } from './init-manifest.js';
 import { generateMCPJson, mergeMCPJson } from './mcp-generator.js';
+import { keptPinWarning, repinMcpConfig, repinnedLabel } from './mcp-pin.js';
 import { findSourceClaudeDir, findSourceHelpersDir, GENERATED_HELPERS } from './shared.js';
 import { generateStatuslineScript } from './statusline-generator.js';
 import type { InitOptions, InitResult } from './types.js';
+
+function namesMonomindServer(mcpPath: string): boolean {
+  try {
+    return !!JSON.parse(fs.readFileSync(mcpPath, 'utf-8'))?.mcpServers?.monomind;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Write .mcp.json
@@ -40,12 +57,39 @@ export async function writeMCPConfig(
   // .mcp.json write, satisfying finding U5).
 
   if (fs.existsSync(mcpPath) && (!options.force || options.ifMissing)) {
+    // The one change a plain re-run makes: moving the pin monomind generated,
+    // unless this run was told another version (that takes `--force`).
+    const otherPin = !!options.mcp.pin && options.mcp.pin !== VERSION;
+    const repin =
+      options.ifMissing || otherPin
+        ? undefined
+        : repinMcpConfig(targetDir, guardFor(targetDir, options, result).backupDir);
+    if (repin?.status === 'repinned') {
+      const label = repinnedLabel(repin.from, repin.to);
+      result.updated.push(label);
+      (result.warnings ??= []).push(
+        `Updated ${label}; the previous file is in .monomind/backups/.`,
+      );
+      return;
+    }
+    if (repin?.status === 'kept') {
+      (result.warnings ??= []).push(keptPinWarning(repin.from, repin.why));
+    }
+    if (options.mcp.monomind && !namesMonomindServer(mcpPath)) {
+      const add = mcpAddHint(options.mcp.pin).replace('mcp add', 'mcp add -s project');
+      (result.warnings ??= []).push(
+        `.mcp.json: left unchanged, and it has no monomind server. Add it with \`${add}\`.`,
+      );
+    }
     result.skipped.push('.mcp.json');
     return;
   }
 
   const content = generateMCPJson(options);
+  const recordPin = () =>
+    recordMcpUserPin(targetDir, options.mcp.userPin ? options.mcp.pin : undefined);
   if (!fs.existsSync(mcpPath)) {
+    recordPin();
     atomicWriteFile(mcpPath, content);
     result.created.files.push('.mcp.json');
     return;
@@ -58,6 +102,7 @@ export async function writeMCPConfig(
     result.errors.push('.mcp.json is not a JSON object — left untouched; fix it and re-run init');
     return;
   }
+  recordPin();
   atomicWriteFile(mcpPath, merged);
   result.created.files.push('.mcp.json (merged monomind server)');
 }
@@ -76,6 +121,9 @@ export async function writeHelpers(
   const sourceHelpersDir = findSourceHelpersDir(options.sourceBaseDir);
   // --force refreshes existing helpers, but never one the user edited.
   const guard = guardFor(targetDir, options, result);
+  // Helpers a newer release wrote: without --force only missing ones are added.
+  const newer = options.force ? undefined : newerHelpersVersion(targetDir);
+  if (newer) (result.warnings ??= []).push(olderInstallWarning(newer));
 
   // Try to copy existing helpers from source first (recursive — includes utils/ and handlers/)
   if (sourceHelpersDir && fs.existsSync(sourceHelpersDir)) {
@@ -170,6 +218,7 @@ export async function writeHelpers(
     }
   }
   guard.flush();
+  recordHelpersVersion(targetDir, options.force === true);
 }
 
 /**
@@ -221,7 +270,9 @@ export async function writeStatusline(
   const statuslineScript = generateStatuslineScript(options);
   const statuslinePath = path.join(helpersDir, 'statusline.cjs');
 
-  if (guard.write(statuslinePath, statuslineScript) !== 'kept') {
+  const keepNewer =
+    !options.force && fs.existsSync(statuslinePath) && !!newerHelpersVersion(targetDir);
+  if (!keepNewer && guard.write(statuslinePath, statuslineScript) !== 'kept') {
     result.created.files.push('.claude/helpers/statusline.cjs');
   }
   guard.flush();

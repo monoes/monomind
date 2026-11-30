@@ -33,6 +33,7 @@ import { checkHookMonograph } from './doctor-hook-monograph-checks.js';
 import { checkHookSettings } from './doctor-hook-settings-checks.js';
 import { type DoctorResult, doctorJsonPayload } from './doctor-json.js';
 import { checkMemoryKgIndex, fixMemoryKgIndex } from './doctor-kg-index-checks.js';
+import { checkMcpPins, fixMcpPin, mcpPinCurrent } from './doctor-mcp-pin-checks.js';
 import {
   DOCTOR_MODE_OPTIONS,
   doctorError,
@@ -99,7 +100,7 @@ export const doctorCommand: Command = {
       name: 'fix',
       short: 'f',
       description:
-        'Apply local fixes (helper files, monoes tool shims, .gitignore entries, memory graph index) and show fix commands for the rest',
+        'Apply local fixes (helper files, the .mcp.json version pin, monoes tool shims, .gitignore entries, memory graph index) and show fix commands for the rest',
       type: 'boolean',
       default: false,
     },
@@ -114,7 +115,7 @@ export const doctorCommand: Command = {
       name: 'component',
       short: 'c',
       description:
-        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
+        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
       type: 'string',
     },
     { name: 'verbose', short: 'v', description: 'Verbose output', type: 'boolean', default: false },
@@ -270,6 +271,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['git-repo', () => checkGitRepo(cwd)],
     ['native', checkNativeBindings],
     ['mcp', checkMcpServers],
+    ['mcp-pin', () => checkMcpPins(cwd)],
     ['mcp-running', () => checkRunningMcpServer(ctx.cwd || process.cwd())],
     ['typescript', () => checkBuildTools(cwd)],
     ['graph-freshness', checkMonographFreshness],
@@ -303,6 +305,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     // would spawn a subprocess (and, with an npx entry, possibly a package
     // download) on every invocation, interactive and CI alike.
     mcp: () => checkMcpServers({ probe: true }),
+    'mcp-pin': () => checkMcpPins(cwd),
     'mcp-running': () => checkRunningMcpServer(ctx.cwd || process.cwd()),
     disk: checkDiskSpace,
     'second-brain': checkSecondBrainModel,
@@ -483,6 +486,14 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
         'appledouble',
         async () => fixAppleDoubleSidecars(cwd) > 0,
         () => checkAppleDoubleSidecars(cwd),
+      );
+    // `keepMcpPin` (internal): init's doctor pass leaves the pin to init.
+    if (showFix && needsFix('MCP Pin') && ctx.flags.keepMcpPin !== true)
+      await applyFix(
+        'MCP Pin',
+        'mcp-pin',
+        async () => fixMcpPin(cwd),
+        async () => (await checkMcpPins(cwd))[0] ?? mcpPinCurrent(),
       );
     if (needsFix('Helper Files'))
       // `keepHelpers` (internal, #911): `init --if-missing` only creates helpers.

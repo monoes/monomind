@@ -33,6 +33,7 @@ export function downgradeFreshInstallWarnings(settled: DoctorResult[], cwd: stri
   }
   if (!isFreshInstall) return;
   for (let i = 0; i < settled.length; i++) {
+    if (settled[i].keepOnFreshInstall) continue;
     if (settled[i].status === 'warn' && FRESH_EXPECTED.has(settled[i].name)) {
       settled[i] = {
         ...settled[i],

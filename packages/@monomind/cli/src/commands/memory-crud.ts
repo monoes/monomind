@@ -3,10 +3,12 @@
  * store, retrieve, search
  */
 
+import { memorySearchFallbackText } from '../knowledge/search-method.js';
 import { DEFAULT_SEARCH_THRESHOLD } from '../memory/memory-bridge-core.js';
 import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { staleRuntime, staleRuntimeNotice } from '../utils/stale-runtimes.js';
 import { historyOption, wantsHistory } from './history-flag.js';
 
 // Store command
@@ -169,6 +171,9 @@ export const storeCommand: Command = {
 
       output.writeln();
       output.printSuccess('Data stored successfully');
+      // An upgrade that moved the runtime pin: say why there is no vector.
+      const stale = result.embedding ? undefined : staleRuntime('@huggingface/transformers');
+      if (stale) output.printWarning(`Stored without a vector: ${staleRuntimeNotice(stale)}`);
 
       return { success: true, data: { ...storeData, id: result.id, embedding: result.embedding } };
     } catch (error) {
@@ -395,7 +400,7 @@ export const searchCommand: Command = {
       }));
 
       const actualMethod = searchResult.searchMethod ?? 'unknown';
-      const fallbackReason = searchResult.fallbackReason;
+      const { fallbackReason, fallbackDetail } = searchResult;
 
       // `--type` is not (yet) threaded through to the backend — it cannot force
       // which search path runs. So the honest thing is to compare what was
@@ -420,6 +425,7 @@ export const searchCommand: Command = {
           searchMethod: actualMethod,
           ...(typeMismatch ? { requestedTypeHonored: false } : {}),
           ...(fallbackReason ? { fallbackReason } : {}),
+          ...(fallbackDetail ? { fallbackDetail } : {}),
           results,
           searchTime: `${searchResult.searchTime}ms`,
         });
@@ -434,13 +440,7 @@ export const searchCommand: Command = {
 
       // Performance stats — method first, so a keyword fallback is never hidden
       // behind a "(semantic)" header.
-      const REASON_TEXT: Record<string, string> = {
-        'no-embedding-model': 'embedding model unavailable',
-        'empty-query': 'query was empty, so no vector could be built',
-        'embedding-failed': 'embedding generation failed',
-        'no-semantic-matches': 'vector search returned no matches',
-      };
-      const why = fallbackReason ? (REASON_TEXT[fallbackReason] ?? fallbackReason) : undefined;
+      const why = memorySearchFallbackText(searchResult);
       if (actualMethod === 'semantic') {
         output.writeln(output.dim('  Method: semantic (vector similarity)'));
       } else if (actualMethod === 'hybrid') {

@@ -3,6 +3,7 @@
  * Extracted from query-tools.ts.
  */
 
+import { semanticDegradedNote } from '../../utils/stale-runtimes.js';
 import type { MCPTool } from '../types.js';
 import { semanticEmbedder } from './semantic.js';
 import type { ExpandedNode, SeedNode } from './shared.js';
@@ -185,7 +186,7 @@ export const monographQueryTool: MCPTool = {
         const filtered = await excludingFilter({ label, scope }, (without) =>
           searchGraphFused(db, query, { ...search, ...without }),
         );
-        return text(filtered ?? `No results found.${zeroResultHint}`);
+        return text(`${filtered ?? `No results found.${zeroResultHint}`}${semanticDegradedNote()}`);
       }
 
       const seeds: SeedNode[] = results.map((r) => ({
@@ -203,7 +204,7 @@ export const monographQueryTool: MCPTool = {
             .slice(0, limit)
             .map((s) => ({ ...s, isSupportingContext: false, scoreRaisedByNeighbors: false }));
 
-      return text(render(ranked).join('\n'));
+      return text(`${render(ranked).join('\n')}${semanticDegradedNote()}`);
     } finally {
       closeDb(db);
     }

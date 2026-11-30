@@ -32,6 +32,10 @@ export interface UpgradeResult {
   addedSkills?: string[];
   addedAgents?: string[];
   addedCommands?: string[];
+  /** --add-missing: installed files replaced with, or completed from, this release. */
+  refreshedAssets?: string[];
+  /** --add-missing: files differing from this release that were left, and why. */
+  keptAssets?: { path: string; why: string }[];
   /** Added by --settings flag */
   settingsUpdated?: string[];
   /** Installed agents replaced with the bundled file (only metadata differed). */
@@ -249,8 +253,9 @@ export function syncHelperTree(
       const written = fs.existsSync(targetPath) ? result.updated : result.created;
       // Atomic write (the guard writes via rename) so a partial write can't
       // leave a broken hook; a helper the user edited is kept.
-      if (guard.copyFile(sourcePath, targetPath) !== 'kept') {
-        written.push(`${label}/${helperName}`);
+      const outcome = guard.copyFile(sourcePath, targetPath);
+      if (outcome === 'written') written.push(`${label}/${helperName}`);
+      if (outcome !== 'kept') {
         try {
           fs.chmodSync(targetPath, helperFileMode(helperName));
         } catch {}
@@ -289,8 +294,7 @@ export function syncHelperTree(
     const srcSubdir = path.join(sourceDir, subdir);
     const destSubdir = path.join(destHelpersDir, subdir);
     if (fs.existsSync(srcSubdir)) {
-      guard.copyDir(srcSubdir, destSubdir);
-      result.updated.push(`${label}/${subdir}/`);
+      if (guard.copyDir(srcSubdir, destSubdir)) result.updated.push(`${label}/${subdir}/`);
     }
   }
 }

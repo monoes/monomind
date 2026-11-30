@@ -18,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { initCommand } from '../src/commands/init.js';
 import { MONOMIND_ALLOW_RULES, MONOMIND_DENY_RULES } from '../src/init/settings-generator.js';
 import { executeUpgrade } from '../src/init/upgrade.js';
 
@@ -50,6 +51,18 @@ afterEach(() => {
   process.env.HOME = savedHome;
   rmSync(dir, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
+});
+
+describe('the upgrade help', () => {
+  const upgrade = initCommand.subcommands!.find((c) => c.name === 'upgrade')!;
+
+  // Plain `init upgrade` changes these too, so "preserving everything else" alone is untrue.
+  it.each(['permissions.allow', 'permissions.deny', '.mcp.json', 'CLAUDE.md'])(
+    'names %s among what a plain upgrade changes',
+    (what) => {
+      expect(upgrade.description).toContain(what);
+    },
+  );
 });
 
 describe('the generator allow list', () => {
