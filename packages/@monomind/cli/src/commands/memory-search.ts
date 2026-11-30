@@ -213,9 +213,6 @@ export const searchCommand: Command = {
         );
       }
       output.writeln(output.dim(`  Search time: ${searchResult.searchTime}ms`));
-      output.writeln(
-        output.dim('  Ordered by Rank (Score and matched words combined, less for old entries)'),
-      );
       output.writeln();
 
       if (results.length === 0) {
@@ -224,6 +221,9 @@ export const searchCommand: Command = {
         return { success: true, data: [] };
       }
 
+      output.writeln(
+        output.dim('  Ordered by Rank (Score and matched words combined, less for old entries)'),
+      );
       output.printTable({
         columns: [
           { key: 'key', header: 'Key', width: 20 },
