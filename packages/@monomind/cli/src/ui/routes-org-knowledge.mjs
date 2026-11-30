@@ -38,7 +38,15 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           res.end('{"error":"query required"}');
           return;
         }
-        const bridge = await ctx._getKnowledgeBridge();
+        // The prompt hook's 250 ms wait and 0.65 score floor assume no
+        // cross-encoder: only a caller that asks (the dashboard's search box)
+        // is reranked.
+        const skipRerank = payload.rerank !== true;
+        const loaded = await ctx._getKnowledgeBridge();
+        const bridge = loaded && {
+          ...loaded,
+          bridgeSearchEntries: (options) => loaded.bridgeSearchEntries({ ...options, skipRerank }),
+        };
         if (!bridge) {
           res.writeHead(503, { 'Content-Type': 'application/json' });
           res.end('{"error":"knowledge bridge unavailable"}');
@@ -69,7 +77,8 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         let kgSearch = null;
         if (wantKg && scope !== 'global') {
           try {
-            kgSearch = (await import('../memory/memory-kg.js')).kgSearch;
+            const graphSearch = (await import('../memory/memory-kg.js')).kgSearch;
+            kgSearch = (options) => graphSearch({ ...options, skipRerank });
           } catch {
             /* kg unavailable */
           }

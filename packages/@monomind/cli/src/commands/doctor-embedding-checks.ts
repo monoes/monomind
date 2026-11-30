@@ -22,12 +22,16 @@ export async function checkSearchReranker(): Promise<HealthCheck> {
     '../memory/reranker-scorer.js'
   );
   if (!missingRerankerFiles().length)
-    return { name, status: 'pass', message: 'Present on disk — search results are reranked' };
+    return {
+      name,
+      status: 'pass',
+      message: 'Present on disk — search results are reranked; prompt injection does not rerank',
+    };
   const command = 'monomind download-embeddings';
   return {
     name,
     status: 'info',
-    message: `Not downloaded — search results are not reranked. Get it with \`${command}\` (${RERANKER_SIZE_LABEL})`,
+    message: `Not downloaded — search results are not reranked. Get it with \`${command}\` (${RERANKER_SIZE_LABEL}); prompt injection does not rerank either way`,
     fix: command,
     fixSafety: 'confirm',
   };

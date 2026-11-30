@@ -104,7 +104,7 @@ Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `nat
 - `hook-monograph`: fails when the monograph index is more than 50 commits behind and the hooks cannot rebuild it, naming a missing `@monoes/monograph` package or an unbuilt `better-sqlite3`.
 - `catalog`: checks catalog store and state consistency.
 - `supply-chain` ("Supply Chain Pins", `doctor-supply-chain-checks.ts`): read-only, local files only. Looks for projected catalog skills edited after approval, installed skills/commands/agents whose bytes differ from the hash `init` recorded, `.mcp.json` servers that imitate a monomind one, and repository git config keys that git executes (`fsmonitor`, `hooksPath`, `sshCommand`, `!` aliases, filter/diff/merge drivers).
-- `reranker` ("Search Reranker", `doctor-embedding-checks.ts`): whether the search reranker's files are on disk, and `monomind download-embeddings` (about 132 MB) when they are not. It checks presence only: nothing is loaded or fetched.
+- `reranker` ("Search Reranker", `doctor-embedding-checks.ts`): whether the search reranker's files are on disk, and `monomind download-embeddings` (about 132 MB) when they are not. It checks presence only: nothing is loaded or fetched. Prompt injection does not rerank, with or without the files.
 - `deprecated` ("Deprecated Skills", `doctor-project-checks.ts`): read-only. Warns when `.claude/skills`, `.agents/skills`, `.gemini/skills` or `.kimi-code/skills` holds a skill whose description starts with `Deprecated:`, the marker a skill carries for one release before it is removed, and names each one.
 - `jev`: `doctor -c jev` probes each configured Jev provider (network).
 
