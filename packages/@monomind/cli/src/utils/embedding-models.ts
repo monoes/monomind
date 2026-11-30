@@ -7,6 +7,7 @@
  */
 import { type ModelDtype, missingModelFiles } from '@monoes/monograph/model-weights';
 import { BRIDGE_EMBEDDING_MODEL } from '../memory/memory-bridge-core.js';
+import { onnxThreadOptions } from './onnx-threads.js';
 import { type Transformers, transformersCacheDir } from './transformers-loader.js';
 
 export interface EmbeddingModelSpec {
@@ -55,6 +56,7 @@ export async function embeddingModelLoadError(
       revision: 'main',
       dtype: model.dtype,
       local_files_only: true,
+      ...onnxThreadOptions(),
     });
     await loaded?.dispose?.();
     return null;

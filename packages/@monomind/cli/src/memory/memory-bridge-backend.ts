@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
 import { childEmbedder, embedChildAvailable, shutdownEmbedChild } from './embed-child-client.js';
 import { loadLocalEmbedder } from './local-embedder.js';
@@ -126,7 +127,7 @@ export async function loadReranker(): Promise<void> {
         if (!source) return; // nothing that can score — stay unloaded (no per-search cost)
 
         const hf = await loadTransformers({ install: false });
-        const opts = { local_files_only: true };
+        const opts = { local_files_only: true, ...onnxThreadOptions() };
         const sigmoid = (logit: number) => 1 / (1 + Math.exp(-logit));
         if (source.kind === 'export') {
           const tokenizer = await (hf as any).AutoTokenizer.from_pretrained(source.dir, opts);

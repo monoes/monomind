@@ -6,6 +6,7 @@
  * @module v1/cli/embedding-operations
  */
 
+import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
 import {
   BRIDGE_EMBEDDING_DIMS,
@@ -115,6 +116,7 @@ export async function loadEmbeddingModel(options?: {
         const embedder = await pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
           dtype: 'q8',
           local_files_only: true,
+          ...onnxThreadOptions(),
         });
 
         embeddingModelState = {
