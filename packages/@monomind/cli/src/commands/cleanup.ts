@@ -19,6 +19,7 @@ import {
   findStaleRegistryEntries,
   pruneRegistryEntries,
 } from './cleanup-data.js';
+import { stopMcpServers } from './cleanup-mcp.js';
 import {
   applyCleanupEntry,
   buildCleanupPlan,
@@ -316,25 +317,12 @@ export const cleanupCommand: Command = {
           /* already gone */
         }
       }
-      // Kill stale MCP server processes
-      const mcpPidPaths = [
+      // Stop this project's MCP server; any other process is left running.
+      for (const line of stopMcpServers(cwd, [
         join(homedir(), '.monomind', 'mcp.pid'),
         join(cwd, '.monomind', 'mcp-server.pid'),
-      ];
-      for (const pp of mcpPidPaths) {
-        try {
-          if (!existsSync(pp) || statSync(pp).size > 32) continue;
-          const pid = parseInt(readFileSync(pp, 'utf-8').trim(), 10);
-          if (Number.isInteger(pid) && pid > 0 && looksLikeOurProcess(pid)) {
-            process.kill(pid, 'SIGTERM');
-            output.writeln(output.info(`  Stopped MCP server (pid ${pid})`));
-          }
-          try {
-            unlinkSync(pp);
-          } catch {}
-        } catch {
-          /* already gone */
-        }
+      ])) {
+        output.writeln(output.info(`  ${line}`));
       }
       // Reap orphaned claude-agent-sdk processes from crashed orgs
       try {
