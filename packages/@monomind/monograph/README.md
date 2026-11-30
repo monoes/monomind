@@ -66,7 +66,7 @@ const impact = getMonographImpact(db, { name: 'login', filePath: 'src/auth/login
 
 ## MCP tools
 
-When used via Monomind's MCP server, monograph exposes 20 tools by default (+27 advanced via `MONOGRAPH_MCP_ADVANCED=1`):
+Monomind's MCP server lists 8 of these by default (`monograph_build`, `monograph_query`, `monograph_suggest`, `monograph_brief`, `monograph_impact`, `monograph_context`, `monograph_neighbors`, `monograph_detect_changes`). The others in the table run with `monomind mcp exec -t <tool>`, and `MONOGRAPH_MCP_ADVANCED=1` on the server lists all of them with 27 advanced tools:
 
 | Tool | Purpose |
 |---|---|
@@ -84,7 +84,7 @@ When used via Monomind's MCP server, monograph exposes 20 tools by default (+27 
 | `monograph_doctor` | Index health diagnostics |
 | `monograph_augment` | Graph-RAG context retrieval |
 | `monograph_dead_code` | Dead exports, orphan files, stale dist |
-| `monograph_detect_changes` | Map git diff to affected graph nodes |
+| `monograph_detect_changes` | Changes since the default branch: touched symbols, callers, tests to run |
 | `monograph_route_map` | HTTP routes with their file and line, and the handler when the source names one |
 | `monograph_watch` | Start the file watcher — a full rebuild on file changes |
 | `monograph_watch_stop` | Stop the incremental file watcher |

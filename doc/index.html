@@ -324,7 +324,7 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
     <div class="card-grid">
       <div class="card reveal"><div class="card-icon">🧠</div><div class="card-title">Persistent Memory</div><div class="card-desc">A local pattern store with episodic recall injected at prompt time. Context survives across sessions.</div></div>
       <div class="card reveal"><div class="card-icon">🏢</div><div class="card-title">Org Runtime</div><div class="card-desc">Run real agent organizations — role hierarchies, goals, budgets, and approval workflows backed by actual Claude Agent SDK sessions per role, with a live dashboard.</div></div>
-      <div class="card reveal"><div class="card-icon">🔗</div><div class="card-title">Knowledge Graph</div><div class="card-desc">Monograph builds a full dependency graph of your codebase — 20 MCP tools by default (27 more via MONOGRAPH_MCP_ADVANCED=1) for impact analysis, dead code detection, path finding, and multi-repo queries.</div></div>
+      <div class="card reveal"><div class="card-icon">🔗</div><div class="card-title">Knowledge Graph</div><div class="card-desc">Monograph builds a full dependency graph of your codebase — 8 MCP tools listed by default (47 with MONOGRAPH_MCP_ADVANCED=1) for impact analysis, change detection, dead code, path finding, and multi-repo queries.</div></div>
       <div class="card reveal"><div class="card-icon">⚡</div><div class="card-title">Agent &amp; Skill Picking</div><div class="card-desc">One index of your agents and skills, ranked for every prompt and delivered to Claude as a <code>[PICK]</code> line. Adherence and outcomes are logged and measured by <code>doctor -c pick</code>. <a href="#agents" style="color:var(--accent)">Agents &amp; Skills</a></div></div>
       <div class="card reveal"><div class="card-icon">🔁</div><div class="card-title">Autonomous Loops</div><div class="card-desc">--tillend runs a command until nothing is left to do. /mastermind:review --tillend finds, fixes, and re-verifies until a round comes back clean.</div></div>
       <div class="card reveal"><div class="card-icon">🎣</div><div class="card-title">Hook System</div><div class="card-desc">20 typed hook events (PreEdit, PostEdit, SessionStart...) in the registry/executor, plus <!-- doc-count:hooks-subcommands -->28<!-- /doc-count:hooks-subcommands --> separate hooks CLI subcommands and <!-- doc-count:workers -->9<!-- /doc-count:workers --> background workers. Zero-overhead dispatch across editing, tasks, sessions, and subagents.</div></div>
@@ -486,7 +486,7 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
         <tr><td class="mono">@monoes/mcp</td><td class="mono">packages/@monomind/mcp/</td><td>MCP server framework for explicit HTTP/WebSocket transports (<code>mcp start -t http|websocket</code>). The default stdio path (<code>claude mcp add ... mcp start</code>) uses a separate hand-rolled JSON-RPC loop in the CLI itself, not this package.</td></tr>
         <tr><td class="mono">@monoes/routing</td><td class="mono">packages/@monomind/routing/</td><td>Embedding-based route layer (keyword pre-filter → local embedding → cosine similarity → Haiku fallback), used by <code>route semantic</code>, <code>agent spawn --task</code> and <code>hooks_route_semantic</code> only after the central picker has no confident answer. <code>monomind pick</code>, <code>route task</code> and the <code>[PICK]</code> hook use the picker alone.</td></tr>
         <tr><td class="mono">monofence-ai</td><td class="mono">packages/monofence-ai/</td><td>AI manipulation defense — prompt injection, jailbreak, evasion detection</td></tr>
-        <tr><td class="mono">monograph</td><td class="mono">packages/@monomind/monograph/</td><td>Code knowledge graph — 20 default MCP tools, 27 advanced via <code>MONOGRAPH_MCP_ADVANCED=1</code> — published standalone as <code>@monoes/monograph</code></td></tr>
+        <tr><td class="mono">monograph</td><td class="mono">packages/@monomind/monograph/</td><td>Code knowledge graph — 8 MCP tools listed by default, 47 with <code>MONOGRAPH_MCP_ADVANCED=1</code> — published standalone as <code>@monoes/monograph</code></td></tr>
         <tr><td class="mono">@monoes/monobrowse</td><td class="mono">packages/@monoes/monobrowse/</td><td>Browser automation via CDP</td></tr>
         <tr><td class="mono">@monoes/monodesign</td><td class="mono">packages/@monoes/monodesign/</td><td>Frontend design intelligence — design tokens + 51-rule antipattern detector (two categories: 27 slop, including 5 provider-specific, and 24 quality). Sole design agent — 8 retired agents consolidated into it. Produces image prompts, not images (image generation is the separate <code>monoagent-image</code> skill).</td></tr>
         <tr><td class="mono">monomind</td><td class="mono">/ (root)</td><td>Umbrella package published to npm</td></tr>
@@ -514,7 +514,7 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
     <div class="page-header">
       <span class="page-tag">Concepts</span>
       <h1 class="page-title">Memory &amp; Knowledge</h1>
-      <p class="page-desc">A local pattern store with episodic recall, Monograph (code knowledge graph — 20+27 MCP tools), and Second Brain (document knowledge base — 24 file extensions, including all Microsoft Office and Google Drive types and saved web pages).</p>
+      <p class="page-desc">A local pattern store with episodic recall, Monograph (code knowledge graph — 47 MCP tools), and Second Brain (document knowledge base — 24 file extensions, including all Microsoft Office and Google Drive types and saved web pages).</p>
     </div>
     <div class="section-title reveal">Storage</div>
     <div class="table-wrap reveal">
@@ -528,7 +528,7 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
     </table>
     </div>
     <div class="section-title reveal">Monograph — Code Knowledge Graph</div>
-    <p class="reveal" style="color:var(--text2);margin-bottom:24px;font-size:14px;line-height:1.7;">Monograph builds a SQLite-backed graph of your codebase via tree-sitter — nodes are files/classes/functions, edges are imports/calls/dependencies. 47 MCP tools total: 20 exposed by default (navigation, impact analysis, dead code, index lifecycle) plus 27 advanced tools (Cypher queries, snapshots, export, wiki, multi-repo groups) enabled with <code>MONOGRAPH_MCP_ADVANCED=1</code>. PPR graph reranking (HippoRAG-style) is on by default for query/suggest results. 13 language grammars supported: C, C#, C++, Dart, Go, Java, Kotlin, PHP, Python, Ruby, Rust, Swift, TypeScript/JS, and Vue. Use it before touching 3+ files. Also available standalone as <code style="font-family:var(--ff-m);font-size:12px;color:var(--accent)">@monoes/monograph</code>.</p>
+    <p class="reveal" style="color:var(--text2);margin-bottom:24px;font-size:14px;line-height:1.7;">Monograph builds a SQLite-backed graph of your codebase via tree-sitter — nodes are files/classes/functions, edges are imports/calls/dependencies. 47 MCP tools total: 8 listed by default (build, search, context, impact, change detection), 12 more run with <code>monomind mcp exec</code>, and 27 advanced tools (Cypher queries, snapshots, export, wiki, multi-repo groups); <code>MONOGRAPH_MCP_ADVANCED=1</code> lists all of them. PPR graph reranking (HippoRAG-style) is on by default for query/suggest results. 13 language grammars supported: C, C#, C++, Dart, Go, Java, Kotlin, PHP, Python, Ruby, Rust, Swift, TypeScript/JS, and Vue. Use it before touching 3+ files. Also available standalone as <code style="font-family:var(--ff-m);font-size:12px;color:var(--accent)">@monoes/monograph</code>.</p>
     <div class="table-wrap reveal">
     <table class="doc-table">
       <thead><tr><th>Tool</th><th>When to use</th></tr></thead>
@@ -541,7 +541,7 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
         <tr><td class="mono">monograph_shortest_path</td><td>How two modules connect (advanced)</td></tr>
         <tr><td class="mono">monograph_rename</td><td>Dry-run multi-file rename with graph + text occurrences (advanced)</td></tr>
         <tr><td class="mono">monograph_dead_code</td><td>Find dead exports, orphan files, stale dist artifacts</td></tr>
-        <tr><td class="mono">monograph_detect_changes</td><td>Map git diff to affected graph nodes</td></tr>
+        <tr><td class="mono">monograph_detect_changes</td><td>Changes since the default branch: touched symbols, callers, tests to run</td></tr>
         <tr><td class="mono">monograph_community</td><td>Files forming a cohesive module cluster (advanced)</td></tr>
         <tr><td class="mono">monograph_cypher</td><td>Ad-hoc graph queries (Cypher syntax) (advanced)</td></tr>
       </tbody>

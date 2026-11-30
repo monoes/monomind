@@ -449,8 +449,12 @@ Before designing anything, discover what already exists. **Use monograph first**
 monograph_query({ query: "route handler" })          # find all route entry points
 monograph_query({ query: "worker job consumer" })    # find background processors
 monograph_query({ query: "state transition status" })# find state machines
-monograph_route_map({})                              # list all HTTP routes with handlers
 monograph_suggest({ task: "workflow entry points, workers, state machines, cron jobs" })
+```
+
+```bash
+# All HTTP routes with their handlers (not in the default tool list, so run it with Bash)
+npx monomind mcp exec -t monograph_route_map
 ```
 
 ```bash

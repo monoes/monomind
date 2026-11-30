@@ -52,15 +52,15 @@ The CLI registers and exports domain tool modules under `packages/@monomind/cli/
 
 ### Default Advertised Roster
 
-`tools/list` advertises a lean core of <!-- doc-count:mcp-tools-default -->21<!-- /doc-count:mcp-tools-default --> tools by default ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts), `CORE_ADVERTISED_TOOLS`), about 16 KB of schema:
+`tools/list` advertises a lean core of <!-- doc-count:mcp-tools-default -->22<!-- /doc-count:mcp-tools-default --> tools by default ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts), `CORE_ADVERTISED_TOOLS`), about 16 KB of schema:
 
-- **Monograph:** `monograph_build`, `monograph_query`, `monograph_suggest`, `monograph_brief`, `monograph_impact`, `monograph_context`, `monograph_neighbors`
+- **Monograph:** `monograph_build`, `monograph_query`, `monograph_suggest`, `monograph_brief`, `monograph_impact`, `monograph_context`, `monograph_neighbors`, `monograph_detect_changes`
 - **Picking and discovery:** `pick`, `org_skill_show`, `monomind_tool_search`
 - **Second Brain:** `knowledge_search`, `knowledge_ingest`, `knowledge_remove`
 - **Monodesign:** `monodesign_detect`, `monodesign_fix`, `monodesign_palette`
 - **Memory:** `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search`, `memory_kg_stats`. The generated CLAUDE.md, GEMINI.md and AGENTS.md and the session-end KG nudge name these directly.
 
-Every other tool, including the `agent_*`, `task_*`, `session_*`, `config_*`, `system_*`, `guidance_*` and `hooks_*` state-file tools and `mcp_status`, is still registered, and the server answers a `tools/call` for it by name. It is not in `tools/list`, though, and the server never sends `notifications/tools/list_changed`, so a host that offers the model only the listed tools (Claude Code does) cannot call it. `monomind_tool_search` finds it and returns its schema; to run it, set `MONOMIND_MCP_FULL=1`, use `monomind mcp exec <tool>` ([`mcp-tool-commands.ts`](packages/@monomind/cli/src/commands/mcp-tool-commands.ts)), or send the JSON-RPC `tools/call` yourself. Set `MONOMIND_MCP_FULL=1` on the server to advertise the whole registry (<!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full --> tools, about 90 KB). Set `MONOMIND_MCP_PROFILE=lean` to advertise only six (`monograph_query`, `monograph_brief`, `monograph_impact`, `monograph_context`, `pick`, `monomind_tool_search`); the rest of the default roster is found through `monomind_tool_search`, with the same limits on calling it.
+Every other tool, including the `agent_*`, `task_*`, `session_*`, `config_*`, `system_*`, `guidance_*` and `hooks_*` state-file tools and `mcp_status`, is still registered, and the server answers a `tools/call` for it by name. It is not in `tools/list`, though, and the server never sends `notifications/tools/list_changed`, so a host that offers the model only the listed tools (Claude Code does) cannot call it. `monomind_tool_search` finds it and returns its schema; to run it, set `MONOMIND_MCP_FULL=1`, use `monomind mcp exec <tool>` ([`mcp-tool-commands.ts`](packages/@monomind/cli/src/commands/mcp-tool-commands.ts)), or send the JSON-RPC `tools/call` yourself. The exception is the 27 advanced graph tools (`monograph_shortest_path`, `monograph_community`, `monograph_cypher` and others): they exist only when `MONOMIND_MCP_FULL=1` or `MONOGRAPH_MCP_ADVANCED=1` is set, on the server or in front of `mcp exec`. `MONOGRAPH_MCP_ADVANCED=1` on the server also advertises every `monograph_*` tool beside the default roster. Set `MONOMIND_MCP_FULL=1` on the server to advertise the whole registry (<!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> tools, about 100 KB). Set `MONOMIND_MCP_PROFILE=lean` to advertise only six (`monograph_query`, `monograph_brief`, `monograph_impact`, `monograph_context`, `pick`, `monomind_tool_search`); the rest of the default roster is found through `monomind_tool_search`, with the same limits on calling it.
 
 
 ### Token cost by profile
@@ -69,8 +69,8 @@ Every advertised tool's schema is sent to the model at the start of each session
 
 | Profile | Tools advertised | Approximate cost | How to select |
 |---|---|---|---|
-| Default | <!-- doc-count:mcp-tools-default -->21<!-- /doc-count:mcp-tools-default --> | about 4k tokens | nothing to set |
-| Full | <!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full --> | about 23k tokens | `MONOMIND_MCP_FULL=1` |
+| Default | <!-- doc-count:mcp-tools-default -->22<!-- /doc-count:mcp-tools-default --> | about 4k tokens | nothing to set |
+| Full | <!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> | about 26k tokens | `MONOMIND_MCP_FULL=1` |
 | Lean | 6 | about 1k tokens; only code-graph navigation, `pick` and `monomind_tool_search` | `MONOMIND_MCP_PROFILE=lean` |
 
 `monomind init` keeps the default profile. To opt in to lean, add the variable to the server entry's `env` in `.mcp.json`:

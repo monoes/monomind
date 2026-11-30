@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CLI_PKG, counts, REPO_ROOT, read } from './doc-counts-shared.mjs';
+import { loadEveryTool } from './lint-tool-refs.mjs';
 
 /** The WORKER_CONFIGS object body in worker-manager-types.ts, key positions included. */
 function workerConfigsBody() {
@@ -280,7 +281,7 @@ export async function countMcpTools() {
   }
   const registry = await import(pathToFileURL(join(dist, 'mcp-client-registry.js')).href);
   const roster = await import(pathToFileURL(join(dist, 'mcp-client-roster.js')).href);
-  await registry.ensureAllLoaded();
+  await loadEveryTool(registry);
   const names = new Set(registry.TOOL_REGISTRY.keys());
   return {
     full: names.size,

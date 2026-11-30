@@ -65,16 +65,13 @@ function renderChanges(
 export const monographDetectChangesTool: MCPTool = {
   name: 'monograph_detect_changes',
   description:
-    'Changes since the merge-base with the default branch (committed, staged, unstaged, untracked) → the symbols the changed lines fall in, their callers and the tests to run.',
+    'Run after editing: changes since the merge-base with the default branch, uncommitted and untracked included → changed symbols, their callers and the tests to run.',
   inputSchema: {
     type: 'object',
     properties: {
-      baseBranch: {
-        type: 'string',
-        description: "Base to compare with (default: the repository's default branch)",
-      },
-      includeTests: { type: 'boolean', description: 'Include changed test files (default: true)' },
-      offset: { type: 'number', description: 'Skip this many entries of each list' },
+      baseBranch: { type: 'string', description: "Default: the repo's default branch" },
+      includeTests: { type: 'boolean', description: 'Include changed tests (default true)' },
+      offset: { type: 'number', description: 'Skip this many entries per list' },
     },
   },
   handler: async (input) => {

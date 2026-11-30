@@ -196,7 +196,7 @@ A store never overwrites by accident and is never dropped because it resembles a
 **Engine package:** `packages/@monomind/monograph/` (published as `@monoes/monograph`; version in its `package.json`) — the lower-level parse/storage/query engine: tree-sitter grammars plus a regex fallback tier (see `packages/@monomind/monograph/README.md#supported-languages--parsers` for the authoritative language/grammar count), `better-sqlite3` storage, `graphology` for graph algorithms.  
 **MCP tool layer:** registration and gating for all 20+27 tools actually lives in the CLI package under `packages/@monomind/cli/src/mcp-tools/monograph/` (gating in `index.ts`; `monograph-tools.ts` is only a re-export shim), **not** inside `packages/@monomind/monograph/` itself — the CLI wraps the engine and exposes it over MCP, same split pattern as the memory subsystem's `memory-bridge.ts`.  
 **Database:** `.monomind/monograph.db` (SQLite)  
-**Tools:** 20 MCP tools by default (`mcp__monomind__monograph_*`); 27 more advanced tools are exposed when `MONOGRAPH_MCP_ADVANCED=1` is set
+**Tools:** 8 MCP tools listed by default (`mcp__monomind__monograph_*`: `monograph_build`, `monograph_query`, `monograph_suggest`, `monograph_brief`, `monograph_impact`, `monograph_context`, `monograph_neighbors`, `monograph_detect_changes`); 12 more run with `monomind mcp exec -t <tool>`; all 47, 27 advanced ones included, are listed when `MONOGRAPH_MCP_ADVANCED=1` is set
 
 ### What It Is
 
@@ -227,14 +227,14 @@ monomind monograph watch
 | `monograph_context` | 360° view of a file: who imports it, what it imports |
 | `monograph_neighbors` | Direct inbound/outbound edges of a node |
 | `monograph_dead_code` | Dead exported functions, orphan files, stale dist artifacts |
-| `monograph_detect_changes` | Map current git diff to affected graph nodes + dependents |
+| `monograph_detect_changes` | **After editing** — changes since the default branch: touched symbols, callers and tests to run |
 | `monograph_health` | Index freshness state (fresh / stale / building / partial / unknown) with the evidence: indexed revision, dirty worktree, parser warnings |
 | `monograph_stats` | Node/edge counts |
 | `monograph_build` | Trigger graph build |
 
 **Staleness mechanics:** `monograph_health`/`monograph_staleness` compare the index's recorded `index_meta.last_commit_hash` with HEAD (commit equality, so checking out an older commit counts). Every index-reading tool appends one `Index not fresh` line naming the indexed commit, how many files differ from what was indexed and the last refresh error (`.monomind/graph/rebuild-status.json`), and starts a background rebuild when the commits differ (not from a worktree that reads the main checkout's index; `monograph_suggest` with `checkStaleness: false` opts out). Useful for debugging "why is monograph returning stale results" — check `monograph_health` first before assuming a bug.
 
-**Advanced tools** (set `MONOGRAPH_MCP_ADVANCED=1` to expose over MCP): `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_shape_check`, `monograph_rename`, `monograph_tool_map`, `monograph_serve`, `monograph_visualize`, `monograph_snapshot`, `monograph_diff`, `monograph_report`, `monograph_export`, wiki/skill generation, and the multi-repo group tools.
+**Advanced tools** (set `MONOGRAPH_MCP_ADVANCED=1` or `MONOMIND_MCP_FULL=1` to expose over MCP): `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_shape_check`, `monograph_rename`, `monograph_tool_map`, `monograph_serve`, `monograph_visualize`, `monograph_snapshot`, `monograph_diff`, `monograph_report`, `monograph_export`, wiki/skill generation, and the multi-repo group tools.
 
 ### Additional Capabilities
 

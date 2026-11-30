@@ -106,7 +106,7 @@ monomind mcp verify
 You should see:
 
 ```
-✓ Tool registry: 21 tools registered
+✓ Tool registry: 22 tools registered
 ✓ Sample tool (system_info): resolves
 ✓ claude mcp registration: monomind appears in `claude mcp list`
 ```

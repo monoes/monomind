@@ -16,6 +16,7 @@ const CORE = [
   'monograph_impact',
   'monograph_context',
   'monograph_neighbors',
+  'monograph_detect_changes',
   'pick',
   'org_skill_show',
   'monomind_tool_search',

@@ -41,19 +41,23 @@ Steps 0B–0D run in parallel with Phase 1. Phase 0A runs first in sequence.
 ### 0A — Existing Capability Inventory
 
 **Step 1 — check index freshness, rebuild only if stale (must complete before Step 2):**
+`monograph_health`, `monograph_god_nodes` and `monograph_stats` are not in the default tool list: run them with Bash.
+
+```bash
+npx monomind mcp exec -t monograph_health
 ```
-Call mcp__monomind__monograph_health({})
-IF health.commitsBehind > 0 OR health.status != "fresh":
-  Call mcp__monomind__monograph_build({})
-  // monograph_build runs in the background. Poll freshness by re-calling monograph_health
-  // every ~10s until health.status == "fresh" or health.commitsBehind == 0, then proceed to Step 2.
+```
+IF the report says the index is not fresh:
+  Call mcp__monomind__monograph_build({})   // answers when the build has finished
 // If index is already fresh, skip monograph_build and proceed directly to Step 2
 ```
 
 **Step 2 — query the fresh index (run after Step 1 completes):**
+```bash
+npx monomind mcp exec -t monograph_god_nodes    # load-bearing files — porting near them is dangerous
+npx monomind mcp exec -t monograph_stats        # node and edge counts
 ```
-Call mcp__monomind__monograph_god_nodes({})         // load-bearing files — porting near them is dangerous
-Call mcp__monomind__monograph_stats({})              // fan-in/out percentile distribution
+```
 Call mcp__monomind__monograph_query({ query: focus_hint OR "core architecture skills commands hooks agents" })
 ```
 
@@ -79,8 +83,10 @@ Extract the real conventions — not the stated ones — from the codebase itsel
 ```
 # Use monograph for exported symbol discovery
 monograph_query({ query: "export class interface" })    # all exported types
-monograph_god_nodes({})                                  # high-centrality files (naming exemplars)
-monograph_stats({})                                      # node counts by type
+```
+```bash
+npx monomind mcp exec -t monograph_god_nodes    # high-centrality files (naming exemplars)
+npx monomind mcp exec -t monograph_stats        # node counts by type
 ```
 
 **Step 2 — grep fallback (only if monograph returns 0 results or DB not built):**
@@ -153,7 +159,6 @@ Domain vocab:       Agent, Memory, Swarm, Config, Node, Graph, Session, Task, Wo
 **Preferred: monograph-based dependency analysis:**
 ```
 # Use monograph for dependency direction mapping
-monograph_community({})                              # module clusters with import directions
 monograph_context({ name: "types" })                 # 360° view: importers vs imports
 monograph_context({ name: "utils" })
 monograph_context({ name: "core" })
@@ -224,11 +229,12 @@ Set `source_brand` to the PascalCase result (e.g., `Monomind`, `ClaudeFlow`, `So
 
 ### 1B — Repo-Map (Structural Index)
 
-**If source project has a monograph index** (check with `monograph_health` against source_path):
-```
-monograph_query({ query: "export class interface function" })  # all exported symbols
-monograph_god_nodes({})                                         # high-centrality files
-monograph_community({})                                         # module structure
+**If source project has a monograph index** (`{source_path}/.monomind/monograph.db`). The graph tools read the current project's index, so run them from the source project:
+```bash
+cd "{source_path}"
+npx monomind mcp exec -t monograph_health          # freshness
+npx monomind mcp exec -t monograph_query -p '{"query":"export class interface function"}'
+npx monomind mcp exec -t monograph_god_nodes       # high-centrality files
 ```
 
 **Otherwise (foreign project without monograph — grep is expected here):**

@@ -71,10 +71,12 @@ import {
 
 // ── Tool arrays ─────────────────────────────────────────────────────────────
 
-// Advanced tools are only exposed over MCP when MONOGRAPH_MCP_ADVANCED=1.
-const ADVANCED = process.env.MONOGRAPH_MCP_ADVANCED === '1';
+// Advanced tools are registered (and advertised) under MONOGRAPH_MCP_ADVANCED=1,
+// or MONOMIND_MCP_FULL=1 which advertises every tool there is.
+const ADVANCED =
+  process.env.MONOGRAPH_MCP_ADVANCED === '1' || process.env.MONOMIND_MCP_FULL === '1';
 
-/** Default-exposed core tools (20). */
+/** Core tools (20): always registered; mcp-client-roster.ts says which are advertised. */
 const coreMonographTools: MCPTool[] = [
   monographBuildTool,
   monographQueryTool,
@@ -98,7 +100,7 @@ const coreMonographTools: MCPTool[] = [
   monographDoctorTool,
 ];
 
-/** Advanced tools — gated behind MONOGRAPH_MCP_ADVANCED=1. */
+/** Advanced tools — gated behind either switch above. */
 const advancedMonographTools: MCPTool[] = [
   monographCypherTool,
   monographShortestPathTool,

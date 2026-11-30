@@ -73,9 +73,10 @@ Match the intent against this catalog. Pick ONE primary route, plus supporting s
 | Intent | Primary route |
 |---|---|
 | Find code, symbols, "what imports X" | `mcp__monomind__monograph_query` / `monograph_suggest` (before any grep) |
-| Blast radius of a change | `mcp__monomind__monograph_impact` / `monograph_api_impact` |
-| Dead code, orphan files | `mcp__monomind__monograph_dead_code` |
-| High-centrality / god files | `mcp__monomind__monograph_god_nodes` |
+| Blast radius of a change | `mcp__monomind__monograph_impact`; of an HTTP route: `npx monomind mcp exec -t monograph_api_impact -p '{"routePath":"/x"}'` |
+| What changed, and what to test (after editing) | `mcp__monomind__monograph_detect_changes` |
+| Dead code, orphan files | `npx monomind mcp exec -t monograph_dead_code` |
+| High-centrality / god files | `npx monomind mcp exec -t monograph_god_nodes` |
 | Stale index | `mcp__monomind__monograph_build` (background) |
 
 ### Research, ideas, content, business

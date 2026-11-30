@@ -30,13 +30,11 @@ export const monomindTools: MCPTool[] = [
       properties: {
         query: {
           type: 'string',
-          description:
-            'Keywords describing the capability you need (e.g. "open browser page", "create pull request", "list claims").',
+          description: 'Keywords, e.g. "create pull request"',
         },
         category: {
           type: 'string',
-          description:
-            'Optional category prefix filter (e.g. browser, github, terminal, embeddings).',
+          description: 'Category prefix, e.g. browser, github',
         },
         limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
       },

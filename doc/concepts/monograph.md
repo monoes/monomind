@@ -150,8 +150,8 @@ Arguments are checked before a tool runs: `relationFilter`, `label`, `category`,
 > earlier, smaller version of this section, not a deliberately curated "most important" or
 > "most used" list.** The real, principled category boundary is default vs. advanced-gated.
 > The full registry
-> ([`mcp-tools/monograph/index.ts`](packages/@monomind/cli/src/mcp-tools/monograph/index.ts)) exposes **20 tools by default** plus **27 more
-> gated behind `MONOGRAPH_MCP_ADVANCED=1`** — 47 total. Of the 16 above, `monograph_shortest_path`,
+> ([`mcp-tools/monograph/index.ts`](packages/@monomind/cli/src/mcp-tools/monograph/index.ts)) registers **20 tools by default** (8 of them listed in
+> `tools/list`) plus **27 more gated behind `MONOGRAPH_MCP_ADVANCED=1` or `MONOMIND_MCP_FULL=1`** — 47 total. Of the 16 above, `monograph_shortest_path`,
 > `monograph_community`, `monograph_surprises`, and `monograph_cypher` happen to be in the
 > advanced-gated set ([`index.ts → advancedMonographTools`](packages/@monomind/cli/src/mcp-tools/monograph/index.ts#advancedMonographTools)); the other 12 are in the default set. The
 > remaining ~31 tools (including `monograph_doctor`, `monograph_dead_code`, `monograph_rename`,
@@ -188,6 +188,6 @@ Before touching any file, Monomind queries **Monograph** — a SQLite-backed kno
 # → "find all callers of validateToken()"
 ```
 
-20 Monograph MCP tools by default (+27 advanced via `MONOGRAPH_MCP_ADVANCED=1`). Impact analysis. Community detection. Zero grep.
+8 Monograph MCP tools listed by default, 47 with `MONOGRAPH_MCP_ADVANCED=1`. Impact analysis. Change detection. Zero grep.
 
 The MCP server advertises a lean core of <!-- doc-count:mcp-tools-default -->21<!-- /doc-count:mcp-tools-default --> tools by default to keep Claude's context small. Every other tool stays callable by name, and `monomind_tool_search` finds it. `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full --> ([MCP server](../concepts/mcp-server.md)).

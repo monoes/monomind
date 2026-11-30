@@ -109,7 +109,7 @@ const knowledgeIngest: MCPTool = {
 const knowledgeSearch: MCPTool = {
   name: 'knowledge_search',
   description:
-    'Search the Second Brain. Always searches document excerpts; a rule-based router adds memory knowledge-graph entities and relations, distilled rules and patterns-namespace memories, and fuses them by reciprocal rank. Does NOT search the Monograph code graph: for "what calls/imports X", use monograph_query / monograph_impact. Every response reports which surfaces were requested, executed, failed or unsupported, and the retrieval method each actually used. Excerpt ids can be rated via memory_feedback.',
+    'Search the Second Brain: document excerpts, plus memory knowledge-graph facts, rules and pattern memories when the query routes to them, fused by reciprocal rank. Not the Monograph code graph (what calls X: monograph_impact). Reports the surfaces searched or failed and each retrieval method. Rate excerpt ids with memory_feedback.',
   category: 'knowledge',
   tags: ['documents', 'search', 'second-brain', 'rag'],
   inputSchema: {
@@ -127,12 +127,11 @@ const knowledgeSearch: MCPTool = {
       store: {
         type: 'string',
         description:
-          "Which store(s) to search: 'project', 'global' (the personal cross-project brain), or 'all' (default — project results win ties)",
+          "'project', 'global' (personal cross-project brain) or 'all' (default; project wins ties)",
       },
       includeSuperseded: {
         type: 'boolean',
-        description:
-          'Also return superseded document versions and closed graph facts. Default false.',
+        description: 'Include superseded document versions and closed facts',
       },
     },
     required: ['query'],

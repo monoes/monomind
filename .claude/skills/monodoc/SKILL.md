@@ -790,12 +790,12 @@ When available, use monograph tools to power doc analysis instead of manual grep
 
 | Task | Tool | How |
 |---|---|---|
-| **Coverage** | `mcp__monomind__monograph_dead_code` | Find exported functions with no doc comments; cross-reference against `docs/` entries |
+| **Coverage** | `npx monomind mcp exec -t monograph_dead_code` | Find exported functions with no doc comments; cross-reference against `docs/` entries |
 | **Drift** | `mcp__monomind__monograph_query` | For each backticked symbol in a doc file, verify it still exists in the graph |
 | **Impact** | `mcp__monomind__monograph_impact` | Before documenting a change, find all affected files/consumers |
-| **API surface** | `mcp__monomind__monograph_god_nodes` | Find high-centrality files that deserve dedicated doc pages |
+| **API surface** | `npx monomind mcp exec -t monograph_god_nodes` | Find high-centrality files that deserve dedicated doc pages |
 | **Neighbors** | `mcp__monomind__monograph_neighbors` | When writing a module doc, discover related modules for "See also" links |
-| **Route map** | `mcp__monomind__monograph_route_map` | Auto-generate API endpoint reference from route definitions |
+| **Route map** | `npx monomind mcp exec -t monograph_route_map` | Auto-generate API endpoint reference from route definitions |
 | **Suggest** | `mcp__monomind__monograph_suggest` | When starting doc work on 3+ files, get ranked relevance list |
 
 **Fallback:** if monograph is not built or returns 0 results, fall back to `grep`/`find` via Bash.

@@ -56,6 +56,21 @@ const MARKDOWN_TREES = [
 const AGENT_TREES = ['.claude/agents', 'packages/@monomind/cli/.claude/agents'];
 const ARG_TREES = ['.claude', 'packages/@monomind/cli/claude-overlay'];
 
+/**
+ * Load every category as a server started with MONOMIND_MCP_FULL=1 would: some
+ * tool modules decide what to register when they are first imported.
+ */
+export async function loadEveryTool(registry) {
+  const previous = process.env.MONOMIND_MCP_FULL;
+  process.env.MONOMIND_MCP_FULL = '1';
+  try {
+    await registry.ensureAllLoaded();
+  } finally {
+    if (previous === undefined) delete process.env.MONOMIND_MCP_FULL;
+    else process.env.MONOMIND_MCP_FULL = previous;
+  }
+}
+
 /** Every tool the MCP server can register (all categories loaded): name -> inputSchema. */
 export async function loadMcpToolSchemas(root = ROOT) {
   const modPath = join(root, CLI_DIST, 'mcp-client-registry.js');
@@ -63,7 +78,7 @@ export async function loadMcpToolSchemas(root = ROOT) {
     throw new Error(`${CLI_DIST}/mcp-client-registry.js is missing — build the CLI first`);
   }
   const registry = await import(pathToFileURL(modPath).href);
-  await registry.ensureAllLoaded();
+  await loadEveryTool(registry);
   return new Map([...registry.TOOL_REGISTRY].map(([name, tool]) => [name, tool.inputSchema]));
 }
 

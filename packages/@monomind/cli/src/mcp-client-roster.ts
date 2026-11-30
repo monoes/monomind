@@ -11,7 +11,8 @@ import type { MCPTool } from './mcp-tools/types.js';
  * Everything else remains CALLABLE (callMCPTool/hasTool lazy-load any
  * category by name) and discoverable via monomind_tool_search, but is not
  * advertised, cutting the per-call schema payload from ~270 tools to ~20.
- * Set MONOMIND_MCP_FULL=1 to advertise all.
+ * Set MONOMIND_MCP_FULL=1 to advertise all, or MONOGRAPH_MCP_ADVANCED=1 to
+ * also advertise every monograph_* tool (the advanced ones exist only then).
  *
  * Issue #410: the state-file tools (agent_/task_/session_/config_/system_/
  * guidance_/hooks_, mcp_status) are no longer advertised — they only read or
@@ -25,6 +26,8 @@ export const FULL_ROSTER = process.env.MONOMIND_MCP_FULL === '1';
  * monomind_tool_search, exactly like the non-core ones. MONOMIND_MCP_FULL=1 wins over it.
  */
 export const LEAN_ROSTER = process.env.MONOMIND_MCP_PROFILE === 'lean' && !FULL_ROSTER;
+
+const ALL_GRAPH_TOOLS = process.env.MONOGRAPH_MCP_ADVANCED === '1';
 
 export const LEAN_ADVERTISED_TOOLS = new Set([
   'monograph_query',
@@ -44,6 +47,7 @@ export const CORE_ADVERTISED_TOOLS = new Set([
   'monograph_impact',
   'monograph_context',
   'monograph_neighbors',
+  'monograph_detect_changes',
   // agent/skill picking and hidden-tool discovery
   'pick',
   'org_skill_show',
@@ -70,6 +74,7 @@ export const CORE_ADVERTISED_TOOLS = new Set([
 export const CORE_TOOL_CATEGORIES = new Set([...CORE_ADVERTISED_TOOLS].map(categoryFromToolName));
 
 export function isCoreAdvertised(tool: MCPTool): boolean {
+  if (ALL_GRAPH_TOOLS && tool.name.startsWith('monograph_')) return true;
   return (LEAN_ROSTER ? LEAN_ADVERTISED_TOOLS : CORE_ADVERTISED_TOOLS).has(tool.name);
 }
 

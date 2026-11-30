@@ -17,7 +17,7 @@
 ### Model Context Protocol (MCP) Server
 - Core protocol engine is `@monoes/mcp` (`packages/@monomind/mcp/`).
 - CLI integration exposing `monomind mcp` commands.
-- `tools/list` advertises a core of <!-- doc-count:mcp-tools-default -->21<!-- /doc-count:mcp-tools-default --> tools by default (`monograph_*`, `pick`, `org_skill_show`, `monomind_tool_search`, `knowledge_*`, `monodesign_*`, five `memory_*`); `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full -->. Every other tool (`guidance_*`, `hooks_*`, `agent_*` and more) is not in `tools/list`, so MCP hosts do not offer it: `monomind_tool_search` finds it, `monomind mcp exec <tool>` runs it from the CLI, and `MONOMIND_MCP_FULL=1` makes it visible to hosts.
+- `tools/list` advertises a core of <!-- doc-count:mcp-tools-default -->22<!-- /doc-count:mcp-tools-default --> tools by default (`monograph_*`, `pick`, `org_skill_show`, `monomind_tool_search`, `knowledge_*`, `monodesign_*`, five `memory_*`); `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full -->. Every other tool (`guidance_*`, `hooks_*`, `agent_*` and more) is not in `tools/list`, so MCP hosts do not offer it: `monomind_tool_search` finds it, `monomind mcp exec <tool>` runs it from the CLI, and `MONOMIND_MCP_FULL=1` makes it visible to hosts.
 - Concept Doc: [`doc/concepts/mcp-server.md`](concepts/mcp-server.md)
 
 ### Memory Subsystem

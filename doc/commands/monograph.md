@@ -50,7 +50,7 @@ picked up on the next change.
 
 ## Native MCP Tools
 
-Monomind exposes 20 core `monograph_*` tools for Model Context Protocol integration ([`monograph-tools.ts`](packages/@monomind/cli/src/mcp-tools/monograph-tools.ts)). A further 27 advanced tools register only when `MONOGRAPH_MCP_ADVANCED=1` is set.
+The MCP server lists 8 graph tools by default: `monograph_build`, `monograph_query`, `monograph_suggest`, `monograph_brief`, `monograph_impact`, `monograph_context`, `monograph_neighbors`, `monograph_detect_changes` ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts)). The other 12 in the table below are registered but not listed, so a host such as Claude Code does not offer them: run one with `monomind mcp exec -t <tool> -p '<json>'`. A further 27 advanced tools exist only under `MONOGRAPH_MCP_ADVANCED=1` or `MONOMIND_MCP_FULL=1`. Set `MONOGRAPH_MCP_ADVANCED=1` in the server's `env` to list all 47 graph tools.
 
 | Tool Name | Key Arguments | Purpose |
 |---|---|---|

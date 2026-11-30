@@ -14,12 +14,11 @@ const _activeWatchers = new Map<string, any>();
 
 export const monographBuildTool: MCPTool = {
   name: 'monograph_build',
-  description:
-    'Build (or rebuild) the Monograph knowledge graph for a path. Parses all code via tree-sitter and indexes into SQLite.',
+  description: 'Build (or rebuild) the Monograph code graph of a repository.',
   inputSchema: {
     type: 'object',
     properties: {
-      path: { type: 'string', description: 'Absolute path to the repo (defaults to project cwd)' },
+      path: { type: 'string', description: 'Existing repo root (default: project cwd)' },
       codeOnly: {
         type: 'boolean',
         description: 'true drops docs from the index; omit to keep scope',

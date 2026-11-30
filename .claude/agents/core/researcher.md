@@ -58,8 +58,8 @@ grep -r "^import.*from" --include="*.ts"
 
 ### 3. Dependency Analysis
 - **Use `monograph_neighbors` and `monograph_impact`** for dependency mapping
-- Call `monograph_god_nodes` for high-centrality files
-- Call `monograph_community` for module cluster boundaries
+- Run `npx monomind mcp exec -t monograph_god_nodes` (Bash) for high-centrality files
+- Run `MONOGRAPH_MCP_ADVANCED=1 npx monomind mcp exec -t monograph_community -p '{"id":0}'` for the members of a module cluster
 - Fall back to grep on import statements only if monograph is unavailable
 
 ### 4. Documentation Mining
@@ -118,7 +118,7 @@ grep -r "specific-pattern" --include="*.ts"
 
 ### 2. Cross-Reference
 - Use `monograph_neighbors` for usages and references
-- Use `monograph_shortest_path` to trace connections between modules
+- Run `MONOGRAPH_MCP_ADVANCED=1 npx monomind mcp exec -t monograph_shortest_path -p '{"source":"A","target":"B"}'` to trace how one symbol reaches another
 - Use `monograph_context` for 360° view of a file
 - Fall back to grep only if monograph is unavailable
 

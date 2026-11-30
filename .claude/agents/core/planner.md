@@ -42,7 +42,7 @@ Before grepping or searching the codebase, use monograph:
 - `monograph_suggest({ task: "description" })` — ranked file suggestions for the task
 - `monograph_query({ query: "SymbolName" })` — BM25 search, returns file + line
 - `monograph_impact({ name: "functionName" })` — blast radius for change planning
-- `monograph_god_nodes()` — high-centrality files that require extra care in plans
+- `npx monomind mcp exec -t monograph_god_nodes` (Bash; not in the default tool list) — high-centrality files that require extra care in plans
 - Only fall back to grep/find if monograph returns 0 results
 
 ## Planning Process

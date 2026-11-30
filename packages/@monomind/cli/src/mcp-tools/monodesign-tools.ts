@@ -202,7 +202,7 @@ const monodesignPalette: MCPTool = {
 const monodesignDetect: MCPTool = {
   name: 'monodesign_detect',
   description:
-    'Detect design anti-patterns (overused fonts, tiny text, gradient text, glow, layout issues) in HTML/CSS files using the bundled monodesign engine, in-process. Pass a target file/dir, or inline content. Returns findings grouped by (rule, snippet) with counts, most severe first; verbose=true for the raw list.',
+    'Detect design anti-patterns (overused fonts, tiny or gradient text, glow, layout issues) in HTML/CSS with the bundled monodesign engine. Pass a target path or inline content. Findings are grouped by (rule, snippet), most severe first.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -213,24 +213,24 @@ const monodesignDetect: MCPTool = {
       },
       filePath: {
         type: 'string',
-        description: 'Virtual path used to label findings when scanning inline content',
+        description: 'Path labelling findings in inline content',
       },
       severity: {
         type: 'string',
-        description: 'Minimum severity to include: info | warning | error (default: all)',
+        description: 'Minimum severity: info | warning | error (default: all)',
       },
       verbose: {
         type: 'boolean',
-        description: `Return the raw per-occurrence findings list (capped at ${MAX_FINDINGS}) instead of grouped findings`,
+        description: `Raw per-occurrence list (at most ${MAX_FINDINGS}) instead of groups`,
       },
       offset: {
         type: 'number',
-        description: `Skip this many groups (grouped output pages ${MAX_GROUPS} at a time, most severe first)`,
+        description: `Skip this many groups (${MAX_GROUPS} a page)`,
       },
       include_unverified: {
         type: 'boolean',
         description:
-          'Also report contrast checks the static analyser cannot verify (translucent colours, overlays, gradients, SVG text); default false',
+          'Also report unverifiable contrast checks (translucency, overlays, gradients, SVG text)',
       },
     },
   },

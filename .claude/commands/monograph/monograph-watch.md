@@ -48,6 +48,8 @@ npx monomind monograph watch -p ./docs
 
 ## MCP Tools
 
+`monograph_watch` and `monograph_watch_stop` run inside the MCP server and are not in its default tool list. Start the server with `MONOGRAPH_MCP_ADVANCED=1` in its `env` to list them; otherwise use the CLI command above.
+
 ```javascript
 // Start watch via MCP
 mcp__monomind__monograph_watch({ path: "./" })

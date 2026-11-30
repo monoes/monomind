@@ -22,7 +22,7 @@ Open the project in opencode. The monomind MCP server (knowledge graph, memory, 
 
 | Capability | How it shows up in opencode |
 |---|---|
-| **MCP server + tools** (Monograph graph, memory) | `opencode.json` → `mcp.monomind`. <!-- doc-count:mcp-tools-default -->21<!-- /doc-count:mcp-tools-default --> tools by default (<!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full --> with `MONOMIND_MCP_FULL=1`) as the `monomind` server (`monograph_query`, `memory_kg_search`, …). |
+| **MCP server + tools** (Monograph graph, memory) | `opencode.json` → `mcp.monomind`. <!-- doc-count:mcp-tools-default -->22<!-- /doc-count:mcp-tools-default --> tools by default (<!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> with `MONOMIND_MCP_FULL=1`) as the `monomind` server (`monograph_query`, `memory_kg_search`, …). |
 | **Agents** | `.opencode/agent/*.md` — your agent roster (coder, reviewer, planner, …) as opencode subagents (`mode: subagent`). Converted from the `.claude/agents` the same run writes, so present only when Claude Code is initialized too. |
 | **Commands** | `.opencode/command/*.md` — the project's `.claude/commands` as opencode slash commands, the group folded into the name (flat namespace, e.g. `/mastermind-plan`). Present only when Claude Code is initialized in the same run (`/monomind-status` is always written). |
 | **Skills** | `.opencode/skills/*/SKILL.md` — same SKILL.md shape Claude Code uses. |

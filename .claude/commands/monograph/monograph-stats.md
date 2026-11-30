@@ -42,8 +42,10 @@ npx monomind monograph stats -p ./other-project
 
 ## MCP Tool
 
-```javascript
-mcp__monomind__monograph_stats()
+`monograph_stats` is not in the default tool list, so run it from the shell:
+
+```bash
+npx monomind mcp exec -t monograph_stats
 ```
 
 ## See Also
