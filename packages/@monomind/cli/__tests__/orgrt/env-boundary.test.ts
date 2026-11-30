@@ -16,7 +16,7 @@
  */
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentRunArgs, AgentRunner } from '../../src/orgrt/agent-runner.js';
@@ -46,6 +46,7 @@ import { resolveProviderEnv } from '../../src/orgrt/provider.js';
 import { QwenAgentRunner } from '../../src/orgrt/qwen-runner.js';
 import { QwenRpcAgentRunner } from '../../src/orgrt/qwen-rpc-runner.js';
 import { ToolProviderHub } from '../../src/orgrt/tool-providers.js';
+import { protectedTestDir } from '../helpers/protected-dir.js';
 
 const STUB = fileURLToPath(new URL('../fixtures/orgrt/dump-env-stub.mjs', import.meta.url));
 const SENTINEL_KEY = 'ANTHROPIC_API_KEY';
@@ -160,7 +161,7 @@ interface RunnerCase {
   teardown?: () => void;
 }
 
-const PROTECTED_INPUT_HOME = mkdtempSync(join(dirname(process.cwd()), '.o18-protected-inputs-'));
+const PROTECTED_INPUT_HOME = protectedTestDir('.o18-protected-inputs-');
 afterAll(() => rmSync(PROTECTED_INPUT_HOME, { recursive: true, force: true }));
 
 const RUNNER_STATE = mkdtempSync(join(tmpdir(), 'o18-runner-state-'));

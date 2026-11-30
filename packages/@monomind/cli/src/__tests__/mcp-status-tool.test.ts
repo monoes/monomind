@@ -39,25 +39,37 @@ describe('mcp_status reports server state', () => {
   });
 
   it('reports the transport and address recorded by a live server', async () => {
-    const { pidFile } = getDefaultMcpPaths();
-    writeFileSync(pidFile, String(process.pid));
-    writeFileSync(
-      pidFile.replace(/\.pid$/, '.json'),
-      JSON.stringify({
-        pid: process.pid,
+    // A recorded PID counts only when its command line names node and monomind or mcp.
+    // Vitest's own does only when the checkout path happens to contain one of them.
+    const server = spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)', 'monomind-mcp-fixture'],
+      { stdio: 'ignore' },
+    );
+    try {
+      await new Promise((resolve, reject) => server.once('spawn', resolve).once('error', reject));
+      const { pidFile } = getDefaultMcpPaths();
+      writeFileSync(pidFile, String(server.pid));
+      writeFileSync(
+        pidFile.replace(/\.pid$/, '.json'),
+        JSON.stringify({
+          pid: server.pid,
+          transport: 'websocket',
+          host: '127.0.0.1',
+          port: 41873,
+          startedAt: new Date().toISOString(),
+        }),
+      );
+      expect(await mcpStatusTool.handler({})).toMatchObject({
+        running: true,
+        pid: server.pid,
         transport: 'websocket',
         host: '127.0.0.1',
         port: 41873,
-        startedAt: new Date().toISOString(),
-      }),
-    );
-    expect(await mcpStatusTool.handler({})).toMatchObject({
-      running: true,
-      pid: process.pid,
-      transport: 'websocket',
-      host: '127.0.0.1',
-      port: 41873,
-    });
+      });
+    } finally {
+      server.kill('SIGKILL');
+    }
   });
 
   it.each(['missing', 'stale', 'live'])(

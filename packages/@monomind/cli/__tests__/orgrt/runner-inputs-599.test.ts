@@ -11,6 +11,7 @@ import { createRunnerInputDir, runnerInputHolder, writeRunnerInput } from '../..
 import { ensureOperatorProtectedPaths, operatorProtectedPaths, monomindMaskLayout } from '../../src/orgrt/operator-protected-paths.js';
 import { prepareGitGuard } from '../../src/orgrt/git-guard.js';
 import { buildClaudeRestrictions } from '../../src/orgrt/role-sandbox.js';
+import { protectedTestDir } from '../helpers/protected-dir.js';
 import { fakeHost } from './cline/fake-cline.js';
 
 const state = vi.hoisted(() => ({ home: '' }));
@@ -32,7 +33,7 @@ let work: string;
 let bin: string;
 let log: string;
 beforeAll(() => {
-  root = fs.mkdtempSync(path.join(path.dirname(process.cwd()), '.runner-input-test-'));
+  root = protectedTestDir('.runner-input-test-');
   state.home = mainHome = path.join(root, 'home');
   fs.mkdirSync(state.home);
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-input-work-'));
@@ -80,7 +81,7 @@ describe.runIf(process.platform !== 'win32')('private runner input delivery (#59
     const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--', '/bin/true']);
     if (probe.status !== 0) context.skip();
     const runArgs = args('cline');
-    runArgs.authorityMask = ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--bind', os.tmpdir(), os.tmpdir(), '--bind', work, work];
+    runArgs.authorityMask = ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--ro-bind', root, root, '--bind', os.tmpdir(), os.tmpdir(), '--bind', work, work];
     const launch = launchCline({ bin, env: { ...process.env, ...runArgs.env } as Record<string, string>, configArgs: [], dataDirArgs: [], dataDir: work, scoped: true }, [], runArgs, fakeHost(), { stdinPrompt: 'PRIVATE SYSTEM\n\ntask' });
     try { expect(await launch.exit, launch.stderr()).toBe(0); } finally { launch.dispose(); }
     checkInput();
