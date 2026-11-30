@@ -99,10 +99,37 @@ describe('call edge support matrix', () => {
       if (!FIXTURES[ext]!.shapes.includes(shape)) return [shape, '—'];
       const { from, to } = symbolsOf(ext, shape);
       const callers = callersOf(to);
-      if (callers.includes(from)) return [shape, 'yes'];
-      return [shape, callers.length === 0 ? 'no' : `called by ${callers.join(', ')}`];
+      if (!callers.includes(from)) {
+        return [shape, callers.length === 0 ? 'no' : `called by ${callers.join(', ')}`];
+      }
+      const ways = FIXTURES[ext]!.also?.[shape] ?? [];
+      const all = ways.every((w) => callersOf(w.to).includes(w.from));
+      return [shape, all ? 'yes' : 'partly'];
     });
     expect(row.cells).toEqual(Object.fromEntries(found));
+  });
+
+  const ways = Object.values(FIXTURES.py!.also ?? {}).flat();
+
+  it.each(ways)('.py: $way', ({ from, to, resolved }) => {
+    expect(idsOf(to), to).not.toEqual([]);
+    expect(callersOf(to)).toEqual(resolved ? [from] : []);
+  });
+
+  it('records a Python `import *` as an import of the module', () => {
+    const imported = db
+      .prepare(
+        `SELECT t.file_path AS p FROM edges e JOIN nodes s ON s.id = e.source_id
+         JOIN nodes t ON t.id = e.target_id
+         WHERE e.relation = 'IMPORTS' AND s.file_path = 'ext_py/taken/main.py'`,
+      )
+      .all();
+    expect(imported).toEqual([{ p: 'ext_py/taken/helper_taken.py' }]);
+  });
+
+  it('names every Python way it resolves or misses in the README', () => {
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf-8');
+    for (const { way } of ways) expect(readme).toContain(way);
   });
 
   // A "no" proves something only if both ends are symbols of the graph.

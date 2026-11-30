@@ -37,6 +37,8 @@ const NOTHING_RESOLVES = new Set(['go']);
 
 /** Read in part: what is missed. */
 const GAPS: Record<string, string> = {
+  python:
+    '`obj.method()` on an object of another file and an inherited `self.method()` are at most a guess',
   java: 'bare `m()` calls yield no edge, and `object.m()` at most a guess',
   rust: 'bare `f()` and `path::f()` calls yield no edge',
 };

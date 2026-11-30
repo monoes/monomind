@@ -119,7 +119,7 @@ Parsing a language does not mean its calls are in the graph. Each cell says whet
 | Language | Extensions | Calls read from | Bare call, same file | Method on `this` / `self` | Call into another file |
 |---|---|---|---|---|---|
 | TypeScript, JavaScript | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` | syntax tree | yes | yes | yes |
-| Python | `.py` | regex | yes | yes | yes |
+| Python | `.py` | regex | yes | partly | partly |
 | Java | `.java` | regex | no | yes | yes |
 | Rust | `.rs` | regex | no | yes | no |
 | Go | `.go` | regex | no | no | no |
@@ -139,6 +139,8 @@ Parsing a language does not mean its calls are in the graph. Each cell says whet
 | Elixir | `.ex` `.exs` | not read | no | — | no |
 
 - The "another file" calls tested are an imported function (TypeScript, JavaScript, Python), a static method of an imported class (Java), a `use`d function (Rust), a package function under a `go.mod` module path (Go) and the language's usual include, import or same-module call for the rest.
+- Python resolves a relative `from .mod import f`, a relative `from ..mod import f`, an absolute `from pkg.mod import f`, the same in a `src/` layout, a test importing a `src/` package, `from mod import f as g`, an import over several lines, `import mod` then `mod.f()`, `import pkg.mod` then `pkg.mod.f()`, `import pkg` then `pkg.mod.f()`, `from . import mod`, a name `__init__.py` imports and passes on, a name `__init__.py` takes with `*`, a name taken with `from mod import *`, and an import inside the calling function. A module is looked for beside the importer, in the directories above it, then under the nearest source root (`src/`, or the directory above a top-level package); `sys.path` settings of the project are not read.
+- Python does not resolve `obj.method()` on an object of another file, or `self.method()` inherited from another file: such a call is at most a guess.
 - Go does resolve two unusual shapes: a method on a receiver named `self`, and `pkg.F()` when the import path is itself a directory of the repository.
 - A `.vue` symbol can still have callers: calls in TypeScript and JavaScript files that import it are read. Calls written inside `.vue` files are not.
 - A Wails, Tauri or Electron bridge adds `CALLS` edges across languages, whatever this table says.

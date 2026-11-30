@@ -102,7 +102,8 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
       }
     }
 
-    const links = linkModules(ctx.repoPath, new Set(fileNodesByPath.keys()), moduleRecords);
+    const knownFiles = new Set(fileNodesByPath.keys());
+    const links = linkModules(ctx.repoPath, knownFiles, moduleRecords, fileContents);
     const allImportMaps = buildAllImportMapsFromSource(
       ctx.repoPath,
       fileNodesByPath,

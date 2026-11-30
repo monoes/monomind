@@ -89,33 +89,35 @@ export function resolveTarget(
   const { filePath, imports, lexical } = caller;
   const { fnIndex, types } = index;
   const offset = site.offset ?? 0;
-  /** A bare JavaScript call never means a method. */
-  const bare = lexical && site.form === 'direct' && !site.calleeRaw.startsWith('new ');
+  /** A bare call never means a method in JavaScript or Python. */
+  const scoped = lexical || filePath.endsWith('.py');
+  const bare = scoped && site.form === 'direct' && !site.calleeRaw.startsWith('new ');
 
   const at = (
     files: string[],
     name: string,
     how: How,
     through?: BoundImport,
+    noMethods = bare,
   ): Resolution | null => {
     for (const file of files) {
       let ids = fnIndex.get(file)?.get(name);
-      if (bare) ids = ids?.filter((id) => !id.endsWith('_method'));
+      if (noMethods) ids = ids?.filter((id) => !id.endsWith('_method'));
       const targetId = ids ? pickBestId(ids, site) : null;
       if (targetId) return { targetId, how, through };
     }
     return null;
   };
-  /** A member of a module object: one of its exports. */
+  /** A member of a module object: one of its exports, never a method. */
   const exported = (file: string, name: string, how: How, through?: BoundImport) => {
     const definition = index.exportOf(file, name);
-    return definition?.name ? at([definition.file], definition.name, how, through) : null;
+    return definition?.name ? at([definition.file], definition.name, how, through, true) : null;
   };
 
   if (site.form === 'direct') {
     const bound = bindingAt(imports, methodName, offset);
     // A parameter or variable is called, unless an `import()` bound it.
-    if (site.local && !bound?.range) return null;
+    if (bound?.local || (site.local && !bound?.range)) return null;
     if (!bound) {
       const here = at([filePath], methodName, 'same-file');
       return here || lexical ? here : at(visibleFiles(imports, offset), methodName, 'name-only');
@@ -194,10 +196,28 @@ export function resolveTarget(
 
   const self = receiverName === 'this' || receiverName === 'super';
 
+  /** Python's `pkg.mod` where only `pkg` is bound: the module the rest of it names. */
+  const submodule = (dotted: string): BoundImport | undefined => {
+    const [head, ...rest] = dotted.split('.');
+    const from = bindingAt(imports, head!, offset);
+    if (!from?.file || from.name || rest.length === 0) return undefined;
+    let file = from.file;
+    for (const part of rest) {
+      const found = index.exportOf(file, part);
+      if (!found || found.name) return undefined;
+      file = found.file;
+    }
+    return { ...from, file, module: file };
+  };
+
   if (!lexical) {
     if (self || receiverName === 'self') return at([filePath], methodName, 'this') ?? guess();
-    const bound = receiverName ? bindingAt(imports, receiverName, offset) : undefined;
-    if (!bound) return guess();
+    const bound = receiverName
+      ? (bindingAt(imports, receiverName, offset) ??
+        (filePath.endsWith('.py') ? submodule(receiverName) : undefined))
+      : undefined;
+    // A parameter or local of an import's name is some other object.
+    if (!bound || bound.local) return guess();
     if (!bound.module) return null;
     if (bound.file && !bound.name) return exported(bound.file, methodName, 'import', bound);
     return at([bound.file ?? bound.module], methodName, 'import', bound);
