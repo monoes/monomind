@@ -12,7 +12,7 @@
 
 import * as fs from 'node:fs';
 import { readMetadata } from './document-metadata-log.js';
-import { STALE_NOTICE, unreadableDocuments } from './document-stale.js';
+import { STALE_NOTICE, STALE_TAG, unreadableDocuments } from './document-stale.js';
 import type { DocumentMeta } from './document-types.js';
 
 /** Mirrors the tag length limit of the store (see document-chunk-store.ts). */
@@ -59,7 +59,7 @@ export function citeLiveSources<T extends { key: string; tags: string[]; content
       : {
           ...found,
           content: `${STALE_NOTICE}${found.content ?? ''}`,
-          tags: [...found.tags, 'stale:unreadable'],
+          tags: [...found.tags, STALE_TAG],
         };
     const tagged = hit.tags.find((t) => t.startsWith('src:'))?.slice(4);
     const record = citedRecord(current.length ? current : records, tagged);

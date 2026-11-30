@@ -22,12 +22,9 @@ import { citationAnchor, parseSpanTag } from './citation.js';
 import { hasKnowledgeMetadata, isSupersededKey, readMetadata } from './document-index.js';
 import { GLOBAL_BRAIN_SENTINEL, getBridge, globalBrainRoot, namespace } from './document-store.js';
 import type { KnowledgeExcerpt } from './document-types.js';
+import { excerptForHit, SEARCH_EXCERPT_CHARS } from './excerpt.js';
 import { profileStoreDir } from './profile-store.js';
 import { combineSearchMethods, type SearchMethodReport } from './search-method.js';
-
-// Head-of-chunk cap for text served by searchKnowledge — chunks are
-// heading-anchored, so the head carries the most relevant content.
-const SEARCH_EXCERPT_TEXT_CAP = 800;
 
 /** Small additive boost so project knowledge wins ties against the global
  *  brain — local context is more likely to be what the user means. Applied to
@@ -123,14 +120,22 @@ export async function searchKnowledge(
       const kept = includeSuperseded
         ? result.results
         : result.results.filter((r: any) => !isSupersededKey(String(r.key ?? ''), live, hasMeta));
-      return kept.slice(0, limit).map((r) => {
+      // One stored-entry read per hit: the excerpt is cut around the query
+      // from the whole chunk.
+      const excerpts = kept.slice(0, limit).map(async (r) => {
+        const { text, tags } = await excerptForHit(bridge, query, r, {
+          namespace: t.ns,
+          dbPath: t.dbPath,
+          maxChars: SEARCH_EXCERPT_CHARS,
+          sectionCounts: true,
+        });
         const parts = r.key.startsWith('doc:') ? r.key.split(':') : [];
         const hash = parts[1] ?? '';
         const idx = parseInt(parts[2] ?? '0', 10);
-        // The src: tag stored at ingest is the chunk's OWN provenance — the
+        // The hit's src: tag names the chunk's OWN source — the
         // hash→file map can misattribute when two documents share identical
         // content, and goes empty when a re-ingested file's hash changed.
-        const srcTag = (r.tags ?? []).find((tag: string) => tag.startsWith('src:'));
+        const srcTag = tags.find((tag) => tag.startsWith('src:'));
         const filePath = srcTag ? srcTag.slice(4) : (hashToFile.get(hash) ?? '');
         // Identical files share a row: the provenance is the cited file's.
         const cited = meta.find((m) => m.contentHash === hash && m.filePath === filePath);
@@ -139,17 +144,13 @@ export async function searchKnowledge(
         // RCL-10: offsets ride on the chunk's own `span:` tag, so citing a hit
         // costs nothing here. Chunks stored before span tags simply have none,
         // and `doc cite --chunk` recomputes them from the document.
-        const span = parseSpanTag(r.tags as string[] | undefined);
+        const span = parseSpanTag(tags);
         const excerpt: KnowledgeExcerpt = {
           id: r.id,
           filePath,
-          // Serve the head of the chunk only — chunks are heading-anchored, so the
-          // head carries the most relevant text, and full chunks (up to ~3.2K
-          // chars) bloat every search response.
-          text:
-            typeof r.content === 'string' && r.content.length > SEARCH_EXCERPT_TEXT_CAP
-              ? r.content.slice(0, SEARCH_EXCERPT_TEXT_CAP)
-              : r.content,
+          // An excerpt, not the chunk: full chunks (up to ~3.2K chars) bloat
+          // every search response.
+          text,
           similarity: r.score + t.boost,
           method: r.method,
           chunkIndex: Number.isNaN(idx) ? 0 : idx,
@@ -169,6 +170,7 @@ export async function searchKnowledge(
         };
         return { excerpt, rankScore: r.rankScore + t.boost, key: r.key };
       });
+      return Promise.all(excerpts);
     }),
   );
 

@@ -1,0 +1,163 @@
+/**
+ * #899: prompts reach the document store, and the endpoint answers inside the
+ * hook's deadline.
+ *
+ * `MONOMIND_RETRIEVAL_GATE_ROWS=50000` runs the latency case at the size of the
+ * issue's acceptance criterion (minutes of seeding); the default is small
+ * enough for every pull request.
+ */
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { expect } from 'vitest';
+import { getBackend } from '../../memory/memory-bridge-backend.js';
+import type { GateCase } from './gate.js';
+import { hookModule, startEndpoint, withHook } from './hook-driver.js';
+import { DOCUMENTS, QUESTIONS, render, UNANSWERABLE } from './retrievers.js';
+import { seededRandom } from './stats.js';
+import { type GateStore, ingestText, useMode } from './store.js';
+
+const ROWS = Number(process.env.MONOMIND_RETRIEVAL_GATE_ROWS) || 5000;
+const SHARE = 0.95;
+
+const PROMPTS = [...QUESTIONS.map((q) => q.query), ...UNANSWERABLE];
+
+const reach: GateCase = {
+  id: 'hook/reach',
+  wants: 'at least 95% of eligible prompts are answered from the document store',
+  async run(store) {
+    await useMode('semantic');
+    for (const d of DOCUMENTS) await ingestText(store, `${d.id}.md`, render(d));
+    const log = path.join(store.root, '.monomind', 'metrics', 'second-brain.jsonl');
+    const logged = () =>
+      (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []).map(
+        (line) => JSON.parse(line) as { corpus: string; skip_reason?: string },
+      );
+    // Speed is the latency case's subject, and a test worker can be starved of
+    // CPU: a prompt that timed out is submitted again. No other miss is.
+    const lines: ReturnType<typeof logged> = [];
+    await withHook(store, async (submit) => {
+      for (const [i, prompt] of PROMPTS.entries()) {
+        const before = logged().length;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await submit(prompt, `reach-${i}-${attempt}`);
+          if (logged().at(-1)?.skip_reason !== 'timeout') break;
+        }
+        if (logged().length > before) lines.push(logged()[logged().length - 1]);
+      }
+    });
+    expect(lines.length, 'eligible prompts').toBeGreaterThan(PROMPTS.length * 0.8);
+    const reached = lines.filter((l) => l.corpus === 'second-brain').length;
+    const missed = lines.filter((l) => l.corpus !== 'second-brain').map((l) => l.skip_reason);
+    return {
+      holds: reached >= lines.length * SHARE,
+      observed: `${reached}/${lines.length} from the document store; missed: ${missed.join(', ') || 'none'}`,
+    };
+  },
+};
+
+const WORDS = (
+  'backup bucket nightly operator review deploy release policy retention audit token session ' +
+  'cache index search graph vector memory agent hook prompt server dashboard latency budget ' +
+  'config store document chunk summary install upgrade rollback schema migration query rank'
+).split(' ');
+
+/** `ROWS` embedded document chunks, written straight to the store. */
+async function seed(store: GateStore): Promise<void> {
+  // One ingest creates the store and its metadata log.
+  await ingestText(store, 'seed.md', '# Seed\n\nThe seeded corpus starts here.\n');
+  const backend = await getBackend();
+  const random = seededRandom(899);
+  const log = path.join(store.root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
+  const dimensions = (await backend.getByKey('knowledge:shared', firstKey(log))).embedding.length;
+  const vector = () => {
+    const v = Float32Array.from({ length: dimensions }, () => random() - 0.5);
+    const norm = Math.hypot(...v);
+    return v.map((x) => x / norm);
+  };
+  const text = () =>
+    Array.from(
+      { length: 320 },
+      () => `${WORDS[Math.floor(random() * WORDS.length)]}${Math.floor(random() * 40)}`,
+    ).join(' ');
+  // The per-row full-text trigger scans that table: load first, index once.
+  backend.driver.exec('DROP TRIGGER IF EXISTS memory_entries_fts_ai');
+  const metadata: string[] = [];
+  const now = Date.now();
+  for (let start = 0; start < ROWS; start += 1000) {
+    const batch = [];
+    for (let i = start; i < Math.min(start + 1000, ROWS); i++) {
+      const hash = `seed${Math.floor(i / 25)}`;
+      const filePath = path.join(store.root, `${hash}.md`);
+      if (i % 25 === 0)
+        metadata.push(
+          JSON.stringify({ filePath, contentHash: hash, chunkCount: 25, scope: 'shared' }),
+        );
+      batch.push({
+        id: `seed-${i}`,
+        key: `doc:${hash}:${i % 25}`,
+        content: `§ Seed ${i}\n${text()}`,
+        type: 'semantic',
+        namespace: 'knowledge:shared',
+        tags: ['document', `src:${filePath}`],
+        metadata: {},
+        accessLevel: 'private',
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        references: [],
+        accessCount: 0,
+        lastAccessedAt: now,
+        embedding: vector(),
+      });
+    }
+    await backend.bulkInsert(batch);
+  }
+  backend.driver.exec(
+    "INSERT INTO memory_entries_fts(entry_id, key, content) SELECT id, key, content FROM memory_entries WHERE id LIKE 'seed-%'",
+  );
+  fs.appendFileSync(log, `${metadata.join('\n')}\n`);
+}
+
+function firstKey(log: string): string {
+  const { contentHash } = JSON.parse(fs.readFileSync(log, 'utf8').split('\n')[0]);
+  return `doc:${contentHash}:0`;
+}
+
+const latency: GateCase = {
+  id: 'hook/endpoint-p95',
+  wants: `on ${ROWS} stored chunks the endpoint answers the hook inside its deadline (p95)`,
+  timeoutMs: 900_000,
+  async run(store) {
+    await useMode('semantic');
+    await seed(store);
+    const { timeoutMs, deadlineMs, excerptChars } = hookModule().secondBrain;
+    const endpoint = await startEndpoint();
+    const times: number[] = [];
+    let searched = 0;
+    try {
+      // The first request pays for module loading, as a warmed server has.
+      for (const [i, query] of ['warm up the search', ...PROMPTS].entries()) {
+        const started = performance.now();
+        const res = await fetch(`${endpoint.url}/api/knowledge/search`, {
+          method: 'POST',
+          body: JSON.stringify({ query, limit: 3, deadlineMs, excerptChars }),
+        });
+        const data = (await res.json()) as { results: unknown[]; partial?: string[] };
+        if (i === 0) continue;
+        times.push(performance.now() - started);
+        if (!data.partial?.includes('documents')) searched++;
+      }
+    } finally {
+      endpoint.close();
+    }
+    times.sort((a, b) => a - b);
+    const at = (q: number) => Math.round(times[Math.floor(q * (times.length - 1))]);
+    return {
+      holds: at(0.95) < timeoutMs && searched >= times.length * SHARE,
+      observed: `p50 ${at(0.5)} ms, p95 ${at(0.95)} ms (hook waits ${timeoutMs} ms), documents searched ${searched}/${times.length}`,
+    };
+  },
+};
+
+export const HOOK_CASES: GateCase[] = [reach, latency];

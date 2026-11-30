@@ -58,8 +58,15 @@ export const sqlBackendAnnMethods = {
     dimensions: number,
     force = false,
   ): Promise<{ index: HNSWIndex; entries: Map<string, MemoryEntry> } | null> {
+    const threshold = (this.constructor as typeof SqlBackend).ANN_THRESHOLD;
+    // The active count joins every row, and a search runs this first: a store
+    // with too few vectors altogether is settled by the cheap count (#899).
+    if (!force) {
+      const all = this.driver?.get('SELECT COUNT(*) as c FROM memory_embeddings');
+      if (Number(all?.c ?? 0) < threshold) return null;
+    }
     const { count, maxUpdatedAt } = this.countEmbeddedActiveEntries();
-    if (!force && count < (this.constructor as typeof SqlBackend).ANN_THRESHOLD) return null;
+    if (!force && count < threshold) return null;
 
     if (
       !force &&

@@ -20,6 +20,8 @@ export const UNREADABLE_FILE = 'unreadable.json';
 
 /** Put before the text of a result served from a document that is marked. */
 export const STALE_NOTICE = '[stale: this file could not be read at the last ingest; older text] ';
+/** Added to the tags of such a result. */
+export const STALE_TAG = 'stale:unreadable';
 
 const marksFile = (rootDir: string) =>
   path.join(rootDir, '.monomind', 'knowledge', UNREADABLE_FILE);

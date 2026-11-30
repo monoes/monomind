@@ -253,9 +253,11 @@ export const sqlBackendReadMethods = {
     const params: SqlParam[] = [Date.now()];
     if (ns) params.push(ns);
     if (liveHashes) params.push(liveDocHashesParam(liveHashes));
+    // Score on ids and vectors alone and load only the k best entries (#899):
+    // reading and building every candidate cost seconds at 50k rows.
     const rows =
       this.driver?.iterate(
-        `SELECT e.*, emb.embedding AS _emb
+        `SELECT e.id, emb.embedding AS _emb
          FROM memory_entries e
          JOIN memory_embeddings emb ON emb.entry_id = e.id
         WHERE (e.expires_at IS NULL OR e.expires_at = 0 OR e.expires_at > ?)
@@ -264,7 +266,7 @@ export const sqlBackendReadMethods = {
         params,
       ) ?? [];
 
-    const results: SearchResult[] = [];
+    const scored: Array<{ id: string; score: number }> = [];
     for (const row of rows) {
       const buf = row._emb as Buffer | Uint8Array | undefined;
       if (!buf || buf.byteLength % 4 !== 0) continue;
@@ -272,12 +274,21 @@ export const sqlBackendReadMethods = {
       if (vec.length !== embedding.length) continue;
       const similarity = cosineSimilarity(embedding, vec);
       if (options.threshold !== undefined && similarity < options.threshold) continue;
-      // PKG-3: row already carries _emb from the JOIN; rowToEntry reads it
-      // directly instead of re-querying memory_embeddings per row.
-      results.push({ entry: this.rowToEntry(row), score: similarity, distance: 1 - similarity });
+      scored.push({ id: String(row.id), score: similarity });
     }
-    results.sort((a, b) => b.score - a.score);
-    return results.slice(0, options.k);
+    scored.sort((a, b) => b.score - a.score);
+
+    const results: SearchResult[] = [];
+    for (const { id, score } of scored.slice(0, options.k)) {
+      // PKG-3: the row carries _emb from the JOIN; rowToEntry reads it.
+      const row = this.driver?.get(
+        `SELECT e.*, emb.embedding AS _emb FROM memory_entries e
+          JOIN memory_embeddings emb ON emb.entry_id = e.id WHERE e.id = ?`,
+        [id],
+      );
+      if (row) results.push({ entry: this.rowToEntry(row), score, distance: 1 - score });
+    }
+    return results;
   },
 
   /**
