@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
+import { isSupportedExtension } from '../../parsers/loader.js';
+import { bodiesByOwner, type OwnerSpan } from '../../search/body-chunks.js';
 import { CODE_SCOPE_LABELS } from '../../search/hybrid-query.js';
+import { resetBodyIndex } from '../../storage/body-search.js';
 import type { PipelinePhase } from '../types.js';
 import { definitionText } from './agent-registry.js';
 
@@ -140,7 +143,39 @@ export function buildSummaryText(name: string, filePath: string | null, comment:
   return `${splitWords(name)} ${comment} ${where}`.replace(/\s+/g, ' ').trim();
 }
 
-/** Rebuilds `node_summaries_fts` for every code symbol and file in the graph. */
+interface SummaryRow {
+  id: string;
+  label: string;
+  name: string;
+  file_path: string;
+  start_line: number | null;
+  end_line: number | null;
+}
+
+/** Indexes one code file's bodies: each symbol's own lines, the rest under the file. */
+function indexBodies(
+  lines: string[],
+  rows: (SummaryRow & { summary: string })[],
+  add: ReturnType<typeof resetBodyIndex>,
+): void {
+  // Data and prose files have File nodes too; only code has bodies to search.
+  const file = rows[0]?.file_path;
+  if (!file || !isSupportedExtension(extname(file).toLowerCase())) return;
+  const spans: OwnerSpan[] = rows.flatMap((r) =>
+    r.start_line && r.end_line ? [{ ...r, startLine: r.start_line, endLine: r.end_line }] : [],
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const fileId = rows.find((r) => r.label === 'File')?.id ?? null;
+  for (const chunk of bodiesByOwner(lines, spans, fileId)) {
+    const r = byId.get(chunk.nodeId);
+    if (r) add(chunk, r.name, r.summary);
+  }
+}
+
+/**
+ * Rebuilds `node_summaries_fts` for every code symbol and file in the graph,
+ * and the body index for the code among them.
+ */
 export const summariesPhase: PipelinePhase<{ summarized: number }> = {
   name: 'summaries',
   deps: ['processes', 'agent-registry'],
@@ -150,35 +185,30 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
     const placeholders = labels.map(() => '?').join(',');
     const rows = db
       .prepare(
-        `SELECT id, label, name, file_path, start_line FROM nodes
+        `SELECT id, label, name, file_path, start_line, end_line FROM nodes
          WHERE label IN (${placeholders}) AND file_path IS NOT NULL ORDER BY file_path`,
       )
-      .all(...labels) as {
-      id: string;
-      label: string;
-      name: string;
-      file_path: string;
-      start_line: number | null;
-    }[];
+      .all(...labels) as SummaryRow[];
 
     db.exec('DELETE FROM node_summaries_fts');
     const insert = db.prepare('INSERT INTO node_summaries_fts (node_id, text) VALUES (?, ?)');
     let summarized = 0;
 
     // One node that cannot be summarized must not fail the (atomic) build.
-    const summarize = (id: string, textOf: () => string): void => {
+    const summarize = (id: string, textOf: () => string): string => {
       let text: string;
       try {
         text = textOf();
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         ctx.onProgress?.({ phase: 'warning', message: `summaries: skipped ${id}: ${reason}` });
-        return;
+        return '';
       }
       if (text) {
         insert.run(id, text);
         summarized++;
       }
+      return text;
     };
 
     // Agent and skill definitions describe themselves in frontmatter.
@@ -195,10 +225,15 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
       summarize(d.id, () => definitionText(props, splitWords(d.name)));
     }
 
+    const addBody = resetBodyIndex(db);
+    // What this file's symbols were summarised as, kept until its bodies are indexed.
+    let inFile: (SummaryRow & { summary: string })[] = [];
     let currentFile = '';
     let lines: string[] = [];
     for (const r of rows) {
       if (r.file_path !== currentFile) {
+        indexBodies(lines, inFile, addBody);
+        inFile = [];
         currentFile = r.file_path;
         try {
           lines = readFileSync(join(ctx.repoPath, r.file_path), 'utf8').split('\n');
@@ -206,8 +241,8 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
           lines = [];
         }
       }
-      summarize(r.id, () => {
-        const isDoc = r.label === 'Document' || /\.(md|mdx)$/i.test(r.file_path);
+      const isDoc = r.label === 'Document' || /\.(md|mdx)$/i.test(r.file_path);
+      const summary = summarize(r.id, () => {
         const comment = isDoc
           ? `${extractMarkdownLead(lines)} ${extractMarkdownBody(lines)}`
           : r.label === 'File'
@@ -221,7 +256,9 @@ export const summariesPhase: PipelinePhase<{ summarized: number }> = {
           comment,
         );
       });
+      if (!isDoc) inFile.push({ ...r, summary });
     }
+    indexBodies(lines, inFile, addBody);
     return { summarized };
   },
 };

@@ -12,6 +12,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Missing vectors can be filled in (#897).** `memory backfill` embeds every entry that has none, and re-ingesting an unchanged document does so for its chunks. `org run` and `org serve` embed org memory in a child process; `memory stats` and `doctor -c embeddings` show coverage.
 - **`org run` warns when a push-level role has no usable git or `gh` credential inside the authority mask (#854).**
 - **`MONOMIND_AGENT_STARTUP_TIMEOUT` sets the Claude start-up watchdog of `agent exec`, now 120 s instead of 30 s (#867).**
+- **Monograph search reads code bodies (#886).** A query of two or more words also matches the words inside each function, method, class and file, identifiers split into their parts, fused with the name-and-comment ranking; single names and questions about agents or skills are ranked as before. On the repository benchmark (67 questions, recall@10) keyword search rises from 0.627 to 0.716. With the local embedding model it rises from 0.716 to 0.746, but of the 9 plain questions about code in another package it now answers 4 instead of 6. A build takes about 3 more CPU seconds and this repository's graph database grows about 16 MB (6%). The first build after the upgrade fills the index.
 
 ### Removed
 

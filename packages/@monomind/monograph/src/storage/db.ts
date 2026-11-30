@@ -13,6 +13,8 @@ import {
   CREATE_FILE_LABEL_INDEX,
   CREATE_INDEX_META,
   CREATE_INDEXES,
+  CREATE_NODE_BODIES,
+  CREATE_NODE_BODIES_FTS,
   CREATE_NODE_EMBEDDINGS,
   CREATE_NODE_SUMMARIES_FTS,
   CREATE_NODES,
@@ -100,7 +102,10 @@ function applyMigrations(db: MonographDb): void {
     db.prepare('INSERT OR REPLACE INTO schema_version VALUES (1)').run();
   }
 
-  if (current < 2) migrateToV2(db);
+  // In order, stopping at one that has to wait: a later version recorded first
+  // would mark the earlier one as done.
+  if (current < 2 && !migrateUnlessBusy(db, 2, toV2)) return;
+  if (current < 3) migrateUnlessBusy(db, 3, toV3);
 }
 
 /**
@@ -108,22 +113,41 @@ function applyMigrations(db: MonographDb): void {
  * and the (file_path, label) index in place of the file_path one. Both are
  * `IF NOT EXISTS` DDL, which leaves an existing database as it was.
  */
-function migrateToV2(db: MonographDb): void {
+function toV2(db: MonographDb): void {
+  db.exec('DROP TRIGGER IF EXISTS nodes_fts_update');
+  db.exec(FTS_SYNC_TRIGGERS);
+  db.exec(CREATE_FILE_LABEL_INDEX);
+  db.exec('DROP INDEX IF EXISTS idx_nodes_file');
+}
+
+/** v3 (#886): the index over code bodies, empty until the next build fills it. */
+function toV3(db: MonographDb): void {
+  db.exec(CREATE_NODE_BODIES);
+  db.exec(CREATE_NODE_BODIES_FTS);
+}
+
+/**
+ * Applies one schema version in its own write transaction. The database works
+ * as it is, so a reader must not stall behind a running build just to migrate
+ * it: false then, and a later open does it.
+ */
+function migrateUnlessBusy(
+  db: MonographDb,
+  version: number,
+  change: (db: MonographDb) => void,
+): boolean {
   const migrate = db.transaction(() => {
-    db.exec('DROP TRIGGER IF EXISTS nodes_fts_update');
-    db.exec(FTS_SYNC_TRIGGERS);
-    db.exec(CREATE_FILE_LABEL_INDEX);
-    db.exec('DROP INDEX IF EXISTS idx_nodes_file');
-    db.prepare('INSERT OR REPLACE INTO schema_version VALUES (2)').run();
+    change(db);
+    db.prepare('INSERT OR REPLACE INTO schema_version VALUES (?)').run(version);
   });
   const timeout = db.pragma('busy_timeout', { simple: true }) as number;
-  // The database works as it is, so a reader must not stall behind a running
-  // build just to migrate it: a later open does.
   db.pragma('busy_timeout = 1000');
   try {
     migrate.immediate();
+    return true;
   } catch (err) {
     if (!(err as { code?: string }).code?.startsWith('SQLITE_BUSY')) throw err;
+    return false;
   } finally {
     db.pragma(`busy_timeout = ${timeout}`);
   }
