@@ -179,11 +179,25 @@ export const editCommand: Command = {
         return { success: false, exitCode: 1 };
       }
       try {
-        const { storeEntry } = await import('../memory/memory-initializer.js');
+        const { getEntry, storeEntry } = await import('../memory/memory-initializer.js');
+        // An edit changes an entry that exists, and keeps its tags and expiry.
+        const current = await getEntry({ key, namespace, includeHistory: true });
+        if (!current.success) {
+          output.printError(`Failed to edit: ${current.error}`);
+          return { success: false, exitCode: 1 };
+        }
+        if (!current.entry) {
+          output.printError(
+            `Key not found: "${key}" in namespace "${namespace}". To create it, use memory store.`,
+          );
+          return { success: false, exitCode: 1 };
+        }
         const result = await storeEntry({
           key,
           value,
           namespace,
+          tags: current.entry.tags,
+          expiresAt: current.entry.expiresAt,
           generateEmbeddingFlag: true,
           upsert: true,
         });
