@@ -4,7 +4,7 @@ import type { Command, CommandContext, CommandResult } from '../types.js';
 
 export const reconcileDocCommand: Command = {
   name: 'reconcile',
-  description: 'Find and forget indexed documents whose source file no longer exists',
+  description: 'Find and forget indexed documents whose file is gone or now excluded',
   options: [
     {
       name: 'scope',
@@ -28,7 +28,7 @@ export const reconcileDocCommand: Command = {
   examples: [
     {
       command: 'monomind doc reconcile',
-      description: 'Show indexed documents whose file is gone (changes nothing)',
+      description: 'Show indexed documents whose file is gone or excluded (changes nothing)',
     },
     { command: 'monomind doc reconcile --apply', description: 'Forget them' },
     {
@@ -57,20 +57,39 @@ export const reconcileDocCommand: Command = {
       return { success: false, exitCode: 1 };
     }
 
-    if (report.missing.length === 0) {
+    const stale = report.missing.length + report.excluded.length;
+    if (stale === 0 && report.unreadable.length === 0) {
       output.writeln(`Index is consistent — all ${report.scanned} indexed documents still exist.`);
       return { success: true, data: report };
     }
 
-    output.writeln(
-      `${output.highlight(String(report.missing.length))} of ${report.scanned} indexed documents no longer exist on disk:`,
-    );
-    for (const m of report.missing.slice(0, 20)) {
-      output.writeln(output.dim(`  ${m.filePath}`));
+    const list = (entries: string[]) => {
+      for (const entry of entries.slice(0, 20)) output.writeln(output.dim(`  ${entry}`));
+      if (entries.length > 20) output.writeln(output.dim(`  ... and ${entries.length - 20} more`));
+    };
+    const count = (n: number) => `${output.highlight(String(n))} of ${report.scanned}`;
+    if (report.missing.length) {
+      output.writeln(`${count(report.missing.length)} indexed documents no longer exist on disk:`);
+      list(report.missing.map((m) => m.filePath));
     }
-    if (report.missing.length > 20) {
-      output.writeln(output.dim(`  ... and ${report.missing.length - 20} more`));
+    if (report.excluded.length) {
+      output.writeln(
+        `${count(report.excluded.length)} indexed documents are excluded by ignore rules but still searchable:`,
+      );
+      list(report.excluded.map((m) => `${m.filePath} (${m.excludedBy})`));
+      output.writeln(
+        output.dim("  To keep one git ignores, name it: 'monomind doc ingest <path>'."),
+      );
     }
+
+    if (report.unreadable.length) {
+      output.writeln(
+        `${count(report.unreadable.length)} indexed documents could not be read at the last ingest; their older text is served marked stale:`,
+      );
+      list(report.unreadable.map((u) => `${u.filePath}: ${u.reason}`));
+    }
+    // Unreadable documents are kept: there is nothing here to apply to them.
+    if (stale === 0) return { success: true, data: report };
 
     if (!apply) {
       // Dry run is the default because "the file is missing" also describes an
@@ -87,8 +106,10 @@ export const reconcileDocCommand: Command = {
     output.writeln(
       `Forgot ${output.highlight(String(report.removed))} stale ${report.removed === 1 ? 'entry' : 'entries'}.`,
     );
-    if (report.archivePath) {
-      output.writeln(output.dim(`  Archived first, and reversible from: ${report.archivePath}`));
+    for (const archive of [report.archivePath, report.excludedArchivePath]) {
+      if (archive) {
+        output.writeln(output.dim(`  Archived first, and reversible from: ${archive}`));
+      }
     }
     output.writeln(
       output.dim(

@@ -172,6 +172,33 @@ function scanMicroAgentTriggers(prompt) {
 
 var _KNOWLEDGE_STOPWORDS = new Set(['the','and','or','but','if','in','on','to','is','it','be','do','of','for','not','at','by','as','we','us','an','a','i']);
 
+/** The user's instructions to the agent. They are usually kept out of git on
+ *  purpose, so only .monomindignore removes them from the keyword fallback. */
+var _INSTRUCTION_FILES = ['CLAUDE.md', 'CLAUDE.local.md'];
+
+/**
+ * The sources the ignore rules allow: .monomindignore applies to all of them;
+ * git's rules to all but the instruction files, unless a user named the file or
+ * its directory in `doc ingest` (utils/doc-ignore.cjs).
+ */
+function _allowedKnowledgeSources(sources) {
+  var existing = sources.filter(function(s) { return fs.existsSync(s.filePath); });
+  var relative = existing.map(function(s) {
+    return path.relative(CWD, s.filePath).split(path.sep).join('/');
+  });
+  var excluded = require('./doc-ignore.cjs').leftOut(CWD, relative);
+  return existing.filter(function(s, i) {
+    var by = excluded.get(relative[i]);
+    if (!by) return true;
+    if (_INSTRUCTION_FILES.indexOf(relative[i]) === -1) return false;
+    if (by === '.gitignore') return true;
+    if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') {
+      console.log('[KNOWLEDGE_EXCLUDED] ' + relative[i] + ' is named by .monomindignore: left out of the keyword fallback');
+    }
+    return false;
+  });
+}
+
 function _buildKnowledgeSearchFn(knowledgeDir) {
   return async function(query, opts) {
     var chunksFile = path.join(knowledgeDir, 'chunks.jsonl');
@@ -189,11 +216,15 @@ function _buildKnowledgeSearchFn(knowledgeDir) {
     var queryTerms = query.toLowerCase().split(/\s+/).filter(function(t) { return t.length >= 2 && !_KNOWLEDGE_STOPWORDS.has(t); });
     if (queryTerms.length === 0) return [];
 
+    // A .monomindignore rule added since the index was built applies at once.
+    var verdict = require('./doc-ignore.cjs').monomindMatcher();
     var results = [];
     for (var i = 0; i < lines.length; i++) {
       try {
         var chunk = JSON.parse(lines[i]);
         if (ns && chunk.namespace !== ns) continue;
+        var source = chunk.metadata && chunk.metadata.filePath;
+        if (source && verdict(source) === 'excluded') continue;
         var textLower = (chunk.text || '').toLowerCase();
         var matchCount = queryTerms.filter(function(t) { return textLower.includes(t); }).length;
         var score = matchCount / queryTerms.length;
@@ -236,6 +267,9 @@ function _autoIndexKnowledge(knowledgeDir) {
       }
     } catch (e) {}
   }
+
+  // Before hashing, so a changed ignore rule rebuilds the index.
+  sources = _allowedKnowledgeSources(sources);
 
   var hashInput = '';
   for (var i = 0; i < sources.length; i++) {

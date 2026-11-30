@@ -20,8 +20,11 @@
  *  - `document-gc.ts`       reclaiming what a store no longer needs.
  *  - `document-walk.ts`     which files a directory ingest takes.
  *  - `document-ignore.ts`   `.gitignore` and `.monomindignore`.
+ *  - `document-exclusion.ts` what they leave out, and what naming a path
+ *                           overrides.
  *  - `document-sources.ts`  which indexed document a chunk hit is cited as.
  *  - `document-ingest.ts`   file → extracted → chunked → stored → committed.
+ *  - `document-sweep.ts`    a directory of them, and the index under it.
  *  - `document-search.ts`   query → live chunks, decorated for citation.
  *  - `okf-bundle.ts`        export to / import from a portable OKF bundle.
  *
@@ -40,9 +43,10 @@ export {
   reconcileIndex,
   removeDocument,
 } from './document-index.js';
-export { ingestDirectory, ingestDocument } from './document-ingest.js';
+export { ingestDocument } from './document-ingest.js';
 export { searchKnowledge } from './document-search.js';
 export { getKnowledgeRoot } from './document-store.js';
+export { forgetStaleAutomatic, ingestDirectory } from './document-sweep.js';
 export type {
   BatchIngestResult,
   DocumentMeta,

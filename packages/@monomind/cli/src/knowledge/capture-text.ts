@@ -27,9 +27,13 @@ export function isCaptureExtension(ext: string): boolean {
  * extractor is the fallback for archives nobody cleaned.
  *
  * Returns '' rather than throwing — an unreadable capture is a document with
- * no text, not a failed ingest.
+ * no text, not a failed ingest — and tells `onFailure` why.
  */
-export function extractCaptureText(absolutePath: string, ext: string): string {
+export function extractCaptureText(
+  absolutePath: string,
+  ext: string,
+  onFailure?: (reason: string) => void,
+): string {
   try {
     const readable = readableSiblingFor(absolutePath);
     if (readable) return fs.readFileSync(readable, 'utf-8');
@@ -43,7 +47,8 @@ export function extractCaptureText(absolutePath: string, ext: string): string {
       return htmlToMarkdown(mhtmlToHtml(fs.readFileSync(absolutePath, 'latin1')).html);
     }
     return htmlToMarkdown(fs.readFileSync(absolutePath, 'utf-8'));
-  } catch {
+  } catch (error) {
+    onFailure?.(error instanceof Error ? error.message : String(error));
     return '';
   }
 }

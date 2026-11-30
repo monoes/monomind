@@ -12,54 +12,6 @@ const { injectGodNodesContext } = require('../utils/monograph.cjs');
 var _QUIET = String(process.env.MONOMIND_HOOK_QUIET || '').toLowerCase() === '1';
 function log() { if (!_QUIET) console.log.apply(console, arguments); }
 
-// #416: the background Second Brain reindex. Ingests only the curated corpus
-// (docs/, doc/ and top-level *.md) with the INSTALLED CLI — never
-// `npx -y monomind@latest`, which pulled a different version and swept the
-// whole repo (package READMEs, duplicates, org run logs). Dot-dirs
-// (.agents .gemini .kimi-code .opencode .codex .monomind .mail) never match
-// these targets, and ingestDirectory skips them inside docs/ too; identical
-// content collapses onto the same `doc:<contentHash>:<i>` chunk keys.
-// Returns { cmd, args, targets } or null when there is no local CLI or
-// nothing in scope.
-function knowledgeIngestCommand(root, pathEnv) {
-  var targets = [];
-  ['docs', 'doc'].forEach(function(d) {
-    try { if (fs.statSync(path.join(root, d)).isDirectory()) targets.push(d); } catch (_) {}
-  });
-  try {
-    fs.readdirSync(root).filter(function(n) {
-      // GRAPH_REPORT.md is rewritten by every graph build (#896).
-      return n.toLowerCase().endsWith('.md') && n !== 'GRAPH_REPORT.md' &&
-        fs.statSync(path.join(root, n)).isFile();
-    }).sort().forEach(function(n) { targets.push(n); });
-  } catch (_) {}
-  if (targets.length === 0) return null;
-  var ingestArgs = ['doc', 'ingest'].concat(targets);
-  var bin = require('../utils/monograph-resolve.cjs').findMonomindBin(root, pathEnv);
-  if (bin) return { cmd: bin, args: ingestArgs, targets: targets };
-  var cli = path.join(root, 'packages', '@monomind', 'cli', 'bin', 'cli.js');
-  if (fs.existsSync(cli)) return { cmd: process.execPath, args: [cli].concat(ingestArgs), targets: targets };
-  return null;
-}
-
-// #901: a dry-run `doc reconcile` — the indexed documents whose file is gone.
-// Reads the log and stats the paths; changes nothing.
-function missingDocuments(metadataFile) {
-  var latest = new Map(); // last record per (path, scope) wins
-  fs.readFileSync(metadataFile, 'utf-8').split('\n').forEach(function(line) {
-    try {
-      var m = JSON.parse(line);
-      latest.set(m.filePath + '\0' + m.scope, m);
-    } catch (_) { /* blank or torn line */ }
-  });
-  var indexed = Array.from(latest.values()).filter(function(m) { return m.chunkCount >= 0; });
-  var missing = indexed.filter(function(m) {
-    try { fs.statSync(m.filePath); return false; }
-    catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR'; }
-  });
-  return { total: indexed.length, missing: missing.map(function(m) { return m.filePath; }) };
-}
-
 // Run by the detached refresher as `node -e`; argv: [bin, cacheFile, cwd].
 // Writes the scan to the cache via temp file + rename, so a reader never
 // sees a partial file and a failed scan leaves the old cache in place.
@@ -101,7 +53,9 @@ function refreshAgentRuntimesInBackground(root, rtFile) {
 }
 
 module.exports = {
-  knowledgeIngestCommand: knowledgeIngestCommand,
+  knowledgeIngestCommand: function(root, pathEnv) {
+    return require('./knowledge-reindex.cjs').knowledgeIngestCommand(root, pathEnv);
+  },
   handleRestore: async function(hCtx) {
     var hookInput = hCtx.hookInput;
     var session = hCtx.session;
@@ -424,108 +378,9 @@ module.exports = {
       }
     } catch (e) { /* non-fatal */ }
 
-    // Second Brain continuous ingestion — the generated CLAUDE.md promises
-    // "re-indexing happens automatically on session start"; make that true for
-    // user documents, not just the 3 fixed files above. Gated on (a) an active
-    // knowledge base, (b) at least one document newer than the last ingest,
-    // (c) a 30-min rate limit. Detached+unref spawn (same pattern as the
-    // helper-heal block below) — session start never waits on model loading.
+    // Second Brain continuous ingestion — see handlers/knowledge-reindex.cjs.
     try {
-      // Nearest enclosing knowledge base, CWD first. The CLI keys the store to
-      // the PROJECT ROOT, so a session started in a package subdirectory finds
-      // no doc-metadata.jsonl under CWD and would silently stop re-ingesting
-      // forever. Everything below (mtime gate, marker, document scan, spawn
-      // cwd) uses this one resolved root, so the check and the ingest can never
-      // disagree about which brain they mean.
-      //
-      // A stat walk, not `git rev-parse` (monograph.cjs's pattern): this runs on
-      // EVERY session start, including the majority with no knowledge base at
-      // all, and spawning git there costs a subprocess per session and writes
-      // "not a git repository" to stderr.
-      var _kbRoot = null;
-      var _kbProbe = CWD;
-      for (var _kbUp = 0; _kbUp < 8; _kbUp++) {
-        if (fs.existsSync(path.join(_kbProbe, '.monomind', 'knowledge', 'doc-metadata.jsonl'))) { _kbRoot = _kbProbe; break; }
-        var _kbParent = path.dirname(_kbProbe);
-        if (_kbParent === _kbProbe) break;
-        _kbProbe = _kbParent;
-      }
-      var _kbMetaPath = _kbRoot && path.join(_kbRoot, '.monomind', 'knowledge', 'doc-metadata.jsonl');
-      if (_kbMetaPath && fs.existsSync(_kbMetaPath)) {
-        var _kbMetaMtime = fs.statSync(_kbMetaPath).mtimeMs;
-        var _kbMarkerPath = path.join(_kbRoot, '.monomind', 'knowledge', 'reindex-check.json');
-        var _kbLastCheck = 0;
-        try { _kbLastCheck = JSON.parse(fs.readFileSync(_kbMarkerPath, 'utf-8')).ts || 0; } catch (_) {}
-        if (Date.now() - _kbLastCheck > 30 * 60 * 1000) {
-          // Marker BEFORE the scan (not only when dirty): the 2000-stat walk
-          // itself is what needs rate-limiting — on a clean tree it used to
-          // re-run on every single session start. Fail-closed: skip when the
-          // marker can't be written, so an unwritable disk can't cause
-          // per-session scans either.
-          var _kbMarkerOk = false;
-          try {
-            fs.writeFileSync(_kbMarkerPath, JSON.stringify({ ts: Date.now() }), 'utf-8');
-            _kbMarkerOk = true;
-          } catch (_) {}
-          if (!_kbMarkerOk) throw new Error('reindex marker unwritable — skipping scan');
-          var _kbGone = missingDocuments(_kbMetaPath);
-          if (_kbGone.missing.length > 0) {
-            log('[KNOWLEDGE_STALE] ' + _kbGone.missing.length + ' of ' + _kbGone.total +
-              ' indexed documents are no longer on disk (' +
-              _kbGone.missing.slice(0, 3).map(function(f) { return path.relative(_kbRoot, f); }).join(', ') +
-              (_kbGone.missing.length > 3 ? ', ...' : '') +
-              ') — list: monomind doc reconcile · forget: monomind doc reconcile --apply');
-          }
-          // Cheap bounded scan: any document changed since the last ingest?
-          var _DOC_EXT = { '.md': 1, '.txt': 1, '.pdf': 1, '.docx': 1 };
-          var _kbDirty = false;
-          var _kbScanned = 0;
-          var _kbWalk = function(dir, depth) {
-            if (_kbDirty || depth > 3 || _kbScanned > 2000) return;
-            var names;
-            try { names = fs.readdirSync(dir); } catch (_) { return; }
-            for (var ni = 0; ni < names.length && !_kbDirty; ni++) {
-              var n = names[ni];
-              if (n.charAt(0) === '.' || n === 'node_modules' || n === 'dist') continue;
-              var p = path.join(dir, n);
-              var st;
-              try { st = fs.statSync(p); } catch (_) { continue; }
-              _kbScanned++;
-              if (st.isDirectory()) { _kbWalk(p, depth + 1); continue; }
-              var ext = path.extname(n).toLowerCase();
-              if (_DOC_EXT[ext] && st.mtimeMs > _kbMetaMtime) _kbDirty = true;
-            }
-          };
-          var _kbCmd = knowledgeIngestCommand(_kbRoot);
-          // Only the ingest scope counts as a change — an edited package
-          // README must not trigger a reindex that won't touch it.
-          if (_kbCmd) {
-            _kbCmd.targets.forEach(function(t) {
-              var tp = path.join(_kbRoot, t);
-              var tst;
-              try { tst = fs.statSync(tp); } catch (_) { return; }
-              if (tst.isDirectory()) _kbWalk(tp, 1);
-              else if (tst.mtimeMs > _kbMetaMtime) _kbDirty = true;
-            });
-          }
-          if (_kbDirty) {
-            var _kbSpawn = require('child_process').spawn;
-            var _kbChild = _kbSpawn(_kbCmd.cmd, _kbCmd.args, {
-              cwd: _kbRoot,
-              detached: true,
-              stdio: 'ignore',
-              env: process.env,
-              shell: process.platform === 'win32',
-              windowsHide: true,
-            });
-            // Without an error listener, a missing CLI binary emits an
-            // unhandled 'error' event and crashes the whole session-start hook.
-            _kbChild.on('error', function () { /* CLI unavailable — reindex on a later session */ });
-            _kbChild.unref();
-            log('[KNOWLEDGE_REINDEX] changed documents detected — re-ingesting in background');
-          }
-        }
-      }
+      require('./knowledge-reindex.cjs').reindexKnowledge(CWD, log);
     } catch (e) { /* non-fatal — reindex must never block session start */ }
 
     // Monograph Context Injection — delegates to shared helper in utils/monograph.cjs.

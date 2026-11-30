@@ -186,7 +186,10 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
           for (const docDir of ['doc', 'docs']) {
             const dirPath = path.join(targetDir, docDir);
             if (fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory()) {
-              const dirResult = await ingestDirectory(dirPath, 'shared', { rootDir: targetDir });
+              const dirResult = await ingestDirectory(dirPath, 'shared', {
+                rootDir: targetDir,
+                automatic: true,
+              });
               seeded += dirResult.filesProcessed;
               seededChunks += dirResult.totalChunks;
             }
@@ -196,7 +199,9 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
           for (const rootDoc of ['README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'CLAUDE.md']) {
             const filePath = path.join(targetDir, rootDoc);
             if (fs.existsSync(filePath)) {
-              const fileResult = await ingestDocument(filePath, 'shared', targetDir);
+              const fileResult = await ingestDocument(filePath, 'shared', targetDir, undefined, {
+                automatic: true,
+              });
               if (!fileResult.skipped) {
                 seeded++;
                 seededChunks += fileResult.chunksIndexed;

@@ -7,7 +7,7 @@
  * and only then commit the version record. An incomplete store commits
  * nothing, which is what makes a re-ingest repair it.
  *
- * Split out of document-pipeline.ts.
+ * Split out of document-pipeline.ts. A directory of them is document-sweep.ts.
  *
  * @module v1/cli/knowledge/document-ingest
  */
@@ -30,21 +30,21 @@ import {
 } from './capture-envelope.js';
 import { embedMissingChunks, storeChunks } from './document-chunk-store.js';
 import { chunkDocument, enrichChunks, type TextChunk } from './document-chunking.js';
+import { excludedFromAutomatic } from './document-exclusion.js';
 import { IGNORE_FILE, monomindIgnore } from './document-ignore.js';
 import {
   appendMetadata,
   createMetadataCache,
-  hasKnowledgeMetadata,
+  forgetRecords,
   isResourceFork,
   type MetadataCache,
-  reconcileIndex,
   removeMetadataEntry,
 } from './document-index.js';
 import { withVersionLock } from './document-lock.js';
+import { clearUnreadable, unreadableResult } from './document-stale.js';
 import { contentHash, effectiveRoot, getBridge, storeDbPath } from './document-store.js';
-import type { BatchIngestResult, IngestResult } from './document-types.js';
+import type { IngestResult } from './document-types.js';
 import { outgrownVersions, pruneVersions } from './document-versions.js';
-import { walkDocuments } from './document-walk.js';
 import { captureScope } from './profile-store.js';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
@@ -67,6 +67,8 @@ export async function ingestDocument(
   scope = 'shared',
   rootDir = getProjectRoot(),
   _metadataCache?: MetadataCache,
+  /** `automatic`: nobody asked for this ingest, so git's ignore rules apply. */
+  options?: { automatic?: boolean },
 ): Promise<IngestResult> {
   // Both are reassigned once, by the capture-envelope redirect below: an
   // archived `page.html` IS its envelope's `readable.md` as far as indexing is
@@ -110,8 +112,20 @@ export async function ingestDocument(
     };
   }
 
-  if (!fs.existsSync(resolved)) {
-    return { filePath: resolved, chunksIndexed: 0, scope, skipped: true, error: 'file not found' };
+  try {
+    fs.statSync(resolved);
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return {
+        filePath: resolved,
+        chunksIndexed: 0,
+        scope,
+        skipped: true,
+        error: 'file not found',
+      };
+    }
+    return unreadableResult(effectiveRoot(scope, rootDir), scope, resolved, String(err));
   }
 
   // At the boundary for the same reason as the resource-fork guard: a file a
@@ -124,6 +138,20 @@ export async function ingestDocument(
       skipped: true,
       excluded: true,
       error: `excluded by ${IGNORE_FILE}`,
+    };
+  }
+
+  const ignoredBy = options?.automatic
+    ? excludedFromAutomatic(effectiveRoot(scope, rootDir), scope, resolved)
+    : undefined;
+  if (ignoredBy) {
+    return {
+      filePath: resolved,
+      chunksIndexed: 0,
+      scope,
+      skipped: true,
+      excluded: true,
+      error: `excluded by ${ignoredBy} (\`monomind doc ingest <path>\` indexes it)`,
     };
   }
 
@@ -167,21 +195,15 @@ export async function ingestDocument(
   // After the redirect: the size recorded on the version record is the size of
   // the file that was actually indexed.
   const stat = fs.statSync(resolved);
-  if (stat.size > MAX_FILE_SIZE) {
-    return {
-      filePath: resolved,
-      chunksIndexed: 0,
-      scope,
-      skipped: true,
-      error: 'file too large (>50MB)',
-    };
-  }
 
   // A capture that names a profile belongs to that profile's store, whoever
   // is ingesting it and whatever scope they reached for — see
   // knowledge/profile-store.ts. A no-op for everything else.
   scope = captureScope(scope, resolved);
   rootDir = effectiveRoot(scope, rootDir);
+  if (stat.size > MAX_FILE_SIZE) {
+    return unreadableResult(rootDir, scope, resolved, 'file too large (>50MB)');
+  }
   // A batch passes its own cache so the files in it can see each other's
   // commits; a lone ingest gets a private one, which reads the log exactly
   // once for this call and is thrown away with it.
@@ -198,21 +220,36 @@ export async function ingestDocument(
   // capture of one article as a separate document.
   const existing = metaCache.find(rootDir, resolved, scope, canonicalUrl);
   let fullContent: string;
+  let failure: string | undefined;
 
   try {
-    const entry = toFileEntry(resolved);
-    fullContent = await extractText(entry);
+    // An empty file has no text, whatever its format's reader would make of it.
+    fullContent = stat.size
+      ? await extractText(toFileEntry(resolved), (reason) => {
+          failure = reason;
+        })
+      : '';
   } catch (err) {
-    return { filePath: resolved, chunksIndexed: 0, scope, skipped: false, error: String(err) };
+    const result = unreadableResult(rootDir, scope, resolved, String(err));
+    return { ...result, skipped: false };
   }
 
   if (!fullContent || fullContent.trim().length === 0) {
+    if (failure) {
+      const reason = `could not extract text: ${failure}`;
+      return unreadableResult(rootDir, scope, resolved, reason);
+    }
+    clearUnreadable(rootDir, scope, resolved);
+    const empty = { filePath: resolved, chunksIndexed: 0, scope, skipped: true };
+    // Only this file's own record: an empty re-capture of a page must not take
+    // the earlier capture with it.
+    if (existing?.filePath !== resolved) return { ...empty, error: 'no text extracted' };
+    const archive = forgetRecords(rootDir, [existing], 'emptied');
+    metaCache.forget(rootDir, resolved, scope);
     return {
-      filePath: resolved,
-      chunksIndexed: 0,
-      scope,
-      skipped: true,
-      error: 'no text extracted',
+      ...empty,
+      retired: true,
+      error: `no text left in the file: removed from the index (archived to ${archive})`,
     };
   }
 
@@ -222,6 +259,7 @@ export async function ingestDocument(
   // row and not an error. `unchanged` is what a caller reports to the user.
   // Chunks stored while no model was available get their vectors now (#897).
   if (existing && existing.contentHash === hash) {
+    clearUnreadable(rootDir, scope, resolved);
     const reembedded = await embedMissingChunks(await getBridge(), scope, hash);
     return {
       ...(reembedded ? { reembeddedChunks: reembedded } : {}),
@@ -312,6 +350,7 @@ export async function ingestDocument(
   const { indexed, unembedded, error: storeError } = stored;
   const complete = indexed === chunks.length;
   if ('record' in stored) {
+    clearUnreadable(rootDir, scope, resolved);
     // The replaced version's rows go now that its successor is committed.
     // Outside the lock above: no caller holds two version locks.
     try {
@@ -382,87 +421,4 @@ export async function ingestDocument(
               : 'memory bridge unavailable — nothing indexed',
           }),
   };
-}
-
-/** Forget the documents under `scanDir` whose file is gone. A directory with
- *  nothing at all in it is also what an unmounted volume looks like. */
-async function forgetDeleted(
-  scanDir: string,
-  scope: string,
-  rootDir: string,
-  result: BatchIngestResult,
-): Promise<void> {
-  if (!hasKnowledgeMetadata(rootDir)) return;
-  let empty: boolean;
-  try {
-    empty = fs.readdirSync(scanDir).length === 0;
-  } catch {
-    return; // nothing below an unreadable directory can be judged
-  }
-  const report = await reconcileIndex(rootDir, { scope, under: scanDir, apply: !empty });
-  if (report.missing.length === 0) return;
-  if (empty) {
-    result.forgetSkipped = `${scanDir} is empty, which an unmounted volume also looks like: kept ${report.missing.length} document(s) ('monomind doc reconcile --apply' forgets them)`;
-    return;
-  }
-  result.forgotten = report.missing.map((m) => m.filePath);
-  result.forgottenArchive = report.archivePath;
-}
-
-export async function ingestDirectory(
-  dirPath: string,
-  scope = 'shared',
-  opts?: { rootDir?: string; onProgress?: (file: string, done: number, total: number) => void },
-): Promise<BatchIngestResult> {
-  const scanDir = path.resolve(dirPath);
-  // Through `effectiveRoot`, exactly as `ingestDocument` does one line after
-  // it resolves the scope. The batch reads its metadata cache from this root
-  // while every version record is written to the SCOPE's store — so a root
-  // taken from the project alone meant a `global` or `profile:<id>` sweep read
-  // a store nothing had ever been written to. `existing` was then never found,
-  // `unchanged` could never fire, and every sweep re-indexed the whole tree at
-  // a new version. `effectiveRoot` is idempotent, so applying it here and
-  // again inside `ingestDocument` (where a capture may re-route the scope to a
-  // profile) resolves to the same place.
-  const rootDir = effectiveRoot(scope, path.resolve(opts?.rootDir ?? getProjectRoot()));
-  const files = walkDocuments(scanDir);
-
-  // One view of the log for the whole sweep, updated by each ingest that
-  // commits — see `createMetadataCache`. Still one read per store, which is
-  // what this cache was always for.
-  const metadataCache = createMetadataCache();
-  const result: BatchIngestResult = {
-    filesProcessed: 0,
-    filesSkipped: 0,
-    totalChunks: 0,
-    unembeddedChunks: 0,
-    errors: [],
-    results: [],
-  };
-
-  for (let i = 0; i < files.length; i++) {
-    opts?.onProgress?.(files[i], i, files.length);
-    const r = await ingestDocument(files[i], scope, rootDir, metadataCache);
-    result.results.push(r);
-    if (r.reembeddedChunks) {
-      result.reembeddedChunks = (result.reembeddedChunks ?? 0) + r.reembeddedChunks;
-    }
-
-    if (r.skipped) {
-      result.filesSkipped++;
-    } else {
-      result.filesProcessed++;
-      result.totalChunks += r.chunksIndexed;
-      result.unembeddedChunks += r.unembeddedChunks ?? 0;
-    }
-
-    if (r.error && !r.skipped) {
-      result.errors.push(`${r.filePath}: ${r.error}`);
-    }
-  }
-
-  // After the ingests, so a moved capture has its new record before the old
-  // path is judged.
-  await forgetDeleted(scanDir, scope, rootDir, result);
-  return result;
 }

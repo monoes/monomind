@@ -75,6 +75,17 @@ export const gcDocCommand: Command = {
           );
         }
       }
+      if (report.excludedDocuments.length) {
+        output.printWarning(
+          `${report.excludedDocuments.length} indexed document(s) are excluded by ignore rules and still searchable ('monomind doc reconcile --apply' forgets them):`,
+        );
+        for (const m of report.excludedDocuments.slice(0, 20)) {
+          output.writeln(output.dim(`    ${m.filePath} (${m.excludedBy})`));
+        }
+        if (report.excludedDocuments.length > 20) {
+          output.writeln(output.dim(`    ... and ${report.excludedDocuments.length - 20} more`));
+        }
+      }
       if (report.keptRecentRows) {
         output.writeln(
           output.dim(

@@ -1,0 +1,294 @@
+/**
+ * Tests for .claude/helpers/handlers/knowledge-reindex.cjs: what the
+ * session-start reindex takes, and when it runs.
+ */
+
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const helpers = path.resolve(__dirname, '../../.claude/helpers');
+const reindex = require(path.join(helpers, 'handlers/knowledge-reindex.cjs'));
+
+let root;
+const made = [];
+
+const gitEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+const git = (...args) => execFileSync('git', args, { cwd: root, env: gitEnv() });
+
+function write(file, text = `# ${file}\n`) {
+  const full = path.join(root, file);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, text);
+  return full;
+}
+
+/** A project-local `monomind` that records how it was run. */
+function fakeCli() {
+  const record = path.join(root, '.monomind', 'ran.json');
+  const bin = path.join(root, 'node_modules', '.bin', 'monomind');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+require('fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify({
+  args: process.argv.slice(2),
+  automatic: process.env.MONOMIND_DOC_INGEST_AUTOMATIC || null,
+}));
+`,
+    { mode: 0o755 },
+  );
+  return record;
+}
+
+beforeEach(() => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-reindex-'));
+  made.push(work);
+  root = path.join(work, 'project');
+  fs.mkdirSync(path.join(root, '.monomind', 'knowledge'), { recursive: true });
+});
+
+afterEach(() => {
+  fs.rmSync(made.pop(), { recursive: true, force: true });
+});
+
+describe('what the session-start reindex takes', () => {
+  beforeEach(() => {
+    git('init', '-q');
+    fakeCli();
+    write('.gitignore', 'private-notes.md\nCLAUDE.local.md\nnode_modules/\n.monomind/\n');
+    write('README.md');
+    write('private-notes.md');
+    write('CLAUDE.local.md');
+  });
+
+  const command = () => reindex.knowledgeIngestCommand(root, '');
+
+  it('leaves out gitignored files and names them', () => {
+    write('.monomindignore', 'secret.md\n');
+    write('secret.md');
+
+    const c = command();
+
+    expect(c.targets).toEqual(['README.md']);
+    expect(c.args).toEqual(['doc', 'ingest', 'README.md']);
+    expect(c.leftOut.map((l) => `${l.name} ${l.by}`)).toEqual([
+      'CLAUDE.local.md .gitignore',
+      'private-notes.md .gitignore',
+      'secret.md .monomindignore',
+    ]);
+  });
+
+  it('keeps a gitignored file a user named, and one a ! pattern re-includes', () => {
+    write('.monomindignore', '!CLAUDE.local.md\n');
+    write(
+      '.monomind/knowledge/named-paths.jsonl',
+      `${JSON.stringify({ path: path.join(root, 'private-notes.md'), scope: 'shared' })}\n`,
+    );
+
+    expect(command().targets).toEqual(['CLAUDE.local.md', 'README.md', 'private-notes.md']);
+  });
+
+  it('leaves out a gitignored docs/ until a user names it', () => {
+    write('.gitignore', 'docs/\n');
+    write('docs/plan.md');
+
+    expect(command().targets).not.toContain('docs');
+
+    write(
+      '.monomind/knowledge/named-paths.jsonl',
+      `${JSON.stringify({ path: path.join(root, 'docs'), scope: 'shared' })}\n`,
+    );
+    expect(command().targets).toContain('docs');
+  });
+
+  it('takes what a user named inside a left-out docs/', () => {
+    write('.gitignore', 'docs/\n');
+    write('docs/plans/q1.md');
+    write('docs/other.md');
+    const named = path.join(root, 'docs', 'plans');
+    write(
+      '.monomind/knowledge/named-paths.jsonl',
+      `${JSON.stringify({ path: named, scope: 'shared' })}\n`,
+    );
+
+    const c = command();
+
+    expect(c.targets).toContain('docs/plans');
+    expect(c.targets).not.toContain('docs');
+    // The record under it is covered by that target, so it starts no run alone.
+    const record = JSON.stringify({
+      filePath: path.join(named, 'q1.md'),
+      contentHash: 'h',
+      chunkCount: 1,
+      scope: 'shared',
+    });
+    const log = write('.monomind/knowledge/doc-metadata.jsonl', `${record}\n`);
+    const later = new Date(Date.now() + 60_000);
+    fs.utimesSync(log, later, later);
+    const lines = [];
+    reindex.reindexKnowledge(root, (line) => lines.push(line));
+    expect(lines.filter((line) => line.startsWith('[KNOWLEDGE_REINDEX]'))).toEqual([]);
+  });
+
+  it('marks the run it starts as automatic', () => {
+    const c = command();
+
+    expect(c.env.MONOMIND_DOC_INGEST_AUTOMATIC).toBe('1');
+  });
+});
+
+describe('when the session-start reindex runs', () => {
+  const past = new Date(Date.now() - 3600_000);
+  const meta = () => path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
+  const marker = () => path.join(root, '.monomind', 'knowledge', 'reindex-check.json');
+
+  /** A file as old as anything indexed. */
+  function old(file, text) {
+    const full = write(file, text);
+    fs.utimesSync(full, past, past);
+    return full;
+  }
+
+  /** The metadata log, written last: nothing looks newer than it. */
+  function indexed(...files) {
+    const records = files.map((file) => {
+      const full = path.join(root, file);
+      const size = fs.existsSync(full) ? fs.statSync(full).size : 10;
+      return JSON.stringify({
+        filePath: full,
+        contentHash: 'h',
+        chunkCount: 1,
+        scope: 'shared',
+        size,
+      });
+    });
+    fs.writeFileSync(meta(), `${records.join('\n')}\n`);
+    // Older than anything written from now on, whatever the clock's grain.
+    const then = new Date(Date.now() - 1800_000);
+    fs.utimesSync(meta(), then, then);
+  }
+
+  /** One session start, past the 30-minute limit; true when it re-ingests. */
+  function starts() {
+    if (fs.existsSync(marker())) {
+      const seen = JSON.parse(fs.readFileSync(marker(), 'utf-8'));
+      fs.writeFileSync(marker(), JSON.stringify({ ...seen, ts: 0 }));
+    }
+    const lines = [];
+    reindex.reindexKnowledge(root, (line) => lines.push(line));
+    return lines.some((line) => line.startsWith('[KNOWLEDGE_REINDEX] changed'));
+  }
+
+  beforeEach(() => {
+    fakeCli();
+    old('README.md');
+    old('docs/plan.md');
+  });
+
+  it('does nothing when nothing changed', () => {
+    indexed('README.md', 'docs/plan.md');
+
+    expect(starts()).toBe(false);
+  });
+
+  it.each(['README.md', 'docs/plan.md'])('runs when %s is renamed', (file) => {
+    indexed('README.md', 'docs/plan.md');
+    // A rename keeps the modification time.
+    fs.renameSync(path.join(root, file), path.join(root, file.replace('.md', '-new.md')));
+
+    expect(starts()).toBe(true);
+  });
+
+  it('runs when a file changed size but kept its time', () => {
+    indexed('README.md', 'docs/plan.md');
+    old('docs/plan.md', 'a longer text than before\n');
+
+    expect(starts()).toBe(true);
+  });
+
+  it.each([
+    'rst',
+    'tex',
+    'csv',
+    'tsv',
+    'doc',
+    'xlsx',
+    'xls',
+    'pptx',
+    'ppt',
+    'odt',
+    'ods',
+    'odp',
+    'html',
+    'htm',
+    'xhtml',
+    'mhtml',
+    'mht',
+    'rtf',
+    'epub',
+    'pages',
+  ])('runs for a new .%s file', (extension) => {
+    indexed('README.md', 'docs/plan.md');
+    write(`docs/a/b/c/d/new.${extension}`);
+
+    expect(starts()).toBe(true);
+  });
+
+  it('ignores a new file an ingest would not take', () => {
+    indexed('README.md', 'docs/plan.md');
+    write('docs/picture.png');
+    write('docs/.hidden.md');
+    write('docs/node_modules/pkg/readme.md');
+
+    expect(starts()).toBe(false);
+  });
+
+  it('ignores a missing file the run would not forget', () => {
+    fs.mkdirSync(path.join(root, 'doc'));
+    indexed('README.md', 'docs/plan.md', 'src/notes.md', 'doc/unmounted.md');
+
+    expect(starts()).toBe(false);
+  });
+
+  it('runs when docs/ itself is gone', () => {
+    indexed('README.md', 'docs/plan.md');
+    fs.renameSync(path.join(root, 'docs'), path.join(root, 'documentation'));
+
+    expect(starts()).toBe(true);
+  });
+
+  it('runs once when an ignore rule changes', () => {
+    indexed('README.md', 'docs/plan.md');
+    expect(starts()).toBe(false);
+
+    write('docs/.monomindignore', 'plan.md\n');
+
+    expect(starts()).toBe(true);
+    expect(starts()).toBe(false);
+  });
+
+  it('runs when an indexed file is left out by the rules', () => {
+    git('init', '-q');
+    old('.gitignore', 'README.md\nnode_modules/\n.monomind/\n');
+    indexed('README.md', 'docs/plan.md');
+
+    expect(starts()).toBe(true);
+  });
+
+  it('refreshes an indexed top-level file of another type', () => {
+    old('notes.txt', 'n\n');
+    indexed('README.md', 'notes.txt');
+    write('notes.txt', 'changed notes\n');
+
+    expect(starts()).toBe(true);
+    expect(reindex.knowledgeIngestCommand(root, '').targets).toContain('notes.txt');
+  });
+});

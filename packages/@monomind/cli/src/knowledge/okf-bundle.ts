@@ -19,8 +19,10 @@ import { extractText } from '../capabilities/cap-documents.js';
 // be duplicated — two copies of "which directory is this project" is exactly the
 // bug this default exists to fix.
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import { rememberNamed } from './document-exclusion.js';
 import { listDocuments } from './document-index.js';
 import { ingestDocument, toFileEntry } from './document-ingest.js';
+import { effectiveRoot } from './document-store.js';
 import type { BatchIngestResult } from './document-types.js';
 
 export async function exportToOKF(
@@ -103,6 +105,9 @@ export async function importFromOKF(
     .readdirSync(resolved)
     .filter((f) => f.endsWith('.md') && f !== 'index.md' && f !== 'log.md')
     .map((f) => path.join(resolved, f));
+
+  // Importing a bundle names it: a later sweep keeps its files.
+  rememberNamed(effectiveRoot(scope, rootDir), scope, resolved);
 
   const result: BatchIngestResult = {
     filesProcessed: 0,
