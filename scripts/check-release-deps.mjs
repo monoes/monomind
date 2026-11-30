@@ -37,12 +37,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedPackages, previousTag } from './release-packages.mjs';
+import { changedPackages, previousTag, workspaceDeps } from './release-packages.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DEP_KEYS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 
-/** Every non-private workspace manifest: name, version, workspace: deps. */
+/** Every non-private workspace manifest: name, version, directory, workspace: deps. */
 export function loadWorkspace(root = repoRoot) {
   const out = new Map();
   const add = (dir) => {
@@ -50,10 +49,7 @@ export function loadWorkspace(root = repoRoot) {
     if (!existsSync(file)) return;
     const pkg = JSON.parse(readFileSync(file, 'utf8'));
     if (pkg.private || !pkg.name || !pkg.version) return;
-    const deps = DEP_KEYS.flatMap((k) => Object.entries(pkg[k] ?? {}))
-      .filter(([, spec]) => typeof spec === 'string' && spec.startsWith('workspace:'))
-      .map(([name]) => name);
-    out.set(pkg.name, { name: pkg.name, version: pkg.version, deps });
+    out.set(pkg.name, { name: pkg.name, version: pkg.version, dir, deps: workspaceDeps(pkg) });
   };
   add(root);
   const scopes = join(root, 'packages');

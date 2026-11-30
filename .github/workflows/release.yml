@@ -10,8 +10,9 @@ name: Release
 # Publishing uses pnpm, never npm: pnpm rewrites `workspace:*` pins to exact
 # versions at pack time and npm would ship the literal string. Provenance is
 # requested through NPM_CONFIG_PROVENANCE, which pnpm hands to npm.
-# Order is siblings, then the CLI, then the umbrella, because each pins the last.
-# A version already on the registry is skipped, so a re-run is safe.
+# Order is that script's: every package after the workspace packages it pins, so
+# siblings, then the CLI, then the umbrella. A version already on the registry is
+# skipped, so a re-run is safe.
 
 on:
   push:
