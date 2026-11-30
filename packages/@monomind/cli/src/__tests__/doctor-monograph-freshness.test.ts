@@ -61,7 +61,7 @@ describe('checkMonographFreshness on a built graph', () => {
     expect(await checkMonographFreshness()).toMatchObject({ status: 'pass' });
   }, 60_000);
 
-  // Root reads a file whatever its mode.
+  // reason: root reads a file whatever its mode, so none can be made unreadable.
   it.skipIf(process.getuid?.() === 0)(
     'warns about source it could not read',
     async () => {

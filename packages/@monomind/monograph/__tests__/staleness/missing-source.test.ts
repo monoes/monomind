@@ -41,7 +41,7 @@ afterEach(() => {
   removeRepo(repo);
 });
 
-// Root reads a file whatever its mode.
+// reason: root reads a file whatever its mode, so none can be made unreadable.
 describe.skipIf(process.getuid?.() === 0)('a source file that cannot be read', () => {
   it('makes the index partial and is named, while it stays unreadable', async () => {
     writeFiles(repo, { 'src/locked.ts': 'export const locked = 1;\n' });
@@ -60,6 +60,20 @@ describe.skipIf(process.getuid?.() === 0)('a source file that cannot be read', (
 
   it('is reported for a committed file too', async () => {
     chmodSync(join(repo, 'src/a.ts'), 0o000);
+
+    await build();
+
+    expect(report()).toMatchObject({ state: 'partial', missingSourceCount: 1 });
+  }, 60_000);
+
+  it('is still found beyond the warnings the manifest lists', async () => {
+    const broken = Array.from({ length: 25 }, (_, i) => [
+      `src/a_broken${i}.ts`,
+      'export function broken( {\n',
+    ]);
+    writeFiles(repo, Object.fromEntries(broken));
+    writeFiles(repo, { 'src/z_locked.ts': 'export const z = 1;\n' });
+    chmodSync(join(repo, 'src/z_locked.ts'), 0o000);
 
     await build();
 
@@ -88,21 +102,6 @@ describe('a grammar that failed to load', () => {
     const partial = report();
     expect(partial.state).toBe('partial');
     expect(partial.missingSources.join()).toMatch(/src\/job\.py: .*grammar load failed/);
-  }, 60_000);
-
-  it('is still found beyond the warnings the manifest lists', async () => {
-    const broken = Array.from({ length: 25 }, (_, i) => [
-      `src/a_broken${i}.ts`,
-      'export function broken( {\n',
-    ]);
-    writeFiles(repo, Object.fromEntries(broken));
-    writeFiles(repo, { 'src/z_locked.ts': 'export const z = 1;\n' });
-    chmodSync(join(repo, 'src/z_locked.ts'), 0o000);
-
-    await build();
-
-    if (process.getuid?.() === 0) return;
-    expect(report()).toMatchObject({ state: 'partial', missingSourceCount: 1 });
   }, 60_000);
 });
 

@@ -211,7 +211,7 @@ describe('parser warnings', () => {
   }, 90_000);
 });
 
-// Root reads a file whatever its mode.
+// reason: root reads a file whatever its mode, so none can be made unreadable.
 describe.skipIf(process.getuid?.() === 0)('source missing from the graph', () => {
   it('is named by answers and health, as partial', async () => {
     const locked = join(repo, 'src/locked.ts');
