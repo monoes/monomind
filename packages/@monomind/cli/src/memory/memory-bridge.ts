@@ -66,6 +66,7 @@ export {
   bridgeBackfillEmbeddings,
   bridgeCompactStore,
   bridgeDeleteByKeyPrefix,
+  bridgeDiscardDeleted,
   bridgeEmbeddingCoverage,
   bridgeListKeyGroups,
 } from './memory-bridge-maintenance.js';

@@ -282,6 +282,8 @@ Once per knowledge base, `doc gc --apply` also forgets the documents that sit in
 
 **Citations:** identical files share chunks. A search returns each text once and cites a file that is still indexed.
 
+**Removal:** `monomind doc remove <path>` and `knowledge_remove` drop the index record and delete the document's chunks (every stored version) and highlight notes, unless another indexed document still uses that content. `--purge` (`purge: true`) also merges the full-text index, rewrites the database, empties its write-ahead log and drops the ANN cache, so nothing of the deleted rows stays in the store's files; it reports an error if another process keeps the database busy. `includeSuperseded` returns earlier versions of indexed documents only. `doc reconcile --apply` drops index records and leaves the chunks for `doc gc`.
+
 ### The two graphs
 
 The two graphs that matter operationally are the **Monograph code graph** and the **memory knowledge graph**. The Second Brain document index is not a third one — it holds chunks, not entities and edges.

@@ -46,9 +46,8 @@ export async function bridgeSearchEntries(options: {
   dbPath?: string;
   /** Skip cross-encoder reranking even if the model is loaded. */
   skipRerank?: boolean;
-  /** When true, superseded knowledge chunks are kept in the results
-   *  (flagged by the caller). Default false — removed documents are
-   *  filtered out for security. */
+  /** When true, stored earlier versions of indexed documents are kept in the
+   *  results (flagged by the caller). Default false: current versions only. */
   includeSuperseded?: boolean;
   /** Project root to read document metadata from for the knowledge-superseded
    *  check (default: getProjectRoot(), i.e. process.cwd()-derived). Callers
@@ -102,7 +101,10 @@ export async function bridgeSearchEntries(options: {
     let _isSupersededKey:
       | ((key: string, live: Set<string>, metaPresent: boolean) => boolean)
       | null = null;
-    const knowledgeFilterActive = namespace?.startsWith('knowledge:') && !options.includeSuperseded;
+    // A search across all namespaces reaches the document chunks too.
+    const knowledgeFilterActive = namespace
+      ? namespace.startsWith('knowledge:')
+      : options.dbPath === undefined || options.dbPath === GLOBAL_BRAIN || !!options.rootDir;
     if (knowledgeFilterActive) {
       try {
         const dp = await import('../knowledge/document-pipeline.js');
@@ -112,7 +114,8 @@ export async function bridgeSearchEntries(options: {
             : (options.rootDir ?? getProjectRoot());
         // The namespace's own scope: a version only another scope still uses
         // is superseded here all the same.
-        _knowledgeLive = dp.liveContentHashes(rootDir, namespace?.slice('knowledge:'.length));
+        const versions = options.includeSuperseded ? dp.indexedVersionHashes : dp.liveContentHashes;
+        _knowledgeLive = versions(rootDir, namespace?.slice('knowledge:'.length));
         _knowledgeHasMeta = dp.hasKnowledgeMetadata(rootDir);
         _isSupersededKey = dp.isSupersededKey;
       } catch (e) {
@@ -155,7 +158,10 @@ export async function bridgeSearchEntries(options: {
         const searchResults = await backend.search(queryEmbedding, {
           k: pool,
           threshold: floors.semantic,
-          filters: namespace ? { type: 'exact', namespace, ...liveDocHashes } : undefined,
+          filters:
+            namespace || liveDocHashes.liveDocHashes
+              ? { type: 'exact', namespace, ...liveDocHashes }
+              : undefined,
         });
         const { feedbackInfluence } = getAutomemConfig();
         vectorHits = searchResults

@@ -422,7 +422,7 @@ const knowledgeSearch: MCPTool = {
 const knowledgeRemove: MCPTool = {
   name: 'knowledge_remove',
   description:
-    'Forget an indexed document — hidden from search and prompt injection until re-ingested. Errors if the path is not currently indexed.',
+    'Forget an indexed document: its stored data is deleted until re-ingested. Errors if not indexed.',
   category: 'knowledge',
   tags: ['documents', 'remove', 'second-brain'],
   inputSchema: {
@@ -436,6 +436,10 @@ const knowledgeRemove: MCPTool = {
       global: {
         type: 'boolean',
         description: 'Remove from the personal cross-project global brain instead of this project',
+      },
+      purge: {
+        type: 'boolean',
+        description: 'Also compact the store files',
       },
     },
     required: ['path'],
@@ -481,20 +485,24 @@ const knowledgeRemove: MCPTool = {
         };
       }
 
-      await removeDocument(target, scope, root);
+      const report = await removeDocument(target, scope, root, { purge: input.purge === true });
       return {
         content: [
           {
             type: 'text',
             text: JSON.stringify({
-              success: true,
+              success: !report.error,
               filePath: target,
               scope,
               store: isGlobal ? 'global' : 'project',
-              note: 'Hidden from search immediately; `monomind doc gc --apply` reclaims the storage.',
+              ...report,
+              ...(report.error
+                ? { note: 'Hidden from search; run `monomind doc gc --apply` to delete the rest.' }
+                : {}),
             }),
           },
         ],
+        ...(report.error ? { isError: true } : {}),
       };
     } catch (err) {
       return {

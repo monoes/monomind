@@ -9,6 +9,11 @@ export const removeDocCommand: Command = {
   aliases: ['rm', 'forget'],
   options: [
     {
+      name: 'purge',
+      description: 'Also rewrite the store files so nothing of the document is left in them',
+      type: 'boolean',
+    },
+    {
       name: 'scope',
       short: 's',
       description: 'Knowledge scope (default: shared)',
@@ -25,7 +30,11 @@ export const removeDocCommand: Command = {
   examples: [
     {
       command: 'monomind doc remove ./docs/old-spec.md',
-      description: 'Stop returning a document in search',
+      description: 'Delete a document from the index',
+    },
+    {
+      command: 'monomind doc remove ./docs/old-spec.md --purge',
+      description: 'Delete it and compact the store files',
     },
     {
       command: 'monomind doc remove ~/notes/stale.md --global',
@@ -72,15 +81,22 @@ export const removeDocCommand: Command = {
       return { success: false, exitCode: 1 };
     }
 
-    await removeDocument(resolved, scope, root);
+    const purge = ctx.flags.purge === true;
+    const report = await removeDocument(resolved, scope, root, { purge });
     output.writeln(`Forgot ${output.highlight(path.basename(resolved))} (${scope})`);
-    // Honest about what happened on disk: the tombstone hides the chunks from
-    // every search surface; the rows themselves stay until `doc gc`.
+    const data = { filePath: resolved, scope, ...report };
+    if (report.error) {
+      output.printError(
+        `Hidden from search, but not fully ${purge ? 'purged' : 'deleted'}: ${report.error}. ` +
+          'Run `monomind doc gc --apply`.',
+      );
+      return { success: false, exitCode: 1, data };
+    }
     output.writeln(
       output.dim(
-        '  Chunks are hidden from search immediately; `monomind doc gc --apply` reclaims the storage.',
+        `  Deleted ${report.deletedRows} stored chunk(s) and note(s)${purge ? ' and compacted the store' : ''}.`,
       ),
     );
-    return { success: true, data: { filePath: resolved, scope } };
+    return { success: true, data };
   },
 };
