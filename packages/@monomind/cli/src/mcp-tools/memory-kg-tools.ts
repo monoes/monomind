@@ -296,7 +296,7 @@ export const memoryKgIngest: MCPTool = {
       },
       originRef: {
         type: 'string',
-        description: 'Unique session/run/doc id; undo: monomind mcp exec -t memory_kg_rollback',
+        description: 'Run id; undo: monomind mcp exec -t memory_kg_rollback',
       },
     },
     required: ['originRef'],
