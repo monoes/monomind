@@ -7,6 +7,7 @@ import { hubCallStarting } from '../../.pi/extensions/monomind-mesh.js';
 import { callWithHub, meshCall } from '../../packages/@monomind/cli/src/mesh/client.js';
 import { MeshHub, socketPathFor } from '../../packages/@monomind/cli/src/mesh/hub.js';
 import { MeshStore } from '../../packages/@monomind/cli/src/mesh/store.js';
+import { restartHub } from './restart-hub.js';
 
 /**
  * A request whose reply comes too late has still been acted on. Retrying it must not deliver a
@@ -148,8 +149,7 @@ describe('hub deduplication by msgId', () => {
   it('applies one msgId of a sender once, even after a hub restart', async () => {
     const { dir, hub, a, b } = await two();
     const first = await ask(dir, send(a, { msgId }));
-    await hub.stop();
-    await startHub(dir);
+    await restartHub(hub, () => startHub(dir));
     const again = await ask(dir, send(a, { msgId, op: 'send.retry' }));
     expect(again).toMatchObject({ ok: true, seq: first.seq, to: b.addr });
     expect(await unread(dir, b)).toHaveLength(1);
