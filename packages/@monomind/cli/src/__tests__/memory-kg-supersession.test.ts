@@ -210,6 +210,66 @@ describe('rollback', () => {
   });
 });
 
+describe('which fact replaced a closed one', () => {
+  const replacedBy = async (target: string) => (await edgeRow(target)).metadata.superseded_by;
+  const keyOf = async (target: string) => (await edgeRow(target)).key;
+
+  it('names the value that closed it, not one asserted after that', async () => {
+    await fact('MySQL', 'o:a', single);
+    await fact('PostgreSQL', 'o:b', single);
+    const closedAt = (await edgeRow('MySQL')).metadata.valid_to;
+    await fact('SQLite', 'o:c', single);
+
+    expect(await replacedBy('MySQL')).toBe(await keyOf('PostgreSQL'));
+    expect(await replacedBy('PostgreSQL')).toBe(await keyOf('SQLite'));
+    expect((await edgeRow('MySQL')).metadata.valid_to).toBe(closedAt);
+  });
+
+  it('does not name a value asserted again for facts closed before it came back', async () => {
+    await fact('MySQL', 'o:a', single);
+    await fact('PostgreSQL', 'o:b', single);
+    await fact('SQLite', 'o:c', single);
+    await fact('MySQL', 'o:d', single);
+
+    expect(await replacedBy('MySQL')).toBeUndefined();
+    expect(await replacedBy('SQLite')).toBe(await keyOf('MySQL'));
+    expect(await replacedBy('PostgreSQL')).toBe(await keyOf('SQLite'));
+  });
+
+  it('names the next replacement once the first is rolled back', async () => {
+    await fact('MySQL', 'o:a', single);
+    await fact('PostgreSQL', 'o:b', single);
+    await fact('SQLite', 'o:c', single);
+    await kgRollback({ originRef: 'o:b', dbPath: store });
+
+    expect(await replacedBy('MySQL')).toBe(await keyOf('SQLite'));
+  });
+
+  const retire = { source: 'Billing', relation: 'primary_database', target: 'MySQL' };
+
+  it('names the new value when the same call also invalidates the old one', async () => {
+    await fact('MySQL', 'o:a', single);
+    await fact('PostgreSQL', 'o:b', single, { invalidate: [retire] });
+
+    expect(await targets()).toEqual(['PostgreSQL']);
+    expect(await replacedBy('MySQL')).toBe(await keyOf('PostgreSQL'));
+  });
+
+  it('names nothing for a fact that was invalidated before a value followed', async () => {
+    await fact('MySQL', 'o:a', single);
+    await kgIngest({
+      nodes: [],
+      edges: [],
+      invalidate: [retire],
+      originRef: 'o:gone',
+      dbPath: store,
+    });
+    await fact('PostgreSQL', 'o:b', single);
+
+    expect(await replacedBy('MySQL')).toBeUndefined();
+  });
+});
+
 describe('only asserted claims close a fact', () => {
   for (const method of ['heuristic', 'consolidated'] as const) {
     it(`a ${method} value is flagged and the asserted one is untouched`, async () => {
