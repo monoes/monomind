@@ -54,6 +54,14 @@ function ensureSessionDir(): void {
 }
 
 export const MAX_SESSION_BYTES = 50 * 1024 * 1024;
+/** Most files `listSessions` reads while looking for saved sessions. */
+const MAX_SESSION_FILES_READ = 5000;
+
+/** The folder also holds the session hooks' files, which are not saved sessions. */
+function isSessionRecord(value: unknown): value is SessionRecord {
+  const record = value as Partial<SessionRecord> | null;
+  return typeof record?.sessionId === 'string' && typeof record.savedAt === 'string';
+}
 
 export function loadSession(sessionId: string): SessionRecord | null {
   try {
@@ -83,7 +91,8 @@ export function saveSession(session: SessionRecord): void {
 export function listSessions(limit = 200): SessionRecord[] {
   ensureSessionDir();
   const dir = getSessionDir();
-  // Sort by mtime DESC, then bound reads to `limit` files to prevent DoS
+  // Sort by mtime DESC, then read until `limit` sessions are found (bounded to
+  // prevent DoS)
   const files = readdirSync(dir)
     .filter((f) => f.endsWith('.json'))
     .map((f) => {
@@ -95,15 +104,18 @@ export function listSessions(limit = 200): SessionRecord[] {
       }
     })
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
-    .slice(0, Math.max(1, Math.min(limit, 1000)));
+    .slice(0, MAX_SESSION_FILES_READ);
 
+  const wanted = Math.max(1, Math.min(limit, 1000));
   const sessions: SessionRecord[] = [];
   for (const file of files) {
+    if (sessions.length >= wanted) break;
     try {
       const filePath = join(dir, file.name);
       if (statSync(filePath).size > MAX_SESSION_BYTES) continue;
       const data = readFileSync(filePath, 'utf-8');
-      sessions.push(JSON.parse(data));
+      const record: unknown = JSON.parse(data);
+      if (isSessionRecord(record)) sessions.push(record);
     } catch {
       // Skip invalid files
     }
