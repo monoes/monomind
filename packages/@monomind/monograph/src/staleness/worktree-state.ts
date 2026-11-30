@@ -5,10 +5,12 @@
  * build read moves neither HEAD nor leaves the tree dirty, and an uncommitted
  * edit the build did read is not missing from the graph.
  */
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import type Database from 'better-sqlite3';
+import { readManifest } from '../pipeline/manifest.js';
 import { DEFAULT_IGNORE, GENERATED_PATTERNS } from '../pipeline/scan-excludes.js';
 
 /** `index_meta` key of the {@link BuildWorktree} of the last build. */
@@ -25,6 +27,7 @@ export interface BuildWorktree {
 
 /** Larger files are compared by size and modification time only. */
 const MAX_HASHED_BYTES = 16 * 1024 * 1024;
+const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
 const UNVERIFIABLE: ContentStamp = { hash: '', size: -1, mtimeMs: 0 };
 /** Ignored directories the graph still reads: its agents and skills, and opt-in tool assets. */
 const READ_ANYWAY = new Set(['.claude', '.pi']);
@@ -38,18 +41,22 @@ function readByIndexer(path: string): boolean {
   return !parts.some(ignored) && !GENERATED_PATTERNS.some((pattern) => pattern.test(name));
 }
 
+function gitOptions(cwd: string) {
+  return {
+    cwd,
+    encoding: 'utf8' as const,
+    maxBuffer: MAX_GIT_OUTPUT,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, // #681: never take .git/index.lock
+    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], // #371
+  };
+}
+
 /**
  * The uncommitted paths under `root`, relative to it; null when git cannot say.
  * A failure must not read as "clean".
  */
 export function listDirtyPaths(root: string): string[] | null {
-  const options = {
-    cwd: root,
-    encoding: 'utf8' as const,
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, // #681: never take .git/index.lock
-    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], // #371
-  };
+  const options = gitOptions(root);
   try {
     // Status paths are relative to the repository root, which may be above `root`.
     const prefix = execSync('git rev-parse --show-prefix', options).trim();
@@ -148,4 +155,58 @@ export function unreflectedPaths(
     .filter(([path, stamp]) => !sameContent(join(root, path), stamp))
     .map(([path]) => path);
   return [...added, ...changed].sort();
+}
+
+function readMetaValue(db: Database.Database, key: string): string | undefined {
+  try {
+    const row = db.prepare('SELECT value FROM index_meta WHERE key = ?').get(key) as
+      | { value: string }
+      | undefined;
+    return row?.value;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The files under `root` (the indexed directory, or the same one of another
+ * worktree) whose content is not what the graph was built from, commits since
+ * included; null when git cannot say.
+ */
+export function filesDifferingFromBuild(db: Database.Database, root: string): Set<string> | null {
+  const commit = readMetaValue(db, 'last_commit_hash');
+  if (!commit || !/^[0-9a-f]{7,40}$/i.test(commit)) return null;
+  let listed: string;
+  try {
+    const git = (args: string[]) => execFileSync('git', args, gitOptions(root));
+    listed =
+      git(['diff', '--name-only', '--no-renames', '--relative', '-z', commit, '--']) +
+      git(['ls-files', '--others', '--exclude-standard', '-z']);
+  } catch {
+    return null;
+  }
+  const files = new Set(listed.split('\0').filter((path) => path && readByIndexer(path)));
+  // What the build read uncommitted is compared with that, not with the commit.
+  const built = parseBuildWorktree(readMetaValue(db, BUILD_WORKTREE_KEY));
+  for (const [path, stamp] of Object.entries(built?.paths ?? {})) {
+    if (sameContent(join(root, path), stamp)) files.delete(path);
+    else files.add(path);
+  }
+  return files;
+}
+
+/** Whether a file of the graph, read from `root`, is no longer the one indexed. */
+export function changedSinceBuild(db: Database.Database, root: string): (path: string) => boolean {
+  const files = filesDifferingFromBuild(db, root);
+  if (files) return (path) => files.has(path);
+  // Without git, anything modified since the build started.
+  const finished = Date.parse(readMetaValue(db, 'indexed_at') ?? '');
+  const started = finished - (readManifest(db)?.durationMs ?? 0);
+  return (path) => {
+    try {
+      return statSync(join(root, path)).mtimeMs > started;
+    } catch {
+      return !Number.isNaN(started);
+    }
+  };
 }

@@ -21,7 +21,7 @@ import {
   rowsFor,
   symbolLine,
 } from './listing.js';
-import { getDbPath, getIndexRoot, text } from './shared.js';
+import { getDbPath, text } from './shared.js';
 import { runLines, testLine } from './test-lines.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
@@ -104,9 +104,9 @@ export const monographImpactTool: MCPTool = {
           productionFirst(a.node, b.node),
       );
 
-      const ref = symbolRefs(db, getIndexRoot());
-      const page = pageArgs(input);
       const source = sourceRootOf(getProjectCwd());
+      const ref = symbolRefs(db, source);
+      const page = pageArgs(input);
       const run = (files: string[]) => testCommands(source, files);
       // One block of prose: a JSON copy of the same result doubled the output.
       return text(fitted((scale) => renderImpact(result, root, callers, ref, run, page, scale)));

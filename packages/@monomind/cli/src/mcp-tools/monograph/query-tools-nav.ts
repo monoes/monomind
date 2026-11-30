@@ -4,8 +4,9 @@
  */
 
 import type { MonographContextResult, MonographNode, SymbolRef } from '@monoes/monograph';
-import type { MCPTool } from '../types.js';
+import { getProjectCwd, type MCPTool } from '../types.js';
 import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
+import { sourceRootOf } from './index-location.js';
 import {
   fitted,
   matchesPath,
@@ -15,7 +16,7 @@ import {
   rowsFor,
   symbolLine,
 } from './listing.js';
-import { getDbPath, getIndexRoot, text } from './shared.js';
+import { getDbPath, text } from './shared.js';
 
 type ContextList =
   | 'callers'
@@ -105,7 +106,7 @@ export const monographContextTool: MCPTool = {
       if (!result?.node) return text(`No symbol found: ${ctxName || input.nodeId}`);
 
       const root = result.node;
-      const ref = symbolRefs(db, getIndexRoot());
+      const ref = symbolRefs(db, sourceRootOf(getProjectCwd()));
       const page = pageArgs(input);
       return text(fitted((scale) => renderContext(result, root, ref, page, scale)));
     } finally {
@@ -232,7 +233,7 @@ export const monographNeighborsTool: MCPTool = {
       const root = first.node;
       if (!root) return text(`No node found with name: ${target}`);
 
-      const ref = symbolRefs(db, getIndexRoot());
+      const ref = symbolRefs(db, sourceRootOf(getProjectCwd()));
       const render = (scale: number): string => {
         const result = scale === 1 ? first : query(scale);
         const { neighbors, outboundTotal, inboundTotal, totalNeighbors } = result;

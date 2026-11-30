@@ -144,21 +144,23 @@ export function indexedRevision(dbPath: string): Promise<string | null> {
   );
 }
 
-/** Files whose content in `cwd`'s worktree differs from `revision`, untracked ones included. */
-function differingFiles(cwd: string, revision: string): string[] | null {
+/** Files whose content in `cwd`'s worktree is not what the index was built from. */
+async function differingFiles(cwd: string, dbPath: string): Promise<string[] | null> {
   const top = gitOutput(cwd, ['rev-parse', '--show-toplevel'])?.trim();
   if (!top) return null;
-  const changed = gitOutput(top, ['diff', '--name-only', '--no-renames', revision, '--']);
-  const untracked = gitOutput(top, ['ls-files', '--others', '--exclude-standard']);
-  if (changed === null || untracked === null) return null;
-  const files = `${changed}\n${untracked}`.split('\n').filter(Boolean);
-  return [...new Set(files)].filter((f) => !f.startsWith('.monomind/')).sort();
+  try {
+    const { filesDifferingFromBuild } = await import('@monoes/monograph');
+    const files = await readIndex(dbPath, (db) => filesDifferingFromBuild(db, top), null);
+    return files && [...files].sort();
+  } catch {
+    return null;
+  }
 }
 
 /** What a caller must know about an answer that came from another checkout's index. */
 export async function sharedIndexNotice(cwd: string, location: IndexLocation): Promise<string> {
   const revision = await indexedRevision(location.dbPath);
-  const files = revision ? differingFiles(cwd, revision) : null;
+  const files = await differingFiles(cwd, location.dbPath);
   let differs = 'The files that differ in this worktree could not be determined.';
   if (files?.length === 0) differs = 'No files differ in this worktree.';
   else if (files) {

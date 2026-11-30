@@ -4,8 +4,9 @@
  * Extracted from query-tools.ts.
  */
 
-import type { MCPTool } from '../types.js';
+import { getProjectCwd, type MCPTool } from '../types.js';
 import { declaredAt } from './impact-tools-shared.js';
+import { sourceRootOf } from './index-location.js';
 import { pageArgs, symbolLine } from './listing.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
 
@@ -172,7 +173,7 @@ export const monographShortestPathTool: MCPTool = {
         ? input.relations.filter((r): r is string => typeof r === 'string').slice(0, 50)
         : undefined;
       const result = findSymbolPath(db, { source, target, maxDepth, relations });
-      const ref = symbolRefs(db, getIndexRoot());
+      const ref = symbolRefs(db, sourceRootOf(getProjectCwd()));
       const page = pageArgs({});
 
       if (result.unresolved) {

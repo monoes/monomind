@@ -1,7 +1,9 @@
 import type { DeadCodeReport, DeadSymbol, OrphanFile, SymbolRef } from '@monoes/monograph';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { sourceRootOf } from './index-location.js';
 import {
+  CHANGED_NOTE,
   clip,
   fitted,
   MAX_ANSWER_CHARS,
@@ -60,11 +62,11 @@ function deadFunctions(
     count: matching.length,
     ...rest,
     candidates: shown.map((symbol) => {
-      const { id, lines, source } = ref(symbol);
+      const { id, lines, source, changed } = ref(symbol);
       return {
         id,
         lines,
-        source: clip(source, max),
+        source: changed ? CHANGED_NOTE : clip(source, max),
         ...doubted(symbol),
         ...(page.detailed ? { nodeId: symbol.id } : {}),
         ...referencedBy(symbol, page),
@@ -172,7 +174,7 @@ export const monographDeadCodeTool: MCPTool = {
       const wantsGraph = cats.includes('dead-functions') || cats.includes('orphan-files');
       const report = wantsGraph ? analyzeDeadCode(db, repoPath) : undefined;
       const stale = cats.includes('stale-dist') ? findStaleDist(repoPath) : undefined;
-      const ref = symbolRefs(db, repoPath);
+      const ref = symbolRefs(db, sourceRootOf(repoPath));
       const page = pageArgs(input);
       const maxChars = page.limit || page.detailed ? MAX_ANSWER_CHARS : DEFAULT_CHARS;
 

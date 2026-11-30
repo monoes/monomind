@@ -4,6 +4,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
+import { changedSinceBuild } from '../staleness/worktree-state.js';
 
 /** The node fields these need: any `MonographNode` fits. */
 export interface RefNode {
@@ -23,6 +24,8 @@ export interface SymbolRef {
   /** The line of the file that mentions `mention`, else the first line; empty if unreadable. */
   source: string;
   sourceLine?: number;
+  /** The file is not the one indexed: nothing is quoted, and `lines` may be off. */
+  changed?: boolean;
 }
 
 const MAX_CONTAINMENT_DEPTH = 12;
@@ -124,13 +127,16 @@ function lineMentioning(lines: string[], from: number, to: number, mention: stri
 
 /**
  * Describes nodes of one answer, reading each file once. With `mention`, the
- * quoted line is the one in the node's range that calls or names it.
+ * quoted line is the one in the node's range that calls or names it. `repoRoot`
+ * is the caller's checkout: a file there that differs from the indexed one is
+ * reported as changed instead of quoted.
  */
 export function symbolRefs(
   db: Database.Database,
   repoRoot: string,
 ): (node: RefNode, mention?: string) => SymbolRef {
   const files = new Map<string, string[] | undefined>();
+  let changed: ((path: string) => boolean) | undefined;
   const linesOf = (filePath: string): string[] | undefined => {
     if (!files.has(filePath)) files.set(filePath, readRepoFile(repoRoot, filePath)?.split(/\r?\n/));
     return files.get(filePath);
@@ -146,6 +152,10 @@ export function symbolRefs(
           : `L${start}`;
     const ref: SymbolRef = { id: symbolPathId(db, node), lines, source: '' };
     const wanted = start !== undefined || mention !== undefined;
+    if (wanted && node.filePath) {
+      changed ??= changedSinceBuild(db, repoRoot);
+      if (changed(node.filePath)) return { ...ref, changed: true };
+    }
     const content = wanted && node.filePath ? linesOf(node.filePath) : undefined;
     if (!content) return ref;
     const from = Math.max((start ?? 1) - 1, 0);

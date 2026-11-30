@@ -6,7 +6,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -141,6 +141,29 @@ describe('read tools in a linked worktree', () => {
     expect(out).not.toMatch(NO_INDEX);
     expect(out).toContain('shared index of the main checkout');
     expect(existsSync(dbOf(worktree))).toBe(false);
+  });
+
+  it.each([
+    ['monograph_context', { name: 'helper' }],
+    ['monograph_impact', { name: 'helper' }],
+    ['monograph_neighbors', { name: 'helper' }],
+    ['monograph_shortest_path', { source: 'greet', target: 'helper' }],
+  ] as const)('%s quotes the files of the worktree, none that differ', async (name, input) => {
+    const mainUtil = join(main, 'src/util.ts');
+    const service = join(worktree, 'src/service.ts');
+    const saved = [mainUtil, service].map((file) => [file, readFileSync(file, 'utf8')] as const);
+    writeFileSync(mainUtil, '// MAIN CHECKOUT ONLY\n');
+    writeFileSync(service, `// moved down\n${saved[1]![1]}`);
+    try {
+      const { out } = await call(name, input);
+      expect(out).not.toContain('MAIN CHECKOUT ONLY');
+      expect(out).not.toContain('moved down');
+      expect(out).not.toContain("return helper('a')");
+      expect(out).toMatch(/service\.ts:greet.*file changed since the build: not quoted/);
+      if (name !== 'monograph_shortest_path') expect(out).toContain('> 1: export function helper');
+    } finally {
+      for (const [file, content] of saved) writeFileSync(file, content);
+    }
   });
 
   it('reads monograph resources without creating a database', async () => {

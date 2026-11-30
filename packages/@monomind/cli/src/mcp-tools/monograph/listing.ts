@@ -73,6 +73,9 @@ export function fitted(render: (scale: number) => string, maxChars = MAX_ANSWER_
 export const clip = (source: string, max: number): string =>
   source.length > max ? `${source.slice(0, max - 1)}…` : source;
 
+/** Said instead of a quote from a file that is not the one indexed. */
+export const CHANGED_NOTE = '(file changed since the build: not quoted, lines may be off)';
+
 const SOURCE_CHARS = 80;
 const DETAILED_SOURCE_CHARS = 200;
 
@@ -86,7 +89,9 @@ export function symbolLine(
   const parts = [`[${node.label ?? '?'}] ${ref.id}`];
   if (ref.lines) parts.push(ref.lines);
   if (options.note) parts.push(options.note);
-  if (options.quote !== false && ref.source) {
+  if (options.quote !== false && ref.changed) {
+    parts.push(CHANGED_NOTE);
+  } else if (options.quote !== false && ref.source) {
     const max = page.detailed ? DETAILED_SOURCE_CHARS : SOURCE_CHARS;
     const at = ref.sourceLine ? `${ref.sourceLine}: ` : '';
     parts.push(`> ${at}${clip(ref.source, max)}`);
