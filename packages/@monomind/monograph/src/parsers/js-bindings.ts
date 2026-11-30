@@ -3,6 +3,7 @@
  * it. Shared by the TypeScript, TSX and Vue configs (#876).
  */
 import type { Node, Tree } from 'web-tree-sitter';
+import { named, unwrap } from './type-record.js';
 
 /** Values whose binding is the symbol itself: it gets their node, not a Variable. */
 const SYMBOL_VALUES = new Set([
@@ -27,6 +28,30 @@ export function bindingDeclarator(node: Node): Node | null {
   const names = parent && Object.hasOwn(BINDERS, parent.type) ? BINDERS[parent.type] : undefined;
   if (!parent || !names?.includes(parent.childForFieldName('name')?.type ?? '')) return null;
   return parent.childForFieldName('value')?.id === node.id ? parent : null;
+}
+
+/** `import(..)` or `require(..)`, awaited or a member of it: the module record binds those. */
+export function isModuleLoad(value: Node): boolean {
+  let at = unwrap(value);
+  if (at.type === 'member_expression') at = unwrap(at.childForFieldName('object') ?? at);
+  if (at.type === 'await_expression') at = unwrap(named(at)[0] ?? at);
+  const callee = at.type === 'call_expression' ? at.childForFieldName('function') : null;
+  return callee?.type === 'import' || callee?.text === 'require';
+}
+
+/** Names a destructuring pattern binds. */
+export function patternNames(pattern: Node): string[] {
+  if (pattern.type === 'identifier' || pattern.type === 'shorthand_property_identifier_pattern')
+    return [pattern.text];
+  if (pattern.type === 'pair_pattern') {
+    const value = pattern.childForFieldName('value');
+    return value ? patternNames(value) : [];
+  }
+  if (pattern.type.endsWith('assignment_pattern')) {
+    const left = pattern.childForFieldName('left');
+    return left ? patternNames(left) : [];
+  }
+  return named(pattern).flatMap(patternNames);
 }
 
 /**

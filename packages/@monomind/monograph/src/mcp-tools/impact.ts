@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { VALUE_REASON } from '../pipeline/phases/value-references.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
 import { type RankedTest, rankAffectedTests } from '../test-impact/select.js';
@@ -37,6 +38,11 @@ export interface MonographImpactResult {
   viaCallers: MonographNode[];
   /** For each of `viaCallers`, by node id: the `Type.method` it calls. */
   via: Record<string, string>;
+  /**
+   * What passes the node on as a value, without calling it. Not in
+   * `directCallers`.
+   */
+  valueReferences: MonographNode[];
   transitiveCallers: Array<{ depth: number; nodes: MonographNode[] }>;
   affectedFiles: string[];
   /** Test files to run after a change to the node, the closest first. */
@@ -70,6 +76,7 @@ const nothingReached = (): Omit<MonographImpactResult, 'node'> => ({
   directCallers: [],
   viaCallers: [],
   via: {},
+  valueReferences: [],
   transitiveCallers: [],
   affectedFiles: [],
   affectedTests: [],
@@ -84,10 +91,13 @@ const nothingReached = (): Omit<MonographImpactResult, 'node'> => ({
 
 // ── Reverse BFS on CALLS edges ────────────────────────────────────────────────
 
-/** How a node reaches the one before it: by name, or through a base type or union. */
-type Kind = 'direct' | 'via';
+/**
+ * How a node reaches the one before it: by name, through a base type or union,
+ * or by passing it on as a value.
+ */
+type Kind = 'direct' | 'via' | 'value';
 /** The closest kinds first: a node reached several ways at one depth keeps the first. */
-const KIND_RANK: Record<Kind, number> = { direct: 0, via: 1 };
+const KIND_RANK: Record<Kind, number> = { direct: 0, via: 1, value: 2 };
 
 interface Reached {
   depth: number;
@@ -148,7 +158,8 @@ function reverseBfs(
     const callers = stmt.all(...params) as Array<{ source_id: string; reason: string | null }>;
     for (const { source_id, reason } of callers) {
       const via = dispatch.unionCall(reason, id);
-      reach(source_id, { depth: depth + 1, ...(via ? { kind: 'via', via } : { kind: 'direct' }) });
+      const kind = reason === VALUE_REASON ? 'value' : via ? 'via' : 'direct';
+      reach(source_id, { depth: depth + 1, kind, ...(via ? { via } : {}) });
     }
     if (!relations.includes('CALLS')) continue;
     for (const caller of dispatch.callers(id)) {
@@ -215,6 +226,7 @@ function extractCallerResult(
   maxDepth: number,
 ): Omit<MonographImpactResult, 'node'> {
   const directCallerIds: string[] = [];
+  const valueIds: string[] = [];
   const via: Record<string, string> = {};
   const byDepth = new Map<number, string[]>();
 
@@ -222,6 +234,7 @@ function extractCallerResult(
     if (id === startNodeId) continue;
     if (depth === 1) {
       if (kind === 'via') via[id] = through!;
+      else if (kind === 'value') valueIds.push(id);
       else directCallerIds.push(id);
     } else {
       const existing = byDepth.get(depth) ?? [];
@@ -232,6 +245,7 @@ function extractCallerResult(
 
   const directCallers = getNodesByIds(db, directCallerIds);
   const viaCallers = getNodesByIds(db, Object.keys(via));
+  const valueReferences = getNodesByIds(db, valueIds);
 
   const transitiveCallers: Array<{ depth: number; nodes: MonographNode[] }> = [];
   const sortedDepths = Array.from(byDepth.keys()).sort((a, b) => a - b);
@@ -242,6 +256,7 @@ function extractCallerResult(
   const allAffectedNodes = [
     ...directCallers,
     ...viaCallers,
+    ...valueReferences,
     ...transitiveCallers.flatMap((t) => t.nodes),
   ];
   const affectedFiles = [
@@ -268,6 +283,7 @@ function extractCallerResult(
     directCallers,
     viaCallers,
     via,
+    valueReferences,
     transitiveCallers,
     affectedFiles,
     affectedTests: rankedTests.map((t) => t.filePath),

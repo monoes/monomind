@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { VALUE_REASON } from '../pipeline/phases/value-references.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
@@ -11,6 +12,7 @@ import { productionFirst } from './symbol-ref.js';
 export type ContextList =
   | 'callers'
   | 'viaCallers'
+  | 'valueReferences'
   | 'callees'
   | 'imports'
   | 'importedBy'
@@ -24,6 +26,7 @@ export type ContextList =
 const NO_COUNTS: Record<ContextList, number> = {
   callers: 0,
   viaCallers: 0,
+  valueReferences: 0,
   callees: 0,
   imports: 0,
   importedBy: 0,
@@ -42,6 +45,8 @@ export interface MonographContextResult {
   viaCallers: MonographNode[];
   /** For each of `viaCallers`, by node id: the `Type.method` it calls. */
   via: Record<string, string>;
+  /** What passes the node on as a value, without calling it. */
+  valueReferences: MonographNode[];
   callees: MonographNode[];
   /** Callers and callees guessed from the name alone: unverified, not in the lists above. */
   guessedCallers: MonographNode[];
@@ -78,6 +83,8 @@ function queryRelated(
   relation: string,
   inbound: boolean,
   guessed = false,
+  /** Only the edges recorded with this reason. */
+  reason: string | null = null,
 ): MonographNode[] {
   // inbound=true  → this node is the target; source nodes are the result
   // inbound=false → this node is the source; target nodes are the result
@@ -89,9 +96,10 @@ function queryRelated(
     .prepare(
       `SELECT DISTINCT n.* FROM nodes n JOIN edges e ON n.id = e.${joinCol}
        WHERE e.${filterCol} = ? AND ${relationColumn} = ?
-         AND ${guessed ? 'NOT ' : ''}(${resolvedEdgeSql('e')})`,
+         AND ${guessed ? 'NOT ' : ''}(${resolvedEdgeSql('e')})
+         AND (@reason IS NULL OR e.reason = @reason)`,
     )
-    .all(nodeId, relation) as Record<string, unknown>[];
+    .all(nodeId, relation, { reason }) as Record<string, unknown>[];
 
   return rows.map(rowToNode).sort(productionFirst);
 }
@@ -146,6 +154,7 @@ export function getMonographContext(
       callers: [],
       viaCallers: [],
       via: {},
+      valueReferences: [],
       callees: [],
       guessedCallers: [],
       guessedCallees: [],
@@ -194,7 +203,8 @@ export function getMonographContext(
     extendedBy: queryRelated(db, nodeId, 'EXTENDS', true),
     implementedBy: queryRelated(db, nodeId, 'IMPLEMENTS', true),
   };
-  const calls = { callers, viaCallers, callees };
+  const valueReferences = queryRelated(db, nodeId, 'REFERENCES', true, false, VALUE_REASON);
+  const calls = { callers, viaCallers, valueReferences, callees };
   const lists = { ...calls, imports, importedBy, testedBy, fileTests, ...heritage };
   const counts = { ...NO_COUNTS };
   for (const key of Object.keys(lists) as ContextList[]) counts[key] = lists[key].length;
@@ -222,6 +232,7 @@ export function getMonographContext(
     callers: callers.slice(0, LIMIT),
     viaCallers: viaCallers.slice(0, LIMIT),
     via,
+    valueReferences: valueReferences.slice(0, LIMIT),
     callees: callees.slice(0, LIMIT),
     guessedCallers: guessedCallers.slice(0, LIMIT),
     guessedCallees: guessedCallees.slice(0, LIMIT),

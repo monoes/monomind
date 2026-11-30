@@ -29,6 +29,7 @@ import {
 import { resolveTarget, type SymbolIndex } from './scope-resolution-target.js';
 import { writeTypeEdges } from './type-edges.js';
 import { UntracedImports } from './untraced-imports.js';
+import { valueReferenceWriter } from './value-references.js';
 
 export {
   extractGoCallSites,
@@ -132,6 +133,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     };
 
     const edgeStmts = ctx.db ? prepareEdgeStmts(ctx.db) : null;
+    const linkValues = ctx.db ? valueReferenceWriter(ctx.db, fnIndex) : null;
     const resolveAllCalls = ctx.db?.transaction(() => {
       for (const [filePath, fileNode] of fileNodesByPath) {
         const ext = extname(filePath).toLowerCase();
@@ -189,6 +191,9 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         if (lexical) {
           untraced.collect(filePath, imports, through, reached, record);
         }
+        // After the file's calls, which a value reference does not repeat.
+        const from = { filePath, fileNodeId: fileNode.id, imports, lineOffsets };
+        if (record) linkValues?.({ ...from, callables: enclosing }, record.values);
       }
       if (ctx.db) untraced.write(ctx.db);
     });

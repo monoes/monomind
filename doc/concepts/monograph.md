@@ -78,6 +78,7 @@ Each edge carries a label and a score set by the phase that wrote it. The label 
 
 - **Traversal**: reverse BFS from the symbol over **incoming** `CALLS`, `IMPORTS`, `REFERENCES`, `EXTENDS`, `IMPLEMENTS` and `RE_EXPORTS` edges, that is, its callers, importers, subclasses, implementers and type users, to depth 3 by default (at most 6).
 - **Dispatch**: a method that overrides or implements a base class or interface member also takes that member's callers, listed apart as "via `Type.method`", and so do the calls on a union-typed receiver. `super.m()` calls, and `this.m()` calls from a sibling class, are left out. The answer marks an overriding method as possibly incomplete.
+- **Value references**: a function passed on as a value (a `REFERENCES` edge with the reason `value reference`, JavaScript and TypeScript) is listed as that, not as a caller.
 - **Result**: callers by depth, affected files, affected tests (from `TESTS` edges) and a risk score of `min(log2(callers + 1), 10) / 10`.
 - A name that matches several definitions returns the candidates instead of picking one.
 

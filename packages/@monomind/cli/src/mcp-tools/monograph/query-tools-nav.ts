@@ -28,6 +28,7 @@ import { getDbPath, text } from './shared.js';
 type ContextList =
   | 'callers'
   | 'viaCallers'
+  | 'valueReferences'
   | 'callees'
   | 'extends'
   | 'implements'
@@ -42,6 +43,7 @@ type ContextList =
 const CONTEXT_LISTS: [ContextList, string, number, boolean][] = [
   ['callers', 'Callers', 50, true],
   ['viaCallers', 'Callers via a base type or union', 20, true],
+  ['valueReferences', 'Passed as a value by (not calls)', 20, true],
   ['callees', 'Callees', 20, true],
   ['extends', 'Extends', 20, false],
   ['implements', 'Implements', 20, false],
@@ -149,8 +151,9 @@ function renderContext(
     const shown = nodes.slice(page.offset, page.offset + rowsFor(page, fallback, scale));
     lines.push(listHeader(title, shown.length, nodes.length, page.offset));
     for (const node of shown) {
-      // A caller is quoted where it calls the symbol, a callee where it starts.
-      const at = ref(node, key === 'callers' || key === 'viaCallers' ? root.name : undefined);
+      // A caller is quoted where it names the symbol, a callee where it starts.
+      const naming = key === 'callers' || key === 'viaCallers' || key === 'valueReferences';
+      const at = ref(node, naming ? root.name : undefined);
       const note = key === 'viaCallers' ? `via ${result.via[node.id]}` : undefined;
       lines.push(`  ${symbolLine(node, at, page, { quote: quoted, note })}`);
     }

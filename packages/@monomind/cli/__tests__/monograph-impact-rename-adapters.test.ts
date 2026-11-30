@@ -141,6 +141,17 @@ describe('monograph_impact adapter renders the library result', () => {
     expect(prose(res)).toContain('[Function] src/d.ts:save  L3 [via Driver.transaction]');
   });
 
+  it('lists what passes the symbol on as a value apart from its callers', async () => {
+    mocks.getMonographImpact.mockReturnValue({
+      ...impactResult,
+      valueReferences: [node({ id: 'v1', name: 'register', filePath: 'src/d.ts', startLine: 3 })],
+    });
+    const res = await callTool('monograph_impact', { name: 'doWork' });
+
+    expect(prose(res)).toContain('Callers (4: 1 by value, showing 4');
+    expect(prose(res)).toContain('[Function] src/d.ts:register  L3 [value reference]');
+  });
+
   it('uses the library riskLevel instead of recomputing a label locally', async () => {
     // 0.30 is MEDIUM per the library's computeRiskLevel thresholds, but LOW
     // under the adapter's old local thresholds (>=0.8 HIGH / >=0.5 MEDIUM).
@@ -260,6 +271,24 @@ describe('impact/context list candidates when a name matches several definitions
 
     expect(prose(res)).toContain(
       'Callers via a base type or union (1):\n  [Function] src/b.ts:search  L9  via Bank.find',
+    );
+  });
+
+  it('monograph_context lists what passes the symbol on as a value', async () => {
+    mocks.getMonographContext.mockReturnValue({
+      node: node({ id: 'root', name: 'run', filePath: 'src/a.ts', startLine: 2 }),
+      callers: [],
+      valueReferences: [node({ id: 'v1', name: 'register', filePath: 'src/b.ts', startLine: 9 })],
+      callees: [],
+      imports: [],
+      importedBy: [],
+      community: null,
+      inProcesses: [],
+    });
+    const res = await callTool('monograph_context', { name: 'run' });
+
+    expect(prose(res)).toContain(
+      'Passed as a value by (not calls) (1):\n  [Function] src/b.ts:register  L9',
     );
   });
 

@@ -98,16 +98,19 @@ export const monographImpactTool: MCPTool = {
       const callers: Caller[] = [
         ...result.directCallers.map((node) => ({ node, depth: 1 })),
         ...(result.viaCallers ?? []).map((node) => ({ node, depth: 1, via: result.via[node.id] })),
+        ...(result.valueReferences ?? []).map((node) => ({ node, depth: 1, value: true })),
         ...result.transitiveCallers.flatMap((group) =>
           group.nodes.map((node) => ({ node, depth: group.depth })),
         ),
       ];
-      // Production before tests, then the closest first, those naming the symbol first.
+      // Production before tests, then the closest first: calls by name, then
+      // through a type, then uses as a value.
+      const kind = (c: Caller) => (c.value ? 2 : c.via ? 1 : 0);
       callers.sort(
         (a, b) =>
           placeRank(a.node) - placeRank(b.node) ||
           a.depth - b.depth ||
-          Number(!!a.via) - Number(!!b.via) ||
+          kind(a) - kind(b) ||
           productionFirst(a.node, b.node),
       );
 
@@ -128,6 +131,8 @@ interface Caller {
   depth: number;
   /** The base type or union member the call names instead of the symbol. */
   via?: string;
+  /** It passes the symbol on as a value, without calling it. */
+  value?: boolean;
 }
 
 /** Base members named in the note about an overriding symbol. */
@@ -208,15 +213,21 @@ function renderImpact(
     const { shown, more } = paged('callers', callers, CALLER_ROWS, hint);
     const from = page.offset ? ` from offset ${page.offset}` : '';
     const dispatched = callers.filter((c) => c.via).length;
-    const apart = dispatched ? `: ${dispatched} via a base type or union` : '';
+    const passed = callers.filter((c) => c.value).length;
+    const apart = [
+      dispatched ? `${dispatched} via a base type or union` : '',
+      passed ? `${passed} by value` : '',
+    ].filter(Boolean);
+    const split = apart.length ? `: ${apart.join(', ')}` : '';
     lines.push(
-      `Callers (${callers.length}${apart}, showing ${shown.length}${from}, production first):`,
+      `Callers (${callers.length}${split}, showing ${shown.length}${from}, production first):`,
     );
-    for (const { node, depth, via } of shown) {
+    for (const { node, depth, via, value } of shown) {
       // Only a direct caller names the symbol itself.
       const at = ref(node, depth === 1 ? root.name : undefined);
       const line = symbolLine(node, at, page, { quote: depth === 1 });
-      lines.push(`  ${line} [${via ? `via ${via}` : `depth ${depth}`}]`);
+      const how = via ? `via ${via}` : value ? 'value reference' : `depth ${depth}`;
+      lines.push(`  ${line} [${how}]`);
     }
     lines.push(...more);
   }
