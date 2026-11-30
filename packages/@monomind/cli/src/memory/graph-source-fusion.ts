@@ -26,6 +26,9 @@ export interface SourceFusionOptions {
   neighbourWeight: number;
   /** Excerpts the search did not return that may join one page. */
   maxAdded: number;
+  /** The share of the page whose places the search's own first documents
+   *  keep: no citation moves or passes them. */
+  keepShare: number;
   relationsPerExcerpt: number;
   /** Relation lines in one answer. */
   maxRelations: number;
@@ -33,13 +36,16 @@ export interface SourceFusionOptions {
   relationChars: number;
 }
 
-/** Chosen on the development half of the multi-hop set (#907,
- *  retrieval-ab/multihop.ab.ts); raise `maxAdded` only with a new measurement. */
+/** Chosen on development questions only (#907): the multi-hop set
+ *  (retrieval-ab/multihop.ab.ts) for the weights, and the golden set over a
+ *  populated graph (golden-graph.ab.ts) for `keepShare`, under which cited
+ *  chunks cost the search its own first results. Change them only with both. */
 export const SOURCE_FUSION: SourceFusionOptions = {
   boost: 0.5,
   addWeight: 1.2,
   neighbourWeight: 1,
   maxAdded: 3,
+  keepShare: 0.5,
   relationsPerExcerpt: 3,
   maxRelations: 8,
   relationChars: 200,
@@ -130,8 +136,9 @@ function attach(
   return { lines, shown };
 }
 
-/** `fuseSurfaces`, with the cited excerpts lifted and their facts shown on
- *  them. Without a citation to follow it answers exactly as `fuseSurfaces`. */
+/** `fuseSurfaces`, with cited excerpts lifted or added below the search's own
+ *  first documents, and their facts shown on them. Without a citation to follow
+ *  it answers exactly as `fuseSurfaces`. */
 export function fuseWithLinks(
   lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
   route: RouteDecision,
@@ -181,7 +188,12 @@ export function fuseWithLinks(
     .filter((e) => e.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, options.maxAdded);
-  const ranked = [...excerpts.values(), ...joining].sort((a, b) => b.score - a.score);
+  const retrieved = [...excerpts.values()];
+  const kept = Math.ceil(limit * options.keepShare);
+  const ranked = [
+    ...retrieved.slice(0, kept),
+    ...[...retrieved.slice(kept), ...joining].sort((a, b) => b.score - a.score),
+  ];
   const others = plain
     .map((result, place) => ({ result, place }))
     .filter(({ result }) => !excerpts.has(result.id) && !added.has(result.id));
@@ -190,8 +202,8 @@ export function fuseWithLinks(
   // keeping it takes a document's place: settle until both agree.
   let folded = new Set(facts.map((f) => f.id));
   for (;;) {
-    const kept = others.filter(({ result }) => !folded.has(result.id));
-    const page = assemble(ranked.slice(0, Math.max(0, limit - kept.length)), kept);
+    const side = others.filter(({ result }) => !folded.has(result.id));
+    const page = assemble(ranked.slice(0, Math.max(0, limit - side.length)), side);
     const direct = facts.filter((f) => folded.has(f.id));
     const { lines, shown } = attach(page, [...direct, ...nearby], options);
     if (direct.every((f) => shown.has(f.id))) {

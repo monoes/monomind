@@ -6,7 +6,6 @@
  * Runs against the real SQLite backend in keyword mode, in temporary stores.
  */
 
-import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { bridgeListEntries, bridgeStoreEntry } from '../memory/memory-bridge.js';
@@ -48,8 +47,8 @@ beforeEach(() => {
   store = join(ROOT, `s${++stores}`);
 });
 
+// The stores stay under the suite's temporary test HOME.
 afterAll(() => {
-  rmSync(ROOT, { recursive: true, force: true });
   if (PRIOR_NO_EMBEDDINGS === undefined) delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
   else process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = PRIOR_NO_EMBEDDINGS;
 });

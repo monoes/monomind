@@ -44,10 +44,11 @@ describe('fusing facts with the excerpts they cite', () => {
   it('lifts the cited excerpt and shows the fact on it, not beside it', () => {
     const input = lists(docs(10), [fact('a')]);
     const out = fuseWithLinks(input, route, 10, { links: new Map([['a', ['d7']]]), added: [] });
-    expect(out.results[0].id).toBe('d7');
-    expect(out.results[0].relations).toEqual(['Checkout —depends_on→ a (Checkout depends on a)']);
+    // As high as a citation can lift: just under the search's own first half.
+    expect(ids(out.results).slice(0, 6)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4', 'd7']);
+    expect(out.results[5].relations).toEqual(['Checkout —depends_on→ a (Checkout depends on a)']);
     expect(ids(out.results)).not.toContain('a');
-    expect(out.results[0].text).toBe('text d7');
+    expect(out.results[5].text).toBe('text d7');
     expect(out.graphSources).toMatchObject({ relations: 1, addedExcerpts: 0 });
     expect(out.graphSources?.relationTokens).toBeGreaterThan(0);
   });
@@ -173,6 +174,22 @@ describe('fusing facts with the excerpts they cite', () => {
       neighbours: [{ parent: parent.id, fact: neighbour, targets: ['x'] }],
     });
     expect(out.results).toEqual(fuseSurfaces(input, route, 10));
+  });
+
+  it("keeps the search's top documents first, whatever the graph cites", () => {
+    const facts = ['a', 'b', 'c'].map((id) => fact(id));
+    const links = new Map([
+      ['a', ['x0']],
+      ['b', ['d8']],
+      ['c', ['x1']],
+    ]);
+    const options = { ...SOURCE_FUSION, boost: 5, addWeight: 5, keepShare: 0.4 };
+    const added = ['x0', 'x1'].map(doc);
+    const out = fuseWithLinks(lists(docs(10), facts), route, 10, { links, added }, options);
+    const page = ids(out.results);
+    expect(page.slice(0, 4)).toEqual(['d0', 'd1', 'd2', 'd3']);
+    expect(page.slice(4, 7).sort()).toEqual(['d8', 'x0', 'x1']);
+    expect(out.graphSources).toMatchObject({ relations: 3, addedExcerpts: 2 });
   });
 
   it('never shows another result that was hidden, or higher than it was', () => {
