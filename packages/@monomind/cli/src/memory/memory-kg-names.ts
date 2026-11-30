@@ -200,7 +200,9 @@ export async function resolveEntity(
     }
   }
 
-  if (!indexed && known.length === 0) {
+  // Never for rules: the merge key drops punctuation and plurals, and a rule
+  // is the same rule only when its normalised text is.
+  if (!indexed && known.length === 0 && bucket !== 'rule') {
     // Still nothing under this exact spelling — check for a spelling variant
     // (case, separators, a plain plural) already known under the same
     // merge-key bucket. A hit is only a CANDIDATE: it still goes through the

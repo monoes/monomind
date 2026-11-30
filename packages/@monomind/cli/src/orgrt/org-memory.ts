@@ -305,6 +305,14 @@ export async function learnOrgKnowledge(
       parts.push(
         `rules: ${rules.accepted} accepted, ${rules.verdicts.filter((v) => v.verdict === 'already_known').length} already known`,
       );
+    // Near matches are never merged: tell the coordinator, who can judge them.
+    const near = (rules?.verdicts ?? []).flatMap((v) =>
+      (v.nearMatches ?? []).map((m) => `"${v.rule.slice(0, 200)}" ~ "${m.rule.slice(0, 200)}"`),
+    );
+    if (near.length)
+      parts.push(
+        `kept as separate rules although they read alike (check for repeats or contradictions): ${near.slice(0, 5).join(', ')}`,
+      );
     if (!failed)
       return `Recorded in org knowledge graph — ${parts.join('; ')}. Rollback ref: ${originRef}.`;
 

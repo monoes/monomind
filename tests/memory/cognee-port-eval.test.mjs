@@ -210,7 +210,7 @@ describe('knowledge graph', () => {
     assert.equal(rb.retained, 1); // Eval Daemon shared with run:eval2
   });
 
-  it('rule distillation dedups paraphrases (rule-recall)', { timeout: 120_000 }, async (t) => {
+  it('rule distillation reports paraphrases', { timeout: 120_000 }, async (t) => {
     if (!semantic) {
       t.skip();
       return;
@@ -221,14 +221,19 @@ describe('knowledge graph', () => {
       rules: [{ rule: 'Always run the build before committing TypeScript changes' }],
     });
     assert.equal(r1.verdicts[0].verdict, 'accepted');
+    // Similarity cannot tell a paraphrase from a negation, so the caller decides.
     const r2 = await kg.kgIngestRules({
       originRef: 'run:eval4',
       dbPath: STORE,
       rules: [{ rule: 'You should always build before you commit any TypeScript change' }],
     });
-    assert.equal(r2.verdicts[0].verdict, 'already_known');
+    assert.equal(r2.verdicts[0].verdict, 'accepted');
+    assert.deepEqual(
+      r2.verdicts[0].nearMatches?.map((m) => m.rule),
+      ['Always run the build before committing TypeScript changes'],
+    );
     const rules = await kg.kgListRules({ dbPath: STORE });
-    assert.equal(rules.length, 1);
+    assert.equal(rules.length, 2);
   });
 });
 

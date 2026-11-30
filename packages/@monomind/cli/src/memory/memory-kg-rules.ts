@@ -16,6 +16,7 @@ import { onEntrySupported } from './memory-kg-index.js';
 import { kgIngest } from './memory-kg-ingest.js';
 import type { KgScope } from './memory-kg-model.js';
 import {
+  canonicalName,
   KG_ID_VERSION,
   kgNamespaces,
   kgQualifyOrigin,
@@ -35,15 +36,28 @@ export interface RuleVerdict {
    *  of those used to be reported unconditionally, so a caller reading verdicts
    *  saw every rule land while the aggregate `accepted` count said zero. */
   verdict: 'accepted' | 'already_known' | 'invalid' | 'failed';
+  /** The identical rule this candidate was merged into. */
   similarTo?: string;
+  /** Stored rules that read like this one but say something else, possibly the
+   *  opposite. Nothing was merged; the caller decides what to do about them. */
+  nearMatches?: { key: string; rule: string; score: number }[];
+}
+
+/** The rule text of a stored `rules` entry, without its appended context. */
+function storedRuleText(entry: { content?: string; metadata?: Record<string, unknown> }): string {
+  const rule = entry.metadata?.rule;
+  return typeof rule === 'string' && rule
+    ? rule
+    : (entry.content ?? '').replace(/\n\(context: [\s\S]*$/, '');
 }
 
 /** Stage-2 of cognee's curator/writer distillation: the CALLER (an LLM agent)
- *  proposes candidate rules; this accepts each unless a semantically
- *  near-identical rule exists (embedding dedup — deterministic keys can't
- *  collapse paraphrases). Accepted rules are stored both as KG nodes
- *  (node_set=rules) and as plain `rules`-namespace entries so the existing
- *  injection/search surfaces pick them up with zero new plumbing.
+ *  proposes candidate rules; this accepts each unless the identical rule (its
+ *  normalised text, the identity `ruleKey` hashes) already exists. Similarity
+ *  never merges two rules — a rule and its negation score alike — so close ones
+ *  are only reported in `nearMatches`. Accepted rules are stored both as KG
+ *  nodes (node_set=rules) and as plain `rules`-namespace entries so the
+ *  existing injection/search surfaces pick them up with zero new plumbing.
  *
  *  A candidate that dedups against an existing rule still ADDS its origin to
  *  that rule's support set: two independent runs asserting the same rule mean
@@ -58,10 +72,9 @@ export async function kgIngestRules(options: {
   /** Owner of these rules. Omit for project-shared knowledge. */
   scope?: KgScope;
   dbPath?: string;
-  /** Similarity above which a candidate is already_known (default 0.78 —
-   *  MiniLM paraphrases of the same rule commonly land 0.78-0.9; cognee's
-   *  equivalent control is prompt-injected LLM judgment, which we approximate). */
-  dedupThreshold?: number;
+  /** Similarity above which a stored rule is reported as a near match
+   *  (default 0.78). */
+  nearThreshold?: number;
 }): Promise<{
   success: boolean;
   verdicts: RuleVerdict[];
@@ -73,7 +86,7 @@ export async function kgIngestRules(options: {
   rulesTruncated?: number;
 }> {
   const verdicts: RuleVerdict[] = [];
-  const threshold = options.dedupThreshold ?? 0.78;
+  const threshold = options.nearThreshold ?? 0.78;
   const failures = new FailureLog();
   const ns = kgNamespaces(options.scope);
   // Direct writes here store the qualified ref; nested kgIngest calls get the
@@ -92,35 +105,61 @@ export async function kgIngestRules(options: {
         continue;
       }
 
-      // Several candidates: a keyword-only hit (a rule stored without a
-      // vector) can rank above the semantic match and would otherwise push it
-      // out of a single slot (#897).
-      const similar = await bridgeSearchEntries({
-        query: rule,
-        namespace: ns.rules,
-        limit: 10,
-        threshold,
-        dbPath: options.dbPath,
-        skipRerank: true,
-      });
-      // Only trust embedding-backed (semantic) cosine scores for dedup (#111).
-      // A keyword score is word coverage: it can't distinguish paraphrases from
-      // merely overlapping vocabulary — fall back to exact-text comparison.
-      // (Key-based upsert on store already handles identical keys.)
-      const normalized = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
-      const top = (similar?.results ?? []).find((r) =>
-        r.provenance?.startsWith('semantic:')
-          ? parseFloat(r.provenance.slice('semantic:'.length)) >= threshold
-          : normalized(r.content || '') === normalized(rule),
-      );
-      if (top?.key) {
+      const identity = canonicalName(rule);
+      const isSame = (entry: Parameters<typeof storedRuleText>[0]) =>
+        canonicalName(storedRuleText(entry)) === identity;
+
+      // Identity is the full rule text. The old key truncated at 120 normalized
+      // characters, so two rules sharing a long preamble were the same rule.
+      // A rule stored under that scheme is adopted only when its text matches.
+      const key = ruleKey(rule);
+      const current = await bridgeGetEntry({ key, namespace: ns.rules, dbPath: options.dbPath });
+      let known = current?.found && current.entry ? current.entry : undefined;
+      if (!known) {
+        const legacy = legacyRuleKey(rule);
+        const hit = await bridgeGetEntry({
+          key: legacy,
+          namespace: ns.rules,
+          dbPath: options.dbPath,
+        });
+        if (hit?.found && hit.entry && isSame(hit.entry)) known = hit.entry;
+      }
+
+      let match: { key: string; content: string } | undefined = known;
+      let nearMatches: NonNullable<RuleVerdict['nearMatches']> = [];
+      if (!match) {
+        // Several candidates: the identical rule may sit under another key, and
+        // a keyword-only hit can rank above the semantic ones (#897).
+        const similar = await bridgeSearchEntries({
+          query: rule,
+          namespace: ns.rules,
+          limit: 10,
+          threshold,
+          dbPath: options.dbPath,
+          skipRerank: true,
+        });
+        const results = similar?.results ?? [];
+        match = results.find(isSame);
+        // Only an embedding score says two texts are close (#111): a keyword
+        // score is word coverage.
+        nearMatches = results
+          .filter((hit) => hit.provenance?.startsWith('semantic:') && !isSame(hit))
+          .map((hit) => ({
+            key: hit.key,
+            rule: storedRuleText({ content: hit.content }),
+            score: parseFloat(hit.provenance!.slice('semantic:'.length)),
+          }))
+          .filter((hit) => hit.score >= threshold)
+          .slice(0, 3);
+      }
+      if (match?.key) {
         // `already_known` is a claim that this origin now supports the existing
         // rule. If reinforcement did not land, it does not — and a later
         // rollback of the OTHER origin would delete a rule this run believes it
         // vouched for.
         const reinforced = await reinforceRuleOrigin(
-          top.key,
-          top.content,
+          match.key,
+          match.content,
           options.originRef,
           options.scope,
           options.dbPath,
@@ -129,31 +168,11 @@ export async function kgIngestRules(options: {
         verdicts.push({
           rule,
           verdict: reinforced ? 'already_known' : 'failed',
-          similarTo: top.key,
+          similarTo: match.key,
         });
         continue;
       }
 
-      // Identity is the full rule text. The old key truncated at 120 normalized
-      // characters, so two rules sharing a long preamble were the same rule.
-      // A rule stored under that scheme is adopted in place rather than
-      // duplicated under the new key.
-      let key = ruleKey(rule);
-      let priorMd: Record<string, unknown> = {};
-      const current = await bridgeGetEntry({ key, namespace: ns.rules, dbPath: options.dbPath });
-      if (current?.found && current.entry) priorMd = current.entry.metadata as typeof priorMd;
-      else {
-        const legacy = legacyRuleKey(rule);
-        const hit = await bridgeGetEntry({
-          key: legacy,
-          namespace: ns.rules,
-          dbPath: options.dbPath,
-        });
-        if (hit?.found && hit.entry) {
-          key = legacy;
-          priorMd = hit.entry.metadata as typeof priorMd;
-        }
-      }
       // The mirrored KG node is named by the FULL rule text. Truncating it to
       // 200 characters put two rules sharing a long preamble on one node — the
       // same collision `ruleKey` was just widened to prevent, reintroduced one
@@ -167,8 +186,7 @@ export async function kgIngestRules(options: {
         upsert: true,
         tags: ['rule'],
         metadata: {
-          ...priorMd,
-          ...applyClaim(priorMd, originRef, rule, Date.now()),
+          ...applyClaim({}, originRef, rule, Date.now()),
           id_version: KG_ID_VERSION,
           derived_from: originRef,
           // Lets the dedup path reinforce the matching KG node without having
@@ -192,7 +210,11 @@ export async function kgIngestRules(options: {
       // `accepted` unconditionally, so the two halves of one result disagreed.
       const landed = !ruleFailed && nodeRes.success;
       if (landed) accepted++;
-      verdicts.push({ rule, verdict: landed ? 'accepted' : 'failed' });
+      verdicts.push({
+        rule,
+        verdict: landed ? 'accepted' : 'failed',
+        ...(nearMatches.length ? { nearMatches } : {}),
+      });
     }
     return {
       success: !failures.failed,
