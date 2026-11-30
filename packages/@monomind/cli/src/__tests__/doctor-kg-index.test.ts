@@ -109,8 +109,24 @@ describe('doctor: memory knowledge-graph index', () => {
     expect(dangling.length).toBeGreaterThan(0);
     expect(check.status).toBe('warn');
     expect(check.message).toContain('1 dangling edge');
+    // A command that works: the rollback tool is not in the MCP tool list.
+    expect(check.fix).toContain('monomind mcp exec -t memory_kg_rollback -p');
+    expect(check.fix).not.toContain('org memory');
     expect(await fixMemoryKgIndex({ cwd: root, edgeThreshold: 3 })).toBeNull();
     expect((await kgIntegrityCheck()).edges).toBe(3);
+  });
+
+  it('names the org rollback command for a dangling edge of an org graph', async () => {
+    const org = { dbPath: orgMemoryDbPath(root), scope: orgKgScope('alpha') };
+    await bridgeDeleteEntry({
+      key: nodeKey('service', 'Crawler'),
+      namespace: kgNamespaces(org.scope).nodes,
+      dbPath: org.dbPath,
+    });
+
+    const check = await checkMemoryKgIndex({ cwd: root, edgeThreshold: 3 });
+
+    expect(check.fix).toContain('monomind org memory alpha rollback <originRef>');
   });
 
   it('is a doctor component whose --fix finishes an interrupted build', async () => {
