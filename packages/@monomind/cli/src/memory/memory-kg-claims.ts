@@ -235,6 +235,33 @@ function currentDescription(claims: KgClaim[]): string {
   return best?.description ?? '';
 }
 
+/** Withdraw every `heuristic` claim, whoever made it (#906 cleanup). Returns
+ *  null when nothing else asserts the element; the caller's own object when it
+ *  holds no heuristic claim at all. */
+export function withoutHeuristicClaims<T extends Record<string, unknown>>(
+  md: T,
+): DerivedClaims | T | null {
+  const claims = claimsOf(md);
+  const remaining = claims.filter((c) => c.method !== 'heuristic');
+  if (remaining.length === claims.length) return md;
+  return remaining.length ? deriveClaims(remaining, closuresOf(md), droppedOf(md)) : null;
+}
+
+/** Put withdrawn `heuristic` claims back, as they were. Only that method: what
+ *  a restore adds can never raise an element's standing. An origin that has
+ *  spoken again since keeps its newer claim. */
+export function restoreHeuristicClaims(
+  md: Record<string, unknown>,
+  withdrawn: Record<string, unknown>,
+): DerivedClaims {
+  const claims = claimsOf(md);
+  const present = new Set(claims.map((c) => c.origin));
+  const back = claimsOf(withdrawn).filter(
+    (c) => c.method === 'heuristic' && !present.has(c.origin),
+  );
+  return deriveClaims([...claims, ...back], closuresOf(md), droppedOf(md));
+}
+
 /** Withdraw one origin: its claim and any closure it made. Returns null when
  *  nothing asserts the element any more (the caller deletes it); otherwise the
  *  RE-DERIVED state, which is what restores a previous correct description, or

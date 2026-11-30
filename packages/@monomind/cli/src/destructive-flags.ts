@@ -68,6 +68,7 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'memory export',
   'memory import',
   'memory init',
+  'memory kg-cleanup',
   'memory relink',
   'memory store',
   'mesh inbox',
