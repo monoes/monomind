@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { BetterSqliteDriver, type SqlDriver } from './sql-driver.js';
 import { SQLiteBackend } from './sqlite-backend.js';
@@ -46,13 +47,24 @@ const wait = () => {
 wait();
 `;
 
-/** The other process: holds a write transaction open for half a second. */
+/** The other process: holds a write transaction until `go`. It commits without
+ *  flushing, because on a loaded disk one flush has outlasted the busy timeout. */
 const HOLDER = `
 const [sqlite, file, dir] = process.argv.slice(1);
+const fs = require('node:fs');
+const at = (name) => require('node:path').join(dir, name);
 const db = new (require(sqlite))(file);
+db.pragma('synchronous = OFF');
 db.exec('BEGIN IMMEDIATE');
-require('node:fs').writeFileSync(require('node:path').join(dir, 'ready'), '');
-setTimeout(() => { db.exec('COMMIT'); db.close(); }, 500);
+fs.writeFileSync(at('ready'), '');
+const wait = () => {
+  if (!fs.existsSync(dir)) process.exit(1);
+  if (!fs.existsSync(at('go'))) return setTimeout(wait, 5);
+  db.exec('COMMIT');
+  db.close();
+  fs.writeFileSync(at('done'), '');
+};
+wait();
 `;
 
 async function otherProcess(script: string, dir: string, ...args: string[]) {
@@ -85,6 +97,34 @@ function releaseWriter(dir: string): void {
   writeFileSync(join(dir, 'go'), '');
   blockUntil(() => existsSync(join(dir, 'writing')), 20000);
   blockUntil(() => existsSync(join(dir, 'done')), 1000);
+}
+
+/** Have the holder commit when the opener is first refused, before it can try
+ *  again. The time that takes is not counted against the opener's busy timeout,
+ *  so neither process has to be quick. Returns the refused statements. */
+function releaseHolderOnRefusal(dir: string): string[] {
+  const refused: string[] = [];
+  const now = Date.now.bind(Date);
+  let paused = 0;
+  vi.spyOn(Date, 'now').mockImplementation(() => now() - paused);
+  const pragma = Database.prototype.pragma;
+  vi.spyOn(Database.prototype, 'pragma').mockImplementation(function (
+    this: Database.Database,
+    source,
+    options,
+  ) {
+    try {
+      return pragma.call(this, source, options);
+    } catch (error) {
+      refused.push(`${source}: ${(error as { code?: string }).code}`);
+      const start = now();
+      writeFileSync(join(dir, 'go'), '');
+      blockUntil(() => existsSync(join(dir, 'done')), 20000);
+      paused += now() - start;
+      throw error;
+    }
+  });
+  return refused;
 }
 
 async function open(dir: string) {
@@ -133,8 +173,12 @@ describe('two processes using one database', () => {
     const exited = otherProcess(HOLDER, dir);
     await expect.poll(() => existsSync(join(dir, 'ready')), { timeout: 20000 }).toBe(true);
 
-    const { backend, driver } = await open(dir);
+    const refused = releaseHolderOnRefusal(dir);
 
+    const { backend, driver } = await open(dir);
+    vi.restoreAllMocks();
+
+    expect(refused).toEqual(['journal_mode = WAL: SQLITE_BUSY']);
     expect(driver.pragma('journal_mode')).toBe('wal');
     expect(await exited).toBe('ok');
     await backend.shutdown();
