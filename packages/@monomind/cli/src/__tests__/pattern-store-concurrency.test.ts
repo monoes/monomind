@@ -20,10 +20,19 @@ const memDir = fileURLToPath(new URL('../memory/', import.meta.url));
 const WRITERS = 6;
 const PER_WRITER = 40;
 
+// The writers skip the disk flush, which no assertion here can see: on a stalled
+// disk a flush made under the write lock outlasts the store's 5 s busy timeout.
 const CHILD = `
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 const [impl, neural, writer, perWriter, startAt, memDir] = process.argv.slice(2);
 const mod = (f) => import(pathToFileURL(memDir + f).href);
+const Real = createRequire(pathToFileURL(memDir))('better-sqlite3');
+class NoFlush extends Real {
+  constructor(...args) { super(...args); super.pragma('synchronous = OFF'); }
+  pragma(s, o) { return super.pragma(s.startsWith('synchronous =') ? 'synchronous = OFF' : s, o); }
+}
+(await mod('intelligence-pattern-db.ts')).setPatternDbDriverForTests(NoFlush);
 const store = impl === 'sqlite'
   ? (await mod('intelligence-sqlite-store.ts')).openSqlitePatternStore(neural, 100000)
   : new (await mod('intelligence-reasoning-bank.ts')).LocalReasoningBank({ maxSize: 100000 });
