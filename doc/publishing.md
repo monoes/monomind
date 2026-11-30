@@ -121,7 +121,32 @@ when a sub-package's major version rose since the last release tag without a bre
 (`type(scope)!:` or a `BREAKING CHANGE:` footer) touching it. It skips when no release tag is
 reachable, and `MONOMIND_ALLOW_MAJOR_BUMP=1` is the escape hatch. A package with a first-use
 pin (`monofence-ai`, which the CLI installs on first use) moves its pin, lock entry and file
-hashes in the same commit as its version.
+hashes in the same commit as its version (see below).
+
+### A first-use pin released with the CLI
+
+The CLI pins `monofence-ai` by version, tarball integrity and file hashes, so a new
+`monofence-ai` and the CLI that pins it go out in one release, with the integrity computed
+before anything is published:
+
+1. Bump `packages/monofence-ai/package.json` (and the CLI and umbrella as usual), then
+   `pnpm run build`, on **Node 22** like the release workflow: the bytes `pnpm pack` produces
+   depend on the zlib of the Node that runs pnpm (Node 26 gives another integrity).
+2. In `packages/@monomind/cli/src/utils/optional-deps.ts` set the new version. In
+   `optional-deps-locks.ts` set the lock entry (root dependency, `version`, `resolved` URL,
+   `license`, `engines`) and the code pins (`version`, `sha256sum` of every `dist/**/*.js`).
+3. `pnpm run build`, then `node scripts/check-first-use-pins.mjs`. It fails and prints the
+   `pnpm pack` integrity; put that in the lock entry, build again and re-run until it passes.
+   Do this last: a later change to `monofence-ai`'s shipped files, README or manifest changes it.
+4. Commit, and run the Release workflow from the Actions tab with `publish` false. Its
+   `Check first-use pins` step is the verdict on the runner (it precedes the Publish step,
+   whatever that then does in a dry run). Tag only after it passes.
+
+The workflow then publishes `monofence-ai` before the CLI, and the CLI's `prepublishOnly` runs
+the same check against the `dist.integrity` npm serves. If the step before publishing fails,
+nothing was published: fix the pin and tag again. If the CLI's check fails, `monofence-ai` is
+on npm and the CLI is not: confirm the served tarball's file hashes equal the pins, pin its
+integrity, and release again (the published version is skipped).
 
 Root `prepublishOnly` also runs `node scripts/generate-doc-counts.mjs --check` and
 `node scripts/check-doc-refs.mjs`, so a doc that states a stale tool, agent, skill or worker
@@ -157,11 +182,13 @@ Bump rules:
 | `check-release-attestations.mjs` | every package in the release set that is on npm carries `dist.attestations` (needs the registry; packages not on npm yet are skipped; the workflow runs it after the Publish step; `MONOMIND_ALLOW_NO_ATTESTATIONS=1` skips). The `MONOMIND_JUST_PUBLISHED` entries, which the Publish step also hands to this step, are not skipped: each is waited for (about 26 minutes) and then checked, and one npm still does not serve fails the check; re-run the failed job once npm serves it. A missing attestation means the version was published outside the workflow |
 | `check-release-deps.mjs` | every workspace dependency of a package in the release set (`release-packages.mjs`) is on npm or released in the same run (needs the registry; skipped with no previous published `v*` tag). `MONOMIND_ALLOW_UNPUBLISHED_PINS=1` skips. `--preflight` instead checks the release host: the CLI's pinned Claude SDK is installed in `~/.monomind/deps` (`$MONOMIND_HOME/deps`) and `generate-claude-trees.mjs --probe` runs |
 
+| `check-first-use-pins.mjs` | not part of `check:versions`: the integrity the CLI pins for a workspace package it installs on first use equals npm's `dist.integrity`, or, for a version not on npm yet, the sha512 of `pnpm pack` (needs the build and the registry; no skip variable). The workflow runs it before the Publish step, and the CLI's `prepublishOnly` runs it again, waiting for the `MONOMIND_JUST_PUBLISHED` entries and comparing those with npm only |
+
 Root `prepublishOnly` still calls the first five scripts directly; `check-release-deps.mjs` runs as its own step of the release workflow and `check-release-attestations.mjs` runs as the step after Publish, and its `--preflight` form in the release org's PREFLIGHT.
 
 ### Tagging and the release workflow
 
-Tag every release `v<umbrella version>`. `node scripts/tag-release.mjs` refuses on a dirty tree or failing checks, then **prints** the `git tag -a` and `git push origin` commands; it never runs them. Pushing the tag starts `.github/workflows/release.yml`: it builds, runs `check-versions --no-registry`, then `check-release-deps` (registry-backed, so not part of that run), then `test:all:run`, then publishes with pnpm, with `NPM_CONFIG_PROVENANCE` set, every package whose version differs from the previous published `v*` tag (`scripts/release-packages.mjs`: a tag whose `monomind` version is not on npm is skipped, and an unreachable registry fails the run; `--base <ref>` overrides), in dependency order (every package after the workspace packages in its `dependencies`, `optionalDependencies` and `peerDependencies`, so siblings first, then the CLI, then the umbrella; a dependency cycle fails the run), skipping versions already on npm, then verifies each published package has `dist.attestations`. A re-run may republish a version npm accepted but does not serve yet: npm's "previously published" or "previously staged" refusal of exactly that version counts as already published, and every other publish error fails the run. Run it from the Actions tab with `publish` left false for a dry run.
+Tag every release `v<umbrella version>`. `node scripts/tag-release.mjs` refuses on a dirty tree or failing checks, then **prints** the `git tag -a` and `git push origin` commands; it never runs them. Pushing the tag starts `.github/workflows/release.yml`: it builds, runs `check-versions --no-registry`, then `check-release-deps` and `check-first-use-pins` (registry-backed, so not part of that run), then `test:all:run`, then publishes with pnpm, with `NPM_CONFIG_PROVENANCE` set, every package whose version differs from the previous published `v*` tag (`scripts/release-packages.mjs`: a tag whose `monomind` version is not on npm is skipped, and an unreachable registry fails the run; `--base <ref>` overrides), in dependency order (every package after the workspace packages in its `dependencies`, `optionalDependencies` and `peerDependencies`, so siblings first, then the CLI, then the umbrella; a dependency cycle fails the run), skipping versions already on npm, then verifies each published package has `dist.attestations`. A re-run may republish a version npm accepted but does not serve yet: npm's "previously published" or "previously staged" refusal of exactly that version counts as already published, and every other publish error fails the run. Run it from the Actions tab with `publish` left false for a dry run.
 
 One-time setup the maintainer owns: an `NPM_TOKEN` secret (automation token with publish rights) scoped to the `release` GitHub environment, required reviewers on that environment as the approval gate, and the workflow's `id-token: write` permission that npm provenance needs. Releases published before this workflow existed (2.29.4 and earlier) carry no provenance attestations. The first tag has no previous tag to diff against, so run `release-packages.mjs --base <ref>` by hand once to check the list.
 
