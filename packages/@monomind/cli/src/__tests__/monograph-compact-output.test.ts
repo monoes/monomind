@@ -329,6 +329,22 @@ describe('monograph compact output', () => {
     });
   });
 
+  describe('stats', () => {
+    it('leaves the per-file build record out', async () => {
+      const { openDb, closeDb } = await import('@monoes/monograph');
+      const db = openDb(join(root, '.monomind', 'monograph.db'), { fileMustExist: true });
+      db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(
+        'build_worktree',
+        JSON.stringify({ files: { 'src/hub.ts': 'f'.repeat(5_000) } }),
+      );
+      closeDb(db);
+      const { text } = await call('monograph_stats');
+      expect(text).toContain('Monograph index stats:');
+      expect(text).not.toContain('build_worktree');
+      expect(text.length).toBeLessThan(2_000);
+    });
+  });
+
   describe('community and routes', () => {
     it('pages a community', async () => {
       const { openDb, closeDb } = await import('@monoes/monograph');

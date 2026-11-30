@@ -32,9 +32,10 @@ export const monographStatsTool: MCPTool = {
         key: string;
         value: string;
       }[];
+      // `manifest` is rendered below; `build_worktree` is a per-file record.
       const metaStr = meta
-        .filter((m) => m.key !== 'manifest')
-        .map((m) => `  ${m.key}: ${m.value}`)
+        .filter((m) => m.key !== 'manifest' && m.key !== 'build_worktree')
+        .map((m) => `  ${m.key}: ${m.value.length > 200 ? `${m.value.slice(0, 200)}…` : m.value}`)
         .join('\n');
       const manifest = readManifest(db);
       const top = (counts: Record<string, number>, n: number) =>
