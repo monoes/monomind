@@ -29,6 +29,7 @@ const BY_HAND: [string, RegExp][] = [
   ['reads the token file', /\b(cat|head|tail|sed|awk|jq|read)\b[^\n]*dashboard-token/],
   ['redirects from the token file', /\$\(\s*<[^)\n]*dashboard-token/],
   ['fills the token header', /x-monomind-token\s*:\s*[$`]/i],
+  ['posts an event itself', /\bcurl\b[^\n]*\/api\/mastermind\/event/],
 ];
 
 function files(dir: string): string[] {
@@ -85,7 +86,10 @@ describe('dashboard requests in shipped snippets', () => {
       .filter((line) => line.includes('dashboard-post.cjs'));
     expect(calls.length).toBeGreaterThan(0);
     for (const line of calls) {
-      expect(line.trim()).toMatch(
+      // A line of a prompt template is a quoted string: check what it says.
+      const quoted = line.trim().match(/^"(.*)" \+$/);
+      const typed = quoted ? (JSON.parse(`"${quoted[1]}"`) as string) : line;
+      expect(typed.trim()).toMatch(
         /^node "\$\{CLAUDE_PROJECT_DIR:-\$\(git rev-parse --show-toplevel 2>\/dev\/null \|\| pwd\)\}\/\.claude\/helpers\/dashboard-post\.cjs" (event \\$|org-stop "\$\{org_name\}")/,
       );
     }

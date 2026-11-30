@@ -3,13 +3,15 @@
 // The dashboard requests of the shell snippets in commands and skills:
 //   node dashboard-post.cjs event '<json>'
 //   node dashboard-post.cjs org-stop <org-name>
-// Sent to the loopback address in .monomind/control.json with the project's
-// dashboard credential (utils/token-files.cjs); redirects are not followed.
+// Sent to the loopback address in .monomind/control.json, and only to a server
+// that proved it is the dashboard paired with the project
+// (utils/dashboard-link.cjs); redirects are not followed.
 // Exit code: 0 accepted, 1 not sent or refused, 2 wrong arguments.
 
 const fs = require('fs');
 const path = require('path');
-const { loopbackOrigin, readTokenFile } = require('./utils/token-files.cjs');
+const { dashboardPoster } = require('./utils/dashboard-link.cjs');
+const { loopbackOrigin } = require('./utils/token-files.cjs');
 
 const DEFAULT_URL = 'http://localhost:4242';
 const MAX_CONTROL_BYTES = 64 * 1024;
@@ -47,36 +49,13 @@ function requestFor([action, value, ...rest]) {
 }
 
 /** Resolves true when the dashboard answered with a 2xx status. */
-function post(origin, authHdr, request) {
-  const url = new URL(origin);
-  const transport = require(url.protocol === 'https:' ? 'https' : 'http');
-  return new Promise((resolve) => {
-    const req = transport.request(
-      {
-        method: 'POST',
-        hostname: url.hostname.replace(/^\[|\]$/g, ''),
-        port: url.port || undefined,
-        path: request.path,
-        // A connection of its own: no proxy settings of the shared agent.
-        agent: false,
-        headers: {
-          ...(request.body ? { 'Content-Type': 'application/json' } : {}),
-          'Content-Length': Buffer.byteLength(request.body),
-          ...(authHdr ? { 'x-monomind-token': authHdr } : {}),
-        },
-      },
-      (res) => {
-        res.resume();
-        resolve(res.statusCode >= 200 && res.statusCode < 300);
-      },
-    );
-    req.on('error', () => resolve(false));
-    req.setTimeout(TIMEOUT_MS, () => {
-      req.destroy();
-      resolve(false);
-    });
-    req.end(request.body);
+async function post(dir, origin, request) {
+  const poster = dashboardPoster([path.join(dir, '.monomind')], origin);
+  const status = await poster.post(request.path, request.body, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+  poster.close();
+  return status >= 200 && status < 300;
 }
 
 async function main(args) {
@@ -91,8 +70,7 @@ async function main(args) {
     console.error('dashboard-post: control.json url is not a loopback address; nothing sent');
     return 1;
   }
-  const authHdr = readTokenFile(path.join(dir, '.monomind', 'dashboard-token'));
-  return (await post(origin, authHdr, request)) ? 0 : 1;
+  return (await post(dir, origin, request)) ? 0 : 1;
 }
 
 main(process.argv.slice(2)).then(

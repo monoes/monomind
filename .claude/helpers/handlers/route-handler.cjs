@@ -14,7 +14,8 @@
 const path = require('path');
 const fs = require('fs');
 const pickCore = require('./pick-core.cjs');
-const { loopbackOrigin, readTokenFile, verifyDashboard } = require('../utils/token-files.cjs');
+const { loopbackOrigin } = require('../utils/token-files.cjs');
+const { dashboardTokens, openDashboard } = require('../utils/dashboard-link.cjs');
 
 // ── Advisory output gate ────────────────────────────────────────────────────
 // Set MONOMIND_HOOK_QUIET=1 to silence the per-prompt advisory blocks
@@ -46,8 +47,7 @@ function noticeOncePerSession(CWD, sessionId, key) {
 // The per-prompt lookup sends the user's prompt to the URL in
 // .monomind/control.json. A tampered or committed control.json must not be
 // able to point that at another host, so only http(s) to 127.0.0.1,
-// localhost or ::1 is accepted (event-logger.cjs hardcodes localhost for the
-// same reason).
+// localhost or ::1 is accepted.
 function isLoopbackUrl(raw) {
   return loopbackOrigin(raw) !== '';
 }
@@ -220,21 +220,6 @@ var SB_TIMEOUT_MS = 600;
 var SB_DEADLINE_MS = 400;
 var SB_EXCERPT_CHARS = 160;
 
-// This project's dashboard tokens for `url`'s port. A server that is not the
-// project's primary writes dashboard-token-<port>.
-function projectDashboardTokens(dirs, url) {
-  var port = new URL(url).port;
-  var names = port ? ['dashboard-token-' + port, 'dashboard-token'] : ['dashboard-token'];
-  var found = [];
-  for (var i = 0; i < dirs.length; i++) {
-    for (var j = 0; j < names.length; j++) {
-      var held = readTokenFile(path.join(dirs[i], '.monomind', names[j]));
-      if (held) found.push(held);
-    }
-  }
-  return found;
-}
-
 async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
   // ── Second Brain: per-request knowledge injection ──────────────────
   // When the project has an indexed knowledge base, surface the most
@@ -320,7 +305,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
 
         // Semantic path: warm control-server endpoint. The prompt goes only to
         // the user's own dashboard holding this project's token, proven before
-        // anything is sent (utils/token-files.cjs). A project with no token is
+        // anything is sent (utils/dashboard-link.cjs). A project with no token is
         // unpaired and nothing is contacted; either way only the local
         // project-instructions search runs then.
         try {
@@ -348,25 +333,32 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           }
           var sbOrigin = loopbackOrigin(sbCtrlUrl);
           if (!sbOrigin) { sbSkip = 'not-loopback'; throw new Error('control.json url is not loopback'); }
-          var sbPairing = projectDashboardTokens(_sbCfgDirs, sbOrigin);
+          var sbPairing = dashboardTokens(
+            _sbCfgDirs.map(function(d) { return path.join(d, '.monomind'); }), sbOrigin);
           if (!sbPairing.length) { sbSkip = 'unpaired'; throw new Error('no dashboard paired with this project'); }
           // One wait for the check and the search together.
           var sbSignal = AbortSignal.timeout(SB_TIMEOUT_MS);
-          var sbServer = await verifyDashboard(sbOrigin, sbPairing, { signal: sbSignal });
+          var sbServer = await openDashboard(sbOrigin, sbPairing, { signal: sbSignal });
           if (!sbServer) { sbSkip = 'unverified'; throw new Error('dashboard not verified'); }
-          var sbResp = await fetch(sbServer.origin + '/api/knowledge/search', {
-            method: 'POST',
-            redirect: 'error',
-            headers: { 'Content-Type': 'application/json', 'x-monomind-token': sbServer.token },
-            body: JSON.stringify({
-              query: sbPrompt, namespace: 'knowledge:shared', limit: 3,
-              deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS,
-              excludeCaptures: !sbCaptures,
-            }),
-            signal: sbSignal,
-          });
-          if (sbResp.ok) {
-            var sbData = await sbResp.json();
+          // On the connection that was just proven, and on no other.
+          var sbResp;
+          try {
+            sbResp = await sbServer.request({
+              method: 'POST',
+              path: '/api/knowledge/search',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                query: sbPrompt, namespace: 'knowledge:shared', limit: 3,
+                deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS,
+                excludeCaptures: !sbCaptures,
+              }),
+              signal: sbSignal,
+            });
+          } finally {
+            sbServer.close();
+          }
+          if (sbResp.status >= 200 && sbResp.status < 300) {
+            var sbData = JSON.parse(sbResp.text);
             var sbResults = sbData && Array.isArray(sbData.results) ? sbData.results : [];
             if (!sbResults.length && sbData && Array.isArray(sbData.partial) && sbData.partial.indexOf('documents') !== -1) {
               // The deadline passed before the documents were searched.
@@ -392,7 +384,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             sbSkip = sbResp.status === 401 || sbResp.status === 403 ? 'auth' : 'http-' + sbResp.status;
           }
         } catch (e) { /* server down or warming — fall back below */
-          if (!sbSkip) sbSkip = e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : 'unreachable';
+          if (!sbSkip) sbSkip = (sbSignal && sbSignal.aborted) || (e && e.name === 'TimeoutError') ? 'timeout' : 'unreachable';
         }
 
         if (!sbServerAnswered) {

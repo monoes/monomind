@@ -1,143 +1,257 @@
 /**
- * What the capture and event-logger hooks send to the dashboard, and where.
- * Each helper runs as its own process with http.request replaced by a recorder,
- * so nothing is put on the network.
+ * What the capture and event-logger hooks send to the dashboard, and to whom.
+ * Each helper runs as its own process against loopback listeners of this file.
  */
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  beyondChallenges,
+  closeListeners,
+  genuine,
+  given,
+  IMPOSTORS,
+  impostor,
+  listen,
+  PAIRED,
+  writeIdentity,
+} from './fake-dashboard.mjs';
 
 const helpers = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.claude/helpers');
 const posix = process.platform !== 'win32';
 
-const RECORDER = `
-const http = require('http');
+// Sends every connection meant for the default port to the test's listener, so
+// no test can reach a dashboard that runs on this machine.
+const REDIRECT = `
+const net = require('net');
 const fs = require('fs');
-const { EventEmitter } = require('events');
-http.request = (opts) => {
-  fs.appendFileSync(process.env.SENT_LOG, JSON.stringify(opts) + '\\n');
-  const req = new EventEmitter();
-  req.write = () => {};
-  req.setTimeout = () => {};
-  req.destroy = () => {};
-  req.end = () => setImmediate(() => req.emit('error', new Error('recorded')));
-  return req;
+const connect = net.connect;
+net.connect = (options, ...rest) => {
+  fs.appendFileSync(process.env.ASKED_LOG, options.host + ':' + options.port + '\\n');
+  return connect.call(net, { ...options, port: Number(process.env.STAND_IN_PORT) }, ...rest);
 };
 `;
 
+const DESCRIPTION = 'review the billing migration';
+const PROMPT = 'why does the rotation job fail';
+
 let dir;
 let mono;
+let home;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-send-hook-'));
   mono = path.join(dir, '.monomind');
+  home = path.join(dir, 'home');
+  writeIdentity(home);
   fs.mkdirSync(path.join(mono, 'capture'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'recorder.cjs'), RECORDER);
+  fs.writeFileSync(path.join(dir, 'redirect.cjs'), REDIRECT);
   fs.writeFileSync(
     path.join(mono, 'capture', 'active-run.json'),
     JSON.stringify({ org: 'a', runId: 'r', ts: Date.now() }),
   );
 });
 
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterEach(async () => {
+  await closeListeners();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 const control = (record) =>
   fs.writeFileSync(path.join(mono, 'control.json'), JSON.stringify(record));
-const token = () => fs.writeFileSync(path.join(mono, 'dashboard-token'), 'real-value');
+const at = (dash, host = '127.0.0.1') =>
+  control({ url: `http://${host}:${dash.port}`, port: dash.port });
+const token = (name = 'dashboard-token') => fs.writeFileSync(path.join(mono, name), PAIRED);
 const linkedToken = () => {
-  fs.writeFileSync(path.join(dir, 'elsewhere.txt'), 'linked-value');
+  fs.writeFileSync(path.join(dir, 'elsewhere.txt'), PAIRED);
   fs.symlinkSync(path.join(dir, 'elsewhere.txt'), path.join(mono, 'dashboard-token'));
 };
 
-function run(helper, event, input) {
-  const log = path.join(dir, 'sent.jsonl');
-  execFileSync(
+/** Run a helper to its end; resolves to how long that took and what it printed. */
+function run(helper, event, input, { preload, env } = {}) {
+  const started = Date.now();
+  const child = spawn(
     process.execPath,
-    ['--require', path.join(dir, 'recorder.cjs'), path.join(helpers, helper), event],
+    [...(preload ? ['--require', preload] : []), path.join(helpers, helper), event],
     {
       cwd: dir,
-      input: JSON.stringify(input),
-      env: { ...process.env, CLAUDE_PROJECT_DIR: dir, SENT_LOG: log },
+      env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: home, USERPROFILE: home, ...env },
       timeout: 20000,
     },
   );
-  if (!fs.existsSync(log)) return [];
-  return fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+  let out = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (out += c));
+  child.stdin.end(JSON.stringify(input));
+  return new Promise((resolve) =>
+    child.on('close', (code) => resolve({ code, out, ms: Date.now() - started })),
+  );
 }
 
-const capture = () =>
+const spawnAgent = (options) =>
+  run(
+    'handlers/capture-handler.cjs',
+    'subagent-start',
+    { agent_type: 'reviewer', description: DESCRIPTION },
+    options,
+  );
+const bash = () =>
   run('handlers/capture-handler.cjs', 'posttool', {
     tool_name: 'Bash',
-    tool_input: { command: 'true' },
+    tool_input: { command: 'make release' },
     tool_response: 'ok',
   });
-const logger = () => run('event-logger.cjs', 'notification', { message: 'hi' });
+const userPrompt = (options) => run('event-logger.cjs', 'user-prompt', { prompt: PROMPT }, options);
 const spooled = () => fs.readdirSync(path.join(mono, 'capture', 'spool'));
+const posts = (dash) => dash.seen.filter((r) => r.method === 'POST');
 
-describe('capture-handler', () => {
-  it.each([
-    ['http://localhost:4999', 'localhost'],
-    ['http://127.0.0.1:4999', '127.0.0.1'],
-    ['http://[::1]:4999', '::1'],
-  ])('sends the token to %s', (url, host) => {
-    control({ url });
-    token();
-    const sent = capture();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ hostname: host, port: 4999 });
-    expect(sent[0].headers['x-monomind-token']).toBe('real-value');
-  });
+const SENDERS = [
+  ['capture-handler', spawnAgent, DESCRIPTION],
+  ['event-logger', userPrompt, PROMPT],
+];
 
-  it.each([
-    'http://dashboard.invalid:4999',
-    'http://192.0.2.7:4999',
-    'http://localhost@dashboard.invalid:4999',
-    'not a url',
-  ])('sends nothing to %s and keeps the event spooled', (url) => {
-    control({ url });
-    token();
-    expect(capture()).toEqual([]);
-    expect(spooled()).toHaveLength(1);
-  });
+describe.each(SENDERS)('%s', (_name, send, text) => {
+  it.each(['127.0.0.1', 'localhost', '[::1]'])(
+    'sends to the proven dashboard named as %s',
+    async (host) => {
+      const dash = await genuine();
+      at(dash, host);
+      token();
+      expect((await send()).code).toBe(0);
+      expect(posts(dash)).toHaveLength(1);
+      expect(posts(dash)[0].url).toBe('/api/mastermind/event');
+      expect(posts(dash)[0].headers['x-monomind-token']).toBe(PAIRED);
+      expect(posts(dash)[0].body).toContain(text);
+    },
+    30000,
+  );
 
-  it('uses the default address without a control.json', () => {
-    token();
-    expect(capture()[0]).toMatchObject({ hostname: 'localhost', port: 4242 });
-  });
+  it('uses the token of the port', async () => {
+    const dash = await genuine();
+    at(dash);
+    token(`dashboard-token-${dash.port}`);
+    await send();
+    expect(posts(dash)).toHaveLength(1);
+  }, 30000);
+
+  it.each(IMPOSTORS)(
+    'sends neither content nor token to a listener that %s, and stays quiet',
+    async (_how, how) => {
+      const other = await impostor(how);
+      at(other);
+      token();
+      const { code, out } = await send();
+      expect(code).toBe(0);
+      expect(other.seen.length).toBeGreaterThan(0);
+      expect(beyondChallenges(other.seen)).toEqual([]);
+      expect(given(other.seen)).not.toContain(PAIRED);
+      expect(given(other.seen)).not.toContain(text);
+      expect(out).not.toMatch(/verif|paired|identity|ECONN/i);
+    },
+    30000,
+  );
+
+  it('contacts nothing without a token', async () => {
+    const dash = await genuine();
+    at(dash);
+    expect((await send()).code).toBe(0);
+    expect(dash.seen).toEqual([]);
+  }, 30000);
 
   // reason: the token is a symlink, which needs extra privileges on Windows
-  it.skipIf(!posix)('sends no token read through a link', () => {
-    control({ url: 'http://localhost:4999' });
-    linkedToken();
-    const sent = capture();
-    expect(sent).toHaveLength(1);
-    expect(sent[0].headers).not.toHaveProperty('x-monomind-token');
-  });
+  it.skipIf(!posix)(
+    'contacts nothing with a token only reachable through a link',
+    async () => {
+      const dash = await genuine();
+      at(dash);
+      linkedToken();
+      await send();
+      expect(dash.seen).toEqual([]);
+    },
+    30000,
+  );
+
+  it('gives up on a silent listener within the hook time', async () => {
+    const silent = await listen({ proves: null, reply: () => {} });
+    at(silent);
+    token();
+    const { code, ms } = await send();
+    expect(code).toBe(0);
+    expect(silent.seen.length).toBeGreaterThan(0);
+    expect(beyondChallenges(silent.seen)).toEqual([]);
+    // The shortest hook timeout is 2 s; the rest is process start on a loaded host.
+    expect(ms).toBeLessThan(4000);
+  }, 30000);
 });
 
-describe('event-logger', () => {
-  const forwarded = () => logger().filter((s) => s.path === '/api/mastermind/event');
-
-  it('sends the token to localhost whatever url control.json names', () => {
-    control({ url: 'http://dashboard.invalid:4999', port: 4999 });
+describe('capture-handler spool', () => {
+  it('drops the spooled copy once the dashboard has the event', async () => {
+    const dash = await genuine();
+    at(dash);
     token();
-    const sent = forwarded();
-    expect(sent.length).toBeGreaterThan(0);
-    for (const s of sent) {
-      expect(s).toMatchObject({ hostname: 'localhost', port: 4999 });
-      expect(s.headers['x-monomind-token']).toBe('real-value');
-    }
-  });
+    await bash();
+    expect(spooled()).toEqual([]);
+  }, 30000);
 
-  // reason: the token is a symlink, which needs extra privileges on Windows
-  it.skipIf(!posix)('sends no token read through a link', () => {
-    control({ port: 4999 });
-    linkedToken();
-    const sent = forwarded();
-    expect(sent.length).toBeGreaterThan(0);
-    for (const s of sent) expect(s.headers).not.toHaveProperty('x-monomind-token');
+  it.each([
+    ['an unproven listener', async () => at(await impostor(null))],
+    ['an address that is not loopback', async () => control({ url: 'http://192.0.2.7:4999' })],
+  ])(
+    'keeps the event spooled for %s',
+    async (_name, setup) => {
+      await setup();
+      token();
+      await bash();
+      expect(spooled()).toHaveLength(1);
+    },
+    30000,
+  );
+
+  it('contacts nothing for an address that is not loopback', async () => {
+    const dash = await genuine();
+    control({ url: `http://dashboard.invalid:${dash.port}` });
+    token();
+    await spawnAgent();
+    expect(dash.seen).toEqual([]);
+  }, 30000);
+});
+
+describe('capture-handler without a control.json', () => {
+  const redirected = (dash) => ({
+    preload: path.join(dir, 'redirect.cjs'),
+    env: { ASKED_LOG: path.join(dir, 'asked.log'), STAND_IN_PORT: String(dash.port) },
   });
+  const asked = () => {
+    const log = path.join(dir, 'asked.log');
+    return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+  };
+
+  it('contacts nothing without a token', async () => {
+    const other = await impostor(null);
+    await spawnAgent(redirected(other));
+    expect(asked()).toEqual([]);
+    expect(other.seen).toEqual([]);
+  }, 30000);
+
+  it('only challenges whatever holds the default port', async () => {
+    const other = await impostor(null);
+    token();
+    await spawnAgent(redirected(other));
+    expect(asked()).toEqual(['127.0.0.1:4242']);
+    expect(beyondChallenges(other.seen)).toEqual([]);
+    expect(given(other.seen)).not.toContain(DESCRIPTION);
+  }, 30000);
+});
+
+describe('event-logger address', () => {
+  it('connects to this machine whatever url control.json names', async () => {
+    const dash = await genuine();
+    control({ url: 'http://dashboard.invalid:4999', port: dash.port });
+    token();
+    await userPrompt();
+    expect(posts(dash)).toHaveLength(1);
+  }, 30000);
 });

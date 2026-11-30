@@ -11,7 +11,6 @@
 
 const fs   = require('fs');
 const path = require('path');
-const http = require('http');
 
 const CWD       = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const eventType = process.argv[2] || 'unknown';
@@ -90,6 +89,14 @@ function readStdin() {
   });
 }
 
+// One wait for all of a run's forwards together; with the stdin wait it stays
+// inside the hook's 2 s.
+const FORWARD_WAIT_MS = 500;
+let dashboard = null;
+const forwards = [];
+
+/** Queue `entry` for the project's dashboard. It is sent only to a server that
+ *  proved itself (utils/dashboard-link.cjs); otherwise it is only logged. */
 function forwardToDashboard(entry) {
   try {
     const ctrlPath = path.join(CWD, '.monomind', 'control.json');
@@ -100,26 +107,17 @@ function forwardToDashboard(entry) {
     const rawPort = Number(ctrl.port);
     const port = (Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535) ? rawPort : 4242;
     const body = JSON.stringify({ ...entry, hookCaptured: true });
-    // Ingest is default-deny: attach the dashboard credential (written by
-    // server.mjs next to control.json) or the POST is silently rejected.
-    // Required here, so a missing util costs the forward and not the event log.
-    const { readTokenFile } = require('./utils/token-files.cjs');
-    const authHdr = readTokenFile(path.join(CWD, '.monomind', 'dashboard-token'));
-    const req = http.request({
-      method: 'POST',
-      hostname: 'localhost',
-      port,
-      path: '/api/mastermind/event',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(body),
-        ...(authHdr ? { 'x-monomind-token': authHdr } : {}),
-      },
-      timeout: 400,
-    });
-    req.on('error', () => {});
-    req.write(body);
-    req.end();
+    if (!dashboard) {
+      // Required here, so a missing util costs the forward and not the event log.
+      const { dashboardPoster } = require('./utils/dashboard-link.cjs');
+      dashboard = {
+        poster: dashboardPoster([path.join(CWD, '.monomind')], `http://127.0.0.1:${port}`),
+        signal: AbortSignal.timeout(FORWARD_WAIT_MS),
+      };
+    }
+    forwards.push(
+      dashboard.poster.post('/api/mastermind/event', body, { signal: dashboard.signal }),
+    );
   } catch {}
 }
 
@@ -237,6 +235,8 @@ async function main() {
   // These aren't Claude Code hook events — they're file writes from route-handler.cjs
   // and the @monoes/hooks workers respectively — so we poll cheaply on every hook invocation.
   forwardFileChanges(monoDir, CWD);
+  // Exiting at once would drop the forwards before they are sent.
+  await Promise.all(forwards);
 
   clearTimeout(safety);
   process.exit(0);

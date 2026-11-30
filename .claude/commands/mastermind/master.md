@@ -788,11 +788,11 @@ Example Task call for Development Manager. Substitute all **pre-known** `<…>` 
 
 **IMPORTANT — `<SESSION_ID>` appears 6 times in the template below. ALL must be replaced with the resolved value:**
 1. `SESSION ID: <SESSION_ID>` — the header line in the prompt
-2. `--arg sid '<SESSION_ID>'` in the agent:spawn curl call
-3. `--arg sid '<SESSION_ID>'` in the intercom curl call
+2. `--arg sid '<SESSION_ID>'` in the agent:spawn event
+3. `--arg sid '<SESSION_ID>'` in the intercom event
 4. `mkdir -p "…/sessions/<SESSION_ID>"` — the output directory
 5. `> "…/sessions/<SESSION_ID>/build.json"` — the output file path
-6. `--arg sid '<SESSION_ID>'` in the domain:complete curl call
+6. `--arg sid '<SESSION_ID>'` in the domain:complete event
 
 Missing any one causes silent failures (output files written to a literal `<SESSION_ID>` directory that doesn't exist; Step 9 finds nothing and reports `complete` with zero domains).
 
@@ -817,17 +817,13 @@ Task({
     "   (no MCP: monomind pick -t '<card title>' --top 1 --json, see mastermind-agent-select).\n" +
     "   Fallbacks if picking returns nothing: implementation 'coder', testing 'tester', code review 'reviewer'\n" +
     "   Default swarm: hierarchical 6 agents raft\n\n" +
-    "3. BEFORE spawning each agent, emit agent:spawn via curl (NOT WebFetch — use jq for correct ms timestamps):\n" +
-    "   REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)\n" +
-    "   CTRL_URL=$(jq -r '.url // \"http://localhost:4242\"' \"$REPO_ROOT/.monomind/control.json\" 2>/dev/null || echo \"http://localhost:4242\")\n" +
-    "   curl -s -o /dev/null -X POST ${CTRL_URL}/api/mastermind/event \\\n" +
-    "     -H 'Content-Type: application/json' \\\n" +
-    "     -d \"$(jq -cn --arg sid '<SESSION_ID>' --arg agent '<slug>' --arg task '<title>' \\\n" +
+    "3. BEFORE spawning each agent, emit agent:spawn with the dashboard helper (NOT WebFetch — use jq for correct ms timestamps):\n" +
+    "   node \"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}/.claude/helpers/dashboard-post.cjs\" event \\\n" +
+    "     \"$(jq -cn --arg sid '<SESSION_ID>' --arg agent '<slug>' --arg task '<title>' \\\n" +
     "       '{type:\"agent:spawn\",session:$sid,domain:\"build\",agent:$agent,task:$task,ts:(now*1000|floor)}')\" || true\n\n" +
-    "4. If handing off artifacts to another domain, emit intercom via curl:\n" +
-    "   curl -s -o /dev/null -X POST ${CTRL_URL}/api/mastermind/event \\\n" +
-    "     -H 'Content-Type: application/json' \\\n" +
-    "     -d \"$(jq -cn --arg sid '<SESSION_ID>' --arg to '<domain>' --arg msg '<summary>' \\\n" +
+    "4. If handing off artifacts to another domain, emit intercom the same way:\n" +
+    "   node \"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}/.claude/helpers/dashboard-post.cjs\" event \\\n" +
+    "     \"$(jq -cn --arg sid '<SESSION_ID>' --arg to '<domain>' --arg msg '<summary>' \\\n" +
     "       '{type:\"intercom\",session:$sid,from:\"build\",to:$to,msg:$msg,ts:(now*1000|floor)}')\" || true\n\n" +
     "5. Execute tasks via Skill(\"mastermind:do\") --board <board_build>  (use Skill tool — slash command syntax does not work inside a Task agent)\n" +
     "6. Collect all agent outputs\n\n" +
@@ -835,16 +831,14 @@ Task({
     "   REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)\n" +
     "   _mm() { local w=\"$1\"; if [ -d \"$w/.git\" ]; then echo \"$w/.git/monomind\"; elif [ -f \"$w/.git\" ]; then local m; m=$(grep '^gitdir:' \"$w/.git\" | sed 's/gitdir: *//'); [ -z \"$m\" ] && { echo \"$w/.monomind\"; return; }; [[ \"$m\" != /* ]] && m=\"$w/$m\"; echo \"$(dirname \"$(dirname \"$m\")\")/monomind\"; else echo \"$w/.monomind\"; fi; }\n" +
     "   MONO_DIR=$(_mm \"$REPO_ROOT\")\n" +
-    "   CTRL_URL=$(jq -r '.url // \"http://localhost:4242\"' \"$REPO_ROOT/.monomind/control.json\" 2>/dev/null || echo \"http://localhost:4242\")\n" +
     "   mkdir -p \"$MONO_DIR/sessions/<SESSION_ID>\"\n" +
     "   jq -n --arg domain 'build' --arg status '<status>' \\\n" +
     "     --argjson artifacts '[\"<path1>\",\"<path2>\"]' \\\n" +
     "     --argjson next_actions '[\"<action1>\"]' \\\n" +
     "     '{domain:$domain,status:$status,artifacts:$artifacts,next_actions:$next_actions}' \\\n" +
     "     > \"$MONO_DIR/sessions/<SESSION_ID>/build.json\"\n" +
-    "   curl -s -o /dev/null -X POST ${CTRL_URL}/api/mastermind/event \\\n" +
-    "     -H 'Content-Type: application/json' \\\n" +
-    "     -d \"$(jq -cn --arg sid '<SESSION_ID>' --arg status '<status>' \\\n" +
+    "   node \"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}/.claude/helpers/dashboard-post.cjs\" event \\\n" +
+    "     \"$(jq -cn --arg sid '<SESSION_ID>' --arg status '<status>' \\\n" +
     "       '{type:\"domain:complete\",session:$sid,domain:\"build\",status:$status,ts:(now*1000|floor)}')\" || true\n\n" +
     "8. Return unified output schema:\n" +
     "   domain: build\n" +

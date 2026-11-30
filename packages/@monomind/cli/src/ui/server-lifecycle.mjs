@@ -294,6 +294,8 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
 
   // POST one event to this server's own /api/mastermind/event. The route is gated by
   // the dashboard token, so the header is required. done(statusCode | null) runs once.
+  // Addressed as it is bound: the name `localhost` may resolve to ::1, which is
+  // not this server.
   function postEvent(body, done) {
     let finished = false;
     const finish = (code) => {
@@ -303,7 +305,7 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
     };
     const req = http.request(
       {
-        hostname: 'localhost',
+        hostname: '127.0.0.1',
         port: boundPort,
         path: '/api/mastermind/event',
         method: 'POST',

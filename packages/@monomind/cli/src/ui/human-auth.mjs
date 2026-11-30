@@ -49,14 +49,19 @@ function secret(home, name = 'secret') {
 }
 
 /**
- * What /api/identity answers to the prompt hook's `challenge`: that this is the
- * user's own dashboard (the identity key, which only that directory holds) and
- * which token it accepts, both for the port it listens on. Neither value is
- * sent. The hook's side is .claude/helpers/utils/token-files.cjs.
+ * What /api/identity answers to a client's `challenge`: that this is the user's
+ * own dashboard (the identity key, which only that directory holds) and which
+ * token it accepts. Both name the ends of `connection`, the socket the question
+ * came on, so an answer is good for that connection only. Neither value is sent.
+ * The client's side is .claude/helpers/utils/dashboard-link.cjs.
  */
-export function dashboardProofs(challenge, port, accepted, home = os.homedir()) {
+export function dashboardProofs(challenge, connection, accepted, home = os.homedir()) {
+  const { localPort, remoteAddress, remotePort } = connection;
   const proof = (key, label) =>
-    crypto.createHmac('sha256', key).update(`${label}\n${port}\n${challenge}`).digest('hex');
+    crypto
+      .createHmac('sha256', key)
+      .update(`${label}\n${localPort}\n${remoteAddress}:${remotePort}\n${challenge}`)
+      .digest('hex');
   return {
     identity: proof(secret(home, 'identity-key'), 'monomind-dashboard-identity'),
     pairing: proof(accepted, 'monomind-dashboard-pairing'),

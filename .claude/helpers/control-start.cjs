@@ -20,7 +20,12 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { claimLock, releaseLock } = require('./utils/fs-helpers.cjs');
 const { isLink, readTokenFile, writeRegularFile } = require('./utils/token-files.cjs');
+const { dashboardTokens, openDashboard } = require('./utils/dashboard-link.cjs');
 
+// One probe of a port, and the scan of all of them for a server to adopt: the
+// SessionStart hook that runs this has 5 s.
+const PROBE_MS = 1000;
+const ADOPT_SCAN_MS = 2000;
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const STATUS_FILE = path.join(CWD, '.monomind', 'control.json');
 // Overridable for test isolation — production always uses the 4242 default.
@@ -114,48 +119,38 @@ function findCliPath() {
   return { cmd: npxCmd, args: ['monomind@latest'], usePort: false };
 }
 
-function readAuthCredential(port) {
-  // #366: a server that came up as a secondary writes dashboard-token-<port>.
-  // Prefer that port's own token so a session recognizes the server it
-  // recorded instead of treating it as stale and spawning another.
-  const names = port ? [`dashboard-token-${port}`, 'dashboard-token'] : ['dashboard-token'];
-  for (const name of names) {
-    const v = readTokenFile(path.join(CWD, '.monomind', name));
-    if (v) return v;
-  }
-  return '';
-}
-
 // Resolves to the parsed /api/status body, 'unauthorized' if a server answered
-// but rejected our current dashboard-token (401 — the pairing recorded in
-// control.json no longer matches what that server actually expects, e.g.
-// stale state left over from a prior collision/restart), or null for "no
-// server there at all" (connection error, timeout, or 5xx). These used to
-// collapse into a single null result, which meant a stale-token server was
+// but did not prove it is our dashboard or rejected our dashboard-token (the
+// pairing recorded in control.json no longer matches what that server actually
+// expects, e.g. stale state left over from a prior collision/restart), or null
+// for "no server there at all" (connection error, timeout, or 5xx). These used
+// to collapse into a single null result, which meant a stale-token server was
 // indistinguishable from a healthy one to the caller below — the "already
 // running" check had no way to tell "reachable but I can't actually talk to
 // it" from "not reachable", so it trusted a server it could never
 // authenticate against as healthy and exited immediately instead of fixing
 // the pairing.
-function probeStatus(p) {
-  const http = require('http');
-  const cred = readAuthCredential(p);
-  return new Promise((resolve) => {
-    const req = http.get({
-      hostname: 'localhost', port: p, path: '/api/status', timeout: 1000,
-      headers: cred ? { ['x-monomind-' + 'token']: cred } : {},
-    }, (res) => {
-      let body = '';
-      res.on('data', (c) => { if (body.length < 64 * 1024) body += c; });
-      res.on('end', () => {
-        if (res.statusCode === 401) return resolve('unauthorized');
-        if (res.statusCode >= 500) return resolve(null);
-        try { resolve(JSON.parse(body)); } catch { resolve({}); }
-      });
-    });
-    req.on('error', () => resolve(null));
-    req.on('timeout', () => { req.destroy(); resolve(null); });
-  });
+// The token goes only to a server that proved itself, on that same connection
+// (utils/dashboard-link.cjs). #366: a server that came up as a secondary has its
+// token in dashboard-token-<port>.
+async function probeStatus(p, signal = AbortSignal.timeout(PROBE_MS)) {
+  const origin = `http://127.0.0.1:${p}`;
+  const tokens = dashboardTokens([path.join(CWD, '.monomind')], origin);
+  // Without a token nothing can be proven: only whether something answers.
+  if (!tokens.length) return (await probePort(p)) === false ? null : 'unauthorized';
+  let session = null;
+  try {
+    session = await openDashboard(origin, tokens, { signal });
+    if (!session) return 'unauthorized';
+    const { status, text } = await session.request({ path: '/api/status', signal });
+    if (status === 401) return 'unauthorized';
+    if (status >= 500) return null;
+    try { return JSON.parse(text); } catch { return {}; }
+  } catch {
+    return null;
+  } finally {
+    if (session) session.close();
+  }
 }
 
 // Resolves to the responder's pid (number), 'foreign-authwalled' for an
@@ -163,7 +158,7 @@ function probeStatus(p) {
 function probePort(p) {
   const http = require('http');
   return new Promise((resolve) => {
-    const req = http.get({ hostname: 'localhost', port: p, path: '/api/status', timeout: 1000 }, (res) => {
+    const req = http.get({ hostname: '127.0.0.1', port: p, path: '/api/status', timeout: PROBE_MS }, (res) => {
       let body = '';
       res.on('data', (c) => { if (body.length < 4096) body += c; });
       res.on('end', () => {
@@ -187,12 +182,14 @@ function probePort(p) {
 // forever, dashboard-token never refreshed after the shared server restarts).
 // GET /api/identity names the server's pid, project `dir` and token FILE —
 // never the token itself (the dashboard's pages only embed it for a logged-in
-// browser). The token is read from that file as the same user, in one
-// portable HTTP round trip — no OS-specific process inspection needed.
+// browser). The token is read from that file as the same user, over portable
+// HTTP — no OS-specific process inspection needed. That answer is only a claim:
+// the server must then prove, with that token, that it is the user's own
+// dashboard (utils/dashboard-link.cjs) before this project pairs with it.
 function fetchForeignServerInfo(p) {
   const http = require('http');
-  const getBody = (reqPath, headers) => new Promise((resolve) => {
-    const req = http.get({ hostname: 'localhost', port: p, path: reqPath, timeout: 1500, headers }, (res) => {
+  const getBody = (reqPath) => new Promise((resolve) => {
+    const req = http.get({ hostname: '127.0.0.1', port: p, path: reqPath, timeout: 1500 }, (res) => {
       let body = '';
       res.on('data', (c) => { if (body.length < 65536) body += c; });
       res.on('end', () => resolve({ statusCode: res.statusCode, body }));
@@ -214,6 +211,20 @@ function fetchForeignServerInfo(p) {
       return { pid: parsed.pid, dir: parsed.dir, token };
     } catch { return null; }
   })();
+}
+
+// Resolves to `claimed` (fetchForeignServerInfo) once the server on port `p`
+// has proven it, else null: then nothing is paired or written for it. The proof
+// must name the same project, and its pid is the one used.
+async function provenDashboard(p, claimed) {
+  if (!claimed) return null;
+  const session = await openDashboard(`http://127.0.0.1:${p}`, [claimed.token], {
+    signal: AbortSignal.timeout(1500),
+  }).catch(() => null);
+  if (!session) return null;
+  session.close();
+  const { pid, dir } = session.identity;
+  return typeof pid === 'number' && dir === claimed.dir ? { ...claimed, pid } : null;
 }
 
 // Register this project for the dashboard's ?dir= routes (same layout as the
@@ -328,14 +339,14 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
     // and kill our redundant child.
     try { process.kill(childPid, 'SIGTERM'); } catch { /* already gone */ }
     if (String(process.env.MONOMIND_HOOK_QUIET || "") !== "1") process.stdout.write(`[control] port ${defaultPort} is served by another project's control server — reusing it (killed redundant child)\n`);
-    // Primary: authenticate via the foreign server's own open "/" route (see
-    // fetchForeignServerInfo doc comment) to get its real pid + project dir
-    // in one portable HTTP round trip — works on every platform, no `lsof`.
-    const foreignInfo = await fetchForeignServerInfo(defaultPort);
+    // Primary: ask the foreign server for its project dir and token file (see
+    // fetchForeignServerInfo doc comment), then have it prove itself — works on
+    // every platform, no `lsof`.
+    const foreignInfo = await provenDashboard(defaultPort, await fetchForeignServerInfo(defaultPort));
     let foreignPid = foreignInfo ? foreignInfo.pid : await probePort(defaultPort);
     if (typeof foreignPid !== 'number' || foreignPid <= 0) {
-      // Last-resort fallback for exotic setups where the HTTP path above
-      // failed (e.g. a pre-token-route legacy server) — Unix-only.
+      // Last resort for the status record's pid when the HTTP path above gave
+      // none — Unix-only.
       try {
         const { execFileSync } = require('child_process');
         const lsofOut = execFileSync('lsof', ['-ti', `:${defaultPort}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 3000 }).trim();
@@ -365,31 +376,6 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
           }
         } catch { /* registry unreadable — token copy alone still unblocks events */ }
         process.stdout.write('[control] paired dashboard token and registered this project with the shared server\n');
-      } else if (typeof foreignPid === 'number' && foreignPid > 0) {
-        // lsof gave us a pid but not a dir (it only resolves TCP listeners,
-        // not cwd) — fall back to its cwd resolution for the dir we need.
-        try {
-          const { execFileSync } = require('child_process');
-          const out = execFileSync('lsof', ['-a', '-p', String(foreignPid), '-d', 'cwd', '-Fn'], { encoding: 'utf8', timeout: 3000 });
-          const nLine = out.split('\n').find((l) => l.startsWith('n'));
-          const serverHome = nLine ? nLine.slice(1) : null;
-          const shared = serverHome
-            ? readTokenFile(path.join(serverHome, '.monomind', 'dashboard-token'))
-            : '';
-          if (shared) {
-            writeRegularFile(path.join(CWD, '.monomind', 'dashboard-token'), shared, 0o600);
-            trustThisProject();
-            const kpFile = path.join(serverHome, 'data', 'known-projects.json');
-            try {
-              const kp = fs.existsSync(kpFile) ? JSON.parse(fs.readFileSync(kpFile, 'utf8')) : [];
-              if (Array.isArray(kp) && !kp.includes(CWD)) {
-                kp.push(CWD);
-                writeRegularFile(kpFile, JSON.stringify(kp));
-              }
-            } catch { /* registry unreadable — token copy alone still unblocks events */ }
-            process.stdout.write('[control] paired dashboard token and registered this project with the shared server\n');
-          }
-        } catch { /* pairing is best-effort; propagation-on-restart is the fallback */ }
       }
     } catch { /* pairing is best-effort; propagation-on-restart is the fallback */ }
     return;
@@ -430,7 +416,7 @@ async function main() {
     const staleBuild = startedMs > 7 * 24 * 3600_000; // older than 7 days
     if (staleAuth || staleProject || staleBuild) {
       const reason = staleAuth
-        ? `token mismatch — server on port ${status.port} rejected our dashboard-token`
+        ? `server on port ${status.port} did not verify or rejected our dashboard-token`
         : staleProject
           ? `rooted in ${live.dir}, not ${CWD}`
           : `started ${Math.round(startedMs / 86400_000)}d ago`;
@@ -466,9 +452,11 @@ async function main() {
   // an auth-mismatched server exactly like a healthy one, writing pid:0 (a string
   // has no .pid) and leaving the mismatch in place instead of fixing it. Skip it
   // and keep scanning for an actually-adoptable server on a later port instead.
-  for (let delta = 0; delta <= 10; delta++) {
+  // A listener that never answers costs its whole wait: the scan is bounded too.
+  const scan = AbortSignal.timeout(ADOPT_SCAN_MS);
+  for (let delta = 0; delta <= 10 && !scan.aborted; delta++) {
     const p = DEFAULT_PORT + delta;
-    const live = await probeStatus(p);
+    const live = await probeStatus(p, AbortSignal.any([scan, AbortSignal.timeout(PROBE_MS)]));
     if (live && live !== 'unauthorized') {
       writeStatus(live.pid || 0, p);
       if (String(process.env.MONOMIND_HOOK_QUIET || "") !== "1") process.stdout.write(`[control] adopted running server on port ${p} (pid ${live.pid || 'unknown'})\n`);

@@ -19,10 +19,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const http = require('http');
 const crypto = require('crypto');
 const { appendJsonlWithRotation, claudeProjectDir } = require('../utils/fs-helpers.cjs');
-const { loopbackOrigin, readTokenFile } = require('../utils/token-files.cjs');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 var _QUIET = String(process.env.MONOMIND_HOOK_QUIET || '').toLowerCase() === '1';
@@ -196,42 +194,41 @@ function emitEvent(event) {
     fs.mkdirSync(spoolDir, { recursive: true });
     fs.writeFileSync(spoolFile, JSON.stringify(event));
   } catch { /* non-fatal — proceed with HTTP attempt */ }
-  return new Promise((resolve) => {
-    try {
+  return deliverEvent(event).then((delivered) => {
+    if (delivered) { try { fs.unlinkSync(spoolFile); } catch {} }
+  });
+}
+
+// One wait for all of a hook run's events together, inside the shortest timeout
+// this handler is wired with (2 s).
+const DASHBOARD_WAIT_MS = 1000;
+let dashboard = null;
+
+/** True once the project's dashboard has the event. It is sent only to a server
+ *  that proved itself (utils/dashboard-link.cjs); otherwise it stays spooled for
+ *  the dashboard to replay. */
+async function deliverEvent(event) {
+  try {
+    if (!dashboard) {
       const ctrlPath = path.join(CWD, '.monomind', 'control.json');
       let baseUrl = 'http://localhost:4242';
       if (fs.existsSync(ctrlPath)) {
         try { baseUrl = JSON.parse(fs.readFileSync(ctrlPath, 'utf8')).url || baseUrl; } catch {}
       }
-      // Only a loopback address is used; otherwise the event stays spooled for
-      // the dashboard to replay.
-      const origin = loopbackOrigin(baseUrl);
-      if (!origin) return resolve();
-      const u = new URL(origin);
-      const body = JSON.stringify(event);
-      // Ingest is default-deny: attach the dashboard credential (written by
-      // server.mjs next to control.json) or the POST is silently rejected.
-      const authHdr = readTokenFile(path.join(CWD, '.monomind', 'dashboard-token'));
-      const req = http.request({
-        hostname: u.hostname.replace(/^\[|\]$/g, ''),
-        port: parseInt(u.port || '4242', 10),
-        path: '/api/mastermind/event',
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-          ...(authHdr ? { 'x-monomind-token': authHdr } : {}),
-        },
-      }, () => {
-        try { fs.unlinkSync(spoolFile); } catch {}
-        resolve();
-      });
-      req.on('error', () => resolve());
-      req.setTimeout(3000, () => { req.destroy(); resolve(); });
-      req.write(body);
-      req.end();
-    } catch { resolve(); }
-  });
+      // Required here, so a missing util costs the delivery and not the capture.
+      const { dashboardPoster } = require('../utils/dashboard-link.cjs');
+      dashboard = {
+        poster: dashboardPoster([path.join(CWD, '.monomind')], baseUrl),
+        signal: AbortSignal.timeout(DASHBOARD_WAIT_MS),
+      };
+    }
+    const status = await dashboard.poster.post(
+      '/api/mastermind/event', JSON.stringify(event), { signal: dashboard.signal },
+    );
+    return status !== null;
+  } catch {
+    return false;
+  }
 }
 
 // ─── SubagentStart: snapshot + emit agent:spawn ──────────────────────────────

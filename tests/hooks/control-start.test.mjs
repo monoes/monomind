@@ -11,6 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { IDENTITY, writeIdentity } from './fake-dashboard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.resolve(__dirname, '../../.claude/helpers/control-start.cjs');
@@ -216,7 +217,7 @@ describe('control-start: stale-token pairing self-heals instead of being trusted
         res.writeHead(401, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Unauthorized: missing or invalid auth token' }));
       });
-      server.listen(${port}, 'localhost', () => process.stderr.write('READY'));
+      server.listen(${port}, '127.0.0.1', () => process.stderr.write('READY'));
     `,
     );
     const mock = spawn(process.execPath, [mockScript], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -230,7 +231,7 @@ describe('control-start: stale-token pairing self-heals instead of being trusted
       const r = run({ cwd: tmpDir });
       expect(r.stdout).not.toContain('already running');
       expect(r.stdout).toContain('restarting stale server');
-      expect(r.stdout).toContain('token mismatch');
+      expect(r.stdout).toContain('rejected our dashboard-token');
     } finally {
       sentinel.kill('SIGTERM');
       mock.kill('SIGTERM');
@@ -258,7 +259,7 @@ describe('control-start: stale-token pairing self-heals instead of being trusted
         res.writeHead(401, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Unauthorized: missing or invalid auth token' }));
       });
-      server.listen(${port}, 'localhost', () => process.stderr.write('READY'));
+      server.listen(${port}, '127.0.0.1', () => process.stderr.write('READY'));
     `,
     );
     const mock = spawn(process.execPath, [mockScript], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -426,11 +427,29 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
     const tokenFile = path.join(serverHomeDir, '.monomind', 'dashboard-token');
     fs.writeFileSync(tokenFile, mockAuth, { mode: 0o600 });
 
+    // The mock is the user's own dashboard: it proves it holds this identity
+    // key and the token (utils/dashboard-link.cjs).
+    const userHome = path.join(tmpDir, 'home');
+    writeIdentity(userHome);
+
     const mockScript = path.join(tmpDir, 'mock-foreign-server.cjs');
     fs.writeFileSync(
       mockScript,
       `
+      const crypto = require('crypto');
       const http = require('http');
+      const proof = (req) => {
+        const challenge = new URL(req.url, 'http://127.0.0.1').searchParams.get('challenge');
+        if (!challenge) return undefined;
+        const { localPort, remoteAddress, remotePort } = req.socket;
+        const mac = (key, label) => crypto.createHmac('sha256', key)
+          .update([label, localPort, remoteAddress + ':' + remotePort, challenge].join(String.fromCharCode(10)))
+          .digest('hex');
+        return {
+          identity: mac(Buffer.from('${IDENTITY.toString('hex')}', 'hex'), 'monomind-dashboard-identity'),
+          pairing: mac(${JSON.stringify(mockAuth)}, 'monomind-dashboard-pairing'),
+        };
+      };
       const server = http.createServer((req, res) => {
         const url = req.url.split('?')[0];
         if (url === '/') {
@@ -446,12 +465,12 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
         }
         if (url === '/api/identity') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ pid: process.pid, dir: ${JSON.stringify(serverHomeDir)}, tokenFile: ${JSON.stringify(tokenFile)} }));
+          res.end(JSON.stringify({ pid: process.pid, dir: ${JSON.stringify(serverHomeDir)}, tokenFile: ${JSON.stringify(tokenFile)}, proof: proof(req) }));
           return;
         }
         res.writeHead(404); res.end('Not found');
       });
-      server.listen(${port}, 'localhost', () => process.stderr.write('READY'));
+      server.listen(${port}, '127.0.0.1', () => process.stderr.write('READY'));
     `,
     );
     const mock = spawn(process.execPath, [mockScript], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -470,6 +489,8 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
           ...process.env,
           CLAUDE_PROJECT_DIR: tmpDir,
           MONOMIND_HOOK_QUIET: '',
+          HOME: userHome,
+          USERPROFILE: userHome,
           MONOMIND_CONTROL_CONFIRM_MODE: '1',
           MONOMIND_CONTROL_CONFIRM_PID: '999999999',
           MONOMIND_CONTROL_CONFIRM_PORT: String(port),
@@ -490,7 +511,7 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
       expect(known).toContain(tmpDir);
       // …and the project is registered for the dashboard's ?dir= routes.
       const record = path.join(
-        os.homedir(),
+        userHome,
         '.monomind',
         'dashboard-auth',
         'trusted-projects',

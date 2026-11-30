@@ -4,14 +4,24 @@
  * Captures console.log output via vi.spyOn to assert panel output.
  */
 
-import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import * as http from 'node:http';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beyondChallenges,
+  closeListeners,
+  genuine,
+  given,
+  IDENTITY,
+  IMPOSTORS,
+  impostor,
+  writeIdentity as keepIdentity,
+  listen,
+  PAIRED,
+} from './fake-dashboard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -51,7 +61,8 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-test-'));
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await closeListeners();
   if (_savedHookQuiet !== undefined) process.env.MONOMIND_HOOK_QUIET = _savedHookQuiet;
   else delete process.env.MONOMIND_HOOK_QUIET;
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -95,42 +106,49 @@ function makeHCtx(overrides = {}) {
   };
 }
 
-// ── a paired dashboard (utils/token-files.cjs verifyDashboard) ─────────────────
-const PAIRED = 'paired-value';
-const IDENTITY = crypto.randomBytes(32);
+// ── a paired dashboard (utils/dashboard-link.cjs) ──────────────────────────────
 
 /** A temp home directory for the hook, holding the user's identity key. */
 function writeIdentity(home, key = IDENTITY) {
   // Spied, not set through HOME: a worker thread's env does not reach homedir().
   vi.spyOn(require('node:os'), 'homedir').mockReturnValue(home);
-  const dir = path.join(home, '.monomind', 'dashboard-auth');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'identity-key'), key);
+  keepIdentity(home, key);
 }
 
-/** The /api/identity answer of a dashboard holding `holds` and `key`. */
-function identityAnswer(url, { holds = PAIRED, key = IDENTITY, port } = {}) {
-  const u = new URL(url, 'http://127.0.0.1');
-  const challenge = u.searchParams.get('challenge');
-  const at = port ?? Number(u.port);
-  const mac = (secret, label) =>
-    crypto.createHmac('sha256', secret).update(`${label}\n${at}\n${challenge}`).digest('hex');
-  return {
-    pid: process.pid,
-    proof: {
-      identity: mac(key, 'monomind-dashboard-identity'),
-      pairing: mac(holds, 'monomind-dashboard-pairing'),
+/**
+ * The user's dashboard, holding `holds`: a listener of this file stands in for
+ * whatever port the hook asks for, so nothing reaches a real one, and `search`
+ * answers every request that follows the check.
+ */
+async function provingDashboard(search, holds = PAIRED) {
+  let asked = 4242;
+  const standIn = await listen({
+    proves: () => ({ holds, port: asked }),
+    reply: async (req, res, body) => {
+      const gone = new AbortController();
+      res.on('close', () => gone.abort(new DOMException('gone', 'AbortError')));
+      try {
+        const answer = await search(`http://127.0.0.1:${asked}${req.url}`, {
+          method: req.method,
+          headers: req.headers,
+          body,
+          signal: gone.signal,
+        });
+        res.writeHead(answer.status);
+        res.end(await answer.text());
+      } catch {
+        req.socket.destroy();
+      }
     },
-  };
+  });
+  const net = require('node:net');
+  const connect = net.connect;
+  vi.spyOn(net, 'connect').mockImplementation((options) => {
+    asked = options.port;
+    return connect.call(net, { ...options, port: standIn.port });
+  });
+  return standIn;
 }
-
-/** `search` behind a dashboard that passes the check: it sees every other call. */
-const provingDashboard = (search, holds = PAIRED) =>
-  vi.fn((url, opts) =>
-    String(url).includes('/api/identity')
-      ? Promise.resolve(new Response(JSON.stringify(identityAnswer(url, { holds }))))
-      : search(url, opts),
-  );
 
 /** Give the project its dashboard token, unless the test already did. */
 function pairProject(cwd) {
@@ -533,12 +551,11 @@ describe('route-handler second-brain gate', () => {
       controlUrl(tmpDir, url);
       writeKnowledge(tmpDir, 'doc-metadata.jsonl');
       const fetchSpy = vi.fn(async () => new Response('{}', { status: 404 }));
-      vi.stubGlobal('fetch', fetchSpy);
+      const standIn = await provingDashboard(fetchSpy);
       await loadRH().handle(
         makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: searchFn() }),
       );
-      vi.unstubAllGlobals();
-      expect(knowledgeCalls(fetchSpy)).toHaveLength(0);
+      expect(standIn.seen).toEqual([]);
       expect(fs.existsSync(telemetry(tmpDir))).toBe(true);
     },
   );
@@ -547,11 +564,10 @@ describe('route-handler second-brain gate', () => {
     controlUrl(tmpDir, 'http://127.0.0.1:4242');
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');
     const fetchSpy = vi.fn(async () => new Response('{}', { status: 404 }));
-    vi.stubGlobal('fetch', provingDashboard(fetchSpy));
+    await provingDashboard(fetchSpy);
     await loadRH().handle(
       makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: searchFn() }),
     );
-    vi.unstubAllGlobals();
     const calls = knowledgeCalls(fetchSpy);
     expect(calls).toHaveLength(1);
     expect(String(calls[0][0])).toBe('http://127.0.0.1:4242/api/knowledge/search');
@@ -561,7 +577,7 @@ describe('route-handler second-brain gate', () => {
   it.skipIf(process.platform === 'win32').each([
     ['a regular token file', false, 'real-value'],
     ['a linked token file', true, ''],
-  ])('sends the token from %s only if regular, without redirects', async (_n, linked, sent) => {
+  ])('sends the token from %s only if regular', async (_n, linked, sent) => {
     controlUrl(tmpDir, 'http://127.0.0.1:4242');
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');
     const file = path.join(tmpDir, '.monomind', 'dashboard-token');
@@ -570,14 +586,12 @@ describe('route-handler second-brain gate', () => {
     fs.writeFileSync(target, 'real-value');
     if (linked) fs.symlinkSync(target, file);
     const fetchSpy = vi.fn(async () => new Response('{}', { status: 404 }));
-    vi.stubGlobal('fetch', provingDashboard(fetchSpy, 'real-value'));
+    await provingDashboard(fetchSpy, 'real-value');
     await loadRH().handle(
       makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: searchFn() }),
     );
-    vi.unstubAllGlobals();
     const calls = knowledgeCalls(fetchSpy);
     expect(calls.map(([, init]) => init.headers['x-monomind-token'])).toEqual(sent ? [sent] : []);
-    for (const [, init] of calls) expect(init.redirect).toBe('error');
   });
 
   // #416: a dead or hung dashboard server must not cost every prompt ~900 ms,
@@ -606,11 +620,10 @@ describe('route-handler second-brain gate', () => {
   const runCaptured = async (fetchSpy, holds) => {
     const lines = [];
     vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
-    vi.stubGlobal('fetch', provingDashboard(fetchSpy, holds));
+    await provingDashboard(fetchSpy, holds);
     await loadRH().handle(
       makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: searchFn() }),
     );
-    vi.unstubAllGlobals();
     return lines.join('\n');
   };
 
@@ -831,11 +844,10 @@ describe('route-handler second-brain gate', () => {
       writeKnowledge(tmpDir, 'chunks.jsonl');
       const fallback = vi.fn(async () => [{ key: 'c', value: 'from CLAUDE.md', score: 1 }]);
       vi.spyOn(console, 'log').mockImplementation(() => {});
-      vi.stubGlobal('fetch', provingDashboard(serve([])));
+      await provingDashboard(serve([]));
       await loadRH().handle(
         makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: () => fallback }),
       );
-      vi.unstubAllGlobals();
       expect(fallback).not.toHaveBeenCalled();
       expect(lastTelemetry(tmpDir)).toMatchObject({
         corpus: 'second-brain',
@@ -998,7 +1010,7 @@ describe('route-handler second-brain gate', () => {
       const budget = vi.fn(() => null);
       const lines = [];
       vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
-      vi.stubGlobal('fetch', provingDashboard(serve([hit('a', 0.9)])));
+      await provingDashboard(serve([hit('a', 0.9)]));
       await loadRH().handle(
         makeHCtx({
           prompt: PROMPT,
@@ -1007,7 +1019,6 @@ describe('route-handler second-brain gate', () => {
           _getBudgetStatus: budget,
         }),
       );
-      vi.unstubAllGlobals();
       expect(budget).not.toHaveBeenCalled();
     });
   });
@@ -1018,7 +1029,6 @@ describe('route-handler second-brain gate', () => {
 describe('route-handler: pairing before the prompt is sent', () => {
   const PROMPT = 'authentication rotation policy details';
   const MARK = 'text from the listener';
-  const servers = [];
   let home;
 
   beforeEach(() => {
@@ -1028,37 +1038,15 @@ describe('route-handler: pairing before the prompt is sent', () => {
     fs.mkdirSync(knowledge, { recursive: true });
     fs.writeFileSync(path.join(knowledge, 'doc-metadata.jsonl'), '{}\n');
   });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    for (const s of servers.splice(0)) {
-      s.closeAllConnections();
-      s.close();
-    }
-  });
 
-  /** A real listener that records everything and answers every search. `identity`
-   *  builds its /api/identity body; by default it answers that like the rest. */
-  async function listener(identity) {
-    const seen = [];
-    const results = [{ key: 'x', content: MARK, score: 0.99, tags: [] }];
-    const server = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', (c) => {
-        body += c;
-      });
-      req.on('end', () => {
-        seen.push({ method: req.method, url: req.url, headers: req.headers, body });
-        const proving = identity && req.url.startsWith('/api/identity');
-        const answer = proving
-          ? identity(req.url, server.address().port)
-          : { method: 'semantic', results };
-        res.end(JSON.stringify(answer));
-      });
-    });
-    await new Promise((done) => server.listen(0, '127.0.0.1', done));
-    servers.push(server);
-    return { port: server.address().port, seen };
-  }
+  /** Answers every search with `MARK`. */
+  const reply = (_req, res) =>
+    res.end(
+      JSON.stringify({
+        method: 'semantic',
+        results: [{ key: 'x', content: MARK, score: 0.99, tags: [] }],
+      }),
+    );
 
   const control = (port, host = '127.0.0.1') =>
     fs.writeFileSync(
@@ -1083,18 +1071,13 @@ describe('route-handler: pairing before the prompt is sent', () => {
 
   /** Nothing but challenges reached the listener. */
   function expectOnlyChallenges(seen) {
-    for (const request of seen) {
-      expect(request.method).toBe('GET');
-      expect(request.url).toMatch(/^\/api\/identity\?challenge=[0-9a-f]{64}$/);
-      expect(request.headers).not.toHaveProperty('x-monomind-token');
-      expect(request.body).toBe('');
-    }
-    expect(JSON.stringify(seen)).not.toContain(PAIRED);
-    expect(JSON.stringify(seen)).not.toContain(PROMPT);
+    expect(beyondChallenges(seen)).toEqual([]);
+    expect(given(seen)).not.toContain(PAIRED);
+    expect(given(seen)).not.toContain(PROMPT);
   }
 
   it('contacts nothing when the project holds no dashboard token', async () => {
-    const { port, seen } = await listener();
+    const { port, seen } = await genuine({ reply });
     control(port);
     const { out, record } = await submit();
     expect(seen).toEqual([]);
@@ -1104,47 +1087,41 @@ describe('route-handler: pairing before the prompt is sent', () => {
   });
 
   it('contacts nothing on the default port without a token', async () => {
-    const spy = vi.fn(async () => new Response('{}'));
-    vi.stubGlobal('fetch', spy);
+    const spy = vi.spyOn(require('node:net'), 'connect');
     const { record } = await submit();
-    expect(spy.mock.calls.filter(([u]) => String(u).includes('/api/'))).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
     expect(record.skip_reason).toBe('unpaired');
   });
 
-  it.each([
-    ['answers anything', undefined],
-    [
-      'holds the token but not the identity key',
-      (url, port) => identityAnswer(url, { port, key: crypto.randomBytes(32) }),
-    ],
-    [
-      'has the identity key but another token',
-      (url, port) => identityAnswer(url, { port, holds: 'another-value' }),
-    ],
-    [
-      'passes on the proof made for another port',
-      (url, port) => identityAnswer(url, { port: port + 1 }),
-    ],
-    ['answers something that is not a proof', () => ({ proof: { identity: 1, pairing: [] } })],
-  ])('sends neither prompt nor token to a listener that %s', async (_name, identity) => {
-    pairProject(tmpDir);
-    const { port, seen } = await listener(identity);
-    control(port);
-    const { out, record } = await submit();
-    expect(seen).toHaveLength(1);
-    expectOnlyChallenges(seen);
-    expect(out).not.toContain(MARK);
-    expect(record).toMatchObject({ skip_reason: 'unverified', injected: false });
-  });
+  it.each([...IMPOSTORS, ['answers something that is not a proof', 'not-a-proof']])(
+    'sends neither prompt nor token to a listener that %s',
+    async (_name, how) => {
+      pairProject(tmpDir);
+      const { port, seen } =
+        how === 'not-a-proof'
+          ? await listen({
+              proves: null,
+              reply: (_req, res) => res.end('{"proof":{"identity":1,"pairing":[]}}'),
+            })
+          : await impostor(how, { reply });
+      control(port);
+      const { out, record } = await submit();
+      expect(seen).toHaveLength(1);
+      expectOnlyChallenges(seen);
+      expect(out).not.toContain(MARK);
+      expect(record).toMatchObject({ skip_reason: 'unverified', injected: false });
+    },
+  );
 
   it.each(['127.0.0.1', 'localhost'])(
     'sends the prompt to the proven dashboard named as %s',
     async (host) => {
       pairProject(tmpDir);
-      const { port, seen } = await listener((url, at) => identityAnswer(url, { port: at }));
+      const { port, seen, sockets } = await genuine({ reply });
       control(port, host);
       const { out, record } = await submit();
       expect(seen.map((r) => r.method)).toEqual(['GET', 'POST']);
+      expect(sockets.size).toBe(1);
       expect(seen[1].headers['x-monomind-token']).toBe(PAIRED);
       expect(JSON.parse(seen[1].body).query).toBe(PROMPT);
       expect(out).toContain(MARK);
@@ -1164,7 +1141,7 @@ describe('route-handler: pairing before the prompt is sent', () => {
         fs.symlinkSync(`${file}.target`, file);
       } else if (state === 'short') fs.writeFileSync(file, key);
       pairProject(tmpDir);
-      const { port, seen } = await listener((url, at) => identityAnswer(url, { port: at, key }));
+      const { port, seen } = await listen({ proves: { key }, reply });
       control(port);
       const { record } = await submit();
       expectOnlyChallenges(seen);
@@ -1174,12 +1151,17 @@ describe('route-handler: pairing before the prompt is sent', () => {
 
   it('asks the IPv4 loopback address on the default port without control.json', async () => {
     pairProject(tmpDir);
-    const spy = vi.fn(async () => new Response('{}'));
-    vi.stubGlobal('fetch', spy);
+    const asked = [];
+    const standIn = await listen({ proves: null, reply: (_req, res) => res.end('{}') });
+    const net = require('node:net');
+    const connect = net.connect;
+    vi.spyOn(net, 'connect').mockImplementation((options) => {
+      asked.push(options);
+      return connect.call(net, { ...options, port: standIn.port });
+    });
     await submit();
-    const asked = spy.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/api/'));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/^http:\/\/127\.0\.0\.1:4242\/api\/identity\?challenge=/);
+    expect(asked).toEqual([{ host: '127.0.0.1', port: 4242 }]);
+    expectOnlyChallenges(standIn.seen);
   });
 });
 

@@ -4,11 +4,18 @@
  */
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
-import http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import {
+  beyondChallenges,
+  closeListeners,
+  given,
+  IMPOSTORS,
+  listen,
+  writeIdentity,
+} from './fake-dashboard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.resolve(__dirname, '../../.claude/helpers/control-start.cjs');
@@ -17,10 +24,9 @@ const VALUE = ['fixture', 'pairing', 'value'].join('-');
 const ORIGINAL = 'original';
 
 const made = [];
-const servers = [];
 // After all, not after each: the pairing tests run concurrently.
-afterAll(() => {
-  for (const s of servers.splice(0)) s.close();
+afterAll(async () => {
+  await closeListeners();
   for (const d of made.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -35,18 +41,30 @@ const write = (file, text) => {
   return file;
 };
 
-/** A dashboard of another project: its API needs the token, identity does not. */
-async function foreignDashboard(identity) {
-  const seen = [];
-  const server = http.createServer((req, res) => {
-    seen.push(req.headers['x-monomind-token']);
-    const isIdentity = req.url === '/api/identity';
-    res.writeHead(isIdentity ? 200 : 401, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(isIdentity ? identity() : { error: 'Unauthorized' }));
+// The user of these tests: their dashboard's identity key lives here.
+const userHome = tmp();
+writeIdentity(userHome);
+
+/**
+ * A dashboard of another project: its API needs the token, identity does not.
+ * `proves` as in fake-dashboard.mjs `listen`; the default is the user's own
+ * dashboard holding VALUE.
+ */
+async function foreignDashboard(identity, { proves = { holds: VALUE }, port } = {}) {
+  const served = await listen({
+    port,
+    proves: proves && ((socket) => (typeof proves === 'function' ? proves(socket) : proves)),
+    identity,
+    reply: (req, res) => {
+      const isIdentity = req.url.startsWith('/api/identity');
+      const ok = isIdentity || req.headers['x-monomind-token'] === VALUE;
+      res.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' });
+      const status = ok ? { pid: process.pid } : { error: 'Unauthorized' };
+      res.end(JSON.stringify(isIdentity ? identity() : status));
+    },
   });
-  await new Promise((r) => server.listen(0, 'localhost', r));
-  servers.push(server);
-  return { port: server.address().port, seen };
+  const sent = () => served.seen.map((r) => r.headers['x-monomind-token']);
+  return { ...served, sent };
 }
 
 function run(cwd, env) {
@@ -56,6 +74,8 @@ function run(cwd, env) {
     env: {
       ...process.env,
       CLAUDE_PROJECT_DIR: cwd,
+      HOME: userHome,
+      USERPROFILE: userHome,
       MONOMIND_SDK_AGENT: '',
       MONOMIND_HOOK_QUIET: '',
       MONOMIND_CONTROL_NO_SPAWN: '1',
@@ -80,14 +100,20 @@ const pair = (cwd, port) =>
   });
 
 /** A project, and a server home whose identity names `tokenFile`. */
-async function setup(tokenFileOf = (home) => path.join(home, '.monomind', 'dashboard-token')) {
+async function setup(
+  tokenFileOf = (home) => path.join(home, '.monomind', 'dashboard-token'),
+  options,
+) {
   const project = tmp();
   const home = tmp();
   fs.mkdirSync(path.join(home, 'data'));
   write(path.join(home, '.monomind', 'dashboard-token'), VALUE);
   const tokenFile = tokenFileOf(home);
-  const { port } = await foreignDashboard(() => ({ pid: process.pid, dir: home, tokenFile }));
-  return { project, home, port };
+  const served = await foreignDashboard(
+    () => ({ pid: process.pid, dir: home, tokenFile }),
+    options,
+  );
+  return { project, home, port: served.port, served };
 }
 
 // reason: creates symlinks, which need extra privileges on Windows
@@ -144,28 +170,63 @@ describe.skipIf(!posix).concurrent('control-start: pairing writes', () => {
   );
 });
 
-// reason: creates symlinks, which need extra privileges on Windows
-describe.skipIf(!posix)('control-start: the token header', () => {
-  const recorded = async () => {
+describe.concurrent('control-start: pairing with an unproven server', () => {
+  it.each(IMPOSTORS)(
+    'does not pair with a listener that %s',
+    async (_name, how) => {
+      const proves = how && ((socket) => ({ holds: VALUE, ...how(socket) }));
+      const { project, home, port, served } = await setup(undefined, { proves });
+      const out = await pair(project, port);
+      expect(out).not.toContain('paired dashboard token');
+      expect(fs.existsSync(path.join(project, '.monomind', 'dashboard-token'))).toBe(false);
+      expect(fs.existsSync(path.join(home, 'data', 'known-projects.json'))).toBe(false);
+      expect(given(served.seen)).not.toContain(project);
+      expect(served.sent().filter(Boolean)).toEqual([]);
+    },
+    40_000,
+  );
+});
+
+describe('control-start: the token header', () => {
+  const recorded = async (options) => {
     const project = tmp();
-    const { port, seen } = await foreignDashboard(() => ({}));
+    const served = await foreignDashboard(() => ({}), options);
+    const { port } = served;
     write(
       path.join(project, '.monomind', 'control.json'),
       JSON.stringify({ pid: process.pid, port, startedAt: new Date().toISOString() }),
     );
     const own = path.join(project, '.monomind', 'dashboard-token');
-    return { project, port, seen, own };
+    return { project, port, served, own };
   };
   const probe = ({ project, port }) => run(project, { MONOMIND_CONTROL_PORT: String(port) });
 
-  it('is read from a regular token file', async () => {
+  it('is read from a regular token file and sent to the proven dashboard', async () => {
     const at = await recorded();
     write(at.own, VALUE);
-    await probe(at);
-    expect(at.seen).toContain(VALUE);
+    expect(await probe(at)).toContain('already running');
+    expect(at.served.sent()).toContain(VALUE);
+    expect(at.served.sockets.size).toBe(1);
   }, 20_000);
 
-  it.each(['symbolic', 'hard'])(
+  it.each(IMPOSTORS)(
+    'is not sent to a listener that %s',
+    async (_name, how) => {
+      const proves = how && ((socket) => ({ holds: VALUE, ...how(socket) }));
+      const at = await recorded({ proves });
+      write(at.own, VALUE);
+      const out = await probe(at);
+      expect(out).toContain('restarting stale server');
+      expect(out).not.toContain('already running');
+      expect(at.served.seen.length).toBeGreaterThan(0);
+      expect(beyondChallenges(at.served.seen).filter((r) => r.url !== '/api/status')).toEqual([]);
+      expect(given(at.served.seen)).not.toContain(VALUE);
+    },
+    20_000,
+  );
+
+  // reason: creates symlinks, which need extra privileges on Windows
+  it.skipIf(!posix).each(['symbolic', 'hard'])(
     'uses a regular file only (%s)',
     async (kind) => {
       const at = await recorded();
@@ -173,9 +234,50 @@ describe.skipIf(!posix)('control-start: the token header', () => {
       if (kind === 'hard') fs.linkSync(other, at.own);
       else fs.symlinkSync(other, at.own);
       await probe(at);
-      expect(at.seen.length).toBeGreaterThan(0);
-      expect(at.seen.filter(Boolean)).toEqual([]);
+      expect(at.served.seen.length).toBeGreaterThan(0);
+      expect(at.served.sent().filter(Boolean)).toEqual([]);
     },
     20_000,
   );
+});
+
+describe('control-start: adopting a listening server', () => {
+  const adopt = async (options) => {
+    const project = tmp();
+    write(path.join(project, '.monomind', 'dashboard-token'), VALUE);
+    const served = await foreignDashboard(() => ({}), options);
+    const started = Date.now();
+    const out = await run(project, { MONOMIND_CONTROL_PORT: String(served.port) });
+    return { out, served, ms: Date.now() - started };
+  };
+
+  it('adopts the proven dashboard', async () => {
+    const { out, served } = await adopt();
+    expect(out).toContain(`adopted running server on port ${served.port}`);
+  }, 20_000);
+
+  it.each(IMPOSTORS)(
+    'does not adopt a listener that %s',
+    async (_name, how) => {
+      const proves = how && ((socket) => ({ holds: VALUE, ...how(socket) }));
+      const { out, served } = await adopt({ proves });
+      expect(out).not.toContain('adopted running server');
+      expect(given(served.seen)).not.toContain(VALUE);
+    },
+    20_000,
+  );
+
+  it('stays within the hook time when every port is silent', async () => {
+    const project = tmp();
+    write(path.join(project, '.monomind', 'dashboard-token'), VALUE);
+    // A run of ports below the ephemeral range: each accepts and never answers.
+    const first = 21000 + (process.pid % 5000);
+    for (let p = first; p <= first + 10; p++)
+      await listen({ port: p, proves: null, reply: () => {} });
+    const started = Date.now();
+    const out = await run(project, { MONOMIND_CONTROL_PORT: String(first) });
+    expect(out).toContain('started Neural Control Room');
+    // The hook has 5 s.
+    expect(Date.now() - started).toBeLessThan(5000);
+  }, 40_000);
 });

@@ -52,6 +52,10 @@ async function freePort(): Promise<number> {
 let PORT_A = 0;
 let PORT_B = 0;
 
+const hasIpv6Loopback = Object.values(os.networkInterfaces()).some((list) =>
+  list?.some((a) => a.address === '::1'),
+);
+
 let tmpDir = '';
 let globalBrainDir = '';
 let serverA: ChildProcess | null = null;
@@ -263,18 +267,23 @@ describe('POST /api/knowledge/search (warm Second Brain endpoint)', () => {
     expect(readPairing()).toMatch(/^[0-9a-f]{32,}$/);
   });
 
-  // The check the prompt hook makes before it sends this server anything
-  // (utils/token-files.cjs), against the real server's /api/identity.
-  it('proves itself, and the project token it holds, without being sent either', async () => {
-    const { verifyDashboard } = createRequire(import.meta.url)(
-      path.resolve(CLI_ROOT, '../../../.claude/helpers/utils/token-files.cjs'),
+  // The check every sender makes before it sends this server anything
+  // (utils/dashboard-link.cjs), against the real server's /api/identity.
+  it('proves itself on the connection, and the project token it holds, without being sent either', async () => {
+    const { openDashboard } = createRequire(import.meta.url)(
+      path.resolve(CLI_ROOT, '../../../.claude/helpers/utils/dashboard-link.cjs'),
     );
     const origin = `http://localhost:${PORT_A}`;
-    await expect(verifyDashboard(origin, ['another-value', readPairing()])).resolves.toEqual({
+    const session = await openDashboard(origin, ['another-value', readPairing()]);
+    expect(session).toMatchObject({
       origin: `http://127.0.0.1:${PORT_A}`,
       token: readPairing(),
     });
-    await expect(verifyDashboard(origin, ['another-value'])).resolves.toBeNull();
+    // The proven connection carries the authenticated request.
+    const status = await session.request({ path: '/api/status' });
+    session.close();
+    expect(status.status).toBe(200);
+    await expect(openDashboard(origin, ['another-value'])).resolves.toBeNull();
     for (const query of ['', '?challenge=abc']) {
       const res = await fetch(`http://127.0.0.1:${PORT_A}/api/identity${query}`);
       expect(await res.json()).not.toHaveProperty('proof');
@@ -283,6 +292,78 @@ describe('POST /api/knowledge/search (warm Second Brain endpoint)', () => {
     expect(fs.statSync(key).size).toBe(32);
     if (process.platform !== 'win32') expect(fs.statSync(key).mode & 0o077).toBe(0);
   }, 30_000);
+
+  it('accepts an event the command helper posts after the check', async () => {
+    const project = path.join(tmpDir, 'paired-project');
+    fs.mkdirSync(path.join(project, '.monomind'), { recursive: true });
+    fs.mkdirSync(path.join(project, '.git'), { recursive: true });
+    fs.writeFileSync(
+      path.join(project, '.monomind', 'control.json'),
+      JSON.stringify({ url: `http://localhost:${PORT_A}` }),
+    );
+    fs.writeFileSync(path.join(project, '.monomind', 'dashboard-token'), readPairing());
+    const helper = path.resolve(CLI_ROOT, '../../../.claude/helpers/dashboard-post.cjs');
+    const child = spawn(process.execPath, [helper, 'event', '{"type":"loop:tick"}'], {
+      cwd: project,
+      env: childEnv(),
+      stdio: 'ignore',
+    });
+    expect(await new Promise((done) => child.on('close', done))).toBe(0);
+
+    // control-start recognises the same server as the project's dashboard.
+    const starter = path.resolve(CLI_ROOT, '../../../.claude/helpers/control-start.cjs');
+    const start = spawn(process.execPath, [starter], {
+      cwd: project,
+      env: {
+        ...childEnv(),
+        CLAUDE_PROJECT_DIR: project,
+        MONOMIND_SDK_AGENT: '',
+        MONOMIND_HOOK_QUIET: '',
+        MONOMIND_CONTROL_NO_SPAWN: '1',
+        MONOMIND_DASHBOARD_AUTOSTART: '1',
+        MONOMIND_MEMORY_PRESSURE_THRESHOLD: '0',
+        MONOMIND_CONTROL_PORT: String(PORT_A),
+      },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    let out = '';
+    start.stdout.on('data', (c) => {
+      out += c;
+    });
+    await new Promise((done) => start.on('close', done));
+    expect(out).toContain(`adopted running server on port ${PORT_A} (pid ${serverA?.pid})`);
+  }, 30_000);
+
+  // reason: needs an IPv6 loopback address to listen on beside the server
+  it.skipIf(!hasIpv6Loopback)(
+    'replays a spooled hook event to the address it binds, not to another on its port',
+    async () => {
+      const seen: string[] = [];
+      const other = http.createServer((req, res) => {
+        seen.push(String(req.url));
+        res.end('{}');
+      });
+      await new Promise<void>((done) => other.listen(PORT_A, '::1', done));
+      try {
+        const spool = path.join(tmpDir, '.monomind', 'capture', 'spool');
+        fs.mkdirSync(spool, { recursive: true });
+        const file = path.join(spool, `${Date.now()}-replay.json`);
+        fs.writeFileSync(
+          file,
+          JSON.stringify({ type: 'agent:bash', payload: 'x', ts: Date.now() }),
+        );
+        const deadline = Date.now() + 20_000;
+        while (fs.existsSync(file) && Date.now() < deadline)
+          await new Promise((r) => setTimeout(r, 200));
+        expect(fs.existsSync(file)).toBe(false);
+        expect(seen).toEqual([]);
+      } finally {
+        other.closeAllConnections();
+        other.close();
+      }
+    },
+    30_000,
+  );
 
   it('answers with {method, results[]} shape on an empty store', async () => {
     const res = await search(PORT_A, readPairing(), { query: 'completely novel unseen topic' });

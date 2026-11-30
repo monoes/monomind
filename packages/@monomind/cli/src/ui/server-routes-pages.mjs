@@ -26,13 +26,14 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
   // Which process serves this port and where its token file is — never the
   // token itself. control-start.cjs pairs another project with a server it
   // finds already listening, by reading that file as the same user. Asked with
-  // a `challenge`, it also proves itself to the prompt hook (human-auth.mjs).
+  // a `challenge`, it also proves itself to whoever is about to send it
+  // anything (human-auth.mjs).
   if (req.method === 'GET' && url === '/api/identity') {
     const challenge = new URL(req.url, 'http://localhost').searchParams.get('challenge') || '';
     let proof;
     if (/^[0-9a-f]{64}$/.test(challenge)) {
       try {
-        proof = dashboardProofs(challenge, req.socket.localPort, dashboardAuthValue);
+        proof = dashboardProofs(challenge, req.socket, dashboardAuthValue);
       } catch (_) {
         /* no identity key can be kept: answer without a proof */
       }
