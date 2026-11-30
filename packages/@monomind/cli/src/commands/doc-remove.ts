@@ -55,6 +55,17 @@ export const removeDocCommand: Command = {
     // report success. Fail like `rm` does instead.
     if (!listDocuments(root, scope).some((d) => path.resolve(d.filePath) === resolved)) {
       output.printError(`Not indexed under scope '${scope}': ${resolved}`);
+      // The usual miss: the document is in the other store.
+      const other = isGlobal ? 'shared' : 'global';
+      const otherDocs = listDocuments(getKnowledgeRoot(other, getProjectRoot()), other);
+      if (otherDocs.some((d) => path.resolve(d.filePath) === resolved)) {
+        output.writeln(
+          output.dim(
+            `  It is in the ${isGlobal ? 'project' : 'global'} store: ` +
+              `monomind doc remove ${resolved}${isGlobal ? '' : ' --global'}`,
+          ),
+        );
+      }
       output.writeln(
         output.dim(`  See what is indexed: monomind doc list${isGlobal ? ' --global' : ''}`),
       );
