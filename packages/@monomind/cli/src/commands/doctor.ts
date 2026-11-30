@@ -34,6 +34,7 @@ import { checkHookSettings } from './doctor-hook-settings-checks.js';
 import { type DoctorResult, doctorJsonPayload } from './doctor-json.js';
 import { checkMemoryKgIndex, fixMemoryKgIndex } from './doctor-kg-index-checks.js';
 import { checkMcpPins, fixMcpPin, mcpPinCurrent } from './doctor-mcp-pin-checks.js';
+import { checkMemoryStoreLink } from './doctor-memory-link-checks.js';
 import {
   DOCTOR_MODE_OPTIONS,
   doctorError,
@@ -234,6 +235,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['config', checkConfigFile],
     ['project-root', checkProjectRoot],
     ['memory', checkMemoryDatabase],
+    ['memory', checkMemoryStoreLink],
     ['disk', checkDiskSpace],
     ['monograph', checkMonograph],
     ['memory-pkg', checkMonoesMemory],
@@ -296,7 +298,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     'agent-runtimes': checkRuntimeReadiness,
     config: checkConfigFile,
     'project-root': checkProjectRoot,
-    memory: checkMemoryDatabase,
+    memory: async () => [await checkMemoryDatabase(), await checkMemoryStoreLink()],
     api: checkApiKeys,
     git: checkGit,
     // i-312: asking for the MCP check by name means "is my server actually

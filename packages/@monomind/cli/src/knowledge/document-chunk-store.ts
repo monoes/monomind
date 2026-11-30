@@ -35,6 +35,33 @@ export interface ChunkStoreOutcome {
 }
 
 /**
+ * Whether the store holds every chunk of a version. The metadata log travels
+ * with the project and the store does not (a renamed project, a new HOME, a
+ * replaced database), so a record alone proves nothing. False when the store
+ * cannot answer: storing again then reports why.
+ */
+export async function versionStored(
+  bridge: Awaited<ReturnType<typeof getBridge>>,
+  scope: string,
+  contentHash: string,
+  chunkCount: number,
+): Promise<boolean> {
+  if (!bridge) return false;
+  try {
+    const groups = await bridge.bridgeListKeyGroups({
+      namespace: namespace(scope),
+      prefix: `doc:${contentHash}:`,
+      dbPath: storeDbPath(scope),
+    });
+    return groups.reduce((rows, group) => rows + group.rows, 0) >= chunkCount;
+  } catch (e) {
+    if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+      console.error('[ingestDocument] checking stored chunks:', e);
+    return false;
+  }
+}
+
+/**
  * Embed the chunks of a stored version that have no vector, now that a model may
  * be available (#897). Returns how many got one; 0 without a model. Never
  * fails the ingest: `memory backfill` covers what is left.

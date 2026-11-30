@@ -170,7 +170,7 @@ describe('doctorCommand', () => {
     // monoes token-exposure check, the graph semantic-search check, #328's hook graph rebuild check and the
     // running MCP server version check) + the opt-in usage-counters row — no
     // fingerprint present, so isCodeProject defaults to true and the full set runs.
-    expect(data.results.length).toBe(46 + JEV_ROW);
+    expect(data.results.length).toBe(47 + JEV_ROW);
     expect(data.results.map((r) => r.name)).toEqual(
       expect.arrayContaining(['Claude runtime', 'Agent runtime readiness']),
     );
@@ -239,7 +239,7 @@ describe('doctorCommand', () => {
     expect(names).toContain('Crash Reporting');
     expect(names).toContain('Memory Project Root');
     expect(names).toContain('Usage Counters');
-    expect(data.results.length).toBe(35 + JEV_ROW);
+    expect(data.results.length).toBe(36 + JEV_ROW);
   }, 60000); // full default check set shells out — see the bare-project test above
 
   it('--fix applies the real local Helper Files fix and re-checks it in place', async () => {

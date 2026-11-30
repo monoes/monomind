@@ -36,6 +36,9 @@ let PROJECT = '';
 const store = new Map<string, { value: string; tags: string[] }>();
 
 vi.mock('../memory/memory-bridge.js', () => ({
+  bridgeListKeyGroups: async (o: { prefix: string }) => [
+    { rows: [...store.keys()].filter((k) => k.startsWith(o.prefix)).length },
+  ],
   bridgeStoreEntry: async (o: { key: string; value: string; tags?: string[] }) => {
     store.set(o.key, { value: o.value, tags: o.tags ?? [] });
     return { success: true, id: `entry_${store.size}` };

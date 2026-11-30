@@ -13,12 +13,7 @@ import { loadTransformers } from '../utils/transformers-loader.js';
 import { childEmbedder, embedChildAvailable, shutdownEmbedChild } from './embed-child-client.js';
 import { loadLocalEmbedder } from './local-embedder.js';
 import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
-import {
-  getDbPath,
-  getGlobalBrainDir,
-  getProjectRoot,
-  projectDataDir,
-} from './memory-bridge-paths.js';
+import { getDbPath, getGlobalBrainDir, projectStore } from './memory-bridge-paths.js';
 import { isDamageError, storeFailureMessage } from './memory-store-health.js';
 import { ettinHeadLogit, loadEttinHead, resolveRerankerSource } from './reranker-head.js';
 
@@ -354,17 +349,16 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
         // written for the global brain (it has no single origin project).
         if (dir !== getGlobalBrainDir()) {
           try {
-            // MUST be the same path projectDataDir() hashed into the slug. If
+            // MUST be the same path projectStore() hashed into the slug. If
             // this recorded the raw cwd, running any memory command from a
             // package subdirectory would stamp that subdirectory into the
             // project-root-keyed dir — and deleting the subdirectory later
             // would make `cleanup --data` prune the WHOLE project's brain as
             // orphaned.
-            const originFile = path.join(projectDataDir(), 'origin.json');
+            const project = projectStore();
             fs.writeFileSync(
-              originFile,
-              JSON.stringify({ path: getProjectRoot(), updatedAt: new Date().toISOString() }) +
-                '\n',
+              path.join(project.dir, 'origin.json'),
+              JSON.stringify({ path: project.root, updatedAt: new Date().toISOString() }) + '\n',
               'utf-8',
             );
           } catch (e) {

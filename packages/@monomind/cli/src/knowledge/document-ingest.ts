@@ -28,7 +28,7 @@ import {
   envelopePrimaryDocument,
   readCaptureProvenance,
 } from './capture-envelope.js';
-import { embedMissingChunks, storeChunks } from './document-chunk-store.js';
+import { embedMissingChunks, storeChunks, versionStored } from './document-chunk-store.js';
 import { chunkDocument, enrichChunks, type TextChunk } from './document-chunking.js';
 import { excludedFromAutomatic } from './document-exclusion.js';
 import { IGNORE_FILE, monomindIgnore } from './document-ignore.js';
@@ -258,7 +258,13 @@ export async function ingestDocument(
   // RCL-06: same page, same extracted text — no new version, not a duplicate
   // row and not an error. `unchanged` is what a caller reports to the user.
   // Chunks stored while no model was available get their vectors now (#897).
-  if (existing && existing.contentHash === hash) {
+  // Only while the store still has them: otherwise this version is stored again.
+  const sameText = existing?.contentHash === hash;
+  if (
+    existing &&
+    sameText &&
+    (await versionStored(await getBridge(), scope, hash, existing.chunkCount))
+  ) {
     clearUnreadable(rootDir, scope, resolved);
     const reembedded = await embedMissingChunks(await getBridge(), scope, hash);
     return {
@@ -273,8 +279,10 @@ export async function ingestDocument(
     };
   }
 
-  const version = (existing?.version ?? (existing ? 1 : 0)) + 1;
-  const supersedes = existing?.contentHash || undefined;
+  const previous = existing?.version ?? (existing ? 1 : 0);
+  // Storing the same text again restores a version; it does not make one.
+  const version = sameText ? previous : previous + 1;
+  const supersedes = sameText ? existing?.supersedes : existing?.contentHash || undefined;
 
   // NOTE: the previous version's metadata record is deliberately NOT tombstoned
   // here. `readMetadata` is last-wins per (filePath, scope), so appending the
@@ -314,6 +322,13 @@ export async function ingestDocument(
       canonicalUrl,
     });
     if (outcome.indexed !== chunks.length) return outcome;
+    // Restoring a version its record still describes adds nothing to the log.
+    if (
+      sameText &&
+      existing?.chunkCount === chunks.length &&
+      (existing.filePath === resolved || fs.existsSync(existing.filePath))
+    )
+      return { ...outcome, record: existing };
     const record = {
       filePath: resolved,
       contentHash: hash,
