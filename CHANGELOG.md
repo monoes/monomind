@@ -4,8 +4,33 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Security
+
+- **Dashboard.** The project directories accepted by dashboard routes are validated, and the processes, file reads and file writes the dashboard performs in them are hardened. Its routes and start helper apply the same access rules, and its path rule covers more locations and compares file names on macOS and Windows as the filesystem does.
+- **Dashboard clients.** The hooks, CLI commands, and `mastermind` command and skill snippets that call the dashboard apply the same address and token-file rules; the snippets send their requests through one helper.
+- **Org roles, authority mask.** The macOS and Linux masks, and the Linux Claude sandbox, are tightened around other programs on the host and the files that load at login or in a shell. What they do and do not protect is listed in `doc/concepts/org-runtime.md`.
+
+### Upgrade notes
+
+- **After upgrading,** restart running dashboards, run `monomind ui` once in each other project that a dashboard acts in, and run `monomind init upgrade` in each project for the new helper files. The notes below say why.
+- **Dashboard, other projects.** Routes that act in a project other than the one the dashboard serves (graph tools, graph watch, loops, org stop and mark-complete, knowledge chunks) now require that project to be registered on this machine, and a rotated dashboard token is passed only to registered projects. A project is registered when a dashboard is started for it, or when `control-start.cjs` pairs it with a running dashboard. Event reporting and session, org and run listings are unchanged.
+- **Dashboard writes.** Editing or deleting memory files and saving org goals or routines now take the browser's dashboard session (`monomind dashboard open`); scripts that sent only the dashboard token get 403. Building the document graph (`/api/monograph-build-docs`) requires the served or a registered project.
+- **Dashboard paths, files and git.** Dashboard routes apply one path rule to the resolved files they read and write, and some locations under the home directory are not served; links to other files keep working. Project files the dashboard serves or writes are expected to be regular files, and its git calls use fixed settings (content filters are not applied, so files managed by one may be listed as changed).
+- **Dashboard credential files.** The dashboard no longer reads or writes `~/.claude/.credentials.json` (also under `CLAUDE_CONFIG_DIR`), `~/.aws` or `~/.npmrc`. `.monomind/monoes-connection.json` is used only by the monoes.me connection and must be a regular file: a linked one reads as not connected, and connecting again replaces the link.
+- **Dashboard address, token and pairing.** The hooks, `monomind events`, `monomind org mark-complete` and org event forwarding use the `url` in `.monomind/control.json` only when it is a loopback address (`localhost`, `127.0.0.1` or `[::1]`), do not follow redirects from it, and read the dashboard token only from a regular file. `control-start.cjs` expects the token to be a regular file, and project pairing and token rotation expect `.monomind` to be a directory. `init upgrade` keeps an existing `.claude/helpers/event-logger.cjs`: delete it first to receive the new one.
+- **Dashboard requests from commands.** The `mastermind` commands and the `mastermind-stoporg` skill send their dashboard requests through the new `.claude/helpers/dashboard-post.cjs`. `init upgrade` installs the helper and keeps existing command and skill files, which work as before: run `monomind init --force` to receive the new ones (a file you edited is kept, with the new version beside it as `<file>.monomind-new`). A project without the helper sends none of these requests; `org stop` itself is unaffected.
+- **macOS roles in the authority mask** (`push` roles, roles without the SDK sandbox, non-Claude CLI runtimes). `open`, automation of other apps, the clipboard, `defaults write`, container clients, a tmux server in the default location, unix sockets outside the role's work and temp directories, and removing or renaming a directory directly under `/tmp` or the user's temp dir no longer work. Shell, git, ssh and npm startup files, `~/Library/LaunchAgents` and `~/Library/Preferences` cannot be created or written. A `push` role cannot use an ssh agent, and commit signing through an ssh agent or `gpg-agent` fails: use an HTTPS credential or a key file that needs no agent.
+- **Linux roles in the authority mask** (`push` roles, roles without the SDK sandbox, non-Claude CLI runtimes). Roles no longer reach a terminal multiplexer, editor, browser, coding-agent or container socket of the host, the listed system service sockets, the host's terminals, shared memory or System V IPC, or an X display through its socket directory. Only a `push` role keeps the configured ssh agent, and commit signing through a running `gpg-agent` fails. Files the login, session or window manager and shell load are read-only (a signed `policy.sandbox.allowWrite` entry opts in), and the planted-path watch moves one that appears while an org runs. Claude roles in the SDK sandbox are denied the same sockets.
+- **Linux, new directories.** Before a role starts, these are created if missing: `~/.config/systemd`, `~/.config/autostart`, `~/.config/environment.d`, `~/.local/share/systemd`, `~/.local/share/dbus-1/services`, `~/.local/bin`, `/tmp/tmux-<uid>` (or under `$TMUX_TMPDIR`) and, where `~/.ssh` exists, `~/.ssh/agent`.
+- **Claude models (#857; f6c4a9cb0, c747813d7, 1616e05b2).** On first-party Claude, org role pins (tier entries included) and `agent exec --model` run on the newest model of their family, an unpinned boss, planner or root role runs the newest Opus, and `agent models` leaves superseded models out. Third-party endpoints keep the pin. This can change what a run costs.
+- **Claude Code 2.1.332 (#787, 082a163d2).** The pinned Claude Agent SDK is 0.3.332. An installed Claude Code older than 2.1.332 is no longer used: the SDK's bundled one runs instead, and a refused explicit path is reported on stderr.
+- **Refused roles end at once (4db69f9a6, 053873a91).** A role that the authority mask or a required OS sandbox cannot start as configured is no longer restarted, and the org is not restarted for it; a refused boss ends the run with `closedBy: 'boss-refused'`.
+- **`agent exec` cost (#860, 215bf5167).** On a resumed Claude session, `cost_usd` and `--budget-usd` cover this turn only (protocol rev 35, capability `agent-exec-turn-cost`).
+
 ### Added
 
+- At org start, a warning and a `push-credentials-missing` audit event when a masked `push` role has no git, `gh` or ssh credential that works inside the mask (#854, 5db44eb5a).
+- Protocol rev 34, capability `agent-current-models`: `start.requested_model`, per-turn `model_usage` with `context_window`, and a `context_warning` relative to the serving model's window (#857, f80017cac).
 - **Monograph ranks the tests of a change and says how to run them (#889).** `monograph_impact`, `monograph_brief` and `monograph_detect_changes` list affected tests closest first with a tier (changed, direct, coverage, transitive, import) and print runnable commands; helper files are followed through instead of listed. Per-test lcov or V8 reports under `.monomind/test-coverage/` add coverage links, marked stale when older than the source or test. `monograph_detect_changes` also lists the callers, overrides and tests of changed or removed signatures that were not edited.
 - **Missing vectors can be filled in (#897).** `memory backfill` embeds every entry that has none, and re-ingesting an unchanged document does so for its chunks. `org run` and `org serve` embed org memory in a child process; `memory stats` and `doctor -c embeddings` show coverage.
 - **`org run` warns when a push-level role has no usable git or `gh` credential inside the authority mask (#854).**
@@ -13,6 +38,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- Dependencies: `@ai-sdk/google` 4.0.125, `@ai-sdk/xai` 5.0.49, `ai` 7.0.181, `sql.js` 1.17.0, `marked` 18.3.0 (#861, 45edfe88d); `@huggingface/transformers` 4.3.2 and `@puppeteer/browsers` 3.3.0 for first-use installs (#787).
 - **`download-embeddings` fetches both local models, about 240 MB** (memory and document search, plus semantic routing and graph search), only the missing ones. It fetched the routing model alone, about 88 MB.
 - **Knowledge search ranks one fused list and can answer with nothing (#895).** Keyword and vector matches are ranked together, and a question the indexed documents do not answer returns no results from `knowledge_search` and `doc search`. Both always search documents, other sources take at most half the page, and each hit names the method that found it.
 - **Replaced document versions are deleted (#896).** A re-ingest removes the chunks of the version it replaced (`MONOMIND_DOC_KEEP_VERSIONS` keeps some); `monomind doc gc` reports what older releases left, and `--apply` deletes it.
@@ -25,6 +51,13 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **Org budgets (#863, c9eebe42c).** A resumed Claude session's spend is counted once; two undercounts on other runtimes are corrected.
+- **Mesh (#862, #865; 9b6a8e051, ebad3be70).** A retried send or inbox read is applied once. One-shot reads mark messages read only after showing them (two concurrent readers can now show a message twice), and a send the hub never answered is reported as unknown. The session title hook waits up to 1.5 s for the hub (50f59b33e).
+- **Hooks (#864, e8620579f).** Route records and joins are no longer lost to lock contention.
+- **Org roles and the user's Claude Code (fda6996af, 08599bd25).** During a run, `~/.claude/daemon` is left to Claude Code, and `~/.claude/jobs` and `daemon.json` are held in a form Claude Code accepts, so the user's own background sessions start.
+- **SSH in the Linux mask (#859, b4f28ca66).** A `push` role can push over SSH when the system ssh config includes other files.
+- **Skills (c151c0ba2).** A skill an org role loads arrives in full.
+- **Release and tests.** The release workflow waits for just-published versions and diffs against the last published tag (#855, #856); test runs on macOS stay off the keychain (98661f25f).
 - **`memory edit` keeps tags and expiry, and edits only what exists.** It removed both, so a temporary entry became permanent, and a mistyped key created a new entry and reported "Updated". A missing or expired key now exits 1; use `memory store` to create it.
 - **`memory retrieve` no longer returns expired entries,** which `search` and `list` already left out.
 - **Memory keys, values, namespaces, tags and queries are kept as typed.** `memory store --value=-1` failed with a TypeError (and exit code 0), and values such as `1.50` or `TRUE` were converted. A Node error that reaches the top of the CLI now exits 1.

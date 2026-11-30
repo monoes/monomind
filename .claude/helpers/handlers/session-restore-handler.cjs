@@ -160,7 +160,7 @@ module.exports = {
         var bundledDir = _findBundledHelpers();
         if (bundledDir) {
           // Top-level critical files — mirrors executor.ts's `criticalHelpers` list.
-          var helpersToCheck = ['hook-handler.cjs', 'statusline.cjs', 'monograph-freshen.cjs', 'control-start.cjs', 'build-skill-registry.cjs', 'agent-registry.cjs', 'org-skill-index.cjs', 'jev-picker.cjs', 'jev-providers.cjs', 'jev-openai.cjs', 'jev-anthropic.cjs', 'jev-hf.cjs', 'jev-catalog.cjs', 'redact-secrets.cjs', 'pick-rank.cjs', 'pick-stats.cjs'];
+          var helpersToCheck = ['hook-handler.cjs', 'statusline.cjs', 'monograph-freshen.cjs', 'control-start.cjs', 'dashboard-post.cjs', 'build-skill-registry.cjs', 'agent-registry.cjs', 'org-skill-index.cjs', 'jev-picker.cjs', 'jev-providers.cjs', 'jev-openai.cjs', 'jev-anthropic.cjs', 'jev-hf.cjs', 'jev-catalog.cjs', 'redact-secrets.cjs', 'pick-rank.cjs', 'pick-stats.cjs'];
           var names = helpersToCheck.slice();
           // handlers/ and utils/ subdirectories — where most real hook-behavior
           // fixes actually live (capture-handler.cjs, gates-handler.cjs, etc.).

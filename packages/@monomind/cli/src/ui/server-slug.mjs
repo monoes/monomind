@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import fs from './project-fs.mjs';
 
 const _slugPathCache = new Map();
 const _MAX_SLUG_CACHE = 200;

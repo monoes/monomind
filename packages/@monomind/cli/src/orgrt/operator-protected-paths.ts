@@ -23,6 +23,7 @@
  *     (planted-paths.ts);
  *   - `~/.npm/_npx` (what `npx -y monomind …` runs), `~/.npmrc`,
  *     `~/.local/bin`, and shell startup files beyond HOME_DENY_WRITE;
+ *   - what the operator's login and session load (login-loaded-paths.ts);
  *   - #527: the node, npm, claude and monomind installs the operator's
  *     processes run, the version-manager roots they live in, the directories
  *     on PATH, mise's trust store and direnv's allow list
@@ -39,6 +40,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { protectedClaudeBinary } from './claude-sdk.js';
+import { ensureLoginDirs, loginLoadedPaths } from './login-loaded-paths.js';
 import { OPERATOR_SETTINGS_DEFAULT, OPERATOR_SETTINGS_FILE } from './operator-settings.js';
 import {
   ensureToolchainDirs,
@@ -358,6 +360,10 @@ function protectedCandidates(ctx: ProtectedCtx): string[] {
     ...monomindEntries,
     ...HOME_OPERATOR_EXEC.map((p) => join(ctx.home, p)),
     ...XDG_CONFIG_OPERATOR_EXEC.map((p) => join(xdgDirs(ctx.home, ctx.env).config, p)),
+    // Never one that holds the role's own work tree (a dotfiles project).
+    ...loginLoadedPaths(ctx.home, ctx.env).filter(
+      (t) => !roots.some((r) => within(realPath(t), realPath(r))),
+    ),
     // #527: never one that holds the role's own work tree.
     ...operatorToolchainPaths(ctx.home, ctx.env, roots).filter(
       (t) => !roots.some((r) => within(t, r)),
@@ -464,6 +470,7 @@ export function ensureOperatorProtectedPaths(ctx: {
   ensureToolchainDirs(ctx.home, ctx.env);
   resetToolchainMemo();
   ensureHomeDenyWriteStubs(ctx.home, ctx.env, ctx.platform ?? process.platform);
+  if ((ctx.platform ?? process.platform) === 'linux') ensureLoginDirs(ctx.home, ctx.env);
 }
 
 /** #526: HOME_DENY_WRITE entries created in the operator's HOME when they

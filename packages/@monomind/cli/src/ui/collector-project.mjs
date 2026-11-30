@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { claudeProjectDir, fileStat, listDir, readJSON } from './collector-helpers.mjs';
 import { collectMemoryFiles } from './collector-status.mjs';
+import fs from './project-fs.mjs';
 
 // ---------------------------------------------------------------------------
 // Section collectors

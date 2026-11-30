@@ -9,13 +9,13 @@
 // library) rather than introducing new dependencies for a single OAuth
 // client flow.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildMonoesMcpEntry,
   detectMonoesTokenLeak,
   formatMonoesLeakWarning,
 } from '../mcp/monoes-mcp-entry.mjs';
+import fs, { connectionRecord } from './project-fs.mjs';
 
 const MONOES_BASE_URL = process.env.MONOMIND_MONOES_URL || 'https://monoes.me';
 const MONOES_SCOPE = 'community:read community:write offline_access';
@@ -46,27 +46,21 @@ export function __resetMonoesLeakThrottle() {
   _lastLeakCheckAt = 0;
 }
 
-function _connectionFile(monomindHome) {
-  return path.join(monomindHome, '.monomind', 'monoes-connection.json');
-}
-
 export function readMonoesConnection(monomindHome) {
   try {
-    return JSON.parse(fs.readFileSync(_connectionFile(monomindHome), 'utf8'));
+    return JSON.parse(connectionRecord.read(monomindHome));
   } catch {
     return null;
   }
 }
 
 function _writeMonoesConnection(monomindHome, data) {
-  const file = _connectionFile(monomindHome);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600 });
+  connectionRecord.write(monomindHome, JSON.stringify(data, null, 2));
 }
 
 function _deleteMonoesConnection(monomindHome) {
   try {
-    fs.unlinkSync(_connectionFile(monomindHome));
+    connectionRecord.remove(monomindHome);
   } catch {}
 }
 

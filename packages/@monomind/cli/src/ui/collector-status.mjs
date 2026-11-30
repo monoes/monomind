@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   claudeProjectDir,
@@ -8,6 +7,7 @@ import {
   readJSON,
   readJSONL,
 } from './collector-helpers.mjs';
+import fs from './project-fs.mjs';
 
 function collectHooks(projectDir) {
   const base = path.join(projectDir, '.monomind');

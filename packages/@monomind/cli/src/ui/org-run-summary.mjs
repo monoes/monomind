@@ -1,10 +1,11 @@
 // Reads of Org Runtime v2 run buses for the dashboard's run list and run
 // detail (routes-org-runs.mjs): a summary per bus.jsonl, how each run ended,
 // and a bounded window of raw events.
-import fs from 'node:fs';
+
 import path from 'node:path';
 import { companionEvents, translate } from '../orgrt/forwarder.js';
 import { fileLines, recordedStatus } from './org-runtime.mjs';
+import fs from './project-fs.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
 
 const parseJson = (l) => {

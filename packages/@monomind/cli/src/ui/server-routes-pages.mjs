@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   consumeLoginNonce,
@@ -6,7 +5,9 @@ import {
   isHumanRequest,
   loginRequiredPage,
 } from './human-auth.mjs';
+import fs from './project-fs.mjs';
 import { _HUMAN_PAGES, _isHumanRoute } from './server-auth.mjs';
+import { runGit } from './server-git.mjs';
 
 // Page-bootstrap, static-asset and human-session-gate routes.
 // Registered, in order, by startServer's request dispatcher in server.mjs.
@@ -159,19 +160,18 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
   // --------------------------------------------------------- GET /api/git-user
   if (req.method === 'GET' && url === '/api/git-user') {
     try {
-      const { execSync: gitExec } = await import('node:child_process');
       const cwd = projectDir || process.cwd();
       // Each value on its own: an unset user.email must not discard user.name.
-      const gitValue = (cmd) => {
+      const gitValue = (...args) => {
         try {
-          return gitExec(cmd, { cwd, encoding: 'utf8' }).trim();
+          return runGit(cwd, args).trim();
         } catch {
           return '';
         }
       };
-      const name = gitValue('git config user.name');
-      const email = gitValue('git config user.email');
-      let remoteUrl = gitValue('git remote get-url origin');
+      const name = gitValue('config', 'user.name');
+      const email = gitValue('config', 'user.email');
+      let remoteUrl = gitValue('remote', 'get-url', 'origin');
       // Drop credentials embedded in a URL remote (the userinfo part before the host).
       // scp-style remotes (git@host:path) are not URLs and are left as they are.
       if (remoteUrl.includes('://')) {
@@ -194,7 +194,7 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
       }
       let branch = '';
       try {
-        branch = gitExec('git rev-parse --abbrev-ref HEAD', { cwd, encoding: 'utf8' }).trim();
+        branch = runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
       } catch {}
       res.writeHead(200, {
         'Content-Type': 'application/json',

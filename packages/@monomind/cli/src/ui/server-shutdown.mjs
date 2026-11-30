@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import fs from './project-fs.mjs';
 import { activeWatchers } from './server-net.mjs';
 import { _closeRunDb, _writeQueue, runStreamClients } from './server-rundb.mjs';
 import { closeAllSseClients } from './sse-manager.mjs';

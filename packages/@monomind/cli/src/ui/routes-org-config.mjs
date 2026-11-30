@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { checklistErrorsForRaw } from '../orgrt/validate-checklist.js';
 import { writeFileAtomic } from './org-hil.mjs';
@@ -9,6 +8,7 @@ import {
   orgSignatureState,
   orgTasks,
 } from './org-runtime.mjs';
+import fs from './project-fs.mjs';
 import { approvalsOrEmpty, readBodyOrReply } from './routes-org-helpers.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
 

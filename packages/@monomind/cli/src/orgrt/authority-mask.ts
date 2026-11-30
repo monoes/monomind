@@ -23,12 +23,13 @@
  * there later are hidden too), the dashboard token files read as empty, and
  * the orgs dir is read-only apart from the subdirectories roles work in —
  * so no org definition, decision or control file can be written, created or
- * renamed, and the org root and `.monomind` cannot be renamed away. The role
- * also gets its own pid namespace and /proc and a new session, and the user's
- * runtime dir and the daemon sockets (file-roots.ts) are out of its reach, as
- * in the SDK sandbox: see `isolationArgs`. No git, network or write
- * restriction beyond that. On Linux the system ssh config's included files
- * read as the role's own, so ssh starts (ssh-system-view.ts, #859).
+ * renamed, and the org root and `.monomind` cannot be renamed away. On Linux
+ * the role also gets its own pid and IPC namespaces, /proc, /dev and a new
+ * session, and the user's runtime dir and the listed sockets of other programs
+ * are out of its reach: see `isolationArgs` and host-ipc-mask.ts. The network
+ * stays the host's. No git or write restriction beyond the protected paths
+ * (operator-protected-paths.ts). The system ssh config's included files read as
+ * the role's own, so ssh starts (ssh-system-view.ts, #859).
  *
  * The SDK sandbox cannot express that layout (its denyWrite binds come after
  * its allowWrite binds, so a writable subdirectory of a denied one stays
@@ -40,9 +41,9 @@
  * (decisions.ts's gatesFor) and signed inbox entries (inbox.ts).
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
 import {
   isSeatbeltMask,
@@ -57,13 +58,8 @@ import {
   winMaskedCommand,
 } from './authority-mask-win32.js';
 import { protectedClaudeBinary } from './claude-sdk.js';
-import {
-  DAEMON_SOCKETS,
-  dashboardCredentialPaths,
-  HOME_DENY_WRITE,
-  operatorDirOverride,
-  runtimeDir,
-} from './file-roots.js';
+import { dashboardCredentialPaths, HOME_DENY_WRITE, operatorDirOverride } from './file-roots.js';
+import { hostIpcArgs, liveMaskArgs, ownDevArgs } from './host-ipc-mask.js';
 import {
   maskReadOnlyPaths,
   monomindHome,
@@ -124,10 +120,19 @@ export function authorityMaskArgs(ctx: {
   fileWrite?: string[];
   /** The role's signed `policy.sandbox.allowWrite` (operator-protected-paths.ts). */
   allowWrite?: string[];
+  /** The role session's own TMPDIR (role-tmpdir.ts). macOS: the temp dir
+   *  whose unix sockets the role may connect to. Linux: a work root, never
+   *  hidden (host-ipc-mask.ts). */
+  tmpDir?: string;
   /** Test seam: the platform to build the mask for. */
   platform?: NodeJS.Platform;
-  /** Test seam: the daemon sockets to hide (default DAEMON_SOCKETS). */
+  /** A `push` role: Linux keeps the configured ssh agent reachable. */
+  sshAgent?: boolean;
+  /** Test seams: the daemon sockets, system sockets and shared temp dir
+   *  (host-ipc-mask.ts) the Linux mask hides. */
   daemonSockets?: string[];
+  systemSockets?: string[];
+  sharedTmp?: string;
   /** Test seam: the system ssh config (default /etc/ssh/ssh_config). */
   sshConfig?: string;
 }): string[] {
@@ -145,6 +150,8 @@ export function authorityMaskArgs(ctx: {
       files: dashboardCredentialPaths(ctx.roots),
     });
   const args = ['--dev-bind', '/', '/'];
+  // The role's own terminals and shared memory, before any bind below.
+  args.push(...ownDevArgs([ctx.cwd, ctx.orgRoot, ctx.env.TMPDIR, ...(ctx.allowWrite ?? [])]));
   // #527: the directories on the way to what the operator's processes run
   // (`~/.local`, `~/.local/share`, …) bound onto themselves, so none can be
   // renamed aside and a new toolchain planted in its place. First, so the
@@ -232,46 +239,23 @@ export const PID_ISOLATION = ['--unshare-pid', '--proc', '/proc'];
 /** Whether bubblewrap `args` already give the role its own pid namespace. */
 export const hasPidIsolation = (args: string[]): boolean => args.includes('--unshare-pid');
 
-/** The isolation the SDK sandbox gives a Claude role, for the mask: no other
- *  process of the user is visible (its root and environment through /proc
- *  included), the role cannot reach the terminal it was started from, and the
- *  user's runtime dir (session bus, keyring, rootless container sockets) and
- *  the system daemon sockets are empty. A work root that lies under the
- *  runtime dir (a TMPDIR there, say) is bound back from the host. */
-function isolationArgs(ctx: {
-  env: NodeJS.ProcessEnv;
-  cwd?: string;
-  orgRoot?: string;
-  allowWrite?: string[];
-  daemonSockets?: string[];
-}): string[] {
-  const out = [...PID_ISOLATION, '--new-session'];
-  const run = runtimeDir(ctx.env);
-  const runReal = run && existsSync(run) ? realPath(run) : undefined;
+/** The mask's isolation from other programs: no other process of the user is
+ *  visible (its root and environment through /proc included), the role cannot
+ *  reach the terminal it was started from or the host's System V IPC, and the
+ *  sockets of other programs are hidden (host-ipc-mask.ts). */
+function isolationArgs(ctx: Parameters<typeof authorityMaskArgs>[0]): string[] {
   const tmp = ctx.env.TMPDIR || ctx.env.TMP || ctx.env.TEMP || tmpdir();
-  const roots = [
-    ...new Set(
-      [ctx.cwd, ctx.orgRoot, tmp, ...(ctx.allowWrite ?? [])]
-        .filter((r): r is string => !!r && isAbsolute(r) && existsSync(r))
-        .map(realPath),
-    ),
+  return [
+    ...PID_ISOLATION,
+    '--new-session',
+    '--unshare-ipc',
+    // The role's own temp dir carries the org's name, which may match one
+    // that module hides.
+    ...hostIpcArgs({
+      ...ctx,
+      roots: [ctx.cwd, ctx.orgRoot, tmp, ctx.tmpDir, ...(ctx.allowWrite ?? [])],
+    }),
   ];
-  // A runtime dir that is itself a work root stays as it is.
-  if (runReal && !roots.includes(runReal)) {
-    out.push('--tmpfs', runReal);
-    for (const r of roots) if (holds(runReal, r)) out.push('--bind', r, r);
-  }
-  for (const s of new Set((ctx.daemonSockets ?? DAEMON_SOCKETS).map(realPath))) {
-    if ((runReal && holds(runReal, s)) || roots.some((r) => holds(s, r))) continue;
-    let dir: boolean;
-    try {
-      dir = statSync(s).isDirectory();
-    } catch {
-      continue;
-    }
-    out.push(...(dir ? ['--tmpfs', s] : ['--ro-bind', '/dev/null', s]));
-  }
-  return out;
 }
 
 const holds = (t: string, d: string) => d === t || d.startsWith(t.endsWith(sep) ? t : t + sep);
@@ -352,5 +336,5 @@ export function maskedCommand(
   if (isWinMask(mask)) return winMaskedCommand(mask, bin, args);
   return isSeatbeltMask(mask)
     ? [SANDBOX_EXEC, [...mask, bin, ...args]]
-    : ['bwrap', [...mask, '--', bin, ...args]];
+    : ['bwrap', [...liveMaskArgs(mask), '--', bin, ...args]];
 }

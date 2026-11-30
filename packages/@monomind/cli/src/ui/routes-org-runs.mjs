@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 // forwarder.js is compiled from orgrt/forwarder.ts (dist/src/orgrt/forwarder.js
 // sits alongside this file's own compiled copy in dist/src/ui/ after
@@ -14,6 +13,7 @@ import {
   v2Summary,
   v2Window,
 } from './org-run-summary.mjs';
+import fs from './project-fs.mjs';
 
 // Org dashboard routes: run list and run events.
 // Registered, in order, by handleOrgRoutes in routes-org.mjs.

@@ -1,5 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { _getKnowledgeBridge } from './server-knowledge-bridge.mjs';
 
@@ -209,7 +210,11 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
         const d = resolveAllowedProjectDir(qs.get('dir'), projectDir);
         if (!d) {
           res.writeHead(403, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+          res.end(
+            JSON.stringify({
+              error: 'dir is not the server project or a project registered on this machine',
+            }),
+          );
           return true;
         }
         const chunksFile = path.join(d, '.monomind', 'knowledge', 'chunks.jsonl');
@@ -243,10 +248,9 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
           res.end(JSON.stringify({ error: 'Chunk not found' }));
           return true;
         }
-        fs.writeFileSync(
+        writeFileAtomic(
           chunksFile,
           filtered.map((e) => JSON.stringify(e)).join('\n') + (filtered.length ? '\n' : ''),
-          'utf8',
         );
         res.writeHead(200, {
           'Content-Type': 'application/json',
@@ -277,7 +281,11 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
         const d = resolveAllowedProjectDir(qs.get('dir'), projectDir);
         if (!d) {
           res.writeHead(403, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+          res.end(
+            JSON.stringify({
+              error: 'dir is not the server project or a project registered on this machine',
+            }),
+          );
           return true;
         }
         const chunksFile = path.join(d, '.monomind', 'knowledge', 'chunks.jsonl');
@@ -311,11 +319,7 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
           return true;
         }
         entries[idx] = { ...entries[idx], text };
-        fs.writeFileSync(
-          chunksFile,
-          `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`,
-          'utf8',
-        );
+        writeFileAtomic(chunksFile, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
         res.writeHead(200, {
           'Content-Type': 'application/json',
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),

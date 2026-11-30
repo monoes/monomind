@@ -5,6 +5,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
+import { loopbackOrigin, readDashboardToken } from '../utils/dashboard-endpoint.js';
 import type { OrgBus } from './bus.js';
 import {
   assessDashboard,
@@ -87,11 +88,13 @@ export function attachForwarder(
         return assessed.url;
       const c = JSON.parse(raw) as ControlRecord;
       const v = assessDashboard(c, projectDir, probe);
+      // Events and the token only go to this machine: another address counts
+      // as no dashboard.
       const url = !v.live
         ? null
-        : typeof c.url === 'string'
-          ? c.url
-          : `http://localhost:${c.port ?? 4242}`;
+        : loopbackOrigin(
+            typeof c.url === 'string' ? c.url : `http://localhost:${c.port ?? 4242}`,
+          ) || null;
       assessed = {
         raw,
         at: Date.now(),
@@ -211,11 +214,8 @@ export function attachForwarder(
     const port = url.match(/:(\d+)\/?$/)?.[1];
     for (const file of [port ? `dashboard-token-${port}` : null, 'dashboard-token']) {
       if (!file) continue;
-      try {
-        return readFileSync(join(dirname(controlJsonPath), file), 'utf8').trim();
-      } catch {
-        /* try the next */
-      }
+      const value = readDashboardToken(join(dirname(controlJsonPath), file));
+      if (value) return value;
     }
     return null;
   };
@@ -229,6 +229,7 @@ export function attachForwarder(
         ...(credential ? { 'x-monomind-token': credential } : {}),
       },
       body: JSON.stringify(payload),
+      redirect: 'error',
       signal: AbortSignal.timeout(3000),
     })
       .then((r) => {
@@ -253,7 +254,7 @@ export function attachForwarder(
           if (!warnedNoDashboard) {
             warnedNoDashboard = true;
             console.warn(
-              `[orgrt] No live dashboard (missing/dead ${controlJsonPath}) — org events will not appear on the Neural Control Room. Starting one; or run "monomind ui" manually.`,
+              `[orgrt] No live dashboard (missing, dead or non-loopback ${controlJsonPath}) — org events will not appear on the Neural Control Room. Starting one; or run "monomind ui" manually.`,
             );
           }
           // First no-dashboard event waits for the (single-flight) heal so the

@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 // forwarder.js is compiled from orgrt/forwarder.ts (dist/src/orgrt/forwarder.js
 // sits alongside this file's own compiled copy in dist/src/ui/ after
@@ -7,6 +6,7 @@ import path from 'node:path';
 // companionEvents() are pure — no filesystem or process side effects — so
 // importing them here doesn't pull in attachForwarder's spawn/heal logic.
 import { companionEvents, translate } from '../orgrt/forwarder.js';
+import fs from './project-fs.mjs';
 import { decodeHilSegment } from './routes-org-helpers.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
 import { getMmClientCount } from './sse-manager.mjs';

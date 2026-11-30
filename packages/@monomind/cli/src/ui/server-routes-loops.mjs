@@ -1,6 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
 import { pathToSlug } from './server-slug.mjs';
 
@@ -188,7 +189,11 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
         const _stopDir = resolveAllowedProjectDir(_stopQs.get('dir'), projectDir);
         if (!_stopDir) {
           res.writeHead(403);
-          res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+          res.end(
+            JSON.stringify({
+              error: 'dir is not the server project or a project registered on this machine',
+            }),
+          );
           return true;
         }
         const loopsDir = path.join(_stopDir, '.monomind', 'loops');
@@ -199,7 +204,7 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
           return true;
         }
         fs.mkdirSync(loopsDir, { recursive: true });
-        fs.writeFileSync(stopFile, `stop-requested-${Date.now()}`);
+        writeFileAtomic(stopFile, `stop-requested-${Date.now()}`);
         res.writeHead(200, {
           'Content-Type': 'application/json',
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
@@ -255,7 +260,11 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
         const _createDir = resolveAllowedProjectDir(_qs.get('dir'), projectDir);
         if (!_createDir) {
           res.writeHead(403);
-          res.end(JSON.stringify({ error: 'dir is not the server project or a known project' }));
+          res.end(
+            JSON.stringify({
+              error: 'dir is not the server project or a project registered on this machine',
+            }),
+          );
           return true;
         }
         const loopsDir = path.join(_createDir, '.monomind', 'loops');
@@ -274,7 +283,7 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
           startedAt: nowMs,
           lastRunAt: null,
         };
-        fs.writeFileSync(path.join(loopsDir, `${id}.json`), JSON.stringify(loop, null, 2));
+        writeFileAtomic(path.join(loopsDir, `${id}.json`), JSON.stringify(loop, null, 2));
         res.writeHead(200, {
           'Content-Type': 'application/json',
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),

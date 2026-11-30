@@ -507,6 +507,28 @@ describe('route-handler second-brain gate', () => {
     expect(String(calls[0][0])).toBe('http://127.0.0.1:4242/api/knowledge/search');
   });
 
+  // reason: the linked case creates a symlink, which needs extra privileges on Windows
+  it.skipIf(process.platform === 'win32').each([
+    ['a regular token file', false, 'real-value'],
+    ['a linked token file', true, ''],
+  ])('sends the token from %s only if regular, without redirects', async (_n, linked, sent) => {
+    controlUrl(tmpDir, 'http://127.0.0.1:4242');
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    const file = path.join(tmpDir, '.monomind', 'dashboard-token');
+    const target = linked ? path.join(tmpDir, 'elsewhere.txt') : file;
+    fs.writeFileSync(target, 'real-value');
+    if (linked) fs.symlinkSync(target, file);
+    const fetchSpy = vi.fn(async () => new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchSpy);
+    await loadRH().handle(
+      makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: searchFn() }),
+    );
+    vi.unstubAllGlobals();
+    const [, init] = knowledgeCalls(fetchSpy)[0];
+    expect(init.headers['x-monomind-token']).toBe(sent);
+    expect(init.redirect).toBe('error');
+  });
+
   // #416: a dead or hung dashboard server must not cost every prompt ~900 ms,
   // and weak excerpts must not be injected at all.
   const writeControl = (cwd, ctl) => {

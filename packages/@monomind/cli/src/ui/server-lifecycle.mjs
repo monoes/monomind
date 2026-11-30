@@ -1,7 +1,8 @@
-import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
+import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 import { SESSION_ID_RE } from './server-constants.mjs';
 import { activeWatchers, watchSafely, watchTree } from './server-net.mjs';
 import { _resolveOrgProjectDir } from './server-orgutils.mjs';
@@ -228,7 +229,7 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
           // Write per-session JSONL
           const _mEvts = sess.events || [];
           const _mLines = _mEvts.map((e) => JSON.stringify(e)).join('\n');
-          fs.writeFileSync(
+          writeFileAtomic(
             path.join(_migSessDir, `${_msid}.jsonl`),
             _mLines + (_mLines ? '\n' : ''),
           );
@@ -243,7 +244,7 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
             domains: sess.domains || [],
           });
         }
-        fs.writeFileSync(_migIndexFile, JSON.stringify(_migIndex));
+        writeFileAtomic(_migIndexFile, JSON.stringify(_migIndex));
         console.log(`[server] migrated ${_migIndex.length} sessions to per-session JSONL format`);
       } catch (_me) {
         console.warn('[server] session migration failed:', _me.message);

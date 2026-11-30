@@ -98,6 +98,10 @@ export function roleAuthorityMask(args: {
   fileWrite?: string[];
   /** The role's signed `policy.sandbox.allowWrite`. */
   allowWrite?: string[];
+  /** The session's own TMPDIR (see authorityMaskArgs). */
+  tmpDir?: string;
+  /** `policy.git: 'push'` (Linux mask: the configured ssh agent stays). */
+  gitPush?: boolean;
   home?: string;
   env?: NodeJS.ProcessEnv;
   availability?: { available: boolean; reason?: string };
@@ -124,6 +128,8 @@ export function roleAuthorityMask(args: {
     cwd: args.cwd,
     fileWrite: args.fileWrite,
     allowWrite: args.allowWrite,
+    tmpDir: args.tmpDir,
+    sshAgent: args.gitPush,
     platform: args.platform,
   });
 }
@@ -153,6 +159,8 @@ export function resolveRoleGitEnforcement(args: {
   denyWriteDirs?: string[];
   /** See buildClaudeRestrictions: called only when the sandbox is built. */
   holdStubs?: (writableRoots: string[]) => string[];
+  /** The session's own TMPDIR (see buildClaudeRestrictions). */
+  tmpDir?: string;
   /** Test seam: the platform to build the restrictions for. */
   platform?: NodeJS.Platform;
 }): { env: Record<string, string>; claudeRestrictions?: ClaudeRestrictions } {
@@ -275,6 +283,7 @@ export function resolveRoleGitEnforcement(args: {
         holdStubs: args.holdStubs,
         denyReadDirs: args.denyReadDirs,
         denyWriteDirs: args.denyWriteDirs,
+        roleTmpdir: args.tmpDir,
         platform: args.platform,
       },
       sandboxEnabled,

@@ -14,6 +14,7 @@
 const path = require('path');
 const fs = require('fs');
 const pickCore = require('./pick-core.cjs');
+const { loopbackOrigin, readTokenFile } = require('../utils/token-files.cjs');
 
 // ── Advisory output gate ────────────────────────────────────────────────────
 // Set MONOMIND_HOOK_QUIET=1 to silence the per-prompt advisory blocks
@@ -48,11 +49,7 @@ function noticeOncePerSession(CWD, sessionId, key) {
 // localhost or ::1 is accepted (event-logger.cjs hardcodes localhost for the
 // same reason).
 function isLoopbackUrl(raw) {
-  var u;
-  try { u = new URL(String(raw)); } catch (_) { return false; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  if (u.username || u.password) return false;
-  return u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]';
+  return loopbackOrigin(raw) !== '';
 }
 
 // ── Intelligence read-path bridge ───────────────────────────────────────────
@@ -318,15 +315,14 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             }
           }
           var sbAuth = '';
-          for (var _sbAi = 0; _sbAi < _sbCfgDirs.length; _sbAi++) {
-            try {
-              sbAuth = fs.readFileSync(path.join(_sbCfgDirs[_sbAi], '.monomind', 'dashboard-token'), 'utf-8').trim();
-              if (sbAuth) break;
-            } catch (_) {}
+          for (var _sbAi = 0; _sbAi < _sbCfgDirs.length && !sbAuth; _sbAi++) {
+            sbAuth = readTokenFile(path.join(_sbCfgDirs[_sbAi], '.monomind', 'dashboard-token'));
           }
-          if (!isLoopbackUrl(sbCtrlUrl)) throw new Error('control.json url is not loopback');
-          var sbResp = await fetch(sbCtrlUrl + '/api/knowledge/search', {
+          var sbOrigin = loopbackOrigin(sbCtrlUrl);
+          if (!sbOrigin) throw new Error('control.json url is not loopback');
+          var sbResp = await fetch(sbOrigin + '/api/knowledge/search', {
             method: 'POST',
+            redirect: 'error',
             headers: { 'Content-Type': 'application/json', 'x-monomind-token': sbAuth },
             body: JSON.stringify({ query: sbPrompt, namespace: 'knowledge:shared', limit: 3 }),
             // A warm server answers in well under this; a hung one must

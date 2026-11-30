@@ -63,6 +63,10 @@
     "count": 1,
     "reason": "data: path string handed to mocked/stubbed code; never created on disk"
   },
+  "packages/@monomind/cli/__tests__/orgrt/authority-mask-seatbelt.test.ts": {
+    "count": 3,
+    "reason": "two are sandbox env / deny-list data; one makes macOS socket dirs, whose paths must stay under 104 bytes, with the tracked mkdtempSync that removes them"
+  },
   "packages/@monomind/cli/__tests__/orgrt/authority-mask.test.ts": {
     "count": 2,
     "reason": "data: sandbox writable-root / deny-list / scope entries and fake-fs paths asserted on"

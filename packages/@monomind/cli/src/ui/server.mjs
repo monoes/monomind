@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +8,7 @@ import {
 } from '../mcp/monoes-mcp-entry.mjs';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { issueLoginNonce } from './human-auth.mjs';
+import fs from './project-fs.mjs';
 import { _isOpenRoute, createAuthGate } from './server-auth.mjs';
 import { buildDocsState, SESSION_ID_RE } from './server-constants.mjs';
 import { createDashboardTokenManager } from './server-dashboard-token.mjs';

@@ -10,7 +10,10 @@
  *   - the orgs dir, ~/.monomind, the operator-protected paths and the
  *     authority files are read-only, apart from the directories roles work in;
  *   - the org root, `.monomind` and the directories above what the operator
- *     runs cannot be renamed or removed.
+ *     runs cannot be renamed or removed;
+ *   - shell, git, ssh and npm startup files and the folders macOS loads at
+ *     login cannot be written, whether they exist yet or not.
+ * authority-mask-seatbelt-ipc.ts adds the rules about other processes.
  *
  * What it cannot do: bind a private directory over another one. A runtime that
  * names its own directory through an environment variable or HOME (every
@@ -24,22 +27,53 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { sbplString, seatbeltIpcRules } from './authority-mask-seatbelt-ipc.js';
 import { protectedClaudeBinary } from './claude-sdk.js';
 import { dashboardCredentialPaths, HOME_DENY_WRITE } from './file-roots.js';
 import {
+  HOME_OPERATOR_EXEC,
   maskReadOnlyPaths,
   monomindMaskLayout,
   operatorMountPoints,
+  operatorProtectedPaths,
 } from './operator-protected-paths.js';
 import { ensureOrgWorkDirs, orgsMaskLayout } from './org-authority-files.js';
 import { realPath } from './policy-paths.js';
 
+export { sbplString };
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
 
-/** A path as an SBPL string literal. */
-export function sbplString(p: string): string {
-  if (/[\0\n\r]/.test(p)) throw new Error(`cannot put ${JSON.stringify(p)} in a sandbox profile`);
-  return `"${p.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+/** Under $HOME: what the user's login session loads or runs by itself, and
+ *  where apps and their preferences live. */
+export const LOGIN_FOLDERS = [
+  'Library/LaunchAgents',
+  'Library/Preferences',
+  'Library/Services',
+  'Library/Scripts',
+  'Library/Application Scripts',
+  'Library/Input Methods',
+  'Library/Internet Plug-Ins',
+  'Library/PreferencePanes',
+  'Library/QuickLook',
+  'Library/Screen Savers',
+  'Library/Workflows',
+  'Applications',
+];
+
+/** HOME_DENY_WRITE entries that stay creatable: Claude Code writes its own
+ *  state there, and the deps dir has a rule of its own. */
+const CREATABLE = new Set(['.claude', '.claude.json', '.monomind/deps']);
+
+/** Paths denied by name, so a role cannot create the ones that are missing. */
+function deniedEvenIfMissing(ctx: Parameters<typeof seatbeltMaskArgs>[0]): string[] {
+  const protectedNow = new Set(operatorProtectedPaths(ctx));
+  return [
+    ...HOME_DENY_WRITE.filter((p) => !CREATABLE.has(p)).map((p) => join(ctx.home, p)),
+    // less what a signed allowWrite entry opts into
+    ...HOME_OPERATOR_EXEC.map((p) => join(ctx.home, p)).filter((p) => protectedNow.has(p)),
+    ...LOGIN_FOLDERS.map((p) => join(ctx.home, p)),
+    '/Applications',
+  ];
 }
 
 const sub = (p: string) => `(subpath ${sbplString(p)})`;
@@ -70,6 +104,7 @@ export function seatbeltMaskArgs(ctx: {
   cwd?: string;
   fileWrite?: string[];
   allowWrite?: string[];
+  tmpDir?: string;
   hidden: string[];
 }): string[] {
   const deps = protectableDepsRoot(ctx.env, ctx.home);
@@ -98,16 +133,28 @@ export function seatbeltMaskArgs(ctx: {
     ...orgs.writable.map((p) => `(allow file-write* ${sub(p)})`),
     ...orgs.files.map((p) => `(deny file-write* ${sub(p)})`),
     // what the operator's processes run or trust, and the guard-undoing config
-    ...[...new Set([...roPaths, ...(deps ? [realPath(deps)] : [])])].map(
-      (p) => `(deny file-write* ${sub(p)})`,
-    ),
+    ...[
+      ...new Set([
+        ...roPaths,
+        ...(deps ? [realPath(deps)] : []),
+        ...deniedEvenIfMissing(ctx).map(realPath),
+      ]),
+    ].map((p) => `(deny file-write* ${sub(p)})`),
     // mount-point equivalent: the directory itself cannot be renamed or removed
-    ...keepInPlace.map((p) => `(deny file-write-unlink ${lit(p)})`),
+    ...[...keepInPlace, realPath(join(ctx.home, 'Library'))].map(
+      (p) => `(deny file-write-unlink ${lit(p)})`,
+    ),
     // last, so no allow above can uncover them
     ...ctx.hidden
       .filter((d) => existsSync(d))
       .map((d) => `(deny file-read* file-write* ${sub(realPath(d))})`),
     ...dashboardCredentialPaths(ctx.roots).map((f) => `(deny file-read* ${lit(realPath(f))})`),
+    ...seatbeltIpcRules({
+      home: ctx.home,
+      env: ctx.env,
+      workDirs: [ctx.cwd, ctx.orgRoot, ...(ctx.allowWrite ?? [])],
+      tmpDir: ctx.tmpDir,
+    }),
   ];
   return ['-p', rules.join('\n')];
 }

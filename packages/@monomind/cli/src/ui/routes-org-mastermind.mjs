@@ -1,6 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { isPathInside } from './server-fileutils.mjs';
+import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
 // Resolves data/sessions/<id>.json for a session id taken from the URL, or
 // null when the id is not one the session writers produce (same pattern and
@@ -45,6 +44,11 @@ export async function handleOrgMastermindRoutes(req, res, url, corsOrigin, ctx) 
       const _artOrgDir = path.join(_artMonoDir, 'orgs', _artOrgName);
       const _within = (p, base) => p === base || p.startsWith(base + path.sep);
       if (!_within(_filePath, _artOrgDir)) {
+        res.writeHead(403);
+        res.end(JSON.stringify({ error: 'path not allowed' }));
+        return true;
+      }
+      if (isDeniedPath(_filePath)) {
         res.writeHead(403);
         res.end(JSON.stringify({ error: 'path not allowed' }));
         return true;

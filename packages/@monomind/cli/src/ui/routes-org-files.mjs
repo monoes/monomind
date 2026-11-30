@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
 // Org dashboard routes: org file listing and file content.
 // Registered, in order, by handleOrgRoutes in routes-org.mjs.
@@ -132,12 +132,24 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
         res.end('Forbidden');
         return true;
       }
+      if (isDeniedPath(resolved)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return true;
+      }
       if (!fs.existsSync(resolved)) {
         res.writeHead(404);
         res.end('Not found');
         return true;
       }
-      const stat = fs.statSync(resolved);
+      // Apply the same rule to the resolved path.
+      const real = fs.realpathSync.native(resolved);
+      if (!isPathInside(fs.realpathSync.native(monomindDir), real)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return true;
+      }
+      const stat = fs.statSync(real);
       if (!stat.isFile()) {
         res.writeHead(400);
         res.end('Not a file');
@@ -154,10 +166,10 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
           'Content-Type': _fcMime,
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
         });
-        res.end(fs.readFileSync(resolved));
+        res.end(fs.readFileSync(real));
         return true;
       }
-      const content = fs.readFileSync(resolved, 'utf8');
+      const content = fs.readFileSync(real, 'utf8');
       res.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),

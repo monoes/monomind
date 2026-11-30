@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { collectAllProjects } from './collector-allprojects.mjs';
 import { listDir, readJSON } from './collector-helpers.mjs';
@@ -18,6 +17,7 @@ import {
   collectSystem,
   collectTriggers,
 } from './collector-status.mjs';
+import fs from './project-fs.mjs';
 
 // Single source-of-truth for all model pricing (canonical list from src/pricing/model-pricing.ts).
 // server.mjs imports _tokPrice and _tokCost from here instead of duplicating this table.

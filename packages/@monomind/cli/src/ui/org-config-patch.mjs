@@ -2,7 +2,7 @@
 // (patchOrgConfig), the role editor's patch (patchOrgRole) and the validation
 // every whole-definition write shares (assertValidOrgDef). Re-exported by
 // org-runtime.mjs.
-import fs from 'node:fs';
+
 import path from 'node:path';
 import { accessValidationFindings } from '../orgrt/access-validate.js';
 import { validateCostTiers } from '../orgrt/cost-tier.js';
@@ -11,6 +11,7 @@ import { parseSchedule } from '../orgrt/scheduler.js';
 import { OrgDefSchema } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
 import { writeFileAtomic } from './org-hil.mjs';
+import fs from './project-fs.mjs';
 
 /** run_config keys the dashboard's Config tab may set. Everything else in the
  *  definition is left exactly as it is on disk. */

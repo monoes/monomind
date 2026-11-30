@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import fs from './project-fs.mjs';
 import { looksLikeOurProcess } from './server-rundb.mjs';
 
 // The token tracker that ships with the CLI package (package.json "files"
