@@ -13,7 +13,7 @@ Defined in `packages/@monomind/cli/src/commands/memory.ts` and `memory-transfer.
 
 ---
 
-## Subcommands (13)
+## Subcommands (16)
 
 | Subcommand | Usage | Description |
 |---|---|---|
@@ -29,6 +29,7 @@ Defined in `packages/@monomind/cli/src/commands/memory.ts` and `memory-transfer.
 | `backfill` | `monomind memory backfill [--store project\|global\|org\|profile:<id>] [--dry-run]` | Embed entries stored without a vector, in every store that exists (or the one named). Needs the embedding model (`monomind download-embeddings`). Safe to repeat and to interrupt; exits non-zero when an entry could not be embedded. `--dry-run` only reports coverage. |
 | `relink` | `monomind memory relink [--from <store dir>] [--force]` | Give a renamed or moved project its store back. Without `--from`, lists stores under `~/.monomind/projects` whose directory is gone or is another path to this one. `--from` renames that directory to this project's; a store this project already has is renamed aside (`--force` when it holds entries). Nothing is merged or deleted. |
 | `cleanup` | `monomind memory cleanup [--apply \| --dry-run]` | List rows that known monomind tests left in the memory stores, and test directories left in the project. A dry run unless `--apply`, which deletes the listed rows only; directories are never deleted. |
+| `kg-cleanup` | `monomind memory kg-cleanup [--org <name>] [--apply \| --dry-run \| --restore <file>]` | Roll back the [heuristic claims](../concepts/memory.md#heuristic-extraction) in the project knowledge graph, or in an org's with `--org`. A dry run unless `--apply`: it counts what would be removed or withdrawn, names the entities removed and lists near-duplicate names (nothing merges them). An apply first writes a backup to `.monomind/data/kg-cleanup/`; `--restore` with that file puts the claims back. Only `heuristic` claims are withdrawn: stated claims, claims older than method recording, rules and session notes are untouched, and an entity a stated relation still names stays. |
 | `configure` | `monomind memory configure [-b <backend>] [--path <p>] [--cache-size <mb>] [--hnsw-m <n>] [--hnsw-ef <n>]` | Save memory settings to the project config. HNSW flag defaults: `M` 16, `ef` 200. These values are recorded but not applied: nothing reads them, and the HNSW index is built with its own defaults. Alias: `config`. |
 | `export` | `monomind memory export -o <dir> [-f okf] [-n <ns>] [--include-history]` | Export entries to an Open Knowledge Format (OKF) directory bundle: one Markdown file with YAML frontmatter per entry, in a directory per namespace. A key that is not a safe lowercase file name gets a readable name plus a hash, so no two keys share a file. Content, tags and expiry are written exactly; entry metadata is not. Expired entries and closed knowledge-graph facts (without `--include-history`) are skipped and counted. `okf` is the only format. |
 | `import` | `monomind memory import -i <dir> [-m] [-n <ns>]` | Import an OKF directory of `.md` files, including bundles from earlier releases. `--namespace` overrides the namespace in each file; `--merge` (default on) skips existing keys, `--merge=false` overwrites them. Content is restored exactly and an expiry is kept; expired files are skipped. The command counts imported, existing, expired, duplicate and failed entries, and exits non-zero when any failed. |

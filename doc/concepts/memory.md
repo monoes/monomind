@@ -289,7 +289,7 @@ The two graphs that matter operationally are the **Monograph code graph** and th
 
 |  | Monograph code graph | Memory knowledge graph |
 |---|---|---|
-| **What it holds** | Parsed repository structure — files, functions, classes, and their import/call/dependency edges. Monograph can also index repository documentation. | Entities, relations, and distilled rules that something asserted. Entries may well describe code elements — `heuristicExtract` types a node `CodeElement` when its name looks like code ([`memory-kg.ts → heuristicExtract`](packages/@monomind/cli/src/memory/memory-kg.ts#heuristicExtract)). |
+| **What it holds** | Parsed repository structure — files, functions, classes, and their import/call/dependency edges. Monograph can also index repository documentation. | Entities, relations, and distilled rules that something asserted. Entries may well describe code elements — [`heuristicExtract`](#heuristic-extraction) types the code identifiers it finds `CodeElement` ([`memory-kg-extract.ts → heuristicExtract`](packages/@monomind/cli/src/memory/memory-kg-extract.ts#heuristicExtract)). |
 | **How it gets there** | `monomind monograph build` parses the repository | Explicit ingestion only: `memory_kg_ingest`, `memory_causal-edge`, and org runs via `org_learn` or its run-summary heuristic fallback ([`org-memory.ts → learnOrgKnowledge`](packages/@monomind/cli/src/orgrt/org-memory.ts#learnOrgKnowledge), [`storeRunMemory`](packages/@monomind/cli/src/orgrt/org-memory.ts#storeRunMemory)) |
 | **Producer** | tree-sitter grammars plus a regex fallback tier (see the monograph README for the grammar count) | Whatever the caller supplies: LLM-extracted triples, or `rawText` run through the built-in regex `heuristicExtract` |
 | **Storage** | `.monomind/monograph.db` (SQLite, nodes + edges) | `kg:nodes`, `kg:edges`, `rules` namespaces in a memory store — the project store by default; org runs use the org store, under namespaces suffixed `:org:<name>` |
@@ -315,6 +315,19 @@ A graph fact (an edge) that stops holding is **closed, not deleted**: it gets `v
 
 Node descriptions and rules are not closed by any of this; a description is still the latest asserted claim.
 
+### Heuristic extraction
+
+The fallback that runs without a model (`rawText`, and an org run whose coordinator never called `org_learn`) names two things only ([`memory-kg-extract.ts → heuristicExtract`](packages/@monomind/cli/src/memory/memory-kg-extract.ts#heuristicExtract)):
+
+- **Code identifiers**: file names and paths, `snake_case`, `CONSTANT_CASE`, `camelCase`, `PascalCase` and `call()`; inside backticks also dotted, hyphenated and scoped names. A single plain word never counts.
+- **Names already in that graph with an `asserted` claim**, matched as whole words. They get no type or description from the extraction, and a name two entities share is skipped.
+
+Names in one sentence are linked by `mentioned_with`. No session node is created. All of it is stored as `heuristic`, which ranks below stated facts, closes nothing and is not offered in the extraction glossary. [`monomind memory kg-cleanup`](../commands/memory.md) rolls these claims back, reversibly.
+
+**Rules** keep their text in the `rules` namespace; the graph node of a new rule is named `rule-<id>` and describes itself with the text. A graph search seeds from rule nodes only with `nodeSet: "rules"`; `org_recall` and `knowledge_search` read rules from their namespace.
+
+**Relation names** are stored in `snake_case`, and strict synonyms under one name (`utilizes` as `uses`, `requires` as `depends_on`); the result lists each as `relationsMapped`. Inverses, negations and unlisted relations are kept as written, and facts recorded earlier keep their names ([`memory-kg-relations.ts → canonicalRelation`](packages/@monomind/cli/src/memory/memory-kg-relations.ts#canonicalRelation)).
+
 ### Session notes (unverified)
 
 The Claude Code [`Stop` hook](hooks.md#stop--kg-distill) can ask a substantive session once to record what it learned. This is off unless you set `MONOMIND_KG_NUDGE=true` ([how to enable it](hooks.md#stop--kg-distill)). Those claims are unreviewed and a session reads content it did not write, so `memory_kg_ingest` keeps them out of the graph: an origin ref starting `session-distill:`, or naming a session the hook asked, is stored as `heuristic` claims in a separate store (`.monomind/data/kg-unverified`), and rules are refused ([`memory-kg-distill.ts → isSessionDistillOrigin`](packages/@monomind/cli/src/memory/memory-kg-distill.ts#isSessionDistillOrigin)). `knowledge_search`, `doc search`, prompt injection, org recall and a plain `memory_kg_search` do not read that store. `memory_kg_search` with `unverified: true` does, and `monomind mcp exec -t memory_kg_rollback -p '{"originRef":"session-distill:<session id>"}'` withdraws a session's notes. Nothing moves them into the graph, and a `supersedes` or `invalidate` sent on this channel closes nothing there. `monomind doctor -c kg` reports the graph's last-ingest age and share of heuristic nodes, and the size of this store.
@@ -330,7 +343,7 @@ Documents can feed either surface, but they are separate operations and only the
                     │
                     └─ extraction (separate, explicit step)
                              you or an agent supply nodes/edges/rules
-                             (or rawText for regex extraction)
+                             (or rawText for heuristic extraction)
                                       │
                                       ▼
                              memory_kg_ingest ──▶ memory knowledge graph
