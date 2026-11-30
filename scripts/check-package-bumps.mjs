@@ -18,6 +18,14 @@
  * CLI silently depends on the OLD build. The installed tree had no trace of
  * the fix, and the bug it fixed reproduced exactly as before the release.
  *
+ * ## How "since its version was set" is decided
+ *
+ * A commit set the version when it declares it and none of its parents does,
+ * merge commits included. The shipped files at HEAD are then compared, as trees,
+ * with those in that commit: a change brought by a later commit, a merge or a
+ * conflict resolution shows up, and one that was reverted does not. What a merge
+ * that sets the version holds is part of that version.
+ *
  * ## What counts as "shipped source"
  *
  * Anything under the package that is not a test, a vitest config, a markdown
@@ -49,8 +57,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const git = (...args) =>
-  execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const gitIn = (root, ...args) =>
+  execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 256 * 1024 * 1024, // historyOf() prints a line per commit
+  });
 
 /** The CLI and the umbrella are bumped by every release and their versions are
  *  kept equal by check-publish-versions.mjs, so between releases they always
@@ -88,13 +101,6 @@ function publishablePackages(root = repoRoot) {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The commit that introduced the version this package currently declares. */
-function commitThatSetVersion(dir, version) {
-  const needle = `"version": "${version}"`;
-  const out = git('log', '-1', '--format=%H', `-S${needle}`, '--', `${dir}/package.json`).trim();
-  return out || null;
-}
-
 /** Manifest keys a consumer actually resolves. A commit that only reorders
  *  scripts, drops a dead overrides block or edits devDependencies changes the
  *  tarball but nothing anyone installs, and flagging those would train people
@@ -117,50 +123,152 @@ const CONSUMER_KEYS = [
   'cpu',
 ];
 
-/** Did this commit change the package manifest in a way a consumer sees? */
-function manifestMattersIn(sha, dir) {
+/** Did the package manifest change between two revisions in a way a consumer sees? */
+function manifestMattersBetween(root, from, to, dir) {
   const at = (rev) => {
     try {
-      return JSON.parse(git('show', `${rev}:${dir}/package.json`));
+      return JSON.parse(gitIn(root, 'show', `${rev}:${dir}/package.json`));
     } catch {
-      return null; // added or removed in this commit — treat as material
+      return null; // added or removed — treat as material
     }
   };
-  const before = at(`${sha}^`);
-  const after = at(sha);
+  const before = at(from);
+  const after = at(to);
   if (!before || !after) return true;
   return CONSUMER_KEYS.some(
     (k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null),
   );
 }
 
-/** Shipped-source commits after `since`, newest first. */
-function shippedChangesSince(dir, since) {
-  const out = git(
-    'log',
-    '--format=%h %s',
-    `${since}..HEAD`,
+/** Every commit reachable from HEAD, as sha -> parent shas. */
+function historyOf(root) {
+  const lines = gitIn(root, 'rev-list', '--parents', 'HEAD').trim().split('\n');
+  return new Map(lines.map((line) => line.split(' ')).map(([sha, ...up]) => [sha, up]));
+}
+
+/** The manifest blob of `dir` in each commit of `history` that has one, read in one git call. */
+function manifestBlobs(root, dir, history) {
+  const shas = [...history.keys()];
+  // One answer line per request, in order: "<blob> blob <size>", or "<request> missing".
+  const answers = execFileSync('git', ['cat-file', '--batch-check'], {
+    cwd: root,
+    encoding: 'utf8',
+    input: shas.map((sha) => `${sha}:${dir}/package.json\n`).join(''),
+    maxBuffer: 256 * 1024 * 1024,
+  }).split('\n');
+  const blobs = new Map();
+  shas.forEach((sha, i) => {
+    const [blob, type] = answers[i].split(' ');
+    if (type === 'blob') blobs.set(sha, blob);
+  });
+  return blobs;
+}
+
+/**
+ * The commits that set the version `dir` declares at HEAD: walking back from HEAD through commits
+ * that declare it, those none of whose parents does. A merge commit counts like any other, so a
+ * number picked while resolving a conflict is found (`git log -S` shows no diff for a merge, found
+ * nothing and skipped the package). There are several when branches set the same number apart.
+ * Empty when HEAD does not declare it (not committed yet). In a shallow clone the boundary commit
+ * has no parents and so counts.
+ */
+export function commitsThatSetVersion(root, dir, version, history = historyOf(root)) {
+  const blobs = manifestBlobs(root, dir, history);
+  const verdicts = new Map();
+  const declares = (sha) => {
+    const blob = blobs.get(sha);
+    if (!blob) return false;
+    if (!verdicts.has(blob)) {
+      let found;
+      try {
+        found = JSON.parse(gitIn(root, 'cat-file', 'blob', blob)).version;
+      } catch {
+        /* a manifest that does not parse declares nothing */
+      }
+      verdicts.set(blob, found === version);
+    }
+    return verdicts.get(blob);
+  };
+
+  const head = gitIn(root, 'rev-parse', 'HEAD').trim();
+  const queue = declares(head) ? [head] : [];
+  const seen = new Set(queue);
+  const setters = [];
+  while (queue.length) {
+    const sha = queue.pop();
+    const earlier = (history.get(sha) ?? []).filter(declares);
+    if (!earlier.length) setters.push(sha);
+    for (const parent of earlier) {
+      if (seen.has(parent)) continue;
+      seen.add(parent);
+      queue.push(parent);
+    }
+  }
+  return setters.sort();
+}
+
+/** The pathspec of a package's shipped source. */
+const shippedPaths = (dir) => [
+  dir,
+  `:(exclude)${dir}/**/__tests__/**`,
+  `:(exclude)${dir}/**/*.test.ts`,
+  `:(exclude)${dir}/**/*.test.mjs`,
+  `:(exclude)${dir}/**/*.md`,
+  `:(exclude)${dir}/*.md`,
+  `:(exclude)${dir}/LICENSE`,
+  `:(exclude)${dir}/__tests__/**`,
+  `:(exclude)${dir}/vitest.config.*`,
+];
+
+/** Shipped files that differ between `since` and HEAD. The two trees are compared, so it does not
+ *  matter whether a commit, a merge or a conflict resolution made the difference. */
+function shippedFilesChanged(root, dir, since) {
+  const out = gitIn(
+    root,
+    'diff',
+    '--name-only',
+    '--no-renames',
+    since,
+    'HEAD',
     '--',
-    dir,
-    `:(exclude)${dir}/**/__tests__/**`,
-    `:(exclude)${dir}/**/*.test.ts`,
-    `:(exclude)${dir}/**/*.test.mjs`,
-    `:(exclude)${dir}/**/*.md`,
-    `:(exclude)${dir}/*.md`,
-    `:(exclude)${dir}/LICENSE`,
-    `:(exclude)${dir}/__tests__/**`,
-    `:(exclude)${dir}/vitest.config.*`,
+    ...shippedPaths(dir),
   ).trim();
+  const files = out ? out.split('\n') : [];
+  const onlyManifest = files.length === 1 && files[0] === `${dir}/package.json`;
+  return onlyManifest && !manifestMattersBetween(root, since, 'HEAD', dir) ? [] : files;
+}
+
+/** The commits after `since` that touched shipped files, newest first, to name in the report. */
+function shippedCommitsSince(root, dir, since) {
+  const range = `${since}..HEAD`;
+  const out = gitIn(root, 'log', '--format=%h %s', range, '--', ...shippedPaths(dir)).trim();
   const commits = out ? out.split('\n') : [];
   return commits.filter((line) => {
     const sha = line.split(' ', 1)[0];
-    const files = git('show', '--format=', '--name-only', sha, '--', dir)
+    // For a merge, git lists only the files that differ from every parent.
+    const files = gitIn(root, 'show', '--format=', '--name-only', sha, '--', dir)
       .trim()
       .split('\n')
       .filter(Boolean);
     const onlyManifest = files.every((f) => f === `${dir}/package.json`);
-    return !onlyManifest || manifestMattersIn(sha, dir);
+    return !onlyManifest || manifestMattersBetween(root, `${sha}^`, sha, dir);
   });
+}
+
+/** Packages whose shipped files at HEAD differ from those in a commit that set their version. */
+export function stalePackages(root = repoRoot) {
+  const history = historyOf(root);
+  const stale = [];
+  for (const pkg of publishablePackages(root)) {
+    // Every setter must match: which of them the version was published from is not known.
+    for (const since of commitsThatSetVersion(root, pkg.dir, pkg.version, history)) {
+      const files = shippedFilesChanged(root, pkg.dir, since);
+      if (!files.length) continue;
+      stale.push({ pkg, since, files, changes: shippedCommitsSince(root, pkg.dir, since) });
+      break;
+    }
+  }
+  return stale;
 }
 
 /** One flagged package, worded as what this guard actually knows: the declared
@@ -171,13 +279,15 @@ function shippedChangesSince(dir, since) {
  *  ("… is still 1.0.20, which is already on npm …") asserted it anyway, and
  *  was wrong the first time it mattered: @monoes/monobrowse 1.0.20 had never
  *  been published, npm was on 1.0.19. */
-export function formatStaleEntry({ pkg, since, changes }) {
-  const lines = [
-    `    ${pkg.name} declares ${pkg.version} (set in ${since.slice(0, 9)}), and ${changes.length} commit(s)`,
-    '    have touched its shipped files since:',
-  ];
-  for (const line of changes.slice(0, 5)) lines.push(`        ${line}`);
-  if (changes.length > 5) lines.push(`        … and ${changes.length - 5} more`);
+export function formatStaleEntry({ pkg, since, changes, files = [] }) {
+  const declared = `    ${pkg.name} declares ${pkg.version} (set in ${since.slice(0, 9)}), and`;
+  // No commit to name (a merge kept one side whole): name the files instead.
+  const items = changes.length ? changes : files;
+  const lines = changes.length
+    ? [`${declared} ${changes.length} commit(s)`, '    have touched its shipped files since:']
+    : [`${declared} ${files.length} shipped file(s)`, '    differ from that commit:'];
+  for (const line of items.slice(0, 5)) lines.push(`        ${line}`);
+  if (items.length > 5) lines.push(`        … and ${items.length - 5} more`);
   lines.push(
     `    Whether ${pkg.version} is on npm is not checked here — this guard makes no network`,
     '    call — so it may be published already or not at all. Either way the declared',
@@ -185,9 +295,6 @@ export function formatStaleEntry({ pkg, since, changes }) {
   );
   return lines.join('\n');
 }
-
-const gitIn = (root, ...args) =>
-  execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 const majorOf = (version) => Number.parseInt(String(version).split('.')[0], 10);
 
@@ -260,14 +367,7 @@ function main() {
     process.exit(0);
   }
 
-  const stale = [];
-  for (const pkg of publishablePackages()) {
-    const since = commitThatSetVersion(pkg.dir, pkg.version);
-    if (!since) continue; // version never committed (new package, or a shallow clone)
-    const changes = shippedChangesSince(pkg.dir, since);
-    if (changes.length) stale.push({ pkg, since, changes });
-  }
-
+  const stale = stalePackages();
   if (stale.length) {
     console.error('\n✗ publish blocked: shipped code changed without a version bump\n');
     for (const entry of stale) {

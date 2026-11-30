@@ -10,8 +10,9 @@ name: Release
 # Publishing uses pnpm, never npm: pnpm rewrites `workspace:*` pins to exact
 # versions at pack time and npm would ship the literal string. Provenance is
 # requested through NPM_CONFIG_PROVENANCE, which pnpm hands to npm.
-# Order is siblings, then the CLI, then the umbrella, because each pins the last.
-# A version already on the registry is skipped, so a re-run is safe.
+# Order is that script's: every package after the workspace packages it pins, so
+# siblings, then the CLI, then the umbrella. A version already on the registry is
+# skipped, so a re-run is safe.
 
 on:
   push:
@@ -80,6 +81,12 @@ jobs:
       # workspace dep of a released package must be on npm or in this release (#780).
       - name: Check release deps are published or in the release
         run: node scripts/check-release-deps.mjs
+
+      # Before anything is published: a package the CLI pins by tarball integrity (monofence-ai)
+      # must match npm, or, when this run releases it, what `pnpm pack` produces here. The CLI's
+      # prepublishOnly checks it again against what npm accepted.
+      - name: Check first-use pins
+        run: node scripts/check-first-use-pins.mjs
 
       # As in tests.yml (#803): ubuntu-latest is 26.04, whose AppArmor profile blocks the nested
       # bubblewrap the sandbox suites need, and socat is not preinstalled.

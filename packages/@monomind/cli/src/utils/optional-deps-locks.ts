@@ -1448,7 +1448,10 @@ export interface CodePins {
  * and for monofence-ai, each dist/*.js file of its tarball:
  *   tar -xzf <tgz> && (cd package && find dist -name '*.js' | xargs sha256sum)
  * optional-deps-pins.test.ts checks these stay in step with the pins in
- * optional-deps.ts and with the lockfile above.
+ * optional-deps.ts and with the lockfile above. A monofence-ai version released
+ * with the CLI is pinned from `pnpm pack` before it is on npm
+ * (doc/publishing.md); scripts/check-first-use-pins.mjs holds its integrity to
+ * that tarball and then to npm's.
  */
 export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = {
   '@anthropic-ai/claude-agent-sdk': {

@@ -20,8 +20,15 @@
  * of finding out is a whole extra release cycle.
  */
 
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,6 +107,199 @@ describe('the stale-package message states what the guard actually knows', () =>
     const code = src.slice(src.indexOf('*/') + 2); // skip the header comment
 
     expect(code).not.toMatch(/npm\s+view|registry\.npmjs|fetch\(|https?:\/\//);
+  });
+});
+
+/**
+ * `git log -S` shows no diff for a merge commit, so a version SET by a merge (a conflict resolution
+ * that picks a new number) was found nowhere and the package was skipped: monograph 2.25.34 went
+ * unchecked, along with everything merged after it.
+ */
+describe('merge commits are checked like any other commit', () => {
+  // @ts-expect-error — plain .mjs build script, no types
+  const mod = import('../../scripts/check-package-bumps.mjs');
+  const DIR = 'packages/@x/a';
+  const git = (cwd: string, ...a: string[]) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@e.invalid', '-c', 'commit.gpgsign=false', ...a],
+      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    ).trim();
+  const write = (root: string, rel: string, text: string) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  /** Writes `files` (paths inside the package; `version` rewrites the manifest) and commits. */
+  type Change = { version?: string; extra?: object; files?: Record<string, string> };
+  const apply = (root: string, { version, extra, files = {} }: Change) => {
+    if (version)
+      write(
+        root,
+        `${DIR}/package.json`,
+        `${JSON.stringify({ name: '@x/a', version, ...extra }, null, 2)}\n`,
+      );
+    for (const [rel, text] of Object.entries(files)) write(root, `${DIR}/${rel}`, text);
+    git(root, 'add', '-A');
+  };
+  const commit = (root: string, msg: string, change: Change) => {
+    apply(root, change);
+    git(root, 'commit', '-q', '--allow-empty', '-m', msg);
+    return git(root, 'rev-parse', 'HEAD');
+  };
+  /** A real merge commit of `branch`; `resolve` is what the merger wrote before committing. */
+  const merge = (root: string, branch: string, resolve: Change = {}) => {
+    try {
+      git(root, 'merge', '--no-ff', '--no-commit', branch);
+    } catch {
+      /* conflicts: `resolve` settles them */
+    }
+    apply(root, resolve);
+    git(root, 'commit', '-q', '--allow-empty', '-m', `merge ${branch}`);
+    return git(root, 'rev-parse', 'HEAD');
+  };
+  const onBranch = (root: string, name: string, work: () => void) => {
+    git(root, 'checkout', '-q', '-b', name);
+    work();
+    git(root, 'checkout', '-q', 'main');
+  };
+  function repo() {
+    const root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'bump-merge-'));
+    git(root, 'init', '-q', '-b', 'main');
+    commit(root, 'init', {
+      version: '1.0.0',
+      files: { 'src/a.js': 'a1\n', 'src/b.js': 'b1\n' },
+    });
+    return root;
+  }
+  const stale = async (root: string) => (await mod).stalePackages(root);
+  /** main and a branch each bump to a different version; the merge settles on 1.0.3. */
+  const versionSetByMerge = (root: string) => {
+    onBranch(root, 'side', () =>
+      commit(root, 'side bump', { version: '1.0.2', files: { 'src/b.js': 'b2\n' } }),
+    );
+    commit(root, 'main bump', { version: '1.0.1', files: { 'src/a.js': 'a2\n' } });
+    return merge(root, 'side', { version: '1.0.3' });
+  };
+
+  it('the script exits 1 on a change after a merge that set the version', () => {
+    const root = repo();
+    versionSetByMerge(root);
+    commit(root, 'fix(a): later', { files: { 'src/a.js': 'a3\n' } });
+    mkdirSync(join(root, 'scripts'));
+    const script = join(root, 'scripts', 'check-package-bumps.mjs');
+    copyFileSync(join(REPO_ROOT, 'scripts', 'check-package-bumps.mjs'), script);
+    const res = spawnSync(process.execPath, [realpathSync(script)], {
+      encoding: 'utf8',
+      env: { ...process.env, MONOMIND_ALLOW_STALE_PACKAGES: '' },
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('@x/a declares 1.0.3');
+  });
+
+  it('flags a shipped change made after a merge that set the version', async () => {
+    const root = repo();
+    const set = versionSetByMerge(root);
+    commit(root, 'fix(a): later', { files: { 'src/a.js': 'a3\n' } });
+    const found = await stale(root);
+    expect(found).toHaveLength(1);
+    expect(found[0].since).toBe(set);
+    expect(found[0].changes.join('\n')).toContain('fix(a): later');
+  });
+
+  it('accepts a version set by a merge when nothing shipped changed after it', async () => {
+    const root = repo();
+    versionSetByMerge(root);
+    expect(await stale(root)).toEqual([]);
+  });
+
+  it('flags a branch without a bump merged after a merge that set the version', async () => {
+    const root = repo();
+    onBranch(root, 'late', () =>
+      commit(root, 'fix(a): unbumped', { files: { 'src/c.js': 'c\n' } }),
+    );
+    versionSetByMerge(root);
+    merge(root, 'late');
+    const found = await stale(root);
+    expect(found).toHaveLength(1);
+    expect(found[0].changes.join('\n')).toContain('fix(a): unbumped');
+  });
+
+  it('flags a conflict resolution that changes a shipped file and keeps the version', async () => {
+    const root = repo();
+    onBranch(root, 'side', () => commit(root, 'docs: side', { files: { 'README.md': 'x\n' } }));
+    const set = commit(root, 'main bump', { version: '1.0.1' });
+    const merged = merge(root, 'side', { files: { 'src/a.js': 'written in the merge\n' } });
+    const found = await stale(root);
+    expect(found).toHaveLength(1);
+    expect(found[0].since).toBe(set);
+    expect(found[0].changes.join('\n')).toContain(merged.slice(0, 7));
+    expect(found[0].files).toEqual([`${DIR}/src/a.js`]);
+  });
+
+  it('flags a merge that discards the version-setting side, and names the files', async () => {
+    const root = repo();
+    onBranch(root, 'old', () => commit(root, 'docs: old', { files: { 'README.md': 'x\n' } }));
+    commit(root, 'main bump', { version: '1.0.1', files: { 'src/a.js': 'a2\n' } });
+    merge(root, 'old', { files: { 'src/a.js': 'a1\n' } });
+    const found = await stale(root);
+    expect(found).toHaveLength(1);
+    expect(found[0].files).toEqual([`${DIR}/src/a.js`]);
+  });
+
+  it('flags two branches that set the same version around different changes', async () => {
+    const root = repo();
+    onBranch(root, 'side', () =>
+      commit(root, 'side bump', { version: '1.0.1', files: { 'src/b.js': 'b2\n' } }),
+    );
+    commit(root, 'main bump', { version: '1.0.1', files: { 'src/a.js': 'a2\n' } });
+    merge(root, 'side');
+    expect(await stale(root)).toHaveLength(1);
+  });
+
+  it('accepts a bumped branch merged into a main that changed nothing it ships', async () => {
+    const root = repo();
+    onBranch(root, 'side', () => {
+      commit(root, 'fix(a): on branch', { files: { 'src/a.js': 'a2\n' } });
+      commit(root, 'chore: bump', { version: '1.0.1' });
+    });
+    commit(root, 'docs: main', { files: { 'README.md': 'main\n' } });
+    merge(root, 'side');
+    expect(await stale(root)).toEqual([]);
+  });
+
+  it('accepts a branch of tests and docs merged after the bump', async () => {
+    const root = repo();
+    onBranch(root, 'side', () =>
+      commit(root, 'test: more', {
+        files: { '__tests__/a.test.ts': 't\n', 'src/x/a.test.ts': 't\n', 'README.md': 'r\n' },
+      }),
+    );
+    commit(root, 'chore: bump', { version: '1.0.1' });
+    merge(root, 'side');
+    expect(await stale(root)).toEqual([]);
+  });
+
+  it('accepts a change that was reverted: the shipped files are what the version declared', async () => {
+    const root = repo();
+    commit(root, 'chore: bump', { version: '1.0.1' });
+    commit(root, 'feat: try', { files: { 'src/a.js': 'a2\n' } });
+    commit(root, 'revert: try', { files: { 'src/a.js': 'a1\n' } });
+    expect(await stale(root)).toEqual([]);
+  });
+
+  it('ignores a manifest edit no consumer sees, and flags one a consumer resolves', async () => {
+    const root = repo();
+    commit(root, 'chore: bump', { version: '1.0.1' });
+    commit(root, 'chore: scripts', { version: '1.0.1', extra: { scripts: { t: 'x' } } });
+    expect(await stale(root)).toEqual([]);
+    commit(root, 'feat: dep', { version: '1.0.1', extra: { dependencies: { z: '1.0.0' } } });
+    expect(await stale(root)).toHaveLength(1);
+  });
+
+  it('skips a version that is not committed yet', async () => {
+    const root = repo();
+    write(root, `${DIR}/package.json`, '{"name":"@x/a","version":"1.0.1"}\n');
+    expect(await stale(root)).toEqual([]);
   });
 });
 
