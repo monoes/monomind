@@ -5,6 +5,7 @@
  * re-exports it.
  */
 
+import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
 import { dropPastCutoff, lastUsedAt, rankByAge } from './memory-bridge-age.js';
 import {
   _embedder,
@@ -73,6 +74,8 @@ export async function bridgeSearchEntries(options: {
     | 'empty-query'
     | 'embedding-failed'
     | 'no-semantic-matches';
+  /** Why no embedding model could be used, and what to run about it. */
+  fallbackDetail?: string;
   error?: string;
 } | null> {
   const backend = await getBackend(options.dbPath);
@@ -274,6 +277,9 @@ export async function bridgeSearchEntries(options: {
       searchMethod,
       reranked,
       ...(searchMethod === 'semantic' ? {} : { fallbackReason }),
+      ...(searchMethod !== 'semantic' && fallbackReason === 'no-embedding-model'
+        ? { fallbackDetail: embeddingUnavailableDetail() }
+        : {}),
     };
   } catch (e) {
     logBridgeError('bridgeSearchEntries', e);

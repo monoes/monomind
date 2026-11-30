@@ -5,10 +5,14 @@
  * @module v1/cli/knowledge/search-method
  */
 
+import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
+
 /** The bridge's own report of one search. */
 export interface SearchMethodReport {
   searchMethod?: string;
   fallbackReason?: string;
+  /** Why no embedding model could be used, and what to run about it. */
+  fallbackDetail?: string;
 }
 
 /** Reasons in the order a user can do something about them. */
@@ -38,21 +42,23 @@ export function combineSearchMethods(
   return {
     searchMethod: worst.searchMethod,
     ...(worst.fallbackReason ? { fallbackReason: worst.fallbackReason } : {}),
+    ...(worst.fallbackDetail ? { fallbackDetail: worst.fallbackDetail } : {}),
   };
 }
 
 /** `semantic`, or `keyword (why)`, for terminal output. */
 export function describeSearchMethod(report: SearchMethodReport): string {
-  const why = report.fallbackReason
-    ? (REASONS[report.fallbackReason] ?? report.fallbackReason)
-    : undefined;
+  const why =
+    report.fallbackDetail ??
+    (report.fallbackReason ? (REASONS[report.fallbackReason] ?? report.fallbackReason) : undefined);
   return why ? `${report.searchMethod} (${why})` : String(report.searchMethod);
 }
 
 /** What an ingest says when chunks were stored with no vector to search by. */
 export function unembeddedWarning(count: number): string {
   return (
-    `stored ${count} chunk${count === 1 ? '' : 's'} without vectors — they match by keyword only. ` +
+    `stored ${count} chunk${count === 1 ? '' : 's'} without vectors — they match by keyword only: ` +
+    `${embeddingUnavailableDetail()}. ` +
     'Run `monomind doctor`; once the embedding model loads, run `monomind memory backfill` (or ingest again) to embed them.'
   );
 }

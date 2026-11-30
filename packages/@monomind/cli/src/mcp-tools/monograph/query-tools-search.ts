@@ -3,6 +3,7 @@
  * Extracted from query-tools.ts.
  */
 
+import { semanticDegradedNote } from '../../utils/stale-runtimes.js';
 import type { MCPTool } from '../types.js';
 import { semanticEmbedder } from './semantic.js';
 import type { ExpandedNode, SeedNode } from './shared.js';
@@ -151,7 +152,8 @@ export const monographQueryTool: MCPTool = {
         scope,
         embedder: await semanticEmbedder(db, dbPath),
       });
-      if (results.length === 0) return text(`No results found.${zeroResultHint}`);
+      if (results.length === 0)
+        return text(`No results found.${zeroResultHint}${semanticDegradedNote()}`);
 
       const seeds: SeedNode[] = results.map((r) => ({
         id: r.id,
@@ -168,7 +170,7 @@ export const monographQueryTool: MCPTool = {
             .slice(0, limit)
             .map((s) => ({ ...s, isSupportingContext: false, scoreRaisedByNeighbors: false }));
 
-      return text(render(ranked).join('\n'));
+      return text(`${render(ranked).join('\n')}${semanticDegradedNote()}`);
     } finally {
       closeDb(db);
     }

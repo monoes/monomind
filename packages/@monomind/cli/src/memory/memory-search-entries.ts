@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cosineSimilarity as cosineSim } from '../utils/cosine-similarity.js';
+import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
 import { generateEmbedding } from './embedding-operations.js';
 import { safeParseEmbedding } from './memory-bridge.js';
 import { DEFAULT_SEARCH_THRESHOLD } from './memory-bridge-core.js';
@@ -53,6 +54,8 @@ export async function searchEntries(options: {
     | 'hash-vector'
     | 'hash-hybrid';
   fallbackReason?: string;
+  /** Why no embedding model could be used, and what to run about it. */
+  fallbackDetail?: string;
   error?: string;
 }> {
   // ADR-053: Try SQLite-backed memory bridge first
@@ -206,7 +209,9 @@ export async function searchEntries(options: {
       // Per-row: cosine when the entry had a vector, keyword overlap otherwise.
       // With hash-fallback vectors the cosine half is not semantic either.
       searchMethod: realVectors ? 'hybrid' : 'hash-hybrid',
-      ...(realVectors ? {} : { fallbackReason: 'no-embedding-model' }),
+      ...(realVectors
+        ? {}
+        : { fallbackReason: 'no-embedding-model', fallbackDetail: embeddingUnavailableDetail() }),
     };
   } catch (error) {
     return {

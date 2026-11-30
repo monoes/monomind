@@ -9,6 +9,7 @@ import { executeUpgrade, executeUpgradeWithMissing, findMonomindProjects } from 
 import { formatIndexSummary } from '../init/project-indexes.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { staleRuntimeNotice, staleRuntimes } from '../utils/stale-runtimes.js';
 
 export const upgradeCommand: Command = {
   name: 'upgrade',
@@ -147,6 +148,9 @@ export const upgradeCommand: Command = {
       output.printInfo(
         `Done: ${succeeded} upgraded, ${failed} failed out of ${projects.length} projects.`,
       );
+      for (const stale of staleRuntimes()) {
+        output.printWarning(`Downloaded runtime out of date: ${staleRuntimeNotice(stale)}`);
+      }
       return { success: failed === 0, exitCode: failed > 0 ? 1 : 0 };
     }
 
@@ -269,6 +273,11 @@ export const upgradeCommand: Command = {
         } else {
           output.printInfo('All skills, agents, and commands are already up to date');
         }
+      }
+
+      // A release that moved a downloaded runtime's pin: the old copy is not used.
+      for (const stale of staleRuntimes()) {
+        output.printWarning(`Downloaded runtime out of date: ${staleRuntimeNotice(stale)}`);
       }
 
       if (ctx.flags.format === 'json') {

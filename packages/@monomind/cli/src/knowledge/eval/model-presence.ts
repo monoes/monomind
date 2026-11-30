@@ -151,7 +151,7 @@ export async function provisionModel(log: (m: string) => void): Promise<ModelPre
   } else {
     log(`fetching ${MODEL_ID} — this is the provisioning step and it REQUIRES network access.`);
     log('It is deliberately separate from measurement; `doc eval` itself never fetches.');
-    const t = await loadTransformers();
+    const t = await loadTransformers({ retry: true });
     await (t as any).pipeline('feature-extraction', MODEL_ID, { revision: 'main', dtype: 'q8' });
     const after = checkModelPresence([process.cwd()]);
     if (!after.present)
@@ -212,7 +212,7 @@ export async function provisionReranker(log: (m: string) => void): Promise<Model
     return already;
   }
   log(`fetching ${RERANKER_MODEL_ID} — provisioning the cross-encoder reranker.`);
-  const t = await loadTransformers();
+  const t = await loadTransformers({ retry: true });
   // text-classification pipeline loads the cross-encoder architecture.
   // No dtype override — ettin uses non-standard quantized filenames (e.g.
   // model_qint8_arm64.onnx) that don't match the _quantized suffix convention.

@@ -68,6 +68,8 @@ export interface SurfaceOutcome {
   method?: string;
   /** Why the vector path did not serve these results, when it did not. */
   fallbackReason?: string;
+  /** Why no embedding model could be used, and what to run about it. */
+  fallbackDetail?: string;
   results?: number;
   /** The surface did not cover its whole namespace; results are incomplete. */
   truncated?: boolean;

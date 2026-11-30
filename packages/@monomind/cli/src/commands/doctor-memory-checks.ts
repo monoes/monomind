@@ -8,6 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
+import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
 import { transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
 
@@ -153,11 +154,26 @@ async function countBrainDocs(root: string): Promise<number> {
  * project, the personal global brain, or the monograph god-node chunk —
  * semantic search needs the local embedding model. Its absence is silent
  * (search degrades to keyword matching), so surface it here instead. */
-export async function checkSecondBrainModel(): Promise<HealthCheck> {
+export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<HealthCheck> {
   const name = 'Second Brain Model';
   const { getGlobalBrainDir, getProjectRoot, localEmbeddingsDisabled } = await import(
     '../memory/memory-bridge.js'
   );
+  // An upgrade that moved the runtime pin: said whatever is indexed, since
+  // memory entries are embedded too.
+  const stale = localEmbeddingsDisabled()
+    ? undefined
+    : staleRuntime('@huggingface/transformers', ensure);
+  if (stale) {
+    return {
+      name,
+      status: 'warn',
+      message: `${describeStaleRuntime(stale)} — semantic search is off (keyword matching only)`,
+      fix: 'monomind download-embeddings  (once, while online; about 500 MB)',
+      fixSafety: 'confirm',
+      keepOnFreshInstall: true,
+    };
+  }
   const projectDocs = await countBrainDocs(getProjectRoot());
   const globalDocs = await countBrainDocs(getGlobalBrainDir());
   // chunks.jsonl holds the monograph god-node chunk — knowledge with no doc

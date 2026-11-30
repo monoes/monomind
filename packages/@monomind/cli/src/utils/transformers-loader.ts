@@ -15,6 +15,9 @@
  *     a checkout keeps the package's own `.cache`.
  *   - After a failed automatic install the next attempt waits an hour, so an
  *     offline machine does not sit in npm's timeout on every command.
+ *   - After an upgrade that moved the pin (only an older version in the deps
+ *     dir), nothing downloads on its own: a search must not start a 500 MB
+ *     install. `retry` (the user asked) installs it.
  *
  * Teardown: onnxruntime is loaded by the same entry as before, so the
  * process-exit constraint of ADR-R001 is unchanged.
@@ -31,6 +34,7 @@ import {
   optionalDependencyOwnDir,
   optionalDependencyPresent,
 } from './optional-deps.js';
+import { staleRuntime, staleRuntimeNotice } from './stale-runtimes.js';
 
 const NAME = '@huggingface/transformers';
 const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
@@ -40,7 +44,8 @@ export type Transformers = any;
 export interface LoadTransformersOptions {
   /** Install the runtime when it is missing (default true). */
   install?: boolean;
-  /** The user asked for it now: try even if an install failed within the hour. */
+  /** The user asked for it now: try even if an install failed within the hour,
+   *  or if an upgrade left only an older version behind. */
   retry?: boolean;
   /** Resolution and install hooks; tests replace them. */
   ensure?: EnsureOptions;
@@ -103,6 +108,8 @@ async function load(
       `${NAME} is not installed; run \`monomind download-embeddings\` to install it.`,
     );
   }
+  const stale = install && !retry ? staleRuntime(NAME, ensure) : undefined;
+  if (stale) throw new OptionalDependencyError(`${staleRuntimeNotice(stale)}.`);
   if (install && !retry && !transformersInstalled(ensure) && recentlyFailed(env)) {
     throw new OptionalDependencyError(
       `${NAME} could not be installed a moment ago; not retrying for an hour. ` +

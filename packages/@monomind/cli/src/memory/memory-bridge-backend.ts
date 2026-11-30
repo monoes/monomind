@@ -257,7 +257,8 @@ async function loadEmbedder(): Promise<void> {
 export async function downloadEmbeddingModel(): Promise<void> {
   if (localEmbeddingsDisabled())
     throw new Error('local embeddings are disabled (MONOMIND_NO_LOCAL_EMBEDDINGS=1)');
-  const hf = await loadTransformers();
+  // An explicit request: it may download a runtime an upgrade left stale.
+  const hf = await loadTransformers({ retry: true });
   await (hf as any).pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
     revision: 'main',
     dtype: 'q8',
