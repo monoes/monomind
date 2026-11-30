@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { ExtractionCache } from '../../cache/extraction-cache.js';
-import { parseFile } from '../../parsers/loader.js';
+import { LANGUAGE_EXTENSIONS } from '../../parsers/language-parsers.js';
+import { isSupportedExtension, parseFile } from '../../parsers/loader.js';
 import type { ModuleRecord } from '../../parsers/module-record.js';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
@@ -62,7 +63,10 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         continue;
       }
       if (stamp.size > ctx.options.maxFileSizeBytes) {
-        parseErrors.push(`${fileNode.filePath}: skipped (too large)`);
+        // A binary or other file no parser reads is not missing from the graph.
+        if (isSupportedExtension(ext) || LANGUAGE_EXTENSIONS[ext]) {
+          parseErrors.push(`${fileNode.filePath}: skipped (too large)`);
+        }
         continue;
       }
 

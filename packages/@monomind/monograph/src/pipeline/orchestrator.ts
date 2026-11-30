@@ -78,7 +78,7 @@ export interface BuildOptions extends Partial<PipelineOptions> {
    * When true, skip the full rebuild if the index is already current: it matches
    * HEAD and the files it was built from, no refresh has failed since, and it was built by
    * this extractor with the scope and tool-asset setting asked for. Parser
-   * warnings alone do not force a rebuild. Default false.
+   * warnings do not force a rebuild. Default false.
    */
   incremental?: boolean;
   /**
@@ -183,15 +183,10 @@ async function buildAsyncLocked(
         // also false when git is unavailable, where nothing is actually known.
         // `state === 'fresh'` is true only when the commit matches AND the files
         // hold what was indexed AND that was determinable, so it subsumes the
-        // old currentCommit !== null check. `partial` means the same
-        // but for a recorded problem: a failed refresh is retried, while parser
-        // warnings would only be recorded again (#912).
-        const warned = report.state === 'partial' && !report.lastRefreshError;
-        if (
-          (report.state === 'fresh' || warned) &&
-          matchesRequest(tmpDb, resolve(repoPath), options)
-        ) {
-          const message = warned
+        // old currentCommit !== null check. A failed refresh (`partial`) is
+        // retried; parser warnings would only be recorded again (#912).
+        if (report.state === 'fresh' && matchesRequest(tmpDb, resolve(repoPath), options)) {
+          const message = report.parserWarningCount
             ? `Index is up to date, with ${report.parserWarningCount} parser warning(s) — skipping rebuild`
             : 'Index is fresh — skipping rebuild';
           options.onProgress?.({ phase: 'skip', message });

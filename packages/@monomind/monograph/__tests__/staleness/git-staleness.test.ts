@@ -197,7 +197,7 @@ describe('checkStaleness', () => {
     expect(report.sourceScope).toBe('code-only');
   });
 
-  it('reports state "partial" when the last build recorded parser warnings', () => {
+  it('stays fresh over recorded parser warnings, and lists them', () => {
     db.prepare("INSERT OR REPLACE INTO index_meta VALUES ('last_commit_hash', ?)").run(
       'abc1234def5678',
     );
@@ -208,9 +208,9 @@ describe('checkStaleness', () => {
 
     const report = checkStaleness(db, '/fake/repo');
 
-    expect(report.state).toBe('partial');
+    expect(report.state).toBe('fresh');
     expect(report.parserWarnings).toEqual(['src/huge.ts: skipped (too large)']);
-    expect(report.mayBeIncomplete).toBe(true);
+    expect(report.mayBeIncomplete).toBe(false);
   });
 
   it('reports state "partial" and surfaces the last refresh error', () => {

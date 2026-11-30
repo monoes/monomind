@@ -140,6 +140,7 @@ export const monographHealthTool: MCPTool = {
       if (report.parserWarnings) {
         lines.push(
           `Parser warnings from the last build: ${report.parserWarningCount} (e.g. ${report.parserWarnings[0]})`,
+          'Symbols in those files may be missing from the graph; read them directly.',
         );
       }
       if (report.lastRefreshError) {

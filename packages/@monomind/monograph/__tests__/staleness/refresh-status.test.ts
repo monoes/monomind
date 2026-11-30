@@ -111,15 +111,28 @@ describe('refresh failures', () => {
 });
 
 describe('parser warnings', () => {
-  it('from the last build make the index partial', async () => {
+  it('from the last build are reported without making the index less than fresh', async () => {
     writeFileSync(join(repo, 'src/broken.ts'), 'export function broken( {\n');
     git('add', '-A');
     git('commit', '-qm', 'broken');
     await buildAsync(repo, quiet);
 
-    const partial = report();
-    expect(partial.state).toBe('partial');
-    expect(partial.parserWarningCount).toBeGreaterThan(0);
-    expect(partial.parserWarnings?.[0]).toContain('src/broken.ts');
+    const warned = report();
+    expect(warned.state).toBe('fresh');
+    expect(warned.parserWarningCount).toBeGreaterThan(0);
+    expect(warned.parserWarnings?.[0]).toContain('src/broken.ts');
+    expect(warned.reason).toContain('parser warning');
+  });
+
+  it('leave out files too large to parse that the parser would never read', async () => {
+    writeFileSync(join(repo, 'src/engine.wasm'), 'x'.repeat(400));
+    writeFileSync(join(repo, 'src/huge.ts'), `// ${'x'.repeat(400)}\n`);
+    git('add', '-A');
+    git('commit', '-qm', 'big');
+    await buildAsync(repo, { ...quiet, maxFileSizeBytes: 200 });
+
+    const listed = report().parserWarnings ?? [];
+    expect(listed).toContain('src/huge.ts: skipped (too large)');
+    expect(listed.join()).not.toContain('engine.wasm');
   });
 });

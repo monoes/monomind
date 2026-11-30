@@ -15,13 +15,13 @@ import {
  * from "we could not check", and reporting the latter as the former is how a
  * confident-but-baseless "fresh" answer reaches a caller.
  *
- * - `fresh`    — index matches HEAD and the content it was built from, with no
- *                recorded warnings.
+ * - `fresh`    — index matches HEAD and the content it was built from. Parser
+ *                warnings are listed in the report but do not change this: they
+ *                concern single files and a rebuild records them again.
  * - `stale`    — index is behind HEAD, or files differ from what it was built
  *                from (edited, reverted, stashed, added or removed since).
  * - `building` — a build lock is held by a live process right now.
- * - `partial`  — index matches HEAD but is known incomplete (parser warnings
- *                or a recorded refresh error).
+ * - `partial`  — index matches HEAD but the last refresh recorded an error.
  * - `unknown`  — freshness could not be determined (git unavailable, no
  *                recorded revision, or the dirty-worktree probe failed).
  */
@@ -211,8 +211,7 @@ function buildReport(
 /**
  * State for an index whose recorded commit equals HEAD. Matching commits are
  * necessary but not sufficient for "fresh": files may differ from what was
- * indexed, the probe may have failed, or the last build may have recorded
- * problems.
+ * indexed, the probe may have failed, or a later refresh may have.
  */
 function stateForMatchingCommit(
   problems: Problems,
@@ -237,18 +236,13 @@ function stateForMatchingCommit(
       reason: `Index matches HEAD but the last refresh reported an error: ${problems.refreshError}`,
     };
   }
-  if (problems.warningCount) {
-    return {
-      state: 'partial',
-      reason: `Index matches HEAD but the last build recorded ${problems.warningCount} parser warning(s); some symbols may be missing.`,
-    };
-  }
-  return {
-    state: 'fresh',
-    reason: dirty.count
-      ? `Index matches HEAD and holds the content of the ${dirty.count} uncommitted path(s).`
-      : 'Index matches HEAD and the working tree is clean.',
-  };
+  const holds = dirty.count
+    ? `holds the content of the ${dirty.count} uncommitted path(s)`
+    : 'the working tree is clean';
+  const warned = problems.warningCount
+    ? ` The build recorded ${problems.warningCount} parser warning(s): symbols in those files may be missing.`
+    : '';
+  return { state: 'fresh', reason: `Index matches HEAD and ${holds}.${warned}` };
 }
 
 export function checkStaleness(

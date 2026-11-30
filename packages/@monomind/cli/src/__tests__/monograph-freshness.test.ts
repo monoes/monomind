@@ -191,6 +191,26 @@ describe('an index built from an edit that was reverted', () => {
   }, 90_000);
 });
 
+describe('parser warnings', () => {
+  it('are listed by health, not appended to answers, and no reason to distrust them', async () => {
+    writeFileSync(join(repo, 'src/broken.ts'), 'export function broken( {\n');
+    git('add', '-A');
+    git('commit', '-qm', 'broken');
+    expect((await call('monograph_build', { force: true })).isError).toBe(false);
+
+    for (const [name, input] of READS) {
+      const { out } = await call(name, input);
+      expect(out).not.toContain('Index not fresh');
+      expect(out).not.toContain('parser warning');
+    }
+    const health = (await call('monograph_health')).out;
+    expect(health).toContain('Index status: FRESH');
+    expect(health).toContain('Parser warnings from the last build: 1');
+    expect(health).toContain('src/broken.ts');
+    expect(health).not.toContain('grep');
+  }, 90_000);
+});
+
 describe('a build that did not happen', () => {
   const lock = () => writeFileSync(`${dbPath}.build-lock`, `${process.pid}\n${Date.now()}\n\n\n`);
   const unlock = () => rmSync(`${dbPath}.build-lock`, { force: true });
