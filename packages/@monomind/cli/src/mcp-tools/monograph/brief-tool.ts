@@ -1,7 +1,7 @@
 /**
  * monograph_brief — one call that turns a task description into a starting
  * packet: entry points with callers/callees/tests, covering docs, and the blast
- * radius of the best entry point.
+ * radius of the best function or class among them.
  */
 
 import { getProjectCwd, type MCPTool } from '../types.js';
@@ -27,7 +27,7 @@ const loc = (n: { filePath?: string; startLine?: number }): string =>
 export const monographBriefTool: MCPTool = {
   name: 'monograph_brief',
   description:
-    "Task in plain words → best code entry points with callers, callees and tests, covering docs, and the top hit's blast radius (risk, files, tests to run). Use instead of chaining suggest, context and impact.",
+    'Task in plain words → best code entry points with callers, callees and tests, covering docs, and the blast radius (risk, files, tests to run) of the best function or class. Use instead of chaining suggest, context and impact.',
   inputSchema: {
     type: 'object',
     properties: {

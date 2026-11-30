@@ -22,6 +22,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Monograph builds (#871, #912).** A normal build now gives the same graph as a clean one; narrowing the scope to code removes the indexed documents; `incremental: true` skips an index that is already current.
 - **An unknown subcommand exits 1.** `task`, `session`, `config`, `memory`, `hooks` and the other groups that only print help did so and exited 0; they now name the unknown subcommand and suggest one.
 - The CLI starts faster, and the published packages no longer include source maps whose sources were not shipped.
+- **`monograph_brief` and `monograph_suggest` answer with less noise.** `brief` computes the blast radius of the best function, method or class among its entry points, keeps markdown files out of them, and lists project documents before skill library documents, with agent instruction files last. `suggest` ranks the same way and no longer appends "Why does X call Y?" questions; without `task` it asks for one.
 
 ### Fixed
 
