@@ -77,6 +77,7 @@ export * from './parsers/named-bindings.js';
 export * from './pipeline/cluster-only.js';
 export * from './pipeline/manifest.js';
 export * from './pipeline/orchestrator.js';
+export { missingSourceWarnings } from './pipeline/parse-warnings.js';
 export * from './pipeline/phases/evidence.js';
 export * from './pipeline/phases/field-access.js';
 export * from './pipeline/phases/framework-detect.js';

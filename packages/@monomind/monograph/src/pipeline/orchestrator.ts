@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
@@ -13,7 +14,7 @@ import {
 } from '../staleness/worktree-state.js';
 import { closeDb, openDb } from '../storage/db.js';
 import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
-import type { PipelineProgress, SuggestedQuestion } from '../types.js';
+import { MonographError, type PipelineProgress, type SuggestedQuestion } from '../types.js';
 import { acquireBuildLock, type BuildLockHolder, describeBuildLockHolder } from './build-lock.js';
 import { resetGraph } from './graph-reset.js';
 import {
@@ -109,6 +110,22 @@ export type BuildResult =
       holder?: BuildLockHolder;
     };
 
+/** Throws unless `repoPath` is a directory: a build must not create the root it was asked to index. */
+function requireDirectory(repoPath: string): void {
+  const root = resolve(repoPath);
+  let found = false;
+  try {
+    found = statSync(root).isDirectory();
+  } catch {
+    /* missing, or its parent cannot be read */
+  }
+  if (!found) {
+    throw new MonographError(
+      `Not an existing directory: ${root}. Nothing was created; pass the root of the repository to index.`,
+    );
+  }
+}
+
 function countGraph(db: ReturnType<typeof openDb>): { nodes: number; edges: number } {
   const count = (table: string): number =>
     (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
@@ -140,6 +157,7 @@ export async function buildAsync(
   repoPath: string,
   options: BuildOptions = {},
 ): Promise<BuildResult> {
+  requireDirectory(repoPath);
   const dbPath = resolve(join(repoPath, '.monomind', 'monograph.db'));
   const fullOptions: PipelineOptions = { ...DEFAULT_OPTIONS, ...options };
   clearWorkspacePackageMapCache(repoPath);

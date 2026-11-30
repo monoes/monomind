@@ -4,6 +4,7 @@ import { explainMonographError } from '../../utils/native-binding.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { buildInChild } from './build-process.js';
+import { type BuildProgress, buildSummary } from './build-summary.js';
 import { sourceRootOf } from './index-location.js';
 import { triggerBackgroundEmbed } from './semantic.js';
 import { _isValidDb, getDbPath, getIndexRoot, noIndexResult, text } from './shared.js';
@@ -40,7 +41,7 @@ export const monographBuildTool: MCPTool = {
   },
   handler: async (input) => {
     const repoPath = (input.path as string | undefined) ?? getProjectCwd();
-    let progressLog = '';
+    const progress: BuildProgress[] = [];
     let outcome: Awaited<ReturnType<typeof buildInChild>> | undefined;
     try {
       outcome = await buildInChild(
@@ -51,9 +52,7 @@ export const monographBuildTool: MCPTool = {
           includeToolAssets: input.toolAssets as boolean | undefined,
           incremental: (input.incremental as boolean | undefined) ?? false,
         },
-        (p) => {
-          progressLog += `[${p.phase}] ${p.message ?? ''}\n`;
-        },
+        (p) => progress.push(p),
       );
     } catch (err) {
       return {
@@ -67,12 +66,13 @@ export const monographBuildTool: MCPTool = {
         isError: true,
       };
     }
-    const skipped = outcome?.status === 'skipped' || progressLog.includes('skipping rebuild');
+    const skipped = outcome?.status === 'skipped';
     if (!skipped) triggerBackgroundEmbed(join(resolve(repoPath), '.monomind', 'monograph.db'));
-    const summary = skipped
+    const headline = skipped
       ? `Index was already fresh — no rebuild needed for ${repoPath}`
       : `Monograph build complete for ${repoPath}`;
-    return text(`${summary}\n${progressLog}`);
+    const { missingSourceWarnings } = await import('@monoes/monograph');
+    return text(buildSummary(headline, outcome, progress, missingSourceWarnings));
   },
 };
 

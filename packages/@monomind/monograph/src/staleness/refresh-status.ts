@@ -4,7 +4,7 @@
  * next to the database so every reader of that index sees it.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const MAX_MESSAGE = 300;
@@ -39,6 +39,8 @@ function describe(error: unknown): string {
 
 /** Never throws: recording a failure must not replace the failure being reported. */
 export function recordRefreshFailure(dbPath: string, error: unknown): void {
+  // `<root>/.monomind/monograph.db`: a failure about a missing root must not create it.
+  if (!existsSync(dirname(dirname(dbPath)))) return;
   try {
     const message = describe(error);
     const previous = readStatus(dbPath);
