@@ -5,6 +5,7 @@
 import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
 import { validateInput } from '../utils/input-guards.js';
 import { captureResourceTools } from './capture-resource-tools.js';
+import { knowledgeSearchArgError } from './knowledge-search-args.js';
 import type { MCPTool, MCPToolResult } from './types.js';
 
 const knowledgeIngest: MCPTool = {
@@ -143,6 +144,14 @@ const knowledgeSearch: MCPTool = {
       await import('../memory/query-router.js');
     type SurfaceOutcome = import('../memory/query-router.js').SurfaceOutcome;
 
+    const argError = knowledgeSearchArgError(input);
+    if (argError) {
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ success: false, error: argError }) }],
+        isError: true,
+      };
+    }
+
     try {
       const query = String(input.query);
       const limit = input.limit ? Number(input.limit) : 10;
@@ -153,11 +162,7 @@ const knowledgeSearch: MCPTool = {
           : null;
       const surfaces: string[] = explicitSurfaces ?? surfacesFor(route);
 
-      // Same validation as `doc search --store`: anything unrecognised falls
-      // back to 'all' rather than erroring, so a typo still returns knowledge.
-      const rawStore = String(input.store ?? 'all');
-      const store: 'project' | 'global' | 'all' =
-        rawStore === 'project' || rawStore === 'global' ? rawStore : 'all';
+      const store = (input.store ?? 'all') as 'project' | 'global' | 'all';
 
       // How the document search really ran: keyword must not pass as semantic.
       let chunkMethod: SearchMethodReport = {};

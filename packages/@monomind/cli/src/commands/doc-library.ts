@@ -17,6 +17,7 @@ import * as path from 'node:path';
 import { getGlobalBrainDir, getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { numberValue } from './number-option.js';
 
 interface Store {
   root: string;
@@ -84,6 +85,7 @@ const citeCommand: Command = {
       short: 'c',
       description: 'Chunk index, as reported by search',
       type: 'number',
+      validate: numberValue('chunk'),
     },
     {
       name: 'anchor',
@@ -220,14 +222,21 @@ const relatedCommand: Command = {
       short: 'l',
       description: 'Max results (default: 3)',
       type: 'number',
+      validate: numberValue('limit'),
       default: 3,
     },
     {
       name: 'timeout',
       description: 'Budget in ms for the similarity pass (default: 2000)',
       type: 'number',
+      validate: numberValue('timeout'),
     },
-    { name: 'min-score', description: 'Minimum similarity (default: 0.25)', type: 'number' },
+    {
+      name: 'min-score',
+      description: 'Minimum similarity (default: 0.25)',
+      type: 'number',
+      validate: numberValue('min-score'),
+    },
     ...STORE_OPTIONS,
   ],
   examples: [

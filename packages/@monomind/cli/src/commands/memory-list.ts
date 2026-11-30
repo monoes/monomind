@@ -7,6 +7,7 @@ import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { historyOption, wantsHistory } from './history-flag.js';
+import { countValue } from './number-option.js';
 
 // Helper function to format relative time
 export function formatRelativeTime(isoDate: string): string {
@@ -50,6 +51,7 @@ export const listCommand: Command = {
       short: 'l',
       description: 'Maximum entries',
       type: 'number',
+      validate: countValue('limit'),
       default: 20,
     },
     historyOption('Also list knowledge-graph facts that have been closed'),

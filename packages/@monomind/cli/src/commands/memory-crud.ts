@@ -10,6 +10,7 @@ import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { staleRuntime, staleRuntimeNotice } from '../utils/stale-runtimes.js';
 import { historyOption, wantsHistory } from './history-flag.js';
+import { numberValue } from './number-option.js';
 
 // Store command
 export const storeCommand: Command = {
@@ -43,6 +44,7 @@ export const storeCommand: Command = {
       name: 'ttl',
       description: 'Time to live in seconds',
       type: 'number',
+      validate: numberValue('ttl'),
     },
     {
       name: 'tags',
@@ -296,12 +298,14 @@ export const searchCommand: Command = {
       short: 'l',
       description: 'Maximum results',
       type: 'number',
+      validate: numberValue('limit'),
       default: 10,
     },
     {
       name: 'threshold',
       description: 'Similarity threshold (0-1)',
       type: 'number',
+      validate: numberValue('threshold'),
       default: DEFAULT_SEARCH_THRESHOLD,
     },
     {

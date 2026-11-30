@@ -2,6 +2,7 @@ import { describeSearchMethod, type SearchMethodReport } from '../knowledge/sear
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { FILTER_OPTIONS, hasFilter, libraryFilterFromFlags } from './doc-filters.js';
+import { numberValue } from './number-option.js';
 
 export const searchDocCommand: Command = {
   name: 'search',
@@ -13,6 +14,7 @@ export const searchDocCommand: Command = {
       short: 'l',
       description: 'Max results (default: 10)',
       type: 'number',
+      validate: numberValue('limit'),
       default: 10,
     },
     {
@@ -27,6 +29,7 @@ export const searchDocCommand: Command = {
       description:
         'Minimum score for both methods (default per method: 0.3; 0.55 cosine without a shared word)',
       type: 'number',
+      validate: numberValue('min-score'),
     },
     {
       name: 'store',
@@ -34,6 +37,7 @@ export const searchDocCommand: Command = {
         'Which store(s): project | global | all (default: all — project results win ties)',
       type: 'string',
       default: 'all',
+      choices: ['project', 'global', 'all'],
     },
     {
       name: 'surfaces',

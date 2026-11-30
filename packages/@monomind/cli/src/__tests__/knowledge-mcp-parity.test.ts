@@ -76,10 +76,10 @@ describe('knowledge_search store selection', () => {
     expect((res.routing as { store: string }).store).toBe('global');
   });
 
-  it('falls back to all for an unrecognised store instead of erroring', async () => {
+  it('rejects an unrecognised store instead of searching every store', async () => {
     const res = await call('knowledge_search', { query: 'widget calibration', store: 'nonsense' });
-    expect(res.success).toBe(true);
-    expect((res.routing as { store: string }).store).toBe('all');
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toMatch(/project, global, all/);
   });
 
   it('defaults to all when store is omitted', async () => {

@@ -42,6 +42,12 @@ export const ingestCommand: Command = {
     },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
+    // Unknown flags are accepted, so a dry run asked for would write the index.
+    if (ctx.flags.dryRun !== undefined && ctx.flags.dryRun !== false) {
+      output.printError('doc ingest has no --dry-run: nothing was ingested.');
+      return { success: false, exitCode: 1 };
+    }
+
     // --embedder is kept only so existing scripts don't break. Chunks are stored
     // through the memory bridge, which always embeds with its own model; an
     // override here never reached it (it only swapped embedding-operations'

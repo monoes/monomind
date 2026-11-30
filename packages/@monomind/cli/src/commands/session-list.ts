@@ -1,6 +1,7 @@
 import { callMCPTool, MCPClientError } from '../mcp-client.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { numberValue } from './number-option.js';
 import { formatDate } from './session-shared.js';
 
 // List subcommand
@@ -14,6 +15,7 @@ export const listCommand: Command = {
       short: 'l',
       description: 'Maximum sessions to show',
       type: 'number',
+      validate: numberValue('limit'),
       default: 20,
     },
   ],
