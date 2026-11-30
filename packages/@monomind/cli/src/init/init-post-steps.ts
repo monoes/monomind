@@ -167,6 +167,8 @@ export async function runDoctorFix(
         problemsOnly: true,
         keepGitignore,
         keepHelpers: ifMissing,
+        // init moves the pin itself (write-claude.ts), by this run's options.
+        keepMcpPin: true,
         skipClaudeHelpers: !claudeSelected,
       },
       cwd: targetDir,

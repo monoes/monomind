@@ -155,7 +155,7 @@ function preMeshPin(entry: unknown): string | undefined {
 const MAX_CLAUDE_GLOBAL_CONFIG_BYTES = 64 * 1024 * 1024;
 
 /** The servers one config source registers; `fix` replaces the hand-edit hint for a pin. */
-interface McpSource {
+export interface McpSource {
   label: string;
   servers: Record<string, unknown>;
   fix?: string;
@@ -178,7 +178,7 @@ function claudeGlobalConfigPath(): string {
  * user (top-level `mcpServers`). That file exists on every Claude Code machine and its server maps
  * are usually empty, so a scope counts only when it names monomind.
  */
-function claudeConfigScopes(): { local?: McpSource; user?: McpSource } {
+export function claudeConfigScopes(): { local?: McpSource; user?: McpSource } {
   const path = claudeGlobalConfigPath();
   try {
     if (!existsSync(path) || statSync(path).size > MAX_CLAUDE_GLOBAL_CONFIG_BYTES) return {};
@@ -207,7 +207,7 @@ function claudeConfigScopes(): { local?: McpSource; user?: McpSource } {
   }
 }
 
-function readMcpConfigFile(configPath: string): McpSource | undefined {
+export function readMcpConfigFile(configPath: string): McpSource | undefined {
   if (!existsSync(configPath) || statSync(configPath).size > MAX_DOCTOR_CONFIG_BYTES)
     return undefined;
   const content = JSON.parse(readFileSync(configPath, 'utf8'));

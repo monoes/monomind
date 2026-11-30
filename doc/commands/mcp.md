@@ -35,7 +35,7 @@ Defined in `packages/@monomind/cli/src/commands/mcp.ts` ([packages/@monomind/cli
 
 ## Generated MCP Entries
 
-`init` pins the MCP entries it generates (`.mcp.json`, Codex, OpenCode, Kimi Code, Antigravity) to the monomind version that ran it: `npx -y --package=@monoes/monomindcli@<version> monomind mcp start`. A floating `@latest` re-resolves the npm dist-tag on every start (3–4 s), can hang on a cold npx cache, and can change version mid-session. Pass `--pin latest` (or `--no-pin`) to keep `monomind@latest`, or `--pin <version>` for another version; after upgrading monomind, run `monomind init --force` to re-pin (`monomind update` does not rewrite these configs).
+`init` pins the MCP entries it generates (`.mcp.json`, Codex, OpenCode, Kimi Code, Antigravity) to the monomind version that ran it: `npx -y --package=@monoes/monomindcli@<version> monomind mcp start`. A floating `@latest` re-resolves the npm dist-tag on every start (3–4 s), can hang on a cold npx cache, and can change version mid-session. Pass `--pin latest` (or `--no-pin`) to keep `monomind@latest`, or `--pin <version>` for another version. After upgrading monomind, `init upgrade`, a re-run of `init` and `doctor --fix` move the pin in `.mcp.json` forward, but only in the exact entry monomind generates: `latest`, an edited or custom command, other servers and a version you named with `--pin <version>` are left alone, and `doctor` ("MCP Pin") warns while the registered version differs from the CLI's. The other platforms' configs are re-pinned by `monomind init --force` (`monomind update` rewrites none of them).
 
 ---
 

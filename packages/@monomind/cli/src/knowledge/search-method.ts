@@ -54,6 +54,18 @@ export function describeSearchMethod(report: SearchMethodReport): string {
   return why ? `${report.searchMethod} (${why})` : String(report.searchMethod);
 }
 
+/** `memory search`'s wording for why the vector path did not serve. */
+export function memorySearchFallbackText(report: SearchMethodReport): string | undefined {
+  const text: Record<string, string> = {
+    'no-embedding-model': 'embedding model unavailable',
+    'empty-query': 'query was empty, so no vector could be built',
+    'embedding-failed': 'embedding generation failed',
+    'no-semantic-matches': 'vector search returned no matches',
+  };
+  const { fallbackReason: reason, fallbackDetail } = report;
+  return fallbackDetail ?? (reason ? (text[reason] ?? reason) : undefined);
+}
+
 /** What an ingest says when chunks were stored with no vector to search by. */
 export function unembeddedWarning(count: number): string {
   return (

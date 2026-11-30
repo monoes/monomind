@@ -3,6 +3,7 @@
  * store, retrieve, search
  */
 
+import { memorySearchFallbackText } from '../knowledge/search-method.js';
 import { DEFAULT_SEARCH_THRESHOLD } from '../memory/memory-bridge-core.js';
 import { output } from '../output.js';
 import { input } from '../prompt.js';
@@ -439,15 +440,7 @@ export const searchCommand: Command = {
 
       // Performance stats — method first, so a keyword fallback is never hidden
       // behind a "(semantic)" header.
-      const REASON_TEXT: Record<string, string> = {
-        'no-embedding-model': 'embedding model unavailable',
-        'empty-query': 'query was empty, so no vector could be built',
-        'embedding-failed': 'embedding generation failed',
-        'no-semantic-matches': 'vector search returned no matches',
-      };
-      const why =
-        fallbackDetail ??
-        (fallbackReason ? (REASON_TEXT[fallbackReason] ?? fallbackReason) : undefined);
+      const why = memorySearchFallbackText(searchResult);
       if (actualMethod === 'semantic') {
         output.writeln(output.dim('  Method: semantic (vector similarity)'));
       } else if (actualMethod === 'hybrid') {

@@ -8,6 +8,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FileGuard, formatKeptFiles } from '../init/file-guard.js';
+import {
+  newerHelpersVersion,
+  olderInstallWarning,
+  recordHelpersVersion,
+} from '../init/helper-version.js';
 import { DOCTOR_TRACKED_HELPERS, OBSOLETE_HELPER_NAMES } from '../init/helpers-generator.js';
 import { GENERATED_HELPERS } from '../init/shared.js';
 import { output } from '../output.js';
@@ -192,6 +197,8 @@ export async function fixStaleHelpers(
   // Dev repo: skipped. Copying the published helpers here would overwrite
   // the source files.
   if (_isMonomindDevRepo(cwd)) return false;
+  // Helpers a newer release wrote are not this install's to replace.
+  if (newerHelpersVersion(cwd)) return false;
   // `claude: false`: an init that did not select Claude Code gets no .claude/helpers.
   const stale =
     options.claude === false ? [] : (await _detectStaleHelpers(CLAUDE_HELPERS, cwd)).stale;
@@ -217,7 +224,10 @@ export async function fixStaleHelpers(
       }
     }
   }
-  if (fixed > 0) guard.flush();
+  if (fixed > 0) {
+    guard.flush();
+    recordHelpersVersion(cwd);
+  }
   // Said even in init's problems-only pass: a new version waits to be merged.
   if (guard.kept.length > 0) output.writeln(formatKeptFiles(guard.kept));
   return fixed > 0;
@@ -225,6 +235,16 @@ export async function fixStaleHelpers(
 
 export async function checkHelpersFresh(cwd: string = process.cwd()): Promise<HealthCheck> {
   try {
+    const newer = newerHelpersVersion(cwd);
+    if (newer) {
+      return {
+        name: 'Helper Files',
+        status: 'warn',
+        message: olderInstallWarning(newer),
+        fix: 'npm install -g monomind@latest',
+        fixSafety: 'manual',
+      };
+    }
     const {
       stale: claudeStale,
       missing,

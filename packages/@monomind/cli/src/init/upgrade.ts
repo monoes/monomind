@@ -1,5 +1,5 @@
 /**
- * Upgrade logic: executeUpgrade, executeUpgradeWithMissing, mergeSettingsForUpgrade.
+ * Upgrade logic: executeUpgrade (`--add-missing` is upgrade-missing.ts).
  */
 
 import * as fs from 'node:fs';
@@ -7,12 +7,15 @@ import * as path from 'node:path';
 import { monomindNpx } from '../platform-adapters/renderers/mcp.js';
 import { foldLegacySharedSkills } from '../platform-adapters/shared-surface.js';
 import { refreshBundledAgents } from './agent-refresh.js';
-import { isCommandDoc, isDeprecatedAgent } from './asset-maps.js';
 import { finalizeGuard, guardFor, pruneBackups } from './file-guard.js';
-import { atomicWriteFile, copyDirRecursive } from './fs-helpers.js';
+import { atomicWriteFile } from './fs-helpers.js';
+import {
+  newerHelpersVersion,
+  olderInstallWarning,
+  recordHelpersVersion,
+} from './helper-version.js';
 import { FORCE_SYNC_GENERATORS, helperFileMode } from './helpers-generator.js';
-import { installedPacks } from './pack-install.js';
-import { CORE_PACK, OPTIONAL_PACKS, packEntries } from './packs.js';
+import { keptPinWarning, repinMcpConfig, repinnedLabel } from './mcp-pin.js';
 import { retireRemovedFiles } from './retired-files.js';
 import { generateSettings } from './settings-generator.js';
 import { findSourceDir, findSourceHelpersDir, MAX_EXEC_FILE_BYTES } from './shared.js';
@@ -110,9 +113,13 @@ export async function executeUpgrade(
     result.updated.push(...docsResult.removed, ...docsResult.updated);
     result.errors.push(...docsResult.errors);
 
-    // 0. ALWAYS update critical helpers + subdirectories (force overwrite)
+    // 0. ALWAYS update critical helpers + subdirectories (force overwrite),
+    // unless a newer release wrote the ones here.
     const sourceHelpersForUpgrade = findSourceHelpersDir();
-    if (sourceHelpersForUpgrade) {
+    const newerHelpers = newerHelpersVersion(targetDir);
+    if (newerHelpers) {
+      guard.warnings.push(olderInstallWarning(newerHelpers));
+    } else if (sourceHelpersForUpgrade) {
       syncHelperTree(
         sourceHelpersForUpgrade,
         path.join(targetDir, '.claude', 'helpers'),
@@ -147,8 +154,9 @@ export async function executeUpgrade(
     // 1. Statusline fallback — only generate if source copy above didn't cover it
     const statuslinePath = path.join(targetDir, '.claude', 'helpers', 'statusline.cjs');
     if (
-      !sourceHelpersForUpgrade ||
-      !fs.existsSync(path.join(sourceHelpersForUpgrade, 'statusline.cjs'))
+      !newerHelpers &&
+      (!sourceHelpersForUpgrade ||
+        !fs.existsSync(path.join(sourceHelpersForUpgrade, 'statusline.cjs')))
     ) {
       const statuslineContent = generateStatuslineScript(upgradeOptions);
       const written = fs.existsSync(statuslinePath) ? result.updated : result.created;
@@ -156,6 +164,8 @@ export async function executeUpgrade(
         written.push('.claude/helpers/statusline.cjs');
       }
     }
+
+    recordHelpersVersion(targetDir);
 
     // 1.4. Refresh installed agents whose body matches the bundle, so older
     // installs get the when_to_use/tags/category the pick index ranks on.
@@ -325,6 +335,11 @@ export async function executeUpgrade(
     // upgrade, not only --settings), so new generated commands stop prompting.
     addAllowRulesToSettings(targetDir, result, guard);
 
+    // The generated `.mcp.json` pin follows the CLI.
+    const repin = repinMcpConfig(targetDir, guard.backupDir);
+    if (repin.status === 'repinned') result.updated.push(repinnedLabel(repin.from, repin.to));
+    else if (repin.status === 'kept') guard.warnings.push(keptPinWarning(repin.from, repin.why));
+
     // Both routing indexes are generated, never copied: rebuild them now so
     // the project's own and the user's (~/.claude) agents and skills replace
     // any stale snapshot.
@@ -342,154 +357,5 @@ export async function executeUpgrade(
   return result;
 }
 
-/**
- * Execute upgrade with --add-missing flag
- * Adds any new skills, agents, and commands that don't exist yet
- * @param targetDir - Target directory
- * @param upgradeSettings - If true, merge new settings into existing settings.json
- */
-export async function executeUpgradeWithMissing(
-  targetDir: string,
-  upgradeSettings = false,
-): Promise<UpgradeResult> {
-  // First do the normal upgrade (pass through upgradeSettings)
-  const result = await executeUpgrade(targetDir, upgradeSettings);
-
-  if (!result.success) {
-    return result;
-  }
-
-  // Initialize tracking arrays
-  result.addedSkills = [];
-  result.addedAgents = [];
-  result.addedCommands = [];
-
-  try {
-    // Ensure target directories exist
-    const skillsDir = path.join(targetDir, '.claude', 'skills');
-    const agentsDir = path.join(targetDir, '.claude', 'agents');
-    const commandsDir = path.join(targetDir, '.claude', 'commands');
-
-    for (const dir of [skillsDir, agentsDir, commandsDir]) {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-    }
-
-    // Find source directories
-    const sourceSkillsDir = findSourceDir('skills');
-    const sourceAgentsDir = findSourceDir('agents');
-    const sourceCommandsDir = findSourceDir('commands');
-
-    // Debug: Log source directories found
-    if (process.env.DEBUG || process.env.MONOMIND_DEBUG) {
-      console.log('[DEBUG] Source directories:');
-      console.log(`  Skills: ${sourceSkillsDir || 'NOT FOUND'}`);
-      console.log(`  Agents: ${sourceAgentsDir || 'NOT FOUND'}`);
-      console.log(`  Commands: ${sourceCommandsDir || 'NOT FOUND'}`);
-    }
-
-    // Only the packs this project has: core plus the opt-in packs it
-    // installed (GH #411). Nothing is ever deleted here.
-    const installed = installedPacks(targetDir);
-    const packs = [CORE_PACK, ...OPTIONAL_PACKS.filter((p) => installed.includes(p.name))];
-
-    // Add missing skills
-    if (sourceSkillsDir) {
-      const allSkills = packEntries(packs, 'skills');
-      const debugMode = process.env.DEBUG || process.env.MONOMIND_DEBUG;
-      if (debugMode) {
-        console.log(`[DEBUG] Checking ${allSkills.length} skills from the installed packs`);
-      }
-      for (const skillName of allSkills) {
-        const sourcePath = path.join(sourceSkillsDir, skillName);
-        const targetPath = path.join(skillsDir, skillName);
-        const sourceExists = fs.existsSync(sourcePath);
-        const targetExists = fs.existsSync(targetPath);
-
-        if (debugMode) {
-          console.log(
-            `[DEBUG] Skill '${skillName}': source=${sourceExists}, target=${targetExists}`,
-          );
-        }
-
-        if (sourceExists && !targetExists) {
-          copyDirRecursive(sourcePath, targetPath);
-          result.addedSkills.push(skillName);
-          result.created.push(`.claude/skills/${skillName}`);
-        }
-      }
-
-      // Mirror added skills to .gemini/skills/ and .agents/skills/ (#100),
-      // only where the project already has that platform's tree (#420):
-      // upgrade keeps the project's platforms and never adds new ones.
-      if (result.addedSkills.length > 0) {
-        const mirrorDirs = ['.gemini', '.agents']
-          .filter((dir) => fs.existsSync(path.join(targetDir, dir)))
-          .map((dir) => path.join(targetDir, dir, 'skills'));
-        for (const mirrorDir of mirrorDirs) {
-          fs.mkdirSync(mirrorDir, { recursive: true });
-          for (const skillName of result.addedSkills) {
-            const sourcePath = path.join(sourceSkillsDir, skillName);
-            if (fs.existsSync(sourcePath)) {
-              copyDirRecursive(sourcePath, path.join(mirrorDir, skillName));
-            }
-          }
-        }
-      }
-    }
-
-    // Add missing agents
-    if (sourceAgentsDir) {
-      for (const agentCategory of packEntries(packs, 'agents')) {
-        const sourcePath = path.join(sourceAgentsDir, agentCategory);
-        const targetPath = path.join(agentsDir, agentCategory);
-
-        if (fs.existsSync(sourcePath) && !fs.existsSync(targetPath)) {
-          if (fs.statSync(sourcePath).isDirectory()) {
-            copyDirRecursive(sourcePath, targetPath, isDeprecatedAgent);
-          } else if (!isDeprecatedAgent(sourcePath)) {
-            fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-            fs.copyFileSync(sourcePath, targetPath);
-          } else {
-            continue;
-          }
-          result.addedAgents.push(agentCategory);
-          result.created.push(`.claude/agents/${agentCategory}`);
-        }
-      }
-    }
-
-    // Add missing commands
-    if (sourceCommandsDir) {
-      for (const cmdName of packEntries(packs, 'commands')) {
-        const sourcePath = path.join(sourceCommandsDir, cmdName);
-        const targetPath = path.join(commandsDir, cmdName);
-
-        if (fs.existsSync(sourcePath) && !fs.existsSync(targetPath)) {
-          if (fs.statSync(sourcePath).isDirectory()) {
-            copyDirRecursive(sourcePath, targetPath, (p) =>
-              isCommandDoc(path.relative(sourceCommandsDir, p)),
-            );
-          } else {
-            fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-            fs.copyFileSync(sourcePath, targetPath);
-          }
-          result.addedCommands.push(cmdName);
-          result.created.push(`.claude/commands/${cmdName}`);
-        }
-      }
-    }
-  } catch (error) {
-    result.errors.push(
-      `Add missing failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  // Newly added agents and skills join the indexes built by executeUpgrade.
-  if (result.addedSkills?.length || result.addedAgents?.length || result.addedCommands?.length) {
-    indexProject(targetDir, result);
-  }
-
-  return result;
-}
+// Split out of this module; re-exported so existing importers keep working.
+export { executeUpgradeWithMissing } from './upgrade-missing.js';
