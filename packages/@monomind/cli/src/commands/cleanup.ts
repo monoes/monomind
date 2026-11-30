@@ -41,9 +41,9 @@ export const cleanupCommand: Command = {
     {
       name: 'dry-run',
       short: 'n',
-      description: 'Show what would be removed without deleting (default behavior)',
+      // No default: an explicit --dry-run has to win over --force.
+      description: 'Show what would be removed without deleting (default; wins over --force)',
       type: 'boolean',
-      default: true,
     },
     {
       name: 'force',
@@ -115,7 +115,8 @@ export const cleanupCommand: Command = {
     },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    const force = ctx.flags.force === true;
+    // An explicit --dry-run wins: `--force --dry-run` changes nothing.
+    const force = ctx.flags.force === true && ctx.flags.dryRun !== true;
     const keepConfig = ctx.flags['keep-config'] === true;
     const purgeData = ctx.flags['purge-data'] === true;
     const cwd = ctx.cwd;
