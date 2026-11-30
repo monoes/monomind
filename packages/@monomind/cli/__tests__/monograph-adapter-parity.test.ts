@@ -257,23 +257,24 @@ describe('neighbor expansion is bounded, filtered and honestly labelled', () => 
     expect(rendered).toContain('Direct matches');
     expect(rendered).toContain('Supporting context');
     // A neighbour must never be described as a query match.
-    for (const line of rendered.split('\n')) {
-      if (line.includes('payment-notes.md')) {
-        expect(line).toContain('reached via graph neighbor');
-        expect(line).not.toContain('direct');
-      }
+    const support = rendered.slice(rendered.indexOf('Supporting context'));
+    const lines = support.split('\n').filter((l) => l.startsWith('  ['));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toContain('reached via graph neighbor');
+      expect(line).not.toContain('direct');
     }
   });
 
   it('does not report a neighbor-raised node as a plain direct match', async () => {
     const { expandWithNeighbors } = await import('../src/mcp-tools/monograph/shared.js');
     const seeds = [
-      { id: 'cls_payment_processor', name: 'PaymentProcessor', label: 'Class', filePath: '', startLine: null, score: 1 },
-      { id: 'fn_log_payment', name: 'logPayment', label: 'Function', filePath: '', startLine: null, score: 0.1 },
+      { id: 'fn_log_payment', name: 'logPayment', label: 'Function', filePath: '', startLine: null, score: 1 },
+      { id: 'cls_payment_processor', name: 'PaymentProcessor', label: 'Class', filePath: '', startLine: null, score: 0.1 },
     ];
     const out = expandWithNeighbors(db, seeds, 0.5, 10);
-    const raised = out.find((r) => r.id === 'fn_log_payment');
-    // PaymentProcessor CALLS logPayment, so 1 * 0.5 = 0.5 beats its own 0.1.
+    const raised = out.find((r) => r.id === 'cls_payment_processor');
+    // PaymentProcessor CALLS logPayment, so as its caller 1 * 0.5 beats its own 0.1.
     expect(raised?.score).toBeCloseTo(0.5);
     expect(raised?.scoreRaisedByNeighbors).toBe(true);
     expect(raised?.isSupportingContext).toBe(false);
@@ -285,8 +286,8 @@ describe('neighbor expansion is bounded, filtered and honestly labelled', () => 
       { id: 'cls_payment_processor', name: 'PaymentProcessor', label: 'Class', filePath: '', startLine: null, score: 1 },
     ];
     const out = expandWithNeighbors(db, seeds, 0.5, 10);
-    const doc = out.find((r) => r.id === 'doc_payment_notes');
-    expect(doc?.isSupportingContext).toBe(true);
+    const callee = out.find((r) => r.id === 'fn_log_payment');
+    expect(callee?.isSupportingContext).toBe(true);
     const seed = out.find((r) => r.id === 'cls_payment_processor');
     expect(seed?.isSupportingContext).toBe(false);
   });
@@ -294,11 +295,12 @@ describe('neighbor expansion is bounded, filtered and honestly labelled', () => 
   it('drops off-label neighbors when a label filter is supplied', async () => {
     const { expandWithNeighbors } = await import('../src/mcp-tools/monograph/shared.js');
     const seeds = [
-      { id: 'cls_payment_processor', name: 'PaymentProcessor', label: 'Class', filePath: '', startLine: null, score: 1 },
+      { id: 'fn_log_payment', name: 'logPayment', label: 'Function', filePath: '', startLine: null, score: 1 },
     ];
     const out = expandWithNeighbors(db, seeds, 0.5, 10, { label: 'Function' });
     expect(out.every((r) => r.label === 'Function')).toBe(true);
-    expect(out.some((r) => r.id === 'doc_payment_notes')).toBe(false);
+    // Its caller is a Class.
+    expect(out.some((r) => r.id === 'cls_payment_processor')).toBe(false);
   });
 
   it('validates the damping factor instead of propagating garbage', async () => {

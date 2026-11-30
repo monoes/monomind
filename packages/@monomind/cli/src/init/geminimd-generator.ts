@@ -70,7 +70,7 @@ export function generateGeminiRulesMd(_options: InitOptions): string {
 
 - Before exploring code: call \`mcp__monomind__monograph_suggest\` with your task description.
 - Before editing a symbol: call \`mcp__monomind__monograph_impact\` to see what breaks.
-- For targeted lookups: call \`mcp__monomind__monograph_query\` (BM25 + PPR graph reranking).
+- For targeted lookups: call \`mcp__monomind__monograph_query\` (BM25 search, plus callers, containers and callees of the hits).
 - Only fall back to \`grep\`/\`find\` if monograph returns zero results.
 
 ## Memory

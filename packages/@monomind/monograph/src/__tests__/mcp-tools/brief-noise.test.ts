@@ -15,8 +15,8 @@ const FILES: Record<string, string> = {
     'export const RETRY_DELAY_MS = 500;\n' +
     '/** Delay before the next retry. */\n' +
     'export function retryAfter(attempt: number) { return attempt * RETRY_DELAY_MS; }\n',
-  'src/worker.ts':
-    "import { retryAfter } from './retry';\nexport function work() { return retryAfter(1); }\n",
+  // No call among the hits, so brief keeps the search order (#890).
+  'src/worker.ts': 'export function work() { return 1; }\n',
   'org-skills/queueing/SKILL.md': '# Queueing\n\n## Retry delay\n\nRetry delay ms advice.\n',
   'org-skills/queueing/references/retry-delay.md':
     '# Retry delay ms\n\n## Retry delay ms playbook\n\nRetry delay ms.\n',

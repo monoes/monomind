@@ -7,6 +7,7 @@ import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { RankedTest } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
+import { rankByCallers } from './brief-rank.js';
 import { isDocumentFile, rankDocuments } from './doc-rank.js';
 import { monographImpact, type RiskLevel } from './impact.js';
 
@@ -107,9 +108,13 @@ export async function getMonographBrief(
   const nDocs = options.docs ?? 3;
   const { embedder } = options;
   // The code scope matches a markdown file by its `File` node: those are docs.
-  const codeLimit = Math.max(nEntry * 3, MIN_CANDIDATES);
+  // A larger pool ranks worse (#890): only as many candidates as are needed.
+  const codeLimit = Math.max(nEntry, MIN_CANDIDATES);
   const found = await searchGraphFused(db, task, { limit: codeLimit, scope: 'code', embedder });
-  const rawCode = found.filter((h) => !isDocumentFile(h.filePath ?? '')).slice(0, nEntry);
+  const candidates = found.filter((h) => !isDocumentFile(h.filePath ?? ''));
+  // With embeddings the search order is kept: see `rankByCallers`.
+  const ranked = embedder ? candidates : rankByCallers(db, task, candidates);
+  const rawCode = ranked.slice(0, nEntry);
   const docLimit = Math.max(nDocs * 5, MIN_CANDIDATES);
   const rawDocs = await searchGraphFused(db, task, { limit: docLimit, scope: 'docs', embedder });
   const code = assessRelevance(db, task, rawCode).relevant ? rawCode : [];

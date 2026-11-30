@@ -25,12 +25,16 @@ export interface SymbolRef {
   /** The line of the file that mentions `mention`, else the first line; empty if unreadable. */
   source: string;
   sourceLine?: number;
+  /** Without `mention`: the symbol as declared, up to its body. */
+  signature?: string;
   /** The file is not the one indexed: nothing is quoted, and `lines` may be off. */
   changed?: boolean;
 }
 
 const MAX_CONTAINMENT_DEPTH = 12;
 const MAX_SOURCE_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_SIGNATURE_LINES = 8;
+const MAX_SIGNATURE_CHARS = 160;
 
 /** The name with the names of the symbols containing it, outermost first. */
 export function qualifiedName(db: Database.Database, node: { id: string; name: string }): string {
@@ -127,6 +131,26 @@ function lineMentioning(lines: string[], from: number, to: number, mention: stri
   return -1;
 }
 
+/** `lines[from]`, and the lines after it until its parentheses close, without the opening brace. */
+function declarationAt(lines: string[], from: number, to: number): string {
+  const parts: string[] = [];
+  let open = 0;
+  for (let i = from; i <= to && parts.length < MAX_SIGNATURE_LINES; i++) {
+    const line = lines[i]!.trim();
+    parts.push(line);
+    for (const c of line) open += c === '(' ? 1 : c === ')' ? -1 : 0;
+    if (open <= 0) break;
+  }
+  const joined = parts
+    .join(' ')
+    .replace(/\( /g, '(')
+    .replace(/,? \)/g, ')')
+    .replace(/\s*\{$/, '');
+  return joined.length > MAX_SIGNATURE_CHARS
+    ? `${joined.slice(0, MAX_SIGNATURE_CHARS - 1)}…`
+    : joined;
+}
+
 /**
  * Describes nodes of one answer, reading each file once. With `mention`, the
  * quoted line is the one in the node's range that calls or names it. `repoRoot`
@@ -170,6 +194,7 @@ export function symbolRefs(
     if (at < 0) return ref;
     ref.source = content[at]!.trim();
     ref.sourceLine = at + 1;
+    if (!mention) ref.signature = declarationAt(content, at, to);
     return ref;
   };
 }
