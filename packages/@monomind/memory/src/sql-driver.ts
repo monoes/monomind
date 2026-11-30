@@ -72,7 +72,7 @@ interface BetterSqliteDb {
   };
   exec(sql: string): unknown;
   pragma(statement: string, opts?: { simple?: boolean }): unknown;
-  transaction<T>(fn: (...args: unknown[]) => T): (...args: unknown[]) => T;
+  transaction<T>(fn: (...args: unknown[]) => T): { immediate(...args: unknown[]): T };
   close(): void;
 }
 
@@ -122,7 +122,9 @@ export class BetterSqliteDriver implements SqlDriver {
   }
 
   transaction<T>(fn: () => T): T {
-    return this.db.transaction(fn as (...a: unknown[]) => T)();
+    // IMMEDIATE: wait (busy timeout) for the write lock before reading. A deferred
+    // transaction that reads first fails at once if another process commits meanwhile.
+    return this.db.transaction(fn as (...a: unknown[]) => T).immediate();
   }
 
   pragma(statement: string): unknown {
