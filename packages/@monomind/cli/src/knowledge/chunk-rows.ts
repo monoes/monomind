@@ -10,6 +10,17 @@ import { hasKnowledgeMetadata, isSupersededKey, liveContentHashes } from './docu
 import { citeLiveSources } from './document-sources.js';
 import type { getBridge } from './document-store.js';
 
+/** A search row that no search method scored. */
+interface ChunkRow {
+  id: string;
+  key: string;
+  content: string;
+  tags: string[];
+  score: number;
+  rankScore: number;
+  method: undefined;
+}
+
 export async function chunkRows(
   bridge: NonNullable<Awaited<ReturnType<typeof getBridge>>>,
   target: { ns: string; dbPath?: string; root: string },
@@ -18,7 +29,7 @@ export async function chunkRows(
   const scope = target.ns.slice('knowledge:'.length);
   const live = liveContentHashes(target.root, scope);
   const hasMeta = hasKnowledgeMetadata(target.root);
-  const rows = [];
+  const rows: ChunkRow[] = [];
   for (const key of keys) {
     if (isSupersededKey(key, live, hasMeta)) continue;
     const read = await bridge.bridgeGetEntry({ key, namespace: target.ns, dbPath: target.dbPath });
