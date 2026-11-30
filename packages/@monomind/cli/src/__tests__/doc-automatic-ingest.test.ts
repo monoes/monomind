@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
 import { ingestCommand } from '../commands/doc-ingest.js';
 import { namedTargets, rememberNamed } from '../knowledge/document-exclusion.js';
 import { monomindIgnore } from '../knowledge/document-ignore.js';
@@ -173,11 +174,20 @@ describe('doc ingest', () => {
 
 // The hooks are CommonJS and cannot import the CLI, so they carry their own
 // matcher. This holds the two to the same answers.
-describe('the hook matcher agrees with the CLI', () => {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const hook = createRequire(import.meta.url)(
-    join(here, '../../../../../.claude/helpers/utils/doc-ignore.cjs'),
-  ) as { monomindVerdict(file: string, isDirectory?: boolean): string | undefined };
+describe('the hooks agree with the CLI', () => {
+  const helpers = join(dirname(fileURLToPath(import.meta.url)), '../../../../../.claude/helpers');
+  const load = createRequire(import.meta.url);
+  const hook = load(join(helpers, 'utils/doc-ignore.cjs')) as {
+    monomindVerdict(file: string, isDirectory?: boolean): string | undefined;
+  };
+
+  it('on the extensions an ingest takes', () => {
+    const reindex = load(join(helpers, 'handlers/knowledge-reindex.cjs')) as {
+      DOC_EXTENSIONS: string[];
+    };
+
+    expect([...reindex.DOC_EXTENSIONS].sort()).toEqual([...DOC_EXTENSIONS].sort());
+  });
 
   it('on .monomindignore patterns', () => {
     write(

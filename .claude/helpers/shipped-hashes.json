@@ -29,7 +29,7 @@
   "handlers/edit-handler.cjs": "091e59774fb8a490 180a569a2e83fd1f 2bb98a44a39a8480 34ee4943e4379980 40887fc627ace399 56c213943d9017b9 76e592714232e3ad 936c8b8c546165fe a1a2d6fdabae8eea c660ec1f1fa9e16b daa437ec45fc6862 e381c59bbf5ed3f7 ed3b869c635d5b65 edf72fd9dfafd429 fab5f344f0d77b24",
   "handlers/gates-handler.cjs": "06a362c72471b901 276f6bd0ac167926 2b8d11306c611545 40f606d50c1922af 46d9aa1e8daccc87 50d9cbd788c9e35d 55dcb6bafc6f5d1f 5c29f988b1bc92af 643a2fc68ee896a3 8018b894a576d469 8e868882c2d9a259 99823fdec9dd230f 9a32b10c3bd4bf51 9a5c459b6956cb0e 9ab58cd7b38e0c56 ee98d8cf161c7dd2 f60b918b5a0fa511 fafa191c6a95cab5",
   "handlers/graph-status-handler.cjs": "03b8f565bea75638 242f0fe6f3bbf6b4 49b6d6de598062de 72dab35043ff5374 adce0993e640ba08 d3a4f5d108796aa8 edf2ad7a51f029c4",
-  "handlers/knowledge-reindex.cjs": "50180e0881995d38",
+  "handlers/knowledge-reindex.cjs": "50180e0881995d38 a18e509ba176d230 b1cf636d24cdf0f4",
   "handlers/loops-status-handler.cjs": "03b2fcdb34ade09d 67c0fce3b8d2b9d9 d5f1902de6840002",
   "handlers/model-guard.cjs": "354cb002aa3e2298",
   "handlers/pick-core.cjs": "1e2f7cecb9c31c9d 26900b570c9ee7c4 2e863e74fa5995c2 32d893dffda1622d 4823b370d6fb95fc 4efcbfb64b984c55 4f155b5459bf2c26 4ff96adede67273c 820abb7d458d486f 87e22e7eb6241bfd 945220a26f2998c8 b237bd46356da0e0 be8cddfae5bed6de c33f795e2a8d787d c4e525aff252466c d769f6e8632edf75 d96c2d4e10d047eb",

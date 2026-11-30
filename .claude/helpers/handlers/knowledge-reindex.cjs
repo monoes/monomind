@@ -5,6 +5,42 @@
 const path = require('path');
 const fs = require('fs');
 
+// The extensions an ingest takes (DOC_EXTENSIONS in the CLI's
+// capabilities/cap-documents.ts; a test holds the two equal).
+const DOC_EXTENSIONS = [
+  '.md', '.txt', '.rst', '.tex', '.csv', '.tsv', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt',
+  '.odt', '.ods', '.odp', '.html', '.htm', '.xhtml', '.mhtml', '.mht', '.pdf', '.rtf', '.epub',
+  '.pages',
+];
+// Directories an ingest never enters (knowledge/document-walk.ts).
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.monomind', '.claude', '.next',
+  '__pycache__', '.venv', 'vendor']);
+// What decides what an ingest leaves out, in the places a run covers.
+const IGNORE_FILES = ['.git/info/exclude'].concat(...['', 'docs/', 'doc/'].map(function(dir) {
+  return [dir + '.gitignore', dir + '.monomindignore'];
+}));
+// The walk for changed files stops here: session start must not wait on it.
+const SCAN_FILES = 2000;
+const SCAN_MS = 1000;
+
+// GRAPH_REPORT.md is rewritten by every graph build (#896).
+const isDocument = (name) =>
+  DOC_EXTENSIONS.includes(path.extname(name).toLowerCase()) && name !== 'GRAPH_REPORT.md';
+
+/** The live records of a metadata log: the last per (path, scope), removals dropped. */
+function liveDocuments(metadataFile) {
+  var latest = new Map();
+  fs.readFileSync(metadataFile, 'utf-8').split('\n').forEach(function(line) {
+    try {
+      var m = JSON.parse(line);
+      latest.set(m.filePath + '\0' + m.scope, m);
+    } catch (_) { /* blank or torn line */ }
+  });
+  return Array.from(latest.values()).filter(function(m) { return m.chunkCount >= 0; });
+}
+
+const metadataFile = (root) => path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
+
 // #416: the background Second Brain reindex. Ingests only the curated corpus
 // (docs/, doc/ and top-level *.md) with the INSTALLED CLI — never
 // `npx -y monomind@latest`, which pulled a different version and swept the
@@ -12,6 +48,8 @@ const fs = require('fs');
 // (.agents .gemini .kimi-code .opencode .codex .monomind .mail) never match
 // these targets, and ingestDirectory skips them inside docs/ too; identical
 // content collapses onto the same `doc:<contentHash>:<i>` chunk keys.
+//
+// A top-level file of another type that is already indexed is refreshed too.
 //
 // Nobody asked for this run, so it leaves out what .monomindignore names, and
 // what git ignores unless a user named it in `doc ingest` (utils/doc-ignore.cjs).
@@ -23,15 +61,34 @@ function knowledgeIngestCommand(root, pathEnv) {
   ['docs', 'doc'].forEach(function(d) {
     try { if (fs.statSync(path.join(root, d)).isDirectory()) found.push(d); } catch (_) {}
   });
+  var indexed = new Set();
+  try {
+    liveDocuments(metadataFile(root)).forEach(function(m) {
+      if (m.scope === 'shared' && path.dirname(m.filePath) === root) {
+        indexed.add(path.basename(m.filePath));
+      }
+    });
+  } catch (_) { /* no log yet */ }
   try {
     fs.readdirSync(root).filter(function(n) {
-      // GRAPH_REPORT.md is rewritten by every graph build (#896).
-      return n.toLowerCase().endsWith('.md') && n !== 'GRAPH_REPORT.md' &&
+      return isDocument(n) && (n.toLowerCase().endsWith('.md') || indexed.has(n)) &&
         fs.statSync(path.join(root, n)).isFile();
     }).sort().forEach(function(n) { found.push(n); });
   } catch (_) {}
-  var excluded = require('../utils/doc-ignore.cjs').leftOut(root, found);
-  var targets = found.filter(function(t) { return !excluded.has(t); });
+  var ignore = require('../utils/doc-ignore.cjs');
+  // What a user named below docs/ or doc/ is still taken when the directory as a
+  // whole is left out.
+  Array.from(ignore.namedPaths(root)).sort().forEach(function(named) {
+    var rel = path.relative(root, named).split(path.sep).join('/');
+    if (/^docs?\//.test(rel) && fs.existsSync(named)) found.push(rel);
+  });
+  var excluded = ignore.leftOut(root, found);
+  var targets = found.filter(function(t) {
+    var parts = t.split('/');
+    // Below a directory that is taken, the directory covers it.
+    return !excluded.has(t) &&
+      (parts.length === 1 || found.indexOf(parts[0]) === -1 || excluded.has(parts[0]));
+  });
   if (targets.length === 0) return null;
   var leftOut = found.filter(function(t) { return excluded.has(t); }).map(function(t) {
     return { name: t, by: excluded.get(t) };
@@ -48,22 +105,90 @@ function knowledgeIngestCommand(root, pathEnv) {
   return null;
 }
 
+const isGone = (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
+
 // #901: a dry-run `doc reconcile` — the indexed documents whose file is gone.
 // Reads the log and stats the paths; changes nothing.
-function missingDocuments(metadataFile) {
-  var latest = new Map(); // last record per (path, scope) wins
-  fs.readFileSync(metadataFile, 'utf-8').split('\n').forEach(function(line) {
-    try {
-      var m = JSON.parse(line);
-      latest.set(m.filePath + '\0' + m.scope, m);
-    } catch (_) { /* blank or torn line */ }
-  });
-  var indexed = Array.from(latest.values()).filter(function(m) { return m.chunkCount >= 0; });
+function missingDocuments(indexed) {
   var missing = indexed.filter(function(m) {
     try { fs.statSync(m.filePath); return false; }
-    catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR'; }
+    catch (e) { return isGone(e); }
   });
   return { total: indexed.length, missing: missing.map(function(m) { return m.filePath; }) };
+}
+
+function isEmptyDirectory(dir) {
+  try { return fs.readdirSync(dir).length === 0; } catch (_) { return false; }
+}
+
+/**
+ * Whether an indexed document the run covers (a top-level file, or one under
+ * docs/ or doc/) is gone, changed, or now left out by an ignore rule.
+ */
+function indexedChanged(root, indexed, command, since) {
+  var covers = function(names, rel) {
+    return names.some(function(n) { return rel === n || rel.startsWith(n + '/'); });
+  };
+  var leftOut = command.leftOut.map(function(l) { return l.name; });
+  return indexed.some(function(m) {
+    if (m.scope !== 'shared') return false;
+    var rel = path.relative(root, m.filePath).split(path.sep).join('/');
+    var parts = rel.split('/');
+    if (parts[0] === '..' || (parts.length > 1 && parts[0] !== 'docs' && parts[0] !== 'doc')) {
+      return false;
+    }
+    var stat;
+    try { stat = fs.statSync(m.filePath); }
+    catch (e) {
+      // An empty directory also looks like an unmounted volume: the run keeps
+      // what was in it, so it is no reason to start one.
+      return isGone(e) && !(parts.length > 1 && isEmptyDirectory(path.join(root, parts[0])));
+    }
+    if (!covers(command.targets, rel)) return covers(leftOut, rel);
+    return stat.mtimeMs > since || (typeof m.size === 'number' && stat.size !== m.size);
+  });
+}
+
+/** Whether a document under the targets was written since `since`. */
+function targetsChanged(root, targets, since) {
+  var scanned = 0;
+  var deadline = Date.now() + SCAN_MS;
+  var newer = function(file) {
+    try { return fs.statSync(file).mtimeMs > since; } catch (_) { return false; }
+  };
+  var walk = function(dir, depth) {
+    if (depth > 10) return false;
+    var entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return false; }
+    return entries.some(function(entry) {
+      var n = entry.name;
+      // As the ingest walk: no dot names, apart from .monodesign.
+      if (n.charAt(0) === '.' && n !== '.monodesign') return false;
+      if (++scanned > SCAN_FILES || Date.now() > deadline) return false;
+      var full = path.join(dir, n);
+      if (entry.isDirectory()) return !SKIP_DIRS.has(n) && walk(full, depth + 1);
+      return entry.isFile() && isDocument(n) && newer(full);
+    });
+  };
+  return targets.some(function(t) {
+    var full = path.join(root, t);
+    try {
+      return fs.statSync(full).isDirectory() ? walk(full, 0) : newer(full);
+    } catch (_) { return false; }
+  });
+}
+
+/** The ignore files as they are now: a signature, and the newest change. */
+function ignoreState(root) {
+  var newest = 0;
+  var signature = IGNORE_FILES.map(function(name) {
+    try {
+      var stat = fs.statSync(path.join(root, name));
+      newest = Math.max(newest, stat.mtimeMs);
+      return name + ':' + stat.mtimeMs + ':' + stat.size;
+    } catch (_) { return ''; }
+  }).filter(Boolean).join(';');
+  return { signature: signature, newest: newest };
 }
 
 // The nearest enclosing knowledge base, CWD first. The CLI keys the store to the
@@ -90,26 +215,35 @@ function knowledgeRoot(cwd) {
 
 // Second Brain continuous ingestion — the generated CLAUDE.md promises
 // "re-indexing happens automatically on session start"; make that true for
-// user documents. Gated on (a) an active knowledge base, (b) at least one
-// document newer than the last ingest, (c) a 30-min rate limit. Detached+unref
-// spawn — session start never waits on model loading.
+// user documents. Gated on (a) an active knowledge base, (b) a document or
+// ignore rule that changed since the last ingest, renames and removals
+// included, (c) a 30-min rate limit. Detached+unref spawn — session start never
+// waits on model loading.
 function reindexKnowledge(cwd, log) {
   var root = knowledgeRoot(cwd);
   if (!root) return;
   var metaPath = path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
   var metaMtime = fs.statSync(metaPath).mtimeMs;
   var markerPath = path.join(root, '.monomind', 'knowledge', 'reindex-check.json');
-  var lastCheck = 0;
-  try { lastCheck = JSON.parse(fs.readFileSync(markerPath, 'utf-8')).ts || 0; } catch (_) {}
-  if (Date.now() - lastCheck <= 30 * 60 * 1000) return;
+  var marker = {};
+  try { marker = JSON.parse(fs.readFileSync(markerPath, 'utf-8')) || {}; } catch (_) {}
+  if (Date.now() - (marker.ts || 0) <= 30 * 60 * 1000) return;
+  var rules = ignoreState(root);
+  // Compared with the rules last seen, so a change that moves no document starts
+  // one run, not one every time.
+  var rulesChanged = typeof marker.ignore === 'string'
+    ? marker.ignore !== rules.signature
+    : rules.newest > metaMtime;
   // Marker BEFORE the scan (not only when dirty): the 2000-stat walk itself is
   // what needs rate-limiting — on a clean tree it used to re-run on every single
   // session start. Fail-closed: skip when the marker can't be written, so an
   // unwritable disk can't cause per-session scans either.
   try {
-    fs.writeFileSync(markerPath, JSON.stringify({ ts: Date.now() }), 'utf-8');
+    var seen = { ts: Date.now(), ignore: rules.signature };
+    fs.writeFileSync(markerPath, JSON.stringify(seen), 'utf-8');
   } catch (_) { return; }
-  var gone = missingDocuments(metaPath);
+  var indexed = liveDocuments(metaPath);
+  var gone = missingDocuments(indexed);
   if (gone.missing.length > 0) {
     log('[KNOWLEDGE_STALE] ' + gone.missing.length + ' of ' + gone.total +
       ' indexed documents are no longer on disk (' +
@@ -117,38 +251,12 @@ function reindexKnowledge(cwd, log) {
       (gone.missing.length > 3 ? ', ...' : '') +
       ') — list: monomind doc reconcile · forget: monomind doc reconcile --apply');
   }
-  // Cheap bounded scan: any document changed since the last ingest?
-  var DOC_EXT = { '.md': 1, '.txt': 1, '.pdf': 1, '.docx': 1 };
-  var dirty = false;
-  var scanned = 0;
-  var walk = function(dir, depth) {
-    if (dirty || depth > 3 || scanned > 2000) return;
-    var names;
-    try { names = fs.readdirSync(dir); } catch (_) { return; }
-    for (var ni = 0; ni < names.length && !dirty; ni++) {
-      var n = names[ni];
-      if (n.charAt(0) === '.' || n === 'node_modules' || n === 'dist') continue;
-      var p = path.join(dir, n);
-      var st;
-      try { st = fs.statSync(p); } catch (_) { continue; }
-      scanned++;
-      if (st.isDirectory()) { walk(p, depth + 1); continue; }
-      var ext = path.extname(n).toLowerCase();
-      if (DOC_EXT[ext] && st.mtimeMs > metaMtime) dirty = true;
-    }
-  };
   var command = knowledgeIngestCommand(root);
-  // Only the ingest scope counts as a change — an edited package README must not
-  // trigger a reindex that won't touch it.
-  if (command) {
-    command.targets.forEach(function(t) {
-      var tp = path.join(root, t);
-      var tst;
-      try { tst = fs.statSync(tp); } catch (_) { return; }
-      if (tst.isDirectory()) walk(tp, 1);
-      else if (tst.mtimeMs > metaMtime) dirty = true;
-    });
-  }
+  if (!command) return;
+  // Only what the run covers counts as a change — an edited package README must
+  // not trigger a reindex that won't touch it.
+  var dirty = rulesChanged || indexedChanged(root, indexed, command, metaMtime) ||
+    targetsChanged(root, command.targets, metaMtime);
   if (!dirty) return;
   var child = require('child_process').spawn(command.cmd, command.args, {
     cwd: root,
@@ -171,4 +279,8 @@ function reindexKnowledge(cwd, log) {
   }
 }
 
-module.exports = { knowledgeIngestCommand: knowledgeIngestCommand, reindexKnowledge: reindexKnowledge };
+module.exports = {
+  DOC_EXTENSIONS: DOC_EXTENSIONS,
+  knowledgeIngestCommand: knowledgeIngestCommand,
+  reindexKnowledge: reindexKnowledge,
+};
