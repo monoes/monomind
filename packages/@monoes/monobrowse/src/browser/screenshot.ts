@@ -1,8 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import type { CdpClient } from './cdp.js';
 import { getObjectIdForRef } from './snapshot.js';
+import { writeOutputFile } from './temp-output.js';
 import type { ElementRef } from './types.js';
 
 export interface ScreenshotOptions {
@@ -134,9 +134,13 @@ export async function captureScreenshot(
   }
 
   const dataUrl = `data:image/${format};base64,${data}`;
-  const outputPath = options.path ?? join(tmpdir(), `monomind-screenshot-${Date.now()}.${format}`);
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, Buffer.from(data, 'base64'));
+  if (options.path !== undefined) await mkdir(dirname(options.path), { recursive: true });
+  const outputPath = await writeOutputFile(
+    options.path,
+    'monomind-screenshot',
+    `.${format}`,
+    Buffer.from(data, 'base64'),
+  );
 
   return { path: outputPath, dataUrl };
 }

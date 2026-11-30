@@ -31,7 +31,13 @@ export class ThreatDetectionService {
   private totalDetectionTimeMs = 0;
 
   constructor(customPatterns?: ThreatPattern[]) {
-    this.patterns = customPatterns ?? PROMPT_INJECTION_PATTERNS;
+    // A g or y flag makes .exec/.test resume from lastIndex, so the same input
+    // would alternate between flagged and safe across calls.
+    this.patterns = (customPatterns ?? PROMPT_INJECTION_PATTERNS).map((p) =>
+      /[gy]/.test(p.pattern.flags)
+        ? { ...p, pattern: new RegExp(p.pattern.source, p.pattern.flags.replace(/[gy]/g, '')) }
+        : p,
+    );
     this.evasionDetector = createEvasionDetector();
     // Warm up JIT: run a no-op normalization so the first real detect() call
     // does not pay regex-compilation cost inside the measured window

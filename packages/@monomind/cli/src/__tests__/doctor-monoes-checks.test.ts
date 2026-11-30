@@ -181,6 +181,30 @@ describe('checkMonoesTools', () => {
     expect(result.message).toContain('monoagentcli is v1.2.3, latest release is v1.3.0');
   });
 
+  it('builds a monoagentcli update command that stages in a private temp dir and verifies the checksum', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    runCommandMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'command -v monoagentcli') return '/usr/local/bin/monoagentcli';
+      if (cmd === 'monoagentcli version') return 'monoagentcli v1.2.3';
+      if (
+        cmd.startsWith('curl -fsSL https://api.github.com/repos/monoes/mono-agent/releases/latest')
+      ) {
+        return JSON.stringify({ tag_name: 'v1.3.0' });
+      }
+      throw new Error('not found');
+    });
+
+    const result = await checkMonoesTools();
+    const fix = result.fix ?? '';
+    expect(fix).not.toContain('/tmp/monoagentcli');
+    expect(fix).toContain('mktemp -d');
+    expect(fix).toContain('SHA256SUMS');
+    expect(fix).toContain('shasum -a 256 -c');
+    expect(fix).toContain('sudo install -m 0755');
+    expect(fix).not.toMatch(/\bmv\b/);
+    expect(fix).toContain('rm -rf "$T"');
+  });
+
   it('does not flag monoagentcli when already at the latest release', async () => {
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     runCommandMock.mockImplementation(async (cmd: string) => {

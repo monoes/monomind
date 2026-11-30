@@ -36,9 +36,10 @@ async function loadSessions(): Promise<Session[]> {
 }
 
 async function saveSessions(sessions: Session[]): Promise<void> {
-  await mkdir(join(homedir(), '.monomind'), { recursive: true });
-  await writeFile(SESSIONS_FILE, JSON.stringify(sessions, null, 2));
-  // Restrict to owner-only (rw-------) since the file contains platform session cookies.
+  await mkdir(join(homedir(), '.monomind'), { recursive: true, mode: 0o700 });
+  // Restrict to owner-only (rw-------) since the file contains platform session cookies:
+  // the mode covers a new file, the chmod one that already existed.
+  await writeFile(SESSIONS_FILE, JSON.stringify(sessions, null, 2), { mode: 0o600 });
   await chmod(SESSIONS_FILE, 0o600);
 }
 

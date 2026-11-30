@@ -1,7 +1,5 @@
-import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { CdpClient } from './cdp.js';
+import { writeOutputFile } from './temp-output.js';
 
 export interface ProfilerOptions {
   path?: string;
@@ -52,9 +50,12 @@ export async function stopCpuProfile(
   // Disable after capturing the profile so a disable failure doesn't discard valid data
   await client.send('Profiler.disable', {}, sessionId).catch(() => {});
 
-  const path = outputPath ?? join(tmpdir(), `monomind-profile-${Date.now()}.cpuprofile`);
-  await writeFile(path, JSON.stringify(result!.profile));
-  return path;
+  return writeOutputFile(
+    outputPath,
+    'monomind-profile',
+    '.cpuprofile',
+    JSON.stringify(result!.profile),
+  );
 }
 
 export function isProfilingActive(sessionId: string): boolean {
@@ -110,7 +111,5 @@ export async function startHeapSnapshot(
     );
   }
 
-  const path = outputPath ?? join(tmpdir(), `monomind-heap-${Date.now()}.heapsnapshot`);
-  await writeFile(path, chunks.join(''));
-  return path;
+  return writeOutputFile(outputPath, 'monomind-heap', '.heapsnapshot', chunks.join(''));
 }

@@ -118,6 +118,7 @@ export const stateCommand: Command = {
           readFile,
           writeFile,
           mkdir: mkdirRename,
+          chmod,
         } = await import('node:fs/promises');
         const { join: joinR } = await import('node:path');
         const { homedir } = await import('node:os');
@@ -126,8 +127,10 @@ export const stateCommand: Command = {
         const newPath = joinR(sessionDir, `${newName}.json`);
         const data = JSON.parse(await readFile(oldPath, 'utf8'));
         data.name = newName;
-        await mkdirRename(sessionDir, { recursive: true });
-        await writeFile(newPath, JSON.stringify(data, null, 2), 'utf8');
+        await mkdirRename(sessionDir, { recursive: true, mode: 0o700 });
+        // Session files hold cookies and storage: owner-only, even when overwriting.
+        await writeFile(newPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+        await chmod(newPath, 0o600);
         await unlinkRename(oldPath).catch(() => {}); // C1: delete old file (not rename to /dev/null)
         output.printSuccess(`Session renamed: ${oldName} → ${newName}`);
         return { success: true };

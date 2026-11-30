@@ -1,7 +1,7 @@
-import { writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { CdpClient } from './cdp.js';
+import { writeOutputFile } from './temp-output.js';
 
 interface HarRequest {
   id: string;
@@ -37,7 +37,7 @@ const _sessions = new Map<
 >();
 
 /** Validate output path is within cwd or home dir to prevent path traversal. */
-function safeOutputPath(p: string): string {
+function safeOutputPath(p: string): string | undefined {
   const resolved = resolve(p);
   const cwd = process.cwd();
   const home = homedir();
@@ -49,8 +49,8 @@ function safeOutputPath(p: string): string {
   ) {
     return resolved;
   }
-  // Reject out-of-scope paths — fall back to tmpdir
-  return join(tmpdir(), `monomind-har-${Date.now()}.har`);
+  // Reject out-of-scope paths — fall back to the private temp dir
+  return undefined;
 }
 
 export async function startHarRecording(client: CdpClient, sessionId: string): Promise<void> {
@@ -164,11 +164,8 @@ export async function stopHarRecording(
   }
 
   const har = buildHar(Array.from(state.requests.values()), state.startTime);
-  const safePath = outputPath
-    ? safeOutputPath(outputPath)
-    : join(tmpdir(), `monomind-har-${Date.now()}.har`);
-  await writeFile(safePath, JSON.stringify(har, null, 2));
-  return safePath;
+  const safePath = outputPath ? safeOutputPath(outputPath) : undefined;
+  return writeOutputFile(safePath, 'monomind-har', '.har', JSON.stringify(har, null, 2));
 }
 
 export function getHarStatus(sessionId: string): { recording: boolean; requestCount: number } {

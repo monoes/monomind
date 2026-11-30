@@ -85,11 +85,10 @@ export const waitCommand: Command = {
 
     if (ctx.flags.download) {
       const savePath = ctx.flags.download as string;
-      const { mkdir } = await import('node:fs/promises');
+      const { mkdir, mkdtemp } = await import('node:fs/promises');
       const { dirname, join } = await import('node:path');
       const { tmpdir } = await import('node:os');
-      const downloadDir = join(tmpdir(), `mm-dl-wait-${Date.now()}`);
-      await mkdir(downloadDir, { recursive: true });
+      const downloadDir = await mkdtemp(join(tmpdir(), 'mm-dl-wait-'));
       await client
         .send(
           'Browser.setDownloadBehavior',

@@ -1,7 +1,6 @@
 import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { CdpClient } from './cdp.js';
+import { writeOutputFile } from './temp-output.js';
 
 export interface RecordOptions {
   path?: string;
@@ -116,9 +115,12 @@ export async function stopRecording(
     _sessions.delete(sessionId);
   }
 
-  const path = outputPath ?? join(tmpdir(), `monomind-screencast-${Date.now()}.frames.json`);
-  await writeFile(path, JSON.stringify({ frameCount: state.frames.length, frames: state.frames }));
-  return path;
+  return writeOutputFile(
+    outputPath,
+    'monomind-screencast',
+    '.frames.json',
+    JSON.stringify({ frameCount: state.frames.length, frames: state.frames }),
+  );
 }
 
 export function getRecordingStatus(sessionId: string): {

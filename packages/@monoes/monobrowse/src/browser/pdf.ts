@@ -1,7 +1,5 @@
-import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { CdpClient } from './cdp.js';
+import { writeOutputFile } from './temp-output.js';
 
 export interface PdfOptions {
   path?: string;
@@ -35,7 +33,5 @@ export async function capturePdf(
   if (options.marginRight !== undefined) params.marginRight = options.marginRight;
 
   const result = await client.send<{ data: string }>('Page.printToPDF', params, sessionId);
-  const outputPath = options.path ?? join(tmpdir(), `monomind-pdf-${Date.now()}.pdf`);
-  await writeFile(outputPath, Buffer.from(result.data, 'base64'));
-  return outputPath;
+  return writeOutputFile(options.path, 'monomind-pdf', '.pdf', Buffer.from(result.data, 'base64'));
 }
