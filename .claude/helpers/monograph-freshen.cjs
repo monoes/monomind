@@ -6,6 +6,7 @@ if (String(process.env.MONOMIND_SDK_AGENT || '') === '1') process.exit(0);
 const path = require('path');
 const fs = require('fs');
 const mg = require('./utils/monograph-resolve.cjs');
+const { changedSinceIndexed } = require('./utils/monograph-record.cjs');
 
 const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const graphDir = path.join(projectDir, '.monomind', 'graph');
@@ -43,8 +44,13 @@ if (!isGitWorkTree(projectDir)) {
 // Skip if index is already fresh — don't waste CPU on every session start
 const dbPath = path.join(projectDir, '.monomind', 'monograph.db');
 if (fs.existsSync(dbPath) && mg.matchesHead(projectDir, mg.readIndexedCommit(dbPath))) {
-  if (!quiet) console.log('[graph] index is fresh — skipping rebuild');
-  process.exit(0);
+  // Matching commits miss an uncommitted edit the build read and that is gone.
+  const changed = changedSinceIndexed(projectDir, dbPath);
+  if (changed === null) {
+    if (!quiet) console.log('[graph] index is fresh — skipping rebuild');
+    process.exit(0);
+  }
+  if (!quiet) console.log('[graph] index is stale: ' + changed + ' changed since it was indexed');
 }
 
 // A rebuild that failed last time is worth saying even though another is tried.

@@ -537,6 +537,7 @@ module.exports = {
   recordBuildError,
   recordRebuildSuccess,
   readRebuildStatus,
+  suppressSqliteWarning: _suppressSqliteWarning,
   readIndexedCommit,
   commitsBehind,
   matchesHead,

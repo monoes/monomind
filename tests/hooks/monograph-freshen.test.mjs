@@ -407,3 +407,103 @@ describe('monograph-freshen: failed rebuild', () => {
     expect(JSON.parse(fs.readFileSync(statusFile(), 'utf-8')).ok).toBe(false);
   });
 });
+
+// ── an index built from uncommitted edits ───────────────────────────────────
+
+describe('monograph-freshen: content the build read uncommitted', () => {
+  const file = (name = 'a.ts') => path.join(tmpDir, 'src', name);
+  const g = (...a) =>
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], {
+      cwd: tmpDir,
+      encoding: 'utf-8',
+    }).stdout.trim();
+
+  // A graph at HEAD whose record is the one a monograph build would write now.
+  async function indexWorktree() {
+    const { captureBuildWorktree } = await import(
+      '../../packages/@monomind/monograph/src/staleness/worktree-state.ts'
+    );
+    const { DatabaseSync } = require('node:sqlite');
+    fs.mkdirSync(path.join(tmpDir, '.monomind'), { recursive: true });
+    const db = new DatabaseSync(path.join(tmpDir, '.monomind', 'monograph.db'));
+    db.exec('CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT)');
+    const insert = db.prepare('INSERT INTO index_meta VALUES (?, ?)');
+    insert.run('last_commit_hash', g('rev-parse', 'HEAD'));
+    insert.run('build_worktree', JSON.stringify(captureBuildWorktree(tmpDir)));
+    db.close();
+  }
+
+  const session = () => run({ CLAUDE_PROJECT_DIR: tmpDir }, { cwd: tmpDir }).stdout;
+
+  const expectRebuild = (out, changed) => {
+    expect(out).not.toContain('index is fresh');
+    expect(out).toContain(`${changed} changed since it was indexed`);
+    expect(out).toContain('background build started for');
+  };
+
+  beforeEach(() => {
+    createFakeMonograph(tmpDir);
+    const ignored = '.monomind/\nnode_modules\ndist\npackage.json\n';
+    fs.writeFileSync(path.join(tmpDir, '.gitignore'), ignored);
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), 'export const a = 1;\n');
+    g('add', '.gitignore', 'src');
+    g('commit', '-qm', 'init');
+  });
+
+  it('is fresh while the files keep that content, touched or not', async () => {
+    fs.writeFileSync(file(), 'export const a = 2;\n');
+    await indexWorktree();
+    expect(session()).toContain('index is fresh');
+
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(file(), later, later);
+    expect(session()).toContain('index is fresh');
+  });
+
+  it('rebuilds once an indexed edit is reverted', async () => {
+    fs.writeFileSync(file(), 'export const a = 2;\n');
+    await indexWorktree();
+    g('checkout', '-q', '--', 'src/a.ts');
+
+    expectRebuild(session(), 'src/a.ts');
+  });
+
+  it('rebuilds once an indexed untracked file is gone', async () => {
+    fs.writeFileSync(file('new.ts'), 'export const b = 1;\n');
+    await indexWorktree();
+    fs.unlinkSync(file('new.ts'));
+
+    expectRebuild(session(), 'src/new.ts');
+  });
+
+  it('does not rebuild for a nested repository, which no build can record', async () => {
+    spawnSync('git', ['init', '-q', path.join(tmpDir, 'vendored-repo')]);
+    fs.writeFileSync(path.join(tmpDir, 'vendored-repo', 'x.ts'), 'export const x = 1;\n');
+    await indexWorktree();
+
+    expect(session()).toContain('index is fresh');
+  });
+
+  it('trusts the commit of a graph that records no content', () => {
+    commitGraphBehind(tmpDir, 0);
+    fs.writeFileSync(file(), 'export const a = 3;\n');
+
+    expect(session()).toContain('index is fresh');
+  });
+
+  it('answers within the hook timeout for a large record', async () => {
+    const names = Array.from({ length: 3000 }, (_, i) => `f${i}.ts`);
+    for (const name of names) fs.writeFileSync(file(name), `export const x = '${name}';\n`);
+    await indexWorktree();
+    // Every file must be read to know it still holds what was indexed.
+    const later = new Date(Date.now() + 5000);
+    for (const name of names) fs.utimesSync(file(name), later, later);
+
+    const start = Date.now();
+    const out = session();
+    // The hook's configured timeout is 5 s.
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(out).toMatch(/index is fresh|changed since it was indexed/);
+  });
+});
