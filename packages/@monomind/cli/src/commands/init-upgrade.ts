@@ -11,6 +11,9 @@ import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { staleRuntimeNotice, staleRuntimes } from '../utils/stale-runtimes.js';
 
+/** Updated asset files listed without --verbose. */
+const LISTED_ASSETS = 40;
+
 export const upgradeCommand: Command = {
   name: 'upgrade',
   description:
@@ -26,7 +29,8 @@ export const upgradeCommand: Command = {
     {
       name: 'add-missing',
       short: 'a',
-      description: 'Add any new skills, agents, and commands that are missing',
+      description:
+        'Add new skills, agents, and commands that are missing, and update installed ones you have not edited',
       type: 'boolean',
       default: false,
     },
@@ -158,10 +162,16 @@ export const upgradeCommand: Command = {
     output.writeln(output.bold('Upgrading MonoMind'));
     if (addMissing && upgradeSettings) {
       output.writeln(
-        output.dim('Updates helpers, settings, and adds any missing skills/agents/commands'),
+        output.dim(
+          'Updates helpers and settings, adds missing skills/agents/commands and updates unedited ones',
+        ),
       );
     } else if (addMissing) {
-      output.writeln(output.dim('Updates helpers and adds any missing skills/agents/commands'));
+      output.writeln(
+        output.dim(
+          'Updates helpers, adds missing skills/agents/commands and updates unedited ones',
+        ),
+      );
     } else if (upgradeSettings) {
       output.writeln(output.dim('Updates helpers and merges new settings (hooks)'));
     } else {
@@ -240,13 +250,35 @@ export const upgradeCommand: Command = {
         output.writeln();
       }
 
+      if (result.refreshedAssets?.length) {
+        const all = result.refreshedAssets;
+        const shown = ctx.flags.verbose ? all : all.slice(0, LISTED_ASSETS);
+        const more = all.length - shown.length;
+        output.printBox(
+          [
+            ...shown.map((f) => `✓ ${f}`),
+            ...(more ? [`… and ${more} more (--verbose lists all)`] : []),
+          ].join('\n'),
+          `Updated skills, agents and commands (${all.length})`,
+        );
+        output.writeln();
+      }
+      if (result.keptAssets?.length) {
+        output.printWarning(
+          [
+            `Kept ${result.keptAssets.length} skill, agent or command file(s) that differ from this release; the new version of each is beside it as <file>.monomind-new:`,
+            ...result.keptAssets.map((k) => `  ${k.path}: ${k.why}`),
+          ].join('\n'),
+        );
+      }
+
       const keptFiles = formatKeptFiles(result.kept);
       if (keptFiles) output.printWarning(keptFiles);
       for (const warning of result.warnings ?? []) output.printWarning(warning);
 
       if (result.keptAgents && result.keptAgents.length > 0) {
         output.printWarning(
-          `Kept ${result.keptAgents.length} agent file(s) whose body differs from the bundled version (edited locally or from an older release); their metadata was not refreshed: ${result.keptAgents.join(', ')}`,
+          `Kept ${result.keptAgents.length} agent file(s) that differ from the bundled version (edited locally or from an older release); their metadata was not refreshed: ${result.keptAgents.join(', ')}${addMissing ? '' : '. `init upgrade --add-missing` updates the ones you have not edited.'}`,
         );
         output.writeln();
       }
@@ -264,13 +296,18 @@ export const upgradeCommand: Command = {
       }
 
       if (addMissing) {
+        const updated = result.refreshedAssets?.length ?? 0;
         const totalAdded =
           (result.addedSkills?.length || 0) +
           (result.addedAgents?.length || 0) +
           (result.addedCommands?.length || 0);
         if (totalAdded > 0) {
           output.printSuccess(`Added ${totalAdded} missing assets to your project`);
-        } else {
+        }
+        if (updated > 0) {
+          output.printSuccess(`Updated ${updated} skill, agent and command file(s)`);
+        }
+        if (totalAdded + updated + (result.keptAssets?.length ?? 0) === 0) {
           output.printInfo('All skills, agents, and commands are already up to date');
         }
       }

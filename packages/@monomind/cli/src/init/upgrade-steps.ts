@@ -32,6 +32,10 @@ export interface UpgradeResult {
   addedSkills?: string[];
   addedAgents?: string[];
   addedCommands?: string[];
+  /** --add-missing: installed files replaced with, or completed from, this release. */
+  refreshedAssets?: string[];
+  /** --add-missing: files differing from this release that were left, and why. */
+  keptAssets?: { path: string; why: string }[];
   /** Added by --settings flag */
   settingsUpdated?: string[];
   /** Installed agents replaced with the bundled file (only metadata differed). */

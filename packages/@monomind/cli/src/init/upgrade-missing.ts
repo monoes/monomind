@@ -1,6 +1,7 @@
 /**
  * `init upgrade --add-missing`: the normal upgrade, then the skills, agents and
- * commands of the project's packs that are not there yet.
+ * commands of the project's packs that are not there yet, and the installed
+ * ones brought up to date where the user did not edit them (upgrade-assets.ts).
  */
 
 import * as fs from 'node:fs';
@@ -11,6 +12,7 @@ import { installedPacks } from './pack-install.js';
 import { CORE_PACK, OPTIONAL_PACKS, packEntries } from './packs.js';
 import { findSourceDir } from './shared.js';
 import { executeUpgrade } from './upgrade.js';
+import { refreshInstalledAssets } from './upgrade-assets.js';
 import { indexProject, type UpgradeResult } from './upgrade-steps.js';
 
 /**
@@ -64,6 +66,15 @@ export async function executeUpgradeWithMissing(
     // installed (GH #411). Nothing is ever deleted here.
     const installed = installedPacks(targetDir);
     const packs = [CORE_PACK, ...OPTIONAL_PACKS.filter((p) => installed.includes(p.name))];
+
+    // Installed entries first: the ones copied below are current already.
+    const refresh = refreshInstalledAssets(targetDir, packs);
+    result.refreshedAssets = refresh.refreshed;
+    result.keptAssets = refresh.kept;
+    // The agents compared here are reported above, not as "body differs".
+    result.keptAgents = result.keptAgents?.filter(
+      (rel) => !refresh.examined.has(`.claude/agents/${rel}`),
+    );
 
     // Add missing skills
     if (sourceSkillsDir) {
@@ -158,7 +169,8 @@ export async function executeUpgradeWithMissing(
   }
 
   // Newly added agents and skills join the indexes built by executeUpgrade.
-  if (result.addedSkills?.length || result.addedAgents?.length || result.addedCommands?.length) {
+  const changed = [result.addedSkills, result.addedAgents, result.addedCommands];
+  if (changed.some((list) => list?.length) || result.refreshedAssets?.length) {
     indexProject(targetDir, result);
   }
 

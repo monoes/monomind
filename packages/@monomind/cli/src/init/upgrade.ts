@@ -22,6 +22,7 @@ import { findSourceDir, findSourceHelpersDir, MAX_EXEC_FILE_BYTES } from './shar
 import { generateStatuslineScript } from './statusline-generator.js';
 import type { InitOptions, InitResult } from './types.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform } from './types.js';
+import { editedAgentCheck } from './upgrade-assets.js';
 import {
   addAllowRulesToSettings,
   indexProject,
@@ -175,6 +176,7 @@ export async function executeUpgrade(
       const agentRefresh = refreshBundledAgents(
         path.join(targetDir, '.claude', 'agents'),
         sourceAgentsForUpgrade,
+        editedAgentCheck(targetDir),
       );
       result.refreshedAgents = agentRefresh.refreshed;
       result.keptAgents = agentRefresh.kept;
