@@ -2,7 +2,9 @@
  * MCP Knowledge Tools — Second Brain document ingest and search
  */
 
+import { GLOBAL_BRAIN_SENTINEL } from '../knowledge/document-store.js';
 import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
+import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { validateInput } from '../utils/input-guards.js';
 import { captureResourceTools } from './capture-resource-tools.js';
 import type { MCPTool, MCPToolResult } from './types.js';
@@ -368,12 +370,24 @@ const knowledgeSearch: MCPTool = {
         chunkMethod.searchMethod ?? rules?.searchMethod ?? memories?.searchMethod ?? graph?.method;
       await recordSearchUsage('knowledge_search', ran, fused);
 
+      // A store that cannot be used must not read as one with no results.
+      const storeErrors = [
+        ...(store === 'global' ? [] : [undefined]),
+        ...(store === 'project' ? [] : [GLOBAL_BRAIN_SENTINEL]),
+      ]
+        .map((dbPath) => storeFailureOf(bridge, dbPath))
+        .filter((failure) => failure !== null);
+      const failed = storeErrors.length > 0 && fused.length === 0;
+
       return {
+        ...(failed ? { isError: true } : {}),
         content: [
           {
             type: 'text',
             text: JSON.stringify({
-              success: true,
+              success: !failed,
+              ...(failed ? { error: storeErrors.join(' ') } : {}),
+              ...(storeErrors.length ? { storeErrors } : {}),
               count: fused.length,
               routing: {
                 surfaces,

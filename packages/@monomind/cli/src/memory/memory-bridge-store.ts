@@ -5,7 +5,7 @@
  * Split out of memory-bridge.ts, which re-exports the public symbols.
  */
 
-import { _embedder, flushBackend, getBackend } from './memory-bridge-backend.js';
+import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
 import {
   BRIDGE_EMBEDDING_MODEL,
   BRIDGE_MAX_KEY_LEN,
@@ -247,7 +247,7 @@ export async function bridgeStoreEntry(options: {
   } catch (err: unknown) {
     logBridgeError('bridgeStoreEntry', err);
     const message = err instanceof Error ? err.message : String(err);
-    return { success: false, id: '', error: message };
+    return { success: false, id: '', error: noteStoreError(options.dbPath, err) ?? message };
   }
 }
 

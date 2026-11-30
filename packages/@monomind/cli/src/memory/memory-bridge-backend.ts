@@ -19,6 +19,7 @@ import {
   getProjectRoot,
   projectDataDir,
 } from './memory-bridge-paths.js';
+import { isDamageError, storeFailureMessage } from './memory-store-health.js';
 import { ettinHeadLogit, loadEttinHead, resolveRerankerSource } from './reranker-head.js';
 
 // ===== Lazy per-path backend cache =====
@@ -41,6 +42,25 @@ const MAX_BACKEND_SLOTS = 5;
 export let _embedder: ((text: string) => Promise<Float32Array>) | null = null;
 let _embedderPromise: Promise<void> | null = null;
 const MAX_INIT_ATTEMPTS = 3;
+
+/** Stores that are there but cannot be used, by directory. A caller that gets
+ *  no answer from the bridge asks here before treating the store as absent. */
+const storeFailures = new Map<string, string>();
+
+/** Why the store at `dbPath` cannot be used, or null when nothing says so. */
+export function bridgeStoreFailure(dbPath?: string): string | null {
+  return storeFailures.get(getDbPath(dbPath)) ?? null;
+}
+
+/** A query that failed because the file is damaged; other errors are not
+ *  about the store and are left to the caller. */
+export function noteStoreError(dbPath: string | undefined, error: unknown): string | null {
+  if (!isDamageError(error)) return null;
+  const dir = getDbPath(dbPath);
+  const message = storeFailureMessage(path.join(dir, 'memory.db'), error);
+  storeFailures.set(dir, message);
+  return message;
+}
 
 // Process-local switch that keeps both local ONNX models (embedder + reranker)
 // out of THIS process. The reranker then stays off; the embedder runs in a
@@ -317,8 +337,11 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
 
   if (!slot.promise) {
     slot.promise = (async () => {
+      // Once the engine is imported, a failure is about this store.
+      let engineLoaded = false;
       try {
         const mod = await import('@monoes/memory');
+        engineLoaded = true;
         await loadEmbedder();
 
         // Local SQLite engine (LanceDB replaced 2026-07): better-sqlite3 when its
@@ -377,11 +400,14 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
 
         slot.instance = backend;
         slot.available = true;
+        storeFailures.delete(dir);
         return backend;
       } catch (e) {
         slot.attempts++;
         slot.promise = null;
         if (slot.attempts >= MAX_INIT_ATTEMPTS) slot.available = false;
+        if (engineLoaded)
+          storeFailures.set(dir, storeFailureMessage(path.join(dir, 'memory.db'), e));
         logBridgeError('getBackend', e);
         return null;
       }
@@ -409,6 +435,7 @@ export async function shutdownBridge(): Promise<void> {
     }
   }
   backendSlots.clear();
+  storeFailures.clear();
   shutdownEmbedChild();
   _embedder = null;
   _embedderPromise = null;

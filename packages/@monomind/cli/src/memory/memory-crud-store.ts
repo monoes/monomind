@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import { withDbLock } from '../utils/db-mutex.js';
 import { generateEmbedding } from './embedding-operations.js';
 import { secureDbFilePermissions } from './file-permissions.js';
-import { getBridge, MAX_DB_FILE_BYTES } from './memory-crud-shared.js';
+import { getBridge, MAX_DB_FILE_BYTES, storeFailureOf } from './memory-crud-shared.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
 
 /**
@@ -41,6 +41,8 @@ export async function storeEntry(options: {
   if (bridge) {
     const bridgeResult = await bridge.bridgeStoreEntry(options);
     if (bridgeResult) return bridgeResult;
+    const failure = storeFailureOf(bridge, options.dbPath);
+    if (failure) return { success: false, id: '', error: failure };
   }
 
   // Fallback: raw sql.js

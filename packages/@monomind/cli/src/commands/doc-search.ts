@@ -1,4 +1,5 @@
 import { describeSearchMethod, type SearchMethodReport } from '../knowledge/search-method.js';
+import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { FILTER_OPTIONS, hasFilter, libraryFilterFromFlags } from './doc-filters.js';
@@ -190,9 +191,22 @@ export const searchDocCommand: Command = {
       chunkMethod.searchMethod ?? rules?.searchMethod ?? memories?.searchMethod ?? graph?.method;
     await recordSearchUsage('doc_search', ran, fused);
 
+    // A store that cannot be used must not read as one with no results.
+    const { GLOBAL_BRAIN_SENTINEL, storeDbPath } = await import('../knowledge/document-store.js');
+    const failures = [
+      ...new Set(
+        [storeDbPath(chunkOpts.scope), undefined, GLOBAL_BRAIN_SENTINEL]
+          .map((dbPath) => storeFailureOf(bridge, dbPath))
+          .filter((failure) => failure !== null),
+      ),
+    ];
+    for (const failure of failures) output.printError(failure);
+    const finish = (data: unknown): CommandResult =>
+      failures.length ? { success: false, exitCode: 1, data } : { success: true, data };
+
     if (ctx.flags.json === true) {
       output.writeln(JSON.stringify(fused, null, 2));
-      return { success: true, data: fused };
+      return finish(fused);
     }
 
     const method = chunkMethod.searchMethod
@@ -200,9 +214,9 @@ export const searchDocCommand: Command = {
       : undefined;
 
     if (!fused.length) {
-      output.writeln(output.dim('No results found.'));
+      if (!failures.length) output.writeln(output.dim('No results found.'));
       if (method) output.writeln(output.dim(method));
-      return { success: true, data: [] };
+      return finish([]);
     }
 
     output.writeln(
@@ -242,6 +256,6 @@ export const searchDocCommand: Command = {
       output.writeln();
     }
 
-    return { success: true, data: fused };
+    return finish(fused);
   },
 };

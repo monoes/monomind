@@ -7,6 +7,7 @@
  * @module v1/cli/knowledge/document-chunk-store
  */
 
+import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { spanTag } from './citation.js';
 import type { TextChunk } from './document-chunking.js';
 import { type getBridge, namespace, storeDbPath } from './document-store.js';
@@ -94,7 +95,9 @@ export async function storeChunks(
       if (storeResult?.success) {
         outcome.indexed++;
         if (!storeResult.embedding) outcome.unembedded++;
-      } else outcome.error ??= storeResult?.error;
+      } else
+        outcome.error ??=
+          storeResult?.error ?? storeFailureOf(bridge, storeDbPath(scope)) ?? undefined;
     } catch (e) {
       outcome.error ??= String(e);
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)

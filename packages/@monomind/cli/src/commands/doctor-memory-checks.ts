@@ -6,6 +6,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { inspectStore, recoverySteps } from '../memory/memory-store-health.js';
 import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
@@ -59,7 +60,41 @@ export async function checkProjectRoot(): Promise<HealthCheck> {
   return { name, status: 'info', message: `${root} (${reasonText[reason]})${invalidAnchorNote}` };
 }
 
+/** The stores memory and knowledge commands really open: this project's and
+ *  the global brain. Null when neither exists yet. */
+async function checkMemoryStores(): Promise<HealthCheck | null> {
+  const name = 'Memory Database';
+  const { bridgeGetDbPath, GLOBAL_BRAIN } = await import('../memory/memory-bridge.js');
+  const stores = [
+    { label: 'project', file: join(bridgeGetDbPath(), 'memory.db') },
+    { label: 'global brain', file: join(bridgeGetDbPath(GLOBAL_BRAIN), 'memory.db') },
+  ]
+    .map((store) => ({ ...store, health: inspectStore(store.file) }))
+    .filter((store) => store.health.state !== 'absent');
+  if (!stores.length) return null;
+
+  const describe = ({ label, file, health }: (typeof stores)[number]): string => {
+    if (health.state !== 'ok') return `${label} store ${file} is ${health.state}: ${health.reason}`;
+    const sizeMB = ((health.bytes ?? 0) / 1024 / 1024).toFixed(2);
+    return `${label} ${file} (${sizeMB} MB, ${health.entries} entries)`;
+  };
+  const message = stores.map(describe).join(' · ');
+  const damaged = stores.filter((store) => store.health.state === 'damaged');
+  if (damaged.length) {
+    return {
+      name,
+      status: 'fail',
+      message,
+      fix: damaged.map((store) => recoverySteps(store.file)).join('; '),
+    };
+  }
+  const unchecked = stores.some((store) => store.health.state === 'unchecked');
+  return { name, status: unchecked ? 'warn' : 'pass', message };
+}
+
 export async function checkMemoryDatabase(): Promise<HealthCheck> {
+  const stores = await checkMemoryStores();
+  if (stores) return stores;
   const dbPaths = MEMORY_DB_CANDIDATE_PATHS;
   for (const dbPath of dbPaths) {
     if (existsSync(dbPath)) {

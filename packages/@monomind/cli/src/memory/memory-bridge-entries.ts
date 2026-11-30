@@ -4,7 +4,7 @@
  * memory-bridge.ts, which re-exports the public symbols.
  */
 
-import { _embedder, flushBackend, getBackend } from './memory-bridge-backend.js';
+import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
 import {
   BRIDGE_EMBEDDING_DIMS,
   BRIDGE_EMBEDDING_MODEL,
@@ -67,6 +67,7 @@ export async function bridgeListEntries(options: {
     };
   } catch (e) {
     logBridgeError('bridgeListEntries', e);
+    noteStoreError(options.dbPath, e);
     return null;
   }
 }
@@ -158,6 +159,7 @@ export async function bridgeGetEntry(options: {
     };
   } catch (e) {
     logBridgeError('bridgeGetEntry', e);
+    noteStoreError(options.dbPath, e);
     return null;
   }
 }
@@ -190,7 +192,8 @@ export async function bridgeDeleteEntry(options: {
     return { success: true, deleted };
   } catch (e) {
     logBridgeError('bridgeDeleteEntry', e);
-    return { success: false, deleted: false };
+    const error = noteStoreError(options.dbPath, e);
+    return { success: false, deleted: false, ...(error ? { error } : {}) };
   }
 }
 
