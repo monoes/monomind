@@ -15,6 +15,8 @@
 
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { rerankerDisabled } from '../memory/memory-bridge.js';
+import { missingRerankerFiles, RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import {
   EMBEDDING_MODELS,
   embeddingModelLoadError,
@@ -52,6 +54,8 @@ export function notDownloadedNotice(): string {
     if (missingEmbeddingFiles(model, cache).length)
       missing.push(`the model for ${model.use} (${model.id})`);
   }
+  if (!rerankerDisabled() && missingRerankerFiles(cache).length)
+    missing.push(`the search reranker (${RERANKER_SIZE_LABEL})`);
   return (
     `◈ Embedding models not downloaded (non-interactive run). Missing: ${missing.join(', ')}. ` +
     'Setup does not install these on its own — run `monomind download-embeddings` ' +
@@ -83,7 +87,7 @@ const UNUSABLE = '.unusable';
 
 /** Moves a model's cached files out of the way, so the runtime fetches them
  *  again; they come back if it cannot. */
-function setAside(modelDir: string, files: string[]) {
+export function setAside(modelDir: string, files: string[]) {
   const moved = files.map((file) => join(modelDir, file)).filter((file) => existsSync(file));
   for (const file of moved) renameSync(file, `${file}${UNUSABLE}`);
   return {
@@ -93,6 +97,27 @@ function setAside(modelDir: string, files: string[]) {
     discard: () => {
       for (const file of moved) rmSync(`${file}${UNUSABLE}`, { force: true });
     },
+  };
+}
+
+/** The runtime's `progress_callback`, as readable lines. */
+export function progressReporter(onProgress?: (line: string) => void) {
+  const seen = new Set<string>();
+  // The runtime reports every received block: one line each filled the log.
+  const reported = new Map<string, number>();
+  return (p: { status?: string; file?: string; progress?: number }): void => {
+    if (!onProgress || !p) return;
+    if (p.status === 'downloading' && p.file && !seen.has(p.file)) {
+      seen.add(p.file);
+      onProgress(`Downloading ${p.file}...`);
+    } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
+      const step = Math.floor(p.progress / PROGRESS_STEP) * PROGRESS_STEP;
+      if (step <= (reported.get(p.file) ?? 0)) return;
+      reported.set(p.file, step);
+      onProgress(`Downloading ${p.file}... ${step}%`);
+    } else if (p.status === 'done' && p.file) {
+      onProgress(`Downloaded ${p.file}`);
+    }
   };
 }
 
@@ -132,27 +157,11 @@ export async function downloadEmbeddingModels(
       aside = setAside(join(cacheDir, model.id), missingEmbeddingFiles(model, null));
     }
     onProgress?.(`Fetching ${model.id} (${model.use})...`);
-    const seen = new Set<string>();
-    // The runtime reports every received block: one line each filled the log.
-    const reported = new Map<string, number>();
     try {
       const pipe = await hf.pipeline('feature-extraction', model.id, {
         revision: 'main',
         dtype: model.dtype,
-        progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
-          if (!onProgress || !p) return;
-          if (p.status === 'downloading' && p.file && !seen.has(p.file)) {
-            seen.add(p.file);
-            onProgress(`Downloading ${p.file}...`);
-          } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
-            const step = Math.floor(p.progress / PROGRESS_STEP) * PROGRESS_STEP;
-            if (step <= (reported.get(p.file) ?? 0)) return;
-            reported.set(p.file, step);
-            onProgress(`Downloading ${p.file}... ${step}%`);
-          } else if (p.status === 'done' && p.file) {
-            onProgress(`Downloaded ${p.file}`);
-          }
-        },
+        progress_callback: progressReporter(onProgress),
       });
       await pipe?.dispose?.();
       const missing = missingEmbeddingFiles(model, cacheDir);

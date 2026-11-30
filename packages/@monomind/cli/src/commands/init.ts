@@ -262,7 +262,7 @@ export const initCommand: Command = asSetup({
     {
       name: 'with-embeddings',
       description:
-        'Write the embeddings config and download the local embedding model memory search uses (one-time, needs network; degrades to keyword search offline)',
+        'Write the embeddings config and download the local embedding model memory search uses and the search reranker (~132 MB) (one-time, needs network; degrades to keyword search offline)',
       type: 'boolean',
       default: false,
     },

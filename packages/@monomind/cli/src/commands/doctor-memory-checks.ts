@@ -324,7 +324,7 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
     status: 'warn',
     message: `Embedding model not downloaded (missing ${missing.join(', ')}) — searches use keyword matching until it is`,
     // Query-time paths all pass local_files_only and never fetch.
-    fix: 'run `monomind download-embeddings` once while online (~240 MB, one time)',
+    fix: 'run `monomind download-embeddings` once while online (~240 MB, plus the ~132 MB search reranker, one time)',
   };
 }
 

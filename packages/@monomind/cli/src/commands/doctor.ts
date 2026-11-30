@@ -12,7 +12,7 @@ import type { Command, CommandContext, CommandResult } from '../types.js';
 import { checkCatalog, checkOrgSkills } from './doctor-catalog-checks.js';
 import { checkTokenCostSettings } from './doctor-cost-checks.js';
 import { checkDecisionModel, checkDecisionModelIfConfigured } from './doctor-decision-checks.js';
-import { checkEmbeddingCoverage } from './doctor-embedding-checks.js';
+import { checkEmbeddingCoverage, checkSearchReranker } from './doctor-embedding-checks.js';
 import type { HealthCheck } from './doctor-env-checks.js';
 import {
   checkBuildTools,
@@ -117,7 +117,7 @@ export const doctorCommand: Command = {
       name: 'component',
       short: 'c',
       description:
-        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
+        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
       type: 'string',
     },
     { name: 'verbose', short: 'v', description: 'Verbose output', type: 'boolean', default: false },
@@ -251,6 +251,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['metrics-freshness', checkMetricsFreshness],
     ['security-audit', checkSecurityAuditFindings],
     ['second-brain', checkSecondBrainModel],
+    ['reranker', checkSearchReranker],
     ['kg', checkMemoryKnowledgeGraph],
     ['kg-index', () => checkMemoryKgIndex({ cwd })],
     ['embeddings', checkEmbeddingCoverage],
@@ -312,6 +313,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     'mcp-running': () => checkRunningMcpServer(ctx.cwd || process.cwd()),
     disk: checkDiskSpace,
     'second-brain': checkSecondBrainModel,
+    reranker: checkSearchReranker,
     kg: checkMemoryKnowledgeGraph,
     'kg-index': () => checkMemoryKgIndex({ cwd }),
     embeddings: checkEmbeddingCoverage,

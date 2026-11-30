@@ -26,7 +26,7 @@
 | `performance` | Profiling, benchmarking, real metrics | 4 — benchmark, profile, metrics, bottleneck |
 | `guidance` | Wire enforcement gates into Claude Code hooks | 1 — setup |
 | `config` | Configuration management | 7 — init, get, set, providers, reset, export, import |
-| `doctor` | System diagnostics — flat command, no subcommands | 0 — flags only: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component` (`--component` accepts one of 54 named categories — see below). `--install` alone installs and refreshes helpers; removing stored data or files and editing `.gitignore` need `--fix` |
+| `doctor` | System diagnostics — flat command, no subcommands | 0 — flags only: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component` (`--component` accepts one of 55 named categories — see below). `--install` alone installs and refreshes helpers; removing stored data or files and editing `.gitignore` need `--fix` |
 | `completions` | Shell completion scripts | 4 — bash, zsh, fish, powershell |
 | `analyze` | Codebase analysis — diff classification, change risk | 7 — diff, code, deps, ast, complexity, symbols, imports |
 | `route` | Task-to-agent routing (`route task` through the central picker; `route semantic` picker first, then the embedding cascade). See [Route Command Reference](./route.md) & [Routing Concept](../concepts/routing.md). | 9 — task (default), semantic, list-agents, stats, feedback, reset, export, import, coverage (alias: cov) |
@@ -48,7 +48,7 @@
 | `ui` | Start the Monomind Neural Control Room (web UI dashboard). Alias: `dashboard`. | 2 — open, logout. `monomind dashboard logout` revokes every dashboard browser session. `monomind dashboard open` logs a browser in to the running dashboard with a **one-time login link** (valid once, for 10 minutes; the browser then stays logged in for 30 days, so re-run it after that, after `monomind dashboard logout`, or after clearing cookies); since 2.15.0 the dashboard's pages and human-decision routes require that login, so a bare `http://localhost:4242` visit is no longer enough. `--print` emits the link instead of opening a browser, for use over SSH. |
 | `events` | Stream events from the running dashboard to stdout as JSONL (pipe into `jq` to filter) | 0 — flat command, flags only |
 | `mesh` | See and message the other agents running on this host (Monomind Mesh). `agent exec` runtimes get their mesh name and `mesh send` in the prompt preamble. | 3 — who, send, inbox (plus a hidden `hub` that runs the mesh hub in the foreground) |
-| `download-embeddings` | Download the local embedding models (opt-in, ~240 MB); loads cached ones and fetches again a model that does not load | 0 — flat command, flags only |
+| `download-embeddings` | Download the local embedding models (~240 MB) and the search reranker (~132 MB), opt-in; loads cached ones and fetches again a model that does not load | 0 — flat command, flags only |
 | `deps` | Install the pinned Claude Agent SDK into `~/.monomind/deps`, for the operator to run outside any org role, where that directory is read-only (#559). Runs even with `MONOMIND_NO_AUTO_INSTALL` set, which only turns off automatic installs | 1 — install |
 | `report-crash` | File a GitHub issue for a crash (internal; used by panic handlers) | – |
 | `crash-reporting` | Configure crash reporting | 3 — enable, disable, status |
@@ -84,13 +84,13 @@ An org role names a provider by its `name` (`decision.provider`). `monomind doct
 - **MCP mode gate**: MCP server mode requires piped stdin AND either `mcp`/`mcp start` as argv, or the env var `MONOMIND_MCP_AUTODETECT=1` with zero args. Older versions treated any non-TTY invocation as an MCP server; that was removed as a privilege-escalation fix — plain non-interactive shell usage no longer risks silently starting an MCP server.
 - `bin/cli.js` always reads its version from `package.json` at runtime — never hardcoded, so it can't drift from what's installed (confirmed live: `node bin/cli.js --help` reports the installed version). The separate `monomind-mcp` binary (`bin/mcp-server.js`) reads it the same way and reports it as `serverInfo.version` in its MCP `initialize` response.
 
-## `doctor --component` categories (54)
+## `doctor --component` categories (55)
 
-`monomind doctor` (flags: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component`) — `--component` accepts one of **54** named values, dispatched via the `componentMap` lookup table in `doctor.ts`. `monomind doctor --component bogus` prints the live list, which is the authority if this page drifts.
+`monomind doctor` (flags: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component`) — `--component` accepts one of **55** named values, dispatched via the `componentMap` lookup table in `doctor.ts`. `monomind doctor --component bogus` prints the live list, which is the authority if this page drifts.
 
-Full 54, alphabetical: agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version.
+Full 55, alphabetical: agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version.
 
-Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `native-modules` is `native`; `doc-extractors` is `documents`; `decision` is `jev`; `dashboard-token` is `monoes-token`. The `-c` help string lists the same 54.
+Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `native-modules` is `native`; `doc-extractors` is `documents`; `decision` is `jev`; `dashboard-token` is `monoes-token`. The `-c` help string lists the same 55.
 
 **What the newer checks report**
 
@@ -104,14 +104,15 @@ Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `nat
 - `hook-monograph`: fails when the monograph index is more than 50 commits behind and the hooks cannot rebuild it, naming a missing `@monoes/monograph` package or an unbuilt `better-sqlite3`.
 - `catalog`: checks catalog store and state consistency.
 - `supply-chain` ("Supply Chain Pins", `doctor-supply-chain-checks.ts`): read-only, local files only. Looks for projected catalog skills edited after approval, installed skills/commands/agents whose bytes differ from the hash `init` recorded, `.mcp.json` servers that imitate a monomind one, and repository git config keys that git executes (`fsmonitor`, `hooksPath`, `sshCommand`, `!` aliases, filter/diff/merge drivers).
+- `reranker` ("Search Reranker", `doctor-embedding-checks.ts`): whether the search reranker's files are on disk, and `monomind download-embeddings` (about 132 MB) when they are not. It checks presence only: nothing is loaded or fetched.
 - `deprecated` ("Deprecated Skills", `doctor-project-checks.ts`): read-only. Warns when `.claude/skills`, `.agents/skills`, `.gemini/skills` or `.kimi-code/skills` holds a skill whose description starts with `Deprecated:`, the marker a skill carries for one release before it is removed, and names each one.
 - `jev`: `doctor -c jev` probes each configured Jev provider (network).
 
 **`--json`, `--read-only`, `--offline`.** `--json` puts one JSON document on stdout (human text goes to stderr) with every check's result, the `component` id that re-runs it, and how its fix is applied. `--json` implies `--read-only` unless you add `--fix` or `--install`: a read-only run changes no file in the project or `$HOME` (no fixes, no registry refresh, no update check). `--offline` skips the checks that use the network and reports them as skipped. The "update available" notice goes to stderr, so it never lands ahead of the JSON.
 
-**Default sweep versus `-c`.** A plain `monomind doctor` runs its own `alwaysOnChecks` and `codeOnlyChecks` arrays in `doctor.ts`, not the 54-value list.
+**Default sweep versus `-c`.** A plain `monomind doctor` runs its own `alwaysOnChecks` and `codeOnlyChecks` arrays in `doctor.ts`, not the 55-value list.
 
-- Always on: version, node, npm, claude, claude-runtime, agent-runtimes, config, project-root, memory, disk, monograph, memory-pkg, helpers, monoes, gates, hook-settings, registry, git, api, memory-proficiency, metrics-freshness, security-audit, second-brain, kg, kg-index, appledouble, documents, jev, crash-reporting, usage-counters, cost-settings, org-skills, supply-chain, deprecated, mcp-pin.
+- Always on: version, node, npm, claude, claude-runtime, agent-runtimes, config, project-root, memory, disk, monograph, memory-pkg, helpers, monoes, gates, hook-settings, registry, git, api, memory-proficiency, metrics-freshness, security-audit, second-brain, reranker, kg, kg-index, appledouble, documents, jev, crash-reporting, usage-counters, cost-settings, org-skills, supply-chain, deprecated, mcp-pin.
 - Added for code projects only (the capability fingerprint puts code confidence at 0.1 or more): git-repo, native, mcp, mcp-running, typescript, graph-freshness, graph-semantic, hook-monograph, gitignore, monoes-token, platforms.
 - Never in the default sweep, only with `-c`: `monoes-tools`, `catalog` and `pick`. `git-repo` is a sweep id only and is not a valid `-c` value.
 

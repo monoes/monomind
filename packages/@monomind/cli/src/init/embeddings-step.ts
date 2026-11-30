@@ -1,13 +1,16 @@
 /**
  * `monomind init --with-embeddings`: record the embeddings config and fetch
  * the local model memory embeds with, so semantic search works from the first
- * query instead of silently falling back to keyword matching.
+ * query instead of silently falling back to keyword matching, and the reranker
+ * search orders results with.
  *
  * It used to shell out to `npx monomind@latest embeddings init`, a command
  * that does not exist, so the step always printed "skipped".
  */
 
+import { RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
+import type { RerankerDownload } from '../routing/reranker-download.js';
 import { DEFAULT_EMBEDDING_MODEL } from './types.js';
 
 export interface EmbeddingsStepDeps {
@@ -15,6 +18,8 @@ export interface EmbeddingsStepDeps {
   writeConfig(model: string): Promise<{ success: boolean; error?: string }>;
   /** Fetches the memory bridge's embedding model; throws when it can't. */
   downloadModel(): Promise<void>;
+  /** Fetches the search reranker; throws when it can't. */
+  downloadReranker(): Promise<RerankerDownload>;
 }
 
 const defaultDeps: EmbeddingsStepDeps = {
@@ -31,13 +36,17 @@ const defaultDeps: EmbeddingsStepDeps = {
     const { downloadEmbeddingModel } = await import('../memory/memory-bridge.js');
     await downloadEmbeddingModel();
   },
+  async downloadReranker() {
+    const { downloadReranker } = await import('../routing/reranker-download.js');
+    return downloadReranker((line) => output.writeln(output.dim(`    ${line}`)));
+  },
 };
 
 /** Never throws: an offline or failed download degrades to a warning. */
 export async function runEmbeddingsStep(
   model: string,
   deps: EmbeddingsStepDeps = defaultDeps,
-): Promise<{ configured: boolean; modelReady: boolean }> {
+): Promise<{ configured: boolean; modelReady: boolean; rerankerReady: boolean }> {
   let configured = false;
   try {
     const r = await deps.writeConfig(model);
@@ -67,14 +76,38 @@ export async function runEmbeddingsStep(
   try {
     await deps.downloadModel();
     output.writeln(output.success(`  ✓ Embedding model ready (${DEFAULT_EMBEDDING_MODEL})`));
-    return { configured, modelReady: true };
   } catch (e) {
     output.writeln(
       output.warning(
         `  Embedding model not downloaded (${e instanceof Error ? e.message : String(e)}) — search uses keyword matching until it is.`,
       ),
     );
-    output.writeln(output.dim('    Run once while online: monomind doc eval --provision-model'));
-    return { configured, modelReady: false };
+    output.writeln(output.dim('    Run once while online: monomind download-embeddings'));
+    return { configured, modelReady: false, rerankerReady: false };
+  }
+  return { configured, modelReady: true, rerankerReady: await rerankerStep(deps) };
+}
+
+async function rerankerStep(deps: EmbeddingsStepDeps): Promise<boolean> {
+  output.writeln(
+    output.dim(`  Preparing the search reranker (${RERANKER_SIZE_LABEL}, downloaded once)...`),
+  );
+  try {
+    if ((await deps.downloadReranker()) === 'disabled') {
+      output.writeln(
+        output.dim('    Search reranker not downloaded: switched off (MONOMIND_RERANKER=0).'),
+      );
+      return false;
+    }
+    output.writeln(output.success('  ✓ Search reranker ready'));
+    return true;
+  } catch (e) {
+    output.writeln(
+      output.warning(
+        `  Search reranker not downloaded (${e instanceof Error ? e.message : String(e)}) — search works without it.`,
+      ),
+    );
+    output.writeln(output.dim('    Run once while online: monomind download-embeddings'));
+    return false;
   }
 }
