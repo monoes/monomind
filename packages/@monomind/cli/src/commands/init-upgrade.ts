@@ -17,7 +17,9 @@ const LISTED_ASSETS = 40;
 export const upgradeCommand: Command = {
   name: 'upgrade',
   description:
-    'Update statusline and helpers; refresh the managed sections of CLAUDE.md and .monomind/CAPABILITIES.md, preserving everything else',
+    "Update the statusline and helpers, refresh monomind's blocks in CLAUDE.md and .monomind/CAPABILITIES.md, " +
+    'move the monomind version pinned in .mcp.json, and add the monomind permissions.allow and permissions.deny ' +
+    'rules .claude/settings.json lacks (yours are kept; backup in .monomind/backups/)',
   options: [
     {
       name: 'verbose',
