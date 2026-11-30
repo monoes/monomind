@@ -102,9 +102,10 @@ For a symbol of a language whose call edges are missing or partial, `monograph_i
 | `direct` | 0.95 | calls or names a changed symbol |
 | `coverage` | 0.80 | ran it, by its [coverage report](#per-test-coverage); `stale` when the report is older than the source or the test |
 | `transitive` | 0.70 | reaches it through other code (a helper, an intermediate caller, an overridden method) |
-| `import` | 0.50 | imports the changed file, directly or through other files |
+| `import` | 0.50 | imports the changed file, or a file calling the change, also by way of re-exports |
+| `distant` | 0.20 | only a longer chain of imports, or one through a type reference, leads there |
 
-Within a tier, a test named after a changed file comes first, then fewer hops, more ways of reaching the change, and fewer imports. The selection comes from static analysis and any coverage: it does not see tests that read a file, spawn a process or load a module by a computed name, so run the whole suite before calling a change green.
+Within a tier, a test named after a changed file comes first, then fewer hops, more ways of reaching the change, and fewer imports. The answer counts the tests of each tier. A file without a test's name counts only if the nearest vitest or jest configuration includes it (read as text; patterns that are not literal are ignored). The selection comes from static analysis and any coverage: it does not see tests that read a file, spawn a process or load a module by a computed name, so run the whole suite before calling a change green.
 
 After edits, `monograph_detect_changes` also lists, for each function, method, class or type whose signature changed or which was removed, the callers, overrides and tests that were **not** edited (and, for a removed symbol, the importing files that still name it).
 

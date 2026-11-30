@@ -24,7 +24,7 @@ import {
   symbolLine,
 } from './listing.js';
 import { getDbPath, text } from './shared.js';
-import { runLines, testLine } from './test-lines.js';
+import { runLines, testLine, tierLines } from './test-lines.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
@@ -215,7 +215,7 @@ function renderImpact(
     if (tests.length > 0) {
       const { shown, more } = paged('tests', tests, TEST_ROWS);
       lines.push(`Tests to run (${tests.length}, closest first):`, ...shown.map(testLine), ...more);
-      lines.push(...runLines(run(shown.map((t) => t.filePath))), '');
+      lines.push(...tierLines(tests), ...runLines(run(shown.map((t) => t.filePath))), '');
     }
     if (result.rankedTests.length === 0) {
       lines.push('Tests to run: none found by static analysis.', '');

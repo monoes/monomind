@@ -5,7 +5,7 @@ import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { sourceRootOf } from './index-location.js';
 import { getDbPath, text } from './shared.js';
-import { dependentLines, runLines, testLine } from './test-lines.js';
+import { dependentLines, runLines, testLine, tierLines } from './test-lines.js';
 
 /** Entries of each list on one page. */
 const PAGE = { files: 30, symbols: 40, callers: 20, tests: 20, processes: 10 };
@@ -73,6 +73,7 @@ function renderChanges(
     return `[${n.label}] ${n.name}  ${at(n)}`;
   });
   section('Tests to run', r.rankedTests, PAGE.tests, (t) => testLine(t).trimStart());
+  lines.push(...tierLines(r.rankedTests));
   const listed = r.rankedTests.slice(offset, offset + PAGE.tests).map((t) => t.filePath);
   if (listed.length > 0) lines.push(...runLines(run(listed)));
   if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');

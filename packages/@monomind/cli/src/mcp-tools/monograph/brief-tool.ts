@@ -8,7 +8,7 @@ import { getProjectCwd, type MCPTool } from '../types.js';
 import { sourceRootOf } from './index-location.js';
 import { semanticEmbedder } from './semantic.js';
 import { _isValidDb, getDbPath, noIndexResult, text } from './shared.js';
-import { tierOf } from './test-lines.js';
+import { tierCounts, tierOf } from './test-lines.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
@@ -97,7 +97,7 @@ export const monographBriefTool: MCPTool = {
           const shown = i.rankedTests.slice(0, 8);
           const listed = shown.map((t) => `${t.filePath} [${tierOf(t)}]`).join(', ');
           lines.push(
-            `  tests to run (${i.rankedTests.length}): ${listed}${i.rankedTests.length > 8 ? ' …' : ''}`,
+            `  tests to run (${i.rankedTests.length}: ${tierCounts(i.rankedTests)}): ${listed}${i.rankedTests.length > 8 ? ' …' : ''}`,
           );
           const files = shown.map((t) => t.filePath);
           const { commands } = testCommands(sourceRootOf(getProjectCwd()), files);
