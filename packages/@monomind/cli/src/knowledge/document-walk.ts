@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
+import { excludedDocuments } from './document-exclusion.js';
 import { gitIgnoreUnder, isIgnoredByGit, monomindIgnore } from './document-ignore.js';
 
 const IGNORE_DIRS = new Set([
@@ -40,12 +41,14 @@ export function isDotName(name: string): boolean {
 
 /** Every indexable document under `dirPath`, skipping dependency, build and
  *  dot directories, generated reports and ignored files. `dirPath` itself is
- *  read even when git ignores it (document-ignore.ts). */
-export function walkDocuments(dirPath: string): string[] {
+ *  read even when git ignores it (document-ignore.ts), unless nobody asked for
+ *  this walk: then git ignores what it ignores, apart from what `automatic.named`
+ *  keeps (document-exclusion.ts). */
+export function walkDocuments(dirPath: string, automatic?: { named: string[] }): string[] {
   const files: string[] = [];
   const root = path.resolve(dirPath);
   const ignore = monomindIgnore();
-  const gitIgnored = gitIgnoreUnder(root);
+  const gitIgnored = automatic ? () => false : gitIgnoreUnder(root);
 
   function walk(dir: string, depth: number) {
     if (depth > 10) return;
@@ -74,7 +77,10 @@ export function walkDocuments(dirPath: string): string[] {
   }
 
   walk(root, 0);
-  return files;
+  if (!automatic) return files;
+  const documents = files.map((filePath) => ({ filePath }));
+  const excluded = excludedDocuments(documents, { under: root, named: automatic.named });
+  return files.filter((file) => !excluded.has(file));
 }
 
 /** Whether a sweep of `root` would take this one file: what a watcher asks. */

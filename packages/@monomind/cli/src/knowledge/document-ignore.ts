@@ -1,8 +1,9 @@
 /**
- * What a document sweep leaves out: files git ignores, and files named by a
- * `.monomindignore` (gitignore syntax, in any directory above the file). A `!`
- * pattern there also re-includes a file git ignores. A directory named as the
- * one to ingest is read even when git ignores it.
+ * The ignore rules documents are judged by: files git ignores, and files named
+ * by a `.monomindignore` (gitignore syntax, in any directory above the file).
+ * A `!` pattern there also re-includes a file git ignores. A directory named as
+ * the one to ingest is read even when git ignores it. The hooks carry a copy of
+ * the `.monomindignore` matcher (.claude/helpers/utils/doc-ignore.cjs).
  *
  * @module v1/cli/knowledge/document-ignore
  */
@@ -135,8 +136,9 @@ export function monomindIgnore(): MonomindIgnore {
   };
 }
 
-/** Run git in `cwd`; undefined when it fails or `cwd` is not in a work tree. */
-function git(cwd: string, args: string[]): string | undefined {
+/** Run git in `cwd`; undefined when it fails or `cwd` is not in a work tree.
+ *  `check-ignore` exits 1 for "none of them", which answers `''`. */
+function git(cwd: string, args: string[], input?: string): string | undefined {
   // The caller's repository variables would answer for another repository.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE)$/.test(name)),
@@ -146,20 +148,57 @@ function git(cwd: string, args: string[]): string | undefined {
     return execFileSync('git', ['-C', cwd, '-c', 'core.fsmonitor=false', ...args], {
       encoding: 'utf-8',
       env,
+      ...(input === undefined ? {} : { input }),
       maxBuffer: 64 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],
       timeout: 30_000,
     });
-  } catch {
-    return undefined;
+  } catch (e) {
+    return args[0] === 'check-ignore' && (e as { status?: number }).status === 1 ? '' : undefined;
   }
 }
 
 /** Whether git ignores `target`. Tracked files never count as ignored. */
 function isGitIgnored(target: string): boolean {
   const resolved = path.resolve(target);
-  const args = ['check-ignore', '-q', '--', path.basename(resolved)];
-  return git(path.dirname(resolved), args) !== undefined;
+  const args = ['check-ignore', '--', path.basename(resolved)];
+  return !!git(path.dirname(resolved), args);
+}
+
+/** The nearest directory above `file` that is the top of a work tree. */
+function workTreeOf(file: string): string | undefined {
+  for (const dir of chain(path.dirname(file)).reverse()) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+  }
+  return undefined;
+}
+
+/** Those of `files` (absolute paths) that git ignores, each asked of the work
+ *  tree that holds it. Tracked files never count as ignored. */
+export function gitIgnoredFiles(files: string[]): Set<string> {
+  const byTree = new Map<string, string[]>();
+  for (const file of files) {
+    const tree = workTreeOf(file);
+    if (!tree) continue;
+    const inside = byTree.get(tree);
+    if (inside) inside.push(file);
+    else byTree.set(tree, [file]);
+  }
+  const ignored = new Set<string>();
+  for (const [tree, inside] of byTree) {
+    const input = inside.map((file) => `${path.relative(tree, file)}\0`).join('');
+    const listed = git(tree, ['check-ignore', '-z', '--stdin'], input);
+    // One path git refuses (beyond a symlink, say) fails the whole batch.
+    const found =
+      listed === undefined
+        ? inside.filter(isGitIgnored)
+        : listed
+            .split('\0')
+            .filter(Boolean)
+            .map((entry) => path.join(tree, entry));
+    for (const file of found) ignored.add(file);
+  }
+  return ignored;
 }
 
 /** Whether git ignores a path under the directory it was made for. */
@@ -174,7 +213,7 @@ const ANY_FILE = '\u0001\u0001';
  * contents (`docs/*`) are left out, and every other pattern applies as usual.
  * Undefined when none does, so git can be asked directly.
  */
-function namedDirectoryIgnore(root: string): GitIgnore | undefined {
+export function namedDirectoryIgnore(root: string): GitIgnore | undefined {
   const cdup = git(root, ['rev-parse', '--show-cdup']);
   if (cdup === undefined) return undefined;
   const top = path.resolve(root, cdup.trim() || '.');

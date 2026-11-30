@@ -45,12 +45,15 @@ const knowledgeIngest: MCPTool = {
 
     try {
       const stat = fs.statSync(target);
+      const { getProjectRoot } = await import('../memory/memory-bridge.js');
+      const { rememberNamed } = await import('../knowledge/document-exclusion.js');
+      const { effectiveRoot } = await import('../knowledge/document-store.js');
+      rememberNamed(effectiveRoot(scope, getProjectRoot()), scope, target);
       if (stat.isDirectory()) {
         // getProjectRoot(), not cwd — the file branch below already defaults to
         // it, and an MCP server's cwd is whatever the client chose. Passing cwd
         // here sent directory-ingest metadata to a different root than
         // file-ingest and than search, splitting one brain into two.
-        const { getProjectRoot } = await import('../memory/memory-bridge.js');
         const result = await ingestDirectory(target, scope, { rootDir: getProjectRoot() });
         return {
           content: [

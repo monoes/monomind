@@ -1,0 +1,234 @@
+/**
+ * An ingest nobody asked for (session start, init) leaves out what git ignores
+ * and what `.monomindignore` names. A path a user named in `doc ingest` is
+ * remembered, so a later automatic run keeps reading it.
+ *
+ * Real bridge, store and git in a temp project, no embedding model.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ingestCommand } from '../commands/doc-ingest.js';
+import { namedTargets, rememberNamed } from '../knowledge/document-exclusion.js';
+import { monomindIgnore } from '../knowledge/document-ignore.js';
+import { ingestDirectory, ingestDocument, listDocuments } from '../knowledge/document-pipeline.js';
+import { shutdownBridge } from '../memory/memory-bridge.js';
+
+const ORIGINAL_CWD = process.cwd();
+const ENV = [
+  'MONOMIND_GLOBAL_BRAIN_DIR',
+  'MONOMIND_NO_LOCAL_EMBEDDINGS',
+  'MONOMIND_CWD',
+  'MONOMIND_DOC_INGEST_AUTOMATIC',
+] as const;
+const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+const made: string[] = [];
+let root = '';
+
+const gitEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: gitEnv() });
+
+beforeEach(() => {
+  const work = mkdtempSync(join(tmpdir(), 'mm-auto-'));
+  made.push(work);
+  root = join(work, 'project');
+  mkdirSync(join(root, '.monomind'), { recursive: true });
+  process.env.MONOMIND_GLOBAL_BRAIN_DIR = join(work, 'global-brain');
+  process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';
+  delete process.env.MONOMIND_CWD;
+  delete process.env.MONOMIND_DOC_INGEST_AUTOMATIC;
+  process.chdir(root);
+  git('init', '-q');
+});
+
+afterEach(async () => {
+  await shutdownBridge();
+  process.chdir(ORIGINAL_CWD);
+});
+
+afterAll(() => {
+  for (const k of ENV) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+const body = (marker: string) => `# Guide\n\n${`${marker} calibration notes. `.repeat(12)}\n`;
+
+function write(file: string, text = body(file)): string {
+  const full = join(root, file);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, text);
+  return full;
+}
+
+const indexed = () =>
+  listDocuments(root)
+    .map((m) => relative(root, m.filePath).replace(/\\/g, '/'))
+    .sort();
+
+const automatic = (file: string) =>
+  ingestDocument(join(root, file), 'shared', root, undefined, { automatic: true });
+const automaticSweep = (dir: string) =>
+  ingestDirectory(join(root, dir), 'shared', { rootDir: root, automatic: true });
+
+const run = (...args: string[]) =>
+  ingestCommand.action!({ args, flags: { _: [] }, cwd: root, interactive: false });
+
+describe('automatic ingest', () => {
+  it('leaves out a named file git ignores or .monomindignore names', async () => {
+    write('.gitignore', 'private-notes.md\nCLAUDE.local.md\n');
+    write('.monomindignore', 'secret.md\n');
+    for (const f of ['private-notes.md', 'CLAUDE.local.md', 'secret.md', 'README.md']) write(f);
+
+    for (const f of ['private-notes.md', 'CLAUDE.local.md', 'secret.md']) {
+      const result = await automatic(f);
+      expect(result.excluded).toBe(true);
+      expect(result.error).toMatch(/\.gitignore|\.monomindignore/);
+    }
+    await automatic('README.md');
+
+    expect(indexed()).toEqual(['README.md']);
+  });
+
+  it('reads a gitignored file a user named, or a ! pattern re-includes', async () => {
+    write('.gitignore', '*.local.md\n');
+    write('.monomindignore', '!team.local.md\n');
+    write('mine.local.md');
+    write('team.local.md');
+    rememberNamed(root, 'shared', join(root, 'mine.local.md'));
+
+    await automatic('mine.local.md');
+    await automatic('team.local.md');
+
+    expect(indexed()).toEqual(['mine.local.md', 'team.local.md']);
+  });
+
+  it('keeps .monomindignore above a remembered name', async () => {
+    write('.monomindignore', 'mine.md\n');
+    write('mine.md');
+    rememberNamed(root, 'shared', join(root, 'mine.md'));
+
+    expect((await automatic('mine.md')).excluded).toBe(true);
+    expect(indexed()).toEqual([]);
+  });
+
+  it('leaves a gitignored directory alone until a user names it', async () => {
+    write('.gitignore', 'docs/*\n*.draft.md\n');
+    write('docs/plan.md');
+    write('docs/idea.draft.md');
+
+    await automaticSweep('docs');
+    expect(indexed()).toEqual([]);
+
+    rememberNamed(root, 'shared', join(root, 'docs'));
+    await automaticSweep('docs');
+    expect(indexed()).toEqual(['docs/plan.md']);
+  });
+
+  it('still takes the files of a directory that git does not ignore', async () => {
+    write('.gitignore', 'docs/*\n!docs/public/\n');
+    write('docs/local.md');
+    write('docs/public/page.md');
+
+    await automaticSweep('docs');
+
+    expect(indexed()).toEqual(['docs/public/page.md']);
+  });
+});
+
+describe('doc ingest', () => {
+  it('remembers what a user names', async () => {
+    write('.gitignore', 'notes/\nmine.md\n');
+    write('notes/a.md');
+    write('mine.md');
+
+    await run('notes', 'mine.md');
+
+    expect(indexed()).toEqual(['mine.md', 'notes/a.md']);
+    expect(namedTargets(root, 'shared').sort()).toEqual(
+      [join(root, 'mine.md'), join(root, 'notes')].sort(),
+    );
+  });
+
+  it('remembers nothing on an automatic run, and indexes nothing ignored', async () => {
+    write('.gitignore', 'private-notes.md\n');
+    write('private-notes.md');
+    write('README.md');
+    process.env.MONOMIND_DOC_INGEST_AUTOMATIC = '1';
+
+    await run('private-notes.md', 'README.md');
+
+    expect(indexed()).toEqual(['README.md']);
+    expect(namedTargets(root, 'shared')).toEqual([]);
+  });
+});
+
+// The hooks are CommonJS and cannot import the CLI, so they carry their own
+// matcher. This holds the two to the same answers.
+describe('the hook matcher agrees with the CLI', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const hook = createRequire(import.meta.url)(
+    join(here, '../../../../../.claude/helpers/utils/doc-ignore.cjs'),
+  ) as { monomindVerdict(file: string, isDirectory?: boolean): string | undefined };
+
+  it('on .monomindignore patterns', () => {
+    write(
+      '.monomindignore',
+      [
+        '# comment',
+        '*.secret.md',
+        '!keep.secret.md',
+        '/anchored.md',
+        'drafts/',
+        'docs/**/wip.md',
+        'a?.txt',
+        '[!x]-note.md',
+        '\\#hash.md',
+        'logs/**',
+        '',
+      ].join('\n'),
+    );
+    write('sub/.monomindignore', '!anchored.md\nlocal.md\n');
+    const files = [
+      'x.secret.md',
+      'keep.secret.md',
+      'anchored.md',
+      'sub/anchored.md',
+      'sub/local.md',
+      'local.md',
+      'drafts/a.md',
+      'drafts/keep.secret.md',
+      'deep/drafts/b.md',
+      'docs/wip.md',
+      'docs/a/b/wip.md',
+      'ab.txt',
+      'abc.txt',
+      'y-note.md',
+      'x-note.md',
+      '#hash.md',
+      'logs/one/two.md',
+      'README.md',
+    ];
+    const cli = monomindIgnore();
+    for (const file of files) {
+      expect([file, hook.monomindVerdict(join(root, file))]).toEqual([
+        file,
+        cli.verdict(join(root, file)),
+      ]);
+    }
+    for (const dir of ['drafts', 'deep/drafts', 'logs', 'docs']) {
+      expect([dir, hook.monomindVerdict(join(root, dir), true)]).toEqual([
+        dir,
+        cli.verdict(join(root, dir), true),
+      ]);
+    }
+  });
+});

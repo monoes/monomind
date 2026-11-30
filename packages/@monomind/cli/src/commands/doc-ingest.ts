@@ -73,6 +73,9 @@ const reportReembedded = (count: number): void =>
 
 async function ingestTarget(ctx: CommandContext, target: string): Promise<CommandResult> {
   const { ingestDocument, ingestDirectory } = await import('../knowledge/document-pipeline.js');
+  const { isAutomaticRun, rememberNamed } = await import('../knowledge/document-exclusion.js');
+  const { effectiveRoot } = await import('../knowledge/document-store.js');
+  const automatic = isAutomaticRun();
   const fs = await import('node:fs');
   const resolved = path.resolve(target);
 
@@ -102,10 +105,15 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
 
   try {
     const stat = fs.statSync(resolved);
+    if (!automatic) {
+      const root = effectiveRoot(scope, getProjectRoot(ctx.cwd || process.cwd()));
+      rememberNamed(root, scope, resolved);
+    }
 
     if (stat.isDirectory()) {
       const result = await ingestDirectory(resolved, scope, {
         rootDir: getProjectRoot(ctx.cwd || process.cwd()),
+        automatic,
         onProgress: (file, done, total) => {
           spinner.setText(`[${done + 1}/${total}] ${path.basename(file)}`);
         },
@@ -131,7 +139,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
       }
       return { success: true, data: result };
     } else {
-      const result = await ingestDocument(resolved, scope);
+      const result = await ingestDocument(resolved, scope, undefined, undefined, { automatic });
       if (result.skipped && !result.error) {
         spinner.result(
           `Already indexed: ${path.basename(resolved)} (${result.chunksIndexed} chunks)`,
