@@ -1,13 +1,15 @@
 /**
- * Strict flags for commands that delete or overwrite data.
+ * Strict flags for commands that delete or overwrite data, or that start or
+ * resume agent work or approve actions.
  *
- * The parser accepts unknown flags, so `doc remove x --dry-run` removed x.
- * For the commands listed here an option they do not declare is an error,
- * raised before the action runs: nothing is changed. `--dry-run` therefore
- * either works (the command declares it) or is refused.
+ * The parser accepts unknown flags, so `doc remove x --dry-run` removed x and
+ * `org run x --dryrun` started a billed run. For the commands listed here an
+ * option they do not declare is an error, raised before the action runs:
+ * nothing is changed. `--dry-run` therefore either works (the command declares
+ * it) or is refused.
  *
- * Add a command here when it deletes or overwrites data, and declare every
- * flag its action reads. `agent exec` keeps its own error protocol and is
+ * Add a command here when it does one of those things, and declare every flag
+ * its action reads. `agent exec` keeps its own error protocol and is
  * deliberately not listed; `org sign` checks its own flags. `mcp start` is
  * left lenient: editors launch it from hand-written config.
  *
@@ -69,14 +71,22 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'memory relink',
   'memory store',
   'mesh inbox',
+  'org answer',
+  'org approve',
   'org approve-paths',
   'org create',
   'org delete',
+  'org deny',
   'org drill-grant',
+  'org gate-approve',
+  'org gate-reject',
   'org mark-complete',
   'org memory',
   'org migrate',
+  'org resume-from',
   'org role set-access',
+  'org run',
+  'org serve',
   'org skills',
   'packs add',
   'packs remove',
@@ -111,7 +121,7 @@ const camel = (key: string): string => key.replace(/-([a-z])/g, (_, c: string) =
 const kebab = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /**
- * Why a destructive command must not run with these arguments; empty for any
+ * Why a command listed above must not run with these arguments; empty for any
  * other command and for arguments it recognises.
  *
  * @param chain - the resolved commands, top level first, target last

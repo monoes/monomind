@@ -6,7 +6,7 @@
 
 **Removed commands:** `monoswarm` and `autopilot` were removed in 2.22.0. Neither started an agent; both only recorded state files. Running either one prints what to use instead: Claude Code's Task tool, or `monomind org run <org>`. `monomind start` no longer takes `--topology`.
 
-**Unknown options:** a command that deletes or overwrites data (listed in `packages/@monomind/cli/src/destructive-flags.ts`) exits 1 before changing anything when given an option it does not declare, so `--dry-run` either previews or is refused. Other commands ignore unknown options.
+**Unknown options:** a command that deletes or overwrites data, and each org command that starts or resumes work or approves actions (listed in `packages/@monomind/cli/src/destructive-flags.ts`), exits 1 before changing anything when given an option it does not declare, so `--dry-run` either previews or is refused. Other commands ignore unknown options.
 
 ## Full command list (<!-- doc-count:cli-commands -->40<!-- /doc-count:cli-commands -->)
 
