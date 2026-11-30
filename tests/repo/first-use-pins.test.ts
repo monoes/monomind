@@ -4,7 +4,15 @@
  * shipped a CLI whose first-use install fails. The registry and `pnpm pack` are injected, so this
  * runs offline.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,6 +146,30 @@ describe('checkFirstUsePins', () => {
       expect(problems).toHaveLength(1);
       expect(problems[0]).toContain(reason);
     });
+  });
+});
+
+describe('check-first-use-pins.mjs run as a script', () => {
+  it('runs through a symlinked path with a space, and fails without a build', () => {
+    const root = mkdtempSync(join(tmpdir(), 'first use '));
+    const scripts = join(root, 'real', 'scripts');
+    mkdirSync(scripts, { recursive: true });
+    for (const name of [
+      'check-first-use-pins.mjs',
+      'check-release-deps.mjs',
+      'release-packages.mjs',
+      'npm-propagation.mjs',
+    ])
+      copyFileSync(join(REPO_ROOT, 'scripts', name), join(scripts, name));
+    symlinkSync(join(root, 'real'), join(root, 'link'), 'junction');
+    const res = spawnSync(
+      process.execPath,
+      [join(root, 'link', 'scripts', 'check-first-use-pins.mjs')],
+      { encoding: 'utf8' },
+    );
+    // A check that silently does nothing exits 0 and lets the publish through.
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('run `pnpm run build` first');
   });
 });
 
