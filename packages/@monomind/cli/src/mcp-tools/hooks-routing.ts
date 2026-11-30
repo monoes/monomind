@@ -15,4 +15,4 @@ export { hooksIntelligence, hooksPretrain, hooksTransfer } from './hooks-learnin
 export { hooksList, hooksMetrics } from './hooks-metrics-list.js';
 export { hooksExplain, hooksRoute, hooksRouteSemantic } from './hooks-route.js';
 export { hooksSessionEnd, hooksSessionRestore, hooksSessionStart } from './hooks-session.js';
-export { hooksPostTask, hooksPreTask, postTaskOriginRef } from './hooks-task.js';
+export { hooksPostTask, hooksPreTask } from './hooks-task.js';

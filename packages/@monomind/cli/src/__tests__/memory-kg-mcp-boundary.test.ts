@@ -8,9 +8,9 @@
 // never told about), and a payload above the per-call caps was silently sliced
 // by kgIngest so "40 nodes" and "500 of 900 nodes" reported identically.
 //
-// K3 (origin attribution) is covered here too: two different tasks must ingest
-// under two different origin refs, otherwise rolling one back withdraws the
-// other's work. The store itself is mocked — this file is about what the
+// K3 (origin attribution) is covered here too: two different assertions must
+// ingest under two different origin refs, otherwise rolling one back withdraws
+// the other's work. The store itself is mocked — this file is about what the
 // boundary hands the store, not about what the store then does with it.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -173,16 +173,11 @@ describe('origin refs are unique per operation (K3)', () => {
     expect(kgIngest.mock.calls[2][0].originRef).toBe(first);
   });
 
-  it('gives two post-task hooks two different origin refs', async () => {
+  it('post-task writes nothing to the knowledge graph (#903)', async () => {
     const { hooksPostTask: postTask } = await import('../mcp-tools/hooks-routing.js');
 
     await postTask.handler({ taskId: 'task-alpha', success: true });
-    await postTask.handler({ taskId: 'task-beta', success: true });
 
-    const refs = kgIngest.mock.calls.map((c: any[]) => c[0].originRef as string);
-    expect(refs).toHaveLength(2);
-    expect(refs[0]).not.toBe(refs[1]);
-    expect(refs[0]).toContain('task-alpha');
-    expect(refs[1]).toContain('task-beta');
+    expect(kgIngest).not.toHaveBeenCalled();
   });
 });

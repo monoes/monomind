@@ -94,7 +94,13 @@ Records the edited file for compact injection and test lookup, and counts the ed
 
 `SubagentStart` runs `capture-handler.cjs subagent-start` (agent telemetry for the org dashboard) and `monolean-propagate.cjs`. `SubagentStop` runs `hook-handler.cjs post-task` (agent-registration cleanup, the `monoswarm-activity.json` write and the `@monoes/hooks` `PostTask` bridge) and `capture-handler.cjs subagent-stop` (the `routing-feedback.jsonl` line described above and the `pick-stats.json` fold).
 
-`TeammateIdle` and `TaskCompleted` are not valid Claude Code settings keys, so `init` writes neither and `init upgrade` removes them from an existing `settings.json`. `init` registers no `Stop` or `Notification` hook either, because the two it used to write only printed a line (#417).
+`TeammateIdle` and `TaskCompleted` are not valid Claude Code settings keys, so `init` writes neither and `init upgrade` removes them from an existing `settings.json`. `init` registers no `Notification` hook, because the one it used to write only printed a line (#417); its `Stop` hook is described below.
+
+### `Stop` → `kg-distill`
+
+Once per session, after a substantive one (3 or more file edits, or 15 or more tool calls, subagent turns not counted), `hook-handler.cjs kg-distill` blocks the stop with a request the model reads: record 2-5 durable facts with `memory_kg_ingest` under the origin ref `session-distill:<session id>`, without rules. It asks nothing when the session already called `memory_kg_ingest`, in plan mode, in an org role, an `agent exec` child or an SDK/headless (`claude -p`) run, or when `MONOMIND_KG_NUDGE=false`. The request costs the session one extra model turn.
+
+The answer is stored as [unverified session notes](memory.md#session-notes-unverified), not as project knowledge.
 
 ### Claude Code Agent Teams are opt-in
 
@@ -270,7 +276,7 @@ Monomind exposes 8 primary lifecycle & routing MCP tools registered in `packages
 | `hooks_pre-command` | [`hooks-edit-command.ts → hooksPreCommand`](packages/@monomind/cli/src/mcp-tools/hooks-edit-command.ts#hooksPreCommand) | **Command Risk Assessment**: Assesses shell command execution risk and safety enforcement gates. <br>• *Input*: `{ command }` <br>• *Output*: `{ command, riskLevel, risks, recommendations, safeAlternatives, shouldProceed }` |
 | `hooks_post-command` | [`hooks-edit-command.ts → hooksPostCommand`](packages/@monomind/cli/src/mcp-tools/hooks-edit-command.ts#hooksPostCommand) | **Command Execution Persistence**: Records command exit code to time-windowed outcome store (`recordCommand`) and persistent memory store. `success: false` records a failure even with exit code 0; a non-zero exit code is always a failure. <br>• *Input*: `{ command, exitCode?, success? }` <br>• *Output*: `{ recorded, command, exitCode, success, timestamp, _storedIn }` |
 | `hooks_pre-task` | [`hooks-task.ts → hooksPreTask`](packages/@monomind/cli/src/mcp-tools/hooks-task.ts#hooksPreTask) | **Task Initiation & Heuristics**: Records task start, suggests agents through the central picker (as `hooks_route` does), computes complexity, retrieves ERL (Experience Replay Learning) heuristics and TextGrad warning gradients from vector store. <br>• *Input*: `{ taskId, description, filePath? }` <br>• *Output*: `{ taskId, description, suggestedAgents, complexity, estimatedDuration, risks, recommendations, modelRouting, plan, timestamp }` |
-| `hooks_post-task` | [`hooks-task.ts → hooksPostTask`](packages/@monomind/cli/src/mcp-tools/hooks-task.ts#hooksPostTask) | **Task Completion & Learning**: Records task completion, derives success from recent command exit codes if non-explicit (`deriveRecentSuccess`), updates feedback (`bridgeRecordFeedback`), writes a task-to-outcome knowledge-graph edge (`kgIngest`), joins outcome back to prior `routeId`, stores ERL heuristics & TextGrad critiques, and computes Multi-Agent Reflection (MAR) status. <br>• *Input*: `{ taskId, success?, agent?, quality?, task?, storeDecisions?, routeId? }` <br>• *Output*: `{ taskId, success, outcomeKnown, successSource, duration, learningUpdates: { controller, outcomePersisted }, quality, feedback, marReflection, timestamp }` |
+| `hooks_post-task` | [`hooks-task.ts → hooksPostTask`](packages/@monomind/cli/src/mcp-tools/hooks-task.ts#hooksPostTask) | **Task Completion & Learning**: Records task completion, derives success from recent command exit codes if non-explicit (`deriveRecentSuccess`), updates feedback (`bridgeRecordFeedback`), joins outcome back to prior `routeId`, stores ERL heuristics & TextGrad critiques, and computes Multi-Agent Reflection (MAR) status. <br>• *Input*: `{ taskId, success?, agent?, quality?, task?, storeDecisions?, routeId? }` <br>• *Output*: `{ taskId, success, outcomeKnown, successSource, duration, learningUpdates: { controller, outcomePersisted }, quality, feedback, marReflection, timestamp }` |
 | `hooks_explain` | [`hooks-route.ts → hooksExplain`](packages/@monomind/cli/src/mcp-tools/hooks-route.ts#hooksExplain) | **Routing Transparency**: Explains the central picker's decision (the one `hooks_route` makes) — ranking method, top agent, alternatives, historical success rates (read from `.monomind/routing-outcomes.json`), and decision factors. <br>• *Input*: `{ task, agent?, verbose? }` <br>• *Output*: `{ task, explanation, factors, patterns, decision }` |
 
 ---
@@ -372,6 +378,9 @@ It also notes a leftover `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or `monomind.a
     ],
     "SessionEnd": [
       {"hooks": [{"type": "command", "command": "… hook-handler.cjs session-end", "timeout": 10}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "… hook-handler.cjs kg-distill", "timeout": 5}]}
     ]
   }
 }

@@ -157,18 +157,6 @@ export const hooksPreTask: MCPTool = {
   },
 };
 
-/** Provenance ref for the causal edge this hook writes.
- *
- *  Every post-task hook used to ingest under the bare string
- *  `hooks-post-task`, so a graph rollback aimed at one bad task withdrew the
- *  causal record of every task the hook had ever seen, and there was no ref
- *  that named a single one. Keying on the task id makes the ref unique per
- *  operation and stable for it: re-running post-task for the same task
- *  re-asserts the same support rather than minting a second one. */
-export function postTaskOriginRef(taskId: string): string {
-  return `hooks-post-task:${taskId}`;
-}
-
 export const hooksPostTask: MCPTool = {
   name: 'hooks_post-task',
   description: 'Record a task outcome against its routed agent',
@@ -277,29 +265,6 @@ export const hooksPostTask: MCPTool = {
       // Bridge not available — continue with basic response
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
         console.error('[hooks-post-task] memory bridge feedback failed:', e);
-    }
-
-    // Phase 3: Record causal edge (task → outcome) as a real, traversable
-    // knowledge-graph edge (via memory_kg_ingest — same path as the
-    // memory_causal-edge MCP tool), not the opaque write-only `causal:` bridge namespace.
-    try {
-      const kg = await import('../memory/memory-kg.js');
-      const outcomeId = `outcome-${taskId}`;
-      await kg.kgIngest({
-        nodes: [{ name: taskId }, { name: outcomeId }],
-        edges: [
-          {
-            source: taskId,
-            target: outcomeId,
-            relation: success ? 'succeeded' : 'failed',
-          },
-        ],
-        originRef: postTaskOriginRef(taskId),
-      });
-    } catch (e) {
-      // Non-fatal
-      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-        console.error('[hooks-post-task] causal edge record failed:', e);
     }
 
     // Persist routing outcome for runtime learning (file-based, always reliable).
