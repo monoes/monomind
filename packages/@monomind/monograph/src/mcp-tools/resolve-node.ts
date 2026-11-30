@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
+import { definitionsAmong } from './definitions.js';
 import { qualifiedName, rowsBySymbolId } from './symbol-ref.js';
 
 /** A node a name could have referred to — enough to re-query unambiguously. */
@@ -81,7 +82,7 @@ function rowsByQualifiedName(db: Database.Database, name: string): Record<string
       `SELECT DISTINCT n.* FROM nodes n
        JOIN edges e ON e.target_id = n.id AND e.relation = 'CONTAINS'
        JOIN nodes p ON p.id = e.source_id
-       WHERE n.name = ? AND p.name = ? AND n.label != 'Process'
+       WHERE n.name = ? AND p.name = ? AND n.label NOT IN ('Process', 'Entity')
          AND p.label NOT IN ('File', 'Folder', 'Community') LIMIT ?`,
     )
     .all(leaf, parent, CANDIDATE_SCAN) as Record<string, unknown>[];
@@ -115,9 +116,7 @@ export function resolveNodeByName(
     .prepare('SELECT * FROM nodes WHERE name = ? LIMIT ?')
     .all(name, CANDIDATE_SCAN) as Record<string, unknown>[];
   let matches = narrowByPath(rows, filePath);
-  // A Process node borrows its entry symbol's name: it is not a second definition (#874).
-  const definitions = matches.filter((r) => r.label !== 'Process');
-  if (definitions.length > 0) matches = definitions;
+  matches = definitionsAmong(matches);
   // No node is called that: it may be a `path:Qualified.Name` id or a dotted name.
   if (rows.length === 0) {
     matches = rowsBySymbolId(db, name);

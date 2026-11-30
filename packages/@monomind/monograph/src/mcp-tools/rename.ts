@@ -39,14 +39,15 @@ export function getMonographRename(
   db: Database.Database,
   input: { oldName: string; newName: string; filePath?: string; dryRun?: boolean },
 ): MonographRenameResult {
-  // Find the canonical node
+  // Find the canonical node: a definition before what borrows its name.
+  const first = "ORDER BY label IN ('Process', 'Entity') LIMIT 1";
   let nodeRow: Record<string, unknown> | undefined;
   if (input.filePath) {
     nodeRow = db
-      .prepare('SELECT * FROM nodes WHERE name = ? AND file_path = ? LIMIT 1')
+      .prepare(`SELECT * FROM nodes WHERE name = ? AND file_path = ? ${first}`)
       .get(input.oldName, input.filePath) as Record<string, unknown> | undefined;
   } else {
-    nodeRow = db.prepare('SELECT * FROM nodes WHERE name = ? LIMIT 1').get(input.oldName) as
+    nodeRow = db.prepare(`SELECT * FROM nodes WHERE name = ? ${first}`).get(input.oldName) as
       | Record<string, unknown>
       | undefined;
   }

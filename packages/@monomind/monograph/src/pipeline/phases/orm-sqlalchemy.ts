@@ -5,8 +5,17 @@ import { addField } from './orm-helpers.js';
 
 // Split out of orm.ts (file-size sweep). Pure move: no behaviour change.
 
-/** SQLAlchemy: class Foo(Base) or class Foo(db.Model) etc. */
-export const SQLALCHEMY_CLASS_RE = /class\s+(\w+)\s*\([^)]*Base[^)]*\)/g;
+/** A class and its parents: `class Foo(Base, Mixin)`. */
+export const SQLALCHEMY_CLASS_RE = /class\s+(\w+)\s*\(([^)]*)\)/g;
+
+/** A file that imports SQLAlchemy, where any parent naming a `Base` may be one of its own. */
+const SQLALCHEMY_IMPORT_RE = /^\s*(?:from|import)\s+(?:flask_sqlalchemy|sqlalchemy|sqlmodel)\b/m;
+
+/** `Base` itself among the parents; with the import, also a name containing it. */
+function isEntity(parents: string, importsSqlAlchemy: boolean): boolean {
+  if (importsSqlAlchemy) return parents.includes('Base');
+  return parents.split(',').some((parent) => parent.trim() === 'Base');
+}
 
 /** SQLAlchemy column: fieldName = Column( */
 export const SQLALCHEMY_COLUMN_RE = /(\w+)\s*(?::\s*[\w[\]]+)?\s*=\s*Column\s*\(/g;
@@ -22,8 +31,10 @@ export function detectSQLAlchemyEntities(
 ): void {
   const classRe = new RegExp(SQLALCHEMY_CLASS_RE.source, 'g');
   let m: RegExpExecArray | null;
+  const imported = SQLALCHEMY_IMPORT_RE.test(source);
 
   while ((m = classRe.exec(source)) !== null) {
+    if (!isEntity(m[2]!, imported)) continue;
     const entityName = m[1];
     const entityNodeId = makeId('entity', entityName + filePath);
 

@@ -9,9 +9,10 @@ export interface ExplainResult {
 }
 
 export function explainNode(db: Database.Database, name: string): ExplainResult {
-  const nodeRow = db.prepare('SELECT * FROM nodes WHERE name = ? LIMIT 1').get(name) as
-    | Record<string, unknown>
-    | undefined;
+  // A definition before the Process or ORM Entity that borrows its name.
+  const nodeRow = db
+    .prepare(`SELECT * FROM nodes WHERE name = ? ORDER BY label IN ('Process', 'Entity') LIMIT 1`)
+    .get(name) as Record<string, unknown> | undefined;
   if (!nodeRow) return { node: null, explanation: null, connectionCount: 0 };
 
   const node = rowToNode(nodeRow);

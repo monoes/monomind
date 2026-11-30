@@ -5,6 +5,7 @@ import { resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
 import { changedSinceBuild } from '../staleness/worktree-state.js';
+import { definitionsAmong } from './definitions.js';
 
 /** The node fields these need: any `MonographNode` fits. */
 export interface RefNode {
@@ -71,11 +72,12 @@ export function rowsBySymbolId(db: Database.Database, ref: string): Record<strin
   const rows = db
     .prepare("SELECT * FROM nodes WHERE file_path = ? AND label NOT IN ('File', 'Process')")
     .all(path) as Record<string, unknown>[];
-  return rows.filter((row) => {
+  const named = rows.filter((row) => {
     const name = row.name as string;
     if (qualified !== name && !qualified.endsWith(`.${name}`)) return false;
     return qualifiedName(db, { id: row.id as string, name }) === qualified;
   });
+  return definitionsAmong(named);
 }
 
 const PROSE_LABELS = new Set(['Document', 'Section', 'Concept']);
