@@ -257,9 +257,6 @@
   },
   "files": {
     "src/analysis/git-changed-files.ts": "The unborn-HEAD test (#371) calls resolveGitToplevel next to checkStaleness.",
-    "src/lsp/code-actions.ts": "Not served by lsp/server.ts; doc/concepts/monograph.md section 7 names its test suite.",
-    "src/lsp/diagnostics-ext.ts": "Not served by lsp/server.ts; doc/concepts/monograph.md section 7 names its test suite.",
-    "src/lsp/hover.ts": "Not served by lsp/server.ts; doc/concepts/monograph.md section 7 names its test suite.",
     "src/search/eval.ts": "Metrics used by the accuracy gate and the retrieval eval tests."
   }
 }

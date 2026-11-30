@@ -55,12 +55,13 @@ monomind monograph wiki
 ## Programmatic usage
 
 ```typescript
-import { buildAsync, openDb, queryGraph, getMonographImpact } from '@monoes/monograph';
+import { buildAsync, openDb, searchGraphFused, getMonographImpact } from '@monoes/monograph';
 
 await buildAsync(process.cwd());
 
 const db = openDb('.monomind/monograph.db');
-const results = queryGraph(db, { query: 'authenticate' });
+// Keyword search; pass an `embedder` to fuse it with the semantic index.
+const results = await searchGraphFused(db, 'where are users authenticated', { limit: 10 });
 const impact = getMonographImpact(db, { name: 'login', filePath: 'src/auth/login.ts' });
 ```
 
@@ -72,7 +73,7 @@ Monomind's MCP server lists 8 of these by default (`monograph_build`, `monograph
 |---|---|
 | `monograph_build` | Build or refresh the graph |
 | `monograph_suggest` | Start every task — ranked relevant files |
-| `monograph_query` | BM25 keyword search with PPR graph reranking |
+| `monograph_query` | Search over names, comments and code bodies (with embeddings when the model is installed), plus one hop of graph neighbors |
 | `monograph_brief` | Task text to entry points, covering docs and blast radius |
 | `monograph_impact` | Blast radius analysis (upstream + downstream) |
 | `monograph_god_nodes` | Most connected code symbols (no files, processes, documents or tests) |
@@ -152,9 +153,9 @@ The graph is stored in a WAL-mode SQLite database (`PRAGMA journal_mode = WAL`) 
 - **`nodes`**: Code symbols and files (`id`, `label`, `name`, `norm_label`, `file_path`, `start_line`, `end_line`, `community_id`, `is_exported`, `language`, `properties`; embeddings live in the separate `node_embeddings` table).
 - **`edges`**: Directed relationships between nodes (`id`, `source_id`, `target_id`, `relation`, `confidence`, `confidence_score`, `weight`, `reason`, `evidence`).
 - **`communities`**: Hierarchical community clusters (`id`, `label`, `size`, `cohesion_score`).
-- **`file_cache`**: SHA-256 incremental parse cache (`file_path`, `content_hash`, `last_parsed`, `node_count`, `edge_count`).
 - **`nodes_fts`**: Trigram-tokenized FTS5 virtual table (`tokenize='trigram'`) indexing `name`, `norm_label`, and `file_path` with sync triggers for rapid symbol and fuzzy text queries.
 - **`index_meta`**: Key-value system index metadata (including `last_commit_hash`).
+- **`node_bodies_fts`** / **`node_bodies`**: Contentless FTS5 index over code bodies, one or more rows per symbol, with identifiers kept whole and split into their parts. Queries of two or more words search it alongside names and summaries, unless they ask about an agent or a skill.
 - Further tables (`node_summaries_fts`, `node_embeddings`, `wiki_pages`, `node_properties`, `suppressions`, `agent_interactions`) support summaries, embeddings, wiki pages and agent history.
 
 ## Relationship Types
@@ -168,16 +169,6 @@ Monograph defines typed edges ([`types.ts`](src/types.ts), `EdgeRelation`) categ
 - **`ENTRY_POINT_OF`**: Entry point symbol associated with an agent process or application workflow.
 - **`EXTENDS` / `IMPLEMENTS`**: JavaScript and TypeScript heritage clauses, resolved through the imports and re-exports. A `REFERENCES` edge with the reason `type reference` links the symbol around a type name to its declaration. A name that resolves to nothing in the repository gets no edge. Impact follows all three; context lists what a symbol extends and implements, and who does either to it.
 - Additional relations include `DEFINES`, `METHOD_OVERRIDES`, `METHOD_IMPLEMENTS`, `MEMBER_OF`, `STEP_IN_PROCESS`, `PARENT_SECTION`, `TAGGED_AS`, `TESTS`, `HAS_FIELD`, `RE_EXPORTS`, `EXTENDS`, `IMPLEMENTS`, `HAS_METHOD`, `HAS_PROPERTY`, `ACCESSES`, `HANDLES_ROUTE`, `FETCHES`, `HANDLES_TOOL`, `WRAPS`, `QUERIES`, `REFERENCES`, `CO_OCCURS`, and LLM-inferred semantic relations (`DESCRIBES`, `CAUSES`, `CONTRASTS_WITH`, `PART_OF`, `RELATED_TO`, `USES`, `STRUCTURALLY_SIMILAR`).
-
-## Blast Radius Calculation (`rippleImpact`)
-
-Monograph calculates downstream cascade impact using the multi-hop `rippleImpact` BFS algorithm ([`ripple-impact.ts`](src/graph/ripple-impact.ts)):
-
-- **Algorithm**: Breadth-First Search propagating through outgoing directed edge adjacency maps.
-- **Scoring Formula**:
-  $$\text{TotalScore} = \sum_{\text{depth}=1}^{\text{maxDepth}} N_{\text{depth}} \times (\text{decayFactor})^{\text{depth}}$$
-  *(Default `maxDepth = 3`, `decayFactor = 0.5`)*
-- **Output**: Groups affected nodes by depth level (`byDepth: Record<number, string[]>`) and calculates a weighted decay impact score (`totalScore`). Exposes native blast radius insights via the `monograph_impact` MCP tool.
 
 ## Graph Freshness & Git Staleness Tracking
 

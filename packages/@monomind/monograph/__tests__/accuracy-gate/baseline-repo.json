@@ -64,11 +64,11 @@
       "total": 277
     },
     "gold.substring.recallAt10": {
-      "found": 49,
+      "found": 57,
       "total": 67
     },
     "gold.substring.mrr": {
-      "found": 35.505,
+      "found": 41.375,
       "total": 67
     },
     "gold.substring.exact.recallAt10": {
@@ -80,11 +80,11 @@
       "total": 12
     },
     "gold.substring.natural.recallAt10": {
-      "found": 9,
+      "found": 11,
       "total": 13
     },
     "gold.substring.natural.mrr": {
-      "found": 4.386,
+      "found": 7.45,
       "total": 13
     },
     "gold.substring.ambiguous.recallAt10": {
@@ -112,19 +112,19 @@
       "total": 6
     },
     "gold.substring.natural-heldout.recallAt10": {
-      "found": 17,
+      "found": 23,
       "total": 28
     },
     "gold.substring.natural-heldout.mrr": {
-      "found": 10.336,
+      "found": 13.142,
       "total": 28
     },
     "gold.recallAt10": {
-      "found": 42,
+      "found": 48,
       "total": 67
     },
     "gold.mrr": {
-      "found": 28.722,
+      "found": 32.791,
       "total": 67
     },
     "gold.exact.recallAt10": {
@@ -136,11 +136,11 @@
       "total": 12
     },
     "gold.natural.recallAt10": {
-      "found": 7,
+      "found": 8,
       "total": 13
     },
     "gold.natural.mrr": {
-      "found": 3.326,
+      "found": 4.75,
       "total": 13
     },
     "gold.ambiguous.recallAt10": {
@@ -168,19 +168,19 @@
       "total": 6
     },
     "gold.natural-heldout.recallAt10": {
-      "found": 14,
+      "found": 19,
       "total": 28
     },
     "gold.natural-heldout.mrr": {
-      "found": 5.812,
+      "found": 8.458,
       "total": 28
     },
     "goldCross.recallAt10": {
-      "found": 10,
+      "found": 12,
       "total": 17
     },
     "goldCross.mrr": {
-      "found": 9.1,
+      "found": 9.625,
       "total": 17
     },
     "goldCross.cross-package.recallAt10": {
@@ -192,11 +192,11 @@
       "total": 8
     },
     "goldCross.plain.recallAt10": {
-      "found": 2,
+      "found": 4,
       "total": 9
     },
     "goldCross.plain.mrr": {
-      "found": 1.1,
+      "found": 1.625,
       "total": 9
     }
   }

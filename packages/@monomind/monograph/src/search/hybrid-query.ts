@@ -20,9 +20,15 @@
  */
 
 import type Database from 'better-sqlite3';
-import { ftsSearch, hybridSearch, relevanceFromFtsRank } from '../storage/fts-store.js';
+import {
+  type FtsResult,
+  ftsSearch,
+  hybridSearch,
+  relevanceFromFtsRank,
+} from '../storage/fts-store.js';
 import { contentWords, summarySearch } from '../storage/summary-search.js';
 import { SYMBOL_NODE_LABELS } from '../types.js';
+import { addBodyLane, demotePrivateVariables } from './body-lane.js';
 import type { RankedResult } from './rrf.js';
 
 /**
@@ -205,9 +211,26 @@ function searchLabels(
     label,
     label === DOC_SCOPE_LABELS ? 1 : 2,
   );
-  if (described.length === 0) {
-    return demoteTests(normalizedQuery, lexical).sort((a, b) => b.relevance - a.relevance);
-  }
+  const named = described.length ? addSummaries(normalizedQuery, lexical, described) : lexical;
+  const testsWanted = TEST_INTENT.test(normalizedQuery);
+  const mayLead = (hit: { label: string; filePath: string | null }): boolean =>
+    hit.label !== 'Variable' && (testsWanted || !TEST_PATH.test(hit.filePath ?? ''));
+  // Agent and skill definitions have no bodies: a question about them would
+  // only see them pushed down by code whose bodies mention the same words.
+  const fused = hasAgentIntent(normalizedQuery)
+    ? named
+    : addBodyLane(db, normalizedQuery, named, limit, mayLead, label);
+  return demoteTests(normalizedQuery, demotePrivateVariables(db, normalizedQuery, fused))
+    .sort((a, b) => b.relevance - a.relevance)
+    .slice(0, limit);
+}
+
+/** Name hits and summary hits in one ranking, best first. */
+function addSummaries(
+  normalizedQuery: string,
+  lexical: GraphSearchResult[],
+  described: FtsResult[],
+): GraphSearchResult[] {
   // A multi-word question is not an identifier: a lexical-only hit is then
   // usually a substring accident ("handle" inside handleTasksStatus), so it
   // counts for less than a hit the descriptions also support.
@@ -235,9 +258,7 @@ function searchLabels(
       });
     }
   }
-  return demoteTests(normalizedQuery, [...byId.values()])
-    .sort((a, b) => b.relevance - a.relevance)
-    .slice(0, limit);
+  return [...byId.values()].sort((a, b) => b.relevance - a.relevance);
 }
 
 function searchLexical(

@@ -46,6 +46,5 @@ export const retrievalCases: (EvalCase & { id: string; knownFailure?: KnownIssue
     kind: 'natural',
     query: 'apply the overdraft penalty and late payment fee',
     expect: ['reconcile'],
-    knownFailure: 886,
   },
 ];
