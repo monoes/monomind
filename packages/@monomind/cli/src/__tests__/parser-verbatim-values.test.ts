@@ -3,9 +3,9 @@
 // process exited 0 because the TypeError carries a `code` but no exit code.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handleCliError } from '../cli-startup.js';
 import { memoryCommand } from '../commands/memory.js';
 import { storeCommand } from '../commands/memory-crud.js';
-import { handleCliError } from '../cli-startup.js';
 import { output } from '../output.js';
 import { CommandParser } from '../parser.js';
 import type { CommandContext } from '../types.js';
@@ -19,13 +19,7 @@ const parse = (...args: string[]) => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('text options of memory commands', () => {
-  it.each([
-    '-1',
-    '1.50',
-    '42',
-    'TRUE',
-    '1e3',
-  ])('keeps --value %s as typed', (value) => {
+  it.each(['-1', '1.50', '42', 'TRUE', '1e3'])('keeps --value %s as typed', (value) => {
     expect(parse('store', '-k', 'k', `--value=${value}`).value).toBe(value);
     expect(parse('store', '-k', 'k', '--value', value).value).toBe(value);
     expect(parse('edit', '-k', 'k', '--value', value).value).toBe(value);
