@@ -1,11 +1,12 @@
 /**
- * Tests for .claude/helpers/handlers/kg-distill-handler.cjs (#903): a
- * substantive session gets the model-visible distil request exactly once, a
- * trivial or unattended one never. Runs the real Stop hook command.
+ * Tests for .claude/helpers/handlers/kg-distill-handler.cjs (#903): off unless
+ * the user sets MONOMIND_KG_NUDGE=true; then a substantive session gets the
+ * model-visible distil request exactly once, a trivial or unattended one never.
+ * Runs the real hook handler.
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +34,7 @@ const use = (name, extra = {}) =>
   });
 const times = (n, line) => Array.from({ length: n }, () => line);
 
-/** One Stop event; returns the hook's stdout. */
+/** One Stop event in an opted-in session (`env` overrides); returns stdout. */
 function stop(lines, { input = {}, env = {} } = {}) {
   const transcript = join(dir, 'transcript.jsonl');
   writeFileSync(transcript, `${lines.join('\n')}\n`);
@@ -42,7 +43,13 @@ function stop(lines, { input = {}, env = {} } = {}) {
   );
   const res = spawnSync(process.execPath, [HANDLER, 'kg-distill'], {
     cwd: dir,
-    env: { ...clean, CLAUDE_PROJECT_DIR: dir, CLAUDE_CODE_ENTRYPOINT: 'cli', ...env },
+    env: {
+      ...clean,
+      CLAUDE_PROJECT_DIR: dir,
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      MONOMIND_KG_NUDGE: 'true',
+      ...env,
+    },
     input: JSON.stringify({
       session_id: SESSION,
       transcript_path: transcript,
@@ -57,6 +64,19 @@ function stop(lines, { input = {}, env = {} } = {}) {
 }
 
 const SUBSTANTIVE = times(3, use('Edit'));
+const markers = () => join(dir, '.monomind', 'data', 'kg-distill-requests');
+
+describe('Stop hook session distil request is opt-in (#903)', () => {
+  it.each([
+    ['unset', undefined],
+    ['empty', ''],
+    ['false', 'false'],
+    ['another value', '1'],
+  ])('asks nothing and marks nothing when MONOMIND_KG_NUDGE is %s', (_name, value) => {
+    expect(stop(SUBSTANTIVE, { env: { MONOMIND_KG_NUDGE: value } })).toBe('');
+    expect(existsSync(markers())).toBe(false);
+  });
+});
 
 describe('Stop hook session distil request (#903)', () => {
   it('asks once after a session that edited files, and never again', () => {
@@ -65,6 +85,7 @@ describe('Stop hook session distil request (#903)', () => {
     expect(decision.reason).toContain('mcp__monomind__memory_kg_ingest');
     expect(decision.reason).toContain(`session-distill:${SESSION}`);
     expect(decision.reason).toContain('no rules');
+    expect(decision.reason).toContain('MONOMIND_KG_NUDGE');
 
     expect(stop(SUBSTANTIVE)).toBe('');
     expect(stop([...SUBSTANTIVE, ...times(40, use('Bash'))])).toBe('');
@@ -95,7 +116,6 @@ describe('Stop hook session distil request (#903)', () => {
     ['an org role', { env: { MONOMIND_ORG_ROLE: 'builder' } }],
     ['an exec’d agent', { env: { MONOMIND_AGENT_EXEC: '1' } }],
     ['a headless run', { env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }],
-    ['the opt-out', { env: { MONOMIND_KG_NUDGE: 'false' } }],
   ])('never asks in %s', (_name, options) => {
     expect(stop(SUBSTANTIVE, options)).toBe('');
   });

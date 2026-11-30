@@ -44,6 +44,13 @@ function hookHandlerCmd(subcommand: string): string {
   return hookCmd('.claude/helpers/hook-handler.cjs', subcommand);
 }
 
+/** A hook-handler command that exits at once, without starting `node`, unless
+ *  the environment variable `flag` is `true`. */
+function optInHookCmd(flag: string, subcommand: string): string {
+  const guard = `[ "$${flag}" = true ] || exit 0;`;
+  return hookHandlerCmd(subcommand).replace("sh -c '", `sh -c '${guard} `);
+}
+
 /** Shorthand for capture-handler (agent telemetry for org dashboard) */
 function captureHandlerCmd(subcommand: string): string {
   // capture-handler reads stdin directly — no sh -c/exec wrapper, so the
@@ -325,12 +332,11 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
     },
   ];
 
-  // Stop — once per substantive session, ask the model to record session
-  // notes (#903; handlers/kg-distill-handler.cjs).
+  // Stop — the opt-in session distil request (#903;
+  // handlers/kg-distill-handler.cjs). Inert unless MONOMIND_KG_NUDGE=true.
   if (config.stop) {
-    hooks.Stop = [
-      { hooks: [{ type: 'command', command: hookHandlerCmd('kg-distill'), timeout: 5 }] },
-    ];
+    const command = optInHookCmd('MONOMIND_KG_NUDGE', 'kg-distill');
+    hooks.Stop = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
   }
 
   // NOTE: Notification gets no hook: its only hook (hook-handler `notify`) did

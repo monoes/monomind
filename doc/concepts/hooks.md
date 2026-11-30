@@ -94,11 +94,21 @@ Records the edited file for compact injection and test lookup, and counts the ed
 
 `SubagentStart` runs `capture-handler.cjs subagent-start` (agent telemetry for the org dashboard) and `monolean-propagate.cjs`. `SubagentStop` runs `hook-handler.cjs post-task` (agent-registration cleanup, the `monoswarm-activity.json` write and the `@monoes/hooks` `PostTask` bridge) and `capture-handler.cjs subagent-stop` (the `routing-feedback.jsonl` line described above and the `pick-stats.json` fold).
 
-`TeammateIdle` and `TaskCompleted` are not valid Claude Code settings keys, so `init` writes neither and `init upgrade` removes them from an existing `settings.json`. `init` registers no `Notification` hook, because the one it used to write only printed a line (#417); its `Stop` hook is described below.
+`TeammateIdle` and `TaskCompleted` are not valid Claude Code settings keys, so `init` writes neither and `init upgrade` removes them from an existing `settings.json`. `init` registers no `Notification` hook, because the one it used to write only printed a line (#417); its opt-in `Stop` hook is described below.
 
 ### `Stop` → `kg-distill`
 
-Once per session, after a substantive one (3 or more file edits, or 15 or more tool calls, subagent turns not counted), `hook-handler.cjs kg-distill` blocks the stop with a request the model reads: record 2-5 durable facts with `memory_kg_ingest` under the origin ref `session-distill:<session id>`, without rules. It asks nothing when the session already called `memory_kg_ingest`, in plan mode, in an org role, an `agent exec` child or an SDK/headless (`claude -p`) run, or when `MONOMIND_KG_NUDGE=false`. The request costs the session one extra model turn.
+**Off by default.** `init` writes the entry, but its command exits before starting `node` unless `MONOMIND_KG_NUDGE` is exactly `true`: the session takes no extra turn and nothing is read or written.
+
+To enable it, set the variable in `.claude/settings.local.json` (only you) or `.claude/settings.json` (everyone who uses the repository), or export it in the shell that starts Claude Code:
+
+```json
+{ "env": { "MONOMIND_KG_NUDGE": "true" } }
+```
+
+An existing project gets the hook entry from `monomind init upgrade --settings`; `init --minimal` does not write it. Remove the setting to turn it off.
+
+When enabled, once per session, after a substantive one (3 or more file edits, or 15 or more tool calls, subagent turns not counted), `hook-handler.cjs kg-distill` blocks the stop with a request the model reads: record 2-5 durable facts as nodes and edges with `memory_kg_ingest`, under the origin ref `session-distill:<session id>`. It still asks nothing when the session already called `memory_kg_ingest`, in plan mode, or in an org role, an `agent exec` child or an SDK/headless (`claude -p`) run. The request costs the session one extra model turn.
 
 The answer is stored as [unverified session notes](memory.md#session-notes-unverified), not as project knowledge.
 
@@ -325,6 +335,7 @@ Confirmed read by hooks/helpers source:
 | `MONOMIND_CODER_MAX_AGENTS` | Cap on `Agent` launches in a coder-mode turn (default 40, `0` lifts it); see [Coder Mode Security](./coder-mode-security.md#210-model-and-effort-pinning-delegation-caps-and-what-the-result-reports-rev-30-issue-655) |
 | `MONOMIND_CODER_MAX_REVIEW_AGENTS` | Cap on review-described `Agent` launches in a coder-mode turn (default 12, `0` lifts it) |
 | `MONOMIND_JEV_HOOK_TIMEOUT_MS` | How long the `route` hook waits for the Jev decision model, in ms (default 1500; values above 3000 are capped at 3000, values below 100 fall back to the default) |
+| `MONOMIND_KG_NUDGE` | `true` enables the [`Stop` hook's session distil request](#stop--kg-distill); any other value, or none, leaves it off |
 | `MONOMIND_GRAPH_GATE` | Set to `off` to disable the monograph gate's one-time reminder (`.claude/helpers/utils/monograph.cjs`) |
 | `MONOMIND_MONOFENCE_GATE` | Set to `off` to disable the monofence threat-scan gate (`.claude/helpers/handlers/gates-handler.cjs`) |
 | `MONOMIND_MEMORY_PRESSURE_THRESHOLD` | Overrides the free-memory ratio below which `control-start.cjs`'s `SessionStart` hook skips spawning the control plane (default `0.10`, i.e. 10% free; set to `0` to disable the guard entirely). Invalid or negative values fall back to the default |
@@ -380,7 +391,7 @@ It also notes a leftover `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or `monomind.a
       {"hooks": [{"type": "command", "command": "… hook-handler.cjs session-end", "timeout": 10}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "… hook-handler.cjs kg-distill", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "… [ \"$MONOMIND_KG_NUDGE\" = true ] || exit 0; … hook-handler.cjs kg-distill", "timeout": 5}]}
     ]
   }
 }
