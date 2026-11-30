@@ -178,7 +178,6 @@
       "normalizeSearchTerm",
       "pageRank",
       "publishToGist",
-      "qualifiedName",
       "quantize",
       "queryByProperty",
       "queryCluster",
