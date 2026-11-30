@@ -4,7 +4,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -208,6 +208,28 @@ describe('parser warnings', () => {
     expect(health).toContain('Parser warnings from the last build: 1');
     expect(health).toContain('src/broken.ts');
     expect(health).not.toContain('grep');
+  }, 90_000);
+});
+
+// Root reads a file whatever its mode.
+describe.skipIf(process.getuid?.() === 0)('source missing from the graph', () => {
+  it('is named by answers and health, as partial', async () => {
+    const locked = join(repo, 'src/locked.ts');
+    writeFileSync(locked, 'export function locked() {}\n');
+    chmodSync(locked, 0o000);
+    try {
+      expect((await call('monograph_build', { force: true })).isError).toBe(false);
+      const { out } = await call('monograph_query', { query: 'helper' });
+      expect(out).toContain('Index not fresh (partial)');
+      expect(out).toContain('1 source file(s) not indexed (e.g. src/locked.ts: unreadable');
+      const health = (await call('monograph_health')).out;
+      expect(health).toContain('Index status: PARTIAL');
+      expect(health).toContain('Source files not indexed: 1 — src/locked.ts');
+      const staleness = JSON.parse((await call('monograph_staleness')).out.split('\n')[0]);
+      expect(staleness).toMatchObject({ status: 'partial', missingSourceCount: 1 });
+    } finally {
+      rmSync(locked, { force: true });
+    }
   }, 90_000);
 });
 

@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
 import { liveBuildLockHolder } from '../pipeline/build-lock.js';
 import { readManifest } from '../pipeline/manifest.js';
+import { missingSourceWarnings } from '../pipeline/parse-warnings.js';
 import type { MonographDb } from '../storage/db.js';
 import { readRefreshFailure } from './refresh-status.js';
 import {
@@ -15,13 +16,15 @@ import {
  * from "we could not check", and reporting the latter as the former is how a
  * confident-but-baseless "fresh" answer reaches a caller.
  *
- * - `fresh`    — index matches HEAD and the content it was built from. Parser
- *                warnings are listed in the report but do not change this: they
- *                concern single files and a rebuild records them again.
+ * - `fresh`    — index matches HEAD and the content it was built from. Recovered
+ *                syntax errors and files over the size limit are listed in the
+ *                report but do not change this.
  * - `stale`    — index is behind HEAD, or files differ from what it was built
  *                from (edited, reverted, stashed, added or removed since).
  * - `building` — a build lock is held by a live process right now.
- * - `partial`  — index matches HEAD but the last refresh recorded an error.
+ * - `partial`  — index matches HEAD but source is missing from it (a grammar
+ *                failed to load, a source file could not be read or parsed), or
+ *                the last refresh recorded an error.
  * - `unknown`  — freshness could not be determined (git unavailable, no
  *                recorded revision, or the dirty-worktree probe failed).
  */
@@ -70,6 +73,10 @@ export interface StalenessReport {
   parserWarnings: string[] | null;
   /** True number of those warnings, null when none recorded. */
   parserWarningCount: number | null;
+  /** The warnings that left source out of the graph (a sample). */
+  missingSources: string[];
+  /** True number of those. */
+  missingSourceCount: number;
   /** Error of a refresh attempted since the last successful build, null when none. */
   lastRefreshError: string | null;
   /** A build lock is currently held by a live process. */
@@ -112,6 +119,7 @@ function parseWarnings(raw: string | undefined): string[] | null {
 interface Problems {
   warnings: string[] | null;
   warningCount: number | null;
+  missing: { count: number; sample: string[] };
   refreshError: string | null;
 }
 
@@ -120,10 +128,14 @@ function recordedProblems(db: MonographDb, meta: Map<string, string>): Problems 
   const listed = parseWarnings(meta.get('parser_warnings') ?? meta.get('parse_errors'));
   const manifest = listed ? null : readManifest(db)?.parseWarnings;
   const warnings = listed ?? (manifest?.count ? manifest.sample : null);
+  const lost = missingSourceWarnings(warnings ?? []);
+  // A manifest from before they were listed apart: judge by the warnings it names.
+  const missing = manifest?.missing ?? { count: lost.length, sample: lost };
   const dbPath = typeof db.name === 'string' && db.name !== ':memory:' ? db.name : '';
   return {
     warnings,
     warningCount: listed?.length ?? (manifest?.count || null),
+    missing,
     refreshError:
       meta.get('last_refresh_error') ??
       (dbPath ? readRefreshFailure(dbPath, meta.get('indexed_at')) : null),
@@ -202,6 +214,8 @@ function buildReport(
     unreflectedFileCount: parts.dirty.unreflected?.length ?? null,
     parserWarnings: problems.warnings,
     parserWarningCount: problems.warningCount,
+    missingSources: problems.missing.sample,
+    missingSourceCount: problems.missing.count,
     lastRefreshError: problems.refreshError,
     buildInProgress: parts.state === 'building',
     mayBeIncomplete: parts.state !== 'fresh',
@@ -211,7 +225,8 @@ function buildReport(
 /**
  * State for an index whose recorded commit equals HEAD. Matching commits are
  * necessary but not sufficient for "fresh": files may differ from what was
- * indexed, the probe may have failed, or a later refresh may have.
+ * indexed, the probe may have failed, source may be missing from the graph, or
+ * a later refresh may have failed.
  */
 function stateForMatchingCommit(
   problems: Problems,
@@ -234,6 +249,13 @@ function stateForMatchingCommit(
     return {
       state: 'partial',
       reason: `Index matches HEAD but the last refresh reported an error: ${problems.refreshError}`,
+    };
+  }
+  const { count, sample } = problems.missing;
+  if (count > 0) {
+    return {
+      state: 'partial',
+      reason: `Index matches HEAD but ${count} source file(s) are missing from it (e.g. ${sample[0]}).`,
     };
   }
   const holds = dirty.count
@@ -287,7 +309,7 @@ export function checkStaleness(
   const currentCommitShort = currentCommit.slice(0, 7);
   const dirty = checkDirtyWorktree(repoPath, meta);
 
-  // 2. Commits match → freshness still depends on the files and the last refresh.
+  // 2. Commits match → freshness still depends on the files and recorded problems.
   if (indexedCommitShort === currentCommitShort) {
     const { state, reason } = stateForMatchingCommit(problems, dirty);
     return buildReport(meta, problems, {

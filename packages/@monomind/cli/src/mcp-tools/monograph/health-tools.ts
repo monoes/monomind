@@ -143,6 +143,10 @@ export const monographHealthTool: MCPTool = {
           'Symbols in those files may be missing from the graph; read them directly.',
         );
       }
+      if (report.missingSourceCount) {
+        const sample = report.missingSources.slice(0, LISTED_PATHS).join('; ');
+        lines.push(`Source files not indexed: ${report.missingSourceCount} — ${sample}`);
+      }
       if (report.lastRefreshError) {
         lines.push(`Last refresh error: ${report.lastRefreshError}`);
       }
@@ -228,6 +232,12 @@ export const monographStalenessTool: MCPTool = {
         unreflectedPaths: report.unreflectedPaths,
         parserWarnings: report.parserWarnings,
         parserWarningCount: report.parserWarningCount,
+        ...(report.missingSourceCount
+          ? {
+              missingSourceCount: report.missingSourceCount,
+              missingSources: report.missingSources,
+            }
+          : {}),
         lastRefreshError: report.lastRefreshError,
         mayBeIncomplete: report.mayBeIncomplete,
         // Graph-first guidance only holds while coverage does; say when it doesn't.

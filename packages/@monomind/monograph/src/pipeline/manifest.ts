@@ -2,6 +2,7 @@ import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import type { MonographDb } from '../storage/db.js';
 import { SYMBOL_ID_VERSION } from '../types.js';
 import type { IndexScope } from './index-scope.js';
+import { missingSourceWarnings } from './parse-warnings.js';
 
 const MANIFEST_KEY = 'manifest';
 const MAX_LISTED_WARNINGS = 20;
@@ -28,7 +29,12 @@ export interface IndexManifest {
   /** Code symbols and files with a natural-language summary indexed. */
   summarized: number;
   /** Files the parser skipped or recovered from, with the first few named. */
-  parseWarnings: { count: number; sample: string[] };
+  parseWarnings: {
+    count: number;
+    sample: string[];
+    /** Those that left source out of the graph, listed apart. */
+    missing?: { count: number; sample: string[] };
+  };
 }
 
 export function readManifest(db: MonographDb): IndexManifest | null {
@@ -64,6 +70,10 @@ export function writeManifest(
     parseErrors: string[];
   },
 ): IndexManifest {
+  const listed = (warnings: string[]) => ({
+    count: warnings.length,
+    sample: warnings.slice(0, MAX_LISTED_WARNINGS),
+  });
   const manifest: IndexManifest = {
     generation: (readManifest(db)?.generation ?? 0) + 1,
     builtAt: new Date().toISOString(),
@@ -77,8 +87,8 @@ export function writeManifest(
     edges: countBy(db, 'edges', 'relation'),
     summarized: input.summarized,
     parseWarnings: {
-      count: input.parseErrors.length,
-      sample: input.parseErrors.slice(0, MAX_LISTED_WARNINGS),
+      ...listed(input.parseErrors),
+      missing: listed(missingSourceWarnings(input.parseErrors)),
     },
   };
   db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(

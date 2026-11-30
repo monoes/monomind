@@ -82,17 +82,18 @@ function stampOf(file: string): ContentStamp {
   } catch {
     return null;
   }
+  if (!stat.isFile() && !stat.isSymbolicLink()) return UNVERIFIABLE;
+  const metadata = `${stat.size}:${stat.mtimeMs}`;
+  let content: string | Buffer;
   try {
-    let content: string | Buffer;
     if (stat.isSymbolicLink()) content = readlinkSync(file);
-    else if (!stat.isFile()) return UNVERIFIABLE;
-    else if (stat.size > MAX_HASHED_BYTES) content = `${stat.size}:${stat.mtimeMs}`;
+    else if (stat.size > MAX_HASHED_BYTES) content = metadata;
     else content = readFileSync(file);
-    const hash = createHash('sha1').update(content).digest('hex');
-    return { hash, size: stat.size, mtimeMs: stat.mtimeMs };
   } catch {
-    return UNVERIFIABLE;
+    content = metadata; // unreadable: unchanged for as long as its metadata is
   }
+  const hash = createHash('sha1').update(content).digest('hex');
+  return { hash, size: stat.size, mtimeMs: stat.mtimeMs };
 }
 
 /** Whether the file still holds what was recorded; its content is read only if it may differ. */

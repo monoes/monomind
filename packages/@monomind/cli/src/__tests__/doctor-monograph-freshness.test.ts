@@ -5,7 +5,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -60,6 +60,26 @@ describe('checkMonographFreshness on a built graph', () => {
     await build();
     expect(await checkMonographFreshness()).toMatchObject({ status: 'pass' });
   }, 60_000);
+
+  // Root reads a file whatever its mode.
+  it.skipIf(process.getuid?.() === 0)(
+    'warns about source it could not read',
+    async () => {
+      const locked = join(repo, 'locked.ts');
+      writeFileSync(locked, 'export function locked() {}\n');
+      chmodSync(locked, 0o000);
+      try {
+        await build();
+        const result = await checkMonographFreshness();
+        expect(result.status).toBe('warn');
+        expect(result.message).toMatch(/^PARTIAL — 1 source file\(s\) not indexed .*locked\.ts/);
+      } finally {
+        rmSync(locked, { force: true });
+        await build();
+      }
+    },
+    60_000,
+  );
 
   it('counts the commits since the indexed revision', async () => {
     git('add', '-A');

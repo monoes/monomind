@@ -123,6 +123,11 @@ function reportedFreshness(report: StalenessReport, cwd: string): HealthCheck {
   if (!currentCommit || changed === null) {
     return warn(`Freshness unknown (git cannot compare the graph) — built ${age}`);
   }
+  if (report.missingSourceCount) {
+    return warn(
+      `PARTIAL — ${report.missingSourceCount} source file(s) not indexed (built ${age}): ${report.missingSources[0]}`,
+    );
+  }
   return { name, status: 'pass', message: `FRESH — built ${age}, 0 commits behind` };
 }
 

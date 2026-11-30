@@ -1,8 +1,9 @@
 /**
  * The one freshness check behind every index-reading tool (#872): indexed
- * commit against HEAD, files that differ from what was indexed and the last
- * failed refresh, as a single line appended to any answer that is not fresh.
- * Parser warnings are left to `monograph_health`.
+ * commit against HEAD, files that differ from what was indexed, source missing
+ * from the graph and the last failed refresh, as a single line appended to any
+ * answer that is not fresh. Routine parser warnings are left to
+ * `monograph_health`.
  */
 
 import { type IndexLocation, sourceRootOf } from './index-location.js';
@@ -41,6 +42,11 @@ export async function freshnessLine(
     if (report.unreflectedFileCount) {
       facts.push(
         `${report.unreflectedFileCount} path(s) changed since the build are not reflected`,
+      );
+    }
+    if (report.missingSourceCount) {
+      facts.push(
+        `${report.missingSourceCount} source file(s) not indexed (e.g. ${report.missingSources[0]})`,
       );
     }
     if (report.lastRefreshError) facts.push(`last refresh failed: ${report.lastRefreshError}`);

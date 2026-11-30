@@ -48,7 +48,10 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         continue;
       }
 
+      // Only a file a parser would read is missing from the graph.
+      const parsed = isSupportedExtension(ext) || Boolean(LANGUAGE_EXTENSIONS[ext]);
       const unreadable = (err: unknown) => {
+        if (!parsed) return;
         const code = (err as NodeJS.ErrnoException)?.code;
         const detail = code || (err instanceof Error ? err.message : String(err));
         parseErrors.push(`${fileNode.filePath}: unreadable (${detail})`);
@@ -63,10 +66,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
         continue;
       }
       if (stamp.size > ctx.options.maxFileSizeBytes) {
-        // A binary or other file no parser reads is not missing from the graph.
-        if (isSupportedExtension(ext) || LANGUAGE_EXTENSIONS[ext]) {
-          parseErrors.push(`${fileNode.filePath}: skipped (too large)`);
-        }
+        if (parsed) parseErrors.push(`${fileNode.filePath}: skipped (too large)`);
         continue;
       }
 

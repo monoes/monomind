@@ -106,7 +106,8 @@ The report's `isStale` field reflects commit divergence only. Its `state` field 
 
 - **Files that differ from what was indexed** make `state` `stale` even when `last_commit_hash` equals `HEAD` (`isStale` stays false): edits, additions and deletions since the build, including reverting or stashing an uncommitted edit the build read. `unreflectedPaths` and `unreflectedFileCount` name them; `dirtyWorktree`, `dirtyPaths` and `dirtyFileCount` describe the uncommitted paths, which are fresh while they keep the indexed content. Paths the indexer never reads do not count.
 - **When Git is unavailable**, or the worktree cannot be read, `state` is `unknown`, never `fresh`.
-- **`fresh`** requires the indexed commit to match `HEAD`, files that hold the indexed content and no refresh error. Parser warnings (recovered syntax errors, source files too large to parse) do not change the state; `monograph_health` lists them. Files no parser reads, such as binaries, are not warnings.
+- **`fresh`** requires the indexed commit to match `HEAD`, files that hold the indexed content, no source missing from the graph and no refresh error. Recovered syntax errors and source files over the size limit do not change the state; `monograph_health` lists them. Files no parser reads, such as binaries, are not warnings.
+- **`partial`** means source is missing: a grammar or language failed to load, or a source file could not be read or parsed (`missingSources`, `missingSourceCount`), or the last refresh failed. An incremental build does not retry missing source; `force` does.
 - **Source quotes** in listings come from the caller's checkout (a linked worktree's own files when it reads the main checkout's index). A file that differs from the indexed one is named as changed instead of quoted.
 - **A watcher is not always running.** Layers 2 and 3 only narrow the window while a
   build or an active watch session is in progress; neither runs continuously by
