@@ -95,22 +95,21 @@ function isBindingLoadError(error: unknown): boolean {
 }
 
 /**
- * Switch to WAL, retrying while the database is busy. A database not yet in WAL
- * mode needs a lock for the switch that SQLite may refuse at once, without
- * waiting the busy timeout, when another process holds one (typically: opening
- * the same new database).
+ * Switch to WAL, again for up to `waitMs` while another connection holds a lock.
+ * SQLite answers SQLITE_BUSY at once, without the busy timeout, when another
+ * opener holds the write lock of a database that is not yet in WAL mode. The
+ * wait yields to the event loop, so an opener in this process can finish.
  */
-function enableWal(db: { pragma(statement: string): unknown }, timeoutMs: number): void {
-  const deadline = Date.now() + timeoutMs;
-  const pause = new Int32Array(new SharedArrayBuffer(4));
+async function switchToWal(db: { pragma(statement: string): unknown }, waitMs: number) {
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       db.pragma('journal_mode = WAL');
       return;
     } catch (error) {
-      const busy = String((error as { code?: string }).code).startsWith('SQLITE_BUSY');
-      if (!busy || Date.now() >= deadline) throw error;
-      Atomics.wait(pause, 0, 0, 20);
+      const code = String((error as { code?: unknown }).code);
+      if (!code.startsWith('SQLITE_BUSY') || Date.now() >= deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
 }
@@ -168,7 +167,7 @@ export class SQLiteBackend extends SqlBackend {
 
     if (this.sqliteConfig.busyTimeoutMs > 0)
       db.pragma(`busy_timeout = ${this.sqliteConfig.busyTimeoutMs}`);
-    if (this.sqliteConfig.walMode) enableWal(db, this.sqliteConfig.busyTimeoutMs);
+    if (this.sqliteConfig.walMode) await switchToWal(db, this.sqliteConfig.busyTimeoutMs);
     if (this.sqliteConfig.optimize) {
       db.pragma('synchronous = NORMAL');
       db.pragma('cache_size = 10000');
