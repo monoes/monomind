@@ -97,15 +97,18 @@ describe('openDashboard', () => {
   it('does not connect again when the proven connection is gone', async () => {
     const dash = await genuine();
     const session = await openDashboard(dash.url, [PAIRED], within());
+    // Whatever holds the port from now on gets no connection from this session.
+    let connections = 0;
+    dash.server.on('connection', () => connections++);
     dash.server.closeAllConnections();
-    await new Promise((done) => dash.server.close(done));
-    const next = await listen({ proves: null, port: dash.port });
     for (let i = 0; i < 2; i++)
       await expect(
         session.request({ method: 'POST', path: '/api/x', body: EVENT, ...within() }),
       ).rejects.toThrow();
     session.close();
-    expect(next.seen).toEqual([]);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(connections).toBe(0);
+    expect(dash.seen).toHaveLength(1);
   });
 
   it('sends nothing more to a server that closes after proving itself', async () => {

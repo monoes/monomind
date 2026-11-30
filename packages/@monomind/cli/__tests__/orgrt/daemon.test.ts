@@ -4,7 +4,13 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import http from 'node:http';
+import { createRequire } from 'node:module';
+import {
+  closeListeners,
+  genuine,
+  PAIRED,
+  writeIdentity,
+} from '../../../../../tests/hooks/fake-dashboard.mjs';
 
 // Module-level mock for resource-governor - used by U3 test
 let resourcePressure = false;
@@ -125,25 +131,25 @@ describe('OrgDaemon', () => {
     fixture(root, 'alpha');
     const received: any[] = [];
     let delayNextResponse = false;
-    const server = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', c => (body += c));
-      req.on('end', () => {
-        const payload = JSON.parse(body);
-        received.push(payload);
+    // The user's dashboard: the forwarder sends nothing to a server without that proof.
+    writeIdentity(root);
+    const homedir = vi.spyOn(createRequire(import.meta.url)('node:os'), 'homedir').mockReturnValue(root);
+    const dash = await genuine({
+      reply: (_req: unknown, res: import('node:http').ServerResponse, body: string) => {
+        received.push(JSON.parse(body));
         const respond = () => res.end('{}');
         if (delayNextResponse) setTimeout(respond, 100); else respond();
-      });
+      },
     });
-    await new Promise<void>(r => server.listen(0, r));
-    const port = (server.address() as any).port;
-    writeFileSync(join(root, 'control.json'), JSON.stringify({ pid: 1, port, url: `http://127.0.0.1:${port}` }));
+    writeFileSync(join(root, 'control.json'), JSON.stringify({ pid: 1, port: dash.port, url: dash.url }));
+    writeFileSync(join(root, 'dashboard-token'), PAIRED);
 
     const d = new OrgDaemon(root, { queryFn: echoQuery as any, controlJson: join(root, 'control.json') });
     await d.startOrg('alpha');
     delayNextResponse = true; // simulate a slow dashboard — the race stopOrg must survive
     await d.stopOrg('alpha');
-    server.close();
+    await closeListeners();
+    homedir.mockRestore();
 
     expect(received.map(r => r.type)).toContain('session:complete');
     expect(received.map(r => r.type)).toContain('org:complete');
