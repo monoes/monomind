@@ -104,6 +104,8 @@ async function checked(
       out[key] = list.map((item) => oneOf(key, item, accepted));
     } else if (property.type === 'number') {
       out[key] = numberOf(key, value);
+    } else if (property.type === 'string' && typeof value !== 'string') {
+      throw new Refused(`"${key}" must be a string (got ${JSON.stringify(value)})`);
     }
   }
   return out;

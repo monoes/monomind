@@ -121,6 +121,16 @@ describe('filter values', () => {
   it('refuse a depth below one', async () => {
     expect((await call('monograph_impact', { name: 'openStore', depth: 0 })).isError).toBe(true);
   });
+
+  it.each([
+    ['monograph_get_node', 'id', 12],
+    ['monograph_context', 'nodeId', 12],
+    ['monograph_impact', 'name', ['openStore']],
+  ])('%s refuses a %s that is not a string', async (name, key, value) => {
+    const { out, isError } = await call(name, { [key]: value });
+    expect(isError).toBe(true);
+    expect(out).toBe(`${name}: "${key}" must be a string (got ${JSON.stringify(value)}).`);
+  });
 });
 
 describe('names', () => {
