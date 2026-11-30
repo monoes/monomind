@@ -39,14 +39,18 @@ export async function getEntry(options: {
     /** Epoch ms after which the entry is gone. */
     expiresAt?: number;
   };
+  /** The entry exists but has expired, so it is not returned. */
+  expired?: boolean;
   error?: string;
 }> {
+  const gone = (expiresAt?: number) => Boolean(expiresAt) && Number(expiresAt) <= Date.now();
   // ADR-053: Try SQLite-backed memory bridge first
   const bridge = await getBridge();
   if (bridge) {
     const bridgeResult = await bridge.bridgeGetEntry(options);
     if (bridgeResult) {
       const entry = bridgeResult.entry;
+      if (gone(entry?.expiresAt)) return { success: true, found: false, expired: true };
       if (!options.includeHistory && isClosedFactRow(entry?.namespace, entry?.metadata))
         return { success: true, found: false };
       return bridgeResult;
@@ -117,6 +121,7 @@ export async function getEntry(options: {
 
     db.close();
     const expiresAt = Number(result[0].values[0][9] ?? 0);
+    if (gone(expiresAt)) return { success: true, found: false, expired: true };
 
     let tags: string[] = [];
     if (tagsJson) {
