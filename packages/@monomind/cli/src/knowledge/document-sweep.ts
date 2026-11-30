@@ -19,6 +19,7 @@ import {
   reconcileIndex,
 } from './document-index.js';
 import { ingestDocument } from './document-ingest.js';
+import { markUnreadable } from './document-stale.js';
 import { effectiveRoot } from './document-store.js';
 import type { BatchIngestResult, ReconcileReport } from './document-types.js';
 import { walkDocuments } from './document-walk.js';
@@ -110,7 +111,10 @@ export async function ingestDirectory(
   const rootDir = effectiveRoot(scope, path.resolve(opts?.rootDir ?? getProjectRoot()));
   const automatic = opts?.automatic === true;
   const named = namedTargets(rootDir, scope);
-  const files = walkDocuments(scanDir, automatic ? { named } : undefined);
+  const unreadable: string[] = [];
+  const files = walkDocuments(scanDir, automatic ? { named } : undefined, (dir) =>
+    unreadable.push(dir),
+  );
   // Indexed files the walk left out only because git ignores them, and that a
   // name keeps: they are refreshed too.
   const walked = new Set(files);
@@ -153,6 +157,15 @@ export async function ingestDirectory(
 
     if (r.error && !r.skipped) {
       result.errors.push(`${r.filePath}: ${r.error}`);
+    }
+  }
+
+  if (unreadable.length) {
+    result.unreadableDirectories = unreadable;
+    for (const m of listDocuments(rootDir, scope)) {
+      if (unreadable.some((dir) => m.filePath.startsWith(path.join(dir, path.sep)))) {
+        markUnreadable(rootDir, scope, m.filePath, 'its directory cannot be read');
+      }
     }
   }
 

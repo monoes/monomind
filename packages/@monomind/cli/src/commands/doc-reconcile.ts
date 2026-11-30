@@ -57,7 +57,8 @@ export const reconcileDocCommand: Command = {
       return { success: false, exitCode: 1 };
     }
 
-    if (report.missing.length === 0 && report.excluded.length === 0) {
+    const stale = report.missing.length + report.excluded.length;
+    if (stale === 0 && report.unreadable.length === 0) {
       output.writeln(`Index is consistent — all ${report.scanned} indexed documents still exist.`);
       return { success: true, data: report };
     }
@@ -80,6 +81,15 @@ export const reconcileDocCommand: Command = {
         output.dim("  To keep one git ignores, name it: 'monomind doc ingest <path>'."),
       );
     }
+
+    if (report.unreadable.length) {
+      output.writeln(
+        `${count(report.unreadable.length)} indexed documents could not be read at the last ingest; their older text is served marked stale:`,
+      );
+      list(report.unreadable.map((u) => `${u.filePath}: ${u.reason}`));
+    }
+    // Unreadable documents are kept: there is nothing here to apply to them.
+    if (stale === 0) return { success: true, data: report };
 
     if (!apply) {
       // Dry run is the default because "the file is missing" also describes an

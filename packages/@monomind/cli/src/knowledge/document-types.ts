@@ -31,8 +31,14 @@ export interface IngestResult {
    *  hash, so nothing was written. Reported as "unchanged" rather than as a
    *  skip with an error, because nothing went wrong. */
   unchanged?: boolean;
-  /** A `.monomindignore` pattern names the file, so it was not read. */
+  /** An ignore rule leaves the file out, so it was not read. */
   excluded?: boolean;
+  /** The file's text could not be had: `error` says why. */
+  unreadable?: boolean;
+  /** Text indexed earlier is kept, and served marked as stale. */
+  stale?: boolean;
+  /** The file has no text left, so its record was archived. */
+  retired?: boolean;
   /** RCL-06: 1 for a first ingest, incremented for each stored revision. */
   version?: number;
   /** RCL-06: contentHash of the version this one replaced, when there was one. */
@@ -66,6 +72,16 @@ export interface BatchIngestResult {
   excludedArchive?: string;
   errors: string[];
   results: IngestResult[];
+  /** Directories under the swept one that could not be read. */
+  unreadableDirectories?: string[];
+}
+
+/** An indexed document whose file could not be read at the last ingest. */
+export interface UnreadableDocument {
+  filePath: string;
+  scope: string;
+  reason: string;
+  since: string;
 }
 
 export interface KnowledgeExcerpt {
@@ -130,6 +146,8 @@ export interface ReconcileReport {
   applied: boolean;
   /** Index entries whose file is there but an ignore rule leaves out. */
   excluded: ExcludedDocument[];
+  /** Index entries kept from before their file stopped being readable. */
+  unreadable: UnreadableDocument[];
   /** Entries actually tombstoned. Always 0 when `applied` is false. */
   removed: number;
   /** Where the records of missing files were archived, when any were removed. */

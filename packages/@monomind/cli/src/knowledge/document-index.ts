@@ -35,6 +35,7 @@ import {
   readMetadata,
   readMetadataLog,
 } from './document-metadata-log.js';
+import { unreadableDocuments } from './document-stale.js';
 import type { DocumentMeta, ReconcileReport } from './document-types.js';
 
 export { appendMetadata, METADATA_FILE, metadataPath, readMetadata, readMetadataLog };
@@ -382,7 +383,17 @@ export async function reconcileIndex(
   const present = records.filter((m) => !missing.includes(m));
   const under = path.resolve(opts?.under ?? rootDir);
   const excluded = excludedRecords(rootDir, present, under, opts?.named);
-  const report = { missing, excluded, scanned: records.length, applied: apply, removed: 0 };
+  const unreadable = unreadableDocuments(rootDir).filter((u) =>
+    present.some((m) => m.filePath === u.filePath && m.scope === u.scope),
+  );
+  const report: ReconcileReport = {
+    missing,
+    excluded,
+    unreadable,
+    scanned: records.length,
+    applied: apply,
+    removed: 0,
+  };
   if (!apply) return report;
 
   return {

@@ -142,7 +142,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
         spinner.result(
           `Already indexed: ${path.basename(resolved)} (${result.chunksIndexed} chunks)`,
         );
-      } else if (result.excluded) {
+      } else if (result.excluded || result.retired) {
         spinner.result(`Skipped ${path.basename(resolved)}: ${result.error}`);
       } else if (result.error) {
         spinner.fail(result.error);

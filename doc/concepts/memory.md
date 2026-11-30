@@ -273,6 +273,8 @@ Once per knowledge base, `doc gc --apply` also forgets the documents that sit in
 
 **Deleted files:** a directory ingest forgets the documents under that directory whose file is gone, archiving their records first (their rows stay until `doc gc --apply`). It keeps them when the directory is completely empty, as an unmounted volume is. Session start reports, without changing anything, indexed documents that are no longer on disk; `monomind doc reconcile --apply` forgets them.
 
+**Emptied and unreadable files:** when an indexed file is left with no text (empty, blank, or a document format with nothing in it), ingest archives its record and the old text leaves search. When a file cannot be read (permissions, a corrupt or oversized file, a missing extractor, an unreadable directory), its record and last indexed text stay: `.monomind/knowledge/unreadable.json` lists it, search results from it start with `[stale: ...]`, `doc reconcile` names it, and the next ingest that reads it clears the mark. `doc ingest` names every file it skips and why.
+
 **Citations:** identical files share chunks. A search returns each text once and cites a file that is still indexed.
 
 ### The two graphs

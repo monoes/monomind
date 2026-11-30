@@ -43,8 +43,13 @@ export function isDotName(name: string): boolean {
  *  dot directories, generated reports and ignored files. `dirPath` itself is
  *  read even when git ignores it (document-ignore.ts), unless nobody asked for
  *  this walk: then git ignores what it ignores, apart from what `automatic.named`
- *  keeps (document-exclusion.ts). */
-export function walkDocuments(dirPath: string, automatic?: { named: string[] }): string[] {
+ *  keeps (document-exclusion.ts). `onUnreadable` is told of a directory that
+ *  cannot be read. */
+export function walkDocuments(
+  dirPath: string,
+  automatic?: { named: string[] },
+  onUnreadable?: (dir: string) => void,
+): string[] {
   const files: string[] = [];
   const root = path.resolve(dirPath);
   const ignore = monomindIgnore();
@@ -55,7 +60,8 @@ export function walkDocuments(dirPath: string, automatic?: { named: string[] }):
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') onUnreadable?.(dir);
       return;
     }
 

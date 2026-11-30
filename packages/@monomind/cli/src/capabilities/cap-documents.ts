@@ -55,8 +55,17 @@ const indexedDocs = new Map<
   { path: string; content: string; metadata: Record<string, unknown> }
 >();
 
-export async function extractText(file: FileEntry): Promise<string> {
+/** The text of a document, '' when it has none or none can be had; `onFailure`
+ *  is told why in the second case. A plain-text read error throws. */
+export async function extractText(
+  file: FileEntry,
+  onFailure?: (reason: string) => void,
+): Promise<string> {
   if (file.size > MAX_INDEX_FILE_SIZE) return '';
+  const failed = (error: unknown): string => {
+    onFailure?.(error instanceof Error ? error.message : String(error));
+    return '';
+  };
 
   const ext = file.extension;
 
@@ -77,8 +86,8 @@ export async function extractText(file: FileEntry): Promise<string> {
     try {
       const content = fs.readFileSync(file.absolutePath, 'utf-8');
       return extractRtfText(content);
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -87,7 +96,7 @@ export async function extractText(file: FileEntry): Promise<string> {
   // imports THIS file back.
   if (CAPTURE_EXTENSIONS.has(ext)) {
     const { extractCaptureText } = await import('../knowledge/capture-text.js');
-    return extractCaptureText(file.absolutePath, ext);
+    return extractCaptureText(file.absolutePath, ext, onFailure);
   }
 
   // PDF — native Rust extraction via @firecrawl/pdf-inspector
@@ -97,8 +106,8 @@ export async function extractText(file: FileEntry): Promise<string> {
       const buffer = fs.readFileSync(file.absolutePath);
       const result = processPdf(buffer);
       return result.markdown ?? '';
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -108,8 +117,8 @@ export async function extractText(file: FileEntry): Promise<string> {
       const mammoth = await import('mammoth');
       const result = await mammoth.extractRawText({ path: file.absolutePath });
       return result.value;
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -126,8 +135,8 @@ export async function extractText(file: FileEntry): Promise<string> {
         if (text.trim()) parts.push(`[Sheet: ${name}]\n${text}`);
       }
       return parts.join('\n\n');
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -143,8 +152,8 @@ export async function extractText(file: FileEntry): Promise<string> {
           return na - nb;
         });
       return textFromZipEntries(entries, slidePaths, true);
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -152,8 +161,8 @@ export async function extractText(file: FileEntry): Promise<string> {
   if (ext === '.odt') {
     try {
       return await extractFromZip(file.absolutePath, ['content.xml'], true);
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -174,8 +183,8 @@ export async function extractText(file: FileEntry): Promise<string> {
       // Fallback to XML extraction
       try {
         return await extractFromZip(file.absolutePath, ['content.xml'], true);
-      } catch {
-        return '';
+      } catch (error) {
+        return failed(error);
       }
     }
   }
@@ -184,8 +193,8 @@ export async function extractText(file: FileEntry): Promise<string> {
   if (ext === '.odp') {
     try {
       return await extractFromZip(file.absolutePath, ['content.xml'], true);
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -193,8 +202,8 @@ export async function extractText(file: FileEntry): Promise<string> {
   if (ext === '.epub') {
     try {
       return await extractFromZip(file.absolutePath, [], true);
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -211,8 +220,8 @@ export async function extractText(file: FileEntry): Promise<string> {
         stdio: ['ignore', 'pipe', 'ignore'],
       });
       return text.trim();
-    } catch {
-      return '';
+    } catch (error) {
+      return failed(error);
     }
   }
 

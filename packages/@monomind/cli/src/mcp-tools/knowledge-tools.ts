@@ -67,6 +67,10 @@ const knowledgeIngest: MCPTool = {
                 ...unembedded(result.unembeddedChunks),
                 forgotten: result.forgotten?.length,
                 excluded: result.excluded,
+                skippedFiles: result.results
+                  .filter((r) => r.skipped && !r.unchanged && r.error)
+                  .map(({ filePath, error }) => ({ filePath, reason: error })),
+                unreadableDirectories: result.unreadableDirectories,
                 forgetSkipped: result.forgetSkipped,
                 errors: result.errors,
               }),
@@ -85,6 +89,8 @@ const knowledgeIngest: MCPTool = {
                 chunksIndexed: result.chunksIndexed,
                 ...unembedded(result.unembeddedChunks),
                 skipped: result.skipped,
+                unreadable: result.unreadable,
+                retired: result.retired,
                 error: result.error,
               }),
             },
