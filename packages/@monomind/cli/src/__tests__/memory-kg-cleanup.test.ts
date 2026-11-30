@@ -158,6 +158,33 @@ describe('heuristic claim cleanup', () => {
     expect(await snapshot(dbPath)).toEqual(twice);
   });
 
+  it('does not restore an edge whose entities have since been rolled back', async () => {
+    const dbPath = newStore();
+    const backupDir = join(dbPath, 'backups');
+    // The origin stated both entities and only guessed the relation, so the
+    // cleanup removes the edge and leaves the entity rows out of the backup.
+    await kgIngest({
+      nodes: [{ name: 'Billing' }, { name: 'Ledger' }],
+      originRef: 'run:x',
+      dbPath,
+    });
+    await kgIngest({
+      nodes: [],
+      edges: [{ source: 'Billing', relation: 'mentioned_with', target: 'Ledger' }],
+      originRef: 'run:x',
+      method: 'heuristic',
+      dbPath,
+    });
+    const { backup } = await kgCleanupHeuristic({ dbPath, backupDir, apply: true });
+    await kgRollback({ originRef: 'run:x', dbPath });
+
+    const res = await kgRestoreCleanup({ file: backup!, dbPath, backupDir });
+
+    expect(res).toMatchObject({ success: false, restored: 0 });
+    expect(res.failures?.join(' ')).toMatch(/no longer exists/);
+    expect(await rows(NS.edges, dbPath)).toEqual([]);
+  });
+
   it('keeps an entity that a stated fact still points at', async () => {
     const dbPath = newStore();
     const backupDir = join(dbPath, 'backups');

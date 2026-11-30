@@ -319,6 +319,14 @@ async function restoreRow(
   const before = restoreHeuristicClaims(base, { claims: [] });
   const derived = restoreHeuristicClaims(base, saved.metadata);
   if (derived.claims.length === before.claims.length) return false;
+  if (!current && saved.kind === 'edges') {
+    for (const key of [String(base.src), String(base.dst)]) {
+      if (!(await bridgeGetEntry({ key, namespace: ns.nodes, dbPath }))?.found) {
+        failures.note(`${namespace}/${saved.key}: an entity it names no longer exists`);
+        return false;
+      }
+    }
+  }
 
   const metadata: Metadata = { ...base, ...derived };
   const name = String(metadata.name ?? '');
