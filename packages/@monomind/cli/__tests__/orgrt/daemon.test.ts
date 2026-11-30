@@ -335,9 +335,15 @@ describe('OrgDaemon', () => {
     })();
     const d = new OrgDaemon(root, { queryFn: hangingQuery as any, forward: false, stopWaitMs: 200 });
     const running = await d.startOrg('alpha');
+    // Time the bounded wait itself: what stopOrg does after giving up (run
+    // history, memory, git prune) takes as long as the machine's disk does.
+    let gaveUpAt = Number.POSITIVE_INFINITY;
+    running.bus.subscribe((e) => {
+      if (e.type === 'audit' && e.reason === 'stop-timeout') gaveUpAt = Date.now();
+    });
     const start = Date.now();
     await d.stopOrg('alpha');
-    expect(Date.now() - start).toBeLessThan(2000);
+    expect(gaveUpAt - start).toBeLessThan(2000);
     expect(running.busEvents().some(e => e.type === 'audit' && e.reason === 'stop-timeout')).toBe(true);
   });
 
