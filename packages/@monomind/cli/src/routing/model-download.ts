@@ -16,6 +16,9 @@
 import { EMBEDDING_MODELS, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 
+/** Progress of a file is reported each time it advances by this much. */
+const PROGRESS_STEP = 25;
+
 /** Approximate download size of both models, used only for prompt/UX copy. */
 export const EMBEDDING_MODELS_SIZE_LABEL = '~240 MB';
 
@@ -80,6 +83,8 @@ export async function downloadEmbeddingModels(onProgress?: (line: string) => voi
     if (missingEmbeddingFiles(model, cacheDir).length === 0) continue;
     onProgress?.(`Fetching ${model.id} (${model.use})...`);
     const seen = new Set<string>();
+    // The runtime reports every received block: one line each filled the log.
+    const reported = new Map<string, number>();
     await hf.pipeline('feature-extraction', model.id, {
       revision: 'main',
       dtype: model.dtype,
@@ -89,7 +94,10 @@ export async function downloadEmbeddingModels(onProgress?: (line: string) => voi
           seen.add(p.file);
           onProgress(`Downloading ${p.file}...`);
         } else if (p.status === 'progress' && p.file && typeof p.progress === 'number') {
-          onProgress(`Downloading ${p.file}... ${Math.floor(p.progress)}%`);
+          const step = Math.floor(p.progress / PROGRESS_STEP) * PROGRESS_STEP;
+          if (step <= (reported.get(p.file) ?? 0)) return;
+          reported.set(p.file, step);
+          onProgress(`Downloading ${p.file}... ${step}%`);
         } else if (p.status === 'done' && p.file) {
           onProgress(`Downloaded ${p.file}`);
         }
