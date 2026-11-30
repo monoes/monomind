@@ -399,7 +399,8 @@ export const platformsCommand: Command = {
     {
       name: 'setup',
       description: 'Deprecated legacy detection shim',
-      options: targetOptions,
+      // Always a dry run; --dry-run and --yes are accepted as before.
+      options: mutationOptions,
       action: handleSetup,
     },
     {

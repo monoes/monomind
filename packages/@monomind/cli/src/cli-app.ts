@@ -16,6 +16,7 @@ import {
 } from './cli-startup.js';
 import { resolveDoctorMode } from './commands/doctor-mode.js';
 import { getCommand, getCommandAsync, getCommandNames, hasCommand } from './commands/index.js';
+import { destructiveFlagErrors } from './destructive-flags.js';
 import { type OutputFormatter, output } from './output.js';
 import { type CommandParser, commandParser } from './parser.js';
 import { recordUsage } from './services/usage-counters.js';
@@ -255,9 +256,10 @@ export class CLI {
       // Handle subcommand (supports nested subcommands)
       let targetCommand = command;
       let subcommandArgs = positional;
-      // Canonical names of the resolved command chain, for the opt-in usage
-      // counters: declared names only, never the user's arguments.
-      const resolvedPath = [command.name];
+      // The resolved commands, top level first. Their canonical names are what
+      // the opt-in usage counters record: declared names only, never the user's
+      // arguments.
+      const chain = [command];
 
       // Process command path (e.g., ['hooks', 'worker', 'list'])
       // Note: When parser includes subcommand in commandPath, positional already excludes it
@@ -280,7 +282,7 @@ export class CLI {
           const next = findChild(targetCommand, segment);
           if (!next) break;
           targetCommand = next;
-          resolvedPath.push(next.name);
+          chain.push(next);
         }
         subcommandArgs = positional;
       } else if (positional.length > 0 && command.subcommands) {
@@ -290,11 +292,12 @@ export class CLI {
           const next = findChild(targetCommand, subcommandArgs[consumed]);
           if (!next) break;
           targetCommand = next;
-          resolvedPath.push(next.name);
+          chain.push(next);
           consumed++;
         }
         subcommandArgs = subcommandArgs.slice(consumed);
       }
+      const resolvedPath = chain.map((c) => c.name);
 
       // A help-only group given a token that names none of its subcommands:
       // fail like an unknown top-level command instead of printing help.
@@ -314,8 +317,12 @@ export class CLI {
         process.exit(1);
       }
 
-      // Validate flags
-      const validationErrors = this.parser.validateFlags(flags, targetCommand);
+      // Validate flags. A command that deletes or overwrites data also refuses
+      // options it does not declare, before its action can run.
+      const validationErrors = [
+        ...destructiveFlagErrors(chain, flags, subcommandArgs, this.parser.getGlobalOptions()),
+        ...this.parser.validateFlags(flags, targetCommand),
+      ];
       if (validationErrors.length > 0) {
         for (const error of validationErrors) {
           this.output.printError(error);

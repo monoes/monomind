@@ -24,6 +24,11 @@ export const reconcileDocCommand: Command = {
       description: 'Actually forget the stale entries (default: dry run)',
       type: 'boolean',
     },
+    {
+      name: 'dry-run',
+      description: 'Only report the stale entries (default)',
+      type: 'boolean',
+    },
   ],
   examples: [
     {
@@ -45,6 +50,10 @@ export const reconcileDocCommand: Command = {
     // bill of health for the one that was actually asked about.
     const root = getKnowledgeRoot(scope, getProjectRoot());
     const apply = ctx.flags.apply === true;
+    if (apply && ctx.flags.dryRun === true) {
+      output.printError('Pass --apply or --dry-run, not both');
+      return { success: false, exitCode: 1 };
+    }
 
     let report;
     try {

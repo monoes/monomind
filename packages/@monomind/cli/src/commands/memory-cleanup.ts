@@ -49,6 +49,7 @@ export const cleanupMemoryCommand: Command = {
       type: 'boolean',
       default: false,
     },
+    { name: 'dry-run', description: 'Only list what would be deleted (default)', type: 'boolean' },
   ],
   examples: [
     { command: 'monomind memory cleanup', description: 'List test artefacts' },
@@ -57,6 +58,10 @@ export const cleanupMemoryCommand: Command = {
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     try {
       const apply = ctx.flags.apply === true;
+      if (apply && ctx.flags.dryRun === true) {
+        output.printError('Pass --apply or --dry-run, not both');
+        return { success: false, exitCode: 1 };
+      }
       const { bridgeDeleteEntry, getProjectRoot } = await import('../memory/memory-bridge.js');
       const { leftoverTestDirs } = await import('../memory/test-artefacts.js');
       const found = await findRows(ctx.cwd);

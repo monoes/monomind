@@ -434,7 +434,9 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   // outcome than just fixing them, and copying a bundled file locally is
   // nothing like installing a package. `--install` additionally covers the
   // Claude Code CLI, which is a real install (network fetch + binary setup)
-  // — kept opt-in separately so `--fix` alone never triggers that.
+  // — kept opt-in separately so `--fix` alone never triggers that. A fix that
+  // deletes or rewrites what the user keeps (stored data, files, .gitignore)
+  // needs `--fix`: `--install` alone never runs it.
   if (autoInstall || showFix) {
     const needsFix = (name: string) =>
       results.some(
@@ -469,7 +471,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     if (!mode.offline && needsFix('monoes Tools'))
       await applyFix('monoes Tools', 'monoes-tools', fixMonoesTools, checkMonoesTools);
     // `keepGitignore` (internal, #868): `init --if-missing` found a .gitignore.
-    if (needsFix('Gitignore Coverage') && ctx.flags.keepGitignore !== true)
+    if (showFix && needsFix('Gitignore Coverage') && ctx.flags.keepGitignore !== true)
       await applyFix(
         'Gitignore Coverage',
         'gitignore',
@@ -483,7 +485,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
         () => fixMemoryKgIndex({ cwd }),
         () => checkMemoryKgIndex({ cwd }),
       );
-    if (needsFix('AppleDouble Sidecars'))
+    if (showFix && needsFix('AppleDouble Sidecars'))
       await applyFix(
         'AppleDouble Sidecars',
         'appledouble',
@@ -512,7 +514,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
         () => checkHelpersFresh(cwd),
       );
     // The graph check reads this process's project, so never clean it for another `cwd`.
-    if (needsFix('Memory Knowledge Graph') && path.resolve(cwd) === process.cwd())
+    if (showFix && needsFix('Memory Knowledge Graph') && path.resolve(cwd) === process.cwd())
       await applyFix(
         'Memory Knowledge Graph',
         'kg',

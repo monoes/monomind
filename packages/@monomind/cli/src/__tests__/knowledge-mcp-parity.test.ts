@@ -123,6 +123,35 @@ describe('knowledge_remove', () => {
     expect(listDocuments(ROOT, 'shared').map((d) => d.filePath)).not.toContain(doc());
   });
 
+  it('tells the caller to pass global: true for a document in the global brain', async () => {
+    const path = join(ROOT, 'global-only.md');
+    fs.writeFileSync(path, 'Gearbox torque notes kept in the personal brain.\n');
+    expect((await call('knowledge_ingest', { path, scope: 'global' })).success).toBe(true);
+
+    const res = await call('knowledge_remove', { path });
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('global: true');
+
+    // The suggested call works, and nothing was removed by the failed one.
+    expect((await call('knowledge_remove', { path, global: true })).success).toBe(true);
+  });
+
+  it('tells the caller to drop global for a document in this project', async () => {
+    const path = join(ROOT, 'project-only.md');
+    fs.writeFileSync(path, 'Flange spacing notes for this project.\n');
+    expect((await call('knowledge_ingest', { path })).success).toBe(true);
+
+    const res = await call('knowledge_remove', { path, global: true });
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('without global');
+    expect((await call('knowledge_remove', { path })).success).toBe(true);
+  });
+
+  it('does not mention another store for a path neither one has', async () => {
+    const res = await call('knowledge_remove', { path: join(ROOT, 'nowhere.md') });
+    expect(String(res.error)).not.toContain('global');
+  });
+
   it('reports the scope it searched when the path is indexed under a different one', async () => {
     fs.writeFileSync(doc(), 'Sprocket tolerance table, revision five.\n');
     await call('knowledge_ingest', { path: doc() });

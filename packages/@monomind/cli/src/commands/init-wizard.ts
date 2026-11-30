@@ -27,6 +27,7 @@ import type { Command, CommandContext, CommandResult } from '../types.js';
 export const wizardCommand: Command = {
   name: 'wizard',
   description: 'Interactive setup wizard for comprehensive configuration',
+  options: [{ name: 'pin', description: 'Version to pin in MCP config', type: 'string' }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     output.writeln();
     output.writeln(output.bold('Monomind Setup Wizard'));
