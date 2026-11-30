@@ -27,6 +27,8 @@ export async function bridgeStoreEntry(options: {
   generateEmbeddingFlag?: boolean;
   tags?: string[];
   ttl?: number;
+  /** Absolute expiry (epoch ms), for restoring an entry; overrides `ttl`. */
+  expiresAt?: number;
   dbPath?: string;
   /** Update the entry when the key exists. Without it (and without
    *  `ifVersion`) a store only creates: an existing key fails with `exists`. */
@@ -162,7 +164,7 @@ export async function bridgeStoreEntry(options: {
       metadata: existing
         ? { ...(existing.metadata ?? {}), ...(options.metadata ?? {}) }
         : options.metadata,
-      expiresAt: options.ttl ? now + options.ttl * 1000 : undefined,
+      expiresAt: options.expiresAt ?? (options.ttl ? now + options.ttl * 1000 : undefined),
     });
     // Override id and set embedding
     entry.id = id;

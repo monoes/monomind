@@ -24,6 +24,8 @@ export async function storeEntry(options: {
   generateEmbeddingFlag?: boolean;
   tags?: string[];
   ttl?: number;
+  /** Absolute expiry (epoch ms), for restoring an entry; overrides `ttl`. */
+  expiresAt?: number;
   dbPath?: string;
   upsert?: boolean;
 }): Promise<{
@@ -49,6 +51,7 @@ export async function storeEntry(options: {
     generateEmbeddingFlag = true,
     tags = [],
     ttl,
+    expiresAt,
     dbPath: customPath,
     upsert = false,
   } = options;
@@ -117,6 +120,7 @@ export async function storeEntry(options: {
         }
       }
       const createdAt = existingCreatedAt ?? now;
+      const expiry = expiresAt ?? (ttl ? now + ttl * 1000 : null);
 
       let embeddingJson: string | null = null;
       let embeddingDimensions: number | null = null;
@@ -152,7 +156,7 @@ export async function storeEntry(options: {
             embeddingModel,
             tags.length > 0 ? JSON.stringify(tags) : null,
             now,
-            ttl ? now + ttl * 1000 : null,
+            expiry,
             id,
           ],
         );
@@ -175,7 +179,7 @@ export async function storeEntry(options: {
           '{}',
           createdAt,
           now,
-          ttl ? now + ttl * 1000 : null,
+          expiry,
         ]);
       }
 
