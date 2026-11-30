@@ -10,9 +10,11 @@ import {
   declaredAt,
   guessedLines,
   includeTestsProperty,
+  notFoundResult,
 } from './impact-tools-shared.js';
 import { sourceRootOf } from './index-location.js';
 import {
+  excludedByPath,
   fitted,
   matchesPath,
   type PageArgs,
@@ -86,7 +88,10 @@ export const monographImpactTool: MCPTool = {
       });
       if (result.ambiguous) return ambiguityResult(impactName, result.candidates ?? []);
       const root = result.node;
-      if (!root) return text(`No symbol found: ${impactName || input.nodeId}`);
+      if (!root) {
+        const nodeId = input.nodeId;
+        return await notFoundResult(db, { name: impactName, filePath: impactPath, nodeId });
+      }
 
       // Depth lives on the transitiveCallers grouping, not on the nodes — pair
       // each node with the depth the library reported it at.
@@ -156,8 +161,9 @@ function renderImpact(
     lines.push(title, ...shown.map((f) => `  ${f}`), ...more, '');
   };
 
-  if (result.possiblyIncomplete && wanted('importers')) {
-    const importers = result.untracedImporters.filter((f) => matchesPath(page, f));
+  const untraced = result.possiblyIncomplete ? result.untracedImporters : [];
+  const importers = untraced.filter((f) => matchesPath(page, f));
+  if (importers.length > 0 && wanted('importers')) {
     paths(
       `Imported with no call traced (${importers.length}), so callers may be missing:`,
       'importers',
@@ -165,8 +171,8 @@ function renderImpact(
       IMPORTER_ROWS,
     );
   }
+  const tests = result.rankedTests.filter((t) => matchesPath(page, t.filePath));
   if (wanted('tests')) {
-    const tests = result.rankedTests.filter((t) => matchesPath(page, t.filePath));
     if (tests.length > 0) {
       const { shown, more } = paged('tests', tests, TEST_ROWS);
       lines.push(`Tests to run (${tests.length}, closest first):`, ...shown.map(testLine), ...more);
@@ -193,6 +199,24 @@ function renderImpact(
   }
   const guessed = result.guessedCallers.filter((n) => matchesPath(page, n.filePath));
   lines.push(...guessedLines('Guessed callers', guessed));
+
+  // A list that is empty only because of an argument must say so.
+  const totals: Array<[string, number, number]> = [
+    ['callers', allCallers.length, callers.length],
+    ['tests', result.rankedTests.length, tests.length],
+    ['importers', untraced.length, importers.length],
+  ];
+  const asked = totals.filter(([category]) => wanted(category));
+  for (const [category, total] of asked) {
+    if (total === 0 && page.category) lines.push('', `No ${category} for this symbol.`);
+  }
+  const excluded = asked.filter(([, total, left]) => total > 0 && left === 0);
+  lines.push(
+    ...excludedByPath(
+      page,
+      excluded.map(([category, total]) => [total, category]),
+    ),
+  );
 
   return lines.join('\n').trim();
 }

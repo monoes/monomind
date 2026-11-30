@@ -2,43 +2,47 @@ import { createHash } from 'node:crypto';
 
 // ── Node labels ───────────────────────────────────────────────────────────────
 
-export type NodeLabel =
-  | 'File'
-  | 'Folder'
-  | 'Function'
-  | 'Class'
-  | 'Method'
-  | 'Interface'
-  | 'Variable'
-  | 'Struct'
-  | 'Enum'
-  | 'Macro'
-  | 'Typedef'
-  | 'Union'
-  | 'Namespace'
-  | 'Trait'
-  | 'Impl'
-  | 'TypeAlias'
-  | 'Const'
-  | 'Static'
-  | 'Property'
-  | 'Record'
-  | 'Delegate'
-  | 'Annotation'
-  | 'Constructor'
-  | 'Template'
-  | 'Module'
-  | 'Process'
-  | 'Route'
-  | 'Community'
-  | 'Concept'
-  | 'Section'
-  | 'Document'
-  | 'Tool'
-  | 'Agent'
-  | 'Skill'
-  | 'Entity'
-  | 'Field';
+/** Every kind of node. */
+export const NODE_LABELS = [
+  'File',
+  'Folder',
+  'Function',
+  'Class',
+  'Method',
+  'Interface',
+  'Variable',
+  'Struct',
+  'Enum',
+  'Macro',
+  'Typedef',
+  'Union',
+  'Namespace',
+  'Trait',
+  'Impl',
+  'TypeAlias',
+  'Const',
+  'Static',
+  'Property',
+  'Record',
+  'Delegate',
+  'Annotation',
+  'Constructor',
+  'Template',
+  'Module',
+  'Process',
+  'Route',
+  'Community',
+  'Concept',
+  'Section',
+  'Document',
+  'Tool',
+  'Agent',
+  'Skill',
+  'Entity',
+  'Field',
+] as const;
+
+export type NodeLabel = (typeof NODE_LABELS)[number];
 
 export const SYMBOL_NODE_LABELS = new Set<NodeLabel>([
   'Function',
@@ -68,43 +72,47 @@ export const SYMBOL_NODE_LABELS = new Set<NodeLabel>([
 
 // ── Edge relations ────────────────────────────────────────────────────────────
 
-export type EdgeRelation =
-  | 'CONTAINS'
-  | 'DEFINES'
-  | 'CALLS'
-  | 'IMPORTS'
-  | 'RE_EXPORTS'
-  | 'EXTENDS'
-  | 'IMPLEMENTS'
-  | 'HAS_METHOD'
-  | 'HAS_PROPERTY'
-  | 'ACCESSES'
-  | 'METHOD_OVERRIDES'
-  | 'METHOD_IMPLEMENTS'
-  | 'MEMBER_OF'
-  | 'STEP_IN_PROCESS'
-  | 'HANDLES_ROUTE'
-  | 'FETCHES'
-  | 'HANDLES_TOOL'
-  | 'ENTRY_POINT_OF'
-  | 'WRAPS'
-  | 'QUERIES'
-  | 'REFERENCES'
-  | 'PARENT_SECTION'
-  | 'TAGGED_AS'
+/** Every kind of edge a build writes. */
+export const EDGE_RELATIONS = [
+  'CONTAINS',
+  'DEFINES',
+  'CALLS',
+  'IMPORTS',
+  'RE_EXPORTS',
+  'EXTENDS',
+  'IMPLEMENTS',
+  'HAS_METHOD',
+  'HAS_PROPERTY',
+  'ACCESSES',
+  'METHOD_OVERRIDES',
+  'METHOD_IMPLEMENTS',
+  'MEMBER_OF',
+  'STEP_IN_PROCESS',
+  'HANDLES_ROUTE',
+  'FETCHES',
+  'HANDLES_TOOL',
+  'ENTRY_POINT_OF',
+  'WRAPS',
+  'QUERIES',
+  'REFERENCES',
+  'PARENT_SECTION',
+  'TAGGED_AS',
   // Test File → the source file or symbol it exercises
-  | 'TESTS'
-  | 'HAS_FIELD'
+  'TESTS',
+  'HAS_FIELD',
   // Doc KG — contextual proximity
-  | 'CO_OCCURS'
+  'CO_OCCURS',
   // Doc KG — LLM-inferred semantic relations
-  | 'DESCRIBES'
-  | 'CAUSES'
-  | 'CONTRASTS_WITH'
-  | 'PART_OF'
-  | 'RELATED_TO'
-  | 'USES'
-  | 'STRUCTURALLY_SIMILAR';
+  'DESCRIBES',
+  'CAUSES',
+  'CONTRASTS_WITH',
+  'PART_OF',
+  'RELATED_TO',
+  'USES',
+  'STRUCTURALLY_SIMILAR',
+] as const;
+
+export type EdgeRelation = (typeof EDGE_RELATIONS)[number];
 
 // ── Confidence ────────────────────────────────────────────────────────────────
 

@@ -53,6 +53,13 @@ export const pageProperties = {
 export const matchesPath = (page: PageArgs, path: string | null | undefined): boolean =>
   !page.pathFilter || (path ?? '').includes(page.pathFilter);
 
+/** The line naming the lists `pathFilter` left empty, as `[total, name]` pairs. */
+export function excludedByPath(page: PageArgs, lists: Array<[number, string]>): string[] {
+  if (lists.length === 0) return [];
+  const named = lists.map(([total, name]) => `${total} ${name}`).join(', ');
+  return [`pathFilter "${page.pathFilter}" matches none of: ${named}.`];
+}
+
 /** Rows to show of a list whose default is `fallback`, shrunk by `scale` to fit. */
 export function rowsFor(page: PageArgs, fallback: number, scale: number): number {
   const asked = page.limit ?? (page.detailed ? DETAILED_LIMIT : fallback);

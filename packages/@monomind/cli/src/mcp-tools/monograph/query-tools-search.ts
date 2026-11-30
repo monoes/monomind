@@ -10,6 +10,35 @@ import { _isValidDb, expandWithNeighbors, getDbPath, noIndexResult, text } from 
 
 // ── monograph_query ───────────────────────────────────────────────────────────
 
+/**
+ * What to say when `label` or `scope` is why a search found nothing; null when
+ * it finds nothing without them too.
+ */
+async function excludingFilter(
+  { label, scope }: { label: string | undefined; scope: string },
+  search: (without: { label?: undefined; scope?: 'all' }) => Promise<Array<{ label?: string }>>,
+): Promise<string | null> {
+  const restricted = scope !== 'auto' && scope !== 'all';
+  const tries = [
+    label ? { named: `label=${label}`, without: { label: undefined } } : null,
+    restricted ? { named: `scope=${scope}`, without: { scope: 'all' as const } } : null,
+    label && restricted
+      ? {
+          named: `label=${label} and scope=${scope}`,
+          without: { label: undefined, scope: 'all' as const },
+        }
+      : null,
+  ];
+  for (const attempt of tries) {
+    if (!attempt) continue;
+    const found = await search(attempt.without);
+    if (found.length === 0) continue;
+    const labels = [...new Set(found.map((r) => r.label ?? '?'))].join(', ');
+    return `No results with ${attempt.named}. Without it there are matches (${labels}).`;
+  }
+  return null;
+}
+
 export const monographQueryTool: MCPTool = {
   name: 'monograph_query',
   description:
@@ -144,14 +173,20 @@ export const monographQueryTool: MCPTool = {
       // One retrieval path, shared with the package-level monograph_query tool.
       // searchGraph returns monograph's single score convention (higher is
       // better, never negative), so nothing here has to know about FTS5 rank.
-      const results = await searchGraphFused(db, query, {
+      const search = {
         limit: expandNeighbors ? limit * 2 : limit,
         label,
         mode,
         scope,
         embedder: await semanticEmbedder(db, dbPath),
-      });
-      if (results.length === 0) return text(`No results found.${zeroResultHint}`);
+      } as const;
+      const results = await searchGraphFused(db, query, search);
+      if (results.length === 0) {
+        const filtered = await excludingFilter({ label, scope }, (without) =>
+          searchGraphFused(db, query, { ...search, ...without }),
+        );
+        return text(filtered ?? `No results found.${zeroResultHint}`);
+      }
 
       const seeds: SeedNode[] = results.map((r) => ({
         id: r.id,

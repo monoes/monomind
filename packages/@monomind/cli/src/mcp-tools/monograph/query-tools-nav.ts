@@ -3,11 +3,18 @@
  * Extracted from query-tools.ts.
  */
 
-import type { MonographContextResult, MonographNode, SymbolRef } from '@monoes/monograph';
+import type {
+  MonographContextResult,
+  MonographNeighborsInput,
+  MonographNeighborsResult,
+  MonographNode,
+  SymbolRef,
+} from '@monoes/monograph';
 import { getProjectCwd, type MCPTool } from '../types.js';
-import { ambiguityResult, guessedLines } from './impact-tools-shared.js';
+import { ambiguityResult, guessedLines, notFoundResult } from './impact-tools-shared.js';
 import { sourceRootOf } from './index-location.js';
 import {
+  excludedByPath,
   fitted,
   matchesPath,
   type PageArgs,
@@ -103,7 +110,10 @@ export const monographContextTool: MCPTool = {
         limit: 1_000_000,
       });
       if (result?.ambiguous) return ambiguityResult(ctxName, result.candidates ?? []);
-      if (!result?.node) return text(`No symbol found: ${ctxName || input.nodeId}`);
+      if (!result?.node) {
+        const nodeId = input.nodeId;
+        return await notFoundResult(db, { name: ctxName, filePath: ctxPath, nodeId });
+      }
 
       const root = result.node;
       const ref = symbolRefs(db, sourceRootOf(getProjectCwd()));
@@ -123,11 +133,17 @@ function renderContext(
   scale: number,
 ): string {
   const lines: string[] = [symbolLine(root, ref(root), page), ''];
+  const excluded: Array<[number, string]> = [];
 
   for (const [key, title, fallback, quoted] of CONTEXT_LISTS) {
     if (page.category && page.category !== key) continue;
-    const nodes = (result[key] ?? []).filter((node) => matchesPath(page, node.filePath));
-    if (nodes.length === 0) continue;
+    const all = result[key] ?? [];
+    const nodes = all.filter((node) => matchesPath(page, node.filePath));
+    if (all.length === 0 && page.category) lines.push(`No ${key} for this symbol.`, '');
+    if (nodes.length === 0) {
+      if (all.length > 0) excluded.push([all.length, key]);
+      continue;
+    }
     const shown = nodes.slice(page.offset, page.offset + rowsFor(page, fallback, scale));
     lines.push(listHeader(title, shown.length, nodes.length, page.offset));
     for (const node of shown) {
@@ -143,6 +159,8 @@ function renderContext(
     }
     lines.push('');
   }
+  const none = excludedByPath(page, excluded);
+  if (none.length > 0) lines.push(...none, '');
   for (const [title, nodes, total] of [
     ['Guessed callers', result.guessedCallers, result.guessedCounts?.callers],
     ['Guessed callees', result.guessedCallees, result.guessedCounts?.callees],
@@ -170,6 +188,29 @@ function renderContext(
 const NEIGHBOR_ROWS = 30;
 /** Relations whose rows quote a source line; the others are structure. */
 const QUOTED_RELATIONS = new Set(['CALLS', 'REFERENCES']);
+
+type NeighborFilters = Pick<MonographNeighborsInput, 'relationFilter' | 'pathFilter'>;
+
+/**
+ * Why a filtered listing is empty, naming the filter that excluded everything;
+ * null when the symbol has no such neighbor at all. `listed` queries with only
+ * the filters it is given.
+ */
+function noNeighbors(
+  listed: (filters: NeighborFilters) => MonographNeighborsResult,
+  { relationFilter, pathFilter }: NeighborFilters,
+): string | null {
+  const all = listed({});
+  if (all.totalNeighbors === 0) return null;
+  const related = relationFilter ? listed({ relationFilter }) : all;
+  if (related.totalNeighbors === 0) {
+    const present = [...new Set(all.neighbors.map((n) => n.relation))].join(', ');
+    return `Neighbors: 0 — relationFilter ${relationFilter} matches none of the ${all.totalNeighbors} neighbors (relations here: ${present})`;
+  }
+  if (!pathFilter) return null;
+  const among = relationFilter ? ` with relationFilter ${relationFilter}` : '';
+  return `Neighbors: 0 — pathFilter "${pathFilter}" matches none of the ${related.totalNeighbors} neighbors${among}`;
+}
 
 export const monographNeighborsTool: MCPTool = {
   name: 'monograph_neighbors',
@@ -216,22 +257,10 @@ export const monographNeighborsTool: MCPTool = {
         });
       const first = query(1);
       const target = (input.nodeId || input.name) as string;
-      if (first.ambiguous) {
-        // Answering confidently about the wrong definition is worse than asking.
-        return text(
-          [
-            `"${target}" matches ${first.candidates.length} nodes — re-run with nodeId (or filePath) to pick one:`,
-            ...first.candidates.map(
-              (c) =>
-                `  nodeId=${c.id}  [${c.label}] ${c.name}  ${c.filePath ?? '(no path)'}${
-                  c.startLine != null ? `:${c.startLine}` : ''
-                }`,
-            ),
-          ].join('\n'),
-        );
-      }
+      // Answering confidently about the wrong definition is worse than asking.
+      if (first.ambiguous) return ambiguityResult(target, first.candidates);
       const root = first.node;
-      if (!root) return text(`No node found with name: ${target}`);
+      if (!root) return await notFoundResult(db, input);
 
       const ref = symbolRefs(db, sourceRootOf(getProjectCwd()));
       const render = (scale: number): string => {
@@ -247,6 +276,17 @@ export const monographNeighborsTool: MCPTool = {
           : `Neighbors: ${neighbors.length} (complete${includeInbound ? '' : ', outbound only'})`;
         if (!includeInbound && inboundTotal > 0) {
           summary += `; ${inboundTotal} inbound not listed (includeInbound)`;
+        }
+        if (outboundTotal + (includeInbound ? inboundTotal : 0) === 0) {
+          const { name, nodeId, filePath } = input as Record<string, string | undefined>;
+          const target = { name, nodeId, filePath, includeInbound, limit: 500 };
+          const listed = (filters: NeighborFilters) =>
+            getMonographNeighbors(db, { ...target, ...filters });
+          const filters = {
+            relationFilter: input.relationFilter as string | undefined,
+            pathFilter: page.pathFilter,
+          };
+          summary = noNeighbors(listed, filters) ?? summary;
         }
         const lines = [symbolLine(root, ref(root), page), summary, ''];
         for (const n of neighbors) {
@@ -289,7 +329,9 @@ export const monographGetNodeTool: MCPTool = {
     required: ['id'],
   },
   handler: async (input) => {
-    const { openDb, closeDb, getNode, rowsBySymbolId } = await import('@monoes/monograph');
+    const { openDb, closeDb, getNode, resolveNode, rowsBySymbolId } = await import(
+      '@monoes/monograph'
+    );
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
       let node = getNode(db, input.id as string);
@@ -298,6 +340,11 @@ export const monographGetNodeTool: MCPTool = {
           db.prepare('SELECT * FROM nodes WHERE name = ? LIMIT 1').get(input.id) ??
           rowsBySymbolId(db, input.id as string)[0];
         if (row) node = row as NonNullable<ReturnType<typeof getNode>>;
+      }
+      if (!node) {
+        const { row: found, candidates } = resolveNode(db, { name: input.id as string });
+        if (candidates.length > 0) return ambiguityResult(input.id as string, candidates);
+        if (found) node = getNode(db, found.id as string);
       }
       if (!node) return text(`Node not found: ${input.id}`);
       return text(JSON.stringify(node, null, 2));

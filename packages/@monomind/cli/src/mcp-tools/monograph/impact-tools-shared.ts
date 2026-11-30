@@ -60,6 +60,38 @@ export function guessedLines(
   ];
 }
 
+/** One line per definition, addressed by its qualified name and node id. */
+function candidateLines(candidates: SymbolCandidate[]): string[] {
+  return candidates.map(
+    (c) =>
+      `  nodeId=${c.id}  [${c.label}] ${c.qualifiedName ?? c.name}  ${c.filePath ?? '(no path)'}${
+        c.startLine != null ? `:${c.startLine}` : ''
+      }`,
+  );
+}
+
+/** "No symbol found", naming the argument that excluded the definitions there are. */
+export async function notFoundResult(
+  db: unknown,
+  input: Record<string, unknown>,
+): Promise<MCPToolResult> {
+  const asked = (input.name || input.nodeId) as string;
+  const lines = [`No symbol found: ${asked}`];
+  try {
+    const { explainNoMatch } = await import('@monoes/monograph');
+    const why = explainNoMatch(db as never, input as Parameters<typeof explainNoMatch>[1]);
+    if (why) {
+      lines.push(why.reason);
+      if (why.candidates.length > 0) {
+        lines.push(`"${input.name}" is defined at:`, ...candidateLines(why.candidates));
+      }
+    }
+  } catch {
+    // The plain answer stands.
+  }
+  return text(lines.join('\n'));
+}
+
 /**
  * A name that matched several definitions: list them (non-test first, as the
  * library ranks them) instead of answering about one. A confident verdict on
@@ -70,12 +102,7 @@ export function ambiguityResult(name: string, candidates: SymbolCandidate[]): MC
   return text(
     [
       `"${name}" matches ${candidates.length} definitions — re-run with nodeId (or filePath) to pick one:`,
-      ...candidates.map(
-        (c) =>
-          `  nodeId=${c.id}  [${c.label}] ${c.name}  ${c.filePath ?? '(no path)'}${
-            c.startLine != null ? `:${c.startLine}` : ''
-          }`,
-      ),
+      ...candidateLines(candidates),
     ].join('\n'),
   );
 }

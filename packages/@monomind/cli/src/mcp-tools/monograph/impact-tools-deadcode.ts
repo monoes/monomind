@@ -41,6 +41,12 @@ function pageOf<T>(items: T[], page: PageArgs, scale: number) {
   };
 }
 
+/** Says a count of 0 comes from `pathFilter`, not from there being nothing. */
+const noneMatching = (page: PageArgs, total: number, left: number) =>
+  total > 0 && left === 0
+    ? { filtered: `pathFilter "${page.pathFilter}" matches none of ${total}` }
+    : {};
+
 const doubted = (item: { doubt?: string }) =>
   item.doubt ? { confidence: `low: ${item.doubt}` } : {};
 
@@ -60,6 +66,7 @@ function deadFunctions(
   const max = page.detailed ? DETAILED_SOURCE_CHARS : SOURCE_CHARS;
   return {
     count: matching.length,
+    ...noneMatching(page, report.symbols.length, matching.length),
     ...rest,
     candidates: shown.map((symbol) => {
       const { id, lines, source, changed } = ref(symbol);
@@ -84,7 +91,8 @@ function deadFunctions(
 function orphanFiles(report: DeadCodeReport, page: PageArgs, scale: number) {
   const list = (files: OrphanFile[]) => {
     const matching = files.filter((f) => matchesPath(page, f.filePath));
-    return { count: matching.length, ...pageOf(matching, page, scale) };
+    const none = noneMatching(page, files.length, matching.length);
+    return { count: matching.length, ...none, ...pageOf(matching, page, scale) };
   };
   const row = (f: OrphanFile) => ({ file: f.filePath, ...doubted(f), ...referencedBy(f, page) });
   const { shown, ...importing } = list(report.orphanFiles);
@@ -109,6 +117,7 @@ function staleDist(stale: StaleDist, page: PageArgs, scale: number) {
   if (!stale.findings) return stale;
   const matching = stale.findings.filter((f) => matchesPath(page, f.package));
   const { shown, ...rest } = pageOf(matching, page, scale);
+  Object.assign(rest, noneMatching(page, stale.findings.length, matching.length));
   const capped = (names: string[]) =>
     names.length > MAX_LISTED_STALE
       ? [...names.slice(0, MAX_LISTED_STALE), `… ${names.length - MAX_LISTED_STALE} more`]
