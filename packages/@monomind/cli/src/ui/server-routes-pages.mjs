@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   consumeLoginNonce,
+  dashboardProofs,
   humanSessionCookie,
   isHumanRequest,
   loginRequiredPage,
@@ -24,14 +25,25 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
   // ------------------------------------------------ GET /api/identity
   // Which process serves this port and where its token file is — never the
   // token itself. control-start.cjs pairs another project with a server it
-  // finds already listening, by reading that file as the same user.
+  // finds already listening, by reading that file as the same user. Asked with
+  // a `challenge`, it also proves itself to the prompt hook (human-auth.mjs).
   if (req.method === 'GET' && url === '/api/identity') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    const challenge = new URL(req.url, 'http://localhost').searchParams.get('challenge') || '';
+    let proof;
+    if (/^[0-9a-f]{64}$/.test(challenge)) {
+      try {
+        proof = dashboardProofs(challenge, req.socket.localPort, dashboardAuthValue);
+      } catch (_) {
+        /* no identity key can be kept: answer without a proof */
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(
       JSON.stringify({
         pid: process.pid,
         dir: projectDir || process.cwd(),
         tokenFile: tokenState.path,
+        proof,
       }),
     );
     return true;

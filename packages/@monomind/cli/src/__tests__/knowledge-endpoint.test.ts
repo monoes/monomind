@@ -19,6 +19,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -261,6 +262,27 @@ describe('POST /api/knowledge/search (warm Second Brain endpoint)', () => {
   it('writes the primary pairing file on startup (no control.json → primary)', () => {
     expect(readPairing()).toMatch(/^[0-9a-f]{32,}$/);
   });
+
+  // The check the prompt hook makes before it sends this server anything
+  // (utils/token-files.cjs), against the real server's /api/identity.
+  it('proves itself, and the project token it holds, without being sent either', async () => {
+    const { verifyDashboard } = createRequire(import.meta.url)(
+      path.resolve(CLI_ROOT, '../../../.claude/helpers/utils/token-files.cjs'),
+    );
+    const origin = `http://localhost:${PORT_A}`;
+    await expect(verifyDashboard(origin, ['another-value', readPairing()])).resolves.toEqual({
+      origin: `http://127.0.0.1:${PORT_A}`,
+      token: readPairing(),
+    });
+    await expect(verifyDashboard(origin, ['another-value'])).resolves.toBeNull();
+    for (const query of ['', '?challenge=abc']) {
+      const res = await fetch(`http://127.0.0.1:${PORT_A}/api/identity${query}`);
+      expect(await res.json()).not.toHaveProperty('proof');
+    }
+    const key = path.join(os.homedir(), '.monomind', 'dashboard-auth', 'identity-key');
+    expect(fs.statSync(key).size).toBe(32);
+    if (process.platform !== 'win32') expect(fs.statSync(key).mode & 0o077).toBe(0);
+  }, 30_000);
 
   it('answers with {method, results[]} shape on an empty store', async () => {
     const res = await search(PORT_A, readPairing(), { query: 'completely novel unseen topic' });

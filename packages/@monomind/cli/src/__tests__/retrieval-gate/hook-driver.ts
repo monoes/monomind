@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import * as bridge from '../../memory/memory-bridge.js';
 import { handleOrgKnowledgeRoutes } from '../../ui/routes-org-knowledge.mjs';
+import { handleRoutesPages } from '../../ui/server-routes-pages.mjs';
 import type { GateStore } from './store.js';
 
 const HOOK = path.resolve(
@@ -25,8 +26,19 @@ interface Hook {
 
 export const hookModule = (): Hook => createRequire(import.meta.url)(HOOK) as Hook;
 
+/** The dashboard token of the project `withHook` pairs with the endpoint. */
+const GATE_TOKEN = 'gate';
+
 export async function startEndpoint(): Promise<{ url: string; close: () => void }> {
   const server = http.createServer((req, res) => {
+    // The hook has the server prove itself first, as the real dashboard does.
+    if (req.url?.startsWith('/api/identity')) {
+      void handleRoutesPages(req, res, '/api/identity', null, {
+        dashboardAuthValue: GATE_TOKEN,
+        tokenState: { path: null },
+      });
+      return;
+    }
     void handleOrgKnowledgeRoutes(req, res, req.url, null, {
       _getKnowledgeBridge: async () => bridge,
     });
@@ -59,7 +71,7 @@ export async function withHook<T>(
       path.join(dir, 'control.json'),
       JSON.stringify({ url: endpoint.url, pid: process.pid }),
     );
-    fs.writeFileSync(path.join(dir, 'dashboard-token'), 'gate');
+    fs.writeFileSync(path.join(dir, 'dashboard-token'), GATE_TOKEN);
     process.env.MONOMIND_HOOK_QUIET = '1';
     const hook = hookModule();
     return await run(async (prompt, session) => {

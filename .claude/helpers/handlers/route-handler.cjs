@@ -14,7 +14,7 @@
 const path = require('path');
 const fs = require('fs');
 const pickCore = require('./pick-core.cjs');
-const { loopbackOrigin, readTokenFile } = require('../utils/token-files.cjs');
+const { loopbackOrigin, readTokenFile, verifyDashboard } = require('../utils/token-files.cjs');
 
 // ── Advisory output gate ────────────────────────────────────────────────────
 // Set MONOMIND_HOOK_QUIET=1 to silence the per-prompt advisory blocks
@@ -220,17 +220,19 @@ var SB_TIMEOUT_MS = 600;
 var SB_DEADLINE_MS = 400;
 var SB_EXCERPT_CHARS = 160;
 
-// A server that is not the project's primary writes dashboard-token-<port>.
-function readDashboardToken(dirs, url) {
+// This project's dashboard tokens for `url`'s port. A server that is not the
+// project's primary writes dashboard-token-<port>.
+function projectDashboardTokens(dirs, url) {
   var port = new URL(url).port;
   var names = port ? ['dashboard-token-' + port, 'dashboard-token'] : ['dashboard-token'];
+  var found = [];
   for (var i = 0; i < dirs.length; i++) {
     for (var j = 0; j < names.length; j++) {
       var held = readTokenFile(path.join(dirs[i], '.monomind', names[j]));
-      if (held) return held;
+      if (held) found.push(held);
     }
   }
-  return '';
+  return found;
 }
 
 async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
@@ -316,9 +318,11 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         var sbCaptures = sbConf.injectCaptures === true;
         var sbBlock = require('./knowledge-block.cjs');
 
-        // Semantic path: warm control-server endpoint (strictly local traffic;
-        // sbAuth is the local dashboard session value from .monomind, same one
-        // every other hook event POST attaches — not a checked-in secret).
+        // Semantic path: warm control-server endpoint. The prompt goes only to
+        // the user's own dashboard holding this project's token, proven before
+        // anything is sent (utils/token-files.cjs). A project with no token is
+        // unpaired and nothing is contacted; either way only the local
+        // project-instructions search runs then.
         try {
           // CWD first, then the resolved project root. CWD-first keeps an
           // existing working pairing byte-identical; the root fallback is
@@ -344,17 +348,22 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           }
           var sbOrigin = loopbackOrigin(sbCtrlUrl);
           if (!sbOrigin) { sbSkip = 'not-loopback'; throw new Error('control.json url is not loopback'); }
-          var sbAuth = readDashboardToken(_sbCfgDirs, sbOrigin);
-          var sbResp = await fetch(sbOrigin + '/api/knowledge/search', {
+          var sbPairing = projectDashboardTokens(_sbCfgDirs, sbOrigin);
+          if (!sbPairing.length) { sbSkip = 'unpaired'; throw new Error('no dashboard paired with this project'); }
+          // One wait for the check and the search together.
+          var sbSignal = AbortSignal.timeout(SB_TIMEOUT_MS);
+          var sbServer = await verifyDashboard(sbOrigin, sbPairing, { signal: sbSignal });
+          if (!sbServer) { sbSkip = 'unverified'; throw new Error('dashboard not verified'); }
+          var sbResp = await fetch(sbServer.origin + '/api/knowledge/search', {
             method: 'POST',
             redirect: 'error',
-            headers: { 'Content-Type': 'application/json', 'x-monomind-token': sbAuth },
+            headers: { 'Content-Type': 'application/json', 'x-monomind-token': sbServer.token },
             body: JSON.stringify({
               query: sbPrompt, namespace: 'knowledge:shared', limit: 3,
               deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS,
               excludeCaptures: !sbCaptures,
             }),
-            signal: AbortSignal.timeout(SB_TIMEOUT_MS),
+            signal: sbSignal,
           });
           if (sbResp.ok) {
             var sbData = await sbResp.json();
@@ -454,10 +463,13 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           }) + '\n', 'utf-8');
         } catch (_) { /* telemetry never blocks */ }
 
+        // No dashboard proved itself: the prompt stayed on this machine's disk.
+        var sbUnproven = sbSkip === 'unpaired' || sbSkip === 'unverified';
         if (sbHits && sbHits.length > 0) {
           var sbSource = sbCorpus === 'second-brain'
             ? 'the Second Brain document store'
-            : 'project instructions only (CLAUDE.md/todo — Second Brain store unreachable)';
+            : 'project instructions only (CLAUDE.md/todo — '
+              + (sbUnproven ? 'no verified dashboard, prompt not sent)' : 'Second Brain store unreachable)');
           var sbHow = sbCorpus === 'second-brain' && sbWhy ? sbMethod + ': ' + sbWhy : sbMethod;
           var sbLines = ['[SECOND BRAIN] ' + sbHits.length + ' relevant excerpt(s) (' + sbHow + ') from ' + sbSource + ':'];
           var sbShown = sbHits.map(function(sbH) {
@@ -480,6 +492,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           if (sbCorpus === 'second-brain' || sbServerAnswered) {
             advisoryLog('[SECOND BRAIN] no match for this prompt (searched the Second Brain document store'
               + (sbWhy ? '; keyword: ' + sbWhy : '') + ')');
+          } else if (sbUnproven) {
+            advisoryLog('[SECOND BRAIN] skipped: no verified dashboard for this project, so the prompt was not sent (start or restart `monomind ui` here; only project instructions were searched)');
           } else {
             advisoryLog('[SECOND BRAIN] skipped: document store unreachable (server down or warming; only project instructions were searched)');
           }

@@ -30,10 +30,10 @@ export function humanAuthDir(home = os.homedir()) {
   return path.join(home, '.monomind', 'dashboard-auth');
 }
 
-/** The per-user secret, created owner-only on first use. */
-function secret(home) {
+/** A per-user 32-byte secret in the auth dir, created owner-only on first use. */
+function secret(home, name = 'secret') {
   const dir = humanAuthDir(home);
-  const file = path.join(dir, 'secret');
+  const file = path.join(dir, name);
   try {
     return fs.readFileSync(file);
   } catch {
@@ -46,6 +46,21 @@ function secret(home) {
     if (err.code !== 'EEXIST') throw err; // another process created it first
   }
   return fs.readFileSync(file);
+}
+
+/**
+ * What /api/identity answers to the prompt hook's `challenge`: that this is the
+ * user's own dashboard (the identity key, which only that directory holds) and
+ * which token it accepts, both for the port it listens on. Neither value is
+ * sent. The hook's side is .claude/helpers/utils/token-files.cjs.
+ */
+export function dashboardProofs(challenge, port, accepted, home = os.homedir()) {
+  const proof = (key, label) =>
+    crypto.createHmac('sha256', key).update(`${label}\n${port}\n${challenge}`).digest('hex');
+  return {
+    identity: proof(secret(home, 'identity-key'), 'monomind-dashboard-identity'),
+    pairing: proof(accepted, 'monomind-dashboard-pairing'),
+  };
 }
 
 function sessionsDir(home) {
