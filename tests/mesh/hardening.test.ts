@@ -8,6 +8,7 @@ import { MeshHub, socketPathFor } from '../../packages/@monomind/cli/src/mesh/hu
 import { RequestSchema } from '../../packages/@monomind/cli/src/mesh/protocol.js';
 import { MeshStore, StoreError } from '../../packages/@monomind/cli/src/mesh/store.js';
 import { acquireDaemonLock } from '../../packages/@monomind/cli/src/orgrt/daemon-lock.js';
+import { restartHub } from './restart-hub.js';
 
 /** The client's 500 ms default is too short for a reply on a loaded machine (the hub is in-process). */
 const meshCall: typeof call = (req, o) => call(req, { timeoutMs: 4000, ...o });
@@ -180,8 +181,7 @@ describe('hub: staying alive', () => {
   it('can be stopped and started again on the same directory straight away', async () => {
     const dir = tmpDir();
     const first = await MeshHub.start({ dir, host: 'h', isAlive: () => true });
-    await first.stop();
-    await startHub(dir);
+    await restartHub(first, () => startHub(dir));
     expect(await meshCall(hello(), { dir })).toMatchObject({ ok: true });
   });
 });
@@ -304,8 +304,7 @@ describe('round 2: ownership survives a hub restart', () => {
     const dir = tmpDir();
     const first = await MeshHub.start({ dir, host: 'h', isAlive: () => true });
     const owner = await meshCall(hello(), { dir });
-    await first.stop();
-    await startHub(dir);
+    await restartHub(first, () => startHub(dir));
     expect(await meshCall(hello({ task: 'squatter' }), { dir })).toMatchObject({
       ok: false,
       error: 'addr_in_use',

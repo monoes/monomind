@@ -315,13 +315,25 @@ export const memoryKgIngest: MCPTool = {
           rejected: payload.rejected,
         };
 
+      // Session notes (#903): a separate, never-recalled store, always as
+      // `heuristic`. No rules — those are injected as standing guidance.
+      const distill = await import('../memory/memory-kg-distill.js');
+      const unverified = distill.isSessionDistillOrigin(originRef);
+      if (unverified && payload.rules.length)
+        return {
+          success: false,
+          error: 'rules are not accepted in session distillation; nothing was written',
+          rejected: [],
+        };
+      const dbPath = unverified ? distill.openUnverifiedKgStore() : undefined;
+
       const kg = await import('../memory/memory-kg.js');
       let { nodes, edges } = payload;
       const invalidate = payload.invalidate as any[];
       // A caller-supplied payload is an assertion; text run through the
       // extractor is an inference. Which one produced these elements is stored
       // on the claim, so retrieval can weigh them differently.
-      let method: 'asserted' | 'heuristic' = 'asserted';
+      let method: 'asserted' | 'heuristic' = unverified ? 'heuristic' : 'asserted';
       if (
         !nodes.length &&
         !edges.length &&
@@ -342,6 +354,7 @@ export const memoryKgIngest: MCPTool = {
               invalidate,
               originRef,
               method,
+              dbPath,
             })
           : { success: true, nodesAdded: 0, nodesMerged: 0, edgesAdded: 0, edgesMerged: 0 };
       const rules = payload.rules.length
@@ -364,6 +377,7 @@ export const memoryKgIngest: MCPTool = {
          *  Compare against nodesAdded+nodesMerged to see what actually landed. */
         accepted: { nodes: nodes.length, edges: edges.length, rules: payload.rules.length },
         ...(payload.truncated ? { truncated: payload.truncated } : {}),
+        ...(unverified ? { unverified, notice: distill.UNVERIFIED_NOTICE } : {}),
       };
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
@@ -382,6 +396,7 @@ export const memoryKgSearch: MCPTool = {
       limit: { type: 'number', description: 'Max triplets (default 8)' },
       nodeSet: { type: 'string', description: "Filter to a node set (e.g. 'rules')" },
       ...facts.searchHistoryProperties,
+      unverified: { type: 'boolean', description: 'Search unverified session notes' },
     },
     required: ['query'],
   },
@@ -393,13 +408,16 @@ export const memoryKgSearch: MCPTool = {
       if (asOf === null)
         return { success: false, error: 'asOf must be an ISO 8601 date or ms since epoch' };
       const kg = await import('../memory/memory-kg.js');
-      return await kg.kgSearch({
+      const search = {
         query,
         limit: validatePositiveInt(params.limit, 8, 50),
         nodeSet: validateString(params.nodeSet, 'nodeSet', 100) ?? undefined,
         includeHistory: params.includeHistory === true,
         asOf,
-      });
+      };
+      if (params.unverified !== true) return await kg.kgSearch(search);
+      const distill = await import('../memory/memory-kg-distill.js');
+      return await distill.searchSessionNotes(search);
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
     }
@@ -425,7 +443,8 @@ export const memoryKgRollback: MCPTool = {
       const originRef = validateString(params.originRef, 'originRef', 500);
       if (!originRef) return { success: false, error: 'originRef is required' };
       const kg = await import('../memory/memory-kg.js');
-      return await kg.kgRollback({ originRef });
+      const distill = await import('../memory/memory-kg-distill.js');
+      return await kg.kgRollback({ originRef, dbPath: distill.storeForOrigin(originRef) });
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
     }

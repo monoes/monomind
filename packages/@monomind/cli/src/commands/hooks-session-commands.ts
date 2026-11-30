@@ -33,7 +33,6 @@ export const sessionEndCommand: Command = {
           memoryEntries: number;
         };
         learningUpdates: { patternsLearned: number; trajectoriesRecorded: number };
-        kgNudge?: { empty: boolean; prompt?: string };
       }>('hooks_session-end', {
         saveState: ctx.flags['save-state'] ?? true,
         timestamp: Date.now(),
@@ -70,14 +69,6 @@ export const sessionEndCommand: Command = {
           `Session state: ${result.sessionPersistence.persisted ? `saved (${result.sessionPersistence.controller})` : 'not saved'}`,
         ),
       );
-
-      if (result.kgNudge?.empty && result.kgNudge.prompt) {
-        output.writeln();
-        output.printWarning('Knowledge Graph nudge:');
-        for (const line of result.kgNudge.prompt.split('\n')) {
-          output.writeln(`  ${line}`);
-        }
-      }
 
       return { success: true, data: result };
     } catch (error) {
