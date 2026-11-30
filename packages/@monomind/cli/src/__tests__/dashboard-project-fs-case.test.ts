@@ -63,6 +63,7 @@ describe.skipIf(platform === 'win32')('project-fs where names fold case', () => 
       if (as === 'darwin') setPlatform('darwin');
     });
 
+    // reason: only where names fold: macOS, or its rule simulated
     it.runIf(folds).each(UNDER_HOME)('refuses ~/%s before it exists', (name) => {
       const file = join(home, name);
       expect(isDeniedPath(file, { read: false })).toBe(true);
@@ -74,6 +75,7 @@ describe.skipIf(platform === 'win32')('project-fs where names fold case', () => 
       expect(readdirSync(home)).toEqual([]);
     });
 
+    // reason: only where names fold: macOS, or its rule simulated
     it.runIf(folds).each(RECORDS)('refuses to create or replace %s', (name) => {
       const file = join(project, '.monomind', name);
       refused(() => fs.writeFileSync(file, 'x'));
@@ -90,6 +92,7 @@ describe.skipIf(platform === 'win32')('project-fs where names fold case', () => 
       expect(existsSync(record)).toBe(true);
     });
 
+    // reason: only where names fold: macOS, or its rule simulated
     it.runIf(folds).each(TOKENS)('does not read a dashboard token as %s', (name) => {
       writeFileSync(
         join(
@@ -105,6 +108,7 @@ describe.skipIf(platform === 'win32')('project-fs where names fold case', () => 
   });
 
   // The data volume's own path reaches the same directories, and realpath keeps it.
+  // reason: the data volume path exists only on macOS
   describe.runIf(platform === 'darwin')('through the data volume path', () => {
     const alias = (dir: string, name: string) =>
       join('/System/Volumes/Data', realpathSync.native(dir), name);

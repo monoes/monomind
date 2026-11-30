@@ -351,6 +351,7 @@ describe('the Seatbelt profile and other processes (any host)', () => {
   });
 });
 
+// reason: runs the real sandbox-exec, which only macOS has
 describe.runIf(process.platform === 'darwin' && seatbeltAvailability().available)(
   'the Seatbelt mask and other processes (real sandbox-exec)',
   () => {

@@ -1121,7 +1121,10 @@ describe('route-handler: pairing before the prompt is sent', () => {
       'has the identity key but another token',
       (url, port) => identityAnswer(url, { port, holds: 'another-value' }),
     ],
-    ['passes on the proof made for another port', (url, port) => identityAnswer(url, { port: port + 1 })],
+    [
+      'passes on the proof made for another port',
+      (url, port) => identityAnswer(url, { port: port + 1 }),
+    ],
     ['answers something that is not a proof', () => ({ proof: { identity: 1, pairing: [] } })],
   ])('sends neither prompt nor token to a listener that %s', async (_name, identity) => {
     pairProject(tmpDir);

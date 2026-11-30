@@ -207,6 +207,10 @@
     "count": 1,
     "reason": "data: path string handed to mocked/stubbed code; never created on disk"
   },
+  "packages/@monomind/cli/src/__tests__/doctor-monoes-checks.test.ts": {
+    "count": 1,
+    "reason": "data: a path the generated command must not contain; never created"
+  },
   "packages/@monomind/cli/src/__tests__/memory-kg-org-scope.test.ts": {
     "count": 1,
     "reason": "data: path string handed to mocked/stubbed code; never created on disk"
@@ -286,6 +290,14 @@
   "packages/@monomind/monograph/src/__tests__/wiki/wiki-review-mode.test.ts": {
     "count": 2,
     "reason": "data: repoPath or file path fed to a parser/phase/registry that never reads it from disk"
+  },
+  "tests/hooks/event-logger-redaction.test.mjs": {
+    "count": 3,
+    "reason": "data: file names in a hook payload; never created"
+  },
+  "tests/hooks/gate-oversized-payload.test.mjs": {
+    "count": 4,
+    "reason": "data: file names and a command in a gate payload; never created or run"
   },
   "tests/hooks/security-gates.test.mjs": {
     "count": 13,
