@@ -3,11 +3,23 @@
  * store, and an unknown surface searched nothing and answered "no results".
  */
 
+import type { MCPToolResult } from './types.js';
+
 const STORES = ['project', 'global', 'all'];
 const SURFACES = ['chunks', 'kg', 'rules', 'memory'];
 
-/** What is wrong with `store` or `surfaces`, naming the accepted values. */
-export function knowledgeSearchArgError(input: Record<string, unknown>): string | null {
+/** The error result for a bad `store` or `surfaces`, or null when both are fine. */
+export function refusedSearchArgs(input: Record<string, unknown>): MCPToolResult | null {
+  const error = argError(input);
+  if (!error) return null;
+  return {
+    content: [{ type: 'text', text: JSON.stringify({ success: false, error }) }],
+    isError: true,
+  };
+}
+
+/** What is wrong, naming the accepted values. */
+function argError(input: Record<string, unknown>): string | null {
   const { store, surfaces } = input;
   if (store != null && !STORES.includes(store as string))
     return `Unknown store ${JSON.stringify(store)}. Use one of: ${STORES.join(', ')}`;

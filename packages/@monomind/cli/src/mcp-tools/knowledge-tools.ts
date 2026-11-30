@@ -5,7 +5,7 @@
 import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
 import { validateInput } from '../utils/input-guards.js';
 import { captureResourceTools } from './capture-resource-tools.js';
-import { knowledgeSearchArgError } from './knowledge-search-args.js';
+import { refusedSearchArgs } from './knowledge-search-args.js';
 import type { MCPTool, MCPToolResult } from './types.js';
 
 const knowledgeIngest: MCPTool = {
@@ -144,13 +144,8 @@ const knowledgeSearch: MCPTool = {
       await import('../memory/query-router.js');
     type SurfaceOutcome = import('../memory/query-router.js').SurfaceOutcome;
 
-    const argError = knowledgeSearchArgError(input);
-    if (argError) {
-      return {
-        content: [{ type: 'text', text: JSON.stringify({ success: false, error: argError }) }],
-        isError: true,
-      };
-    }
+    const refused = refusedSearchArgs(input);
+    if (refused) return refused;
 
     try {
       const query = String(input.query);
