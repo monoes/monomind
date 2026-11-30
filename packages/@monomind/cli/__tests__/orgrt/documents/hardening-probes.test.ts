@@ -34,6 +34,7 @@ import { roleExecMask } from '../../../src/orgrt/exec-deny.js';
 import { createRunnerInputDir, writeRunnerInput } from '../../../src/orgrt/runner-inputs.js';
 import { messageTaskIds } from '../../../src/orgrt/session-ledger.js';
 import { TaskDag } from '../../../src/orgrt/task-dag.js';
+import { protectedTestDir } from '../../helpers/protected-dir.js';
 import { sectionsRaw } from '../support/sections-defs.js';
 
 let root: string;
@@ -328,7 +329,7 @@ describe.skipIf(!realMask.available)('with a real bubblewrap (what a role can ac
   // #599 moved the hermes, cline and kimi prompt files to <monomind home>/runner-inputs/. Every role runs as the
   // same uid, so a shared directory would show one role the system prompt and mail digests of another.
   it("R5 (runner inputs): a role reads its own prompt file while its turn is live and cannot see another role's", () => {
-    const mmHome = mkdtempSync(join(process.cwd(), '..', '.probe-inputs-'));
+    const mmHome = protectedTestDir('.probe-inputs-');
     const saved = process.env.MONOMIND_HOME;
     process.env.MONOMIND_HOME = mmHome;
     try {

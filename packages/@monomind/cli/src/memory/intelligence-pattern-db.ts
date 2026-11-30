@@ -239,6 +239,28 @@ function importLegacyJsonOnce(db: PatternDb, dir: string, maxSize: number): void
   }
 }
 
+/** A synchronous pause between two setup attempts. */
+const pauseCell = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * Run the writable setup, again while another opener holds a lock. SQLite
+ * answers SQLITE_BUSY at once, without the busy timeout, to a connection that
+ * asks for WAL while another holds the write lock (concurrent first opens).
+ */
+function retryWhileBusy(setup: () => void): void {
+  const deadline = Date.now() + PATTERNS_DB_BUSY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      setup();
+      return;
+    } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      if (!String(code).startsWith('SQLITE_BUSY') || Date.now() >= deadline) throw e;
+      Atomics.wait(pauseCell, 0, 0, 10);
+    }
+  }
+}
+
 /**
  * Open the pattern database in `dir`. Writable opens create it, set WAL mode
  * and run the one-time JSON import; read-only opens (another project's store,
@@ -264,9 +286,12 @@ export function openPatternDb(
     });
     db.pragma(`busy_timeout = ${PATTERNS_DB_BUSY_TIMEOUT_MS}`);
     if (!readonly) {
-      db.pragma('journal_mode = WAL');
-      db.pragma('synchronous = NORMAL');
-      db.exec(PATTERNS_SCHEMA);
+      const opened = db;
+      retryWhileBusy(() => {
+        opened.pragma('journal_mode = WAL');
+        opened.pragma('synchronous = NORMAL');
+        opened.exec(PATTERNS_SCHEMA);
+      });
       importLegacyJsonOnce(db, dir, options.maxSize ?? Number.MAX_SAFE_INTEGER);
     }
     return db;

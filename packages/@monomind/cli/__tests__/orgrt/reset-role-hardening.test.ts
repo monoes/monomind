@@ -118,7 +118,9 @@ describe('reset hardening', () => {
           max_role_respawns: 2,
           max_role_resets: 5,
           respawn_drain_timeout_ms: 50,
-          respawn_force_stop_timeout_ms: 500,
+          // Only a ceiling: the swap goes on as soon as the old session ends. At
+          // 500 ms a loaded host reached it and the role was "not replaced".
+          respawn_force_stop_timeout_ms: 20_000,
         },
         runner,
       );

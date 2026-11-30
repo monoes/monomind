@@ -13,11 +13,13 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   openPatternDb,
+  type PatternDbDriver,
   patternDbStats,
   readPatternDbRecords,
   setPatternDbDriverForTests,
@@ -212,6 +214,36 @@ describe('store selection', () => {
     await intel.initializeIntelligence();
     expect(intel.getPersistenceStatus().patternsFile).toBe(join(neural, 'patterns.json'));
     expect(existsSync(join(neural, 'patterns.db'))).toBe(false);
+  });
+});
+
+describe('concurrent first open', () => {
+  // SQLite refuses the WAL switch at once, without the busy timeout, while another
+  // connection holds the write lock: the opener fell back to the JSON store.
+  it("retries while another opener holds the new database's write lock", () => {
+    const Real = createRequire(import.meta.url)('better-sqlite3') as PatternDbDriver;
+    mkdirSync(neural, { recursive: true });
+    const holder = new Real(join(neural, 'patterns.db'));
+    holder.exec('BEGIN IMMEDIATE'); // mid-setup, the database not yet in WAL mode
+    const refused: string[] = [];
+    setPatternDbDriverForTests(function contended(file: string, options: object) {
+      const db = new Real(file, options);
+      const pragma = db.pragma.bind(db);
+      db.pragma = (source, o) => {
+        try {
+          return pragma(source, o);
+        } catch (e) {
+          refused.push((e as { code: string }).code);
+          holder.exec('ROLLBACK'); // the other opener finishes
+          throw e;
+        }
+      };
+      return db;
+    } as unknown as PatternDbDriver);
+
+    expect(openSqlitePatternStore(neural, 10)).not.toBeNull();
+    expect(refused).toEqual(['SQLITE_BUSY']);
+    holder.close();
   });
 });
 
