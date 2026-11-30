@@ -63,11 +63,11 @@ export const monographQueryTool: MCPTool = {
       },
       expandNeighbors: {
         type: 'boolean',
-        description: 'Add one hop of graph neighbors as separate supporting context (default true)',
+        description: 'Add callers, containers and callees as supporting context (default true)',
       },
       damping: {
         type: 'number',
-        description: 'Fraction of a hit score a neighbor inherits, 0-1 (default 0.5)',
+        description: 'Share of a hit score a caller inherits, 0-1 (default 0.5)',
       },
       tokenBudget: {
         type: 'number',
@@ -175,7 +175,8 @@ export const monographQueryTool: MCPTool = {
       // searchGraph returns monograph's single score convention (higher is
       // better, never negative), so nothing here has to know about FTS5 rank.
       const search = {
-        limit: expandNeighbors ? limit * 2 : limit,
+        // Neighbors never change what is searched: a larger pool ranks worse (#890).
+        limit,
         label,
         mode,
         scope,
@@ -200,9 +201,7 @@ export const monographQueryTool: MCPTool = {
 
       const ranked: ExpandedNode[] = expandNeighbors
         ? expandWithNeighbors(db, seeds, damping ?? 0.5, limit, { label })
-        : seeds
-            .slice(0, limit)
-            .map((s) => ({ ...s, isSupportingContext: false, scoreRaisedByNeighbors: false }));
+        : seeds.map((s) => ({ ...s, isSupportingContext: false, scoreRaisedByNeighbors: false }));
 
       return text(`${render(ranked).join('\n')}${semanticDegradedNote()}`);
     } finally {
