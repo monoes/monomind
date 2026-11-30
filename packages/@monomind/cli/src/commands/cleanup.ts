@@ -9,16 +9,12 @@
 // here throws "require is not defined" in the built output even though it
 // typechecks and passes tests. Guarded by no-cjs-require-in-esm.test.ts.
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import {
-  findOrphanedProjectData,
-  findStaleRegistryEntries,
-  pruneRegistryEntries,
-} from './cleanup-data.js';
+import { runDataCleanup } from './cleanup-data.js';
 import { stopMcpServers } from './cleanup-mcp.js';
 import {
   applyCleanupEntry,
@@ -65,7 +61,7 @@ export const cleanupCommand: Command = {
     {
       name: 'purge-data',
       description:
-        'With --force: also delete user data (memory stores, .monomind/org-memory, knowledge index, monograph and other *.db, org configs)',
+        'With --force: also delete user data (memory stores, .monomind/org-memory, knowledge index, monograph and other *.db, org configs); with --data, project stores that still hold entries',
       type: 'boolean',
       default: false,
     },
@@ -81,7 +77,7 @@ export const cleanupCommand: Command = {
       name: 'data',
       short: 'd',
       description:
-        'Prune orphaned per-project data in ~/.monomind/projects (gone projects, dead lancedb stores) and gone projects in ~/.monomind-projects.json',
+        'Prune orphaned per-project data in ~/.monomind/projects (gone projects, dead lancedb stores; stores that hold data need --purge-data) and gone projects in ~/.monomind-projects.json',
       type: 'boolean',
       default: false,
     },
@@ -125,75 +121,11 @@ export const cleanupCommand: Command = {
     const dryRun = !force;
 
     if (ctx.flags.data === true) {
-      const { homedir } = await import('node:os');
-      const baseDir = join(homedir(), '.monomind', 'projects');
-      output.writeln();
-      output.writeln(
-        output.bold(
-          dryRun ? 'Monomind Project-Data Cleanup (dry run)' : 'Monomind Project-Data Cleanup',
-        ),
-      );
-      output.writeln();
-      const orphans = findOrphanedProjectData(baseDir, Date.now(), ctx.flags.aggressive === true);
-      const registryPath = join(homedir(), '.monomind-projects.json');
-      const staleRegistryEntries = findStaleRegistryEntries(registryPath);
-      if (orphans.length === 0 && staleRegistryEntries.length === 0) {
-        output.writeln(output.info('No orphaned project data found.'));
-        return { success: true, message: 'Nothing to clean' };
-      }
-      let removed = 0;
-      for (const o of orphans) {
-        output.writeln(`  ${dryRun ? 'would remove' : 'removing'}: ${o.path}  (${o.description})`);
-        if (!dryRun) {
-          try {
-            rmSync(o.path, { recursive: true, force: true });
-            removed++;
-          } catch {
-            /* skip unremovable */
-          }
-        }
-      }
-      for (const p of staleRegistryEntries) {
-        output.writeln(
-          `  ${dryRun ? 'would unregister' : 'unregistering'}: ${p}  (project gone, in ${registryPath})`,
-        );
-      }
-      let registryRemoved = 0;
-      if (!dryRun && staleRegistryEntries.length > 0) {
-        try {
-          registryRemoved = pruneRegistryEntries(registryPath, staleRegistryEntries);
-        } catch {
-          /* registry unreadable/unwritable — leave it */
-        }
-      }
-      const total = orphans.length + staleRegistryEntries.length;
-      output.writeln();
-      if (dryRun) {
-        output.writeln(
-          output.dim(
-            `  ${total} item(s): ${orphans.length} project-data item(s), ${staleRegistryEntries.length} registry entry(ies). This was a dry run. Use --force to delete.`,
-          ),
-        );
-        return {
-          success: true,
-          message: `Dry run: ${total} orphaned item(s) found`,
-          data: { found: orphans, staleRegistryEntries, dryRun },
-        };
-      }
-      output.writeln(
-        `  Removed ${removed} project-data item(s), pruned ${registryRemoved} registry entry(ies)`,
-      );
-      return {
-        success: true,
-        message: `Removed ${removed + registryRemoved} orphaned item(s)`,
-        data: {
-          found: orphans,
-          removedCount: removed,
-          staleRegistryEntries,
-          registryRemovedCount: registryRemoved,
-          dryRun,
-        },
-      };
+      return runDataCleanup({
+        dryRun,
+        aggressive: ctx.flags.aggressive === true,
+        purgeData,
+      });
     }
 
     if (ctx.flags.scratch === true) {
