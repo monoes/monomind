@@ -12,6 +12,7 @@ export default defineConfig({
     globalSetup: [home('claude-trees.global.ts'), home('isolated-home.global.ts')],
     setupFiles: [
       home('isolated-home.setup.ts'),
+      home('no-fsync.setup.ts'),
       '__tests__/setup/resource-governor.setup.ts',
       '__tests__/setup/no-jev-env.setup.ts',
       '__tests__/setup/org-signature.setup.ts',

@@ -33,6 +33,7 @@ export default defineConfig({
       'tests/setup/no-jev-env.setup.ts',
       'tests/setup/isolated-home.setup.ts',
       'tests/setup/eval-timeouts.setup.ts',
+      'tests/setup/no-fsync.setup.ts',
     ],
     globals: false,
     testTimeout: 30000,
