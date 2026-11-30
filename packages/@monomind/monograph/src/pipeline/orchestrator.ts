@@ -1,11 +1,16 @@
 import { execSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
 import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
+import {
+  BUILD_WORKTREE_KEY,
+  captureBuildWorktree,
+  settleBuildWorktree,
+} from '../staleness/worktree-state.js';
 import { closeDb, openDb } from '../storage/db.js';
 import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
 import type { PipelineProgress, SuggestedQuestion } from '../types.js';
@@ -71,7 +76,7 @@ export interface BuildOptions extends Partial<PipelineOptions> {
   force?: boolean;
   /**
    * When true, skip the full rebuild if the index is already current: it matches
-   * HEAD, the worktree is clean, no refresh has failed since, and it was built by
+   * HEAD and the files it was built from, no refresh has failed since, and it was built by
    * this extractor with the scope and tool-asset setting asked for. Parser
    * warnings alone do not force a rebuild. Default false.
    */
@@ -173,12 +178,12 @@ async function buildAsyncLocked(
         const report = checkStaleness(tmpDb, resolve(repoPath), { holdsBuildLock: true });
         // Gate on the explicit state, not the legacy `isStale` boolean.
         // `isStale` only reflects commit divergence, so it stays false for an
-        // index whose commit matches HEAD but whose worktree has uncommitted
-        // edits — this guard would then skip the very rebuild those edits
-        // require. It is also false when git is unavailable, where nothing is
-        // actually known. `state === 'fresh'` is true only when the commit
-        // matches AND the worktree is clean AND that was determinable, so it
-        // subsumes the old currentCommit !== null check. `partial` means the same
+        // index whose commit matches HEAD but whose files changed since — this
+        // guard would then skip the very rebuild those changes require. It is
+        // also false when git is unavailable, where nothing is actually known.
+        // `state === 'fresh'` is true only when the commit matches AND the files
+        // hold what was indexed AND that was determinable, so it subsumes the
+        // old currentCommit !== null check. `partial` means the same
         // but for a recorded problem: a failed refresh is retried, while parser
         // warnings would only be recorded again (#912).
         const warned = report.state === 'partial' && !report.lastRefreshError;
@@ -246,6 +251,14 @@ async function buildAsyncLocked(
   // this same single connection, so SQLite serializes them regardless of how
   // the JS event loop interleaves the awaits between phases.
   const buildStartedAt = Date.now();
+  // Read before any file is: a commit or an edit made during the build must
+  // leave the index stale, not recorded as indexed.
+  const root = resolve(repoPath);
+  const hash = getCurrentCommitHash(root);
+  const reportOpt = options.reportPath ?? (process.env.MONOGRAPH_REPORT_PATH || undefined);
+  const reportPath = reportOpt ? resolve(repoPath, reportOpt) : undefined;
+  const report = reportPath && relative(root, reportPath).split(sep).join('/');
+  const startedFrom = captureBuildWorktree(root, report);
   try {
     // IMMEDIATE: other processes read and write this file during a build (#880), and
     // a deferred transaction that read before their commit fails on its first write.
@@ -344,7 +357,11 @@ async function buildAsyncLocked(
       // churn analysis is non-fatal (e.g. no git history)
     }
 
-    const hash = getCurrentCommitHash(resolve(repoPath));
+    const endedAt = startedFrom && captureBuildWorktree(root, report);
+    // Empty when git could not say: a check then trusts no uncommitted path.
+    const record =
+      startedFrom && endedAt ? JSON.stringify(settleBuildWorktree(startedFrom, endedAt)) : '';
+    db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(BUILD_WORKTREE_KEY, record);
     if (hash) {
       db.prepare("INSERT OR REPLACE INTO index_meta VALUES ('last_commit_hash', ?)").run(hash);
     } else {
@@ -379,8 +396,6 @@ async function buildAsyncLocked(
     try {
       const suggestOut = outputs.get('suggest') as { questions: SuggestedQuestion[] } | undefined;
       const questions = suggestOut?.questions ?? [];
-      const reportOpt = options.reportPath ?? (process.env.MONOGRAPH_REPORT_PATH || undefined);
-      const reportPath = reportOpt ? resolve(repoPath, reportOpt) : undefined;
       await generateGraphReport(resolve(repoPath), reportPath, dbPath, questions);
     } catch {
       // Report generation is non-fatal — the build itself already committed.

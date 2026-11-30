@@ -167,6 +167,30 @@ describe('freshness line', () => {
   }, 90_000);
 });
 
+describe('an index built from an edit that was reverted', () => {
+  it('is reported stale by answers, health and an incremental build', async () => {
+    writeFileSync(join(repo, 'src/more.ts'), 'export function onlyInEdit() {}\n');
+    try {
+      expect((await call('monograph_build', { force: true })).isError).toBe(false);
+    } finally {
+      git('checkout', '-q', '--', 'src/more.ts');
+    }
+
+    const answer = (await call('monograph_context', { name: 'onlyInEdit' })).out;
+    expect(answer).toContain('Index not fresh (stale)');
+    expect(answer).toContain('1 path(s) changed since the build');
+    const health = (await call('monograph_health')).out;
+    expect(health).toContain('Index status: STALE');
+    expect(health).toContain('not reflected in the graph — src/more.ts');
+    expect(health).not.toContain('Working tree: clean');
+    const rebuilt = (await call('monograph_build', { incremental: true })).out;
+    expect(rebuilt).toContain('build complete');
+    expect((await call('monograph_context', { name: 'onlyInEdit' })).out).toContain(
+      'No symbol found',
+    );
+  }, 90_000);
+});
+
 describe('a build that did not happen', () => {
   const lock = () => writeFileSync(`${dbPath}.build-lock`, `${process.pid}\n${Date.now()}\n\n\n`);
   const unlock = () => rmSync(`${dbPath}.build-lock`, { force: true });

@@ -33,7 +33,8 @@ export const monographBuildTool: MCPTool = {
       },
       incremental: {
         type: 'boolean',
-        description: 'Skip rebuild if the index is current: at HEAD, clean tree (default false)',
+        description:
+          'Skip rebuild if the index is current: at HEAD, no edits since (default false)',
       },
     },
   },

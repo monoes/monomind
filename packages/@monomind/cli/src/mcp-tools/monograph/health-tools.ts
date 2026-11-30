@@ -1,5 +1,6 @@
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { sourceRootOf } from './index-location.js';
 import { semanticModelAvailable } from './semantic.js';
 import {
   _isValidDb,
@@ -72,6 +73,22 @@ export const monographStatsTool: MCPTool = {
 
 // ── monograph_health ────────────────────────────────────────────────────────
 
+const LISTED_PATHS = 10;
+
+/** What the working tree holds that the graph does not, or that it all is indexed. */
+function workingTreeLine(report: import('@monoes/monograph').StalenessReport): string {
+  const { unreflectedFileCount: changed, dirtyFileCount: dirty } = report;
+  if (changed === null) return 'Working tree: could not be checked for uncommitted edits';
+  if (changed > 0) {
+    const sample = report.unreflectedPaths.slice(0, LISTED_PATHS).join(', ');
+    const more = changed > LISTED_PATHS ? ', …' : '';
+    return `Working tree: ${changed} path(s) changed since the build, not reflected in the graph — ${sample}${more}`;
+  }
+  return dirty
+    ? `Working tree: ${dirty} uncommitted path(s), indexed with their current content`
+    : 'Working tree: clean';
+}
+
 /**
  * Anything other than `fresh` means the graph can be missing symbols the caller
  * is asking about. Say so, and say what to do instead — graph-first guidance is
@@ -103,7 +120,7 @@ export const monographHealthTool: MCPTool = {
         return text('Index has never been built. Run monograph_build first.');
       }
 
-      const report = checkStaleness(db, repoPath);
+      const report = checkStaleness(db, sourceRootOf(repoPath));
       const lines = [
         `Index status: ${report.state.toUpperCase()}`,
         `Reason: ${report.reason}`,
@@ -115,18 +132,7 @@ export const monographHealthTool: MCPTool = {
         `Source scope: ${report.sourceScope ?? 'not recorded'}`,
       ];
 
-      if (report.dirtyWorktree === null) {
-        lines.push('Working tree: could not be checked for uncommitted edits');
-      } else if (report.dirtyWorktree) {
-        const sample = report.dirtyPaths.slice(0, 10).join(', ');
-        lines.push(
-          `Working tree: ${report.dirtyFileCount} uncommitted path(s) not reflected in the graph — ${sample}${
-            (report.dirtyFileCount ?? 0) > 10 ? ', …' : ''
-          }`,
-        );
-      } else {
-        lines.push('Working tree: clean');
-      }
+      lines.push(workingTreeLine(report));
 
       if (report.changedSince.length > 0) {
         lines.push(`Files changed since the indexed revision: ${report.changedSince.length}`);
@@ -179,7 +185,7 @@ export const monographStalenessTool: MCPTool = {
       const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
       const db = openDb(dbPath, { fileMustExist: true });
       try {
-        report = checkStaleness(db, repoPath);
+        report = checkStaleness(db, sourceRootOf(repoPath));
       } finally {
         closeDb(db);
       }
@@ -217,6 +223,8 @@ export const monographStalenessTool: MCPTool = {
         dirtyWorktree: report.dirtyWorktree,
         dirtyFileCount: report.dirtyFileCount,
         dirtyPaths: report.dirtyPaths,
+        unreflectedFileCount: report.unreflectedFileCount,
+        unreflectedPaths: report.unreflectedPaths,
         parserWarnings: report.parserWarnings,
         parserWarningCount: report.parserWarningCount,
         lastRefreshError: report.lastRefreshError,

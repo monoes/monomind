@@ -4,43 +4,8 @@ import { extname, join } from 'node:path';
 import micromatch from 'micromatch';
 import { isSupportedExtension } from '../../parsers/loader.js';
 import { isSensitiveFile } from '../../security/sensitive-files.js';
+import { DEFAULT_IGNORE, GENERATED_PATTERNS } from '../scan-excludes.js';
 import type { PipelinePhase } from '../types.js';
-
-const DEFAULT_IGNORE = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  'build',
-  '__pycache__',
-  '.cache',
-  'coverage',
-  '.monomind',
-  'vendor',
-  'target',
-  '.worktrees',
-  '.claude',
-  '.claude-plugin',
-  '.github',
-  '.githooks',
-  '.next',
-  '.nuxt',
-  '.svelte-kit',
-  '.turbo',
-  '.vercel',
-  '.wrangler',
-  '.open-next',
-  // Platform asset mirrors `monomind init` writes next to .claude/, the
-  // monograph cache and the agent mail dir — never user source (#404).
-  '.agents',
-  '.gemini',
-  '.kimi-code',
-  '.opencode',
-  '.codex',
-  '.monograph',
-  '.mail',
-  // pi's extension dir, written by `monomind init` — tool-managed, not user source.
-  '.pi',
-]);
 
 const BINARY_EXTENSIONS = new Set([
   '.png',
@@ -66,16 +31,6 @@ const BINARY_EXTENSIONS = new Set([
   '.class',
   '.jar',
 ]);
-
-const GENERATED_PATTERNS = [
-  /\.min\.(js|css)$/,
-  /\.pb\.go$/,
-  /_generated\.ts$/,
-  // Monograph's own build output (written to the repo root before #414, and still
-  // when a build passes reportPath: 'GRAPH_REPORT.md'). Indexing it feeds a previous build's prose back into the graph as
-  // document nodes and edges, compounding on every rebuild.
-  /^GRAPH_REPORT\.md$/,
-];
 
 /**
  * Files git would consider part of the working tree under `repoPath` (tracked

@@ -43,6 +43,7 @@ function mockGit(responses: {
   status?: string | (() => never);
 }) {
   vi.mocked(execSync).mockImplementation(((cmd: string) => {
+    if (cmd.includes('--show-prefix')) return '';
     if (cmd.includes('rev-parse')) {
       if (typeof responses.head === 'function') return responses.head();
       if (responses.head === undefined) throw new Error('not a git repository');
@@ -161,7 +162,7 @@ describe('checkStaleness', () => {
     );
     mockGit({
       head: 'abc1234def5678',
-      status: ' M src/foo.ts\n?? src/new-file.ts\n',
+      status: ' M src/foo.ts\0?? src/new-file.ts\0',
     });
 
     const report = checkStaleness(db, '/fake/repo');
@@ -172,6 +173,8 @@ describe('checkStaleness', () => {
     expect(report.dirtyFileCount).toBe(2);
     expect(report.dirtyPaths).toContain('src/foo.ts');
     expect(report.dirtyPaths).toContain('src/new-file.ts');
+    // No record of what the build read: neither can be shown to be indexed.
+    expect(report.unreflectedFileCount).toBe(2);
     expect(report.mayBeIncomplete).toBe(true);
     // isStale stays commit-only so the orchestrator's skip guard is unchanged.
     expect(report.isStale).toBe(false);

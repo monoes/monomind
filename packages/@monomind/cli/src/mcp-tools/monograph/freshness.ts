@@ -1,10 +1,11 @@
 /**
  * The one freshness check behind every index-reading tool (#872): indexed
- * commit against HEAD, uncommitted paths, parser warnings and the last failed
- * refresh, as a single line appended to any answer that is not fresh.
+ * commit against HEAD, files that differ from what was indexed, parser warnings
+ * and the last failed refresh, as a single line appended to any answer that is
+ * not fresh.
  */
 
-import type { IndexLocation } from './index-location.js';
+import { type IndexLocation, sourceRootOf } from './index-location.js';
 import { triggerBackgroundBuild } from './shared.js';
 
 /**
@@ -22,7 +23,7 @@ export async function freshnessLine(
     const db = openDb(location.dbPath, { fileMustExist: true });
     let report: ReturnType<typeof checkStaleness>;
     try {
-      report = checkStaleness(db, repoPath);
+      report = checkStaleness(db, sourceRootOf(repoPath));
     } finally {
       closeDb(db);
     }
@@ -37,8 +38,10 @@ export async function freshnessLine(
 
     const facts = [`built at ${indexedCommit ?? 'an unrecorded commit'}`];
     if (moved) facts.push(`HEAD is ${currentCommit}`);
-    if (report.dirtyFileCount) {
-      facts.push(`${report.dirtyFileCount} uncommitted path(s) may not be in the graph`);
+    if (report.unreflectedFileCount) {
+      facts.push(
+        `${report.unreflectedFileCount} path(s) changed since the build are not reflected`,
+      );
     }
     if (report.parserWarningCount) facts.push(`${report.parserWarningCount} parser warning(s)`);
     if (report.lastRefreshError) facts.push(`last refresh failed: ${report.lastRefreshError}`);

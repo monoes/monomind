@@ -3,14 +3,22 @@ import { liveBuildLockHolder } from '../pipeline/build-lock.js';
 import { readManifest } from '../pipeline/manifest.js';
 import type { MonographDb } from '../storage/db.js';
 import { readRefreshFailure } from './refresh-status.js';
+import {
+  BUILD_WORKTREE_KEY,
+  listDirtyPaths,
+  parseBuildWorktree,
+  unreflectedPaths,
+} from './worktree-state.js';
 
 /**
  * Explicit index freshness. A boolean cannot distinguish "proven up to date"
  * from "we could not check", and reporting the latter as the former is how a
  * confident-but-baseless "fresh" answer reaches a caller.
  *
- * - `fresh`    — index matches HEAD, worktree is clean, no recorded warnings.
- * - `stale`    — index is behind HEAD, or the worktree has uncommitted edits.
+ * - `fresh`    — index matches HEAD and the content it was built from, with no
+ *                recorded warnings.
+ * - `stale`    — index is behind HEAD, or files differ from what it was built
+ *                from (edited, reverted, stashed, added or removed since).
  * - `building` — a build lock is held by a live process right now.
  * - `partial`  — index matches HEAD but is known incomplete (parser warnings
  *                or a recorded refresh error).
@@ -19,8 +27,8 @@ import { readRefreshFailure } from './refresh-status.js';
  */
 export type IndexFreshnessState = 'fresh' | 'stale' | 'building' | 'partial' | 'unknown';
 
-/** Cap on the dirty-path sample carried in the report; `dirtyFileCount` keeps the true total. */
-const DIRTY_PATH_CAP = 50;
+/** Cap on the path samples carried in the report; the counts keep the true totals. */
+const PATH_CAP = 50;
 
 export interface StalenessReport {
   /**
@@ -50,10 +58,14 @@ export interface StalenessReport {
   sourceScope: string | null;
   /** true/false when git could be consulted, null when the probe failed. */
   dirtyWorktree: boolean | null;
-  /** Sample of uncommitted paths, capped at {@link DIRTY_PATH_CAP}. */
+  /** Sample of uncommitted paths, capped at {@link PATH_CAP}. */
   dirtyPaths: string[];
   /** True number of uncommitted paths, null when undetermined. */
   dirtyFileCount: number | null;
+  /** Sample of paths whose content is not what the graph was built from, capped too. */
+  unreflectedPaths: string[];
+  /** True number of those paths, null when undetermined. */
+  unreflectedFileCount: number | null;
   /** Parser warnings recorded by the last build (a sample), null when none recorded. */
   parserWarnings: string[] | null;
   /** True number of those warnings, null when none recorded. */
@@ -133,32 +145,26 @@ interface DirtyWorktree {
   dirty: boolean | null;
   paths: string[];
   count: number | null;
+  /** Paths that differ from the build, null when undetermined. */
+  unreflected: string[] | null;
 }
+
+const UNDETERMINED: DirtyWorktree = { dirty: null, paths: [], count: null, unreflected: null };
 
 /**
  * Commit comparison alone cannot see uncommitted work, which is exactly the
- * code an agent is most likely to ask about. Cheap `git status --porcelain`;
- * a failure reports "undetermined" rather than "clean".
+ * code an agent is most likely to ask about, nor whether the graph read it.
  */
-function checkDirtyWorktree(repoPath: string): DirtyWorktree {
-  try {
-    const out = execSync('git status --porcelain --no-renames', {
-      cwd: repoPath,
-      encoding: 'utf8',
-      maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, // #681: never take .git/index.lock
-      stdio: ['ignore', 'pipe', 'pipe'], // #371
-    });
-    // Porcelain v1 lines are `XY <path>`; ignored files are excluded by default.
-    const paths = out
-      .split('\n')
-      .filter((line) => line.length > 3)
-      .map((line) => line.slice(3).trim())
-      .filter(Boolean);
-    return { dirty: paths.length > 0, paths: paths.slice(0, DIRTY_PATH_CAP), count: paths.length };
-  } catch {
-    return { dirty: null, paths: [], count: null };
-  }
+function checkDirtyWorktree(repoPath: string, meta: Map<string, string>): DirtyWorktree {
+  const paths = listDirtyPaths(repoPath);
+  if (!paths) return UNDETERMINED;
+  const built = parseBuildWorktree(meta.get(BUILD_WORKTREE_KEY));
+  return {
+    dirty: paths.length > 0,
+    paths: paths.slice(0, PATH_CAP),
+    count: paths.length,
+    unreflected: unreflectedPaths(repoPath, built, paths),
+  };
 }
 
 interface ReportParts {
@@ -192,6 +198,8 @@ function buildReport(
     dirtyWorktree: parts.dirty.dirty,
     dirtyPaths: parts.dirty.paths,
     dirtyFileCount: parts.dirty.count,
+    unreflectedPaths: parts.dirty.unreflected?.slice(0, PATH_CAP) ?? [],
+    unreflectedFileCount: parts.dirty.unreflected?.length ?? null,
     parserWarnings: problems.warnings,
     parserWarningCount: problems.warningCount,
     lastRefreshError: problems.refreshError,
@@ -202,24 +210,25 @@ function buildReport(
 
 /**
  * State for an index whose recorded commit equals HEAD. Matching commits are
- * necessary but not sufficient for "fresh": the worktree may be dirty, the
- * probe may have failed, or the last build may have recorded problems.
+ * necessary but not sufficient for "fresh": files may differ from what was
+ * indexed, the probe may have failed, or the last build may have recorded
+ * problems.
  */
 function stateForMatchingCommit(
   problems: Problems,
   dirty: DirtyWorktree,
 ): { state: IndexFreshnessState; reason: string } {
-  if (dirty.dirty === null) {
+  if (dirty.unreflected === null) {
     return {
       state: 'unknown',
       reason:
         'Index matches HEAD, but the working tree could not be checked for uncommitted edits.',
     };
   }
-  if (dirty.dirty) {
+  if (dirty.unreflected.length > 0) {
     return {
       state: 'stale',
-      reason: `Index matches HEAD but ${dirty.count} path(s) have uncommitted changes that are not in the graph.`,
+      reason: `Index matches HEAD but ${dirty.unreflected.length} path(s) differ from what it was built from.`,
     };
   }
   if (problems.refreshError) {
@@ -234,7 +243,12 @@ function stateForMatchingCommit(
       reason: `Index matches HEAD but the last build recorded ${problems.warningCount} parser warning(s); some symbols may be missing.`,
     };
   }
-  return { state: 'fresh', reason: 'Index matches HEAD and the working tree is clean.' };
+  return {
+    state: 'fresh',
+    reason: dirty.count
+      ? `Index matches HEAD and holds the content of the ${dirty.count} uncommitted path(s).`
+      : 'Index matches HEAD and the working tree is clean.',
+  };
 }
 
 export function checkStaleness(
@@ -272,12 +286,12 @@ export function checkStaleness(
         ? 'A build is currently running; git is unavailable so freshness cannot be checked.'
         : 'Git is unavailable in this directory, so index freshness cannot be determined. Treat graph results as possibly incomplete.',
       indexedRevision: indexedCommitFull,
-      dirty: { dirty: null, paths: [], count: null },
+      dirty: UNDETERMINED,
     });
   }
 
   const currentCommitShort = currentCommit.slice(0, 7);
-  const dirty = checkDirtyWorktree(repoPath);
+  const dirty = checkDirtyWorktree(repoPath, meta);
 
   // 2. Commits match → freshness still depends on worktree state and warnings.
   if (indexedCommitShort === currentCommitShort) {
