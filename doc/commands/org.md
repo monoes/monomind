@@ -227,7 +227,7 @@ monomind org test-loop [--times <n>] [--scenario <file>]
 
 | Flag | Purpose |
 |---|---|
-| `--times <n>`, `-n` | Iterations (default 5) |
+| `--times <n>`, `-n` | Iterations (default 5); `--n <n>` means the same |
 | `--scenario <file>` | Run a declarative scenario file (`.monomind/scenarios/<file>`) instead of the built-in fixture — structural dry-run only |
 
 Prints a summary such as `org e2e: 1/1 passed`; exits non-zero if any iteration fails.

@@ -20,6 +20,14 @@ vi.mock('../commands/org-serve.js', () => ({
   serveAction: fake('serve'),
   supervisorAction: fake('supervisor'),
 }));
+vi.mock('../commands/org-lifecycle.js', async (original) => ({
+  ...(await original<object>()),
+  resumeAction: fake('resume'),
+}));
+vi.mock('../commands/org-manage.js', async (original) => ({
+  ...(await original<object>()),
+  testLoopAction: fake('test-loop'),
+}));
 vi.mock('../commands/org-observe.js', async (original) => ({
   ...(await original<object>()),
   resumeFromAction: fake('resume-from'),
@@ -37,8 +45,11 @@ import { mkdtempSync } from './tmp-track.js';
 
 const GUARDED = [
   'run',
+  'resume',
   'resume-from',
   'serve',
+  'supervisor',
+  'test-loop',
   'approve',
   'deny',
   'answer',
@@ -80,6 +91,11 @@ describe('org commands that start work or approve actions', () => {
     ['run', 'o', '--dry-run=yes'],
     ['run', 'o', '—dry-run'],
     ['serve', '--dry-run'],
+    ['resume', 'o', '--dry-run'],
+    ['supervisor', '--instal'],
+    ['supervisor', '--install=yes'],
+    ['test-loop', '--time', '1'],
+    ['test-loop', '--dryrun'],
     ['resume-from', 'o', '--dry-run'],
     ['approve', 'o', 'lead', 'Bash', '--requests', 'apr-1'],
     ['deny', 'o', 'lead', 'Bash', '--reason', 'no'],
@@ -107,7 +123,15 @@ describe('org commands that start work or approve actions', () => {
     ['serve'],
     ['serve', '--no-cross-process', '--claude-path', 'bundled', '--allow-unconfined'],
     ['serve', '--format', 'json'],
+    ['resume', 'o'],
     ['resume-from', 'o'],
+    ['supervisor'],
+    ['supervisor', '--format', 'launchd', '--install'],
+    ['supervisor', '--format=systemd'],
+    ['test-loop'],
+    ['test-loop', '-n', '5'],
+    ['test-loop', '--times', '3', '--scenario', 'smoke.json'],
+    ['test-loop', '--n', '2'],
     ['approve', 'o', 'coder', 'Bash'],
     ['approve', 'o', 'coder', 'Bash', '--request', 'apr-1', '--by', 'alice', '--format', 'json'],
     ['deny', 'o', 'coder', 'Bash', '--request=apr-1', '--by=alice', '--format=json'],
@@ -126,6 +150,13 @@ describe('org commands that start work or approve actions', () => {
     expect(parse('answer', 'o', 'q-1', '--', '--force is fine').positional).toContain(
       '--force is fine',
     );
+  });
+
+  it('reads the iteration count however test-loop spells it', () => {
+    expect(parse('test-loop', '-n', '7').flags.times).toBe(7);
+    expect(parse('test-loop', '--times=7').flags.times).toBe(7);
+    // `--n` is read by the action too; it must not be dropped by the check.
+    expect(parse('test-loop', '--n', '7').flags.n).toBe(7);
   });
 
   it.each(GUARDED)('accepts every option org %s declares', (name) => {
@@ -234,6 +265,9 @@ describe('the CLI refuses before acting', () => {
   it.each([
     ['org', 'run', 'fx', '--dryrun'],
     ['org', 'serve', '--dryrun'],
+    ['org', 'resume', 'fx', '--dryrun'],
+    ['org', 'supervisor', '--install', '--dryrun'],
+    ['org', 'test-loop', '--dryrun'],
     ['org', 'resume-from', 'fx', '--dryrun'],
     ['org', 'approve', 'fx', 'lead', 'Bash', '--dryrun'],
     ['org', 'deny', 'fx', 'lead', 'Bash', '--dryrun'],
