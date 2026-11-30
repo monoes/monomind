@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { TYPE_REASON } from '../pipeline/phases/type-edges.js';
 import { VALUE_REASON } from '../pipeline/phases/value-references.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
@@ -20,6 +21,7 @@ export type ContextList =
   | 'implements'
   | 'extendedBy'
   | 'implementedBy'
+  | 'typeUsers'
   | 'testedBy'
   | 'fileTests';
 
@@ -34,6 +36,7 @@ const NO_COUNTS: Record<ContextList, number> = {
   implements: 0,
   extendedBy: 0,
   implementedBy: 0,
+  typeUsers: 0,
   testedBy: 0,
   fileTests: 0,
 };
@@ -62,6 +65,8 @@ export interface MonographContextResult {
   implements: MonographNode[];
   extendedBy: MonographNode[];
   implementedBy: MonographNode[];
+  /** What names a type without calling, extending or implementing it. */
+  typeUsers: MonographNode[];
   /** Test files that call this symbol directly (TESTS edges to the node). */
   testedBy: MonographNode[];
   /** Test files that import this symbol's file — coarser than `testedBy`. */
@@ -166,6 +171,7 @@ export function getMonographContext(
       implements: [],
       extendedBy: [],
       implementedBy: [],
+      typeUsers: [],
       testedBy: [],
       fileTests: [],
       community: null,
@@ -204,7 +210,13 @@ export function getMonographContext(
     implementedBy: queryRelated(db, nodeId, 'IMPLEMENTS', true),
   };
   const valueReferences = queryRelated(db, nodeId, 'REFERENCES', true, false, VALUE_REASON);
-  const calls = { callers, viaCallers, valueReferences, callees };
+  const listed = new Set(
+    [...callers, ...heritage.extendedBy, ...heritage.implementedBy].map((n) => n.id),
+  );
+  const typeUsers = queryRelated(db, nodeId, 'REFERENCES', true, false, TYPE_REASON).filter(
+    (n) => !listed.has(n.id),
+  );
+  const calls = { callers, viaCallers, valueReferences, callees, typeUsers };
   const lists = { ...calls, imports, importedBy, testedBy, fileTests, ...heritage };
   const counts = { ...NO_COUNTS };
   for (const key of Object.keys(lists) as ContextList[]) counts[key] = lists[key].length;
@@ -244,6 +256,7 @@ export function getMonographContext(
     implements: heritage.implements.slice(0, LIMIT),
     extendedBy: heritage.extendedBy.slice(0, LIMIT),
     implementedBy: heritage.implementedBy.slice(0, LIMIT),
+    typeUsers: typeUsers.slice(0, LIMIT),
     testedBy: testedBy.slice(0, LIMIT),
     fileTests: fileTests.slice(0, LIMIT),
     community,

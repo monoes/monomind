@@ -215,13 +215,12 @@ export const monographQueryTool: MCPTool = {
 
 export const monographSuggestTool: MCPTool = {
   name: 'monograph_suggest',
-  description:
-    'Suggest where to start. With task=, the most relevant nodes (file:line) plus graph questions about them; without, graph-derived questions to explore.',
+  description: 'Suggest where to start: the nodes (file:line) most relevant to task=.',
   inputSchema: {
     type: 'object',
     properties: {
-      task: { type: 'string', description: 'Optional task description for task-relevance scoring' },
-      limit: { type: 'number', description: 'Max nodes and max questions (default 10)' },
+      task: { type: 'string', description: 'Task in plain words' },
+      limit: { type: 'number', description: 'Max nodes (default 10)' },
       checkStaleness: {
         type: 'boolean',
         description: 'Rebuild in the background when the index is not at HEAD (default true)',
@@ -231,7 +230,7 @@ export const monographSuggestTool: MCPTool = {
   handler: async (input) => {
     const dbPath = getDbPath();
     if (!_isValidDb(dbPath)) return noIndexResult();
-    const { openDb, closeDb, searchGraphFused, assessRelevance } = await import(
+    const { openDb, closeDb, searchGraphFused, assessRelevance, rankDocuments } = await import(
       '@monoes/monograph'
     );
     const db = openDb(dbPath, { fileMustExist: true });
@@ -255,54 +254,34 @@ export const monographSuggestTool: MCPTool = {
           ? rawTask.slice(0, MAX_SUGGEST_TASK_LEN)
           : rawTask;
 
-      // Format a suggestion row as a navigable string for LLM consumption.
-      // Includes file:line references so the LLM can jump directly to the code.
-      const formatSuggestion = (r: any): string => {
-        const srcLoc = r.src_file
-          ? r.src_line != null
-            ? `${r.src_file}:${r.src_line}`
-            : r.src_file
-          : '';
-        const tgtLoc = r.tgt_file
-          ? r.tgt_line != null
-            ? `${r.tgt_file}:${r.tgt_line}`
-            : r.tgt_file
-          : '';
-        const locHint = srcLoc ? `  [${srcLoc}${tgtLoc ? ` → ${tgtLoc}` : ''}]` : '';
-        return `Why does ${r.src} ${r.relation.toLowerCase()} ${r.tgt}? (${r.confidence})${locHint}`;
-      };
-
-      // When a task is provided, use the shared retrieval service to find
-      // relevant nodes and restrict the edge-level questions to them. This
-      // used to be gated behind MONOGRAPH_EMBEDDINGS=true, which gated
-      // nothing once vector retrieval was removed and just left this
-      // better-ranked path off unless a caller happened to know about it.
-      let hitIds: string[] = [];
-      let nodeLines: string[] = [];
-      if (task) {
-        // scope "auto" ranks code ahead of documentation, so a task phrased in
-        // generic words ("improve", "discovery") no longer fills the result
-        // with headings from unrelated docs.
-        const relevantHits = await searchGraphFused(db, task, {
-          limit: Math.max(limit, 20),
-          embedder: await semanticEmbedder(db, dbPath),
-        });
-        hitIds = [...new Set(relevantHits.map((h) => h.id))];
-        // Ranked search always returns its best N; judge them against the task's own words.
-        if (hitIds.length > 0 && !assessRelevance(db, task, relevantHits).relevant) {
-          return text(
-            `No relevant match for this task in the built graph (${nodeCount} nodes): the closest nodes share too few of its words. ` +
-              'Try identifiers (camelCase/PascalCase) or filenames, or the concept may not exist in the code yet.',
-          );
-        }
-        if (hitIds.length === 0) {
-          return text(
-            `No nodes match this task in the built graph (${nodeCount} nodes). ` +
-              'Try identifiers (camelCase/PascalCase) or filenames from the codebase.',
-          );
-        }
-        // The task-ranked nodes are the answer; edge questions are extra.
-        nodeLines = relevantHits.slice(0, limit).map((h) => {
+      // Without a task there is nothing to rank by.
+      if (!task) {
+        return text('Pass task= (a task in plain words) to get the nodes relevant to it.');
+      }
+      // scope "auto" ranks code ahead of documentation, so a task phrased in
+      // generic words ("improve", "discovery") no longer fills the result
+      // with headings from unrelated docs.
+      const hits = await searchGraphFused(db, task, {
+        limit: Math.max(limit, 20),
+        embedder: await semanticEmbedder(db, dbPath),
+      });
+      // Ranked search always returns its best N; judge them against the task's own words.
+      if (hits.length > 0 && !assessRelevance(db, task, hits).relevant) {
+        return text(
+          `No relevant match for this task in the built graph (${nodeCount} nodes): the closest nodes share too few of its words. ` +
+            'Try identifiers (camelCase/PascalCase) or filenames, or the concept may not exist in the code yet.',
+        );
+      }
+      if (hits.length === 0) {
+        return text(
+          `No nodes match this task in the built graph (${nodeCount} nodes). ` +
+            'Try identifiers (camelCase/PascalCase) or filenames from the codebase.',
+        );
+      }
+      // Skill library documents move down; agent instruction files come last.
+      const nodeLines = rankDocuments(db, hits)
+        .slice(0, limit)
+        .map((h) => {
           const loc = h.filePath
             ? h.startLine != null
               ? `${h.filePath}:${h.startLine}`
@@ -310,36 +289,7 @@ export const monographSuggestTool: MCPTool = {
             : '';
           return `  [${h.label}] ${h.name}  ${loc}  (score: ${h.relevance.toFixed(3)})`;
         });
-      }
-
-      const taskFilter = hitIds.length
-        ? `AND (e.source_id IN (${hitIds.map(() => '?').join(',')}) OR e.target_id IN (${hitIds.map(() => '?').join(',')}))`
-        : '';
-      const rows = db
-        .prepare(`
-        SELECT e.relation, e.confidence, n1.name as src, n2.name as tgt,
-               n1.file_path as src_file, n1.start_line as src_line,
-               n2.file_path as tgt_file, n2.start_line as tgt_line
-        FROM edges e
-        JOIN nodes n1 ON n1.id = e.source_id
-        JOIN nodes n2 ON n2.id = e.target_id
-        WHERE e.confidence IN ('AMBIGUOUS', 'INFERRED')
-          AND e.relation != 'CO_OCCURS'
-        ${taskFilter}
-        LIMIT 100
-      `)
-        .all(...hitIds, ...hitIds) as any[];
-
-      const questions = rows.map(formatSuggestion).slice(0, limit);
-      if (task) {
-        const out = [`Relevant nodes for this task (${nodeLines.length}):`, ...nodeLines];
-        if (questions.length > 0) out.push('', 'Open questions about these nodes:', ...questions);
-        return text(out.join('\n'));
-      }
-      const fallback =
-        'No open questions: the graph has no AMBIGUOUS/INFERRED edges. ' +
-        'Pass task= to get the nodes relevant to a task.';
-      return text(questions.join('\n') || fallback);
+      return text([`Relevant nodes for this task (${nodeLines.length}):`, ...nodeLines].join('\n'));
     } finally {
       closeDb(db);
     }

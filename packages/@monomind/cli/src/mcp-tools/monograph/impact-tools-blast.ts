@@ -24,13 +24,15 @@ import {
   symbolLine,
 } from './listing.js';
 import { getDbPath, text } from './shared.js';
-import { runLines, testLine } from './test-lines.js';
+import { runLines, testLine, tierLines } from './test-lines.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
 const CALLER_ROWS = 30;
 const TEST_ROWS = 15;
 const IMPORTER_ROWS = 10;
+const TYPE_ROWS = 5;
+const DOCUMENT_ROWS = 3;
 
 export const monographImpactTool: MCPTool = {
   name: 'monograph_impact',
@@ -49,7 +51,7 @@ export const monographImpactTool: MCPTool = {
         description: 'File path, or a trailing part, to pick one',
       },
       depth: { type: 'number', description: 'Max BFS depth (default 3, max 6)' },
-      category: { type: 'string', enum: ['callers', 'tests', 'importers'] },
+      category: { type: 'string', enum: ['callers', 'tests', 'importers', 'types', 'documents'] },
       ...pageProperties,
     },
     required: ['name'],
@@ -96,19 +98,25 @@ export const monographImpactTool: MCPTool = {
       // Depth lives on the transitiveCallers grouping, not on the nodes — pair
       // each node with the depth the library reported it at.
       const callers: Caller[] = [
-        ...result.directCallers.map((node) => ({ node, depth: 1 })),
+        ...result.directCallers.map((node) => ({
+          node,
+          depth: 1,
+          tie: result.directKinds?.[node.id],
+        })),
         ...(result.viaCallers ?? []).map((node) => ({ node, depth: 1, via: result.via[node.id] })),
         ...(result.valueReferences ?? []).map((node) => ({ node, depth: 1, value: true })),
         ...result.transitiveCallers.flatMap((group) =>
           group.nodes.map((node) => ({ node, depth: group.depth })),
         ),
       ];
-      // Production before tests, then the closest first: calls by name, then
-      // through a type, then uses as a value.
-      const kind = (c: Caller) => (c.value ? 2 : c.via ? 1 : 0);
+      // Production before tests, subclasses and implementers first, then the
+      // closest first: calls by name, then through a type, then uses as a value
+      // or as a type.
+      const kind = (c: Caller) => (c.tie === 'type' ? 3 : c.value ? 2 : c.via ? 1 : 0);
       callers.sort(
         (a, b) =>
           placeRank(a.node) - placeRank(b.node) ||
+          Number(isSubtype(b)) - Number(isSubtype(a)) ||
           a.depth - b.depth ||
           kind(a) - kind(b) ||
           productionFirst(a.node, b.node),
@@ -133,7 +141,14 @@ interface Caller {
   via?: string;
   /** It passes the symbol on as a value, without calling it. */
   value?: boolean;
+  /** A direct caller that extends or implements the symbol, or only names its type. */
+  tie?: 'extends' | 'implements' | 'type';
 }
+
+const isSubtype = (c: Caller): boolean => c.tie === 'extends' || c.tie === 'implements';
+
+const counted = (n: number, one: string, many: string): string =>
+  n === 0 ? '' : `${n} ${n === 1 ? one : many}`;
 
 /** Base members named in the note about an overriding symbol. */
 const OVERRIDDEN_NAMED = 5;
@@ -200,7 +215,7 @@ function renderImpact(
     if (tests.length > 0) {
       const { shown, more } = paged('tests', tests, TEST_ROWS);
       lines.push(`Tests to run (${tests.length}, closest first):`, ...shown.map(testLine), ...more);
-      lines.push(...runLines(run(shown.map((t) => t.filePath))), '');
+      lines.push(...tierLines(tests), ...runLines(run(shown.map((t) => t.filePath))), '');
     }
     if (result.rankedTests.length === 0) {
       lines.push('Tests to run: none found by static analysis.', '');
@@ -212,24 +227,60 @@ function renderImpact(
     const hint = ', or narrow with pathFilter';
     const { shown, more } = paged('callers', callers, CALLER_ROWS, hint);
     const from = page.offset ? ` from offset ${page.offset}` : '';
-    const dispatched = callers.filter((c) => c.via).length;
-    const passed = callers.filter((c) => c.value).length;
     const apart = [
-      dispatched ? `${dispatched} via a base type or union` : '',
-      passed ? `${passed} by value` : '',
+      counted(
+        callers.filter(isSubtype).length,
+        'subclass or implementer',
+        'subclasses or implementers',
+      ),
+      counted(
+        callers.filter((c) => c.via).length,
+        'via a base type or union',
+        'via a base type or union',
+      ),
+      counted(callers.filter((c) => c.value).length, 'by value', 'by value'),
+      counted(callers.filter((c) => c.tie === 'type').length, 'by type only', 'by type only'),
     ].filter(Boolean);
     const split = apart.length ? `: ${apart.join(', ')}` : '';
     lines.push(
       `Callers (${callers.length}${split}, showing ${shown.length}${from}, production first):`,
     );
-    for (const { node, depth, via, value } of shown) {
+    for (const { node, depth, via, value, tie } of shown) {
       // Only a direct caller names the symbol itself.
       const at = ref(node, depth === 1 ? root.name : undefined);
       const line = symbolLine(node, at, page, { quote: depth === 1 });
-      const how = via ? `via ${via}` : value ? 'value reference' : `depth ${depth}`;
+      const named = tie === 'type' ? 'type use' : tie;
+      const how = via ? `via ${via}` : value ? 'value reference' : (named ?? `depth ${depth}`);
       lines.push(`  ${line} [${how}]`);
     }
     lines.push(...more);
+  }
+  const typed = (result.typeDependents ?? []).flatMap((group) =>
+    group.nodes.map((node) => ({ node, depth: group.depth })),
+  );
+  const types = typed.filter((t) => matchesPath(page, t.node.filePath));
+  if (types.length > 0 && wanted('types')) {
+    const { shown, more } = paged('types', types, TYPE_ROWS);
+    lines.push(
+      '',
+      `Type-only dependents (${types.length}, reached only through type references; not counted above):`,
+      ...shown.map(
+        ({ node, depth }) =>
+          `  ${symbolLine(node, ref(node), page, { quote: false })} [depth ${depth}]`,
+      ),
+      ...more,
+    );
+  }
+  const mentions = [...new Set((result.documents ?? []).map((d) => d.filePath ?? d.name))];
+  const documents = mentions.filter((f) => matchesPath(page, f));
+  if (documents.length > 0 && wanted('documents')) {
+    lines.push('');
+    paths(
+      `Mentioned in documents (${documents.length}, not callers):`,
+      'documents',
+      documents,
+      DOCUMENT_ROWS,
+    );
   }
   const guessed = result.guessedCallers.filter((n) => matchesPath(page, n.filePath));
   lines.push(...guessedLines('Guessed callers', guessed));
@@ -239,6 +290,8 @@ function renderImpact(
     ['callers', allCallers.length, callers.length],
     ['tests', result.rankedTests.length, tests.length],
     ['importers', untraced.length, importers.length],
+    ['types', typed.length, types.length],
+    ['documents', mentions.length, documents.length],
   ];
   const asked = totals.filter(([category]) => wanted(category));
   if (page.category === 'callers' && allCallers.length === 0) {

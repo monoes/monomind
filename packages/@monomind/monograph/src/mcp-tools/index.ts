@@ -4,6 +4,7 @@ export * from './call-coverage.js';
 export * from './context.js';
 export * from './cypher.js';
 export * from './detect-changes.js';
+export { isInstructionFile, rankDocuments } from './doc-rank.js';
 export * from './explain.js';
 export * from './graph-query.js';
 export * from './group-list.js';
