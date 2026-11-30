@@ -18,7 +18,7 @@ if (String(process.env.MONOMIND_SDK_AGENT || '') === '1') process.exit(0);
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { claimLock, releaseLock } = require('./utils/fs-helpers.cjs');
+const { atomicWriteFileSync, claimLock, releaseLock } = require('./utils/fs-helpers.cjs');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const STATUS_FILE = path.join(CWD, '.monomind', 'control.json');
@@ -62,8 +62,8 @@ function isPidAlive(pid) {
 
 function writeStatus(pid, port) {
   try {
-    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
-    fs.writeFileSync(STATUS_FILE, JSON.stringify({
+    // Other hooks read this file at any moment: replace it whole.
+    atomicWriteFileSync(STATUS_FILE, JSON.stringify({
       pid,
       port,
       url: `http://localhost:${port}`,

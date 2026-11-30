@@ -24,7 +24,10 @@ function run({ cwd, env } = {}) {
   return spawnSync(process.execPath, [SCRIPT], {
     cwd: cwd || os.tmpdir(),
     encoding: 'utf-8',
-    timeout: 8000,
+    // Only a guard against a hang, kept under the test timeout: one run takes
+    // about 1 s, but a stalled disk pushed a run past 8 s, and the kill left
+    // the test reading a half-done result.
+    timeout: 25_000,
     // MONOMIND_CONTROL_NO_SPAWN: exercise the full flow (status read, adoption
     // probe, lock, control.json write, log lines) WITHOUT spawning a real
     // detached server — real spawns from this suite leaked ~900 orphan server
@@ -288,6 +291,18 @@ describe('control-start: not running', () => {
     run({ cwd: tmpDir, env: { MONOMIND_CONTROL_PORT: String(isolatedPort()) } });
     const statusFile = path.join(tmpDir, '.monomind', 'control.json');
     expect(fs.existsSync(statusFile)).toBe(true);
+  });
+
+  it('replaces control.json whole, so a reader never sees it half-written', () => {
+    writeControlJson(tmpDir, 999999999, isolatedPort()); // a dead server's record
+    const kept = path.join(tmpDir, 'kept.json');
+    fs.linkSync(path.join(tmpDir, '.monomind', 'control.json'), kept);
+    const before = fs.readFileSync(kept, 'utf-8');
+    const port = isolatedPort();
+    run({ cwd: tmpDir, env: { MONOMIND_CONTROL_PORT: String(port) } });
+    expect(readControlJson(tmpDir).port).toBe(port);
+    // A write in place would have emptied and refilled the file its readers hold.
+    expect(fs.readFileSync(kept, 'utf-8')).toBe(before);
   });
 
   it('control.json contains pid, port, url, startedAt', () => {
