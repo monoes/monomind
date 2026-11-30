@@ -13,6 +13,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- **Commands that delete or overwrite data refuse options they do not know.** The CLI ignored unknown options, so `doc remove x --dry-run`, `org delete x --yes --dry-run` and `memory delete -k k --dry-run` deleted. These commands (among them `cleanup`, `doc remove`/`gc`/`reconcile`/`import`, `memory delete`/`cleanup`/`import`/`relink`, `session delete`, `org delete`, `init` and `init upgrade`) now exit 1 before changing anything, for an unknown option, a `--dry-run` they do not have, or a boolean such as `--dry-run=yes`. A script passing a stray option (`--yes` to `session delete`, `--json` where there is none) has to drop it. `agent exec` is unchanged. `init skills`/`hooks --force`, `init wizard --pin` and `security scan --path` are now declared, and `doc reconcile` and `memory cleanup` accept `--dry-run`.
+- **`cleanup --data` keeps project stores that still hold data.** A renamed or moved project's store was pruned because its old directory was gone. A store with entries, or with data that cannot be counted (a damaged database, LanceDB files), is now deleted only with `--purge-data`; each one is listed with its path, origin and entry count, with a pointer to `monomind memory relink`.
+- **`doc search --surfaces` with an unknown surface fails** instead of searching the routed surfaces.
 - **`download-embeddings` fetches both local models, about 240 MB** (memory and document search, plus semantic routing and graph search), only the missing ones. It fetched the routing model alone, about 88 MB.
 - **Knowledge search ranks one fused list and can answer with nothing (#895).** Keyword and vector matches are ranked together, and a question the indexed documents do not answer returns no results from `knowledge_search` and `doc search`. Both always search documents, other sources take at most half the page, and each hit names the method that found it.
 - **Replaced document versions are deleted (#896).** A re-ingest removes the chunks of the version it replaced (`MONOMIND_DOC_KEEP_VERSIONS` keeps some); `monomind doc gc` reports what older releases left, and `--apply` deletes it.
@@ -25,6 +28,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **`cleanup --force --dry-run` is a preview.** `--force` won and the files were deleted.
+- **`cleanup --force` stops only this project's MCP server.** It signaled whatever process `~/.monomind/mcp.pid` or `.monomind/mcp-server.pid` named if its command line mentioned node and monomind. The command line must now be a monomind MCP server's and its working directory this project; otherwise the process is left running and cleanup says why. On macOS the directory cannot be read, so no MCP server is stopped there.
+- **`knowledge_remove` says to pass `global: true`** for a document that is only in the global brain.
 - **`memory edit` keeps tags and expiry, and edits only what exists.** It removed both, so a temporary entry became permanent, and a mistyped key created a new entry and reported "Updated". A missing or expired key now exits 1; use `memory store` to create it.
 - **`memory retrieve` no longer returns expired entries,** which `search` and `list` already left out.
 - **Memory keys, values, namespaces, tags and queries are kept as typed.** `memory store --value=-1` failed with a TypeError (and exit code 0), and values such as `1.50` or `TRUE` were converted. A Node error that reaches the top of the CLI now exits 1.
