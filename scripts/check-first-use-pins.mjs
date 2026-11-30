@@ -48,11 +48,15 @@ export function workspaceTarballPins(locks, workspace) {
     });
 }
 
-/** The integrity of the tarball pnpm packs from `dir`. */
-export function packIntegrity(dir) {
+function pnpmPack(dir, out) {
+  execFileSync('pnpm', ['pack', '--pack-destination', out], { cwd: dir, stdio: 'pipe' });
+}
+
+/** The integrity of the tarball pnpm packs from `dir`. `pack` is injected by tests. */
+export function packIntegrity(dir, pack = pnpmPack) {
   const out = mkdtempSync(join(tmpdir(), 'first-use-pack-'));
   try {
-    execFileSync('pnpm', ['pack', '--pack-destination', out], { cwd: dir, stdio: 'pipe' });
+    pack(dir, out);
     const [tarball] = readdirSync(out);
     const digest = createHash('sha512')
       .update(readFileSync(join(out, tarball)))

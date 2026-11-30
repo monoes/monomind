@@ -5,8 +5,10 @@
  * runs offline.
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -174,14 +176,22 @@ describe('check-first-use-pins.mjs run as a script', () => {
 });
 
 describe('packIntegrity', () => {
-  it('is the sha512 of the tarball pnpm packs, the same on every run', () => {
+  // The packer is injected: the test environment drops PATH entries under the
+  // real home, where pnpm lives on developer machines and on CI runners.
+  it('is the sha512 of the packed tarball and leaves nothing behind', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pack-integrity-'));
-    writeFileSync(join(dir, 'package.json'), '{"name":"scratch-pkg","version":"1.0.0"}\n');
     writeFileSync(join(dir, 'index.js'), 'export const a = 1;\n');
-    const first = packIntegrity(dir);
-    expect(first).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
-    expect(packIntegrity(dir)).toBe(first);
+    const outputs: string[] = [];
+    const pack = (from: string, out: string) => {
+      outputs.push(out);
+      copyFileSync(join(from, 'index.js'), join(out, 'scratch-pkg-1.0.0.tgz'));
+    };
+    const expected = createHash('sha512')
+      .update(readFileSync(join(dir, 'index.js')))
+      .digest('base64');
+    expect(packIntegrity(dir, pack)).toBe(`sha512-${expected}`);
     writeFileSync(join(dir, 'index.js'), 'export const a = 2;\n');
-    expect(packIntegrity(dir)).not.toBe(first);
+    expect(packIntegrity(dir, pack)).not.toBe(`sha512-${expected}`);
+    expect(outputs.filter((out) => existsSync(out))).toEqual([]);
   });
 });
