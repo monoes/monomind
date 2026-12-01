@@ -5,11 +5,12 @@
 // an oracle, a careless acceptor, an over-rejecter and an absent one: the measures must tell them apart.
 // @ts-nocheck: plain .mjs modules
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { deriveSynthesis } from '../fixtures/parallel-sweep/synthesis.mjs';
 import { handoffMetrics, reasonPlausible } from '../fixtures/parallel-sweep-3/handoff-metrics.mjs';
 import { faultInjector, planFaults } from './fault-injection.js';

@@ -6,11 +6,12 @@
 // @ts-nocheck: the fixture scripts are plain .mjs modules without type declarations
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { assertSupportedSchema, checkAgainstSchema } from '../../pilot/schema.js';
 import { referenceDeliverables } from './hidden/reference/write-answers.mjs';
 import { checkDeliverables, scoreModule, scoreSynthesis } from './score.mjs';

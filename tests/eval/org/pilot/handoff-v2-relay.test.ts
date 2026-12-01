@@ -2,9 +2,10 @@
 // the fault record, delivery through the daemon deliver with the cross-section refusal intact) and the whole loop through the
 // real store, tools and metrics, with a careless and a checking consumer. Part 1: handoff-v2.test.ts.
 // @ts-nocheck: plain .mjs modules
-import { mkdtempSync } from 'node:fs';
+
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { handoffMetrics } from '../fixtures/parallel-sweep-3/handoff-metrics.mjs';
 import type { T } from './handoff-v2-support.js';
 import {

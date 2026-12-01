@@ -3,11 +3,12 @@
 // on the committed v2 contracts. Same files, same document, same mismatch list and the same message text.
 // Intended differences are listed in the last block. No model, no corpus build.
 // @ts-nocheck: plain .mjs modules and fixtures
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { deliverableGuard } from '../../../../packages/@monomind/cli/src/orgrt/documents/deliverable-guards.js';
 import { deliverableMismatches as runtimeMismatches } from '../../../../packages/@monomind/cli/src/orgrt/documents/deliverables.js';
 import { DocumentStore } from '../../../../packages/@monomind/cli/src/orgrt/documents/store.js';

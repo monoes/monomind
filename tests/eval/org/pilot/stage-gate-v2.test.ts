@@ -2,11 +2,12 @@
 // and needs the owner decision phrase; v2 x2 only if, in that trial, the synthesiser made a doc_read and a doc_check call;
 // the plain treatment gate (stage-gate-sweep3.test.ts) is untouched by it. No model is called: the gate only reads files.
 // @ts-nocheck: plain .mjs module
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { decide, stageOneChecks, stageOneReads } from './stage-gate.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

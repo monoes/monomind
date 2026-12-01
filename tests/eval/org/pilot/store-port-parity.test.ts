@@ -5,11 +5,12 @@
 // content a reader gets). Where the spec intentionally differs from the prototype (13.1.2, 6.2, 6.3) a test
 // below says so and pins the runtime's behaviour. No model, no corpus, no network.
 // @ts-nocheck: the prototype modules are loosely typed fixtures
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { DocumentStore } from '../../../../packages/@monomind/cli/src/orgrt/documents/store.js';
 import { type DocContract, HandoffStore } from './store.js';
 

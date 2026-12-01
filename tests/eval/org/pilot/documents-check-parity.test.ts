@@ -5,7 +5,7 @@
 // answers and which checks, the document-level failures, and the count of answers. Where the runtime differs on
 // purpose (result shape, `passed` as a verdict, paging, the call record) a test says so. No model, no corpus.
 // @ts-nocheck: the prototype modules are loosely typed fixtures
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import {
   V2,
   worker,
 } from '../../../../packages/@monomind/cli/__tests__/orgrt/support/check-defs.js';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { openDocumentsRuntime } from '../../../../packages/@monomind/cli/src/orgrt/documents/runtime.js';
 import { documentTools } from '../../../../packages/@monomind/cli/src/orgrt/documents/tools-core.js';
 import { OrgDefSchema } from '../../../../packages/@monomind/cli/src/orgrt/types.js';

@@ -1,8 +1,9 @@
 // Needs the Phase 0 snapshot (default /var/tmp/mm-phase0/snapshot, or SMOKE_GROWTH_SNAPSHOT); skipped without it.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { OrgDefSchema } from '../../../../../../packages/@monomind/cli/src/orgrt/types.js';
 import { checklistFindings } from '../../../../../../packages/@monomind/cli/src/orgrt/validate-checklist.js';
 // @ts-expect-error plain .mjs modules

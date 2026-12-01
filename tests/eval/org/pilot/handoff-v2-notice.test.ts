@@ -4,9 +4,10 @@
 // consumer that only a message can wake completes read, check, decide for every document in the v2 path (and deadlocks the
 // way p1t-v2 did without the notice). Same patterns as handoff-v2-relay.test.ts.
 // @ts-nocheck: plain .mjs modules
-import { mkdtempSync } from 'node:fs';
+
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { handoffMetrics } from '../fixtures/parallel-sweep-3/handoff-metrics.mjs';
 import type { T } from './handoff-v2-support.js';
 import {

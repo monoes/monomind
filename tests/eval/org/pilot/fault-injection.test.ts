@@ -1,11 +1,12 @@
 // The harness's fault hook (parallel-sweep-3): a plan is a pure function of its seed, each fault is a different class,
 // every mutation keeps the document valid for its contract, the store applies it once per document and records it, a
 // republish is untouched, the reader never sees a flag, and nothing is injected without a plan.
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { FAULT_CLASSES, faultInjector, planFaults } from './fault-injection.js';
 import { attachPilot } from './harness.js';
 import { checkAgainstSchema } from './schema.js';

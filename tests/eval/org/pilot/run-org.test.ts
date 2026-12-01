@@ -1,7 +1,7 @@
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { projectWithOrg, scriptedSdk } from '../support/scripted.js';
 import { type PilotTrial, pilotOrgDef } from './harness.js';
 import { NATIVE_CHILD_TOOLS, runOrg, withoutNativeChildren } from './run-org.js';

@@ -6,11 +6,12 @@
 // naming a denied program. The role's own launch path, not a re-implementation of it.
 // @ts-nocheck: plain .mjs modules
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bubblewrapRuns } from '../../../../../../packages/@monomind/cli/src/__tests__/bwrap-probe.js';
+import { mkdtempSync } from '../../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { setOrgSignatureEnforcement } from '../../../../../../packages/@monomind/cli/src/orgrt/org-signature-enforcement.js';
 import { sandboxAvailability } from '../../../../../../packages/@monomind/cli/src/orgrt/role-sandbox-restrictions.js';
 import { preparePilotTrial } from '../../../pilot/prepare.js';

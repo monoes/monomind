@@ -2,7 +2,7 @@
 // reason for each (the spec's own decisions, 13.1.2) and an executable check, so the table cannot rot and nothing the parity
 // test (handoff-runtime-mode.test.ts) treats as equal is hiding a difference. A difference not in this table is a parity bug.
 // @ts-nocheck: loosely typed fixtures
-import { mkdtempSync } from 'node:fs';
+
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { writeFiles } from '../../../../packages/@monomind/cli/__tests__/orgrt/documents/e2e/mini-org.js';
@@ -10,6 +10,7 @@ import {
   call,
   useWorld,
 } from '../../../../packages/@monomind/cli/__tests__/orgrt/documents/e2e/scripted.js';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { faultInjector, planFaults } from './fault-injection.js';
 import { pilotOrgDef, RELAY_SENDER } from './harness.js';
 import { crossSectionRefusal } from './routing.js';

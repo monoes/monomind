@@ -4,11 +4,12 @@
 // No model is called.
 // @ts-nocheck: plain .mjs modules and fixture scripts
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { applyContractTemplate } from '../../../pilot/contract-template.js';
 import { planFaults } from '../../../pilot/fault-injection.js';
 import { preparePilotTrial } from '../../../pilot/prepare.js';

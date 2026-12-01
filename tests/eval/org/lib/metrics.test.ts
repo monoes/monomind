@@ -1,10 +1,11 @@
 // Run metrics for the org eval (spec section 10), computed from the files a
 // run leaves: bus.jsonl and context.jsonl. Spend counts every attempt; a run
 // with no accepted units is a failure, never a zero cost.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import type { ScenarioManifest } from './manifest.js';
 import { costPerAcceptedUnit, fixtureOutcome, runMetrics } from './metrics.js';
 

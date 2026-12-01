@@ -3,11 +3,12 @@
 // 26 to 29 band, stage 3 only on a further owner approval. No model is called: the gate only reads files.
 // @ts-nocheck: plain .mjs module
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { decide, stageOneDelivered } from './stage-gate.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

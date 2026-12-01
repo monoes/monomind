@@ -3,11 +3,12 @@
 // tests fail on it (so they measure the feature, not nothing), and a reference
 // solution passes both (so the task is solvable and the tests fair).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const build = (): string => {
