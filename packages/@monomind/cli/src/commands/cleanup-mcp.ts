@@ -7,14 +7,7 @@
  * working directory is this project. What cannot be verified is left running.
  */
 
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  unlinkSync,
-} from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isMonomindMcpServerArgv, processArgv, processCwd } from '../mcp-pid-owner.js';
 import { metaFilePath, serverPidFile } from '../mcp-server-process.js';
