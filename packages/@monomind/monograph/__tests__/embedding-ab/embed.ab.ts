@@ -16,6 +16,7 @@ import {
 } from '../../../cli/src/__tests__/retrieval-ab/env.js';
 import { loadEncoder, poolings } from './encoders.js';
 import { spec } from './models.js';
+import type { CorpusName } from './queries.js';
 import { bodiesWanted, CORPORA, type Unit, type UnitKind, unitsOf } from './units.js';
 import { storeName, VectorStore } from './vector-store.js';
 
@@ -36,6 +37,8 @@ export interface Segment {
 const key = process.env.MG_AB_MODEL ?? 'arctic';
 const kind = (process.env.MG_AB_UNITS ?? 'summaries') as UnitKind;
 const limit = Number(process.env.MG_AB_LIMIT) || Infinity;
+/** One corpus alone, billed apart. */
+const only = process.env.MG_AB_CORPUS as CorpusName | undefined;
 /** A batch holds at most this many texts, and this many characters once padded
  *  (`MG_AB_BATCH_CHARS` lowers the second to bound a large model's memory). */
 const BATCH = {
@@ -62,7 +65,8 @@ it(`embeds ${kind} with ${key}`, async () => {
     poolings(s).map((p) => [p, new VectorStore(storeName(key, p, kind), s.dim)]),
   );
   const unique = new Map<string, Unit>();
-  for (const corpus of CORPORA) for (const u of unitsOf(kind, corpus)) unique.set(u.hash, u);
+  for (const corpus of only ? [only] : CORPORA)
+    for (const u of unitsOf(kind, corpus)) unique.set(u.hash, u);
   const pending = [...unique.values()]
     .filter((u) => [...stores.values()].some((store) => !store.has(u.hash)))
     .sort((a, b) => a.hash.localeCompare(b.hash))
@@ -86,7 +90,8 @@ it(`embeds ${kind} with ${key}`, async () => {
     peakRssMb: 0,
     load: { start: load(), end: [], mean1m: 0 },
   };
-  const name = `cost-${key}-${kind}${kind === 'bodies' ? `-${bodiesWanted()}` : ''}`;
+  const bodies = kind === 'bodies' ? `-${bodiesWanted()}` : '';
+  const name = `cost-${key}-${kind}${bodies}${only ? `-${only}` : ''}`;
   const earlier = readResult<Segment[]>(name) ?? [];
   const loads: number[] = [];
   let reported = performance.now();

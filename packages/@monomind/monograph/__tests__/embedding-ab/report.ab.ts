@@ -111,6 +111,7 @@ function configs(): Config[] {
 const GROUPS = [
   'natural',
   'agent',
+  'agent-tools',
   'docstring',
   'cross-plain',
   'exact',
@@ -125,11 +126,16 @@ const COMPARED: [string, string[]][] = [
   ['natural + agent', ['natural', 'agent']],
   ['docstring', ['docstring']],
   ['cross-plain', ['cross-plain']],
+  ['agent-tools', ['agent-tools']],
 ];
+
+/** The comparisons this split has questions for. */
+const compared = (base: Ranked[]) =>
+  COMPARED.filter(([, groups]) => groups.every((g) => of(base, g).length));
 
 /** `delta (wins/losses, p)` of `rows` over `base` in each compared group, paired by question. */
 function against(rows: Ranked[], base: Ranked[]): string[] {
-  return COMPARED.map(([, groups]) => {
+  return compared(base).map(([, groups]) => {
     const byId = new Map(of(base, ...groups).map((r) => [r.id, r]));
     const mine = of(rows, ...groups);
     const d = pairedDeltas(
@@ -143,6 +149,7 @@ function against(rows: Ranked[], base: Ranked[]): string[] {
 /** What body vectors add to each model: nothing else differs between the two rankings. */
 function bodyTable(): string[] {
   const rows: string[][] = [];
+  const names = compared(retrieval('arctic', split)!.variants[SHIPPED]).map(([name]) => name);
   for (const model of MODELS_RUN) {
     const r = retrieval(model, split);
     if (!r) continue;
@@ -156,14 +163,15 @@ function bodyTable(): string[] {
   return [
     '### Body vectors against the same model on summaries alone (shipped weight)',
     '',
-    ...table(['configuration', ...COMPARED.map(([name]) => name)], rows),
+    ...table(['configuration', ...names], rows),
   ];
 }
 
 function testTables(): string[] {
   const all = configs();
   const base = retrieval('arctic', split)!.variants[SHIPPED];
-  const sizes = GROUPS.map((g) => `${g} (${of(base, g).length})`);
+  const groups = GROUPS.filter((g) => of(base, g).length);
+  const sizes = groups.map((g) => `${g} (${of(base, g).length})`);
   const out: string[] = [];
   for (const [lane, title] of [
     ['fused', 'Fused search, MRR@10 / R@10'],
@@ -176,13 +184,13 @@ function testTables(): string[] {
         ['configuration', ...sizes],
         all
           .filter((c) => lane === 'fused' || c.label !== 'keyword only')
-          .map((c) => [c.label, ...GROUPS.map((g) => score(of(c.rows, g), lane))]),
+          .map((c) => [c.label, ...groups.map((g) => score(of(c.rows, g), lane))]),
       ),
     );
   out.push('### Fused MRR@10 against the shipped ranking: delta (wins/losses, p)', '');
   out.push(
     ...table(
-      ['configuration', ...COMPARED.map(([name]) => name)],
+      ['configuration', ...compared(base).map(([name]) => name)],
       all.filter((c) => c.rows !== base).map((c) => [c.label, ...against(c.rows, base)]),
     ),
   );

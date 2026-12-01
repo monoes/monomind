@@ -8,15 +8,24 @@
  *   run() { pnpm exec vitest run -c __tests__/embedding-ab/vitest.ab.config.ts "$1"; }
  *   run provision.ab                          # downloads the models (network)
  *   run corpus.ab                             # builds the two graphs and the query splits
+ *   run agents.ab                             # a third graph, with Agent and Skill nodes
+ *   MG_AB_MODEL=arctic run sanity.ab          # the encoder ranks obvious pairs
  *   MG_AB_MODEL=arctic MG_AB_UNITS=summaries run embed.ab
  *   MG_AB_MODEL=arctic MG_AB_UNITS=bodies run embed.ab
- *   run parity.ab                             # harness ranking = shipped ranking
+ *   MG_AB_MODEL=keyword MG_AB_SPLIT=dev run retrieve.ab  # the baseline, no model
  *   MG_AB_MODEL=arctic MG_AB_SPLIT=dev run retrieve.ab   # choose on dev ...
  *   MG_AB_SPLIT=dev run report.ab
  *   MG_AB_MODEL=arctic MG_AB_SPLIT=test run retrieve.ab  # ... then test, once
  *   MG_AB_SPLIT=test run report.ab
+ *   MG_AB_CORPUS=tools MG_AB_MODEL=arctic MG_AB_UNITS=summaries run embed.ab   # and bodies
+ *   MG_AB_MODEL=arctic MG_AB_SPLIT=agents run retrieve.ab
+ *   MG_AB_SPLIT=agents run report.ab
+ *   MG_AB_MODEL=coderank-fp32 MG_AB_UNITS=summaries MG_AB_LIMIT=200 run embed.ab  # and bodies
+ *   run parity.ab       # harness ranking = shipped ranking; int8 CodeRankEmbed against fp32
+ *   run sizes.ab; MG_AB_SPLIT=cost run report.ab
  *
- * `MG_AB_BODIES=first` embeds and ranks only the first body chunk of each node.
+ * `MG_AB_BODIES=first` embeds and ranks only the first body chunk of each node
+ * (what was done for gemma).
  * Run one at a time (from packages/@monomind/monograph, after `pnpm run build`):
  * each process loads at most one model and uses four threads.
  *

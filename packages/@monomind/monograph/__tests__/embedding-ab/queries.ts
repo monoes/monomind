@@ -16,8 +16,10 @@ import { extractLeadingComment, splitWords } from '../../src/pipeline/phases/sum
 import type { EvalCase } from '../../src/search/eval.js';
 import { TEST_PATH } from '../../src/search/hybrid-query.js';
 
-export type CorpusName = 'audit' | 'stripped';
-export type Split = 'dev' | 'test';
+/** `tools` is the audit corpus built with tool assets (Agent and Skill nodes). */
+export type CorpusName = 'audit' | 'stripped' | 'tools';
+/** `agents`: the agent questions again, on the `tools` corpus (held out). */
+export type Split = 'dev' | 'test' | 'agents';
 
 export interface Query extends EvalCase {
   id: string;
@@ -52,7 +54,22 @@ export function goldQueries(): Query[] {
   });
 }
 
-/** `Map.groupBy`, which this package's TypeScript library does not declare. */
+/**
+ * A default build has no Agent or Skill nodes, so the gold agent questions
+ * cannot be answered on the audit corpus; here they are asked where they can be.
+ */
+export const agentQueries = (): Query[] =>
+  goldQueries()
+    .filter((q) => q.group === 'agent')
+    .map((q) => ({
+      ...q,
+      id: `${q.id}-tools`,
+      group: 'agent-tools',
+      split: 'agents',
+      corpus: 'tools',
+    }));
+
+/** `Map.groupBy`,which this package's TypeScript library does not declare. */
 export function groupBy<T>(items: Iterable<T>, key: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const item of items) {

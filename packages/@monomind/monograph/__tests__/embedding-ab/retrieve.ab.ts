@@ -170,7 +170,7 @@ it(`ranks the ${split} queries with ${model}`, async () => {
   const loadStart = load();
   const s = model === 'keyword' ? null : spec(model);
   const encoder = s ? await loadEncoder(s) : null;
-  for (const corpus of ['audit', 'stripped'] as const) {
+  for (const corpus of new Set(all.map((q) => q.corpus))) {
     const queries = all.filter((q) => q.corpus === corpus);
     const db = openCorpus(corpus);
     if (s) await candidate(s, encoder!, corpus, queries, db);

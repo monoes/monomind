@@ -4,10 +4,8 @@
  * (`stripped`); then writes the queries with their splits.
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import {
   load,
@@ -17,17 +15,15 @@ import {
 } from '../../../cli/src/__tests__/retrieval-ab/env.js';
 import { buildAsync } from '../../src/pipeline/orchestrator.js';
 import { AUDIT_COMMIT } from '../accuracy-gate/repo.js';
-import { type CorpusName, docstringQueries, docstringTargets, goldQueries, stripComments } from './queries.js';
+import { extract } from './extract.js';
+import {
+  type CorpusName,
+  docstringQueries,
+  docstringTargets,
+  goldQueries,
+  stripComments,
+} from './queries.js';
 import { corpusDir, dbFile, openCorpus, unitsOf } from './units.js';
-
-const PACKAGE = fileURLToPath(new URL('../..', import.meta.url));
-
-function extract(root: string): void {
-  const git = { cwd: PACKAGE, maxBuffer: 1 << 30 };
-  const top = execFileSync('git', ['rev-parse', '--show-toplevel'], git).toString().trim();
-  const archive = execFileSync('git', ['archive', AUDIT_COMMIT], { ...git, cwd: top });
-  execFileSync('tar', ['-x', '-C', root], { input: archive });
-}
 
 async function build(name: CorpusName) {
   const root = corpusDir(name);
