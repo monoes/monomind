@@ -15,7 +15,7 @@ export default defineConfig({
     // try to transform them.
     exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**', '**/._*'],
     // isolated-tmpdir first: the home setup makes its dir under tmpdir() too.
-    globalSetup: ['src/__tests__/setup/isolated-tmpdir.global.ts', home('isolated-home.global.ts')],
+    globalSetup: ['src/__tests__/setup/isolated-tmpdir.global.ts', home('isolated-home.global.ts'), home('tmp-litter.global.ts')],
     setupFiles: [home('isolated-home.setup.ts')],
     globals: false,
     testTimeout: 10000,
