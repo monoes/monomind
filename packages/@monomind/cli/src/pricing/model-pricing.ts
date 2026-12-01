@@ -64,6 +64,8 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
 
 /** Short-name aliases → canonical model keys. */
 const _ALIAS: Record<string, string> = {
+  // Stays on 4.5: Claude Code's own `haiku` alias can still mean 4.5, which costs 10x
+  // what 5.5 does, so a logged "haiku" is priced at the higher rate.
   haiku: 'claude-haiku-4-5-20251001',
   sonnet: DEFAULT_CLAUDE_MODEL,
   opus: 'claude-opus-5',
@@ -79,7 +81,7 @@ const _ALIAS: Record<string, string> = {
  */
 export const MODEL_DEFAULTS = {
   /** Fast/cheap routing model (Tier 2). */
-  haiku: _ALIAS.haiku as string,
+  haiku: 'claude-haiku-5-5',
   /** Balanced capability model (Tier 3 default). */
   sonnet: _ALIAS.sonnet as string,
   /** Most capable model (Tier 3 high). */

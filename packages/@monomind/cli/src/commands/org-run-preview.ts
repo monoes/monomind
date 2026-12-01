@@ -11,7 +11,7 @@ import { resolveOrgDefBlueprints } from '../catalog/blueprints.js';
 import { roleRunSpec } from '../orgrt/role-run-spec.js';
 import { OrgDefSchema } from '../orgrt/types.js';
 import { output } from '../output.js';
-import { MODEL_PRICING } from '../pricing/model-pricing.js';
+import { getModelPrice, MODEL_PRICING } from '../pricing/model-pricing.js';
 import type { CommandResult } from '../types.js';
 
 const log = (text: string): void => {
@@ -189,6 +189,18 @@ function modelRatesPer1M(): Record<string, number> {
   return { ...EXTRA_MODEL_RATE_PER_1M, ...DERIVED_RATE_PER_1M };
 }
 
+/** Blended $/1M-token rate for one model: user override, then the exact table
+ *  entry, then getModelPrice's prefix match (effort ids like
+ *  gemini-3.8-flash-high), then the default. */
+export function estimateRatePer1M(model: string, userRates: Record<string, number> = {}): number {
+  const prefixPrice = getModelPrice(model);
+  return (
+    userRates[model] ??
+    modelRatesPer1M()[model] ??
+    (prefixPrice ? prefixPrice.out * 1_000_000 : DEFAULT_RATE_PER_1M)
+  );
+}
+
 /** User-editable rate overrides: ~/.monomind/rates.json, e.g.
  *    { "claude-opus-5": 90, "my-custom-model": 5 } */
 function loadUserRates(): { userRates: Record<string, number>; ratesFileUsed: boolean } {
@@ -218,7 +230,6 @@ export async function printCostEstimate(
   budgetUsd: number | undefined,
   skipConfirm: boolean,
 ): Promise<CommandResult | undefined> {
-  const MODEL_RATE_PER_1M = modelRatesPer1M();
   const { userRates, ratesFileUsed } = loadUserRates();
 
   try {
@@ -230,7 +241,7 @@ export async function printCostEstimate(
       // explicit pin > cost tier > runtime/vendor default — an estimate that ignored
       // the tier would quote the untiered price of a run that is about to cost ~3x less.
       const { model } = roleRunSpec(def, r);
-      const rate = userRates[model] ?? MODEL_RATE_PER_1M[model] ?? DEFAULT_RATE_PER_1M;
+      const rate = estimateRatePer1M(model, userRates);
       const roleTurns = Math.min(r.max_turns_per_message ?? defaultMaxTurns, ESTIMATE_TURNS_CAP);
       const tokens = roleTurns * AVG_TOKENS_PER_TURN;
       _totalTokens += tokens;
