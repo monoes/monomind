@@ -6,7 +6,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { cleanupCommand } from '../commands/cleanup.js';
 import {
@@ -177,6 +177,41 @@ describe('cleanup and the legacy ~/.monomind/mcp.pid', () => {
     await cleanup({ force: true });
 
     expect(signals()).toEqual([[PID, 'SIGTERM']]);
+  });
+
+  /** What a current server publishes: `mcp-servers/<pid>.pid` and `<pid>.json`. */
+  function serverRecord(cwd: string) {
+    const dir = join(dirname(legacy), 'mcp-servers');
+    mkdirSync(dir, { recursive: true });
+    const record = { pid: join(dir, `${PID}.pid`), meta: join(dir, `${PID}.json`) };
+    writeFileSync(record.pid, String(PID));
+    writeFileSync(record.meta, JSON.stringify({ pid: PID, cwd }));
+    return record;
+  }
+
+  it("stops this project's server from its own record and removes the record", async () => {
+    const record = serverRecord(project);
+    vi.spyOn(nodeProcessOps, 'argv').mockReturnValue(SERVER);
+    vi.spyOn(nodeProcessOps, 'cwd').mockReturnValue(project);
+
+    await cleanup({ force: true });
+
+    expect(signals()).toEqual([[PID, 'SIGTERM']]);
+    expect(existsSync(record.pid)).toBe(false);
+    expect(existsSync(record.meta)).toBe(false);
+  });
+
+  it("neither signals nor reports another project's recorded server", async () => {
+    const record = serverRecord(other);
+    vi.spyOn(nodeProcessOps, 'argv').mockReturnValue(SERVER);
+    vi.spyOn(nodeProcessOps, 'cwd').mockReturnValue(other);
+
+    await cleanup({ force: true });
+
+    expect(signals()).toEqual([]);
+    expect(existsSync(record.pid)).toBe(true);
+    expect(existsSync(record.meta)).toBe(true);
+    expect(printed.join('')).not.toContain(String(PID));
   });
 
   it.each([{}, { dryRun: true }, { force: true, dryRun: true }])(

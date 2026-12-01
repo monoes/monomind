@@ -9,13 +9,15 @@
 
 import {
   existsSync,
+  readdirSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   statSync,
   unlinkSync,
 } from 'node:fs';
-import { isMonomindMcpServerArgv, processArgv } from '../mcp-pid-owner.js';
+import { basename, dirname, join } from 'node:path';
+import { isMonomindMcpServerArgv, processArgv, processCwd } from '../mcp-pid-owner.js';
+import { metaFilePath, serverPidFile } from '../mcp-server-process.js';
 
 /** The process lookups and the signal; replaced in tests. */
 export interface McpProcessOps {
@@ -36,13 +38,7 @@ export const nodeProcessOps: McpProcessOps = {
     }
   },
   argv: processArgv,
-  cwd(pid) {
-    try {
-      return readlinkSync(`/proc/${pid}/cwd`); // Linux only
-    } catch {
-      return undefined;
-    }
-  },
+  cwd: processCwd,
   kill(pid, signal) {
     process.kill(pid, signal);
   },
@@ -55,6 +51,32 @@ const realDir = (dir: string): string => {
     return dir;
   }
 };
+
+/**
+ * The pid files of the per-server records published next to `sharedPidFile`,
+ * without those whose sidecar names another project. A record that names none
+ * is included: the process itself is still checked before any signal.
+ */
+export function serverRecordFiles(sharedPidFile: string, projectDir: string): string[] {
+  const dir = dirname(serverPidFile(sharedPidFile, 1));
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return []; // no server has published a record
+  }
+  return names
+    .filter((name) => /^\d+\.pid$/.test(name))
+    .map((name) => join(dir, name))
+    .filter((file) => {
+      try {
+        const { cwd } = JSON.parse(readFileSync(metaFilePath(file), 'utf-8'));
+        return typeof cwd !== 'string' || realDir(cwd) === realDir(projectDir);
+      } catch {
+        return true;
+      }
+    });
+}
 
 /** Why `pid` must not be stopped for `projectDir`; undefined when it is that project's MCP server. */
 export function mcpServerRefusal(
@@ -109,6 +131,8 @@ export function stopMcpServers(
         lines.push(`Stopped MCP server (pid ${pid})`);
       }
       unlinkSync(file);
+      // A server's own record has a sidecar with it.
+      if (basename(dirname(file)) === 'mcp-servers') unlinkSync(metaFilePath(file));
     } catch {
       /* already gone */
     }

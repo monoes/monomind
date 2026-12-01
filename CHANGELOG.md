@@ -53,6 +53,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **`cleanup --force` stops this project's MCP servers again.** It also reads the record each server now publishes under `~/.monomind/mcp-servers/`.
 - **`init` no longer installs the embedding runtime on its own.** Seeding the Second Brain and init's doctor pass started the first-use install of `@huggingface/transformers` (about 500 MB), after which init reported that the models were not downloaded. `init` and its subcommands now install it only when asked (`--with-embeddings`, or accepting the download prompt); otherwise they say what is missing, that chunks were stored without vectors, and which command installs it. First use outside `init` installs it as before.
 - **`org reload` no longer lazily spawns a role it removed.** A removed role is dropped from the pending, budget-held and deferred spawns; a running session of it is left alone.
 - **`org reload` applies a changed `run_config.idle_minutes` to the idle watchdog.** It restarts with the new value; going from 0 starts one and going to 0 stops it.
