@@ -438,7 +438,7 @@ const knowledgeSearch: MCPTool = {
 const knowledgeRemove: MCPTool = {
   name: 'knowledge_remove',
   description:
-    'Forget an indexed document: its stored data is deleted until re-ingested. Errors if not indexed.',
+    'Forget an indexed document and delete its data until re-ingested. Errors if not indexed.',
   category: 'knowledge',
   tags: ['documents', 'remove', 'second-brain'],
   inputSchema: {
@@ -455,7 +455,7 @@ const knowledgeRemove: MCPTool = {
       },
       purge: {
         type: 'boolean',
-        description: 'Also compact the store files',
+        description: 'Also compact the store',
       },
     },
     required: ['path'],
