@@ -103,7 +103,7 @@
     "chokidar": "^6.0.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@monoes/monobrowse": "workspace:*",
@@ -111,8 +111,8 @@
     "@monoes/monograph": "workspace:*",
     "fflate": "^0.8.3",
     "mammoth": "^1.13.0",
-    "@firecrawl/pdf-inspector": "^1.26.1",
-    "ws": "^8.23.0",
+    "@firecrawl/pdf-inspector": "^1.27.1",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
@@ -124,20 +124,20 @@
     }
   },
   "optionalDependencies": {
-    "@ai-sdk/alibaba": "^2.0.92",
-    "@ai-sdk/anthropic": "^4.0.106",
-    "@ai-sdk/cohere": "^4.0.85",
-    "@ai-sdk/deepseek": "^3.0.88",
-    "@ai-sdk/fireworks": "^3.0.97",
-    "@ai-sdk/google": "^4.0.125",
-    "@ai-sdk/groq": "^4.0.85",
-    "@ai-sdk/mistral": "^4.0.88",
-    "@ai-sdk/openai": "^4.0.121",
-    "@ai-sdk/perplexity": "^5.0.36",
-    "@ai-sdk/togetherai": "^3.0.95",
-    "@ai-sdk/xai": "^5.0.49",
+    "@ai-sdk/alibaba": "^2.0.95",
+    "@ai-sdk/anthropic": "^4.0.111",
+    "@ai-sdk/cohere": "^4.0.88",
+    "@ai-sdk/deepseek": "^3.0.91",
+    "@ai-sdk/fireworks": "^3.0.100",
+    "@ai-sdk/google": "^4.0.128",
+    "@ai-sdk/groq": "^4.0.88",
+    "@ai-sdk/mistral": "^4.0.91",
+    "@ai-sdk/openai": "^4.0.125",
+    "@ai-sdk/perplexity": "^5.0.39",
+    "@ai-sdk/togetherai": "^3.0.98",
+    "@ai-sdk/xai": "^5.0.52",
     "@openrouter/ai-sdk-provider": "^3.1.0",
-    "ai": "^7.0.181",
+    "ai": "^7.0.184",
     "ollama-ai-provider-v2": "^4.1.0",
     "@monoes/hooks": "workspace:*",
     "@monoes/mcp": "workspace:*",

@@ -59,6 +59,6 @@
     "@monoes/monobrowse": "workspace:*"
   },
   "devDependencies": {
-    "puppeteer": "^25.18.1"
+    "puppeteer": "^25.19.0"
   }
 }

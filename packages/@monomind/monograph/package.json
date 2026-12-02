@@ -68,7 +68,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/express": "^5.0.6",
     "@types/micromatch": "^4.0.10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tree-sitter": "^0.25.1",
     "tree-sitter-c": "~0.24.1",
     "tree-sitter-c-sharp": "0.24.0",
@@ -85,6 +85,6 @@
     "tree-sitter-typescript": "^0.23.0",
     "tree-sitter-cli": "0.27.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
