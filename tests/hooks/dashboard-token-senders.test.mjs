@@ -104,7 +104,16 @@ const bash = () =>
     tool_input: { command: 'make release' },
     tool_response: 'ok',
   });
-const userPrompt = (options) => run('event-logger.cjs', 'user-prompt', { prompt: PROMPT }, options);
+// Prompts leave the machine for the dashboard only when the user opts in.
+const FORWARD_PROMPTS = { MONOMIND_FORWARD_PROMPTS: 'true' };
+const promptWith = (env) => (options) =>
+  run(
+    'event-logger.cjs',
+    'user-prompt',
+    { prompt: PROMPT },
+    { ...options, env: { ...env, ...options?.env } },
+  );
+const userPrompt = promptWith(FORWARD_PROMPTS);
 const spooled = () => fs.readdirSync(path.join(mono, 'capture', 'spool'));
 const posts = (dash) => dash.seen.filter((r) => r.method === 'POST');
 
@@ -253,5 +262,52 @@ describe('event-logger address', () => {
     token();
     await userPrompt();
     expect(posts(dash)).toHaveLength(1);
+  }, 30000);
+});
+
+describe('event-logger prompts', () => {
+  const logged = () => {
+    const eventsDir = path.join(mono, 'events');
+    return fs
+      .readdirSync(eventsDir)
+      .map((f) => fs.readFileSync(path.join(eventsDir, f), 'utf8'))
+      .join('');
+  };
+
+  it.each([
+    ['unset', { MONOMIND_FORWARD_PROMPTS: undefined }],
+    ['false', { MONOMIND_FORWARD_PROMPTS: 'false' }],
+    ['1', { MONOMIND_FORWARD_PROMPTS: '1' }],
+    ['empty', { MONOMIND_FORWARD_PROMPTS: '' }],
+  ])(
+    'does not send a prompt to a proven dashboard when the opt-in is %s',
+    async (_n, env) => {
+      const dash = await genuine();
+      at(dash);
+      token();
+      expect((await promptWith(env)()).code).toBe(0);
+      expect(posts(dash)).toHaveLength(0);
+      expect(given(dash.seen)).not.toContain(PROMPT);
+      expect(logged()).toContain('user-prompt');
+    },
+    30000,
+  );
+
+  it('does not even look for a dashboard without the opt-in', async () => {
+    const dash = await genuine();
+    at(dash);
+    token();
+    await promptWith({ MONOMIND_FORWARD_PROMPTS: undefined })();
+    expect(dash.seen).toEqual([]);
+  }, 30000);
+
+  it('still sends the other events without the opt-in', async () => {
+    const dash = await genuine();
+    at(dash);
+    token();
+    const result = await run('event-logger.cjs', 'notification', { message: 'build finished' });
+    expect(result.code).toBe(0);
+    expect(posts(dash)).toHaveLength(1);
+    expect(posts(dash)[0].body).toContain('build finished');
   }, 30000);
 });

@@ -225,8 +225,10 @@ async function main() {
     } catch {}
   }
 
-  // Forward notifications and subagent events to dashboard for live visibility
-  const forwardTypes = ['notification', 'subagent-start', 'subagent-stop', 'user-prompt'];
+  // Forward notifications and subagent events to dashboard for live visibility.
+  // A prompt goes only when the user opted in: it is logged here either way.
+  const forwardTypes = ['notification', 'subagent-start', 'subagent-stop'];
+  if (process.env.MONOMIND_FORWARD_PROMPTS === 'true') forwardTypes.push('user-prompt');
   if (forwardTypes.includes(eventType)) {
     forwardToDashboard(entry);
   }

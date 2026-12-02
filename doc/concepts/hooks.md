@@ -335,6 +335,7 @@ Confirmed read by hooks/helpers source:
 | `MONOMIND_CODER_MAX_AGENTS` | Cap on `Agent` launches in a coder-mode turn (default 40, `0` lifts it); see [Coder Mode Security](./coder-mode-security.md#210-model-and-effort-pinning-delegation-caps-and-what-the-result-reports-rev-30-issue-655) |
 | `MONOMIND_CODER_MAX_REVIEW_AGENTS` | Cap on review-described `Agent` launches in a coder-mode turn (default 12, `0` lifts it) |
 | `MONOMIND_JEV_HOOK_TIMEOUT_MS` | How long the `route` hook waits for the Jev decision model, in ms (default 1500; values above 3000 are capped at 3000, values below 100 fall back to the default) |
+| `MONOMIND_FORWARD_PROMPTS` | `true` lets the event logger (`event-logger.cjs`) send each user prompt (redacted, capped) to the project's verified dashboard. Any other value, or none, keeps prompts in the local event log only; notification and subagent events are sent either way |
 | `MONOMIND_KG_NUDGE` | `true` enables the [`Stop` hook's session distil request](#stop--kg-distill); any other value, or none, leaves it off |
 | `MONOMIND_GRAPH_GATE` | Set to `off` to disable the monograph gate's one-time reminder (`.claude/helpers/utils/monograph.cjs`) |
 | `MONOMIND_MONOFENCE_GATE` | Set to `off` to disable the monofence threat-scan gate (`.claude/helpers/handlers/gates-handler.cjs`) |
