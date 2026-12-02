@@ -25,7 +25,7 @@ import {
   writeBundleFile,
   yamlString,
 } from '../knowledge/okf-format.js';
-import { KG_EDGES_NS } from '../memory/memory-kg-model.js';
+import { KG_EDGES_NS, KG_NODES_NS, RULES_NS } from '../memory/memory-kg-model.js';
 import { isClosedFactRow } from '../memory/memory-kg-validity.js';
 
 const MEMORY_FORMAT = 3;
@@ -262,4 +262,20 @@ export function deprecateExported(bundleDir: string, namespace: string, key: str
     : addKeys(raw, fm, ['status: deprecated']);
   writeBundleFile(bundleDir, relative, next);
   return true;
+}
+
+/** The rules namespace, and the per-org ones under it (`rules:org:<name>`). */
+export function isRulesNamespace(namespace: string): boolean {
+  return namespace === RULES_NS || namespace.startsWith(`${RULES_NS}:`);
+}
+
+/** A stored knowledge-graph fact (an entity or a relation) that was asserted
+ *  or whose standing was never recorded. Only a fact every claim of which is
+ *  inferred (heuristic or consolidated) can be reworded by an import. */
+export function isStatedFact(namespace: string, metadata: Record<string, unknown> | undefined) {
+  if (!namespace.startsWith(KG_NODES_NS) && !namespace.startsWith(KG_EDGES_NS)) return false;
+  const claims = metadata?.claims;
+  if (!Array.isArray(claims) || claims.length === 0) return false;
+  const method = metadata?.method;
+  return method !== 'heuristic' && method !== 'consolidated';
 }

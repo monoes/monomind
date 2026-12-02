@@ -18,6 +18,8 @@ import { historyOption, wantsHistory } from './history-flag.js';
 import {
   deprecateExported,
   formatOkf,
+  isRulesNamespace,
+  isStatedFact,
   KEPT_FRONTMATTER,
   okfDirName,
   okfFileName,
@@ -201,6 +203,13 @@ export const importCommand: Command = {
       description: 'Import into specific namespace',
       type: 'string',
     },
+    {
+      name: 'replace-asserted',
+      description:
+        'With --merge=false, also replace the text of asserted knowledge-graph facts (skipped otherwise)',
+      type: 'boolean',
+      default: false,
+    },
   ],
   examples: [
     { command: 'monomind memory import -i ./backup.json', description: 'Import from file' },
@@ -226,7 +235,7 @@ export const importCommand: Command = {
       try {
         const fs = await import('node:fs');
         const path = await import('node:path');
-        const { storeEntry } = await import('../memory/memory-initializer.js');
+        const { storeEntry, getEntry } = await import('../memory/memory-initializer.js');
 
         function findMdFiles(dir: string): string[] {
           const results: string[] = [];
@@ -240,6 +249,7 @@ export const importCommand: Command = {
 
         const overrideNs = ctx.flags.namespace as string | undefined;
         const merge = ctx.flags.merge ?? true;
+        const replaceAsserted = ctx.flags['replace-asserted'] === true;
         const start = Date.now();
 
         // One file per entry: a bundle re-exported over an older one holds two
@@ -287,7 +297,9 @@ export const importCommand: Command = {
         let imported = 0,
           existing = 0,
           expired = 0,
-          superseded = 0;
+          superseded = 0,
+          rules = 0,
+          protectedFacts = 0;
         for (const entry of entries.values()) {
           const { key, namespace, content, tags, expiresAt, kept } = entry;
           // A closed or deprecated fact stays hidden: it is not stored.
@@ -298,6 +310,22 @@ export const importCommand: Command = {
           if (expiresAt && expiresAt <= Date.now()) {
             expired++;
             continue;
+          }
+          // Rules steer every session: an import never writes them.
+          if (isRulesNamespace(namespace)) {
+            rules++;
+            continue;
+          }
+          // An overwrite would keep the fact's metadata (what makes it
+          // asserted) under new text.
+          if (!merge && !replaceAsserted) {
+            const stored = await getEntry({ key, namespace });
+            const metadata = (stored.entry as { metadata?: Record<string, unknown> } | undefined)
+              ?.metadata;
+            if (stored.found && isStatedFact(namespace, metadata)) {
+              protectedFacts++;
+              continue;
+            }
           }
           const result = await storeEntry({
             key,
@@ -315,7 +343,7 @@ export const importCommand: Command = {
         }
 
         const failed = errors.length;
-        const skipped = existing + expired + duplicates + superseded;
+        const skipped = existing + expired + duplicates + superseded + rules + protectedFacts;
         output.printSuccess(`Imported ${imported} entries from ${inputPath}`);
         if (existing > 0)
           output.printInfo(
@@ -324,6 +352,14 @@ export const importCommand: Command = {
         if (expired > 0) output.printInfo(`Skipped ${expired} expired entries`);
         if (superseded > 0)
           output.printInfo(`Skipped ${superseded} entries that are deprecated or not current`);
+        if (rules > 0)
+          output.printInfo(
+            `Skipped ${rules} entries in the rules namespace: an import never writes it`,
+          );
+        if (protectedFacts > 0)
+          output.printInfo(
+            `Skipped ${protectedFacts} asserted knowledge-graph facts that --merge=false would reword (--replace-asserted replaces them)`,
+          );
         if (outside > 0)
           output.printInfo(`Skipped ${outside} files that are not inside the bundle`);
         if (duplicates > 0)
@@ -338,6 +374,8 @@ export const importCommand: Command = {
           expired,
           duplicates,
           superseded,
+          rules,
+          protectedFacts,
           outside,
           failed,
         };
