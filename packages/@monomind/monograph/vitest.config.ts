@@ -9,7 +9,7 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts', '__tests__/**/*.test.ts'],
     exclude: ['node_modules', 'dist', '**/._*'],
-    globalSetup: [home('isolated-home.global.ts')],
+    globalSetup: [home('isolated-home.global.ts'), home('tmp-litter.global.ts')],
     setupFiles: [home('isolated-home.setup.ts')],
     globals: true,
     // #683: beforeAll hooks build a real graph (tree-sitter, SQLite, FTS); that cost

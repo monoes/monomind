@@ -75,7 +75,10 @@ describe.each([
     expect((await ruleEntry(dbPath, second))?.metadata.origin_refs).toEqual(['run:B']);
 
     const nodes = (await bridgeListEntries({ namespace: KG_NODES_NS, dbPath }))!.entries;
-    const support = Object.fromEntries(nodes.map((n) => [n.metadata.name, n.metadata.origin_refs]));
+    // Nodes are named by a short id and describe themselves with the rule text.
+    const support = Object.fromEntries(
+      nodes.map((n) => [n.metadata.description, n.metadata.origin_refs]),
+    );
     expect(support).toEqual({ [first]: ['run:A'], [second]: ['run:B'] });
   });
 });

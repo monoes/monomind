@@ -9,6 +9,7 @@ packages:
 # `overrides`/`resolutions` block is dead here and reads as protection it does
 # not give (#284) — `scripts/check-overrides-source.mjs` fails the build on one.
 overrides:
+  cross-spawn: '^7.1.2'
   hono: '^4.13.5'
   '@hono/node-server': '^2.1.6'
   ws: '^8.20.1'

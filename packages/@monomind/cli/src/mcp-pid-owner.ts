@@ -7,7 +7,17 @@
  * of an arbitrary process of the operator's.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readlinkSync } from 'node:fs';
+
+/** The process's working directory where procfs shows it (Linux), else undefined. */
+export function processCwd(pid: number): string | undefined {
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  try {
+    return readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return undefined;
+  }
+}
 
 /** The process's argv, or undefined when it can't be read. */
 export function processArgv(pid: number): string[] | undefined {

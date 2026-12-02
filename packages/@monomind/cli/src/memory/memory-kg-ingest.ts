@@ -5,6 +5,7 @@
  */
 
 import { bridgeGetEntry, bridgeStoreEntry } from './memory-bridge.js';
+import { citedChunks } from './memory-kg-chunks.js';
 import type { DerivedClaims, KgExtractionMethod } from './memory-kg-claims.js';
 import { applyClaim, claimTime } from './memory-kg-claims.js';
 import { onEdgeWritten, onEntrySupported } from './memory-kg-index.js';
@@ -31,6 +32,7 @@ import {
 } from './memory-kg-model.js';
 import type { KgNameCandidate } from './memory-kg-names.js';
 import { resolveEntity, writeNameIndex } from './memory-kg-names.js';
+import { canonicalRelation } from './memory-kg-relations.js';
 import { FailureLog, MAX_FAILURES, withCasRetry } from './memory-kg-scan.js';
 import type { SupersessionResult, WrittenEdge } from './memory-kg-supersede.js';
 import { applySupersession } from './memory-kg-supersede.js';
@@ -135,6 +137,9 @@ export async function kgIngest(options: {
       const t = typeBucket(type);
       return `${t.length}:${t}${canonicalName(name)}`;
     };
+    // Document sources, kept only for what the caller states (#907).
+    const cited = await citedChunks(method === 'asserted' ? validEdges : [], memoKey);
+    report.chunkIdsUnresolved = cited.unresolved.slice(0, MAX_FAILURES);
 
     for (const { input: n, type, desc } of validNodes) {
       const target = await resolveEntity(n.name, type, ns, dbPath);
@@ -149,6 +154,7 @@ export async function kgIngest(options: {
         type,
         description: desc,
         nodeSet: n.nodeSet,
+        chunks: cited.endpoint.get(memoKey(n.name, type)),
         originRef,
         method,
         ns,
@@ -187,6 +193,7 @@ export async function kgIngest(options: {
         type: type ?? 'entity',
         description: '',
         placeholder: true,
+        chunks: cited.endpoint.get(memo),
         originRef,
         method,
         ns,
@@ -212,20 +219,11 @@ export async function kgIngest(options: {
         continue;
       }
       const desc = (e.description ?? '').slice(0, MAX_DESC_LEN);
-      const fallbackFact = `${e.source} ${e.relation} ${e.target}`;
-
-      // New key first, then the pre-KG_ID_VERSION shape: a legacy edge between
-      // two adopted legacy endpoints keeps its own key rather than being
-      // duplicated under a new one. Resolved once — a CAS retry re-reads this
-      // same key, it does not re-run legacy resolution.
       const qualifier = e.qualifier?.trim() ? normalizeName(e.qualifier) : undefined;
-      let key = edgeKey(srcKey, e.relation, dstKey, qualifier);
-      const probe = await bridgeGetEntry({ key, namespace: ns.edges, dbPath });
-      if (!probe?.found && !qualifier) {
-        const legacy = legacyEdgeKey(srcKey, e.relation, dstKey);
-        const hit = await bridgeGetEntry({ key: legacy, namespace: ns.edges, dbPath });
-        if (hit?.found && hit.entry) key = legacy;
-      }
+      // Resolved once — a CAS retry re-reads this same key.
+      const { key, relation } = await resolveEdge(ns, srcKey, e, dstKey, qualifier, dbPath);
+      report.noteRelation(e.relation, relation);
+      const fallbackFact = `${e.source} ${relation} ${e.target}`;
 
       // Re-read and re-merge on every CAS attempt (see withCasRetry): a stale
       // `md`/`derived` retried against a fresh row would silently re-lose
@@ -237,7 +235,8 @@ export async function kgIngest(options: {
         const existing = await bridgeGetEntry({ key, namespace: ns.edges, dbPath });
         isNew = !(existing?.found && existing.entry);
         md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
-        derived = applyClaim(md, originRef, desc, at, method, e.singleValued === true);
+        const single = e.singleValued === true;
+        derived = applyClaim(md, originRef, desc, at, method, single, cited.edge.get(e));
         const ver = existing?.entry?.version;
 
         return bridgeStoreEntry({
@@ -247,14 +246,14 @@ export async function kgIngest(options: {
           dbPath,
           upsert: true,
           generateEmbeddingFlag: false,
-          tags: ['kg', normalizeName(e.relation)],
+          tags: ['kg', relation],
           metadata: {
             ...md,
             kg: 'edge',
             id_version: KG_ID_VERSION,
             src: srcKey,
             dst: dstKey,
-            relation: normalizeName(e.relation),
+            relation,
             source_name: e.source,
             target_name: e.target,
             qualifier,
@@ -273,7 +272,7 @@ export async function kgIngest(options: {
       written.push({
         key,
         src: srcKey,
-        relation: normalizeName(e.relation),
+        relation,
         qualifier,
         single: e.singleValued === true,
         label: fallbackFact,
@@ -315,6 +314,33 @@ export async function kgIngest(options: {
   }
 }
 
+/** Where an edge is stored, and under which relation name. The vocabulary's
+ *  name comes first; a row recorded earlier under the spelling as written, or
+ *  under the pre-KG_ID_VERSION key, keeps its key and its name, so existing
+ *  facts are neither rewritten nor duplicated. */
+async function resolveEdge(
+  ns: KgNamespaces,
+  src: string,
+  edge: KgEdgeInput,
+  dst: string,
+  qualifier: string | undefined,
+  dbPath: string | undefined,
+): Promise<{ key: string; relation: string }> {
+  const relation = canonicalRelation(edge.relation);
+  const written = normalizeName(edge.relation);
+  const key = edgeKey(src, relation, dst, qualifier);
+  const stored = async (k: string) =>
+    Boolean((await bridgeGetEntry({ key: k, namespace: ns.edges, dbPath }))?.found);
+  if (await stored(key)) return { key, relation };
+  const earlier = edgeKey(src, edge.relation, dst, qualifier);
+  if (earlier !== key && (await stored(earlier))) return { key: earlier, relation: written };
+  if (!qualifier) {
+    const legacy = legacyEdgeKey(src, edge.relation, dst);
+    if (await stored(legacy)) return { key: legacy, relation: written };
+  }
+  return { key, relation };
+}
+
 /** Write one entity's claim contribution.
  *
  *  @returns true when the entity was created, false when an existing one was
@@ -327,6 +353,7 @@ async function writeEntity(o: {
   description: string;
   nodeSet?: string;
   placeholder?: boolean;
+  chunks?: string[];
   originRef: string;
   method: KgExtractionMethod;
   ns: KgNamespaces;
@@ -344,7 +371,8 @@ async function writeEntity(o: {
     const existing = await bridgeGetEntry({ key: o.id, namespace: o.ns.nodes, dbPath: o.dbPath });
     isNew = !(existing?.found && existing.entry);
     md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
-    derived = applyClaim(md, o.originRef, o.description, Date.now(), o.method);
+    const now = Date.now();
+    derived = applyClaim(md, o.originRef, o.description, now, o.method, false, o.chunks);
 
     // Keep the most specific type: a generic heuristic 'entity' never
     // overwrites an LLM-assigned one, and a specific one promotes an untyped
@@ -401,8 +429,16 @@ class IngestReport {
   placeholders = 0;
   provenanceTruncated = 0;
   supersession?: SupersessionResult;
+  chunkIdsUnresolved: string[] = [];
   readonly rejections: string[] = [];
   readonly ambiguities: string[] = [];
+  private readonly mapped = new Set<string>();
+
+  noteRelation(written: string, stored: string): void {
+    const asWritten = normalizeName(written);
+    if (stored !== asWritten && this.mapped.size < MAX_FAILURES)
+      this.mapped.add(`${asWritten} -> ${stored}`);
+  }
 
   rejectNode(message: string): void {
     this.nodesRejected++;
@@ -437,7 +473,9 @@ class IngestReport {
       ...(this.rejections.length ? { rejections: this.rejections } : {}),
       ...(this.placeholders ? { placeholders: this.placeholders } : {}),
       ...(this.ambiguities.length ? { ambiguities: this.ambiguities } : {}),
+      ...(this.mapped.size ? { relationsMapped: [...this.mapped] } : {}),
       ...(this.provenanceTruncated ? { provenanceTruncated: this.provenanceTruncated } : {}),
+      ...(this.chunkIdsUnresolved.length ? { chunkIdsUnresolved: this.chunkIdsUnresolved } : {}),
       ...Object.fromEntries(
         Object.entries(this.supersession ?? {}).filter(([, list]) => list.length),
       ),

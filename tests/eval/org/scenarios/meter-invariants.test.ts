@@ -1,10 +1,11 @@
 // Invariants (spec section 10): the meter counts each model response once, an
 // interrupted query still reports its cost, and every model call is logged
 // once. Scripted behaviour, so the arithmetic is exact.
-import { mkdtempSync } from 'node:fs';
+
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { OrgBus } from '../../../../packages/@monomind/cli/src/orgrt/bus.js';
 import { Mailbox } from '../../../../packages/@monomind/cli/src/orgrt/mailbox.js';
 import { PolicyEngine } from '../../../../packages/@monomind/cli/src/orgrt/policy.js';

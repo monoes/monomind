@@ -174,7 +174,9 @@ describe('extraction method is recorded per claim', () => {
 
 describe('heuristicExtract names what it actually observed', () => {
   it('emits mentioned_with for same-sentence co-occurrence, not relates_to', () => {
-    const { edges } = heuristicExtract('Payments calls Ledger during settlement.');
+    const { edges } = heuristicExtract('Payments calls Ledger during settlement.', {
+      known: [{ name: 'Payments' }, { name: 'Ledger' }],
+    });
     const relations = new Set(edges.map((e) => e.relation));
     expect(relations.has('mentioned_with')).toBe(true);
     expect(relations.has('relates_to')).toBe(false);

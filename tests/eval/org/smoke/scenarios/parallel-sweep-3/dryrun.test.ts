@@ -4,11 +4,12 @@
 // process must see out/<module>/ empty (the hand-off layer is its only path) while the plan stays hidden from every role.
 // @ts-nocheck: plain .mjs modules
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bubblewrapRuns } from '../../../../../../packages/@monomind/cli/src/__tests__/bwrap-probe.js';
+import { mkdtempSync } from '../../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { setOrgSignatureEnforcement } from '../../../../../../packages/@monomind/cli/src/orgrt/org-signature-enforcement.js';
 import { sandboxAvailability } from '../../../../../../packages/@monomind/cli/src/orgrt/role-sandbox-restrictions.js';
 import { preparePilotTrial } from '../../../pilot/prepare.js';

@@ -4,7 +4,27 @@
  * imports are kept dynamic on purpose.
  */
 
+import { readFileSync } from 'node:fs';
 import { trackRequest } from './mcp-tools/request-tracker.js';
+
+let pkgVersion: string | undefined;
+/** This package's version, from its package.json (from src/ and dist/src/ alike). */
+export function packageVersion(): string {
+  if (pkgVersion) return pkgVersion;
+  for (const rel of ['../package.json', '../../package.json']) {
+    try {
+      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8'));
+      if (pkg.name === '@monoes/monomindcli' && typeof pkg.version === 'string') {
+        pkgVersion = pkg.version as string;
+        return pkgVersion;
+      }
+    } catch {
+      /* try the next level up */
+    }
+  }
+  pkgVersion = '0.0.0';
+  return pkgVersion;
+}
 
 /**
  * Recursively strip prototype-pollution keys from a JSON-RPC message before
@@ -29,8 +49,10 @@ export function sanitizeJsonRpcMessage(value: unknown, depth = 0): unknown {
 
 /** What differs between the stdio entry points that share this handler. */
 export interface MCPMessageOptions {
-  /** serverInfo.version for initialize and server/discover (default '3.0.0'). */
+  /** serverInfo.version for initialize and server/discover (default: package.json's). */
   version?: string;
+  /** `mcp start --tools`: the only tools listed and callable; 'all' or absent for no limit. */
+  tools?: string[] | 'all';
   /** Side effect of `initialize`; defaults to joining the mesh. */
   onInitialize?: (params: Record<string, unknown>) => void;
 }
@@ -59,8 +81,10 @@ export async function handleMCPMessage(
     method?: string;
     params?: unknown;
   };
-  const version = options.version ?? '3.0.0';
-  const { listMCPTools, callMCPTool, hasTool } = await import('./mcp-client.js');
+  const version = options.version ?? packageVersion();
+  const allowed = Array.isArray(options.tools) ? options.tools : undefined;
+  const client = await import('./mcp-client.js');
+  const { listMCPTools, callMCPTool, hasTool } = client;
 
   // A message without an id (a notification) or a client's response to us
   // never gets a reply.
@@ -91,9 +115,8 @@ export async function handleMCPMessage(
   const params = (message.params || {}) as Record<string, unknown>;
 
   try {
-    const { checkRequestedVersion, buildDiscoverResult, withCacheHints } = await import(
-      './mcp-tools/mcp-modern.js'
-    );
+    const { checkRequestedVersion, buildDiscoverResult, negotiateProtocolVersion, withCacheHints } =
+      await import('./mcp-tools/mcp-modern.js');
     const versionError = checkRequestedVersion(params);
     if (versionError) return { jsonrpc: '2.0', id: message.id, error: versionError };
 
@@ -121,7 +144,7 @@ export async function handleMCPMessage(
           jsonrpc: '2.0',
           id: message.id,
           result: {
-            protocolVersion: '2024-11-05',
+            protocolVersion: negotiateProtocolVersion(params.protocolVersion),
             serverInfo: { name: 'monomind', version },
             capabilities: {
               tools: { listChanged: true },
@@ -131,7 +154,12 @@ export async function handleMCPMessage(
         };
 
       case 'tools/list': {
-        const tools = await listMCPTools();
+        // An allowlist names tools outright, so non-core ones are listed too.
+        const tools = allowed
+          ? (await Promise.all(allowed.map((name) => client.getToolMetadata(name)))).filter(
+              (t): t is NonNullable<typeof t> => !!t && !client.isToolDisabled(t.name),
+            )
+          : await listMCPTools();
         return {
           jsonrpc: '2.0',
           id: message.id,
@@ -186,7 +214,7 @@ export async function handleMCPMessage(
           }
         }
 
-        if (!(await hasTool(toolName))) {
+        if ((allowed && !allowed.includes(toolName)) || !(await hasTool(toolName))) {
           return {
             jsonrpc: '2.0',
             id: message.id,

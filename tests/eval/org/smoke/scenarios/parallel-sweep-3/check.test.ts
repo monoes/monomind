@@ -3,10 +3,11 @@
 // @ts-nocheck: plain .mjs modules and fixture scripts
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { referenceDeliverables } from '../../../fixtures/parallel-sweep-2/hidden/reference/write-answers.mjs';
 import { faultInjector, planFaults } from '../../../pilot/fault-injection.js';
 import { pilotRow } from '../../../pilot/report.js';

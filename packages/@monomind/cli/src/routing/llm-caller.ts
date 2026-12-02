@@ -101,6 +101,10 @@ export function createClaudeLLMCaller(
       // Don't let the child detect a "nested" session.
       delete env.CLAUDE_SESSION_ID;
       delete env.CLAUDE_PARENT_SESSION_ID;
+      // Run on the Claude Code login, not an exported API credential: an
+      // inherited key would make `claude` bill the API for every fallback.
+      delete env.ANTHROPIC_API_KEY;
+      delete env.ANTHROPIC_AUTH_TOKEN;
 
       // Constrain to a pure one-shot classifier:
       //  --strict-mcp-config (with no --mcp-config) loads ZERO MCP servers, so

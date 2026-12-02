@@ -5,7 +5,7 @@
 // Where the spec means the two to differ (ids, sender, attempt accounting, the copy recipient, paging, ...), the table in
 // handoff-runtime-differences.test.ts says so, with a reason and an executable check; everything else here must be equal.
 // @ts-nocheck: loosely typed fixtures
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Cast } from '../../../../packages/@monomind/cli/__tests__/orgrt/documents/e2e/cast.js';
@@ -19,6 +19,7 @@ import {
   DOCS,
   honestDoc,
 } from '../../../../packages/@monomind/cli/__tests__/orgrt/support/check-defs.js';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { handoffMetrics } from '../fixtures/parallel-sweep-3/handoff-metrics.mjs';
 import {
   byRef,

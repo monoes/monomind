@@ -9,7 +9,11 @@ import { backup } from '../platform-adapters/mutation.js';
 import type { FileGuard } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { FORCE_SYNC_GENERATORS, FORCE_SYNC_HELPERS, helperFileMode } from './helpers-generator.js';
-import { type HooksByEvent, mergeMonomindHooks } from './hook-settings.js';
+import {
+  type HooksByEvent,
+  mergeMonomindHooks,
+  removeRetiredMonomindHooks,
+} from './hook-settings.js';
 import { buildProjectIndexes, type ProjectIndexCounts } from './project-indexes.js';
 import {
   generateSettings,
@@ -118,7 +122,9 @@ export function mergeSettingsForUpgrade(
   // never changed or removed (see hook-settings.ts).
   const reference =
     (generateSettings(DEFAULT_INIT_OPTIONS) as { hooks?: HooksByEvent }).hooks ?? {};
-  const hookMerge = mergeMonomindHooks((existing.hooks as HooksByEvent) || {}, reference);
+  const retired = removeRetiredMonomindHooks((existing.hooks as HooksByEvent) || {});
+  report.push(...retired.removed.map((h) => `hooks.${h} (removed: no such handler)`));
+  const hookMerge = mergeMonomindHooks(retired.hooks, reference);
   merged.hooks = hookMerge.hooks;
   report.push(...hookMerge.added.map((h) => `hooks.${h}`));
   if (hookMerge.timeoutsFixed > 0)
@@ -142,6 +148,7 @@ export function mergeSettingsForUpgrade(
       command:
         existingStatusLine.command ||
         `node -e "var c=require('child_process'),p=require('path'),r;try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');process.argv.splice(1,0,s);require(s)"`,
+      ...(existingStatusLine.padding !== undefined ? { padding: existingStatusLine.padding } : {}),
       // Remove invalid fields: refreshMs, enabled (not supported by Claude Code)
     };
   }

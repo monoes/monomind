@@ -23,6 +23,7 @@ import {
   legacyRuleKey,
   MAX_RULES_PER_CALL,
   ruleKey,
+  ruleNodeName,
 } from './memory-kg-model.js';
 import { FailureLog } from './memory-kg-scan.js';
 
@@ -56,8 +57,9 @@ function storedRuleText(entry: { content?: string; metadata?: Record<string, unk
  *  normalised text, the identity `ruleKey` hashes) already exists. Similarity
  *  never merges two rules — a rule and its negation score alike — so close ones
  *  are only reported in `nearMatches`. Accepted rules are stored both as KG
- *  nodes (node_set=rules) and as plain `rules`-namespace entries so the
- *  existing injection/search surfaces pick them up with zero new plumbing.
+ *  nodes (node_set=rules, named by a short id) and as plain `rules`-namespace
+ *  entries so the existing injection/search surfaces pick them up with zero new
+ *  plumbing.
  *
  *  A candidate that dedups against an existing rule still ADDS its origin to
  *  that rule's support set: two independent runs asserting the same rule mean
@@ -173,11 +175,9 @@ export async function kgIngestRules(options: {
         continue;
       }
 
-      // The mirrored KG node is named by the FULL rule text. Truncating it to
-      // 200 characters put two rules sharing a long preamble on one node — the
-      // same collision `ruleKey` was just widened to prevent, reintroduced one
-      // namespace over.
-      const ruleName = rule;
+      // The mirrored node's name hashes the FULL rule text, so two rules sharing
+      // a long preamble stay two nodes.
+      const nodeName = ruleNodeName(rule);
       const stored = await bridgeStoreEntry({
         key,
         value: rule + (r.context ? `\n(context: ${r.context.slice(0, 500)})` : ''),
@@ -189,14 +189,14 @@ export async function kgIngestRules(options: {
           ...applyClaim({}, originRef, rule, Date.now()),
           id_version: KG_ID_VERSION,
           derived_from: originRef,
-          // Lets the dedup path reinforce the matching KG node without having
-          // to re-derive the node name from the stored value (which may carry
-          // an appended context block).
-          rule: ruleName,
+          // The text without the context block the stored value may carry.
+          rule,
+          // Lets the dedup path reinforce the matching KG node.
+          rule_node: nodeName,
         },
       });
       const nodeRes = await kgIngest({
-        nodes: [{ name: ruleName, type: 'Rule', description: rule, nodeSet: 'rules' }],
+        nodes: [{ name: nodeName, type: 'Rule', description: rule, nodeSet: 'rules' }],
         originRef: options.originRef,
         scope: options.scope,
         dbPath: options.dbPath,
@@ -266,12 +266,14 @@ async function reinforceRuleOrigin(
   const entry = existing.entry;
   const md = entry.metadata as Record<string, unknown>;
   const origins = Array.isArray(md.origin_refs) ? (md.origin_refs as string[]) : [];
-  // The KG node's name: recorded at accept time, else the first line of the
+  // The rule's text: recorded at accept time, else the first line of the
   // stored value (any context block is appended after a newline).
-  const ruleName =
+  const ruleText =
     typeof md.rule === 'string' && md.rule
       ? md.rule
       : (matchedContent || entry.content).split('\n')[0];
+  // A rule stored by an earlier release has a node named by that text.
+  const nodeName = typeof md.rule_node === 'string' ? md.rule_node : ruleText;
 
   // Both writes are attempted regardless: skipping the node write because the
   // entry write failed would leave the two halves disagreeing about who
@@ -288,7 +290,7 @@ async function reinforceRuleOrigin(
       tags: entry.tags,
       metadata: {
         ...md,
-        rule: ruleName,
+        rule: ruleText,
         // A dedup hit is SUPPORT, not a correction: the candidate asserts the
         // rule the entry already holds. Its contribution therefore carries no
         // description of its own — passing one here (the truncated `rule` name,
@@ -303,7 +305,7 @@ async function reinforceRuleOrigin(
 
   // The rule's KG node needs the same origin — rollback walks nodes separately.
   const nodeRes = await kgIngest({
-    nodes: [{ name: ruleName, type: 'Rule', description: '', nodeSet: 'rules' }],
+    nodes: [{ name: nodeName, type: 'Rule', description: '', nodeSet: 'rules' }],
     originRef,
     scope,
     dbPath,

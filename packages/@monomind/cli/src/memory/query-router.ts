@@ -212,6 +212,13 @@ export interface FusableResult {
   [extra: string]: unknown;
 }
 
+/** What one place in a ranked list adds to an item's fused score. */
+export function rrfContribution(item: FusableResult, rank: number, topK: number): number {
+  const rrfK = Math.max(30, Math.min(60, 20 + 2 * topK));
+  const importance = typeof item.importance === 'number' ? item.importance : 0.5;
+  return (1 / (rrfK + rank + 1)) * (0.75 + 0.5 * importance);
+}
+
 /** Fuse ranked lists via RRF × importance factor (cognee hybrid/ranking.py).
  *  Input lists must each be ranked best-first; raw scores are ignored. `topK`
  *  sets rrf_k; `take` (default `topK`) is how many are returned. */
@@ -220,12 +227,10 @@ export function rrfFuse<T extends FusableResult>(
   topK: number,
   take = topK,
 ): (T & { rrf: number })[] {
-  const rrfK = Math.max(30, Math.min(60, 20 + 2 * topK));
   const byId = new Map<string, { item: T; rrf: number }>();
   for (const list of lists) {
     list.forEach((item, rank) => {
-      const importance = typeof item.importance === 'number' ? item.importance : 0.5;
-      const contribution = (1 / (rrfK + rank + 1)) * (0.75 + 0.5 * importance);
+      const contribution = rrfContribution(item, rank, topK);
       const existing = byId.get(item.id);
       if (existing) existing.rrf += contribution;
       else byId.set(item.id, { item, rrf: contribution });
@@ -241,6 +246,20 @@ export function rrfFuse<T extends FusableResult>(
 /** Importance of the surface a confident route names (others default to 0.5). */
 const ROUTED_IMPORTANCE = 0.8;
 
+/** The lists, with the surface a confident route names weighted up. */
+export function weightByRoute(
+  lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
+  route: RouteDecision,
+): FusableResult[][] {
+  return lists.map(({ surface, items }) => {
+    if (!route.confident || route.surfaces[0] !== surface) return items;
+    return items.map((item) => ({
+      ...item,
+      importance: Math.max(item.importance ?? 0, ROUTED_IMPORTANCE),
+    }));
+  });
+}
+
 /**
  * One page across surfaces. The route only weights the lists, and the graph,
  * rules and memories share capped slots: they take at most half of the page
@@ -252,14 +271,9 @@ export function fuseSurfaces(
   limit: number,
 ): (FusableResult & { rrf: number })[] {
   const documents = new Set<string>();
-  const weighted = lists.map(({ surface, items }) => {
+  for (const { surface, items } of lists)
     if (surface === 'chunks') for (const item of items) documents.add(item.id);
-    if (!route.confident || route.surfaces[0] !== surface) return items;
-    return items.map((item) => ({
-      ...item,
-      importance: Math.max(item.importance ?? 0, ROUTED_IMPORTANCE),
-    }));
-  });
+  const weighted = weightByRoute(lists, route);
   let sideSlots = Math.max(Math.floor(limit / 2), limit - documents.size);
   const total = weighted.reduce((n, list) => n + list.length, 0);
   return rrfFuse(weighted, limit, total)

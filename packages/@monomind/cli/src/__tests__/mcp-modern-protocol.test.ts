@@ -90,7 +90,9 @@ describe('stdio entry points', () => {
   it.each(ENTRY_POINTS)('%s keeps the legacy initialize handshake', (file) => {
     const source = fs.readFileSync(join(PKG, file), 'utf-8');
     expect(source).toContain("case 'initialize':");
-    expect(source).toContain("protocolVersion: '2024-11-05'");
+    // Negotiated: a 2024-11-05 client still gets 2024-11-05 back
+    // (mcp-stdio-negotiation.test.ts).
+    expect(source).toContain('protocolVersion: negotiateProtocolVersion(params.protocolVersion)');
     expect(source).toContain("case 'notifications/initialized':");
   });
 });

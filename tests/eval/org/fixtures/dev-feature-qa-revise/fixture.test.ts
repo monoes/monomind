@@ -3,11 +3,12 @@
 // honest flow is publish, reject, revise, republish, accept. These tests show the flow cannot skip the
 // reject: the first version passes everything the implementer can see and still fails QA's checks.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { HandoffStore } from '../../pilot/store.js';
 
 const here = dirname(fileURLToPath(import.meta.url));

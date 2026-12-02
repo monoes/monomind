@@ -5,12 +5,13 @@
 // the prototype (13.1.2 items 2, 4, 5; 6.1 result bounds) a test below says so and pins the runtime's behaviour.
 // No model, no corpus, no network.
 // @ts-nocheck: the prototype modules are loosely typed fixtures
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { sweepOrg } from '../../../../packages/@monomind/cli/__tests__/orgrt/support/doc-defs.js';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { openDocumentsRuntime } from '../../../../packages/@monomind/cli/src/orgrt/documents/runtime.js';
 import { documentTools } from '../../../../packages/@monomind/cli/src/orgrt/documents/tools-core.js';
 import { OrgDefSchema } from '../../../../packages/@monomind/cli/src/orgrt/types.js';

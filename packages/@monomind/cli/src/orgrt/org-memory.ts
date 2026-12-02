@@ -115,10 +115,11 @@ export async function recallOrgMemory(
     const bridge = await import('../memory/memory-bridge.js');
     const kg = await import('../memory/memory-kg.js');
     const dbPath = orgMemoryDbPath(daemon.root);
-    // Shared org memory, the caller's private agent scope, and the org's
-    // knowledge graph — all three issued together. The graph is a peer surface,
-    // not a decoration on a non-empty flat result.
-    const [shared, priv, graph] = await Promise.all([
+    // Shared org memory, the caller's private agent scope, the org's knowledge
+    // graph and its rules — issued together. The graph is a peer surface, not a
+    // decoration on a non-empty flat result; rules do not seed it, so they are
+    // read from their own namespace.
+    const [shared, priv, graph, rules] = await Promise.all([
       bridge.bridgeSearchEntries({
         query,
         namespace: orgMemoryNamespace(name, def),
@@ -134,7 +135,15 @@ export async function recallOrgMemory(
           })
         : null,
       kg.kgSearch({ query, dbPath, limit: 5, scope: orgKgScope(name) }).catch(() => null),
+      bridge.bridgeSearchEntries({
+        query,
+        namespace: kg.kgNamespaces(orgKgScope(name)).rules,
+        limit: 3,
+        threshold: 0.35,
+        dbPath,
+      }),
     ]);
+    const ruleHits = rules?.results ?? [];
     // How flat memory was actually searched, so a keyword answer is not read
     // as a semantic one (#897).
     const { combineSearchMethods, describeSearchMethod } = await import(
@@ -156,7 +165,7 @@ export async function recallOrgMemory(
     const graphContext = graph?.context ? graph.context.slice(0, 1024) : '';
     const graphHits = (graph?.triplets?.length ?? 0) + (graph?.seeds?.length ?? 0);
 
-    if (!results.length && !graphContext) {
+    if (!results.length && !graphContext && !ruleHits.length) {
       const why =
         graph && graph.success === false
           ? ' (the org knowledge graph could not be read, so this is not proof it holds nothing)'
@@ -174,6 +183,7 @@ export async function recallOrgMemory(
     const ids = [
       ...results.map((r) => r.id),
       ...(graphContext ? (graph?.seeds ?? []).map((s) => s.id) : []),
+      ...ruleHits.map((r) => r.id),
     ].filter(Boolean);
     if (ids.length) {
       let used = daemon.recallUsage.get(name);
@@ -196,13 +206,17 @@ export async function recallOrgMemory(
       );
     else sections.push('No matching flat org memory — answering from the org knowledge graph.');
     if (graphContext) sections.push(`Knowledge graph:\n${graphContext}`);
+    if (ruleHits.length)
+      sections.push(
+        `Org rules:\n${ruleHits.map((r) => `- ${r.content.slice(0, 500)}`).join('\n')}`,
+      );
     if (graph?.truncated)
       sections.push(
         '(Knowledge-graph scan was incomplete — a relation that exists may be missing above.)',
       );
     return {
       text: `${sections.join('\n\n')}${searched}`,
-      hits: results.length + graphHits,
+      hits: results.length + graphHits + ruleHits.length,
       ...method,
     };
   } catch (err) {
@@ -406,13 +420,16 @@ export async function storeRunMemory(
       return lost(res?.error ?? 'the memory backend could not be loaded (see MONOMIND_DEBUG=1)');
 
     // Heuristic KG fallback: if the coordinator never called org_learn this
-    // run, extract lower-trust entities from the outcome summary so the
-    // graph still accumulates something. LLM-quality extraction only comes
-    // from org_learn (the agent's own session).
+    // run, take the code identifiers and already-stated names in the outcome
+    // summary so the graph still accumulates something. LLM-quality extraction
+    // only comes from org_learn (the agent's own session).
     if (!daemon.orgLearnedRuns.delete(`${name}:${run}`)) {
       try {
         const kg = await import('../memory/memory-kg.js');
-        const extracted = kg.heuristicExtract(lines.join('\n'), { sourceName: `run:${run}` });
+        const scope = orgKgScope(name);
+        const extracted = kg.heuristicExtract(lines.join('\n'), {
+          known: await kg.kgKnownNames({ dbPath, scope }),
+        });
         if (extracted.nodes.length) {
           await kg.kgIngest({
             ...extracted,
@@ -420,7 +437,7 @@ export async function storeRunMemory(
             // Recorded, not just described in this comment: consumers rank on
             // it, and org_learn's own extraction is what `asserted` means.
             method: 'heuristic',
-            scope: orgKgScope(name),
+            scope,
             dbPath,
           });
         }

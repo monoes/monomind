@@ -4,10 +4,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { handleMCPMessage, sanitizeJsonRpcMessage } from './mcp-stdio-handler.js';
+import { handleMCPMessage, packageVersion, sanitizeJsonRpcMessage } from './mcp-stdio-handler.js';
 
 /** The slice of MCPServerManager the stdio loop needs. */
 export interface StdioHost {
+  /** `mcp start --tools`: the only tools exposed. */
+  tools?: string[] | 'all';
   emit(event: string): unknown;
   clearHealthCheck(): void;
   removePidFile(): Promise<void>;
@@ -17,7 +19,7 @@ export async function runStdioServer(host: StdioHost): Promise<void> {
   // Import the tool registry
   await import('./mcp-client.js');
 
-  const VERSION = '3.0.0';
+  const VERSION = packageVersion();
   const sessionId = `mcp-${Date.now()}-${randomUUID().slice(0, 8)}`;
 
   // Log to stderr to not corrupt stdout
@@ -110,7 +112,10 @@ export async function runStdioServer(host: StdioHost): Promise<void> {
             method?: string;
             params?: unknown;
           };
-          const response = await handleMCPMessage(message, sessionId);
+          const response = await handleMCPMessage(message, sessionId, {
+            version: VERSION,
+            tools: host.tools,
+          });
           if (response) {
             console.log(JSON.stringify(response));
           }

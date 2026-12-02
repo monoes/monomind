@@ -76,6 +76,7 @@ export const ROLE_WRITABLE_MONOMIND = new Set([
   'release-locks',
   'mcp.log',
   'mcp.pid',
+  'mcp-servers',
 ]);
 
 /** The allowlisted entries that are directories: created before the mask
@@ -91,6 +92,7 @@ const ROLE_WRITABLE_MONOMIND_DIRS = [
   'sessions',
   'pending-reports',
   'release-locks',
+  'mcp-servers',
 ];
 
 /** #502 review round 2: the bubblewrap mask's layout for ~/.monomind (and

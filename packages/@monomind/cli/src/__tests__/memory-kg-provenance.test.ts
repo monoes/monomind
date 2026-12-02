@@ -137,6 +137,7 @@ import {
   kgStats,
   RULES_NS,
 } from '../memory/memory-kg.js';
+import { ruleNodeName } from '../memory/memory-kg-model.js';
 
 const RULE = 'Always run the build before committing a refactor';
 
@@ -146,7 +147,7 @@ function ruleEntry() {
 /** Entity IDs are digests of the (type, name) tuple, so entities are located by
  *  the name they record rather than by a key the test can spell. */
 function ruleNode() {
-  return entriesIn(KG_NODES_NS).find((e) => e.metadata.name === RULE);
+  return entriesIn(KG_NODES_NS).find((e) => e.metadata.name === ruleNodeName(RULE));
 }
 
 describe('memory KG write results and provenance', () => {
@@ -245,7 +246,7 @@ describe('rule verdicts match what the store did', () => {
 
   it('reports a refused mirror node as failed even though the rule entry stored', async () => {
     failStoreWhen = (_key, namespace, metadata) =>
-      namespace === KG_NODES_NS && metadata.name === RULE;
+      namespace === KG_NODES_NS && metadata.name === ruleNodeName(RULE);
 
     const res = await kgIngestRules({ rules: [{ rule: RULE }], originRef: 'run:A' });
 

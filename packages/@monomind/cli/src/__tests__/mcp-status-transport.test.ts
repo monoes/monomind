@@ -22,12 +22,15 @@ import { MCPServerManager } from '../mcp-server.js';
 
 let dir: string;
 let pidFile: string;
+let recordFile: string;
 let metaFile: string;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'monomind-mcp-status-'));
   pidFile = join(dir, 'mcp.pid');
-  metaFile = join(dir, 'mcp.json');
+  // Each server publishes its own record next to the old shared pid file.
+  recordFile = join(dir, 'mcp-servers', `${process.pid}.pid`);
+  metaFile = join(dir, 'mcp-servers', `${process.pid}.json`);
 });
 
 afterEach(() => {
@@ -81,7 +84,7 @@ describe('mcp status transport reporting', () => {
     });
     await publishPidFile(server);
 
-    expect(readFileSync(pidFile, 'utf8').trim()).toBe(String(process.pid));
+    expect(readFileSync(recordFile, 'utf8').trim()).toBe(String(process.pid));
     const meta = JSON.parse(readFileSync(metaFile, 'utf8'));
     expect(meta).toMatchObject({
       pid: process.pid,
@@ -115,7 +118,7 @@ describe('mcp status transport reporting', () => {
     pinLiveness(status, false);
 
     expect((await status.getStatus()).running).toBe(false);
-    expect(existsSync(pidFile)).toBe(false);
+    expect(existsSync(recordFile)).toBe(false);
     expect(existsSync(metaFile)).toBe(false);
   });
 });

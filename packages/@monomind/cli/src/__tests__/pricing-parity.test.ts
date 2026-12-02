@@ -67,7 +67,7 @@ describe('#124: pricing table parity across the 4 duplicated sources', () => {
       'utf-8',
     );
     expect(source).toMatch(
-      /import\s*\{\s*MODEL_PRICING\s*\}\s*from\s*'\.\.\/pricing\/model-pricing\.js'/,
+      /import\s*\{\s*getModelPrice,\s*MODEL_PRICING\s*\}\s*from\s*'\.\.\/pricing\/model-pricing\.js'/,
     );
     expect(source).toMatch(/DERIVED_RATE_PER_1M[\s\S]{0,200}Object\.entries\(MODEL_PRICING\)/);
   });

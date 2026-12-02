@@ -195,7 +195,7 @@ export async function kgRollback(options: {
  *
  *  Rules are left alone: their value is the rule text plus an optional context
  *  block, not a rendering of a description. */
-function rerender(
+export function rerender(
   content: string,
   md: Record<string, unknown>,
   description: string,

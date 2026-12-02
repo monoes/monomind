@@ -4,10 +4,11 @@
 // roles write to). The roles are idle stand-ins; the test drives the store as the roles' tools would.
 // @ts-nocheck: plain .mjs modules
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { OrgDaemon } from '../../../../../../packages/@monomind/cli/src/orgrt/daemon.js';
 import { setOrgSignatureEnforcement } from '../../../../../../packages/@monomind/cli/src/orgrt/org-signature-enforcement.js';
 import { startOrgServer } from '../../../../../../packages/@monomind/cli/src/orgrt/server.js';

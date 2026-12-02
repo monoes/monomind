@@ -63,8 +63,9 @@ export const importDocCommand: Command = {
         scope,
         getKnowledgeRoot(scope, getProjectRoot()),
       );
+      const notCurrent = result.results.filter((r) => r.notCurrent).length;
       spinner.result(
-        `Imported ${result.totalChunks} chunks from ${result.filesProcessed} documents (${result.filesSkipped} already indexed)`,
+        `Imported ${result.totalChunks} chunks from ${result.filesProcessed} documents (${result.filesSkipped - notCurrent} skipped${notCurrent ? `, ${notCurrent} not current` : ''})`,
       );
       if (result.errors.length) {
         output.writeln(output.dim(`  Errors: ${result.errors.length}`));

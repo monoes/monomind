@@ -17,6 +17,7 @@ import { configureCommand, deleteCommand, statsCommand } from './memory-admin.js
 import { backfillCommand } from './memory-backfill.js';
 import { cleanupMemoryCommand } from './memory-cleanup.js';
 import { retrieveCommand, searchCommand, storeCommand } from './memory-crud.js';
+import { kgCleanupMemoryCommand } from './memory-kg-cleanup.js';
 import { editCommand, listCommand, templatesCommand } from './memory-list.js';
 import { relinkCommand } from './memory-relink.js';
 import { exportCommand, importCommand } from './memory-transfer.js';
@@ -334,6 +335,7 @@ export const memoryCommand: Command = {
     statsCommand,
     backfillCommand,
     cleanupMemoryCommand,
+    kgCleanupMemoryCommand,
     relinkCommand,
     configureCommand,
     exportCommand,
@@ -364,6 +366,7 @@ export const memoryCommand: Command = {
       `${output.highlight('stats')}       - Show statistics`,
       `${output.highlight('backfill')}    - Embed entries stored without a vector`,
       `${output.highlight('cleanup')}     - List or delete rows left by tests`,
+      `${output.highlight('kg-cleanup')}  - Roll back heuristic knowledge-graph claims`,
       `${output.highlight('relink')}      - Give a renamed or moved project its store back`,
       `${output.highlight('configure')}   - Configure backend`,
       `${output.highlight('export')}      - Export memory to file`,

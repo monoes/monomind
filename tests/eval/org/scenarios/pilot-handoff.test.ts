@@ -3,10 +3,11 @@
 // counted; a version is accepted only when every consumer accepts it; and a
 // cross-section org_send is refused before anything is delivered. The prototype
 // lives in the harness: the org definition stays an ordinary Phase 2 one.
-import { mkdtempSync } from 'node:fs';
+
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { OrgDaemon } from '../../../../packages/@monomind/cli/src/orgrt/daemon.js';
 import { attachPilot, type PilotTrial, pilotOrgDef } from '../pilot/harness.js';
 import { projectWithOrg, scriptedSdk, waitUntil } from '../support/scripted.js';

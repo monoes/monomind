@@ -28,6 +28,8 @@ export async function storeEntry(options: {
   expiresAt?: number;
   dbPath?: string;
   upsert?: boolean;
+  /** Merged into the entry's metadata. The sql.js fallback does not keep it. */
+  metadata?: Record<string, unknown>;
 }): Promise<{
   success: boolean;
   id: string;

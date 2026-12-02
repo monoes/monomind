@@ -5,7 +5,7 @@
  * re-exports the public symbols.
  */
 
-import { MAX_CLAIMS } from './memory-kg-model.js';
+import { MAX_CHUNKS_PER_CLAIM, MAX_CLAIMS } from './memory-kg-model.js';
 import type { KgClosure } from './memory-kg-validity.js';
 import { closureHolds, closuresOf, isContested } from './memory-kg-validity.js';
 
@@ -39,6 +39,8 @@ export interface KgClaim {
   single?: boolean;
   /** This claim lost an unresolved single-valued slot contest (#905). */
   contests?: boolean;
+  /** Keys of the document chunks an asserted claim was read from (#907). */
+  chunks?: string[];
 }
 
 /** The stored fields derived from a claim ledger. `description` is DERIVED, so
@@ -86,6 +88,7 @@ function claimsOf(md: Record<string, unknown>): KgClaim[] {
         ...(METHODS.includes(c.method) ? { method: c.method } : {}),
         ...(c.single === true ? { single: true } : {}),
         ...(c.contests === true ? { contests: true } : {}),
+        ...(Array.isArray(c.chunks) && c.chunks.length ? { chunks: c.chunks } : {}),
       }));
   // Pre-ledger row (including every entry written before KG_ID_VERSION 2):
   // seed one contribution per recorded origin, all carrying the one description
@@ -109,6 +112,11 @@ export function lastAssertedAt(md: Record<string, unknown>): number {
   return Math.max(0, ...claimsOf(md).map((c) => (c.method === 'asserted' ? c.at : 0)));
 }
 
+/** `earlier` and `cited` as one source list, the newest kept past the cap. */
+function joinSources(earlier: string[] = [], cited: string[] = []): string[] {
+  return [...new Set([...earlier, ...cited])].slice(-MAX_CHUNKS_PER_CLAIM);
+}
+
 function droppedOf(md: Record<string, unknown>): number {
   return typeof md.origins_dropped === 'number' ? md.origins_dropped : 0;
 }
@@ -122,12 +130,15 @@ export function applyClaim(
   now: number,
   method: KgExtractionMethod = 'asserted',
   single = false,
+  /** Document chunk keys this assertion was read from; kept when asserted. */
+  chunks: string[] = [],
 ): DerivedClaims {
   const existing = claimsOf(md);
   const closures = closuresOf(md);
   const unchanged = () => deriveClaims(existing, closures, droppedOf(md));
   const prior = existing.find((c) => c.origin === origin);
   const asserted = method === 'asserted';
+  const cited = asserted ? chunks : [];
 
   // What an origin STATED is never replaced by what was inferred under the
   // same ref.
@@ -139,16 +150,27 @@ export function applyClaim(
   // described would blank that description out. Stating a closed or newly
   // single-valued fact again still counts.
   const keepWords = !description.trim() && Boolean(prior?.description.trim());
-  if (keepWords && !(asserted && (closures.length || single))) return unchanged();
+  if (keepWords && !(asserted && (closures.length || single))) {
+    if (!prior || !cited.length) return unchanged();
+    // A source alone joins the claim without renewing it.
+    const sourced = existing.map((c) =>
+      c === prior ? { ...c, chunks: joinSources(c.chunks, cited) } : c,
+    );
+    return deriveClaims(sourced, closures, droppedOf(md));
+  }
 
+  const words = keepWords && prior ? prior.description : description;
+  // A source supports the words it was cited for.
+  const sources = joinSources(words === prior?.description ? prior?.chunks : [], cited);
   const claims = existing.filter((c) => c.origin !== origin);
   claims.push({
     origin,
-    description: keepWords && prior ? prior.description : description,
+    description: words,
     // Strictly after any closure it lifts.
     at: asserted ? Math.max(now, ...closures.map((c) => c.at + 1)) : now,
     method,
     ...(asserted && (single || prior?.single) ? { single: true } : {}),
+    ...(asserted && sources.length ? { chunks: sources } : {}),
   });
   return deriveClaims(claims, closures, droppedOf(md));
 }
@@ -233,6 +255,33 @@ function currentDescription(claims: KgClaim[]): string {
     if (!best || c.at >= best.at) best = c;
   }
   return best?.description ?? '';
+}
+
+/** Withdraw every `heuristic` claim, whoever made it (#906 cleanup). Returns
+ *  null when nothing else asserts the element; the caller's own object when it
+ *  holds no heuristic claim at all. */
+export function withoutHeuristicClaims<T extends Record<string, unknown>>(
+  md: T,
+): DerivedClaims | T | null {
+  const claims = claimsOf(md);
+  const remaining = claims.filter((c) => c.method !== 'heuristic');
+  if (remaining.length === claims.length) return md;
+  return remaining.length ? deriveClaims(remaining, closuresOf(md), droppedOf(md)) : null;
+}
+
+/** Put withdrawn `heuristic` claims back, as they were. Only that method: what
+ *  a restore adds can never raise an element's standing. An origin that has
+ *  spoken again since keeps its newer claim. */
+export function restoreHeuristicClaims(
+  md: Record<string, unknown>,
+  withdrawn: Record<string, unknown>,
+): DerivedClaims {
+  const claims = claimsOf(md);
+  const present = new Set(claims.map((c) => c.origin));
+  const back = claimsOf(withdrawn).filter(
+    (c) => c.method === 'heuristic' && !present.has(c.origin),
+  );
+  return deriveClaims([...claims, ...back], closuresOf(md), droppedOf(md));
 }
 
 /** Withdraw one origin: its claim and any closure it made. Returns null when

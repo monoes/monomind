@@ -106,33 +106,49 @@ if (isPlainVersionInvocation) {
   // was ever written and status/health always reported "not running" even
   // while a live stdio server was up (confirmed via `ps` at the same instant
   // — release 2.11.1 QA repro). Same path/format/flags as
-  // MCPServerManager.writePidFile(): O_CREAT|O_EXCL so a pre-existing path
-  // (including a symlinked one) is never followed, with a stale-PID-file
-  // replace fallback on EEXIST.
+  // MCPServerManager.writePidFile(): this server's own record,
+  // ~/.monomind/mcp-servers/<pid>.pid plus a .json sidecar naming its project
+  // (one shared file let `mcp stop` kill another session's server), written
+  // O_CREAT|O_EXCL so a pre-existing path (including a symlinked one) is never
+  // followed, with a stale-file replace fallback on EEXIST.
   try {
     const { mkdirSync, writeFileSync, unlinkSync } = await import('fs');
     const { homedir } = await import('os');
-    const { join: pathJoin } = await import('path');
-    const stateDir = pathJoin(homedir(), '.monomind');
+    const { join: pathJoin, resolve: pathResolve } = await import('path');
+    const stateDir = pathJoin(homedir(), '.monomind', 'mcp-servers');
     mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-    const pidFilePath = pathJoin(stateDir, 'mcp.pid');
-    try {
-      writeFileSync(pidFilePath, String(process.pid), { flag: 'wx', mode: 0o600 });
-    } catch (e) {
-      if (e && e.code === 'EEXIST') {
-        unlinkSync(pidFilePath);
-        writeFileSync(pidFilePath, String(process.pid), { flag: 'wx', mode: 0o600 });
-      } else {
-        throw e;
+    const pidFilePath = pathJoin(stateDir, `${process.pid}.pid`);
+    const metaFilePath = pathJoin(stateDir, `${process.pid}.json`);
+    const writeExclusive = (file, content) => {
+      try {
+        writeFileSync(file, content, { flag: 'wx', mode: 0o600 });
+      } catch (e) {
+        if (e && e.code === 'EEXIST') {
+          unlinkSync(file);
+          writeFileSync(file, content, { flag: 'wx', mode: 0o600 });
+        } else {
+          throw e;
+        }
       }
-    }
+    };
+    writeExclusive(pidFilePath, String(process.pid));
+    writeExclusive(metaFilePath, JSON.stringify({
+      pid: process.pid,
+      transport: 'stdio',
+      host: 'localhost',
+      port: 3000,
+      startedAt: new Date().toISOString(),
+      cwd: pathResolve(process.env.MONOMIND_CWD || process.cwd()),
+    }));
     // 'exit' handlers must finish synchronously, so this uses unlinkSync
     // rather than the fs.promises API used elsewhere in this file.
     process.on('exit', () => {
-      try {
-        unlinkSync(pidFilePath);
-      } catch {
-        /* already gone, or never successfully written */
+      for (const file of [pidFilePath, metaFilePath]) {
+        try {
+          unlinkSync(file);
+        } catch {
+          /* already gone, or never successfully written */
+        }
       }
     });
   } catch (e) {

@@ -24,10 +24,14 @@ import { startHttpTransport } from './mcp-http-server.js';
 import {
   httpRequest,
   isProcessRunning,
-  readPidFile,
-  readRuntimeMeta,
-  removePidFile,
+  isProjectRecord,
+  type McpServerRecord,
+  readServerRecords,
+  recordCwd,
+  removeServerRecord,
+  serverPidFile,
   signalDetachedServer,
+  summarizeRecord,
   writePidFile,
 } from './mcp-server-process.js';
 import {
@@ -75,12 +79,16 @@ export class MCPServerManager extends EventEmitter {
    * Start the MCP server
    */
   async start(): Promise<MCPServerStatus> {
-    // Check if already running (skip if status reports our own PID —
-    // getStatus() returns running=true for the current process in stdio mode
-    // even before the server is actually started)
-    const status = await this.getStatus();
-    if (status.running && status.pid !== process.pid) {
-      throw new Error(`MCP Server already running (PID: ${status.pid})`);
+    // Stdio servers never conflict: each belongs to the client that spawned
+    // it. A network server only clashes with one on the same port.
+    if (this.options.transport !== 'stdio') {
+      const clash = (await this.listServers()).find(
+        (r) =>
+          r.pid !== process.pid &&
+          r.meta?.transport !== 'stdio' &&
+          r.meta?.port === this.options.port,
+      );
+      if (clash) throw new Error(`MCP Server already running (PID: ${clash.pid})`);
     }
 
     const startTime = performance.now();
@@ -120,14 +128,16 @@ export class MCPServerManager extends EventEmitter {
   }
 
   /**
-   * Stop the MCP server
+   * Stop the MCP server: this project's, or the one with PID `pid`.
    */
-  async stop(force = false): Promise<void> {
-    const status = await this.getStatus();
+  async stop(force = false, pid?: number): Promise<void> {
+    const status = pid === undefined ? await this.getStatus() : { running: true, pid };
 
     if (!status.running) {
       return;
     }
+    const record = (await this.listServers()).find((r) => r.pid === status.pid);
+    if (pid !== undefined && !record) return;
 
     this.emit('stopping', { force });
 
@@ -175,8 +185,13 @@ export class MCPServerManager extends EventEmitter {
         this._mcpServer = undefined;
       }
 
-      // Remove PID file
-      await this.removePidFile();
+      // Remove the record, unless its pid is still alive because it was not
+      // ours to signal (signalDetachedServer refused it).
+      if (status.pid === process.pid) {
+        await this.removePidFile();
+      } else if (record && !this.isProcessRunning(record.pid)) {
+        await removeServerRecord(record);
+      }
 
       this.startTime = undefined;
       this.emit('stopped');
@@ -205,30 +220,30 @@ export class MCPServerManager extends EventEmitter {
     }
 
     // A transport setting or non-TTY stdin only describes configuration.
-    // Outside an active stdio loop, check the managed server's PID file.
-    const pid = await this.readPidFile();
-    if (!pid) return { running: false };
-
-    // Check if process is running
-    const isRunning = this.isProcessRunning(pid);
-
-    if (!isRunning) {
-      // Clean up stale PID file
-      await this.removePidFile();
-      return { running: false };
-    }
+    // Outside an active stdio loop, check the servers' published records:
+    // this project's newest one is "the" server; the rest are listed.
+    const servers = await this.listServers();
+    const listed = servers.length ? { servers: servers.map(summarizeRecord) } : {};
+    const record = servers
+      .filter(isProjectRecord)
+      .sort((a, b) => (a.meta?.startedAt ?? '').localeCompare(b.meta?.startedAt ?? ''))
+      .at(-1);
+    if (!record) return { running: false, ...listed };
+    const pid = record.pid;
 
     // Report what the *running* server was started with. `this.options` is
     // only right when this manager started it; a separate `mcp status`
     // invocation constructs a manager from DEFAULT_OPTIONS, which is why the
     // transport column always read "stdio" (issue #268).
-    const meta = await this.readRuntimeMeta();
+    const meta = record.meta;
     const transport = meta?.transport ?? this.options.transport;
     const startedAt = this.startTime?.toISOString() ?? meta?.startedAt;
 
     const status: MCPServerStatus = {
       running: true,
       pid,
+      cwd: recordCwd(record),
+      ...listed,
       transport,
       host: meta?.host ?? this.options.host,
       port: meta?.port ?? this.options.port,
@@ -267,17 +282,10 @@ export class MCPServerManager extends EventEmitter {
     const port = target?.port ?? this.options.port;
 
     if (transport === 'stdio') {
-      // For stdio, check if process is running
-      const pid = await this.readPidFile();
-      if (pid === null) {
-        return { healthy: false, error: 'No PID file found' };
-      }
-      if (!this.isProcessRunning(pid)) {
-        // Clean up stale PID file
-        await this.removePidFile();
-        return { healthy: false, error: 'Process not running (cleaned up stale PID)' };
-      }
-      return { healthy: true };
+      // For stdio, check that this project's server is running (listServers
+      // drops the records of dead ones).
+      const mine = (await this.listServers()).some(isProjectRecord);
+      return mine ? { healthy: true } : { healthy: false, error: 'No PID file found' };
     }
 
     // For HTTP/WebSocket, make health check request
@@ -317,6 +325,7 @@ export class MCPServerManager extends EventEmitter {
   private async startStdioServer(): Promise<void> {
     this._stdioServerStarted = true;
     await runStdioServer({
+      tools: this.options.tools,
       emit: (event) => this.emit(event),
       clearHealthCheck: () => {
         if (this.healthCheckInterval) {
@@ -384,16 +393,20 @@ export class MCPServerManager extends EventEmitter {
     await writePidFile(this.options, this.startTime, this.process?.pid);
   }
 
-  private async readPidFile(): Promise<number | null> {
-    return readPidFile(this.options);
-  }
-
+  /** Remove the record this process published. */
   private async removePidFile(): Promise<void> {
-    await removePidFile(this.options);
+    const pid = this.process?.pid || process.pid;
+    await removeServerRecord({ pidFile: serverPidFile(this.options.pidFile, pid), legacy: false });
   }
 
-  private async readRuntimeMeta() {
-    return readRuntimeMeta(this.options);
+  /** Live MCP servers with a published record; dead ones' records are removed. */
+  async listServers(): Promise<McpServerRecord[]> {
+    const live: McpServerRecord[] = [];
+    for (const r of await readServerRecords(this.options)) {
+      if (this.isProcessRunning(r.pid)) live.push(r);
+      else await removeServerRecord(r);
+    }
+    return live;
   }
 
   private isProcessRunning(pid: number): boolean {

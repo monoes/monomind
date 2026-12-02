@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { runDataCleanup } from './cleanup-data.js';
-import { stopMcpServers } from './cleanup-mcp.js';
+import { serverRecordFiles, stopMcpServers } from './cleanup-mcp.js';
 import {
   applyCleanupEntry,
   buildCleanupPlan,
@@ -249,9 +249,11 @@ export const cleanupCommand: Command = {
           /* already gone */
         }
       }
-      // Stop this project's MCP server; any other process is left running.
+      // Stop this project's MCP servers; any other process is left running.
+      const sharedPidFile = join(homedir(), '.monomind', 'mcp.pid');
       for (const line of stopMcpServers(cwd, [
-        join(homedir(), '.monomind', 'mcp.pid'),
+        ...serverRecordFiles(sharedPidFile, cwd),
+        sharedPidFile,
         join(cwd, '.monomind', 'mcp-server.pid'),
       ])) {
         output.writeln(output.info(`  ${line}`));

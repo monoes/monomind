@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Lists the publishable packages whose declared version differs from the one
- * at the previous release tag, in publish order (siblings, CLI, umbrella).
+ * at the previous release tag, in publish order: every package after the
+ * workspace packages it depends on (its tarball pins them), so siblings come
+ * before the CLI and the CLI before the umbrella. Fails on a dependency cycle.
  *
  *   node scripts/release-packages.mjs [--base <ref>] [--json]
  *
@@ -74,15 +76,63 @@ export function previousTag({ root = repoRoot, fetchPublished = npmPublishedVers
   return null;
 }
 
-const rank = (p) => (p.name === UMBRELLA ? 2 : p.name === CLI ? 1 : 0);
+/** The workspace packages a manifest depends on: what `pnpm publish` pins in its tarball and a
+ *  consumer installs. devDependencies are not installed by a consumer. */
+export function workspaceDeps(pkg) {
+  return ['dependencies', 'optionalDependencies', 'peerDependencies']
+    .flatMap((key) => Object.entries(pkg[key] ?? {}))
+    .filter(([, spec]) => typeof spec === 'string' && spec.startsWith('workspace:'))
+    .map(([name]) => name);
+}
+
+const rank = (name) => (name === UMBRELLA ? 2 : name === CLI ? 1 : 0);
+const byRankThenName = (a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en');
+
+/** One cycle in `waiting` (name -> unpublished deps), where every name waits on another. */
+function describeCycle(waiting) {
+  const path = [[...waiting.keys()].sort(byRankThenName)[0]];
+  for (;;) {
+    const next = waiting
+      .get(path.at(-1))
+      .filter((dep) => waiting.has(dep))
+      .sort(byRankThenName)[0];
+    const seen = path.indexOf(next);
+    path.push(next);
+    if (seen > -1) return path.slice(seen).join(' -> ');
+  }
+}
+
+/**
+ * The names of `manifests` ({name, deps}) with every package after those it depends on. Of the
+ * packages ready at the same time, siblings go before the CLI and the umbrella, then by name, so
+ * the order does not depend on the order given. Throws on a cycle: it has no publish order.
+ */
+export function publishOrder(manifests) {
+  const waiting = new Map(manifests.map((m) => [m.name, m.deps]));
+  const order = [];
+  while (waiting.size) {
+    const [next] = [...waiting.keys()]
+      .filter((name) => !waiting.get(name).some((dep) => waiting.has(dep)))
+      .sort(byRankThenName);
+    if (!next)
+      throw new Error(
+        `workspace dependency cycle: ${describeCycle(waiting)}. No package in it can be published first.`,
+      );
+    waiting.delete(next);
+    order.push(next);
+  }
+  return order;
+}
 
 export function changedPackages(base) {
   const out = [];
+  const manifests = []; // the whole workspace: an order can pass through an unchanged package
   for (const dir of manifestDirs()) {
     const file = join(repoRoot, dir, 'package.json');
     if (!existsSync(file)) continue;
     const pkg = JSON.parse(readFileSync(file, 'utf8'));
     if (pkg.private || !pkg.name || !pkg.version) continue;
+    manifests.push({ name: pkg.name, deps: workspaceDeps(pkg) });
     let before = null;
     try {
       before = JSON.parse(
@@ -94,7 +144,8 @@ export function changedPackages(base) {
     if (before !== pkg.version)
       out.push({ name: pkg.name, dir, version: pkg.version, previous: before });
   }
-  return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const order = publishOrder(manifests);
+  return out.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
 }
 
 function main() {
@@ -112,7 +163,13 @@ function main() {
     );
     process.exit(1);
   }
-  const pkgs = changedPackages(base);
+  let pkgs;
+  try {
+    pkgs = changedPackages(base);
+  } catch (err) {
+    console.error(`✗ ${err.message}`);
+    process.exit(1);
+  }
   if (process.argv.includes('--json')) console.log(JSON.stringify(pkgs));
   else {
     console.log(`packages changed since ${base}:`);

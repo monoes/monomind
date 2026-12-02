@@ -32,6 +32,10 @@ export interface MCPServerStatus {
   uptime?: number;
   tools?: number;
   startedAt?: string;
+  /** Project directory the server was started in, when it recorded one. */
+  cwd?: string;
+  /** Every live MCP server this user has, across projects. */
+  servers?: Array<{ pid: number; transport?: string; port?: number; cwd?: string }>;
   health?: {
     healthy: boolean;
     error?: string;
@@ -50,6 +54,8 @@ export interface McpRuntimeMeta {
   host: string;
   port: number;
   startedAt: string;
+  /** Project directory (MONOMIND_CWD or cwd); absent in records older servers wrote. */
+  cwd?: string;
 }
 
 /**

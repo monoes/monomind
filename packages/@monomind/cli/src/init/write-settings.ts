@@ -8,6 +8,7 @@ import { backup } from '../platform-adapters/mutation.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { OBSOLETE_HELPER_NAMES } from './helpers-generator.js';
 import { hookKey } from './hook-identity.js';
+import { removeRetiredMonomindHooks } from './hook-settings.js';
 import { generateSettingsJson } from './settings-generator.js';
 import { MAX_EXEC_FILE_BYTES } from './shared.js';
 import type { InitOptions, InitResult } from './types.js';
@@ -57,6 +58,16 @@ export async function writeSettings(
       const existing = readSettingsObject(settingsPath);
       let merged = false;
 
+      // Drop monomind hooks that run a retired hook-handler.cjs subcommand
+      // (post-bash): with or without --force, they only cost a process spawn.
+      if (existing.hooks && typeof existing.hooks === 'object' && !Array.isArray(existing.hooks)) {
+        const retired = removeRetiredMonomindHooks(existing.hooks);
+        if (retired.removed.length > 0) {
+          existing.hooks = retired.hooks;
+          merged = true;
+        }
+      }
+
       // Merge hooks (the critical missing piece — #1484).
       // `--force` must still refresh monomind's own hook entries (that's the
       // point of --force), but blindly overwriting with `generated` below
@@ -84,9 +95,15 @@ export async function writeSettings(
         merged = true;
       }
 
-      // Merge env vars (MONOMIND_* env, etc.)
+      // Merge env vars (MONOMIND_* env, etc.): add the ones the file lacks; a
+      // value the user set (e.g. MONOMIND_HOOK_QUIET=0) is kept, unless a flag
+      // passed on this run asks for it (--agent-teams).
       if (generated.env) {
-        existing.env = { ...(existing.env || {}), ...generated.env };
+        existing.env = {
+          ...generated.env,
+          ...(existing.env || {}),
+          ...(options.agentTeams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' } : {}),
+        };
         merged = true;
       }
 

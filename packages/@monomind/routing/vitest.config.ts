@@ -9,7 +9,7 @@ const home = (f: string) => fileURLToPath(new URL(`../../../tests/setup/${f}`, i
 export default defineConfig({
   test: {
     environment: 'node',
-    globalSetup: [home('claude-trees.global.ts'), home('isolated-home.global.ts')],
+    globalSetup: [home('claude-trees.global.ts'), home('isolated-home.global.ts'), home('tmp-litter.global.ts')],
     setupFiles: [home('isolated-home.setup.ts')],
     include: ['src/**/*.test.ts', '__tests__/**/*.test.ts'],
     exclude: ['**/._*', '**/node_modules/**'],

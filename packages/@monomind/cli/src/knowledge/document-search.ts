@@ -18,6 +18,7 @@
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import { chunkKey, distinctBy } from '../memory/text-tokens.js';
 import type { CaptureProvenance } from './capture-envelope.js';
+import { chunkRows } from './chunk-rows.js';
 import { citationAnchor, parseSpanTag } from './citation.js';
 import { hasKnowledgeMetadata, isSupersededKey, readMetadata } from './document-index.js';
 import { GLOBAL_BRAIN_SENTINEL, getBridge, globalBrainRoot, namespace } from './document-store.js';
@@ -50,13 +51,17 @@ export async function searchKnowledge(
     skipRerank?: boolean;
     /** Told once how the search actually ran across the searched stores. */
     onMethod?: (report: SearchMethodReport) => void;
+    /** Read these chunks, live versions only, instead of searching; each
+     *  excerpt then names its `key` (#907). */
+    keys?: string[];
   },
 ): Promise<KnowledgeExcerpt[]> {
   const bridge = await getBridge();
   if (!bridge) return [];
 
   const scope = opts?.scope ?? 'shared';
-  const limit = opts?.limit ?? 10;
+  const keys = opts?.keys;
+  const limit = keys?.length ?? opts?.limit ?? 10;
   const store = opts?.store ?? 'all';
 
   const targets: Array<{
@@ -88,7 +93,7 @@ export async function searchKnowledge(
     });
   }
 
-  const includeSuperseded = opts?.includeSuperseded === true;
+  const includeSuperseded = opts?.includeSuperseded === true && !keys;
   const reports: SearchMethodReport[] = [];
 
   const perTarget = await Promise.all(
@@ -97,7 +102,9 @@ export async function searchKnowledge(
       const hasMeta = hasKnowledgeMetadata(t.root);
       const live = new Set<string>();
       for (const m of meta) if (m.contentHash) live.add(m.contentHash);
-      const result = await bridge
+      // Reading by key goes through the same filtering and citing below.
+      const reader = keys ? { bridgeSearchEntries: () => chunkRows(bridge, t, keys) } : bridge;
+      const result = await reader
         .bridgeSearchEntries({
           query,
           namespace: t.ns,
@@ -155,6 +162,7 @@ export async function searchKnowledge(
           method: r.method,
           chunkIndex: Number.isNaN(idx) ? 0 : idx,
           scope: t.label,
+          ...(keys ? { key: r.key } : {}),
           ...(superseded ? { superseded: true } : {}),
           // RCL-07: only LIVE versions carry provenance here — a superseded
           // chunk's record is no longer in the live metadata. Its `url:` tag

@@ -2,10 +2,11 @@
 // runtime's own permission gate (the PolicyEngine) refuses what it should with that policy. The real
 // bubblewrap runs of the same policy are in scenarios/parallel-sweep/kit.test.ts.
 // @ts-nocheck: plain .mjs module
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { OrgBus } from '../../../../packages/@monomind/cli/src/orgrt/bus.js';
 import { PolicyEngine } from '../../../../packages/@monomind/cli/src/orgrt/policy.js';
 import { RolePolicySchema } from '../../../../packages/@monomind/cli/src/orgrt/types-policy.js';

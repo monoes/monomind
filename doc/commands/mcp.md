@@ -17,9 +17,9 @@ Defined in `packages/@monomind/cli/src/commands/mcp.ts` ([packages/@monomind/cli
 
 | Subcommand | Usage | Description |
 |---|---|---|
-| `start` | `monomind mcp start [-t stdio\|http\|websocket] [-p <port>] [--host <host>] [--tools <list\|all>] [-d] [-f]` | Start the MCP server. Default transport is `stdio`; `--port` defaults to `3000` and `--host` to `localhost`. `-d, --daemon` runs it in the background and waits for it to publish its PID; `-f, --force` kills an existing server first. A `stdio` start always restarts, because it cannot be health-checked. |
-| `stop` | `monomind mcp stop [-f]` | Stop the background MCP server daemon managed by `MCPServerManager` ([`src/mcp-server.ts`](packages/@monomind/cli/src/mcp-server.ts)). It signals the PID in `~/.monomind/mcp.pid` only when that process's command line is a monomind MCP server. `-f` skips the graceful shutdown. |
-| `status` | `monomind mcp status` | Display server running status, PID, port, active connections, and transport type. |
+| `start` | `monomind mcp start [-t stdio\|http\|websocket] [-p <port>] [--host <host>] [--tools <list\|all>] [-d] [-f]` | Start the MCP server. Default transport is `stdio`; `--port` defaults to `3000` and `--host` to `localhost`. `--tools <a,b>` exposes only the named tools (listed and callable, non-core ones included); an unknown name is an error. `-d, --daemon` runs it in the background and waits for it to publish its PID; `-f, --force` kills this project's existing HTTP/WebSocket server first. A `stdio` start never stops another server: each stdio server belongs to the client that spawned it. `initialize` answers the client's protocol version when supported (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`), else the newest, on every transport. |
+| `stop` | `monomind mcp stop [-f] [--pid <pid>]` | Stop this project's MCP server (managed by `MCPServerManager`, [`src/mcp-server.ts`](packages/@monomind/cli/src/mcp-server.ts)). Every server publishes its own record, `~/.monomind/mcp-servers/<pid>.pid` plus a `.json` naming its project directory, so `stop` only picks a server started for the current directory; with several, it refuses and asks for `--pid`. A server an older version recorded in `~/.monomind/mcp.pid` still counts when its working directory is this project (Linux), and `--pid` stops it otherwise. It signals a PID only when that process's command line is a monomind MCP server. `-f` skips the graceful shutdown. |
+| `status` | `monomind mcp status` | Display this project's server: running status, PID, port, active connections, and transport type, then the other MCP servers of this user (PID, transport, project). `--format json` adds them as `servers`. |
 | `health` | `monomind mcp health` | Run health checks across core protocol handlers and tool registries. Exits 1 when no server is running. |
 | `restart` | `monomind mcp restart [-f]` | Restart the background MCP server process; `-f` skips the graceful shutdown. |
 | `tools` | `monomind mcp tools [-c <category>] [--enabled]` | List the advertised MCP tools: the <!-- doc-count:mcp-tools-default -->22<!-- /doc-count:mcp-tools-default -->-tool default roster, or every registered tool with `MONOMIND_MCP_FULL=1` (see [Default Advertised Roster](../concepts/mcp-server.md#default-advertised-roster)). Hidden tools stay callable through `exec`. `--format json` prints the list as JSON. |
@@ -43,9 +43,9 @@ Defined in `packages/@monomind/cli/src/commands/mcp.ts` ([packages/@monomind/cli
 
 When starting or interfacing with MCP, three distinct entry points are utilized:
 
-1. **`bin/mcp-server.js`** ([packages/@monomind/cli/bin/mcp-server.js](packages/@monomind/cli/bin/mcp-server.js)): Binary stdio stream entry point used by Claude Code or IDE integrations (`monomind-mcp`). *Note:* Hardcodes `serverInfo: { name: 'monomind', version: '3.0.0' }` during initial handshake.
+1. **`bin/mcp-server.js`** ([packages/@monomind/cli/bin/mcp-server.js](packages/@monomind/cli/bin/mcp-server.js)): Binary stdio stream entry point used by Claude Code or IDE integrations (`monomind-mcp`). Its `initialize` reports `serverInfo.version` from `package.json`, as every entry point does.
 2. **`src/commands/mcp.ts`** ([packages/@monomind/cli/src/commands/mcp.ts](packages/@monomind/cli/src/commands/mcp.ts)): CLI command entry point handling the subcommands detailed above.
-3. **`src/mcp-server.ts`** ([packages/@monomind/cli/src/mcp-server.ts](packages/@monomind/cli/src/mcp-server.ts)): PID manager and server daemon lifecycle manager (`~/.monomind/mcp.pid`).
+3. **`src/mcp-server.ts`** ([packages/@monomind/cli/src/mcp-server.ts](packages/@monomind/cli/src/mcp-server.ts)): PID manager and server daemon lifecycle manager (`~/.monomind/mcp-servers/<pid>.pid`).
 
 ---
 
