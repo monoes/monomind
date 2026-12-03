@@ -45,7 +45,8 @@
   "kind": "exact",
   "query": "expandWithNeighbors",
   "expect": [
-   "shared"
+   "shared",
+   "expansion"
   ]
  },
  {
