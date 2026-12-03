@@ -41,6 +41,8 @@ async function runInit() {
 }
 
 beforeEach(() => {
+  // init proceeds past an existing setup without asking when CI=true.
+  vi.stubEnv('CI', '');
   dir = mkdtempSync(join(tmpdir(), 'init-existing-settings-'));
   executeInit.mockReset();
   executeInit.mockResolvedValue({
@@ -55,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
 });
 
