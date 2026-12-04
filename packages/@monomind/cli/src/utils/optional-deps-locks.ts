@@ -412,14 +412,14 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
       '': {
         name: 'monomind-optional-dependency',
         dependencies: {
-          'monofence-ai': '2.24.1',
+          'monofence-ai': '2.24.2',
         },
       },
       'node_modules/monofence-ai': {
-        version: '2.24.1',
-        resolved: 'https://registry.npmjs.org/monofence-ai/-/monofence-ai-2.24.1.tgz',
+        version: '2.24.2',
+        resolved: 'https://registry.npmjs.org/monofence-ai/-/monofence-ai-2.24.2.tgz',
         integrity:
-          'sha512-or21x7qqShH+giXfRGYnxXXEYHT1BhIgsUT6H3iGxzT2fyM8thqGWHcUahm2r1eOo1FeeRGJdzohJE802G06BQ==',
+          'sha512-GzgW3g0Vyi5vdkSxBFUgJFEII8pKxnGaU19v8m4EIK5wRr6GfS9WbzjckhZ+6inuLG9FSF/vb1Z4bNUEuMN6SA==',
         license: 'Apache-2.0',
         engines: {
           node: '>=22.12.0',
@@ -1503,7 +1503,7 @@ export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = 
     },
   },
   'monofence-ai': {
-    version: '2.24.1',
+    version: '2.24.2',
     entry: {
       file: 'dist/index.js',
       sha256: '9d70a9308b912e568f3de2114c5842f734d7bc7cff3b1fec12471b80ddf51a3b',
@@ -1523,7 +1523,7 @@ export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = 
       },
       {
         file: 'dist/domain/services/allowlist.js',
-        sha256: '8d8336b301a2bfaef3b152a44b73e5449841c2c43e7d4b5eb7675bea6b516671',
+        sha256: 'dab0b326ae54680553ef27b98b9b5c793da21203bcf71f61386f77976e3d9711',
       },
       {
         file: 'dist/domain/services/context-tracker.js',
@@ -1539,11 +1539,11 @@ export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = 
       },
       {
         file: 'dist/domain/services/output-scanner.js',
-        sha256: 'eae307ae6df634c74a66859fc8d806afb7a0f9d00ac41dbbe1011cf59fd661ae',
+        sha256: '84d81bcc6dcac40d4a01744da92ae373b09dbd6f4bef834c18aab88c2df1f7ef',
       },
       {
         file: 'dist/domain/services/threat-detection-service.js',
-        sha256: 'cdd3dd10e6ababd13853e488479a48e6ba1d0cee8886edd3cdcff5ef3a593135',
+        sha256: 'eeda76aff50a3122c90aaf3bc529548eaf10a3ab8e4100182413fe21e25acfa8',
       },
       {
         file: 'dist/domain/services/threat-learning-inmemory-store.js',
@@ -1555,7 +1555,7 @@ export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = 
       },
       {
         file: 'dist/domain/services/threat-patterns.js',
-        sha256: '6d270b5fc1be3cc3dea23160279698396dc46175610da5c6ebe3826993f977ec',
+        sha256: 'b44aef947eb657e816d380f6bac8662ee3e96408a3c9c44b40d7655a9a85e815',
       },
       {
         file: 'dist/facade.js',
