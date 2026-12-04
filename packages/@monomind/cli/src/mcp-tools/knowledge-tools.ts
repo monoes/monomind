@@ -5,8 +5,8 @@
 import { GLOBAL_BRAIN_SENTINEL } from '../knowledge/document-store.js';
 import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
-import { validateInput } from '../utils/input-guards.js';
 import { captureResourceTools } from './capture-resource-tools.js';
+import { checkIngestPath, checkRemovePath } from './knowledge-paths.js';
 import { refusedSearchArgs } from './knowledge-search-args.js';
 import type { MCPTool, MCPToolResult } from './types.js';
 
@@ -25,7 +25,7 @@ const knowledgeIngest: MCPTool = {
     required: ['path'],
   },
   handler: async (input): Promise<MCPToolResult> => {
-    const pathCheck = validateInput(input.path, { type: 'path' });
+    const pathCheck = checkIngestPath(input.path, String(input.scope || 'shared'));
     if (!pathCheck.valid) {
       return {
         content: [
@@ -461,11 +461,28 @@ const knowledgeRemove: MCPTool = {
     required: ['path'],
   },
   handler: async (input): Promise<MCPToolResult> => {
-    const pathCheck = validateInput(input.path, { type: 'path' });
+    const isGlobal = input.global === true;
+    if (isGlobal && input.purge === true) {
+      const error = 'purge with global is CLI-only: monomind doc remove --global --purge';
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ success: false, error }) }],
+        isError: true,
+      };
+    }
+    const pathCheck = checkRemovePath(input.path, isGlobal);
     if (!pathCheck.valid) {
+      // A document outside the project is usually in the global brain.
+      const { otherStoreHint } = await import('./knowledge-remove-hint.js');
+      const hint =
+        typeof input.path === 'string' && !isGlobal
+          ? otherStoreHint((await import('node:path')).resolve(input.path), false)
+          : '';
       return {
         content: [
-          { type: 'text', text: JSON.stringify({ success: false, error: pathCheck.error }) },
+          {
+            type: 'text',
+            text: JSON.stringify({ success: false, error: `${pathCheck.error}${hint}` }),
+          },
         ],
         isError: true,
       };
@@ -477,7 +494,6 @@ const knowledgeRemove: MCPTool = {
     const { getProjectRoot } = await import('../memory/memory-bridge.js');
     const pathMod = await import('node:path');
 
-    const isGlobal = input.global === true;
     const scope = isGlobal ? 'global' : String(input.scope || 'shared');
     // The scope decides the store — see the same fix in `doc remove`.
     const root = getKnowledgeRoot(scope, getProjectRoot());
@@ -485,6 +501,7 @@ const knowledgeRemove: MCPTool = {
 
     try {
       const indexed = listDocuments(root, scope);
+      // The boundary for every store: only an indexed record is removed.
       if (!indexed.some((d) => pathMod.resolve(d.filePath) === target)) {
         const { otherStoreHint } = await import('./knowledge-remove-hint.js');
         return {
@@ -493,7 +510,7 @@ const knowledgeRemove: MCPTool = {
               type: 'text',
               text: JSON.stringify({
                 success: false,
-                error: `Not indexed under scope '${scope}': ${target}${otherStoreHint(target, isGlobal)}`,
+                error: `Not indexed under scope '${scope}': ${input.path}${otherStoreHint(target, isGlobal)}`,
                 indexedCount: indexed.length,
               }),
             },

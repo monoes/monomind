@@ -10,7 +10,12 @@ import { getProjectRoot } from '../memory/memory-bridge.js';
 /** How to call again for a `target` the other store holds; empty otherwise. */
 export function otherStoreHint(target: string, searchedGlobal: boolean): string {
   const other = searchedGlobal ? 'shared' : 'global';
-  const documents = listDocuments(getKnowledgeRoot(other, getProjectRoot()), other);
+  let documents: ReturnType<typeof listDocuments>;
+  try {
+    documents = listDocuments(getKnowledgeRoot(other, getProjectRoot()), other);
+  } catch {
+    return ''; // a damaged store gives no hint, and must not fail the call
+  }
   if (!documents.some((d) => path.resolve(d.filePath) === target)) return '';
   return searchedGlobal
     ? '. It is in the project store: call knowledge_remove without global.'

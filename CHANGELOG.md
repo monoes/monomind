@@ -10,6 +10,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **Second Brain over MCP, global brain.** `knowledge_remove` with `global: true` removes a global-brain document that lives outside the project: it accepts exactly the path of an indexed global document and refuses any other outside path, `..` traversal and symlinks to indexed documents. `knowledge_ingest` with `scope: "global"` also accepts files inside the global brain directory, with symlinks resolved, and still refuses files in other projects. A refused outside path without `global` names `global: true` when the global brain holds it. Ingest checks the real path of relative paths too, refuses missing paths and dangling links, refuses the global brain's own store files (`.monomind`, `profiles`, dot-named folders), and reads the file it checked. Removing from the project store accepts a document indexed through a link, since removal reads no file, and `purge` with `global` is left to `monomind doc remove` (#902).
 - **Doctor, knowledge graph.** `doctor -c kg` lists each org graph by name instead of one sum, and warns when the project graph is empty while an org graph is not, naming how to read or promote it. (#904)
 
 ## [2.29.7] — 2026-12-04
