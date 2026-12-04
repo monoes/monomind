@@ -175,3 +175,26 @@ describe('RCL-04 highlights through ingestDocument', () => {
     expect(again.highlights).toBeUndefined();
   });
 });
+
+const posix = process.platform !== 'win32';
+
+describe('highlights.json is read only as a regular file in the envelope', () => {
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('ignores a highlights.json that is a link', async () => {
+    const { ingestDocument } = await import('../knowledge/document-pipeline.js');
+    const outside = fs.mkdtempSync(join(SCRATCH, 'mm-hl-outside-'));
+    try {
+      const target = join(outside, 'highlights.json');
+      fs.writeFileSync(target, JSON.stringify(twoHighlights));
+      const file = envelope('linked-highlights');
+      fs.symlinkSync(target, join(ROOT, 'inbox', 'linked-highlights', 'highlights.json'));
+      const result = await ingestDocument(file, 'shared', ROOT);
+
+      expect(result.chunksIndexed).toBeGreaterThan(0);
+      expect(result.highlights).toBeUndefined();
+      expect(highlightKeys()).toEqual([]);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});

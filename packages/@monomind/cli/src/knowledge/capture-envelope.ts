@@ -114,9 +114,10 @@ export function normalizeProvenance(raw: unknown): CaptureProvenance | null {
 /** Read and normalize the `meta.json` sitting next to `filePath`. Returns null
  *  when there is none, it is unreadable, oversized, or not valid JSON. */
 export function readCaptureProvenance(filePath: string): CaptureProvenance | null {
-  const metaPath = path.join(path.dirname(path.resolve(filePath)), ENVELOPE_META_FILE);
+  const dir = path.dirname(path.resolve(filePath));
+  const metaPath = path.join(dir, ENVELOPE_META_FILE);
   try {
-    if (!fs.existsSync(metaPath)) return null;
+    if (!isEnvelopeFile(dir, ENVELOPE_META_FILE)) return null;
     if (fs.statSync(metaPath).size > MAX_META_BYTES) return null;
     return normalizeProvenance(JSON.parse(fs.readFileSync(metaPath, 'utf-8')));
   } catch {
@@ -127,8 +128,21 @@ export function readCaptureProvenance(filePath: string): CaptureProvenance | nul
 /** True when `dir` looks like a capture envelope rather than an ordinary
  *  folder that happens to contain HTML. */
 export function isCaptureEnvelope(dir: string): boolean {
+  return isEnvelopeFile(dir, ENVELOPE_META_FILE);
+}
+
+/**
+ * Whether `name` in `dir` may be read as a member of the envelope: a regular
+ * file, not a link, that really sits in `dir`. Envelope members are read and
+ * indexed on sight, and a capture folder can arrive from anywhere (a synced
+ * folder, a cloned repository), so a member that is a link would index
+ * whatever file it names. Such a member is treated as absent.
+ */
+export function isEnvelopeFile(dir: string, name: string): boolean {
+  const file = path.join(dir, name);
   try {
-    return fs.existsSync(path.join(dir, ENVELOPE_META_FILE));
+    if (!fs.lstatSync(file).isFile()) return false;
+    return path.dirname(fs.realpathSync(file)) === fs.realpathSync(dir);
   } catch {
     return false;
   }
@@ -156,7 +170,9 @@ export function readableSiblingFor(filePath: string): string | null {
   if (!isCaptureEnvelope(dir) && path.basename(base, path.extname(base)) !== 'page') return null;
   const readable = path.join(dir, ENVELOPE_READABLE_FILE);
   try {
-    return fs.existsSync(readable) && fs.statSync(readable).size > 0 ? readable : null;
+    return isEnvelopeFile(dir, ENVELOPE_READABLE_FILE) && fs.statSync(readable).size > 0
+      ? readable
+      : null;
   } catch {
     return null;
   }
@@ -169,7 +185,7 @@ export function envelopePrimaryDocument(dir: string): string | null {
   for (const name of ENVELOPE_DOCUMENTS) {
     const candidate = path.join(dir, name);
     try {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).size > 0) return candidate;
+      if (isEnvelopeFile(dir, name) && fs.statSync(candidate).size > 0) return candidate;
     } catch {
       /* keep looking */
     }
