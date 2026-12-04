@@ -478,6 +478,8 @@ Memory does **not** all live in the project's `.monomind/`, despite what earlier
 
 **Scoping.** The memory knowledge graph's `kg:nodes`, `kg:edges`, and `rules` namespaces are fixed strings for project knowledge. An org run scopes them by org name — `kg:nodes:org:<name>` and so on ([`memory-kg-model.ts → kgNamespaces`](packages/@monomind/cli/src/memory/memory-kg-model.ts#kgNamespaces), [`org-memory.ts → orgKgScope`](packages/@monomind/cli/src/orgrt/org-memory.ts#orgKgScope)) — so orgs rooted at the same project keep separate graphs inside the one `org-memory` store.
 
+Sessions read the project graph. To read an org's graph, pass `org: "<name>"` to `memory_kg_search` or `memory_kg_stats`: the call reads that org's scope in `<project>/.monomind/org-memory` and never writes to it, and the result carries `org`. An org rule is a node in the `rules` node set, so `nodeSet: "rules"` finds one. `monomind org memory <name> promote <run-ref>` shares a run's claims with the project graph. `monomind doctor -c kg` reports each org graph apart from the project graph, and warns when only the org graphs hold knowledge.
+
 ---
 
 ## 6. Learning Pipeline

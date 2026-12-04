@@ -147,32 +147,33 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     }
     // Org KG facts are namespaced per org (kg:nodes:org:<name> etc.), so an
     // unscoped kgStats against the org store reads the now-unused flat
-    // namespaces and reports zero for every org. Sum each org's own scope
-    // instead — the org store holds all of them, keyed by scope.
-    const orgDb = join(process.cwd(), '.monomind', 'org-memory');
-    let org: { nodes: number; edges: number; rules: number } | null = null;
+    // namespaces and reports zero for every org. Read each org's own scope
+    // instead — the org store holds all of them, keyed by scope. Each org is
+    // reported on its own (#904): a sum hid an empty project graph.
+    // The project root, as memory_kg_search's `org` read resolves it.
+    const root = bridge.getProjectRoot();
+    const orgDb = join(root, '.monomind', 'org-memory');
+    type Counts = { nodes: number; edges: number; rules: number };
+    let orgs: { name: string; stats: Counts }[] | null = null;
     if (existsSync(orgDb)) {
       const { orgKgScope } = await import('../orgrt/org-memory.js');
       const { listOrgConfigFiles } = await import('./org.js');
-      const orgsDir = join(process.cwd(), '.monomind', 'orgs');
+      const orgsDir = join(root, '.monomind', 'orgs');
       const orgNames = existsSync(orgsDir)
         ? listOrgConfigFiles(orgsDir).map((f) => f.replace(/\.json$/, ''))
         : [];
-      org = { nodes: 0, edges: 0, rules: 0 };
-      for (const orgName of orgNames) {
-        const s = await kg.kgStats({ dbPath: orgDb, scope: orgKgScope(orgName) });
-        org.nodes += s.nodes;
-        org.edges += s.edges;
-        org.rules += s.rules;
-      }
+      orgs = [];
+      for (const name of orgNames)
+        orgs.push({ name, stats: await kg.kgStats({ dbPath: orgDb, scope: orgKgScope(name) }) });
     }
     await bridge.shutdownBridge().catch(() => {
       /* best effort */
     });
-    const total = project.nodes + (org?.nodes ?? 0);
-    const fmt = (s: { nodes: number; edges: number; rules: number }): string =>
-      `${s.nodes}n/${s.edges}e/${s.rules}r`;
-    if (total === 0 && !notes) {
+    const filled = (s: Counts): boolean => s.nodes + s.rules > 0;
+    const orgsFilled = (orgs ?? []).filter((o) => filled(o.stats));
+    const empty = project.nodes === 0 && !orgsFilled.length;
+    const fmt = (s: Counts): string => `${s.nodes}n/${s.edges}e/${s.rules}r`;
+    if (empty && !notes) {
       return {
         name,
         status: 'warn',
@@ -185,7 +186,8 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
       : '';
     const message = [
       `project ${fmt(project)}, last ingest ${age(health.lastIngestAt)}${heuristic}`,
-      org ? `org ${fmt(org)}` : null,
+      ...(orgs && !orgsFilled.length ? ['org 0n/0e/0r'] : []),
+      ...orgsFilled.map((o) => `org ${o.name} ${fmt(o.stats)}`),
       notes,
     ]
       .filter(Boolean)
@@ -196,6 +198,15 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
         status: 'warn',
         message: `${health.postTaskEntries} contentless post-task entries · ${message}`,
         fix: 'monomind doctor -c kg --fix   (removes only what hooks-post-task wrote)',
+      };
+    }
+    if (!filled(project) && orgsFilled.length) {
+      const org = orgsFilled[0].name;
+      return {
+        name,
+        status: 'warn',
+        message: `Project graph is empty; sessions do not read org graphs by default · ${message}`,
+        fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run`,
       };
     }
     return { name, status: 'pass', message };
