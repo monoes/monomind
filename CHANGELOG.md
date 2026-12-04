@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.29.7] — 2026-12-04
+
 ### Security
 
 - **Dashboard.** The project directories accepted by dashboard routes are validated, and the processes, file reads and file writes the dashboard performs in them are hardened. Its routes and start helper apply the same access rules, and its path rule covers more locations and compares file names on macOS and Windows as the filesystem does.
@@ -15,7 +17,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Removed documents.** `doc remove` and `knowledge_remove` delete the document's stored chunks (every stored version) and highlight notes, unless another indexed document uses that content; `--purge` (`purge: true`) also compacts the store's files. `includeSuperseded` covers earlier versions of indexed documents only.
 - **Memory import.** `memory import` never writes the `rules` namespace, and `--merge=false` no longer replaces the text of an asserted knowledge-graph fact; the skipped entries are counted in the report. `--replace-asserted` allows the replacement.
 - **Event logger.** The event logger sends a user prompt to the dashboard only when `MONOMIND_FORWARD_PROMPTS` is `true`; notification and subagent events are sent as before, and every event is still written to the local event log.
-- **Hooks.** Hook event logs pass logged text through the secret redactor and cap each field. The pre-bash and pre-write gates block a payload over the size cap, and the pre-write secret check covers all of the content.
+- **Hooks.** Hook event logs pass logged text through the secret redactor and cap each field. The pre-bash and pre-write gates block a payload over the size cap, and the pre-write secret check covers all of the content. The helpers write `.monomind/control.json` and the dashboard's list of known projects readable by the owner only.
 - **Browser tool.** The browse dashboard checks `Host` and `Origin`; session files are owner-only; downloads and output without a given path go to private temporary directories.
 - **MonoFence.** Custom patterns with the `g` or `y` flag give the same verdict on every call, and the allowlist and email patterns run in linear time.
 - **Doctor.** The suggested `monoagentcli` update downloads into a private temporary directory and checks the binary against the release checksums before installing it.
