@@ -99,6 +99,10 @@ describe('memory_kg_search: org (#904)', () => {
     const res = await call(memoryKgSearch, { query: 'launch', org: 'nobody' });
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/nobody/);
+    // An org's artifact file and a differently cased name are not the org.
+    writeFileSync(join(project, '.monomind', 'orgs', 'growth-state.json'), '{}');
+    for (const org of ['growth-state', 'GROWTH'])
+      expect((await call(memoryKgSearch, { query: 'launch', org })).success, org).toBe(false);
   });
 
   it('does not combine org with unverified session notes', async () => {

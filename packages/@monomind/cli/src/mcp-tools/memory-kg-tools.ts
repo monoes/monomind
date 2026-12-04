@@ -393,7 +393,7 @@ type OrgGraph = { org: string; dbPath: string; scope: { org?: string } };
 /** Where an org's graph lives, for a read that asked for it by name. Null:
  *  no org was asked for. Never creates the store. */
 async function orgGraph(value: unknown): Promise<OrgGraph | { error: string } | null> {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   const { ORG_DIR, ORG_NAME_RE } = await import('../orgrt/types.js');
   if (typeof value !== 'string' || !ORG_NAME_RE.test(value))
     return { error: 'org must be an org name (letters, digits, - or _)' };
@@ -403,7 +403,10 @@ async function orgGraph(value: unknown): Promise<OrgGraph | { error: string } | 
   const { join } = await import('node:path');
   const root = getProjectRoot();
   const dbPath = orgMemoryDbPath(root);
-  const known = existsSync(join(root, ORG_DIR, `${value}.json`));
+  // The orgs doctor and `org list` count: exact name, not an artifact file.
+  const { listOrgConfigFiles } = await import('../commands/org-control.js');
+  const orgsDir = join(root, ORG_DIR);
+  const known = existsSync(orgsDir) && listOrgConfigFiles(orgsDir).includes(`${value}.json`);
   if (!known || !existsSync(dbPath) || !(await orgMemoryUsable(root)))
     return { error: `No org memory for org ${value} in this project` };
   return { org: value, dbPath, scope: orgKgScope(value) };
