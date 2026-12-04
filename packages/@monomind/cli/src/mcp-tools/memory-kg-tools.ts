@@ -385,18 +385,43 @@ export const memoryKgIngest: MCPTool = {
   },
 };
 
+/** The `org` read parameter of memory_kg_search and memory_kg_stats (#904). */
+const orgProperty = { org: { type: 'string', description: 'Org graph to read' } };
+
+type OrgGraph = { org: string; dbPath: string; scope: { org?: string } };
+
+/** Where an org's graph lives, for a read that asked for it by name. Null:
+ *  no org was asked for. Never creates the store. */
+async function orgGraph(value: unknown): Promise<OrgGraph | { error: string } | null> {
+  if (value === undefined) return null;
+  const { ORG_DIR, ORG_NAME_RE } = await import('../orgrt/types.js');
+  if (typeof value !== 'string' || !ORG_NAME_RE.test(value))
+    return { error: 'org must be an org name (letters, digits, - or _)' };
+  const { getProjectRoot } = await import('../memory/memory-bridge.js');
+  const { orgKgScope, orgMemoryDbPath, orgMemoryUsable } = await import('../orgrt/org-memory.js');
+  const { existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const root = getProjectRoot();
+  const dbPath = orgMemoryDbPath(root);
+  const known = existsSync(join(root, ORG_DIR, `${value}.json`));
+  if (!known || !existsSync(dbPath) || !(await orgMemoryUsable(root)))
+    return { error: `No org memory for org ${value} in this project` };
+  return { org: value, dbPath, scope: orgKgScope(value) };
+}
+
 export const memoryKgSearch: MCPTool = {
   name: 'memory_kg_search',
   description:
-    'Search the memory knowledge graph (remembered facts, not the Monograph code graph): seed entities (semantic or keyword; `method` says which ran) expanded to ranked triplets, closed facts excluded. Triplet `method`: `asserted`, or inferred and lower trust (`heuristic`); absent on old edges. `conflict`: an unsettled contradiction. Returns context lines and seed ids (rate via memory_feedback).',
+    'Search remembered facts (memory KG, not the Monograph graph): seed entities (semantic or keyword; `method` says which) expanded to ranked triplets. Triplet `method`: `asserted`, or `heuristic` (inferred, lower trust); absent on old edges. `conflict`: unsettled contradiction. Rate seed ids via memory_feedback.',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Natural-language query' },
       limit: { type: 'number', description: 'Max triplets (default 8)' },
-      nodeSet: { type: 'string', description: "Filter to a node set (e.g. 'rules')" },
+      nodeSet: { type: 'string', description: 'Node set filter, e.g. rules' },
       ...facts.searchHistoryProperties,
       unverified: { type: 'boolean', description: 'Search unverified session notes' },
+      ...orgProperty,
     },
     required: ['query'],
   },
@@ -415,6 +440,14 @@ export const memoryKgSearch: MCPTool = {
         includeHistory: params.includeHistory === true,
         asOf,
       };
+      const org = await orgGraph(params.org);
+      if (org && 'error' in org) return { success: false, error: org.error };
+      if (org) {
+        if (params.unverified === true)
+          return { success: false, error: 'org and unverified cannot be combined' };
+        const found = await kg.kgSearch({ ...search, dbPath: org.dbPath, scope: org.scope });
+        return { ...found, org: org.org };
+      }
       if (params.unverified !== true) return await kg.kgSearch(search);
       const distill = await import('../memory/memory-kg-distill.js');
       return await distill.searchSessionNotes(search);
@@ -478,20 +511,28 @@ export const memoryKgConsolidate: MCPTool = {
 
 export const memoryKgStats: MCPTool = {
   name: 'memory_kg_stats',
-  description:
-    'Knowledge graph size: node, edge, and rule counts (plus the entity glossary for extraction prompts)',
+  description: 'Memory KG node, edge and rule counts (glossary: names for extraction prompts)',
   inputSchema: {
     type: 'object',
     properties: {
-      glossary: { type: 'boolean', description: 'Include top entity names (default false)' },
+      glossary: { type: 'boolean', description: 'Include top entity names' },
+      ...orgProperty,
     },
   },
   handler: async (params: Record<string, unknown>) => {
     try {
+      const org = await orgGraph(params.org);
+      if (org && 'error' in org) return { success: false, error: org.error };
+      const where = org ? { dbPath: org.dbPath, scope: org.scope } : undefined;
       const kg = await import('../memory/memory-kg.js');
-      const stats = await kg.kgStats();
-      const glossary = params.glossary === true ? await kg.kgGlossary() : undefined;
-      return { success: true, ...stats, ...(glossary ? { glossary } : {}) };
+      const stats = await kg.kgStats(where);
+      const glossary = params.glossary === true ? await kg.kgGlossary(where) : undefined;
+      return {
+        success: true,
+        ...(org ? { org: org.org } : {}),
+        ...stats,
+        ...(glossary ? { glossary } : {}),
+      };
     } catch (error) {
       return { success: false, error: sanitizeError(error) };
     }

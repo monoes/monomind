@@ -4,6 +4,14 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- **Reading an org's knowledge graph.** `memory_kg_search` and `memory_kg_stats` take `org: "<name>"` to read that org's graph, read-only; the result carries `org`, and `memory_kg_stats` counts that org's nodes, edges and rules. Without `org` they read the project graph as before. (#904)
+
+### Fixed
+
+- **Doctor, knowledge graph.** `doctor -c kg` lists each org graph by name instead of one sum, and warns when the project graph is empty while an org graph is not, naming how to read or promote it. (#904)
+
 ## [2.29.7] — 2026-12-04
 
 ### Security
