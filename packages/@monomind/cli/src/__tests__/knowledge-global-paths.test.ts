@@ -21,6 +21,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MCPToolResult } from '../mcp-tools/types.js';
 
 const ORIGINAL_CWD = process.cwd();
+// Creating symlinks needs elevated rights on Windows.
+const posix = process.platform !== 'win32';
 const ORIGINAL_GLOBAL = process.env.MONOMIND_GLOBAL_BRAIN_DIR;
 const ORIGINAL_MM_CWD = process.env.MONOMIND_CWD;
 let BASE = '';
@@ -110,17 +112,21 @@ describe('knowledge_remove with global: true', () => {
     expect(await globalPaths()).toContain(file);
   });
 
-  it('refuses a symlink to an indexed document: only the indexed path itself matches', async () => {
-    const file = join(OTHER, 'linked-target.md');
-    await indexGlobally(file, 'Coupling alignment notes.\n');
-    const link = join(PROJECT, 'alias.md');
-    fs.symlinkSync(file, link);
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'refuses a symlink to an indexed document: only the indexed path itself matches',
+    async () => {
+      const file = join(OTHER, 'linked-target.md');
+      await indexGlobally(file, 'Coupling alignment notes.\n');
+      const link = join(PROJECT, 'alias.md');
+      fs.symlinkSync(file, link);
 
-    const res = await call('knowledge_remove', { path: link, global: true });
-    expect(res.success).toBe(false);
-    expect(String(res.error)).toMatch(/Not indexed/);
-    expect(await globalPaths()).toContain(file);
-  });
+      const res = await call('knowledge_remove', { path: link, global: true });
+      expect(res.success).toBe(false);
+      expect(String(res.error)).toMatch(/Not indexed/);
+      expect(await globalPaths()).toContain(file);
+    },
+  );
 
   it('still refuses an outside path without global, pointing at global: true when it is listed there', async () => {
     const file = join(OTHER, 'needs-flag.md');
@@ -132,6 +138,20 @@ describe('knowledge_remove with global: true', () => {
     expect(String(res.error)).toContain('global: true');
     expect(await globalPaths()).toContain(file);
   });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'refuses, in the project store, a relative symlink that points outside',
+    async () => {
+      const file = join(OTHER, 'rel-remove-target.md');
+      fs.writeFileSync(file, 'Outside the project.\n');
+      fs.symlinkSync(file, join(PROJECT, 'rel-remove-link.md'));
+
+      const res = await call('knowledge_remove', { path: 'rel-remove-link.md' });
+      expect(res.success).toBe(false);
+      expect(String(res.error)).toMatch(/escape the current working directory/);
+    },
+  );
 
   it('does not suggest global: true for an outside path neither store has', async () => {
     const res = await call('knowledge_remove', { path: join(OTHER, 'nowhere.md') });
@@ -169,28 +189,62 @@ describe('knowledge_ingest with scope global', () => {
     expect(await globalPaths()).not.toContain(file);
   });
 
-  it('refuses a symlink inside the project that points to another project', async () => {
-    const file = join(OTHER, 'linked-foreign.md');
-    fs.writeFileSync(file, 'Reached only through a link.\n');
-    const link = join(PROJECT, 'foreign-link.md');
-    fs.symlinkSync(file, link);
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'refuses a symlink inside the project that points to another project',
+    async () => {
+      const file = join(OTHER, 'linked-foreign.md');
+      fs.writeFileSync(file, 'Reached only through a link.\n');
+      const link = join(PROJECT, 'foreign-link.md');
+      fs.symlinkSync(file, link);
 
-    const res = await call('knowledge_ingest', { path: link, scope: 'global' });
-    expect(res.success).toBe(false);
-    const paths = await globalPaths();
-    expect(paths).not.toContain(link);
-    expect(paths).not.toContain(file);
-  });
+      const res = await call('knowledge_ingest', { path: link, scope: 'global' });
+      expect(res.success).toBe(false);
+      const paths = await globalPaths();
+      expect(paths).not.toContain(link);
+      expect(paths).not.toContain(file);
+    },
+  );
 
-  it('refuses a symlink inside the global brain directory that points to another project', async () => {
-    const file = join(OTHER, 'brain-linked.md');
-    fs.writeFileSync(file, 'Linked into the brain directory.\n');
-    const link = join(BRAIN, 'brain-link.md');
-    fs.symlinkSync(file, link);
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'refuses a symlink inside the global brain directory that points to another project',
+    async () => {
+      const file = join(OTHER, 'brain-linked.md');
+      fs.writeFileSync(file, 'Linked into the brain directory.\n');
+      const link = join(BRAIN, 'brain-link.md');
+      fs.symlinkSync(file, link);
 
-    const res = await call('knowledge_ingest', { path: link, scope: 'global' });
-    expect(res.success).toBe(false);
-    expect(await globalPaths()).not.toContain(link);
+      const res = await call('knowledge_ingest', { path: link, scope: 'global' });
+      expect(res.success).toBe(false);
+      expect(await globalPaths()).not.toContain(link);
+    },
+  );
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'refuses a relative symlink in the project that points outside, for both stores',
+    async () => {
+      const file = join(OTHER, 'rel-ingest-target.md');
+      fs.writeFileSync(file, 'Reached through a relative link.\n');
+      fs.symlinkSync(file, join(PROJECT, 'rel-ingest-link.md'));
+
+      for (const scope of ['shared', 'global']) {
+        const res = await call('knowledge_ingest', { path: 'rel-ingest-link.md', scope });
+        expect(res.success, scope).toBe(false);
+        expect(String(res.error), scope).toMatch(/(escape|inside) the current working directory/);
+      }
+      const { listDocuments } = await import('../knowledge/document-pipeline.js');
+      const projectPaths = listDocuments(PROJECT, 'shared').map((d) => d.filePath);
+      expect(projectPaths).not.toContain(join(PROJECT, 'rel-ingest-link.md'));
+      expect(await globalPaths()).not.toContain(join(PROJECT, 'rel-ingest-link.md'));
+    },
+  );
+
+  it('still ingests a relative path in the project', async () => {
+    fs.writeFileSync(join(PROJECT, 'rel-plain.md'), 'Plain relative document.\n');
+    const res = await call('knowledge_ingest', { path: 'rel-plain.md' });
+    expect(res.success).toBe(true);
   });
 
   it('refuses traversal out of the global brain directory', async () => {

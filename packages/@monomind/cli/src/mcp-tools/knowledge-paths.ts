@@ -13,7 +13,9 @@
  * - ingest reads a file. For the global store it also accepts files inside the
  *   global brain directory, with symlinks resolved on both sides.
  *
- * Every other scope keeps the working-directory rule unchanged.
+ * Every other scope keeps the working-directory rule. Here that rule also
+ * resolves symlinks in relative paths, which `validateInput` checks only for
+ * absolute ones, so `./link -> /elsewhere` is refused like `/abs/link` is.
  */
 
 import * as path from 'node:path';
@@ -36,9 +38,18 @@ function isWithin(root: string, target: string): boolean {
   return !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+/** `validateInput`'s path rule, with symlinks resolved for relative paths too. */
+function checkInCwd(value: unknown): ValidationResult {
+  const check = validateInput(value, { type: 'path' });
+  if (!check.valid || path.isAbsolute(value as string)) return check;
+  const target = realOrResolved(path.resolve(value as string));
+  if (isWithin(realOrResolved(process.cwd()), target)) return check;
+  return { valid: false, error: 'Absolute path must not escape the current working directory' };
+}
+
 /** The guard for a path `knowledge_ingest` reads into the store of `scope`. */
 export function checkIngestPath(value: unknown, scope: string): ValidationResult {
-  const check = validateInput(value, { type: 'path' });
+  const check = checkInCwd(value);
   if (check.valid || !isGlobalScope(scope) || lexicalError(value)) return check;
   const target = realOrResolved(path.resolve(value as string));
   if (isWithin(realOrResolved(path.resolve(globalBrainRoot())), target)) {
@@ -55,7 +66,7 @@ export function checkIngestPath(value: unknown, scope: string): ValidationResult
  * store the caller must still require an exact match with an indexed record.
  */
 export function checkRemovePath(value: unknown, isGlobal: boolean): ValidationResult {
-  if (!isGlobal) return validateInput(value, { type: 'path' });
+  if (!isGlobal) return checkInCwd(value);
   const error = lexicalError(value);
   return error ? { valid: false, error } : { valid: true, sanitized: value as string };
 }
