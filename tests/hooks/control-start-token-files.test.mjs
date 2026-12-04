@@ -137,6 +137,18 @@ describe.skipIf(!posix).concurrent('control-start: pairing writes', () => {
     expect(fs.statSync(own).mode & 0o777).toBe(0o600);
   }, 40_000);
 
+  it('leaves its state files readable by the owner only', async () => {
+    const { project, home, port } = await setup();
+    expect(await pair(project, port)).toContain('paired dashboard token');
+    for (const state of [
+      path.join(project, '.monomind', 'control.json'),
+      path.join(home, 'data', 'known-projects.json'),
+    ]) {
+      expect(fs.lstatSync(state).isFile(), state).toBe(true);
+      expect(fs.statSync(state).mode & 0o777, state).toBe(0o600);
+    }
+  }, 40_000);
+
   it('pairs a project whose .monomind is a directory', async () => {
     const { project, port } = await setup();
     const elsewhere = tmp();

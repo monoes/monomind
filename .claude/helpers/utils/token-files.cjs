@@ -42,8 +42,8 @@ function readTokenFile(file) {
 }
 
 /** Put `data` at `file` as a new regular file: a link there is replaced, and
- *  what it pointed to stays as it was. */
-function writeRegularFile(file, data, mode = 0o666) {
+ *  what it pointed to stays as it was. Owner-only unless `mode` says otherwise. */
+function writeRegularFile(file, data, mode = 0o600) {
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, data, { mode, flag: 'wx' });
   try {

@@ -108,7 +108,7 @@
   "utils/statusline-cache.cjs": "6bb1ca3f1fc9e40b",
   "utils/system-pressure.cjs": "9bbf3239a11df949 ea97571a75bc0530",
   "utils/telemetry.cjs": "23bdc70ad9d7a0a7 b1e75acd5574c1c3 de7a6b45fc2e90ad f08f05f7a65cf31e f5b6fa7fa0035c79",
-  "utils/token-files.cjs": "0b2107957d9509cd 903cd88eb8f408b9 bd7e7a0c731a7fa0 f5deb91052c3e4ad",
+  "utils/token-files.cjs": "0b2107957d9509cd 27f55002d448d148 903cd88eb8f408b9 bd7e7a0c731a7fa0 f5deb91052c3e4ad",
   "v3-quick-status.sh": "63d2fcd31d80bdbf 903ee74d7d3e9a7d",
   "v3.sh": "423b0f10c38ddeda d6317c78fcd6d7bf",
   "validate-v3-config.sh": "21d0684c9bc75307 9c6e5d9c74eb6de9",
