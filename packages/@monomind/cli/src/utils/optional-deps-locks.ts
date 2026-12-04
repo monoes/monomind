@@ -419,7 +419,7 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         version: '2.24.2',
         resolved: 'https://registry.npmjs.org/monofence-ai/-/monofence-ai-2.24.2.tgz',
         integrity:
-          'sha512-GzgW3g0Vyi5vdkSxBFUgJFEII8pKxnGaU19v8m4EIK5wRr6GfS9WbzjckhZ+6inuLG9FSF/vb1Z4bNUEuMN6SA==',
+          'sha512-Nwa0RzhDduk2b1ja5CHxGntv6LjEdDlqGxriFNbuOaPJVlQX4c+jeBvxZKFzfX8hIa9QB0ItGTKLy22gdZhXQA==',
         license: 'Apache-2.0',
         engines: {
           node: '>=22.12.0',
