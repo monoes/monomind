@@ -110,19 +110,23 @@ function validatePath(value: unknown, opts: ValidateInputOpts): ValidationResult
   if (/(^|[\\/])\.\.($|[\\/])/.test(value)) {
     return { valid: false, error: 'Path must not contain directory traversal (..)' };
   }
-  // Reject absolute paths that escape cwd. Uses path.relative (platform-correct
-  // separator handling — the previous `startsWith(cwd + '/')` hardcoded POSIX
-  // '/' and rejected every legitimate path on Windows) plus realpathSync on
-  // both sides so a symlink that's lexically inside cwd but physically points
-  // outside it is caught too. Mirrors the pattern in
+  // Reject paths, absolute or relative, that escape cwd. Uses path.relative
+  // (platform-correct separator handling — the previous `startsWith(cwd + '/')`
+  // hardcoded POSIX '/' and rejected every legitimate path on Windows) plus
+  // realpathSync on both sides so a symlink that's lexically inside cwd but
+  // physically points outside it is caught too — a relative path can pass
+  // through one as easily as an absolute path. Mirrors the pattern in
   // src/memory/memory-bridge.ts's getDbPath().
-  if (isAbsolute(value)) {
-    const cwdPath = realOrResolved(cwd());
-    const resolved = realOrResolved(resolve(value));
-    const rel = relative(cwdPath, resolved);
-    if (rel.startsWith('..') || isAbsolute(rel)) {
-      return { valid: false, error: 'Absolute path must not escape the current working directory' };
-    }
+  const cwdPath = realOrResolved(cwd());
+  const resolved = realOrResolved(resolve(value));
+  const rel = relative(cwdPath, resolved);
+  if (rel.startsWith('..') || isAbsolute(rel)) {
+    return {
+      valid: false,
+      error: isAbsolute(value)
+        ? 'Absolute path must not escape the current working directory'
+        : 'Path must not escape the current working directory',
+    };
   }
   const maxLen = opts.maxLength ?? 4096;
   if (value.length > maxLen) {

@@ -10,7 +10,7 @@
  *      echoed back into the calling LLM's context.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,7 @@ import {
   type DetectSecretsInput,
   handler,
 } from '../mcp-tools/quality/security-compliance/detect-secrets.js';
+import { validateInput } from '../utils/input-guards.js';
 
 // Built at runtime (not a literal) so it matches the aws-key pattern without
 // this test file itself looking like it contains a real credential.
@@ -103,5 +104,89 @@ describe('detect-secrets — targetPath containment', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+const posix = process.platform !== 'win32';
+
+describe('relative paths through a link are checked where they lead', () => {
+  let outside = '';
+  let dir = '';
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), 'detect-secrets-outside-'));
+    dir = mkdtempSync(join(process.cwd(), '.tmp-detect-secrets-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('refuses a relative path whose link leads outside cwd', async () => {
+    symlinkSync(outside, join(dir, 'away'));
+    const rel = join(dir.slice(process.cwd().length + 1), 'away');
+
+    expect(validateInput(rel, { type: 'path' }).valid).toBe(false);
+    const output = await run(baseInput(rel));
+    expect(output.success).toBe(false);
+    expect(output.error).toMatch(/targetPath/i);
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('accepts a relative path whose link stays inside cwd', () => {
+    mkdirSync(join(dir, 'real'));
+    symlinkSync(join(dir, 'real'), join(dir, 'near'));
+    const rel = join(dir.slice(process.cwd().length + 1), 'near');
+
+    expect(validateInput(rel, { type: 'path' }).valid).toBe(true);
+  });
+});
+
+describe('detect-secrets — the walk stays in the folder it was given', () => {
+  let outside = '';
+  let dir = '';
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), 'detect-secrets-outside-'));
+    dir = mkdtempSync(join(process.cwd(), '.tmp-detect-secrets-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('does not follow a link back into the folder', async () => {
+    writeFileSync(join(dir, 'creds.env'), `AWS_KEY=${FAKE_AWS_KEY}\n`);
+    symlinkSync('.', join(dir, 'self'));
+    const output = await run(baseInput(dir));
+
+    expect(output.success).toBe(true);
+    expect(output.findings).toHaveLength(1);
+    expect(output.metadata.symlinksSkipped).toBe(1);
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('does not read a linked file or folder outside it', async () => {
+    writeFileSync(join(outside, 'creds.env'), `AWS_KEY=${FAKE_AWS_KEY}\n`);
+    symlinkSync(join(outside, 'creds.env'), join(dir, 'linked.env'));
+    symlinkSync(outside, join(dir, 'linked-dir'));
+    const output = await run(baseInput(dir));
+
+    expect(output.success).toBe(true);
+    expect(output.findings).toEqual([]);
+    expect(output.metadata.symlinksSkipped).toBe(2);
+  });
+
+  it('stops descending past the depth limit and says so', async () => {
+    let deep = dir;
+    for (let i = 0; i < 40; i++) deep = join(deep, 'd');
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(deep, 'creds.env'), `AWS_KEY=${FAKE_AWS_KEY}\n`);
+    writeFileSync(join(dir, 'top.env'), `AWS_KEY=${FAKE_AWS_KEY}\n`);
+    const output = await run(baseInput(dir));
+
+    expect(output.success).toBe(true);
+    expect(output.findings).toHaveLength(1);
+    expect(output.metadata.dirsSkippedTooDeep).toBeGreaterThan(0);
   });
 });

@@ -3,7 +3,7 @@
  * for the detect-secrets MCP tool handler.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import type { SecretFinding } from './detect-secrets-types.js';
 import { SECRET_PATTERNS } from './detect-secrets-types.js';
@@ -29,15 +29,30 @@ const SCANNABLE_EXTENSIONS = new Set([
   '.go',
 ]);
 
-function collectFiles(targetPath: string, excludePatterns: string[]): string[] {
-  if (!existsSync(targetPath)) return [];
+/** How many folder levels below the target the walk descends. */
+const MAX_WALK_DEPTH = 32;
+
+interface CollectedFiles {
+  files: string[];
+  /** Links met inside the target; they are never followed. */
+  symlinksSkipped: number;
+  /** Folders below MAX_WALK_DEPTH that were not entered. */
+  dirsSkippedTooDeep: number;
+}
+
+function collectFiles(targetPath: string, excludePatterns: string[]): CollectedFiles {
+  const collected: CollectedFiles = { files: [], symlinksSkipped: 0, dirsSkippedTooDeep: 0 };
+  if (!existsSync(targetPath)) return collected;
 
   const stat = statSync(targetPath);
-  if (stat.isFile()) return [targetPath];
+  if (stat.isFile()) {
+    collected.files.push(targetPath);
+    return collected;
+  }
 
-  const results: string[] = [];
-
-  function walk(dir: string): void {
+  // Links inside the target are not followed: one can lead out of the folder
+  // whose path was checked, or back into it without end.
+  function walk(dir: string, depth: number): void {
     let entries: string[];
     try {
       entries = readdirSync(dir);
@@ -49,22 +64,25 @@ function collectFiles(targetPath: string, excludePatterns: string[]): string[] {
       const relPath = relative(targetPath, fullPath);
       if (excludePatterns.some((p) => relPath.includes(p.replace('*.', '')) || entry === p))
         continue;
-      let entryStat: ReturnType<typeof statSync>;
+      let entryStat: ReturnType<typeof lstatSync>;
       try {
-        entryStat = statSync(fullPath);
+        entryStat = lstatSync(fullPath);
       } catch {
         continue;
       }
-      if (entryStat.isDirectory()) {
-        walk(fullPath);
-      } else if (SCANNABLE_EXTENSIONS.has(extname(entry).toLowerCase())) {
-        results.push(fullPath);
+      if (entryStat.isSymbolicLink()) {
+        collected.symlinksSkipped++;
+      } else if (entryStat.isDirectory()) {
+        if (depth < MAX_WALK_DEPTH) walk(fullPath, depth + 1);
+        else collected.dirsSkippedTooDeep++;
+      } else if (entryStat.isFile() && SCANNABLE_EXTENSIONS.has(extname(entry).toLowerCase())) {
+        collected.files.push(fullPath);
       }
     }
   }
 
-  walk(targetPath);
-  return results;
+  walk(targetPath, 0);
+  return collected;
 }
 
 function shannonEntropy(value: string): number {
@@ -93,10 +111,15 @@ export async function scanForSecrets(
   entropyThreshold: number,
 ): Promise<{
   findings: SecretFinding[];
-  scanStats: { filesScanned: number; linesScanned: number };
+  scanStats: {
+    filesScanned: number;
+    linesScanned: number;
+    symlinksSkipped: number;
+    dirsSkippedTooDeep: number;
+  };
 }> {
   const findings: SecretFinding[] = [];
-  const files = collectFiles(targetPath, excludePatterns);
+  const { files, symlinksSkipped, dirsSkippedTooDeep } = collectFiles(targetPath, excludePatterns);
   let totalLines = 0;
   let findingIndex = 0;
 
@@ -161,7 +184,15 @@ export async function scanForSecrets(
     return severityOrder[a.severity] - severityOrder[b.severity];
   });
 
-  return { findings, scanStats: { filesScanned: files.length, linesScanned: totalLines } };
+  return {
+    findings,
+    scanStats: {
+      filesScanned: files.length,
+      linesScanned: totalLines,
+      symlinksSkipped,
+      dirsSkippedTooDeep,
+    },
+  };
 }
 
 function getExposureRisk(severity: string): string {

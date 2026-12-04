@@ -11,6 +11,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Fixed
 
 - **Doctor, knowledge graph.** `doctor -c kg` lists each org graph by name instead of one sum, and warns when the project graph is empty while an org graph is not, naming how to read or promote it. (#904)
+- **Paths read from a project.** A capture folder's `readable.md`, `meta.json` and `highlights.json` are read only when each is a regular file inside that folder; otherwise `page.html` is indexed from its own markup, as when there is no `readable.md`. Path arguments to `knowledge_ingest`, `knowledge_remove` and `aqe/detect-secrets` must stay inside the working directory after links are resolved, relative paths included, and the `aqe/detect-secrets` walk does not follow links, stops 32 folders deep and reports both counts in `metadata`.
 
 ## [2.29.7] — 2026-12-04
 
