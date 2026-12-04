@@ -20,8 +20,8 @@
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let ROOT = '';
 
@@ -330,5 +330,70 @@ describe('RCL-06 — hash dedupe and versioning', () => {
     const result = await ingest(pdf);
     expect(result.skipped).toBe(true);
     expect(result.error).toMatch(/capture envelope/);
+  });
+});
+
+const posix = process.platform !== 'win32';
+
+describe('capture envelope members are read only as regular files in the envelope', () => {
+  let outside = '';
+  beforeEach(() => {
+    outside = fs.mkdtempSync(join(os.tmpdir(), 'mm-capture-outside-'));
+  });
+  afterEach(() => fs.rmSync(outside, { recursive: true, force: true }));
+
+  /** An envelope whose readable.md is a link to a file in another folder. */
+  function linkedReadable(name: string, meta?: null): string {
+    const target = join(outside, 'notes.md');
+    fs.writeFileSync(target, '# Elsewhere\n\nOUTSIDE-TEXT lives in another folder.\n');
+    const page = makeEnvelope(name, { readable: null, meta });
+    fs.symlinkSync(target, join(dirname(page), 'readable.md'));
+    return page;
+  }
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('indexes page.html itself when readable.md is a link', async () => {
+    const page = linkedReadable('20260921-linked');
+    const result = await ingest(page);
+
+    expect(result.skipped).toBe(false);
+    expect(result.filePath).toBe(page);
+    expect(chunkText()).not.toContain('OUTSIDE-TEXT');
+    expect(chunkText()).toContain('ARCHIVE-PASS');
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'does not read a linked readable.md beside page.html without meta.json',
+    async () => {
+      const page = linkedReadable('20260921-nometa', null);
+      await ingest(page);
+
+      expect(chunkText()).not.toContain('OUTSIDE-TEXT');
+      expect(chunkText()).toContain('ARCHIVE-PASS');
+    },
+  );
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('a directory sweep does not index a linked readable.md', async () => {
+    linkedReadable('20260921-linked');
+    const { ingestDirectory } = await pipeline();
+    await ingestDirectory(join(ROOT, 'inbox'), 'shared', { rootDir: ROOT });
+
+    expect(chunkText()).not.toContain('OUTSIDE-TEXT');
+    expect(chunkText()).toContain('ARCHIVE-PASS');
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('ignores a meta.json that is a link', async () => {
+    const target = join(outside, 'meta.json');
+    fs.writeFileSync(target, JSON.stringify({ ...META, title: 'LINKED-TITLE' }));
+    const page = makeEnvelope('20260921-linkedmeta', { meta: null });
+    fs.symlinkSync(target, join(dirname(page), 'meta.json'));
+    await ingest(page);
+
+    const [doc] = await docs();
+    expect(doc.provenance?.title).toBeUndefined();
+    expect(doc.canonicalUrl).toBeUndefined();
   });
 });

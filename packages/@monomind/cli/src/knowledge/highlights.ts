@@ -34,7 +34,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { CaptureProvenance } from './capture-envelope.js';
+import { type CaptureProvenance, isEnvelopeFile } from './capture-envelope.js';
 import { citationAnchor, citationUrl, passageQuote } from './citation.js';
 
 export const HIGHLIGHTS_FILE = 'highlights.json';
@@ -159,9 +159,10 @@ export function normalizeHighlight(raw: unknown, index = 0): Highlight | null {
  * oversized, not JSON, or the wrong shape entirely.
  */
 export function readHighlights(dir: string): Highlight[] {
-  const file = path.join(path.resolve(dir), HIGHLIGHTS_FILE);
+  const root = path.resolve(dir);
+  const file = path.join(root, HIGHLIGHTS_FILE);
   try {
-    if (!fs.existsSync(file)) return [];
+    if (!isEnvelopeFile(root, HIGHLIGHTS_FILE)) return [];
     if (fs.statSync(file).size > MAX_FILE_BYTES) return [];
     const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
     const list = Array.isArray(parsed) ? parsed : parsed?.highlights;

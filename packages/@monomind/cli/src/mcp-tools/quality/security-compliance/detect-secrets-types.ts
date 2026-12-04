@@ -105,6 +105,10 @@ export interface DetectionMetadata {
   durationMs: number;
   filesScanned: number;
   linesScanned: number;
+  /** Links inside the target, which the walk does not follow. */
+  symlinksSkipped: number;
+  /** Folders too deep below the target to be entered. */
+  dirsSkippedTooDeep: number;
   patternsUsed: number;
   entropyEnabled: boolean;
 }

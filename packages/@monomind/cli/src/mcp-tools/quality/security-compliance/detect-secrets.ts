@@ -104,6 +104,8 @@ export async function handler(
         durationMs: Date.now() - startTime,
         filesScanned: scanStats.filesScanned,
         linesScanned: scanStats.linesScanned,
+        symlinksSkipped: scanStats.symlinksSkipped,
+        dirsSkippedTooDeep: scanStats.dirsSkippedTooDeep,
         patternsUsed: validatedInput.secretTypes.length,
         entropyEnabled: validatedInput.includeEntropy,
       },

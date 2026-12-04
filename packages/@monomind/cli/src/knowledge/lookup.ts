@@ -24,7 +24,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { type CaptureProvenance, isCaptureEnvelope } from './capture-envelope.js';
+import { type CaptureProvenance, isCaptureEnvelope, isEnvelopeFile } from './capture-envelope.js';
 import {
   type DocumentMeta,
   getKnowledgeRoot,
@@ -98,7 +98,7 @@ function recordUrl(meta: DocumentMeta): string | undefined {
 function countHighlights(envelope: string): number {
   try {
     const file = path.join(envelope, 'highlights.json');
-    if (!fs.existsSync(file)) return 0;
+    if (!isEnvelopeFile(envelope, 'highlights.json')) return 0;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
     return Array.isArray(parsed?.highlights) ? parsed.highlights.length : 0;
   } catch {
