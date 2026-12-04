@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Second Brain over MCP, global brain.** `knowledge_remove` with `global: true` removes a global-brain document that lives outside the project: it accepts exactly the path of an indexed global document and refuses any other outside path, `..` traversal and symlinks to indexed documents. `knowledge_ingest` with `scope: "global"` also accepts files inside the global brain directory, with symlinks resolved, and still refuses files in other projects. A refused outside path without `global` names `global: true` when the global brain holds it. The project store's rule is unchanged (#902).
+
 ## [2.29.7] — 2026-12-04
 
 ### Security
