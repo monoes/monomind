@@ -10,7 +10,7 @@
  */
 
 import { realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { cwd } from 'node:process';
 import { redactPaths } from './redaction.js';
 
@@ -120,7 +120,7 @@ function validatePath(value: unknown, opts: ValidateInputOpts): ValidationResult
   const cwdPath = realOrResolved(cwd());
   const resolved = realOrResolved(resolve(value));
   const rel = relative(cwdPath, resolved);
-  if (rel.startsWith('..') || isAbsolute(rel)) {
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     return {
       valid: false,
       error: isAbsolute(value)

@@ -142,6 +142,18 @@ describe('relative paths through a link are checked where they lead', () => {
   });
 });
 
+describe('names that only begin with two dots', () => {
+  it('accepts a folder inside cwd whose name starts with ..', () => {
+    const dir = mkdtempSync(join(process.cwd(), '..tmp-detect-secrets-'));
+    try {
+      expect(validateInput(dir.slice(process.cwd().length + 1), { type: 'path' }).valid).toBe(true);
+      expect(validateInput(dir, { type: 'path' }).valid).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('detect-secrets — the walk stays in the folder it was given', () => {
   let outside = '';
   let dir = '';
