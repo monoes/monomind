@@ -141,15 +141,23 @@ describe('knowledge_remove with global: true', () => {
 
   // reason: creating symlinks needs elevated rights on Windows
   it.skipIf(!posix)(
-    'refuses, in the project store, a relative symlink that points outside',
+    'removes, from the project store, a document indexed through a link that points outside',
     async () => {
+      // Removal reads no file: a record indexed through a link stays removable.
+      const { ingestDocument, listDocuments } = await import('../knowledge/document-pipeline.js');
       const file = join(OTHER, 'rel-remove-target.md');
-      fs.writeFileSync(file, 'Outside the project.\n');
-      fs.symlinkSync(file, join(PROJECT, 'rel-remove-link.md'));
+      fs.writeFileSync(file, 'Outside the project, indexed through a link.\n');
+      for (const name of ['rel-remove-link.md', 'abs-remove-link.md']) {
+        fs.symlinkSync(file, join(PROJECT, name));
+        expect((await ingestDocument(join(PROJECT, name), 'shared')).error).toBeUndefined();
+      }
 
-      const res = await call('knowledge_remove', { path: 'rel-remove-link.md' });
-      expect(res.success).toBe(false);
-      expect(String(res.error)).toMatch(/escape the current working directory/);
+      expect((await call('knowledge_remove', { path: 'rel-remove-link.md' })).success).toBe(true);
+      const abs = await call('knowledge_remove', { path: join(PROJECT, 'abs-remove-link.md') });
+      expect(abs.success).toBe(true);
+      const left = listDocuments(PROJECT, 'shared').map((d) => d.filePath);
+      expect(left).not.toContain(join(PROJECT, 'rel-remove-link.md'));
+      expect(left).not.toContain(join(PROJECT, 'abs-remove-link.md'));
     },
   );
 
@@ -266,5 +274,127 @@ describe('knowledge_ingest with scope global', () => {
     const res = await call('knowledge_ingest', { path: file });
     expect(res.success).toBe(false);
     expect(String(res.error)).toMatch(/escape the current working directory/);
+  });
+});
+
+describe('path guard hardening', () => {
+  const projectPaths = async (): Promise<string[]> => {
+    const { listDocuments } = await import('../knowledge/document-pipeline.js');
+    return listDocuments(PROJECT, 'shared').map((d) => d.filePath);
+  };
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('refuses a dangling symlink inside the project, for both stores', async () => {
+    fs.symlinkSync(join(OTHER, 'missing.md'), join(PROJECT, 'dangling.md'));
+    for (const scope of ['shared', 'global']) {
+      const res = await call('knowledge_ingest', { path: 'dangling.md', scope });
+      expect(res.success, scope).toBe(false);
+      expect(String(res.error), scope).toMatch(/does not exist/);
+    }
+  });
+
+  it('refuses a missing file without reading anything', async () => {
+    const res = await call('knowledge_ingest', { path: join(PROJECT, 'not-there.md') });
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toMatch(/does not exist/);
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)(
+    'ingests a file reached through an in-project link under its real path',
+    async () => {
+      fs.mkdirSync(join(PROJECT, 'docs'), { recursive: true });
+      fs.writeFileSync(join(PROJECT, 'docs', 'linked-dir-doc.md'), 'Reached through docs-link.\n');
+      fs.symlinkSync(join(PROJECT, 'docs'), join(PROJECT, 'docs-link'));
+
+      const res = await call('knowledge_ingest', { path: 'docs-link/linked-dir-doc.md' });
+      expect(res.success).toBe(true);
+      const paths = await projectPaths();
+      expect(paths).toContain(join(PROJECT, 'docs', 'linked-dir-doc.md'));
+      expect(paths).not.toContain(join(PROJECT, 'docs-link', 'linked-dir-doc.md'));
+    },
+  );
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('records a path given through a link above the project as given', async () => {
+    // As /tmp -> /private/tmp on macOS: the link is above the allowed root.
+    fs.symlinkSync(PROJECT, join(BASE, 'alias'));
+    fs.writeFileSync(join(PROJECT, 'alias-form.md'), 'Named through an alias of the project.\n');
+    const given = join(BASE, 'alias', 'alias-form.md');
+
+    const res = await call('knowledge_ingest', { path: given });
+    expect(res.success).toBe(true);
+    expect(await projectPaths()).toContain(given);
+    expect((await call('knowledge_remove', { path: given })).success).toBe(true);
+  });
+
+  it('refuses the store internals of the global brain', async () => {
+    const internal = [
+      join(BRAIN, '.monomind', 'knowledge', 'planted.md'),
+      join(BRAIN, 'profiles', 'someone', 'planted.md'),
+      join(BRAIN, 'notes', '.hidden', 'planted.md'),
+    ];
+    for (const file of internal) {
+      fs.mkdirSync(join(file, '..'), { recursive: true });
+      fs.writeFileSync(file, 'Not a document of the brain.\n');
+    }
+    for (const path of [BRAIN, join(BRAIN, 'profiles'), ...internal]) {
+      const res = await call('knowledge_ingest', { path, scope: 'global' });
+      expect(res.success, path).toBe(false);
+    }
+    const paths = await globalPaths();
+    for (const file of internal) expect(paths).not.toContain(file);
+  });
+
+  it('refuses purge on the global brain', async () => {
+    const file = join(OTHER, 'purge-target.md');
+    await indexGlobally(file, 'Kept: purge is refused.\n');
+    const res = await call('knowledge_remove', { path: file, global: true, purge: true });
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toMatch(/purge/);
+    expect(await globalPaths()).toContain(file);
+  });
+
+  it('echoes the path as given when it is not indexed', async () => {
+    const res = await call('knowledge_remove', { path: 'never-here.md' });
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('never-here.md');
+    expect(String(res.error)).not.toContain(PROJECT);
+  });
+
+  it('accepts names that start with two dots', async () => {
+    fs.writeFileSync(join(PROJECT, '..notes.md'), 'Dot-dot name, not traversal.\n');
+    for (const path of ['..notes.md', join(PROJECT, '..notes.md')]) {
+      expect((await call('knowledge_ingest', { path })).success, path).toBe(true);
+      expect((await call('knowledge_remove', { path })).success, path).toBe(true);
+    }
+  });
+
+  describe('with a damaged global store', () => {
+    let saved = '';
+    beforeAll(() => {
+      saved = BRAIN;
+      const damaged = join(BASE, 'damaged-brain');
+      // A directory where the metadata file belongs: every read throws.
+      fs.mkdirSync(join(damaged, '.monomind', 'knowledge', 'doc-metadata.jsonl'), {
+        recursive: true,
+      });
+      process.env.MONOMIND_GLOBAL_BRAIN_DIR = damaged;
+    });
+    afterAll(() => {
+      process.env.MONOMIND_GLOBAL_BRAIN_DIR = saved;
+    });
+
+    it('still answers a refused outside path', async () => {
+      const res = await call('knowledge_remove', { path: join(OTHER, 'anything.md') });
+      expect(res.success).toBe(false);
+      expect(String(res.error)).toMatch(/escape the current working directory/);
+    });
+
+    it('still reports a project path as not indexed', async () => {
+      const res = await call('knowledge_remove', { path: join(PROJECT, 'absent.md') });
+      expect(res.success).toBe(false);
+      expect(String(res.error)).toMatch(/Not indexed/);
+    });
   });
 });

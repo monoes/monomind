@@ -462,6 +462,13 @@ const knowledgeRemove: MCPTool = {
   },
   handler: async (input): Promise<MCPToolResult> => {
     const isGlobal = input.global === true;
+    if (isGlobal && input.purge === true) {
+      const error = 'purge with global is CLI-only: monomind doc remove --global --purge';
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ success: false, error }) }],
+        isError: true,
+      };
+    }
     const pathCheck = checkRemovePath(input.path, isGlobal);
     if (!pathCheck.valid) {
       // A document outside the project is usually in the global brain.
@@ -503,7 +510,7 @@ const knowledgeRemove: MCPTool = {
               type: 'text',
               text: JSON.stringify({
                 success: false,
-                error: `Not indexed under scope '${scope}': ${target}${otherStoreHint(target, isGlobal)}`,
+                error: `Not indexed under scope '${scope}': ${input.path}${otherStoreHint(target, isGlobal)}`,
                 indexedCount: indexed.length,
               }),
             },
