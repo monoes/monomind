@@ -270,7 +270,8 @@ describe('_autoIndexKnowledge — links', () => {
   });
   afterEach(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
 
-  const chunkText = () => (fs.existsSync(CHUNKS_FILE()) ? fs.readFileSync(CHUNKS_FILE(), 'utf-8') : '');
+  const chunkText = () =>
+    fs.existsSync(CHUNKS_FILE()) ? fs.readFileSync(CHUNKS_FILE(), 'utf-8') : '';
 
   // reason: creating symlinks needs elevated rights on Windows
   it.skipIf(!posix)('does not read a README.md or docs/ that links outside the project', () => {
