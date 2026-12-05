@@ -256,3 +256,40 @@ describe('_autoIndexKnowledge — legacy graph.json injection', () => {
     expect(hasSummary).toBe(false);
   });
 });
+
+const posix = process.platform !== 'win32';
+
+describe('_autoIndexKnowledge — links', () => {
+  let elsewhere;
+  beforeEach(() => {
+    elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'aik-elsewhere-'));
+    fs.mkdirSync(path.join(elsewhere, 'folder'));
+    const text = 'OUTSIDE-TEXT sits in a folder that is not part of this project at all.';
+    fs.writeFileSync(path.join(elsewhere, 'notes.md'), text);
+    fs.writeFileSync(path.join(elsewhere, 'folder', 'page.md'), text);
+  });
+  afterEach(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+
+  const chunkText = () => (fs.existsSync(CHUNKS_FILE()) ? fs.readFileSync(CHUNKS_FILE(), 'utf-8') : '');
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('does not read a README.md or docs/ that links outside the project', () => {
+    fs.symlinkSync(path.join(elsewhere, 'notes.md'), path.join(tmpDir, 'README.md'));
+    fs.symlinkSync(path.join(elsewhere, 'folder'), path.join(tmpDir, 'docs'));
+    fs.mkdirSync(path.join(tmpDir, 'doc'));
+    fs.symlinkSync(path.join(elsewhere, 'notes.md'), path.join(tmpDir, 'doc', 'linked.md'));
+
+    loadMicroAgents(tmpDir)._autoIndexKnowledge(KNOWLEDGE_DIR());
+
+    expect(chunkText()).not.toContain('OUTSIDE-TEXT');
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('still reads a CLAUDE.md that links to the user’s own file elsewhere', () => {
+    fs.symlinkSync(path.join(elsewhere, 'notes.md'), path.join(tmpDir, 'CLAUDE.md'));
+
+    loadMicroAgents(tmpDir)._autoIndexKnowledge(KNOWLEDGE_DIR());
+
+    expect(chunkText()).toContain('OUTSIDE-TEXT');
+  });
+});

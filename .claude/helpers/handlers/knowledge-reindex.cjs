@@ -69,7 +69,9 @@ function knowledgeIngestCommand(root, pathEnv) {
   var found = [];
   ['docs', 'doc'].forEach(function(d) {
     try {
-      if (fs.statSync(path.join(root, d)).isDirectory() && insideRoot(root, d)) found.push(d);
+      // lstat: a docs/ that is a link is not swept, as the CLI does not follow
+      // links to folders in a run nobody asked for.
+      if (fs.lstatSync(path.join(root, d)).isDirectory()) found.push(d);
     } catch (_) {}
   });
   var indexed = new Set();

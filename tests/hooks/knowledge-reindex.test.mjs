@@ -315,15 +315,11 @@ describe('the session-start reindex and links', () => {
   });
 
   // reason: creating symlinks needs elevated rights on Windows
-  it.skipIf(!posix)('takes a link that stays inside the project', () => {
+  it.skipIf(!posix)('takes a file link inside the project, not a docs/ that is a link', () => {
     write('documentation/guide.md');
     fs.symlinkSync(path.join(root, 'documentation'), path.join(root, 'docs'));
     fs.symlinkSync(path.join(root, 'README.md'), path.join(root, 'INDEX.md'));
 
-    expect(reindex.knowledgeIngestCommand(root, '')?.targets).toEqual([
-      'docs',
-      'INDEX.md',
-      'README.md',
-    ]);
+    expect(reindex.knowledgeIngestCommand(root, '')?.targets).toEqual(['INDEX.md', 'README.md']);
   });
 });

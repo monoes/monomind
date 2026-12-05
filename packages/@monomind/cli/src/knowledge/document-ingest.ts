@@ -45,8 +45,9 @@ import { clearUnreadable, unreadableResult } from './document-stale.js';
 import { contentHash, effectiveRoot, getBridge, storeDbPath } from './document-store.js';
 import type { IngestResult } from './document-types.js';
 import { outgrownVersions, pruneVersions } from './document-versions.js';
+import { isSweptDocument } from './document-walk.js';
 import { captureScope } from './profile-store.js';
-import { resolvesWithin } from './real-path.js';
+import { isLink, resolvesWithin } from './real-path.js';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
@@ -137,14 +138,17 @@ export async function ingestDocument(
   // asked for, or one a directory sweep makes, takes a file only when it
   // really is inside the folder it covers.
   const within = options?.within ?? (options?.automatic ? rootDir : undefined);
-  if (within && !resolvesWithin(resolved, within)) {
+  const leavesBounds =
+    within !== undefined &&
+    (!resolvesWithin(resolved, within) || (isLink(resolved) && !isSweptDocument(within, resolved)));
+  if (leavesBounds) {
     return {
       filePath: resolved,
       chunksIndexed: 0,
       scope,
       skipped: true,
       excluded: true,
-      error: `it leads outside ${within}`,
+      error: `its real path is outside ${within}, or it links to a file a sweep leaves out`,
     };
   }
 

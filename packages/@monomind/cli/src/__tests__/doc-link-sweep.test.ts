@@ -1,7 +1,8 @@
 /**
  * Directory and automatic ingests take only files whose real path is inside
- * the folder they cover: a link to a file or folder elsewhere on disk is left
- * out, and a link that stays inside is followed once.
+ * the folder they cover. A link to a folder is not followed; a link to a file
+ * is taken only when it leads inside that folder, to a file a sweep would take
+ * itself.
  *
  * Real bridge, store and git in a temp project, no embedding model.
  */
@@ -88,21 +89,22 @@ function project() {
   symlinkSync(join(outside, 'folder'), inRoot('docs/away'));
   symlinkSync(inRoot('documentation'), inRoot('docs/near'));
   symlinkSync(inRoot('docs'), inRoot('docs/loop'));
+  symlinkSync(inRoot('documentation/guide.md'), inRoot('docs/alias.md'));
 }
 
 describe('walkDocuments', () => {
   // reason: creating symlinks needs elevated rights on Windows
-  it.skipIf(!posix)('leaves out links that lead outside the folder and follows the rest', () => {
+  it.skipIf(!posix)('takes a file link inside the bound and no folder link', () => {
     project();
     const left: string[] = [];
 
     const taken = walkDocuments(inRoot('docs'), undefined, undefined, {
       within: root,
-      onOutside: (p) => left.push(rel(p)),
+      onSkippedLink: (p) => left.push(rel(p)),
     });
 
-    expect(taken.map(rel).sort()).toEqual(['docs/near/guide.md', 'docs/plan.md']);
-    expect(left.sort()).toEqual(['docs/away', 'docs/linked.md']);
+    expect(taken.map(rel).sort()).toEqual(['docs/alias.md', 'docs/plan.md']);
+    expect(left.sort()).toEqual(['docs/away', 'docs/linked.md', 'docs/loop', 'docs/near']);
   });
 
   // reason: creating symlinks needs elevated rights on Windows
@@ -159,7 +161,7 @@ describe('directory ingest', () => {
 
       expect(indexed()).toEqual([
         'README.md',
-        'docs/near/guide.md',
+        'docs/alias.md',
         'docs/plan.md',
         'documentation/guide.md',
       ]);
@@ -191,7 +193,7 @@ describe('doc ingest', () => {
 
     await run('docs', 'NOTES.md', 'README.md');
 
-    expect(indexed()).toEqual(['README.md', 'docs/near/guide.md', 'docs/plan.md']);
+    expect(indexed()).toEqual(['README.md', 'docs/alias.md', 'docs/plan.md']);
   });
 
   // reason: creating symlinks needs elevated rights on Windows
@@ -243,5 +245,46 @@ describe('init seeding', () => {
     expect(indexed()).not.toContain('NOTES.md');
     expect(indexed()).not.toContain('docs/linked.md');
     expect(indexed().some((f) => f.startsWith('docs/away/'))).toBe(false);
+  });
+});
+
+describe('links inside the project into places a sweep leaves out', () => {
+  /** Folders an automatic run leaves out, each holding a document, and links to them. */
+  function hidden() {
+    write(inRoot('.gitignore'), 'private/\n');
+    write(inRoot('private/diary.md'));
+    write(inRoot('.claude/agents/agent.md'));
+    write(inRoot('node_modules/pkg/readme.md'));
+    write(inRoot('docs/plan.md'));
+    symlinkSync(inRoot('private'), inRoot('docs/priv'));
+    symlinkSync(inRoot('.claude/agents'), inRoot('docs/agents'));
+    symlinkSync(inRoot('node_modules/pkg'), inRoot('docs/deps'));
+    symlinkSync(inRoot('private/diary.md'), inRoot('docs/diary.md'));
+    symlinkSync(inRoot('.claude/agents/agent.md'), inRoot('docs/agent.md'));
+    symlinkSync(inRoot('node_modules/pkg/readme.md'), inRoot('docs/readme.md'));
+    symlinkSync(inRoot('private/diary.md'), inRoot('DIARY.md'));
+  }
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('the session-start run takes none of them', async () => {
+    hidden();
+    process.env.MONOMIND_DOC_INGEST_AUTOMATIC = '1';
+
+    await ingestCommand.action?.({
+      args: [inRoot('docs'), inRoot('DIARY.md')],
+      flags: {},
+      cwd: root,
+    } as never);
+
+    expect(indexed()).toEqual(['docs/plan.md']);
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('the dashboard watcher takes none of them', () => {
+    hidden();
+
+    for (const link of ['docs/diary.md', 'docs/agent.md', 'docs/readme.md', 'DIARY.md']) {
+      expect(isSweptDocument(root, inRoot(link))).toBe(false);
+    }
   });
 });

@@ -77,9 +77,10 @@ export interface BatchIngestResult {
   results: IngestResult[];
   /** Directories under the swept one that could not be read. */
   unreadableDirectories?: string[];
-  /** Links under the swept one that were not followed because they lead
-   *  outside it (outside the project, for a run nobody asked for). */
-  outsideLinks?: string[];
+  /** Links under the swept one that were not followed: a link to a folder,
+   *  or to a file outside it (outside the project, for a run nobody asked
+   *  for) or that a sweep would leave out. */
+  skippedLinks?: string[];
 }
 
 /** An indexed document whose file could not be read at the last ingest. */

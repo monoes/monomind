@@ -30,3 +30,12 @@ export function resolvesWithin(p: string, root: string): boolean {
   const real = realPathOf(p);
   return real !== null && isWithin(realPathOf(root) ?? path.resolve(root), real);
 }
+
+/** Whether `p` itself is a link. */
+export function isLink(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}

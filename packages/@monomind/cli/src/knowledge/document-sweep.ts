@@ -116,12 +116,12 @@ export async function ingestDirectory(
   // What the sweep may take, links resolved: the project for a run nobody
   // asked for, the directory itself for one somebody named.
   const within = automatic ? projectRoot : scanDir;
-  const outside: string[] = [];
+  const skippedLinks: string[] = [];
   const files = walkDocuments(
     scanDir,
     automatic ? { named } : undefined,
     (dir) => unreadable.push(dir),
-    { within, onOutside: (p) => outside.push(p) },
+    { within, onSkippedLink: (p) => skippedLinks.push(p) },
   );
   // Indexed files the walk left out only because git ignores them, and that a
   // name keeps: they are refreshed too.
@@ -168,7 +168,7 @@ export async function ingestDirectory(
     }
   }
 
-  if (outside.length) result.outsideLinks = outside;
+  if (skippedLinks.length) result.skippedLinks = skippedLinks;
   if (unreadable.length) {
     result.unreadableDirectories = unreadable;
     for (const m of listDocuments(rootDir, scope)) {
