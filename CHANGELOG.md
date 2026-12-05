@@ -4,6 +4,12 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.29.8] — 2026-12-05
+
+### Upgrade notes
+
+- **Project helpers.** The session-start re-index and the prompt hook's keyword index live in each project's `.claude/helpers/`: run `monomind init upgrade` in each project (or start a session with the upgraded package) to receive them. A helper you edited is kept, with the new version beside it as `<file>.monomind-new`.
+
 ### Added
 
 - **Reading an org's knowledge graph.** `memory_kg_search` and `memory_kg_stats` take `org: "<name>"` to read that org's graph, read-only; the result carries `org`, and `memory_kg_stats` counts that org's nodes, edges and rules. Without `org` they read the project graph as before. (#904)
