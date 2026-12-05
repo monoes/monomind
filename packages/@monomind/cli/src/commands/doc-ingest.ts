@@ -92,6 +92,7 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
   const { ingestDocument, ingestDirectory } = await import('../knowledge/document-pipeline.js');
   const { isAutomaticRun, rememberNamed } = await import('../knowledge/document-exclusion.js');
   const { effectiveRoot } = await import('../knowledge/document-store.js');
+  const { isWithin, resolvesWithin } = await import('../knowledge/real-path.js');
   const automatic = isAutomaticRun();
   const fs = await import('node:fs');
   const resolved = path.resolve(target);
@@ -115,6 +116,25 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
         ),
       );
     }
+  }
+
+  // A link inside the project that leads out of it is not taken by name
+  // either: its real path is what would be indexed. A path outside the
+  // project that is not reached through such a link goes to the global brain
+  // as above.
+  const project = getProjectRoot(ctx.cwd || process.cwd());
+  if (
+    fs.existsSync(resolved) &&
+    isWithin(project, resolved) &&
+    !resolvesWithin(resolved, project)
+  ) {
+    const why = `${target} is a link that leads outside this project`;
+    if (automatic) {
+      output.writeln(output.dim(`  Skipped ${why}`));
+      return { success: true };
+    }
+    output.printError(`${why}; name the path it leads to instead`);
+    return { success: false, exitCode: 1 };
   }
 
   const spinner = output.createSpinner({ text: 'Indexing documents...' });

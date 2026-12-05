@@ -34,6 +34,14 @@ export function reportSweep(result: BatchIngestResult): void {
       ...directories.map((d) => `${d}: directory cannot be read; its documents are marked stale`),
     ]);
   }
+  if (result.skippedLinks) {
+    output.writeln(
+      output.dim(
+        `  Left out ${result.skippedLinks.length} link(s): a link is followed only to a document inside it:`,
+      ),
+    );
+    listSome(result.skippedLinks);
+  }
   if (result.forgotten) {
     output.writeln(
       output.dim(

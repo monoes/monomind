@@ -41,6 +41,15 @@ function liveDocuments(metadataFile) {
 
 const metadataFile = (root) => path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
 
+// Whether `rel` under `root`, links resolved, is still inside the project: a
+// link there can name any file on the machine, and the run would index it.
+function insideRoot(root, rel) {
+  try {
+    var r = path.relative(fs.realpathSync(root), fs.realpathSync(path.join(root, rel)));
+    return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r));
+  } catch (_) { return false; }
+}
+
 // #416: the background Second Brain reindex. Ingests only the curated corpus
 // (docs/, doc/ and top-level *.md) with the INSTALLED CLI — never
 // `npx -y monomind@latest`, which pulled a different version and swept the
@@ -59,7 +68,11 @@ const metadataFile = (root) => path.join(root, '.monomind', 'knowledge', 'doc-me
 function knowledgeIngestCommand(root, pathEnv) {
   var found = [];
   ['docs', 'doc'].forEach(function(d) {
-    try { if (fs.statSync(path.join(root, d)).isDirectory()) found.push(d); } catch (_) {}
+    try {
+      // lstat: a docs/ that is a link is not swept, as the CLI does not follow
+      // links to folders in a run nobody asked for.
+      if (fs.lstatSync(path.join(root, d)).isDirectory()) found.push(d);
+    } catch (_) {}
   });
   var indexed = new Set();
   try {
@@ -72,7 +85,7 @@ function knowledgeIngestCommand(root, pathEnv) {
   try {
     fs.readdirSync(root).filter(function(n) {
       return isDocument(n) && (n.toLowerCase().endsWith('.md') || indexed.has(n)) &&
-        fs.statSync(path.join(root, n)).isFile();
+        fs.statSync(path.join(root, n)).isFile() && insideRoot(root, n);
     }).sort().forEach(function(n) { found.push(n); });
   } catch (_) {}
   var ignore = require('../utils/doc-ignore.cjs');
@@ -80,7 +93,7 @@ function knowledgeIngestCommand(root, pathEnv) {
   // whole is left out.
   Array.from(ignore.namedPaths(root)).sort().forEach(function(named) {
     var rel = path.relative(root, named).split(path.sep).join('/');
-    if (/^docs?\//.test(rel) && fs.existsSync(named)) found.push(rel);
+    if (/^docs?\//.test(rel) && fs.existsSync(named) && insideRoot(root, rel)) found.push(rel);
   });
   var excluded = ignore.leftOut(root, found);
   var targets = found.filter(function(t) {

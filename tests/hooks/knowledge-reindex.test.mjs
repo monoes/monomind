@@ -292,3 +292,34 @@ describe('when the session-start reindex runs', () => {
     expect(reindex.knowledgeIngestCommand(root, '').targets).toContain('notes.txt');
   });
 });
+
+const posix = process.platform !== 'win32';
+
+describe('the session-start reindex and links', () => {
+  let elsewhere;
+  beforeEach(() => {
+    elsewhere = path.join(path.dirname(root), 'elsewhere');
+    fs.mkdirSync(path.join(elsewhere, 'folder'), { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, 'credentials'), 'k\n');
+    fs.writeFileSync(path.join(elsewhere, 'folder', 'notes.md'), '# n\n');
+    fakeCli();
+    write('README.md');
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('leaves out a top-level file or docs/ that links outside the project', () => {
+    fs.symlinkSync(path.join(elsewhere, 'credentials'), path.join(root, 'NOTES.md'));
+    fs.symlinkSync(path.join(elsewhere, 'folder'), path.join(root, 'docs'));
+
+    expect(reindex.knowledgeIngestCommand(root, '')?.targets ?? []).toEqual(['README.md']);
+  });
+
+  // reason: creating symlinks needs elevated rights on Windows
+  it.skipIf(!posix)('takes a file link inside the project, not a docs/ that is a link', () => {
+    write('documentation/guide.md');
+    fs.symlinkSync(path.join(root, 'documentation'), path.join(root, 'docs'));
+    fs.symlinkSync(path.join(root, 'README.md'), path.join(root, 'INDEX.md'));
+
+    expect(reindex.knowledgeIngestCommand(root, '')?.targets).toEqual(['INDEX.md', 'README.md']);
+  });
+});

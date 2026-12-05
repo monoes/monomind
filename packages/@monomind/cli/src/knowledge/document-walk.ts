@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
 import { judgeDocuments } from './document-exclusion.js';
 import { gitIgnoreUnder, isIgnoredByGit, monomindIgnore } from './document-ignore.js';
+import { isLink, isWithin, realPathOf, resolvesWithin } from './real-path.js';
 
 const IGNORE_DIRS = new Set([
   'node_modules',
@@ -39,19 +40,47 @@ export function isDotName(name: string): boolean {
   return name.startsWith('.') && name !== '.monodesign';
 }
 
+/** Where a walk may lead. */
+export interface WalkBounds {
+  /** The folder every file taken must really be in, links resolved. The
+   *  walked folder when absent. */
+  within?: string;
+  /** Told of each link the walk does not follow, and of the walked folder
+   *  itself when it is not walked for that reason. */
+  onSkippedLink?: (filePath: string) => void;
+}
+
 /** Every indexable document under `dirPath`, skipping dependency, build and
  *  dot directories, generated reports and ignored files. `dirPath` itself is
  *  read even when git ignores it (document-ignore.ts), unless nobody asked for
  *  this walk: then git ignores what it ignores, apart from what `automatic.named`
  *  keeps (document-exclusion.ts). `onUnreadable` is told of a directory that
- *  cannot be read. */
+ *  cannot be read.
+ *
+ *  LINKS. A link can lead anywhere, including into a folder this walk leaves
+ *  out (a dot folder, `node_modules`, a gitignored one) or out of the project.
+ *  So a link to a folder is not followed, and a link to a file is taken only
+ *  when that file is inside `bounds.within` and a sweep of it would take the
+ *  file itself (`isSweptDocument`). `dirPath` itself is walked when its real
+ *  path is inside `bounds.within`, unless nobody asked for this walk and it is
+ *  a link. */
 export function walkDocuments(
   dirPath: string,
   automatic?: { named: string[] },
   onUnreadable?: (dir: string) => void,
+  bounds?: WalkBounds,
 ): string[] {
   const files: string[] = [];
   const root = path.resolve(dirPath);
+  const within = path.resolve(bounds?.within ?? root);
+  const rootReal = realPathOf(root);
+  if (
+    rootReal !== null &&
+    (!isWithin(realPathOf(within) ?? within, rootReal) || (automatic && isLink(root)))
+  ) {
+    bounds?.onSkippedLink?.(root);
+    return files;
+  }
   const ignore = monomindIgnore();
   const gitIgnored = automatic ? () => false : gitIgnoreUnder(root);
 
@@ -68,8 +97,21 @@ export function walkDocuments(
     for (const entry of entries) {
       if (isDotName(entry.name)) continue;
       const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        let linkedFile = false;
+        try {
+          linkedFile = fs.statSync(full).isFile();
+        } catch {
+          continue;
+        }
+        if (!linkedFile || !isSweptDocument(within, full)) {
+          bounds?.onSkippedLink?.(full);
+          continue;
+        }
+      }
       const isDirectory = entry.isDirectory();
-      if (isDirectory ? IGNORE_DIRS.has(entry.name) : !entry.isFile()) continue;
+      if (isDirectory ? IGNORE_DIRS.has(entry.name) : !entry.isFile() && !entry.isSymbolicLink())
+        continue;
       const verdict = ignore.verdict(full, isDirectory);
       if (verdict === 'excluded') continue;
       const ignored = verdict !== 'included' && gitIgnored(full, isDirectory);
@@ -91,6 +133,14 @@ export function walkDocuments(
 
 /** Whether a sweep of `root` would take this one file: what a watcher asks. */
 export function isSweptDocument(root: string, filePath: string): boolean {
+  if (!resolvesWithin(filePath, root)) return false;
+  // A link is judged by the file it leads to, which may sit somewhere a sweep
+  // leaves out. Real paths on both sides, so they compare.
+  if (isLink(filePath)) {
+    const realRoot = realPathOf(root);
+    const real = realPathOf(filePath);
+    return realRoot !== null && real !== null && isSweptDocument(realRoot, real);
+  }
   const parts = path.relative(root, filePath).split(path.sep);
   if (parts.some(isDotName) || parts.slice(0, -1).some((p) => IGNORE_DIRS.has(p))) return false;
   if (isGeneratedDocument(filePath)) return false;

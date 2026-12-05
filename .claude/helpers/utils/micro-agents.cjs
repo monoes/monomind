@@ -182,7 +182,19 @@ var _INSTRUCTION_FILES = ['CLAUDE.md', 'CLAUDE.local.md'];
  * its directory in `doc ingest` (utils/doc-ignore.cjs).
  */
 function _allowedKnowledgeSources(sources) {
-  var existing = sources.filter(function(s) { return fs.existsSync(s.filePath); });
+  // A source other than the instruction files is read only when its real path
+  // is inside the project: a link there can name any file on the machine. The
+  // instruction files are the agent's own and are read wherever they lead.
+  var realCwd;
+  try { realCwd = fs.realpathSync(CWD); } catch (_) { realCwd = CWD; }
+  var inside = function(s) {
+    if (_INSTRUCTION_FILES.indexOf(path.relative(CWD, s.filePath)) !== -1) return true;
+    try {
+      var r = path.relative(realCwd, fs.realpathSync(s.filePath));
+      return r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r);
+    } catch (_) { return false; }
+  };
+  var existing = sources.filter(function(s) { return fs.existsSync(s.filePath) && inside(s); });
   var relative = existing.map(function(s) {
     return path.relative(CWD, s.filePath).split(path.sep).join('/');
   });

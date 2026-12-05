@@ -45,7 +45,9 @@ import { clearUnreadable, unreadableResult } from './document-stale.js';
 import { contentHash, effectiveRoot, getBridge, storeDbPath } from './document-store.js';
 import type { IngestResult } from './document-types.js';
 import { outgrownVersions, pruneVersions } from './document-versions.js';
+import { isSweptDocument } from './document-walk.js';
 import { captureScope } from './profile-store.js';
+import { isLink, resolvesWithin } from './real-path.js';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
@@ -69,8 +71,10 @@ export async function ingestDocument(
   _metadataCache?: MetadataCache,
   /** `automatic`: nobody asked for this ingest, so git's ignore rules apply.
    *  `bundle`: a file of an imported bundle, which stands alone: no capture
-   *  sidecar beside it chooses its store, identity or notes. */
-  options?: { automatic?: boolean; bundle?: boolean },
+   *  sidecar beside it chooses its store, identity or notes.
+   *  `within`: the folder the file must really be in, links resolved; an
+   *  automatic ingest defaults it to `rootDir`. */
+  options?: { automatic?: boolean; bundle?: boolean; within?: string },
 ): Promise<IngestResult> {
   // Both are reassigned once, by the capture-envelope redirect below: an
   // archived `page.html` IS its envelope's `readable.md` as far as indexing is
@@ -128,6 +132,24 @@ export async function ingestDocument(
       };
     }
     return unreadableResult(effectiveRoot(scope, rootDir), scope, resolved, String(err));
+  }
+
+  // A link in a project can name any file on the machine. An ingest nobody
+  // asked for, or one a directory sweep makes, takes a file only when it
+  // really is inside the folder it covers.
+  const within = options?.within ?? (options?.automatic ? rootDir : undefined);
+  const leavesBounds =
+    within !== undefined &&
+    (!resolvesWithin(resolved, within) || (isLink(resolved) && !isSweptDocument(within, resolved)));
+  if (leavesBounds) {
+    return {
+      filePath: resolved,
+      chunksIndexed: 0,
+      scope,
+      skipped: true,
+      excluded: true,
+      error: `its real path is outside ${within}, or it links to a file a sweep leaves out`,
+    };
   }
 
   // At the boundary for the same reason as the resource-fork guard: a file a

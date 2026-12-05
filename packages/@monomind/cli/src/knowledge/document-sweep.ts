@@ -108,12 +108,20 @@ export async function ingestDirectory(
   // a new version. `effectiveRoot` is idempotent, so applying it here and
   // again inside `ingestDocument` (where a capture may re-route the scope to a
   // profile) resolves to the same place.
-  const rootDir = effectiveRoot(scope, path.resolve(opts?.rootDir ?? getProjectRoot()));
+  const projectRoot = path.resolve(opts?.rootDir ?? getProjectRoot());
+  const rootDir = effectiveRoot(scope, projectRoot);
   const automatic = opts?.automatic === true;
   const named = namedTargets(rootDir, scope);
   const unreadable: string[] = [];
-  const files = walkDocuments(scanDir, automatic ? { named } : undefined, (dir) =>
-    unreadable.push(dir),
+  // What the sweep may take, links resolved: the project for a run nobody
+  // asked for, the directory itself for one somebody named.
+  const within = automatic ? projectRoot : scanDir;
+  const skippedLinks: string[] = [];
+  const files = walkDocuments(
+    scanDir,
+    automatic ? { named } : undefined,
+    (dir) => unreadable.push(dir),
+    { within, onSkippedLink: (p) => skippedLinks.push(p) },
   );
   // Indexed files the walk left out only because git ignores them, and that a
   // name keeps: they are refreshed too.
@@ -141,7 +149,7 @@ export async function ingestDirectory(
 
   for (let i = 0; i < files.length; i++) {
     opts?.onProgress?.(files[i], i, files.length);
-    const r = await ingestDocument(files[i], scope, rootDir, metadataCache, { automatic });
+    const r = await ingestDocument(files[i], scope, rootDir, metadataCache, { automatic, within });
     result.results.push(r);
     if (r.reembeddedChunks) {
       result.reembeddedChunks = (result.reembeddedChunks ?? 0) + r.reembeddedChunks;
@@ -160,6 +168,7 @@ export async function ingestDirectory(
     }
   }
 
+  if (skippedLinks.length) result.skippedLinks = skippedLinks;
   if (unreadable.length) {
     result.unreadableDirectories = unreadable;
     for (const m of listDocuments(rootDir, scope)) {
