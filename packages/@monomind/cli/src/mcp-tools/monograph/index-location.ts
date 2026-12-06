@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { readIndex as readInWorker } from './read-client.js';
 
 export interface IndexLocation {
   dbPath: string;
@@ -47,8 +48,28 @@ export function gitOutput(cwd: string, args: string[]): string | null {
   }
 }
 
+interface GitRoots {
+  toplevel: string;
+  mainRoot: string | null;
+}
+
+/**
+ * Roots found, by directory: a directory stays in the worktree it is in, and
+ * every tool call looks them up several times (#880). Not finding any is not
+ * remembered, as `git init` can change it.
+ */
+const _roots = new Map<string, GitRoots>();
+
 /** The worktree containing `cwd`, and its main checkout when it is a linked one. */
-function gitRoots(cwd: string): { toplevel: string; mainRoot: string | null } | null {
+function gitRoots(cwd: string): GitRoots | null {
+  const known = _roots.get(cwd);
+  if (known) return known;
+  const roots = findGitRoots(cwd);
+  if (roots) _roots.set(cwd, roots);
+  return roots;
+}
+
+function findGitRoots(cwd: string): GitRoots | null {
   const out = gitOutput(cwd, [
     'rev-parse',
     '--show-toplevel',
@@ -82,7 +103,7 @@ export function sourceRootOf(cwd: string): string {
   const location = locateIndex(cwd);
   if (!location) return cwd;
   if (!location.shared) return location.root;
-  return gitOutput(cwd, ['rev-parse', '--show-toplevel'])?.trim() ?? cwd;
+  return gitRoots(cwd)?.toplevel ?? cwd;
 }
 
 async function readIndex<T>(dbPath: string, read: (db: any) => T, fallback: T): Promise<T> {
@@ -162,12 +183,11 @@ export function indexedRevision(dbPath: string): Promise<string | null> {
 
 /** Files whose content in `cwd`'s worktree is not what the index was built from. */
 async function differingFiles(cwd: string, dbPath: string): Promise<string[] | null> {
-  const top = gitOutput(cwd, ['rev-parse', '--show-toplevel'])?.trim();
+  const top = gitRoots(cwd)?.toplevel;
   if (!top) return null;
   try {
-    const { filesDifferingFromBuild } = await import('@monoes/monograph');
-    const files = await readIndex(dbPath, (db) => filesDifferingFromBuild(db, top), null);
-    return files && [...files].sort();
+    // git diff and ls-files of the whole worktree: in the read worker (#880).
+    return (await readInWorker('differingFiles', { dbPath, top })).value;
   } catch {
     return null;
   }

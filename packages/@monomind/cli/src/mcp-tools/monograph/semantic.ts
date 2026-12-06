@@ -5,7 +5,7 @@
  * no model, no vectors yet, or `MONOGRAPH_EMBED=0` — never to an error.
  */
 
-import type { Embedder } from '@monoes/monograph';
+import type { Embedder, EmbeddingStatus } from '@monoes/monograph';
 import { loadTransformers } from '../../utils/transformers-loader.js';
 
 let embedderPromise: Promise<Embedder | null> | null = null;
@@ -70,22 +70,31 @@ export function triggerBackgroundEmbed(dbPath: string): boolean {
   return true;
 }
 
+/** The vector-index facts `semanticEmbedder` needs, from wherever the index is read. */
+export interface EmbeddingReads {
+  indexedAt(): Promise<string | undefined>;
+  status(): Promise<EmbeddingStatus>;
+}
+
+type IndexDb = Parameters<typeof import('@monoes/monograph').embeddingStatus>[0];
+
 /**
  * The embedder to search with, or null when semantic search can't help yet:
  * nothing embedded (the job is started once per process and lexical search
- * answers meanwhile) or no model on this machine.
+ * answers meanwhile) or no model on this machine. `source` is an open index or
+ * the read worker's view of one (#880).
  */
 export async function semanticEmbedder(
-  db: Parameters<typeof import('@monoes/monograph').embeddingStatus>[0],
+  source: IndexDb | EmbeddingReads,
   dbPath: string,
 ): Promise<Embedder | null> {
   // Counting the vectors reads the whole summary index, which takes seconds
   // while a build writes (#880): skip it when the answer cannot depend on it.
   if (await noModel()) return null;
-  const built = indexedAt(db);
+  const reads = 'status' in source ? source : await readsOf(source);
+  const built = await reads.indexedAt();
   if (built && vectorsSeen.get(dbPath) === built) return getEmbedder();
-  const { embeddingStatus } = await import('@monoes/monograph');
-  const status = embeddingStatus(db);
+  const status = await reads.status();
   if (status.total === 0) return null;
   if (status.embedded < status.total && !kickedOff.has(dbPath)) {
     kickedOff.add(dbPath);
@@ -95,15 +104,21 @@ export async function semanticEmbedder(
   return status.embedded > 0 ? getEmbedder() : null;
 }
 
-function indexedAt(db: Parameters<typeof semanticEmbedder>[0]): string | undefined {
-  try {
-    const row = db.prepare("SELECT value FROM index_meta WHERE key = 'indexed_at'").get() as
-      | { value?: string }
-      | undefined;
-    return row?.value;
-  } catch {
-    return undefined;
-  }
+async function readsOf(db: IndexDb): Promise<EmbeddingReads> {
+  const { embeddingStatus } = await import('@monoes/monograph');
+  return {
+    indexedAt: async () => {
+      try {
+        const row = db.prepare("SELECT value FROM index_meta WHERE key = 'indexed_at'").get() as
+          | { value?: string }
+          | undefined;
+        return row?.value;
+      } catch {
+        return undefined;
+      }
+    },
+    status: async () => embeddingStatus(db),
+  };
 }
 
 /** Whether this process has no model, so search is lexical whatever the database holds. */

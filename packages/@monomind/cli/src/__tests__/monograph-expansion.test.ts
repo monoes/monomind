@@ -134,13 +134,12 @@ describe('typed, direction-aware neighbor expansion', () => {
 });
 
 describe('monograph_query with expansion', () => {
+  // The read monograph_query runs in its read worker (#880), called here directly.
   it('searches for `limit` results with and without neighbors', async () => {
-    vi.stubEnv('MONOMIND_CWD', root);
-    vi.stubEnv('MONOGRAPH_EMBED', '0');
-    const { monographQueryTool } = await import('../mcp-tools/monograph/query-tools.js');
+    const { runQuery } = await import('../mcp-tools/monograph/query-reads.js');
     searches.length = 0;
-    await monographQueryTool.handler({ query: 'seedFn', limit: 7 });
-    await monographQueryTool.handler({ query: 'seedFn', limit: 7, expandNeighbors: false });
+    await runQuery(db, { query: 'seedFn', limit: 7 }, null);
+    await runQuery(db, { query: 'seedFn', limit: 7, expandNeighbors: false }, null);
     expect(searches).toEqual([7, 7]);
   });
 });
