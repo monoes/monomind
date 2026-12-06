@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.29.9] — 2026-12-06
+
 ### Fixed
 
 - **Monograph tools during a build.** The freshness check appended to index-reading tools runs git without blocking the MCP server (new `checkStalenessAsync` in `@monoes/monograph` 2.25.40, with the same report as `checkStaleness`); `monograph_query` lets other work run between its database reads, counts the vector index only when the answer can depend on it, and a database found built is not opened again just to check that. On this repository, during a refresh or a forced build, the 95th-percentile event-loop stall fell from 260–330 ms to 54–74 ms and a query no longer blocks on git; the longest stalls left are single SQLite reads, under 0.5 s in most windows, up to 0.8 s and once 2.8 s, largest in the first refresh of a run. (#880)
