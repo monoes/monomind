@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildCommand } from '../commands/monograph-build.js';
 import { buildInChild } from '../mcp-tools/monograph/build-process.js';
 import { allMonographTools } from '../mcp-tools/monograph/index.js';
+import { closeReadWorker } from '../mcp-tools/monograph/read-client.js';
 import type { MCPToolResult } from '../mcp-tools/types.js';
 
 let repo: string;
@@ -268,6 +269,9 @@ describe('a build that did not happen', () => {
       unlock();
     }
     expect(walOutlivedTheRead).toBe(true);
+    // The read worker holds the index open for the server (#880); closed, it
+    // leaves no connection either.
+    await closeReadWorker();
     expect(existsSync(`${dbPath}-wal`)).toBe(false);
   });
 

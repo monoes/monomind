@@ -34,8 +34,15 @@ vi.mock('@monoes/monograph', async (importOriginal) => {
 
 /** Rows the slowed build counts inside its transaction: a few seconds of synchronous SQLite. */
 const SLOW_ROWS = 40_000_000;
-/** Far under the slowed build, with room for a loaded test machine. */
-const MAX_STALL_MS = 2_500;
+/**
+ * Near the targets of #880 (500 ms, 1 s). Six runs at load 5-7 on an Apple M4
+ * saw at most 103 ms stalled and 112 ms per query, but opening the database
+ * while a build writes has waited up to 243 ms on its own (the loop below opens
+ * it three times per query), so the stall bound leaves room for that on a
+ * slower CI runner.
+ */
+const MAX_STALL_MS = 750;
+const MAX_QUERY_MS = 1_000;
 
 let repo: string;
 let dbPath: string;
@@ -138,7 +145,7 @@ async function queryUntil(done: () => Promise<boolean>) {
 
 function expectResponsive(seen: Awaited<ReturnType<typeof queryUntil>>) {
   expect(seen.answeredWhileLocked).toBeGreaterThan(3);
-  expect(seen.slowestQueryMs).toBeLessThan(MAX_STALL_MS);
+  expect(seen.slowestQueryMs).toBeLessThan(MAX_QUERY_MS);
   expect(seen.maxStallMs).toBeLessThan(MAX_STALL_MS);
 }
 

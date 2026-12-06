@@ -7,6 +7,7 @@
  */
 
 import { type IndexLocation, sourceRootOf } from './index-location.js';
+import { readIndex } from './read-client.js';
 import { triggerBackgroundBuild } from './shared.js';
 
 /**
@@ -20,14 +21,11 @@ export async function freshnessLine(
   refresh: boolean,
 ): Promise<string | null> {
   try {
-    const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
-    const db = openDb(location.dbPath, { fileMustExist: true });
-    let report: ReturnType<typeof checkStaleness>;
-    try {
-      report = checkStaleness(db, sourceRootOf(repoPath));
-    } finally {
-      closeDb(db);
-    }
+    // Read by the read worker, off the event loop (#880).
+    const { value: report } = await readIndex('staleness', {
+      dbPath: location.dbPath,
+      root: sourceRootOf(repoPath),
+    });
     if (report.state === 'fresh') return null;
 
     const { indexedCommit, currentCommit } = report;
