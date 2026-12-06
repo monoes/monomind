@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   beyondChallenges,
   closeListeners,
@@ -254,6 +254,10 @@ describe('control-start: the token header', () => {
 });
 
 describe('control-start: adopting a listening server', () => {
+  // The scan tries the ten ports above the configured one: a proven listener
+  // left by an earlier test on one of them would rightly be adopted.
+  beforeEach(closeListeners);
+
   const adopt = async (options) => {
     const project = tmp();
     write(path.join(project, '.monomind', 'dashboard-token'), VALUE);
