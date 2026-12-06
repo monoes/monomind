@@ -121,12 +121,15 @@ describe('POST /api/knowledge/search under a deadline (#899)', () => {
   const row = (key: string) => ({ id: key, key, content: key, score: 0.9, tags: [] });
 
   async function post(
-    search: (namespace: string, skipRerank?: boolean) => Promise<unknown>,
+    search: (namespace: string, skipRerank?: boolean, deadlineAt?: number) => Promise<unknown>,
     body: Record<string, unknown>,
   ) {
     const bridge = {
-      bridgeSearchEntries: async (o: { namespace: string; skipRerank?: boolean }) =>
-        search(o.namespace, o.skipRerank),
+      bridgeSearchEntries: async (o: {
+        namespace: string;
+        skipRerank?: boolean;
+        deadlineAt?: number;
+      }) => search(o.namespace, o.skipRerank, o.deadlineAt),
     };
     const req = new PassThrough() as PassThrough & { method: string };
     req.method = 'POST';
@@ -165,6 +168,28 @@ describe('POST /api/knowledge/search under a deadline (#899)', () => {
     const data = await post(() => new Promise(() => {}), { query, deadlineMs: 100 });
     expect(data.results).toEqual([]);
     expect(data.partial).toContain('documents');
+  });
+
+  it('keeps what a document search found by its deadline, and says it stopped', async () => {
+    const deadlines: Array<number | undefined> = [];
+    const sent = Date.now();
+    const data = await post(
+      async (namespace, _skip, deadlineAt) => {
+        const documents = namespace === 'knowledge:shared';
+        if (documents) deadlines.push(deadlineAt);
+        return {
+          success: true,
+          results: [row(namespace)],
+          ...(documents ? { partial: true } : {}),
+        };
+      },
+      { query, deadlineMs: 400 },
+    );
+    expect(data.results.map((r) => r.key)).toContain('knowledge:shared');
+    expect(data.partial).toContain('documents');
+    expect(deadlines).toHaveLength(1);
+    expect(Number(deadlines[0]) - sent).toBeGreaterThanOrEqual(400);
+    expect(Number(deadlines[0]) - sent).toBeLessThan(500);
   });
 
   it('waits for every surface without a deadline', async () => {

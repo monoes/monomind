@@ -270,4 +270,11 @@ export interface SearchOptions {
 
   /** Additional filters to apply post-search */
   filters?: MemoryQuery;
+
+  /** Epoch milliseconds to stop scoring at: the best rows scored by then are
+   *  returned, and `onDeadline` is called. Brute-force search only. */
+  deadline?: number;
+
+  /** Called when `deadline` stopped the search before every row was scored. */
+  onDeadline?: () => void;
 }

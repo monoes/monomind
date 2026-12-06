@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Prompt hook, large stores.** The warm `/api/knowledge/search` route answers inside its deadline on a large store. A long-lived process (the dashboard, the MCP server) keeps the stored vectors in memory between searches and reads them again only when the store changes, which a change counter in the store tracks for every write from any process; keyword coverage keeps where each entry sits in the full-text index the same way; at 50,000 chunks the route answers in about 130 ms instead of about 590 ms. `deadlineMs` now bounds the document search too: past it the search returns the best hits found so far and the answer lists `documents` in `partial`, and the rest of the store is read in the background, so the next requests find it in memory. The vectors take about 15 MB per 10,000 chunks of a 384-dimension model (40 MB at 1,024 dimensions), up to 256 MB per process; past that a search reads the rest from the store each time, inside its deadline. Opening a store adds the `memory_generation` table and its triggers. (#899)
+
 ## [2.29.8] — 2026-12-05
 
 ### Upgrade notes

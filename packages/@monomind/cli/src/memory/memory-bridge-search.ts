@@ -57,6 +57,9 @@ export async function bridgeSearchEntries(options: {
    *  hash won't be found in metadata read from the wrong place) and gets
    *  filtered out despite matching the query. */
   rootDir?: string;
+  /** Epoch milliseconds to answer by (#899): past it the search returns the
+   *  best hits found so far, with `partial` set. */
+  deadlineAt?: number;
 }): Promise<{
   success: boolean;
   /** Best first. `method` says what found a hit and what `score` measures;
@@ -69,6 +72,8 @@ export async function bridgeSearchEntries(options: {
   searchMethod?: 'semantic' | 'keyword' | 'keyword-fallback';
   /** Whether a cross-encoder reranker was applied to the final results. */
   reranked?: boolean;
+  /** The deadline stopped the search before every entry was looked at. */
+  partial?: boolean;
   /** Why the vector path did not serve these results (absent when it did). */
   fallbackReason?:
     | 'no-embedding-model'
@@ -151,11 +156,19 @@ export async function bridgeSearchEntries(options: {
         ? 'empty-query'
         : undefined;
     const semanticAttempted = Boolean(_embedder) && queryStr.length > 0;
+    let partial = false;
+    const deadline = {
+      deadline: options.deadlineAt,
+      onDeadline: () => {
+        partial = true;
+      },
+    };
 
     if (_embedder && queryStr.length > 0) {
       try {
         const queryEmbedding = await _embedder(queryStr);
         const searchResults = await backend.search(queryEmbedding, {
+          ...deadline,
           k: pool,
           threshold: floors.semantic,
           filters:
@@ -196,13 +209,19 @@ export async function bridgeSearchEntries(options: {
 
     // Keyword matching always runs, not just as a fallback: entries stored
     // without embeddings are invisible to the vector path, and word coverage is
-    // half of every hit's evidence (#895).
-    const keyword = await keywordMatches(backend, queryStr, {
-      namespace,
-      ...liveDocHashes,
-      pool,
-      alsoScore: vectorHits.map((h) => h.id),
-    });
+    // half of every hit's evidence (#895). Past the deadline, though, what the
+    // vectors found is the answer.
+    const late = options.deadlineAt !== undefined && Date.now() >= options.deadlineAt;
+    if (late) partial = true;
+    const keyword = late
+      ? null
+      : await keywordMatches(backend, queryStr, {
+          namespace,
+          ...liveDocHashes,
+          pool,
+          alsoScore: vectorHits.map((h) => h.id),
+          ...deadline,
+        });
     let hits = fuseHits(vectorHits, keyword, floors, capResultContent);
 
     // The search as a whole is semantic while any hit came from the vector path.
@@ -285,6 +304,7 @@ export async function bridgeSearchEntries(options: {
       searchTime: Date.now() - startTime,
       searchMethod,
       reranked,
+      ...(partial ? { partial } : {}),
       ...(searchMethod === 'semantic' ? {} : { fallbackReason }),
       ...(searchMethod !== 'semantic' && fallbackReason === 'no-embedding-model'
         ? { fallbackDetail: embeddingUnavailableDetail() }

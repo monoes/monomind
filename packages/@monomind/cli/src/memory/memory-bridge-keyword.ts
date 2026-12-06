@@ -88,6 +88,12 @@ interface Scope {
   liveDocHashes?: string[];
 }
 
+/** When to stop (epoch ms), and what to call when that left work undone. */
+interface Deadline {
+  deadline?: number;
+  onDeadline?: () => void;
+}
+
 /**
  * `termMatches` over one namespace instead of the whole store. A knowledge graph
  * repeats each entity name in its edges and name index, so in a small store a
@@ -113,6 +119,7 @@ async function fromIndex(
   scope: Scope,
   pool: number,
   alsoScore: string[],
+  deadline: Deadline,
 ): Promise<KeywordMatches | null> {
   if (typeof backend.keywordSearch !== 'function' || typeof backend.termMatches !== 'function')
     return null;
@@ -125,7 +132,7 @@ async function fromIndex(
     if (hits === null) return null;
     const matches = scope.namespace?.startsWith(KG_NODES_NS)
       ? await namespaceTermMatches(backend, terms, scope.namespace)
-      : await backend.termMatches(terms, [...hits.map((h) => h.id), ...alsoScore]);
+      : await backend.termMatches(terms, [...hits.map((h) => h.id), ...alsoScore], deadline);
     if (matches === null) return null;
     const matched = new Map<string, Set<number>>();
     matches.terms.forEach((term: { ids: string[] }, i: number) => {
@@ -209,13 +216,13 @@ async function fromScan(
 export async function keywordMatches(
   backend: any,
   query: string,
-  options: Scope & { pool: number; alsoScore: string[] },
+  options: Scope & Deadline & { pool: number; alsoScore: string[] },
 ): Promise<KeywordMatches | null> {
   const terms = queryTerms(query);
   if (!terms.length) return null;
-  const { pool, alsoScore, ...scope } = options;
+  const { pool, alsoScore, deadline, onDeadline, ...scope } = options;
   return (
-    (await fromIndex(backend, terms, scope, pool, alsoScore)) ??
+    (await fromIndex(backend, terms, scope, pool, alsoScore, { deadline, onDeadline })) ??
     (await fromScan(backend, query, terms, scope, pool))
   );
 }
