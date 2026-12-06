@@ -27,6 +27,11 @@ const MAX_EMBED_MS = 30 * 60 * 1000;
 let embedInFlight = false;
 /** Databases a query already started the job for. */
 const kickedOff = new Set<string>();
+/**
+ * Databases seen holding vectors, with the build they were seen in. Within one
+ * build the count of vectors only grows, so a query need not count it again.
+ */
+const vectorsSeen = new Map<string, string>();
 
 /**
  * Fire-and-forget: embed whatever summaries lack a current vector. Runs in
@@ -52,7 +57,10 @@ export function triggerBackgroundEmbed(dbPath: string): boolean {
   })()
     .catch((e) => {
       // Locked out by a build: let a later query start the job again.
-      if (/SQLITE_BUSY|database is locked/i.test(String(e))) kickedOff.delete(dbPath);
+      if (/SQLITE_BUSY|database is locked/i.test(String(e))) {
+        kickedOff.delete(dbPath);
+        vectorsSeen.delete(dbPath); // so the next query counts, and starts it again
+      }
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
         console.error('[triggerBackgroundEmbed] embedding failed:', e);
     })
@@ -71,6 +79,11 @@ export async function semanticEmbedder(
   db: Parameters<typeof import('@monoes/monograph').embeddingStatus>[0],
   dbPath: string,
 ): Promise<Embedder | null> {
+  // Counting the vectors reads the whole summary index, which takes seconds
+  // while a build writes (#880): skip it when the answer cannot depend on it.
+  if (await noModel()) return null;
+  const built = indexedAt(db);
+  if (built && vectorsSeen.get(dbPath) === built) return getEmbedder();
   const { embeddingStatus } = await import('@monoes/monograph');
   const status = embeddingStatus(db);
   if (status.total === 0) return null;
@@ -78,5 +91,24 @@ export async function semanticEmbedder(
     kickedOff.add(dbPath);
     triggerBackgroundEmbed(dbPath);
   }
+  if (status.embedded > 0 && built) vectorsSeen.set(dbPath, built);
   return status.embedded > 0 ? getEmbedder() : null;
+}
+
+function indexedAt(db: Parameters<typeof semanticEmbedder>[0]): string | undefined {
+  try {
+    const row = db.prepare("SELECT value FROM index_meta WHERE key = 'indexed_at'").get() as
+      | { value?: string }
+      | undefined;
+    return row?.value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether this process has no model, so search is lexical whatever the database holds. */
+async function noModel(): Promise<boolean> {
+  if (embedderPromise) return (await embedderPromise) === null;
+  // What `getEmbedder` would resolve to now, without loading anything.
+  return process.env.MONOGRAPH_EMBED === '0';
 }

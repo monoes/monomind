@@ -185,6 +185,34 @@ describe('read tools in a linked worktree', () => {
       process.env.MONOMIND_CWD = worktree;
     }
   });
+
+  // #880: a database found built is remembered, but only as the file it was.
+  it('skips a local database replaced by a never-built one after it was found built', async () => {
+    const { openDb, closeDb } = await import('@monoes/monograph');
+    const other = join(base, 'wt-replaced');
+    git(main, 'worktree', 'add', '-q', '-b', 'feature-replaced', other);
+    mkdirSync(join(other, '.monomind'));
+    const source = openDb(dbOf(main), { fileMustExist: true });
+    try {
+      source.exec(`VACUUM INTO '${dbOf(other)}'`);
+    } finally {
+      closeDb(source);
+    }
+    process.env.MONOMIND_CWD = other;
+    try {
+      expect((await call('monograph_impact', { name: 'helper' })).out).not.toContain(
+        'shared index',
+      );
+      for (const suffix of ['', '-wal', '-shm']) rmSync(dbOf(other) + suffix, { force: true });
+      closeDb(openDb(dbOf(other)));
+
+      const { out } = await call('monograph_impact', { name: 'helper' });
+      expect(out).toContain('greet');
+      expect(out).toContain('shared index of the main checkout');
+    } finally {
+      process.env.MONOMIND_CWD = worktree;
+    }
+  });
 });
 
 describe('read tools with no index anywhere', () => {

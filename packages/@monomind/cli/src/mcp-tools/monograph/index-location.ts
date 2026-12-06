@@ -99,8 +99,23 @@ async function readIndex<T>(dbPath: string, read: (db: any) => T, fallback: T): 
   }
 }
 
+/**
+ * Databases found built, by the file found (inode and change time, as an inode
+ * can be reused): a build never empties one in place. Saves every call opening
+ * the index once more, which can wait on the lock of a build in progress (#880).
+ */
+const _built = new Map<string, string>();
+
 /** False only when the database provably holds no build; unreadable ones are left to the tool. */
 function isBuilt(dbPath: string): Promise<boolean> {
+  let file: string | undefined;
+  try {
+    const { ino, ctimeMs } = statSync(dbPath);
+    file = `${ino}:${ctimeMs}`;
+  } catch {
+    // missing: the read below says so
+  }
+  if (file !== undefined && _built.get(dbPath) === file) return Promise.resolve(true);
   return readIndex(
     dbPath,
     (db) => {
@@ -109,6 +124,7 @@ function isBuilt(dbPath: string): Promise<boolean> {
           "SELECT EXISTS(SELECT 1 FROM nodes) OR EXISTS(SELECT 1 FROM index_meta WHERE key = 'indexed_at') AS built",
         )
         .get() as { built?: number } | undefined;
+      if (row?.built === 1 && file !== undefined) _built.set(dbPath, file);
       return row?.built !== 0;
     },
     true,

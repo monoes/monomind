@@ -12,6 +12,12 @@ import { _isValidDb, expandWithNeighbors, getDbPath, noIndexResult, text } from 
 // ── monograph_query ───────────────────────────────────────────────────────────
 
 /**
+ * Lets timers and other calls run between two long SQLite reads: each blocks
+ * the event loop, and while a build writes one can take hundreds of ms (#880).
+ */
+const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
  * What to say when `label` or `scope` is why a search found nothing; null when
  * it finds nothing without them too.
  */
@@ -182,6 +188,7 @@ export const monographQueryTool: MCPTool = {
         scope,
         embedder: await semanticEmbedder(db, dbPath),
       } as const;
+      await nextTurn();
       const results = await searchGraphFused(db, query, search);
       if (results.length === 0) {
         const filtered = await excludingFilter({ label, scope }, (without) =>
@@ -199,6 +206,7 @@ export const monographQueryTool: MCPTool = {
         score: r.relevance,
       }));
 
+      if (expandNeighbors) await nextTurn();
       const ranked: ExpandedNode[] = expandNeighbors
         ? expandWithNeighbors(db, seeds, damping ?? 0.5, limit, { label })
         : seeds.map((s) => ({ ...s, isSupportingContext: false, scoreRaisedByNeighbors: false }));

@@ -20,14 +20,16 @@ export async function freshnessLine(
   refresh: boolean,
 ): Promise<string | null> {
   try {
-    const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
+    const { openDb, closeDb, checkStalenessAsync } = await import('@monoes/monograph');
     const db = openDb(location.dbPath, { fileMustExist: true });
-    let report: ReturnType<typeof checkStaleness>;
+    let pending: ReturnType<typeof checkStalenessAsync>;
     try {
-      report = checkStaleness(db, sourceRootOf(repoPath));
+      // Git runs off the event loop (#880); the database is read before this returns.
+      pending = checkStalenessAsync(db, sourceRootOf(repoPath));
     } finally {
       closeDb(db);
     }
+    const report = await pending;
     if (report.state === 'fresh') return null;
 
     const { indexedCommit, currentCommit } = report;

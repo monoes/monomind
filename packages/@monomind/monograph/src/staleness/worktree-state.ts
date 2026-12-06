@@ -5,7 +5,7 @@
  * build read moves neither HEAD nor leaves the tree dirty, and an uncommitted
  * edit the build did read is not missing from the graph.
  */
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,25 +51,35 @@ function gitOptions(cwd: string) {
   };
 }
 
+/** The two git calls behind {@link listDirtyPaths}, for a caller that runs them itself. */
+export const DIRTY_PATH_ARGS = {
+  prefix: ['rev-parse', '--show-prefix'],
+  status: ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', '.'],
+} as const;
+
+/** Output limit of those calls: a large worktree can list many paths. */
+export const DIRTY_PATH_MAX_OUTPUT = MAX_GIT_OUTPUT;
+
+/** The paths of `git status` output (see {@link DIRTY_PATH_ARGS}) the graph reads. */
+export function dirtyPathsFrom(prefix: string, status: string): string[] {
+  // Status paths are relative to the repository root, which may be above `root`.
+  const strip = 3 + prefix.trim().length;
+  // Porcelain v1 entries are `XY <path>`; ignored files are excluded by default.
+  return status
+    .split('\0')
+    .filter((entry) => entry.length > 3)
+    .map((entry) => entry.slice(strip))
+    .filter(readByIndexer);
+}
+
 /**
  * The uncommitted paths under `root`, relative to it; null when git cannot say.
  * A failure must not read as "clean".
  */
 export function listDirtyPaths(root: string): string[] | null {
-  const options = gitOptions(root);
+  const git = (args: readonly string[]) => execFileSync('git', args, gitOptions(root));
   try {
-    // Status paths are relative to the repository root, which may be above `root`.
-    const prefix = execSync('git rev-parse --show-prefix', options).trim();
-    const out = execSync(
-      'git status --porcelain -z --no-renames --untracked-files=all -- .',
-      options,
-    );
-    // Porcelain v1 entries are `XY <path>`; ignored files are excluded by default.
-    return out
-      .split('\0')
-      .filter((entry) => entry.length > 3)
-      .map((entry) => entry.slice(3 + prefix.length))
-      .filter(readByIndexer);
+    return dirtyPathsFrom(git(DIRTY_PATH_ARGS.prefix), git(DIRTY_PATH_ARGS.status));
   } catch {
     return null;
   }

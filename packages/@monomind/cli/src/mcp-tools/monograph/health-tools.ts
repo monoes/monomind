@@ -112,7 +112,7 @@ export const monographHealthTool: MCPTool = {
     'Report index freshness as an explicit state (fresh / stale / building / partial / unknown) with the indexed revision, source scope, dirty-worktree status, parser warnings and last refresh error.',
   inputSchema: { type: 'object', properties: {} },
   handler: async () => {
-    const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
+    const { openDb, closeDb, checkStalenessAsync } = await import('@monoes/monograph');
     const repoPath = getProjectCwd();
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
@@ -121,7 +121,7 @@ export const monographHealthTool: MCPTool = {
         return text('Index has never been built. Run monograph_build first.');
       }
 
-      const report = checkStaleness(db, sourceRootOf(repoPath));
+      const report = await checkStalenessAsync(db, sourceRootOf(repoPath));
       const lines = [
         `Index status: ${report.state.toUpperCase()}`,
         `Reason: ${report.reason}`,
@@ -188,10 +188,10 @@ export const monographStalenessTool: MCPTool = {
     let report: import('@monoes/monograph').StalenessReport | null = null;
     const dbPath = getDbPath(input.path as string | undefined);
     if (_isValidDb(dbPath)) {
-      const { openDb, closeDb, checkStaleness } = await import('@monoes/monograph');
+      const { openDb, closeDb, checkStalenessAsync } = await import('@monoes/monograph');
       const db = openDb(dbPath, { fileMustExist: true });
       try {
-        report = checkStaleness(db, sourceRootOf(repoPath));
+        report = await checkStalenessAsync(db, sourceRootOf(repoPath));
       } finally {
         closeDb(db);
       }

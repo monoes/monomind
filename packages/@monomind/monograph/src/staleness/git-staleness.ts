@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { liveBuildLockHolder } from '../pipeline/build-lock.js';
 import { readManifest } from '../pipeline/manifest.js';
 import { missingSourceWarnings } from '../pipeline/parse-warnings.js';
@@ -6,7 +6,9 @@ import type { MonographDb } from '../storage/db.js';
 import { readRefreshFailure } from './refresh-status.js';
 import {
   BUILD_WORKTREE_KEY,
-  listDirtyPaths,
+  DIRTY_PATH_ARGS,
+  DIRTY_PATH_MAX_OUTPUT,
+  dirtyPathsFrom,
   parseBuildWorktree,
   unreflectedPaths,
 } from './worktree-state.js';
@@ -167,9 +169,14 @@ const UNDETERMINED: DirtyWorktree = { dirty: null, paths: [], count: null, unref
  * Commit comparison alone cannot see uncommitted work, which is exactly the
  * code an agent is most likely to ask about, nor whether the graph read it.
  */
-function checkDirtyWorktree(repoPath: string, meta: Map<string, string>): DirtyWorktree {
-  const paths = listDirtyPaths(repoPath);
-  if (!paths) return UNDETERMINED;
+function checkDirtyWorktree(
+  repoPath: string,
+  meta: Map<string, string>,
+  prefix: GitOutput,
+  status: GitOutput,
+): DirtyWorktree {
+  if (prefix === null || status === null) return UNDETERMINED;
+  const paths = dirtyPathsFrom(prefix, status);
   const built = parseBuildWorktree(meta.get(BUILD_WORKTREE_KEY));
   return {
     dirty: paths.length > 0,
@@ -267,28 +274,72 @@ function stateForMatchingCommit(
   return { state: 'fresh', reason: `Index matches HEAD and ${holds}.${warned}` };
 }
 
-export function checkStaleness(
+/** One git invocation the check needs, run in the repository. */
+interface GitCall {
+  args: string[];
+  maxBuffer?: number;
+}
+
+/** What git printed, or null when it failed (not a repository, no git, a bad revision). */
+type GitOutput = string | null;
+
+/** Node's own output limit for these calls, made explicit: `execFile` treats undefined as none. */
+const DEFAULT_MAX_OUTPUT = 1024 * 1024;
+
+function gitOptions(cwd: string, call: GitCall) {
+  return {
+    cwd,
+    encoding: 'utf8' as const,
+    maxBuffer: call.maxBuffer ?? DEFAULT_MAX_OUTPUT,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, // #681: never take .git/index.lock
+  };
+}
+
+function gitSync(cwd: string, call: GitCall): GitOutput {
+  try {
+    // #371: keep git's own error (unborn HEAD, not a repo) off the console.
+    return execFileSync('git', call.args, { ...gitOptions(cwd, call), stdio: 'pipe' });
+  } catch {
+    return null;
+  }
+}
+
+function gitAsync(cwd: string, call: GitCall): Promise<GitOutput> {
+  return new Promise((done) => {
+    try {
+      execFile('git', call.args, gitOptions(cwd, call), (error, stdout) =>
+        done(error ? null : stdout),
+      );
+    } catch {
+      done(null); // spawn refused outright, e.g. a cwd that is not a directory
+    }
+  });
+}
+
+/**
+ * The check, as the git calls it needs in rounds: each `yield` hands over calls
+ * that may run together and receives their outputs in order. Everything read
+ * from `db` is read before the first round.
+ */
+function* stalenessSteps(
   db: MonographDb,
   repoPath: string,
-  /** `holdsBuildLock`: the caller is the build, so the lock is its own (#912). */
-  options: { holdsBuildLock?: boolean } = {},
-): StalenessReport {
+  options: { holdsBuildLock?: boolean },
+): Generator<GitCall[], StalenessReport, GitOutput[]> {
   const meta = readMeta(db);
   const problems = recordedProblems(db, meta);
   const indexedCommitFull = meta.get('last_commit_hash') ?? null;
   const indexedCommitShort = indexedCommitFull ? indexedCommitFull.slice(0, 7) : null;
   const building = !options.holdsBuildLock && isBuildInProgress(db);
 
-  // 1. Current HEAD (full SHA — `--short` output length varies by repo size)
-  let currentCommit: string | null = null;
-  try {
-    // #371: keep git's own error (unborn HEAD, not a repo) off the console.
-    currentCommit = execSync('git rev-parse HEAD', {
-      cwd: repoPath,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-  } catch {
+  // 1. Current HEAD (full SHA — `--short` output length varies by repo size),
+  //    and the uncommitted paths alongside it.
+  const [head, prefix, status] = yield [
+    { args: ['rev-parse', 'HEAD'] },
+    { args: [...DIRTY_PATH_ARGS.prefix], maxBuffer: DIRTY_PATH_MAX_OUTPUT },
+    { args: [...DIRTY_PATH_ARGS.status], maxBuffer: DIRTY_PATH_MAX_OUTPUT },
+  ];
+  if (head === null) {
     // Not a git repo, no git binary, or a broken checkout. Nothing is known
     // about freshness here — `unknown`, never `fresh`.
     return buildReport(meta, problems, {
@@ -306,8 +357,9 @@ export function checkStaleness(
     });
   }
 
+  const currentCommit = head.trim();
   const currentCommitShort = currentCommit.slice(0, 7);
-  const dirty = checkDirtyWorktree(repoPath, meta);
+  const dirty = checkDirtyWorktree(repoPath, meta, prefix, status);
 
   // 2. Commits match → freshness still depends on the files and recorded problems.
   if (indexedCommitShort === currentCommitShort) {
@@ -343,7 +395,7 @@ export function checkStaleness(
     });
   }
 
-  // Guard: indexedCommitFull is read from SQLite — validate before shell interpolation
+  // Guard: indexedCommitFull is read from SQLite — validate before handing it to git
   if (!/^[0-9a-f]{7,40}$/i.test(indexedCommitFull)) {
     return buildReport(meta, problems, {
       isStale: true,
@@ -359,30 +411,15 @@ export function checkStaleness(
     });
   }
 
-  // 4. Get changed files between indexed commit and HEAD
-  let changedSince: string[] = [];
-  try {
-    const diff = execSync(`git diff --name-only ${indexedCommitFull}..HEAD`, {
-      cwd: repoPath,
-      encoding: 'utf8',
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, // #681
-    });
-    changedSince = diff.trim().split('\n').filter(Boolean);
-  } catch {
-    changedSince = [];
-  }
-
-  // 5. Get staleSince timestamp (first diverging commit after indexed commit)
-  let staleSince: string | null = null;
-  try {
-    const firstCommit = execSync(
-      `git log --format="%ai" ${indexedCommitFull}..HEAD --reverse --max-count=1`,
-      { cwd: repoPath, encoding: 'utf8' },
-    ).trim();
-    staleSince = firstCommit || null;
-  } catch {
-    staleSince = null;
-  }
+  // 4. Changed files between indexed commit and HEAD, and 5. when HEAD first
+  //    diverged from it (the first commit after the indexed one).
+  const range = `${indexedCommitFull}..HEAD`;
+  const [diff, firstCommit] = yield [
+    { args: ['diff', '--name-only', range] },
+    { args: ['log', '--format=%ai', range, '--reverse', '--max-count=1'] },
+  ];
+  const changedSince = diff === null ? [] : diff.trim().split('\n').filter(Boolean);
+  const staleSince = firstCommit?.trim() || null;
 
   const dirtyNote = dirty.dirty ? ` ${dirty.count} path(s) also have uncommitted changes.` : '';
   return buildReport(meta, problems, {
@@ -398,4 +435,39 @@ export function checkStaleness(
     indexedRevision: indexedCommitFull,
     dirty,
   });
+}
+
+/**
+ * How fresh the index in `db` is for the checkout at `repoPath`. Runs git
+ * synchronously; a server answering other calls meanwhile wants
+ * {@link checkStalenessAsync}.
+ */
+export function checkStaleness(
+  db: MonographDb,
+  repoPath: string,
+  /** `holdsBuildLock`: the caller is the build, so the lock is its own (#912). */
+  options: { holdsBuildLock?: boolean } = {},
+): StalenessReport {
+  const steps = stalenessSteps(db, repoPath, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next(step.value.map((call) => gitSync(repoPath, call)));
+  return step.value;
+}
+
+/**
+ * {@link checkStaleness} with git run asynchronously, the calls of a round in
+ * parallel, so the event loop is free meanwhile (#880). `db` is read before the
+ * returned promise exists: the caller may close it right away.
+ */
+export async function checkStalenessAsync(
+  db: MonographDb,
+  repoPath: string,
+  options: { holdsBuildLock?: boolean } = {},
+): Promise<StalenessReport> {
+  const steps = stalenessSteps(db, repoPath, options);
+  let step = steps.next();
+  while (!step.done) {
+    step = steps.next(await Promise.all(step.value.map((call) => gitAsync(repoPath, call))));
+  }
+  return step.value;
 }
