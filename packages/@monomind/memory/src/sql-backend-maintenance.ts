@@ -11,6 +11,7 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { keyPrefixParams, keyPrefixSql } from './key-prefix.js';
 import type { SqlBackend } from './sql-backend.js';
+import { bumpGeneration } from './sql-generation.js';
 import type { KeyGroup, OrphanRows } from './types.js';
 
 const ORPHAN_WHERE = 'entry_id NOT IN (SELECT id FROM memory_entries)';
@@ -111,6 +112,8 @@ export const sqlBackendMaintenanceMethods = {
     this.ensureInitialized();
     const d = this.driver!;
     d.exec('VACUUM');
+    // VACUUM renumbers the entries' rowids, which a held read resumes by.
+    bumpGeneration(d);
     // 1: a reader blocked the checkpoint, so the log keeps its old frames.
     if (d.pragma('wal_checkpoint(TRUNCATE)') === 1) {
       throw new Error('another connection holds the database; its write-ahead log was kept');

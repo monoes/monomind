@@ -205,7 +205,14 @@ for (const d of DRIVERS) {
 
       initializeSchema(driver);
 
-      expect(snapshot(driver)).toEqual(before);
+      // Opening adds the change counter that held searches read (#899), only.
+      const after = snapshot(driver);
+      expect(after.rows.memory_generation).toEqual([{ id: 1, n: 0 }]);
+      delete after.rows.memory_generation;
+      after.schema = after.schema.filter(
+        (s) => !String((s as { name: string }).name).startsWith('memory_generation'),
+      );
+      expect(after).toEqual(before);
       expect(before.rows.memory_entries).toHaveLength(3);
       expect(before.rows.memory_embeddings).toHaveLength(3);
       expect(before.rows.memory_entry_tags).toHaveLength(3);

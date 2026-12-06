@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { heldVectorBytes, setHeldVectorLimit } from './sql-backend-held-rows.js';
 import { SQLiteBackend } from './sqlite-backend.js';
 import { SqlJsBackend } from './sqljs-backend.js';
 import { createDefaultEntry, type MemoryEntry } from './types.js';
@@ -73,6 +74,30 @@ for (const { name, create } of BACKENDS) {
       expect(await keys()).toEqual(['a', 'b']);
     });
 
+    it('drops a deleted entry whose rowid a new, older entry took (#899)', async () => {
+      // The deleted row has the largest rowid and neither row the latest
+      // update: counts, largest rowids and latest update all stay as they were.
+      const now = Date.now();
+      const kept = row('kept', 0.8, { updatedAt: now });
+      const gone = row('doc:removed:0', 0.1, { updatedAt: now - 10, content: 'removed text' });
+      await backend.bulkInsert([kept, gone]);
+      expect(await keys()).toEqual(['doc:removed:0', 'kept']);
+
+      await backend.delete(gone.id);
+      const late = row('late', 0.4, { updatedAt: now - 20 });
+      late.id = gone.id;
+      await backend.bulkInsert([late]);
+      const found = await backend.search(QUERY, {
+        k: 5,
+        filters: { type: 'exact', namespace: NS },
+      });
+      expect(found.map((r) => [r.entry.key, r.entry.content])).toEqual([
+        ['late', 'text of late'],
+        ['kept', 'text of kept'],
+      ]);
+      expect(found[0].score).toBeCloseTo(Math.cos(0.4), 6);
+    });
+
     it('sees an entry moved to another namespace', async () => {
       const a = row('a', 0.4);
       await backend.bulkInsert([a, row('b', 0.8)]);
@@ -130,6 +155,57 @@ for (const { name, create } of BACKENDS) {
       const iterate = vi.spyOn(driver, 'iterate');
       expect(await keys({ deadline: Date.now() + 10_000 })).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
       expect(iterate).not.toHaveBeenCalled();
+    });
+
+    it('past the byte limit keeps what fits and reads the rest every search', async () => {
+      // 4 dimensions: 16 bytes a row. Room for 10 of 300.
+      setHeldVectorLimit(16 * 10);
+      try {
+        await backend.bulkInsert(Array.from({ length: 300 }, (_, i) => row(`r${i}`, 1 - i / 300)));
+        const best = ['r299', 'r298', 'r297', 'r296', 'r295'];
+        expect(await keys()).toEqual(best);
+        expect(heldVectorBytes()).toBeLessThanOrEqual(16 * 10);
+        expect(heldVectorBytes()).toBeGreaterThan(0);
+
+        const driver = (backend as unknown as { driver: { iterate: (sql: string) => unknown } })
+          .driver;
+        const iterate = vi.spyOn(driver, 'iterate');
+        expect(await keys()).toEqual(best);
+        expect(iterate).toHaveBeenCalledTimes(1);
+        expect(heldVectorBytes()).toBeLessThanOrEqual(16 * 10);
+
+        let stopped = false;
+        const cut = await keys({ deadline: Date.now() - 1, onDeadline: () => (stopped = true) });
+        expect(stopped).toBe(true);
+        expect(cut).not.toEqual(best);
+      } finally {
+        setHeldVectorLimit();
+      }
+    });
+
+    it('under the byte limit reads nothing more once every row is held', async () => {
+      setHeldVectorLimit(16 * 400);
+      try {
+        await backend.bulkInsert(Array.from({ length: 300 }, (_, i) => row(`r${i}`, 1 - i / 300)));
+        await keys();
+        const driver = (backend as unknown as { driver: { iterate: (sql: string) => unknown } })
+          .driver;
+        const iterate = vi.spyOn(driver, 'iterate');
+        expect(await keys()).toEqual(['r299', 'r298', 'r297', 'r296', 'r295']);
+        expect(iterate).not.toHaveBeenCalled();
+        expect(heldVectorBytes()).toBeLessThanOrEqual(16 * 400);
+      } finally {
+        setHeldVectorLimit();
+      }
+    });
+
+    it('lets go of the held vectors when the backend shuts down', async () => {
+      await backend.bulkInsert([row('a', 0.4)]);
+      await keys();
+      expect(heldVectorBytes()).toBeGreaterThan(0);
+      await backend.shutdown();
+      expect(heldVectorBytes()).toBe(0);
+      await backend.initialize();
     });
 
     it('finds the terms of an entry whose text changed', async () => {

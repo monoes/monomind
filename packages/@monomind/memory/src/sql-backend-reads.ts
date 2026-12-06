@@ -9,7 +9,8 @@
 
 import { liveDocHashesParam, liveDocKeyFilter, liveDocSql } from './doc-version-filter.js';
 import type { SqlBackend } from './sql-backend.js';
-import { ftsRowids, scoreVectorRows } from './sql-backend-held-rows.js';
+import { ftsRowids } from './sql-backend-held-fts.js';
+import { scoreVectorRows } from './sql-backend-held-rows.js';
 import type { SqlParam } from './sql-driver.js';
 import type { MemoryEntry, MemoryQuery, SearchOptions, SearchResult } from './types.js';
 

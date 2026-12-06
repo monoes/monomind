@@ -24,6 +24,7 @@
 
 import { runMigrations, type SchemaMigration } from './schema-migrations.js';
 import type { SqlDriver } from './sql-driver.js';
+import { createGenerationCounter } from './sql-generation.js';
 
 /**
  * The PRAGMA user_version stamp, frozen at 4. Schema changes are now numbered
@@ -455,6 +456,7 @@ export function initializeSchema(driver: SqlDriver): MigrationReport {
     driver.transaction(() => {
       if (regressed || !hasNamespaceKeyUniqueIndex(driver)) enforceNamespaceKeyUnique(driver);
       createFTS5Index(driver, regressed);
+      createGenerationCounter(driver);
     });
   } catch (error) {
     // A store that is read-only, or locked past the busy timeout, still opens:
