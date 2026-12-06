@@ -124,6 +124,9 @@ function firstKey(log: string): string {
   return `doc:${contentHash}:0`;
 }
 
+/** How long the warm-up may take to read a seeded store into the server. */
+const WARM_UP_MS = 30_000;
+
 const latency: GateCase = {
   id: 'hook/endpoint-p95',
   wants: `on ${ROWS} stored chunks the endpoint answers the hook inside its deadline (p95)`,
@@ -133,29 +136,52 @@ const latency: GateCase = {
     await seed(store);
     const { timeoutMs, deadlineMs, excerptChars } = hookModule().secondBrain;
     const endpoint = await startEndpoint();
+    const ask = async (query: string) => {
+      const started = performance.now();
+      const res = await fetch(`${endpoint.url}/api/knowledge/search`, {
+        method: 'POST',
+        body: JSON.stringify({ query, limit: 3, deadlineMs, excerptChars }),
+      });
+      const data = (await res.json()) as { results: unknown[]; partial?: string[] };
+      return { ms: performance.now() - started, searched: !data.partial?.includes('documents') };
+    };
     const times: number[] = [];
     let searched = 0;
+    // A warmed server has its modules loaded, which the first request pays
+    // for, and holds the stored vectors in memory (#899). Reading them after a
+    // change takes several requests at this size when the pages are not in
+    // memory: each request reads until its deadline and the rest is read
+    // between requests. The warm-up repeats until the documents are searched
+    // in full, and every request after the first must answer in time as well.
+    const warm = { requests: 0, slowest: 0, done: false, ms: 0 };
+    const warmingSince = performance.now();
     try {
-      // The first request pays for module loading, as a warmed server has.
-      for (const [i, query] of ['warm up the search', ...PROMPTS].entries()) {
-        const started = performance.now();
-        const res = await fetch(`${endpoint.url}/api/knowledge/search`, {
-          method: 'POST',
-          body: JSON.stringify({ query, limit: 3, deadlineMs, excerptChars }),
-        });
-        const data = (await res.json()) as { results: unknown[]; partial?: string[] };
-        if (i === 0) continue;
-        times.push(performance.now() - started);
-        if (!data.partial?.includes('documents')) searched++;
+      while (!warm.done && performance.now() - warmingSince < WARM_UP_MS) {
+        const { ms, searched: full } = await ask('warm up the search');
+        if (warm.requests++ > 0) warm.slowest = Math.max(warm.slowest, ms);
+        warm.done = full;
+      }
+      warm.ms = performance.now() - warmingSince;
+      for (const query of PROMPTS) {
+        const { ms, searched: full } = await ask(query);
+        times.push(ms);
+        if (full) searched++;
       }
     } finally {
       endpoint.close();
     }
     times.sort((a, b) => a - b);
     const at = (q: number) => Math.round(times[Math.floor(q * (times.length - 1))]);
+    const warmUp =
+      `warm-up ${warm.requests} requests in ${Math.round(warm.ms)} ms` +
+      `${warm.done ? '' : ' (not finished)'}, slowest after the first ${Math.round(warm.slowest)} ms`;
     return {
-      holds: at(0.95) < timeoutMs && searched >= times.length * SHARE,
-      observed: `p50 ${at(0.5)} ms, p95 ${at(0.95)} ms (hook waits ${timeoutMs} ms), documents searched ${searched}/${times.length}`,
+      holds:
+        warm.done &&
+        warm.slowest < timeoutMs &&
+        at(0.95) < timeoutMs &&
+        searched >= times.length * SHARE,
+      observed: `p50 ${at(0.5)} ms, p95 ${at(0.95)} ms (hook waits ${timeoutMs} ms), documents searched ${searched}/${times.length}; ${warmUp}`,
     };
   },
 };

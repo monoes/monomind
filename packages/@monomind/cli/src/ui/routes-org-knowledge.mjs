@@ -5,45 +5,57 @@ import path from 'node:path';
 // taken to need before it has ever run.
 const _surfaceMs = new Map();
 const UNMEASURED_SURFACE_MS = 50;
+// How long past the deadline the documents are waited for: the search stops
+// itself at the deadline, and this only catches one that cannot (#899).
+const DOCUMENTS_GRACE_MS = 100;
 
 /** Runs one search surface inside a request deadline (#899): an auxiliary
  *  surface that is not expected to finish in time is not started, a surface
  *  that overruns is left out, and both are named in `partial`. The documents
- *  are what the caller came for, so they are always searched. Without a
- *  deadline a surface just runs. */
+ *  are what the caller came for, so they are always searched: the search
+ *  stops at the deadline with the best hits found so far and says so, which
+ *  names them in `partial` too. Without a deadline a surface just runs. */
 function underDeadline(deadlineAt, partial) {
   return async (surface, run) => {
     if (!deadlineAt) return run();
     const left = deadlineAt - Date.now();
+    const leftOut = (waitMs, done) => {
+      let timer;
+      return Promise.race([
+        done,
+        new Promise((resolve) => {
+          timer = setTimeout(
+            () => {
+              partial.add(surface);
+              resolve(null);
+            },
+            Math.max(waitMs, 0),
+          );
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
+    if (surface === 'documents') {
+      const out = await leftOut(left + DOCUMENTS_GRACE_MS, run());
+      if (out?.partial) partial.add(surface);
+      return out;
+    }
     const expected = _surfaceMs.get(surface) ?? UNMEASURED_SURFACE_MS;
     // A search blocks the process while it scans, so no timer can cut it off:
     // start one only with room to spare.
-    if (surface !== 'documents' && left <= expected * 1.5) {
+    if (left <= expected * 1.5) {
       // Age the estimate so one slow run does not exclude the surface for good.
       _surfaceMs.set(surface, expected * 0.8);
       partial.add(surface);
       return null;
     }
     const startedAt = Date.now();
-    let timer;
-    const done = run().then((value) => {
-      _surfaceMs.set(surface, Date.now() - startedAt);
-      return value;
-    });
-    const out = await Promise.race([
-      done,
-      new Promise((resolve) => {
-        timer = setTimeout(
-          () => {
-            partial.add(surface);
-            resolve(null);
-          },
-          Math.max(left, 0),
-        );
+    return leftOut(
+      left,
+      run().then((value) => {
+        _surfaceMs.set(surface, Date.now() - startedAt);
+        return value;
       }),
-    ]);
-    clearTimeout(timer);
-    return out;
+    );
   };
 }
 
@@ -213,7 +225,9 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         const documentSearches = [
           () =>
             scope !== 'global'
-              ? within('documents', () => search({ namespace, limit: documentLimit }))
+              ? within('documents', () =>
+                  search({ namespace, limit: documentLimit, deadlineAt: deadlineAt || undefined }),
+                )
               : null,
           () =>
             scope !== 'project'
@@ -222,6 +236,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
                     namespace: 'knowledge:global',
                     limit: documentLimit,
                     dbPath: '@global',
+                    deadlineAt: deadlineAt || undefined,
                   }),
                 )
               : null,

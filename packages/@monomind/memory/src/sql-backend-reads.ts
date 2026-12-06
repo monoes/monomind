@@ -8,8 +8,8 @@
  */
 
 import { liveDocHashesParam, liveDocKeyFilter, liveDocSql } from './doc-version-filter.js';
-import { cosineSimilarity } from './math-utils.js';
 import type { SqlBackend } from './sql-backend.js';
+import { ftsRowids, scoreVectorRows } from './sql-backend-held-rows.js';
 import type { SqlParam } from './sql-driver.js';
 import type { MemoryEntry, MemoryQuery, SearchOptions, SearchResult } from './types.js';
 
@@ -196,9 +196,9 @@ export const sqlBackendReadMethods = {
 
   /**
    * Semantic search. Below MONOMIND_HNSW_THRESHOLD active embedded entries
-   * (default 100,000), brute-force cosine over stored embeddings — namespace-
-   * and TTL-filtered in SQL — stays cheaper (a few tens of ms at second-brain
-   * scale). Above it, getAnnIndex() builds (or loads a persisted) HNSW graph
+   * (default 100,000), brute-force cosine over stored embeddings — namespace-,
+   * TTL- and version-filtered, from rows held in memory until the store
+   * changes — stays cheaper. `options.deadline` bounds it. Above it, getAnnIndex() builds (or loads a persisted) HNSW graph
    * and this searches that instead; results are still namespace/threshold
    * filtered post-search to match the brute-force semantics exactly.
    */
@@ -250,32 +250,21 @@ export const sqlBackendReadMethods = {
       return results;
     }
 
-    const params: SqlParam[] = [Date.now()];
-    if (ns) params.push(ns);
-    if (liveHashes) params.push(liveDocHashesParam(liveHashes));
-    // Score on ids and vectors alone and load only the k best entries (#899):
-    // reading and building every candidate cost seconds at 50k rows.
-    const rows =
-      this.driver?.iterate(
-        `SELECT e.id, emb.embedding AS _emb
-         FROM memory_entries e
-         JOIN memory_embeddings emb ON emb.entry_id = e.id
-        WHERE (e.expires_at IS NULL OR e.expires_at = 0 OR e.expires_at > ?)
-        ${ns ? 'AND e.namespace = ?' : ''}
-        ${liveHashes ? `AND ${liveDocSql('e.key')}` : ''}`,
-        params,
-      ) ?? [];
-
+    // Scored from rows kept in memory between searches, read from the store
+    // only when it has changed (#899): reading every vector cost ~0.3 s at 50k.
     const scored: Array<{ id: string; score: number }> = [];
-    for (const row of rows) {
-      const buf = row._emb as Buffer | Uint8Array | undefined;
-      if (!buf || buf.byteLength % 4 !== 0) continue;
-      const vec = new Float32Array(buf.buffer as ArrayBuffer, buf.byteOffset, buf.byteLength / 4);
-      if (vec.length !== embedding.length) continue;
-      const similarity = cosineSimilarity(embedding, vec);
-      if (options.threshold !== undefined && similarity < options.threshold) continue;
-      scored.push({ id: String(row.id), score: similarity });
-    }
+    const budget = { deadline: options.deadline, stopped: false };
+    scoreVectorRows(
+      this,
+      this.driver!,
+      { embedding, namespace: ns, liveDocHashes: liveHashes },
+      budget,
+      (id, similarity) => {
+        if (options.threshold !== undefined && similarity < options.threshold) return;
+        scored.push({ id, score: similarity });
+      },
+    );
+    if (budget.stopped) options.onDeadline?.();
     scored.sort((a, b) => b.score - a.score);
 
     const results: SearchResult[] = [];
@@ -398,21 +387,17 @@ export const sqlBackendReadMethods = {
     this: SqlBackend,
     terms: readonly string[],
     ids: readonly string[],
+    options: { deadline?: number; onDeadline?: () => void } = {},
   ): Promise<{ total: number; terms: { count: number; ids: string[] }[] } | null> {
     this.ensureInitialized();
     if (!this._fts5Available) return null;
 
     const d = this.driver!;
-    // One pass maps the ids to FTS rowids, which MATCH can look up directly.
-    const byRowid = new Map(
-      d
-        .all(
-          `SELECT rowid AS row, entry_id FROM memory_entries_fts
-            WHERE entry_id IN (SELECT value FROM json_each(?))`,
-          [JSON.stringify(ids)],
-        )
-        .map((r) => [Number(r.row), String(r.entry_id)]),
-    );
+    // The ids' FTS rowids, which MATCH can look up directly. Past the deadline
+    // an id not yet mapped counts as matching no term.
+    const budget = { deadline: options.deadline, stopped: false };
+    const byRowid = ftsRowids(this, d, ids, budget);
+    if (budget.stopped) options.onDeadline?.();
     const rowids = JSON.stringify([...byRowid.keys()]);
     const total = d.get('SELECT COUNT(*) AS n FROM memory_entries');
 

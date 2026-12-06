@@ -385,10 +385,9 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
   }
 
   async termMatches(
-    terms: readonly string[],
-    ids: readonly string[],
+    ...args: Parameters<typeof sqlBackendReadMethods.termMatches>
   ): ReturnType<typeof sqlBackendReadMethods.termMatches> {
-    return sqlBackendReadMethods.termMatches.call(this, terms, ids);
+    return sqlBackendReadMethods.termMatches.call(this, ...args);
   }
 
   /** Whether FTS5 full-text search is available on this backend instance. */
