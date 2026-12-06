@@ -172,6 +172,7 @@
       "mergeRanks",
       "modularityScore",
       "monographImpact",
+      "monographQueryTool",
       "namedClusterResource",
       "namedProcessResource",
       "normalizeId",

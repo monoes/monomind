@@ -123,6 +123,7 @@ describe('the read worker', () => {
   });
 });
 
+// reason: the slow-git shim is a POSIX shell script on PATH
 describe.skipIf(process.platform === 'win32')('a read worker that dies', () => {
   it('fails its pending read over to the server process, and the next read starts a new one', async () => {
     await freshClient();

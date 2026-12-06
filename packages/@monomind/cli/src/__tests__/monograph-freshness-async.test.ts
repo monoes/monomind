@@ -62,6 +62,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+// reason: the slow-git shim is a POSIX shell script on PATH
 describe.skipIf(process.platform === 'win32')('the freshness check with a slow git', () => {
   it('waits for git without blocking the event loop', async () => {
     process.env.PATH = `${shim}:${prevPath}`;
