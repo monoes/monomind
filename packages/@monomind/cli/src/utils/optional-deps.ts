@@ -85,12 +85,12 @@ interface OptionalDependencySpec {
 
 export const OPTIONAL_DEPENDENCIES = {
   '@anthropic-ai/claude-agent-sdk': {
-    version: '0.3.332',
+    version: '0.3.337',
     size: 'about 300 MB, nearly all of it the native Claude binary',
     feature: 'The Claude runtime (Claude org roles, `agent exec --runtime claude`)',
   },
   '@puppeteer/browsers': {
-    version: '3.3.0',
+    version: '3.3.1',
     size: 'about 2 MB',
     feature: 'The Chrome download for `monomind browse`',
   },
