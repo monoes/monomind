@@ -219,6 +219,10 @@ var SB_FALLBACK_REASONS = {
 var SB_TIMEOUT_MS = 600;
 var SB_DEADLINE_MS = 400;
 var SB_EXCERPT_CHARS = 160;
+// Query coverage a chunk of the keyword fallback must reach to be injected
+// (#900), calibrated on the retrieval gate's dev split: just above the best
+// coverage of any dev question no chunk answers.
+var SB_FALLBACK_FLOOR = 0.7;
 
 async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
   // ── Second Brain: per-request knowledge injection ──────────────────
@@ -296,12 +300,20 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         var sbSkip = null;
         // Set when the server searched the document store by keyword only.
         var sbWhy = '';
-        // .monomind/second-brain.json: relevanceFloor, injectionLimit, injectCaptures.
+        // .monomind/second-brain.json: relevanceFloor, injectionLimit, injectCaptures, holdout.
         var sbConf = {};
         try { sbConf = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'second-brain.json'), 'utf-8')) || {}; } catch (_) {}
         // Captured web pages are injected only when the project asks for them.
         var sbCaptures = sbConf.injectCaptures === true;
         var sbBlock = require('./knowledge-block.cjs');
+        var sbGate = require('./knowledge-gate.cjs');
+        var sbSession = hookInput.session_id || hookInput.sessionId;
+        // A held-out session runs the same search and logs what it would have
+        // injected, but injects nothing (#900).
+        var sbArm = sbGate.arm(sbConf, sbSession);
+        // Set when the server judged each hit against the injection floors.
+        var sbJudged = false;
+        var sbHasFloor = typeof sbConf.relevanceFloor === 'number';
 
         // Semantic path: warm control-server endpoint. The prompt goes only to
         // the user's own dashboard holding this project's token, proven before
@@ -351,6 +363,10 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
                 query: sbPrompt, namespace: 'knowledge:shared', limit: 3,
                 deadlineMs: SB_DEADLINE_MS, excerptChars: SB_EXCERPT_CHARS,
                 excludeCaptures: !sbCaptures,
+                // Serve only hits that clear the injection floors (#900);
+                // undefined leaves the server's floors in place.
+                abstain: true,
+                relevanceFloor: sbHasFloor ? sbConf.relevanceFloor : undefined,
               }),
               signal: sbSignal,
             });
@@ -374,8 +390,10 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
                 var src = (r.tags || []).find(function(t) { return t.indexOf('src:') === 0; });
                 var stale = (r.tags || []).indexOf('stale:unreadable') !== -1;
                 var value = stale ? String(r.content || '').replace(/^\[stale: [^\]\n]*\]\s*/, '') : r.content;
-                return { key: r.key, value: value, stale: stale, score: r.score, global: !!r.global, kind: sbBlock.kindOf(r), metadata: src ? { filePath: src.slice(4) } : {} };
+                return { key: r.key, value: value, stale: stale, score: r.score, relevance: r.relevance, relevanceBy: r.relevanceBy, global: !!r.global, kind: sbBlock.kindOf(r), metadata: src ? { filePath: src.slice(4) } : {} };
               });
+              // A server from before #900 serves hits without their evidence.
+              sbJudged = sbHits.length > 0 && sbHits.every(function(h) { return typeof h.relevance === 'number'; });
               sbMethod = sbData && sbData.method === 'semantic' ? 'semantic' : 'keyword';
               sbCorpus = 'second-brain';
               if (!sbHits.length) sbSkip = 'empty';
@@ -388,11 +406,22 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         }
 
         if (!sbServerAnswered) {
+          // Scored by absolute coverage of the prompt's substantive words, so
+          // a few common words cannot lift the best chunk to 1.0 (#900).
           var sbSearch = hCtx._buildKnowledgeSearchFn(sbKnowledgeDir);
           sbHits = await hCtx.runWithTimeout(
-            function() { return sbSearch(sbPrompt, { namespace: 'knowledge:shared', limit: 3, minScore: 0.45 }); },
+            function() {
+              return sbSearch(sbPrompt, {
+                namespace: 'knowledge:shared', limit: 3, minScore: sbHasFloor ? sbConf.relevanceFloor : SB_FALLBACK_FLOOR,
+                terms: _sbSubstantive, skipFiles: sbGate.INSTRUCTION_FILES,
+              });
+            },
             'second-brain-inject'
           );
+          if (Array.isArray(sbHits)) {
+            sbHits = sbHits.map(function(h) { return Object.assign({}, h, { relevance: h.score, relevanceBy: 'coverage' }); });
+            sbJudged = true;
+          }
         }
         // Relevance floor: injecting weak matches pollutes every prompt's
         // context — configurable via .monomind/second-brain.json, default
@@ -401,21 +430,61 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         // relevant. Semantic scores are gte-modernbert cosine (+0.05 for
         // project hits, see routes-org-knowledge.mjs), where unrelated
         // prose in the same repo routinely lands at 0.4–0.6.
+        // Since #900 the floors are the server's (raw cosine for vector hits,
+        // query coverage for keyword-only ones, see INJECTION_FLOORS) and the
+        // fallback's (SB_FALLBACK_FLOOR); this one is for a server from before.
         var sbFloor = sbMethod === 'keyword' ? 0.5 : 0.65;
         var sbInjectionLimit = 3;
-        if (typeof sbConf.relevanceFloor === 'number') sbFloor = sbConf.relevanceFloor;
+        if (sbHasFloor) sbFloor = sbConf.relevanceFloor;
         if (typeof sbConf.injectionLimit === 'number' && sbConf.injectionLimit > 0) sbInjectionLimit = sbConf.injectionLimit;
-        if (sbHits) sbHits = sbHits.filter(function(h) { return (h.score || 0) >= sbFloor; });
+        if (sbHits && !sbJudged) sbHits = sbHits.filter(function(h) { return (h.score || 0) >= sbFloor; });
         if (sbServerAnswered && !sbSkip && !sbHits.length) sbSkip = 'below-floor';
+        // The session already holds the instruction files.
+        if (sbHits) sbHits = sbHits.filter(function(h) { return !sbGate.fromInstructionFile(h); });
         // One excerpt by default; a runner-up only rides along when it
-        // scores within 0.03 of the top hit (a genuine tie, not a tail). The
-        // order is the search's own: it fuses keyword and vector rankings,
-        // whose scores do not compare (#895).
+        // scores within 0.03 of the top hit on the same evidence (a genuine
+        // tie, not a tail). The order is the search's own: it fuses keyword and
+        // vector rankings, whose scores do not compare (#895).
         if (sbHits && sbHits.length > 1) {
-          var sbTop = sbHits[0].score || 0;
-          sbHits = sbHits.filter(function(h, i) { return i === 0 || Math.abs(sbTop - (h.score || 0)) <= 0.03; });
+          var sbValue = function(h) { return (sbJudged ? h.relevance : h.score) || 0; };
+          var sbTop = sbHits[0];
+          sbHits = sbHits.filter(function(h, i) {
+            return i === 0 || (h.relevanceBy === sbTop.relevanceBy && Math.abs(sbValue(sbTop) - sbValue(h)) <= 0.03);
+          });
         }
+        // An excerpt goes in once per session.
+        var sbFound = sbHits ? sbHits.length : 0;
+        if (sbHits) sbHits = sbGate.unseen(CWD, sbSession, sbHits);
+        var sbDeduped = sbFound - (sbHits ? sbHits.length : 0);
         if (sbHits && sbHits.length > sbInjectionLimit) sbHits = sbHits.slice(0, sbInjectionLimit);
+
+        // No dashboard proved itself: the prompt stayed on this machine's disk.
+        var sbUnproven = sbSkip === 'unpaired' || sbSkip === 'unverified';
+        var sbText = '';
+        if (sbHits && sbHits.length > 0) {
+          var sbSource = sbCorpus === 'second-brain'
+            ? 'the Second Brain document store'
+            : 'project instructions only (CLAUDE.md/todo — '
+              + (sbUnproven ? 'no verified dashboard, prompt not sent)' : 'Second Brain store unreachable)');
+          var sbHow = sbCorpus === 'second-brain' && sbWhy ? sbMethod + ': ' + sbWhy : sbMethod;
+          var sbLines = ['[SECOND BRAIN] ' + sbHits.length + ' relevant excerpt(s) (' + sbHow + ') from ' + sbSource + ':'];
+          var sbShown = sbHits.map(function(sbH) {
+            var sbSrc = (sbH.metadata && sbH.metadata.filePath) ? String(sbH.metadata.filePath).split('/').slice(-2).join('/') : sbH.key;
+            // Chunks carry a leading "§ Title · A > B" line: the section path.
+            var sbRaw = String(sbH.value || '');
+            var sbSecM = /^\s*§\s*([^\n]+)\n?/.exec(sbRaw);
+            var sbSection = sbSecM ? sbSecM[1].trim() : '';
+            var sbExcerpt = sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw;
+            return { source: sbSrc, global: sbH.global, stale: sbH.stale, kind: sbH.kind || 'project file', section: sbSection, text: sbExcerpt };
+          });
+          sbLines = sbLines.concat(sbBlock.format(sbShown, SB_EXCERPT_CHARS));
+          sbLines.push('  (deeper lookup: mcp__monomind__knowledge_search or `monomind doc search -q "..."`)');
+          sbText = sbLines.join('\n');
+        }
+        // The holdout arm injects nothing; what it would have injected counts as
+        // shown, so its later prompts match those of a session with injection.
+        var sbHeld = sbArm === 'off' && !!sbText;
+        if (sbText) sbGate.remember(CWD, sbSession, sbHits);
 
         // Telemetry: append one JSONL line per evaluated prompt so the
         // thresholds above can be tuned from real usage (and misses can
@@ -449,39 +518,30 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             promptLen: sbPrompt.length,
             terms: _sbSubstantive.length,
             corpus: sbCorpus,
-            injected: !!(sbHits && sbHits.length > 0),
+            injected: !!sbText && !sbHeld,
             store: _sbStore,
+            // Token counts only (#900): what reached the prompt, and in the
+            // holdout arm what would have.
+            arm: sbArm,
+            tokens: sbHeld ? 0 : sbGate.tokens(sbText),
+            ...(sbHeld ? { heldTokens: sbGate.tokens(sbText) } : {}),
+            ...(sbDeduped ? { deduped: sbDeduped } : {}),
             ...(sbSkip ? { skip_reason: sbSkip } : {}),
           }) + '\n', 'utf-8');
         } catch (_) { /* telemetry never blocks */ }
 
-        // No dashboard proved itself: the prompt stayed on this machine's disk.
-        var sbUnproven = sbSkip === 'unpaired' || sbSkip === 'unverified';
-        if (sbHits && sbHits.length > 0) {
-          var sbSource = sbCorpus === 'second-brain'
-            ? 'the Second Brain document store'
-            : 'project instructions only (CLAUDE.md/todo — '
-              + (sbUnproven ? 'no verified dashboard, prompt not sent)' : 'Second Brain store unreachable)');
-          var sbHow = sbCorpus === 'second-brain' && sbWhy ? sbMethod + ': ' + sbWhy : sbMethod;
-          var sbLines = ['[SECOND BRAIN] ' + sbHits.length + ' relevant excerpt(s) (' + sbHow + ') from ' + sbSource + ':'];
-          var sbShown = sbHits.map(function(sbH) {
-            var sbSrc = (sbH.metadata && sbH.metadata.filePath) ? String(sbH.metadata.filePath).split('/').slice(-2).join('/') : sbH.key;
-            // Chunks carry a leading "§ Title · A > B" line: the section path.
-            var sbRaw = String(sbH.value || '');
-            var sbSecM = /^\s*§\s*([^\n]+)\n?/.exec(sbRaw);
-            var sbSection = sbSecM ? sbSecM[1].trim() : '';
-            var sbText = sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw;
-            return { source: sbSrc, global: sbH.global, stale: sbH.stale, kind: sbH.kind || 'project file', section: sbSection, text: sbText };
-          });
-          sbLines = sbLines.concat(sbBlock.format(sbShown, SB_EXCERPT_CHARS));
-          sbLines.push('  (deeper lookup: mcp__monomind__knowledge_search or `monomind doc search -q "..."`)');
-          sbLog(sbLines.join('\n'));
+        if (sbHeld) {
+          /* held out: nothing is printed, not even a notice */
+        } else if (sbText) {
+          sbLog(sbText);
         } else {
           // Ran but found nothing: distinguishable from "never looked" — but
           // only when the real document store was searched. A miss over the
           // project-instructions fallback says nothing about the user's
           // documents, so it is reported as skipped (store unreachable).
-          if (sbCorpus === 'second-brain' || sbServerAnswered) {
+          if (sbDeduped) {
+            advisoryLog('[SECOND BRAIN] the matching excerpt was already shown in this session');
+          } else if (sbCorpus === 'second-brain' || sbServerAnswered) {
             advisoryLog('[SECOND BRAIN] no match for this prompt (searched the Second Brain document store'
               + (sbWhy ? '; keyword: ' + sbWhy : '') + ')');
           } else if (sbUnproven) {

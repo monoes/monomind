@@ -1,5 +1,5 @@
 {
-  "review": "Questions phrased as a user of this repository asks them; each label and answer string was checked against the fixture document by the author of #893. Not yet reviewed by a second person.",
+  "review": "Questions phrased as a user of this repository asks them; each label and answer string was checked against the fixture document by the author of #893. Not yet reviewed by a second person. The nearMiss questions (#900) use the corpus's words but have no answer in it; their author checked each against every document.",
   "documents": [
     {
       "id": "root-tests",
@@ -373,5 +373,75 @@
     "how many vacation days carry over",
     "what colour is the new office carpet",
     "who sits on the interview panel for the designer role"
+  ],
+  "nearMiss": [
+    { "id": "nm-watch", "query": "how do I run the root tests in watch mode" },
+    {
+      "id": "nm-tmp-clean",
+      "query": "how often is the temporary directory cleaned up on the test hosts"
+    },
+    {
+      "id": "nm-home-backup",
+      "query": "how do I back up my real home directory before an experiment"
+    },
+    {
+      "id": "nm-port-change",
+      "query": "how do I move the dashboard server to a port other than 4242"
+    },
+    {
+      "id": "nm-global-size",
+      "query": "how large can the global brain grow before searches get slow"
+    },
+    {
+      "id": "nm-retract-folder",
+      "query": "can I retract every document in a folder with one command"
+    },
+    {
+      "id": "nm-impact-picture",
+      "query": "does monograph_impact draw the blast radius as a picture"
+    },
+    {
+      "id": "nm-add-language",
+      "query": "how do I add support for a new programming language to the parser"
+    },
+    { "id": "nm-worktree-count", "query": "how many git worktrees may exist at the same time" },
+    {
+      "id": "nm-commit-prefix",
+      "query": "what prefix should the title of a commit message start with"
+    },
+    {
+      "id": "nm-skill-rename",
+      "query": "how do I rename a skill without breaking the agents that use it"
+    },
+    { "id": "nm-model-gpu", "query": "does the embedding model run on the graphics card" },
+    {
+      "id": "nm-ann-memory",
+      "query": "how much memory does the approximate nearest neighbour index use"
+    },
+    {
+      "id": "nm-reranker-origin",
+      "query": "which company trained the cross-encoder that reorders results"
+    },
+    { "id": "nm-org-schedule", "query": "how do I schedule an organisation run every morning" },
+    {
+      "id": "nm-approval-timeout",
+      "query": "what happens when nobody answers an approval request for a day"
+    },
+    {
+      "id": "nm-picker-prefer",
+      "query": "how do I make the picker always choose one agent for frontend work"
+    },
+    { "id": "nm-exec-cost", "query": "how much does it cost to hand a prompt to codex" },
+    { "id": "nm-pattern-expiry", "query": "when do patterns saved in memory expire" },
+    { "id": "nm-scan-schedule", "query": "how often does the security scan run on its own" },
+    { "id": "nm-split-file", "query": "how should I split a source file that is already too long" },
+    { "id": "nm-worker-names", "query": "what are the names of the background workers" },
+    { "id": "nm-bump-tool", "query": "which tool bumps package versions for me" },
+    { "id": "nm-graph-browser", "query": "how can I look at the knowledge graph in a browser" },
+    {
+      "id": "nm-feedback-hide",
+      "query": "can I mark a search result as wrong so it never shows up again"
+    },
+    { "id": "nm-sqlite-encrypt", "query": "is the sqlite memory database encrypted on disk" }
   ]
 }

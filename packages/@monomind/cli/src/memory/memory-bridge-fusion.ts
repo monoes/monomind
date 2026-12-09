@@ -65,17 +65,51 @@ export interface SearchHit {
   method: HitMethod;
   /** Orders hits, within a store and across stores. */
   rankScore: number;
+  /** The unblended cosine of a hit the vector path returned. */
+  cosine?: number;
+  /** Query coverage of the hit: the IDF-weighted share of the query's content
+   *  words it contains, in [0,1]. */
+  coverage: number;
   /** `lastUsedAt` of the underlying entry. */
   _lastUsed?: number;
 }
 
-export type VectorHit = Omit<SearchHit, 'method' | 'rankScore'> & {
+export type VectorHit = Omit<SearchHit, 'method' | 'rankScore' | 'cosine' | 'coverage'> & {
   /** The unblended cosine, which the floors apply to. */
   cosine: number;
 };
 
 const rank = (dense: number, covered: number): number =>
   DENSE_WEIGHT * dense + (1 - DENSE_WEIGHT) * covered;
+
+/**
+ * Floors for putting a hit in a prompt (#900), on the evidence the hit was
+ * found by: the unblended cosine of a hit the vector path returned (usage
+ * feedback cannot raise it), or the query coverage of a hit found by its words
+ * alone. Coverage is absolute, so the best hit of a weak search stays low.
+ *
+ * `keyword` is calibrated on the retrieval gate's dev split (#893 corpus plus
+ * its near misses): the lowest coverage no dev question without an answer
+ * reached. `semantic` is the floor the prompt hook already used (cosine 0.6,
+ * #416); it is not yet calibrated against near misses with the real model.
+ */
+export const INJECTION_FLOORS = { semantic: 0.6, keyword: 0.81 };
+
+export interface InjectionEvidence {
+  /** The value the floor applies to. */
+  relevance: number;
+  relevanceBy: 'cosine' | 'coverage';
+  clears: boolean;
+}
+
+export function injectionEvidence(
+  hit: { cosine?: number; coverage: number },
+  floors: { semantic: number; keyword: number } = INJECTION_FLOORS,
+): InjectionEvidence {
+  return hit.cosine !== undefined
+    ? { relevance: hit.cosine, relevanceBy: 'cosine', clears: hit.cosine >= floors.semantic }
+    : { relevance: hit.coverage, relevanceBy: 'coverage', clears: hit.coverage >= floors.keyword };
+}
 
 /** Gate both result sets by their own floor and merge them, best first. Ties
  *  keep vector hits ahead, then each method's own order. */
@@ -90,8 +124,9 @@ export function fuseHits(
 
   const hits: SearchHit[] = vector
     .filter((v) => v.cosine >= floors.unsupported || covered(v.id) >= WORD_SUPPORT_COVERAGE)
-    .map(({ cosine: _cosine, ...hit }) => ({
+    .map((hit) => ({
       ...hit,
+      coverage: covered(hit.id),
       method: matches(hit.id) ? 'hybrid' : 'semantic',
       rankScore: rank(hit.score, covered(hit.id)),
     }));
@@ -111,6 +146,7 @@ export function fuseHits(
       provenance: `${engine}:${score.toFixed(2)}`,
       tags: c.tags,
       method: 'keyword',
+      coverage: score,
       rankScore: rank(UNSCORED_DENSE, score),
       _lastUsed: c.lastUsed,
     });

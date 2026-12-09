@@ -399,3 +399,52 @@ describe('micro-agents._buildKnowledgeSearchFn', () => {
     expect(result).toEqual([]);
   });
 });
+
+describe('micro-agents._buildKnowledgeSearchFn with terms (#900)', () => {
+  const write = (chunks) => {
+    const knowledgeDir = path.join(tmpDir, 'knowledge');
+    fs.mkdirSync(knowledgeDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(knowledgeDir, 'chunks.jsonl'),
+      chunks.map((c, i) => JSON.stringify({ chunkId: `c${i}`, ...c })).join('\n'),
+    );
+    return loadMicroAgents(tmpDir)._buildKnowledgeSearchFn(knowledgeDir);
+  };
+
+  it('scores a weak best match low instead of 1.0', async () => {
+    const search = write([
+      { text: 'the release pipeline runs every test suite' },
+      { text: 'the release notes list every change' },
+    ]);
+    const [best] = await search('q', { terms: ['release', 'watch', 'mode'], minScore: 0 });
+    expect(best.score).toBeGreaterThan(0);
+    expect(best.score).toBeLessThan(0.5);
+  });
+
+  it('matches whole words only, with plurals', async () => {
+    const search = write([{ text: 'whatever happens, tests pass' }]);
+    expect(await search('q', { terms: ['what'], minScore: 0 })).toEqual([]);
+    expect(await search('q', { terms: ['test'], minScore: 0 })).toHaveLength(1);
+  });
+
+  it('weighs a rare word above a common one', async () => {
+    const search = write([
+      { text: 'graph build' },
+      { text: 'graph quota' },
+      { text: 'graph index' },
+    ]);
+    const hits = await search('q', { terms: ['graph', 'quota'], minScore: 0 });
+    expect(hits[0].key).toBe('c1');
+    expect(hits[0].score).toBe(1);
+    expect(hits[1].score).toBeLessThan(0.4);
+  });
+
+  it('leaves out chunks of the named files', async () => {
+    const search = write([
+      { text: 'rebase nightly', metadata: { filePath: '/p/CLAUDE.md' } },
+      { text: 'rebase nightly', metadata: { filePath: '/p/doc/git.md' } },
+    ]);
+    const hits = await search('q', { terms: ['rebase'], minScore: 0, skipFiles: ['CLAUDE.md'] });
+    expect(hits.map((h) => h.metadata.filePath)).toEqual(['/p/doc/git.md']);
+  });
+});

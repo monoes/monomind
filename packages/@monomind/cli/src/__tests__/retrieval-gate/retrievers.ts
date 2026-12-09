@@ -29,13 +29,18 @@ export interface Question {
   answer: string;
 }
 
-const questionSet: { documents: Doc[]; questions: Question[]; unanswerable: string[] } = JSON.parse(
-  readFileSync(new URL('./questions.json', import.meta.url), 'utf8'),
-);
+const questionSet: {
+  documents: Doc[];
+  questions: Question[];
+  unanswerable: string[];
+  /** Questions in the corpus's own words that no document answers (#900). */
+  nearMiss: { id: string; query: string }[];
+} = JSON.parse(readFileSync(new URL('./questions.json', import.meta.url), 'utf8'));
 export const {
   documents: DOCUMENTS,
   questions: QUESTIONS,
   unanswerable: UNANSWERABLE,
+  nearMiss: NEAR_MISS,
 } = questionSet;
 
 /** Every n-th document is ingested without vectors: the corpus is hybrid. */

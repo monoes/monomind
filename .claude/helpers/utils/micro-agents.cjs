@@ -211,6 +211,61 @@ function _allowedKnowledgeSources(sources) {
   });
 }
 
+/** Enough stemming to match "tests" with "test" and "runs" with "running". */
+function _stemWord(word) {
+  var s = word;
+  if (s.length > 4 && s.endsWith('ies')) s = s.slice(0, -3) + 'y';
+  else if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3);
+  else if (s.length > 4 && s.endsWith('ed')) s = s.slice(0, -2);
+  else if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1);
+  return s.length > 3 && s.endsWith('e') ? s.slice(0, -1) : s;
+}
+
+/**
+ * Keyword search scored by absolute query coverage (#900): the IDF-weighted
+ * share of `terms` a chunk contains, matched as whole (stemmed) words. The best
+ * chunk of a weak match scores low, unlike the share of terms found anywhere in
+ * the text, which a few common words lift to 1.0. Chunks from `skipFiles`
+ * (base names) are left out.
+ */
+function _coverageSearch(lines, terms, ns, limit, minScore, skipFiles) {
+  var wanted = [];
+  terms.forEach(function(t) {
+    var s = _stemWord(String(t).toLowerCase());
+    if (s && wanted.indexOf(s) === -1) wanted.push(s);
+  });
+  if (!wanted.length) return [];
+  var verdict = require('./doc-ignore.cjs').monomindMatcher();
+  var chunks = [];
+  var df = wanted.map(function() { return 0; });
+  for (var i = 0; i < lines.length; i++) {
+    try {
+      var chunk = JSON.parse(lines[i]);
+      if (ns && chunk.namespace !== ns) continue;
+      var source = chunk.metadata && chunk.metadata.filePath;
+      if (source && verdict(source) === 'excluded') continue;
+      if (source && skipFiles.indexOf(path.basename(source)) !== -1) continue;
+      var words = new Set(String(chunk.text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).map(_stemWord));
+      var found = wanted.map(function(w) { return words.has(w); });
+      found.forEach(function(f, j) { if (f) df[j]++; });
+      chunks.push({ chunk: chunk, found: found });
+    } catch (e) {}
+  }
+  var weights = df.map(function(n) { return Math.log(1 + chunks.length / (1 + n)); });
+  var all = weights.reduce(function(a, b) { return a + b; }, 0);
+  var results = [];
+  chunks.forEach(function(c) {
+    var score = 0;
+    c.found.forEach(function(f, j) { if (f) score += weights[j]; });
+    score = all > 0 ? score / all : 0;
+    if (score > 0 && score >= minScore) {
+      results.push({ key: c.chunk.chunkId, value: c.chunk.text, score: score, metadata: c.chunk.metadata || {} });
+    }
+  });
+  results.sort(function(a, b) { return b.score - a.score; });
+  return results.slice(0, limit);
+}
+
 function _buildKnowledgeSearchFn(knowledgeDir) {
   return async function(query, opts) {
     var chunksFile = path.join(knowledgeDir, 'chunks.jsonl');
@@ -225,6 +280,7 @@ function _buildKnowledgeSearchFn(knowledgeDir) {
     var ns = (opts && opts.namespace) || null;
     var limit = (opts && opts.limit) || 10;
     var minScore = (opts && opts.minScore != null) ? opts.minScore : 0.3;
+    if (opts && Array.isArray(opts.terms)) return _coverageSearch(lines, opts.terms, ns, limit, minScore, opts.skipFiles || []);
     var queryTerms = query.toLowerCase().split(/\s+/).filter(function(t) { return t.length >= 2 && !_KNOWLEDGE_STOPWORDS.has(t); });
     if (queryTerms.length === 0) return [];
 
