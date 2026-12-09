@@ -35,9 +35,11 @@ interface ClassAt {
 /** What the graph holds, read per file once. */
 class Graph {
   private dirs?: Map<string, string[]>;
+  private readonly named = new Map<string, Map<string, string[]>>();
   private readonly starts = new Map<string, Map<string, number>>();
   private readonly owned = new Map<string, Map<string, Set<number>>>();
   private known?: Set<string>;
+  private types?: Map<string, string[]>;
 
   constructor(readonly index: SymbolIndex) {}
 
@@ -45,17 +47,32 @@ class Graph {
     return this.index.fnIndex.get(file)?.get(name) ?? [];
   }
 
-  /** Files with callables beside `file`, of its language, `file` first. */
-  siblings(file: string): string[] {
-    if (!this.dirs) {
-      this.dirs = new Map();
-      for (const f of [...this.index.fnIndex.keys()].sort()) {
-        const key = `${parent(f)}\0${extOf(f)}`;
-        this.dirs.set(key, [...(this.dirs.get(key) ?? []), f]);
+  /** The files beside `file`, of its language, that declare `name`; `file` first. */
+  having(file: string, name: string): string[] {
+    const key = `${parent(file)}\0${extOf(file)}`;
+    let names = this.named.get(key);
+    if (!names) {
+      if (!this.dirs) {
+        this.dirs = new Map();
+        for (const f of [...this.index.fnIndex.keys()].sort()) {
+          const dir = `${parent(f)}\0${extOf(f)}`;
+          const files = this.dirs.get(dir);
+          if (files) files.push(f);
+          else this.dirs.set(dir, [f]);
+        }
       }
+      names = new Map();
+      for (const f of this.dirs.get(key) ?? []) {
+        for (const declared of this.index.fnIndex.get(f)?.keys() ?? []) {
+          const files = names.get(declared);
+          if (files) files.push(f);
+          else names.set(declared, [f]);
+        }
+      }
+      this.named.set(key, names);
     }
-    const all = this.dirs.get(`${parent(file)}\0${extOf(file)}`) ?? [];
-    return [file, ...all.filter((f) => f !== file)];
+    const files = names.get(name) ?? [];
+    return files.includes(file) ? [file, ...files.filter((f) => f !== file)] : files;
   }
 
   /** Every file with callables, for following a Rust path. */
@@ -95,10 +112,19 @@ class Graph {
     return this.ids(file, name).filter((id) => lines.has(this.startOf(file, id) ?? -1));
   }
 
-  /** Whether `file` declares functions for `type`. */
-  hasType(file: string, type: string): boolean {
-    for (const key of this.ownedIn(file).keys()) if (key.startsWith(`${type}\0`)) return true;
-    return false;
+  /** The files that declare functions for `type`, read once over every record. */
+  filesOf(type: string): string[] {
+    if (!this.types) {
+      this.types = new Map();
+      for (const [file, record] of this.index.records) {
+        for (const owned of new Set((record.owned ?? []).map((o) => o.type))) {
+          const files = this.types.get(owned);
+          if (files) files.push(file);
+          else this.types.set(owned, [file]);
+        }
+      }
+    }
+    return this.types.get(type) ?? [];
   }
 
   /** Functions named `name` in `file` that belong to no type: not a method, not in an `impl`. */
@@ -167,16 +193,20 @@ class LanguageCall {
   }
 
   go(): Resolution | null {
-    const { graph, name } = this;
+    const { graph, name, here } = this;
     // A test file of the package may call into the others, not the other way round.
     const test = (f: string) => f.endsWith('_test.go');
-    const pkg = graph.siblings(this.here).filter((f) => test(this.here) || !test(f));
+    /** Files of the package of `anchor` that declare the name. */
+    const inPackage = (anchor: string) =>
+      graph.having(anchor, name).filter((f) => (anchor === here && test(here)) || !test(f));
     if (this.site.form === 'direct') {
       if (this.site.local) return null;
       return (
-        pick(graph.free(this.here, name), 'same-file') ??
+        pick(graph.free(here, name), 'same-file') ??
         pick(
-          pkg.slice(1).flatMap((f) => graph.free(f, name)),
+          inPackage(here)
+            .filter((f) => f !== here)
+            .flatMap((f) => graph.free(f, name)),
           'same-package',
         )
       );
@@ -184,28 +214,26 @@ class LanguageCall {
     const type = this.declaredType();
     if (type) {
       const [qualifier, own] = type.includes('.') ? type.split('.') : [undefined, type];
-      const files = qualifier ? this.packageOf(qualifier) : pkg;
+      const anchor = qualifier ? this.bound(qualifier)?.module : here;
+      // A type of a package outside the repository has none of its methods.
+      if (!anchor) return null;
       const how: How = this.site.receiverName === 'this' ? 'this' : 'receiver-type';
-      for (const file of files) {
+      for (const file of inPackage(anchor)) {
         const found = pick(graph.ofType(file, own!, name), how);
         if (found) return found;
       }
+      // A method an embedded type passes on.
       return this.guess();
     }
     const receiver = this.site.receiverName;
-    if (receiver && receiver !== '.' && this.bound(receiver)?.module) {
+    const imported = receiver && receiver !== '.' ? this.bound(receiver)?.module : undefined;
+    if (imported) {
       return pick(
-        this.packageOf(receiver).flatMap((f) => graph.free(f, name)),
+        inPackage(imported).flatMap((f) => graph.free(f, name)),
         'import',
       );
     }
     return this.guess();
-  }
-
-  /** The files of the package an import names. */
-  private packageOf(local: string): string[] {
-    const file = this.bound(local)?.module;
-    return file ? this.graph.siblings(file) : [];
   }
 
   java(): Resolution | null {
@@ -272,8 +300,8 @@ class LanguageCall {
     const importedId = at ? graph.classIn(at.file, at.name) : undefined;
     if (importedId) return { file: at!.file, id: importedId, name: at!.name, how: 'import' };
     if (!file.endsWith('.java')) return undefined;
-    for (const sibling of graph.siblings(file).slice(1)) {
-      const id = graph.classIn(sibling, name);
+    for (const sibling of graph.having(file, name)) {
+      const id = sibling === file ? undefined : graph.classIn(sibling, name);
       if (id) return { file: sibling, id, name, how: 'same-package' };
     }
     return undefined;
@@ -343,7 +371,7 @@ class LanguageCall {
     const { graph, name } = this;
     const here = pick(graph.ofType(this.here, type, name), how);
     if (here) return here;
-    const files = [...graph.files()].filter((f) => f.endsWith('.rs') && graph.hasType(f, type));
+    const files = graph.filesOf(type).filter((f) => f.endsWith('.rs'));
     return pick(
       files.flatMap((f) => graph.ofType(f, type, name)),
       how,

@@ -304,7 +304,7 @@ describe('Rust call sites', () => {
   // Up to the parse size limit (512 KB): a long literal, and a macro of many tokens.
   it('reads long tokens and long macros in linear time', async () => {
     const literal = `fn f() { g("${'a'.repeat(200_000)}"); }\nfn g(_: &str) {}\n`;
-    const tokens = `fn h() { v![${'x, '.repeat(60_000)}g("")]; }\n`;
+    const tokens = `fn h() { v![${'x, '.repeat(60_000)}g("")]; m! { fn g(_: u8) {} } }\n`;
     const started = performance.now();
     const { calls } = await callsOf('src/long.rs', literal + tokens);
     expect(named(calls, 'g')).toHaveLength(2);

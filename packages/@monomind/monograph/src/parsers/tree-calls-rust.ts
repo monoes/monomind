@@ -188,7 +188,8 @@ class RustCalls extends CallWalker {
         if (token?.type !== 'identifier' || next?.type !== 'token_tree') return;
         if (next.child(0)?.type !== '(') return;
         const before = tokens[i - 1]?.type;
-        if (before === '::') return;
+        // A path, and an item the macro declares (`fn name(`, `struct Name(`), are not calls.
+        if (before === '::' || before === 'fn' || before === 'struct') return;
         const object = before === '.' ? tokens[i - 2] : undefined;
         if (before === '.' && object?.type !== 'identifier' && object?.type !== 'self') return;
         this.site(token, (scope) => {

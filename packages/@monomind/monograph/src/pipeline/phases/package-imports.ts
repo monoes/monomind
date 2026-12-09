@@ -112,7 +112,9 @@ function resolveJavaClass(qualified: string, knownFiles: Set<string>): string | 
     for (const f of [...knownFiles].sort()) {
       if (!f.endsWith('.java')) continue;
       const name = f.slice(f.lastIndexOf('/') + 1);
-      byName.set(name, [...(byName.get(name) ?? []), f]);
+      const files = byName.get(name);
+      if (files) files.push(f);
+      else byName.set(name, [f]);
     }
     javaNames.set(knownFiles, byName);
   }
