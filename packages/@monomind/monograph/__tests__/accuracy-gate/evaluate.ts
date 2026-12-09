@@ -6,6 +6,7 @@ import { impactCases } from './cases-impact.js';
 import { symbolCases } from './cases-symbols.js';
 import type { Corpus } from './corpus.js';
 import type { GateCase, Metrics } from './gate.js';
+import { languageMetrics } from './languages.js';
 import { retrievalCases } from './retrieval.js';
 import { callSlices, graphCalls, ratio, scoreCalls, scoreTestImports } from './score.js';
 
@@ -29,5 +30,6 @@ export async function measure(corpus: Corpus): Promise<Metrics> {
     'retrieval.recallAt5': ratio(found, search.cases),
     // Reciprocal ranks summed to two decimals, so the baseline stays readable.
     'retrieval.mrr': ratio(Math.round(search.mrr * search.cases * 100) / 100, search.cases),
+    ...languageMetrics(corpus.db),
   };
 }

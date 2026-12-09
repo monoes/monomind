@@ -100,16 +100,27 @@ function goImports(
   return map;
 }
 
+const javaNames = new WeakMap<Set<string>, Map<string, string[]>>();
+
+/** The file declaring a class by its qualified name, under whatever source root holds it. */
 function resolveJavaClass(qualified: string, knownFiles: Set<string>): string | null {
-  const pathPart = qualified.replace(/\./g, '/');
-  for (const candidate of [
-    `${pathPart}.java`,
-    `src/main/java/${pathPart}.java`,
-    `src/${pathPart}.java`,
-  ]) {
-    if (knownFiles.has(candidate)) return candidate;
+  const path = `${qualified.replace(/\./g, '/')}.java`;
+  if (knownFiles.has(path)) return path;
+  let byName = javaNames.get(knownFiles);
+  if (!byName) {
+    byName = new Map();
+    for (const f of [...knownFiles].sort()) {
+      if (!f.endsWith('.java')) continue;
+      const name = f.slice(f.lastIndexOf('/') + 1);
+      byName.set(name, [...(byName.get(name) ?? []), f]);
+    }
+    javaNames.set(knownFiles, byName);
   }
-  return null;
+  // `src/main/java/a/B.java`, `module/src/a/B.java`: one file whose path ends in the package's.
+  const found = (byName.get(path.slice(path.lastIndexOf('/') + 1)) ?? []).filter((f) =>
+    f.endsWith(`/${path}`),
+  );
+  return found.length === 1 ? found[0]! : null;
 }
 
 function javaImports(source: string, knownFiles: Set<string>): Map<string, PackageImport> {
