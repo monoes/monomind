@@ -197,6 +197,21 @@ describe('what the hook does with hits that clear the floor', () => {
   const conf = (root: string, value: object) =>
     fs.writeFileSync(path.join(root, '.monomind', 'second-brain.json'), JSON.stringify(value));
   const injects = (out: string) => /\[SECOND BRAIN\] \d+ relevant excerpt/.test(out);
+  /** Submits again while the hook gave up waiting for a starved server. A
+   *  timed-out attempt records nothing as shown, so the session is reusable. */
+  const ask = async (
+    store: GateStore,
+    submit: (text: string, session: string) => Promise<string>,
+    text: string,
+    session: string,
+  ) => {
+    let out = '';
+    for (let attempt = 0; attempt < 20; attempt++) {
+      out = await submit(text, session);
+      if (logged(store.root).at(-1)?.skip_reason !== 'timeout') break;
+    }
+    return out;
+  };
 
   /** A store holding the gate documents and the project's CLAUDE.md. */
   const withDocs = <T>(run: (store: GateStore) => Promise<T>) =>
@@ -214,16 +229,16 @@ describe('what the hook does with hits that clear the floor', () => {
   it('injects an excerpt once per session, and logs its tokens', async () => {
     await withDocs((store) =>
       withHook(store, async (submit) => {
-        const first = await submit(ANSWERED.query, 'dedup');
+        const first = await ask(store, submit, ANSWERED.query, 'dedup');
         expect(injects(first)).toBe(true);
         expect(logged(store.root).at(-1)).toMatchObject({
           injected: true,
           arm: 'on',
           tokens: Math.ceil(first.length / 4),
         });
-        expect(injects(await submit(ANSWERED.query, 'dedup'))).toBe(false);
+        expect(injects(await ask(store, submit, ANSWERED.query, 'dedup'))).toBe(false);
         expect(logged(store.root).at(-1)).toMatchObject({ injected: false, tokens: 0, deduped: 1 });
-        expect(injects(await submit(ANSWERED.query, 'another-session'))).toBe(true);
+        expect(injects(await ask(store, submit, ANSWERED.query, 'another-session'))).toBe(true);
       }),
     );
   });
@@ -234,7 +249,7 @@ describe('what the hook does with hits that clear the floor', () => {
       process.env.MONOMIND_SECOND_BRAIN = 'off';
       try {
         await withHook(store, async (submit) => {
-          expect(await submit(ANSWERED.query, 'held')).toBe('');
+          expect(await ask(store, submit, ANSWERED.query, 'held')).toBe('');
         });
       } finally {
         if (saved === undefined) delete process.env.MONOMIND_SECOND_BRAIN;
@@ -246,7 +261,7 @@ describe('what the hook does with hits that clear the floor', () => {
       // A holdout share of 1 holds every session out.
       conf(store.root, { holdout: 1 });
       await withHook(store, async (submit) => {
-        expect(await submit(ANSWERED.query, 'share')).toBe('');
+        expect(await ask(store, submit, ANSWERED.query, 'share')).toBe('');
       });
       expect(logged(store.root).at(-1)).toMatchObject({ arm: 'off' });
     });
@@ -256,10 +271,13 @@ describe('what the hook does with hits that clear the floor', () => {
     await withDocs((store) => {
       conf(store.root, { relevanceFloor: 0 });
       return withHook(store, async (submit) => {
-        const out = await submit(
+        const out = await ask(
+          store,
+          submit,
           'should the release branch be squashed or rebased nightly',
           'rules',
         );
+        expect(logged(store.root).at(-1)).toMatchObject({ corpus: 'second-brain' });
         expect(out).not.toContain('CLAUDE.md');
       });
     });
@@ -269,13 +287,13 @@ describe('what the hook does with hits that clear the floor', () => {
     await withDocs(async (store) => {
       conf(store.root, { relevanceFloor: 1.01 });
       await withHook(store, async (submit) => {
-        expect(injects(await submit(ANSWERED.query, 'high'))).toBe(false);
+        expect(injects(await ask(store, submit, ANSWERED.query, 'high'))).toBe(false);
       });
       conf(store.root, { relevanceFloor: 0 });
       await withHook(store, async (submit) => {
-        expect(injects(await submit('how do I run the root tests in watch mode', 'low'))).toBe(
-          true,
-        );
+        expect(
+          injects(await ask(store, submit, 'how do I run the root tests in watch mode', 'low')),
+        ).toBe(true);
       });
     });
   });
