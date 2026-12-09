@@ -177,6 +177,35 @@ export async function compactHistory(
   }
 }
 
+/** Tool messages whose output a long turn keeps when it is pruned. */
+export const KEEP_TOOL_OUTPUTS = 4;
+const PRUNED_OUTPUT =
+  '[output removed by the runtime to fit the context window; run the tool again if you need it]';
+
+/** `messages` with the output of every tool result but the newest
+ *  `keep` tool messages replaced by a short note. For one long turn, which
+ *  compaction (between mailbox messages) cannot shorten: each call keeps its
+ *  result part, so no call loses its result. */
+export function pruneToolOutputs<M extends VercelMessage>(
+  messages: M[],
+  keep = KEEP_TOOL_OUTPUTS,
+): M[] {
+  const tools = messages.flatMap((m, i) => (m.role === 'tool' ? [i] : []));
+  const prune = new Set(tools.slice(0, Math.max(0, tools.length - keep)));
+  return messages.map((m, i) =>
+    prune.has(i) && Array.isArray(m.content)
+      ? {
+          ...m,
+          content: m.content.map((p: { type?: string }) =>
+            p?.type === 'tool-result'
+              ? { ...p, output: { type: 'text', value: PRUNED_OUTPUT } }
+              : p,
+          ),
+        }
+      : m,
+  );
+}
+
 /** Builds the messages of a turn from its stream parts, for a turn whose
  *  `steps` the SDK does not deliver (it failed or was aborted). Only completed
  *  calls are kept: a tool call with no result would be rejected on replay. */
@@ -241,6 +270,11 @@ export class StepRecorder {
     this.text = '';
     this.calls = [];
     this.results = [];
+  }
+
+  /** The completed steps so far, leaving the current one open. */
+  completed(): VercelMessage[] {
+    return [...this.done];
   }
 
   /** Every completed step, and what the unfinished one completed. */

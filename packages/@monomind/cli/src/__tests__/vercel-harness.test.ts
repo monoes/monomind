@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +39,7 @@ vi.mock('@ai-sdk/openai', () => ({
 
 import type { AgentMessage } from '../orgrt/agent-runner.js';
 import type { OrgBus } from '../orgrt/bus.js';
-import { unconfinedRoles } from '../orgrt/org-sign-review.js';
+import { describeOrgAuthority, unconfinedRoles } from '../orgrt/org-sign-review.js';
 import { PolicyEngine } from '../orgrt/policy.js';
 import { buildBuiltinTools, isToollessInProcess } from '../orgrt/vercel-builtin-tools.js';
 import {
@@ -57,10 +58,14 @@ const usage = (input = 100) => ({
 const stream = (parts: unknown[]): any => ({
   stream: convertArrayToReadableStream([{ type: 'stream-start', warnings: [] }, ...parts]),
 });
-const toolStep = (id: string, toolName: string, input: unknown) =>
+const toolStep = (id: string, toolName: string, input: unknown, tokens = 100) =>
   stream([
     { type: 'tool-call', toolCallId: id, toolName, input: JSON.stringify(input) },
-    { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: usage() },
+    {
+      type: 'finish',
+      finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+      usage: usage(tokens),
+    },
   ]);
 const textStep = (text: string, input = 100) =>
   stream([
@@ -207,6 +212,63 @@ describe('built-in tools through the real streamText loop and PolicyEngine', () 
       unconfinedRoles({ roles: [{ id: 'dev', runtime: 'vercel', ...r }] }, noMask);
     expect(roles({})).toEqual([]);
     expect(roles({ builtin_tools: true }).map((r) => r.id)).toEqual(['dev']);
+    // The operator sees it when signing.
+    expect(
+      describeOrgAuthority({ roles: [{ id: 'dev', runtime: 'vercel', builtin_tools: true }] }).join(
+        '\n',
+      ),
+    ).toContain('builtin_tools: true');
+  });
+
+  it('checks the absolute path, resolved against the session cwd, before the tool runs', async () => {
+    h.model = new MockLanguageModelV4({
+      doStream: [toolStep('c3', 'Write', { file_path: 'rel/b.txt', content: 'x' }), textStep('ok')],
+    });
+    const seen: unknown[] = [];
+    await run(['go'], {
+      builtinTools: true,
+      canUseTool: async (_n, input) => {
+        seen.push(input.file_path);
+        return { behavior: 'allow' };
+      },
+    });
+    expect(seen).toEqual([join(dir, 'rel/b.txt')]);
+    expect(readFileSync(join(dir, 'rel/b.txt'), 'utf8')).toBe('x');
+  });
+
+  it('clips a huge tool result before it reaches the model or the history', async () => {
+    h.model = new MockLanguageModelV4({ doStream: [toolStep('c4', 'Big', {}), textStep('ok')] });
+    const big = {
+      name: 'Big',
+      description: 'b',
+      schema: {},
+      handler: async () => ({ text: 'y'.repeat(300_000) }),
+    };
+    const { msgs } = await run(['go'], { tools: [big] as any });
+    const text = String(msgs.find((m) => m.type === 'tool_result')?.text);
+    expect(text.length).toBeLessThan(101_000);
+    expect(text).toContain('characters omitted');
+  });
+
+  it('saves the history after each step, so a long turn killed midway keeps its tool record', async () => {
+    let snapshot: VercelMessage[] = [];
+    let call = 0;
+    h.model = new MockLanguageModelV4({
+      doStream: async () => {
+        call++;
+        // The SDK may start the next step before the runner has handled the
+        // last one's finish: wait for the step's save, then take it.
+        for (let i = 0; call === 2 && i < 100 && !snapshot.length; i++) {
+          await new Promise((r) => setTimeout(r, 10));
+          if (existsSync(join(dir, 'sessions'))) snapshot = savedSession();
+        }
+        return call === 1
+          ? toolStep('c5', 'Write', { file_path: 'f.txt', content: 'v' })
+          : textStep('ok');
+      },
+    });
+    await run(['go'], { builtinTools: true });
+    expect(snapshot.map((m) => m.role)).toEqual(['user', 'assistant', 'tool']);
   });
 });
 
@@ -251,6 +313,27 @@ describe('history', () => {
     // The summary's tokens are counted in the turn that needed it.
     const results = msgs.filter((m) => m.type === 'result');
     expect(results[1].input_tokens).toBe(80 + 30);
+  });
+
+  it('prunes older tool outputs inside one long turn once a step nears the window', async () => {
+    const steps = [1, 2, 3, 4, 5].map((n) =>
+      toolStep(`p${n}`, 'Write', { file_path: `f${n}.txt`, content: 'v' }),
+    );
+    steps.push(toolStep('p6', 'Write', { file_path: 'f6.txt', content: 'v' }, 900));
+    const model = new MockLanguageModelV4({ doStream: [...steps, textStep('done')] });
+    h.model = model;
+    await run(['go'], { builtinTools: true, contextWindow: 1000 });
+    const before = JSON.stringify(model.doStreamCalls[5].prompt);
+    const last = model.doStreamCalls[6].prompt as Array<{ role: string; content: any[] }>;
+    const output = (id: string) =>
+      JSON.stringify(
+        last.find((m) => m.role === 'tool' && m.content[0]?.toolCallId === id)?.content,
+      );
+    expect(before).not.toContain('output removed by the runtime');
+    expect(output('p1')).toContain('output removed by the runtime');
+    expect(output('p2')).toContain('output removed by the runtime');
+    expect(output('p3')).not.toContain('output removed by the runtime');
+    expect(output('p6')).toContain('wrote 1 characters');
   });
 
   it('cuts only at a user message, so a tool call keeps its result', () => {
@@ -385,6 +468,15 @@ describe('built-in tool handlers', () => {
       expect(Date.now() - started).toBeLessThan(10_000);
     },
   );
+
+  it('refuses to load a file over the size limit into the daemon', async () => {
+    writeFileSync(join(dir, 'huge.log'), '');
+    truncateSync(join(dir, 'huge.log'), 11 * 1024 * 1024);
+    await expect(tools().Read.handler({ file_path: 'huge.log' })).rejects.toThrow(/MB.*Bash/);
+    await expect(
+      tools().Edit.handler({ file_path: 'huge.log', old_string: 'a', new_string: 'b' }),
+    ).rejects.toThrow(/MB/);
+  });
 
   it('offers no Bash on Windows', () => {
     expect(Object.keys(tools({ platform: 'win32' }))).toEqual(['Read', 'Write', 'Edit']);

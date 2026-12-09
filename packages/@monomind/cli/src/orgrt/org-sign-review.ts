@@ -151,6 +151,8 @@ export function describeOrgAuthority(raw: unknown): string[] {
       ['skill_pool', role.skill_pool],
       ['budget_usd', role.budget_usd],
       ['budget_tokens', role.budget_tokens],
+      // A vercel role with these has Read/Write/Edit/Bash (vercel-builtin-tools.ts).
+      ['builtin_tools', role.builtin_tools],
     ];
     for (const key of [
       'fileWrite',

@@ -37,6 +37,10 @@ export function isToollessInProcess(
 
 const READ_DEFAULT_LINES = 2000;
 const READ_LINE_CHARS = 2000;
+/** Read's whole output, so one call cannot fill the context. */
+const READ_OUTPUT_CHARS = 100_000;
+/** Read and Edit load the file into the daemon's memory: larger is refused. */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 /** Output of one Bash call kept for the model: the head and the tail. */
 const BASH_OUTPUT_CHARS = 30_000;
 const KILL_GRACE_MS = 2000;
@@ -72,14 +76,20 @@ export function buildBuiltinTools(o: BuiltinToolsOptions): OrgToolDef[] {
       strict: {},
       concurrent: true,
       handler: async (a) => {
-        const lines = (await fsp.readFile(path(o.cwd, a.file_path), 'utf8')).split('\n');
+        const p = path(o.cwd, a.file_path);
+        await refuseLarge(p);
+        const lines = (await fsp.readFile(p, 'utf8')).split('\n');
         const from = Math.max(1, Number(a.offset ?? 1));
         const count = Number(a.limit ?? READ_DEFAULT_LINES);
-        const shown = lines.slice(from - 1, from - 1 + count).map((l, i) => {
+        const shown: string[] = [];
+        let size = 0;
+        for (const [i, l] of lines.slice(from - 1, from - 1 + count).entries()) {
           const line =
             l.length > READ_LINE_CHARS ? `${l.slice(0, READ_LINE_CHARS)}… [line truncated]` : l;
-          return `${String(from + i).padStart(6)}\t${line}`;
-        });
+          size += line.length + 8;
+          if (size > READ_OUTPUT_CHARS && shown.length) break;
+          shown.push(`${String(from + i).padStart(6)}\t${line}`);
+        }
         const rest = lines.length - (from - 1 + shown.length);
         return {
           text:
@@ -114,6 +124,7 @@ export function buildBuiltinTools(o: BuiltinToolsOptions): OrgToolDef[] {
       strict: {},
       handler: async (a) => {
         const p = path(o.cwd, a.file_path);
+        await refuseLarge(p);
         const text = await fsp.readFile(p, 'utf8');
         const from = String(a.old_string);
         if (!from) throw new Error('old_string is empty');
@@ -218,7 +229,15 @@ function runCommand(
   });
 }
 
-function clipMiddle(s: string, max: number): string {
+async function refuseLarge(p: string): Promise<void> {
+  const { size } = await fsp.stat(p);
+  if (size > MAX_FILE_BYTES)
+    throw new Error(
+      `${p} is ${(size / 1024 / 1024).toFixed(1)} MB, over the ${MAX_FILE_BYTES / 1024 / 1024} MB this tool loads; use Bash (head, sed -n, grep) to work on part of it`,
+    );
+}
+
+export function clipMiddle(s: string, max: number): string {
   if (s.length <= max) return s;
   const half = Math.floor(max / 2);
   return `${s.slice(0, half)}\n[… ${s.length - max} characters omitted …]\n${s.slice(-half)}`;

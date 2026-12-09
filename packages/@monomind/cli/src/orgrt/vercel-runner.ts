@@ -32,17 +32,20 @@
  * is set, like the other runners. Each tool call yields a `tool_use` and a
  * matching `tool_result`.
  */
+import { resolve } from 'node:path';
 import { getExactModelPrice } from '../pricing/model-pricing.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
 import { toolInputSchema } from './tool-fence.js';
-import { buildBuiltinTools } from './vercel-builtin-tools.js';
+import { buildBuiltinTools, clipMiddle } from './vercel-builtin-tools.js';
 import {
   type CallUsage,
+  COMPACT_AT,
   compactHistory,
   DEFAULT_CONTEXT_WINDOW,
   errorText,
   needsCompaction,
+  pruneToolOutputs,
   StepRecorder,
   type VercelMessage,
 } from './vercel-history.js';
@@ -69,6 +72,10 @@ export interface VercelRunnerArgs extends AgentRunArgs {
   /** run_config.bash_timeout_ms. */
   bashTimeoutMs?: number;
 }
+
+/** Longest tool result handed back to the model: the claude runtime spills
+ *  larger ones to a file (tool-spill.ts); here they are clipped in the middle. */
+const MAX_TOOL_RESULT_CHARS = 100_000;
 
 /** Vendors whose own API the pricing table's ids price. */
 const PRICED_VENDORS = new Set(['openai', 'anthropic', 'google']);
@@ -124,22 +131,21 @@ export class VercelAgentRunner implements AgentRunner {
     const store = new VercelSessionStore(orgDir, roleId, args.resume);
     let messages: VercelMessage[] = await store.load();
 
-    const allTools = args.builtinTools
-      ? [
-          ...args.tools,
-          ...buildBuiltinTools({
-            cwd: args.cwd,
-            env: args.env,
-            // The shell never needs a model API key.
-            hideEnv: [
-              ...new Set([cfg?.apiKeyEnv, ...Object.values(VERCEL_PROVIDERS).map((d) => d.envVar)]),
-            ].filter((k): k is string => !!k),
-            authorityMask: args.authorityMask,
-            signal: args.signal,
-            bashTimeoutMs: args.bashTimeoutMs,
-          }),
-        ]
-      : args.tools;
+    const builtins = args.builtinTools
+      ? buildBuiltinTools({
+          cwd: args.cwd,
+          env: args.env,
+          // The shell never needs a model API key.
+          hideEnv: [
+            ...new Set([cfg?.apiKeyEnv, ...Object.values(VERCEL_PROVIDERS).map((d) => d.envVar)]),
+          ].filter((k): k is string => !!k),
+          authorityMask: args.authorityMask,
+          signal: args.signal,
+          bashTimeoutMs: args.bashTimeoutMs,
+        })
+      : [];
+    const allTools = [...args.tools, ...builtins];
+    const builtinNames = new Set(builtins.map((t) => t.name));
 
     // Calls the policy refused: their tool_result says denied, not failed.
     const denied = new Set<string>();
@@ -157,9 +163,15 @@ export class VercelAgentRunner implements AgentRunner {
             options?: { toolCallId?: string },
           ): Promise<string> => {
             const callId = options?.toolCallId;
-            let run = input;
+            // A built-in file tool's path is made absolute against the session cwd
+            // first, so the policy checks exactly the file the handler opens.
+            const checked =
+              builtinNames.has(t.name) && typeof input.file_path === 'string'
+                ? { ...input, file_path: resolve(args.cwd, input.file_path) }
+                : input;
+            let run = checked;
             if (args.canUseTool) {
-              const decision = await args.canUseTool(t.name, input, { toolUseId: callId });
+              const decision = await args.canUseTool(t.name, checked, { toolUseId: callId });
               const refuse = (why: string): never => {
                 if (callId) denied.add(callId);
                 throw new Error(`Tool ${t.name} denied by policy: ${why}`);
@@ -178,7 +190,7 @@ export class VercelAgentRunner implements AgentRunner {
                 refuse('no reason');
               }
             }
-            return (await t.handler(run)).text;
+            return clipMiddle((await t.handler(run)).text, MAX_TOOL_RESULT_CHARS);
           },
         });
       }
@@ -231,6 +243,15 @@ export class VercelAgentRunner implements AgentRunner {
           messages,
           tools: buildTools(),
           stopWhen: isStepCount(args.maxTurns),
+          // One long turn is never compacted (compaction runs between mailbox
+          // messages): once a step's input nears the window, older tool outputs
+          // in the turn are replaced by a note. Returned messages carry forward.
+          prepareStep: ({ steps, messages: sent }: { steps: any[]; messages: any[] }) => {
+            const input = steps.at(-1)?.usage?.inputTokens;
+            return typeof input === 'number' && input >= window * COMPACT_AT
+              ? { messages: pruneToolOutputs(sent) }
+              : undefined;
+          },
           // Abort hook (see AgentRunArgs.signal): no subprocess here, but
           // the SDK cancels the in-flight HTTP stream and stops issuing
           // further tool steps.
@@ -289,6 +310,9 @@ export class VercelAgentRunner implements AgentRunner {
               };
             } else if (part.type === 'finish-step') {
               if (typeof part.usage?.inputTokens === 'number') lastInput = part.usage.inputTokens;
+              // Saved per step, so a hard kill in a long turn keeps the record of
+              // what its tools already did (the turn's end saves the SDK's own copy).
+              await store.save([...messages, ...recorder.completed()]);
               if (stepText)
                 yield { type: 'assistant', session_id: store.sessionId, text: takeStepText() };
             } else if (part.type === 'error') {
