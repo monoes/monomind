@@ -76,6 +76,40 @@ export function persistState(
   });
 }
 
+/** How often a running org's checkpoint is rewritten. */
+export const CHECKPOINT_INTERVAL_MS = 60_000;
+
+/** Rewrites `running`'s checkpoint into runtime.json every interval, so a hard
+ *  kill (SIGKILL, OOM, power loss) loses at most that much task progress — the
+ *  checkpoint used to be written only at start, respawn, stop and in the crash
+ *  handler. A tick after the org was stopped or replaced writes nothing: a
+ *  late 'running' record would outlive the stop. Returns the canceller. */
+export function startPeriodicCheckpoint(
+  daemon: OrgDaemon,
+  name: string,
+  running: RunningOrg,
+  intervalMs = CHECKPOINT_INTERVAL_MS,
+  /** Test seam: the write. */
+  write: typeof persistState = persistState,
+): () => void {
+  let warned = false;
+  const timer = setInterval(() => {
+    if (daemon.orgs.get(name) !== running || daemon.stopping.has(name)) return;
+    try {
+      write(daemon, name, 'running', running.run, running);
+    } catch (err) {
+      if (!warned)
+        console.error(
+          `org ${name}: periodic checkpoint failed (retried every ${intervalMs / 1000}s):`,
+          err instanceof Error ? err.message : err,
+        );
+      warned = true;
+    }
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 export function persistCrashStateAll(daemon: OrgDaemon, error?: string): void {
   for (const [name, org] of daemon.orgs) {
     try {

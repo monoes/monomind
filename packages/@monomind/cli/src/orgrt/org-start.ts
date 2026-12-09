@@ -17,6 +17,7 @@ import { attachForwarder } from './forwarder.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
+import { startPeriodicCheckpoint } from './org-state-file.js';
 import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
@@ -476,6 +477,7 @@ async function startOrgInner(
     });
   }
   daemon.persistState(name, 'running', run);
+  daemon.checkpointTimers.set(name, startPeriodicCheckpoint(daemon, name, running));
 
   idleWatchdog.startIdleWatchdog(daemon, name, running, bossRole, {
     lastActivity: () => lastActivity,
