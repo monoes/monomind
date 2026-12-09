@@ -164,13 +164,13 @@ describe('VercelAgentRunner stream/usage field names', () => {
 
   it('reads text-delta chunks from part.text, not part.textDelta', () => {
     expect(src).not.toMatch(/part\.textDelta/);
-    expect(src).toMatch(/assistantText \+= part\.text\b/);
+    expect(src).toMatch(/stepText \+= part\.text\b/);
   });
 
   it('reads usage from inputTokens/outputTokens, not totalInputTokens/totalOutputTokens', () => {
     expect(src).not.toMatch(/usage\?\.\s*totalInputTokens/);
     expect(src).not.toMatch(/usage\?\.\s*totalOutputTokens/);
-    expect(src).toMatch(/usage\?\.\s*inputTokens/);
-    expect(src).toMatch(/usage\?\.\s*outputTokens/);
+    expect(src).toMatch(/\bu\?\.inputTokens/);
+    expect(src).toMatch(/\bu\?\.outputTokens/);
   });
 });

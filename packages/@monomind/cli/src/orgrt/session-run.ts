@@ -47,6 +47,7 @@ import { StateDetector } from './state-detector.js';
 import { linkAbort } from './task-cancel.js';
 import { toolSpillDirFor } from './tool-spill.js';
 import type { ToolResultEventData } from './types.js';
+import { isToollessInProcess } from './vercel-builtin-tools.js';
 import { assertWriterBoundary } from './writer-boundary.js';
 
 const CONTEXT_LIMIT_RE = /context.window.limit|context.length.exceeded|maximum.context/i;
@@ -280,8 +281,10 @@ export async function runOneSession(
               bus,
               roleId: role.id,
               inSdkSandbox: !!gitEnforcement.claudeRestrictions?.sandbox,
-              // vercel runs in-process with no shell; its file tools go through the policy engine.
-              inProcess: runtimeKey === 'vercel',
+              // A vercel role without builtin_tools runs in-process with no file or
+              // shell tool, so there is nothing to mask; with them its Bash runs
+              // inside this mask (vercel-builtin-tools.ts).
+              inProcess: isToollessInProcess(runtimeKey, role),
               cwd,
               orgRoot: opts.orgRoot,
               fileWrite: role.policy?.fileWrite,

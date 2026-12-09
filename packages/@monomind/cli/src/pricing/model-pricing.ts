@@ -89,6 +89,18 @@ export const MODEL_DEFAULTS = {
 } as const;
 
 /**
+ * The pricing entry for exactly this model (a date suffix or @version aside),
+ * or `null`. No prefix or substring match: `gpt-5.5` is not priced as `gpt-5`.
+ * For runtimes that report a cost from it, where a wrong price is worse than
+ * an unknown one (a USD budget would trip late).
+ */
+export function getExactModelPrice(modelId: string): ModelPrice | null {
+  let key = (modelId || '').replace(/@.*$/, '').replace(/-\d{8}$/, '');
+  key = _ALIAS[key] ?? key;
+  return MODEL_PRICING[key] ?? null;
+}
+
+/**
  * Resolve a raw model string (may include date suffix or @version) to its
  * pricing entry.  Returns `null` when the model is unknown.
  */

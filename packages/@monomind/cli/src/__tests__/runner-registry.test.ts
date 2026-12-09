@@ -236,7 +236,7 @@ describe('runner registry', () => {
     for (const id of ['codex', 'opencode', 'antigravity', 'kimicode'])
       expect(byId.get(id as 'codex')?.toolActivityFidelity, id).toBe('full');
     expect(byId.get('crush')?.toolActivityFidelity).toBe('none');
-    expect(byId.get('vercel')?.toolActivityFidelity).toBe('none');
+    expect(byId.get('vercel')?.toolActivityFidelity).toBe('full');
   });
 });
 

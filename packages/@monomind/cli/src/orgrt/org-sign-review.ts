@@ -11,6 +11,7 @@ import { authorityMaskAvailability } from './authority-mask.js';
 import { sandboxAvailability } from './role-sandbox-restrictions.js';
 import { effectiveRoleRuntime } from './runner-specs.js';
 import { listSkills } from './skill-library.js';
+import { isToollessInProcess } from './vercel-builtin-tools.js';
 
 /** #502 review round 2: org skills that don't ship with monomind — from the
  *  project's or the user's library. They decide MCP tools the daemon grants
@@ -70,7 +71,7 @@ export function unconfinedRoles(
       out.push({ id, why: 'policy.access full (no sandbox, no mask)' });
       continue;
     }
-    if (runtime === 'vercel') continue;
+    if (isToollessInProcess(runtime, { builtin_tools: role.builtin_tools === true })) continue;
     const git = String(policy.git ?? 'read');
     const mode = String(obj(policy.sandbox).mode ?? 'auto');
     if (runtime === 'claude' && git !== 'push' && mode !== 'off' && sdk.available) continue;

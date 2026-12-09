@@ -111,6 +111,10 @@ export const RoleSchema = z
          *  Resolved at session start into a concrete base-url/api-key provider
          *  for the role's sessions. An explicit role-level `provider` block wins. */
         provider: z.string().optional(),
+        /** vercel runtime: the model's context window in tokens. The saved
+         *  conversation is compacted when a turn's input reaches 75% of it.
+         *  Default 128000 (vercel-history.ts). */
+        context_window: z.number().int().positive().optional(),
       })
       .partial()
       .optional(),
@@ -156,6 +160,12 @@ export const RoleSchema = z
         'kilo',
       ])
       .optional(),
+    /** vercel runtime only: give the role Read, Write, Edit and Bash
+     *  (vercel-builtin-tools.ts), checked by the policy engine like a Claude
+     *  role's tools, with Bash inside the role's authority mask. Unset: the
+     *  role has the org tools and its tool_providers only, and runs unmasked
+     *  (it can reach nothing to mask). Other runtimes ignore it. */
+    builtin_tools: z.boolean().optional(),
     /** Per-role override of run_config.max_turns_per_message — roles that legitimately
      *  need many more turns per message (e.g. a developer doing sequential build/fix/verify
      *  cycles) than others (e.g. docs, pm) shouldn't be forced onto one global budget. */

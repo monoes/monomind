@@ -162,9 +162,9 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
     // model step (#563).
     streamsIncrementally: true,
     supportsFullAccess: false,
-    // #357: vercel-runner.ts never yields a 'tool_use' AgentMessage at all
-    // today — no tool signal to map to tool_activity.
-    toolActivityFidelity: 'none',
+    // vercel-runner.ts yields a 'tool_use' per ai-sdk tool-call part and a
+    // 'tool_result' per tool-result/tool-error part, joined by toolCallId.
+    toolActivityFidelity: 'full',
   },
   {
     id: 'antigravity',

@@ -245,9 +245,17 @@ export function sessionRunArgs(
     tokenBudget: () => sessionTokenBudget(policy, mailbox), // #550
     usdBudget: () => sessionUsdBudget(policy, mailbox),
     interruptGraceMs: INTERRUPT_GRACE_MS,
-    // VercelAgentRunner-only fields — ignored by other runners.
+    // VercelAgentRunner-only fields — ignored by other runners. The provider
+    // is the resolved one: the role's own block, or its named provider.
     vendor: role.provider?.vendor,
-    providerConfig: role.provider,
+    providerConfig: prov.cfg ?? role.provider,
+    ...(role.builtin_tools === true ? { builtinTools: true } : {}),
+    ...(role.adapter_config?.context_window
+      ? { contextWindow: role.adapter_config.context_window }
+      : {}),
+    ...(opts.def?.run_config?.bash_timeout_ms
+      ? { bashTimeoutMs: opts.def.run_config.bash_timeout_ms }
+      : {}),
     ...(fullAccess ? { access: 'full' as const } : {}),
     ...(fullAccess && role.policy?.settings?.length
       ? { settingSources: role.policy.settings }

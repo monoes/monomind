@@ -52,33 +52,34 @@ describe('VercelSessionStore', () => {
     expect(await store.load()).toEqual([]);
   });
 
-  it('trims to MAX_MESSAGES (200), preserving system messages', async () => {
-    const store = new VercelSessionStore(dir, 'worker', 'trim-session');
-    // 5 system + 250 user/assistant pairs → 505 messages total
+  it('saves the whole history, tool calls and results included (no message-count cut)', async () => {
+    const store = new VercelSessionStore(dir, 'worker', 'whole-session');
     const messages = [
-      ...Array.from({ length: 5 }, (_, i) => ({ role: 'system' as const, content: `sys-${i}` })),
       ...Array.from({ length: 250 }, (_, i) => ({
         role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
         content: `msg-${i}`,
       })),
+      {
+        role: 'assistant' as const,
+        content: [
+          { type: 'tool-call', toolCallId: 'c1', toolName: 'Read', input: { file_path: 'a' } },
+        ],
+      },
+      {
+        role: 'tool' as const,
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'c1',
+            toolName: 'Read',
+            output: { type: 'text', value: 'x' },
+          },
+        ],
+      },
     ];
     await store.save(messages);
-
-    const restored = new VercelSessionStore(dir, 'worker', 'trim-session');
-    const loaded = await restored.load();
-
-    // Expect: 5 system messages preserved + last (200-1)=199 non-system = 204 total.
-    // The trim budget for non-system is MAX_MESSAGES - 1 (room reserved for one system).
-    // All 5 system messages are kept verbatim; only non-system is capped.
-    const systemCount = loaded.filter((m) => m.role === 'system').length;
-    const nonSystemCount = loaded.filter((m) => m.role !== 'system').length;
-    expect(systemCount).toBe(5);
-    expect(nonSystemCount).toBeLessThanOrEqual(199);
-    expect(loaded.length).toBeLessThanOrEqual(messages.length);
-
-    // The LAST non-system message should be preserved (most recent turn).
-    const lastNonSystem = loaded.filter((m) => m.role !== 'system').pop();
-    expect(lastNonSystem?.content).toBe('msg-249');
+    const loaded = await new VercelSessionStore(dir, 'worker', 'whole-session').load();
+    expect(loaded).toEqual(messages);
   });
 
   it('does not trim when under the cap', async () => {
