@@ -109,9 +109,13 @@ describe('call edge support matrix', () => {
     expect(row.cells).toEqual(Object.fromEntries(found));
   });
 
-  const ways = Object.values(FIXTURES.py!.also ?? {}).flat();
+  const ways = Object.entries(FIXTURES).flatMap(([ext, fixture]) =>
+    Object.values(fixture.also ?? {})
+      .flat()
+      .map((w) => ({ ext, ...w })),
+  );
 
-  it.each(ways)('.py: $way', ({ from, to, resolved }) => {
+  it.each(ways)('.$ext: $way', ({ from, to, resolved }) => {
     expect(idsOf(to), to).not.toEqual([]);
     expect(callersOf(to)).toEqual(resolved ? [from] : []);
   });
@@ -127,7 +131,7 @@ describe('call edge support matrix', () => {
     expect(imported).toEqual([{ p: 'ext_py/taken/helper_taken.py' }]);
   });
 
-  it('names every Python way it resolves or misses in the README', () => {
+  it('names every way it resolves or misses in the README', () => {
     const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf-8');
     for (const { way } of ways) expect(readme).toContain(way);
   });

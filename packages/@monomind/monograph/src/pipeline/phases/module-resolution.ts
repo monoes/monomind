@@ -6,6 +6,7 @@ import type { ModuleRecord, SpecifierKind } from '../../parsers/module-record.js
 import type { MonographNode } from '../../types.js';
 import { CJS_MJS_EXTS, TS_JS_EXTS } from './call-site-extractors.js';
 import { createExportResolver, type ExportResolver } from './export-resolution.js';
+import { packageImports } from './package-imports.js';
 import { PythonModules } from './python-modules.js';
 import { sourceFile } from './source-file.js';
 import { type AliasResolver, createAliasResolver } from './tsconfig-paths.js';
@@ -16,16 +17,9 @@ export {
   clearWorkspacePackageMapCache,
 } from './workspace-packages.js';
 
-// ── Import regexes (languages without module records) ────────────────────────
-
-const GO_IMPORT_RE = /import\s+(?:"([^"]+)"|(?:\w+\s+)?"([^"]+)"|\(\s*([\s\S]*?)\s*\))/g;
-const JAVA_IMPORT_RE = /import\s+(?:static\s+)?([\w.]+)\s*;/g;
-const RUST_USE_RE = /use\s+((?:crate|super|self)(?:::\w+)+)(?:::\{([^}]+)\})?;/g;
-
 const PY_EXTS = new Set(['.py']);
-const GO_EXTS = new Set(['.go']);
-const JAVA_EXTS = new Set(['.java']);
-const RUST_EXTS = new Set(['.rs']);
+/** Read for their imports as text. */
+const PACKAGE_EXTS = new Set(['.go', '.java', '.rs']);
 
 // ── Specifier resolvers ──────────────────────────────────────────────────────
 
@@ -53,57 +47,6 @@ export function resolveModuleSpecifier(
     alias(importerPath, specifier) ??
     resolvePackageSpecifier(specifier, repoPath, knownFiles, workspaceMap)
   );
-}
-
-function resolveGoPackage(
-  _importerPath: string,
-  goPath: string,
-  knownFiles: Set<string>,
-): string | null {
-  for (const f of knownFiles) {
-    if (f.startsWith(`${goPath}/`) && f.endsWith('.go')) return f;
-  }
-  return null;
-}
-
-function resolveJavaImport(qualifiedName: string, knownFiles: Set<string>): string | null {
-  const pathPart = qualifiedName.replace(/\./g, '/');
-  for (const candidate of [
-    `${pathPart}.java`,
-    `src/main/java/${pathPart}.java`,
-    `src/${pathPart}.java`,
-  ]) {
-    if (knownFiles.has(candidate)) return candidate;
-  }
-  if (pathPart.endsWith('/*')) {
-    const dir = pathPart.slice(0, -2);
-    for (const f of knownFiles) {
-      if (f.endsWith('.java') && (f.startsWith(`${dir}/`) || f.includes(`/${dir}/`))) return f;
-    }
-  }
-  return null;
-}
-
-function resolveRustUse(
-  usePath: string,
-  importerPath: string,
-  knownFiles: Set<string>,
-): string | null {
-  const parts = usePath.split('::');
-  if (parts[0] === 'crate') parts[0] = 'src';
-  else if (parts[0] === 'super') {
-    const dir = dirname(importerPath);
-    parts[0] = dirname(dir);
-  } else if (parts[0] === 'self') {
-    parts[0] = dirname(importerPath);
-  }
-  for (let len = parts.length; len >= 2; len--) {
-    const base = parts.slice(0, len).join('/');
-    for (const candidate of [`${base}.rs`, `${base}/mod.rs`]) {
-      if (knownFiles.has(candidate)) return candidate;
-    }
-  }
-  return null;
 }
 
 // ── Module records ───────────────────────────────────────────────────────────
@@ -215,64 +158,20 @@ export function buildAllImportMapsFromSource(
       if (imports.bindings.size > 0 || imports.modules.size > 0) result.set(fileNode.id, imports);
       continue;
     }
-    const importMap = new Map<string, string>();
-
+    if (!PACKAGE_EXTS.has(ext)) continue;
     const source = fileContents?.get(filePath) ?? readSource(repoPath, filePath);
     if (!source) continue;
-
-    if (GO_EXTS.has(ext)) {
-      GO_IMPORT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = GO_IMPORT_RE.exec(source)) !== null) {
-        const paths = m[3]
-          ? (m[3].match(/"([^"]+)"/g)?.map((s) => s.slice(1, -1)) ?? [])
-          : [m[1] ?? m[2]].filter(Boolean);
-        for (const goPath of paths) {
-          const resolved = resolveGoPackage(filePath, goPath, knownFiles);
-          if (!resolved) continue;
-          const pkgName = goPath.split('/').pop()!;
-          importMap.set(pkgName, resolved);
-        }
-      }
-    } else if (JAVA_EXTS.has(ext)) {
-      JAVA_IMPORT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = JAVA_IMPORT_RE.exec(source)) !== null) {
-        const resolved = resolveJavaImport(m[1], knownFiles);
-        if (!resolved) continue;
-        const className = m[1].split('.').pop()!;
-        importMap.set(className, resolved);
-      }
-    } else if (RUST_EXTS.has(ext)) {
-      RUST_USE_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = RUST_USE_RE.exec(source)) !== null) {
-        if (m[2]) {
-          for (const name of m[2]
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)) {
-            const resolved = resolveRustUse(`${m[1]}::${name}`, filePath, knownFiles);
-            if (resolved) importMap.set(name.split('::').pop()!, resolved);
-          }
-        } else {
-          const resolved = resolveRustUse(m[1], filePath, knownFiles);
-          if (!resolved) continue;
-          const itemName = m[1].split('::').pop()!;
-          importMap.set(itemName, resolved);
-        }
-      }
-    }
-
+    const read = (file: string) => fileContents?.get(file) ?? readSource(repoPath, file);
+    const importMap = packageImports(repoPath, filePath, source, knownFiles, read);
     if (importMap.size > 0) {
       result.set(fileNode.id, {
         bindings: new Map(
-          [...importMap].map(([name, file]) => [
-            name,
+          [...importMap].map(([local, { file, name }]) => [
+            local,
             [{ imported: name, module: file, file, name }],
           ]),
         ),
-        modules: new Map([...importMap.values()].map((file) => [file, 'static'])),
+        modules: new Map([...importMap.values()].map(({ file }) => [file, 'static'])),
       });
     }
   }

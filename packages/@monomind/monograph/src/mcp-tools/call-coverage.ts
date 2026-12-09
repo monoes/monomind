@@ -12,10 +12,6 @@ import { resolveNode } from './resolve-node.js';
 
 /** `getLanguageForExt` ids of the languages that can need the notice. */
 const LANGUAGE_NAMES: Record<string, string> = {
-  python: 'Python',
-  java: 'Java',
-  go: 'Go',
-  rust: 'Rust',
   c: 'C',
   cpp: 'C++',
   csharp: 'C#',
@@ -32,30 +28,14 @@ const LANGUAGE_NAMES: Record<string, string> = {
   elixir: 'Elixir',
 };
 
-/** Read, but the usual ways to call a function resolve to nothing. */
-const NOTHING_RESOLVES = new Set(['go']);
-
-/** Read in part: what is missed. */
-const GAPS: Record<string, string> = {
-  python:
-    '`obj.method()` on an object of another file and an inherited `self.method()` are at most a guess',
-  java: 'bare `m()` calls yield no edge, and `object.m()` at most a guess',
-  rust: 'bare `f()` and `path::f()` calls yield no edge',
-};
-
 /** The notice for a symbol declared in `filePath`; null when nothing needs saying. */
 export function callCoverageNotice(filePath: string): string | null {
   const ext = extname(filePath).toLowerCase();
   if (!isSupportedExtension(ext)) return null;
+  if (hasCallExtractor(ext)) return null;
   const language = getLanguageForExt(ext);
   const name = LANGUAGE_NAMES[language] ?? language;
-  if (!hasCallExtractor(ext) || NOTHING_RESOLVES.has(language)) {
-    return `Note: call edges are not extracted for ${name}, so callers and callees are missing or incomplete here: an empty list or a LOW risk does not mean the symbol is unused.`;
-  }
-  const gap = GAPS[language];
-  return gap
-    ? `Note: call edges are only partly extracted for ${name} (${gap}), so callers and callees may be missing.`
-    : null;
+  return `Note: call edges are not extracted for ${name}, so callers and callees are missing or incomplete here: an empty list or a LOW risk does not mean the symbol is unused.`;
 }
 
 /**

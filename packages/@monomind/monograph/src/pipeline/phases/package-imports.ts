@@ -1,0 +1,201 @@
+// ── Imports of Go, Java and Rust ─────────────────────────────────────────────
+// Read as text. Each binds a local name to the file declaring what it names:
+// for Go, a file of the imported package's directory (#916).
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** What a local name of an import is bound to. */
+export interface PackageImport {
+  file: string;
+  /** The name declared in `file`. */
+  name: string;
+}
+
+const GO_SINGLE_RE = /\bimport\s+(?:([\w.]+)\s+)?"([^"]+)"/g;
+const GO_GROUP_RE = /\bimport\s*\(([^)]*)\)/g;
+const GO_SPEC_RE = /(?:^|\n)\s*(?:([\w.]+)\s+)?"([^"]+)"/g;
+const GO_PACKAGE_RE = /^\s*package\s+(\w+)/m;
+const JAVA_IMPORT_RE = /\bimport\s+(static\s+)?([\w.]+(?:\.\*)?)\s*;/g;
+const RUST_USE_RE =
+  /\buse\s+((?:crate|super|self)(?:::\w+)*)(?:::\{([^{}]*)\}|\s+as\s+(\w+))?\s*;/g;
+
+const parent = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
+const under = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
+
+const goDirs = new WeakMap<Set<string>, Map<string, string[]>>();
+
+/** The Go source files of a package directory, its tests left out, sorted. */
+function goPackageFiles(dir: string, knownFiles: Set<string>): string[] {
+  let dirs = goDirs.get(knownFiles);
+  if (!dirs) {
+    dirs = new Map();
+    for (const f of [...knownFiles].sort()) {
+      if (!f.endsWith('.go') || f.endsWith('_test.go')) continue;
+      const files = dirs.get(parent(f));
+      if (files) files.push(f);
+      else dirs.set(parent(f), [f]);
+    }
+    goDirs.set(knownFiles, dirs);
+  }
+  return dirs.get(dir) ?? [];
+}
+
+/** `go.mod` module paths by the directory they are declared in. */
+const goModules = new WeakMap<Set<string>, Map<string, string | null>>();
+
+function goModuleAt(repoPath: string, dir: string, knownFiles: Set<string>): string | null {
+  let found = goModules.get(knownFiles);
+  if (!found) goModules.set(knownFiles, (found = new Map()));
+  let module = found.get(dir);
+  if (module === undefined) {
+    const path = join(repoPath, dir, 'go.mod');
+    const text = existsSync(path) ? readFileSync(path, 'utf-8') : '';
+    module = /^\s*module\s+(\S+)/m.exec(text)?.[1] ?? null;
+    found.set(dir, module);
+  }
+  return module;
+}
+
+/** The directory an import path names: under the module that declares its prefix. */
+function goPackageDir(
+  repoPath: string,
+  importer: string,
+  goPath: string,
+  knownFiles: Set<string>,
+): string | null {
+  for (let dir = parent(importer); ; dir = parent(dir)) {
+    const module = goModuleAt(repoPath, dir, knownFiles);
+    if (module && (goPath === module || goPath.startsWith(`${module}/`))) {
+      return under(dir, goPath.slice(module.length + 1));
+    }
+    if (!dir) break;
+  }
+  // An import path that is itself a directory of the repository.
+  return goPackageFiles(goPath, knownFiles).length > 0 ? goPath : null;
+}
+
+function goImports(
+  repoPath: string,
+  filePath: string,
+  source: string,
+  knownFiles: Set<string>,
+  read: (file: string) => string | undefined,
+): Map<string, PackageImport> {
+  const specs: [string | undefined, string][] = [];
+  for (const m of source.matchAll(GO_SINGLE_RE)) specs.push([m[1], m[2]!]);
+  for (const group of source.matchAll(GO_GROUP_RE)) {
+    for (const m of group[1]!.matchAll(GO_SPEC_RE)) specs.push([m[1], m[2]!]);
+  }
+  const map = new Map<string, PackageImport>();
+  for (const [alias, goPath] of specs) {
+    if (alias === '_' || alias === '.') continue;
+    const dir = goPackageDir(repoPath, filePath, goPath, knownFiles);
+    const file = dir === null ? undefined : goPackageFiles(dir, knownFiles)[0];
+    if (!file) continue;
+    const declared = GO_PACKAGE_RE.exec(read(file) ?? '')?.[1];
+    const name = alias ?? declared ?? goPath.split('/').pop()!;
+    map.set(name, { file, name });
+  }
+  return map;
+}
+
+function resolveJavaClass(qualified: string, knownFiles: Set<string>): string | null {
+  const pathPart = qualified.replace(/\./g, '/');
+  for (const candidate of [
+    `${pathPart}.java`,
+    `src/main/java/${pathPart}.java`,
+    `src/${pathPart}.java`,
+  ]) {
+    if (knownFiles.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+function javaImports(source: string, knownFiles: Set<string>): Map<string, PackageImport> {
+  const map = new Map<string, PackageImport>();
+  for (const [, isStatic, qualified] of source.matchAll(JAVA_IMPORT_RE)) {
+    const parts = qualified!.split('.');
+    const last = parts.pop()!;
+    if (last === '*') continue;
+    // `import static a.B.m;` takes a member of the class `a.B`.
+    const file = resolveJavaClass(isStatic ? parts.join('.') : qualified!, knownFiles);
+    if (file) map.set(last, { file, name: last });
+  }
+  return map;
+}
+
+/**
+ * The module a Rust file is: `src/a/b.rs` and `src/a/b/mod.rs` are `src/a/b`;
+ * a crate root (`main.rs`, `lib.rs`) is its directory.
+ */
+function rustModule(file: string): string {
+  const path = file.replace(/\.rs$/, '');
+  if (path.endsWith('/mod') || /(^|\/)(main|lib)$/.test(path)) return parent(path);
+  return path;
+}
+
+/** The crate root above a file: the nearest `src` directory. */
+function rustCrate(file: string): string {
+  const parts = file.split('/');
+  const src = parts.lastIndexOf('src', parts.length - 2);
+  return src >= 0 ? parts.slice(0, src + 1).join('/') : 'src';
+}
+
+/** The file a `crate::`, `super::` or `self::` path, or a submodule of the importer, names. */
+export function resolveRustUse(
+  usePath: string,
+  importerPath: string,
+  knownFiles: Set<string>,
+): string | null {
+  const parts = usePath.split('::');
+  if (parts[0] === 'crate') parts[0] = rustCrate(importerPath);
+  else if (parts[0] === 'super') parts[0] = parent(rustModule(importerPath));
+  else if (parts[0] === 'self') parts[0] = rustModule(importerPath);
+  else parts.unshift(rustModule(importerPath));
+  for (let len = parts.length; len >= 2; len--) {
+    const base = parts.slice(0, len).filter(Boolean).join('/');
+    for (const candidate of [`${base}.rs`, `${base}/mod.rs`]) {
+      if (knownFiles.has(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function rustImports(
+  filePath: string,
+  source: string,
+  knownFiles: Set<string>,
+): Map<string, PackageImport> {
+  const map = new Map<string, PackageImport>();
+  const bind = (path: string, alias?: string): void => {
+    const name = path.split('::').pop()!;
+    const file = resolveRustUse(path, filePath, knownFiles);
+    if (file && name !== 'self') map.set(alias ?? name, { file, name });
+  };
+  for (const [, base, list, alias] of source.matchAll(RUST_USE_RE)) {
+    if (list === undefined) {
+      bind(base!, alias);
+      continue;
+    }
+    for (const item of list.split(',')) {
+      const [, path, as] = /^\s*([\w:]+)(?:\s+as\s+(\w+))?\s*$/.exec(item) ?? [];
+      if (path === 'self') bind(base!, as);
+      else if (path) bind(`${base}::${path}`, as);
+    }
+  }
+  return map;
+}
+
+/** What each name a Go, Java or Rust file imports is bound to. */
+export function packageImports(
+  repoPath: string,
+  filePath: string,
+  source: string,
+  knownFiles: Set<string>,
+  read: (file: string) => string | undefined,
+): Map<string, PackageImport> {
+  if (filePath.endsWith('.go')) return goImports(repoPath, filePath, source, knownFiles, read);
+  if (filePath.endsWith('.java')) return javaImports(source, knownFiles);
+  return rustImports(filePath, source, knownFiles);
+}
