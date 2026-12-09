@@ -4,6 +4,18 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- **The `vercel` runtime as a full harness for OpenAI-compatible and other API-key models.** A role with `builtin_tools: true` gets `Read`, `Write`, `Edit` and `Bash`, checked by the policy engine exactly as a Claude role's tools, with `Bash` inside the role's authority mask, in its own process group and without provider API keys in its environment (not on Windows). Such a role is held to the sign-review confinement and push-credential checks like any subprocess runtime; a vercel role without it is unchanged.
+- **Vercel roles keep their whole history.** Tool calls and results are saved with the conversation, so a resumed role knows what it did, not only what it said; the old 200-message cut, which could split a tool call from its result, is gone. When a turn's input reaches 75% of `adapter_config.context_window` (default 128 000), older history is summarised by the model.
+- **Vercel roles report tool activity** (`tool_use`/`tool_result` with matching ids, `denied` for a policy refusal), so the dashboard shows their tool calls.
+- **Periodic org checkpoint.** A running org rewrites its resume checkpoint every 60 seconds, so `org run --resume` after a hard kill loses at most about a minute of task progress instead of everything since start.
+
+### Changed
+
+- **Vercel roles report USD cost** for models the pricing table names exactly on the vendor's own API, so `budget_usd` now limits them; other models still report none. Their `input_tokens` is now the uncached input, with cache reads and writes reported beside it, so counted tokens for a well-cached vercel role go down.
+- A vercel role whose provider has a `baseUrl` and no `vendor` (including a named provider set with `monomind providers configure` and used through `adapter_config.provider`) runs as OpenAI-compatible Chat Completions; the named provider's key is now passed to the runner.
+
 ## [2.29.9] — 2026-12-06
 
 ### Fixed

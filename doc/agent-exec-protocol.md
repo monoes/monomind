@@ -1191,7 +1191,7 @@ feature alone:
   `"start"` under a locally-minted id, with no matching `"end"` — do not invent one; a fabricated
   `ok`/`duration_ms` a caller can't verify is worse than omitting it.
 - `"none"` — the runner's `AgentMessage` stream carries no tool signal a caller could act on at all,
-  whether because it never yields `'tool_use'` (`vercel`, `qwen-rpc` today; `crush`
+  whether because it never yields `'tool_use'` (`qwen-rpc` today; `crush`
   yields only label-free liveness pings) or
   because what it yields isn't really per-call information (`hermes`'s own `'tool_use'` is a single
   fixed `"turn started"` placeholder ping per turn, not a tool name — mapping it through the
