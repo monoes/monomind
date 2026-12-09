@@ -747,7 +747,88 @@ function injectGodNodesContext(CWD) {
   } catch(e) { /* non-fatal */ }
 }
 
+// Refs #888: the small context block a [MONOGRAPH_HINT] grows when
+// MONOMIND_HINT_CONTEXT=1 (off by default). Built only from edges at or above
+// `threshold` (AMBIGUOUS calls never count): enclosing symbol, up to three
+// callers, two tests and three importers, cut to `maxChars`. Returns null when
+// the node or the edges table is missing; the caller keeps the one-line hint.
+var HINT_CONTEXT_THRESHOLD = 0.5;
+var HINT_CONTEXT_MAX_CHARS = 600;
+
+function _hintContextEnabled() {
+  return String(process.env.MONOMIND_HINT_CONTEXT || '') === '1';
+}
+
+function _hintContextBlock(db, row, opts) {
+  opts = opts || {};
+  var threshold = opts.threshold != null ? opts.threshold : HINT_CONTEXT_THRESHOLD;
+  var maxChars = opts.maxChars || HINT_CONTEXT_MAX_CHARS;
+  try {
+    var node = db.prepare(
+      'SELECT id, name, label, file_path, start_line, end_line FROM nodes ' +
+      'WHERE name = ? AND file_path = ? AND (start_line = ? OR ? IS NULL) LIMIT 1'
+    ).get(row.name, row.file_path, row.start_line, row.start_line);
+    if (!node) return null;
+    var fileNode = node.label === 'File' ? node : db.prepare(
+      "SELECT id FROM nodes WHERE file_path = ? AND label = 'File' LIMIT 1"
+    ).get(node.file_path);
+    var confident = ' AND e.confidence_score >= ? AND e.confidence != \'AMBIGUOUS\'';
+    var lines = [];
+    var head = '[MONOGRAPH_CONTEXT] ' + node.name + ' (' + node.label + ') ' + node.file_path;
+    if (node.start_line != null) head += ':' + node.start_line + (node.end_line != null ? '-' + node.end_line : '');
+    if (node.start_line != null && node.label !== 'File') {
+      var encl = db.prepare(
+        "SELECT name FROM nodes WHERE file_path = ? AND label IN ('Class','Function','Method','Interface') " +
+        'AND id != ? AND start_line <= ? AND end_line >= ? ORDER BY (end_line - start_line) LIMIT 1'
+      ).get(node.file_path, node.id, node.start_line, node.end_line != null ? node.end_line : node.start_line);
+      if (encl) head += ' in ' + encl.name;
+    }
+    lines.push(head);
+    if (node.label !== 'File') {
+      // Non-test callers only (tests get their own line); at most 10 read, 3 shown.
+      var callers = db.prepare(
+        'SELECT DISTINCT s.name, s.label, s.file_path, s.start_line, e.confidence_score AS score ' +
+        'FROM edges e JOIN nodes s ON s.id = e.source_id ' +
+        "WHERE e.target_id = ? AND e.relation = 'CALLS'" + confident +
+        ' AND NOT ' + _isTestPathSql('s.file_path') +
+        ' ORDER BY e.confidence_score DESC, s.file_path, s.name LIMIT 10'
+      ).all(node.id, threshold);
+      if (callers.length) {
+        var shown = callers.slice(0, 3).map(function (c) {
+          if (c.label === 'File') return c.file_path + ' (module scope)';
+          var where = c.file_path === node.file_path ? '' : c.file_path;
+          return c.name + ' (' + where + (c.start_line != null ? ':' + c.start_line : '') + ')';
+        });
+        var more = callers.length - 3;
+        lines.push('  callers: ' + shown.join(', ') +
+          (more > 0 ? ' (+' + more + (callers.length === 10 ? ' or more)' : ' more)') : ''));
+      }
+    }
+    var targets = fileNode && fileNode.id !== node.id ? [node.id, fileNode.id] : [node.id];
+    var inTargets = ' IN (' + targets.map(function () { return '?'; }).join(',') + ')';
+    var fromTargets = function (relation, limit, nonTest) {
+      var stmt = db.prepare(
+        'SELECT DISTINCT s.file_path FROM edges e JOIN nodes s ON s.id = e.source_id ' +
+        'WHERE e.target_id' + inTargets + ' AND e.relation = ?' + confident +
+        ' AND s.file_path IS NOT NULL AND s.file_path != ?' +
+        (nonTest ? ' AND NOT ' + _isTestPathSql('s.file_path') : '') +
+        ' ORDER BY s.file_path LIMIT ' + limit
+      );
+      return stmt.all.apply(stmt, targets.concat([relation, threshold, node.file_path]))
+        .map(function (r) { return r.file_path; });
+    };
+    var tests = fromTargets('TESTS', 2, false);
+    if (tests.length) lines.push('  tests: ' + tests.join(', '));
+    var importers = fromTargets('IMPORTS', 3, true);
+    if (importers.length) lines.push('  importers: ' + importers.join(', '));
+    var block = lines.join('\n');
+    return block.length > maxChars ? block.slice(0, maxChars - 3) + '...' : block;
+  } catch (e) { return null; }
+}
+
 module.exports = {
+  _hintContextBlock,
+  _hintContextEnabled,
   _requireMonograph,
   _openMonographDb,
   _isMonographDbCached,
