@@ -88,12 +88,13 @@ const rank = (dense: number, covered: number): number =>
  * feedback cannot raise it), or the query coverage of a hit found by its words
  * alone. Coverage is absolute, so the best hit of a weak search stays low.
  *
- * `keyword` is calibrated on the retrieval gate's dev split (#893 corpus plus
- * its near misses): the lowest coverage no dev question without an answer
- * reached. `semantic` is the floor the prompt hook already used (cosine 0.6,
- * #416); it is not yet calibrated against near misses with the real model.
+ * Both are calibrated on the retrieval gate's dev split (#893 corpus plus its
+ * near misses): the lowest value no dev question without an answer reached,
+ * cosine with gte-modernbert-base and coverage without a model. The model
+ * scores near misses as high as answers, so few vector hits clear 0.79; see
+ * doc/reports/knowledge-injection-floor-2026-12-09.md.
  */
-export const INJECTION_FLOORS = { semantic: 0.6, keyword: 0.81 };
+export const INJECTION_FLOORS = { semantic: 0.79, keyword: 0.81 };
 
 export interface InjectionEvidence {
   /** The value the floor applies to. */

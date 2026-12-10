@@ -155,11 +155,11 @@ afterAll(() => {
 /**
  * What each path keeps reaching with the fake embedder, a little under what it
  * measured when the floors were set; near misses may leak at most this many.
- * The semantic floor is the real model's, so its row is a regression bound,
- * not a calibration (see doc/reports/knowledge-injection-floor-2026-12-09.md).
+ * The semantic floor is calibrated on the real model's cosines, so its row is
+ * only a regression bound here (doc/reports/knowledge-injection-floor-2026-12-09.md).
  */
 const BOUNDS: Record<Path, { right: number; nearMiss: number }> = {
-  semantic: { right: 6, nearMiss: 2 },
+  semantic: { right: 2, nearMiss: 1 },
   keyword: { right: 3, nearMiss: 1 },
   fallback: { right: 7, nearMiss: 1 },
 };
@@ -223,6 +223,8 @@ describe('what the hook does with hits that clear the floor', () => {
         'CLAUDE.md',
         '# Rules\n\n## Branching\n\nNever squash the release branch; rebase it onto main nightly.\n',
       );
+      // What happens to a hit that clears is the subject here, not the floor.
+      conf(store.root, { relevanceFloor: 0.3 });
       return run(store);
     });
 
@@ -259,7 +261,7 @@ describe('what the hook does with hits that clear the floor', () => {
       expect(line).toMatchObject({ arm: 'off', injected: false, tokens: 0 });
       expect(line?.heldTokens).toBeGreaterThan(0);
       // A holdout share of 1 holds every session out.
-      conf(store.root, { holdout: 1 });
+      conf(store.root, { holdout: 1, relevanceFloor: 0.3 });
       await withHook(store, async (submit) => {
         expect(await ask(store, submit, ANSWERED.query, 'share')).toBe('');
       });
