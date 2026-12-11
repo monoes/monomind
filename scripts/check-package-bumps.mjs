@@ -32,7 +32,8 @@
  * file or the LICENSE file (adding or editing it changes no behaviour a consumer
  * can observe, and it must not force a version nobody can publish). Tests and their config do not reach a consumer (no package lists
  * `vitest.config.*` in `files`), and a doc-only change does not need a
- * release. The exclusions are deliberately narrow: if a change touches
+ * release. `package-lock.json` is left out too: npm never packs it.
+ * The exclusions are deliberately narrow: if a change touches
  * shipped code at all, it needs a version.
  *
  * ## A bump must also be the right SIZE (#636)
@@ -216,6 +217,7 @@ const shippedPaths = (dir) => [
   `:(exclude)${dir}/**/*.md`,
   `:(exclude)${dir}/*.md`,
   `:(exclude)${dir}/LICENSE`,
+  `:(exclude)${dir}/package-lock.json`,
   `:(exclude)${dir}/__tests__/**`,
   `:(exclude)${dir}/vitest.config.*`,
 ];
