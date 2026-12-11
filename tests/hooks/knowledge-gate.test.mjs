@@ -1,0 +1,75 @@
+/**
+ * Tests for .claude/helpers/handlers/knowledge-gate.cjs (#900): the holdout
+ * arm, the per-session record of injected excerpts, and the instruction files.
+ */
+
+import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const gate = require('../../.claude/helpers/handlers/knowledge-gate.cjs');
+
+let cwd;
+beforeEach(() => {
+  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kg-gate-'));
+});
+afterEach(() => {
+  fs.rmSync(cwd, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+});
+
+describe('arm', () => {
+  it('is on by default and off when the switch says so', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', '');
+    expect(gate.arm({}, 's1')).toBe('on');
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', 'off');
+    expect(gate.arm({}, 's1')).toBe('off');
+  });
+
+  it('holds out about the configured share of sessions, the same way each time', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', '');
+    const ids = Array.from({ length: 1000 }, (_, i) => `session-${i}`);
+    const off = ids.filter((id) => gate.arm({ holdout: 0.3 }, id) === 'off');
+    expect(off.length).toBeGreaterThan(250);
+    expect(off.length).toBeLessThan(350);
+    expect(ids.filter((id) => gate.arm({ holdout: 0.3 }, id) === 'off')).toEqual(off);
+    expect(gate.arm({ holdout: 1 }, 'x')).toBe('off');
+    expect(gate.arm({ holdout: 0.3 }, undefined)).toBe('on');
+  });
+});
+
+describe('unseen and remember', () => {
+  const hits = (...keys) => keys.map((key) => ({ key }));
+
+  it('drops excerpts already injected in the session, and only there', () => {
+    gate.remember(cwd, 's1', hits('a'));
+    expect(gate.unseen(cwd, 's1', hits('a', 'b'))).toEqual(hits('b'));
+    expect(gate.unseen(cwd, 's2', hits('a', 'b'))).toEqual(hits('a', 'b'));
+    expect(gate.unseen(cwd, undefined, hits('a'))).toEqual(hits('a'));
+  });
+
+  it('keeps a bounded record', () => {
+    for (let i = 0; i < 25; i++) gate.remember(cwd, `s${i}`, hits('a'));
+    gate.remember(cwd, 's24', hits(...Array.from({ length: 250 }, (_, i) => `k${i}`)));
+    const seen = JSON.parse(
+      fs.readFileSync(path.join(cwd, '.monomind', 'metrics', 'second-brain-seen.json'), 'utf8'),
+    );
+    expect(Object.keys(seen)).toHaveLength(20);
+    expect(seen.s0).toBeUndefined();
+    expect(seen.s24).toHaveLength(200);
+  });
+});
+
+describe('fromInstructionFile', () => {
+  it('names CLAUDE.md and CLAUDE.local.md only', () => {
+    const at = (filePath) => gate.fromInstructionFile({ metadata: { filePath } });
+    expect(at('/p/CLAUDE.md')).toBe(true);
+    expect(at('/p/sub/CLAUDE.local.md')).toBe(true);
+    expect(at('/p/doc/CLAUDE.md.bak')).toBe(false);
+    expect(at('/p/README.md')).toBe(false);
+    expect(gate.fromInstructionFile({ metadata: {} })).toBe(false);
+  });
+});
