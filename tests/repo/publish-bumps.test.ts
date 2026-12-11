@@ -279,6 +279,13 @@ describe('merge commits are checked like any other commit', () => {
     expect(await stale(root)).toEqual([]);
   });
 
+  it('ignores package-lock.json, which npm never packs', async () => {
+    const root = repo();
+    commit(root, 'chore: bump', { version: '1.0.1' });
+    commit(root, 'chore: lockfile', { files: { 'package-lock.json': '{}\n' } });
+    expect(await stale(root)).toEqual([]);
+  });
+
   it('accepts a change that was reverted: the shipped files are what the version declared', async () => {
     const root = repo();
     commit(root, 'chore: bump', { version: '1.0.1' });
