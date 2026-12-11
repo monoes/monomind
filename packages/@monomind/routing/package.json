@@ -34,8 +34,8 @@
   "dependencies": {},
   "devDependencies": {
     "typescript": "^7.0.2",
-    "@types/node": "^26.6.6",
-    "vitest": "^5.1.1"
+    "@types/node": "^26.6.11",
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"
