@@ -5,7 +5,8 @@ import { CONFIDENCE_SCORE, fileId, makeId, symbolId, toNormLabel } from '../type
 import { bindingDeclarator } from './js-bindings.js';
 import type { LanguageConfig } from './language-config.js';
 import type { ParseResult } from './loader.js';
-import { readModuleRecord } from './module-record.js';
+import { type ModuleRecord, readModuleRecord } from './module-record.js';
+import { readTreeCalls } from './tree-calls.js';
 
 export function extractSymbols(
   tree: Parser.Tree,
@@ -224,7 +225,25 @@ export function extractSymbols(
     }
   }
 
-  return { nodes, edges, parseErrors, module: isModule ? readModuleRecord(tree) : undefined };
+  const module = isModule ? readModuleRecord(tree) : callRecord(tree, language);
+  return { nodes, edges, parseErrors, module };
+}
+
+/** Python, Go, Java and Rust: a record of the file's calls alone (#916). */
+function callRecord(tree: Parser.Tree, language: string): ModuleRecord | undefined {
+  const read = readTreeCalls(tree, language);
+  if (!read) return undefined;
+  const { calls, owned, classes } = read;
+  return {
+    specifiers: [],
+    imports: [],
+    exports: [],
+    calls,
+    values: [],
+    declarations: { classes, shapes: {}, functions: {}, values: {} },
+    types: [],
+    ...(owned.length > 0 ? { owned } : {}),
+  };
 }
 
 function isNodeExported(node: Parser.Node, _source: string): boolean {

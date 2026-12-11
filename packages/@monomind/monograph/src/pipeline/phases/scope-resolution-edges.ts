@@ -36,6 +36,7 @@ export const THIS_REASON = 'heuristic: this';
 /** `AMBIGUOUS` edges are guesses: impact and context list them apart (#874). */
 const TRUST: Record<How, [EdgeConfidence, number]> = {
   'same-file': ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
+  'same-package': ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
   import: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
   this: ['EXTRACTED', RESOLVED_CONFIDENCE_SCORE],
   // `super.m()` runs the method it names, never an override of it.

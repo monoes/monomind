@@ -1,10 +1,10 @@
 // ── Call site extraction by language ──────────────────────────────────────────
-// JavaScript and TypeScript sites come from the syntax tree (`CallRecord`, #874);
-// the other languages are still read with regexes.
+// Every site comes from the syntax tree, read at parse time into the file's
+// record: JavaScript and TypeScript (`CallRecord`, #874), and Python, Go, Java
+// and Rust (#916).
 
 import type { ModuleRecord } from '../../parsers/module-record.js';
 import type { TypeRef } from '../../parsers/type-record.js';
-import { maskPython } from './python-source.js';
 
 export interface CallSite {
   callerFileNodeId: string;
@@ -19,7 +19,7 @@ export interface CallSite {
   local?: boolean;
   /**
    * Lines of the function symbol the syntax tree puts the call in, null at module
-   * level; absent for languages read with regexes.
+   * level.
    */
   within?: [number, number] | null;
   /**
@@ -31,149 +31,6 @@ export interface CallSite {
    */
   offset?: number;
 }
-
-// ── Language keyword sets ────────────────────────────────────────────────────
-
-const PY_KEYWORDS = new Set([
-  'if',
-  'for',
-  'while',
-  'with',
-  'return',
-  'def',
-  'class',
-  'import',
-  'from',
-  'raise',
-  'yield',
-  'lambda',
-  'await',
-  'async',
-  'del',
-  'pass',
-  'assert',
-  'except',
-  'elif',
-  'else',
-  'not',
-  'and',
-  'or',
-  'in',
-  'is',
-  'print',
-]);
-
-const GO_KEYWORDS = new Set([
-  'if',
-  'for',
-  'range',
-  'return',
-  'func',
-  'type',
-  'var',
-  'const',
-  'import',
-  'package',
-  'go',
-  'defer',
-  'select',
-  'case',
-  'default',
-  'break',
-  'continue',
-  'goto',
-  'fallthrough',
-  'chan',
-  'map',
-  'struct',
-  'interface',
-  'make',
-  'new',
-  'len',
-  'cap',
-  'append',
-  'delete',
-  'panic',
-  'recover',
-  'close',
-  'switch',
-  'else',
-]);
-
-const JAVA_KEYWORDS = new Set([
-  'if',
-  'for',
-  'while',
-  'do',
-  'switch',
-  'case',
-  'return',
-  'class',
-  'interface',
-  'enum',
-  'new',
-  'extends',
-  'implements',
-  'import',
-  'package',
-  'throw',
-  'throws',
-  'catch',
-  'try',
-  'finally',
-  'static',
-  'final',
-  'abstract',
-  'public',
-  'private',
-  'protected',
-  'void',
-  'break',
-  'continue',
-  'default',
-  'else',
-  'instanceof',
-  'this',
-  'super',
-]);
-
-const RUST_KEYWORDS = new Set([
-  'if',
-  'let',
-  'for',
-  'while',
-  'loop',
-  'match',
-  'return',
-  'fn',
-  'struct',
-  'enum',
-  'trait',
-  'impl',
-  'use',
-  'mod',
-  'pub',
-  'super',
-  'self',
-  'type',
-  'where',
-  'in',
-  'as',
-  'mut',
-  'ref',
-  'move',
-  'async',
-  'await',
-  'dyn',
-  'extern',
-  'crate',
-  'static',
-  'const',
-  'unsafe',
-  'break',
-  'continue',
-  'else',
-]);
 
 // ── Extension sets ───────────────────────────────────────────────────────────
 
@@ -193,68 +50,6 @@ export function isSupportedExt(ext: string): boolean {
     JAVA_EXTS.has(ext) ||
     RUST_EXTS.has(ext)
   );
-}
-
-// ── Generic extractor for languages with method.call and direct() patterns ──
-
-function extractSimpleCallSites(
-  source: string,
-  filePath: string,
-  fileNodeId: string,
-  keywords: Set<string>,
-  directCharClass = '[A-Za-z_][\\w]*',
-): CallSite[] {
-  const sites: CallSite[] = [];
-  const methodPattern = /(\w+)\.(\w+)\s*\(/g;
-  let m: RegExpExecArray | null;
-  while ((m = methodPattern.exec(source)) !== null) {
-    sites.push({
-      offset: m.index,
-      callerFileNodeId: fileNodeId,
-      callerFilePath: filePath,
-      calleeRaw: `${m[1]}.${m[2]}`,
-      form: 'method',
-      receiverName: m[1],
-      methodName: m[2],
-    });
-  }
-  const directPattern = new RegExp(`(?<![.[\\w])(${directCharClass})\\s*\\(`, 'g');
-  while ((m = directPattern.exec(source)) !== null) {
-    const name = m[1]!;
-    if (keywords.has(name)) continue;
-    sites.push({
-      offset: m.index,
-      callerFileNodeId: fileNodeId,
-      callerFilePath: filePath,
-      calleeRaw: name,
-      form: 'direct',
-    });
-  }
-  return sites;
-}
-
-export function extractGoCallSites(
-  source: string,
-  filePath: string,
-  fileNodeId: string,
-): CallSite[] {
-  return extractSimpleCallSites(source, filePath, fileNodeId, GO_KEYWORDS);
-}
-
-export function extractJavaCallSites(
-  source: string,
-  filePath: string,
-  fileNodeId: string,
-): CallSite[] {
-  return extractSimpleCallSites(source, filePath, fileNodeId, JAVA_KEYWORDS, '[A-Za-z_$][\\w$]*');
-}
-
-export function extractRustCallSites(
-  source: string,
-  filePath: string,
-  fileNodeId: string,
-): CallSite[] {
-  return extractSimpleCallSites(source, filePath, fileNodeId, RUST_KEYWORDS);
 }
 
 function recordedCallSites(
@@ -279,58 +74,14 @@ function recordedCallSites(
   });
 }
 
-// ── Main extractor: dispatches by file extension ─────────────────────────────
+// ── Main extractor ───────────────────────────────────────────────────────────
 
+/** The call sites of a file of a language with calls, as its record holds them. */
 export function extractCallSites(
-  source: string,
   filePath: string,
   fileNodeId: string,
   ext: string,
   record?: ModuleRecord,
 ): CallSite[] {
-  if (GO_EXTS.has(ext)) return extractGoCallSites(source, filePath, fileNodeId);
-  if (JAVA_EXTS.has(ext)) return extractJavaCallSites(source, filePath, fileNodeId);
-  if (RUST_EXTS.has(ext)) return extractRustCallSites(source, filePath, fileNodeId);
-
-  if (TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext)) {
-    return recordedCallSites(record, filePath, fileNodeId);
-  }
-
-  const sites: CallSite[] = [];
-
-  if (PY_EXTS.has(ext)) {
-    // Comments and strings call nothing.
-    const code = maskPython(source);
-    // The receiver as written (`a.b`), which may be a module's dotted name.
-    const methodPattern = /\b((?:\w+\.)*\w+)\.(\w+)\s*\(/g;
-    let m: RegExpExecArray | null;
-    while ((m = methodPattern.exec(code)) !== null) {
-      sites.push({
-        offset: m.index,
-        callerFileNodeId: fileNodeId,
-        callerFilePath: filePath,
-        calleeRaw: `${m[1]}.${m[2]}`,
-        form: 'method',
-        receiverName: m[1],
-        methodName: m[2],
-      });
-    }
-
-    // Not the name a `def` or `class` declares.
-    const directPattern = /(?<![.[\w]|\b(?:def|class)\s+)([A-Za-z_][\w]*)\s*\(/g;
-    while ((m = directPattern.exec(code)) !== null) {
-      const name = m[1];
-      if (PY_KEYWORDS.has(name)) continue;
-      sites.push({
-        offset: m.index,
-        callerFileNodeId: fileNodeId,
-        callerFilePath: filePath,
-        calleeRaw: name,
-        form: 'direct',
-        methodName: name,
-      });
-    }
-  }
-
-  return sites;
+  return isSupportedExt(ext) ? recordedCallSites(record, filePath, fileNodeId) : [];
 }

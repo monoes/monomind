@@ -1,8 +1,10 @@
+import type { ModuleRecord } from '../../parsers/module-record.js';
 import type { CallSite } from './call-site-extractors.js';
 import type { ExportResolver } from './export-resolution.js';
 import type { BoundImport, FileImports } from './module-resolution.js';
 import { bindingAt, type Owner, type ReceiverTypes, UNKNOWN } from './receiver-types.js';
 import type { EnclosingSymbol } from './scope-resolution-function-index.js';
+import { resolveInLanguage } from './scope-resolution-languages.js';
 
 // ── Target resolution ────────────────────────────────────────────────────────
 
@@ -37,11 +39,17 @@ export interface SymbolIndex {
   callables: Map<string, EnclosingSymbol[]>;
   exportOf: ExportResolver;
   types: ReceiverTypes;
+  /** The record of each file: Go and Rust methods' types, Java and Python classes' bases. */
+  records: Map<string, ModuleRecord>;
+  /** What each file imports. */
+  importsOf: (file: string) => FileImports;
 }
 
 /** How a call was resolved: what its edge records, and how far to trust it. */
 export type How =
   | 'same-file'
+  /** Go and Java: another file of the caller's package directory. */
+  | 'same-package'
   | 'import'
   | 'this'
   | 'super'
@@ -86,6 +94,8 @@ export function resolveTarget(
 ): Resolution | null {
   const { methodName, receiverName, type } = site;
   if (!methodName) return null;
+  const native = resolveInLanguage(site, caller, index);
+  if (native !== undefined) return native;
   const { filePath, imports, lexical } = caller;
   const { fnIndex, types } = index;
   const offset = site.offset ?? 0;

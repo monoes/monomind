@@ -31,11 +31,6 @@ import { writeTypeEdges } from './type-edges.js';
 import { UntracedImports } from './untraced-imports.js';
 import { valueReferenceWriter } from './value-references.js';
 
-export {
-  extractGoCallSites,
-  extractJavaCallSites,
-  extractRustCallSites,
-} from './call-site-extractors.js';
 // Re-export for external consumers
 export {
   buildWorkspacePackageMap,
@@ -131,6 +126,8 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         links.exportOf,
         links.resolve,
       ),
+      records: moduleRecords,
+      importsOf: (file) => allImportMaps.get(fileIdByPath.get(file) ?? '') ?? NO_IMPORTS,
     };
 
     const edgeStmts = ctx.db ? prepareEdgeStmts(ctx.db) : null;
@@ -150,7 +147,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         }
 
         const record = moduleRecords.get(filePath);
-        const callSites = extractCallSites(source, filePath, fileNode.id, ext, record);
+        const callSites = extractCallSites(filePath, fileNode.id, ext, record);
         const lineOffsets = buildLineOffsets(source);
         const enclosing = enclosingIndex.get(filePath);
         const imports = allImportMaps.get(fileNode.id) ?? NO_IMPORTS;
