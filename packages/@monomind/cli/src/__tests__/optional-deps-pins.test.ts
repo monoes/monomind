@@ -347,6 +347,21 @@ describe('every query runs the binary that was verified (#526 review)', () => {
     expect(() => query({ prompt: 'b' })).toThrow(/changed after monomind verified it/);
   });
 
+  it('says a binary that is gone was moved or deleted, not replaced (#921)', async () => {
+    const { query, bin } = await load();
+    query({ prompt: 'a' });
+    rmSync(bin);
+    let message = '';
+    try {
+      query({ prompt: 'b' });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/no longer there: it was moved or deleted after monomind verified it/);
+    expect(message).toMatch(/monomind org questions/);
+    expect(message).not.toMatch(/changed after|replaced|delete the Claude Agent SDK/);
+  });
+
   it('checks again right before a spawn hook runs', async () => {
     const { query: run, bin } = await load();
     const spawned: unknown[] = [];

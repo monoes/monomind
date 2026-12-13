@@ -16,6 +16,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Vercel roles report USD cost** for models the pricing table names exactly on the vendor's own API, so `budget_usd` now limits them; other models still report none. Their `input_tokens` is now the uncached input, with cache reads and writes reported beside it, so counted tokens for a well-cached vercel role go down.
 - A vercel role whose provider has a `baseUrl` and no `vendor` (including a named provider set with `monomind providers configure` and used through `adapter_config.provider`) runs as OpenAI-compatible Chat Completions; the named provider's key is now passed to the runner.
 
+### Fixed
+
+- **Planted-path check, monomind's own deps folder.** An org run could quarantine the Claude Agent SDK that monomind had just installed into `~/.monomind/deps`, after which the boss role failed on every start. This was a false positive: the folder had been recorded as missing when a role session started, and the install finished later. The folder is now created empty (owner-only) at org and session start on every platform, before anything is recorded, and an older record that lists it as missing is dropped while the folder is still empty. When the verified Claude binary is gone, the error now says it was moved or deleted and where to look, instead of calling it replaced and asking for a delete-and-rerun. (#921)
+
 ## [2.29.9] — 2026-12-06
 
 ### Fixed
