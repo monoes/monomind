@@ -18,6 +18,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- **Planted-path check, monomind's own deps folder.** An org run could quarantine the Claude Agent SDK that monomind had just installed into `~/.monomind/deps`, after which the boss role failed on every start. This was a false positive: the folder had been recorded as missing when a role session started, and the install finished later. The folder is now created empty (owner-only) at org and session start on every platform, before anything is recorded, and an older record that lists it as missing is dropped while the folder is still empty. When the verified Claude binary is gone, the error now says it was moved or deleted and where to look, instead of calling it replaced and asking for a delete-and-rerun. A `~/.monomind/deps` that already holds files while an older record lists it as missing (restored by hand, or never moved because the move failed) is still treated as unknown: approve it once from the org's project with `monomind org approve-paths ~/.monomind/deps`. (#921)
 - **Claude SDK install under npm 12.** npm 12 refuses `allow-scripts` in a project-scoped install, and `npx` passes a `~/.npmrc` `allow-scripts` setting (such as the better-sqlite3 one monomind suggests) to the npm it starts, so installing the Claude Agent SDK into `~/.monomind/deps` failed with `EALLOWSCRIPTS`. That install runs without scripts, so the setting is now left out of its environment; other npm settings still apply.
 
 ## [2.29.9] — 2026-12-06

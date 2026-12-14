@@ -350,6 +350,17 @@ export class PlantWatch {
     if (missing.size !== before) writeBaseline(this.orgRoot, this.operatorDir, missing);
   }
 
+  /** #921: drop `path` from the baseline once the host has created it
+   *  (it exists and holds nothing yet), so a baseline recorded before the
+   *  host created it does not quarantine what the host later puts there.
+   *  A path that already holds files stays: who wrote them is unknown. */
+  forgetHostCreated(path: string): void {
+    const missing = readBaseline(this.orgRoot, this.operatorDir);
+    if (!missing.has(path) || !exists(path) || !isStubOnly(path)) return;
+    missing.delete(path);
+    writeBaseline(this.orgRoot, this.operatorDir, missing);
+  }
+
   /** What to quarantine now: both checks. */
   planted(): string[] {
     const fromBaseline = [...readBaseline(this.orgRoot, this.operatorDir)].filter(
@@ -460,6 +471,9 @@ export async function beginPlantWatch(opts: {
     plantNotifier(opts.org, () => opts),
   );
   watch.onFirstLook = firstLookAudit(() => opts);
+  // #921: monomind's own deps folder, which ensureOperatorProtectedPaths
+  // now creates; older baselines recorded it missing.
+  watch.forgetHostCreated(join(home, '.monomind', 'deps'));
   const safeCheck = async () => {
     try {
       await watch.check();
