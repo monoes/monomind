@@ -2,34 +2,25 @@ import type Database from 'better-sqlite3';
 import type { EvidenceEntry, MonographEdge } from '../types.js';
 import { safeJsonParse } from './utils.js';
 
-export function insertEdge(db: Database.Database, edge: MonographEdge): void {
-  db.prepare(`
-    INSERT OR REPLACE INTO edges (id, source_id, target_id, relation, confidence, confidence_score, reason, evidence)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    edge.id,
-    edge.sourceId,
-    edge.targetId,
-    edge.relation,
-    edge.confidence,
-    edge.confidenceScore,
-    edge.reason ?? null,
-    edge.evidence != null ? JSON.stringify(edge.evidence) : null,
-  );
-}
+const EDGE_COLUMNS = `INTO edges (id, source_id, target_id, relation, confidence, confidence_score, reason, evidence)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
 
-const INSERT_EDGE_SQL = `
-    INSERT OR REPLACE INTO edges (id, source_id, target_id, relation, confidence, confidence_score, reason, evidence)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `;
-
+/**
+ * Writes edges as INSERT OR REPLACE does: a repeated id replaces the stored row.
+ * Each row is tried with INSERT OR IGNORE first and replaced only when that
+ * wrote nothing. With foreign keys on, SQLite runs INSERT OR REPLACE (and an
+ * upsert) several times slower than a plain insert even when no row conflicts:
+ * about 8 s against 1 s for this repository's 180,000 edges (#881). OR IGNORE
+ * does not cover foreign keys, so a dangling edge still fails.
+ */
 export function insertEdges(db: Database.Database, edges: MonographEdge[]): void {
   if (edges.length === 0) return;
   // Prepare once and reuse across all rows — avoids N redundant prepare calls
-  const stmt = db.prepare(INSERT_EDGE_SQL);
+  const add = db.prepare(`INSERT OR IGNORE ${EDGE_COLUMNS}`);
+  const replace = db.prepare(`INSERT OR REPLACE ${EDGE_COLUMNS}`);
   const insertMany = db.transaction((rows: MonographEdge[]) => {
     for (const e of rows) {
-      stmt.run(
+      const values = [
         e.id,
         e.sourceId,
         e.targetId,
@@ -38,10 +29,15 @@ export function insertEdges(db: Database.Database, edges: MonographEdge[]): void
         e.confidenceScore,
         e.reason ?? null,
         e.evidence != null ? JSON.stringify(e.evidence) : null,
-      );
+      ];
+      if (add.run(...values).changes === 0) replace.run(...values);
     }
   });
   insertMany(edges);
+}
+
+export function insertEdge(db: Database.Database, edge: MonographEdge): void {
+  insertEdges(db, [edge]);
 }
 
 /**
