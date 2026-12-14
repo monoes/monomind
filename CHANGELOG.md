@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.29.10] — 2026-12-14
+
 ### Added
 
 - **The `vercel` runtime as a full harness for OpenAI-compatible and other API-key models.** A role with `builtin_tools: true` gets `Read`, `Write`, `Edit` and `Bash`, checked by the policy engine exactly as a Claude role's tools, with `Bash` inside the role's authority mask, in its own process group and without provider API keys in its environment (not on Windows). Such a role is held to the sign-review confinement and push-credential checks like any subprocess runtime; a vercel role without it is unchanged.
