@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import { approvalCandidates, approvePaths } from '../../src/orgrt/plant-approvals.js';
 import { beginPlantWatch, readBaseline, writeBaseline } from '../../src/orgrt/planted-paths.js';
 
 const scratch = (p: string) => realpathSync(mkdtempSync(join(tmpdir(), p)));
@@ -94,5 +95,19 @@ describe("#921: monomind's own deps folder is not taken for a plant", () => {
     warn.mockRestore();
     expect(s.quarantined()).toHaveLength(1);
     expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(false);
+  });
+
+  it('the operator can approve such a deps folder once, and it then stays', async () => {
+    const s = setup();
+    writeBaseline(s.root, s.operatorDir, new Set([s.deps]));
+    s.hostInstall(); // restored by hand, or never moved (a failed rename)
+    expect(approvalCandidates({ root: s.root, operatorDir: s.operatorDir, home: s.home })).toContain(s.deps);
+    expect(approvePaths({ root: s.root, operatorDir: s.operatorDir, home: s.home, env: {} }, [s.deps]).approved).toEqual([
+      s.deps,
+    ]);
+    const end = await s.start();
+    await end();
+    expect(s.quarantined()).toEqual([]);
+    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(true);
   });
 });
