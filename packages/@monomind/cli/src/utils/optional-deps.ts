@@ -606,7 +606,7 @@ export async function ensureOptionalDependency<T = unknown>(
         writeFileSync(join(staging, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
         writeFileSync(join(staging, 'package-lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
         const args = ['ci', `--prefix=${staging}`, ...NPM_CI_FLAGS, ...omitFlags(name, noBinary)];
-        await runNpm(args, staging, env);
+        await runNpm(args, staging, npmInstallEnv(env));
         if (!isInstalled(name, staging, host, noBinary)) {
           throw new Error(`npm finished but ${name}@${spec.version} is not complete in ${staging}`);
         }
@@ -793,6 +793,16 @@ async function withLock<T>(lockDir: string, log: Log, fn: () => Promise<T>): Pro
   } finally {
     if (ours()) moveAsideAndRemove(lockDir);
   }
+}
+
+/** npm 12 refuses `allow-scripts` in a project-scoped install (EALLOWSCRIPTS),
+ *  and npx exports a ~/.npmrc `allow-scripts` into the environment. The install
+ *  runs with --ignore-scripts, so that setting has nothing to allow: drop it,
+ *  keep every other npm setting (registry, proxy, auth). */
+function npmInstallEnv(env: Env): Env {
+  return Object.fromEntries(
+    Object.entries(env).filter(([k]) => k.toLowerCase() !== 'npm_config_allow_scripts'),
+  );
 }
 
 /** Runs npm with its output on stderr (stdout may be an MCP stdio channel). */

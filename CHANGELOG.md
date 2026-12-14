@@ -16,6 +16,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Vercel roles report USD cost** for models the pricing table names exactly on the vendor's own API, so `budget_usd` now limits them; other models still report none. Their `input_tokens` is now the uncached input, with cache reads and writes reported beside it, so counted tokens for a well-cached vercel role go down.
 - A vercel role whose provider has a `baseUrl` and no `vendor` (including a named provider set with `monomind providers configure` and used through `adapter_config.provider`) runs as OpenAI-compatible Chat Completions; the named provider's key is now passed to the runner.
 
+### Fixed
+
+- **Claude SDK install under npm 12.** npm 12 refuses `allow-scripts` in a project-scoped install, and `npx` passes a `~/.npmrc` `allow-scripts` setting (such as the better-sqlite3 one monomind suggests) to the npm it starts, so installing the Claude Agent SDK into `~/.monomind/deps` failed with `EALLOWSCRIPTS`. That install runs without scripts, so the setting is now left out of its environment; other npm settings still apply.
+
 ## [2.29.9] — 2026-12-06
 
 ### Fixed
