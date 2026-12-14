@@ -24,6 +24,16 @@ describe('identifier-aware terms', () => {
     );
   });
 
+  it('gives the same terms for a name seen before, also after many other names (#881)', () => {
+    const body = 'const total = getMonographImpact(db) + the_loader';
+    const first = indexTerms(body);
+    expect(indexTerms(body)).toBe(first);
+    // More distinct names than the per-name cache keeps.
+    for (let i = 0; i < 120_000; i++) indexTerms(`name${i}Part`);
+    expect(indexTerms(body)).toBe(first);
+    expect(first).toBe('total getmonographimpact get monograph impact db theloader the loader');
+  });
+
   it('splits a query the same way', () => {
     expect(queryBodyTerms('where is pickRoleForTask used')).toEqual(
       expect.arrayContaining(['pickrolefortask', 'pick', 'role', 'task']),
