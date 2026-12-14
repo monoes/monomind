@@ -327,6 +327,17 @@ function _emitHookContext() {
   }) + '\n');
 }
 
+// Refs #888: a hint line, plus (MONOMIND_HINT_CONTEXT=1, off by default) one
+// [MONOGRAPH_CONTEXT] block per hook call for the hinted node. Fails open: a
+// graph error leaves the one-line hint.
+var _hintContextAdded = false;
+function _pushHint(line, db, row) {
+  _hookContext.push(line);
+  if (_hintContextAdded || !db || !row || !monograph._hintContextEnabled()) return;
+  var block = monograph._hintContextBlock(db, row);
+  if (block) { _hookContext.push(block); _hintContextAdded = true; }
+}
+
 // #413: the graph gate's one-time nudge (never a block).
 function _graphNudgeText() {
   return '[MONOGRAPH_REMINDER] This project has a fresh code graph (' + _getNodeCount() + ' indexed nodes). For symbol and file lookups, mcp__monomind__monograph_query / monograph_suggest return file:line directly. Shown once per session.';
@@ -517,7 +528,7 @@ const handlers = {
                   if (row) {
                     graphAssisted = true;
                     var hint = row.file_path + (row.start_line != null ? ':' + row.start_line : '');
-                    _hookContext.push('[MONOGRAPH_HINT] ' + pattern + ' → ' + hint);
+                    _pushHint('[MONOGRAPH_HINT] ' + pattern + ' → ' + hint, db, row);
                   }
                 }
 
@@ -530,7 +541,7 @@ const handlers = {
                   if (row) {
                     graphAssisted = true;
                     var hint = row.file_path + (row.start_line != null ? ':' + row.start_line : '');
-                    _hookContext.push('[MONOGRAPH_HINT] ' + row.name + ' → ' + hint);
+                    _pushHint('[MONOGRAPH_HINT] ' + row.name + ' → ' + hint, db, row);
                   }
                 }
 
@@ -541,7 +552,7 @@ const handlers = {
                   ).get(pattern);
                   if (row) {
                     graphAssisted = true;
-                    _hookContext.push('[MONOGRAPH_HINT] file ' + pattern + ' → ' + row.file_path);
+                    _pushHint('[MONOGRAPH_HINT] file ' + pattern + ' → ' + row.file_path, db, row);
                   }
                 }
 
@@ -554,7 +565,7 @@ const handlers = {
                   ).get(pathLike);
                   if (row) {
                     graphAssisted = true;
-                    _hookContext.push('[MONOGRAPH_HINT] file ' + pattern + ' → ' + row.file_path);
+                    _pushHint('[MONOGRAPH_HINT] file ' + pattern + ' → ' + row.file_path, db, row);
                   }
                 }
 
@@ -572,7 +583,7 @@ const handlers = {
                     if (row2) {
                       graphAssisted = true;
                       var hint2 = row2.file_path + (row2.start_line != null ? ':' + row2.start_line : '');
-                      _hookContext.push('[MONOGRAPH_HINT] ' + row2.name + ' → ' + hint2);
+                      _pushHint('[MONOGRAPH_HINT] ' + row2.name + ' → ' + hint2, db, row2);
                     }
                   }
                 }
@@ -591,7 +602,7 @@ const handlers = {
                     if (ftsRow) {
                       graphAssisted = true;
                       var ftsHint = ftsRow.file_path + (ftsRow.start_line != null ? ':' + ftsRow.start_line : '');
-                      _hookContext.push('[MONOGRAPH_HINT] ' + ftsRow.name + ' → ' + ftsHint);
+                      _pushHint('[MONOGRAPH_HINT] ' + ftsRow.name + ' → ' + ftsHint, db, ftsRow);
                     }
                   } catch (e) { /* FTS table may not exist */ }
                 }
@@ -608,7 +619,7 @@ const handlers = {
                     if (drow) {
                       graphAssisted = true;
                       var dhint = drow.file_path + (drow.start_line != null ? ':' + drow.start_line : '');
-                      _hookContext.push('[MONOGRAPH_HINT] ' + drow.name + ' → ' + dhint);
+                      _pushHint('[MONOGRAPH_HINT] ' + drow.name + ' → ' + dhint, db, drow);
                     }
                   }
                 }
@@ -623,7 +634,7 @@ const handlers = {
                     if (crow) {
                       graphAssisted = true;
                       var chint = crow.file_path + (crow.start_line != null ? ':' + crow.start_line : '');
-                      _hookContext.push('[MONOGRAPH_HINT] ' + crow.name + ' → ' + chint);
+                      _pushHint('[MONOGRAPH_HINT] ' + crow.name + ' → ' + chint, db, crow);
                     }
                   }
                 }
@@ -642,7 +653,7 @@ const handlers = {
                     if (arow) {
                       graphAssisted = true;
                       var ahint = arow.file_path + (arow.start_line != null ? ':' + arow.start_line : '');
-                      _hookContext.push('[MONOGRAPH_HINT] ' + arow.name + ' → ' + ahint);
+                      _pushHint('[MONOGRAPH_HINT] ' + arow.name + ' → ' + ahint, db, arow);
                     }
                   }
                 }
@@ -678,7 +689,7 @@ const handlers = {
                 ).get(fm[1]);
                 if (row) {
                   graphAssisted = true;
-                  _hookContext.push('[MONOGRAPH_HINT] file ' + fm[1] + ' → ' + row.file_path);
+                  _pushHint('[MONOGRAPH_HINT] file ' + fm[1] + ' → ' + row.file_path, db, row);
                 }
               }
             }
@@ -693,7 +704,7 @@ const handlers = {
                   ).get('%' + wm[1] + '%');
                   if (wrow) {
                     graphAssisted = true;
-                    _hookContext.push('[MONOGRAPH_HINT] file *' + wm[1] + '* → ' + wrow.file_path);
+                    _pushHint('[MONOGRAPH_HINT] file *' + wm[1] + '* → ' + wrow.file_path, db, wrow);
                   }
                 }
               }
@@ -771,7 +782,7 @@ const handlers = {
               if (row) {
                 graphResolved = true;
                 var hint = row.file_path + (row.start_line != null ? ':' + row.start_line : '');
-                _hookContext.push('[MONOGRAPH_HINT] ' + grepPattern + ' found at ' + hint);
+                _pushHint('[MONOGRAPH_HINT] ' + grepPattern + ' found at ' + hint, db, row);
               }
             }
 
@@ -785,7 +796,7 @@ const handlers = {
               if (row) {
                 graphResolved = true;
                 var hint = row.file_path + (row.start_line != null ? ':' + row.start_line : '');
-                _hookContext.push('[MONOGRAPH_HINT] ' + row.name + ' found at ' + hint);
+                _pushHint('[MONOGRAPH_HINT] ' + row.name + ' found at ' + hint, db, row);
               }
             }
 
@@ -796,7 +807,7 @@ const handlers = {
               ).get(grepPattern);
               if (row) {
                 graphResolved = true;
-                _hookContext.push('[MONOGRAPH_HINT] file ' + grepPattern + ' found at ' + row.file_path);
+                _pushHint('[MONOGRAPH_HINT] file ' + grepPattern + ' found at ' + row.file_path, db, row);
               }
             }
 
@@ -809,7 +820,7 @@ const handlers = {
               ).get(pathLike);
               if (row) {
                 graphResolved = true;
-                _hookContext.push('[MONOGRAPH_HINT] file ' + grepPattern + ' found at ' + row.file_path);
+                _pushHint('[MONOGRAPH_HINT] file ' + grepPattern + ' found at ' + row.file_path, db, row);
               }
             }
 
@@ -829,7 +840,7 @@ const handlers = {
                 if (row2) {
                   graphResolved = true;
                   var hint2 = row2.file_path + (row2.start_line != null ? ':' + row2.start_line : '');
-                  _hookContext.push('[MONOGRAPH_HINT] ' + row2.name + ' found at ' + hint2);
+                  _pushHint('[MONOGRAPH_HINT] ' + row2.name + ' found at ' + hint2, db, row2);
                 }
               }
             }
@@ -848,7 +859,7 @@ const handlers = {
                 if (ftsRow) {
                   graphResolved = true;
                   var ftsHint = ftsRow.file_path + (ftsRow.start_line != null ? ':' + ftsRow.start_line : '');
-                  _hookContext.push('[MONOGRAPH_HINT] ' + ftsRow.name + ' found at ' + ftsHint);
+                  _pushHint('[MONOGRAPH_HINT] ' + ftsRow.name + ' found at ' + ftsHint, db, ftsRow);
                 }
               } catch (e) { /* FTS table may not exist */ }
             }
@@ -867,7 +878,7 @@ const handlers = {
                 if (drow) {
                   graphResolved = true;
                   var dhint = drow.file_path + (drow.start_line != null ? ':' + drow.start_line : '');
-                  _hookContext.push('[MONOGRAPH_HINT] ' + drow.name + ' found at ' + dhint);
+                  _pushHint('[MONOGRAPH_HINT] ' + drow.name + ' found at ' + dhint, db, drow);
                 }
               }
             }
@@ -884,7 +895,7 @@ const handlers = {
                 if (crow) {
                   graphResolved = true;
                   var chint = crow.file_path + (crow.start_line != null ? ':' + crow.start_line : '');
-                  _hookContext.push('[MONOGRAPH_HINT] ' + crow.name + ' found at ' + chint);
+                  _pushHint('[MONOGRAPH_HINT] ' + crow.name + ' found at ' + chint, db, crow);
                 }
               }
             }

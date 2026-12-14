@@ -1,0 +1,14 @@
+{
+  "_comment": "Arms of the localisation eval (#892). Every arm: claude -p with built-in Read, Grep and Glob only, ENABLE_TOOL_SEARCH=false (MCP tool schemas inline, never deferred), no user or project instruction files. graph = the monomind MCP server of this checkout (its default tool roster) over the snapshot's prebuilt graph; graph-lean advertises the 6-tool lean profile (MONOMIND_MCP_PROFILE=lean) instead of the 22-tool default. system = text appended to the system prompt; graph-first carries the monograph section `monomind init` writes into CLAUDE.md (claudemd-sections-reference.ts monographSection). hint = the PreToolUse Grep|Glob hook of this checkout's .claude/helpers/hook-handler.cjs (pre-search) with the graph nudge off: line = today's one-line [MONOGRAPH_HINT], block = MONOMIND_HINT_CONTEXT=1 (Refs #888). Without graph or hint the snapshot's graph is deleted.",
+  "arms": {
+    "grep": {},
+    "graph": { "graph": true },
+    "graph-first": {
+      "graph": true,
+      "system": "## Knowledge Graph — Monograph (Use Before Codebase Exploration)\n\n- ALWAYS call `mcp__monomind__monograph_query` BEFORE grep/rg/find for code exploration — it returns file path + line from a SQLite code graph. Fall back to grep only if it returns 0 results or the graph is not built (then run `monograph_build`).\n- Touching 3+ files: `monograph_brief` (pass `task`) returns entry points with callers, tests, docs and blast radius; `monograph_context` shows a symbol's callers/callees/imports; `monograph_impact` shows the blast radius of a change.\n- Skip it for single-file edits in a file you already know."
+    },
+    "graph-lean": { "graph": true, "mcpEnv": { "MONOMIND_MCP_PROFILE": "lean" } },
+    "hint-line": { "hint": "line" },
+    "hint-block": { "hint": "block" }
+  }
+}
