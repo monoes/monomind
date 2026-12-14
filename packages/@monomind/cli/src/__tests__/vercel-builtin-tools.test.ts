@@ -46,6 +46,7 @@ describe('built-in tool handlers', () => {
     expect(text).toMatch(/^\s+2\tl2\n\s+3\tl3\n\[1 more lines; read on with offset 4\]$/);
   });
 
+  // reason: the vercel runtime offers no Bash on Windows (see 'offers no Bash on Windows').
   it.skipIf(process.platform === 'win32')(
     'Bash reports output and exit code, without provider keys',
     async () => {
@@ -62,6 +63,7 @@ describe('built-in tool handlers', () => {
     },
   );
 
+  // reason: the vercel runtime offers no Bash on Windows.
   it.skipIf(process.platform === 'win32')(
     'Bash kills a command that runs past its timeout',
     async () => {
@@ -85,6 +87,7 @@ describe('built-in tool handlers', () => {
     expect(Object.keys(tools({ platform: 'win32' }))).toEqual(['Read', 'Write', 'Edit']);
   });
 
+  // reason: Seatbelt (sandbox-exec) exists only on macOS.
   it.runIf(process.platform === 'darwin')(
     'Bash runs inside the Seatbelt authority mask',
     async () => {
