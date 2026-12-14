@@ -14,6 +14,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Changed
 
 - **Vercel roles report USD cost** for models the pricing table names exactly on the vendor's own API, so `budget_usd` now limits them; other models still report none. Their `input_tokens` is now the uncached input, with cache reads and writes reported beside it, so counted tokens for a well-cached vercel role go down.
+- **Faster graph rebuilds.** Monograph now writes edges with a plain insert and falls back to a replace only for a row that conflicts. With foreign keys on, the replace ran about eight times slower even when nothing conflicted. A no-change rebuild of this repository went from 23–28 s to about 13 s, and the built graph is identical. (#881)
 - A vercel role whose provider has a `baseUrl` and no `vendor` (including a named provider set with `monomind providers configure` and used through `adapter_config.provider`) runs as OpenAI-compatible Chat Completions; the named provider's key is now passed to the runner.
 
 ### Fixed
