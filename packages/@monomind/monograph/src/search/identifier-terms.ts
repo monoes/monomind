@@ -34,12 +34,31 @@ function termsOf(identifier: string): string[] {
   return all.filter(isTerm);
 }
 
+/**
+ * What each identifier is indexed as, '' for none. A build indexes every body of
+ * the repository and the same names recur in most of them (#881); bounded so a
+ * long-lived process does not keep every name it ever saw.
+ */
+const indexed = new Map<string, string>();
+const MAX_CACHED = 100_000;
+
+function indexedForm(identifier: string): string {
+  let form = indexed.get(identifier);
+  if (form === undefined) {
+    const skip = SYNTAX.has(identifier) || STOPWORDS.has(identifier.toLowerCase());
+    form = skip ? '' : termsOf(identifier).join(' ');
+    if (indexed.size >= MAX_CACHED) indexed.clear();
+    indexed.set(identifier, form);
+  }
+  return form;
+}
+
 /** The text a body is indexed as. */
 export function indexTerms(text: string): string {
   const out: string[] = [];
   for (const [identifier] of text.matchAll(IDENTIFIER)) {
-    if (SYNTAX.has(identifier) || STOPWORDS.has(identifier.toLowerCase())) continue;
-    out.push(...termsOf(identifier));
+    const form = indexedForm(identifier);
+    if (form) out.push(form);
   }
   return out.join(' ');
 }
