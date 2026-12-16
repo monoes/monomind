@@ -12,11 +12,12 @@
  *   node toggle-statusline.cjs --set <mode> # set mode (full|compact)
  */
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const MODE_FILE = path.join(CWD, '.monomind', 'statusline-mode.txt');
+const MODE_FILE = path.join(monomindDir(CWD), 'statusline-mode.txt');
 const VALID_MODES = ['full', 'compact'];
 
 function ensureDir() {

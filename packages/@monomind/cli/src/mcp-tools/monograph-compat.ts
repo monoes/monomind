@@ -11,6 +11,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { closeDb, countNodes, type GroupRepo, openDb, parseGroupConfig } from '@monoes/monograph';
 import { realOrResolved } from '../utils/input-guards.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 type Db = ReturnType<typeof openDb>;
@@ -97,7 +98,7 @@ export async function getGroupContracts(
 
   for (const repo of repos) {
     const repoPath = repo.path ?? '';
-    const dbPath = join(repoPath, '.monomind', 'monograph.db');
+    const dbPath = join(monomindDir(repoPath), 'monograph.db');
     if (!existsSync(dbPath)) continue;
     try {
       const db = openDb(dbPath, { fileMustExist: true });
@@ -152,7 +153,7 @@ export async function getGroupStatus(configPath: string): Promise<{
 
   for (const repo of repos) {
     const repoPath = repo.path ?? '';
-    const dbPath = join(repoPath, '.monomind', 'monograph.db');
+    const dbPath = join(monomindDir(repoPath), 'monograph.db');
     const name = repo.name ?? repoPath;
     if (!existsSync(dbPath)) {
       groups.push({ name, indexed: false, stale: false, contractCount: 0 });

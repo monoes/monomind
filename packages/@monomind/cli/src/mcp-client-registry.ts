@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MCPTool } from './mcp-tools/types.js';
+import { monomindDir } from './utils/setup-dir.mjs';
 
 /**
  * MCP Tool Registry
@@ -92,7 +93,7 @@ export async function ensureAllLoaded(): Promise<void> {
  * just cosmetically hidden.
  */
 export function loadDisabledTools(cwd: string = process.cwd()): Set<string> {
-  const stateFile = join(cwd, '.monomind', 'mcp-disabled-tools.json');
+  const stateFile = join(monomindDir(cwd), 'mcp-disabled-tools.json');
   if (!existsSync(stateFile)) return new Set();
   try {
     const parsed = JSON.parse(readFileSync(stateFile, 'utf8'));

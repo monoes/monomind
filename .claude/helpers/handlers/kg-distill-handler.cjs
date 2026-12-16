@@ -8,6 +8,7 @@
 // The server stores the answer as unverified notes outside the knowledge graph
 // (the CLI's src/memory/memory-kg-distill.ts reads the marker written here).
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -82,7 +83,7 @@ module.exports = {
     if (seen.edits < MIN_FILE_EDITS && seen.tools < MIN_TOOL_CALLS) return;
 
     // Exclusive create is the "once": no marker written, no request.
-    const dir = path.join(hCtx.CWD, '.monomind', 'data', 'kg-distill-requests');
+    const dir = path.join(monomindDir(hCtx.CWD), 'data', 'kg-distill-requests');
     try {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, sessionId), '', { flag: 'wx' });

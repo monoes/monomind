@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { RetrievalMode } from '../search/hybrid-query.js';
 import { searchGraph } from '../search/hybrid-query.js';
+import { monomindDir } from '../setup-dir.js';
 import type { MonographDb } from '../storage/db.js';
 import { closeDb, openDb } from '../storage/db.js';
 
@@ -63,7 +64,7 @@ export const monographQueryTool = {
     if (args.db) {
       db = args.db;
     } else if (repoPath) {
-      db = openDb(join(repoPath, '.monomind', 'monograph.db'), { fileMustExist: true });
+      db = openDb(join(monomindDir(repoPath), 'monograph.db'), { fileMustExist: true });
       shouldClose = true;
     } else {
       return { query, results: [], processCount: 0, symbolCount: 0 };

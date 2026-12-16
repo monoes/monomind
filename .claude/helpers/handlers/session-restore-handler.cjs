@@ -2,6 +2,7 @@
 // Extracted from hook-handler.cjs — handles 'session-restore' hook event.
 // Receives hCtx from dispatcher. See route-handler.cjs for hCtx field docs.
 
+const { claudeDir, isSetupProject, monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const { injectGodNodesContext } = require('../utils/monograph.cjs');
@@ -32,7 +33,7 @@ var AGENT_SCAN_SCRIPT = [
 // the runtimes cache. A "tried at" marker, written before the spawn (fail
 // closed), keeps a scan that keeps failing to one attempt an hour.
 function refreshAgentRuntimesInBackground(root, rtFile) {
-  var markerFile = path.join(root, '.monomind', 'agent-runtimes-scan.json');
+  var markerFile = path.join(monomindDir(root), 'agent-runtimes-scan.json');
   try {
     if (Date.now() - (JSON.parse(fs.readFileSync(markerFile, 'utf-8')).ts || 0) < 3600000) return;
   } catch (_) { /* no marker yet */ }
@@ -142,7 +143,9 @@ module.exports = {
         }
         return false;
       })();
-      if (!_isDevRepo) {
+      // With `init --setup-dir` (#868) the helpers are outside the project and are
+      // refreshed by running that command again; the heal would write them into it.
+      if (!_isDevRepo && !isSetupProject(CWD)) {
         function _findBundledHelpers() {
           var helperPaths = [
             path.join(helpersDir),
@@ -159,7 +162,7 @@ module.exports = {
           } catch (_) {}
           for (var i = 0; i < helperPaths.length; i++) {
             if (fs.existsSync(path.join(helperPaths[i], 'hook-handler.cjs')) &&
-                helperPaths[i] !== path.join(CWD, '.claude', 'helpers')) {
+                helperPaths[i] !== path.join(claudeDir(CWD), 'helpers')) {
               return helperPaths[i];
             }
           }
@@ -212,7 +215,7 @@ module.exports = {
         // stdio ignored, session start never waits on it, and a fresh session or
         // hook a few seconds later just picks up whatever it left behind.
         try {
-          var _healCheckPath = path.join(CWD, '.monomind', 'helpers-heal-check.json');
+          var _healCheckPath = path.join(monomindDir(CWD), 'helpers-heal-check.json');
           var _lastHealCheck = 0;
           try { _lastHealCheck = JSON.parse(fs.readFileSync(_healCheckPath, 'utf-8')).ts || 0; } catch (_) {}
           var HEAL_CHECK_STALE_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -254,7 +257,7 @@ module.exports = {
     // called before grep/Glob/Grep once per session. Existing installs that
     // ran `monomind init` before this change have the env var baked in; this
     // removes it so the gate activates on next session.
-    var settingsPath = path.join(CWD, '.claude', 'settings.json');
+    var settingsPath = path.join(claudeDir(CWD), 'settings.json');
     var MAX_SETTINGS = 256 * 1024; // 256 KiB
     var settingsData = null;
     try {
@@ -315,7 +318,7 @@ module.exports = {
     // flushes atomically via tmp+rename, so a slow worker never blocks session
     // start and never leaves a partial file.
     try {
-      var _metricsDir = path.join(CWD, '.monomind', 'metrics');
+      var _metricsDir = path.join(monomindDir(CWD), 'metrics');
       fs.mkdirSync(_metricsDir, { recursive: true });
       var STALE_MS = 6 * 60 * 60 * 1000; // 6 hours
       var _isStale = function(outFile) {
@@ -358,7 +361,7 @@ module.exports = {
 
     // AgentKnowledgeBase — preload shared knowledge context on session restore.
     try {
-      var knowledgeDir = path.join(CWD, '.monomind', 'knowledge');
+      var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');
       var indexed = _autoIndexKnowledge(knowledgeDir);
       if (indexed > 0) {
         log('[KNOWLEDGE_INDEXED] ' + indexed + ' chunks written from project sources');
@@ -433,7 +436,7 @@ module.exports = {
 
     // Periodic Update Check (once per day).
     try {
-      var updateCheckFile = path.join(CWD, '.monomind', 'last-update-check.json');
+      var updateCheckFile = path.join(monomindDir(CWD), 'last-update-check.json');
       var shouldCheck = true;
       if (fs.existsSync(updateCheckFile)) {
         var lastCheck = JSON.parse(fs.readFileSync(updateCheckFile, 'utf-8'));
@@ -441,7 +444,7 @@ module.exports = {
         if (hoursSince < 24) shouldCheck = false;
       }
       if (shouldCheck) {
-        fs.mkdirSync(path.join(CWD, '.monomind'), { recursive: true });
+        fs.mkdirSync(monomindDir(CWD), { recursive: true });
         fs.writeFileSync(updateCheckFile, JSON.stringify({ timestamp: new Date().toISOString() }), 'utf-8');
         try {
           var localPkg = path.join(CWD, 'packages/@monomind/cli/package.json');
@@ -459,7 +462,7 @@ module.exports = {
               child.stdout.on('data', function(d) { if (out.length < 256) out += d; });
               child.on('close', function() {
                 var current = out.trim().slice(0, 64);
-                var pendingUpdatePath = path.join(CWD, '.monomind', 'pending-update.json');
+                var pendingUpdatePath = path.join(monomindDir(CWD), 'pending-update.json');
                 if (current && current !== localVer) {
                   try {
                     fs.writeFileSync(
@@ -478,7 +481,7 @@ module.exports = {
         } catch (e) { /* npm not available */ }
       }
       try {
-        var pendingUpdate = path.join(CWD, '.monomind', 'pending-update.json');
+        var pendingUpdate = path.join(monomindDir(CWD), 'pending-update.json');
         var MAX_UPD = 4096; // 4 KiB
         if (fs.existsSync(pendingUpdate) && (function() { try { return fs.statSync(pendingUpdate).size <= MAX_UPD; } catch(_) { return false; } }())) {
           var upd = JSON.parse(fs.readFileSync(pendingUpdate, 'utf-8'));
@@ -499,7 +502,7 @@ module.exports = {
       try {
         var tokenData = tokenTracker.quickSummaryData();
         if (tokenData) {
-          var metricsDir = path.join(CWD, '.monomind', 'metrics');
+          var metricsDir = path.join(monomindDir(CWD), 'metrics');
           if (!fs.existsSync(metricsDir)) fs.mkdirSync(metricsDir, { recursive: true });
           tokenData.cachedAt = new Date().toISOString();
           fs.writeFileSync(path.join(metricsDir, 'token-summary.json'), JSON.stringify(tokenData), 'utf-8');
@@ -509,7 +512,7 @@ module.exports = {
 
     // Registry Surfacing (SR-001) — show agent count.
     try {
-      var regPath = path.join(CWD, '.monomind', 'registry.json');
+      var regPath = path.join(monomindDir(CWD), 'registry.json');
       var MAX_REG = 512 * 1024; // 512 KiB
       if (fs.existsSync(regPath) && (function() { try { return fs.statSync(regPath).size <= MAX_REG; } catch(_) { return false; } }())) {
         var reg = JSON.parse(fs.readFileSync(regPath, 'utf-8'));
@@ -527,7 +530,7 @@ module.exports = {
     // expired cache is refreshed in the background for the next session, and
     // an expired one is still printed now (#676).
     try {
-      var rtFile = path.join(CWD, '.monomind', 'agent-runtimes.json');
+      var rtFile = path.join(monomindDir(CWD), 'agent-runtimes.json');
       var rtScan = null;
       var rtFresh = false;
       try {
@@ -553,7 +556,7 @@ module.exports = {
     // never run the daemon.  The broader "monomind.config.json" check is dropped
     // because that file is present in the dev repo itself and in any initialized
     // project, making the old condition nearly always true.
-    var _controlUiShouldProbe = fs.existsSync(path.join(CWD, '.monomind', 'daemon.pid'));
+    var _controlUiShouldProbe = fs.existsSync(path.join(monomindDir(CWD), 'daemon.pid'));
     if (_controlUiShouldProbe) {
       try {
         var http = require('http');

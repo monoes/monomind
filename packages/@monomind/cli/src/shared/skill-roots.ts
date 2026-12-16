@@ -4,10 +4,12 @@
  * (which re-exports them) so catalog/ and the Org Runtime share them without
  * an import cycle.
  */
+
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 /** Which root a skill was found in (orgrt/skill-library.ts SkillMeta.origin). */
 export type SkillOrigin = 'project' | 'user' | 'bundled' | 'catalog';
@@ -22,7 +24,7 @@ export function bundledSkillsDir(): string {
 export function skillRoots(projectRoot?: string): { dir: string; origin: SkillOrigin }[] {
   const roots: { dir: string; origin: SkillOrigin }[] = [];
   if (projectRoot)
-    roots.push({ dir: join(projectRoot, '.monomind', 'org-skills'), origin: 'project' });
+    roots.push({ dir: join(monomindDir(projectRoot), 'org-skills'), origin: 'project' });
   roots.push({
     dir: join(process.env.MONOMIND_HOME ?? join(homedir(), '.monomind'), 'org-skills'),
     origin: 'user',

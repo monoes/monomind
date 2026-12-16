@@ -24,6 +24,7 @@ import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { depsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { normalizeSegment, type SegmentFold } from './policy-paths.js';
 
 /** Files under $HOME that would undo the guard (git/shell/Claude config) —
@@ -86,7 +87,7 @@ export function isDashboardCredential(p: string, fold: SegmentFold = 'exact'): b
 export function dashboardCredentialPaths(roots: Array<string | undefined>): string[] {
   const out: string[] = [];
   for (const root of uniq(roots)) {
-    const dir = join(root, '.monomind');
+    const dir = monomindDir(root);
     try {
       for (const e of readdirSync(dir)) if (DASHBOARD_CREDENTIAL.test(e)) out.push(join(dir, e));
     } catch {

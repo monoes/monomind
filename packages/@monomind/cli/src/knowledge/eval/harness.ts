@@ -25,6 +25,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 
 import { buildCorpus, type Corpus, readDoc, resolveRepoRoot } from './corpus.js';
 import { GOLDEN_SET, type GoldenPair, pairsForSplit, SPLIT_SCHEME } from './golden-set.js';
@@ -139,7 +140,7 @@ export async function runEval(opts: EvalOptions): Promise<EvalReport> {
   ]);
 
   // ── 3. Isolated eval store (live documents only) ─────────────────
-  const storeRoot = opts.storeRoot ?? path.join(repoRoot, '.monomind', 'eval');
+  const storeRoot = opts.storeRoot ?? path.join(monomindDir(repoRoot), 'eval');
   const storeDir = path.join(storeRoot, `store-${corpus.corpusHash}`);
   const prevGlobal = process.env.MONOMIND_GLOBAL_BRAIN_DIR;
   process.env.MONOMIND_GLOBAL_BRAIN_DIR = storeDir;

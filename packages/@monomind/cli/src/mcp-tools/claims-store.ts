@@ -8,6 +8,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Inline claim service since we can't import external modules
 export interface Claimant {
@@ -58,15 +59,15 @@ interface ClaimsStore {
 }
 
 // File-based persistence
-const CLAIMS_DIR = '.monomind/claims';
+const claimsDir = () => join(monomindDir('.'), 'claims');
 const CLAIMS_FILE = 'claims.json';
 
 function getClaimsPath(): string {
-  return resolve(join(CLAIMS_DIR, CLAIMS_FILE));
+  return resolve(join(claimsDir(), CLAIMS_FILE));
 }
 
 function ensureClaimsDir(): void {
-  const dir = resolve(CLAIMS_DIR);
+  const dir = resolve(claimsDir());
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }

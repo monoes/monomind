@@ -2,6 +2,7 @@
 // Extracted from hook-handler.cjs — monograph graph helpers.
 // All functions are stateless except for the module-level DB cache.
 
+const { claudeDir, monomindDir } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -86,14 +87,14 @@ function _isValidDb(p) {
 
 function _resolveDbPath() {
   // monolean: try CWD first, then git root, so hooks work from any subdirectory
-  var candidate = path.join(CWD, '.monomind', 'monograph.db');
+  var candidate = path.join(monomindDir(CWD), 'monograph.db');
   if (_isValidDb(candidate)) return candidate;
   try {
     var { execSync } = require('child_process');
     // stderr ignored: outside a repo git's "fatal: not a git repository" would
     // otherwise be inherited into the hook's own stderr (#506).
     var root = execSync('git rev-parse --show-toplevel', { cwd: CWD, encoding: 'utf-8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    candidate = path.join(root, '.monomind', 'monograph.db');
+    candidate = path.join(monomindDir(root), 'monograph.db');
     if (_isValidDb(candidate)) return candidate;
   } catch (_) {}
   return null;
@@ -240,8 +241,8 @@ function _getDollarRate() {
   // 2. Project settings.json — the configured session model
   try {
     var settingsPaths = [
-      path.join(CWD, '.claude', 'settings.json'),
-      path.join(CWD, '.claude', 'settings.local.json'),
+      path.join(claudeDir(CWD), 'settings.json'),
+      path.join(claudeDir(CWD), 'settings.local.json'),
     ];
     for (var i = 0; i < settingsPaths.length; i++) {
       var s = JSON.parse(fs.readFileSync(settingsPaths[i], 'utf-8'));
@@ -290,7 +291,7 @@ function _isGraphFresh() {
 
 function _recordGraphTelemetry(event) {
   try {
-    var metricsDir = path.join(CWD, '.monomind', 'metrics');
+    var metricsDir = path.join(monomindDir(CWD), 'metrics');
     var f = path.join(metricsDir, 'graph-usage.json');
     fs.mkdirSync(metricsDir, { recursive: true });
     var d = {};
@@ -323,7 +324,7 @@ function _recordGraphTelemetry(event) {
 // PreToolUse additionalContext). It never blocks — a hard block on the first
 // search (#413) cost a round trip and most agents simply retried grep.
 function _graphGateStateFile() {
-  return path.join(CWD, '.monomind', 'graph-gate-state.json');
+  return path.join(monomindDir(CWD), 'graph-gate-state.json');
 }
 
 // State is a per-session MAP ({ sessions: { [id]: {queried, nudged, ts} } }).
@@ -354,7 +355,7 @@ function _graphGateWriteSessions(sessions) {
     ids.sort(function (a, b) { return (sessions[a].ts || 0) - (sessions[b].ts || 0); });
     for (var i = 0; i < ids.length - 20; i++) delete sessions[ids[i]];
   }
-  var dir = path.join(CWD, '.monomind');
+  var dir = monomindDir(CWD);
   fs.mkdirSync(dir, { recursive: true });
   var target = _graphGateStateFile();
   var tmp = target + '.' + process.pid + '.' + Math.random().toString(36).slice(2, 8) + '.tmp';
@@ -471,7 +472,11 @@ function _graphGateShouldNudge(sessionId) {
   // (same override file gates-handler.cjs uses for destructive/secret patterns).
   // Fails open on unreadable/invalid content — gate stays on.
   try {
+    // The project's own file first, as gates-handler.cjs reads it (#868).
     var gatesPath = path.join(CWD, '.monomind', 'guidance', 'active-gates.json');
+    if (!fs.existsSync(gatesPath)) {
+      gatesPath = path.join(monomindDir(CWD), 'guidance', 'active-gates.json');
+    }
     var raw = fs.readFileSync(gatesPath, 'utf-8');
     var cfg = JSON.parse(raw);
     if (cfg && String(cfg.graphGate || '').toLowerCase() === 'off') return false;
@@ -559,7 +564,7 @@ function _findAffectedTests(filePath) {
 
 function _maybeRebuildMonograph() {
   try {
-    var metricsDir = path.join(CWD, '.monomind', 'metrics');
+    var metricsDir = path.join(monomindDir(CWD), 'metrics');
     fs.mkdirSync(metricsDir, { recursive: true });
     var f = path.join(metricsDir, 'graph-rebuild.json');
     var d = {};
@@ -576,7 +581,7 @@ function _maybeRebuildMonograph() {
       d.lastRebuildAt = Date.now();
       fs.writeFileSync(f, JSON.stringify(d));
       try {
-        var freshenScript = path.join(CWD, '.claude', 'helpers', 'monograph-freshen.cjs');
+        var freshenScript = path.join(claudeDir(CWD), 'helpers', 'monograph-freshen.cjs');
         if (fs.existsSync(freshenScript)) {
           var spawn = require('child_process').spawn;
           var child = spawn(process.execPath, [freshenScript], {
@@ -599,7 +604,7 @@ function _maybeRebuildMonograph() {
 // Shared between session-restore-handler and any other caller that needs it.
 function injectGodNodesContext(CWD) {
   try {
-    var mgDbPath = path.join(CWD, '.monomind', 'monograph.db');
+    var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
     if (!fs.existsSync(mgDbPath)) return;
     var db = _openMonographDb();
     if (!db) return;
@@ -660,7 +665,7 @@ function injectGodNodesContext(CWD) {
         }
 
         // Write god nodes into knowledge/chunks.jsonl so semantic search finds them.
-        var knowledgeDir = path.join(CWD, '.monomind', 'knowledge');
+        var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');
         var chunksFile = path.join(knowledgeDir, 'chunks.jsonl');
         try {
           fs.mkdirSync(knowledgeDir, { recursive: true });

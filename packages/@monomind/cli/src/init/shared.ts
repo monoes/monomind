@@ -98,6 +98,7 @@ export function findSourceHelpersDir(sourceBaseDir?: string): string | null {
     path.join('utils', 'telemetry.cjs'),
     path.join('utils', 'monograph.cjs'),
     path.join('utils', 'micro-agents.cjs'),
+    path.join('utils', 'setup-dir.cjs'),
   ];
 
   // If explicit source base directory is provided, check it first

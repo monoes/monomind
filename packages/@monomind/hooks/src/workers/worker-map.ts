@@ -10,12 +10,13 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 
 export function createMapWorker(projectRoot: string): WorkerHandler {
   return async (): Promise<WorkerResult> => {
     const startTime = Date.now();
-    const metricsDir = path.join(projectRoot, '.monomind', 'metrics');
+    const metricsDir = path.join(monomindDir(projectRoot), 'metrics');
     const metricsFile = path.join(metricsDir, 'codebase-map.json');
 
     if (!fs.existsSync(metricsDir)) {
@@ -28,7 +29,7 @@ export function createMapWorker(projectRoot: string): WorkerHandler {
         hasPackageJson: fs.existsSync(path.join(projectRoot, 'package.json')),
         hasTsConfig: fs.existsSync(path.join(projectRoot, 'tsconfig.json')),
         hasClaudeConfig: fs.existsSync(path.join(projectRoot, '.claude')),
-        hasMonomind: fs.existsSync(path.join(projectRoot, '.monomind')),
+        hasMonomind: fs.existsSync(monomindDir(projectRoot)),
       },
       scannedAt: Date.now(),
     };
@@ -40,7 +41,7 @@ export function createMapWorker(projectRoot: string): WorkerHandler {
     try {
       const monographSpec = '@monoes/monograph';
       const { openDb, closeDb, countNodes, countEdges } = await import(monographSpec);
-      const dbPath = path.join(projectRoot, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(projectRoot), 'monograph.db');
       if (fs.existsSync(dbPath)) {
         const db = openDb(dbPath);
         try {

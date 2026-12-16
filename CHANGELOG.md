@@ -7,33 +7,51 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Fixed
 
 - On macOS, `mcp status` no longer reports a server recorded by an older version as not running, and `cleanup mcp` can stop this project's servers: the process's working directory is now read with `lsof` where there is no `/proc`.
+
 - When the planted-path check moves the verified Claude binary aside, the refusal at the next query now says it was moved to quarantine and where it is, also after a reinstall put a new copy at the same path, instead of saying something replaced it. (#921)
 
 ### Changed
 
 - **`agent exec` streams partial text on `qwen`, `grok`, `copilot` and `crush`.** They now report `streams_incrementally: true`, so `assistant` events are deltas and `result.text` is the joined text of the turn, not only its last message. Org runs are unchanged.
+
 - `monomind init --json`, and `init` under `CI=true`, no longer look up the latest version on the npm registry.
+
 - The generated MCP server entry shortens npm's retry backoff, so with no network the server starts from the npx cache in about 1.5 s instead of 70 s. Re-run `monomind init` to update an existing project.
+
 - **Less instruction text in projects.** The generated `CLAUDE.md` is now a short map (build and test commands, project rules, pointers) under 800 tokens in the standard template; the `full`, `security` and `performance` templates no longer carry CLI tables, agent lists, hook or worker tables, or the intelligence overview.
+
 - **No graph-before-grep mandate** in any generated instruction file or shipped agent (#892): use `monograph_impact` for callers and tests to run; grep is fine for locating text.
+
 - Booster words (MUST, ALWAYS, MANDATORY and the like) are gone from shipped skills, agents and commands except on safety rules.
+
 - **A monograph build with nothing to do returns at once** (CLI, MCP `monograph_build`, hooks, and `buildAsync`, whose `incremental` option now defaults to `true`). `--force` / `force: true` rebuilds. A build still runs after uncommitted, untracked or deleted files, a new commit, changed build settings, another monograph version, or an earlier build that failed or was killed. Outside a git repository every build runs. `monograph_build` no longer takes `incremental`. (#881)
 
 ### Added
 
 - **`monomind context report`** estimates the tokens a session is charged per source and host; `--run-hooks` also measures Claude Code hook text on a throwaway copy of the project.
+
 - **`doctor` checks the installed skill/agent listing** against its budget (`-c listing`) and names the packs to remove, least recently used first.
+
+- **`monomind init --setup-dir <dir>` keeps the Claude Code setup files outside the project (#868).** `.claude/`, `.mcp.json`, `.monomind/` and `.swarm` go into `<dir>`, and monomind reads and writes the project's data folders there. It prints the launch arguments (`--settings`, `--mcp-config`, `--add-dir`). Claude Code only; org runs and the dashboard are not verified in this mode. A project's own `active-gates.json` stays in force. Default `init` is unchanged. See `doc/agent-exec-protocol.md` §11.4.
 
 ### Removed
 
 - **Breaking: unwired public exports of `@monoes/monograph` (#885).** Nothing in this repository used them. A package consumer that imports one of these has to keep the previous 2.x version or copy the code; `monomind` commands and MCP tools are unchanged.
+
   - Graph algorithms (cycles, DFS, edge filter, import chain, merge, node search, id normalisation, PageRank, regex search, ripple impact, topological sort, WCC, path/centrality): `getShortestPath`, `getBetweennessCentrality`, `getNodeDegrees`, `findStronglyConnectedComponents`, `findCycles`, `formatCycles`, `DfsNode`, `DfsOptions`, `DfsResult`, `dfsTraversal`, `dfsCollect`, `bfsTraversal`, `formatDfsResult`, `EdgeFilterOptions`, `filterEdges`, `filterEdgesInMemory`, `formatFilteredEdges`, `ImportChainOptions`, `traceImportChain`, `formatImportChain`, `MergeConflictStrategy`, `GraphMergeOptions`, `GraphMergeResult`, `mergeGraphs`, `mergeGraphIntoDb`, `NodeSearchOptions`, `searchNodesByProperty`, `searchNodesInMemory`, `normalizeId`, `buildNormToIdMap`, `RawEdge`, `ReconciliationResult`, `reconcileEdges`, `formatReconciliationResult`, `PageRankOptions`, `invalidatePageRankCache`, `pageRank`, `RegexNodeMatch`, `regexSearchNodes`, `RegexEdgeMatch`, `regexSearchEdges`, `regexSearchNodesInMemory`, `regexSearchEdgesInMemory`, `formatRegexNodeMatches`, `formatRegexEdgeMatches`, `RippleEdge`, `RippleResult`, `buildOutgoingMap`, `rippleImpactFromMap`, `rippleImpact`, `formatRippleImpact`, `TopoSortResult`, `topologicalLevelSort`, `formatTopoSort`, `weaklyConnectedComponents`, `WccStats`, `wccStats`, `formatWcc`.
+
   - Analysis helpers (benchmark, cluster quality, corpus health, dependency health, node similarity, surprise scorer): `estimateTokens`, `BenchmarkOptions`, `PerQuestionResult`, `BenchmarkResult`, `runBenchmark`, `Edge`, `silhouetteScore`, `modularityScore`, `CORPUS_WARN_MIN_WORDS`, `CORPUS_WARN_MAX_WORDS`, `CORPUS_WARN_MAX_FILES`, `CorpusStats`, `CorpusHealthResult`, `checkCorpusHealth`, `DependencyHealthEdge`, `DependencyHealthInput`, `DependencyHealthDetails`, `DependencyHealthResult`, `dependencyHealth`, `formatDependencyHealth`, `SimilarityEdge`, `SimilarNode`, `buildNeighborMap`, `jaccardSimilarity`, `findSimilarNodesFromMap`, `findSimilarNodes`, `formatSimilarNodes`, `ScoredNode`, `SurpriseOptions`, `computeSurpriseScore`, `scoreNodes`.
+
   - Ingest (URL, git clone, transcription, query memory), safe-fetch and the gist publisher: `validateGitUrl`, `extractRepoName`, `getCloneDir`, `CloneProgress`, `cloneOrPull`, `SaveQueryResultOptions`, `SaveQueryResultOutput`, `saveQueryResult`, `VIDEO_EXTENSIONS`, `isUrl`, `downloadAudio`, `buildWhisperPrompt`, `TranscribeOptions`, `TranscribeResult`, `transcribe`, `transcribeAll`, `UrlType`, `IngestResult`, `IngestOptions`, `classifyUrlType`, `ingestUrl`, `isPrivateUrl`, `validateUrl`, `safeFetch`, `GistPublishConfig`, `GistPublishResult`, `publishToGist`.
+
   - Contract bridge and the gRPC, topic and service-boundary extractors: `ContractBridge`, `detectContractBridges`, `GrpcRole`, `GrpcContract`, `extractGrpcContracts`, `ServiceBoundary`, `detectServiceBoundaries`, `assignService`, `TopicRole`, `BrokerType`, `TopicContract`, `extractTopicContracts`.
+
   - Update check, git hooks installer and platform setup: `CheckUpdateOptions`, `CheckUpdateResult`, `checkUpdate`, `HOOK_MARKER_START`, `HOOK_MARKER_END`, `installGitHooks`, `uninstallGitHooks`, `listInstalledHooks`, `PerHookStatus`, `HookStatus`, `getHookStatus`, `SetupTool`, `SetupOptions`, `SetupResult`, `setupMonograph`.
+
   - Analyze route and the MCP HTTP server: `AnalyzeRequest`, `AnalyzeProgressEvent`, `registerAnalyzeRoute`, `McpTool`, `McpHttpConfig`, `McpHttpServer`, `createMcpHttpServer`.
+
   - Unserved MCP resources and unregistered package MCP tools: `namedClusterResource`, `namedProcessResource`, `repoContextResource`, `McpResourceDefinition`, `reposResource`, `wikiResource`, `wikiPageResource`, `ExplainResult`, `explainNode`, `GraphQueryInput`, `GraphQueryResult`, `queryGraph`, `ListReposResult`, `listReposTool`, `getMonographStaleness`.
+
   - Leftover parser, pipeline, search and validation helpers: `BindingLanguage`, `NamedBinding`, `extractNamedBindings`, `ClusterOnlyResult`, `runClusterOnly`, `makeEvidence`, `mergeEvidence`, `AccessReason`, `FieldAccess`, `extractFieldAccesses`, `EvidenceWeights`, `typeBindingWeightAtDepth`, `composeWeights`, `ChunkOptions`, `Chunk`, `chunkSource`, `stripDiacritics`, `normalizeSearchTerm`, `ValidationResult`, `validateExtraction`.
 
 ## [2.29.10] — 2026-12-14

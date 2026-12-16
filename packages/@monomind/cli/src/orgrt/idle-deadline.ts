@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 export const IDLE_WATCHDOG_FILE = 'idle-watchdog.json';
 
@@ -164,7 +164,7 @@ export function projectIdleNudge(s: {
 }
 
 function recordPath(root: string, name: string): string {
-  return join(root, ORG_DIR, name, IDLE_WATCHDOG_FILE);
+  return join(projectOrgsDir(root), name, IDLE_WATCHDOG_FILE);
 }
 
 export function writeIdleRecord(root: string, name: string, rec: IdleWatchdogRecord): void {

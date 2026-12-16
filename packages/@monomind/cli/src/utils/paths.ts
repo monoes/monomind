@@ -13,8 +13,10 @@
  * Re-exported from `mcp-tools/types.ts` for backward compatibility —
  * existing imports keep working; new code should import from here.
  */
+
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { isSetupProject, monomindDir } from './setup-dir.mjs';
 
 /**
  * Real on-disk locations for the project config file and memory database,
@@ -79,6 +81,7 @@ export function getMonomindDataRoot(cwd?: string): string {
   const workDir = cwd || getProjectCwd();
   if (_dataRootCache.has(workDir)) return _dataRootCache.get(workDir)!;
   let result: string;
+  if (isSetupProject(workDir)) return monomindDir(workDir);
   try {
     const gitEntry = join(workDir, '.git');
     const st = statSync(gitEntry);
@@ -92,11 +95,11 @@ export function getMonomindDataRoot(cwd?: string): string {
         const commonGitDir = dirname(dirname(worktreeDir));
         result = join(commonGitDir, 'monomind');
       } else {
-        result = join(workDir, '.monomind');
+        result = monomindDir(workDir);
       }
     }
   } catch {
-    result = join(workDir, '.monomind');
+    result = monomindDir(workDir);
   }
   _dataRootCache.set(workDir, result);
   return result;
@@ -128,7 +131,7 @@ export function migrateLegacyStoreFile(
 ): void {
   try {
     if (existsSync(canonicalPath)) return;
-    const legacyPath = join(cwd || getProjectCwd(), '.monomind', legacySubpath);
+    const legacyPath = join(monomindDir(cwd || getProjectCwd()), legacySubpath);
     if (legacyPath === canonicalPath) return;
     if (!existsSync(legacyPath)) return;
     mkdirSync(dirname(canonicalPath), { recursive: true });

@@ -5,6 +5,7 @@ import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
+import { monomindDir } from '../setup-dir.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
 import {
   BUILD_WORKTREE_KEY,
@@ -142,7 +143,7 @@ export async function buildAsync(
   options: BuildOptions = {},
 ): Promise<BuildResult> {
   requireDirectory(repoPath);
-  const dbPath = resolve(join(repoPath, '.monomind', 'monograph.db'));
+  const dbPath = resolve(join(monomindDir(repoPath), 'monograph.db'));
   const fullOptions: PipelineOptions = { ...DEFAULT_OPTIONS, ...options };
   clearWorkspacePackageMapCache(repoPath);
 
@@ -189,7 +190,7 @@ async function buildAsyncLocked(
   // ExtractionCache); nothing else prunes entries for files that were
   // deleted/renamed or haven't been touched in a long time.
   try {
-    const parseCache = new ExtractionCache(resolve(join(repoPath, '.monomind', 'parse-cache')));
+    const parseCache = new ExtractionCache(resolve(join(monomindDir(repoPath), 'parse-cache')));
     const removed = parseCache.prune();
     if (removed > 0) {
       options.onProgress?.({
@@ -238,7 +239,7 @@ async function buildAsyncLocked(
   const inputs = captureBuildInputs(
     root,
     fullOptions,
-    reportPath ?? join(root, '.monomind', 'GRAPH_REPORT.md'),
+    reportPath ?? join(monomindDir(root), 'GRAPH_REPORT.md'),
   );
   try {
     // Committed on its own, so that it outlives a build that never finishes.

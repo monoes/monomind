@@ -11,9 +11,11 @@
 
 import type { Server } from 'node:http';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import type { Application } from 'express';
 import type { BM25Result } from '../search/hybrid-query.js';
 import { bm25Query } from '../search/hybrid-query.js';
+import { monomindDir } from '../setup-dir.js';
 import { closeDb, openDb } from '../storage/db.js';
 import type { ApiNode } from '../web/api.js';
 import { querySearch, queryStats } from '../web/api.js';
@@ -39,7 +41,7 @@ export type SearchResult = BM25Result;
  *  - `stop()` — closes the DB and server
  */
 export function createEvalServer(repoPath: string, _port?: number): EvalServerHandle {
-  const dbPath = `${repoPath}/.monomind/monograph.db`;
+  const dbPath = join(monomindDir(repoPath), 'monograph.db');
   const db = openDb(dbPath, { fileMustExist: true });
 
   let server: Server | null = null;

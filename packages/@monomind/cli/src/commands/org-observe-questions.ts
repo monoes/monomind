@@ -13,7 +13,7 @@ import {
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
 import { utcDateMinute } from '../orgrt/reporting.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { hostingDaemonFor, orgJson, printOrgJson, resolverFlag } from './org-observe-shared.js';
@@ -36,7 +36,7 @@ interface OrgQuestion extends QuestionDismissal {
  *  answerAction rewrites this file from what this returns, so silently coercing a
  *  failed read to [] would atomically replace every recorded question with one. */
 export const readQuestions = (cwd: string, name: string): OrgQuestion[] => {
-  const path = join(cwd, ORG_DIR, name, 'questions.json');
+  const path = join(projectOrgsDir(cwd), name, 'questions.json');
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
@@ -212,7 +212,7 @@ export const answerAction = async (ctx: CommandContext, name: string): Promise<C
     );
     log(
       output.warning(
-        `The answer was NOT recorded. Fix or restore ${join(ctx.cwd, ORG_DIR, name, 'questions.json')}, then retry.`,
+        `The answer was NOT recorded. Fix or restore ${join(projectOrgsDir(ctx.cwd), name, 'questions.json')}, then retry.`,
       ),
     );
     return { success: false, message: 'questions.json unreadable — answer not recorded' };
@@ -254,7 +254,7 @@ export const answerAction = async (ctx: CommandContext, name: string): Promise<C
         x.questionId === questionId ? { ...x, answer, answeredAt: Date.now(), resolvedBy } : x,
       )
     : [...fresh, { ...q, answer, answeredAt: Date.now(), resolvedBy }];
-  const dest = join(ctx.cwd, ORG_DIR, name, 'questions.json');
+  const dest = join(projectOrgsDir(ctx.cwd), name, 'questions.json');
   const tmp = `${dest}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ questions: merged }, null, 2));
   const { renameSync } = await import('node:fs');

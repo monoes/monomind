@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { lookupOrg, removeOperatorCredential } from '../orgrt/broker.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { orgIsRunning, orgSignatureState } from './org-runtime.mjs';
 import fs from './project-fs.mjs';
@@ -20,7 +21,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _delOrgQs = new URL(req.url, 'http://localhost').searchParams;
       const _delRoot = path.resolve(_delOrgQs.get('dir') || ctx.projectDir || process.cwd());
-      const orgsDir = path.join(_delRoot, '.monomind', 'orgs');
+      const orgsDir = path.join(monomindDir(_delRoot), 'orgs');
       const configFile = path.join(orgsDir, `${orgName}.json`);
       const v1ConfigFile = path.join(orgsDir, `${orgName}.v1.json`);
       if (!fs.existsSync(configFile) && !fs.existsSync(v1ConfigFile)) {
@@ -93,8 +94,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       // Remove loop prompt file if present (created for scheduled orgs by createorg)
       try {
         const lpf = path.join(
-          path.resolve(ctx.projectDir || process.cwd()),
-          '.monomind',
+          monomindDir(path.resolve(ctx.projectDir || process.cwd())),
           'loops',
           `${orgName}.md`,
         );
@@ -164,7 +164,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       // commands/org.ts) — NOT .monomind/orgs/.stops/<name>.stop, which nothing
       // in the CLI/daemon ever reads.
       try {
-        const stopDir = path.join(_stopOrgBase, '.monomind', 'orgs', orgName);
+        const stopDir = path.join(monomindDir(_stopOrgBase), 'orgs', orgName);
         fs.mkdirSync(stopDir, { recursive: true });
         writeFileAtomic(path.join(stopDir, 'stop'), new Date().toISOString());
       } catch (_) {}
@@ -209,8 +209,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _copyOrgQs = new URL(req.url, 'http://localhost').searchParams;
       const srcOrgsDir = path.join(
-        path.resolve(_copyOrgQs.get('dir') || ctx.projectDir || process.cwd()),
-        '.monomind',
+        monomindDir(path.resolve(_copyOrgQs.get('dir') || ctx.projectDir || process.cwd())),
         'orgs',
       );
       const srcFile = path.join(srcOrgsDir, `${orgName}.json`);
@@ -219,7 +218,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         res.end(JSON.stringify({ error: 'org not found' }));
         return true;
       }
-      const destOrgsDir = path.join(path.resolve(destination), '.monomind', 'orgs');
+      const destOrgsDir = path.join(monomindDir(path.resolve(destination)), 'orgs');
       try {
         fs.mkdirSync(destOrgsDir, { recursive: true });
       } catch (_) {}

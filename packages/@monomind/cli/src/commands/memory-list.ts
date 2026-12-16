@@ -6,6 +6,7 @@
 import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { historyOption, wantsHistory } from './history-flag.js';
 import { countValue } from './number-option.js';
 
@@ -233,8 +234,8 @@ export const editCommand: Command = {
     }
     const filePath =
       source === 'palace'
-        ? path.join(process.cwd(), '.monomind', 'palace', 'drawers.jsonl')
-        : path.join(process.cwd(), '.monomind', 'knowledge', 'chunks.jsonl');
+        ? path.join(monomindDir(process.cwd()), 'palace', 'drawers.jsonl')
+        : path.join(monomindDir(process.cwd()), 'knowledge', 'chunks.jsonl');
 
     if (!fs.existsSync(filePath)) {
       output.printError(`File not found: ${filePath}`);

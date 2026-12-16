@@ -7,6 +7,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import type { Pattern } from './intelligence-types.js';
 
 /**
@@ -16,7 +17,7 @@ import type { Pattern } from './intelligence-types.js';
  */
 export function loadSonaRoutingPatterns(): Pattern[] {
   try {
-    const sonaPath = join(process.cwd(), '.swarm', 'sona-patterns.json');
+    const sonaPath = join(swarmDir(process.cwd()), 'sona-patterns.json');
     if (!existsSync(sonaPath)) return [];
     if (statSync(sonaPath).size > 10 * 1024 * 1024) return [];
 

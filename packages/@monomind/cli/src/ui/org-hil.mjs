@@ -8,6 +8,7 @@
 // decision is recorded in the org's own files, where the next run finds it.
 // Unlike the CLI, a live daemon that REJECTS the call is reported as an error
 // instead of falling back to a file write the daemon would overwrite.
+
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 // Compiled from orgrt/*.ts, like forwarder.js in routes-org-runs.mjs.
@@ -19,12 +20,13 @@ import {
   isOpenQuestion,
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 
 /** Recorded as resolvedBy on everything decided here (normalizeResolver-valid). */
 export const DASHBOARD_RESOLVER = 'human:dashboard';
 
-const orgDir = (root, org) => path.join(root, '.monomind', 'orgs', org);
+const orgDir = (root, org) => path.join(monomindDir(root), 'orgs', org);
 
 class HilError extends Error {
   constructor(status, message) {
@@ -182,7 +184,7 @@ export function listQuestions(root, org) {
 
 /** Everything awaiting a human across every org in `root`. */
 export function pendingForProject(root) {
-  const base = path.join(root, '.monomind', 'orgs');
+  const base = path.join(monomindDir(root), 'orgs');
   const out = { questions: [], approvals: [], gates: [], errors: [] };
   let entries = [];
   try {

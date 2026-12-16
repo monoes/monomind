@@ -8,6 +8,7 @@ import * as path from 'node:path';
 import { output } from '../output.js';
 import { confirm } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 /** Check liveness of a pid via a zero-signal, matching the pattern used elsewhere (e.g. .claude/helpers/control-start.cjs). */
 function isPidAlive(pid: number): boolean {
@@ -26,7 +27,7 @@ const DEFAULT_MAX_AGENTS = 15;
 
 // Check if project is initialized
 function isInitialized(cwd: string): boolean {
-  const configPath = path.join(cwd, '.monomind', 'config.yaml');
+  const configPath = path.join(monomindDir(cwd), 'config.yaml');
   return fs.existsSync(configPath);
 }
 
@@ -84,7 +85,7 @@ function parseSimpleYaml(content: string): Record<string, unknown> {
 
 // Load configuration
 function loadConfig(cwd: string): Record<string, unknown> | null {
-  const configPath = path.join(cwd, '.monomind', 'config.yaml');
+  const configPath = path.join(monomindDir(cwd), 'config.yaml');
   if (!fs.existsSync(configPath)) return null;
   if (fs.statSync(configPath).size > 1024 * 1024) return null; // skip files > 1 MB
 
@@ -235,7 +236,7 @@ const stopCommand: Command = {
       // send a real termination signal, then wait and confirm it's actually
       // dead before reporting success — rather than unconditionally deleting
       // the pid file and claiming success regardless of reality.
-      const daemonPidPath = path.join(ctx.cwd, '.monomind', 'daemon.pid');
+      const daemonPidPath = path.join(monomindDir(ctx.cwd), 'daemon.pid');
       let daemonWasRunning = false;
       let daemonStopped = true;
       let daemonPid: number | null = null;

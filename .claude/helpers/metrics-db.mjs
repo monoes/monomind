@@ -10,12 +10,18 @@
  *   (other) — print usage hint, exit 0
  */
 
+import { createRequire } from 'node:module';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 
+// This file also runs copied on its own, without utils/.
+let monomindDir = (root) => path.join(root, '.monomind');
+try {
+  ({ monomindDir } = createRequire(import.meta.url)('./utils/setup-dir.cjs'));
+} catch {}
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const METRICS_DIR = path.join(CWD, '.monomind', 'metrics');
+const METRICS_DIR = path.join(monomindDir(CWD), 'metrics');
 
 function safeRead(filePath) {
   try {

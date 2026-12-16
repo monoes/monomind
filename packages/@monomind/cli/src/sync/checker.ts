@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getInstalledVersion } from '../update/checker.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export interface SyncCheckResult {
   localVersion: string | null; // from .monomind/version (null = not yet stamped)
@@ -17,7 +18,7 @@ export interface SyncCheckResult {
 export function checkLocalSync(projectDir = process.cwd()): SyncCheckResult {
   let localVersion: string | null = null;
   try {
-    const versionFile = join(projectDir, '.monomind', 'version');
+    const versionFile = join(monomindDir(projectDir), 'version');
     if (existsSync(versionFile)) {
       localVersion = readFileSync(versionFile, 'utf-8').trim() || null;
     }

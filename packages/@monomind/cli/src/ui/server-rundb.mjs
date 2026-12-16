@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 
@@ -52,7 +53,7 @@ async function _initRunDb(monoHome) {
   try {
     const initSqlJs = _require('sql.js');
     const SQL = await initSqlJs();
-    _runDbPath = path.join(monoHome, '.monomind', 'run-events.db');
+    _runDbPath = path.join(monomindDir(monoHome), 'run-events.db');
     fs.mkdirSync(path.dirname(_runDbPath), { recursive: true });
     let fileData;
     try {

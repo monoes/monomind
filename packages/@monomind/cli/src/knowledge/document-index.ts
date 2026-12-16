@@ -29,6 +29,7 @@ import * as path from 'node:path';
 // be duplicated — two copies of "which directory is this project" is exactly the
 // bug this default exists to fix.
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { excludedRecords } from './document-exclusion.js';
 import {
   appendMetadata,
@@ -169,7 +170,7 @@ export function liveContentHashes(rootDir: string, scope?: string): Set<string> 
  *
  * Reads the path directly instead of via `metadataPath`, which mkdir's. */
 export function hasKnowledgeMetadata(rootDir: string): boolean {
-  return fs.existsSync(path.join(rootDir, '.monomind', 'knowledge', METADATA_FILE));
+  return fs.existsSync(path.join(monomindDir(rootDir), 'knowledge', METADATA_FILE));
 }
 
 /**
@@ -336,7 +337,7 @@ function isGone(filePath: string): boolean {
  *  first, inside the operation so no caller can bypass it by forgetting — the
  *  same precondition rule the delete path uses. Returns the archive's path. */
 export function forgetRecords(rootDir: string, records: DocumentMeta[], label: string): string {
-  const dir = path.join(rootDir, '.monomind', 'knowledge', 'archive');
+  const dir = path.join(monomindDir(rootDir), 'knowledge', 'archive');
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const archivePath = path.join(dir, `${label}-${stamp}.jsonl`);

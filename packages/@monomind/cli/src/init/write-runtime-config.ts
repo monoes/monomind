@@ -5,6 +5,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { monomindNpx } from '../platform-adapters/renderers/mcp.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile, writeGeneratedFile } from './fs-helpers.js';
 import { MONOMIND_NEVER_COMMIT } from './never-commit.js';
 import { mergeGitignoreBlock, mergeYamlDefaults } from './runtime-config-merge.js';
@@ -42,7 +43,7 @@ export async function writeRuntimeConfig(
   options: InitOptions,
   result: InitResult,
 ): Promise<void> {
-  const configPath = path.join(targetDir, '.monomind', 'config.yaml');
+  const configPath = path.join(monomindDir(targetDir), 'config.yaml');
 
   // No early return when config.yaml is kept: the .gitignore coverage below
   // must still reach projects that already have one (it never did).
@@ -204,7 +205,7 @@ const MONOMIND_GITIGNORE_TEMPLATE = `# Monomind — deny by default, allow-list 
  *  --force refreshes only that block: users are told to add
  *  `!orgs/<org>.json` lines, and regenerating the whole file deleted them. */
 function writeMonomindGitignore(targetDir: string, options: InitOptions, result: InitResult): void {
-  const gitignorePath = path.join(targetDir, '.monomind', '.gitignore');
+  const gitignorePath = path.join(monomindDir(targetDir), '.gitignore');
   const exists = fs.existsSync(gitignorePath);
   if (!exists || options.force) {
     const existing = exists ? fs.readFileSync(gitignorePath, 'utf-8') : '';
@@ -248,9 +249,9 @@ export async function writeInitialMetrics(
   options: InitOptions,
   result: InitResult,
 ): Promise<void> {
-  const metricsDir = path.join(targetDir, '.monomind', 'metrics');
-  const learningDir = path.join(targetDir, '.monomind', 'learning');
-  const securityDir = path.join(targetDir, '.monomind', 'security');
+  const metricsDir = path.join(monomindDir(targetDir), 'metrics');
+  const learningDir = path.join(monomindDir(targetDir), 'learning');
+  const securityDir = path.join(monomindDir(targetDir), 'security');
 
   // Ensure directories exist
   for (const dir of [metricsDir, learningDir, securityDir]) {

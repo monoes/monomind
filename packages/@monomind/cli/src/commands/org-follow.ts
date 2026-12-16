@@ -7,7 +7,7 @@
 
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { type BusEvent, ORG_DIR } from '../orgrt/types.js';
+import { type BusEvent, projectOrgsDir } from '../orgrt/types.js';
 import { classifyRun } from './org-control.js';
 
 export const FOLLOW_INTERVAL_MS = 500;
@@ -72,7 +72,7 @@ export function createLineTail(file: string): () => string[] {
 export function isRunClosed(cwd: string, org: string, run: string, stopSeen: boolean): boolean {
   let rt: { status?: unknown; run?: unknown; pid?: number; pidStart?: string } | null = null;
   try {
-    rt = JSON.parse(readFileSync(join(cwd, ORG_DIR, org, 'runtime.json'), 'utf8'));
+    rt = JSON.parse(readFileSync(join(projectOrgsDir(cwd), org, 'runtime.json'), 'utf8'));
   } catch {
     rt = null;
   }
@@ -95,7 +95,7 @@ export function tailRun(
   org: string,
   run: string,
 ): { read: () => BusEvent[]; closed: () => boolean } {
-  const lines = createLineTail(join(cwd, ORG_DIR, org, run, 'bus.jsonl'));
+  const lines = createLineTail(join(projectOrgsDir(cwd), org, run, 'bus.jsonl'));
   let stopSeen = false;
   return {
     read: () => {

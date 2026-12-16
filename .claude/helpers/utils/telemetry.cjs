@@ -2,6 +2,7 @@
 // Extracted from hook-handler.cjs — session-scoped telemetry helpers.
 // All functions are stateless and read/write .monomind/metrics/*.json files.
 
+const { monomindDir } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const { atomicWriteFileSync, withLock, appendJsonlWithRotation } = require('./fs-helpers.cjs');
@@ -12,7 +13,7 @@ function _recordRecentEdit(filePath) {
   if (!filePath) return;
   try {
     var storedPath = filePath;
-    var f = path.join(CWD, '.monomind', 'metrics', 'recent-edits.json');
+    var f = path.join(monomindDir(CWD), 'metrics', 'recent-edits.json');
     fs.mkdirSync(path.dirname(f), { recursive: true });
     var d = { edits: [] };
     try { d = JSON.parse(fs.readFileSync(f, 'utf-8')); } catch (_) {}
@@ -30,7 +31,7 @@ function _recordRecentEdit(filePath) {
 
 function _getRecentEdits() {
   try {
-    var f = path.join(CWD, '.monomind', 'metrics', 'recent-edits.json');
+    var f = path.join(monomindDir(CWD), 'metrics', 'recent-edits.json');
     if (!fs.existsSync(f)) return [];
     var d = JSON.parse(fs.readFileSync(f, 'utf-8'));
     if (!Array.isArray(d.edits)) return [];
@@ -41,7 +42,7 @@ function _getRecentEdits() {
 
 function _recordToolCall(signature) {
   try {
-    var f = path.join(CWD, '.monomind', 'metrics', 'tool-calls.json');
+    var f = path.join(monomindDir(CWD), 'metrics', 'tool-calls.json');
     fs.mkdirSync(path.dirname(f), { recursive: true });
     var d = {};
     try { d = JSON.parse(fs.readFileSync(f, 'utf-8')); } catch (_) {}
@@ -58,8 +59,8 @@ function _recordToolCall(signature) {
 
 function _getBudgetStatus() {
   try {
-    var budgetFile = path.join(CWD, '.monomind', 'budget.json');
-    var summaryFile = path.join(CWD, '.monomind', 'metrics', 'token-summary.json');
+    var budgetFile = path.join(monomindDir(CWD), 'budget.json');
+    var summaryFile = path.join(monomindDir(CWD), 'metrics', 'token-summary.json');
     if (!fs.existsSync(summaryFile)) return null;
     var summary = JSON.parse(fs.readFileSync(summaryFile, 'utf-8'));
     var todayCost = summary.todayCost || (summary.today && summary.today.cost) || 0;
@@ -112,7 +113,7 @@ function _getBudgetStatus() {
 }
 
 function _recordHookLatency(handlerName, durationMs) {
-  var f = path.join(CWD, '.monomind', 'metrics', 'hook-latency.json');
+  var f = path.join(monomindDir(CWD), 'metrics', 'hook-latency.json');
   // P2-21: hook-latency.json's per-handler count/total/max are aggregated
   // counters written by every hook invocation — a plain read-modify-write
   // silently drops whichever concurrent process wrote last (lost update),
@@ -143,7 +144,7 @@ function _recordDecisionMarkers(promptText) {
   var matches = promptText.match(markers);
   if (!matches || matches.length === 0) return;
   try {
-    var f = path.join(CWD, '.monomind', 'decisions.jsonl');
+    var f = path.join(monomindDir(CWD), 'decisions.jsonl');
     var entry = JSON.stringify({ ts: Date.now(), excerpts: matches.slice(0, 3), prompt: promptText.slice(0, 400) });
     // P2-26: decisions.jsonl was a pure appendFileSync with no rotation —
     // unlike intelligence-outcomes.jsonl (capped at 500 lines). Cap it the

@@ -3,6 +3,7 @@
 // Handles the 'post-edit' hook event.
 // See route-handler.cjs for full hCtx field documentation.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const { claimRebuildLock, startRebuild } = require('../utils/monograph-resolve.cjs');
@@ -66,7 +67,7 @@ module.exports = {
         || process.env.TOOL_INPUT_file_path || args[0] || '');
       var codeExts = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|cpp|c|rb|swift|php)$/i;
       if (editedFile2 && codeExts.test(editedFile2)) {
-        var lockFile = path.join(CWD, '.monomind', 'graph', '.rebuild-lock');
+        var lockFile = path.join(monomindDir(CWD), 'graph', '.rebuild-lock');
         var COOLDOWN_MS = 5000; // 5-second debounce
         // P3-17: on a fresh project (no full `monograph build` has ever run),
         // .monomind/graph/ doesn't exist yet, and claimLock's writeFileSync
@@ -98,7 +99,7 @@ module.exports = {
           // Option C: fire ua-enrich.mjs in background after monograph rebuild
           var uaEnrichScript = path.join(CWD, 'scripts', 'ua-enrich.mjs');
           if (fs.existsSync(uaEnrichScript)) {
-            var uaChild = spawnRebuild(process.execPath, [uaEnrichScript, '--dir', CWD, '--file', editedFile2, '--db', path.join(CWD, '.monomind', 'monograph.db')], {
+            var uaChild = spawnRebuild(process.execPath, [uaEnrichScript, '--dir', CWD, '--file', editedFile2, '--db', path.join(monomindDir(CWD), 'monograph.db')], {
               detached: true, stdio: 'ignore', cwd: CWD, env: Object.assign({}, process.env, { MONOMIND_EXEC_TREE: '' }), // #366
             });
             uaChild.unref();
@@ -106,7 +107,7 @@ module.exports = {
         }
         // Show importers of the edited file so Claude sees blast radius
         try {
-          var mgDbPath4 = path.join(CWD, '.monomind', 'monograph.db');
+          var mgDbPath4 = path.join(monomindDir(CWD), 'monograph.db');
           if (isNew(seenKey('impact', editedFile2))
             && (!hCtx._isMonographDbCached || hCtx._isMonographDbCached()) && fs.existsSync(mgDbPath4)) {
             var mgMod4 = null;

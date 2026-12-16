@@ -394,18 +394,17 @@ type OrgGraph = { org: string; dbPath: string; scope: { org?: string } };
  *  no org was asked for. Never creates the store. */
 async function orgGraph(value: unknown): Promise<OrgGraph | { error: string } | null> {
   if (value === undefined || value === null) return null;
-  const { ORG_DIR, ORG_NAME_RE } = await import('../orgrt/types.js');
+  const { ORG_NAME_RE, projectOrgsDir } = await import('../orgrt/types.js');
   if (typeof value !== 'string' || !ORG_NAME_RE.test(value))
     return { error: 'org must be an org name (letters, digits, - or _)' };
   const { getProjectRoot } = await import('../memory/memory-bridge.js');
   const { orgKgScope, orgMemoryDbPath, orgMemoryUsable } = await import('../orgrt/org-memory.js');
   const { existsSync } = await import('node:fs');
-  const { join } = await import('node:path');
   const root = getProjectRoot();
   const dbPath = orgMemoryDbPath(root);
   // The orgs doctor and `org list` count: exact name, not an artifact file.
   const { listOrgConfigFiles } = await import('../commands/org-control.js');
-  const orgsDir = join(root, ORG_DIR);
+  const orgsDir = projectOrgsDir(root);
   const known = existsSync(orgsDir) && listOrgConfigFiles(orgsDir).includes(`${value}.json`);
   if (!known || !existsSync(dbPath) || !(await orgMemoryUsable(root)))
     return { error: `No org memory for org ${value} in this project` };

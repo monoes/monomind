@@ -18,6 +18,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 
 /**
@@ -134,7 +135,7 @@ function foldNeighborhood(description: string, neighborhood: string[]): string |
 export function createConsolidateWorker(projectRoot: string): WorkerHandler {
   return async (): Promise<WorkerResult> => {
     const startTime = Date.now();
-    const metricsDir = path.join(projectRoot, '.monomind', 'metrics');
+    const metricsDir = path.join(monomindDir(projectRoot), 'metrics');
     const consolidateFile = path.join(metricsDir, 'consolidation.json');
 
     if (!fs.existsSync(metricsDir)) {

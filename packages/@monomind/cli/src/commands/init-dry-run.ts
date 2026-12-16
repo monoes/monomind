@@ -17,6 +17,7 @@ import { resolveInitOptions } from '../init/resolve-options.js';
 import { snapshotInitFiles } from '../init/written-files.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export type DryRunAction = 'create' | 'modify' | 'skip';
 export interface DryRunEntry {
@@ -82,7 +83,7 @@ export async function runInitDryRun(ctx: CommandContext, cwd: string): Promise<C
     }
     const initialized =
       fs.existsSync(path.join(cwd, '.claude', 'settings.json')) ||
-      fs.existsSync(path.join(cwd, '.monomind', 'config.yaml'));
+      fs.existsSync(path.join(monomindDir(cwd), 'config.yaml'));
     entries = planDryRun(project, cwd, {
       force: options.force === true,
       ifMissing: options.ifMissing === true,

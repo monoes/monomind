@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
@@ -17,7 +18,7 @@ export async function handleMonographWatchRoutes(req, res, url, corsOrigin, ctx)
         pid = null;
       for (const pidName of ['monograph.watch.pid', 'monograph-watch.pid']) {
         try {
-          const pp = path.join(d, '.monomind', pidName);
+          const pp = path.join(monomindDir(d), pidName);
           pid = parseInt(fs.readFileSync(pp, 'utf-8').trim(), 10);
           process.kill(pid, 0);
           if (!ctx.looksLikeOurProcess(pid, d)) continue;
@@ -51,11 +52,11 @@ export async function handleMonographWatchRoutes(req, res, url, corsOrigin, ctx)
         );
         return true;
       }
-      const pidPath = path.join(d, '.monomind', 'monograph.watch.pid');
+      const pidPath = path.join(monomindDir(d), 'monograph.watch.pid');
       let wasRunning = false;
       for (const pidName of ['monograph.watch.pid', 'monograph-watch.pid']) {
         try {
-          const pp = path.join(d, '.monomind', pidName);
+          const pp = path.join(monomindDir(d), pidName);
           const pid = parseInt(fs.readFileSync(pp, 'utf-8').trim(), 10);
           process.kill(pid, 0);
           if (!ctx.looksLikeOurProcess(pid, d)) continue;
@@ -83,7 +84,7 @@ export async function handleMonographWatchRoutes(req, res, url, corsOrigin, ctx)
         });
         child.unref();
         try {
-          fs.mkdirSync(path.join(d, '.monomind'), { recursive: true });
+          fs.mkdirSync(monomindDir(d), { recursive: true });
         } catch {}
         try {
           writeFileAtomic(pidPath, String(child.pid));

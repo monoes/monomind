@@ -4,6 +4,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { detectProjectProfile } from './shared-instructions-generator.js';
 
 /** Build/test/lint commands and layout for the stack actually in the repo. */
@@ -32,7 +33,7 @@ function readPackageScripts(targetDir: string): Record<string, string> {
 export function isCapabilityActive(targetDir: string, name: string): boolean {
   try {
     const caps = JSON.parse(
-      fs.readFileSync(path.join(targetDir, '.monomind', 'capabilities.json'), 'utf-8'),
+      fs.readFileSync(path.join(monomindDir(targetDir), 'capabilities.json'), 'utf-8'),
     );
     return Array.isArray(caps?.active) && caps.active.includes(name);
   } catch {

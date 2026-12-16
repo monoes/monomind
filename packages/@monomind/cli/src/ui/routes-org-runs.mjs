@@ -6,6 +6,7 @@ import path from 'node:path';
 // companionEvents() are pure — no filesystem or process side effects — so
 // importing them here doesn't pull in attachForwarder's spawn/heal logic.
 import { companionEvents, translate } from '../orgrt/forwarder.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   EVENTS_DEFAULT_LIMIT,
   EVENTS_MAX_LIMIT,
@@ -129,10 +130,10 @@ export async function handleOrgRunRoutes(req, res, url, corsOrigin, ctx) {
       };
       for (const _rpd of _rProjDirs) {
         // Check both .monomind and .git/monomind locations
-        const _rMonoDir = ctx._getGitMonomindDir(_rpd) || path.join(_rpd, '.monomind');
+        const _rMonoDir = ctx._getGitMonomindDir(_rpd) || monomindDir(_rpd);
         const _rOrgDirs = [path.join(_rMonoDir, 'orgs', _rOrgName)];
-        if (_rMonoDir !== path.join(_rpd, '.monomind'))
-          _rOrgDirs.push(path.join(_rpd, '.monomind', 'orgs', _rOrgName));
+        if (_rMonoDir !== monomindDir(_rpd))
+          _rOrgDirs.push(path.join(monomindDir(_rpd), 'orgs', _rOrgName));
         for (const _rOrgDir of _rOrgDirs) {
           if (!fs.existsSync(_rOrgDir)) continue;
           const runDirs = fs
@@ -151,8 +152,8 @@ export async function handleOrgRunRoutes(req, res, url, corsOrigin, ctx) {
           }
         }
         const _rSearchDirs = [path.join(_rMonoDir, 'orgs', _rOrgName, 'runs')];
-        if (_rMonoDir !== path.join(_rpd, '.monomind'))
-          _rSearchDirs.push(path.join(_rpd, '.monomind', 'orgs', _rOrgName, 'runs'));
+        if (_rMonoDir !== monomindDir(_rpd))
+          _rSearchDirs.push(path.join(monomindDir(_rpd), 'orgs', _rOrgName, 'runs'));
         for (const _rDir of _rSearchDirs) {
           if (!fs.existsSync(_rDir)) continue;
           // Include .warm.jsonl — completed runs are renamed hot→warm on org:complete and
@@ -182,7 +183,7 @@ export async function handleOrgRunRoutes(req, res, url, corsOrigin, ctx) {
       // so orgs whose boss never emitted runId-tagged events still show in the chat dropdown.
       if (runs.length === 0) {
         for (const _rpd of _rProjDirs) {
-          const _tf = path.join(_rpd, '.monomind', 'orgs', `${_rOrgName}-threads.jsonl`);
+          const _tf = path.join(monomindDir(_rpd), 'orgs', `${_rOrgName}-threads.jsonl`);
           if (!fs.existsSync(_tf)) continue;
           const _tLines = fs.readFileSync(_tf, 'utf8').split('\n').filter(Boolean);
           if (!_tLines.length) continue;
@@ -265,7 +266,7 @@ export async function handleOrgRunRoutes(req, res, url, corsOrigin, ctx) {
           } catch (_) {}
         }
         for (const _rvpd of _rvProjDirsT) {
-          const _tf = path.join(_rvpd, '.monomind', 'orgs', `${_rvOrgName}-threads.jsonl`);
+          const _tf = path.join(monomindDir(_rvpd), 'orgs', `${_rvOrgName}-threads.jsonl`);
           if (!fs.existsSync(_tf)) continue;
           const _tLines = fs.readFileSync(_tf, 'utf8').split('\n').filter(Boolean);
           const _tEvs = _tLines
@@ -316,11 +317,11 @@ export async function handleOrgRunRoutes(req, res, url, corsOrigin, ctx) {
       // falling back to the v1 flat orgs/<org>/runs/<runId>.jsonl lookup
       // below (v1 files are already stored pre-translated).
       for (const _rvpd of _rvProjDirs) {
-        const _rvMonoDir = ctx._getGitMonomindDir(_rvpd) || path.join(_rvpd, '.monomind');
+        const _rvMonoDir = ctx._getGitMonomindDir(_rvpd) || monomindDir(_rvpd);
         const _v2Candidates = [path.join(_rvMonoDir, 'orgs', _rvOrgName, _rvRunId, 'bus.jsonl')];
-        if (_rvMonoDir !== path.join(_rvpd, '.monomind'))
+        if (_rvMonoDir !== monomindDir(_rvpd))
           _v2Candidates.push(
-            path.join(_rvpd, '.monomind', 'orgs', _rvOrgName, _rvRunId, 'bus.jsonl'),
+            path.join(monomindDir(_rvpd), 'orgs', _rvOrgName, _rvRunId, 'bus.jsonl'),
           );
         for (const _v2File of _v2Candidates) {
           if (!fs.existsSync(_v2File)) continue;
@@ -340,17 +341,17 @@ export async function handleOrgRunRoutes(req, res, url, corsOrigin, ctx) {
       }
       let _rvFile = null;
       for (const _rvpd of _rvProjDirs) {
-        const _rvMonoDir = ctx._getGitMonomindDir(_rvpd) || path.join(_rvpd, '.monomind');
+        const _rvMonoDir = ctx._getGitMonomindDir(_rvpd) || monomindDir(_rvpd);
         const _candidates = [
           path.join(_rvMonoDir, 'orgs', _rvOrgName, 'runs', `${_rvRunId}.jsonl`),
           path.join(_rvMonoDir, 'orgs', _rvOrgName, 'runs', `${_rvRunId}.warm.jsonl`),
         ];
-        if (_rvMonoDir !== path.join(_rvpd, '.monomind')) {
+        if (_rvMonoDir !== monomindDir(_rvpd)) {
           _candidates.push(
-            path.join(_rvpd, '.monomind', 'orgs', _rvOrgName, 'runs', `${_rvRunId}.jsonl`),
+            path.join(monomindDir(_rvpd), 'orgs', _rvOrgName, 'runs', `${_rvRunId}.jsonl`),
           );
           _candidates.push(
-            path.join(_rvpd, '.monomind', 'orgs', _rvOrgName, 'runs', `${_rvRunId}.warm.jsonl`),
+            path.join(monomindDir(_rvpd), 'orgs', _rvOrgName, 'runs', `${_rvRunId}.warm.jsonl`),
           );
         }
         for (const c of _candidates) {

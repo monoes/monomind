@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MIN_LISTED_COMMUNITY_SIZE } from '../pipeline/phases/community-labels.js';
+import { monomindDir } from '../setup-dir.js';
 import { checkStaleness } from '../staleness/git-staleness.js';
 import type { MonographDb } from '../storage/db.js';
 import { closeDb, openDb } from '../storage/db.js';
@@ -398,7 +399,7 @@ export function generateGraphReport(
   const repoPath = dbOrRepoPath;
   const resolvedDbPath = dbPath ?? join(repoPath, '.monograph', 'graph.db');
   // #414: under .monomind/, not the user's repo root, unless the caller asks.
-  const resolvedOutputPath = outputPath ?? join(repoPath, '.monomind', 'GRAPH_REPORT.md');
+  const resolvedOutputPath = outputPath ?? join(monomindDir(repoPath), 'GRAPH_REPORT.md');
 
   return (async () => {
     const db = openDb(resolvedDbPath);

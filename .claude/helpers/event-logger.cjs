@@ -9,6 +9,7 @@
 
 'use strict';
 
+const { isSetupProject, monomindDir } = require('./utils/setup-dir.cjs');
 const fs   = require('fs');
 const path = require('path');
 
@@ -99,7 +100,7 @@ const forwards = [];
  *  proved itself (utils/dashboard-link.cjs); otherwise it is only logged. */
 function forwardToDashboard(entry) {
   try {
-    const ctrlPath = path.join(CWD, '.monomind', 'control.json');
+    const ctrlPath = path.join(monomindDir(CWD), 'control.json');
     if (!fs.existsSync(ctrlPath)) return;
     const MAX_CTRL = 64 * 1024; // 64 KiB
     try { if (fs.statSync(ctrlPath).size > MAX_CTRL) return; } catch { return; }
@@ -111,7 +112,7 @@ function forwardToDashboard(entry) {
       // Required here, so a missing util costs the forward and not the event log.
       const { dashboardPoster } = require('./utils/dashboard-link.cjs');
       dashboard = {
-        poster: dashboardPoster([path.join(CWD, '.monomind')], `http://127.0.0.1:${port}`),
+        poster: dashboardPoster([monomindDir(CWD)], `http://127.0.0.1:${port}`),
         signal: AbortSignal.timeout(FORWARD_WAIT_MS),
       };
     }
@@ -158,6 +159,7 @@ async function main() {
 
   // Resolve the git-safe monomind root (mirrors _getGitMonomindDir in server.mjs)
   function getMonoDir(workDir) {
+    if (isSetupProject(workDir)) return monomindDir(workDir);
     try {
       const gitEntry = path.join(workDir, '.git');
       const st = fs.statSync(gitEntry);
@@ -170,7 +172,7 @@ async function main() {
         }
       }
     } catch {}
-    return path.join(workDir, '.monomind');
+    return monomindDir(workDir);
   }
   const monoDir = getMonoDir(CWD);
 
@@ -252,7 +254,7 @@ function forwardFileChanges(monoDir, workDir) {
     let changed = false;
 
     // Route changes (.monomind/last-route.json, written every prompt by route-handler.cjs)
-    const routePath = path.join(workDir, '.monomind', 'last-route.json');
+    const routePath = path.join(monomindDir(workDir), 'last-route.json');
     try {
       const routeMtime = fs.statSync(routePath).mtimeMs;
       if (routeMtime !== cache.routeMtime) {
@@ -265,7 +267,7 @@ function forwardFileChanges(monoDir, workDir) {
     } catch {}
 
     // Worker-complete: newest mtime among .monomind/metrics/*.json (written by @monoes/hooks workers)
-    const metricsDir = path.join(workDir, '.monomind', 'metrics');
+    const metricsDir = path.join(monomindDir(workDir), 'metrics');
     try {
       const files = fs.readdirSync(metricsDir).filter(f => f.endsWith('.json') && !f.startsWith('.'));
       let latestFile = null;

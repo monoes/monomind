@@ -13,7 +13,7 @@ import {
 } from './checkpoint.js';
 import type { OrgDaemon, RunningOrg } from './daemon.js';
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
-import { type BusEvent, ORG_DIR, OrgDefSchema, RUN_ID_RE } from './types.js';
+import { type BusEvent, OrgDefSchema, projectOrgsDir, RUN_ID_RE } from './types.js';
 
 /** Time-travel debugging: replay from a specific checkpoint by run ID.
  *  Creates a fresh daemon instance and replays events from the target run's bus.jsonl. */
@@ -30,7 +30,7 @@ export async function replayFrom(
   if (daemon.orgs.has(name) || daemon.startingOrgs.has(name) || daemon.stopping.has(name)) {
     throw new Error(`org ${name} is running — stop it before replaying`);
   }
-  const runDir = join(daemon.root, ORG_DIR, name, run);
+  const runDir = join(projectOrgsDir(daemon.root), name, run);
   if (!existsSync(runDir)) return null;
 
   const busFile = join(runDir, 'bus.jsonl');
@@ -38,7 +38,7 @@ export async function replayFrom(
 
   // Create a replay org with a fresh run ID
   const replayRun = `replay-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
-  const replayDir = join(daemon.root, ORG_DIR, name, replayRun);
+  const replayDir = join(projectOrgsDir(daemon.root), name, replayRun);
   mkdirSync(replayDir, { recursive: true });
 
   // Read original events
@@ -57,7 +57,7 @@ export async function replayFrom(
   if (!events.length) return null;
 
   // Load org definition
-  const defPath = join(daemon.root, ORG_DIR, `${name}.json`);
+  const defPath = join(projectOrgsDir(daemon.root), `${name}.json`);
   if (!existsSync(defPath)) return null;
 
   const parsedDef = OrgDefSchema.parse(JSON.parse(readFileSync(defPath, 'utf8')));
@@ -111,7 +111,7 @@ export async function replayFrom(
  *  restoration including mailbox queues, policy counters, and session state,
  *  with checkpoint TTL and checksum validation. Returns the resumed RunningOrg or null. */
 export async function resumeOrg(daemon: OrgDaemon, name: string): Promise<RunningOrg | null> {
-  const rtPath = join(daemon.root, ORG_DIR, name, 'runtime.json');
+  const rtPath = join(projectOrgsDir(daemon.root), name, 'runtime.json');
   if (!existsSync(rtPath)) {
     console.error('resumeOrg failed: runtime.json missing for', name);
     return null;
@@ -175,7 +175,7 @@ export async function resumeOrg(daemon: OrgDaemon, name: string): Promise<Runnin
   }
 
   // Load the org definition
-  const defPath = join(daemon.root, ORG_DIR, `${name}.json`);
+  const defPath = join(projectOrgsDir(daemon.root), `${name}.json`);
   if (!existsSync(defPath)) {
     console.error('resumeOrg failed: org definition missing for', name);
     return null;
@@ -206,13 +206,13 @@ export function branchCheckpoint(
   run: string,
   label: string,
 ): { ok: true; branchRun: string } | { ok: false; error: string } {
-  const runDir = join(root, ORG_DIR, name, run);
+  const runDir = join(projectOrgsDir(root), name, run);
   if (!existsSync(runDir)) {
     return { ok: false, error: `run ${run} not found for org ${name}` };
   }
 
   const branchRun = `branch-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
-  const branchDir = join(root, ORG_DIR, name, branchRun);
+  const branchDir = join(projectOrgsDir(root), name, branchRun);
 
   try {
     mkdirSync(branchDir, { recursive: true });

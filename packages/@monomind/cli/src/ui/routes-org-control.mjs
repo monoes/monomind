@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as hil from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { readBodyOrReply } from './routes-org-helpers.mjs';
@@ -33,7 +34,7 @@ export async function handleOrgControlRoutes(req, res, url, corsOrigin, ctx) {
       );
       return true;
     }
-    const _mcMonoDir = ctx._getGitMonomindDir(_mcRoot) || path.join(_mcRoot, '.monomind');
+    const _mcMonoDir = ctx._getGitMonomindDir(_mcRoot) || monomindDir(_mcRoot);
     const _mcRunId = ctx.activeOrgRuns.get(_mcOrgName) || ctx._getActiveRunId(_mcOrgName, _mcRoot);
     if (!_mcRunId) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -152,7 +153,7 @@ export async function handleOrgControlRoutes(req, res, url, corsOrigin, ctx) {
         const _stRunId =
           ctx.activeOrgRuns.get(_stOrgName) || ctx._getActiveRunId(_stOrgName, _stRoot);
         if (_stRunId) {
-          const _stMono = ctx._getGitMonomindDir(_stRoot) || path.join(_stRoot, '.monomind');
+          const _stMono = ctx._getGitMonomindDir(_stRoot) || monomindDir(_stRoot);
           const _stRunFile = path.join(_stMono, 'orgs', _stOrgName, 'runs', `${_stRunId}.jsonl`);
           if (fs.existsSync(_stRunFile)) {
             const _stLines = fs.readFileSync(_stRunFile, 'utf8').trim().split('\n').filter(Boolean);
@@ -218,7 +219,7 @@ export async function handleOrgControlRoutes(req, res, url, corsOrigin, ctx) {
       const _chQs = new URL(req.url, 'http://localhost').searchParams;
       const _chServerRoot = path.resolve(_chQs.get('dir') || ctx.projectDir || process.cwd());
       const _chRoot = ctx._resolveOrgProjectDir(_chOrgName, _chServerRoot) || _chServerRoot;
-      const _chMonoDir = ctx._getGitMonomindDir(_chRoot) || path.join(_chRoot, '.monomind');
+      const _chMonoDir = ctx._getGitMonomindDir(_chRoot) || monomindDir(_chRoot);
       const _chRunId =
         ctx.activeOrgRuns.get(_chOrgName) || ctx._getActiveRunId(_chOrgName, _chRoot);
       // Deliver to the target role (default: the root role) — live into its
@@ -226,7 +227,7 @@ export async function handleOrgControlRoutes(req, res, url, corsOrigin, ctx) {
       let _chRoles = [];
       try {
         const _chCfg = JSON.parse(
-          fs.readFileSync(path.join(_chRoot, '.monomind', 'orgs', `${_chOrgName}.json`), 'utf8'),
+          fs.readFileSync(path.join(monomindDir(_chRoot), 'orgs', `${_chOrgName}.json`), 'utf8'),
         );
         if (Array.isArray(_chCfg.roles)) _chRoles = _chCfg.roles;
       } catch (_) {}

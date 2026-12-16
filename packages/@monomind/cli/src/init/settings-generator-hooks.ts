@@ -19,7 +19,7 @@ import type { HooksConfig, InitOptions } from './types.js';
  * root is hit. `dirname` shortens the path monotonically, so this always
  * terminates in at most a few iterations; it never loops.
  */
-const RESOLVE_PROJECT_DIR_ASSIGN =
+export const RESOLVE_PROJECT_DIR_ASSIGN =
   'p="$CLAUDE_PROJECT_DIR"; [ -d "$p/.claude/helpers" ] || p="$PWD"; ' +
   'while [ ! -d "$p/.claude/helpers" ] && [ "$p" != "/" ]; do p=$(dirname "$p"); done;';
 

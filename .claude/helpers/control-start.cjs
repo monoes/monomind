@@ -15,6 +15,7 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 // SDK-spawned org agents skip control-server startup — they don't need the dashboard
 if (String(process.env.MONOMIND_SDK_AGENT || '') === '1') process.exit(0);
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -27,7 +28,7 @@ const { dashboardTokens, openDashboard } = require('./utils/dashboard-link.cjs')
 const PROBE_MS = 1000;
 const ADOPT_SCAN_MS = 2000;
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const STATUS_FILE = path.join(CWD, '.monomind', 'control.json');
+const STATUS_FILE = path.join(monomindDir(CWD), 'control.json');
 // Overridable for test isolation — production always uses the 4242 default.
 const DEFAULT_PORT = Number(process.env.MONOMIND_CONTROL_PORT) || 4242;
 
@@ -38,7 +39,7 @@ function autostartEnabled() {
   if (env === '1' || env === 'true') return true;
   if (env === '0' || env === 'false') return false;
   try {
-    const conf = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'dashboard.json'), 'utf-8'));
+    const conf = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'dashboard.json'), 'utf-8'));
     return Boolean(conf && conf.autostart === true);
   } catch { return false; }
 }
@@ -135,7 +136,7 @@ function findCliPath() {
 // token in dashboard-token-<port>.
 async function probeStatus(p, signal = AbortSignal.timeout(PROBE_MS)) {
   const origin = `http://127.0.0.1:${p}`;
-  const tokens = dashboardTokens([path.join(CWD, '.monomind')], origin);
+  const tokens = dashboardTokens([monomindDir(CWD)], origin);
   // Without a token nothing can be proven: only whether something answers.
   if (!tokens.length) return (await probePort(p)) === false ? null : 'unauthorized';
   let session = null;
@@ -203,9 +204,9 @@ function fetchForeignServerInfo(p) {
     try {
       const parsed = JSON.parse(id.body);
       if (typeof parsed.pid !== 'number' || typeof parsed.dir !== 'string') return null;
-      const tokenFile = typeof parsed.tokenFile === 'string' ? parsed.tokenFile : path.join(parsed.dir, '.monomind', 'dashboard-token');
+      const tokenFile = typeof parsed.tokenFile === 'string' ? parsed.tokenFile : path.join(monomindDir(parsed.dir), 'dashboard-token');
       // Only a token file of the project the server names is read.
-      if (path.dirname(path.resolve(tokenFile)) !== path.resolve(parsed.dir, '.monomind')) return null;
+      if (path.dirname(path.resolve(tokenFile)) !== path.resolve(monomindDir(parsed.dir))) return null;
       const token = readTokenFile(tokenFile);
       if (!token) return null;
       return { pid: parsed.pid, dir: parsed.dir, token };
@@ -241,7 +242,7 @@ function trustThisProject() {
   } catch { /* pairing is best-effort */ }
 }
 
-const LOCK_FILE = path.join(CWD, '.monomind', 'control.lock');
+const LOCK_FILE = path.join(monomindDir(CWD), 'control.lock');
 
 /**
  * Atomically claim the spawn lock. Concurrent hook events (a busy session can
@@ -360,10 +361,10 @@ async function runConfirm({ childPid, port: defaultPort, boundReportPath, isNpxF
     // this project 401s silently), and self-register in its known-projects
     // so future token rotations propagate back here on server restart.
     try {
-      if (isLink(path.join(CWD, '.monomind'))) {
+      if (isLink(monomindDir(CWD))) {
         process.stdout.write('[control] .monomind is a link — not pairing the dashboard token\n');
       } else if (foreignInfo) {
-        const dstTok = path.join(CWD, '.monomind', 'dashboard-token');
+        const dstTok = path.join(monomindDir(CWD), 'dashboard-token');
         fs.mkdirSync(path.dirname(dstTok), { recursive: true });
         writeRegularFile(dstTok, foreignInfo.token, 0o600);
         trustThisProject();
@@ -497,7 +498,7 @@ async function main() {
   // signal. An HTTP probe alone can be answered by another project's server
   // already holding the port (which then leaves control.json lying about
   // where THIS project's events should go).
-  const BOUND_REPORT = path.join(CWD, '.monomind', `.bound-report-${Date.now()}.json`);
+  const BOUND_REPORT = path.join(monomindDir(CWD), `.bound-report-${Date.now()}.json`);
   const child = spawn(cmd, allArgs, {
     detached: true,
     stdio: 'ignore',

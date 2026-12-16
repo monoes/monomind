@@ -2,6 +2,7 @@
 // Split out of session-restore-handler.cjs: the session-start re-ingest of the
 // project's documents (the Second Brain).
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -39,7 +40,7 @@ function liveDocuments(metadataFile) {
   return Array.from(latest.values()).filter(function(m) { return m.chunkCount >= 0; });
 }
 
-const metadataFile = (root) => path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
+const metadataFile = (root) => path.join(monomindDir(root), 'knowledge', 'doc-metadata.jsonl');
 
 // Whether `rel` under `root`, links resolved, is still inside the project: a
 // link there can name any file on the machine, and the run would index it.
@@ -218,7 +219,7 @@ function ignoreState(root) {
 function knowledgeRoot(cwd) {
   var probe = cwd;
   for (var up = 0; up < 8; up++) {
-    if (fs.existsSync(path.join(probe, '.monomind', 'knowledge', 'doc-metadata.jsonl'))) return probe;
+    if (fs.existsSync(path.join(monomindDir(probe), 'knowledge', 'doc-metadata.jsonl'))) return probe;
     var parent = path.dirname(probe);
     if (parent === probe) break;
     probe = parent;
@@ -235,9 +236,9 @@ function knowledgeRoot(cwd) {
 function reindexKnowledge(cwd, log) {
   var root = knowledgeRoot(cwd);
   if (!root) return;
-  var metaPath = path.join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl');
+  var metaPath = path.join(monomindDir(root), 'knowledge', 'doc-metadata.jsonl');
   var metaMtime = fs.statSync(metaPath).mtimeMs;
-  var markerPath = path.join(root, '.monomind', 'knowledge', 'reindex-check.json');
+  var markerPath = path.join(monomindDir(root), 'knowledge', 'reindex-check.json');
   var marker = {};
   try { marker = JSON.parse(fs.readFileSync(markerPath, 'utf-8')) || {}; } catch (_) {}
   if (Date.now() - (marker.ts || 0) <= 30 * 60 * 1000) return;

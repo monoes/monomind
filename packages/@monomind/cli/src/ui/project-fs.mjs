@@ -6,12 +6,14 @@
 // the monoes.me connection record is its owner's alone. Dashboard modules import
 // this instead of node:fs (dashboard-project-fs.test.ts keeps it that way);
 // only the modules that own those credentials use node:fs.
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { defaultOperatorDir } from '../orgrt/broker.js';
 import { HOME_DENY_READ, isDashboardCredential, runtimeDir } from '../orgrt/file-roots.js';
 import { normalizeSegment, segmentsBelow } from '../orgrt/policy-paths.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const MAX_LINK_DEPTH = 40;
 // Past this many entries a multiply-linked file counts as denied.
@@ -142,7 +144,7 @@ function isConnectionRecord(file) {
  *  directory above `real`. */
 function linkedToConnectionRecord(real, st) {
   for (let p = path.dirname(real); ; p = path.dirname(p)) {
-    const record = statOf(path.join(p, '.monomind', CONNECTION_RECORD));
+    const record = statOf(path.join(monomindDir(p), CONNECTION_RECORD));
     if (record && sameFile(record, st)) return true;
     if (path.dirname(p) === p) return false;
   }

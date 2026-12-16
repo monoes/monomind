@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { MemoryMigrator } from './migration.js';
+import { swarmDir } from './setup-dir.js';
 
 /**
  * Legacy entry format (common structure)
@@ -205,7 +206,7 @@ export const migrationLoaderMethods = {
 
     try {
       // Check for swarm memory directory structure
-      const partitionsPath = path.join(basePath, '.swarm', 'memory');
+      const partitionsPath = path.join(swarmDir(basePath), 'memory');
       const files = await this.walkDirectory(partitionsPath, '.json');
 
       for (const filePath of files) {

@@ -23,6 +23,7 @@
  * Usage:  node .claude/helpers/agent-registry.cjs [projectRoot]
  */
 
+const { claudeDir, monomindDir } = require('./utils/setup-dir.cjs');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -221,7 +222,7 @@ function computeAgentRoots(cwd, opts) {
   var sibling = path.join(cwd, '..', 'agency-agents');
   if (extras.length === 0 && isDir(sibling)) extras.push(sibling);
   var roots = extras.map(function (dir) { return { dir: dir, origin: 'extra' }; });
-  var projectDir = path.join(cwd, '.claude', 'agents');
+  var projectDir = path.join(claudeDir(cwd), 'agents');
   var userDir = path.join(homeDir(opts), '.claude', 'agents');
   var withUser = !(opts && opts.user === false);
   if (!withUser || path.resolve(projectDir) !== path.resolve(userDir)) roots.push({ dir: projectDir, origin: 'project' });
@@ -366,7 +367,7 @@ function newestAgentMtime(dirs) {
 }
 
 function registryPath(root) {
-  return path.join(root, '.monomind', 'registry.json');
+  return path.join(monomindDir(root), 'registry.json');
 }
 
 function mtime(p) {
@@ -386,7 +387,7 @@ function isStale(root, opts) {
 function ensure(root, opts) {
   try {
     if (!isStale(root, opts)) return null;
-    fs.mkdirSync(path.join(root, '.monomind'), { recursive: true });
+    fs.mkdirSync(monomindDir(root), { recursive: true });
     return buildUnifiedRegistry(computeAgentRoots(root, opts), registryPath(root), { base: root });
   } catch (e) {
     return null;
@@ -426,7 +427,7 @@ function findProjectRoot(cwd, home) {
   var dir = path.resolve(cwd);
   for (;;) {
     if (isHomeDir(dir, stopAt)) return null;
-    if (fs.existsSync(path.join(dir, '.claude', 'agents')) || fs.existsSync(path.join(dir, '.monomind'))) return dir;
+    if (fs.existsSync(path.join(dir, '.claude', 'agents')) || fs.existsSync(monomindDir(dir))) return dir;
     if (fs.existsSync(path.join(dir, '.git'))) return null;
     var parent = path.dirname(dir);
     if (parent === dir) return null;
@@ -440,7 +441,7 @@ function main() {
     process.stderr.write('registry.json: no project found at or above ' + process.cwd() + '; nothing written\n');
     return;
   }
-  fs.mkdirSync(path.join(root, '.monomind'), { recursive: true });
+  fs.mkdirSync(monomindDir(root), { recursive: true });
   var reg = buildUnifiedRegistry(computeAgentRoots(root), registryPath(root), { base: root });
   process.stdout.write('registry.json: ' + reg.totalAgents + ' agents (' + reg.counts.user + ' from ' + USER_LABEL + ')\n');
 }

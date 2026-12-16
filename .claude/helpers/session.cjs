@@ -7,6 +7,7 @@
  * API: start(), restore(), end(), status(), metric(key), update(patch)
  */
 
+const { isSetupProject, monomindDir } = require('./utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const { atomicWriteFileSync } = require('./utils/fs-helpers.cjs');
@@ -14,6 +15,7 @@ const { atomicWriteFileSync } = require('./utils/fs-helpers.cjs');
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
 function getMonoDir(workDir) {
+  if (isSetupProject(workDir)) return monomindDir(workDir);
   try {
     const gitEntry = path.join(workDir, '.git');
     const st = fs.statSync(gitEntry);
@@ -26,7 +28,7 @@ function getMonoDir(workDir) {
       }
     }
   } catch {}
-  return path.join(workDir, '.monomind');
+  return monomindDir(workDir);
 }
 
 const SESSIONS_DIR = path.join(getMonoDir(CWD), 'sessions');

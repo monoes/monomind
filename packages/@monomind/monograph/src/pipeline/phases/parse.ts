@@ -4,6 +4,7 @@ import { ExtractionCache } from '../../cache/extraction-cache.js';
 import { LANGUAGE_EXTENSIONS } from '../../parsers/language-parsers.js';
 import { isSupportedExtension, parseFile } from '../../parsers/loader.js';
 import type { ModuleRecord } from '../../parsers/module-record.js';
+import { monomindDir } from '../../setup-dir.js';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
@@ -38,7 +39,7 @@ export const parsePhase: PipelinePhase<ParseOutput> = {
     let cacheHits = 0;
     let cacheMisses = 0;
 
-    const cache = new ExtractionCache(join(ctx.repoPath, '.monomind', 'parse-cache'));
+    const cache = new ExtractionCache(join(monomindDir(ctx.repoPath), 'parse-cache'));
 
     for (const fileNode of fileNodes) {
       const absPath = fileNode.filePath ? `${ctx.repoPath}/${fileNode.filePath}` : '';

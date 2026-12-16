@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { runGit } from './server-git.mjs';
 
 // Tool-name dispatch for POST /api/mcp/call, part 1 of 2 (split for file size).
@@ -240,7 +241,7 @@ async function handleMcpToolsPart1(mcpCtx) {
   } else if (tool === 'monograph_regression_check' || tool === 'monograph_baseline_compare') {
     const n = countNodes(db2),
       e = countEdges(db2);
-    const bPath = path.join(d2, '.monomind', 'monograph-baseline.json');
+    const bPath = path.join(monomindDir(d2), 'monograph-baseline.json');
     if (!fs.existsSync(bPath)) {
       fs.writeFileSync(
         bPath,
@@ -358,7 +359,7 @@ async function handleMcpToolsPart1(mcpCtx) {
       `Vital Signs — ${new Date().toISOString()}\n${'─'.repeat(50)}\n  Health Score:  ${score}/100  ${status}\n  Nodes:         ${n}\n  Edges:         ${e}\n  Density:       ${density}\n  Dead symbols:  ${dead} (${deadRatio}%)\n  Hub nodes:     ${hubs} nodes with >20 edges`,
     );
   } else if (tool === 'monograph_health_trend') {
-    const bPath = path.join(d2, '.monomind', 'monograph-baseline.json');
+    const bPath = path.join(monomindDir(d2), 'monograph-baseline.json');
     if (!fs.existsSync(bPath)) {
       ok('No trend data yet. Run "Health Score" or "Regression Check" first to save a baseline.');
     } else {

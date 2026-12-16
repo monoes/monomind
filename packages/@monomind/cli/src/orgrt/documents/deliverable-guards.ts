@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OrgDaemon } from '../daemon.js';
 import type { RunningOrg } from '../daemon-types.js';
-import { ORG_DIR } from '../types.js';
+import { projectOrgsDir } from '../types.js';
 import { deliverableMismatches, type Mismatch } from './deliverables.js';
 import type { DocumentsRuntime } from './runtime.js';
 import type { GuardRefusal, StoreGuard } from './store-types.js';
@@ -108,7 +108,7 @@ export function bindRoleWorkspaces(
     const live = running.roleSlots.get(role)?.runtime?.worktreePath;
     if (live) return live;
     if (!perRole || role === running.bossRoleId) return cwd;
-    const wt = join(daemon.root, ORG_DIR, name, `worktree-${role}`);
+    const wt = join(projectOrgsDir(daemon.root), name, `worktree-${role}`);
     return existsSync(wt) ? wt : cwd;
   });
 }

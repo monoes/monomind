@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sectionBudgetReportRows } from '../orgrt/documents/section-budget-report.js';
 import { listRunDirs, readRunEvents, summarizeRun } from '../orgrt/reporting.js';
-import { ORG_DIR, OrgDefSchema, RUN_ID_RE } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir, RUN_ID_RE } from '../orgrt/types.js';
 import type { CommandContext, CommandResult } from '../types.js';
 
 // ─── Agent Exec Protocol JSON output (doc/agent-exec-protocol.md §7) ────────
@@ -62,7 +62,7 @@ export const resolverFlag = async (
  *  from the costs/report/flow role tables. Unreadable config → none. */
 export const endpointRoleIds = (cwd: string, name: string): Set<string> => {
   try {
-    const raw = JSON.parse(readFileSync(join(cwd, ORG_DIR, `${name}.json`), 'utf8')) as {
+    const raw = JSON.parse(readFileSync(join(projectOrgsDir(cwd), `${name}.json`), 'utf8')) as {
       roles?: Array<{ id?: unknown; kind?: unknown }>;
     };
     return new Set(
@@ -81,7 +81,7 @@ export const endpointRoleIds = (cwd: string, name: string): Set<string> => {
 export const decisionRoleSummaries = (cwd: string, name: string): Map<string, string> => {
   const out = new Map<string, string>();
   try {
-    const raw = JSON.parse(readFileSync(join(cwd, ORG_DIR, `${name}.json`), 'utf8')) as {
+    const raw = JSON.parse(readFileSync(join(projectOrgsDir(cwd), `${name}.json`), 'utf8')) as {
       roles?: Array<{ id?: unknown; kind?: unknown; decision?: Record<string, unknown> }>;
     };
     for (const r of Array.isArray(raw.roles) ? raw.roles : []) {
@@ -109,7 +109,7 @@ export const sectionsJson = (
   if (!run) return {};
   try {
     const def = OrgDefSchema.parse(
-      JSON.parse(readFileSync(join(cwd, ORG_DIR, `${name}.json`), 'utf8')),
+      JSON.parse(readFileSync(join(projectOrgsDir(cwd), `${name}.json`), 'utf8')),
     );
     const events = readRunEvents(cwd, name, run);
     if (!events.length) return {};

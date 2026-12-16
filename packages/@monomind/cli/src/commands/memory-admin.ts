@@ -9,6 +9,7 @@ import { output } from '../output.js';
 import { confirm, select } from '../prompt.js';
 import { configManager } from '../services/config-file-manager.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { numberValue } from './number-option.js';
 
 // Memory backends (needed for configureCommand)
@@ -138,8 +139,8 @@ export const deleteCommand: Command = {
     const path = await import('node:path');
     const filePath =
       source === 'palace'
-        ? path.join(process.cwd(), '.monomind', 'palace', 'drawers.jsonl')
-        : path.join(process.cwd(), '.monomind', 'knowledge', 'chunks.jsonl');
+        ? path.join(monomindDir(process.cwd()), 'palace', 'drawers.jsonl')
+        : path.join(monomindDir(process.cwd()), 'knowledge', 'chunks.jsonl');
 
     if (!fs.existsSync(filePath)) {
       output.printError(`File not found: ${filePath}`);

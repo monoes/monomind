@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { parseGroupConfig } from '../groups/group-config.js';
+import { monomindDir } from '../setup-dir.js';
 
 export interface GroupRepoInfo {
   name: string;
@@ -27,7 +28,7 @@ export interface GroupInfo {
 }
 
 function getRepoDbPath(repoPath: string): string {
-  return join(repoPath, '.monomind', 'monograph.db');
+  return join(monomindDir(repoPath), 'monograph.db');
 }
 
 function readRepoStats(repoPath: string): {

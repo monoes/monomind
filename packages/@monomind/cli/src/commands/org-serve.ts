@@ -1,4 +1,5 @@
 import { applyClaudePathFlag } from '../orgrt/claude-selection.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 // packages/@monomind/cli/src/commands/org-serve.ts
 //
 // `monomind org serve | supervisor` — the long-running daemon that hosts
@@ -13,7 +14,7 @@ import { sweepPlantWatches } from '../orgrt/planted-paths.js';
 import { readHistory } from '../orgrt/reporting.js';
 import { installServeShutdown } from '../orgrt/serve-shutdown.js';
 import { startOrgServer } from '../orgrt/server.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
@@ -70,7 +71,7 @@ export const supervisorAction = async (ctx: CommandContext): Promise<CommandResu
   // basename keeps it recognisable in `launchctl list` / `systemctl --user`.
   const slug = `${(cwd.split(/[\\/]/).pop() || 'org').replace(/[^A-Za-z0-9._-]/g, '-')}-${createHash('sha256').update(cwd).digest('hex').slice(0, 8)}`;
   const label = `com.monomind.org-serve.${slug}`;
-  const logPath = join(cwd, '.monomind', 'org-serve.log');
+  const logPath = join(monomindDir(cwd), 'org-serve.log');
 
   const unit =
     format === 'launchd'
@@ -302,7 +303,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
       if (isOrgPaused(ctx.cwd, name)) return;
       // Run precondition checks before starting a scheduled run
       try {
-        const defPath = join(ctx.cwd, ORG_DIR, `${name}.json`);
+        const defPath = join(projectOrgsDir(ctx.cwd), `${name}.json`);
         if (existsSync(defPath)) {
           const rawDef = JSON.parse(readFileSync(defPath, 'utf8'));
           // #502: prechecks are shell commands from the definition, run by
@@ -359,7 +360,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   // reload polls below get their first pass — drop control files a previous
   // daemon left behind, which this one would otherwise act on immediately.
   clearStaleControlFiles(ctx.cwd);
-  const orgDir = join(ctx.cwd, ORG_DIR);
+  const orgDir = projectOrgsDir(ctx.cwd);
   if (existsSync(orgDir)) {
     for (const f of listOrgConfigFiles(orgDir)) {
       try {

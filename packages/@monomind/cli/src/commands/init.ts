@@ -98,6 +98,13 @@ export const initCommand: Command = asSetup({
       type: 'string',
     },
     {
+      name: 'setup-dir',
+      description:
+        'Write the Claude Code setup files (.claude/, .mcp.json, .monomind/, .swarm) into this folder ' +
+        'instead of the project; nothing is written into the project. Prints the launch arguments',
+      type: 'string',
+    },
+    {
       name: 'if-missing',
       description:
         'Create only files that do not already exist; never modify an existing CLAUDE.md, ' +

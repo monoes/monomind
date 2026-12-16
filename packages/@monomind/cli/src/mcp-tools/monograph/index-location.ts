@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import { readIndex as readInWorker } from './read-client.js';
 
 export interface IndexLocation {
@@ -23,7 +24,7 @@ const MAX_LISTED_FILES = 5;
 /** Databases found never built (no nodes, no build record): skipped when resolving. */
 const _unbuilt = new Set<string>();
 
-export const indexPathOf = (root: string): string => join(root, '.monomind', 'monograph.db');
+export const indexPathOf = (root: string): string => join(monomindDir(root), 'monograph.db');
 
 export function _isValidDb(p: string): boolean {
   try {

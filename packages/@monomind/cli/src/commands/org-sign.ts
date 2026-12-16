@@ -6,7 +6,6 @@
 // definition whose signature does not verify (orgrt/org-signature.ts).
 
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { defaultOperatorDir } from '../orgrt/broker.js';
 import {
   drillSigningScope,
@@ -21,7 +20,7 @@ import {
   signOrgDef,
   verifyOrgDef,
 } from '../orgrt/org-signature.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import { commandParser } from '../parser.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -125,7 +124,7 @@ export const signAction = async (input: CommandContext): Promise<CommandResult> 
   const all = ctx.flags.all === true;
   let names: string[];
   if (all) {
-    const dir = join(ctx.cwd, ORG_DIR);
+    const dir = projectOrgsDir(ctx.cwd);
     names = existsSync(dir) ? listOrgConfigFiles(dir).map((f) => f.replace(/\.json$/, '')) : [];
     if (!names.length) {
       log(output.info('No org definitions to sign.'));

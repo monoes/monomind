@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type DecisionGate, ORG_DIR } from '../orgrt/types.js';
+import { type DecisionGate, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { hostingDaemonFor, orgJson, printOrgJson, resolverFlag } from './org-observe-shared.js';
@@ -17,7 +17,7 @@ const log = (text: string): void => {
 
 function readGatesFile(cwd: string, org: string): { gates: DecisionGate[] } {
   try {
-    return JSON.parse(readFileSync(join(cwd, ORG_DIR, org, 'gates.json'), 'utf8'));
+    return JSON.parse(readFileSync(join(projectOrgsDir(cwd), org, 'gates.json'), 'utf8'));
   } catch {
     return { gates: [] };
   }
@@ -29,7 +29,7 @@ function readGatesFile(cwd: string, org: string): { gates: DecisionGate[] } {
  *  failed read to [] would surface a real I/O error as "gate not found" and a
  *  subsequent write would replace every recorded gate with just this one. */
 function readGatesFileStrict(cwd: string, org: string): { gates: DecisionGate[] } {
-  const path = join(cwd, ORG_DIR, org, 'gates.json');
+  const path = join(projectOrgsDir(cwd), org, 'gates.json');
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
@@ -175,7 +175,7 @@ export const gateResolveAction = async (
     );
     log(
       output.warning(
-        `The gate was NOT resolved. Fix or restore ${join(ctx.cwd, ORG_DIR, name, 'gates.json')}, then retry.`,
+        `The gate was NOT resolved. Fix or restore ${join(projectOrgsDir(ctx.cwd), name, 'gates.json')}, then retry.`,
       ),
     );
     return { success: false, message: 'gates.json unreadable — gate not resolved' };

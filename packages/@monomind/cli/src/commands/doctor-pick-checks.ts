@@ -10,6 +10,7 @@
  * The real-use line re-ranks logged prompts that led to a spawn
  * (decision/pick-real.ts; `pick-eval.mjs --logs` has the full report).
  */
+
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -30,6 +31,7 @@ import {
 import { readHookLog, realUseLine } from '../decision/pick-real.js';
 import { readPickStats } from '../decision/pick-stats.js';
 import { VERSION } from '../index.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 const NAME = 'Agent/Skill Picking';
@@ -55,7 +57,7 @@ const COMMAND_PROMPT = /^\/[a-z0-9_-]+(:[a-z0-9_-]+)*(\s|$)/i;
  * from readPickStats.
  */
 export function readPickAdherence(root: string): PickAdherence {
-  const dir = join(root, '.monomind');
+  const dir = monomindDir(root);
   const logged = readHookLog(join(dir, 'route-outcomes.jsonl'));
   const commands = new Set(
     logged

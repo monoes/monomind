@@ -14,7 +14,6 @@ import type { LearnedPattern } from './sona-optimizer-types.js';
 // Constants
 // ============================================================================
 
-export const DEFAULT_PERSISTENCE_PATH = '.swarm/sona-patterns.json';
 export const PATTERN_VERSION = '1.0.0';
 export const MIN_CONFIDENCE = 0.1;
 export const MAX_CONFIDENCE = 0.99;

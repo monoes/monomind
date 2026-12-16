@@ -3,6 +3,7 @@ import { basename, extname, join, relative, resolve } from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { isSupportedExtension } from '../parsers/loader.js';
 import { readIndexScope } from '../pipeline/index-scope.js';
+import { monomindDir } from '../setup-dir.js';
 import { closeDb, openDb } from '../storage/db.js';
 import type { PipelineProgress } from '../types.js';
 import { createRebuildQueue, describeRebuildEvent } from './rebuild-queue.js';
@@ -29,7 +30,7 @@ function isBuildReport(repoPath: string, filePath: string): boolean {
 /** Whether the stored index under `repoPath` leaves documents out. */
 function isCodeOnlyIndex(repoPath: string): boolean {
   try {
-    const db = openDb(join(repoPath, '.monomind', 'monograph.db'), { fileMustExist: true });
+    const db = openDb(join(monomindDir(repoPath), 'monograph.db'), { fileMustExist: true });
     try {
       return readIndexScope(db) === 'code';
     } finally {

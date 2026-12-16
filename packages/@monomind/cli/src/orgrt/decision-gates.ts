@@ -6,12 +6,12 @@ import { ownershipForClass, readOrgAutonomy } from './approval-decider.js';
 import type { OrgDaemon } from './daemon.js';
 import { consultDecisionRole } from './decision-decider.js';
 import { type DecisionDeps, findDecisionRole } from './decision-roles.js';
-import { type DecisionGate, type DecisionKind, ORG_DIR } from './types.js';
+import { type DecisionGate, type DecisionKind, projectOrgsDir } from './types.js';
 
 // ── Decision gates ──────────────────────────────────────────────────────
 
 export function gatesPath(root: string, org: string): string {
-  return join(root, ORG_DIR, org, 'gates.json');
+  return join(projectOrgsDir(root), org, 'gates.json');
 }
 
 export function readGates(root: string, org: string): { gates: DecisionGate[] } {
@@ -37,7 +37,7 @@ export function gatesFor(daemon: OrgDaemon, org: string): { gates: DecisionGate[
 
 export function writeGates(root: string, org: string, data: { gates: DecisionGate[] }): void {
   const dest = gatesPath(root, org);
-  mkdirSync(join(root, ORG_DIR, org), { recursive: true });
+  mkdirSync(join(projectOrgsDir(root), org), { recursive: true });
   const tmp = `${dest}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 2));
   renameSync(tmp, dest);

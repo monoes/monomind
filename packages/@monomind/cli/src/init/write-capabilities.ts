@@ -20,6 +20,7 @@ import { sessionCommand } from '../commands/session.js';
 import { statusCommand } from '../commands/status.js';
 import { taskCommand } from '../commands/task.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile } from './fs-helpers.js';
 import { WORKER_COUNT, WORKER_ROWS } from './generated-counts.js';
 import {
@@ -38,7 +39,7 @@ export async function writeCapabilitiesDoc(
   options: InitOptions,
   result: InitResult,
 ): Promise<void> {
-  const capabilitiesPath = path.join(targetDir, '.monomind', 'CAPABILITIES.md');
+  const capabilitiesPath = path.join(monomindDir(targetDir), 'CAPABILITIES.md');
   const exists = fs.existsSync(capabilitiesPath);
 
   if (exists && !options.force) {

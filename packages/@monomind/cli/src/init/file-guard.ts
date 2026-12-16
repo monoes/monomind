@@ -34,6 +34,7 @@ import * as path from 'node:path';
 import { withoutSkillOwnership } from '../platform-adapters/merge.js';
 import { backup } from '../platform-adapters/mutation.js';
 import type { ManagedBlockForm } from '../platform-adapters/types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile } from './fs-helpers.js';
 import { helperName, isShippedAsset, isShippedHelper } from './helper-ownership.js';
 import { readInitManifest, recordManifestHashes } from './init-manifest.js';
@@ -123,7 +124,7 @@ export class FileGuard {
     const manifest = readInitManifest(targetDir);
     this.files = { ...(manifest?.files ?? {}) };
     this.blocks = { ...(manifest?.blocks ?? {}) };
-    this.backupDir = path.join(targetDir, '.monomind', 'backups', `${Date.now()}-${process.pid}`);
+    this.backupDir = path.join(monomindDir(targetDir), 'backups', `${Date.now()}-${process.pid}`);
     for (const rel of MERGE_TARGETS) {
       try {
         this.preMerge.set(rel, sha256(fs.readFileSync(path.join(targetDir, rel))));
@@ -367,7 +368,7 @@ export function formatKeptFiles(kept: readonly string[] | undefined): string {
  * be the only copy of a user's file.
  */
 export function pruneBackups(targetDir: string, keep = BACKUPS_KEPT): string[] {
-  const root = path.join(targetDir, '.monomind', 'backups');
+  const root = path.join(monomindDir(targetDir), 'backups');
   let names: string[];
   try {
     names = fs.readdirSync(root).filter((name) => /^\d+-\d+$/.test(name));

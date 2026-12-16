@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { resolveMonographEntryUrl } from './shared.js';
 import type { InitResult } from './types.js';
 
@@ -16,7 +17,7 @@ import type { InitResult } from './types.js';
  * hook build is already running, we skip to avoid SQLITE_BUSY.
  */
 export async function initKnowledgeGraph(targetDir: string, result: InitResult): Promise<void> {
-  const outputDir = path.join(targetDir, '.monomind', 'graph');
+  const outputDir = path.join(monomindDir(targetDir), 'graph');
   fs.mkdirSync(outputDir, { recursive: true });
 
   const lockPath = path.join(outputDir, 'build.lock');

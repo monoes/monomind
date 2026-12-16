@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export interface HookRun {
   event: 'SessionStart' | 'UserPromptSubmit';
@@ -86,7 +87,7 @@ export function runContextHooks(projectDir: string): HookRun[] {
       }
     }
     // Fresh markers, so rate-limited background jobs are not even due.
-    const state = path.join(copy, '.monomind');
+    const state = monomindDir(copy);
     fs.mkdirSync(state, { recursive: true });
     for (const marker of ['agent-runtimes-scan.json', 'helpers-heal-check.json']) {
       fs.writeFileSync(path.join(state, marker), JSON.stringify({ ts: Date.now() }));

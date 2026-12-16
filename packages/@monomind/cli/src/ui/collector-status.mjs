@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   claudeProjectDir,
   countJSONLLines,
@@ -10,7 +11,7 @@ import {
 import fs from './project-fs.mjs';
 
 function collectHooks(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const lastRoute = readJSON(path.join(base, 'last-route.json')) || {};
   const feedback = readJSONL(path.join(base, 'routing-feedback.jsonl'), 10);
 
@@ -23,7 +24,7 @@ function collectHooks(projectDir) {
 }
 
 function collectKnowledge(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const chunksPath = path.join(base, 'knowledge', 'chunks.jsonl');
   const skillsPath = path.join(base, 'skills.jsonl');
 
@@ -51,7 +52,7 @@ function collectKnowledge(projectDir) {
 }
 
 function collectMetrics(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const swarmActivity = readJSON(path.join(base, 'metrics', 'monoswarm-activity.json')) || {};
   const tokenSummary = readJSON(path.join(base, 'metrics', 'token-summary.json')) || {};
 
@@ -113,7 +114,7 @@ function collectMetrics(projectDir) {
 }
 
 function collectTriggers(projectDir) {
-  return readJSON(path.join(projectDir, '.monomind', 'trigger-index.json')) || {};
+  return readJSON(path.join(monomindDir(projectDir), 'trigger-index.json')) || {};
 }
 
 function collectMemoryFiles(projectDir) {
@@ -163,12 +164,12 @@ function _probeFile(...candidates) {
 
 function collectMemory(projectDir) {
   const d = path.resolve(projectDir);
-  const monomindDir = path.join(d, '.monomind');
+  const stateDir = monomindDir(d);
 
   // Auto-memory pattern store — array of pattern entries written by hooks
   let patternCount = 0;
   let patternsUpdated = null;
-  const storePath = path.join(monomindDir, 'data', 'auto-memory-store.json');
+  const storePath = path.join(stateDir, 'data', 'auto-memory-store.json');
   const store = readJSON(storePath);
   if (Array.isArray(store)) {
     patternCount = store.length;
@@ -186,7 +187,7 @@ function collectMemory(projectDir) {
   let episodeCount = 0;
   let lastEpisode = null;
   try {
-    const raw = fs.readFileSync(path.join(monomindDir, 'episodic', 'episodes.jsonl'), 'utf8');
+    const raw = fs.readFileSync(path.join(stateDir, 'episodic', 'episodes.jsonl'), 'utf8');
     const lines = raw.split('\n').filter(Boolean);
     episodeCount = lines.length;
     if (lines.length) {
@@ -199,7 +200,7 @@ function collectMemory(projectDir) {
 
   // Last consolidation run (consolidate worker output)
   let lastConsolidated = null;
-  const consolidation = readJSON(path.join(monomindDir, 'metrics', 'consolidation.json'));
+  const consolidation = readJSON(path.join(stateDir, 'metrics', 'consolidation.json'));
   if (consolidation?.timestamp) lastConsolidated = consolidation.timestamp;
 
   const files = collectMemoryFiles(projectDir);

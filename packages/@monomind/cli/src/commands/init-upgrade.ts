@@ -10,6 +10,7 @@ import { formatIndexSummary } from '../init/project-indexes.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { type DashboardPoster, dashboardPoster } from '../utils/dashboard-endpoint.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { staleRuntimeNotice, staleRuntimes } from '../utils/stale-runtimes.js';
 
 /** Updated asset files listed without --verbose. */
@@ -80,7 +81,7 @@ export const upgradeCommand: Command = {
       // Try to read control URL for dashboard progress events (best-effort)
       let controlUrl = 'http://localhost:4242';
       try {
-        const ctrlPath = path.join(process.cwd(), '.monomind', 'control.json');
+        const ctrlPath = path.join(monomindDir(process.cwd()), 'control.json');
         if (fs.existsSync(ctrlPath) && fs.statSync(ctrlPath).size <= 4096) {
           const ctrlCfg = JSON.parse(fs.readFileSync(ctrlPath, 'utf-8'));
           // The sender below uses a loopback address only.
@@ -98,7 +99,7 @@ export const upgradeCommand: Command = {
         total: number,
       ): Promise<void> => {
         try {
-          dashboard ??= dashboardPoster([path.join(process.cwd(), '.monomind')], controlUrl);
+          dashboard ??= dashboardPoster([monomindDir(process.cwd())], controlUrl);
           const payload = JSON.stringify({
             type: 'upgrade:progress',
             project: projDir,

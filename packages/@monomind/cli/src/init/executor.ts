@@ -5,7 +5,6 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-
 // i-066 follow-up finding 9: shared with routes-monoes.mjs and
 // write-claude.ts — see monoes-mcp-entry.mjs's own doc comment for why this
 // lives in a .mjs sibling rather than here.
@@ -16,6 +15,7 @@ import {
   formatMonoesLeakWarning,
 } from '../mcp/monoes-mcp-entry.mjs';
 import { installPlatform } from '../platform-adapters/operations.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 // Split modules
 import { DIRECTORIES } from './asset-maps.js';
 import { copyAgents, copyCommands, copySkills } from './copy-assets.js';
@@ -134,8 +134,8 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         dataCapability,
       } = await import('../capabilities/index.js');
       const scan = await scanDirectory(targetDir);
-      const monomindDir = path.join(targetDir, '.monomind');
-      await saveFingerprint(scan, monomindDir);
+      const stateDir = monomindDir(targetDir);
+      await saveFingerprint(scan, stateDir);
 
       // Activate capabilities
       capMgr = new CapabilityManager();
@@ -339,7 +339,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
     // Both indexes are unconditionally rebuilt every run — read their bytes
     // first so a re-run over an unchanged project reports nothing "created"
     // (idempotency: --if-missing's "second run creates nothing" contract).
-    const registryFile = path.join(targetDir, '.monomind', 'registry.json');
+    const registryFile = path.join(monomindDir(targetDir), 'registry.json');
     const skillRegistryFile = path.join(targetDir, '.claude', 'helpers', 'skill-registry.json');
     const readIfExists = (file: string): Buffer | null =>
       fs.existsSync(file) ? fs.readFileSync(file) : null;
@@ -402,7 +402,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
     pruneBackups(targetDir);
 
     // Register this project in ~/.monomind-projects.json so upgrade --all finds it
-    _registerMonomindProject(targetDir);
+    if (!options.noRegister) _registerMonomindProject(targetDir);
   } catch (error) {
     result.success = false;
     result.errors.push(error instanceof Error ? error.message : String(error));

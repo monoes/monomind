@@ -13,6 +13,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 
 /**
@@ -54,14 +55,11 @@ interface Reflection {
   keywords: string[];
 }
 
-const REFLEXION_STORE = '.monomind/reflexion-store.json';
-const ROUTE_OUTCOMES = '.monomind/route-outcomes.jsonl';
-
 export function createReflexionWorker(projectRoot: string): WorkerHandler {
   return async (): Promise<WorkerResult> => {
     const startTime = Date.now();
-    const outcomesPath = path.join(projectRoot, ROUTE_OUTCOMES);
-    const storePath = path.join(projectRoot, REFLEXION_STORE);
+    const outcomesPath = path.join(monomindDir(projectRoot), 'route-outcomes.jsonl');
+    const storePath = path.join(monomindDir(projectRoot), 'reflexion-store.json');
     const ts = new Date();
 
     // Read route outcomes
@@ -234,7 +232,7 @@ export async function getReflectionsForTask(
   taskDescription: string,
   limit = 3,
 ): Promise<Reflection[]> {
-  const storePath = path.join(projectRoot, REFLEXION_STORE);
+  const storePath = path.join(monomindDir(projectRoot), 'reflexion-store.json');
   let reflections: Reflection[] = [];
   try {
     const content = await fs.readFile(storePath, 'utf-8');

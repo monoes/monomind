@@ -3,9 +3,10 @@
 // `monomind org memory` — inspect an org's cross-run memory and knowledge graph.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { historyOption, wantsHistory } from './history-flag.js';
 import { validateOrgName } from './org-control.js';
 
@@ -39,7 +40,7 @@ export const memorySubcommand: Command = {
     const sub = String(ctx.args[1] ?? 'stats');
     const { join } = await import('node:path');
     const cwd = ctx.cwd || process.cwd();
-    const dbPath = join(cwd, '.monomind', 'org-memory');
+    const dbPath = join(monomindDir(cwd), 'org-memory');
     const kg = await import('../memory/memory-kg.js');
     const bridge = await import('../memory/memory-bridge.js');
     const { orgKgScope, orgMemoryNamespace } = await import('../orgrt/org-memory.js');
@@ -51,7 +52,7 @@ export const memorySubcommand: Command = {
     // Flat org memory is namespaced by the org DEFINITION, not by name —
     // resolve it the way the runtime writes it (B4), so a configured
     // `memory_namespace` is searched instead of a guessed `org:<name>`.
-    const defPath = join(cwd, ORG_DIR, `${v.name}.json`);
+    const defPath = join(projectOrgsDir(cwd), `${v.name}.json`);
     const flatNs = existsSync(defPath)
       ? orgMemoryNamespace(v.name, OrgDefSchema.parse(JSON.parse(readFileSync(defPath, 'utf8'))))
       : `org:${v.name}`;

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
+import { monomindDir } from '../setup-dir.js';
 import { COVERAGE_REASON, STALE_COVERAGE_REASON } from './coverage-hits.js';
 import { type CoveredFile, parseLcov, parseV8 } from './coverage-parse.js';
 import { testClassifier } from './test-files.js';
@@ -29,7 +30,7 @@ interface Report {
 
 /** The reports present, in a stable order. Links are not followed. */
 function listReports(root: string): Report[] {
-  const base = join(root, COVERAGE_DIR);
+  const base = join(monomindDir(root), 'test-coverage');
   const found: Report[] = [];
   const walk = (dir: string, depth: number) => {
     let entries: Dirent[];
@@ -191,7 +192,7 @@ export function ingestCoverage(db: Database.Database, repoPath: string): Coverag
     let covered: CoveredFile[];
     const v8 = report.path.endsWith('.json');
     try {
-      const text = readFileSync(join(root, COVERAGE_DIR, report.path), 'utf-8');
+      const text = readFileSync(join(monomindDir(root), 'test-coverage', report.path), 'utf-8');
       covered = v8 ? parseV8(text) : parseLcov(text);
     } catch {
       unmatched++;
