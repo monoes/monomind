@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { processCwd } from '../mcp-pid-owner.js';
 
 describe('processCwd', () => {
-  // Windows offers neither procfs nor lsof.
+  // reason: Windows offers neither procfs nor lsof.
   it.skipIf(process.platform === 'win32')(
     'reads the working directory of another process',
     async () => {
