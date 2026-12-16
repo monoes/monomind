@@ -171,6 +171,11 @@ beforeAll(async () => {
   process.env.MONOMIND_CWD = repo;
   const { buildAsync } = await import('@monoes/monograph');
   await buildAsync(repo, { codeOnly: true, onProgress: () => {} });
+  // The first query of a process also starts the read worker, under tsx here,
+  // which takes several times as long as a later query and passed 1 s on a CI
+  // runner: not what a build does to a query (#918). Asked while the index is
+  // fresh, so it starts no refresh.
+  await call('monograph_query', { query: 'helper' });
   await slowBuilds();
 }, 120_000);
 
