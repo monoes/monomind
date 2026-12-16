@@ -32,12 +32,10 @@ export * from './groups/group-search.js';
 export * from './groups/group-sync.js';
 export * from './mcp-resources/index.js';
 // mcp-tools/graph-query.js re-exported via mcp-tools/index.js to avoid queryGraph duplicate
-export * from './mcp-tools/explain.js';
 export * from './mcp-tools/group-list.js';
 export * from './mcp-tools/group-query.js';
 export * from './mcp-tools/group-sync.js';
 export * from './mcp-tools/index.js';
-export * from './mcp-tools/list-repos.js';
 export * from './mcp-tools/neighbors.js';
 export * from './mcp-tools/query.js';
 export * from './mcp-tools/shape-check.js';
