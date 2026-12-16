@@ -106,7 +106,10 @@ function whyNotFresh(projectDir, dbPath, entry) {
   if (meta.has('build_in_progress')) return 'the last build did not finish';
   var built = ((parsed(meta.get('manifest')) || {}).extractor || '').split('+')[0];
   var installed = entry && packageVersion(entry);
-  if (built && installed && built !== installed) return 'monograph ' + installed + ' replaced ' + built;
+  // Only an upgrade: an older copy (an npx cache) must not rebuild over a newer graph.
+  if (built && installed && installed.localeCompare(built, 'en', { numeric: true }) > 0) {
+    return 'monograph ' + installed + ' replaced ' + built;
+  }
   if ((parsed(meta.get('build_inputs')) || {}).hidden) return 'it reads files git cannot check';
   var changed = changedSinceIndexed(projectDir, meta.get('build_worktree'));
   return changed === null ? null : changed + ' changed since it was indexed';

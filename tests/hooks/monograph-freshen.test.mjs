@@ -522,6 +522,13 @@ describe('monograph-freshen: content the build read uncommitted', () => {
     expect(out).toContain('background build started for');
   });
 
+  it('leaves a graph a newer monograph built alone', async () => {
+    await indexWorktree();
+    setMeta('manifest', '{"extractor":"9.0.0+abc"}');
+
+    expect(session()).toContain('index is fresh');
+  });
+
   it('answers within the hook timeout for a large record', async () => {
     const names = Array.from({ length: 3000 }, (_, i) => `f${i}.ts`);
     for (const name of names) fs.writeFileSync(file(name), `export const x = '${name}';\n`);
