@@ -125,8 +125,7 @@ const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [
 
 /** One excerpt of the knowledge block: `• [source · kind] section: … — text`. */
 function excerptItem(line: string): Item[] {
-  const bullet =
-    /^\s*• \[([^\]]*)\](?: \[stale:[^\]]*\])?(?: section: .*? —)? (.*)$/.exec(line);
+  const bullet = /^\s*• \[([^\]]*)\](?: \[stale:[^\]]*\])?(?: section: .*? —)? (.*)$/.exec(line);
   if (!bullet) return [];
   const source = bullet[1].split(' · ')[0];
   const quote = words(bullet[2]);

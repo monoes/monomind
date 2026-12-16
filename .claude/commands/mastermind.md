@@ -124,7 +124,7 @@ Goal: <one sentence — the underlying goal>
 Full playbook:
   1. <prep step, if the goal implies one — e.g. monograph_suggest for 3+ file work, worktree for risky changes>
   2. <primary route>
-  3. <verification step — how the user will KNOW it worked, e.g. mastermind:verify, browse test, doctor>
+  3. <verification step — how the user will KNOW it worked, e.g. mastermind:review, browse test, doctor>
 
 Alternative: <runner-up route + when to prefer it — omit if none is close>
 DIY: <the 1–3 commands the user would type themselves to run this without me>

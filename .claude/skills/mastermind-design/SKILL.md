@@ -70,7 +70,7 @@ User reviews spec? → changes requested → Write design doc
 Invoke Skill("mastermind-plan")  ← TERMINAL STATE
 ```
 
-**The terminal state is invoking `Skill("mastermind-plan")`.** Do NOT invoke mastermind:build or any other implementation skill directly. The ONLY next step after design is plan.
+**The terminal state is invoking `Skill("mastermind-plan")`.** Do NOT invoke mastermind:do or any other implementation skill directly. The ONLY next step after design is plan.
 
 ---
 

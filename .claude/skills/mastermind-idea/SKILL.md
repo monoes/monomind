@@ -1073,7 +1073,7 @@ lessons:
   - what_worked: <which angles produced the best insights>
   - what_didnt: <which angles were less useful>
 next_actions:
-  - <e.g. "run mastermind:build to prototype chosen direction">
+  - <e.g. "run mastermind:plan to prototype chosen direction">
   - <e.g. "run mastermind:research to validate top idea">
 board_url: "monotask://<project_name>/${project_name}-idea"
 task_board_url: "monotask://<project_name>/${project_name}-tasks-dev"

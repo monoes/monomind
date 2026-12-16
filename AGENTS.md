@@ -19,13 +19,8 @@ recall. Use namespacing to keep project/agent memory separate.
 
 ## Conventions
 - Agents live in `.opencode/agent/` (subagents), commands in `.opencode/command/`.
-- For multi-file work, spawn parallel subagents via the Task tool.
+- When parts of a task are independent, run them as parallel subagents via the Task tool.
 - Project-specific run/test/lint commands are in `.agents/shared_instructions.md`.
-
-## Build & test
-```bash
-npm run build && npm test && npm run lint
-```
 <!-- /monomind-block:agents-md -->
 
 <!-- monomind:start instructions:opencode -->

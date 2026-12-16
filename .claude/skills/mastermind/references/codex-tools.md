@@ -35,7 +35,7 @@ Add to your Codex config (`~/.codex/config.toml`):
 multi_agent = true
 ```
 
-This enables `spawn_agent`, `wait_agent`, and `close_agent` for skills like `mastermind:taskdev` and `mastermind:review`.
+This enables `spawn_agent`, `wait_agent`, and `close_agent` for skills like `mastermind:execute` and `mastermind:review`.
 
 Legacy note: Codex builds before `rust-v0.115.0` exposed spawned-agent waiting as `wait`. Current Codex uses `wait_agent` for spawned agents. The `wait` name now belongs to code-mode `exec/wait`, which resumes a yielded exec cell by `cell_id`; it is not the spawned-agent result tool.
 
@@ -52,7 +52,7 @@ BRANCH=$(git branch --show-current)
 - `GIT_DIR != GIT_COMMON` → already in a linked worktree (skip creation)
 - `BRANCH` empty → detached HEAD (cannot branch/push/PR from sandbox)
 
-See `mastermind:worktree` Step 0 and `mastermind:finish` Step 1 for how each skill uses these signals.
+See `mastermind:worktree` Step 0 and `mastermind:release` Step 1 for how each skill uses these signals.
 
 ## Codex App Finishing
 
