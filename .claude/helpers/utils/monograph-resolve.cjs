@@ -11,7 +11,7 @@
 // npx cache directory changes with every CLI version and npm prunes it, so a
 // recorded path goes stale, while scanning costs one readdir.
 
-const { monomindDir } = require('./setup-dir.cjs');
+const { monomindDir, isSetupProject } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -353,6 +353,14 @@ function startRebuild(projectDir, opts) {
   if (!resolved && !bin) {
     recordRebuildFailure(projectDir, 'unresolvable',
       '@monoes/monograph not found in the project, the global npm root or the npx cache', GLOBAL_FIX);
+    return { mode: 'none' };
+  }
+  // #868: a monograph that predates setup-dir routing would write the index
+  // into the project instead of the setup dir.
+  if (resolved && isSetupProject(projectDir) &&
+      !fs.existsSync(path.join(resolved.pkgDir || '', 'dist', 'src', 'setup-dir.js'))) {
+    recordRebuildFailure(projectDir, 'unsupported',
+      '@monoes/monograph ' + (resolved.version || '') + ' at ' + resolved.pkgDir + ' cannot keep its index in --setup-dir; update it', GLOBAL_FIX);
     return { mode: 'none' };
   }
   var graphDir = _graphDir(projectDir);
