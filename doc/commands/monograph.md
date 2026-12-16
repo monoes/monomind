@@ -54,7 +54,7 @@ The MCP server lists 8 graph tools by default: `monograph_build`, `monograph_que
 
 | Tool Name | Key Arguments | Purpose |
 |---|---|---|
-| `monograph_build` | `path`, `codeOnly`, `force`, `toolAssets`, `incremental` | Build or update the knowledge graph. Omit `codeOnly` to keep the stored scope (`true` removes documents). |
+| `monograph_build` | `path`, `codeOnly`, `force`, `toolAssets` | Build or update the knowledge graph. Returns at once when nothing changed; `force` rebuilds. Omit `codeOnly` to keep the stored scope (`true` removes documents). |
 | `monograph_query` | `query` (required), `limit`, `label`, `mode`, `scope`, `expandNeighbors`, `damping`, `tokenBudget` | Search by name and by plain-language description. Lexical ranking (BM25 over names and stemmed summaries, LIKE and fuzzy fallback; `mode=bm25` for BM25 only) is fused with semantic similarity once the index has been embedded; `scope` picks code, docs or agents. |
 | `monograph_suggest` | `task`, `limit`, `checkStaleness` | Nodes most relevant to a task, with `file:line`; skill library documents rank lower and agent instruction files last. Without `task` it asks for one. |
 | `monograph_brief` | `task` (required), `entryPoints` (default 5, max 10), `docs` (default 3, max 10) | Task in plain words to the best code entry points (callers, callees, covering tests), the docs that describe it (skill library documents ranked lower, agent instruction files last), and the blast radius (risk, files, tests to run) of the best function, method or class. Use instead of chaining suggest, context and impact. |

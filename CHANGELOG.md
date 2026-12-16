@@ -17,6 +17,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Less instruction text in projects.** The generated `CLAUDE.md` is now a short map (build and test commands, project rules, pointers) under 800 tokens in the standard template; the `full`, `security` and `performance` templates no longer carry CLI tables, agent lists, hook or worker tables, or the intelligence overview.
 - **No graph-before-grep mandate** in any generated instruction file or shipped agent (#892): use `monograph_impact` for callers and tests to run; grep is fine for locating text.
 - Booster words (MUST, ALWAYS, MANDATORY and the like) are gone from shipped skills, agents and commands except on safety rules.
+- **A monograph build with nothing to do returns at once** (CLI, MCP `monograph_build`, hooks, and `buildAsync`, whose `incremental` option now defaults to `true`). `--force` / `force: true` rebuilds. A build still runs after uncommitted, untracked or deleted files, a new commit, changed build settings, another monograph version, or an earlier build that failed or was killed. Outside a git repository every build runs. `monograph_build` no longer takes `incremental`. (#881)
 
 ### Added
 

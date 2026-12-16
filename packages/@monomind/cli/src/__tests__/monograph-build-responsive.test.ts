@@ -5,7 +5,15 @@
 
 import { execFileSync } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -216,6 +224,8 @@ describe('the server stays responsive while the graph builds', () => {
     const before = await meta('indexed_at');
     await call('monograph_watch');
     try {
+      // A batch that changed nothing is skipped as fresh (#881).
+      appendFileSync(join(repo, 'src/util.ts'), 'export const watched = 1;\n');
       (state.watcher as EventEmitter).emit('monograph:updated', [join(repo, 'src/util.ts')]);
 
       const seen = await queryUntil(async () => (await meta('indexed_at')) !== before);
