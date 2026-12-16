@@ -27,6 +27,12 @@ describe('generated MCP launches allow the better-sqlite3 install script (#853)'
     expect(MCP_NPM_ENV.npm_config_update_notifier).toBe('false');
   });
 
+  it('shortens npm retry backoff without preferring stale registry metadata', () => {
+    expect(MCP_NPM_ENV.npm_config_fetch_retry_mintimeout).toBe('100');
+    expect(MCP_NPM_ENV.npm_config_fetch_retry_maxtimeout).toBe('1000');
+    expect(MCP_NPM_ENV).not.toHaveProperty('npm_config_prefer_offline');
+  });
+
   it('.mcp.json carries it in the monomind entry env', () => {
     const cfg = generateMCPConfig(options()) as {
       mcpServers: { monomind: { env: Record<string, string> } };

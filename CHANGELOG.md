@@ -10,6 +10,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- **`agent exec` streams partial text on `qwen`, `grok`, `copilot` and `crush`.** They now report `streams_incrementally: true`, so `assistant` events are deltas and `result.text` is the joined text of the turn, not only its last message. Org runs are unchanged.
+- `monomind init --json`, and `init` under `CI=true`, no longer look up the latest version on the npm registry.
+- The generated MCP server entry shortens npm's retry backoff, so with no network the server starts from the npx cache in about 1.5 s instead of 70 s. Re-run `monomind init` to update an existing project.
 - **Less instruction text in projects.** The generated `CLAUDE.md` is now a short map (build and test commands, project rules, pointers) under 800 tokens in the standard template; the `full`, `security` and `performance` templates no longer carry CLI tables, agent lists, hook or worker tables, or the intelligence overview.
 - **No graph-before-grep mandate** in any generated instruction file or shipped agent (#892): use `monograph_impact` for callers and tests to run; grep is fine for locating text.
 - Booster words (MUST, ALWAYS, MANDATORY and the like) are gone from shipped skills, agents and commands except on safety rules.

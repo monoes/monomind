@@ -136,6 +136,8 @@ async function mayInstallClaudeCode(claudeSelected: boolean): Promise<boolean> {
  * `ifMissing` (`init --if-missing`): the gitignore fix may create a missing
  * project `.gitignore` but never appends to an existing one (#868), and the
  * helper fix only creates missing helpers (#911).
+ *
+ * `headless` (`init --json`), like `CI=true`, skips the version check's `npm view`.
  */
 export async function runDoctorFix(
   targetDir: string,
@@ -143,6 +145,7 @@ export async function runDoctorFix(
   allowInstall = true,
   claudeSelected = true,
   ifMissing = false,
+  headless = false,
 ): Promise<void> {
   try {
     const { doctorCommand } = await import('../commands/doctor.js');
@@ -169,6 +172,7 @@ export async function runDoctorFix(
         keepHelpers: ifMissing,
         // init moves the pin itself (write-claude.ts), by this run's options.
         keepMcpPin: true,
+        skipVersionCheck: headless || process.env.CI === 'true',
         skipClaudeHelpers: !claudeSelected,
       },
       cwd: targetDir,

@@ -10,6 +10,8 @@ export interface CopilotEvent {
   data?: {
     content?: unknown;
     text?: string;
+    /** `assistant.message_delta` (seen on 1.0.128). */
+    deltaContent?: string;
     toolCallId?: string;
     toolName?: string;
     arguments?: unknown;
@@ -46,7 +48,10 @@ export interface CopilotUsage {
  *   - 'session':   the closing `result` line's session id.
  */
 export interface CopilotStreamEvent {
-  kind: 'assistant' | 'native' | 'tool' | 'session';
+  kind: 'assistant' | 'native' | 'tool' | 'session' | 'delta';
+  /** 'delta': a new message starts, or its next text piece. */
+  start?: boolean;
+  delta?: string;
   text?: string;
   rawText?: string;
   toolName?: string;

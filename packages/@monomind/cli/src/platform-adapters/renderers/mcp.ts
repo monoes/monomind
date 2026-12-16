@@ -26,10 +26,18 @@ export const MCP_SCOPED_PACKAGE = '@monoes/monomindcli';
  * mechanism is the `allow-scripts` config; without it `better-sqlite3`'s
  * native binary is never built and every monograph tool fails. Older npm
  * ignores the unknown key.
+ *
+ * npx checks the registry on a start even for an exact pin, and with no network
+ * npm's default retry backoff (10 s, then 60 s) delays the server about 70 s
+ * before it falls back to its cache; the two retry timeouts make that about
+ * 1.5 s. Not `prefer_offline`: npm then never refetches metadata that lacks a
+ * newer pin, and the start fails with ETARGET.
  */
 export const MCP_NPM_ENV: Readonly<Record<string, string>> = {
   npm_config_update_notifier: 'false',
   npm_config_allow_scripts: 'better-sqlite3',
+  npm_config_fetch_retry_mintimeout: '100',
+  npm_config_fetch_retry_maxtimeout: '1000',
 };
 
 /** The `pin` value that opts out of pinning (`init --pin latest` / `--no-pin`). */

@@ -89,11 +89,13 @@
  *
  * Org tools — FENCE PROTOCOL: same approach as the other subprocess runners.
  */
+
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { STARTUP_GRACE_MS, streamTurn, turnError } from './copilot-runner-stream.js';
 import type { TurnOutcome } from './copilot-runner-types.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
+import { PiTextStream } from './pi-runner-state.js';
 import {
   buildToolProtocol,
   formatToolResults,
@@ -146,13 +148,20 @@ export class CopilotAgentRunner implements AgentRunner {
           // collected here while the stripped prose streams out live below.
           const rawTexts: string[] = [];
 
+          const stream = new PiTextStream(args.extras?.includePartialMessages === true);
           for await (const ev of streamTurn(bin, nextPrompt, sessionId, turnArgs, outcome)) {
+            if (ev.kind === 'delta') {
+              if (ev.start) stream.messageStart();
+              const t = ev.delta ? stream.delta(0, ev.delta) : undefined;
+              if (t) yield { type: 'assistant', session_id: sessionId, text: t };
+            }
             if (ev.kind === 'assistant' && ev.rawText !== undefined) {
               rawTexts.push(ev.rawText);
               // Yield assistant prose AS IT ARRIVES (per NDJSON line, not
               // after process exit): a copilot turn can run many minutes,
               // and session.ts's watchdog must see messages DURING the turn.
-              if (ev.text) yield { type: 'assistant', text: ev.text };
+              const shown = stream.messageEnd(ev.rawText);
+              if (shown) yield { type: 'assistant', text: shown };
             } else if (ev.kind === 'session' && ev.sessionId) {
               sessionId = ev.sessionId;
             } else if (ev.kind === 'native') {
@@ -175,6 +184,8 @@ export class CopilotAgentRunner implements AgentRunner {
               yield { type: 'tool_use', session_id: sessionId };
             }
           }
+          const rest = stream.flush();
+          if (rest) yield { type: 'assistant', session_id: sessionId, text: rest };
 
           if (outcome.usage) {
             promptInputTokens += outcome.usage.inputTokens;

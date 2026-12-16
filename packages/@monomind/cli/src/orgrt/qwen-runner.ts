@@ -60,6 +60,7 @@
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
+import { PiTextStream } from './pi-runner-state.js';
 import type { TurnOutcome } from './qwen-runner-parse.js';
 import { STARTUP_GRACE_MS, streamTurn, turnError } from './qwen-runner-stream.js';
 import {
@@ -113,7 +114,13 @@ export class QwenAgentRunner implements AgentRunner {
           // collected here while the stripped prose streams out live below.
           const rawTexts: string[] = [];
 
+          const stream = new PiTextStream(args.extras?.includePartialMessages === true);
           for await (const ev of streamTurn(bin, promptWithSystem, sessionId, args, outcome)) {
+            if (ev.kind === 'delta') {
+              if (ev.start) stream.messageStart();
+              const t = ev.delta ? stream.delta(ev.index ?? 0, ev.delta) : undefined;
+              if (t) yield { type: 'assistant', session_id: sessionId, text: t };
+            }
             if (ev.sessionId) sessionId = ev.sessionId;
             if (ev.kind === 'assistant' && ev.rawText !== undefined) {
               rawTexts.push(ev.rawText);
@@ -123,7 +130,8 @@ export class QwenAgentRunner implements AgentRunner {
               // Note this means partial output may already be yielded when
               // a turn later exits non-zero — preferable to losing it
               // entirely.
-              if (ev.text) yield { type: 'assistant', session_id: sessionId, text: ev.text };
+              const shown = stream.messageEnd(ev.rawText);
+              if (shown) yield { type: 'assistant', session_id: sessionId, text: shown };
             }
             // qwen's own tool_use/tool_result blocks, paired by call id.
             for (const u of ev.toolUses ?? []) {
@@ -141,6 +149,8 @@ export class QwenAgentRunner implements AgentRunner {
               yield { type: 'tool_use', session_id: sessionId };
             }
           }
+          const rest = stream.flush();
+          if (rest) yield { type: 'assistant', session_id: sessionId, text: rest };
           if (outcome.sessionId) sessionId = outcome.sessionId;
 
           if (outcome.hangSuspected) {

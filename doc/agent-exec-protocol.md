@@ -1166,6 +1166,9 @@ protocol already supported better.
      branch — with the flag off, the high-water mark never advances, so it naturally degrades to
      "reveal the whole text," byte-for-byte the pre-streaming behavior.
    - Set `streamsIncrementally: true` in `runner-specs.ts`'s `RunnerSpec`.
+   `qwen` and `grok` (`--include-partial-messages`), `copilot` (`--stream on`) and `crush`
+   (plain stdout, chunk by chunk) stream this way. No partial-text flag was found for `codex`
+   (0.178.0), `kimicode` (2.9.1), `kilo` (7.8.3), `dsh` (0.2.2-rc.3) or `hermes`.
 3. **If no — set `streamsIncrementally: false`** and make sure the runner still yields each
    complete message the instant it lands, with zero added buffering — waiting for a step boundary
    or the whole turn to finish when the message was already complete earlier is its own bug,

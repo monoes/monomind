@@ -82,6 +82,8 @@ export interface InitOptions {
    * `runDoctorFix`) after its later writes, so the pass sees the final state.
    */
   deferDoctor?: boolean;
+  /** Machine-readable run (`init --json`): the doctor pass skips the npm version lookup. */
+  headless?: boolean;
   /**
    * Initialize the memory database (`.swarm/memory.db`) the way `monomind
    * memory init` does, keeping an existing one. Runs only with
