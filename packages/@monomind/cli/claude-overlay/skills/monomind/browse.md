@@ -49,7 +49,7 @@ npx monomind browse doctor      # check all systems
 
 ## Token Efficiency Rules
 
-These rules are non-negotiable. Violating them wastes tokens and degrades performance.
+Each rule below saves process starts or tokens.
 
 1. **Batch multi-step flows** — Use `monomind browse batch` to execute sequences in a single process invocation. Eliminates per-command startup overhead.
 2. **Snapshot with `-i` flag** — Interactive-only snapshots are 93% smaller than full trees. Never call `monomind browse snapshot` without `-i` unless you need to understand full page structure.

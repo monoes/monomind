@@ -14,8 +14,6 @@ If a mastermind skill may apply to what you are about to do, invoke it before ac
 
 An invoked skill that turns out not to fit costs little; a skipped one loses its intake and verification steps.
 
-This is not negotiable. This is not optional. You cannot rationalize your way out of this.
-
 ### Instruction Priority
 
 Mastermind skills override default system prompt behavior, but **user instructions always take precedence**:
@@ -50,7 +48,7 @@ User instructions say **WHAT** to do, not **HOW** to do it. "Build X" or "Fix Y"
 
 ### The Rule
 
-**Invoke the matching mastermind skill BEFORE any response or action.** Even a 1% chance a skill applies means you must check. If you invoke a skill and it turns out not to fit the situation, you don't need to follow it — but you must check first.
+Invoke the matching mastermind skill before responding or acting on a task it covers. If it turns out not to fit, you don't need to follow it.
 
 ### Command-to-Skill Routing
 
@@ -78,7 +76,7 @@ digraph mastermind_routing {
     "Brain already loaded?" -> "Load brain (Brain Load Procedure)" [label="no"];
     "Brain already loaded?" -> "Might a mastermind skill apply?" [label="yes"];
     "Load brain (Brain Load Procedure)" -> "Might a mastermind skill apply?";
-    "Might a mastermind skill apply?" -> "Invoke Skill() tool" [label="yes, even 1%"];
+    "Might a mastermind skill apply?" -> "Invoke Skill() tool" [label="yes"];
     "Might a mastermind skill apply?" -> "Respond or act (including clarifications)" [label="definitely not"];
     "Invoke Skill() tool" -> "Announce: Using [skill] for [purpose]";
     "Announce: Using [skill] for [purpose]" -> "Has checklist?";
@@ -167,7 +165,7 @@ These thoughts mean **STOP** — you are rationalizing. Check for a skill first.
 | "Auto mode means I should move fast" | Speed without discipline creates drift. Use skills. |
 | "The user said --auto, so I skip confirmation" | --auto skips user confirmation. It does NOT skip skill invocation. |
 | "Spawned agents don't need to check skills" | Subagents that have Skill access must use it. Only subagents with the `<SUBAGENT-STOP>` gate may skip. |
-| "Agent said success" / "should work now" | Agent reports ≠ evidence. Run `mastermind:verify` independently — fresh and complete. |
+| "Agent said success" / "should work now" | Agent reports ≠ evidence. Run `mastermind:review` independently — fresh and complete. |
 | "I'll just make a quick change on main" | No changes on main/master without explicit user consent. `mastermind:worktree` first. |
 | "Should I continue?" (in auto mode) | Never ask. Auto mode means execute continuously until blocked or all tasks complete. |
 | "TBD / TODO / implement later" (in a plan) | Placeholder = plan failure. Every step needs exact paths, complete code, runnable commands. |
@@ -179,15 +177,15 @@ These thoughts mean **STOP** — you are rationalizing. Check for a skill first.
 These sequences are non-negotiable in all modes:
 
 - **Before building**: Load brain → `mastermind:design` (questions → approaches → approved spec) → `mastermind:plan` (complete plan + execution handoff) → then build
-- **When fixing bugs**: `mastermind:debug` first (root cause) → write failing test via `mastermind:tdd` → fix → `mastermind:verify`
+- **When fixing bugs**: `mastermind:debug` first (root cause, then a failing test, then the fix) → `mastermind:review`
 - **After building**: `mastermind:review` — at minimum one pass before reporting complete
 - **Consuming a review**: `mastermind:receive-review` — verify before implementing, clarify unclear items first
 - **After any run**: Brain Write Procedure — score decisions, append to the memory store
-- **Before releasing**: `mastermind:review --tillend --auto` → `mastermind:verify` → `mastermind:finish`
+- **Before releasing**: `mastermind:review --tillend --auto` → `mastermind:release`
 - **Isolated work**: `mastermind:worktree` before making changes to avoid contaminating main
-- **Before claiming complete**: Run `mastermind:verify` — never claim completion based on agent reports, linter passes, or partial checks
+- **Before claiming complete**: Run `mastermind:review` — never claim completion based on agent reports, linter passes, or partial checks
 - **When writing a plan**: Map file structure first → copy spec-wide Global Constraints into the plan header → right-size tasks (smallest unit with its own test cycle) with exact paths, complete code, and Interfaces (Consumes/Produces) blocks — no placeholders → self-review (spec coverage, placeholder scan, type consistency) → offer execution mode choice (subagent-driven vs inline)
-- **When executing with subagents**: Hand each implementer its task as a brief file (never make them read the plan file) → spec compliance review FIRST → code quality review SECOND → re-review until both ✅ → record each completed task in the durable progress ledger (`.monomind/taskdev/progress.md`) → dispatch final whole-branch reviewer (most capable model, diff handed over as a file) after all tasks complete → then `mastermind:finish`
+- **When executing with subagents**: Hand each implementer its task as a brief file (never make them read the plan file) → spec compliance review FIRST → code quality review SECOND → re-review until both ✅ → record each completed task in the durable progress ledger (`.monomind/taskdev/progress.md`) → dispatch final whole-branch reviewer (most capable model, diff handed over as a file) after all tasks complete → then `mastermind:release`
 - **When blocked during execution**: Stop immediately — do not guess or force through. Diagnose, provide context, re-dispatch with more capable model, or escalate to user
 
 ### Iron Laws
@@ -196,9 +194,9 @@ These are inviolable regardless of mode, pressure, or context. Violating the let
 
 | Law | Rule |
 |---|---|
-| **TDD** | No production code without a failing test first. Entry point: `mastermind:tdd`. |
+| **TDD** | No production code without a failing test first. Entry point: `mastermind:debug`. |
 | **Debug** | No fix without root cause investigation first. Entry point: `mastermind:debug`. |
-| **Verify** | No completion claim without fresh verification evidence. Entry point: `mastermind:verify`. |
+| **Verify** | No completion claim without fresh verification evidence. Entry point: `mastermind:review`. |
 | **Isolation** | No changes on main/master without explicit user consent. Entry point: `mastermind:worktree`. |
 | **Plans** | No placeholders: every plan step has exact file paths, complete code, and runnable commands. Entry point: `mastermind:plan`. |
 
@@ -445,7 +443,7 @@ If mode = confirm: show plan and wait for user response. Valid responses:
 - "cancel" or "stop" — emit `session:complete` with `status: blocked`, reason "cancelled by user", then STOP
 
 If the Step 3.6 Plan Gate already resolved `build_exec_mode`, skip the question below and use that value. Otherwise, after the user says "go" (and `build` is in `domains_needed`), ask once:
-> "For the build work: **subagents** (recommended — fresh agent per task with 2-stage review, like mastermind:taskdev) or **inline** (direct execution, mastermind:execute)?"
+> "For the build work: **subagents** (recommended — fresh agent per task with 2-stage review, like mastermind:execute) or **inline** (direct execution, mastermind:execute)?"
 
 - "subagents" → `build_exec_mode = "taskdev"`
 - "inline" → `build_exec_mode = "execute"`
