@@ -4,6 +4,11 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- **`monomind context report`** estimates the tokens a session is charged per source and host; `--run-hooks` also measures Claude Code hook text on a throwaway copy of the project.
+- **`doctor` checks the installed skill/agent listing** against its budget (`-c listing`) and names the packs to remove, least recently used first.
+
 ## [2.29.10] — 2026-12-14
 
 ### Added

@@ -1,6 +1,6 @@
 # CLI Command Reference
 
-> All <!-- doc-count:cli-commands -->40<!-- /doc-count:cli-commands --> top-level `monomind` commands, verified against the `COMMAND_LOADERS` map in `packages/@monomind/cli/src/commands/index.ts` and against a live `monomind --help` run on the built CLI (2.29.4). The category grouping is defined statically in `CATEGORY_NAMES` in the same file; real `Command` objects are attached on demand by `getCommandsByCategory()` and `loadAllCommands()`, with `getCommand`/`getCommandAsync` as the single-command entry points. Subcommand counts come from each command's own `subcommands:` array, not estimates.
+> All <!-- doc-count:cli-commands -->41<!-- /doc-count:cli-commands --> top-level `monomind` commands, verified against the `COMMAND_LOADERS` map in `packages/@monomind/cli/src/commands/index.ts` and against a live `monomind --help` run on the built CLI (2.29.4). The category grouping is defined statically in `CATEGORY_NAMES` in the same file; real `Command` objects are attached on demand by `getCommandsByCategory()` and `loadAllCommands()`, with `getCommand`/`getCommandAsync` as the single-command entry points. Subcommand counts come from each command's own `subcommands:` array, not estimates.
 
 **Note on `--help` coverage:** `monomind --help` lists every command in the table below except `report-crash`. That one is intentional: it is the only command with `hidden: true` (`report-crash.ts`), an internal command shelled out to by monotask/mono-clip crash handlers, not meant for interactive use. The table lists it anyway.
 
@@ -8,7 +8,7 @@
 
 **Unknown options:** a command that deletes or overwrites data, and each org command that starts or resumes work or approves actions (listed in `packages/@monomind/cli/src/destructive-flags.ts`), exits 1 before changing anything when given an option it does not declare, so `--dry-run` either previews or is refused. Other commands ignore unknown options.
 
-## Full command list (<!-- doc-count:cli-commands -->40<!-- /doc-count:cli-commands -->)
+## Full command list (<!-- doc-count:cli-commands -->41<!-- /doc-count:cli-commands -->)
 
 | Command | Purpose | Subcommands |
 |---|---|---|
@@ -26,7 +26,8 @@
 | `performance` | Profiling, benchmarking, real metrics | 4 — benchmark, profile, metrics, bottleneck |
 | `guidance` | Wire enforcement gates into Claude Code hooks | 1 — setup |
 | `config` | Configuration management | 7 — init, get, set, providers, reset, export, import |
-| `doctor` | System diagnostics — flat command, no subcommands | 0 — flags only: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component` (`--component` accepts one of 55 named categories — see below). `--install` alone installs and refreshes helpers; removing stored data or files and editing `.gitignore` need `--fix` |
+| `doctor` | System diagnostics — flat command, no subcommands | 0 — flags only: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component` (`--component` accepts one of 56 named categories — see below). `--install` alone installs and refreshes helpers; removing stored data or files and editing `.gitignore` need `--fix` |
+| `context` | Estimate the tokens a session is charged, per source (instructions, listings, MCP schemas, hook text, injected memory), per session and per host | 1 — report (`--host`, `--prompts`, `--items`, `--json`, `--project-only`, `--run-hooks`) |
 | `completions` | Shell completion scripts | 4 — bash, zsh, fish, powershell |
 | `analyze` | Codebase analysis — diff classification, change risk | 7 — diff, code, deps, ast, complexity, symbols, imports |
 | `route` | Task-to-agent routing (`route task` through the central picker; `route semantic` picker first, then the embedding cascade). See [Route Command Reference](./route.md) & [Routing Concept](../concepts/routing.md). | 9 — task (default), semantic, list-agents, stats, feedback, reset, export, import, coverage (alias: cov) |
@@ -57,6 +58,12 @@
 
 **Hooks availability:** all 28 `hooks` subcommands are always registered in the CLI parser — this doesn't depend on whether the optional `@monoes/hooks` package resolved at install time.
 
+## `context report`
+
+`monomind context report` estimates what goes into an agent's context, for each host set up in the project (`claude`, `codex`, `gemini`, `opencode`, `kimi`, or `--host`): instruction files, the skill/command/agent listing, the schemas of the monomind MCP tools the configured server advertises, and Claude Code's auto memory. Tokens are bytes / 4; the host's own system prompt is not counted, and a host that defers MCP tools loads less than the schema figure.
+
+Hook text is measured only with `--run-hooks`, for Claude Code. It runs the `SessionStart` and `UserPromptSubmit` commands of `.claude/settings.json` on a throwaway copy of the project with a temporary `HOME` and background processes stubbed out. The commands do execute, so use it only on a project whose hooks you trust. `tests/repo/context-budget.test.ts` fails CI when the default install grows past its per-source budget.
+
 ## `decision providers`
 
 `monomind decision providers configure|test|list|remove` manages the named decision-model providers behind agent and skill picking (the Jev picker) and behind `decision` org roles ([Org Runtime §6.8](../concepts/org-runtime.md#68-decision-roles)). It is a separate group from the generic `providers` command, which configures AI providers for agent sessions. Entries live in `.monomind/decision-providers.json` (project) or `~/.monomind/decision-providers.json` (`--scope user`); the file stores the name of the environment variable that holds the key, never the key, and `configure` refuses a raw key. How the providers are ranked and what each kind sends: [Routing Concept](../concepts/routing.md#named-providers).
@@ -84,11 +91,11 @@ An org role names a provider by its `name` (`decision.provider`). `monomind doct
 - **MCP mode gate**: MCP server mode requires piped stdin AND either `mcp`/`mcp start` as argv, or the env var `MONOMIND_MCP_AUTODETECT=1` with zero args. Older versions treated any non-TTY invocation as an MCP server; that was removed as a privilege-escalation fix — plain non-interactive shell usage no longer risks silently starting an MCP server.
 - `bin/cli.js` always reads its version from `package.json` at runtime — never hardcoded, so it can't drift from what's installed (confirmed live: `node bin/cli.js --help` reports the installed version). The separate `monomind-mcp` binary (`bin/mcp-server.js`) reads it the same way and reports it as `serverInfo.version` in its MCP `initialize` response.
 
-## `doctor --component` categories (55)
+## `doctor --component` categories (56)
 
-`monomind doctor` (flags: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component`) — `--component` accepts one of **55** named values, dispatched via the `componentMap` lookup table in `doctor.ts`. `monomind doctor --component bogus` prints the live list, which is the authority if this page drifts.
+`monomind doctor` (flags: `--fix`, `--install`, `--verbose`, `--json`, `--read-only`, `--offline`, `--component`) — `--component` accepts one of **56** named values, dispatched via the `componentMap` lookup table in `doctor.ts`. `monomind doctor --component bogus` prints the live list, which is the authority if this page drifts.
 
-Full 55, alphabetical: agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version.
+Full 56, alphabetical: agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, listing, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version.
 
 Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `native-modules` is `native`; `doc-extractors` is `documents`; `decision` is `jev`; `dashboard-token` is `monoes-token`. The `-c` help string lists the same 55.
 
@@ -99,6 +106,7 @@ Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `nat
 - `mcp-running` ("MCP Server Version", `doctor-pick-checks.ts`): warns when a live `monomind ... mcp start` process for this project resolves to a CLI package other than the one now installed, or that package was replaced after the process started. This is Claude Code holding an MCP server open across a CLI upgrade, so the hooks suggest tools the running server lacks (such as `org_skill_show`). It infers the version from the resolved script's package and mtime, since there is no RPC to ask the process; only servers whose working directory is this project (or unknown) count, and it is skipped on Windows. It stands alone from the registry-only `mcp` check, which starts nothing.
 - `claude-runtime` ("Claude runtime"): which Claude Code binary the Claude runtime uses and why others were skipped (`--claude-path`, `MONOMIND_CLAUDE_PATH`, `claude.path`, then the system install).
 - `agent-runtimes` ("Agent runtime readiness"): lists installed runtimes whose automation is unavailable and the reason (for example `kilo`: full access only, which a sections org refuses). It checks presence only and never runs a vendor CLI.
+- `listing` ("Skill Listing", `doctor-listing-checks.ts`): read-only. Warns when the installed skill/command listing is over 8000 chars or the agent listing over 4000, and gives the `monomind packs remove` command, naming installed packs least recently used first (from this project's Claude Code transcripts).
 - `kg-index` ("Memory KG Index"): per graph, the edge count, the [index](../concepts/memory.md#the-memory-graph-index) state and dangling edges. `--fix` builds the index of a graph with 10,000 edges or more, and finishes an unfinished one.
 - `org-skills`: lists the org skills that come from the project's or the user's library rather than the bundled one, which decide MCP tools the org daemon grants (informational), and warns when `.mcp.json` servers are approved by name but `.mcp.json` is missing, untracked or modified.
 - `hook-monograph`: fails when the monograph index is more than 50 commits behind and the hooks cannot rebuild it, naming a missing `@monoes/monograph` package or an unbuilt `better-sqlite3`.
@@ -110,9 +118,9 @@ Several are aliases: `freshness` is `version`; `sidecars` is `appledouble`; `nat
 
 **`--json`, `--read-only`, `--offline`.** `--json` puts one JSON document on stdout (human text goes to stderr) with every check's result, the `component` id that re-runs it, and how its fix is applied. `--json` implies `--read-only` unless you add `--fix` or `--install`: a read-only run changes no file in the project or `$HOME` (no fixes, no registry refresh, no update check). `--offline` skips the checks that use the network and reports them as skipped. The "update available" notice goes to stderr, so it never lands ahead of the JSON.
 
-**Default sweep versus `-c`.** A plain `monomind doctor` runs its own `alwaysOnChecks` and `codeOnlyChecks` arrays in `doctor.ts`, not the 55-value list.
+**Default sweep versus `-c`.** A plain `monomind doctor` runs its own `alwaysOnChecks` and `codeOnlyChecks` arrays in `doctor.ts`, not the 56-value list.
 
-- Always on: version, node, npm, claude, claude-runtime, agent-runtimes, config, project-root, memory, disk, monograph, memory-pkg, helpers, monoes, gates, hook-settings, registry, git, api, memory-proficiency, metrics-freshness, security-audit, second-brain, reranker, kg, kg-index, appledouble, documents, jev, crash-reporting, usage-counters, cost-settings, org-skills, supply-chain, deprecated, mcp-pin.
+- Always on: listing, version, node, npm, claude, claude-runtime, agent-runtimes, config, project-root, memory, disk, monograph, memory-pkg, helpers, monoes, gates, hook-settings, registry, git, api, memory-proficiency, metrics-freshness, security-audit, second-brain, reranker, kg, kg-index, appledouble, documents, jev, crash-reporting, usage-counters, cost-settings, org-skills, supply-chain, deprecated, mcp-pin.
 - Added for code projects only (the capability fingerprint puts code confidence at 0.1 or more): git-repo, native, mcp, mcp-running, typescript, graph-freshness, graph-semantic, hook-monograph, gitignore, monoes-token, platforms.
 - Never in the default sweep, only with `-c`: `monoes-tools`, `catalog` and `pick`. `git-repo` is a sweep id only and is not a valid `-c` value.
 
