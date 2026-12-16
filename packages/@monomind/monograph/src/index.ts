@@ -37,10 +37,6 @@ export * from './groups/group-sync.js';
 export * from './groups/grpc-extractor.js';
 export * from './groups/service-boundary.js';
 export * from './groups/topic-extractor.js';
-export * from './ingest/git-clone.js';
-export * from './ingest/query-memory.js';
-export * from './ingest/transcribe.js';
-export * from './ingest/url-ingest.js';
 export * from './mcp-resources/index.js';
 // mcp-tools/graph-query.js re-exported via mcp-tools/index.js to avoid queryGraph duplicate
 export * from './mcp-tools/explain.js';
@@ -77,7 +73,6 @@ export * from './search/fused-search.js';
 export * from './search/hybrid-query.js';
 export * from './search/relevance.js';
 export * from './search/rrf.js';
-export * from './security/safe-fetch.js';
 export * from './security/sensitive-files.js';
 export * from './skills/platform-skills.js';
 export * from './staleness/git-staleness.js';
@@ -102,7 +97,6 @@ export * from './web/async-jobs.js';
 export * from './web/mcp-http.js';
 export * from './web/react-ui.js';
 export * from './web/server.js';
-export * from './wiki/gist-publisher.js';
 // wiki/wiki-store.js intentionally not re-exported: its WikiPage conflicts with mcp-tools/wiki.ts's WikiPage
 export * from './wiki/prompt-builder.js';
 export * from './wiki/providers.js';
