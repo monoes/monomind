@@ -29,14 +29,10 @@ export * from './graph/dead-code.js';
 export * from './graph/dead-code-report.js';
 export * from './graph/diff.js';
 export * from './graph/loader.js';
-export * from './groups/contract-bridge.js';
 export * from './groups/contract-registry.js';
 export * from './groups/group-config.js';
 export * from './groups/group-search.js';
 export * from './groups/group-sync.js';
-export * from './groups/grpc-extractor.js';
-export * from './groups/service-boundary.js';
-export * from './groups/topic-extractor.js';
 export * from './mcp-resources/index.js';
 // mcp-tools/graph-query.js re-exported via mcp-tools/index.js to avoid queryGraph duplicate
 export * from './mcp-tools/explain.js';
