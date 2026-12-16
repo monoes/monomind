@@ -239,7 +239,7 @@ describe('doctorCommand', () => {
     expect(names).toContain('Crash Reporting');
     expect(names).toContain('Memory Project Root');
     expect(names).toContain('Usage Counters');
-    expect(data.results.length).toBe(38 + JEV_ROW);
+    expect(data.results.length).toBe(39 + JEV_ROW);
   }, 60000); // full default check set shells out — see the bare-project test above
 
   it('--fix applies the real local Helper Files fix and re-checks it in place', async () => {
