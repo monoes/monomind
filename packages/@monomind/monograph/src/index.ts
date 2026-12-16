@@ -84,10 +84,8 @@ export * from './types.js';
 export * from './validation/extraction-validator.js';
 export * from './watch/rebuild-queue.js';
 export * from './watch/watcher.js';
-export * from './web/analyze-api.js';
 export * from './web/api.js';
 export * from './web/async-jobs.js';
-export * from './web/mcp-http.js';
 export * from './web/react-ui.js';
 export * from './web/server.js';
 // wiki/wiki-store.js intentionally not re-exported: its WikiPage conflicts with mcp-tools/wiki.ts's WikiPage
