@@ -2,6 +2,14 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [2.30.1] — 2026-12-17
+
+The 2.30.0 npm umbrella publish failed: `.claude/helpers/shipped-hashes.json` was stale for `utils/monograph-resolve.cjs` (changed in e03f2d26e without regenerating the hashes), so `@monoes/monomindcli` and `monomind` 2.30.0 never reached npm. 2.30.1 is the first umbrella release that carries everything from 2.30.0 below.
+
+### Fixed
+
+- Shipped helper hashes are regenerated for `monograph-resolve.cjs` (b1d2eb520), so the CLI publish checks pass.
+
 ## [2.30.0] — 2026-12-16
 
 This release also carries everything in 2.29.10 below, which was tagged but never published to npm (npm has 2.29.9).
