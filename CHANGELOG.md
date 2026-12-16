@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- When the planted-path check moves the verified Claude binary aside, the refusal at the next query now says it was moved to quarantine and where it is, also after a reinstall put a new copy at the same path, instead of saying something replaced it. (#921)
+
 ## [2.29.10] — 2026-12-14
 
 ### Added
