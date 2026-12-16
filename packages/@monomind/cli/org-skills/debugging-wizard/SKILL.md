@@ -36,7 +36,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Reproduce the issue first
 - Gather complete error messages and stack traces
 - Test one hypothesis at a time
@@ -44,7 +44,7 @@ Load detailed guidance based on context:
 - Add regression tests after fixing
 - Remove all debug code before committing
 
-### MUST NOT DO
+### Don't
 - Guess without testing
 - Make multiple changes at once
 - Skip reproduction steps

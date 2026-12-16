@@ -117,7 +117,7 @@ export const selectUsersLoading = createSelector(selectUsersState, (s) => s.load
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use standalone components (Angular 17+ default)
 - Use signals for reactive state where appropriate
 - Use OnPush change detection strategy
@@ -127,7 +127,7 @@ export const selectUsersLoading = createSelector(selectUsersState, (s) => s.load
 - Write tests with >85% coverage
 - Follow Angular style guide
 
-### MUST NOT DO
+### Don't
 - Use NgModule-based components (except when required for compatibility)
 - Forget to unsubscribe from observables (use `takeUntilDestroyed` or `async` pipe)
 - Use async operations without proper error handling

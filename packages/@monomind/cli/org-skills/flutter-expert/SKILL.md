@@ -98,7 +98,7 @@ class GoodCounter extends ConsumerWidget {
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use `const` constructors wherever possible
 - Implement proper keys for lists
 - Use `Consumer`/`ConsumerWidget` for state (not `StatefulWidget`)
@@ -106,7 +106,7 @@ class GoodCounter extends ConsumerWidget {
 - Profile with DevTools, fix jank
 - Test widgets with `flutter_test`
 
-### MUST NOT DO
+### Don't
 - Build widgets inside `build()` method
 - Mutate state directly (always create new instances)
 - Use `setState` for app-wide state

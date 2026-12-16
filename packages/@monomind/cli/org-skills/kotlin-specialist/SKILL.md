@@ -108,7 +108,7 @@ val user = createUser(form).also { logger.info("Created user ${it.id}") }
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use null safety (`?`, `?.`, `?:`, `!!` only when contract guarantees non-null)
 - Prefer `sealed class` for state modeling
 - Use `suspend` functions for async operations
@@ -120,7 +120,7 @@ val user = createUser(form).also { logger.info("Created user ${it.id}") }
 - Run `detekt` and `ktlint` before committing
 - Verify coroutine cancellation is handled (cancel parent scope on teardown)
 
-### MUST NOT DO
+### Don't
 - Block coroutines with `runBlocking` in production code
 - Use `!!` without documented justification
 - Mix platform-specific code in common modules

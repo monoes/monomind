@@ -33,7 +33,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Define quantitative SLOs (e.g., 99.9% availability)
 - Calculate error budgets from SLO targets
 - Monitor golden signals (latency, traffic, errors, saturation)
@@ -43,7 +43,7 @@ Load detailed guidance based on context:
 - Test failure scenarios with chaos engineering
 - Balance reliability with feature velocity
 
-### MUST NOT DO
+### Don't
 - Set SLOs without user impact justification
 - Alert on symptoms without actionable runbooks
 - Tolerate >50% toil without automation plan

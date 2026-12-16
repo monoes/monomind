@@ -48,7 +48,7 @@ domain → core (or no dependencies)
 core → (nothing)
 ```
 
-**Critical**: `domain` must NEVER depend on `data`, `presentation`, or any framework. It contains pure Kotlin only.
+**Critical**: `domain` must never depend on `data`, `presentation`, or any framework. It contains pure Kotlin only.
 
 ## Domain Layer
 

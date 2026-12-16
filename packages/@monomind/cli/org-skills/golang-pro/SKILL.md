@@ -85,7 +85,7 @@ Key properties demonstrated: bounded goroutine lifetime via `ctx`, error propaga
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use gofmt and golangci-lint on all code
 - Add context.Context to all blocking operations
 - Handle all errors explicitly (no naked returns)
@@ -95,7 +95,7 @@ Key properties demonstrated: bounded goroutine lifetime via `ctx`, error propaga
 - Propagate errors with fmt.Errorf("%w", err)
 - Run race detector on tests (-race flag)
 
-### MUST NOT DO
+### Don't
 - Ignore errors (avoid _ assignment without justification)
 - Use panic for normal error handling
 - Create goroutines without clear lifecycle management

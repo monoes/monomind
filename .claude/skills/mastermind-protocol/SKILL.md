@@ -6,13 +6,13 @@ type: shared
 
 # Mastermind Protocol
 
-This file is a reference loaded by mastermind domain skills and master. It is NEVER invoked directly via the Skill tool.
+This file is a reference loaded by mastermind domain skills and master. It is never invoked directly via the Skill tool.
 
 ---
 
 ## Agent Delegation Protocol
 
-**Every Task/Agent spawn in mastermind and monomind MUST include the AGENT DELEGATION CAPABILITY block from `mastermind-delegation/SKILL.md`.**
+**Every Task/Agent spawn in mastermind and monomind must include the AGENT DELEGATION CAPABILITY block from `mastermind-delegation/SKILL.md`.**
 
 This makes delegation recursive: every spawned agent can itself spawn sub-agents, which can spawn their own sub-agents. The capability block tells each agent how to pick a real agent (the `[PICK]` line, `mcp__monomind__pick`, or local `monomind pick`) and how to delegate.
 
@@ -113,7 +113,7 @@ If 3+ similar memory nodes are detected in a cluster:
 
 ## Unified Output Schema
 
-Every domain skill MUST return exactly this YAML to its caller. No extra fields. No missing fields.
+Every domain skill must return exactly this YAML to its caller. No extra fields. No missing fields.
 
 ```yaml
 domain: <build|marketing|review|research|content|release|sales|ops|finance|idea>
@@ -168,13 +168,13 @@ Recalled memories are rated for real via `mcp__monomind__memory_feedback` (Brain
 | `marketing`, `content`, `sales`, `ops`, `finance`, `research` | Todo → In Progress → Human in Loop → Review → Done → Cancelled | Todo |
 | Task boards (`<proj>-tasks-dev`, `<proj>-tasks-ops`) | Backlog → Todo → In Progress → Human in Loop → Review → Done → Cancelled | Todo |
 
-Every mastermind run that needs a task board MUST:
+Every mastermind run that needs a task board must:
 1. Resolve the space (find existing or create new) — space name = `project_name`
 2. Find existing board by canonical name `<project_name>-<domain>` or create it with `--space`
 3. Fetch column IDs from existing board OR create columns for new board
 4. Create cards within those columns
 
-If the user is running across multiple repos for the same project, they MUST use the same `project_name` so all boards land in one space.
+If the user is running across multiple repos for the same project, they must use the same `project_name` so all boards land in one space.
 
 ### Canonical bash block (substitute `<domain>` with: build, marketing, ops, content, etc.)
 
@@ -258,7 +258,7 @@ done
 
 ## Monotask Task Briefing Standard
 
-Every monotask card MUST include ALL fields below in its description and comment. Agents read task cards cold — no back-channel context exists.
+Every monotask card must include ALL fields below in its description and comment. Agents read task cards cold — no back-channel context exists.
 
 Create each card using `monotask card create`, then populate it. First resolve column IDs:
 ```bash

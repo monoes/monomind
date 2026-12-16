@@ -96,7 +96,7 @@ function similarity(a, b) { }
 function email(e) { }
 ```
 
-### Immutability Pattern (CRITICAL)
+### Immutability Pattern
 
 ```typescript
 // PASS: ALWAYS use spread operator

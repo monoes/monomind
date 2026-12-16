@@ -78,7 +78,7 @@ and when Claude should use it."       # Include BOTH what & when
 - **Type**: String
 - **Max Length**: 1024 characters
 - **Format**: Plain text or minimal markdown
-- **Content**: MUST include:
+- **Content**: must include:
   1. **What** the skill does (functionality)
   2. **When** Claude should invoke it (trigger conditions)
 - **Usage**: Loaded into Claude's system prompt for autonomous matching
@@ -130,7 +130,7 @@ tags: ["dev", "api"]   # NOT part of spec
     └── SKILL.md                     # REQUIRED: Main skill file
 ```
 
-**IMPORTANT**: Skills MUST be directly under `~/.claude/skills/[skill-name]/`.
+Skills must be directly under `~/.claude/skills/[skill-name]/`.
 Claude Code does NOT support nested subdirectories or namespaces!
 
 #### Full-Featured Skill (Recommended)

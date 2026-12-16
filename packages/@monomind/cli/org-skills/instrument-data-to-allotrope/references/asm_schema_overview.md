@@ -33,7 +33,7 @@ ASM uses a hierarchical document structure:
 ## Required Metadata Documents
 
 ### data system document
-Every ASM output MUST include this document with:
+Every ASM output must include this document with:
 - `ASM file identifier`: Output filename
 - `data system instance identifier`: System ID or "N/A"
 - `file name`: Source input filename
@@ -43,7 +43,7 @@ Every ASM output MUST include this document with:
 - `software name`: Instrument software that generated the source file
 
 ### device system document
-Every ASM output MUST include this document with:
+Every ASM output must include this document with:
 - `equipment serial number`: Main instrument serial
 - `product manufacturer`: Vendor name
 - `device document`: Array of sub-components (probes, pods, etc.)

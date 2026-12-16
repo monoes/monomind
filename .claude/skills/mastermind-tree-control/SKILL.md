@@ -23,7 +23,7 @@ This skill is invoked directly via `/mastermind-tree-control`.
 
 ---
 
-## Three Invariants (MUST be preserved)
+## Three Invariants (must be preserved)
 
 All tree-control actions must respect these invariants:
 

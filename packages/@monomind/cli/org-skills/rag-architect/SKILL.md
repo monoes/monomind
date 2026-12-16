@@ -163,7 +163,7 @@ print(results)
 
 ## Constraints
 
-### MUST DO
+### Do
 - Evaluate multiple embedding models on your domain data before committing
 - Implement hybrid search (vector + keyword) for production systems
 - Add metadata filters for multi-tenant or domain-specific retrieval
@@ -173,7 +173,7 @@ print(results)
 - Monitor retrieval latency and quality over time
 - Version embeddings and plan for model migration
 
-### MUST NOT DO
+### Don't
 - Use default chunk size (512) without evaluation on your domain data
 - Skip metadata enrichment (source, timestamp, section)
 - Ignore retrieval quality metrics in favor of only LLM output quality

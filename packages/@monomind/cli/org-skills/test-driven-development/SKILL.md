@@ -117,7 +117,7 @@ Vague name, tests mock not code
 
 ### Verify RED - Watch It Fail
 
-**MANDATORY. Never skip.**
+**Never skip.**
 
 ```bash
 npm test path/to/test.test.ts
@@ -172,7 +172,7 @@ Don't add features, refactor other code, or "improve" beyond the test.
 
 ### Verify GREEN - Watch It Pass
 
-**MANDATORY.**
+
 
 ```bash
 npm test path/to/test.test.ts

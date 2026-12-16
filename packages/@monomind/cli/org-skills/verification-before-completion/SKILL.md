@@ -110,7 +110,7 @@ Skip any step = lying, not verifying
 
 ## When To Apply
 
-**ALWAYS before:**
+**Always before:**
 - ANY variation of success/completion claims
 - ANY expression of satisfaction
 - ANY positive statement about work state

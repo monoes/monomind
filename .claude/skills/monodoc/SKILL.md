@@ -192,7 +192,7 @@ Before writing or reviewing, classify the document using the Diátaxis framework
 
 ## Step 2 — Style rules
 
-Every doc produced or reviewed by monodoc MUST comply with ALL sections below. Violations are bugs.
+Every doc produced or reviewed by monodoc must comply with ALL sections below. Violations are bugs.
 
 ---
 

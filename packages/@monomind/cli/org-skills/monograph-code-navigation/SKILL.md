@@ -10,8 +10,8 @@ source: https://github.com/monoes/monomind
 
 The project is indexed into a code knowledge graph. Your monograph tools arrive
 prefixed with the provider name (for example `monomind__monograph_query`).
-Use the graph before grep: it answers "where is X" and "what depends on X"
-with file paths and line numbers in one call.
+The graph answers "what depends on X" and which tests to run, with file paths
+and line numbers, in one call. Grep is fine for locating text.
 
 ## Which tool when
 

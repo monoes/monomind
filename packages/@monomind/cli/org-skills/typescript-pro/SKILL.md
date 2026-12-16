@@ -107,7 +107,7 @@ type RequireExactlyOne<T, Keys extends keyof T = keyof T> =
 
 ## Constraints
 
-### MUST DO
+### Do
 - Enable strict mode with all compiler flags
 - Use type-first API design
 - Implement branded types for domain modeling
@@ -117,7 +117,7 @@ type RequireExactlyOne<T, Keys extends keyof T = keyof T> =
 - Generate declaration files for libraries
 - Optimize for type inference
 
-### MUST NOT DO
+### Don't
 - Use explicit `any` without justification
 - Skip type coverage for public APIs
 - Mix type-only and value imports

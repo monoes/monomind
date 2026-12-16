@@ -10,7 +10,7 @@ description: Comprehensive performance analysis, bottleneck detection, and optim
 Performance work without measurement is superstition. This skill wires a disciplined
 methodology to monomind's real `performance` and `analyze` command surfaces.
 
-**Core principle:** ALWAYS measure before optimizing. ALWAYS confirm a bottleneck is
+**Core principle:** always measure before optimizing. Always confirm a bottleneck is
 real before fixing it. Symptoms are not root causes.
 
 **Iron Law:**

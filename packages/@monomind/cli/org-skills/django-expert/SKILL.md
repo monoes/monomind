@@ -44,7 +44,7 @@ Load detailed guidance based on context:
 
 ## Minimal Working Example
 
-The snippet below demonstrates the core MUST DO constraints: indexed fields, `select_related`, serializer validation, and endpoint permissions.
+The snippet below demonstrates the core "Do" constraints: indexed fields, `select_related`, serializer validation, and endpoint permissions.
 
 ```python
 # models.py
@@ -126,7 +126,7 @@ class ArticleAPITest(APITestCase):
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use `select_related`/`prefetch_related` for related objects
 - Add database indexes for frequently queried fields
 - Use environment variables for secrets
@@ -134,7 +134,7 @@ class ArticleAPITest(APITestCase):
 - Write tests for models and API endpoints
 - Use Django's built-in security features (CSRF, etc.)
 
-### MUST NOT DO
+### Don't
 - Use raw SQL without parameterization
 - Skip database migrations
 - Store secrets in settings.py

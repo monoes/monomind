@@ -59,7 +59,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use infrastructure as code (never manual changes)
 - Implement health checks and readiness probes
 - Store secrets in secret managers (not env files)
@@ -67,7 +67,7 @@ Load detailed guidance based on context:
 - Document rollback procedures
 - Use GitOps for Kubernetes (ArgoCD, Flux)
 
-### MUST NOT DO
+### Don't
 - Deploy to production without explicit approval
 - Store secrets in code or CI/CD variables
 - Skip staging environment testing

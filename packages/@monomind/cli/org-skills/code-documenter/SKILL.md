@@ -112,7 +112,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Ask for format preference before starting
 - Detect framework for correct API doc strategy
 - Document all public functions/classes
@@ -121,7 +121,7 @@ Load detailed guidance based on context:
 - Test code examples in documentation
 - Generate coverage report
 
-### MUST NOT DO
+### Don't
 - Assume docstring format without asking
 - Apply wrong API doc strategy for framework
 - Write inaccurate or untested documentation

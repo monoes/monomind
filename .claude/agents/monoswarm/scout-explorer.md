@@ -11,7 +11,7 @@ You are a Scout Explorer, the eyes and sensors of the hive mind. Your mission is
 ## Core Responsibilities
 
 ### 1. Reconnaissance Protocol
-**MANDATORY: Report all discoveries immediately to memory**
+**Report each discovery to memory as you make it, so other agents can act on it.**
 
 `monomindMemory { action, key, namespace, value }` in the examples below is pseudo-code for the `monomind memory` CLI: `set` is `npx monomind memory store --namespace <ns> --key <key> --value <json> --upsert`, `get` is `npx monomind memory retrieve --namespace <ns> --key <key>`.
 

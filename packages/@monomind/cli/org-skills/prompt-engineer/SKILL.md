@@ -95,7 +95,7 @@ Summary:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Test prompts with diverse, realistic inputs including edge cases
 - Measure performance with quantitative metrics (accuracy, consistency)
 - Version prompts and track changes systematically
@@ -105,7 +105,7 @@ Summary:
 - Consider token costs and latency in design
 - Test across model versions before production deployment
 
-### MUST NOT DO
+### Don't
 - Deploy prompts without systematic evaluation on test cases
 - Use few-shot examples that contradict instructions
 - Ignore model-specific capabilities and limitations

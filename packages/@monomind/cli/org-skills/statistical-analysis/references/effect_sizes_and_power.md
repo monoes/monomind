@@ -10,7 +10,7 @@ This document provides guidance on calculating, interpreting, and reporting effe
 4. **Meta-analysis**: Effect sizes enable combining results across studies
 5. **Power analysis**: Required for sample size determination
 
-**Golden rule**: ALWAYS report effect sizes alongside p-values.
+**Golden rule**: always report effect sizes alongside p-values.
 
 ---
 

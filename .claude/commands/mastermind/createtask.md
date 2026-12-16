@@ -310,7 +310,7 @@ Mode selection: **parallel** = mostly independent tasks; **minimal** = mixed; **
 
 Spawn a fresh `reviewer` agent. Provide the complete `TASKS` array and `REPO_NAME`.
 
-The agent MUST check:
+The agent must check:
 - **Prerequisite integrity**: all referenced prerequisites exist, no circular deps, no orphans
 - **Context group consistency**: compatible agent types per group, no group >4 tasks, tasks in group are chained
 - **Critical path**: identify longest chain, flag if >6 tasks or any single task >effort 7
