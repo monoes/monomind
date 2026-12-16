@@ -14,6 +14,7 @@ import { getAllMCPTools } from '../mcp-client.js';
 import { isAdvertisedUnder } from '../mcp-client-roster.js';
 import { type HookRun, runContextHooks } from './hook-text.js';
 import { sessionDir } from './last-use.js';
+import { type InjectionUse, injectionUse } from './use.js';
 
 export const CONTEXT_HOSTS = ['claude', 'codex', 'gemini', 'opencode', 'kimi'] as const;
 export type ContextHost = (typeof CONTEXT_HOSTS)[number];
@@ -49,6 +50,8 @@ export interface ContextReport {
   projectDir: string;
   prompts: number;
   hosts: HostReport[];
+  /** Whether injected items were used (Claude Code transcripts; absent without user files). */
+  use?: InjectionUse;
 }
 
 export interface ContextReportOptions {
@@ -363,5 +366,6 @@ export async function buildContextReport(options: ContextReportOptions): Promise
       sessionTokens: sessionStartTokens + prompts * perPromptTokens,
     });
   }
-  return { projectDir: dir, prompts, hosts: reports };
+  const use = user && hosts.includes('claude') ? injectionUse(dir) : undefined;
+  return { projectDir: dir, prompts, hosts: reports, ...(use ? { use } : {}) };
 }

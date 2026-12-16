@@ -64,6 +64,8 @@
 
 Hook text is measured only with `--run-hooks`, for Claude Code. It runs the `SessionStart` and `UserPromptSubmit` commands of `.claude/settings.json` on a throwaway copy of the project with a temporary `HOME` and background processes stubbed out. The commands do execute, so use it only on a project whose hooks you trust. `tests/repo/context-budget.test.ts` fails CI when the default install grows past its per-source budget.
 
+For Claude Code the report also shows the use rate of injected items, per source: the `[PICK]` agent or skill loaded, a Second Brain excerpt cited (its source named, or a run of its words repeated), and a file from a search hint, the prompt's top files, the affected-test list or the edit-impact list opened. It is computed from this project's session transcripts on your machine; nothing extra is logged or sent. "Used" means acted on before the next prompt, so it is a lower bound and does not show the item caused the action. `--project-only` leaves it out.
+
 ## `decision providers`
 
 `monomind decision providers configure|test|list|remove` manages the named decision-model providers behind agent and skill picking (the Jev picker) and behind `decision` org roles ([Org Runtime §6.8](../concepts/org-runtime.md#68-decision-roles)). It is a separate group from the generic `providers` command, which configures AI providers for agent sessions. Entries live in `.monomind/decision-providers.json` (project) or `~/.monomind/decision-providers.json` (`--scope user`); the file stores the name of the environment variable that holds the key, never the key, and `configure` refuses a raw key. How the providers are ranked and what each kind sends: [Routing Concept](../concepts/routing.md#named-providers).

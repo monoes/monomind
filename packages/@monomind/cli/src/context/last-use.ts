@@ -42,9 +42,8 @@ function namesUsed(line: TranscriptLine): string[] {
   });
 }
 
-/** Name → epoch ms of its latest use, over the newest transcripts of `projectDir`. */
-export function lastUseByName(projectDir: string): Map<string, number> {
-  const used = new Map<string, number>();
+/** Text of the newest transcripts of `projectDir`, newest first, within the caps. */
+export function* recentTranscripts(projectDir: string): Generator<{ text: string; mtime: number }> {
   const dir = sessionDir(projectDir);
   let files: { file: string; mtime: number; size: number }[];
   try {
@@ -59,18 +58,24 @@ export function lastUseByName(projectDir: string): Map<string, number> {
       .sort((a, b) => b.mtime - a.mtime)
       .slice(0, MAX_FILES);
   } catch {
-    return used;
+    return;
   }
   let read = 0;
   for (const { file, mtime, size } of files) {
     read += size;
     if (read > MAX_BYTES) break;
-    let text: string;
     try {
-      text = fs.readFileSync(file, 'utf-8');
+      yield { text: fs.readFileSync(file, 'utf-8'), mtime };
     } catch {
-      continue;
+      /* gone or unreadable: skip it */
     }
+  }
+}
+
+/** Name → epoch ms of its latest use, over the newest transcripts of `projectDir`. */
+export function lastUseByName(projectDir: string): Map<string, number> {
+  const used = new Map<string, number>();
+  for (const { text, mtime } of recentTranscripts(projectDir)) {
     for (const raw of text.split('\n')) {
       if (!/"(Skill|Agent|Task)"|<command-name>/.test(raw)) continue;
       let line: TranscriptLine;

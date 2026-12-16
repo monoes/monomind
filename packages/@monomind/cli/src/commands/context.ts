@@ -1,6 +1,7 @@
 /**
  * `monomind context report` — what monomind and the project put into an
- * agent's context, per source, per host and per session.
+ * agent's context, per source, per host and per session, and whether the
+ * injected items were used.
  */
 
 import {
@@ -10,6 +11,7 @@ import {
   type ContextHost,
   type ContextSource,
 } from '../context/report.js';
+import type { InjectionUse } from '../context/use.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
@@ -20,6 +22,34 @@ const LABELS: Record<ContextSource, string> = {
   hookText: 'Hook text',
   memory: 'Injected memory',
 };
+
+function printUse({ sessions, items }: InjectionUse): void {
+  output.writeln();
+  output.writeln(output.bold('Use of injected items (Claude Code)'));
+  if (items.length === 0) {
+    output.writeln(output.dim('No injected items found in this project’s session transcripts.'));
+    return;
+  }
+  output.printTable({
+    columns: [
+      { key: 'source', header: 'Source', width: 30 },
+      { key: 'injected', header: 'Injected', width: 10, align: 'right' },
+      { key: 'used', header: 'Used', width: 8, align: 'right' },
+      { key: 'rate', header: 'Use rate', width: 10, align: 'right' },
+    ],
+    data: items.map((i) => ({
+      source: i.source,
+      injected: String(i.injected),
+      used: String(i.used),
+      rate: `${Math.round((100 * i.used) / i.injected)}%`,
+    })),
+  });
+  output.writeln(
+    output.dim(
+      `From ${sessions} local session transcripts. Used means acted on before the next prompt: a lower bound, and not proof the item caused it.`,
+    ),
+  );
+}
 
 async function handleReport(ctx: CommandContext): Promise<CommandResult> {
   const requested = String(ctx.flags.host ?? '')
@@ -81,6 +111,7 @@ async function handleReport(ctx: CommandContext): Promise<CommandResult> {
       if (note) output.writeln(output.dim(`  ${LABELS[s]}: ${note}`));
     }
   }
+  if (report.use) printUse(report.use);
   output.writeln();
   output.writeln(
     output.dim(
@@ -92,7 +123,7 @@ async function handleReport(ctx: CommandContext): Promise<CommandResult> {
 
 const reportCommand: Command = {
   name: 'report',
-  description: 'Estimate the tokens a session is charged, by source and host',
+  description: 'Estimate the tokens a session is charged, and how often injected items are used',
   options: [
     {
       name: 'host',
