@@ -1407,11 +1407,16 @@ claude --settings <setup>/.claude/settings.json --mcp-config <setup>/.mcp.json -
 - To load the generated `CLAUDE.md` too, set `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`.
 - Add `--strict-mcp-config` only to hide every other MCP server, the user's own included.
 - A `monomind` command the caller runs itself for this project needs the `env` pair.
-- Covered: hooks, the MCP server's memory, task, session and graph tools, and the `memory`, `doc`,
-  `monograph` and `hooks` commands. **Not covered:** org runs (the `org_*` tools included), the
-  dashboard and the other commands still write `.monomind/` into the project.
+- While both variables are set, monomind reads and writes this project's `.monomind/` and `.swarm/`
+  in the setup folder. Other projects, and everything under `~/.monomind`, are unaffected.
+- Monomind does not move data: an existing `.monomind/` in the project is not read. The exception
+  is `.monomind/guidance/active-gates.json`, which stays in force; the setup folder's copy applies
+  only when the project has none.
 - The `[PICK]` index covers what is in the setup folder and the user's `~/.claude`, not the
   project's own `.claude/` skills and agents.
+- `monomind cleanup` works on the project; delete the setup folder to remove this setup.
+- Not verified in this mode: org runs (sandboxed roles may be refused writes outside the project),
+  the dashboard, and coding tools other than Claude Code.
 - To update the setup folder, run the same command again (`--force` to replace its files). The
   session-start helper self-heal is off in this mode.
 

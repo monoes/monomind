@@ -30,7 +30,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 - **`doctor` checks the installed skill/agent listing** against its budget (`-c listing`) and names the packs to remove, least recently used first.
 
-- **`monomind init --setup-dir <dir>` keeps the Claude Code setup files outside the project (#868).** `.claude/`, `.mcp.json`, `.monomind/` and `.swarm` go into `<dir>`; nothing is written into the project by a session's hooks, MCP server or `memory`, `doc` and `monograph` commands. It prints the launch arguments (`--settings`, `--mcp-config`, `--add-dir`). Org runs, the dashboard and other commands still write into the project. Default `init` is unchanged. See `doc/agent-exec-protocol.md` §11.4.
+- **`monomind init --setup-dir <dir>` keeps the Claude Code setup files outside the project (#868).** `.claude/`, `.mcp.json`, `.monomind/` and `.swarm` go into `<dir>`, and monomind reads and writes the project's data folders there. It prints the launch arguments (`--settings`, `--mcp-config`, `--add-dir`). Claude Code only; org runs and the dashboard are not verified in this mode. A project's own `active-gates.json` stays in force. Default `init` is unchanged. See `doc/agent-exec-protocol.md` §11.4.
 
 ### Removed
 
