@@ -2,7 +2,6 @@
  * Init upgrade subcommand — update helpers without losing user data
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { formatKeptFiles } from '../init/file-guard.js';
@@ -11,6 +10,7 @@ import { formatIndexSummary } from '../init/project-indexes.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { type DashboardPoster, dashboardPoster } from '../utils/dashboard-endpoint.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { staleRuntimeNotice, staleRuntimes } from '../utils/stale-runtimes.js';
 
 /** Updated asset files listed without --verbose. */

@@ -1,5 +1,5 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { readBodyOrReply } from './routes-org-helpers.mjs';
@@ -181,7 +181,8 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
       const _routinesQs = new URL(req.url, 'http://localhost').searchParams;
       const _routinesBase = path.resolve(_routinesQs.get('dir') || ctx.projectDir || process.cwd());
       const _routinesProjDir = ctx._resolveOrgProjectDir(orgName, _routinesBase) || _routinesBase;
-      const routinesFile = path.join(monomindDir(_routinesProjDir),
+      const routinesFile = path.join(
+        monomindDir(_routinesProjDir),
         'orgs',
         `${orgName}-routines.json`,
       );
@@ -261,7 +262,8 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
         return true;
       }
       const _postGoalsQs = new URL(req.url, 'http://localhost').searchParams;
-      const goalsFile = path.join(monomindDir(path.resolve(_postGoalsQs.get('dir') || ctx.projectDir || process.cwd())),
+      const goalsFile = path.join(
+        monomindDir(path.resolve(_postGoalsQs.get('dir') || ctx.projectDir || process.cwd())),
         'orgs',
         `${orgName}-goals.json`,
       );
@@ -298,7 +300,8 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
         return true;
       }
       const _postRoutinesQs = new URL(req.url, 'http://localhost').searchParams;
-      const routinesFile = path.join(monomindDir(path.resolve(_postRoutinesQs.get('dir') || ctx.projectDir || process.cwd())),
+      const routinesFile = path.join(
+        monomindDir(path.resolve(_postRoutinesQs.get('dir') || ctx.projectDir || process.cwd())),
         'orgs',
         `${orgName}-routines.json`,
       );

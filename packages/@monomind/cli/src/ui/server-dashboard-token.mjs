@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { isTrustedProjectDir, trustProjectDir } from './trusted-projects.mjs';
 

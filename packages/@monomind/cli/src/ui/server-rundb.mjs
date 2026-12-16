@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 

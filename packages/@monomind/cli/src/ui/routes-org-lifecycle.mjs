@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { lookupOrg, removeOperatorCredential } from '../orgrt/broker.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { orgIsRunning, orgSignatureState } from './org-runtime.mjs';
 import fs from './project-fs.mjs';
@@ -93,7 +93,8 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       } catch (_) {}
       // Remove loop prompt file if present (created for scheduled orgs by createorg)
       try {
-        const lpf = path.join(monomindDir(path.resolve(ctx.projectDir || process.cwd())),
+        const lpf = path.join(
+          monomindDir(path.resolve(ctx.projectDir || process.cwd())),
           'loops',
           `${orgName}.md`,
         );
@@ -207,7 +208,8 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         return true;
       }
       const _copyOrgQs = new URL(req.url, 'http://localhost').searchParams;
-      const srcOrgsDir = path.join(monomindDir(path.resolve(_copyOrgQs.get('dir') || ctx.projectDir || process.cwd())),
+      const srcOrgsDir = path.join(
+        monomindDir(path.resolve(_copyOrgQs.get('dir') || ctx.projectDir || process.cwd())),
         'orgs',
       );
       const srcFile = path.join(srcOrgsDir, `${orgName}.json`);

@@ -14,9 +14,10 @@
  * normalizeSegment): case-insensitively on darwin and win32, and wherever
  * the caller's fold says the filesystem may fold case (#496).
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { existsSync, lstatSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   normalizeSegment,
   realPath,
@@ -321,13 +322,7 @@ export function orgsMaskLayout(
   const orgs = realPath(orgsDir(orgRoot));
   if (!statOf(orgs)?.isDirectory()) return layout;
   const hidden = protectedDirs.map(realPath);
-  const critical = uniq([
-    '/',
-    realPath(orgRoot),
-    realPath(monomindDir(orgRoot)),
-    orgs,
-    ...hidden,
-  ]);
+  const critical = uniq(['/', realPath(orgRoot), realPath(monomindDir(orgRoot)), orgs, ...hidden]);
   const holds = (outer: string, inner: string) => segmentsBelow(outer, inner) !== null;
   const unsafeTarget = (t: string) => critical.some((c) => holds(t, c)) || holds(orgs, t);
   layout.readOnly.push(orgs);

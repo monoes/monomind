@@ -1,7 +1,7 @@
 // packages/@monomind/cli/src/orgrt/remote.ts
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 export interface RemoteHost {
   host: string;
@@ -21,7 +21,7 @@ const REMOTE_FILE = 'remote-hosts.json';
 
 /** Load the remote host registry from the org directory. */
 export function loadRemoteRegistry(projectRoot: string): RemoteRegistry {
-  const p = join(projectRoot, ORG_DIR, REMOTE_FILE);
+  const p = join(projectOrgsDir(projectRoot), REMOTE_FILE);
   if (!existsSync(p)) return { hosts: {} };
   try {
     return JSON.parse(readFileSync(p, 'utf8')) as RemoteRegistry;

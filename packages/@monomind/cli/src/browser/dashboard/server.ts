@@ -1,4 +1,3 @@
-import { monomindDir } from '../../utils/setup-dir.mjs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
@@ -6,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { RunRecord, StepEvent } from '../workflow/types.js';
 
 // Matches StepEvent (workflow/types.ts) exactly. Anything that doesn't fit this

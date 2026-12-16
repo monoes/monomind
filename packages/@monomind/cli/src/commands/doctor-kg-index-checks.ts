@@ -5,10 +5,10 @@
  * search otherwise runs.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { KgScope } from '../memory/memory-kg-model.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 /** Edges from which a graph should be indexed: search reads this many rows per

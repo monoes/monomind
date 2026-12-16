@@ -1,5 +1,5 @@
-import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 import { claudeProjectDir, fileStat, listDir, readJSON } from './collector-helpers.mjs';
 import { collectMemoryFiles } from './collector-status.mjs';
 import fs from './project-fs.mjs';

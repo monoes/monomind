@@ -3,10 +3,10 @@
  * Starts the Monomind Neural Control Room (web dashboard server)
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as path from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const LOGIN_CONFIRM_MS = 10_000;
 

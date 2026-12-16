@@ -3,13 +3,13 @@
  * Token usage tracking and visualization — powered by token-tracker.cjs
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 function getTrackerPath(): string | null {
   const __dirname = dirname(fileURLToPath(import.meta.url));

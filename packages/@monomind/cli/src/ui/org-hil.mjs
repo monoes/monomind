@@ -8,7 +8,7 @@
 // decision is recorded in the org's own files, where the next run finds it.
 // Unlike the CLI, a live daemon that REJECTS the call is reported as an error
 // instead of falling back to a file write the daemon would overwrite.
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 // Compiled from orgrt/*.ts, like forwarder.js in routes-org-runs.mjs.
@@ -20,6 +20,7 @@ import {
   isOpenQuestion,
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 
 /** Recorded as resolvedBy on everything decided here (normalizeResolver-valid). */

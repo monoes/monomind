@@ -3,12 +3,11 @@
 // `monomind org test-loop | list | delete | mark-complete | migrate` — org
 // config and run-record management.
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { migrateOrgFile } from '../orgrt/migrate.js';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
@@ -17,6 +16,7 @@ import {
   loopbackOrigin,
   openDashboard,
 } from '../utils/dashboard-endpoint.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   listOrgConfigFiles,
   ORG_ARTIFACT_SUFFIXES,
@@ -32,7 +32,9 @@ const log = (text: string): void => {
  *  its process (#573: alive, and not reused by another process). */
 const isOrgRunning = (cwd: string, name: string): boolean => {
   try {
-    const rt = JSON.parse(readFileSync(join(cwd, ORG_DIR, name, 'runtime.json'), 'utf8')) as {
+    const rt = JSON.parse(
+      readFileSync(join(projectOrgsDir(cwd), name, 'runtime.json'), 'utf8'),
+    ) as {
       status?: string;
       pid?: number;
       pidStart?: string;
@@ -75,7 +77,7 @@ export const testLoopAction = async (ctx: CommandContext): Promise<CommandResult
 // ---- legacy management subcommands (list / delete / mark-complete) ----
 
 export const listAction = async (ctx: CommandContext): Promise<CommandResult> => {
-  const orgsDir = join(ctx.cwd || process.cwd(), ORG_DIR);
+  const orgsDir = projectOrgsDir(ctx.cwd || process.cwd());
   if (!existsSync(orgsDir)) {
     if (ctx.flags.format === 'json') {
       process.stdout.write(`${JSON.stringify({ v: 1, items: [] })}\n`);
@@ -174,7 +176,7 @@ export const deleteAction = async (ctx: CommandContext): Promise<CommandResult> 
     return { success: false, message: 'confirmation required' };
   }
   const cwd = resolve(ctx.cwd || process.cwd());
-  const orgsDir = join(cwd, ORG_DIR);
+  const orgsDir = projectOrgsDir(cwd);
   const configFile = join(orgsDir, `${orgName}.json`);
   if (!existsSync(configFile)) {
     log(output.error(`Org not found: ${orgName}`));
@@ -242,7 +244,7 @@ const clearStaleRuntime = (
       reason: 'absent' | 'not-running' | 'alive' | 'unreadable';
       detail?: string;
     } => {
-  const rtPath = join(cwd, ORG_DIR, name, 'runtime.json');
+  const rtPath = join(projectOrgsDir(cwd), name, 'runtime.json');
   if (!existsSync(rtPath)) return { cleared: false, reason: 'absent' };
   let rt: { status?: string; run?: string; pid?: number; pidStart?: string };
   try {
@@ -290,7 +292,7 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
   // Reject an org that does not exist, using the same check as runAction. Without
   // it `org mark-complete nosuchorg` printed "local state was cleared" and exited
   // 0 — a typo looked like a successful cleanup.
-  const orgsDir = join(cwd, ORG_DIR);
+  const orgsDir = projectOrgsDir(cwd);
   if (!existsSync(join(orgsDir, `${orgName}.json`))) {
     const known = existsSync(orgsDir)
       ? listOrgConfigFiles(orgsDir).map((f) => f.replace(/\.json$/, ''))
@@ -402,7 +404,7 @@ export const migrateAction = async (ctx: CommandContext): Promise<CommandResult>
   if (!validated.ok) return validated.result;
   const name = validated.name;
   const cwd = ctx.cwd;
-  const cfgPath = join(cwd, ORG_DIR, `${name}.json`);
+  const cfgPath = join(projectOrgsDir(cwd), `${name}.json`);
   if (!existsSync(cfgPath)) {
     log(output.error(`Org not found: ${name}`));
     return { success: false, message: 'org not found' };
@@ -412,7 +414,7 @@ export const migrateAction = async (ctx: CommandContext): Promise<CommandResult>
     return { success: false, message: 'org is running' };
   }
   try {
-    const outcome = migrateOrgFile(cfgPath, join(cwd, ORG_DIR, `${name}.v1.json`));
+    const outcome = migrateOrgFile(cfgPath, join(projectOrgsDir(cwd), `${name}.v1.json`));
     if (outcome.status === 'already-v2') {
       log(output.info(`${name}: already v2 — nothing to migrate.`));
       return { success: true, message: 'already v2' };

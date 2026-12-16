@@ -8,7 +8,7 @@
 // under MONOMIND_HOME/.monomind/, plain fs read/write, no external auth
 // library) rather than introducing new dependencies for a single OAuth
 // client flow.
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {
@@ -16,6 +16,7 @@ import {
   detectMonoesTokenLeak,
   formatMonoesLeakWarning,
 } from '../mcp/monoes-mcp-entry.mjs';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { connectionRecord } from './project-fs.mjs';
 
 const MONOES_BASE_URL = process.env.MONOMIND_MONOES_URL || 'https://monoes.me';

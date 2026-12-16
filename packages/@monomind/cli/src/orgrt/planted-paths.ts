@@ -32,7 +32,6 @@
  * directory holding only such stubs — are not a plant and are left alone.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -47,6 +46,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { defaultOperatorDir } from './broker.js';
 import { HOME_DENY_WRITE } from './file-roots.js';
 import {

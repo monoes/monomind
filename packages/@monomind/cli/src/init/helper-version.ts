@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { VERSION } from '../index.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile } from './fs-helpers.js';
 
 export const HELPERS_VERSION_REL = '.monomind/helpers-version.json';
@@ -32,7 +33,7 @@ export function compareReleases(a: string, b: string): number {
 
 export function readHelpersVersion(targetDir: string): string | undefined {
   try {
-    const file = path.join(targetDir, HELPERS_VERSION_REL);
+    const file = path.join(monomindDir(targetDir), 'helpers-version.json');
     const { version } = JSON.parse(fs.readFileSync(file, 'utf-8'));
     return typeof version === 'string' && /^\d+\.\d+\.\d+/.test(version) ? version : undefined;
   } catch {
@@ -52,7 +53,7 @@ export function recordHelpersVersion(targetDir: string, replace = false): void {
   if (!replace && newerHelpersVersion(targetDir)) return;
   if (readHelpersVersion(targetDir) === VERSION) return;
   try {
-    const file = path.join(targetDir, HELPERS_VERSION_REL);
+    const file = path.join(monomindDir(targetDir), 'helpers-version.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     atomicWriteFile(file, `${JSON.stringify({ version: VERSION })}\n`);
   } catch {

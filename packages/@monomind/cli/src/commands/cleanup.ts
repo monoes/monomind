@@ -5,16 +5,16 @@
  * github.com/monoes/monomind
  */
 
-// Static imports: this package is ESM ("type": "module"), so a bare require()
-// here throws "require is not defined" in the built output even though it
-// typechecks and passes tests. Guarded by no-cjs-require-in-esm.test.ts.
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+// Static imports: this package is ESM ("type": "module"), so a bare require()
+// here throws "require is not defined" in the built output even though it
+// typechecks and passes tests. Guarded by no-cjs-require-in-esm.test.ts.
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { runDataCleanup } from './cleanup-data.js';
 import { serverRecordFiles, stopMcpServers } from './cleanup-mcp.js';
 import {

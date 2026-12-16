@@ -2,7 +2,7 @@
  * `monomind org skills <list|search|show|import>` — browse the org skill
  * library and bring skills in from other repositories (MIT/Apache-2.0 only).
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { rankOrgSkills } from '../decision/picks.js';
@@ -11,6 +11,7 @@ import { getSkill, listSkills, searchSkills } from '../orgrt/skill-library.js';
 import { output } from '../output.js';
 import { confirm } from '../prompt.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const log = (text: string): void => {
   console.log(text);

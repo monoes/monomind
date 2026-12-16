@@ -1,7 +1,8 @@
 // packages/@monomind/cli/src/orgrt/fence.ts
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgBus } from './bus.js';
 import type { Decision } from './policy.js';
 import { type FenceConfig, FenceConfigSchema } from './types.js';

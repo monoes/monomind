@@ -1,7 +1,7 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Status refresh interval (ms)
 export const DEFAULT_WATCH_INTERVAL = 2000;

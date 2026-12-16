@@ -6,7 +6,7 @@
  * and the copy is what gets inspected, hashed and stored — so a source edited
  * mid-stage cannot reach the store. A refused stage leaves no store debris.
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { execFileSync } from 'node:child_process';
 import {
   closeSync,
@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { checkout, findSkillDirs, skillLicense, toSkillName } from '../orgrt/skill-import.js';
 import { parseFrontmatter } from '../orgrt/skill-library.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { BlueprintSchema } from './blueprints.js';
 import { catalogDir, packageDigest, packagesDir } from './digest.js';
 import { sanitizeFrontmatter } from './frontmatter.js';

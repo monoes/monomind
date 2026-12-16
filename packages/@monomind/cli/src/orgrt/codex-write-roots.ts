@@ -25,9 +25,10 @@
  * root for a symlink in that window, so keep allowWrite roots under directories
  * no role can write.
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { authorityDirs } from './authority-mask.js';
 import type { OrgBus } from './bus.js';
 import { fileToolDenied } from './file-roots.js';

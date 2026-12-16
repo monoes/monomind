@@ -13,7 +13,7 @@ import {
 } from './approval-waiters.js';
 import type { OrgDaemon } from './daemon.js';
 import { summarizeToolInput } from './policy.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 /** M5: `apr-<ms>-<8 hex>` — one per approval request. */
 export function newApprovalRequestId(): string {
@@ -125,7 +125,7 @@ function fingerprintAction(action: string, input: Record<string, unknown>): stri
  *  approval is moot for this run. */
 export function clearApprovalsForFreshStart(daemon: OrgDaemon, org: string): void {
   daemon.approvals.delete(org);
-  const approvalsPath = join(daemon.root, ORG_DIR, org, 'approvals.json');
+  const approvalsPath = join(projectOrgsDir(daemon.root), org, 'approvals.json');
   if (existsSync(approvalsPath)) writeJsonFileAtomic(approvalsPath, { approvals: [] });
 }
 
@@ -224,8 +224,8 @@ export function checkApprovalEntry(
         entry.input = summary;
       }
       // Persist to approvals.json (C4: atomic write)
-      const approvalsPath = join(daemon.root, ORG_DIR, org, 'approvals.json');
-      mkdirSync(join(daemon.root, ORG_DIR, org), { recursive: true });
+      const approvalsPath = join(projectOrgsDir(daemon.root), org, 'approvals.json');
+      mkdirSync(join(projectOrgsDir(daemon.root), org), { recursive: true });
       writeJsonFileAtomic(approvalsPath, { approvals: pending });
 
       // Emit a question event for the dashboard
@@ -355,7 +355,7 @@ export async function setApproval(
     }
 
     // Persist updated approval state (C4: atomic write)
-    const approvalsPath = join(daemon.root, ORG_DIR, org, 'approvals.json');
+    const approvalsPath = join(projectOrgsDir(daemon.root), org, 'approvals.json');
     writeJsonFileAtomic(approvalsPath, { approvals: pending });
 
     // #553: a call waiting inline on a request gets the verdict directly (it

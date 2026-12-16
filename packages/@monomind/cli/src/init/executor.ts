@@ -3,10 +3,8 @@
  * Main execution logic for V1 initialization
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-
 // i-066 follow-up finding 9: shared with routes-monoes.mjs and
 // write-claude.ts — see monoes-mcp-entry.mjs's own doc comment for why this
 // lives in a .mjs sibling rather than here.
@@ -17,6 +15,7 @@ import {
   formatMonoesLeakWarning,
 } from '../mcp/monoes-mcp-entry.mjs';
 import { installPlatform } from '../platform-adapters/operations.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 // Split modules
 import { DIRECTORIES } from './asset-maps.js';
 import { copyAgents, copyCommands, copySkills } from './copy-assets.js';

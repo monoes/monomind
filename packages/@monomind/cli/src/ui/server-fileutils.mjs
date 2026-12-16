@@ -1,5 +1,5 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { isPathInside } from './project-fs.mjs';
 import { _writeQueue } from './server-rundb.mjs';
 import { isTrustedProjectDir } from './trusted-projects.mjs';

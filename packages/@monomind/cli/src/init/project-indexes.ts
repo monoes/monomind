@@ -5,11 +5,12 @@
  * (.claude/helpers/skill-registry.json — project, ~/.claude/skills and the
  * Org library). SessionStart and the CLI keep both fresh afterwards.
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildUnifiedRegistry, computeAgentRoots } from '../agents/registry-builder.js';
 import { registryPath } from '../agents/registry-freshness.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { regenerateSkillIndex } from './shared.js';
 
 export interface ProjectIndexCounts {

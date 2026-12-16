@@ -1,7 +1,7 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { CatalogEntry } from './types.js';
 
 export const catalogDir = (root: string): string => join(monomindDir(root), 'catalog');

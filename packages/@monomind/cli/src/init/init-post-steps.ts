@@ -3,9 +3,9 @@
  * doctor --install auto-fix pass.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { resolveMonographEntryUrl } from './shared.js';
 import type { InitResult } from './types.js';
 

@@ -2,11 +2,11 @@
  * Neural optimize and export commands
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { patternDbStats, readPatternDbRecords } from '../memory/intelligence-pattern-db.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { redact } from '../utils/redaction.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── optimize subcommand ─────────────────────────────────────────────────────
 

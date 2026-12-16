@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── train subcommand ───────────────────────────────────────────────────────
 

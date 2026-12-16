@@ -1,5 +1,5 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 
 // Monograph dashboard routes (extracted from routes-monograph.mjs).

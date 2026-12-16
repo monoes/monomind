@@ -3,12 +3,12 @@
  * freshness. Extracted from doctor-project-checks.ts.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { missingEmbeddingFiles, ROUTING_EMBEDDING_MODEL } from '../utils/embedding-models.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { type HealthCheck, MAX_DOCTOR_PKG_BYTES } from './doctor-env-checks.js';
 import { monographFreshnessCore } from './doctor-graph-freshness.js';
 

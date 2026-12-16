@@ -10,7 +10,6 @@
 //   - <org>/history.jsonl (how each run actually ended);
 //   - the org definition, resolved through cost_tiers like session.ts does.
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { resolveRoleCostTier } from '../orgrt/cost-tier.js';
@@ -19,6 +18,7 @@ import { readIdleStatus } from '../orgrt/idle-deadline.js';
 import { orgSignatureEnforced, verifyOrgDef } from '../orgrt/org-signature.js';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { OrgDefSchema } from '../orgrt/types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { orgChecklist } from './org-config-patch.mjs';
 import { hostingDaemon } from './org-hil.mjs';
 import fs from './project-fs.mjs';

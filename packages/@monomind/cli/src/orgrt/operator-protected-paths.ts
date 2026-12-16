@@ -37,10 +37,10 @@
  * these paths is the opt-out for an org that really must write it.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { protectedClaudeBinary } from './claude-sdk.js';
 import { ensureLoginDirs, loginLoadedPaths } from './login-loaded-paths.js';
 import { OPERATOR_SETTINGS_DEFAULT, OPERATOR_SETTINGS_FILE } from './operator-settings.js';

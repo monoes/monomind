@@ -9,7 +9,6 @@
  * @module @monomind/cli/commands/init-dry-run
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -18,6 +17,7 @@ import { resolveInitOptions } from '../init/resolve-options.js';
 import { snapshotInitFiles } from '../init/written-files.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export type DryRunAction = 'create' | 'modify' | 'skip';
 export interface DryRunEntry {

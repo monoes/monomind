@@ -15,7 +15,7 @@ import {
   orgSignedAt,
   verifyOrgDef,
 } from '../orgrt/org-signature.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { ORG_DIR, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { listOrgConfigFiles, ORG_NAME_RE } from './org-control.js';
 
@@ -42,7 +42,7 @@ export function resolveSignRoot(ctx: CommandContext): { root: string } | { error
   } catch {
     return { error: `--project: no such directory: ${flag}` };
   }
-  const orgs = join(root, ORG_DIR);
+  const orgs = projectOrgsDir(root);
   if (!existsSync(orgs) || !statSync(orgs).isDirectory())
     return { error: `--project: ${root} has no ${ORG_DIR} directory` };
   return { root };
@@ -86,7 +86,7 @@ export function parseExpectHashes(
 
 /** One org's signature state. Reads only. */
 export function checkOrg(root: string, org: string): OrgCheckEntry {
-  const file = join(root, ORG_DIR, `${org}.json`);
+  const file = join(projectOrgsDir(root), `${org}.json`);
   if (!existsSync(file)) return { org, state: 'not-found', message: `org not found: ${org}` };
   let raw: unknown;
   try {
@@ -137,7 +137,7 @@ export function checkAction(ctx: CommandContext): CommandResult {
   const { root } = where;
   let names: string[];
   if (ctx.flags.all === true) {
-    const dir = join(root, ORG_DIR);
+    const dir = projectOrgsDir(root);
     names = existsSync(dir) ? listOrgConfigFiles(dir).map((f) => f.replace(/\.json$/, '')) : [];
     // Nothing checked is not "all signed": a caller must not read it as a pass.
     if (!names.length) {

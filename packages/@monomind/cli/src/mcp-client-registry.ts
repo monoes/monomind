@@ -3,10 +3,10 @@
  * Split out of mcp-client.ts (file-size sweep). Pure move.
  */
 
-import { monomindDir } from './utils/setup-dir.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MCPTool } from './mcp-tools/types.js';
+import { monomindDir } from './utils/setup-dir.mjs';
 
 /**
  * MCP Tool Registry

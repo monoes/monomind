@@ -1,6 +1,5 @@
 /** Locking, backup and atomic-write primitives shared by platform mutations. */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   chmodSync,
   closeSync,
@@ -19,6 +18,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { resolveArtifactLocation } from './locations.js';
 import { removeManagedMarker } from './merge.js';
 import type { InstallRequest, PlatformAdapter } from './types.js';

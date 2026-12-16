@@ -51,7 +51,7 @@ import * as questionOps from './questions.js';
 import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
-import { ORG_DIR, type OrgDef, OrgDefSchema } from './types.js';
+import { type OrgDef, OrgDefSchema, projectOrgsDir } from './types.js';
 
 /** Everything startOrgInner needs before it creates the bus: validates the
  *  definition and roster, picks (or resumes) the run, and prepares its cwd. */
@@ -101,7 +101,7 @@ export async function prepareOrgStart(
       maxAgeMs: 24 * 60 * 60 * 1000,
       list: async (runtime) => (await import('./agent-models.js')).runtimeModelIds(runtime),
     }).catch(() => {});
-  const defPath = join(daemon.root, ORG_DIR, `${name}.json`);
+  const defPath = join(projectOrgsDir(daemon.root), `${name}.json`);
   const rawDef: unknown = JSON.parse(readFileSync(defPath, 'utf8'));
   // #502: every start path (org run, serve's runfile poll and schedule,
   // resume) comes through here — refuse a definition the operator has not
@@ -151,7 +151,7 @@ export async function prepareOrgStart(
   let run: string;
   let checkpoint: OrgCheckpoint | undefined;
   if (options?.resume) {
-    const rtPath = join(daemon.root, ORG_DIR, name, 'runtime.json');
+    const rtPath = join(projectOrgsDir(daemon.root), name, 'runtime.json');
     if (!existsSync(rtPath)) throw new Error(`cannot resume org "${name}": runtime.json not found`);
     const rt = JSON.parse(readFileSync(rtPath, 'utf8'));
     if (!rt?.run || !rt?.checkpoint)
@@ -179,7 +179,7 @@ export async function prepareOrgStart(
     // invocations in the same second would share a run dir and its bus.jsonl)
     run = `run-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
   }
-  const dir = join(daemon.root, ORG_DIR, name, run);
+  const dir = join(projectOrgsDir(daemon.root), name, run);
   mkdirSync(dir, { recursive: true });
   // Role sessions run at the project root by default. They used to run in an
   // empty scratch dir under .monomind/orgs/<name>/workspace, which the policy
@@ -193,7 +193,7 @@ export async function prepareOrgStart(
   let cwd: string;
   let worktreePath: string | undefined;
   if (ws === 'worktree') {
-    worktreePath = join(daemon.root, ORG_DIR, name, 'worktree');
+    worktreePath = join(projectOrgsDir(daemon.root), name, 'worktree');
     const { execFileSync } = await import('node:child_process');
     try {
       // Remove stale worktree from a previous run
@@ -221,7 +221,7 @@ export async function prepareOrgStart(
       ws === 'repo'
         ? daemon.root
         : ws === 'isolated'
-          ? join(daemon.root, ORG_DIR, name, 'workspace')
+          ? join(projectOrgsDir(daemon.root), name, 'workspace')
           : ws;
   }
   mkdirSync(cwd, { recursive: true });
@@ -318,7 +318,11 @@ export async function prepareOrgStart(
     }
   }
   // Org sections (plan P3.6): opened last, so a start that fails above leaves no docs directory behind.
-  const documents = openDocumentsRuntime({ def, orgDir: join(daemon.root, ORG_DIR, name), run });
+  const documents = openDocumentsRuntime({
+    def,
+    orgDir: join(projectOrgsDir(daemon.root), name),
+    run,
+  });
   return {
     def,
     run,

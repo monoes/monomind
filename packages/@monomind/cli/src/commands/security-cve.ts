@@ -2,7 +2,6 @@
  * Security CVE command — NVD/OSV lookups and npm audit vulnerability listing
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import * as https from 'node:https';
@@ -12,6 +11,7 @@ import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { writeJsonFileAtomic } from '../utils/json-file.js';
 import { npmInvocation } from '../utils/npm-command.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── CVE helpers ─────────────────────────────────────────────────────────────
 

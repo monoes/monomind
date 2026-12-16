@@ -4,10 +4,10 @@
  * the globally installed monomind package. No network calls — entirely local.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getInstalledVersion } from '../update/checker.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export interface SyncCheckResult {
   localVersion: string | null; // from .monomind/version (null = not yet stamped)

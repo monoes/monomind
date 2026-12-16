@@ -10,7 +10,7 @@ import { sectionsSurface } from './documents/surface.js';
 import { clearEndpointWait } from './endpoint-roles.js';
 import { scanMessage } from './fence.js';
 import { parseTraceLine } from './tool-providers.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 /** Bodies larger than this are digested to a .mail file (see mailBody). */
 const MAIL_BODY_MAX = 4096;
@@ -53,14 +53,14 @@ export function mailBody(
   // immutably, with the content hash journalled first. An integrity failure propagates.
   if (toRole && org?.def && sectionsSurface(org.def).enabled) {
     try {
-      const file = writeDigest(join(root, ORG_DIR, orgName), toRole, id, body);
+      const file = writeDigest(join(projectOrgsDir(root), orgName), toRole, id, body);
       return `${header}\n\n${body.slice(0, MAIL_DIGEST_CHARS)}\n\n[... truncated — full text at ${file} — Read it if needed]`;
     } catch (err) {
       if (err instanceof DigestIntegrityError) throw err;
       return `${header}\n\n${body}`; // digest write failed — deliver in full rather than lose content
     }
   }
-  const mailDir = join(org?.workdir ?? join(root, ORG_DIR, orgName), '.mail');
+  const mailDir = join(org?.workdir ?? join(projectOrgsDir(root), orgName), '.mail');
   const file = join(mailDir, `${id.replace(/[^a-zA-Z0-9_-]/g, '_')}.md`);
   try {
     mkdirSync(mailDir, { recursive: true });
@@ -86,7 +86,7 @@ function sealedSubject(
   const clean = neutralizeTags(subject);
   const holder = claimed ? org.taskDag?.get(claimed)?.assignee : undefined;
   if (!claimed || (holder !== from && holder !== to)) return clean;
-  const key = loadEnvelopeKey(join(root, ORG_DIR, orgName));
+  const key = loadEnvelopeKey(join(projectOrgsDir(root), orgName));
   return `${clean} ${sealTag(key, { run: org.run, from, to, task: claimed, id })}`;
 }
 

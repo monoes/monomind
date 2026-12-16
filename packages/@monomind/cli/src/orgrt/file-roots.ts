@@ -20,11 +20,11 @@
  * silently.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { depsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { normalizeSegment, type SegmentFold } from './policy-paths.js';
 
 /** Files under $HOME that would undo the guard (git/shell/Claude config) —

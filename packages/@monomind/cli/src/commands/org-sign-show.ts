@@ -20,12 +20,12 @@ import {
   verifyOrgDef,
 } from '../orgrt/org-signature.js';
 import { approvalCandidates, firstLookConfigs } from '../orgrt/plant-approvals.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 
 export function readRaw(cwd: string, name: string): unknown {
-  return JSON.parse(readFileSync(join(cwd, ORG_DIR, `${name}.json`), 'utf8'));
+  return JSON.parse(readFileSync(join(projectOrgsDir(cwd), `${name}.json`), 'utf8'));
 }
 
 /** An org read for signing: its definition and instructions digests, each
@@ -39,7 +39,7 @@ export interface LoadedOrg {
 
 /** Read one org to sign, or an error string. */
 export function loadOrg(root: string, name: string): LoadedOrg | string {
-  if (!existsSync(join(root, ORG_DIR, `${name}.json`))) return `org not found: ${name}`;
+  if (!existsSync(join(projectOrgsDir(root), `${name}.json`))) return `org not found: ${name}`;
   let raw: unknown;
   try {
     raw = readRaw(root, name);

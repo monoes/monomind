@@ -1,5 +1,5 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { collectAllProjects } from './collector-allprojects.mjs';
 import { listDir, readJSON } from './collector-helpers.mjs';
 import {

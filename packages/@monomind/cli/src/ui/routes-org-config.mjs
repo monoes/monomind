@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { checklistErrorsForRaw } from '../orgrt/validate-checklist.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import {
   assertValidOrgDef,

@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { defaultOperatorDir } from './broker.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 /** M3: id of one logical message — `msg-<ms>-<8 hex>` — generated once at the
  *  message's origin and carried on every bus copy and queue entry. */
@@ -104,12 +104,12 @@ function verified(msg: QueuedMessage & { sig?: unknown }): QueuedMessage {
 }
 
 function inboxPath(root: string, orgName: string): string {
-  return join(root, ORG_DIR, orgName, 'inbox.jsonl');
+  return join(projectOrgsDir(root), orgName, 'inbox.jsonl');
 }
 
 export function queueMessage(root: string, orgName: string, msg: QueuedMessage): boolean {
   try {
-    const dir = join(root, ORG_DIR, orgName);
+    const dir = join(projectOrgsDir(root), orgName);
     mkdirSync(dir, { recursive: true });
     const { sig: _drop, ...clean } = msg as QueuedMessage & { sig?: unknown };
     const key = inboxKey(true);

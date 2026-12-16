@@ -5,7 +5,6 @@
  * auth pattern `org mark-complete` already uses (org.ts).
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -17,6 +16,7 @@ import {
   loopbackOrigin,
   openDashboard,
 } from '../utils/dashboard-endpoint.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const CHECK_TIMEOUT_MS = 5_000;
 

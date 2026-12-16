@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { OrgDaemon } from '../orgrt/daemon.js';
 import { orgSignatureEnforced, verifyOrgDef } from '../orgrt/org-signature.js';
 import { sweepPlantWatches } from '../orgrt/planted-paths.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandResult } from '../types.js';
 import { clearStopfile, listOrgConfigFiles } from './org-control.js';
@@ -37,7 +37,7 @@ export async function waitForRunEnd(
   >,
   intervalMs = 2000,
 ): Promise<{ stoppedManually: boolean; signal?: true }> {
-  const stopfile = join(cwd, ORG_DIR, name, 'stop');
+  const stopfile = join(projectOrgsDir(cwd), name, 'stop');
   return new Promise((resolvePromise) => {
     const finish = (stoppedManually: boolean, signal = false) => {
       clearInterval(iv);
@@ -72,7 +72,7 @@ export type RunTerminalState = { status?: string; closedBy?: string; error?: str
 /** runtime.json's final record; {} when unreadable (the non-clean-stop case). */
 export const runtimeState = (cwd: string, name: string): RunTerminalState => {
   try {
-    return JSON.parse(readFileSync(join(cwd, ORG_DIR, name, 'runtime.json'), 'utf8'));
+    return JSON.parse(readFileSync(join(projectOrgsDir(cwd), name, 'runtime.json'), 'utf8'));
   } catch {
     return {};
   }
@@ -115,7 +115,7 @@ export function runOutcomeResult(name: string, final: RunTerminalState): Command
 export const pollStopfiles = async (cwd: string, daemon: OrgDaemon): Promise<string[]> => {
   const stopped: string[] = [];
   for (const name of daemon.listRunning()) {
-    if (!existsSync(join(cwd, ORG_DIR, name, 'stop'))) continue;
+    if (!existsSync(join(projectOrgsDir(cwd), name, 'stop'))) continue;
     log(output.info(`org ${name}: stop requested — shutting it down`));
     try {
       await daemon.stopOrg(name);
@@ -132,7 +132,7 @@ export const pollStopfiles = async (cwd: string, daemon: OrgDaemon): Promise<str
 export const pollReloadfiles = async (cwd: string, daemon: OrgDaemon): Promise<string[]> => {
   const reloaded: string[] = [];
   for (const name of daemon.listRunning()) {
-    const reloadFile = join(cwd, ORG_DIR, name, 'reload');
+    const reloadFile = join(projectOrgsDir(cwd), name, 'reload');
     if (!existsSync(reloadFile)) continue;
     try {
       unlinkSync(reloadFile);
@@ -194,7 +194,7 @@ function runfileOrgSigned(
 
 export const pollRunfiles = async (cwd: string, daemon: OrgDaemon): Promise<string[]> => {
   const started: string[] = [];
-  const orgDir = join(cwd, ORG_DIR);
+  const orgDir = projectOrgsDir(cwd);
   if (!existsSync(orgDir)) return started;
   for (const f of listOrgConfigFiles(orgDir)) {
     const name = f.replace(/\.json$/, '');

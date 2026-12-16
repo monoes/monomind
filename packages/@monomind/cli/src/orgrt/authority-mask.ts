@@ -40,12 +40,13 @@
  * barriers for a running org are the daemon holding its gates in memory
  * (decisions.ts's gatesFor) and signed inbox entries (inbox.ts).
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   isSeatbeltMask,
   SANDBOX_EXEC,

@@ -3,14 +3,14 @@
 // `monomind org replay | resume-from | branch | decisions` — checkpoint
 // replay, resume and branching, and decision traces.
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { branchCheckpoint } from '../orgrt/checkpoint-ops.js';
 import { readRunEvents } from '../orgrt/reporting.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { orgJson, printOrgJson, resolveRun } from './org-observe-shared.js';
 
 const log = (text: string): void => {
@@ -27,7 +27,7 @@ export const replayAction = async (ctx: CommandContext, name: string): Promise<C
     return { success: false, message: 'usage: org replay <org> <run-id>' };
   }
 
-  const runDir = join(ctx.cwd, ORG_DIR, name, run);
+  const runDir = join(projectOrgsDir(ctx.cwd), name, run);
   if (!existsSync(runDir)) {
     return { success: false, message: `run ${run} not found for org ${name}` };
   }

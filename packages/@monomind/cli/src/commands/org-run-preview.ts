@@ -4,7 +4,6 @@
 // --dry-run briefing preview, the v1-config warning and the upfront cost
 // estimate. Split out of org-run.ts's runAction.
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +13,7 @@ import { OrgDefSchema } from '../orgrt/types.js';
 import { output } from '../output.js';
 import { getModelPrice, MODEL_PRICING } from '../pricing/model-pricing.js';
 import type { CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const log = (text: string): void => {
   console.log(text);

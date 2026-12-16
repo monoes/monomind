@@ -1,9 +1,10 @@
 // packages/@monomind/cli/src/orgrt/role-sandbox-restrictions.ts
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { accessSync, constants, existsSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   authorityDirs,
   authorityFilePaths,

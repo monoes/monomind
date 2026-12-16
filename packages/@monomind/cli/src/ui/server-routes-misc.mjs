@@ -1,7 +1,7 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 import { looksLikeOurProcess } from './server-rundb.mjs';
 

@@ -1,7 +1,7 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { RUNNER_SPECS } from '../orgrt/runner-registry.js';
 import { defaultClaudeModel } from '../orgrt/vercel-providers.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { ConfigRejected, orgChecklist, orgSignatureState, patchOrgRole } from './org-runtime.mjs';
 import fs from './project-fs.mjs';

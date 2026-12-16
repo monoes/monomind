@@ -1,10 +1,11 @@
 // packages/@monomind/cli/src/orgrt/reporting.ts
 // Read-side aggregation over an org run's bus.jsonl — powers `org report`,
 // `org logs`, and the per-run summary line appended to <org>/history.jsonl.
+
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BusEvent } from './types.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 export interface RoleStats {
   messagesSent: number;
@@ -229,7 +230,7 @@ export function describeRunOutcome(s: RunSummary): string {
 
 /** run directories for an org, newest first (by name — run-YYYYMMDDHHMMSS-xxxx sorts naturally). */
 export function listRunDirs(cwd: string, org: string): string[] {
-  const base = join(cwd, ORG_DIR, org);
+  const base = join(projectOrgsDir(cwd), org);
   if (!existsSync(base)) return [];
   return readdirSync(base)
     .filter((d) => d.startsWith('run-'))
@@ -238,7 +239,7 @@ export function listRunDirs(cwd: string, org: string): string[] {
 }
 
 export function readRunEvents(cwd: string, org: string, run: string): BusEvent[] {
-  const f = join(cwd, ORG_DIR, org, run, 'bus.jsonl');
+  const f = join(projectOrgsDir(cwd), org, run, 'bus.jsonl');
   if (!existsSync(f)) return [];
   return readFileSync(f, 'utf8')
     .split('\n')
@@ -255,7 +256,7 @@ export function readRunEvents(cwd: string, org: string, run: string): BusEvent[]
 
 /** history.jsonl — one RunSummary line per completed run, appended by the daemon at stopOrg. */
 export function historyFile(cwd: string, org: string): string {
-  return join(cwd, ORG_DIR, org, 'history.jsonl');
+  return join(projectOrgsDir(cwd), org, 'history.jsonl');
 }
 
 export function readHistory(cwd: string, org: string): RunSummary[] {

@@ -4,7 +4,6 @@
  * Handles cross-platform compatibility (Windows requires cmd /c wrapper)
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 // buildMonoesMcpEntry lives in a plain-ESM sibling, not here: routes-monoes.mjs
@@ -15,6 +14,7 @@ import path from 'node:path';
 // `import { buildMonoesMcpEntry } from './mcp-generator.js'` working.
 import { buildMonoesMcpEntry } from '../mcp/monoes-mcp-entry.mjs';
 import { MCP_NPM_ENV, mcpAddHint, mcpServerEntry } from '../platform-adapters/renderers/mcp.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { InitOptions } from './types.js';
 
 export { buildMonoesMcpEntry };

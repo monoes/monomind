@@ -23,11 +23,12 @@
  * preflight warns.
  * The mask is a `['-p', profile]` argument list, run by `maskedCommand`.
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { sbplString, seatbeltIpcRules } from './authority-mask-seatbelt-ipc.js';
 import { protectedClaudeBinary } from './claude-sdk.js';
 import { dashboardCredentialPaths, HOME_DENY_WRITE } from './file-roots.js';

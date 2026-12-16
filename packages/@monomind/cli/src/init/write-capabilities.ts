@@ -2,7 +2,6 @@
  * CAPABILITIES.md writer — comprehensive overview of all Monomind features.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { agentCommand } from '../commands/agent.js';
@@ -21,6 +20,7 @@ import { sessionCommand } from '../commands/session.js';
 import { statusCommand } from '../commands/status.js';
 import { taskCommand } from '../commands/task.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile } from './fs-helpers.js';
 import { WORKER_COUNT, WORKER_ROWS } from './generated-counts.js';
 import {

@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 
 // ── Security: DNS-rebinding defence ───────────────────────────────────────────

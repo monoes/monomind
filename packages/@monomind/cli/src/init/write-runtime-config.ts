@@ -2,10 +2,10 @@
  * Runtime configuration writers: .monomind/config.yaml, initial metrics files.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { monomindNpx } from '../platform-adapters/renderers/mcp.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile, writeGeneratedFile } from './fs-helpers.js';
 import { MONOMIND_NEVER_COMMIT } from './never-commit.js';
 import { mergeGitignoreBlock, mergeYamlDefaults } from './runtime-config-merge.js';

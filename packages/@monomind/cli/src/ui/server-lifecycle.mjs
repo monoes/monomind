@@ -1,7 +1,7 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { SESSION_ID_RE } from './server-constants.mjs';
@@ -272,10 +272,10 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
   }
 
   // Watch .monomind directory
-  const monomindDir = monomindDir(projectDir || process.cwd());
-  if (fs.existsSync(monomindDir)) {
+  const stateDir = monomindDir(projectDir || process.cwd());
+  if (fs.existsSync(stateDir)) {
     try {
-      const w = watchSafely(watchTree(monomindDir, scheduleRefresh), '.monomind');
+      const w = watchSafely(watchTree(stateDir, scheduleRefresh), '.monomind');
       activeWatchers.push(w);
     } catch {
       // Directory may not support recursive watch on all platforms — ignore

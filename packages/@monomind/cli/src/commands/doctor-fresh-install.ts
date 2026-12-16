@@ -5,8 +5,8 @@
  * (the caller skips this under --verbose).
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { statSync } from 'node:fs';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { DoctorResult } from './doctor-json.js';
 
 const FRESH_EXPECTED = new Set([

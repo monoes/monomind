@@ -1,5 +1,5 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
 // Org dashboard routes: org file listing and file content.
@@ -127,8 +127,8 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       }
       const resolved = path.resolve(rawPath);
       // Security: must be inside .monomind of the project dir
-      const monomindDir = monomindDir(baseDir);
-      if (!resolved.startsWith(monomindDir + path.sep) && resolved !== monomindDir) {
+      const stateDir = monomindDir(baseDir);
+      if (!resolved.startsWith(stateDir + path.sep) && resolved !== stateDir) {
         res.writeHead(403);
         res.end('Forbidden');
         return true;
@@ -145,7 +145,7 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       }
       // Apply the same rule to the resolved path.
       const real = fs.realpathSync.native(resolved);
-      if (!isPathInside(fs.realpathSync.native(monomindDir), real)) {
+      if (!isPathInside(fs.realpathSync.native(stateDir), real)) {
         res.writeHead(403);
         res.end('Forbidden');
         return true;

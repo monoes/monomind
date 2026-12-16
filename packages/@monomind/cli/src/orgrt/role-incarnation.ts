@@ -21,7 +21,7 @@ import { runAgentSession } from './session.js';
 import { effectiveToolProviders } from './skill-library.js';
 import { TaskProcesses } from './task-cancel.js';
 import { roleProviderPrefixes } from './tool-providers.js';
-import { ORG_DIR, type OrgRole } from './types.js';
+import { type OrgRole, projectOrgsDir } from './types.js';
 import { workerCrashNotice } from './worker-crash-notice.js';
 import { WriterPolicyEngine } from './writer-engine.js';
 
@@ -51,7 +51,7 @@ export function spawnRoleIncarnation(
   let roleCwd = cwd;
   const existingSlot = running.roleSlots.get(role.id);
   if (ws === 'worktree-per-role' && role.id !== running.bossRoleId) {
-    const wtPath = join(daemon.root, ORG_DIR, name, `worktree-${role.id}`);
+    const wtPath = join(projectOrgsDir(daemon.root), name, `worktree-${role.id}`);
     if (existingSlot?.runtime?.worktreePath === wtPath && existsSync(wtPath)) {
       // A replacement (generation > 0) reuses the SAME worktree path —
       // recreating it here would delete any uncommitted work the old

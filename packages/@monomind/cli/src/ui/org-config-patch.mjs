@@ -3,7 +3,6 @@
 // every whole-definition write shares (assertValidOrgDef). Re-exported by
 // org-runtime.mjs.
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { accessValidationFindings } from '../orgrt/access-validate.js';
 import { validateCostTiers } from '../orgrt/cost-tier.js';
@@ -11,6 +10,7 @@ import { patchCompletion } from '../orgrt/documents/completion-accessor.js';
 import { parseSchedule } from '../orgrt/scheduler.js';
 import { OrgDefSchema } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 

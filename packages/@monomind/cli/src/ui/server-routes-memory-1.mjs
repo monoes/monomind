@@ -1,6 +1,6 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import os from 'node:os';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 import { pathToSlug } from './server-slug.mjs';
 

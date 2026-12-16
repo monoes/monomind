@@ -4,13 +4,13 @@
  * needs explicitly instead of reading `this`.
  */
 
-import { monomindDir } from './utils/setup-dir.mjs';
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
 import { isMonomindMcpServer, processCwd } from './mcp-pid-owner.js';
 import type { MCPServerOptions, McpRuntimeMeta } from './mcp-server-types.js';
+import { monomindDir } from './utils/setup-dir.mjs';
 
 type PidOptions = Required<MCPServerOptions>;
 

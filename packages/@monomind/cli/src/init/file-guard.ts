@@ -28,13 +28,13 @@
  * backed up and replaced, and the run says so.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withoutSkillOwnership } from '../platform-adapters/merge.js';
 import { backup } from '../platform-adapters/mutation.js';
 import type { ManagedBlockForm } from '../platform-adapters/types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile } from './fs-helpers.js';
 import { helperName, isShippedAsset, isShippedHelper } from './helper-ownership.js';
 import { readInitManifest, recordManifestHashes } from './init-manifest.js';

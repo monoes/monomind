@@ -2,11 +2,11 @@
  * Neural registry commands — import pattern sets from a local file
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { readPatternDbRecords, writePatternDbRecords } from '../memory/intelligence-pattern-db.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { mergeRecordsById } from '../utils/json-file.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── import subcommand ───────────────────────────────────────────────────────
 

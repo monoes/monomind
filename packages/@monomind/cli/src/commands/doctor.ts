@@ -5,11 +5,11 @@
  * github.com/monoes/monomind
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as path from 'node:path';
 import { output } from '../output.js';
 import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { checkCatalog, checkOrgSkills } from './doctor-catalog-checks.js';
 import { checkTokenCostSettings } from './doctor-cost-checks.js';
 import { checkDecisionModel, checkDecisionModelIfConfigured } from './doctor-decision-checks.js';

@@ -3,9 +3,9 @@
  * audit findings. Extracted from doctor-project-checks.ts.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 // Workers refresh at session start when output is >6h old — allow a grace

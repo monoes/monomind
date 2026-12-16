@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { detectAgentContextMarker } from '../orgrt/agent-context.js';
 import { utcDateMinute } from '../orgrt/reporting.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { hostingDaemonFor, orgJson, printOrgJson, resolverFlag } from './org-observe-shared.js';
@@ -37,7 +37,7 @@ interface OrgApproval {
  *  readQuestions above — approveAction/denyAction rewrite this file from
  *  what this returns. */
 const readApprovals = (cwd: string, name: string): OrgApproval[] => {
-  const path = join(cwd, ORG_DIR, name, 'approvals.json');
+  const path = join(projectOrgsDir(cwd), name, 'approvals.json');
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
@@ -209,7 +209,7 @@ async function resolveApproval(
   }
 
   // Offline path: org isn't live (or the live call failed) — write approvals.json directly.
-  const approvalsPath = join(ctx.cwd, ORG_DIR, name, 'approvals.json');
+  const approvalsPath = join(projectOrgsDir(ctx.cwd), name, 'approvals.json');
   if (!existsSync(approvalsPath)) {
     return { success: false, message: `no pending approvals for org ${name}` };
   }

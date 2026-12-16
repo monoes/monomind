@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
+import { claudeDir, monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 
 export function getLearningStats() {
   const memoryPaths = [
@@ -127,7 +127,7 @@ export function getSystemMetrics() {
 
   const learningJsonPaths = [
     path.join(monomindDir(process.cwd()), 'learning.json'),
-    path.join(process.cwd(), '.claude', '.monomind', 'learning.json'),
+    path.join(monomindDir(claudeDir(process.cwd())), 'learning.json'),
     path.join(swarmDir(process.cwd()), 'learning.json'),
   ];
   for (const lPath of learningJsonPaths) {

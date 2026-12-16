@@ -1,10 +1,10 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { registryPath } from '../agents/registry-freshness.js';
 import { agentCatalog } from '../decision/catalogs.js';
 import { output } from '../output.js';
 import { writeJsonFileAtomic } from '../utils/json-file.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── Shared utilities ────────────────────────────────────────────────────────
 

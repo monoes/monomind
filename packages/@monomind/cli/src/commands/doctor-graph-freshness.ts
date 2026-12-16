@@ -4,7 +4,6 @@
  * Split from doctor-monograph-checks.ts.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -14,6 +13,7 @@ import {
   classifyNativeModuleError,
   extractNativeModulePackageName,
 } from '../utils/native-error.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { type HealthCheck, MAX_DOCTOR_BUILD_LOG_SCAN_BYTES } from './doctor-env-checks.js';
 
 function formatAge(ms: number): string {

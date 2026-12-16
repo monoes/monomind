@@ -4,7 +4,6 @@
  * Extracted from doctor-project-checks.ts.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspectStore, recoverySteps } from '../memory/memory-store-health.js';
@@ -14,6 +13,7 @@ import {
   missingEmbeddingFiles,
 } from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';

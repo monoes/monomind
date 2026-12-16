@@ -5,7 +5,6 @@
  * renders merged, score-ranked results grouped by content type.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { codeCapability } from '../capabilities/cap-code.js';
@@ -25,6 +24,7 @@ import type { CapabilityName, DirectoryScan, SearchResult } from '../capabilitie
 import { hasKnowledgeMetadata, readMetadata } from '../knowledge/document-index.js';
 import { getProjectRoot } from '../memory/memory-bridge-paths.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const TYPE_ICONS: Record<string, string> = {
   documents: '📄',

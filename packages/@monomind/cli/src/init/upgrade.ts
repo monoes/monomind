@@ -2,11 +2,11 @@
  * Upgrade logic: executeUpgrade (`--add-missing` is upgrade-missing.ts).
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { monomindNpx } from '../platform-adapters/renderers/mcp.js';
 import { foldLegacySharedSkills } from '../platform-adapters/shared-surface.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { refreshBundledAgents } from './agent-refresh.js';
 import { finalizeGuard, guardFor, pruneBackups } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';

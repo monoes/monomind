@@ -2,9 +2,9 @@
  * CLAUDE.md generator support: stack-convention detection used by the section generators.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { detectProjectProfile } from './shared-instructions-generator.js';
 
 /** Build/test/lint commands and layout for the stack actually in the repo. */

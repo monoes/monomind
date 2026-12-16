@@ -14,10 +14,11 @@
  * exists we leave it alone (matches the convention used for CAPABILITIES.md
  * and other generated docs).
  */
-import { monomindDir } from '../utils/setup-dir.mjs';
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildFromTemplate } from '../orgrt/templates.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 /**
  * Write `.monomind/orgs/sample-team.json` if it does not already exist.

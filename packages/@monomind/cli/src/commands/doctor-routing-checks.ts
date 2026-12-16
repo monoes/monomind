@@ -3,9 +3,9 @@
  * agent registry the picker ranks. Extracted from doctor-project-checks.ts.
  */
 
-import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 function fmtPct(v: number | null): string {

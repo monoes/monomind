@@ -12,7 +12,7 @@ import {
   dismissalNote,
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { readQuestions } from './org-observe-questions.js';
@@ -163,7 +163,7 @@ export const dismissAction = async (ctx: CommandContext, name: string): Promise<
   const merged = freshQ
     ? fresh.map((x) => (x.questionId === questionId ? { ...x, ...dismissal } : x))
     : [...fresh, { ...q, ...dismissal }];
-  const dest = join(ctx.cwd, ORG_DIR, name, 'questions.json');
+  const dest = join(projectOrgsDir(ctx.cwd), name, 'questions.json');
   const tmp = `${dest}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ questions: merged }, null, 2));
   renameSync(tmp, dest);

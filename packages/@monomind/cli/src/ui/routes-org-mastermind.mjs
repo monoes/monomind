@@ -1,5 +1,5 @@
-import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
 // Resolves data/sessions/<id>.json for a session id taken from the URL, or
@@ -40,8 +40,7 @@ export async function handleOrgMastermindRoutes(req, res, url, corsOrigin, ctx) 
       // .monomind/orgs/<name>/ directory — never outside .monomind.
       const _artBaseDir = path.resolve(_artQp.get('dir') || ctx.projectDir || process.cwd());
       const _artProjDir = ctx._resolveOrgProjectDir(_artOrgName, _artBaseDir) || _artBaseDir;
-      const _artMonoDir =
-        ctx._getGitMonomindDir(_artProjDir) || monomindDir(_artProjDir);
+      const _artMonoDir = ctx._getGitMonomindDir(_artProjDir) || monomindDir(_artProjDir);
       const _artOrgDir = path.join(_artMonoDir, 'orgs', _artOrgName);
       const _within = (p, base) => p === base || p.startsWith(base + path.sep);
       if (!_within(_filePath, _artOrgDir)) {

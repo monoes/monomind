@@ -19,7 +19,7 @@ import {
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
 import { computeReplacementBudget } from './role-slot.js';
 import { isSessionlessRole } from './sessionless-roles.js';
-import { ORG_DIR, OrgDefSchema } from './types.js';
+import { OrgDefSchema, projectOrgsDir } from './types.js';
 import { checklistFindings } from './validate-checklist.js';
 
 export function reloadOrgDef(
@@ -28,7 +28,7 @@ export function reloadOrgDef(
 ): { changed: string[]; newRoles: string[]; removedRoles: string[] } {
   const running = daemon.orgs.get(name);
   if (!running) throw new Error(`org ${name} is not running`);
-  const defPath = join(daemon.root, ORG_DIR, `${name}.json`);
+  const defPath = join(projectOrgsDir(daemon.root), `${name}.json`);
   const rawDef: unknown = JSON.parse(readFileSync(defPath, 'utf8'));
   // #502: an unsigned or tampered definition changes nothing — the running
   // org keeps the last definition that verified (the one it started or last

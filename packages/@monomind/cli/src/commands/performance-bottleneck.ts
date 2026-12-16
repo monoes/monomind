@@ -1,5 +1,7 @@
+import { join } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Bottleneck subcommand
 export const bottleneckCommand: Command = {
@@ -88,7 +90,7 @@ export const bottleneckCommand: Command = {
       });
     }
 
-    const tracesDir = '.monomind/traces';
+    const tracesDir = join(monomindDir('.'), 'traces');
     if (fs.existsSync(tracesDir)) {
       try {
         const traceFiles = fs.readdirSync(tracesDir);
