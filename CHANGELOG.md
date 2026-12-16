@@ -6,6 +6,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- On macOS, `mcp status` no longer reports a server recorded by an older version as not running, and `cleanup mcp` can stop this project's servers: the process's working directory is now read with `lsof` where there is no `/proc`.
 - When the planted-path check moves the verified Claude binary aside, the refusal at the next query now says it was moved to quarantine and where it is, also after a reinstall put a new copy at the same path, instead of saying something replaced it. (#921)
 
 ### Changed

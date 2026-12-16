@@ -9,11 +9,23 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readlinkSync } from 'node:fs';
 
-/** The process's working directory where procfs shows it (Linux), else undefined. */
+/** The process's working directory from procfs (Linux) or lsof (macOS, BSD), else undefined. */
 export function processCwd(pid: number): string | undefined {
   if (!Number.isInteger(pid) || pid <= 0) return undefined;
   try {
     return readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    /* no procfs (macOS) or gone */
+  }
+  try {
+    const out = execFileSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], {
+      encoding: 'utf8',
+      // Under a C locale lsof escapes non-ASCII bytes, and the path no longer matches.
+      env: { ...process.env, LC_ALL: 'en_US.UTF-8' },
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return /^n(.+)$/m.exec(out)?.[1];
   } catch {
     return undefined;
   }
