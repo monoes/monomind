@@ -2,15 +2,21 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
-## [Unreleased]
+## [2.30.0] — 2026-12-16
+
+This release also carries everything in 2.29.10 below, which was tagged but never published to npm (npm has 2.29.9).
 
 ### Fixed
+
+- Session start never rebuilds the graph with a monograph older than the one that understands `--setup-dir` routing (e03f2d26e, #868), so a stale monograph cannot write the graph to the wrong folder.
 
 - On macOS, `mcp status` no longer reports a server recorded by an older version as not running, and `cleanup mcp` can stop this project's servers: the process's working directory is now read with `lsof` where there is no `/proc`.
 
 - When the planted-path check moves the verified Claude binary aside, the refusal at the next query now says it was moved to quarantine and where it is, also after a reinstall put a new copy at the same path, instead of saying something replaced it. (#921)
 
 ### Changed
+
+- The release workflow publishes through npm trusted publishing instead of an `NPM_TOKEN` (bbc992e66). No change for users.
 
 - **`agent exec` streams partial text on `qwen`, `grok`, `copilot` and `crush`.** They now report `streams_incrementally: true`, so `assistant` events are deltas and `result.text` is the joined text of the turn, not only its last message. Org runs are unchanged.
 
@@ -27,6 +33,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **A monograph build with nothing to do returns at once** (CLI, MCP `monograph_build`, hooks, and `buildAsync`, whose `incremental` option now defaults to `true`). `--force` / `force: true` rebuilds. A build still runs after uncommitted, untracked or deleted files, a new commit, changed build settings, another monograph version, or an earlier build that failed or was killed. Outside a git repository every build runs. `monograph_build` no longer takes `incremental`. (#881)
 
 ### Added
+
+- **`monomind agent serve` runs many `agent exec` turns in one process** (7d66475e9), so a turn starts no new Node process and, for a claude conversation, usually no new claude CLI. The protocol is in `doc/agent-serve-protocol.md`; `agent serve` is listed in the CLI reference (fe3e474ef). `agent exec` is unchanged.
 
 - **`monomind context report`** estimates the tokens a session is charged per source and host; `--run-hooks` also measures Claude Code hook text on a throwaway copy of the project.
 
