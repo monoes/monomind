@@ -97,10 +97,7 @@ class JavaCalls extends CallWalker {
         return;
       }
       case 'instanceof_expression':
-        this.bind(
-          node.childForFieldName('name')?.text,
-          typeName(node.childForFieldName('right')),
-        );
+        this.bind(node.childForFieldName('name')?.text, typeName(node.childForFieldName('right')));
         return;
       case 'type_pattern':
       case 'record_pattern_component':
