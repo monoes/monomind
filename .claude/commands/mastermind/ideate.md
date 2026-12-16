@@ -193,7 +193,7 @@ Spawn a single `Software Architect` agent via the Agent tool. Provide it with:
 - The `PROJECT_CONTEXT`
 - **The Task Grouping Rules and Card Format from `/mastermind:createtask` Step 5** — include them verbatim in the agent prompt so it produces correctly structured tasks
 
-The agent MUST produce a `TASKS` array following the `/mastermind:createtask` task card format (Step 5). Each task must comply with all 7 grouping rules. For each elaborated idea, decompose into 2-6 subtasks.
+The agent must produce a `TASKS` array following the `/mastermind:createtask` task card format (Step 5). Each task must comply with all 7 grouping rules. For each elaborated idea, decompose into 2-6 subtasks.
 
 **If the architect has doubts** about decomposing an idea (unclear scope, missing info), they should:
 - Add a comment with the question

@@ -12,7 +12,7 @@ source_commit: 19392f7a08264ed00486a251f5b2098321771f94
 
 ## Description
 
-Adversarial code review skill that forces genuine perspective shifts through three hostile reviewer personas (Saboteur, New Hire, Security Auditor). Each persona MUST find at least one issue — no "LGTM" escapes. Findings are severity-classified and cross-promoted when caught by multiple personas.
+Adversarial code review skill that forces genuine perspective shifts through three hostile reviewer personas (Saboteur, New Hire, Security Auditor). Each persona must find at least one issue — no "LGTM" escapes. Findings are severity-classified and cross-promoted when caught by multiple personas.
 
 ## Features
 
@@ -85,9 +85,9 @@ For every file in the diff:
 
 ### Step 3: Run All Three Personas
 
-Execute each persona sequentially. Each persona MUST produce at least one finding. If a persona finds nothing wrong, it has not looked hard enough — go back and look again.
+Execute each persona sequentially. Each persona must produce at least one finding. If a persona finds nothing wrong, it has not looked hard enough — go back and look again.
 
-**IMPORTANT:** Do not soften findings. Do not hedge. Do not say "this might be fine but..." — either it's a problem or it isn't. Be direct.
+Do not soften findings. Do not hedge. Do not say "this might be fine but..." — either it's a problem or it isn't. Be direct.
 
 ### Step 4: Deduplicate and Synthesize
 
@@ -117,7 +117,7 @@ After all three personas have reported:
 3. For each state mutation, ask: "What if this runs twice? Concurrently? Never?"
 4. For each conditional, ask: "What if neither branch is correct?"
 
-**You MUST find at least one issue. If the code is genuinely bulletproof, note the most fragile assumption it relies on.**
+**You must find at least one issue. If the code is genuinely bulletproof, note the most fragile assumption it relies on.**
 
 ---
 
@@ -141,7 +141,7 @@ After all three personas have reported:
 3. Check: would a new contributor know where to add a similar feature?
 4. Look for "the author knew something the reader won't" — implicit knowledge baked into the code.
 
-**You MUST find at least one issue. If the code is crystal clear, note the most likely point of confusion for a newcomer.**
+**You must find at least one issue. If the code is crystal clear, note the most likely point of confusion for a newcomer.**
 
 ---
 
@@ -167,7 +167,7 @@ After all three personas have reported:
 3. Check: could an authenticated user escalate privileges through this change?
 4. Check: does this change expose any new attack surface?
 
-**You MUST find at least one issue. If the code has no security surface, note the closest thing to a security-relevant assumption.**
+**You must find at least one issue. If the code has no security surface, note the closest thing to a security-relevant assumption.**
 
 ## Severity Classification
 

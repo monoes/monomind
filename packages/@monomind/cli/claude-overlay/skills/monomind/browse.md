@@ -47,7 +47,7 @@ npx monomind browse doctor      # check all systems
 
 ---
 
-## Token Efficiency Rules (ALWAYS FOLLOW)
+## Token Efficiency Rules
 
 These rules are non-negotiable. Violating them wastes tokens and degrades performance.
 
@@ -694,7 +694,7 @@ npx monomind browse --state .monomind/auth/<app>.json open https://app.example.c
 
 ---
 
-## Anti-patterns (NEVER DO)
+## Anti-patterns
 
 | Anti-pattern | Why | Fix |
 |---|---|---|

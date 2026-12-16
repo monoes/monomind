@@ -2,16 +2,14 @@
 
 ## Knowledge Graph (Monograph)
 
-- Before exploring code: call `mcp__monomind__monograph_suggest` with your task description.
-- Before editing a symbol: call `mcp__monomind__monograph_impact` to see what breaks.
-- For targeted lookups: call `mcp__monomind__monograph_query` (BM25 search, plus callers, containers and callees of the hits).
-- Only fall back to `grep`/`find` if monograph returns zero results.
+- Use `mcp__monomind__monograph_impact` for callers and tests to run; grep is fine for locating text.
+- `mcp__monomind__monograph_suggest` with a task description ranks the files to start from.
 
 ## Memory
 
-- Always call `mcp__monomind__memory_kg_search` at the start of a task.
-- After a helpful search: call `mcp__monomind__memory_feedback` with result IDs.
-- At session end: distill insights via `mcp__monomind__memory_kg_ingest`.
+- `mcp__monomind__memory_kg_search` recalls decisions and facts from earlier sessions.
+- After a helpful search, send the result IDs to `mcp__monomind__memory_feedback`.
+- At session end, distill durable insights with `mcp__monomind__memory_kg_ingest`.
 
 ## Mesh
 

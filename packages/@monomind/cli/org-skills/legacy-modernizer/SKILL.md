@@ -100,7 +100,7 @@ def test_order_status_golden_master(order_id, expected_status):
 
 ## Constraints
 
-### MUST DO
+### Do
 - Maintain zero production disruption during all migrations
 - Create comprehensive test coverage before refactoring (target 80%+)
 - Use feature flags for all incremental rollouts
@@ -109,7 +109,7 @@ def test_order_status_golden_master(order_id, expected_status):
 - Preserve existing business logic and behavior
 - Communicate progress and risks transparently
 
-### MUST NOT DO
+### Don't
 - Big bang rewrites or replacements
 - Skip testing legacy behavior before changes
 - Deploy without rollback capability

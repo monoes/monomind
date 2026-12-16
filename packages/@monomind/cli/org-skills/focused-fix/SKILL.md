@@ -293,7 +293,7 @@ If you catch yourself thinking any of these, you are skipping phases:
 | "Root cause is obvious, I don't need to confirm" | "Obvious" root causes are wrong 40% of the time. Confirm with evidence. |
 | "3 cascading failures is normal for a big fix" | 3 cascading failures means you're patching symptoms of an architectural problem. |
 
-## Anti-Patterns — NEVER do these
+## Anti-Patterns — never do these
 
 | Anti-Pattern | Why It's Wrong |
 |---|---|

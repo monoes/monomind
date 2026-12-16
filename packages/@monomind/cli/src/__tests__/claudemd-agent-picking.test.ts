@@ -135,9 +135,9 @@ describe('generated docs route agent choice through the pick index', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('the full template offers agents at all (the check is not vacuous)', () => {
-    const doc = generateClaudeMd({ ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() }, 'full');
-    expect(offeredAgents(doc).length).toBeGreaterThan(10);
+  it.each(TEMPLATES)('%s: carries no agent roster or routing table', (tmpl) => {
+    const doc = generateClaudeMd({ ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() }, tmpl);
+    expect(doc).not.toMatch(/## Available Agents|### Agent Routing|subagent_type: "/);
   });
 
   it('CAPABILITIES.md points at the pick index and offers only installed agents', async () => {

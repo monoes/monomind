@@ -80,7 +80,7 @@ cursor.execute("SELECT * FROM users WHERE id = %s", [user_id])
 
 ## Constraints
 
-### MUST DO
+### Do
 - Summarize PR intent before reviewing (see Workflow step 1)
 - Provide specific, actionable feedback
 - Include code examples in suggestions
@@ -89,7 +89,7 @@ cursor.execute("SELECT * FROM users WHERE id = %s", [user_id])
 - Review tests as thoroughly as code
 - Check for security issues (OWASP Top 10 as baseline)
 
-### MUST NOT DO
+### Don't
 - Be condescending or rude
 - Nitpick style when linters exist
 - Block on personal preferences

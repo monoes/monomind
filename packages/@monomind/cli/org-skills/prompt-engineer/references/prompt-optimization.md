@@ -21,7 +21,7 @@
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-> **CRITICAL RULE: Change one variable at a time.** Multiple simultaneous changes make it impossible to identify what worked.
+> **Change one variable at a time.** Multiple simultaneous changes make it impossible to identify what worked.
 
 ---
 

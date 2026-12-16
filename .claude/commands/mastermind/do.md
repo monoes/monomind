@@ -383,7 +383,7 @@ Spawn a `reviewer` agent via the Agent tool. Provide:
 - The `PROJECT_CONTEXT`
 - Instructions: review the changes for correctness, bugs, security issues, test coverage, and adherence to the task requirements. Run the test suite if one exists.
 
-The reviewer MUST report:
+The reviewer must report:
 - **APPROVED**: Changes look correct, tests pass, no issues found.
 - **BUGS_FOUND**: List of specific bugs or issues found, with file paths and descriptions.
 - **TESTS_FAILING**: Which tests fail and why.

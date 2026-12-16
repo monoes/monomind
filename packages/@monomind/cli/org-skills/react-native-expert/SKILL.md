@@ -40,7 +40,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use FlatList/SectionList for lists (not ScrollView)
 - Implement memo + useCallback for list items
 - Handle SafeAreaView for notches
@@ -48,7 +48,7 @@ Load detailed guidance based on context:
 - Use KeyboardAvoidingView for forms
 - Handle Android back button in navigation
 
-### MUST NOT DO
+### Don't
 - Use ScrollView for large lists
 - Use inline styles extensively (creates new objects)
 - Hardcode dimensions (use Dimensions API or flex)

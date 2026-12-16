@@ -35,14 +35,14 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use Java 21 LTS features (records, sealed classes, pattern matching)
 - Apply database migrations (Flyway/Liquibase)
 - Document APIs with OpenAPI/Swagger
 - Use proper exception handling hierarchy
 - Externalize all configuration (never hardcode values)
 
-### MUST NOT DO
+### Don't
 - Use deprecated Spring APIs
 - Skip input validation
 - Store sensitive data unencrypted

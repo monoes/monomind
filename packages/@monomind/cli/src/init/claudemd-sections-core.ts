@@ -9,16 +9,9 @@ import type { InitOptions } from './types.js';
 // --- Section Generators (each returns enforceable markdown) ---
 
 export function behavioralRules(): string {
-  return `## Behavioral Rules (Always Enforced)
+  return `## Behavioral Rules
 
-- Do what has been asked; nothing more, nothing less
-- NEVER create files unless they're absolutely necessary for achieving your goal
-- ALWAYS prefer editing an existing file to creating a new one
-- NEVER proactively create documentation files (*.md) or README files unless explicitly requested
-- NEVER save working files, text/mds, or tests to the root folder
-- Never continuously check status after spawning a swarm — wait for results
-- ALWAYS read a file before editing it
-- NEVER commit secrets, credentials, or .env files`;
+- Do what was asked. Add a file only when the task needs it, and no docs or README files unasked.`;
 }
 
 export function codingPrinciples(): string {
@@ -54,7 +47,7 @@ export function codingPrinciples(): string {
 
 export function fileOrganization(options: InitOptions): string {
   const { srcDir, testDir } = detectStackConventions(options.targetDir);
-  const lines = ['- NEVER save to root folder — use the directories below'];
+  const lines = ['- Keep new files out of the root folder; use the directories below'];
   if (srcDir) lines.push(`- Use \`/${srcDir}\` for source code files`);
   if (testDir) lines.push(`- Use \`/${testDir}\` for test files`);
   lines.push('- Use `/docs` for documentation and `/scripts` for utility scripts');
@@ -72,49 +65,9 @@ export function projectArchitecture(): string {
 - Use typed interfaces for all public APIs`;
 }
 
-export function concurrencyRules(): string {
-  return `## Concurrency: 1 MESSAGE = ALL RELATED OPERATIONS
-
-- ALWAYS batch independent file reads/writes/edits and Bash commands in ONE message
-- ALWAYS spawn ALL agents in ONE message with full instructions via Claude Code's Task tool`;
-}
-
-export function autoStartProtocol(): string {
-  return `## Agent Spawning & Routing
-
-### Spawning Agents
-
-When the user requests a complex task, spawn agents in background and WAIT:
-
-\`\`\`javascript
-// STEP 1: Spawn ALL agents IN BACKGROUND in a SINGLE message
-Task({prompt: "Research requirements...", subagent_type: "researcher", run_in_background: true})
-Task({prompt: "Design architecture...", subagent_type: "system-architect", run_in_background: true})
-Task({prompt: "Implement solution...", subagent_type: "coder", run_in_background: true})
-Task({prompt: "Write tests...", subagent_type: "tester", run_in_background: true})
-Task({prompt: "Review code quality...", subagent_type: "reviewer", run_in_background: true})
-\`\`\`
-
-### Agent Routing
-
-Pick agents per task with the \`[PICK]\` line or \`mcp__monomind__pick\` (CLI: \`monomind pick\`). When
-neither answers, these real agents are safe defaults:
-
-| Code | Task | Agents |
-|------|------|--------|
-| 1 | Bug Fix | coordinator, researcher, coder, tester |
-| 3 | Feature | coordinator, system-architect, coder, tester, reviewer |
-| 5 | Refactor | coordinator, system-architect, coder, reviewer |
-| 7 | Performance | coordinator, Performance Benchmarker, coder |
-| 9 | Security | coordinator, Security Engineer, reviewer |`;
-}
-
 export function executionRules(): string {
   return `## Agent Execution Rules
 
-- ALWAYS use \`run_in_background: true\` for all agent Task calls
-- ALWAYS put ALL agent Task calls in ONE message for parallel execution
-- After spawning, STOP — do NOT add more tool calls or check status
-- Never poll TaskOutput — trust agents to return
-- When agent results arrive, review ALL results before proceeding`;
+- Spawn independent agents in one message with \`run_in_background: true\` so they run in parallel.
+- Then wait for their results instead of polling, and review them all before going on.`;
 }

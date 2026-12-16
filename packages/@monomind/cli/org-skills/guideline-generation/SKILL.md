@@ -85,7 +85,7 @@ Generate open questions for any ambiguity that cannot be resolved:
    - Need from you: [specific decision or confirmation needed]
 ```
 
-Every open question MUST include an agent recommendation. Turn ambiguity into "confirm or override" — never a dead end.
+Every open question must include an agent recommendation. Turn ambiguity into "confirm or override" — never a dead end.
 
 ### 6. Quality Check
 
@@ -112,7 +112,7 @@ The default save location is `.claude/brand-voice-guidelines.md` inside the user
 
 **Important:** The agent's working directory may not be the user's project root (especially in Cowork, where plugins run from a plugin cache directory). Always resolve the path relative to the user's working folder, not the current working directory. If no working folder is set, skip the file save and tell the user guidelines will only be available in this conversation.
 
-1. **Resolve the save path.** The file MUST be saved to `.claude/brand-voice-guidelines.md` inside the user's working folder. Confirm the working folder path before writing.
+1. **Resolve the save path.** The file must be saved to `.claude/brand-voice-guidelines.md` inside the user's working folder. Confirm the working folder path before writing.
 2. **Check if guidelines already exist** at that path
 3. **If they exist, archive the previous version:** Rename the existing file to `brand-voice-guidelines-YYYY-MM-DD.md` in the same directory (using today's date)
 4. **Save new guidelines** to `.claude/brand-voice-guidelines.md` inside the working folder

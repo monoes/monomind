@@ -90,7 +90,7 @@ Listen for:
 - Time period conventions (trailing 7 days, calendar month, etc.)
 
 **Data Hygiene**
-> "What should ALWAYS be filtered out of queries? (test data, fraud, internal users, etc.)"
+> "What should always be filtered out of queries? (test data, fraud, internal users, etc.)"
 
 Listen for:
 - Standard WHERE clauses to always include

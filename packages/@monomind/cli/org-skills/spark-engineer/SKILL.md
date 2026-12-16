@@ -109,7 +109,7 @@ df_cleaned.unpersist()  # Release when done
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use DataFrame API over RDD for structured data processing
 - Define explicit schemas for production pipelines
 - Partition data appropriately (200-1000 partitions per executor core)
@@ -119,7 +119,7 @@ df_cleaned.unpersist()  # Release when done
 - Monitor Spark UI for shuffle, spill, and GC metrics
 - Test with production-scale data volumes
 
-### MUST NOT DO
+### Don't
 - Use collect() on large datasets (causes OOM)
 - Skip schema definition and rely on inference in production
 - Cache every DataFrame without measuring benefit

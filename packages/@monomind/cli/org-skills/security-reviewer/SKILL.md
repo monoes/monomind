@@ -49,7 +49,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Check authentication/authorization first
 - Run automated tools before manual review
 - Provide specific file/line locations
@@ -61,7 +61,7 @@ Load detailed guidance based on context:
 - Follow rules of engagement
 - Report critical findings immediately
 
-### MUST NOT DO
+### Don't
 - Skip manual review (tools miss things)
 - Test on production systems without authorization
 - Ignore "low" severity issues

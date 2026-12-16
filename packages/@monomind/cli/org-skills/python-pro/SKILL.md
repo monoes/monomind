@@ -46,7 +46,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Type hints for all function signatures and class attributes
 - PEP 8 compliance with black formatting
 - Comprehensive docstrings (Google style)
@@ -56,7 +56,7 @@ Load detailed guidance based on context:
 - Dataclasses over manual __init__ methods
 - Context managers for resource handling
 
-### MUST NOT DO
+### Don't
 - Skip type annotations on public APIs
 - Use mutable default arguments
 - Mix sync and async code improperly

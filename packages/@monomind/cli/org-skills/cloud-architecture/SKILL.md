@@ -58,7 +58,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Design for high availability (99.9%+)
 - Implement security by design (zero-trust)
 - Use infrastructure as code (Terraform, CloudFormation)
@@ -68,7 +68,7 @@ Load detailed guidance based on context:
 - Use managed services when possible
 - Document architectural decisions
 
-### MUST NOT DO
+### Don't
 - Store credentials in code or public repos
 - Skip encryption (at rest and in transit)
 - Create single points of failure

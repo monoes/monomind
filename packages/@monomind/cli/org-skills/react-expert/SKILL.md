@@ -115,7 +115,7 @@ function useWindowWidth(): number {
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use TypeScript with strict mode
 - Implement error boundaries for graceful failures
 - Use `key` props correctly (stable, unique identifiers)
@@ -124,7 +124,7 @@ function useWindowWidth(): number {
 - Memoize when passing callbacks/objects to memoized children
 - Use Suspense boundaries for async operations
 
-### MUST NOT DO
+### Don't
 - Mutate state directly
 - Use array index as key for dynamic lists
 - Create functions inside JSX (causes re-renders)

@@ -124,7 +124,7 @@ describe('opencode AGENTS.md block preserves project-owned content (GH #278)', (
     await writeAgentsMd(projectDir, forceOptions(), freshResult());
     const afterSecond = readFileSync(agentsMdPath, 'utf-8');
 
-    expect(afterSecond).toContain('## Code navigation — graph first');
+    expect(afterSecond).toContain('## Code navigation\n');
     expect(afterSecond).not.toContain('STALE SECTION FROM AN OLD VERSION');
     expect(afterSecond).toContain('Full agent guidance for this repository.');
     expect(afterSecond.split(GENERATED_TITLE).length - 1).toBe(1);

@@ -128,7 +128,7 @@ class UnsafeImageCache {
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use type hints and inference appropriately
 - Follow Swift API Design Guidelines
 - Use `async/await` for asynchronous operations (see pattern above)
@@ -138,7 +138,7 @@ class UnsafeImageCache {
 - Use property wrappers for cross-cutting concerns
 - Profile with Instruments before optimizing
 
-### MUST NOT DO
+### Don't
 - Use force unwrapping (`!`) without justification
 - Create retain cycles in closures
 - Mix synchronous and asynchronous code improperly

@@ -65,14 +65,14 @@ Match the intent against this catalog. Pick ONE primary route, plus supporting s
 |---|---|
 | ANY UI/UX design, critique, polish, tokens, brand, image prompts, dark mode | `Skill("monodesign")` — the only design agent, mandatory first |
 | ANY web animation, motion graphics, GSAP, scroll/text animation | `Skill("monomotion")` — mandatory first |
-| Browser testing, UI QA, web navigation | `Skill("agent-browser-testing")` → `npx monomind browse` (NEVER Playwright/Puppeteer/claude-in-chrome) |
+| Browser testing, UI QA, web navigation | `Skill("agent-browser-testing")` → `npx monomind browse` (never Playwright/Puppeteer/claude-in-chrome) |
 | Actual image generation | `Skill("monoagent-image")` (monodesign only writes prompts) |
 | Charts/dashboards/data viz | `Skill("dataviz")` before any chart code |
 
 ### Understanding the codebase
 | Intent | Primary route |
 |---|---|
-| Find code, symbols, "what imports X" | `mcp__monomind__monograph_query` / `monograph_suggest` (before any grep) |
+| Find code, symbols, "what imports X" | `mcp__monomind__monograph_query` / `monograph_suggest`; grep is fine for locating text |
 | Blast radius of a change | `mcp__monomind__monograph_impact`; of an HTTP route: `npx monomind mcp exec -t monograph_api_impact -p '{"routePath":"/x"}'` |
 | What changed, and what to test (after editing) | `mcp__monomind__monograph_detect_changes` |
 | Dead code, orphan files | `npx monomind mcp exec -t monograph_dead_code` |
