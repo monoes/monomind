@@ -65,7 +65,8 @@
  *   (deterministically winning the first-pull race regardless of
  *   model-thinking latency), and every non-fence line is yielded as an
  *   `assistant` message as soon as it lands rather than after the process
- *   exits. Lines inside a ```tool_call fence are withheld from the visible
+ *   exits. (agent exec, with includePartialMessages, gets stdout chunk by
+ *   chunk instead — crush writes it as the model streams.) Lines inside a ```tool_call fence are withheld from the visible
  *   stream (same as the old end-of-turn fence stripping) but still
  *   accumulated into the turn's raw text for end-of-turn fence parsing —
  *   fence parsing needs the complete, un-split fence body. The fence's
@@ -75,6 +76,7 @@
  *
  * Org tools — FENCE PROTOCOL: same approach as the other subprocess runners.
  */
+import { StringDecoder } from 'node:string_decoder';
 import {
   type AgentMessage,
   type AgentRunArgs,
@@ -82,9 +84,15 @@ import {
   killOnAbort,
 } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import {
+  STARTUP_GRACE_MS,
+  TURN_TIMEOUT_MS,
+  type TurnOutcome,
+  turnError,
+} from './crush-runner-error.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
-import { classifyStderr } from './kimicode-runner.js';
 import { realBinary } from './launcher-binary.js';
+import { PiTextStream } from './pi-runner-state.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import {
@@ -95,13 +103,6 @@ import {
   TOOL_CALL_RE,
 } from './tool-fence.js';
 import { UsageProxyServer } from './usage-proxy.js';
-
-const TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
-/** Distinct from TURN_TIMEOUT_MS: catches a hung first-run interactive prompt
- *  (trust/telemetry gate) fast instead of waiting out the full turn timeout.
- *  Fires only if the process has produced ZERO stdout by this point — any
- *  output at all disarms it, since a slow model response is not a hang. */
-const STARTUP_GRACE_MS = 45_000;
 
 /** Strip tool_call fences and normalize whitespace on crush's plain-text
  *  stdout. Exported for unit testing (crush-runner.test.ts). */
@@ -122,18 +123,6 @@ export function parseCrushOutput(stdout: string): { text: string; rawText: strin
 export interface CrushStreamEvent {
   kind: 'assistant' | 'tool';
   text?: string;
-}
-
-interface TurnOutcome {
-  /** Full raw stdout (fences intact, trimmed) — used for end-of-turn fence
-   *  parsing once the turn completes. */
-  rawText: string;
-  exitCode: number;
-  stderrTail: string;
-  timedOut: boolean;
-  /** True when the process was killed by STARTUP_GRACE_MS with no output —
-   *  likely stuck on a first-run interactive prompt headless mode can't answer. */
-  hangSuspected: boolean;
 }
 
 export interface CrushAgentRunnerOptions {
@@ -394,6 +383,11 @@ export class CrushAgentRunner implements AgentRunner {
     // TOOL_CALL_RE strips at the end) but still folded into fullRaw so
     // end-of-turn fence parsing sees the complete, un-split fence body.
     let fenceOpen = false;
+    // agent exec: pass stdout on as it arrives (crush writes tokens, not
+    // lines); the line scan below then only reports tool_call fences.
+    const partials = args.extras?.includePartialMessages === true;
+    const stream = new PiTextStream(partials);
+    const decoder = new StringDecoder('utf8');
 
     // Normalize one complete line of crush's plain-text stdout into the
     // CrushStreamEvent to yield (or null for a blank/fence-interior line).
@@ -407,7 +401,7 @@ export class CrushAgentRunner implements AgentRunner {
           fenceOpen = true;
           return { kind: 'tool', text: 'tool_call' };
         }
-        return trimmed ? { kind: 'assistant', text: line } : null;
+        return trimmed && !partials ? { kind: 'assistant', text: line } : null;
       }
       if (trimmed === '```') fenceOpen = false;
       return null;
@@ -429,7 +423,10 @@ export class CrushAgentRunner implements AgentRunner {
             hangTimer = undefined;
           }
         }
-        buf += chunk.toString();
+        const piece = decoder.write(chunk);
+        const shown = stream.delta(0, fullRaw || buf ? piece : piece.trimStart());
+        if (shown) yield { kind: 'assistant', text: shown };
+        buf += piece;
         const parts = buf.split('\n');
         buf = parts.pop() ?? '';
         for (const line of parts) {
@@ -443,6 +440,10 @@ export class CrushAgentRunner implements AgentRunner {
         const out = handleLine(buf);
         if (out) yield out;
       }
+      // What the fence scan held back (a trailing "``" that never became one).
+      stream.messageEnd(fullRaw.trim());
+      const rest = stream.flush();
+      if (rest) yield { kind: 'assistant', text: rest };
     } finally {
       clearTimeout(timer);
       if (hangTimer) clearTimeout(hangTimer);
@@ -470,31 +471,4 @@ export class CrushAgentRunner implements AgentRunner {
     outcome.timedOut = timedOut;
     outcome.hangSuspected = hangSuspected;
   }
-}
-
-/** Build the actionable error for a failed crush turn. */
-function turnError(outcome: TurnOutcome, round: number): Error {
-  if (outcome.timedOut) {
-    return new Error(
-      `CrushAgentRunner: crush run failed (exit ${outcome.exitCode}) — killed after exceeding the ${TURN_TIMEOUT_MS / 3_600_000}h turn timeout` +
-        (outcome.stderrTail ? `\nstderr: ${outcome.stderrTail.slice(-500)}` : ''),
-    );
-  }
-  // Fatal provider errors (auth/permission/quota — classified from stderr):
-  // report what actually happened, and tag the error so the daemon does NOT
-  // restart into the same guaranteed failure (a restart on quota exhaustion
-  // can only hang or fail again).
-  const cls = classifyStderr(outcome.stderrTail);
-  if (cls.fatal) {
-    const err = new Error(
-      `CrushAgentRunner: FATAL provider error (${cls.label}) on turn ${round} — not retrying.` +
-        (outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''),
-    );
-    (err as Error & { fatal?: boolean }).fatal = true;
-    return err;
-  }
-  return new Error(
-    `CrushAgentRunner: crush run failed (exit ${outcome.exitCode})` +
-      (outcome.stderrTail ? `\nstderr: ${outcome.stderrTail.slice(-500)}` : ''),
-  );
 }

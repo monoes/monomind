@@ -18,6 +18,7 @@ import {
   type GrokStreamEvent,
 } from './grok-runner-parse.js';
 import { classifyStderr } from './kimicode-runner.js';
+import { partialDelta } from './kimicode-runner-tools.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { TOOL_CALL_RE } from './tool-fence.js';
@@ -71,6 +72,8 @@ export function grokCliArgs(
     'streaming-messages-json',
     '--always-approve',
   ];
+  // Text deltas as `stream_event` lines; in grok's --help since 1.0.5.
+  if (args.extras?.includePartialMessages) cliArgs.push('--include-partial-messages');
   // #263: below policy.git 'push', grok runs in its own `workspace` sandbox
   // profile (Landlock/Seatbelt) instead of the default `off`. Tool approval
   // stays automatic — the org gates tools itself. See cli-sandbox.ts.
@@ -183,6 +186,8 @@ export async function* streamTurn(
   const handleEvent = (ev: Record<string, unknown>): GrokStreamEvent | null => {
     const sid = extractSessionId(ev);
     if (sid) lastSessionId = sid;
+    const partial = partialDelta(ev);
+    if (partial) return { kind: 'delta', sessionId: lastSessionId, ...partial };
 
     const usage = extractUsage(ev);
     if (usage) {

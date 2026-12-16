@@ -105,6 +105,26 @@ describe('runDoctorFix Claude Code install gate (#420)', () => {
   });
 });
 
+describe('runDoctorFix version lookup', () => {
+  const ci = process.env.CI;
+  beforeEach(() => {
+    state.doctorFlags = [];
+    delete process.env.CI;
+  });
+  afterEach(() => {
+    if (ci === undefined) delete process.env.CI;
+    else process.env.CI = ci;
+  });
+
+  it('is skipped under --json (headless) and CI=true only', async () => {
+    await runDoctorFix('/x', result(), false, true);
+    await runDoctorFix('/x', result(), false, true, false, true);
+    process.env.CI = 'true';
+    await runDoctorFix('/x', result(), false, true);
+    expect(state.doctorFlags.map((f) => f.skipVersionCheck)).toEqual([false, true, true]);
+  });
+});
+
 describe('checkClaudeCode finds a claude outside PATH (#420)', () => {
   const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
   let home: string;

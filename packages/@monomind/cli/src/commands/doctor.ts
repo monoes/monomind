@@ -386,7 +386,11 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
 
   const checksToRun: [string, CheckFn][] = component
     ? [[component, componentMap[component]]]
-    : allChecks;
+    : // Internal (init under --json or CI): the version check is an `npm view`
+      // round trip to the registry that no one is there to act on.
+      ctx.flags.skipVersionCheck === true
+      ? allChecks.filter(([id]) => id !== 'version')
+      : allChecks;
   const results: DoctorResult[] = [];
   const warnedBeforeDowngrade = new Set<string>();
   const fixOutcomes: { component: string; outcome: 'applied' | 'failed' }[] = [];
