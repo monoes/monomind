@@ -1,6 +1,6 @@
 {
   "name": "release",
-  "goal": "Release monomind end to end. PREFLIGHT first: verify every access the release needs (the NPM_TOKEN secret the release workflow publishes with, GitHub push/release rights, git push, claude login for agent trials, tools, disk) and ask the human once, only if something is missing. After that, run fully unattended: verify, fix, docs/site, version + CHANGELOG, re-verify the release commit, then on an evidence-backed GO publish to npm, fast-forward main, tag, create the GitHub release, confirm the website deploy, sync local main, file GitHub issues for anything left unfixed, and clean up.",
+  "goal": "Release monomind end to end. PREFLIGHT first: verify every access the release needs (npm trusted publishing for the release workflow, GitHub push/release rights, git push, claude login for agent trials, tools, disk) and ask the human once, only if something is missing. After that, run fully unattended: verify, fix, docs/site, version + CHANGELOG, re-verify the release commit, then on an evidence-backed GO publish to npm, fast-forward main, tag, create the GitHub release, confirm the website deploy, sync local main, file GitHub issues for anything left unfixed, and clean up.",
   "status": "stopped",
   "schedule": null,
   "run_config": {
