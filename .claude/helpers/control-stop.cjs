@@ -17,6 +17,7 @@ const path = require('path');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const sessionOnly = process.argv.includes('--session');
+// Reports go to stderr: no hook event this runs on hands stdout to the model.
 
 /**
  * Guard against a stale PID file outliving its process and the OS recycling
@@ -66,7 +67,7 @@ if (!sessionOnly) {
         try {
           process.kill(status.pid, 'SIGTERM');
           stopped++;
-          console.log(`[control-stop] killed dashboard (pid ${status.pid})`);
+          console.error(`[control-stop] killed dashboard (pid ${status.pid})`);
         } catch {}
       }
       try { fs.unlinkSync(controlJson); } catch {}
@@ -77,7 +78,7 @@ if (!sessionOnly) {
   for (const name of ['monograph.watch.pid', 'monograph-watch.pid']) {
     if (killByPidFile(path.join(CWD, '.monomind', name))) {
       stopped++;
-      console.log(`[control-stop] killed monograph watcher (${name})`);
+      console.error(`[control-stop] killed monograph watcher (${name})`);
     }
   }
 }
@@ -87,9 +88,9 @@ if (!sessionOnly) {
 // Monograph background build
 if (killByPidFile(path.join(CWD, '.monomind', 'graph', 'build.pid'))) {
   stopped++;
-  console.log('[control-stop] killed monograph build');
+  console.error('[control-stop] killed monograph build');
 }
 
 if (stopped === 0) {
-  console.log(`[control-stop] no ${sessionOnly ? 'session ' : ''}processes found`);
+  console.error(`[control-stop] no ${sessionOnly ? 'session ' : ''}processes found`);
 }

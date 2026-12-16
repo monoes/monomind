@@ -6,6 +6,7 @@
 const path = require('path');
 const fs = require('fs');
 const { claimRebuildLock, startRebuild } = require('../utils/monograph-resolve.cjs');
+const sessionSeen = require('../utils/session-seen.cjs');
 
 module.exports = {
   handle: async function(hCtx) {
@@ -27,47 +28,35 @@ module.exports = {
     // Increment write counter and rebuild monograph when threshold hit.
     hCtx._maybeRebuildMonograph();
 
+    // Affected tests and importers reach the model once per file per session
+    // (per subagent, which has its own context).
+    var sessionId = hookInput.session_id || hookInput.sessionId;
+    var seenKey = function(kind, file) {
+      return (hookInput.agent_id || '') + ':' + kind + ':' + path.resolve(CWD, file);
+    };
+    var isNew = function(key) {
+      return sessionSeen.unseen(CWD, 'edit-context', sessionId, [key]).length > 0;
+    };
+    var say = function(key, line) {
+      hCtx.addContext(line);
+      sessionSeen.remember(CWD, 'edit-context', sessionId, [key]);
+    };
+
     // Test feedback (detection-only): when editing a source file, list tests
     // that import it so the LLM/user knows what to verify next.
     try {
       var editedFile = hookInput.file_path || toolInput.file_path
         || process.env.TOOL_INPUT_file_path || args[0] || '';
-      if (editedFile && (!hCtx._isMonographDbCached || hCtx._isMonographDbCached())
+      if (editedFile && isNew(seenKey('tests', editedFile))
+        && (!hCtx._isMonographDbCached || hCtx._isMonographDbCached())
         && !editedFile.match(/\.(test|spec)\./) && !editedFile.includes('__tests__')) {
         var affectedTests = hCtx._findAffectedTests(editedFile);
         if (affectedTests.length > 0) {
-          console.log('[AFFECTED_TESTS] ' + affectedTests.length + ' test(s) cover this file:');
-          for (var ti = 0; ti < Math.min(5, affectedTests.length); ti++) {
-            console.log('  · ' + affectedTests[ti]);
-          }
+          say(seenKey('tests', editedFile), '[AFFECTED_TESTS] ' + affectedTests.length + ' test(s) cover ' +
+            path.basename(editedFile) + ':\n  · ' + affectedTests.slice(0, 5).join('\n  · '));
         }
       }
     } catch (e) {}
-    // ── Security-Sensitive File Auto-Alert ────────────────────────────────────
-    // When editing auth, security, crypto, or env-related files, flag it
-    try {
-      var editFile = (hookInput.file_path || toolInput.file_path
-        || process.env.TOOL_INPUT_file_path || args[0] || '').toLowerCase();
-      var securityPatterns = /\b(auth|security|crypto|secret|credential|token|password|\.env|permission|acl|rbac|jwt|oauth|session|cookie)\b/;
-      if (securityPatterns.test(editFile) || editFile.includes('/security/') || editFile.includes('/auth/')) {
-        console.log('[SECURITY_EDIT] Security-sensitive file modified: ' + path.basename(editFile));
-        console.log('[SECURITY_EDIT] INSTRUCTION: Consider running a security review. Invoke Skill("security-review"), or run: npx monomind security scan --path "' + editFile + '"');
-      }
-    } catch (e) { /* non-fatal */ }
-
-    // ── Smart Test/Build Suggestions (PE-001) ───────────────────────────
-    try {
-      var editFile2 = (hookInput.file_path || toolInput.file_path
-        || process.env.TOOL_INPUT_file_path || args[0] || '');
-      var editBase = path.basename(editFile2).toLowerCase();
-      if (/\.(test|spec)\.(ts|js|tsx|jsx)$/.test(editBase)) {
-        console.log('[AUTO_SUGGEST] Test file modified — run: npm test -- --testPathPattern="' + path.basename(editFile2) + '"');
-      } else if (editBase === 'package.json') {
-        console.log('[AUTO_SUGGEST] package.json changed — consider running: npm install');
-      } else if (editBase === 'tsconfig.json' || editBase === 'tsconfig.base.json') {
-        console.log('[AUTO_SUGGEST] TypeScript config changed — consider running: npm run build');
-      }
-    } catch (e) { /* non-fatal */ }
 
     // ── Monograph Incremental Rebuild ─────────────────────────────────────
     // After every code file edit, trigger a background monograph rebuild so
@@ -104,10 +93,7 @@ module.exports = {
           // import only finds a project-local install. Falls back to
           // `monomind monograph build`; with neither, it records one deduped
           // failure line instead of an ERR_MODULE_NOT_FOUND per edit.
-          var rebuild = startRebuild(CWD, { lockPath: lockFile });
-          if (rebuild.mode !== 'none') {
-            console.log('[MONOGRAPH] Incremental rebuild triggered for ' + path.basename(editedFile2));
-          }
+          startRebuild(CWD, { lockPath: lockFile });
 
           // Option C: fire ua-enrich.mjs in background after monograph rebuild
           var uaEnrichScript = path.join(CWD, 'scripts', 'ua-enrich.mjs');
@@ -121,22 +107,24 @@ module.exports = {
         // Show importers of the edited file so Claude sees blast radius
         try {
           var mgDbPath4 = path.join(CWD, '.monomind', 'monograph.db');
-        if ((!hCtx._isMonographDbCached || hCtx._isMonographDbCached()) && fs.existsSync(mgDbPath4)) {
+          if (isNew(seenKey('impact', editedFile2))
+            && (!hCtx._isMonographDbCached || hCtx._isMonographDbCached()) && fs.existsSync(mgDbPath4)) {
             var mgMod4 = null;
             var _requireMonograph4 = hCtx._requireMonograph;
             mgMod4 = _requireMonograph4 ? _requireMonograph4() : null;
             if (mgMod4 && mgMod4.openDb) {
               var db4 = mgMod4.openDb(mgDbPath4);
               try {
-                var editedBase4 = path.basename(editedFile2).replace(/\.[^.]+$/, '');
-                var editNode4 = db4.prepare("SELECT id, name, label FROM nodes WHERE file_path LIKE ? OR name = ? LIMIT 1")
-                  .get('%' + path.sep + path.basename(editedFile2), editedBase4);
+                // This file only: a basename match would report another index.ts.
+                var absFile4 = path.resolve(CWD, editedFile2);
+                var editNode4 = db4.prepare("SELECT id, name, label FROM nodes WHERE label = 'File' AND (file_path = ? OR file_path = ?) LIMIT 1")
+                  .get(absFile4, path.relative(CWD, absFile4));
                 if (editNode4) {
                   var editImporters4 = db4.prepare(
                     'SELECT n2.name FROM edges e JOIN nodes n2 ON n2.id = e.source_id WHERE e.target_id = ? LIMIT 8'
                   ).all(editNode4.id);
                   if (editImporters4.length > 0) {
-                    console.log('[MONOGRAPH_IMPACT] ' + editNode4.name + ' (' + editNode4.label + ') is depended on by: ' +
+                    say(seenKey('impact', editedFile2), '[MONOGRAPH_IMPACT] ' + editNode4.name + ' (' + editNode4.label + ') is depended on by: ' +
                       editImporters4.map(function(i) { return i.name; }).join(', '));
                   }
                 }

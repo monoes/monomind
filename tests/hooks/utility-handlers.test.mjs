@@ -61,68 +61,25 @@ describe('compact-handler', () => {
     return {
       CWD: tmpDir,
       runWithTimeout: async (fn) => fn(),
-      _injectCompactGraphMap: () => {},
       ...overrides,
     };
   }
 
-  it('logs [COMPACT] Manual for mode=manual', async () => {
-    const lines = await captureAsync(() =>
-      loadHandler('compact-handler.cjs').handle(makeCtx(), 'manual'),
-    );
-    expect(lines.find((l) => l.includes('[COMPACT]') && l.includes('Manual'))).toBeTruthy();
-    expect(lines.find((l) => l.includes('GOLDEN RULE'))).toBeUndefined();
-  });
+  const INSTRUCTIONS = `In the summary, keep:
+- the user's instructions, constraints and prohibitions, verbatim
+- open tasks, their status and the next step
+- the path of every file edited, and what is still uncommitted or unverified`;
 
-  it('logs [COMPACT] Auto + GOLDEN RULE for mode=auto', async () => {
-    const lines = await captureAsync(() =>
-      loadHandler('compact-handler.cjs').handle(makeCtx(), 'auto'),
-    );
-    expect(lines.find((l) => l.includes('[COMPACT]') && l.includes('Auto'))).toBeTruthy();
-    expect(lines.find((l) => l.includes('GOLDEN RULE'))).toBeTruthy();
-  });
-
-  it('logs [COMPACT_CONTEXT] when last-route.json exists', async () => {
+  it.each(['manual', 'auto'])('prints only the preservation instructions (%s)', async (mode) => {
+    // A last route and a graph are present, and neither may reach the summary.
     fs.writeFileSync(
       path.join(tmpDir, '.monomind', 'last-route.json'),
       JSON.stringify({ agent: 'coder', confidence: 0.87 }),
     );
     const lines = await captureAsync(() =>
-      loadHandler('compact-handler.cjs').handle(makeCtx(), 'manual'),
+      loadHandler('compact-handler.cjs').handle(makeCtx(), mode),
     );
-    const ctxLine = lines.find((l) => l.includes('[COMPACT_CONTEXT]'));
-    expect(ctxLine).toBeTruthy();
-    expect(ctxLine).toContain('coder');
-    expect(ctxLine).toContain('87%');
-  });
-
-  it('shows ? for confidence when last-route.json has no confidence field', async () => {
-    fs.writeFileSync(
-      path.join(tmpDir, '.monomind', 'last-route.json'),
-      JSON.stringify({ agent: 'tester' }),
-    );
-    const lines = await captureAsync(() =>
-      loadHandler('compact-handler.cjs').handle(makeCtx(), 'auto'),
-    );
-    expect(lines.find((l) => l.includes('[COMPACT_CONTEXT]') && l.includes('?%'))).toBeTruthy();
-  });
-
-  it('skips [COMPACT_CONTEXT] when last-route.json is absent', async () => {
-    const lines = await captureAsync(() =>
-      loadHandler('compact-handler.cjs').handle(makeCtx(), 'manual'),
-    );
-    expect(lines.find((l) => l.includes('[COMPACT_CONTEXT]'))).toBeUndefined();
-  });
-
-  it('calls _injectCompactGraphMap', async () => {
-    let called = false;
-    const ctx = makeCtx({
-      _injectCompactGraphMap: () => {
-        called = true;
-      },
-    });
-    await captureAsync(() => loadHandler('compact-handler.cjs').handle(ctx, 'manual'));
-    expect(called).toBe(true);
+    expect(lines.join('\n')).toBe(INSTRUCTIONS);
   });
 });
 

@@ -155,6 +155,38 @@ describe('session-restore-handler', () => {
     expect(rtLine).not.toContain('grok');
   });
 
+  it('surfaces [AGENT_RUNTIMES] in quiet mode, which the instructions rely on (0.5)', async () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'agent-runtimes.json'),
+      JSON.stringify({
+        v: 1,
+        agents: [{ id: 'codex', installed: true, execution_supported: true }],
+      }),
+    );
+    process.env.MONOMIND_HOOK_QUIET = '1';
+    const lines = await runCapture(makeHCtx({ CWD: tmpDir }));
+    expect(lines.find((l) => l.includes('[AGENT_RUNTIMES]'))).toContain('codex');
+  });
+
+  it('on source "compact", re-sends shared instructions and allows excerpts again (0.4)', async () => {
+    const seen = require('../../.claude/helpers/utils/session-seen.cjs');
+    fs.mkdirSync(path.join(tmpDir, '.agents'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, '.agents', 'shared_instructions.md'), 'shared rules');
+    process.env.MONOMIND_HOOK_QUIET = '1';
+    const left = () =>
+      ['second-brain', 'edit-context'].map((n) => seen.unseen(tmpDir, n, 's1', ['k']).length);
+    seen.remember(tmpDir, 'second-brain', 's1', ['k']);
+    seen.remember(tmpDir, 'edit-context', 's1', ['k']);
+
+    await runCapture(makeHCtx({ CWD: tmpDir, hookInput: { session_id: 's1', source: 'resume' } }));
+    expect(left()).toEqual([0, 0]);
+
+    const hookInput = { session_id: 's1', source: 'compact' };
+    const lines = await runCapture(makeHCtx({ CWD: tmpDir, hookInput }));
+    expect(left()).toEqual([1, 1]);
+    expect(lines).toContain('shared rules');
+  });
+
   it('still surfaces [AGENT_RUNTIMES] from an expired cache when a rescan is unavailable (#676)', async () => {
     const rtFile = path.join(tmpDir, '.monomind', 'agent-runtimes.json');
     fs.writeFileSync(

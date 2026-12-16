@@ -6,7 +6,7 @@
 //   hCtx.session
 //   hCtx.isSimpleCommand — function defined in main(), passed via hCtx
 //   Utility fns: _recordRecentEdit, _findAffectedTests, _recordHookLatency,
-//     _getBudgetStatus, _injectCompactGraphMap, _maybeRebuildMonograph,
+//     _getBudgetStatus, _maybeRebuildMonograph,
 //     _buildKnowledgeSearchFn, getMonographSuggestions, getMonographNeighbors,
 //     runWithTimeout, safeRequire, scanMicroAgentTriggers, _recordGraphTelemetry,
 //     _recordDecisionMarkers, _recordToolCall, _openMonographDb, fs, path

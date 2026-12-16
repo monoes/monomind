@@ -96,7 +96,8 @@ module.exports = {
 
     // monolean: compact single-line graph context instead of multi-line map.
     // Subagents get task-relevant files only — god nodes are noise for a focused task.
-    try {
+    // Off unless MONOMIND_SUBAGENT_CONTEXT=1, until an eval shows it helps.
+    if (process.env.MONOMIND_SUBAGENT_CONTEXT === '1') try {
       var subAgentDesc = hookInput.description || hookInput.prompt_description || '';
       if (subAgentDesc && subAgentDesc.length > 8) {
         var subHints = getMonographSuggestions(subAgentDesc, 3);
@@ -104,7 +105,7 @@ module.exports = {
           var parts = subHints.map(function(s) {
             return s.name + ' [' + s.label + '] — ' + (s.file || '');
           });
-          console.log('[MONOGRAPH] Top files: ' + parts.join(' · '));
+          hCtx.addContext('[MONOGRAPH] Top files: ' + parts.join(' · '));
         }
       }
     } catch (e) { /* non-fatal */ }

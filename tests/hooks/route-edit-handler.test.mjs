@@ -42,6 +42,7 @@ function makeHCtx(overrides = {}) {
     _findAffectedTests: () => [],
     _maybeRebuildMonograph: () => {},
     _requireMonograph: () => null,
+    addContext: () => {},
     _openMonographDb: () => null,
     scanMicroAgentTriggers: () => ({ matches: [], injectAgents: [], takeoverAgent: null }),
     runWithTimeout: async (fn) => {
@@ -278,65 +279,6 @@ describe('edit-handler', () => {
     });
     await capture(() => loadEdit().handle(hCtx));
     expect(metricCalled).toBe(true);
-  });
-
-  it('logs [SECURITY_EDIT] for auth-related file paths', async () => {
-    const hCtx = makeHCtx({
-      CWD: tmpDir,
-      hookInput: { file_path: '/src/auth/token-validator.ts' },
-    });
-    const lines = await capture(() => loadEdit().handle(hCtx));
-    expect(lines.join('\n')).toContain('[SECURITY_EDIT]');
-  });
-
-  it('does not log [SECURITY_EDIT] for non-security files', async () => {
-    const hCtx = makeHCtx({
-      CWD: tmpDir,
-      hookInput: { file_path: '/src/utils/formatter.ts' },
-    });
-    const lines = await capture(() => loadEdit().handle(hCtx));
-    expect(lines.join('\n')).not.toContain('[SECURITY_EDIT]');
-  });
-
-  it('logs [AUTO_SUGGEST] for test files', async () => {
-    const hCtx = makeHCtx({
-      CWD: tmpDir,
-      hookInput: { file_path: '/src/foo.test.ts' },
-    });
-    const lines = await capture(() => loadEdit().handle(hCtx));
-    expect(lines.join('\n')).toContain('[AUTO_SUGGEST]');
-    expect(lines.join('\n')).toContain('npm test');
-  });
-
-  it('logs [AUTO_SUGGEST] for package.json edits', async () => {
-    const hCtx = makeHCtx({
-      CWD: tmpDir,
-      hookInput: { file_path: '/repo/package.json' },
-    });
-    const lines = await capture(() => loadEdit().handle(hCtx));
-    expect(lines.join('\n')).toContain('[AUTO_SUGGEST]');
-    expect(lines.join('\n')).toContain('npm install');
-  });
-
-  it('logs [AFFECTED_TESTS] when _findAffectedTests returns results', async () => {
-    const hCtx = makeHCtx({
-      CWD: tmpDir,
-      hookInput: { file_path: '/src/service.ts' },
-      _findAffectedTests: () => ['tests/service.test.ts'],
-    });
-    const lines = await capture(() => loadEdit().handle(hCtx));
-    expect(lines.join('\n')).toContain('[AFFECTED_TESTS]');
-    expect(lines.join('\n')).toContain('service.test.ts');
-  });
-
-  it('does not log [AFFECTED_TESTS] when editing a test file itself', async () => {
-    const hCtx = makeHCtx({
-      CWD: tmpDir,
-      hookInput: { file_path: '/src/service.test.ts' },
-      _findAffectedTests: () => ['tests/other.test.ts'], // would be returned but should be skipped
-    });
-    const lines = await capture(() => loadEdit().handle(hCtx));
-    expect(lines.join('\n')).not.toContain('[AFFECTED_TESTS]');
   });
 
   it('calls _maybeRebuildMonograph on every edit', async () => {
