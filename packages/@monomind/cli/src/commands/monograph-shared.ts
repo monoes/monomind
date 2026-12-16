@@ -5,7 +5,7 @@
 
 import { existsSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export function getDbPath(root: string) {
   return join(monomindDir(root), 'monograph.db');

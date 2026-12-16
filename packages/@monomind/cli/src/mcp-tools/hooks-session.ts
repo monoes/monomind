@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateMcpString } from '../utils/input-guards.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { activeTrajectories, loadMemoryStore } from './hooks-embedding.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 

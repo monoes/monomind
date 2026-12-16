@@ -3,7 +3,7 @@
  * Extracted from hooks-embedding.ts.
  */
 
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 // Base dir for per-route outcome records — sits alongside routing-outcomes.json

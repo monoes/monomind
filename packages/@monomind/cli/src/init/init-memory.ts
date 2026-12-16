@@ -6,6 +6,7 @@
  * exactly as it is, never recreated.
  */
 
+import { swarmDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { initializeMemoryDatabase, storeEntry } from '../memory/memory-initializer.js';
@@ -17,7 +18,7 @@ export async function initProjectMemory(
   cwd: string,
   options: { syncToClaude: boolean },
 ): Promise<InitMemoryResult> {
-  const dbPath = path.join(cwd, '.swarm', 'memory.db');
+  const dbPath = path.join(swarmDir(cwd), 'memory.db');
   let status: InitMemoryResult['status'] = 'existing';
   try {
     if (!fs.existsSync(dbPath)) {

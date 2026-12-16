@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   activeTrajectories,
   getRealStoreFunction,

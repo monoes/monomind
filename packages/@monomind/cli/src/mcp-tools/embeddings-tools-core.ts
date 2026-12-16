@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DEFAULT_EMBEDDING_DIMS, DEFAULT_EMBEDDING_MODEL } from '../init/types.js';
 import { cosineSimilarity } from '../utils/cosine-similarity.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   type EmbeddingsConfig,
   getConfigPath,

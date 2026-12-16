@@ -5,8 +5,8 @@
  * (the caller skips this under --verbose).
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { statSync } from 'node:fs';
-import * as path from 'node:path';
 import type { DoctorResult } from './doctor-json.js';
 
 const FRESH_EXPECTED = new Set([
@@ -23,10 +23,10 @@ const FRESH_EXPECTED = new Set([
 ]);
 
 export function downgradeFreshInstallWarnings(settled: DoctorResult[], cwd: string): void {
-  const monomindDir = path.join(cwd, '.monomind');
+  const stateDir = monomindDir(cwd);
   let isFreshInstall = false;
   try {
-    const stat = statSync(monomindDir);
+    const stat = statSync(stateDir);
     isFreshInstall = Date.now() - stat.birthtimeMs < 5 * 60 * 1000; // < 5 min old
   } catch {
     /* dir doesn't exist — not our project */

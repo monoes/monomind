@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { applyClaudePathFlag } from '../orgrt/claude-selection.js';
 // packages/@monomind/cli/src/commands/org-run.ts
 //
@@ -179,7 +180,7 @@ function installCrashHandlers(
 // (monomind init), so a stale/dead/mismatched dashboard gets healed on
 // every org run instead of silently trusting old state.
 async function printDashboardUrl(cwd: string): Promise<void> {
-  const controlPath = join(cwd, '.monomind', 'control.json');
+  const controlPath = join(monomindDir(cwd), 'control.json');
   const controlStartPath = join(cwd, '.claude', 'helpers', 'control-start.cjs');
   if (existsSync(controlStartPath)) {
     try {

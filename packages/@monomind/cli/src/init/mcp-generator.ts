@@ -4,6 +4,7 @@
  * Handles cross-platform compatibility (Windows requires cmd /c wrapper)
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 // buildMonoesMcpEntry lives in a plain-ESM sibling, not here: routes-monoes.mjs
@@ -77,7 +78,7 @@ export function generateMCPConfig(options: InitOptions): object {
   // one that's guaranteed to fail on every MCP startup would be worse than
   // absent (the proxy has nothing to authenticate with).
   try {
-    const connectionFile = path.join(options.targetDir, '.monomind', 'monoes-connection.json');
+    const connectionFile = path.join(monomindDir(options.targetDir), 'monoes-connection.json');
     const conn = JSON.parse(fs.readFileSync(connectionFile, 'utf8'));
     if (conn?.accessToken) {
       mcpServers.monoes = buildMonoesMcpEntry();

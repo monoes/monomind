@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { applyClaudePathFlag } from '../orgrt/claude-selection.js';
 // packages/@monomind/cli/src/commands/org-serve.ts
 //
@@ -70,7 +71,7 @@ export const supervisorAction = async (ctx: CommandContext): Promise<CommandResu
   // basename keeps it recognisable in `launchctl list` / `systemctl --user`.
   const slug = `${(cwd.split(/[\\/]/).pop() || 'org').replace(/[^A-Za-z0-9._-]/g, '-')}-${createHash('sha256').update(cwd).digest('hex').slice(0, 8)}`;
   const label = `com.monomind.org-serve.${slug}`;
-  const logPath = join(cwd, '.monomind', 'org-serve.log');
+  const logPath = join(monomindDir(cwd), 'org-serve.log');
 
   const unit =
     format === 'launchd'

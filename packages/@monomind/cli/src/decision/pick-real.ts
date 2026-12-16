@@ -10,7 +10,7 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactPaths, redactSecrets } from '../utils/redaction.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { type CatalogItem, keywordRank } from './jev.js';
 import { EVAL_TOP, type EvalTask } from './pick-eval.js';
 

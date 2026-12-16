@@ -2,6 +2,7 @@
 //
 // `monomind org memory` — inspect an org's cross-run memory and knowledge graph.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
 import { output } from '../output.js';
@@ -39,7 +40,7 @@ export const memorySubcommand: Command = {
     const sub = String(ctx.args[1] ?? 'stats');
     const { join } = await import('node:path');
     const cwd = ctx.cwd || process.cwd();
-    const dbPath = join(cwd, '.monomind', 'org-memory');
+    const dbPath = join(monomindDir(cwd), 'org-memory');
     const kg = await import('../memory/memory-kg.js');
     const bridge = await import('../memory/memory-bridge.js');
     const { orgKgScope, orgMemoryNamespace } = await import('../orgrt/org-memory.js');

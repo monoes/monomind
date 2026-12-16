@@ -10,7 +10,7 @@ import { getMCPServerStatus, getServerManager } from '../mcp-server.js';
 import { output } from '../output.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Health check command
 export const healthCommand: Command = {

@@ -25,7 +25,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { monomindDir } from '../../utils/setup-dir.js';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 
 import { buildCorpus, type Corpus, readDoc, resolveRepoRoot } from './corpus.js';
 import { GOLDEN_SET, type GoldenPair, pairsForSplit, SPLIT_SCHEME } from './golden-set.js';

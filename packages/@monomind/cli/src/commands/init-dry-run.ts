@@ -9,6 +9,7 @@
  * @module @monomind/cli/commands/init-dry-run
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -82,7 +83,7 @@ export async function runInitDryRun(ctx: CommandContext, cwd: string): Promise<C
     }
     const initialized =
       fs.existsSync(path.join(cwd, '.claude', 'settings.json')) ||
-      fs.existsSync(path.join(cwd, '.monomind', 'config.yaml'));
+      fs.existsSync(path.join(monomindDir(cwd), 'config.yaml'));
     entries = planDryRun(project, cwd, {
       force: options.force === true,
       ifMissing: options.ifMissing === true,

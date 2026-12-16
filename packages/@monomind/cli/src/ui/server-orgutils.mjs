@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
@@ -10,7 +11,7 @@ function _resolveOrgProjectDir(orgName, serverRoot) {
     if (fs.existsSync(kf)) JSON.parse(fs.readFileSync(kf, 'utf8')).forEach((p) => dirs.add(p));
   } catch (_) {}
   for (const d of dirs) {
-    if (fs.existsSync(path.join(d, '.monomind', 'orgs', `${orgName}.json`))) return d;
+    if (fs.existsSync(path.join(monomindDir(d), 'orgs', `${orgName}.json`))) return d;
   }
   return null;
 }
@@ -19,7 +20,7 @@ function _resolveOrgProjectDir(orgName, serverRoot) {
 // Reads {name}-runstate.json from disk. Returns null if missing/corrupt.
 function _readRunState(orgName, rootDir) {
   const projDir = _resolveOrgProjectDir(orgName, rootDir) || rootDir;
-  const base = _getGitMonomindDir(projDir) || path.join(projDir, '.monomind');
+  const base = _getGitMonomindDir(projDir) || monomindDir(projDir);
   const file = path.join(base, 'orgs', `${orgName}-runstate.json`);
   if (!fs.existsSync(file)) return null;
   try {
@@ -82,7 +83,7 @@ function _updateRunState(event, rootDir) {
     .replace(/[^a-zA-Z0-9_-]/g, '_');
   if (!orgName) return;
   const projDir = _resolveOrgProjectDir(orgName, rootDir) || rootDir;
-  const base = _getGitMonomindDir(projDir) || path.join(projDir, '.monomind');
+  const base = _getGitMonomindDir(projDir) || monomindDir(projDir);
   const orgsDir = path.join(base, 'orgs');
   const file = path.join(orgsDir, `${orgName}-runstate.json`);
   const stateChanging = [

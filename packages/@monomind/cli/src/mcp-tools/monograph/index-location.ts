@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { monomindDir } from '../../utils/setup-dir.js';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import { readIndex as readInWorker } from './read-client.js';
 
 export interface IndexLocation {

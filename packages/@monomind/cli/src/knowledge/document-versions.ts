@@ -13,7 +13,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../memory/memory-bridge.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { withVersionLock } from './document-lock.js';
 import {
   keepVersions,

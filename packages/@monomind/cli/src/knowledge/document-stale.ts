@@ -12,7 +12,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { withFileLockSync } from './document-lock.js';
 import { readMetadata } from './document-metadata-log.js';
 import type { IngestResult, UnreadableDocument } from './document-types.js';

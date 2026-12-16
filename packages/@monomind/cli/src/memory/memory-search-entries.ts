@@ -9,7 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cosineSimilarity as cosineSim } from '../utils/cosine-similarity.js';
-import { swarmDir } from '../utils/setup-dir.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
 import { generateEmbedding } from './embedding-operations.js';
 import { safeParseEmbedding } from './memory-bridge.js';

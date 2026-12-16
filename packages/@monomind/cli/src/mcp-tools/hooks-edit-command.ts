@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { recordCommand } from '../monovector/command-outcomes.js';
 import { validateMcpString } from '../utils/input-guards.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   assessCommandRisk,
   getFileExtension,

@@ -3,6 +3,7 @@
  * Token usage tracking and visualization — powered by token-tracker.cjs
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -180,7 +181,7 @@ const leanDeltaSubcommand: Command = {
       // Locate capture directory relative to the invoking project (cwd),
       // matching how the rest of the CLI resolves `.monomind` paths.
       const projectRoot = process.cwd();
-      const captureDir = pathJoin(projectRoot, '.monomind', 'capture');
+      const captureDir = pathJoin(monomindDir(projectRoot), 'capture');
 
       // Load all run capture logs
       const snapshots: Array<{
@@ -190,7 +191,7 @@ const leanDeltaSubcommand: Command = {
         tokens_out?: number;
       }> = [];
       try {
-        const orgsDir = pathJoin(projectRoot, '.monomind', 'orgs');
+        const orgsDir = pathJoin(monomindDir(projectRoot), 'orgs');
         const orgEntries = readdirSync(orgsDir, { withFileTypes: true });
         for (const org of orgEntries) {
           if (!org.isDirectory()) continue;

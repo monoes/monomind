@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import fs from './project-fs.mjs';
 import { resolveAllowedProjectDir } from './server-fileutils.mjs';
@@ -59,7 +60,7 @@ export async function handleMcpCallRoutes(req, res, url, corsOrigin, ctx) {
           );
           return;
         }
-        const dbPath2 = path.join(d2, '.monomind', 'monograph.db');
+        const dbPath2 = path.join(monomindDir(d2), 'monograph.db');
         if (!fs.existsSync(dbPath2)) {
           err('monograph.db not found — run monograph build first');
           return;

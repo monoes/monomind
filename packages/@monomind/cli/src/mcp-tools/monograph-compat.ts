@@ -11,7 +11,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { closeDb, countNodes, type GroupRepo, openDb, parseGroupConfig } from '@monoes/monograph';
 import { realOrResolved } from '../utils/input-guards.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 type Db = ReturnType<typeof openDb>;

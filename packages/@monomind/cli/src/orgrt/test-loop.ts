@@ -1,4 +1,5 @@
 // packages/@monomind/cli/src/orgrt/test-loop.ts
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -40,7 +41,7 @@ interface TestScenario {
 
 /** Load a test scenario from a JSON file */
 function loadScenario(root: string, scenarioFile: string): TestScenario | null {
-  const scenarioPath = join(root, '.monomind', 'scenarios', scenarioFile);
+  const scenarioPath = join(monomindDir(root), 'scenarios', scenarioFile);
   if (!existsSync(scenarioPath)) return null;
 
   try {

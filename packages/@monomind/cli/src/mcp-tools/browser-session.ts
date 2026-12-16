@@ -9,7 +9,7 @@
  */
 
 import { resolveCdpPort } from '@monoes/monobrowse/cdp-port';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { MCPToolResult } from './types.js';
 
 export const MAX_BROWSER_SESSIONS = 5;

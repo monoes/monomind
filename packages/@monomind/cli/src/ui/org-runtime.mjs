@@ -10,6 +10,7 @@
 //   - <org>/history.jsonl (how each run actually ended);
 //   - the org definition, resolved through cost_tiers like session.ts does.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { resolveRoleCostTier } from '../orgrt/cost-tier.js';
@@ -23,7 +24,7 @@ import { hostingDaemon } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
 
-const orgDir = (root, org) => path.join(root, '.monomind', 'orgs', org);
+const orgDir = (root, org) => path.join(monomindDir(root), 'orgs', org);
 
 /** Reasons the Runtime pane lists: the completion-evidence gate, the idle
  *  watchdog, org_complete refusals and role failures. The runtime emits some
@@ -313,7 +314,7 @@ export const orgIsRunning = (root, org) => orgRunningState(root, org) === true;
 /** Whether the on-disk definition still matches the operator's signature
  *  (#502). The dashboard never signs; a `notice` names the command that does. */
 export function orgSignatureState(root, org) {
-  const raw = readJson(path.join(root, '.monomind', 'orgs', `${org}.json`));
+  const raw = readJson(path.join(monomindDir(root), 'orgs', `${org}.json`));
   if (!raw) return { state: 'missing', enforced: orgSignatureEnforced(), notice: null };
   let check;
   try {
@@ -329,7 +330,7 @@ export function orgSignatureState(root, org) {
 }
 
 export async function runtimeView(root, org) {
-  const raw = readJson(path.join(root, '.monomind', 'orgs', `${org}.json`));
+  const raw = readJson(path.join(monomindDir(root), 'orgs', `${org}.json`));
   if (!raw) return null;
   const parsed = OrgDefSchema.safeParse(raw);
   // Defaults (run_config) come from the schema; an invalid definition still

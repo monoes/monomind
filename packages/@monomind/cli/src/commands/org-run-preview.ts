@@ -4,6 +4,7 @@
 // --dry-run briefing preview, the v1-config warning and the upfront cost
 // estimate. Split out of org-run.ts's runAction.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -54,7 +55,7 @@ export async function printDryRun(
         const kg = await import('../memory/memory-kg.js');
         const { orgKgScope } = await import('../orgrt/org-memory.js');
         return await kg.kgGlossary({
-          dbPath: join(process.cwd(), '.monomind', 'org-memory'),
+          dbPath: join(monomindDir(process.cwd()), 'org-memory'),
           scope: orgKgScope(name),
         });
       } catch {

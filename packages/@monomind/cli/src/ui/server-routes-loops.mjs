@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
@@ -14,7 +15,7 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
     try {
       const qs = new URL(req.url, 'http://localhost').searchParams;
       const cwd = qs.get('dir') || projectDir || process.cwd();
-      const loopsDir = path.join(cwd, '.monomind', 'loops');
+      const loopsDir = path.join(monomindDir(cwd), 'loops');
       let loops = [];
       let stopFiles = new Set();
       try {
@@ -196,7 +197,7 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
           );
           return true;
         }
-        const loopsDir = path.join(_stopDir, '.monomind', 'loops');
+        const loopsDir = path.join(monomindDir(_stopDir), 'loops');
         const stopFile = path.resolve(loopsDir, `${id}.stop`);
         if (path.dirname(stopFile) !== path.resolve(loopsDir)) {
           res.writeHead(400);
@@ -267,7 +268,7 @@ export async function handleRoutesLoops(req, res, url, corsOrigin, ctx) {
           );
           return true;
         }
-        const loopsDir = path.join(_createDir, '.monomind', 'loops');
+        const loopsDir = path.join(monomindDir(_createDir), 'loops');
         fs.mkdirSync(loopsDir, { recursive: true });
         const id = `loop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const nowMs = Date.now();

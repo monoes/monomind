@@ -6,7 +6,7 @@
 import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { historyOption, wantsHistory } from './history-flag.js';
 import { countValue } from './number-option.js';
 

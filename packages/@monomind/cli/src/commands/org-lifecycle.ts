@@ -3,6 +3,7 @@
 // `monomind org stop | pause | resume | reload | status` — control-file
 // requests to a running org and its runtime-state report.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rolesAccessStatus } from '../orgrt/access-grant.js';
@@ -265,7 +266,7 @@ export const statusAction = async (ctx: CommandContext): Promise<CommandResult> 
         let heartbeatHint = '';
         try {
           const hb = JSON.parse(
-            readFileSync(join(ctx.cwd, '.monomind', 'serve-heartbeat.json'), 'utf8'),
+            readFileSync(join(monomindDir(ctx.cwd), 'serve-heartbeat.json'), 'utf8'),
           );
           heartbeatHint = ` (last heartbeat: ${hb.updatedAt})`;
         } catch {

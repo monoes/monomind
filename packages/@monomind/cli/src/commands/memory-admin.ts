@@ -9,7 +9,7 @@ import { output } from '../output.js';
 import { confirm, select } from '../prompt.js';
 import { configManager } from '../services/config-file-manager.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { numberValue } from './number-option.js';
 
 // Memory backends (needed for configureCommand)

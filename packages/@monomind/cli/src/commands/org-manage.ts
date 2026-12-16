@@ -3,6 +3,7 @@
 // `monomind org test-loop | list | delete | mark-complete | migrate` — org
 // config and run-record management.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { migrateOrgFile } from '../orgrt/migrate.js';
@@ -213,7 +214,7 @@ export const deleteAction = async (ctx: CommandContext): Promise<CommandResult> 
     /* ignore */
   }
   try {
-    unlinkSync(join(cwd, '.monomind', 'loops', `${orgName}.md`));
+    unlinkSync(join(monomindDir(cwd), 'loops', `${orgName}.md`));
   } catch {
     /* ignore */
   }
@@ -336,7 +337,7 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
   //    must not make the command fail after the local state was already cleared.
   let ctrlUrl = 'http://localhost:4242';
   try {
-    const ctl = JSON.parse(readFileSync(join(cwd, '.monomind', 'control.json'), 'utf8'));
+    const ctl = JSON.parse(readFileSync(join(monomindDir(cwd), 'control.json'), 'utf8'));
     if (ctl.url) ctrlUrl = ctl.url;
   } catch {
     /* default */
@@ -354,7 +355,7 @@ export const markCompleteAction = async (ctx: CommandContext): Promise<CommandRe
     const signal = AbortSignal.timeout(5_000);
     // All dashboard /api routes are auth-gated: the project's token goes only to
     // a server that first proved it is the dashboard paired with this project.
-    const tokens = dashboardTokens([join(cwd, '.monomind')], origin);
+    const tokens = dashboardTokens([monomindDir(cwd)], origin);
     session = await openDashboard(origin, tokens, { signal });
     if (!session) throw new Error('no verified dashboard for this project, nothing sent');
     const res = await session.request({

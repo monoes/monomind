@@ -3,6 +3,7 @@
  * agent registry the picker ranks. Extracted from doctor-project-checks.ts.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HealthCheck } from './doctor-env-checks.js';
@@ -21,7 +22,7 @@ async function routeOutcomeCheck(): Promise<HealthCheck | null> {
   const { computeRoutingAccuracy, computeAdherence } = await import(
     '../monovector/route-outcomes.js'
   );
-  const baseDir = join(process.cwd(), '.monomind');
+  const baseDir = monomindDir(process.cwd());
   const acc = await computeRoutingAccuracy(baseDir, 100);
   const n = acc.totalWithOutcome;
   if (acc.accuracy === null || n === 0) return null;
@@ -54,7 +55,7 @@ async function routeOutcomeCheck(): Promise<HealthCheck | null> {
 /** Fallback when route-outcomes.jsonl has no data: summarize .monomind/routing-feedback.jsonl honestly. */
 function routingFeedbackFallback(): { message: string; status: HealthCheck['status'] } | null {
   try {
-    const p = join(process.cwd(), '.monomind', 'routing-feedback.jsonl');
+    const p = join(monomindDir(process.cwd()), 'routing-feedback.jsonl');
     if (!existsSync(p) || statSync(p).size > 512 * 1024) return null;
     const records = readFileSync(p, 'utf-8')
       .trim()
@@ -139,7 +140,7 @@ export async function checkAgentRegistry(
     const cwd = project ?? opts.cwd ?? process.cwd();
     const roots = computeAgentRoots(cwd);
     const write = project !== null && !opts.readOnly;
-    if (write) mkdirSync(join(cwd, '.monomind'), { recursive: true });
+    if (write) mkdirSync(monomindDir(cwd), { recursive: true });
     // Rebuilds fresh in-memory (and, inside a project, refreshes
     // .monomind/registry.json on disk, never replacing a non-empty registry
     // with an empty one) rather than reading a file a separate startup task

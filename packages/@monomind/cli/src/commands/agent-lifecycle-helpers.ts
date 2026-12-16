@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { registryPath } from '../agents/registry-freshness.js';
@@ -9,7 +10,7 @@ import { writeJsonFileAtomic } from '../utils/json-file.js';
 
 export function updateSwarmActivityMetrics(agentCountDelta: number): void {
   try {
-    const metricsDir = path.join(process.cwd(), '.monomind', 'metrics');
+    const metricsDir = path.join(monomindDir(process.cwd()), 'metrics');
     const activityPath = path.join(metricsDir, 'monoswarm-activity.json');
 
     let data: Record<string, unknown> = {

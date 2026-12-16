@@ -23,6 +23,7 @@
  * preflight warns.
  * The mask is a `['-p', profile]` argument list, run by `maskedCommand`.
  */
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,7 +120,7 @@ export function seatbeltMaskArgs(ctx: {
   const keepInPlace = [
     ...operatorMountPoints(ctx),
     ...claudeDirs,
-    ...(ctx.orgRoot ? [ctx.orgRoot, join(ctx.orgRoot, '.monomind')] : []),
+    ...(ctx.orgRoot ? [ctx.orgRoot, monomindDir(ctx.orgRoot)] : []),
   ]
     .map(realPath)
     .filter((d) => existsSync(d));

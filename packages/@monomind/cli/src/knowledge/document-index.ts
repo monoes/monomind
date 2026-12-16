@@ -29,7 +29,7 @@ import * as path from 'node:path';
 // be duplicated — two copies of "which directory is this project" is exactly the
 // bug this default exists to fix.
 import { getProjectRoot } from '../memory/memory-bridge.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { excludedRecords } from './document-exclusion.js';
 import {
   appendMetadata,

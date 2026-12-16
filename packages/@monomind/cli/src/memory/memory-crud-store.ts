@@ -8,7 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withDbLock } from '../utils/db-mutex.js';
-import { swarmDir } from '../utils/setup-dir.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { generateEmbedding } from './embedding-operations.js';
 import { secureDbFilePermissions } from './file-permissions.js';
 import { getBridge, MAX_DB_FILE_BYTES, storeFailureOf } from './memory-crud-shared.js';

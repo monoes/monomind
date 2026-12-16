@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import fs, { isPathInside } from './project-fs.mjs';
 import { _writeQueue } from './server-rundb.mjs';
@@ -118,7 +119,7 @@ function _getGitMonomindDir(workDir) {
       }
     }
   } catch {}
-  if (!result) result = path.join(workDir, '.monomind'); // fallback
+  if (!result) result = monomindDir(workDir); // fallback
   if (!resolved) return result; // .git may appear later — don't pin the fallback
   if (_gitMonomindCache.size >= _MAX_GIT_CACHE) {
     const oldest = _gitMonomindCache.keys().next().value;
@@ -146,7 +147,7 @@ export function getMonomindHome(projectDir, projectDirExplicit) {
   if (process.env.MONOMIND_HOME) return path.resolve(process.env.MONOMIND_HOME);
   let dir = process.cwd();
   while (dir !== path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.monomind', 'control.json'))) return dir;
+    if (fs.existsSync(path.join(monomindDir(dir), 'control.json'))) return dir;
     if (fs.existsSync(path.join(dir, '.git'))) break;
     dir = path.dirname(dir);
   }

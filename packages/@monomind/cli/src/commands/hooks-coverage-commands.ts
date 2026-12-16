@@ -6,7 +6,7 @@
 
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { monomindDir, swarmDir } from '../utils/setup-dir.js';
+import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 import {
   getSecurityStatus,
   getSwarmStatus,

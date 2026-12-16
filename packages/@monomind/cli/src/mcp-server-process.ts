@@ -4,6 +4,7 @@
  * needs explicitly instead of reading `this`.
  */
 
+import { monomindDir } from './utils/setup-dir.mjs';
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
@@ -181,7 +182,7 @@ export async function removeServerRecord(record: Pick<McpServerRecord, 'pidFile'
   if (!record.legacy) return;
   // Also clean up legacy PID file location from older versions
   try {
-    await fs.promises.unlink(path.join(projectDir(), '.monomind', 'mcp-server.pid'));
+    await fs.promises.unlink(path.join(monomindDir(projectDir()), 'mcp-server.pid'));
   } catch {
     // Ignore — file may not exist
   }

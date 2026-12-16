@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import fs from './project-fs.mjs';
 
@@ -15,7 +16,7 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
       const qs = new URL(req.url, 'http://localhost').searchParams;
       const dir = qs.get('dir') || ctx.projectDir || process.cwd();
       const d = path.resolve(dir || process.cwd());
-      const dbPath = path.join(d, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(d), 'monograph.db');
 
       // Generate HTML on-the-fly from SQLite DB
       if (fs.existsSync(dbPath)) {
@@ -152,7 +153,7 @@ new Sigma(g,document.getElementById('g'),{renderEdgeLabels:false,labelColor:{col
       }
 
       // Fallback: try legacy graph.html on disk
-      const htmlPath = path.join(d, '.monomind', 'graph', 'graph.html');
+      const htmlPath = path.join(monomindDir(d), 'graph', 'graph.html');
       const html = fs.readFileSync(htmlPath, 'utf-8');
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
@@ -175,7 +176,7 @@ new Sigma(g,document.getElementById('g'),{renderEdgeLabels:false,labelColor:{col
       const qs = new URL(req.url, 'http://localhost').searchParams;
       const dir = qs.get('dir') || ctx.projectDir || process.cwd();
       const d = path.resolve(dir || process.cwd());
-      const dbPath = path.join(d, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(d), 'monograph.db');
       let report = null,
         exists = false,
         stats = null;
@@ -240,7 +241,7 @@ new Sigma(g,document.getElementById('g'),{renderEdgeLabels:false,labelColor:{col
       const qs = new URL(req.url, 'http://localhost').searchParams;
       const dir = qs.get('dir') || ctx.projectDir || process.cwd();
       const d = path.resolve(dir || process.cwd());
-      const dbPath = path.join(d, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(d), 'monograph.db');
       let nodes = [],
         edges = [];
       if (fs.existsSync(dbPath)) {

@@ -19,7 +19,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { swarmDir } from '../utils/setup-dir.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import {
   CONFIDENCE_DECREMENT,
   CONFIDENCE_INCREMENT,

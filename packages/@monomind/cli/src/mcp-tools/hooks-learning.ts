@@ -9,7 +9,7 @@ import { DEFAULT_EMBEDDING_DIMS, DEFAULT_EMBEDDING_MODEL } from '../init/types.j
 import { readPatternDbRecords, writePatternDbRecords } from '../memory/intelligence-pattern-db.js';
 import { validateMcpString } from '../utils/input-guards.js';
 import { mergeRecordsById } from '../utils/json-file.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getIntelligenceStatsFromMemory, getSONAOptimizer } from './hooks-embedding.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 

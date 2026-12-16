@@ -3,6 +3,7 @@
 // every whole-definition write shares (assertValidOrgDef). Re-exported by
 // org-runtime.mjs.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { accessValidationFindings } from '../orgrt/access-validate.js';
 import { validateCostTiers } from '../orgrt/cost-tier.js';
@@ -113,7 +114,7 @@ function scheduleProblem(v) {
  *  run_config value removes that key, so the runtime default applies. Returns
  *  the definition as written. */
 export function patchOrgConfig(root, org, patch) {
-  const file = path.join(root, '.monomind', 'orgs', `${org}.json`);
+  const file = path.join(monomindDir(root), 'orgs', `${org}.json`);
   let raw;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -173,7 +174,7 @@ export function patchOrgConfig(root, org, patch) {
  *  the field) to one role of the definition on disk, under the same checks as
  *  patchOrgConfig. Returns the definition as written. */
 export function patchOrgRole(root, org, roleId, patch) {
-  const file = path.join(root, '.monomind', 'orgs', `${org}.json`);
+  const file = path.join(monomindDir(root), 'orgs', `${org}.json`);
   let raw;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8'));

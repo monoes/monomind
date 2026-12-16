@@ -4,6 +4,7 @@
  * Extracted from cleanup.ts.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { output } from '../output.js';
@@ -33,7 +34,7 @@ export interface StaleScratchItem {
  */
 export function findStaleScratch(cwd: string, now: number): StaleScratchItem[] {
   const out: StaleScratchItem[] = [];
-  const taskdevDir = join(cwd, '.monomind', 'taskdev');
+  const taskdevDir = join(monomindDir(cwd), 'taskdev');
   if (existsSync(taskdevDir)) {
     for (const f of readdirSync(taskdevDir)) {
       if (f === 'progress.md') continue; // the ledger is the recovery map — never auto-prune
@@ -51,7 +52,7 @@ export function findStaleScratch(cwd: string, now: number): StaleScratchItem[] {
       }
     }
   }
-  const loopsDir = join(cwd, '.monomind', 'loops');
+  const loopsDir = join(monomindDir(cwd), 'loops');
   if (existsSync(loopsDir)) {
     const entries = readdirSync(loopsDir);
     const jsonStems = new Set(

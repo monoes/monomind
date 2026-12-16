@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
@@ -15,7 +16,7 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _filesQs = new URL(req.url, 'http://localhost').searchParams;
       const d = path.resolve(_filesQs.get('dir') || ctx.projectDir || process.cwd());
-      const orgsDir = path.join(d, '.monomind', 'orgs');
+      const orgsDir = path.join(monomindDir(d), 'orgs');
       const files = [];
       const seen = new Set();
       const addFile = (fp, type) => {
@@ -126,7 +127,7 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       }
       const resolved = path.resolve(rawPath);
       // Security: must be inside .monomind of the project dir
-      const monomindDir = path.join(baseDir, '.monomind');
+      const monomindDir = monomindDir(baseDir);
       if (!resolved.startsWith(monomindDir + path.sep) && resolved !== monomindDir) {
         res.writeHead(403);
         res.end('Forbidden');

@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import fs from './project-fs.mjs';
 
@@ -11,7 +12,7 @@ export async function handleMonographQueryRoutes(req, res, url, corsOrigin, ctx)
       const dir = qs.get('dir') || ctx.projectDir || process.cwd();
       const nodeQ = (qs.get('node') || '').trim().slice(0, 4096);
       const d = path.resolve(dir || process.cwd());
-      const dbPath = path.join(d, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(d), 'monograph.db');
       if (!nodeQ) {
         res.writeHead(400);
         res.end(JSON.stringify({ error: 'Missing ?node= parameter' }));

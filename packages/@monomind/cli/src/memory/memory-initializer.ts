@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withDbLock } from '../utils/db-mutex.js';
-import { swarmDir } from '../utils/setup-dir.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { secureDbFilePermissions } from './file-permissions.js';
 import { BRIDGE_EMBEDDING_DIMS } from './memory-bridge.js';
 

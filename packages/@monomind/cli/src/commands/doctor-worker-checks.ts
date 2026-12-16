@@ -3,6 +3,7 @@
  * audit findings. Extracted from doctor-project-checks.ts.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HealthCheck } from './doctor-env-checks.js';
@@ -14,7 +15,7 @@ const MAX_DOCTOR_METRICS_BYTES = 5 * 1024 * 1024;
 
 function readMetricsJSON(name: string): unknown | null {
   try {
-    const p = join(process.cwd(), '.monomind', 'metrics', name);
+    const p = join(monomindDir(process.cwd()), 'metrics', name);
     if (!existsSync(p) || statSync(p).size > MAX_DOCTOR_METRICS_BYTES) return null;
     return JSON.parse(readFileSync(p, 'utf-8'));
   } catch (e) {
@@ -31,7 +32,7 @@ function readMetricsJSON(name: string): unknown | null {
  * output is visible without digging through .monomind/metrics.
  */
 export async function checkMetricsFreshness(): Promise<HealthCheck> {
-  const metricsDir = join(process.cwd(), '.monomind', 'metrics');
+  const metricsDir = join(monomindDir(process.cwd()), 'metrics');
   const knownOutputs = [
     'codebase-map.json',
     'security-audit.json',

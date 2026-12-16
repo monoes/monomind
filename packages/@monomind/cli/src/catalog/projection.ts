@@ -20,7 +20,7 @@ import {
 import { applyIntents } from '../platform-adapters/operations.js';
 import { PLATFORM_REGISTRY } from '../platform-adapters/registry.js';
 import type { ArtifactIntent, InstallRequest, PlatformId } from '../platform-adapters/types.js';
-import { claudeDir } from '../utils/setup-dir.js';
+import { claudeDir } from '../utils/setup-dir.mjs';
 import { verifyEntry } from './digest.js';
 import { frontmatterViolations } from './frontmatter.js';
 import { recordPins, verifyPins } from './pins.js';

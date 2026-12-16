@@ -15,7 +15,7 @@ import {
 } from '../agents/registry-builder.js';
 import { ensureRegistry, findProjectRoot, registryPath } from '../agents/registry-freshness.js';
 import { bundledSkillsDir } from '../shared/skill-roots.js';
-import { claudeDir } from '../utils/setup-dir.js';
+import { claudeDir } from '../utils/setup-dir.mjs';
 import { type CatalogItem, jevModule } from './jev.js';
 
 // Moved out for the orgrt import cycle; re-exported for existing importers.

@@ -5,6 +5,7 @@
  * github.com/monoes/monomind
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as path from 'node:path';
 import { output } from '../output.js';
 import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
@@ -216,8 +217,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   let isCodeProject = true;
   try {
     const { loadFingerprint } = await import('../capabilities/index.js');
-    const monomindDir = path.join(cwd, '.monomind');
-    const fingerprint = await loadFingerprint(monomindDir);
+    const stateDir = monomindDir(cwd);
+    const fingerprint = await loadFingerprint(stateDir);
     isCodeProject = !fingerprint || fingerprint.capabilities.code.confidence >= 0.1;
   } catch {
     // Fingerprint unavailable — default to treating this as a code project

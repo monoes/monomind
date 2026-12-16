@@ -5,6 +5,7 @@
  * renders merged, score-ranked results grouped by content type.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { codeCapability } from '../capabilities/cap-code.js';
@@ -100,8 +101,8 @@ const FINGERPRINT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 export async function runCapabilityScan(cwd: string): Promise<DirectoryScan> {
   const scan = await scanDirectory(cwd);
-  const monomindDir = path.join(cwd, '.monomind');
-  await saveFingerprint(scan, monomindDir);
+  const stateDir = monomindDir(cwd);
+  await saveFingerprint(scan, stateDir);
   return scan;
 }
 
@@ -188,8 +189,8 @@ export const searchUniversalCommand: Command = {
       return { success: false, message: 'Usage: monomind search <query>' };
     }
 
-    const monomindDir = path.join(ctx.cwd, '.monomind');
-    let fingerprint = await loadFingerprint(monomindDir);
+    const stateDir = monomindDir(ctx.cwd);
+    let fingerprint = await loadFingerprint(stateDir);
 
     // Auto-scan when the fingerprint is missing or stale instead of bailing out
     if (!fingerprint || isFingerprintStale(fingerprint.scannedAt)) {
@@ -243,7 +244,7 @@ export const searchUniversalCommand: Command = {
         filteredResults.length,
         typeFilter,
         mgr.isActive('code'),
-        existsSync(path.join(monomindDir, 'monograph.db')),
+        existsSync(path.join(stateDir, 'monograph.db')),
       )
     ) {
       console.log(

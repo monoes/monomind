@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { getValidMonoesToken } from '../ui/routes-monoes.mjs';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const AUTH_TIMEOUT_MS = 2000;
 const REQUEST_TIMEOUT_MS = 15_000;

@@ -1,6 +1,7 @@
 // packages/@monomind/cli/src/orgrt/org-state-file.ts
 // Extracted from daemon.ts — the daemon's on-disk state: runtime.json
 // (persistState, persistCrashStateAll) and the serve heartbeat.
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { mkdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
@@ -143,13 +144,13 @@ export function persistCrashStateAll(daemon: OrgDaemon, error?: string): void {
 }
 
 function heartbeatPath(daemon: OrgDaemon): string {
-  return join(daemon.root, '.monomind', 'serve-heartbeat.json');
+  return join(monomindDir(daemon.root), 'serve-heartbeat.json');
 }
 
 export function writeHeartbeat(daemon: OrgDaemon): void {
   try {
     const p = heartbeatPath(daemon);
-    mkdirSync(join(daemon.root, '.monomind'), { recursive: true });
+    mkdirSync(monomindDir(daemon.root), { recursive: true });
     // C4: atomic write — heartbeat corruption is how `org status` reports
     // a phantom daemon after a crash.
     writeJsonFileAtomic(p, {

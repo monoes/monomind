@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { initSetupDir } from '../src/init/setup-dir.js';
 import { getMonomindDataRoot } from '../src/utils/paths.js';
-import { monomindDir, swarmDir } from '../src/utils/setup-dir.js';
+import { monomindDir, swarmDir } from '../src/utils/setup-dir.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -113,6 +113,45 @@ describe('init --setup-dir (#868)', () => {
     // The helper self-heal runs `doctor --fix` in the project, detached.
     expect(fs.existsSync(path.join(setup, '.monomind', 'helpers-heal-check.json'))).toBe(false);
   }, 180000);
+
+  it("keeps enforcing the project's own gate override", () => {
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(setup, '.claude', 'settings.json'), 'utf8'),
+    );
+    const preBash = settings.hooks.PreToolUse.find((g: any) => g.matcher === 'Bash').hooks[0];
+    const run = () => {
+      const r = spawnSync('sh', ['-c', preBash.command], {
+        cwd: project,
+        input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'frobnicate --all' } }),
+        encoding: 'utf8',
+        timeout: 30000,
+        env: { ...process.env, ...settings.env, CLAUDE_PROJECT_DIR: project },
+      });
+      // The block decision goes to stderr, with exit code 2.
+      return r.stderr;
+    };
+    const write = (root: string, source: string) => {
+      const dir = path.join(root, '.monomind', 'guidance');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'active-gates.json'),
+        JSON.stringify({ destructivePatterns: [{ source, flags: '' }] }),
+      );
+    };
+    expect(run()).not.toContain('"block"');
+    // One written into the setup folder applies when the project has none...
+    write(setup, 'frobnicate');
+    expect(run()).toContain('"block"');
+    // ...and a project's own file is never replaced by the setup folder's.
+    write(setup, 'nothing-matches-this');
+    write(project, 'frobnicate');
+    try {
+      expect(run()).toContain('"block"');
+    } finally {
+      fs.rmSync(path.join(project, '.monomind'), { recursive: true });
+      fs.rmSync(path.join(setup, '.monomind', 'guidance'), { recursive: true });
+    }
+  });
 
   it('redirects only the declared project', () => {
     process.env.MONOMIND_SETUP_DIR = setup;

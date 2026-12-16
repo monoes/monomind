@@ -8,7 +8,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { swarmDir } from '../utils/setup-dir.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { storeFailureOf } from './memory-crud-shared.js';
 import { isClosedFactRow } from './memory-kg-validity.js';
 import { ensureSchemaColumns } from './memory-migrations.js';

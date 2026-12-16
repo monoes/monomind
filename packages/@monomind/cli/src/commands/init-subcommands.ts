@@ -2,6 +2,7 @@
  * Init subcommands: check, skills, hooks
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -28,7 +29,7 @@ export const checkCommand: Command = {
       paths: {
         claudeSettings: initialized.claude ? path.join(ctx.cwd, '.claude', 'settings.json') : null,
         monomindConfig: initialized.monomind
-          ? path.join(ctx.cwd, '.monomind', 'config.yaml')
+          ? path.join(monomindDir(ctx.cwd), 'config.yaml')
           : null,
       },
     };

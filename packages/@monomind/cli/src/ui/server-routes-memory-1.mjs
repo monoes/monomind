@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import fs from './project-fs.mjs';
@@ -69,7 +70,7 @@ export async function handleRoutesMemory1(req, res, url, corsOrigin, ctx) {
       // reflects ALL memory, not just whatever has been flushed to disk.
       let backend = [];
       try {
-        const storePath = path.join(d, '.monomind', 'data', 'auto-memory-store.json');
+        const storePath = path.join(monomindDir(d), 'data', 'auto-memory-store.json');
         if (fs.existsSync(storePath)) {
           const raw = JSON.parse(fs.readFileSync(storePath, 'utf8'));
           const rows = Array.isArray(raw) ? raw : raw.entries || [];
@@ -202,7 +203,7 @@ export async function handleRoutesMemory1(req, res, url, corsOrigin, ctx) {
     try {
       const qs = new URL(req.url, 'http://localhost').searchParams;
       const d = path.resolve(qs.get('dir') || projectDir || process.cwd());
-      const feedbackPath = path.join(d, '.monomind', 'routing-feedback.jsonl');
+      const feedbackPath = path.join(monomindDir(d), 'routing-feedback.jsonl');
       let rows = [];
       if (fs.existsSync(feedbackPath)) {
         const raw = fs.readFileSync(feedbackPath, 'utf-8');
@@ -264,7 +265,7 @@ export async function handleRoutesMemory1(req, res, url, corsOrigin, ctx) {
         patternsUpdated = null;
       try {
         const store = JSON.parse(
-          fs.readFileSync(path.join(d, '.monomind', 'data', 'auto-memory-store.json'), 'utf8'),
+          fs.readFileSync(path.join(monomindDir(d), 'data', 'auto-memory-store.json'), 'utf8'),
         );
         if (Array.isArray(store)) {
           patterns = store.length;
@@ -279,7 +280,7 @@ export async function handleRoutesMemory1(req, res, url, corsOrigin, ctx) {
         lastEpisode = null;
       try {
         const lines = fs
-          .readFileSync(path.join(d, '.monomind', 'episodic', 'episodes.jsonl'), 'utf8')
+          .readFileSync(path.join(monomindDir(d), 'episodic', 'episodes.jsonl'), 'utf8')
           .split('\n')
           .filter(Boolean);
         episodes = lines.length;

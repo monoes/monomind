@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
@@ -56,7 +57,7 @@ export const trainCommand: Command = {
         return { success: false, exitCode: 1 };
       }
 
-      const dataDir = path.join(process.cwd(), '.monomind', 'data');
+      const dataDir = path.join(monomindDir(process.cwd()), 'data');
       const outcomesFile = path.join(dataDir, 'intelligence-outcomes.jsonl');
       const editsFile = path.join(dataDir, 'recent-edits.jsonl');
 

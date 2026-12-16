@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import fs from './project-fs.mjs';
@@ -404,9 +405,7 @@ export async function handleRoutesDocs(req, res, url, corsOrigin, ctx) {
       let partial = buildSectionData(name, dir || process.cwd());
       // For full knowledge request, include all chunks
       if (name === 'knowledge' && full) {
-        const chunksPath = path.join(
-          path.resolve(dir || process.cwd()),
-          '.monomind',
+        const chunksPath = path.join(monomindDir(path.resolve(dir || process.cwd())),
           'knowledge',
           'chunks.jsonl',
         );

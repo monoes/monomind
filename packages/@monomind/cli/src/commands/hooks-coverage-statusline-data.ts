@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { monomindDir, swarmDir } from '../utils/setup-dir.js';
+import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 
 export function getLearningStats() {
   const memoryPaths = [

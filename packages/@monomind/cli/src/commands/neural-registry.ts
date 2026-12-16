@@ -2,6 +2,7 @@
  * Neural registry commands — import pattern sets from a local file
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { readPatternDbRecords, writePatternDbRecords } from '../memory/intelligence-pattern-db.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -194,7 +195,7 @@ export const importCommand: Command = {
         );
       }
 
-      const memoryDir = path.join(process.cwd(), '.monomind', 'neural');
+      const memoryDir = path.join(monomindDir(process.cwd()), 'neural');
       if (!fs.existsSync(memoryDir)) fs.mkdirSync(memoryDir, { recursive: true });
 
       const patternsFile = path.join(memoryDir, 'patterns.json');

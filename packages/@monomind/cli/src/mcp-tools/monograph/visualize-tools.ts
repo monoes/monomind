@@ -1,5 +1,5 @@
 import { join, resolve, sep } from 'node:path';
-import { monomindDir } from '../../utils/setup-dir.js';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { getDbPath, text } from './shared.js';

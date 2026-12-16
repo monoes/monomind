@@ -8,7 +8,7 @@
 import { callMCPTool, hasTool, listMCPTools } from '../mcp-client.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // MCP tools categories — `value` must match the literal `category` field set
 // on registered MCPTool entries (see mcp-tools/*.ts), not the lazy-load

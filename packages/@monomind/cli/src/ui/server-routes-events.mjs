@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectAll } from './collector.mjs';
@@ -273,10 +274,10 @@ export async function handleRoutesEvents(req, res, url, corsOrigin, ctx) {
             memoryCount,
             lastActivity: lastActivity || null,
             // Human Input only needs to ask projects that can have org questions/approvals.
-            hasOrgs: fs.existsSync(path.join(projPath, '.monomind', 'orgs')),
+            hasOrgs: fs.existsSync(path.join(monomindDir(projPath), 'orgs')),
           };
         })
-        .filter((p) => p.sessionCount > 0 || fs.existsSync(path.join(p.path, '.monomind')))
+        .filter((p) => p.sessionCount > 0 || fs.existsSync(monomindDir(p.path)))
         .sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0));
       res.writeHead(200, {
         'Content-Type': 'application/json',

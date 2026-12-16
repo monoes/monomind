@@ -16,7 +16,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { bridgeGetDbPath } from '../memory/memory-bridge.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { excludedRecords } from './document-exclusion.js';
 import { forgetRecords } from './document-index.js';
 import { withVersionLock } from './document-lock.js';

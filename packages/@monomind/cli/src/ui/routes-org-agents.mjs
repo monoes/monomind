@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { RUNNER_SPECS } from '../orgrt/runner-registry.js';
 import { defaultClaudeModel } from '../orgrt/vercel-providers.js';
@@ -57,10 +58,10 @@ export async function handleOrgAgentRoutes(req, res, url, corsOrigin, ctx) {
       const _adaptersQs = new URL(req.url, 'http://localhost').searchParams;
       const _adaptersRoot = path.resolve(_adaptersQs.get('dir') || ctx.projectDir || process.cwd());
       const d = ctx._resolveOrgProjectDir(orgName, _adaptersRoot) || _adaptersRoot;
-      const adaptersFile = path.join(d, '.monomind', 'orgs', `${orgName}-adapters.json`);
+      const adaptersFile = path.join(monomindDir(d), 'orgs', `${orgName}-adapters.json`);
       if (!fs.existsSync(adaptersFile)) {
         // Return defaults derived from org config if available
-        const orgFile = path.join(d, '.monomind', 'orgs', `${orgName}.json`);
+        const orgFile = path.join(monomindDir(d), 'orgs', `${orgName}.json`);
         // The newest Sonnet (src/orgrt/vercel-providers.ts), the org runtime's default.
         let defaultAdapter = defaultClaudeModel();
         try {
@@ -121,7 +122,7 @@ export async function handleOrgAgentRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _agentQs = new URL(req.url, 'http://localhost').searchParams;
       const d = path.resolve(_agentQs.get('dir') || ctx.projectDir || process.cwd());
-      const orgFile = path.join(d, '.monomind', 'orgs', `${orgName}.json`);
+      const orgFile = path.join(monomindDir(d), 'orgs', `${orgName}.json`);
       if (!fs.existsSync(orgFile)) {
         res.writeHead(404);
         res.end('{}');
@@ -236,7 +237,7 @@ export async function handleOrgAgentRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _avatarQs = new URL(req.url, 'http://localhost').searchParams;
       const d = path.resolve(_avatarQs.get('dir') || ctx.projectDir || process.cwd());
-      const orgFile = path.join(d, '.monomind', 'orgs', `${orgName}.json`);
+      const orgFile = path.join(monomindDir(d), 'orgs', `${orgName}.json`);
       if (!fs.existsSync(orgFile)) {
         res.writeHead(404);
         res.end('{"ok":false,"error":"org not found"}');

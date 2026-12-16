@@ -8,7 +8,7 @@ import { fork } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BuildOptions, BuildResult } from '@monoes/monograph';
-import { monomindDir } from '../../utils/setup-dir.js';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 
 const CHILD = fileURLToPath(new URL('./build-child.mjs', import.meta.url));
 /** How much of the child's stderr is kept to explain a death without an outcome. */

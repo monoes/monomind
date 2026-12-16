@@ -37,6 +37,7 @@
  * these paths is the opt-out for an org that really must write it.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
@@ -338,7 +339,7 @@ function protectedCandidates(ctx: ProtectedCtx): string[] {
   // #527 review round 2: with the org root at $HOME, ~/.monomind/orgs is the
   // org's own orgs dir, whose work dirs its roles write; its authority files
   // stay protected (org-authority-files.ts).
-  const ownOrgs = ctx.orgRoot ? realPath(join(ctx.orgRoot, '.monomind', 'orgs')) : undefined;
+  const ownOrgs = ctx.orgRoot ? realPath(join(monomindDir(ctx.orgRoot), 'orgs')) : undefined;
   try {
     for (const e of readdirSync(mmHome))
       if (!ROLE_WRITABLE_MONOMIND.has(e) && realPath(join(mmHome, e)) !== ownOrgs)
@@ -351,8 +352,8 @@ function protectedCandidates(ctx: ProtectedCtx): string[] {
     ...roots.map((r) => join(r, '.claude')),
     // The project's MCP servers, which the operator's Claude Code starts.
     ...roots.map((r) => join(r, '.mcp.json')),
-    ...roots.map((r) => join(r, '.monomind', 'org-skills')),
-    ...roots.map((r) => join(r, '.monomind', 'catalog')),
+    ...roots.map((r) => join(monomindDir(r), 'org-skills')),
+    ...roots.map((r) => join(monomindDir(r), 'catalog')),
     ...roots.flatMap((r) => runtimeConfigUnder(r, ctx.home)),
     join(mmHome, 'org-skills'),
     // #599: protect future CLI inputs even before any file-based runner runs.
@@ -439,8 +440,8 @@ export function ensureOperatorProtectedPaths(ctx: {
   }
   if (ctx.orgRoot)
     dirs.push(
-      join(ctx.orgRoot, '.monomind', 'org-skills'),
-      join(ctx.orgRoot, '.monomind', 'catalog'),
+      join(monomindDir(ctx.orgRoot), 'org-skills'),
+      join(monomindDir(ctx.orgRoot), 'catalog'),
     );
   for (const d of dirs) {
     try {

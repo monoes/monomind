@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
@@ -271,7 +272,7 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
   }
 
   // Watch .monomind directory
-  const monomindDir = path.join(projectDir || process.cwd(), '.monomind');
+  const monomindDir = monomindDir(projectDir || process.cwd());
   if (fs.existsSync(monomindDir)) {
     try {
       const w = watchSafely(watchTree(monomindDir, scheduleRefresh), '.monomind');
@@ -447,7 +448,7 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
         // necessarily MONOMIND_HOME.
         const _hbProj = _resolveOrgProjectDir(_hbOrg, MONOMIND_HOME) || MONOMIND_HOME;
         const _hbRt = JSON.parse(
-          fs.readFileSync(path.join(_hbProj, '.monomind', 'orgs', _hbOrg, 'runtime.json'), 'utf8'),
+          fs.readFileSync(path.join(monomindDir(_hbProj), 'orgs', _hbOrg, 'runtime.json'), 'utf8'),
         );
         if (typeof _hbRt?.pid !== 'number') continue;
         // A newer run may not have rewritten runtime.json yet: only judge the run it records.

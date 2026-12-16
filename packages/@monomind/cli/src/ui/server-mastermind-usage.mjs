@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
@@ -18,7 +19,7 @@ function _accumulateAgentUsage(event, root, _orn) {
     try {
       const _arole = String(_usageRole).trim();
       if (_arole.length > 0 && _arole.length <= 64 && /^[a-z0-9][a-z0-9_-]*$/i.test(_arole)) {
-        const _stateFile = path.join(root, '.monomind', 'orgs', `${_orn}-state.json`);
+        const _stateFile = path.join(monomindDir(root), 'orgs', `${_orn}-state.json`);
         let _st = {};
         try {
           _st = JSON.parse(fs.readFileSync(_stateFile, 'utf8'));

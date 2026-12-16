@@ -4,6 +4,7 @@
  * Split from doctor-monograph-checks.ts.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -149,10 +150,10 @@ function commitsSince(cwd: string, range: string[]): number {
 export async function monographFreshnessCore(): Promise<HealthCheck> {
   try {
     const cwd = process.cwd();
-    const dbPath = join(cwd, '.monomind', 'monograph.db');
-    const lockPath = join(cwd, '.monomind', 'graph', 'build.lock');
-    const statsPath = join(cwd, '.monomind', 'graph', 'stats.json');
-    const logPath = join(cwd, '.monomind', 'graph', 'build.log');
+    const dbPath = join(monomindDir(cwd), 'monograph.db');
+    const lockPath = join(monomindDir(cwd), 'graph', 'build.lock');
+    const statsPath = join(monomindDir(cwd), 'graph', 'stats.json');
+    const logPath = join(monomindDir(cwd), 'graph', 'build.log');
     const hasDb = existsSync(dbPath);
     if (!hasDb && !existsSync(statsPath)) {
       // No graph yet — but that's one of three very different situations: a

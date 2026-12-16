@@ -5,6 +5,7 @@
  * search otherwise runs.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { KgScope } from '../memory/memory-kg-model.js';
@@ -40,7 +41,7 @@ async function graphs(options: KgIndexCheckOptions): Promise<Graph[]> {
   const targets: Array<{ label: string; dbPath?: string; scope?: KgScope }> = [
     { label: 'project' },
   ];
-  const orgsDir = join(root, '.monomind', 'orgs');
+  const orgsDir = join(monomindDir(root), 'orgs');
   if (existsSync(orgMemoryDbPath(root)) && existsSync(orgsDir)) {
     const { listOrgConfigFiles } = await import('./org.js');
     for (const file of listOrgConfigFiles(orgsDir)) {

@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import fs from './project-fs.mjs';
 import { watchTree } from './server-net.mjs';
@@ -14,7 +15,7 @@ function setupKnowledgeBridgeWarmup({
   try {
     if (
       fs.existsSync(
-        path.join(projectDir || process.cwd(), '.monomind', 'knowledge', 'chunks.jsonl'),
+        path.join(monomindDir(projectDir || process.cwd()), 'knowledge', 'chunks.jsonl'),
       )
     ) {
       // Warm off the startup path: first hook request should hit a hot model.

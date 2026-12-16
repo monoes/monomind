@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_CDP_PORT } from '@monoes/monobrowse/cdp-port';
@@ -83,7 +84,7 @@ const listSubcommand: Command = {
   aliases: ['ls'],
   description: 'List available actions (built-in + custom)',
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    const customDir = join(ctx.cwd, '.monomind', 'actions');
+    const customDir = join(monomindDir(ctx.cwd), 'actions');
     let customFiles: string[] = [];
     try {
       customFiles = (await readdir(customDir)).filter((f) => f.endsWith('.json'));
@@ -168,7 +169,7 @@ const showSubcommand: Command = {
       output.printError('Action ID required');
       return { success: false, exitCode: 1 };
     }
-    const customDir = join(ctx.cwd, '.monomind', 'actions');
+    const customDir = join(monomindDir(ctx.cwd), 'actions');
     const filename = `${actionId.replace(/[^a-z0-9_-]/gi, '_')}.json`;
     try {
       const raw = await readFile(join(customDir, filename), 'utf8');
@@ -204,7 +205,7 @@ const runSubcommand: Command = {
       if (eq > 0) params[pair.slice(0, eq)] = pair.slice(eq + 1);
     }
 
-    const customDir = join(ctx.cwd, '.monomind', 'actions');
+    const customDir = join(monomindDir(ctx.cwd), 'actions');
     const filename = `${actionId.replace(/[^a-z0-9_-]/gi, '_')}.json`;
     let def: { id: string; steps: Array<{ type: string; [k: string]: unknown }> };
     try {

@@ -2,6 +2,7 @@
  * Security CVE command — NVD/OSV lookups and npm audit vulnerability listing
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import * as https from 'node:https';
@@ -134,7 +135,7 @@ async function runCve(ctx: CommandContext): Promise<CommandResult> {
     }
 
     const cveId = checkCve.toUpperCase();
-    const cacheDir = join(ctx.cwd, '.monomind', 'cache', 'cve');
+    const cacheDir = join(monomindDir(ctx.cwd), 'cache', 'cve');
 
     let cveData: unknown | null = noCache ? null : getCveCache(cveId, cacheDir);
     let source = 'cache';

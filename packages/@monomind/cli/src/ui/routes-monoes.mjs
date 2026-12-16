@@ -8,6 +8,7 @@
 // under MONOMIND_HOME/.monomind/, plain fs read/write, no external auth
 // library) rather than introducing new dependencies for a single OAuth
 // client flow.
+import { monomindDir } from '../utils/setup-dir.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {
@@ -415,7 +416,7 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
 
         const root = path.resolve(dir || ctx.projectDir || process.cwd());
         const projDir = ctx._resolveOrgProjectDir(orgName, root) || root;
-        const orgFile = path.join(projDir, '.monomind', 'orgs', `${orgName}.json`);
+        const orgFile = path.join(monomindDir(projDir), 'orgs', `${orgName}.json`);
         if (!fs.existsSync(orgFile)) {
           _json(res, corsOrigin, 404, { error: 'Org not found' });
           return;

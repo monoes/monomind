@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
@@ -217,7 +218,7 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
           );
           return true;
         }
-        const chunksFile = path.join(d, '.monomind', 'knowledge', 'chunks.jsonl');
+        const chunksFile = path.join(monomindDir(d), 'knowledge', 'chunks.jsonl');
         const { chunkId } = JSON.parse(body);
         if (!chunkId || typeof chunkId !== 'string') {
           res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -288,7 +289,7 @@ export async function handleRoutesMemory2(req, res, url, corsOrigin, ctx) {
           );
           return true;
         }
-        const chunksFile = path.join(d, '.monomind', 'knowledge', 'chunks.jsonl');
+        const chunksFile = path.join(monomindDir(d), 'knowledge', 'chunks.jsonl');
         const { chunkId, text } = JSON.parse(body);
         if (!chunkId || typeof chunkId !== 'string' || typeof text !== 'string') {
           res.writeHead(400, { 'Content-Type': 'application/json' });

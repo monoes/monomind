@@ -4,6 +4,7 @@
 // validation, org config discovery, the stop/reload/pause control files, and
 // run/serve-daemon liveness checks.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
@@ -178,7 +179,7 @@ export const clearPausefile = (cwd: string, name: string): void => {
  *  post a runfile nobody will ever read. */
 export function liveServeDaemonPid(cwd: string): number | null {
   try {
-    const hb = JSON.parse(readFileSync(join(cwd, '.monomind', 'serve-heartbeat.json'), 'utf8')) as {
+    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
       pid?: number;
       updatedAt?: string;
     };
@@ -258,7 +259,7 @@ export function classifyRun(
     return live('pid');
   }
   try {
-    const hb = JSON.parse(readFileSync(join(cwd, '.monomind', 'serve-heartbeat.json'), 'utf8')) as {
+    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
       pid?: number;
       updatedAt?: string;
       running?: string[];
@@ -311,7 +312,7 @@ export function checkServeLock(cwd: string): ServeLockCheck {
   // file still on disk here is stale (dead pid, or a SIGKILLed daemon that
   // never reached clearHeartbeat()). Remove it so it can't be misread by
   // `org run`/`org status` before this daemon's own writeHeartbeat() lands.
-  const heartbeatPath = join(cwd, '.monomind', 'serve-heartbeat.json');
+  const heartbeatPath = join(monomindDir(cwd), 'serve-heartbeat.json');
   const staleHeartbeatRemoved = existsSync(heartbeatPath);
   if (staleHeartbeatRemoved) rmSync(heartbeatPath, { force: true });
   return { ok: true, staleHeartbeatRemoved };

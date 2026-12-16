@@ -6,6 +6,7 @@
  * regular file (not a symlink) pointing to the active session data.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
@@ -26,7 +27,7 @@ export class ReplayReader {
   private sessionsDir: string;
 
   constructor(cwd = process.cwd()) {
-    this.sessionsDir = join(cwd, '.monomind', 'sessions');
+    this.sessionsDir = join(monomindDir(cwd), 'sessions');
   }
 
   /**

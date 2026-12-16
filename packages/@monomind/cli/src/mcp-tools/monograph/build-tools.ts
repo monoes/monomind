@@ -1,6 +1,6 @@
 import { join, resolve, sep } from 'node:path';
 import { explainMonographError } from '../../utils/native-binding.js';
-import { monomindDir } from '../../utils/setup-dir.js';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { buildInChild } from './build-process.js';

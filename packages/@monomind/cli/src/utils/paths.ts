@@ -16,7 +16,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { isSetupProject, monomindDir } from './setup-dir.js';
+import { isSetupProject, monomindDir } from './setup-dir.mjs';
 
 /**
  * Real on-disk locations for the project config file and memory database,

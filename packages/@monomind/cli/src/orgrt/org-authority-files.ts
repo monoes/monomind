@@ -14,6 +14,7 @@
  * normalizeSegment): case-insensitively on darwin and win32, and wherever
  * the caller's fold says the filesystem may fold case (#496).
  */
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, lstatSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import {
@@ -50,7 +51,7 @@ const RUN_DIR = /^(?:run-|replay-)|^scenario$/;
 const MEMORY_DIR = /-memory$/;
 const DEF_EXTS = ['.json', '.yaml', '.yml'];
 
-export const orgsDir = (orgRoot: string): string => join(orgRoot, '.monomind', 'orgs');
+export const orgsDir = (orgRoot: string): string => join(monomindDir(orgRoot), 'orgs');
 
 /** `<x>-memory/` is the org memory of the mastermind-memory skill, which
  *  roles write — unless an org is really named `<x>-memory`. */
@@ -222,7 +223,7 @@ export function orgsMountPoints(orgRoot: string | undefined): string[] {
   if (!orgRoot) return [];
   const orgs = realPath(orgsDir(orgRoot));
   if (!statOf(orgs)?.isDirectory()) return [];
-  const out = [realPath(join(orgRoot, '.monomind')), orgs];
+  const out = [realPath(monomindDir(orgRoot)), orgs];
   for (const e of list(orgs)) {
     if (!e.isDirectory()) continue;
     const org = join(orgs, e.name);
@@ -323,7 +324,7 @@ export function orgsMaskLayout(
   const critical = uniq([
     '/',
     realPath(orgRoot),
-    realPath(join(orgRoot, '.monomind')),
+    realPath(monomindDir(orgRoot)),
     orgs,
     ...hidden,
   ]);

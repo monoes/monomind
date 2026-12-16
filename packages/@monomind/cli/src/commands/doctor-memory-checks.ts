@@ -4,6 +4,7 @@
  * Extracted from doctor-project-checks.ts.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspectStore, recoverySteps } from '../memory/memory-store-health.js';
@@ -152,13 +153,13 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     // reported on its own (#904): a sum hid an empty project graph.
     // The project root, as memory_kg_search's `org` read resolves it.
     const root = bridge.getProjectRoot();
-    const orgDb = join(root, '.monomind', 'org-memory');
+    const orgDb = join(monomindDir(root), 'org-memory');
     type Counts = { nodes: number; edges: number; rules: number };
     let orgs: { name: string; stats: Counts }[] | null = null;
     if (existsSync(orgDb)) {
       const { orgKgScope } = await import('../orgrt/org-memory.js');
       const { listOrgConfigFiles } = await import('./org.js');
-      const orgsDir = join(root, '.monomind', 'orgs');
+      const orgsDir = join(monomindDir(root), 'orgs');
       const orgNames = existsSync(orgsDir)
         ? listOrgConfigFiles(orgsDir).map((f) => f.replace(/\.json$/, ''))
         : [];
@@ -237,7 +238,7 @@ export async function fixPostTaskGraphEntries(): Promise<boolean | null> {
  * creating the directory — `listDocuments` mkdir's its metadata dir, which
  * would materialize an empty global brain just by running doctor. */
 async function countBrainDocs(root: string): Promise<number> {
-  if (!existsSync(join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl'))) return 0;
+  if (!existsSync(join(monomindDir(root), 'knowledge', 'doc-metadata.jsonl'))) return 0;
   try {
     const { listDocuments } = await import('../knowledge/document-pipeline.js');
     return listDocuments(root).length;
@@ -276,7 +277,7 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
   // ingest. Unlike the document store it is written per-CWD by the session
   // hook, not at the project root, so check both rather than assuming.
   const chunksIn = (root: string): boolean =>
-    existsSync(join(root, '.monomind', 'knowledge', 'chunks.jsonl'));
+    existsSync(join(monomindDir(root), 'knowledge', 'chunks.jsonl'));
   const hasChunks = chunksIn(getProjectRoot()) || chunksIn(process.cwd());
   if (!projectDocs && !globalDocs && !hasChunks) {
     return { name, status: 'pass', message: 'No knowledge indexed (nothing to check)' };
@@ -379,7 +380,7 @@ export async function checkMemoryProficiency(): Promise<HealthCheck> {
  * activated, not re-detect. */
 function isDocumentsCapabilityActive(cwd: string): boolean {
   try {
-    const capsPath = join(cwd, '.monomind', 'capabilities.json');
+    const capsPath = join(monomindDir(cwd), 'capabilities.json');
     if (!existsSync(capsPath)) return false;
     const parsed = JSON.parse(readFileSync(capsPath, 'utf8')) as { active?: string[] };
     return Array.isArray(parsed.active) && parsed.active.includes('documents');

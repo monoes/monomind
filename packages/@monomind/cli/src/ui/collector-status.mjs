@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import {
   claudeProjectDir,
@@ -10,7 +11,7 @@ import {
 import fs from './project-fs.mjs';
 
 function collectHooks(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const lastRoute = readJSON(path.join(base, 'last-route.json')) || {};
   const feedback = readJSONL(path.join(base, 'routing-feedback.jsonl'), 10);
 
@@ -23,7 +24,7 @@ function collectHooks(projectDir) {
 }
 
 function collectKnowledge(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const chunksPath = path.join(base, 'knowledge', 'chunks.jsonl');
   const skillsPath = path.join(base, 'skills.jsonl');
 
@@ -51,7 +52,7 @@ function collectKnowledge(projectDir) {
 }
 
 function collectMetrics(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const swarmActivity = readJSON(path.join(base, 'metrics', 'monoswarm-activity.json')) || {};
   const tokenSummary = readJSON(path.join(base, 'metrics', 'token-summary.json')) || {};
 
@@ -113,7 +114,7 @@ function collectMetrics(projectDir) {
 }
 
 function collectTriggers(projectDir) {
-  return readJSON(path.join(projectDir, '.monomind', 'trigger-index.json')) || {};
+  return readJSON(path.join(monomindDir(projectDir), 'trigger-index.json')) || {};
 }
 
 function collectMemoryFiles(projectDir) {
@@ -163,7 +164,7 @@ function _probeFile(...candidates) {
 
 function collectMemory(projectDir) {
   const d = path.resolve(projectDir);
-  const monomindDir = path.join(d, '.monomind');
+  const monomindDir = monomindDir(d);
 
   // Auto-memory pattern store — array of pattern entries written by hooks
   let patternCount = 0;

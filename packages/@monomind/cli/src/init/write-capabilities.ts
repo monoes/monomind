@@ -2,6 +2,7 @@
  * CAPABILITIES.md writer — comprehensive overview of all Monomind features.
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { agentCommand } from '../commands/agent.js';
@@ -38,7 +39,7 @@ export async function writeCapabilitiesDoc(
   options: InitOptions,
   result: InitResult,
 ): Promise<void> {
-  const capabilitiesPath = path.join(targetDir, '.monomind', 'CAPABILITIES.md');
+  const capabilitiesPath = path.join(monomindDir(targetDir), 'CAPABILITIES.md');
   const exists = fs.existsSync(capabilitiesPath);
 
   if (exists && !options.force) {

@@ -15,7 +15,7 @@
 
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { bridgeGetDbPath, getProjectRoot } from './memory-bridge.js';
 import { kgSearch } from './memory-kg-search.js';
 

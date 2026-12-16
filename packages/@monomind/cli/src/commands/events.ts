@@ -5,6 +5,7 @@
  * auth pattern `org mark-complete` already uses (org.ts).
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -35,7 +36,7 @@ export const eventsCommand: Command = {
 
     let ctrlUrl = 'http://localhost:4242';
     try {
-      const ctl = JSON.parse(readFileSync(join(cwd, '.monomind', 'control.json'), 'utf8')) as {
+      const ctl = JSON.parse(readFileSync(join(monomindDir(cwd), 'control.json'), 'utf8')) as {
         url?: string;
       };
       if (ctl.url) ctrlUrl = ctl.url;
@@ -60,7 +61,7 @@ export const eventsCommand: Command = {
     let session: DashboardSession | null = null;
     let res: IncomingMessage;
     try {
-      const tokens = dashboardTokens([join(cwd, '.monomind')], origin);
+      const tokens = dashboardTokens([monomindDir(cwd)], origin);
       session = await openDashboard(origin, tokens, { signal: check.signal });
       if (!session) {
         output.printError(

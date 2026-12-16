@@ -5,7 +5,7 @@ import {
   CONFIG_YAML_CANDIDATE_PATHS,
   MEMORY_DB_CANDIDATE_PATHS,
 } from '../utils/paths.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { loadMetrics, saveMetrics } from './system-tools-core.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 

@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -92,7 +93,7 @@ export async function handleMonographBuildRoutes(req, res, url, corsOrigin, ctx)
         );
         return true;
       }
-      const dbPath = path.join(d, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(d), 'monograph.db');
       if (!fs.existsSync(dbPath)) {
         res.writeHead(400, {
           'Content-Type': 'application/json',

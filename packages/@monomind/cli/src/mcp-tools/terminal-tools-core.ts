@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { monomindHome } from '../orgrt/operator-protected-paths.js';
 import { readJsonStoreOrNull, writeJsonFileAtomic } from '../utils/json-file.js';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 // Storage paths

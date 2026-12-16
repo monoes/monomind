@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -213,7 +214,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
           _rid.length <= 80 &&
           /^[a-z0-9][a-z0-9_-]*$/i.test(_rid)
         ) {
-          const _monoDir = _getGitMonomindDir(root) || path.join(root, '.monomind');
+          const _monoDir = _getGitMonomindDir(root) || monomindDir(root);
           const _runDir = path.join(_monoDir, 'orgs', _orn, 'runs');
           fs.mkdirSync(_runDir, { recursive: true });
           await appendToFile(path.join(_runDir, `${_rid}.jsonl`), `${JSON.stringify(event)}\n`);
@@ -233,7 +234,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
               `${JSON.stringify(_conv)}\n`,
             );
             // Also write to org-level threads.jsonl so the dashboard Threads tab shows agent conversations
-            const _orgThreadsFile = path.join(root, '.monomind', 'orgs', `${_orn}-threads.jsonl`);
+            const _orgThreadsFile = path.join(monomindDir(root), 'orgs', `${_orn}-threads.jsonl`);
             const _thread = {
               type: 'message',
               id: `${_rid}-${event.ts}`,
@@ -300,7 +301,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
         });
         // Write active-session.json so capture-handler.cjs can read it without HTTP
         try {
-          const _captureDir = path.join(root, '.monomind', 'capture');
+          const _captureDir = path.join(monomindDir(root), 'capture');
           fs.mkdirSync(_captureDir, { recursive: true });
           writeFileAtomic(
             path.join(_captureDir, 'active-session.json'),
@@ -310,7 +311,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
       } else if (event.type === 'session:complete' && _evOrg) {
         activeSessionsByOrg.delete(_evOrg);
         try {
-          fs.unlinkSync(path.join(root, '.monomind', 'capture', 'active-session.json'));
+          fs.unlinkSync(path.join(monomindDir(root), 'capture', 'active-session.json'));
         } catch (_) {}
       }
       // Enrich events that have org but no session (agent:usage, org:comms, agent:spawn, intercom)
@@ -413,7 +414,7 @@ function createHandleMastermindEvent({ projectDir, MONOMIND_HOME }) {
         const orgName = String(event.org).trim();
         // Validate before any filesystem use — reject rather than strip
         if (orgName.length > 0 && orgName.length <= 64 && /^[a-z0-9][a-z0-9_-]*$/i.test(orgName)) {
-          const stopDir = path.join(root, '.monomind', 'orgs', '.stops');
+          const stopDir = path.join(monomindDir(root), 'orgs', '.stops');
           if (event.type === 'org:stop') {
             fs.mkdirSync(stopDir, { recursive: true });
             writeFileAtomic(path.join(stopDir, `${orgName}.stop`), String(Date.now()));

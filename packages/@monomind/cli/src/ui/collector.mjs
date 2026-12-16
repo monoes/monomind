@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { collectAllProjects } from './collector-allprojects.mjs';
 import { listDir, readJSON } from './collector-helpers.mjs';
@@ -90,7 +91,7 @@ function _tokCost(model, usage) {
 }
 
 function collectTokens(projectDir, days = 14) {
-  const base = path.join(projectDir, '.monomind', 'metrics');
+  const base = path.join(monomindDir(projectDir), 'metrics');
   const summary = readJSON(path.join(base, 'token-summary.json')) || {};
 
   // Scan session JSONLs to build daily chart data and per-session rows
@@ -302,7 +303,7 @@ export {
 
 export function getWatchPaths(projectDir) {
   const resolvedDir = path.resolve(projectDir);
-  const m = path.join(resolvedDir, '.monomind');
+  const m = monomindDir(resolvedDir);
   const c = path.join(resolvedDir, '.claude');
 
   return [

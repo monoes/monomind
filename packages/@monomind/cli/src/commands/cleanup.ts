@@ -8,6 +8,7 @@
 // Static imports: this package is ESM ("type": "module"), so a bare require()
 // here throws "require is not defined" in the built output even though it
 // typechecks and passes tests. Guarded by no-cjs-require-in-esm.test.ts.
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -213,7 +214,7 @@ export const cleanupCommand: Command = {
           return false;
         }
       };
-      const controlPath = join(cwd, '.monomind', 'control.json');
+      const controlPath = join(monomindDir(cwd), 'control.json');
       try {
         if (existsSync(controlPath) && statSync(controlPath).size <= 4096) {
           const status = JSON.parse(readFileSync(controlPath, 'utf-8'));
@@ -235,7 +236,7 @@ export const cleanupCommand: Command = {
       }
       for (const pidName of ['monograph.watch.pid', 'monograph-watch.pid']) {
         try {
-          const pp = join(cwd, '.monomind', pidName);
+          const pp = join(monomindDir(cwd), pidName);
           if (!existsSync(pp) || statSync(pp).size > 32) continue;
           const pid = parseInt(readFileSync(pp, 'utf-8').trim(), 10);
           if (Number.isInteger(pid) && pid > 0 && looksLikeOurProcess(pid)) {
@@ -254,7 +255,7 @@ export const cleanupCommand: Command = {
       for (const line of stopMcpServers(cwd, [
         ...serverRecordFiles(sharedPidFile, cwd),
         sharedPidFile,
-        join(cwd, '.monomind', 'mcp-server.pid'),
+        join(monomindDir(cwd), 'mcp-server.pid'),
       ])) {
         output.writeln(output.info(`  ${line}`));
       }

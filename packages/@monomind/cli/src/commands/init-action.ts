@@ -5,6 +5,7 @@
  * @module @monomind/cli/commands/init-action
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describePlatformChoice } from '../init/detect-platforms.js';
@@ -39,7 +40,7 @@ import { integrationRows } from './init-integrations.js';
 
 export function isInitialized(cwd: string): { claude: boolean; monomind: boolean } {
   const claudePath = path.join(cwd, '.claude', 'settings.json');
-  const monomindPath = path.join(cwd, '.monomind', 'config.yaml');
+  const monomindPath = path.join(monomindDir(cwd), 'config.yaml');
   return {
     claude: hasMonomindSettings(claudePath),
     monomind: fs.existsSync(monomindPath),
@@ -170,10 +171,10 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
 
     // #423: the SessionStart hook starts the dashboard only when opted in.
     if (ctx.flags.dashboard === true) {
-      const monomindDir = path.join(options.targetDir, '.monomind');
-      fs.mkdirSync(monomindDir, { recursive: true });
+      const stateDir = monomindDir(options.targetDir);
+      fs.mkdirSync(stateDir, { recursive: true });
       fs.writeFileSync(
-        path.join(monomindDir, 'dashboard.json'),
+        path.join(stateDir, 'dashboard.json'),
         `${JSON.stringify({ autostart: true }, null, 2)}\n`,
       );
       output.printInfo('Dashboard auto-start enabled (.monomind/dashboard.json)');
@@ -232,7 +233,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     if (!noWatch && !skipNonInteractive) {
       try {
         const { spawn } = await import('node:child_process');
-        const pidFile = path.join(cwd, '.monomind', 'monograph.watch.pid');
+        const pidFile = path.join(monomindDir(cwd), 'monograph.watch.pid');
         let alreadyRunning = false;
         if (fs.existsSync(pidFile) && fs.statSync(pidFile).size <= 32) {
           const existingPid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
@@ -246,7 +247,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
           }
         }
         if (!alreadyRunning) {
-          const logPath = path.join(cwd, '.monomind', 'monograph.watch.log');
+          const logPath = path.join(monomindDir(cwd), 'monograph.watch.log');
           const { openSync } = fs;
           const logFd = openSync(logPath, 'a');
           const proc = spawn(process.execPath, [process.argv[1], 'monograph', 'watch'], {

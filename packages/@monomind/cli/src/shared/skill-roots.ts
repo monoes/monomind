@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 /** Which root a skill was found in (orgrt/skill-library.ts SkillMeta.origin). */
 export type SkillOrigin = 'project' | 'user' | 'bundled' | 'catalog';

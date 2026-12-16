@@ -3,6 +3,7 @@
  * Main execution logic for V1 initialization
  */
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -134,8 +135,8 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         dataCapability,
       } = await import('../capabilities/index.js');
       const scan = await scanDirectory(targetDir);
-      const monomindDir = path.join(targetDir, '.monomind');
-      await saveFingerprint(scan, monomindDir);
+      const stateDir = monomindDir(targetDir);
+      await saveFingerprint(scan, stateDir);
 
       // Activate capabilities
       capMgr = new CapabilityManager();
@@ -339,7 +340,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
     // Both indexes are unconditionally rebuilt every run — read their bytes
     // first so a re-run over an unchanged project reports nothing "created"
     // (idempotency: --if-missing's "second run creates nothing" contract).
-    const registryFile = path.join(targetDir, '.monomind', 'registry.json');
+    const registryFile = path.join(monomindDir(targetDir), 'registry.json');
     const skillRegistryFile = path.join(targetDir, '.claude', 'helpers', 'skill-registry.json');
     const readIfExists = (file: string): Buffer | null =>
       fs.existsSync(file) ? fs.readFileSync(file) : null;

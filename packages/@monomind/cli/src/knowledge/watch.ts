@@ -16,7 +16,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { monomindDir } from '../utils/setup-dir.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { diffSections, type SectionDiff } from './section-diff.js';
 
 export const WATCH_FILE = 'watches.json';

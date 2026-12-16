@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { atomicWriteFile } from './fs-helpers.js';
@@ -299,7 +300,7 @@ const retireRoots = new WeakMap<InitResult, string>();
 function getRetireRoot(targetDir: string, result: InitResult): string {
   let root = retireRoots.get(result);
   if (!root) {
-    root = path.join(targetDir, '.monomind', 'backups', `${Date.now()}-${process.pid}`, 'retired');
+    root = path.join(monomindDir(targetDir), 'backups', `${Date.now()}-${process.pid}`, 'retired');
     retireRoots.set(result, root);
   }
   return root;

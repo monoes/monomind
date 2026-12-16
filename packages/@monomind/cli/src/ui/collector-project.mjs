@@ -1,3 +1,4 @@
+import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import { claudeProjectDir, fileStat, listDir, readJSON } from './collector-helpers.mjs';
 import { collectMemoryFiles } from './collector-status.mjs';
@@ -57,7 +58,7 @@ function collectSessions(projectDir) {
 const _appendedSwarmIds = new Set();
 
 function collectSwarm(projectDir) {
-  const merged = readJSON(path.join(projectDir, '.swarm', 'state.json')) || {};
+  const merged = readJSON(path.join(swarmDir(projectDir), 'state.json')) || {};
 
   const terminalStatuses = ['stopped', 'terminated', 'completed', 'error'];
   const swarmId = merged.swarmId || merged.id;
@@ -106,7 +107,7 @@ function collectSwarm(projectDir) {
 }
 
 function appendSwarmHistory(projectDir, entry) {
-  const dir = path.join(projectDir, '.monomind', 'swarm');
+  const dir = path.join(monomindDir(projectDir), 'swarm');
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -115,7 +116,7 @@ function appendSwarmHistory(projectDir, entry) {
 }
 
 function collectAgents(projectDir) {
-  const base = path.join(projectDir, '.monomind');
+  const base = monomindDir(projectDir);
   const regsDir = path.join(base, 'agents', 'registrations');
   const regFiles = listDir(regsDir).filter((f) => f.endsWith('.json'));
   const registrations = regFiles

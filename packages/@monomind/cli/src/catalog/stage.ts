@@ -6,6 +6,7 @@
  * and the copy is what gets inspected, hashed and stored — so a source edited
  * mid-stage cannot reach the store. A refused stage leaves no store debris.
  */
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   closeSync,
@@ -296,7 +297,7 @@ export async function stage(root: string, src: string, opts: StageOptions): Prom
   // #576: an org start creates `.monomind/catalog/` empty so a role can't
   // plant one; a refused stage must not remove it again mid-run.
   const catalogExisted = existsSync(catalogDir(root));
-  const monomindExisted = existsSync(join(root, '.monomind'));
+  const monomindExisted = existsSync(monomindDir(root));
   let temp: string | undefined;
   try {
     const { kind, c } = choose(co.root, opts);
@@ -410,7 +411,7 @@ export async function stage(root: string, src: string, opts: StageOptions): Prom
     if (!storeExisted) {
       rmdirIfEmpty(store);
       if (!catalogExisted) rmdirIfEmpty(catalogDir(root));
-      if (!monomindExisted) rmdirIfEmpty(join(root, '.monomind'));
+      if (!monomindExisted) rmdirIfEmpty(monomindDir(root));
     }
   }
 }

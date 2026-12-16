@@ -1,3 +1,4 @@
+import { monomindDir } from '../utils/setup-dir.mjs';
 import path from 'node:path';
 import * as orgRuntime from './org-runtime.mjs';
 import fs from './project-fs.mjs';
@@ -98,7 +99,7 @@ export async function handleOrgStatusRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _agentsQs = new URL(req.url, 'http://localhost').searchParams;
       const d = path.resolve(_agentsQs.get('dir') || ctx.projectDir || process.cwd());
-      const base = path.join(d, '.monomind', 'orgs');
+      const base = path.join(monomindDir(d), 'orgs');
       const readJsonSafe = (f) => {
         try {
           return JSON.parse(fs.readFileSync(f, 'utf8'));

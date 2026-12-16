@@ -2,6 +2,7 @@
  * `monomind org skills <list|search|show|import>` — browse the org skill
  * library and bring skills in from other repositories (MIT/Apache-2.0 only).
  */
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { rankOrgSkills } from '../decision/picks.js';
@@ -93,7 +94,7 @@ export async function orgSkillsAction(ctx: CommandContext): Promise<CommandResul
         ? ctx.flags.into
         : ctx.flags.global === true
           ? join(process.env.MONOMIND_HOME ?? join(homedir(), '.monomind'), 'org-skills')
-          : join(root, '.monomind', 'org-skills');
+          : join(monomindDir(root), 'org-skills');
     const yes = ctx.flags.yes === true;
     let imported: Awaited<ReturnType<typeof importRepoConfirmed>>;
     try {

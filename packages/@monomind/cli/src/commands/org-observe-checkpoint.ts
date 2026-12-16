@@ -3,6 +3,7 @@
 // `monomind org replay | resume-from | branch | decisions` — checkpoint
 // replay, resume and branching, and decision traces.
 
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { branchCheckpoint } from '../orgrt/checkpoint-ops.js';
@@ -70,7 +71,7 @@ export const replayAction = async (ctx: CommandContext, name: string): Promise<C
  *  every 30s) means it's gone or wedged. */
 function liveServeDaemonPid(cwd: string): number | null {
   try {
-    const hb = JSON.parse(readFileSync(join(cwd, '.monomind', 'serve-heartbeat.json'), 'utf8')) as {
+    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
       pid?: number;
       updatedAt?: string;
     };

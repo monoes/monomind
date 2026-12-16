@@ -50,7 +50,7 @@
  */
 
 import * as path from 'node:path';
-import { swarmDir } from '../utils/setup-dir.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { ewcCoreMethods } from './ewc-consolidation-core.js';
 import { ewcFisherMethods } from './ewc-consolidation-fisher.js';
 import { ewcPersistMethods } from './ewc-consolidation-persist.js';

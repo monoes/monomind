@@ -1,3 +1,4 @@
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
@@ -97,7 +98,7 @@ async function readJsonSafe(path: string): Promise<unknown> {
 }
 
 async function readMetricsDir(root: string): Promise<Record<string, unknown>> {
-  const metricsDir = join(root, '.monomind', 'metrics');
+  const metricsDir = join(monomindDir(root), 'metrics');
   const out: Record<string, unknown> = {};
   try {
     const files = await readdir(metricsDir);
@@ -116,8 +117,8 @@ async function readMetricsDir(root: string): Promise<Record<string, unknown>> {
 async function collectDashboardState(root: string) {
   const [workerMetrics, lastRoute, autoMemory] = await Promise.all([
     readMetricsDir(root),
-    readJsonSafe(join(root, '.monomind', 'last-route.json')),
-    readJsonSafe(join(root, '.monomind', 'data', 'auto-memory-store.json')),
+    readJsonSafe(join(monomindDir(root), 'last-route.json')),
+    readJsonSafe(join(monomindDir(root), 'data', 'auto-memory-store.json')),
   ]);
   return { workerMetrics, lastRoute, autoMemory };
 }
