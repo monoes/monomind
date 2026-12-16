@@ -65,13 +65,13 @@ describe('lean generated CLAUDE.md (GH #412)', () => {
   });
 
   describe('size budget', () => {
-    it('a typical Node project gets a CLAUDE.md of at most 4 KB', () => {
+    it('a typical Node project gets a CLAUDE.md under 800 tokens', () => {
       const dir = project(
         { 'package.json': pkg({ build: 'tsc', test: 'vitest run', lint: 'eslint .' }) },
         ['src', 'tests'],
       );
       const md = generateClaudeMd(opts(dir));
-      expect(Buffer.byteLength(md, 'utf-8')).toBeLessThanOrEqual(4096);
+      expect(Buffer.byteLength(md, 'utf-8')).toBeLessThan(800 * 4);
     });
 
     it('stays under budget even with the documents capability active', () => {
@@ -81,11 +81,13 @@ describe('lean generated CLAUDE.md (GH #412)', () => {
       });
       const md = generateClaudeMd(opts(dir));
       expect(md).toContain('## Second Brain');
-      expect(Buffer.byteLength(md, 'utf-8')).toBeLessThanOrEqual(5120);
+      expect(Buffer.byteLength(md, 'utf-8')).toBeLessThan(800 * 4);
     });
 
     it.each([
       '## CLI Commands',
+      '## Coding Principles',
+      'BEFORE grep',
       '## Monoswarm Rules',
       '### Project Config',
       '## Available Agents',
@@ -107,10 +109,10 @@ describe('lean generated CLAUDE.md (GH #412)', () => {
     it('keeps the rules that change behaviour', () => {
       const dir = project({ 'package.json': pkg({ test: 'vitest run' }) });
       const md = generateClaudeMd(opts(dir));
-      expect(md).toContain('## Behavioral Rules (Always Enforced)');
+      expect(md).toContain('## Behavioral Rules');
       expect(md).toContain('## File Organization');
       expect(md).toContain('## Security Rules');
-      expect(md).toContain('mcp__monomind__monograph_query');
+      expect(md).toContain('mcp__monomind__monograph_impact');
     });
   });
 

@@ -4,6 +4,12 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Changed
+
+- **Less instruction text in projects.** The generated `CLAUDE.md` is now a short map (build and test commands, project rules, pointers) under 800 tokens in the standard template; the `full`, `security` and `performance` templates no longer carry CLI tables, agent lists, hook or worker tables, or the intelligence overview.
+- **No graph-before-grep mandate** in any generated instruction file or shipped agent (#892): use `monograph_impact` for callers and tests to run; grep is fine for locating text.
+- Booster words (MUST, ALWAYS, MANDATORY and the like) are gone from shipped skills, agents and commands except on safety rules.
+
 ## [2.29.10] — 2026-12-14
 
 ### Added

@@ -8,7 +8,7 @@
 > excerpts injected into them) to its model provider. See
 > https://github.com/monoes/monomind/blob/main/doc/privacy.md
 
-Behavioral rules live in `.gemini/rules/monomind.md` and are always enforced.
+Behavioral rules live in `.gemini/rules/monomind.md` and apply to every task.
 
 ## Status Bar
 

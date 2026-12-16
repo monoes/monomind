@@ -4,28 +4,19 @@
  * with template variants for different usage patterns.
  *
  * Templates: minimal | standard | full | security | performance | solo
- * All templates use bullet-format rules with imperative keywords for enforceability.
+ * All templates use bullet-format rules; booster words are kept for safety rules.
  */
 
-import { _resetOptionalPackageCache } from './claudemd-detect.js';
 import {
-  autoStartProtocol,
   behavioralRules,
   codingPrinciples,
-  concurrencyRules,
   executionRules,
   fileOrganization,
   projectArchitecture,
 } from './claudemd-sections-core.js';
 import {
   agentPicking,
-  agentTypes,
   buildAndTest,
-  cliCommandsTable,
-  hooksSystem,
-  intelligenceSystem,
-  learningProtocol,
-  memoryCommands,
   monographSection,
   performanceSection,
   secondBrainSection,
@@ -34,24 +25,6 @@ import {
   setupAndBoundary,
 } from './claudemd-sections-reference.js';
 import type { ClaudeMdTemplate, InitOptions } from './types.js';
-
-export { _resetOptionalPackageCache };
-
-// i-041/i-117 §4: MONOMIND_MEMORY_BACKEND and MONOMIND_MEMORY_PATH had no
-// `process.env` reader anywhere in the repo (grepped — see claudemd-truth.test.ts
-// and the developer report for the exact commands run). MONOMIND_CONFIG
-// (services/config-file-manager.ts) does; MONOMIND_LOG_LEVEL lost its only
-// src/ reader with monoswarm (#418); ANTHROPIC_API_KEY is read by the SDK,
-// not by us. Keep only vars with a real reader — a var nobody reads is the
-// same class of lie as a wrong count.
-function envVars(): string {
-  return `## Environment Variables
-
-\`\`\`bash
-MONOMIND_CONFIG=./monomind.config.json
-ANTHROPIC_API_KEY=sk-ant-...
-\`\`\``;
-}
 
 // --- Template Composers ---
 
@@ -62,14 +35,13 @@ function pickingRules(opts: InitOptions): string {
   return hooked ? agentPicking() : '';
 }
 
+// The generated file is a map (commands, gotchas, pointers): it is sent with
+// every request, so repository overviews, CLI tables and agent lists stay out.
 const LEAN_SECTIONS: Array<(opts: InitOptions) => string> = [
   behavioralRules,
-  (_opts) => codingPrinciples(),
   fileOrganization,
-  projectArchitecture,
   buildAndTest,
   (_opts) => securityRulesLight(),
-  concurrencyRules,
   pickingRules,
   secondBrainSection,
   (_opts) => monographSection(),
@@ -79,82 +51,27 @@ const LEAN_SECTIONS: Array<(opts: InitOptions) => string> = [
  * Template section map — defines which sections are included per template.
  */
 const TEMPLATE_SECTIONS: Record<ClaudeMdTemplate, Array<(opts: InitOptions) => string>> = {
-  // GH #412: minimal/standard/solo carry only rules that change what the
-  // model does in the user's project. The CLI tables, curated agent list,
-  // memory commands and setup/support boilerplate stay in the opt-in
-  // full/security/performance templates.
   minimal: LEAN_SECTIONS,
   standard: LEAN_SECTIONS,
   full: [
-    behavioralRules,
+    ...LEAN_SECTIONS,
     (_opts) => codingPrinciples(),
-    fileOrganization,
-    projectArchitecture,
-    buildAndTest,
-    (_opts) => securityRulesLight(),
-    concurrencyRules,
-    pickingRules,
-    (_opts) => autoStartProtocol(),
-    executionRules,
-    (_opts) => cliCommandsTable(),
-    (_opts) => agentTypes(),
-    (_opts) => hooksSystem(),
-    (_opts) => learningProtocol(),
-    (_opts) => memoryCommands(),
-    secondBrainSection,
-    (_opts) => monographSection(),
-    (_opts) => intelligenceSystem(),
-    (_opts) => envVars(),
+    (_opts) => projectArchitecture(),
+    (_opts) => executionRules(),
     setupAndBoundary,
   ],
   security: [
     behavioralRules,
-    (_opts) => codingPrinciples(),
     fileOrganization,
-    projectArchitecture,
     buildAndTest,
-    concurrencyRules,
-    pickingRules,
-    executionRules,
     (_opts) => securitySection(),
-    (_opts) => cliCommandsTable(),
-    (_opts) => agentTypes(),
-    (_opts) => memoryCommands(),
+    pickingRules,
     secondBrainSection,
     (_opts) => monographSection(),
     setupAndBoundary,
   ],
-  performance: [
-    behavioralRules,
-    (_opts) => codingPrinciples(),
-    fileOrganization,
-    projectArchitecture,
-    buildAndTest,
-    (_opts) => securityRulesLight(),
-    concurrencyRules,
-    pickingRules,
-    executionRules,
-    (_opts) => performanceSection(),
-    (_opts) => cliCommandsTable(),
-    (_opts) => agentTypes(),
-    (_opts) => memoryCommands(),
-    secondBrainSection,
-    (_opts) => monographSection(),
-    (_opts) => intelligenceSystem(),
-    setupAndBoundary,
-  ],
-  solo: [
-    behavioralRules,
-    (_opts) => codingPrinciples(),
-    fileOrganization,
-    projectArchitecture,
-    buildAndTest,
-    (_opts) => securityRulesLight(),
-    concurrencyRules,
-    pickingRules,
-    executionRules,
-    (_opts) => monographSection(),
-  ],
+  performance: [...LEAN_SECTIONS, (_opts) => performanceSection(), setupAndBoundary],
+  solo: [...LEAN_SECTIONS, (_opts) => executionRules()],
 };
 
 // --- Public API ---
@@ -186,26 +103,20 @@ export function generateMinimalClaudeMd(options: InitOptions): string {
 
 /** Available template names for CLI wizard */
 export const CLAUDE_MD_TEMPLATES: Array<{ name: ClaudeMdTemplate; description: string }> = [
-  { name: 'minimal', description: 'Quick start — same lean rules as standard (~60 lines)' },
+  { name: 'minimal', description: 'Quick start — same lean rules as standard' },
   {
     name: 'standard',
-    description: 'Recommended — project rules, graph-first navigation, agent picking (~60 lines)',
+    description: 'Recommended — build and test commands, project rules, pointers',
   },
-  {
-    name: 'full',
-    description: 'Everything — hooks, memory protocol, intelligence system (~400 lines)',
-  },
-  {
-    name: 'security',
-    description: 'Security-focused — adds security scanning, audit protocols, CVE checks',
-  },
+  { name: 'full', description: 'Standard plus coding principles, agent execution rules and setup' },
+  { name: 'security', description: 'Security-focused — adds security rules and scanning commands' },
   {
     name: 'performance',
-    description: 'Performance-focused — adds benchmarking, profiling, optimization protocols',
+    description: 'Performance-focused — adds benchmarking and profiling guidance',
   },
   {
     name: 'solo',
-    description: 'Solo developer — lean rules plus background-agent execution rules (~65 lines)',
+    description: 'Solo developer — lean rules plus background-agent execution rules',
   },
 ];
 

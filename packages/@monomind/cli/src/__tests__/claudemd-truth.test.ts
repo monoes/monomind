@@ -11,10 +11,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { hooksCommand } from '../commands/hooks.js';
-import { _resetOptionalPackageCache, generateClaudeMd } from '../init/claudemd-generator.js';
-import { WORKER_COUNT } from '../init/generated-counts.js';
+import { generateClaudeMd } from '../init/claudemd-generator.js';
 import { generateMCPJson } from '../init/mcp-generator.js';
 import { _isOptionalPackageResolvable } from '../init/shared.js';
 import {
@@ -85,53 +84,6 @@ describe('claudemd-truth (i-041/i-117)', () => {
     const hooksSubcommands = hooksCommand.subcommands;
     if (!hooksSubcommands) throw new Error('hooksCommand.subcommands must be defined');
 
-    it('the hooks row equals hooksCommand.subcommands.length BY REFERENCE, not the literal 28', () => {
-      // Asserting the literal 28 would be the same hardcoding one layer up
-      // (plan's explicit trap). This must read the live array.
-      const generated = generateClaudeMd(
-        { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full',
-      );
-      expect(generated).toContain(`\`hooks\` | ${hooksSubcommands.length}`);
-      expect(generated).not.toContain('`hooks` | 29');
-    });
-
-    it('AC-4 — the count is ALIVE: mutating hooksCommand.subcommands changes the rendered number', () => {
-      const before = generateClaudeMd(
-        { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full',
-      );
-      const beforeCount = hooksSubcommands.length;
-      expect(before).toContain(`\`hooks\` | ${beforeCount}`);
-
-      // Live mutation of the real Command object's subcommands array — not a
-      // mock, not a different code path. If the generator re-hardcoded the
-      // count, this would have no effect on its output.
-      const scratchSubcommand = {
-        name: '__scratch-probe__',
-        description: 'test',
-        action: async () => ({ success: true }),
-      };
-      hooksSubcommands.push(scratchSubcommand as (typeof hooksSubcommands)[number]);
-      try {
-        const after = generateClaudeMd(
-          { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-          'full',
-        );
-        expect(after).toContain(`\`hooks\` | ${beforeCount + 1}`);
-        expect(after).not.toContain(`\`hooks\` | ${beforeCount} `);
-      } finally {
-        hooksSubcommands.pop();
-      }
-
-      // Reverted: the count is back to what it was before the probe.
-      const reverted = generateClaudeMd(
-        { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full',
-      );
-      expect(reverted).toContain(`\`hooks\` | ${beforeCount}`);
-    });
-
     it('write-capabilities.ts derives every row in its wider Core Commands table', async () => {
       const generated = await generatedCapabilities();
       // Every row that was hardcoded pre-fix must equal its Command's live length.
@@ -181,15 +133,6 @@ describe('claudemd-truth (i-041/i-117)', () => {
   });
 
   describe('§2 — worker count is a derived build-time constant', () => {
-    it('the generated doc equals WORKER_COUNT from generated-counts.ts, not a literal', () => {
-      const generated = generateClaudeMd(
-        { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full',
-      );
-      expect(generated).toContain(`${WORKER_COUNT} on-demand workers`);
-      expect(generated).not.toContain('8 background workers');
-    });
-
     it('generate-doc-counts.mjs --check exits 0 (generated-counts.ts is not stale)', () => {
       expect(() =>
         execFileSync(
@@ -198,41 +141,6 @@ describe('claudemd-truth (i-041/i-117)', () => {
           { cwd: REPO_ROOT, stdio: 'pipe' },
         ),
       ).not.toThrow();
-    });
-
-    // i-035 reviewer MAJOR 1: deriving the worker COUNT did not fix the
-    // worker TABLE beneath it — the count read the right number (9) while
-    // the row list underneath stayed a hand-maintained 14 entries naming 6
-    // workers that don't exist and omitting the one real `reflexion`
-    // worker. Ground truth is @monoes/hooks's own WORKER_CONFIGS, imported
-    // directly — NOT generated-counts.ts's WORKER_ROWS, so this can't pass
-    // by only checking the generator agrees with itself.
-    it('every worker name rendered in the generated docs is a real WORKER_CONFIGS key, and every key is rendered', async () => {
-      const { WORKER_CONFIGS } = await import('@monoes/hooks');
-      const groundTruthNames = new Set(Object.keys(WORKER_CONFIGS));
-      expect(groundTruthNames.size).toBeGreaterThan(0); // sanity: import actually resolved
-
-      const generated = generateClaudeMd(
-        { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full', // the Background Workers table only renders in 'full'
-      );
-      const sectionStart = generated.indexOf('### Background Workers');
-      const sectionEnd = generated.indexOf('\n\n```bash', sectionStart);
-      const workerSection = generated.slice(
-        sectionStart,
-        sectionEnd === -1 ? undefined : sectionEnd,
-      );
-      const renderedNames = [...workerSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]);
-      expect(renderedNames.length).toBeGreaterThan(0);
-
-      for (const name of renderedNames) {
-        expect(groundTruthNames.has(name), `"${name}" is not a real WORKER_CONFIGS key`).toBe(true);
-      }
-      for (const name of groundTruthNames) {
-        expect(renderedNames, `WORKER_CONFIGS key "${name}" is missing from the table`).toContain(
-          name,
-        );
-      }
     });
 
     it('CAPABILITIES.md: same names-match check as the CLAUDE.md table', async () => {
@@ -265,10 +173,6 @@ describe('claudemd-truth (i-041/i-117)', () => {
   });
 
   describe('§3 — optional-package availability reflects reality, not a require.resolve bug', () => {
-    afterEach(() => {
-      _resetOptionalPackageCache();
-    });
-
     it('a genuinely installed package (@monoes/hooks) resolves true — the require.resolve bug is fixed', () => {
       // Pre-fix this returned false for @monoes/hooks even when installed,
       // because its package.json exports gate the root entry behind an
@@ -283,18 +187,6 @@ describe('claudemd-truth (i-041/i-117)', () => {
         false,
       );
     });
-
-    it.each(TEMPLATES)(
-      '%s: with @monoes/hooks genuinely installed, no generated doc says "unavailable in this install"',
-      (tmpl) => {
-        _resetOptionalPackageCache();
-        const generated = generateClaudeMd(
-          { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-          tmpl,
-        );
-        expect(generated).not.toMatch(/unavailable in this install/);
-      },
-    );
 
     it('CAPABILITIES.md: with @monoes/hooks genuinely installed, no "unavailable in this install"', async () => {
       expect(await generatedCapabilities()).not.toMatch(/unavailable in this install/);
@@ -340,15 +232,12 @@ describe('claudemd-truth (i-041/i-117)', () => {
       }
     }
 
-    it('every MONOMIND_* var named in the generated CLAUDE.md has a real process.env reader', () => {
-      // envVars() only composes into the 'full' template.
+    it.each(TEMPLATES)('%s: names no MONOMIND_* env var without a reader', (tmpl) => {
       const generated = generateClaudeMd(
         { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full',
+        tmpl,
       );
-      const names = [...new Set(generated.match(/MONOMIND_[A-Z0-9_]+/g) ?? [])];
-      expect(names.length).toBeGreaterThan(0); // sanity: the section still exists
-      for (const name of names) {
+      for (const name of new Set(generated.match(/MONOMIND_[A-Z0-9_]+/g) ?? [])) {
         expect(readersOf(name), `${name} should have a process.env reader`).toBe(true);
       }
     });
@@ -422,15 +311,6 @@ describe('claudemd-truth (i-041/i-117)', () => {
       expect(generated).not.toContain('--store-results');
       expect(generated).not.toContain('--train-neural');
       expect(generated).not.toContain('Neural pattern learning was merged');
-    });
-
-    it('the full template describes routing and pick stats as they are', () => {
-      const generated = generateClaudeMd(
-        { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
-        'full',
-      );
-      expect(generated).toContain('No model is trained');
-      expect(generated).toContain('bounded ranking prior');
     });
 
     it('CAPABILITIES.md makes no self-learning or ReasoningBank claim', async () => {

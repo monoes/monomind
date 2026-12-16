@@ -54,7 +54,7 @@ describe('generated CLAUDE.md matches the detected stack (GH #278)', () => {
     const md = generateClaudeMd({ ...DEFAULT_INIT_OPTIONS, targetDir: dir });
 
     expect(md).not.toContain('Use `/src` for source code files');
-    expect(md).toContain('NEVER save to root folder');
+    expect(md).toContain('Keep new files out of the root folder');
   });
 
   it('prescribes cargo commands in a Rust repo', () => {
