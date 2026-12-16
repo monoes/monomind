@@ -63,6 +63,10 @@ const RETIRED_HEADINGS_BY_TITLE: Record<string, readonly string[]> = {
   '# AGENTS.md — Monomind on opencode': ['## Code navigation — graph first'],
 };
 
+/** `.agents/shared_instructions.md` sections dropped to fit its 1500-character cap. */
+const RETIRED_SHARED_HEADING =
+  /^## (Project Overview|Code Quality Non-Negotiables|CI \/ CD|Monorepo Conventions|Testing \(.*\)|.* Best Practices)$/;
+
 function escapeForBlockMarker(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -167,7 +171,10 @@ function findLegacyUnmarkedRange(
     if (/^# /.test(line)) break;
     if (/^## /.test(line)) {
       // The retired hooks heading carried live counts.
-      if (!known.has(line) && !/^## Hooks System \(/.test(line)) break;
+      const retired = title.endsWith(' — Shared Agent Instructions')
+        ? RETIRED_SHARED_HEADING.test(line)
+        : /^## Hooks System \(/.test(line);
+      if (!known.has(line) && !retired) break;
       matched++;
     }
   }

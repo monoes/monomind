@@ -111,6 +111,51 @@ describe('writeSharedInstructions --force preserves hand-authored content (GH #2
     const content = readFileSync(siPath, 'utf-8');
     expect(content).toContain('<!-- monomind-block:shared-instructions -->');
     expect(content).toContain('<!-- /monomind-block:shared-instructions -->');
-    expect(content).toContain('**Language:** Go');
+    expect(content).toContain('Stack: **Go**');
+  });
+});
+
+// The session-start hook cuts the file at 1500 characters.
+describe('generated shared_instructions.md fits the session-start cap', () => {
+  it.each(['', 'x'.repeat(3000)])('with a description of %#', (description) => {
+    const tmp = mkdtempSync(join(tmpdir(), 'monomind-si-cap-'));
+    try {
+      const dir = join(tmp, 'p'.repeat(100));
+      for (const d of ['packages', '__tests__', '.github/workflows']) {
+        mkdirSync(join(dir, d), { recursive: true });
+      }
+      const deps = Object.fromEntries(
+        [
+          'typescript',
+          'react',
+          'next',
+          '@nestjs/core',
+          'express',
+          'vitest',
+          'jest',
+          'pg',
+          'better-sqlite3',
+          'drizzle-orm',
+          '@prisma/client',
+          'mongoose',
+          'redis',
+        ].map((name) => [name, '1.0.0']),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({ name: 'n'.repeat(100), description, dependencies: deps }),
+      );
+      writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages: []\n');
+      writeFileSync(join(dir, 'CLAUDE.md'), 'Keep files under 500 lines\n');
+
+      writeSharedInstructions(dir, false, freshResult());
+
+      const content = readFileSync(join(dir, '.agents', 'shared_instructions.md'), 'utf-8');
+      expect(content.length).toBeLessThanOrEqual(1500);
+      expect(content).toContain('NEVER hardcode or commit');
+      expect(content).toContain('## Agent Collaboration Rules');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
