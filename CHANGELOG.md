@@ -24,6 +24,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 - Booster words (MUST, ALWAYS, MANDATORY and the like) are gone from shipped skills, agents and commands except on safety rules.
 
+- **A monograph build with nothing to do returns at once** (CLI, MCP `monograph_build`, hooks, and `buildAsync`, whose `incremental` option now defaults to `true`). `--force` / `force: true` rebuilds. A build still runs after uncommitted, untracked or deleted files, a new commit, changed build settings, another monograph version, or an earlier build that failed or was killed. Outside a git repository every build runs. `monograph_build` no longer takes `incremental`. (#881)
+
 ### Added
 
 - **`monomind context report`** estimates the tokens a session is charged per source and host; `--run-hooks` also measures Claude Code hook text on a throwaway copy of the project.

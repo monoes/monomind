@@ -165,6 +165,23 @@ function walkRepo(repoPath: string, ignore: string[], includeToolAssets = false)
   return found;
 }
 
+/**
+ * The files the indexer reads whose changes git does not report: gitignored ones
+ * that `.monographignore` rescues, and everything inside a submodule or nested
+ * repository. None outside a git work tree.
+ */
+export function listHiddenFiles(
+  repoPath: string,
+  ignore: string[] = [],
+  includeToolAssets = false,
+): string[] {
+  const visible = listGitVisible(repoPath);
+  if (!visible) return [];
+  return walkRepo(repoPath, ignore, includeToolAssets)
+    .filter((f) => !visible.files.has(f.rel))
+    .map((f) => f.path);
+}
+
 /** The documents a build with documents reads (absolute paths). */
 export function listDocumentFiles(repoPath: string, ignore: string[] = []): string[] {
   return walkRepo(repoPath, ignore)

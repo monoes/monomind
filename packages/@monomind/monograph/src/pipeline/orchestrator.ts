@@ -4,7 +4,6 @@ import { join, relative, resolve, sep } from 'node:path';
 import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
-import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
 import { monomindDir } from '../setup-dir.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
@@ -14,7 +13,6 @@ import {
   settleBuildWorktree,
 } from '../staleness/worktree-state.js';
 import { closeDb, openDb } from '../storage/db.js';
-import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
 import { MonographError, type PipelineProgress, type SuggestedQuestion } from '../types.js';
 import { acquireBuildLock, type BuildLockHolder, describeBuildLockHolder } from './build-lock.js';
 import { resetGraph } from './graph-reset.js';
@@ -25,7 +23,7 @@ import {
   writeIndexScope,
   writeToolAssets,
 } from './index-scope.js';
-import { readManifest, writeManifest } from './manifest.js';
+import { writeManifest } from './manifest.js';
 import { agentRegistryPhase } from './phases/agent-registry.js';
 import { bridgeResolverPhase } from './phases/bridge-resolver.js';
 import { communitiesPhase } from './phases/communities.js';
@@ -54,6 +52,12 @@ import { testsEdgesPhase } from './phases/tests-edges.js';
 import { toolsPhase } from './phases/tools.js';
 import { wildcardSynthesisPhase } from './phases/wildcard-phase.js';
 import { PipelineRunner } from './runner.js';
+import {
+  BUILD_MARKER_KEY,
+  captureBuildInputs,
+  freshIndexMessage,
+  writeBuildInputs,
+} from './skip-fresh.js';
 import type { PipelineContext, PipelineOptions } from './types.js';
 import { DEFAULT_OPTIONS } from './types.js';
 
@@ -77,10 +81,11 @@ export interface BuildOptions extends Partial<PipelineOptions> {
   onProgress?: (p: PipelineProgress) => void;
   force?: boolean;
   /**
-   * When true, skip the full rebuild if the index is already current: it matches
-   * HEAD and the files it was built from, no refresh has failed since, and it was built by
-   * this extractor with the scope and tool-asset setting asked for. Parser
-   * warnings, missing source included, do not force a rebuild. Default false.
+   * Skip the rebuild when the index is already current (default true): it matches
+   * HEAD and the files it was built from, the last build finished and no refresh
+   * has failed since, and it was built by this extractor with the settings asked
+   * for. Parser warnings, missing source included, do not force a rebuild.
+   * `force` rebuilds regardless.
    */
   incremental?: boolean;
   /**
@@ -133,27 +138,6 @@ function countGraph(db: ReturnType<typeof openDb>): { nodes: number; edges: numb
   return { nodes: count('nodes'), edges: count('edges') };
 }
 
-/** Whether the stored graph came from this extractor, with the settings this build asks for. */
-function matchesRequest(
-  db: ReturnType<typeof openDb>,
-  repoPath: string,
-  options: BuildOptions,
-): boolean {
-  if (readManifest(db)?.extractor !== extractorFingerprint()) return false;
-  // Coverage reports are usually ignored by git: new ones must still be read.
-  if (readCoverageFingerprint(db) !== coverageFingerprint(repoPath)) return false;
-  const { codeOnly, includeToolAssets } = options;
-  if (codeOnly !== undefined && scopeForOptions(codeOnly) !== readIndexScope(db)) return false;
-  return includeToolAssets === undefined || includeToolAssets === readToolAssets(db);
-}
-
-function readCoverageFingerprint(db: ReturnType<typeof openDb>): string {
-  const row = db.prepare("SELECT value FROM index_meta WHERE key = 'test_coverage'").get() as
-    | { value: string }
-    | undefined;
-  return row ? (JSON.parse(row.value) as { fingerprint: string }).fingerprint : '';
-}
-
 export async function buildAsync(
   repoPath: string,
   options: BuildOptions = {},
@@ -186,59 +170,36 @@ async function buildAsyncLocked(
   fullOptions: PipelineOptions,
   options: BuildOptions,
 ): Promise<BuildResult> {
-  // Incremental guard: if the caller requested skip-when-fresh and force is
-  // not set, check staleness before opening the DB for a full write cycle.
-  if (options.incremental && !options.force) {
-    const { existsSync: _existsSync } = await import('node:fs');
-    if (_existsSync(dbPath)) {
-      const { checkStaleness } = await import('../staleness/git-staleness.js');
-      const tmpDb = openDb(dbPath);
-      try {
-        const report = checkStaleness(tmpDb, resolve(repoPath), { holdsBuildLock: true });
-        // Gate on the explicit state, not the legacy `isStale` boolean.
-        // `isStale` only reflects commit divergence, so it stays false for an
-        // index whose commit matches HEAD but whose files changed since — this
-        // guard would then skip the very rebuild those changes require. It is
-        // also false when git is unavailable, where nothing is actually known.
-        // `state === 'fresh'` is true only when the commit matches AND the files
-        // hold what was indexed AND that was determinable, so it subsumes the
-        // old currentCommit !== null check. `partial` means the same but for a
-        // recorded problem: a failed refresh is retried, while missing source
-        // would only be recorded again (#912).
-        const incomplete = report.state === 'partial' && !report.lastRefreshError;
-        if (
-          (report.state === 'fresh' || incomplete) &&
-          matchesRequest(tmpDb, resolve(repoPath), options)
-        ) {
-          const message = report.parserWarningCount
-            ? `Index is up to date, with ${report.parserWarningCount} parser warning(s) — skipping rebuild`
-            : 'Index is fresh — skipping rebuild';
-          options.onProgress?.({ phase: 'skip', message });
-          return { status: 'skipped', reason: 'fresh', message }; // Already up-to-date
-        }
-      } finally {
-        closeDb(tmpDb);
-      }
+  const root = resolve(repoPath);
+  const reportOpt = options.reportPath ?? (process.env.MONOGRAPH_REPORT_PATH || undefined);
+  const reportPath = reportOpt ? resolve(repoPath, reportOpt) : undefined;
+
+  if ((options.incremental ?? true) && !options.force) {
+    const message = freshIndexMessage(dbPath, root, fullOptions, {
+      codeOnly: options.codeOnly,
+      includeToolAssets: options.includeToolAssets,
+      reportPath,
+    });
+    if (message) {
+      options.onProgress?.({ phase: 'skip', message });
+      return { status: 'skipped', reason: 'fresh', message };
     }
   }
 
-  // Parse-cache eviction — runs once at the start of a full (non-incremental)
-  // build. The cache only ever grows via writes (parse.ts's ExtractionCache);
-  // nothing else prunes entries for files that were deleted/renamed or
-  // haven't been touched in a long time, so it accumulates forever otherwise.
-  if (!options.incremental) {
-    try {
-      const parseCache = new ExtractionCache(resolve(join(monomindDir(repoPath), 'parse-cache')));
-      const removed = parseCache.prune();
-      if (removed > 0) {
-        options.onProgress?.({
-          phase: 'prune',
-          message: `Parse cache: pruned ${removed} stale entries`,
-        });
-      }
-    } catch {
-      /* non-fatal — cache pruning must never block a build */
+  // Parse-cache eviction. The cache only ever grows via writes (parse.ts's
+  // ExtractionCache); nothing else prunes entries for files that were
+  // deleted/renamed or haven't been touched in a long time.
+  try {
+    const parseCache = new ExtractionCache(resolve(join(monomindDir(repoPath), 'parse-cache')));
+    const removed = parseCache.prune();
+    if (removed > 0) {
+      options.onProgress?.({
+        phase: 'prune',
+        message: `Parse cache: pruned ${removed} stale entries`,
+      });
     }
+  } catch {
+    /* non-fatal — cache pruning must never block a build */
   }
 
   const db = openDb(dbPath);
@@ -272,13 +233,17 @@ async function buildAsyncLocked(
   const buildStartedAt = Date.now();
   // Read before any file is: a commit or an edit made during the build must
   // leave the index stale, not recorded as indexed.
-  const root = resolve(repoPath);
   const hash = getCurrentCommitHash(root);
-  const reportOpt = options.reportPath ?? (process.env.MONOGRAPH_REPORT_PATH || undefined);
-  const reportPath = reportOpt ? resolve(repoPath, reportOpt) : undefined;
   const report = reportPath && relative(root, reportPath).split(sep).join('/');
   const startedFrom = captureBuildWorktree(root, report);
+  const inputs = captureBuildInputs(
+    root,
+    fullOptions,
+    reportPath ?? join(monomindDir(root), 'GRAPH_REPORT.md'),
+  );
   try {
+    // Committed on its own, so that it outlives a build that never finishes.
+    db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(BUILD_MARKER_KEY, '1');
     // IMMEDIATE: other processes read and write this file during a build (#880), and
     // a deferred transaction that read before their commit fails on its first write.
     db.exec('BEGIN IMMEDIATE');
@@ -396,6 +361,7 @@ async function buildAsyncLocked(
     );
     writeIndexScope(db, activeScope);
     writeToolAssets(db, fullOptions.includeToolAssets);
+    writeBuildInputs(db, inputs);
     writeManifest(db, {
       startedAt: buildStartedAt,
       scope: activeScope,
@@ -419,6 +385,7 @@ async function buildAsyncLocked(
     } catch {
       // Report generation is non-fatal — the build itself already committed.
     }
+    db.prepare('DELETE FROM index_meta WHERE key = ?').run(BUILD_MARKER_KEY);
     return {
       status: 'built',
       nodes: { before: before.nodes, after: after.nodes },
@@ -462,9 +429,7 @@ export async function buildIncrementalAsync(
   options: BuildOptions = {},
 ): Promise<BuildResult | null> {
   if (changedAbsPaths.length === 0) return null;
-  // `incremental` means "skip when the index is already fresh", which is keyed on
-  // git HEAD. A working-tree edit doesn't move HEAD, so honouring the flag here
-  // would skip the very rebuild the caller just asked for.
+  // The caller saw files change: build, whatever the freshness check says.
   const result = await buildAsync(repoPath, { ...options, incremental: false });
   if (result.status === 'built') {
     options.onProgress?.({

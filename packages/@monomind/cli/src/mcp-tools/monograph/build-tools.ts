@@ -15,7 +15,7 @@ const _activeWatchers = new Map<string, any>();
 
 export const monographBuildTool: MCPTool = {
   name: 'monograph_build',
-  description: 'Build (or rebuild) the Monograph code graph of a repository.',
+  description: 'Build the Monograph code graph of a repository; returns at once when fresh.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -24,15 +24,10 @@ export const monographBuildTool: MCPTool = {
         type: 'boolean',
         description: 'true drops docs from the index; omit to keep scope',
       },
-      force: { type: 'boolean', description: 'Force full rebuild even if index is fresh' },
+      force: { type: 'boolean', description: 'Rebuild even if nothing changed' },
       toolAssets: {
         type: 'boolean',
         description: 'Index .pi/.claude assets (opt-in)',
-      },
-      incremental: {
-        type: 'boolean',
-        description:
-          'Skip rebuild if the index is current: at HEAD, no edits since (default false)',
       },
     },
   },
@@ -47,7 +42,6 @@ export const monographBuildTool: MCPTool = {
           codeOnly: input.codeOnly as boolean | undefined,
           force: (input.force as boolean | undefined) ?? false,
           includeToolAssets: input.toolAssets as boolean | undefined,
-          incremental: (input.incremental as boolean | undefined) ?? false,
         },
         (p) => progress.push(p),
       );
