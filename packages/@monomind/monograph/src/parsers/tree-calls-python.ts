@@ -55,6 +55,7 @@ const imported = (node: Node): string[] =>
   });
 
 class PythonCalls extends CallWalker {
+  protected readonly lexical = false;
   protected readonly visited = [
     'function_definition',
     'lambda',

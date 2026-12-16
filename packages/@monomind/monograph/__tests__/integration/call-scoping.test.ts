@@ -90,3 +90,66 @@ describe('Python', () => {
     expect(calls.get('none_first')).toEqual(['m.py:speak@4']);
   });
 });
+
+describe('Go', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    calls = await callsOf({
+      'go.mod': 'module ex\n',
+      'util/util.go': 'package util\nfunc Do() {}\n',
+      'a.go': [
+        'package a',
+        'import "ex/util"',
+        'type Cat struct{}',
+        'func (c Cat) Speak() {}', // 4
+        'type Dog struct{}',
+        'func (d Dog) Bark() {}',
+        'func (d Dog) Speak() {}', // 7
+        'func blocks() {',
+        '  { p := Cat{}; p.Speak() }',
+        '  { p := Dog{}; p.Bark() }',
+        '}',
+        'func inner() {',
+        '  p := Cat{}',
+        '  if true { p := Dog{}; _ = p }',
+        '  p.Speak()',
+        '}',
+        'func shadowsPackage() {',
+        '  util := mk()',
+        '  util.Do()',
+        '}',
+        'func beforeShadow() {',
+        '  util.Do()',
+        '  util := mk()',
+        '}',
+        'func typeSwitch(x any) {',
+        '  v := Cat{}',
+        '  switch v := x.(type) {',
+        '  default:',
+        '    v.Speak()',
+        '  }',
+        '}',
+        'func received(ch chan Dog) {',
+        '  w := Cat{}',
+        '  select {',
+        '  case w := <-ch:',
+        '    w.Speak()',
+        '  }',
+        '}',
+      ].join('\n'),
+    });
+  });
+
+  it('keeps the variables of a block in the block', () => {
+    expect(calls.get('blocks')).toEqual(['a.go:Bark@6', 'a.go:Speak@4']);
+    expect(calls.get('inner')).toEqual(['a.go:Speak@4']);
+  });
+  it('does not take a variable for the package of its name', () => {
+    expect(calls.get('shadowsPackage')).toBeUndefined();
+    expect(calls.get('beforeShadow')).toEqual(['util/util.go:Do@2']);
+  });
+  it('hides the outer type behind a type switch and a receive', () => {
+    expect(calls.get('typeSwitch')).toBeUndefined();
+    expect(calls.get('received')).toBeUndefined();
+  });
+});

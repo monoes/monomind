@@ -15,11 +15,17 @@ export interface Owned {
   type: string;
 }
 
+/** A value a name is given: its type, and the offset it holds from. */
+export interface Value {
+  type?: string;
+  from: number;
+}
+
 export interface Scope {
   end: number;
   parent?: Scope;
-  /** Parameters and variables declared here, with the type of each value they are given. */
-  names: Map<string, (string | undefined)[]>;
+  /** Parameters and variables declared here, with each value they are given. */
+  names: Map<string, Value[]>;
   /** Lines of the function symbol around, as `CallRecord.within`. */
   within?: [number, number];
   /** The class, `impl` type or method receiver type the code is in; Java: `Outer.Inner`. */
@@ -56,8 +62,8 @@ export const named = (type: string | undefined): TypeRef | undefined =>
   type ? { name: type } : undefined;
 
 /** The type every value of a name has; a type is never picked among several. */
-const agreed = (values: (string | undefined)[]): string | undefined =>
-  values.every((value) => value === values[0]) ? values[0] : undefined;
+const agreed = (values: Value[]): string | undefined =>
+  values.every((value) => value.type === values[0]!.type) ? values[0]?.type : undefined;
 
 interface Site {
   node: Node;
@@ -76,6 +82,13 @@ export abstract class CallWalker {
   protected abstract readonly visited: string[];
   /** A bare name can be a parameter or variable holding a function. */
   protected readonly callableLocals: boolean = true;
+  /** A declaration holds from where it ends, inside its block; Python's holds in its function. */
+  protected readonly lexical: boolean = true;
+  /** Node types, among `visited`, that are a scope and nothing more. */
+  protected readonly blocks: string[] = [];
+  /** The node being visited, and the offset of the call being judged. */
+  private visiting = 0;
+  private judging = 0;
 
   constructor(private readonly root: Node) {
     this.top = { end: Number.MAX_SAFE_INTEGER, names: new Map() };
@@ -88,6 +101,8 @@ export abstract class CallWalker {
     for (const node of this.root.descendantsOfType(this.visited)) {
       if (!node?.isNamed) continue;
       while (node.startIndex >= this.scope.end) this.scope = this.scope.parent!;
+      this.visiting = node.endIndex;
+      if (this.blocks.includes(node.type)) this.open(node);
       this.visit(node);
     }
     const calls = this.sites.flatMap((site) => this.record(site) ?? []);
@@ -109,12 +124,12 @@ export abstract class CallWalker {
     return this.scope;
   }
 
-  protected bind(name: string | undefined, type?: string): void {
-    if (name) this.declare(name).push(type);
+  protected bind(name: string | undefined, type?: string, from = this.visiting): void {
+    if (name) this.declare(name).push({ type, from });
   }
 
   /** The values of `name` in this scope; none yet leaves its type to the others. */
-  protected declare(name: string): (string | undefined)[] {
+  protected declare(name: string): Value[] {
     let values = this.scope.names.get(name);
     if (!values) this.scope.names.set(name, (values = []));
     return values;
@@ -125,7 +140,11 @@ export abstract class CallWalker {
     for (let at: Scope | undefined = scope; at; at = at.parent) {
       if (at.hidden && at !== scope) continue;
       const values = at.names.get(name);
-      if (values) return { type: agreed(values), inner: at !== this.top };
+      if (!values) continue;
+      const inner = at !== this.top;
+      if (!this.lexical || !inner || at.members) return { type: agreed(values), inner };
+      const last = values.filter((value) => value.from <= this.judging).at(-1);
+      if (last) return { type: last.type, inner };
     }
     return undefined;
   }
@@ -145,6 +164,7 @@ export abstract class CallWalker {
   }
 
   private record({ node, scope, shape }: Site): CallRecord | null {
+    this.judging = node.startIndex;
     const read = shape(scope);
     if (!read) return null;
     const call: CallRecord = { at: node.startIndex, name: read.name };

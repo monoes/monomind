@@ -40,12 +40,12 @@
     "total": 17
   },
   "calls.go.precision": {
-    "found": 11,
-    "total": 11
+    "found": 13,
+    "total": 13
   },
   "calls.go.recall": {
-    "found": 11,
-    "total": 12
+    "found": 13,
+    "total": 14
   },
   "calls.java.precision": {
     "found": 10,

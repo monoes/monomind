@@ -58,6 +58,9 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['plants/weed.go#Sprout', 'plants/weed.go#grow'],
       ['cmd/main.go#main', 'plants/plants.go#Row'],
       ['cmd/main.go#tend', 'cmd/main.go#water'],
+      // A variable of one block says nothing about its namesake in the next.
+      ['plants/beds.go#sift', 'plants/beds.go#Shake@6'],
+      ['plants/beds.go#sift', 'plants/beds.go#Lift'],
     ],
   },
   java: {
