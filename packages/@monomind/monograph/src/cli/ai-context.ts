@@ -51,13 +51,10 @@ This project is indexed by **Monograph**, a code knowledge graph that understand
 
 > If any Monograph tool reports the index is stale, run \`monograph_build\` first.
 
-### Always Do
-
-- **MUST run \`monograph_impact\` before editing any symbol.** Before modifying a function, class, or method, call \`monograph_impact({name: "symbolName"})\` and report the blast radius (direct callers, risk level) to the user.
-- **MUST run \`monograph_detect_changes\` before committing** to verify changes only affect expected symbols.
-- **MUST warn the user** when impact analysis returns HIGH or CRITICAL risk.
-- When exploring unfamiliar code, use \`monograph_query({query: "concept"})\` to find relevant symbols instead of grepping.
-- When you need full context on a symbol — callers, callees, which community it belongs to — use \`monograph_context({name: "symbolName"})\`.
+- Use \`monograph_impact\` for callers and tests to run; grep is fine for locating text.
+- Before renaming a symbol, its callers from \`monograph_impact\` show what find-and-replace would miss.
+- \`monograph_detect_changes\` shows what your edits touched and which tests cover it.
+- If impact analysis reports HIGH or CRITICAL risk, tell the user: many callers depend on the symbol.
 
 ### When to Use Each Tool
 
@@ -73,13 +70,6 @@ This project is indexed by **Monograph**, a code knowledge graph that understand
 | Find all HTTP routes | \`npx monomind mcp exec -t monograph_route_map\` |
 
 The \`npx monomind mcp exec\` rows are tools the MCP server does not list by default.
-
-### Never Do
-
-- NEVER edit a function, class, or method without first running \`monograph_impact\` on it.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
-- NEVER rename symbols with find-and-replace alone — list every user with \`monograph_impact\` first.
-- NEVER commit without running \`monograph_detect_changes\` to check the affected scope.
 ${END_MARKER}`;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
