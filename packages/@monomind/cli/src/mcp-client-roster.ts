@@ -73,6 +73,15 @@ export const CORE_ADVERTISED_TOOLS = new Set([
 /** Categories that hold at least one advertised tool (loaded by ensureCoreLoaded). */
 export const CORE_TOOL_CATEGORIES = new Set([...CORE_ADVERTISED_TOOLS].map(categoryFromToolName));
 
+/** Whether a server started with `env` would list this tool (`context report`). */
+export function isAdvertisedUnder(name: string, env: Record<string, unknown>): boolean {
+  if (env.MONOMIND_MCP_FULL === '1') return true;
+  if (env.MONOGRAPH_MCP_ADVANCED === '1' && name.startsWith('monograph_')) return true;
+  return (env.MONOMIND_MCP_PROFILE === 'lean' ? LEAN_ADVERTISED_TOOLS : CORE_ADVERTISED_TOOLS).has(
+    name,
+  );
+}
+
 export function isCoreAdvertised(tool: MCPTool): boolean {
   if (ALL_GRAPH_TOOLS && tool.name.startsWith('monograph_')) return true;
   return (LEAN_ROSTER ? LEAN_ADVERTISED_TOOLS : CORE_ADVERTISED_TOOLS).has(tool.name);

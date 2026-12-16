@@ -33,6 +33,7 @@ import { checkHookMonograph } from './doctor-hook-monograph-checks.js';
 import { checkHookSettings } from './doctor-hook-settings-checks.js';
 import { type DoctorResult, doctorJsonPayload } from './doctor-json.js';
 import { checkMemoryKgIndex, fixMemoryKgIndex } from './doctor-kg-index-checks.js';
+import { checkListingBudget } from './doctor-listing-checks.js';
 import { checkMcpPins, fixMcpPin, mcpPinCurrent } from './doctor-mcp-pin-checks.js';
 import { checkMemoryStoreLink } from './doctor-memory-link-checks.js';
 import {
@@ -117,7 +118,7 @@ export const doctorCommand: Command = {
       name: 'component',
       short: 'c',
       description:
-        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
+        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, listing, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
       type: 'string',
     },
     { name: 'verbose', short: 'v', description: 'Verbose output', type: 'boolean', default: false },
@@ -270,6 +271,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['org-skills', () => checkOrgSkills(ctx.cwd || process.cwd(), mode.readOnly)],
     ['supply-chain', () => checkSupplyChain(ctx.cwd || process.cwd())],
     ['deprecated', () => checkDeprecatedSkills(ctx.cwd || process.cwd())],
+    ['listing', () => checkListingBudget(cwd)],
   ];
   const codeOnlyChecks: [string, CheckFn][] = [
     ['git-repo', () => checkGitRepo(cwd)],
@@ -357,6 +359,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     'org-skills': () => checkOrgSkills(ctx.cwd || process.cwd(), mode.readOnly),
     'supply-chain': () => checkSupplyChain(ctx.cwd || process.cwd()),
     deprecated: () => checkDeprecatedSkills(ctx.cwd || process.cwd()),
+    listing: () => checkListingBudget(cwd),
     // Opt-in: rebuilds stale indexes and scores the eval set, so it stays out
     // of the default run.
     pick: () => checkPick(ctx.cwd || process.cwd()),

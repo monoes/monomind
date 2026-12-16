@@ -86,6 +86,10 @@ export const HELP_SUMMARIES: Record<
       description: 'Code analysis, diff classification, and change risk assessment',
     },
     {
+      name: 'context',
+      description: 'Measure what goes into an agent’s context',
+    },
+    {
       name: 'route',
       description: 'Task-to-agent routing through the central picker, with outcome tracking',
     },
