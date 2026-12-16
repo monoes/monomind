@@ -86,6 +86,7 @@ describe('version handshake (§2)', () => {
         'org-decision-roles',
         'agent-current-models',
         'agent-exec-turn-cost',
+        'agent-serve',
       ],
     });
     expect(p.capabilities).toContain('agent-exec');

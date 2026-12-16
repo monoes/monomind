@@ -26,6 +26,8 @@ function limit(env: NodeJS.ProcessEnv, key: string, dflt: number): number {
 export interface CoderPin {
   /** Agent/Task launches seen so far, and how many described a review. */
   launches: () => { total: number; review: number };
+  /** Restart the launch counts: a kept process (`agent serve`) starts a new turn. */
+  reset: () => void;
   /** Env to merge over the spawned CLI's environment. */
   env: Record<string, string>;
   /** Inline `settings` option; outranks the user, project and local files. */
@@ -65,6 +67,10 @@ export function coderPin(
     env,
     settings: { env },
     launches: () => ({ ...seen }),
+    reset() {
+      seen.total = 0;
+      seen.review = 0;
+    },
     async preToolUse(hook) {
       if (hook.hook_event_name !== 'PreToolUse') return {};
       if (hook.tool_name !== 'Agent' && hook.tool_name !== 'Task') return {};
