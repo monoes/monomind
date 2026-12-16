@@ -53,7 +53,11 @@ async function start(idleMinutes: number): Promise<RunningOrg> {
   writeOrg(root, idleMinutes);
   daemon = new OrgDaemon(root, { queryFn: okQuery as any, forward: false, stopWaitMs: 200 });
   const running = await daemon.startOrg('o');
-  await new Promise((r) => setTimeout(r, 100)); // the boss's first turn settles
+  // Wait for the boss's first turn to end (usage is its last event). Events that
+  // arrive after the fake clock has moved count as later activity and push the
+  // nudge out, so a fixed sleep made these tests flaky.
+  while (!running.busEvents().some((e) => e.type === 'usage' && e.from === 'boss'))
+    await new Promise((r) => setTimeout(r, 10)); // setTimeout is real here
   return running;
 }
 
