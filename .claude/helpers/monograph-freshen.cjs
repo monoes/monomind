@@ -3,13 +3,14 @@
 // Fire-and-forget: spawns detached child, logs start, exits immediately without blocking session.
 // SDK-spawned org agents skip this — no need to rebuild the graph for each agent session.
 if (String(process.env.MONOMIND_SDK_AGENT || '') === '1') process.exit(0);
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const mg = require('./utils/monograph-resolve.cjs');
 const { changedSinceIndexed } = require('./utils/monograph-record.cjs');
 
 const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const graphDir = path.join(projectDir, '.monomind', 'graph');
+const graphDir = path.join(monomindDir(projectDir), 'graph');
 fs.mkdirSync(graphDir, { recursive: true });
 const quiet = String(process.env.MONOMIND_HOOK_QUIET || '') === '1';
 
@@ -42,7 +43,7 @@ if (!isGitWorkTree(projectDir)) {
 }
 
 // Skip if index is already fresh — don't waste CPU on every session start
-const dbPath = path.join(projectDir, '.monomind', 'monograph.db');
+const dbPath = path.join(monomindDir(projectDir), 'monograph.db');
 if (fs.existsSync(dbPath) && mg.matchesHead(projectDir, mg.readIndexedCommit(dbPath))) {
   // Matching commits miss an uncommitted edit the build read and that is gone.
   const changed = changedSinceIndexed(projectDir, dbPath);

@@ -11,6 +11,7 @@
 //     runWithTimeout, safeRequire, scanMicroAgentTriggers, _recordGraphTelemetry,
 //     _recordDecisionMarkers, _recordToolCall, _openMonographDb, fs, path
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const pickCore = require('./pick-core.cjs');
@@ -36,7 +37,7 @@ function noticeOncePerSession(CWD, sessionId, key) {
   var sid = pickCore.safeSessionId(sessionId);
   if (!sid) return false;
   try {
-    var dir = path.join(CWD, '.monomind', 'notices');
+    var dir = path.join(monomindDir(CWD), 'notices');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, sid + '.' + key), '', { flag: 'wx' });
     return true;
@@ -112,7 +113,7 @@ function routeDeadlineMs(env) {
 }
 
 var JEV_BREAKER_MS = 5 * 60 * 1000;
-function _jevBreakerPath(CWD) { return path.join(CWD, '.monomind', 'jev-breaker.json'); }
+function _jevBreakerPath(CWD) { return path.join(monomindDir(CWD), 'jev-breaker.json'); }
 function _jevBreakerOpen(CWD) {
   try { return JSON.parse(fs.readFileSync(_jevBreakerPath(CWD), 'utf-8')).until > Date.now(); } catch (e) { return false; }
 }
@@ -266,13 +267,13 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
       var sbRoot = null;
       var sbProbe = CWD;
       for (var _sbUp = 0; _sbUp < 8; _sbUp++) {
-        var _sbK = path.join(sbProbe, '.monomind', 'knowledge');
+        var _sbK = path.join(monomindDir(sbProbe), 'knowledge');
         if (fs.existsSync(path.join(_sbK, 'chunks.jsonl')) || fs.existsSync(path.join(_sbK, 'doc-metadata.jsonl'))) { sbRoot = sbProbe; break; }
         var _sbParent = path.dirname(sbProbe);
         if (_sbParent === sbProbe) break;
         sbProbe = _sbParent;
       }
-      var sbKnowledgeDir = sbRoot && path.join(sbRoot, '.monomind', 'knowledge');
+      var sbKnowledgeDir = sbRoot && path.join(monomindDir(sbRoot), 'knowledge');
       if (sbRoot) {
         var sbHits = null;
         var sbMethod = 'keyword';
@@ -302,7 +303,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         var sbWhy = '';
         // .monomind/second-brain.json: relevanceFloor, injectionLimit, injectCaptures, holdout.
         var sbConf = {};
-        try { sbConf = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'second-brain.json'), 'utf-8')) || {}; } catch (_) {}
+        try { sbConf = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'second-brain.json'), 'utf-8')) || {}; } catch (_) {}
         // Captured web pages are injected only when the project asks for them.
         var sbCaptures = sbConf.injectCaptures === true;
         var sbBlock = require('./knowledge-block.cjs');
@@ -331,7 +332,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           var _sbCfgDirs = sbRoot && sbRoot !== CWD ? [CWD, sbRoot] : [CWD];
           for (var _sbCi = 0; _sbCi < _sbCfgDirs.length; _sbCi++) {
             try {
-              var sbCtl = JSON.parse(fs.readFileSync(path.join(_sbCfgDirs[_sbCi], '.monomind', 'control.json'), 'utf-8'));
+              var sbCtl = JSON.parse(fs.readFileSync(path.join(monomindDir(_sbCfgDirs[_sbCi]), 'control.json'), 'utf-8'));
               if (sbCtl.url) { sbCtrlUrl = sbCtl.url; sbCtrlPid = sbCtl.pid; break; }
             } catch (_) {}
           }
@@ -346,7 +347,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           var sbOrigin = loopbackOrigin(sbCtrlUrl);
           if (!sbOrigin) { sbSkip = 'not-loopback'; throw new Error('control.json url is not loopback'); }
           var sbPairing = dashboardTokens(
-            _sbCfgDirs.map(function(d) { return path.join(d, '.monomind'); }), sbOrigin);
+            _sbCfgDirs.map(function(d) { return monomindDir(d); }), sbOrigin);
           if (!sbPairing.length) { sbSkip = 'unpaired'; throw new Error('no dashboard paired with this project'); }
           // One wait for the check and the search together.
           var sbSignal = AbortSignal.timeout(SB_TIMEOUT_MS);
@@ -490,7 +491,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         // thresholds above can be tuned from real usage (and misses can
         // seed the golden-set eval). Prompt text is NOT logged.
         try {
-          var sbMetricsDir = path.join(CWD, '.monomind', 'metrics');
+          var sbMetricsDir = path.join(monomindDir(CWD), 'metrics');
           fs.mkdirSync(sbMetricsDir, { recursive: true });
           var sbMetricsFile = path.join(sbMetricsDir, 'second-brain.jsonl');
           try {
@@ -677,7 +678,7 @@ module.exports = {
 
       // ── Routing feedback accuracy check ──────────────────────
       try {
-        var rfPath = path.join(CWD, '.monomind', 'routing-feedback.jsonl');
+        var rfPath = path.join(monomindDir(CWD), 'routing-feedback.jsonl');
         var MAX_RF = 256 * 1024;
         if (fs.existsSync(rfPath) && fs.statSync(rfPath).size <= MAX_RF) {
           var rfLines = fs.readFileSync(rfPath, 'utf-8').trim().split('\n').filter(Boolean);
@@ -713,7 +714,7 @@ module.exports = {
       // If the router picks the same agent within 60s, it's likely the parent re-routing
       // the same prompt — log a note so the LLM can vary its approach.
       try {
-        var dispatchPath = path.join(CWD, '.monomind', 'last-dispatch.json');
+        var dispatchPath = path.join(monomindDir(CWD), 'last-dispatch.json');
         var MAX_DISPATCH = 4096;
         if (fs.existsSync(dispatchPath) && fs.statSync(dispatchPath).size <= MAX_DISPATCH) {
           var lastDispatch = JSON.parse(fs.readFileSync(dispatchPath, 'utf-8'));
@@ -779,7 +780,7 @@ module.exports = {
 
       // ── Surface daemon metrics warnings (hook latency, token spikes) ──
       try {
-        var metricsDir = path.join(CWD, '.monomind', 'metrics');
+        var metricsDir = path.join(monomindDir(CWD), 'metrics');
         // Static metrics banners ([CODEBASE]/[DEEPDIVE]/[ARCHITECTURE]/[MEMORY]/
         // [AUDIT]) carry identical content until the underlying metrics file
         // changes, so re-injecting them on every prompt is pure token waste.
@@ -789,7 +790,7 @@ module.exports = {
         var bannerShownOnce = function (tag, metricsFilePath) {
           try {
             var mtimeMs = fs.statSync(metricsFilePath).mtimeMs;
-            var markerFile = path.join(CWD, '.monomind', 'banner-shown-' + tag + '.json');
+            var markerFile = path.join(monomindDir(CWD), 'banner-shown-' + tag + '.json');
             if (fs.existsSync(markerFile)) {
               var markerData = JSON.parse(fs.readFileSync(markerFile, 'utf-8'));
               if (markerData && markerData.sessionId === bannerSessId && markerData.mtimeMs === mtimeMs) return false;
@@ -901,7 +902,7 @@ module.exports = {
 
       // ── Memory: surface relevant past session context ──────────
       try {
-        var epFile = path.join(CWD, '.monomind', 'episodic', 'episodes.jsonl');
+        var epFile = path.join(monomindDir(CWD), 'episodic', 'episodes.jsonl');
         var MAX_EP = 256 * 1024;
         if (fs.existsSync(epFile) && fs.statSync(epFile).size <= MAX_EP) {
           var epRaw = fs.readFileSync(epFile, 'utf-8').trim().split('\n').filter(Boolean);
@@ -969,7 +970,7 @@ module.exports = {
       // Source of truth is .monomind/monograph.db (SQLite). Legacy stats.json
       // is no longer written by the build, so it is checked only as a fallback.
       try {
-        var legacyStats = path.join(CWD, '.monomind', 'graph', 'stats.json');
+        var legacyStats = path.join(monomindDir(CWD), 'graph', 'stats.json');
         var nodeCount = 0;
         try {
           var hintDb = hCtx._openMonographDb();
@@ -1055,7 +1056,7 @@ module.exports = {
 
     // Task 22: TeamRoutingModes — only log when an explicit swarm config is present
     try {
-      var swarmCfgPath = path.join(CWD, '.monomind', 'swarm-config.json');
+      var swarmCfgPath = path.join(monomindDir(CWD), 'swarm-config.json');
       if (fs.existsSync(swarmCfgPath)) {
         var swarmCfgSt = fs.statSync(swarmCfgPath);
         var topology22 = swarmCfgSt.size <= 1024 * 1024 ? (JSON.parse(fs.readFileSync(swarmCfgPath, 'utf-8')).topology || 'mesh') : 'mesh';

@@ -8,6 +8,7 @@
 // jev-picker.cjs: a pick names the agent's frontmatter `name`, which is the
 // value Claude Code's Task tool accepts as subagent_type.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -212,7 +213,7 @@ function safeSessionId(sid) {
   return s || null;
 }
 
-function monoDir(CWD) { return path.join(CWD, '.monomind'); }
+function monoDir(CWD) { return monomindDir(CWD); }
 function routeFile(CWD, sid) { return path.join(monoDir(CWD), 'routes', sid + '.json'); }
 
 function atomicWrite(file, text) {

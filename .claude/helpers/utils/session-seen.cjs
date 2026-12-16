@@ -3,6 +3,7 @@
 // once. One file per kind: .monomind/metrics/<name>-seen.json. SessionStart
 // with source "compact" forgets the session, as compaction removed the text.
 
+const { monomindDir } = require('./setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const { safeSessionId } = require('../handlers/pick-core.cjs');
@@ -12,7 +13,7 @@ const { atomicWriteFileSync } = require('./fs-helpers.cjs');
 const SEEN_SESSIONS = 20;
 const SEEN_KEYS = 200;
 
-const seenFile = (cwd, name) => path.join(cwd, '.monomind', 'metrics', name + '-seen.json');
+const seenFile = (cwd, name) => path.join(monomindDir(cwd), 'metrics', name + '-seen.json');
 
 function readSeen(cwd, name) {
   try {

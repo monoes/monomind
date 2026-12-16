@@ -1,6 +1,7 @@
 'use strict';
 // Extracted from hook-handler.cjs — micro-agent trigger scanner and knowledge base helpers.
 
+const { claudeDir, monomindDir } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -115,8 +116,8 @@ function _triggerBuildIndex(agentDir) {
 
 function scanMicroAgentTriggers(prompt) {
   if (!prompt || typeof prompt !== 'string') return { matches: [], injectAgents: [] };
-  var indexPath = path.join(CWD, '.monomind', 'trigger-index.json');
-  var agentDir = path.join(CWD, '.claude', 'agents');
+  var indexPath = path.join(monomindDir(CWD), 'trigger-index.json');
+  var agentDir = path.join(claudeDir(CWD), 'agents');
   var patterns = [];
   var cacheLoaded = false;
 
@@ -349,9 +350,9 @@ function _autoIndexKnowledge(knowledgeDir) {
     } catch (e) {}
   }
   try {
-    var _sSt = fs.statSync(path.join(CWD, '.monomind', 'graph', 'stats.json'));
+    var _sSt = fs.statSync(path.join(monomindDir(CWD), 'graph', 'stats.json'));
     if (_sSt.size > 256 * 1024) { throw new Error('stats.json exceeds 256 KiB'); }
-    var statsForHash = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'graph', 'stats.json'), 'utf-8'));
+    var statsForHash = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'graph', 'stats.json'), 'utf-8'));
     hashInput += 'monograph:' + (statsForHash.builtAt || 0) + ';';
   } catch(e) {}
 
@@ -390,9 +391,9 @@ function _autoIndexKnowledge(knowledgeDir) {
 
   // Inject monograph graph summary as a knowledge chunk (reads from monograph.db).
   try {
-    var mgDbPath = path.join(CWD, '.monomind', 'monograph.db');
-    var legacyStats = path.join(CWD, '.monomind', 'graph', 'stats.json');
-    var legacyGraph = path.join(CWD, '.monomind', 'graph', 'graph.json');
+    var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
+    var legacyStats = path.join(monomindDir(CWD), 'graph', 'stats.json');
+    var legacyGraph = path.join(monomindDir(CWD), 'graph', 'graph.json');
 
     var summaryText = null;
     var summaryMeta = {};

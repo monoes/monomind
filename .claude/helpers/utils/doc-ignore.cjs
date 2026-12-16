@@ -8,6 +8,7 @@
  * same answers.
  */
 
+const { monomindDir } = require('./setup-dir.cjs');
 const childProcess = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -151,7 +152,7 @@ function gitMatches(root, paths) {
 function namedPaths(root) {
   const named = new Set();
   try {
-    const file = path.join(root, '.monomind', 'knowledge', 'named-paths.jsonl');
+    const file = path.join(monomindDir(root), 'knowledge', 'named-paths.jsonl');
     for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
       try {
         const entry = JSON.parse(line);

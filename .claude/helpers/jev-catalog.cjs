@@ -9,6 +9,7 @@
  *   skills  .claude/helpers/skill-registry.json (build-skill-registry.cjs):
  *           `skills` = platform commands/skills, `orgSkills` = Org library
  */
+const { claudeDir, monomindDir } = require('./utils/setup-dir.cjs');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -53,7 +54,7 @@ function norm(s) {
  *  personality line is not ranked: its words ("crashes", "segfault") name no
  *  capability and pulled unrelated tasks to the agent. */
 function loadAgentCatalog(root, opts) {
-  var reg = (opts && opts.registry) || readJsonFile(path.join(root, '.monomind', 'registry.json'));
+  var reg = (opts && opts.registry) || readJsonFile(path.join(monomindDir(root), 'registry.json'));
   var list = reg && Array.isArray(reg.agents) ? reg.agents : [];
   var out = [];
   var seen = new Set();
@@ -83,7 +84,7 @@ function loadAgentCatalog(root, opts) {
 /** .monomind/catalog/state.json as { ok, entries } (entries maps a catalog id
  *  to its state entry); null without a state file. */
 function catalogJevGate(root) {
-  var file = path.join(root, '.monomind', 'catalog', 'state.json');
+  var file = path.join(monomindDir(root), 'catalog', 'state.json');
   if (!fs.existsSync(file)) return null;
   var state = readJsonFile(file);
   var gate = { ok: !!state && Array.isArray(state.entries), entries: new Map() };
@@ -212,7 +213,7 @@ function orgSkills(root, list, taken, gate) {
  * registry to dedupe against (see loadAgentCatalog).
  */
 function loadSkillCatalog(root, opts) {
-  var reg = (opts && opts.index) || readJsonFile(path.join(root, '.claude', 'helpers', 'skill-registry.json'));
+  var reg = (opts && opts.index) || readJsonFile(path.join(claudeDir(root), 'helpers', 'skill-registry.json'));
   var gate = catalogJevGate(root);
   var platform = platformSkills(root, reg && Array.isArray(reg.skills) ? reg.skills : [], gate);
   var taken = new Set();

@@ -17,6 +17,7 @@
 //   - Reads .monomind/capture/active-run.json (written by server on run:start or org:start)
 //   - Includes sessionId in all emitted events so they link to the dashboard session
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -24,7 +25,7 @@ const { appendJsonlWithRotation, claudeProjectDir } = require('../utils/fs-helpe
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 var _QUIET = String(process.env.MONOMIND_HOOK_QUIET || '').toLowerCase() === '1';
-const CAPTURE_DIR = path.join(CWD, '.monomind', 'capture');
+const CAPTURE_DIR = path.join(monomindDir(CWD), 'capture');
 const SNAP_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour — orphaned snapshots are cleaned up this old
 
 // P2-23: derive a stable key for a subagent invocation from whatever
@@ -210,7 +211,7 @@ let dashboard = null;
 async function deliverEvent(event) {
   try {
     if (!dashboard) {
-      const ctrlPath = path.join(CWD, '.monomind', 'control.json');
+      const ctrlPath = path.join(monomindDir(CWD), 'control.json');
       let baseUrl = 'http://localhost:4242';
       if (fs.existsSync(ctrlPath)) {
         try { baseUrl = JSON.parse(fs.readFileSync(ctrlPath, 'utf8')).url || baseUrl; } catch {}
@@ -218,7 +219,7 @@ async function deliverEvent(event) {
       // Required here, so a missing util costs the delivery and not the capture.
       const { dashboardPoster } = require('../utils/dashboard-link.cjs');
       dashboard = {
-        poster: dashboardPoster([path.join(CWD, '.monomind')], baseUrl),
+        poster: dashboardPoster([monomindDir(CWD)], baseUrl),
         signal: AbortSignal.timeout(DASHBOARD_WAIT_MS),
       };
     }
@@ -270,7 +271,7 @@ async function handleSubagentStart(hookInput) {
     subKey ? 'snap-' + subKey + '.json'
            : 'snap-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6) + '.json'
   );
-  const leanModePath = path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.monomind/state/monolean-mode');
+  const leanModePath = path.join(monomindDir(process.env.CLAUDE_PROJECT_DIR || process.cwd()), 'state/monolean-mode');
   let leanMode = null;
   try { leanMode = fs.readFileSync(leanModePath, 'utf8').trim() || null; } catch {}
 
@@ -449,7 +450,7 @@ async function handleSubagentStop(hookInput) {
         _pickCore.joinOutcome(CWD, _route.routeId, { agentActuallyUsed: _actualAgent, subagentSuccess: _subagentSuccess });
       }
       appendJsonlWithRotation(
-        path.join(CWD, '.monomind', 'routing-feedback.jsonl'),
+        path.join(monomindDir(CWD), 'routing-feedback.jsonl'),
         JSON.stringify(_rfEntry),
         1000
       );
@@ -522,7 +523,7 @@ async function handleSubagentStop(hookInput) {
 
   // ── Persist transcript reference to run directory ─────────────────────────
   if (capturedFiles.length > 0 && org && runId) {
-    const runDir = path.join(CWD, '.monomind', 'orgs', org, 'runs');
+    const runDir = path.join(monomindDir(CWD), 'orgs', org, 'runs');
     const capLog = path.join(runDir, runId + '-captures.jsonl');
     // P2-26: rotate — was a pure appendFileSync with no cap. A long-running
     // org loop can spawn far more than 500 agents over its lifetime, so
@@ -543,7 +544,7 @@ async function handleSubagentStop(hookInput) {
 
   // ── Wire captured interaction into EpisodicStore ────
   try {
-    var episodicPath = path.join(CWD, '.monomind', 'episodic', 'episodes.jsonl');
+    var episodicPath = path.join(monomindDir(CWD), 'episodic', 'episodes.jsonl');
     var episodicDir = path.dirname(episodicPath);
     if (!fs.existsSync(episodicDir)) fs.mkdirSync(episodicDir, { recursive: true });
 
@@ -569,7 +570,7 @@ async function handleSubagentStop(hookInput) {
 
   // ── Record agent interaction in Monograph SQLite ────────────────────────────
   try {
-    var mgDbPath = path.join(CWD, '.monomind', 'monograph.db');
+    var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
     if (fs.existsSync(mgDbPath)) {
       var monographMod = null;
       var mgCandidates = [
@@ -670,7 +671,7 @@ async function handlePostTool(hookInput) {
   if (isMemoryStore || isMemorySearch) {
     try {
       var sessionId = process.env.CLAUDE_SESSION_ID || '';
-      var statsPath = path.join(CWD, '.monomind', 'memory-ops-' + sessionId.slice(0, 16) + '.json');
+      var statsPath = path.join(monomindDir(CWD), 'memory-ops-' + sessionId.slice(0, 16) + '.json');
       var stats = { writes: 0, searches: 0, redundantWrites: 0, emptySearches: 0 };
       try { stats = JSON.parse(fs.readFileSync(statsPath, 'utf-8')); } catch {}
       if (isMemoryStore) {

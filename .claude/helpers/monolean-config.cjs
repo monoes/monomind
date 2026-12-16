@@ -1,10 +1,11 @@
 'use strict';
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
 const VALID_MODES = ['off', 'lite', 'full', 'ultra', 'review'];
 const DEFAULT_MODE = 'full';
-const STATE_RELPATH = '.monomind/state/monolean-mode';
+const stateFile = (base) => path.join(monomindDir(base), 'state', 'monolean-mode');
 
 // Walk up from CLAUDE_PROJECT_DIR then cwd to find the project root containing the state file.
 // Required for SubagentStart hooks where CLAUDE_PROJECT_DIR may differ from the parent project.
@@ -21,11 +22,11 @@ function findStateFile() {
     dir = parent;
   }
   for (const base of candidates) {
-    const p = path.join(base, STATE_RELPATH);
+    const p = stateFile(base);
     if (fs.existsSync(p)) return p;
   }
   // Fall back to writing relative to CLAUDE_PROJECT_DIR or cwd (for setMode)
-  return path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), STATE_RELPATH);
+  return stateFile(process.env.CLAUDE_PROJECT_DIR || process.cwd());
 }
 
 function normalizeMode(mode) {

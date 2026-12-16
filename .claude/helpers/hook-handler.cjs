@@ -35,6 +35,7 @@
  *    .monomind/metrics/) can meaningfully bridge across separate events.
  */
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -136,7 +137,7 @@ function _warnHooksBridgeUnavailable() {
   try {
     var sessId = _hookSessionId;
     if (!sessId) return;
-    var markerDir = path.join(CWD, '.monomind', 'hooks-bridge-warned');
+    var markerDir = path.join(monomindDir(CWD), 'hooks-bridge-warned');
     var marker = path.join(markerDir, sessId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128));
     if (fs.existsSync(marker)) return;
     try {

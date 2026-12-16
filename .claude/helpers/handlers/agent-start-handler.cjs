@@ -2,6 +2,7 @@
 // Extracted from hook-handler.cjs — handles 'agent-start' (SubagentStart) hook event.
 // Receives hCtx from dispatcher. See route-handler.cjs for hCtx field docs.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const { purgeStaleRegistrations } = require('../utils/agent-registrations.cjs');
@@ -15,7 +16,7 @@ module.exports = {
     var getMonographSuggestions = hCtx.getMonographSuggestions;
 
     // Register this agent so the statusline can count active agents.
-    const regDir = path.join(CWD, '.monomind', 'agents', 'registrations');
+    const regDir = path.join(monomindDir(CWD), 'agents', 'registrations');
     try {
       fs.mkdirSync(regDir, { recursive: true });
       const id = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
@@ -39,7 +40,7 @@ module.exports = {
       // never emit those events would otherwise leak registrations forever.
       const activeAfterPurge = purgeStaleRegistrations(regDir);
       // Refresh monoswarm-activity.json within the 5-min staleness window.
-      const activityDir = path.join(CWD, '.monomind', 'metrics');
+      const activityDir = path.join(monomindDir(CWD), 'metrics');
       fs.mkdirSync(activityDir, { recursive: true });
       const activityPath = path.join(activityDir, 'monoswarm-activity.json');
       const MAX_AGENTS = 1000;
@@ -81,7 +82,7 @@ module.exports = {
       const MAX_DESC_LEN = 500;
       const agentDesc = String(hookInput.description || hookInput.prompt_description || '').slice(0, MAX_DESC_LEN);
       fs.writeFileSync(
-        path.join(CWD, '.monomind', 'last-dispatch.json'),
+        path.join(monomindDir(CWD), 'last-dispatch.json'),
         JSON.stringify({
           agentType: agentType,
           description: agentDesc.substring(0, 120),
