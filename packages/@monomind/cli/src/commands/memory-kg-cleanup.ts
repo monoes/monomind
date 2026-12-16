@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { validateOrgName } from './org-control.js';
 
 const refused = (message: string): CommandResult => {
@@ -68,7 +69,7 @@ export const kgCleanupMemoryCommand: Command = {
         return refused(`The org memory store of ${root} cannot be opened from this project`);
     }
     // Under `.monomind/data/`, which is gitignored.
-    const backupDir = join(root, '.monomind', 'data', 'kg-cleanup');
+    const backupDir = join(monomindDir(root), 'data', 'kg-cleanup');
     const scope = org ? { org } : undefined;
     const cleanup = await import('../memory/memory-kg-cleanup.js');
     try {

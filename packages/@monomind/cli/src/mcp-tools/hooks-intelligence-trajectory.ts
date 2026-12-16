@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import {
   activeTrajectories,
   getRealStoreFunction,
@@ -29,9 +30,9 @@ export const hooksIntelligenceReset: MCPTool = {
 
     // Clear intelligence data files if they exist
     const dataFiles = [
-      join(cwd, '.monomind', 'data', 'auto-memory-store.json'),
-      join(cwd, '.monomind', 'data', 'graph-state.json'),
-      join(cwd, '.monomind', 'data', 'ranked-context.json'),
+      join(monomindDir(cwd), 'data', 'auto-memory-store.json'),
+      join(monomindDir(cwd), 'data', 'graph-state.json'),
+      join(monomindDir(cwd), 'data', 'ranked-context.json'),
     ];
 
     for (const filePath of dataFiles) {
@@ -47,7 +48,7 @@ export const hooksIntelligenceReset: MCPTool = {
     }
 
     // Clear neural directory if it exists
-    const neuralDir = join(cwd, '.monomind', 'neural');
+    const neuralDir = join(monomindDir(cwd), 'neural');
     if (existsSync(neuralDir)) {
       try {
         const files = readdirSync(neuralDir);

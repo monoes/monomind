@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import type { RankedResult } from '../search/rrf.js';
+import { monomindDir } from '../setup-dir.js';
 import { ftsSearch } from '../storage/fts-store.js';
 import type { GroupConfig } from './group-config.js';
 
@@ -25,7 +26,7 @@ export interface GroupResult {
  * Mirrors the convention used in monograph-tools.ts: <repoPath>/.monomind/monograph.db
  */
 function getRepoDbPath(repoPath: string): string {
-  return join(repoPath, '.monomind', 'monograph.db');
+  return join(monomindDir(repoPath), 'monograph.db');
 }
 
 /**

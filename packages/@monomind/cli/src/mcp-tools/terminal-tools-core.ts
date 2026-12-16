@@ -8,10 +8,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { monomindHome } from '../orgrt/operator-protected-paths.js';
 import { readJsonStoreOrNull, writeJsonFileAtomic } from '../utils/json-file.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { getProjectCwd } from './types.js';
 
 // Storage paths
-const STORAGE_DIR = '.monomind';
 const TERMINAL_DIR = 'terminals';
 const TERMINAL_FILE = 'store.json';
 
@@ -77,7 +77,7 @@ export function filterSecretEnvVars(env: NodeJS.ProcessEnv): Record<string, stri
 }
 
 function getTerminalDir(): string {
-  return join(getProjectCwd(), STORAGE_DIR, TERMINAL_DIR);
+  return join(monomindDir(getProjectCwd()), TERMINAL_DIR);
 }
 
 function getTerminalPath(): string {
@@ -134,7 +134,7 @@ function homeFlagPath(): string {
 }
 
 function projectFlagPath(): string {
-  return join(getProjectCwd(), STORAGE_DIR, 'enable-terminal.json');
+  return join(monomindDir(getProjectCwd()), 'enable-terminal.json');
 }
 
 export function isExecuteEnabled(): boolean {

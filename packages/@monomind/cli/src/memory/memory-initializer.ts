@@ -12,6 +12,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withDbLock } from '../utils/db-mutex.js';
+import { swarmDir } from '../utils/setup-dir.js';
 import { secureDbFilePermissions } from './file-permissions.js';
 import { BRIDGE_EMBEDDING_DIMS } from './memory-bridge.js';
 
@@ -135,8 +136,8 @@ export async function initializeMemoryDatabase(options: {
 }): Promise<MemoryInitResult> {
   const { backend = 'hybrid', dbPath: customPath, force = false, verbose = false } = options;
 
-  const swarmDir = path.join(process.cwd(), '.swarm');
-  const dbPath = customPath || path.join(swarmDir, 'memory.db');
+  const storeDir = swarmDir(process.cwd());
+  const dbPath = customPath || path.join(storeDir, 'memory.db');
   const dbDir = path.dirname(dbPath);
 
   try {
@@ -317,8 +318,8 @@ export async function checkMemoryInitialization(dbPath?: string): Promise<{
   };
   tables?: string[];
 }> {
-  const swarmDir = path.join(process.cwd(), '.swarm');
-  const path_ = dbPath || path.join(swarmDir, 'memory.db');
+  const storeDir = swarmDir(process.cwd());
+  const path_ = dbPath || path.join(storeDir, 'memory.db');
 
   if (!fs.existsSync(path_)) {
     return { initialized: false };
@@ -383,8 +384,8 @@ export async function applyTemporalDecay(dbPath?: string): Promise<{
   patternsDecayed: number;
   error?: string;
 }> {
-  const swarmDir = path.join(process.cwd(), '.swarm');
-  const path_ = dbPath || path.join(swarmDir, 'memory.db');
+  const storeDir = swarmDir(process.cwd());
+  const path_ = dbPath || path.join(storeDir, 'memory.db');
 
   try {
     return await withDbLock(path_, async () => {

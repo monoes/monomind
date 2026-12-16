@@ -6,10 +6,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { getProjectCwd } from './types.js';
 
 // Storage paths
-const STORAGE_DIR = '.monomind';
 const GITHUB_DIR = 'github';
 const GITHUB_FILE = 'store.json';
 
@@ -41,7 +41,7 @@ export interface GitHubStore {
 }
 
 function getGitHubDir(): string {
-  return join(getProjectCwd(), STORAGE_DIR, GITHUB_DIR);
+  return join(monomindDir(getProjectCwd()), GITHUB_DIR);
 }
 
 function getGitHubPath(): string {

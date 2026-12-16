@@ -9,6 +9,7 @@
  */
 
 import { resolveCdpPort } from '@monoes/monobrowse/cdp-port';
+import { monomindDir } from '../utils/setup-dir.js';
 import type { MCPToolResult } from './types.js';
 
 export const MAX_BROWSER_SESSIONS = 5;
@@ -173,7 +174,7 @@ export async function validateScreenshotPath(value: unknown): Promise<string> {
   if (value.startsWith('-')) throw new Error('path: must not start with "-"');
   const path = await import('node:path');
   const fs = await import('node:fs');
-  const root = path.resolve(process.cwd(), '.monomind', 'screenshots');
+  const root = path.resolve(monomindDir(process.cwd()), 'screenshots');
   await fs.promises.mkdir(root, { recursive: true });
   const resolved = path.resolve(value);
   if (!resolved.startsWith(root + path.sep) && resolved !== root) {
@@ -198,7 +199,7 @@ export async function resolveArtifactPath(
 ): Promise<string> {
   const path = await import('node:path');
   const fs = await import('node:fs');
-  const root = path.resolve(process.cwd(), '.monomind', subdir);
+  const root = path.resolve(monomindDir(process.cwd()), subdir);
   await fs.promises.mkdir(root, { recursive: true });
   if (value === undefined || value === null || value === '') return path.join(root, fallbackName);
   if (typeof value !== 'string') throw new Error('path: must be a string');

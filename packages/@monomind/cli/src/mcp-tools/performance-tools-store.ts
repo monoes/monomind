@@ -5,10 +5,10 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { getProjectCwd } from './types.js';
 
 // Storage paths
-const STORAGE_DIR = '.monomind';
 const PERF_DIR = 'performance';
 const METRICS_FILE = 'metrics.json';
 
@@ -44,7 +44,7 @@ export interface PerfStore {
 }
 
 export function getPerfDir(): string {
-  return join(getProjectCwd(), STORAGE_DIR, PERF_DIR);
+  return join(monomindDir(getProjectCwd()), PERF_DIR);
 }
 
 export function getPerfPath(): string {

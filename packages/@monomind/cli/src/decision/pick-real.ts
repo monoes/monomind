@@ -6,9 +6,11 @@
  * actually spawned. `node scripts/pick-eval.mjs --logs` re-ranks the previews
  * with the current ranker; `monomind doctor -c pick` prints one summary line.
  */
+
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactPaths, redactSecrets } from '../utils/redaction.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { type CatalogItem, keywordRank } from './jev.js';
 import { EVAL_TOP, type EvalTask } from './pick-eval.js';
 
@@ -146,7 +148,7 @@ function routeStats(routes: Rec[]): RouteStats {
 
 /** `dir` is a .monomind directory, or a project root holding one. */
 export function logsDir(dir: string): string {
-  const nested = join(dir, '.monomind');
+  const nested = monomindDir(dir);
   return !existsSync(join(dir, 'route-outcomes.jsonl')) && existsSync(nested) ? nested : dir;
 }
 
@@ -314,7 +316,7 @@ const pct = (num: number, den: number): string =>
 
 /** The `doctor -c pick` line for the project at `root`. */
 export function realUseLine(root: string, agents: CatalogItem[]): string {
-  const logs = readRealUse(join(root, '.monomind'));
+  const logs = readRealUse(monomindDir(root));
   if (logs.spawns < REAL_USE_MIN_SPAWNS) return `real use: not enough spawns yet (${logs.spawns})`;
   const s = scoreRealUse(logs.examples, agents, keywordRealPicks(logs.examples, agents));
   return `real use: ${logs.spawns} spawns, followed ${pct(logs.followed, logs.recommendedSpawns)}, current ranker agrees ${pct(s.top3, s.n)} (top-3)`;

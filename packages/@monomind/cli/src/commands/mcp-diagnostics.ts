@@ -10,6 +10,7 @@ import { getMCPServerStatus, getServerManager } from '../mcp-server.js';
 import { output } from '../output.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.js';
 
 // Health check command
 export const healthCommand: Command = {
@@ -95,9 +96,9 @@ export const logsCommand: Command = {
 
     const MAX_MCP_LOG_BYTES = 10 * 1024 * 1024; // 10 MB
     const logPaths = [
-      join(ctx.cwd, '.monomind', 'logs', 'mcp-server.log'),
-      join(ctx.cwd, '.monomind', 'logs', 'daemon.log'),
-      join(ctx.cwd, '.monomind', 'mcp.log'),
+      join(monomindDir(ctx.cwd), 'logs', 'mcp-server.log'),
+      join(monomindDir(ctx.cwd), 'logs', 'daemon.log'),
+      join(monomindDir(ctx.cwd), 'mcp.log'),
     ];
 
     const logFile = logPaths.find((p) => existsSync(p) && statSync(p).size <= MAX_MCP_LOG_BYTES);

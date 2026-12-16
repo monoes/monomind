@@ -7,6 +7,7 @@
 
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import { WorkerManagerState } from './worker-manager-state.js';
 import {
   WORKER_ALIAS_MAP,
@@ -49,7 +50,7 @@ export class WorkerManager extends WorkerManagerState {
   constructor(projectRoot?: string) {
     super();
     this.projectRoot = projectRoot || process.cwd();
-    this.metricsDir = path.join(this.projectRoot, '.monomind', 'metrics');
+    this.metricsDir = path.join(monomindDir(this.projectRoot), 'metrics');
     this.persistPath = path.join(this.metricsDir, 'workers-state.json');
     this.statuslinePath = path.join(this.metricsDir, 'statusline.json');
     this.initializeMetrics();

@@ -5,6 +5,7 @@ import {
   CONFIG_YAML_CANDIDATE_PATHS,
   MEMORY_DB_CANDIDATE_PATHS,
 } from '../utils/paths.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { loadMetrics, saveMetrics } from './system-tools-core.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 
@@ -102,7 +103,7 @@ export const systemHealthTool: MCPTool = {
       // Database — check if coordination store exists
       {
         const t0 = performance.now();
-        const coordPath = join(projectCwd, '.monomind', 'coordination', 'store.json');
+        const coordPath = join(monomindDir(projectCwd), 'coordination', 'store.json');
         const dbExists = existsSync(coordPath);
         const elapsed = performance.now() - t0;
         checks.push({

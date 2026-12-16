@@ -15,6 +15,7 @@
 
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { bridgeGetDbPath, getProjectRoot } from './memory-bridge.js';
 import { kgSearch } from './memory-kg-search.js';
 
@@ -26,13 +27,13 @@ export const UNVERIFIED_NOTICE =
 
 /** Both paths live under `.monomind/data/`, which is gitignored. */
 export function unverifiedKgPath(root: string = getProjectRoot()): string {
-  return join(root, '.monomind', 'data', 'kg-unverified');
+  return join(monomindDir(root), 'data', 'kg-unverified');
 }
 
 /** One empty file per session the hook asked, named by session id. The hook
  *  writes it; keep the two paths in step. */
 function requestMarkerDir(root: string): string {
-  return join(root, '.monomind', 'data', 'kg-distill-requests');
+  return join(monomindDir(root), 'data', 'kg-distill-requests');
 }
 
 export function isSessionDistillOrigin(

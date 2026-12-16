@@ -5,10 +5,10 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { getProjectCwd } from './types.js';
 
 // Storage paths
-const STORAGE_DIR = '.monomind';
 const CONFIG_FILE = 'config.json';
 
 export interface ConfigStore {
@@ -33,7 +33,7 @@ export const DEFAULT_CONFIG: Record<string, unknown> = {
 };
 
 function getConfigDir(): string {
-  return join(getProjectCwd(), STORAGE_DIR);
+  return monomindDir(getProjectCwd());
 }
 
 export function getConfigPath(): string {

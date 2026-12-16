@@ -13,6 +13,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { withVersionLock } from './document-lock.js';
 import {
   keepVersions,
@@ -85,7 +86,7 @@ export function heldElsewhere(
     mine = true;
     // A nearer knowledge root around the source may still use this version.
     for (let dir = path.dirname(source); isInside(root, dir); dir = path.dirname(dir)) {
-      const log = path.join(dir, '.monomind', 'knowledge', METADATA_FILE);
+      const log = path.join(monomindDir(dir), 'knowledge', METADATA_FILE);
       if (fs.existsSync(log) && neededVersions(dir, scope).has(hash)) return true;
     }
   }

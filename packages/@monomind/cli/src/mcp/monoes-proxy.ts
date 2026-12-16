@@ -27,10 +27,12 @@
  * so a caught error object can never smuggle a header value into an Error
  * message, a crash report, or terminal scrollback.
  */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { getValidMonoesToken } from '../ui/routes-monoes.mjs';
+import { monomindDir } from '../utils/setup-dir.js';
 
 const AUTH_TIMEOUT_MS = 2000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -53,7 +55,7 @@ export function resolveMonomindHome(cwd: string = process.cwd()): string {
   if (process.env.MONOMIND_HOME) return path.resolve(process.env.MONOMIND_HOME);
   let dir = path.resolve(cwd);
   while (dir !== path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.monomind', 'control.json'))) return dir;
+    if (fs.existsSync(path.join(monomindDir(dir), 'control.json'))) return dir;
     dir = path.dirname(dir);
   }
   return path.resolve(cwd);

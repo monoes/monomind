@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 
 // ============================================================================
 // Persistence Configuration
@@ -29,11 +30,11 @@ export function getDataDir(): string {
   // in mcp-tools/types.ts. Inlined rather than imported to keep the memory
   // layer independent of the MCP tool layer.
   const cwd = process.env.MONOMIND_CWD || process.cwd();
-  const localDir = join(cwd, '.monomind', 'neural');
+  const localDir = join(monomindDir(cwd), 'neural');
   const homeDir = join(homedir(), '.monomind', 'neural');
 
   // Prefer local directory if .monomind exists
-  if (existsSync(join(cwd, '.monomind'))) {
+  if (existsSync(monomindDir(cwd))) {
     return localDir;
   }
 

@@ -16,6 +16,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { bridgeGetDbPath } from '../memory/memory-bridge.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { excludedRecords } from './document-exclusion.js';
 import { forgetRecords } from './document-index.js';
 import { withVersionLock } from './document-lock.js';
@@ -160,7 +161,7 @@ export async function collectGarbage(options: {
 
     // After the chunk pass, so these rows stay until the next run and the
     // archive can still bring the documents back.
-    const marker = path.join(rootDir, '.monomind', 'knowledge', DOT_CLEANUP_MARKER);
+    const marker = path.join(monomindDir(rootDir), 'knowledge', DOT_CLEANUP_MARKER);
     const leftover = leftoverDotRecords(rootDir, marker);
     report.dotDirRecords = leftover.map((m) => m.filePath);
     if (apply) {

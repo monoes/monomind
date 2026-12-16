@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateMcpString } from '../utils/input-guards.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { activeTrajectories, loadMemoryStore } from './hooks-embedding.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 
@@ -184,7 +185,7 @@ export const hooksSessionEnd: MCPTool = {
     // Check for pending-insights.jsonl
     let insightCount = 0;
     try {
-      const insightsPath = join(getProjectCwd(), '.monomind', 'data', 'pending-insights.jsonl');
+      const insightsPath = join(monomindDir(getProjectCwd()), 'data', 'pending-insights.jsonl');
       if (existsSync(insightsPath)) {
         const content = readFileSync(insightsPath, 'utf-8').trim();
         insightCount = content ? content.split('\n').length : 0;

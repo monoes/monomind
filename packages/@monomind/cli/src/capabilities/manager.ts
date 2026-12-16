@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import type {
   CapabilityModule,
   CapabilityName,
@@ -51,10 +52,10 @@ export class CapabilityManager {
   }
 
   private saveCapabilities(rootDir: string): void {
-    const monomindDir = path.join(rootDir, '.monomind');
-    const capsPath = path.join(monomindDir, 'capabilities.json');
+    const stateDir = monomindDir(rootDir);
+    const capsPath = path.join(stateDir, 'capabilities.json');
     try {
-      fs.mkdirSync(monomindDir, { recursive: true });
+      fs.mkdirSync(stateDir, { recursive: true });
       const tmpPath = `${capsPath}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify({ active: [...this.active.keys()] }, null, 2));
       fs.renameSync(tmpPath, capsPath);

@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { computeModelStats, recordModelOutcome } from '../monovector/model-outcomes.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 
 /** Ledger dir for model-outcome/model-stats — `.monomind/neural/model-outcomes.jsonl`. */
 function getModelOutcomesBaseDir(): string {
-  return join(getProjectCwd(), '.monomind', 'neural');
+  return join(monomindDir(getProjectCwd()), 'neural');
 }
 
 // Model route tool - intelligent model selection

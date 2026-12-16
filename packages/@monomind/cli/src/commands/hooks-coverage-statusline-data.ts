@@ -1,10 +1,11 @@
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir, swarmDir } from '../utils/setup-dir.js';
 
 export function getLearningStats() {
   const memoryPaths = [
-    path.join(process.cwd(), '.swarm', 'memory.db'),
+    path.join(swarmDir(process.cwd()), 'memory.db'),
     path.join(process.cwd(), '.claude', 'memory.db'),
   ];
 
@@ -76,7 +77,7 @@ export function getSecurityStatus() {
     }
   }
 
-  const auditPath = path.join(process.cwd(), '.swarm', 'security');
+  const auditPath = path.join(swarmDir(process.cwd()), 'security');
   if (fs.existsSync(auditPath)) {
     try {
       const audits = fs.readdirSync(auditPath).filter((f: string) => f.includes('audit'));
@@ -125,9 +126,9 @@ export function getSystemMetrics() {
   let intelligencePct = 0;
 
   const learningJsonPaths = [
-    path.join(process.cwd(), '.monomind', 'learning.json'),
+    path.join(monomindDir(process.cwd()), 'learning.json'),
     path.join(process.cwd(), '.claude', '.monomind', 'learning.json'),
-    path.join(process.cwd(), '.swarm', 'learning.json'),
+    path.join(swarmDir(process.cwd()), 'learning.json'),
   ];
   for (const lPath of learningJsonPaths) {
     if (fs.existsSync(lPath)) {
@@ -152,10 +153,10 @@ export function getSystemMetrics() {
   if (intelligencePct === 0) {
     let maturityScore = 0;
     if (fs.existsSync(path.join(process.cwd(), '.claude'))) maturityScore += 15;
-    if (fs.existsSync(path.join(process.cwd(), '.monomind'))) maturityScore += 15;
+    if (fs.existsSync(monomindDir(process.cwd()))) maturityScore += 15;
     if (fs.existsSync(path.join(process.cwd(), 'CLAUDE.md'))) maturityScore += 10;
     if (fs.existsSync(path.join(process.cwd(), 'monomind.config.json'))) maturityScore += 10;
-    if (fs.existsSync(path.join(process.cwd(), '.swarm'))) maturityScore += 10;
+    if (fs.existsSync(swarmDir(process.cwd()))) maturityScore += 10;
     const testDirs = ['tests', '__tests__', 'test', 'v1/__tests__'];
     for (const dir of testDirs) {
       if (fs.existsSync(path.join(process.cwd(), dir))) {

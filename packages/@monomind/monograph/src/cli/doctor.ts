@@ -12,6 +12,7 @@
 
 import { existsSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 
 export interface DoctorCheck {
   name: string;
@@ -165,7 +166,7 @@ async function checkTreeSitter(): Promise<DoctorCheck> {
  * if (!result.healthy) console.error('Some checks failed.');
  */
 export async function runDoctor(repoPath: string): Promise<DoctorResult> {
-  const dbPath = join(repoPath, '.monomind', 'monograph.db');
+  const dbPath = join(monomindDir(repoPath), 'monograph.db');
 
   const checks: DoctorCheck[] = [];
 

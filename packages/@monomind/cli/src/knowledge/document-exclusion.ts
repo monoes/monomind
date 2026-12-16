@@ -16,6 +16,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import {
   type GitIgnore,
   gitIgnoredFiles,
@@ -28,7 +29,7 @@ import type { DocumentMeta, ExcludedBy, ExcludedDocument } from './document-type
 export const NAMED_PATHS_FILE = 'named-paths.jsonl';
 
 const namedFile = (rootDir: string) =>
-  path.join(rootDir, '.monomind', 'knowledge', NAMED_PATHS_FILE);
+  path.join(monomindDir(rootDir), 'knowledge', NAMED_PATHS_FILE);
 
 /** The paths users named for `scope` in the knowledge base at `rootDir`. */
 export function namedTargets(rootDir: string, scope: string): string[] {

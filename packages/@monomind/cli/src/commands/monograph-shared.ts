@@ -5,9 +5,10 @@
 
 import { existsSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 
 export function getDbPath(root: string) {
-  return join(root, '.monomind', 'monograph.db');
+  return join(monomindDir(root), 'monograph.db');
 }
 
 /** The scope the index under `root` was last built with; null when there is none to read. */

@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateMcpString } from '../utils/input-guards.js';
+import { monomindDir } from '../utils/setup-dir.js';
 import { loadMemoryStore } from './hooks-embedding.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 
@@ -91,7 +92,7 @@ interface HookHandlerInvocations {
  * only in @monoes/hooks' in-memory registry, which this process never fills.
  */
 function readHookHandlerInvocations(): HookHandlerInvocations {
-  const metricsPath = join(getProjectCwd(), '.monomind', 'metrics', 'hook-latency.json');
+  const metricsPath = join(monomindDir(getProjectCwd()), 'metrics', 'hook-latency.json');
   const handlers: HookHandlerInvocations['handlers'] = [];
 
   let raw: Record<string, unknown>;

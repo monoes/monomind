@@ -5,6 +5,7 @@
  * managed marker `catalog:skill:<name>`; a destination without it is foreign
  * and never written, and no write or removal passes through a symbolic link.
  */
+
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
@@ -19,6 +20,7 @@ import {
 import { applyIntents } from '../platform-adapters/operations.js';
 import { PLATFORM_REGISTRY } from '../platform-adapters/registry.js';
 import type { ArtifactIntent, InstallRequest, PlatformId } from '../platform-adapters/types.js';
+import { claudeDir } from '../utils/setup-dir.js';
 import { verifyEntry } from './digest.js';
 import { frontmatterViolations } from './frontmatter.js';
 import { recordPins, verifyPins } from './pins.js';
@@ -304,7 +306,7 @@ const BUILDER_CANDIDATES = [
  * already has one, so a project without the per-prompt router gains nothing.
  */
 function rebuildSkillRegistry(root: string): string | undefined {
-  const file = join(root, '.claude', 'helpers', 'skill-registry.json');
+  const file = join(claudeDir(root), 'helpers', 'skill-registry.json');
   if (!existsSync(file) || symlinkedComponent(root, file)) return undefined;
   const builder = BUILDER_CANDIDATES.find((p) => existsSync(p));
   if (!builder) return undefined;

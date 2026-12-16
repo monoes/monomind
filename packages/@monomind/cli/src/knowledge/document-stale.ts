@@ -12,6 +12,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { withFileLockSync } from './document-lock.js';
 import { readMetadata } from './document-metadata-log.js';
 import type { IngestResult, UnreadableDocument } from './document-types.js';
@@ -24,7 +25,7 @@ export const STALE_NOTICE = '[stale: this file could not be read at the last ing
 export const STALE_TAG = 'stale:unreadable';
 
 const marksFile = (rootDir: string) =>
-  path.join(rootDir, '.monomind', 'knowledge', UNREADABLE_FILE);
+  path.join(monomindDir(rootDir), 'knowledge', UNREADABLE_FILE);
 
 export function unreadableDocuments(rootDir: string): UnreadableDocument[] {
   try {

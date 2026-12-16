@@ -50,6 +50,7 @@
  */
 
 import * as path from 'node:path';
+import { swarmDir } from '../utils/setup-dir.js';
 import { ewcCoreMethods } from './ewc-consolidation-core.js';
 import { ewcFisherMethods } from './ewc-consolidation-fisher.js';
 import { ewcPersistMethods } from './ewc-consolidation-persist.js';
@@ -82,7 +83,7 @@ const DEFAULT_EWC_CONFIG: EWCConfig = {
   maxPatterns: 1000,
   fisherDecayRate: 0.01,
   importanceThreshold: 0.3,
-  storagePath: path.join(process.cwd(), '.swarm', 'ewc-fisher.json'),
+  storagePath: path.join(swarmDir(process.cwd()), 'ewc-fisher.json'),
   onlineMode: true,
   dimensions: BRIDGE_EMBEDDING_DIMS,
 };

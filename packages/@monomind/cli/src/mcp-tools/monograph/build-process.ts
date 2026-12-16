@@ -8,6 +8,7 @@ import { fork } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BuildOptions, BuildResult } from '@monoes/monograph';
+import { monomindDir } from '../../utils/setup-dir.js';
 
 const CHILD = fileURLToPath(new URL('./build-child.mjs', import.meta.url));
 /** How much of the child's stderr is kept to explain a death without an outcome. */
@@ -59,7 +60,7 @@ export async function buildInChild(
   options: Omit<BuildOptions, 'onProgress'> = {},
   onProgress?: BuildOptions['onProgress'],
 ): Promise<BuildResult> {
-  const dbPath = resolve(join(repoPath, '.monomind', 'monograph.db'));
+  const dbPath = resolve(join(monomindDir(repoPath), 'monograph.db'));
   const release = await holdIndex(dbPath);
   try {
     return await runChild(repoPath, dbPath, options, onProgress);
@@ -76,7 +77,7 @@ function runChild(
 ): Promise<BuildResult> {
   return new Promise((done, fail) => {
     // stdout is the MCP protocol's, so the child gets none of it.
-    const child = fork(CHILD, [JSON.stringify({ repoPath, options })], {
+    const child = fork(CHILD, [JSON.stringify({ repoPath, dbPath, options })], {
       execArgv: [],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     });

@@ -19,12 +19,12 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { swarmDir } from '../utils/setup-dir.js';
 import {
   CONFIDENCE_DECREMENT,
   CONFIDENCE_INCREMENT,
   createPatternKey,
   DECAY_RATE,
-  DEFAULT_PERSISTENCE_PATH,
   extractKeywords,
   getAlternatives,
   MAX_CONFIDENCE,
@@ -66,7 +66,7 @@ export class SONAOptimizer {
   private static readonly SAVE_DEBOUNCE_MS = 2_000;
 
   constructor(options?: { persistencePath?: string }) {
-    this.persistencePath = options?.persistencePath || DEFAULT_PERSISTENCE_PATH;
+    this.persistencePath = options?.persistencePath || join(swarmDir('.'), 'sona-patterns.json');
   }
 
   /**

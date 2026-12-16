@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
+import { monomindDir } from '../setup-dir.js';
 import type { HttpContract } from './contract-registry.js';
 import {
   buildContractLinks,
@@ -47,7 +48,7 @@ export async function syncGroup(configPath: string): Promise<GroupSyncResult> {
   let reposScanned = 0;
 
   for (const repo of config.repos) {
-    const dbPath = join(repo.path, '.monomind', 'monograph.db');
+    const dbPath = join(monomindDir(repo.path), 'monograph.db');
     if (!existsSync(dbPath)) {
       console.warn(`[group-sync] Skipping repo "${repo.name}": DB not found at ${dbPath}`);
       continue;

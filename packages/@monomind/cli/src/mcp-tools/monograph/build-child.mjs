@@ -3,11 +3,9 @@
  * Started by build-process.ts; progress and the outcome go back over IPC.
  */
 
-import { join } from 'node:path';
 import { buildAsync, closeDb, openDb, recordRefreshFailure } from '@monoes/monograph';
 
-const { repoPath, options } = JSON.parse(process.argv[2]);
-const dbPath = join(repoPath, '.monomind', 'monograph.db');
+const { repoPath, dbPath, options } = JSON.parse(process.argv[2]);
 
 // The server went away: nobody is waiting for this build.
 process.on('disconnect', () => process.exit(1));

@@ -6,6 +6,7 @@ import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
 import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
+import { monomindDir } from '../setup-dir.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
 import {
   BUILD_WORKTREE_KEY,
@@ -158,7 +159,7 @@ export async function buildAsync(
   options: BuildOptions = {},
 ): Promise<BuildResult> {
   requireDirectory(repoPath);
-  const dbPath = resolve(join(repoPath, '.monomind', 'monograph.db'));
+  const dbPath = resolve(join(monomindDir(repoPath), 'monograph.db'));
   const fullOptions: PipelineOptions = { ...DEFAULT_OPTIONS, ...options };
   clearWorkspacePackageMapCache(repoPath);
 
@@ -227,7 +228,7 @@ async function buildAsyncLocked(
   // haven't been touched in a long time, so it accumulates forever otherwise.
   if (!options.incremental) {
     try {
-      const parseCache = new ExtractionCache(resolve(join(repoPath, '.monomind', 'parse-cache')));
+      const parseCache = new ExtractionCache(resolve(join(monomindDir(repoPath), 'parse-cache')));
       const removed = parseCache.prune();
       if (removed > 0) {
         options.onProgress?.({

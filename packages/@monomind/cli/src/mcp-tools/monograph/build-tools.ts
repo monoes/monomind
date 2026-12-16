@@ -1,5 +1,6 @@
 import { join, resolve, sep } from 'node:path';
 import { explainMonographError } from '../../utils/native-binding.js';
+import { monomindDir } from '../../utils/setup-dir.js';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { buildInChild } from './build-process.js';
@@ -63,7 +64,7 @@ export const monographBuildTool: MCPTool = {
       };
     }
     const skipped = outcome?.status === 'skipped';
-    if (!skipped) triggerBackgroundEmbed(join(resolve(repoPath), '.monomind', 'monograph.db'));
+    if (!skipped) triggerBackgroundEmbed(join(monomindDir(resolve(repoPath)), 'monograph.db'));
     const headline = skipped
       ? `Index was already fresh — no rebuild needed for ${repoPath}`
       : `Monograph build complete for ${repoPath}`;
@@ -191,12 +192,12 @@ export const monographSkillGenTool: MCPTool = {
     // The graph may be the main checkout's; the files always go into this one.
     const result = await generateSkillFiles(
       getIndexRoot(),
-      input.outputDir ? resolve(input.outputDir as string) : join(repoPath, '.monomind', 'skills'),
+      input.outputDir ? resolve(input.outputDir as string) : join(monomindDir(repoPath), 'skills'),
     );
     const dir =
       result.filesWritten.length > 0
         ? result.filesWritten[0].replace(/\/[^/]+$/, '/')
-        : `${join(repoPath, '.monomind', 'skills')}/`;
+        : `${join(monomindDir(repoPath), 'skills')}/`;
     return text(`Generated ${result.communityCount} skill files in ${dir}`);
   },
 };

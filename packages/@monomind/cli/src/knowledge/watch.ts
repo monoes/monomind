@@ -16,6 +16,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { diffSections, type SectionDiff } from './section-diff.js';
 
 export const WATCH_FILE = 'watches.json';
@@ -63,7 +64,7 @@ export interface WatchCheckReport {
 // ── Store ──────────────────────────────────────────────────────────
 
 function watchPath(rootDir: string): string {
-  return path.join(rootDir, '.monomind', 'knowledge', WATCH_FILE);
+  return path.join(monomindDir(rootDir), 'knowledge', WATCH_FILE);
 }
 
 export function listWatches(rootDir: string): WatchEntry[] {

@@ -11,6 +11,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.js';
 import { withFileLockSync } from './document-lock.js';
 import type { DocumentMeta } from './document-types.js';
 
@@ -28,7 +29,7 @@ export function keepVersions(): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-const logPath = (rootDir: string) => path.join(rootDir, '.monomind', 'knowledge', METADATA_FILE);
+const logPath = (rootDir: string) => path.join(monomindDir(rootDir), 'knowledge', METADATA_FILE);
 
 export function metadataPath(rootDir: string): string {
   const file = logPath(rootDir);
