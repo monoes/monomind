@@ -204,3 +204,52 @@ describe('Java', () => {
     expect(calls.get('resource')).toBeUndefined();
   });
 });
+
+describe('Rust', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    calls = await callsOf({
+      'Cargo.toml': '[package]\nname = "my-crate"\n',
+      'src/util.rs': 'pub fn run() {}\n',
+      'src/client.rs': 'pub struct Client;\nimpl Client { pub fn connect() {} }\n',
+      'src/main.rs': [
+        'mod util;',
+        'mod client;',
+        'struct Cat; impl Cat { fn speak(&self) {} }',
+        'struct Dog; impl Dog { fn speak(&self) {} fn bark(&self) {} }', // 4
+        'fn shadowed() { let p = Cat {}; p.speak(); let p = Dog {}; p.bark(); }',
+        'fn inner() { let p = Cat {}; { let p = Dog {}; } p.speak(); }',
+        'fn untyped() { let util = make(); util.run(); }',
+        'fn in_macro() { let util = make(); println!("{}", util.run()); }',
+        'fn module() { util::run(); }',
+        'fn for_loop(v: Vec<Thing>) { let p = Cat {}; for p in v { p.speak(); } }',
+        'fn if_let(v: Option<Thing>) { let q = Dog {}; if let Some(q) = v { q.speak(); } }',
+        'fn match_arm(v: Option<Thing>) {',
+        '    let r = Dog {};',
+        '    match v { Some(r) => r.speak(), None => {} }',
+        '}',
+        'fn external() { use reqwest::{blocking::Client, Url}; Client::connect(); }',
+      ].join('\n'),
+      'tests/own.rs': 'use my_crate::client::Client;\nfn own_crate() { Client::connect(); }\n',
+    });
+  });
+
+  it('types a shadowed variable by the declaration before the call, in its block', () => {
+    expect(calls.get('shadowed')).toEqual(['src/main.rs:bark@4', 'src/main.rs:speak@3']);
+    expect(calls.get('inner')).toEqual(['src/main.rs:speak@3']);
+  });
+  it('never takes a variable for the module of its name', () => {
+    expect(calls.get('untyped')).toBeUndefined();
+    expect(calls.get('in_macro') ?? []).not.toContain('src/util.rs:run@1');
+    expect(calls.get('module')).toEqual(['src/util.rs:run@1']);
+  });
+  it('hides the outer type behind a for, an if let and a match arm', () => {
+    expect(calls.get('for_loop')).toBeUndefined();
+    expect(calls.get('if_let')).toBeUndefined();
+    expect(calls.get('match_arm')).toBeUndefined();
+  });
+  it('does not take a type of the repository for one of another crate', () => {
+    expect(calls.get('external')).toBeUndefined();
+    expect(calls.get('own_crate')).toEqual(['src/client.rs:connect@2']);
+  });
+});

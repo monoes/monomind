@@ -101,6 +101,9 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['src/plants.rs#weed', 'src/plants.rs#grow@29'],
       // A trait method on a value of a generic type.
       ['src/plants.rs#measure', 'src/plants.rs#height'],
+      // A `let` that shadows says nothing about the calls before it.
+      ['src/sieves.rs#sift', 'src/sieves.rs#shake@6'],
+      ['src/sieves.rs#sift', 'src/sieves.rs#lift'],
     ],
   },
 };

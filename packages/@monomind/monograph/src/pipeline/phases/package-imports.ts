@@ -21,6 +21,10 @@ const JAVA_IMPORT_RE = /\bimport\s+(static\s+)?([\w.]+(?:\.\*)?)\s*;/g;
 const RUST_USE_RE =
   /\buse\s+((?:crate|super|self)(?:::\w+)*)(?:::\{([^{}]*)\}|\s+as\s+(\w+))?\s*;/g;
 
+/** `use head::…;` of anything but this module tree, and the names its list ends in. */
+const RUST_FOREIGN_RE = /\buse\s+(?!(?:crate|super|self)\b)(?:::)?(\w+)::([^;]*);/g;
+const RUST_LEAF_RE = /(\w+)(?:\s+as\s+(\w+))?\s*(?=[,}]|$)/g;
+
 const parent = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 const under = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
 
@@ -177,7 +181,30 @@ export function resolveRustUse(
   return null;
 }
 
+const rustCrates = new WeakMap<Set<string>, Set<string>>();
+
+/** The crates of the repository: the packages of the `Cargo.toml`s above its Rust files. */
+function repoCrates(repoPath: string, knownFiles: Set<string>): Set<string> {
+  let crates = rustCrates.get(knownFiles);
+  if (crates) return crates;
+  rustCrates.set(knownFiles, (crates = new Set()));
+  const seen = new Set<string>();
+  for (const file of knownFiles) {
+    if (!file.endsWith('.rs')) continue;
+    for (let dir = parent(file); !seen.has(dir); dir = parent(dir)) {
+      seen.add(dir);
+      const path = join(repoPath, dir, 'Cargo.toml');
+      const text = existsSync(path) ? readFileSync(path, 'utf-8') : '';
+      for (const [, name] of text.matchAll(/^\s*name\s*=\s*"([\w-]+)"/gm)) {
+        crates.add(name!.replace(/-/g, '_'));
+      }
+    }
+  }
+  return crates;
+}
+
 function rustImports(
+  repoPath: string,
   filePath: string,
   source: string,
   knownFiles: Set<string>,
@@ -188,6 +215,14 @@ function rustImports(
     const file = resolveRustUse(path, filePath, knownFiles);
     if (file && name !== 'self') map.set(alias ?? name, { file, name });
   };
+  // A name taken from another crate is nothing of this repository's.
+  for (const [, head, tail] of source.matchAll(RUST_FOREIGN_RE)) {
+    if (resolveRustUse(`${head}::_`, filePath, knownFiles)) continue;
+    if (repoCrates(repoPath, knownFiles).has(head!)) continue;
+    for (const [, name, alias] of tail!.matchAll(RUST_LEAF_RE)) {
+      if (name !== 'self') map.set(alias ?? name!, { name: name! });
+    }
+  }
   for (const [, base, list, alias] of source.matchAll(RUST_USE_RE)) {
     if (list === undefined) {
       bind(base!, alias);
@@ -212,5 +247,5 @@ export function packageImports(
 ): Map<string, PackageImport> {
   if (filePath.endsWith('.go')) return goImports(repoPath, filePath, source, knownFiles, read);
   if (filePath.endsWith('.java')) return javaImports(source, knownFiles);
-  return rustImports(filePath, source, knownFiles);
+  return rustImports(repoPath, filePath, source, knownFiles);
 }

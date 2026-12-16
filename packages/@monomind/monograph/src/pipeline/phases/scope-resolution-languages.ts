@@ -334,9 +334,21 @@ class LanguageCall {
     return next ? this.memberOf(next, depth + 1) : undefined;
   }
 
+  /** Whether a `use` takes `name` from another crate. */
+  private foreign(name: string): boolean {
+    const bound = this.bound(name);
+    return !!bound && !bound.range && !bound.local && !bound.file;
+  }
+
   rust(): Resolution | null {
     const { graph, name, site } = this;
     const receiver = site.receiverName;
+    // A function, a type or a module of another crate, as the call names it.
+    const head =
+      site.form === 'direct'
+        ? name
+        : (this.declaredType() ?? (receiver === '.' ? undefined : receiver?.split('::')[0]));
+    if (head && this.foreign(head)) return null;
     if (site.form === 'direct') {
       if (site.local) return null;
       const bound = this.bound(name);

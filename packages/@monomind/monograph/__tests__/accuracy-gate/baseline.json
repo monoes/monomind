@@ -56,11 +56,11 @@
     "total": 13
   },
   "calls.rust.precision": {
-    "found": 12,
-    "total": 12
+    "found": 14,
+    "total": 14
   },
   "calls.rust.recall": {
-    "found": 12,
-    "total": 13
+    "found": 14,
+    "total": 15
   }
 }
