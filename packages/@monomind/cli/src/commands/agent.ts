@@ -9,6 +9,7 @@ import { execCommand, scanCommand } from './agent-exec.js';
 import { listCommand, spawnCommand, statusCommand, stopCommand } from './agent-lifecycle.js';
 import { modelsCommand } from './agent-models.js';
 import { healthCommand, metricsCommand, poolCommand } from './agent-ops.js';
+import { serveCommand } from './agent-serve.js';
 import { testCommand } from './agent-test.js';
 
 export const agentCommand: Command = {
@@ -23,6 +24,7 @@ export const agentCommand: Command = {
     poolCommand,
     healthCommand,
     execCommand,
+    serveCommand,
     scanCommand,
     modelsCommand,
     testCommand,
@@ -57,6 +59,7 @@ export const agentCommand: Command = {
       `${output.highlight('pool')}          - Manage agent pool`,
       `${output.highlight('health')}        - Show agent health`,
       `${output.highlight('exec')}          - Run one agent turn via a local runner (NDJSON protocol)`,
+      `${output.highlight('serve')}         - Serve many exec turns from one process (stdio)`,
       `${output.highlight('scan')}          - Detect installed agent runtimes`,
       `${output.highlight('models')}        - List a runtime's available models`,
       `${output.highlight('test')}          - Smoke-test a runtime (--json: structured result)`,

@@ -21,6 +21,7 @@ import {
 } from '../mesh/managed-presence.js';
 import { runAgentExec, type ToolSpec } from '../orgrt/agent-exec.js';
 import { parseAttachFlags } from '../orgrt/agent-exec-attach.js';
+import type { AgentExecOptions } from '../orgrt/agent-exec-options.js';
 import { parseSettingsFlag, resolveStartupTimeoutMs } from '../orgrt/agent-exec-settings.js';
 import { reportClaudeSkip } from '../orgrt/claude-sdk.js';
 import { ORG_EFFORT_LEVELS, type OrgEffortLevel } from '../orgrt/cost-tier.js';
@@ -170,7 +171,12 @@ async function joinMeshForRun(
 export async function runExec(
   ctx: CommandContext,
   overrides: Partial<Parameters<typeof runAgentExec>[0]>,
-  mesh?: { join?: typeof joinManaged },
+  mesh?: { join?: typeof joinManaged; off?: boolean },
+  // `agent serve`: takes the usage message, and adjusts the built options.
+  host?: {
+    usage?: (message: string) => void;
+    prepare?: (opts: AgentExecOptions) => Partial<AgentExecOptions>;
+  },
 ): Promise<number> {
   applyClaudePathFlag(ctx.flags);
   const runtime = resolveRuntimeAlias(String(ctx.flags.runtime ?? ''));
@@ -179,7 +185,8 @@ export async function runExec(
 
   const diagnostics: string[] = [];
   const usageError = (msg: string): number => {
-    errOut(output.error(`agent exec: ${msg}`));
+    if (host?.usage) host.usage(msg);
+    else errOut(output.error(`agent exec: ${msg}`));
     return 2;
   };
 
@@ -306,7 +313,9 @@ export async function runExec(
   // (a fixed prompt) stays off the mesh.
   const cwdFlag = ctx.flags.cwd ? resolve(String(ctx.flags.cwd)) : undefined;
   const presence =
-    overrides.prompt === undefined ? await joinMeshForRun(runtime, cwdFlag, mesh?.join) : undefined;
+    overrides.prompt === undefined && !mesh?.off
+      ? await joinMeshForRun(runtime, cwdFlag, mesh?.join)
+      : undefined;
   const meshPrompt = presence
     ? `${externalPreamble(presence.alias, await presence.unreadBlock())}\n\n${prompt}`
     : prompt;
@@ -314,7 +323,7 @@ export async function runExec(
 
   let exitCode: number;
   try {
-    exitCode = await runAgentExec({
+    const options: AgentExecOptions = {
       runtime,
       access: access as 'scoped' | 'read' | 'full',
       ...(sandboxFlag !== undefined ? { sandbox: sandboxFlag as SandboxMode } : {}),
@@ -340,7 +349,8 @@ export async function runExec(
         process.stdout.write(`${JSON.stringify(ev)}\n`);
       },
       ...overrides,
-    });
+    };
+    exitCode = await runAgentExec({ ...options, ...host?.prepare?.(options) });
   } finally {
     await presence?.leave(); // bye, even when the run threw
   }

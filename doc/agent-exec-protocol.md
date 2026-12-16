@@ -601,6 +601,7 @@
 | Surface | Command |
 |---|---|
 | One-shot agent turn | `monomind agent exec` (§3) |
+| Many turns in one process | `monomind agent serve` ([agent-serve-protocol.md](agent-serve-protocol.md)) |
 | Installed-agent detection | `monomind agent scan --json` (§6) |
 | Capability handshake | `monomind --version --json` (§2) |
 | Org observe | `monomind org <cmd> --json` (§7) |
@@ -618,7 +619,7 @@ by swarm management and is NOT reused by this protocol — the installed-only vi
 
 ```
 $ monomind --version --json
-{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost"]}
+{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost","agent-serve"]}
 ```
 
 Callers MUST handshake before use and fail with an actionable message (install/upgrade hint)

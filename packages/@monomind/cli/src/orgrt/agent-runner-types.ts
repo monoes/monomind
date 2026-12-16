@@ -142,6 +142,10 @@ export interface AgentRunArgs {
     execTree?: string;
     getBackgroundSurvivors: () => { pids: number[]; supported: boolean };
   }) => void;
+  /** `agent serve`: for a query kept across turns, the claude runner hands
+   *  back what to do when a later turn starts (restart its per-turn counts
+   *  and sampling) and when one ends (stop sampling while idle). */
+  onTurnControl?: (turn: { start: () => void; end: () => void }) => void;
   /** ADR-O001 D2: directory for spilled tool-result bodies. When set,
    *  ClaudeAgentRunner installs a PostToolUse hook that writes an oversized
    *  result here in full and replaces it in the transcript with a bounded

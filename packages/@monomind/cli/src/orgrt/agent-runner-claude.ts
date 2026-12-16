@@ -378,6 +378,16 @@ export class ClaudeAgentRunner implements AgentRunner {
      *  (which carries only the id) can be reported with a name and a duration. */
     const pendingToolCalls = new Map<string, { tool: string; startedAt: number }>();
     const subagentOf = createSubagentTracker(); // #387
+    // `agent serve` keeps this query for several turns: per-turn counts restart.
+    args.onTurnControl?.({
+      start: () => {
+        pin?.reset();
+        peakContext = 0;
+        peakModel = undefined;
+        tracker?.resume();
+      },
+      end: () => tracker?.stop(),
+    });
 
     const assembleVisible = (): string =>
       [...blockTexts.entries()]
