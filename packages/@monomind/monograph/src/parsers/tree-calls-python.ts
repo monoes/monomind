@@ -46,6 +46,14 @@ const targets = (node: Node | null): string[] =>
         ? kids(node).flatMap(targets)
         : [];
 
+/** The names an import binds: `b` of `from a import b`, `c` of `import a as c`. */
+const imported = (node: Node): string[] =>
+  node.childrenForFieldName('name').flatMap((name) => {
+    if (!name) return [];
+    if (name.type === 'aliased_import') return name.childForFieldName('alias')?.text ?? [];
+    return name.text.includes('.') ? [] : [name.text];
+  });
+
 class PythonCalls extends CallWalker {
   protected readonly visited = [
     'function_definition',
@@ -59,6 +67,9 @@ class PythonCalls extends CallWalker {
     'for_in_clause',
     'as_pattern',
     'named_expression',
+    'case_clause',
+    'import_statement',
+    'import_from_statement',
     'call',
   ];
 
@@ -80,8 +91,11 @@ class PythonCalls extends CallWalker {
       case 'assignment': {
         const left = node.childForFieldName('left');
         const type = annotation(node.childForFieldName('type'));
+        const right = node.childForFieldName('right');
         if (left?.type === 'identifier') {
-          this.bind(left.text, type ?? constructed(node.childForFieldName('right')));
+          // `x = None` says nothing about what `x` is when it is called.
+          if (!type && right?.type === 'none') this.declare(left.text);
+          else this.bind(left.text, type ?? constructed(right));
         } else for (const name of targets(left)) this.bind(name);
         return;
       }
@@ -98,6 +112,13 @@ class PythonCalls extends CallWalker {
       case 'named_expression':
         this.bind(node.childForFieldName('name')?.text);
         return;
+      case 'case_clause':
+        this.captures(node);
+        return;
+      case 'import_statement':
+      case 'import_from_statement':
+        for (const name of imported(node)) this.bind(name);
+        return;
       default:
         this.site(node, (scope) => this.shape(node, scope));
     }
@@ -109,7 +130,18 @@ class PythonCalls extends CallWalker {
       const base = dotted(kids(node.childForFieldName('superclasses'))[0] ?? null);
       this.classes[name] = { fields: {}, returns: {}, ...(base ? { extends: base } : {}) };
     }
-    this.open(node, { owner: name });
+    this.open(node, { owner: name, hidden: true });
+  }
+
+  /** The names a `case` pattern captures: `x`, `[a, *rest]`, `{"k": v}`. */
+  private captures(node: Node): void {
+    for (const pattern of kids(node).filter((c) => c.type === 'case_pattern')) {
+      for (const found of pattern.descendantsOfType(['dotted_name', 'splat_pattern'])) {
+        if (!found || found.parent?.type === 'class_pattern') continue;
+        const [only, ...rest] = kids(found);
+        if (only && rest.length === 0) this.bind(only.text);
+      }
+    }
   }
 
   private parameter(node: Node): void {

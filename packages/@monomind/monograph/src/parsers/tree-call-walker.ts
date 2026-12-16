@@ -18,8 +18,8 @@ export interface Owned {
 export interface Scope {
   end: number;
   parent?: Scope;
-  /** Parameters and variables declared here, with the type the file gives each. */
-  names: Map<string, string | undefined>;
+  /** Parameters and variables declared here, with the type of each value they are given. */
+  names: Map<string, (string | undefined)[]>;
   /** Lines of the function symbol around, as `CallRecord.within`. */
   within?: [number, number];
   /** The class, `impl` type or method receiver type the code is in; Java: `Outer.Inner`. */
@@ -28,6 +28,8 @@ export interface Scope {
   self?: string;
   /** Java: the body of a class, whose names are its fields. */
   members?: boolean;
+  /** Python: a class body, whose names its methods do not see. */
+  hidden?: boolean;
 }
 
 /** What a call names, before where it is. */
@@ -52,6 +54,10 @@ export const kids = (node: Node | null | undefined): Node[] =>
 
 export const named = (type: string | undefined): TypeRef | undefined =>
   type ? { name: type } : undefined;
+
+/** The type every value of a name has; a type is never picked among several. */
+const agreed = (values: (string | undefined)[]): string | undefined =>
+  values.every((value) => value === values[0]) ? values[0] : undefined;
 
 interface Site {
   node: Node;
@@ -104,13 +110,22 @@ export abstract class CallWalker {
   }
 
   protected bind(name: string | undefined, type?: string): void {
-    if (name) this.scope.names.set(name, type);
+    if (name) this.declare(name).push(type);
+  }
+
+  /** The values of `name` in this scope; none yet leaves its type to the others. */
+  protected declare(name: string): (string | undefined)[] {
+    let values = this.scope.names.get(name);
+    if (!values) this.scope.names.set(name, (values = []));
+    return values;
   }
 
   /** The declaration of `name` seen from `scope`, and whether it is inside a function. */
   protected lookup(scope: Scope, name: string): { type?: string; inner: boolean } | undefined {
     for (let at: Scope | undefined = scope; at; at = at.parent) {
-      if (at.names.has(name)) return { type: at.names.get(name), inner: at !== this.top };
+      if (at.hidden && at !== scope) continue;
+      const values = at.names.get(name);
+      if (values) return { type: agreed(values), inner: at !== this.top };
     }
     return undefined;
   }
@@ -118,7 +133,9 @@ export abstract class CallWalker {
   /** A field of the class around `scope`. */
   protected field(scope: Scope, name: string): string | undefined {
     for (let at: Scope | undefined = scope; at; at = at.parent) {
-      if (at.members) return at.names.get(name);
+      const values = at.members ? at.names.get(name) : undefined;
+      if (values) return agreed(values);
+      if (at.members) return undefined;
     }
     return undefined;
   }

@@ -32,12 +32,12 @@
     "total": 8
   },
   "calls.python.precision": {
-    "found": 13,
-    "total": 13
+    "found": 16,
+    "total": 16
   },
   "calls.python.recall": {
-    "found": 13,
-    "total": 14
+    "found": 16,
+    "total": 17
   },
   "calls.go.precision": {
     "found": 11,

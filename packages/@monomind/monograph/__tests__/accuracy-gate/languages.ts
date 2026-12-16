@@ -36,6 +36,10 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['garden/main.py#tend', 'garden/plants.py#grow'],
       ['garden/main.py#tend', 'garden/plants.py#plant_row'],
       ['garden/main.py#tend', 'garden/soil.py#rake'],
+      // A method does not see its class's `bed`: the module's, not the `Sieve`.
+      ['garden/beds.py#soak', 'garden/soil.py#absorb'],
+      ['garden/beds.py#beds.py', 'garden/soil.py#Soil'],
+      ['garden/beds.py#beds.py', 'garden/beds.py#Sieve'],
     ],
   },
   go: {
