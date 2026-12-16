@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- When the planted-path check moves the verified Claude binary aside, the refusal at the next query now says it was moved to quarantine and where it is, also after a reinstall put a new copy at the same path, instead of saying something replaced it. (#921)
+
 ### Changed
 
 - **Less instruction text in projects.** The generated `CLAUDE.md` is now a short map (build and test commands, project rules, pointers) under 800 tokens in the standard template; the `full`, `security` and `performance` templates no longer carry CLI tables, agent lists, hook or worker tables, or the intelligence overview.

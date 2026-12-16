@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Opens of a file named sdk.mjs: each one is a hash computed. */
@@ -37,8 +37,11 @@ vi.mock('node:fs', async (orig) => {
 });
 
 import { withPinnedExecutable } from '../orgrt/claude-sdk-pin.js';
+import { quarantine } from '../orgrt/planted-paths.js';
+import { movedCopy } from '../orgrt/quarantine-lookup.js';
 import {
   dependencyDir,
+  depsRoot,
   ensureOptionalDependency,
   OPTIONAL_DEPENDENCIES,
 } from '../utils/optional-deps.js';
@@ -360,6 +363,62 @@ describe('every query runs the binary that was verified (#526 review)', () => {
     expect(message).toMatch(/no longer there: it was moved or deleted after monomind verified it/);
     expect(message).toMatch(/monomind org questions/);
     expect(message).not.toMatch(/changed after|replaced|delete the Claude Agent SDK/);
+  });
+
+  /** The message of the query refused after `bin` was verified. */
+  const refusal = (query: (p: unknown) => unknown): string => {
+    try {
+      query({ prompt: 'b' });
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return '';
+  };
+  const operatorDir = (): string => {
+    const dir = join(home, 'operator');
+    vi.stubEnv('MONOMIND_ORGRT_OPERATOR_DIR', dir);
+    return dir;
+  };
+
+  it('says where the planted-path check moved the binary (#921)', async () => {
+    const op = operatorDir();
+    const { query, bin } = await load();
+    const [finding] = quarantine([depsRoot(env)], home, op);
+    for (const recreated of [false, true]) {
+      // Reinstalled by another run: the same bytes, but not the file verified.
+      if (recreated) {
+        mkdirSync(dirname(bin), { recursive: true });
+        writeFileSync(bin, 'PINNED');
+      }
+      const message = refusal(query);
+      expect(message).toContain('moved it to quarantine');
+      expect(message).toContain(finding.quarantined);
+      expect(message).not.toMatch(/replaced|delete the Claude Agent SDK/);
+    }
+  });
+
+  it('does not blame a quarantine from before the binary was verified (#921)', async () => {
+    const op = operatorDir();
+    mkdirSync(depsRoot(env), { recursive: true });
+    quarantine([depsRoot(env)], home, op, new Date(Date.now() - 60_000));
+    const manifests = join(op, 'quarantine');
+    for (const f of readdirSync(manifests, { recursive: true, encoding: 'utf8' }))
+      if (f.endsWith('manifest.json')) utimesSync(join(manifests, f), new Date(0), new Date(0));
+    const { query, bin } = await load();
+    writeFileSync(bin, '#!/bin/sh\necho swapped\n');
+    expect(refusal(query)).toMatch(/changed after monomind verified it/);
+  });
+
+  it('maps a moved folder to the file in it with Windows paths (#921)', () => {
+    const moved = [{ path: 'C:\\Users\\alice\\.monomind\\deps', quarantined: 'C:\\q\\0-deps' }];
+    const at = (file: string) => movedCopy(file, moved, win32);
+    // realpath may spell the drive and directories differently
+    expect(at('c:\\users\\alice\\.monomind\\Deps\\sdk\\claude.exe')).toBe(
+      'C:\\q\\0-deps\\sdk\\claude.exe',
+    );
+    expect(at('C:/Users/alice/.monomind/deps/claude.exe')).toBe('C:\\q\\0-deps\\claude.exe');
+    expect(at('C:\\Users\\alice\\.monomind\\deps-old\\claude.exe')).toBeUndefined();
+    expect(at('D:\\Users\\alice\\.monomind\\deps\\claude.exe')).toBeUndefined();
   });
 
   it('checks again right before a spawn hook runs', async () => {
