@@ -32,35 +32,35 @@
     "total": 8
   },
   "calls.python.precision": {
+    "found": 16,
+    "total": 16
+  },
+  "calls.python.recall": {
+    "found": 16,
+    "total": 17
+  },
+  "calls.go.precision": {
     "found": 13,
     "total": 13
   },
-  "calls.python.recall": {
+  "calls.go.recall": {
     "found": 13,
     "total": 14
   },
-  "calls.go.precision": {
-    "found": 11,
-    "total": 11
-  },
-  "calls.go.recall": {
-    "found": 11,
-    "total": 12
-  },
   "calls.java.precision": {
-    "found": 10,
-    "total": 10
+    "found": 12,
+    "total": 12
   },
   "calls.java.recall": {
-    "found": 10,
-    "total": 11
-  },
-  "calls.rust.precision": {
-    "found": 12,
-    "total": 12
-  },
-  "calls.rust.recall": {
     "found": 12,
     "total": 13
+  },
+  "calls.rust.precision": {
+    "found": 14,
+    "total": 14
+  },
+  "calls.rust.recall": {
+    "found": 14,
+    "total": 15
   }
 }

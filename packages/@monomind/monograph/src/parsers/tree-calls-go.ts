@@ -50,7 +50,21 @@ function isChain(node: Node | null, depth = 0): boolean {
   );
 }
 
+const BLOCKS = [
+  'block',
+  'if_statement',
+  'for_statement',
+  'select_statement',
+  'expression_switch_statement',
+  'type_switch_statement',
+  'expression_case',
+  'type_case',
+  'default_case',
+  'communication_case',
+];
+
 class GoCalls extends CallWalker {
+  protected readonly blocks = BLOCKS;
   protected readonly visited = [
     'function_declaration',
     'method_declaration',
@@ -60,7 +74,9 @@ class GoCalls extends CallWalker {
     'short_var_declaration',
     'var_spec',
     'range_clause',
+    'receive_statement',
     'call_expression',
+    ...BLOCKS,
   ];
 
   protected visit(node: Node): void {
@@ -92,13 +108,27 @@ class GoCalls extends CallWalker {
         else this.assign(names, node.childForFieldName('value'));
         return;
       }
-      case 'range_clause':
-        for (const name of kids(node.childForFieldName('left'))) {
-          if (name.type === 'identifier') this.bind(name.text);
+      case 'type_switch_statement':
+        for (const name of kids(node.childForFieldName('alias'))) {
+          this.bind(name.text, undefined, name.endIndex);
         }
         return;
-      default:
+      case 'receive_statement':
+        // `v, ok := <-ch` declares; `v = <-ch` does not.
+        if (node.children.some((c) => c?.type === ':=')) this.declareEach(node);
+        return;
+      case 'range_clause':
+        this.declareEach(node);
+        return;
+      case 'call_expression':
         this.site(node, (scope) => this.shape(node, scope));
+    }
+  }
+
+  /** The names on the left, with a type the file does not give. */
+  private declareEach(node: Node): void {
+    for (const name of kids(node.childForFieldName('left'))) {
+      if (name.type === 'identifier') this.bind(name.text);
     }
   }
 
@@ -135,7 +165,9 @@ class GoCalls extends CallWalker {
         return { name, method: true, receiver: 'this', type: named(scope.owner) };
       }
       const declared = this.lookup(scope, operand.text);
-      return { name, method: true, receiver: operand.text, type: named(declared?.type) };
+      // A variable is never the package of its name.
+      const receiver = declared && !declared.type ? '.' : operand.text;
+      return { name, method: true, receiver, type: named(declared?.type) };
     }
     const receiver = isChain(operand) ? '.' : undefined;
     return { name, method: true, receiver, type: named(valueType(operand)) };

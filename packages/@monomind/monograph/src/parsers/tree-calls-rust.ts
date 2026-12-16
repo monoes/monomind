@@ -53,13 +53,15 @@ function path(node: Node | null, depth = 0): string | undefined {
   }
 }
 
-/** Names a pattern binds: `a`, `(a, b)`, `mut a`. */
+const BINDINGS = ['identifier', 'shorthand_field_identifier'];
+
+/** Names a pattern binds: `a`, `(a, b)`, `mut a`, `S { a }`. */
 const bound = (node: Node | null): string[] =>
   !node
     ? []
     : node.type === 'identifier'
       ? [node.text]
-      : node.descendantsOfType('identifier').flatMap((n) => (n ? [n.text] : []));
+      : node.descendantsOfType(BINDINGS).flatMap((n) => (n ? [n.text] : []));
 
 /** The type a value the file spells out has: `T { .. }`, `T::new()`, `T::default()`. */
 function valueType(node: Node | null): string | undefined {
@@ -90,7 +92,10 @@ function memberOf(fn: Node): boolean {
   );
 }
 
+const BLOCKS = ['block', 'if_expression', 'while_expression'];
+
 class RustCalls extends CallWalker {
+  protected readonly blocks = BLOCKS;
   protected readonly visited = [
     'impl_item',
     'trait_item',
@@ -98,8 +103,12 @@ class RustCalls extends CallWalker {
     'closure_expression',
     'parameter',
     'let_declaration',
+    'let_condition',
+    'for_expression',
+    'match_arm',
     'call_expression',
     'macro_invocation',
+    ...BLOCKS,
   ];
 
   protected visit(node: Node): void {
@@ -131,10 +140,23 @@ class RustCalls extends CallWalker {
         for (const name of bound(node.childForFieldName('pattern'))) this.bind(name, type);
         return;
       }
+      case 'let_condition':
+        for (const name of bound(node.childForFieldName('pattern'))) this.bind(name);
+        return;
+      case 'for_expression':
+      case 'match_arm': {
+        // The pattern holds in the body, which is inside the node.
+        this.open(node);
+        const pattern = node.childForFieldName('pattern');
+        // A `match_pattern` may carry a guard, which binds nothing.
+        const binding = pattern?.type === 'match_pattern' ? (kids(pattern)[0] ?? null) : pattern;
+        for (const name of bound(binding)) this.bind(name, undefined, binding!.endIndex);
+        return;
+      }
       case 'macro_invocation':
         this.macro(node);
         return;
-      default:
+      case 'call_expression':
         this.site(node, (scope) => this.shape(node.childForFieldName('function'), scope));
     }
   }
@@ -163,8 +185,7 @@ class RustCalls extends CallWalker {
         return { name, method: true, receiver: 'self', type: named(scope.owner) };
       }
       if (value.type === 'identifier') {
-        const declared = this.lookup(scope, value.text)?.type;
-        return { name, method: true, receiver: value.text, type: named(declared) };
+        return this.onVariable(name, value.text, scope);
       }
       return { name, method: true, receiver: isChain(value) ? '.' : undefined };
     }
@@ -174,6 +195,12 @@ class RustCalls extends CallWalker {
     if (!name || !receiver) return null;
     const own = receiver === 'Self' ? named(scope.owner) : undefined;
     return { name, method: true, receiver, type: own };
+  }
+
+  /** `x.name()`: `x` is a value, never the module of its name (that is `x::name()`). */
+  private onVariable(name: string, variable: string, scope: Scope): Shape {
+    const type = this.lookup(scope, variable)?.type;
+    return { name, method: true, receiver: type ? variable : '.', type: named(type) };
   }
 
   /**
@@ -197,8 +224,7 @@ class RustCalls extends CallWalker {
           if (object.type === 'self') {
             return { name: token.text, method: true, receiver: 'self', type: named(scope.owner) };
           }
-          const declared = this.lookup(scope, object.text)?.type;
-          return { name: token.text, method: true, receiver: object.text, type: named(declared) };
+          return this.onVariable(token.text, object.text, scope);
         });
       });
     }

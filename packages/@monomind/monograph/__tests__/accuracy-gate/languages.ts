@@ -36,6 +36,10 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['garden/main.py#tend', 'garden/plants.py#grow'],
       ['garden/main.py#tend', 'garden/plants.py#plant_row'],
       ['garden/main.py#tend', 'garden/soil.py#rake'],
+      // A method does not see its class's `bed`: the module's, not the `Sieve`.
+      ['garden/beds.py#soak', 'garden/soil.py#absorb'],
+      ['garden/beds.py#beds.py', 'garden/soil.py#Soil'],
+      ['garden/beds.py#beds.py', 'garden/beds.py#Sieve'],
     ],
   },
   go: {
@@ -54,6 +58,9 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['plants/weed.go#Sprout', 'plants/weed.go#grow'],
       ['cmd/main.go#main', 'plants/plants.go#Row'],
       ['cmd/main.go#tend', 'cmd/main.go#water'],
+      // A variable of one block says nothing about its namesake in the next.
+      ['plants/beds.go#sift', 'plants/beds.go#Shake@6'],
+      ['plants/beds.go#sift', 'plants/beds.go#Lift'],
     ],
   },
   java: {
@@ -71,6 +78,9 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['plants/Tree.java#water', 'soil/Bed.java#drain'],
       ['plants/Tree.java#water', 'soil/Rake.java#rake'],
       ['plants/Tree.java#water', 'soil/Bed.java#till'],
+      // A variable of one loop says nothing about its namesake in the next.
+      ['plants/Shed.java#sift', 'plants/Shed.java#shake@7'],
+      ['plants/Shed.java#sift', 'plants/Shed.java#lift'],
     ],
   },
   rust: {
@@ -91,6 +101,9 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['src/plants.rs#weed', 'src/plants.rs#grow@29'],
       // A trait method on a value of a generic type.
       ['src/plants.rs#measure', 'src/plants.rs#height'],
+      // A `let` that shadows says nothing about the calls before it.
+      ['src/sieves.rs#sift', 'src/sieves.rs#shake@6'],
+      ['src/sieves.rs#sift', 'src/sieves.rs#lift'],
     ],
   },
 };
