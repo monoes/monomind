@@ -66,6 +66,13 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     cwd = resolvedProject;
   }
 
+  // `--setup-dir <dir>` (#868): keep the setup files outside the project.
+  const setupDir = (ctx.flags['setup-dir'] ?? ctx.flags.setupDir) as string | undefined;
+  if (setupDir) {
+    const { runInitSetupDir } = await import('./init-setup-dir.js');
+    return runInitSetupDir(ctx, cwd, path.resolve(ctx.cwd, setupDir), json);
+  }
+
   if (ctx.flags['dry-run'] === true || ctx.flags.dryRun === true) {
     const { runInitDryRun } = await import('./init-dry-run.js');
     return runInitDryRun(ctx, cwd);

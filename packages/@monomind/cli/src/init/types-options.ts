@@ -44,6 +44,8 @@ export interface InitOptions {
    *  copies, …), even one `force` would otherwise refresh. Idempotent: a
    *  second run against the same directory creates nothing new. */
   ifMissing?: boolean;
+  /** Leave the target out of ~/.monomind-projects.json (`init --setup-dir`, #868). */
+  noRegister?: boolean;
   /** `--agent-teams` (#655): write Claude Code's experimental Agent Teams env flag and
    *  the `monomind.agentTeams` settings block. Off by default. */
   agentTeams?: boolean;

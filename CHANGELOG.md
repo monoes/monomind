@@ -19,6 +19,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
+- **`monomind init --setup-dir <dir>` keeps the Claude Code setup files outside the project (#868).** `.claude/`, `.mcp.json`, `.monomind/` and `.swarm` go into `<dir>`; nothing is written into the project by a session's hooks, MCP server or `memory`, `doc` and `monograph` commands. It prints the launch arguments (`--settings`, `--mcp-config`, `--add-dir`). Org runs, the dashboard and other commands still write into the project. Default `init` is unchanged. See `doc/agent-exec-protocol.md` §11.4.
+
 - **`monomind context report`** estimates the tokens a session is charged per source and host; `--run-hooks` also measures Claude Code hook text on a throwaway copy of the project.
 - **`doctor` checks the installed skill/agent listing** against its budget (`-c listing`) and names the packs to remove, least recently used first.
 

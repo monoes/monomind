@@ -1384,6 +1384,37 @@ the JSON result reflects the filesystem truthfully either way — it is `true` e
 directory exists, regardless of how it got there (a prior real session, a prior
 `--register-claude-project` call, or this run's own).
 
+### 11.4 Setup files outside the project (`--setup-dir`)
+
+```bash
+$ monomind init --project /path/to/project --setup-dir /path/to/setup --json
+{"success":true,"project":"/path/to/project","setupDir":"/path/to/setup",
+ "env":{"MONOMIND_SETUP_DIR":"/path/to/setup","MONOMIND_SETUP_PROJECT":"/path/to/project"},
+ "launchArgs":["--settings","/path/to/setup/.claude/settings.json",
+               "--mcp-config","/path/to/setup/.mcp.json","--add-dir","/path/to/setup"]}
+```
+
+Opt-in, Claude Code only, one setup folder per project, outside it. A caller starts the session
+with the project as the working directory and appends `launchArgs`:
+
+```bash
+claude --settings <setup>/.claude/settings.json --mcp-config <setup>/.mcp.json --add-dir <setup>
+```
+
+- `--settings` carries the hooks, status line, permission rules and the `env` pair above;
+  `--mcp-config` the MCP servers; `--add-dir` the skills, agents and commands. Without all three
+  the session is only partly set up.
+- To load the generated `CLAUDE.md` too, set `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`.
+- Add `--strict-mcp-config` only to hide every other MCP server, the user's own included.
+- A `monomind` command the caller runs itself for this project needs the `env` pair.
+- Covered: hooks, the MCP server's memory, task, session and graph tools, and the `memory`, `doc`,
+  `monograph` and `hooks` commands. **Not covered:** org runs (the `org_*` tools included), the
+  dashboard and the other commands still write `.monomind/` into the project.
+- The `[PICK]` index covers what is in the setup folder and the user's `~/.claude`, not the
+  project's own `.claude/` skills and agents.
+- To update the setup folder, run the same command again (`--force` to replace its files). The
+  session-start helper self-heal is off in this mode.
+
 ## 12. `monomind agent models --json` (capability `agent-models`, rev 14)
 
 `monomind agent models --runtime <id> --json` prints the models the runtime itself offers, so a

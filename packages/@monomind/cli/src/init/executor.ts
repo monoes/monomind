@@ -402,7 +402,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
     pruneBackups(targetDir);
 
     // Register this project in ~/.monomind-projects.json so upgrade --all finds it
-    _registerMonomindProject(targetDir);
+    if (!options.noRegister) _registerMonomindProject(targetDir);
   } catch (error) {
     result.success = false;
     result.errors.push(error instanceof Error ? error.message : String(error));
