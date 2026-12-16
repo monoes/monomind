@@ -337,8 +337,8 @@ describe('release org config', () => {
       expect(publish).toMatch(/git -C SRC push origin vVERSION/);
       expect(publish).toMatch(/--workflow release\.yml --branch vVERSION/);
       expect(publish).toMatch(/dist\.attestations/);
-      expect(publish).toMatch(/gh secret list --env release --repo monoes\/monomind/);
-      expect(preflight).toMatch(/lists `NPM_TOKEN`/);
+      expect(publish).toMatch(/npm trust list <pkg>/);
+      expect(preflight).toMatch(/npm trust list <pkg>/);
       expect(role('publisher')).toMatch(/never run `npm publish` or `pnpm publish` yourself/);
     });
   });
