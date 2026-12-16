@@ -5,6 +5,7 @@
 const path = require('path');
 const fs = require('fs');
 const { injectGodNodesContext } = require('../utils/monograph.cjs');
+const sessionSeen = require('../utils/session-seen.cjs');
 
 // QUIET gate — when MONOMIND_HOOK_QUIET=1, suppress ALL session-restore stdout.
 // Session-start output gets cached by Claude Code and re-read on every subsequent
@@ -65,6 +66,14 @@ module.exports = {
     var _autoIndexKnowledge = hCtx._autoIndexKnowledge;
     var _buildKnowledgeSearchFn = hCtx._buildKnowledgeSearchFn;
     var getMonographSuggestions = hCtx.getMonographSuggestions;
+
+    // Compaction summarised away what was injected: allow it to be sent again.
+    // The rest of this handler's text is printed again on every SessionStart.
+    if (hookInput.source === 'compact') {
+      var compacted = hookInput.session_id || hookInput.sessionId;
+      sessionSeen.forget(CWD, 'second-brain', compacted);
+      sessionSeen.forget(CWD, 'edit-context', compacted);
+    }
 
     // Session restore / start
     try {
@@ -533,7 +542,8 @@ module.exports = {
           return bn && bn !== a.id ? a.id + ' (' + bn + ')' : a.id;
         });
       if (rtIds.length > 0) {
-        log('[AGENT_RUNTIMES] ' + rtIds.join(', ') + ' — delegate a turn: monomind agent exec --runtime <id> --prompt "..."; org roles use these as their runtime');
+        // Not quiet-gated: the instructions tell the model to use this line.
+        console.log('[AGENT_RUNTIMES] ' + rtIds.join(', ') + ' — delegate a turn: monomind agent exec --runtime <id> --prompt "..."; org roles use these as their runtime');
       }
     } catch (e) { /* non-fatal — scan unavailable or timed out */ }
 

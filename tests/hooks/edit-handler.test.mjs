@@ -1,8 +1,8 @@
 /**
  * Tests for .claude/helpers/handlers/edit-handler.cjs
  * Builds a minimal mock hCtx and calls handler.handle(hCtx) directly.
- * Verifies: session.metric, intelligence.recordEdit, security alerts,
- * test/build suggestions, and that no unconditional [OK] footer is printed.
+ * Verifies: session.metric, the model context it adds,
+ * removed messages, and that no unconditional [OK] footer is printed.
  */
 
 import * as fs from 'node:fs';
@@ -45,6 +45,7 @@ function makeHCtx(overrides = {}) {
     _findAffectedTests: () => [],
     _maybeRebuildMonograph: () => {},
     _requireMonograph: () => null,
+    addContext: () => {},
     ...overrides,
   };
 }
@@ -95,131 +96,53 @@ describe('edit-handler completion message', () => {
   });
 });
 
-// ── security-sensitive file alert ──────────────────────────────────────────────
+// ── text for the model ─────────────────────────────────────────────────────────
 
-describe('edit-handler security alert', () => {
-  it('prints [SECURITY_EDIT] for auth-related file', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/src/auth/jwt-validator.ts' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[SECURITY_EDIT]');
-  });
+/** Run the handler and return what it added to the model's context. */
+async function added(overrides) {
+  const lines = [];
+  await loadEH().handle(makeHCtx({ addContext: (line) => lines.push(line), ...overrides }));
+  return lines.join('\n');
+}
 
-  it('prints [SECURITY_EDIT] for file with "security" in path', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/packages/security/validator.ts' },
-    });
+describe('edit-handler removed messages', () => {
+  it.each([
+    '/src/auth/jwt-validator.ts',
+    '/tests/auth.test.ts',
+    '/project/package.json',
+    '/project/tsconfig.json',
+  ])('says nothing about %s', async (file_path) => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[SECURITY_EDIT]');
-  });
-
-  it('does NOT print [SECURITY_EDIT] for non-security file', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/src/components/button.tsx' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).not.toContain('[SECURITY_EDIT]');
-  });
-
-  it('prints [SECURITY_EDIT] for file containing "token"', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/src/token-manager.ts' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[SECURITY_EDIT]');
+    expect(await added({ hookInput: { file_path } })).toBe('');
+    expect(logSpy).not.toHaveBeenCalled();
   });
 });
-
-// ── smart test/build suggestions ──────────────────────────────────────────────
-
-describe('edit-handler test/build suggestions', () => {
-  it('prints [AUTO_SUGGEST] for .test.ts file', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/tests/auth.test.ts' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[AUTO_SUGGEST]');
-    expect(output).toContain('npm test');
-  });
-
-  it('prints [AUTO_SUGGEST] for package.json edit', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/project/package.json' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[AUTO_SUGGEST]');
-    expect(output).toContain('npm install');
-  });
-
-  it('prints [AUTO_SUGGEST] for tsconfig.json edit', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/project/tsconfig.json' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[AUTO_SUGGEST]');
-    expect(output).toContain('npm run build');
-  });
-
-  it('does NOT print [AUTO_SUGGEST] for regular source file', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/src/utils/helpers.ts' },
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).not.toContain('[AUTO_SUGGEST]');
-  });
-});
-
-// ── affected tests detection ───────────────────────────────────────────────────
 
 describe('edit-handler affected tests', () => {
-  it('prints [AFFECTED_TESTS] when _findAffectedTests returns results', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
-      hookInput: { file_path: '/src/auth.ts' },
-      _findAffectedTests: () => ['/tests/auth.test.ts', '/tests/session.test.ts'],
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(output).toContain('[AFFECTED_TESTS]');
+  const tests = () => ['/tests/auth.test.ts', '/tests/session.test.ts'];
+
+  it('adds [AFFECTED_TESTS] when _findAffectedTests returns results', async () => {
+    const out = await added({ hookInput: { file_path: '/src/a.ts' }, _findAffectedTests: tests });
+    expect(out).toContain('[AFFECTED_TESTS] 2 test(s) cover a.ts');
+    expect(out).toContain('/tests/session.test.ts');
   });
 
-  it('does NOT print [AFFECTED_TESTS] for test files themselves', async () => {
-    const eh = loadEH();
-    const hCtx = makeHCtx({
+  it('says it once per file per session, and per subagent', async () => {
+    const edit = (hookInput) => added({ hookInput, _findAffectedTests: tests });
+    const hookInput = { file_path: '/src/a.ts', session_id: 's1' };
+    expect(await edit(hookInput)).toContain('[AFFECTED_TESTS]');
+    expect(await edit(hookInput)).toBe('');
+    expect(await edit({ ...hookInput, file_path: '/src/b.ts' })).toContain('[AFFECTED_TESTS]');
+    expect(await edit({ ...hookInput, session_id: 's2' })).toContain('[AFFECTED_TESTS]');
+    expect(await edit({ ...hookInput, agent_id: 'sub-1' })).toContain('[AFFECTED_TESTS]');
+  });
+
+  it('adds nothing for test files themselves', async () => {
+    const out = await added({
       hookInput: { file_path: '/tests/auth.test.ts' },
-      _findAffectedTests: () => ['/tests/other.test.ts'],
+      _findAffectedTests: tests,
     });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await eh.handle(hCtx);
-    const output = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    // Test files should not trigger affected tests output for themselves
-    expect(output).not.toContain('[AFFECTED_TESTS]');
+    expect(out).toBe('');
   });
 });
 
@@ -303,11 +226,7 @@ describe('edit-handler monograph rebuild', () => {
   it('rebuilds with a globally installed @monoes/monograph (no bare-specifier import)', async () => {
     const marker = path.join(tmpDir, 'built');
     fakeGlobalMonograph(marker);
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     await loadEH().handle(makeHCtx({ hookInput: { file_path: path.join(tmpDir, 'a.ts') } }));
-    expect(logSpy.mock.calls.map((c) => c[0]).join('\n')).toContain(
-      '[MONOGRAPH] Incremental rebuild triggered',
-    );
     expect(waitFor(() => fs.existsSync(marker))).toBe(true);
     const log = path.join(tmpDir, '.monomind', 'graph', 'build.log');
     expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '').not.toContain(

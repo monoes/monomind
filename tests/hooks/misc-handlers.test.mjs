@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -148,14 +148,20 @@ describe('agent-start-handler', () => {
     expect(lines.find((l) => l.includes('[MONOGRAPH_SUBAGENT_CTX]'))).toBeUndefined();
   });
 
-  it('shows compact top-files hint when description is long enough and suggestions exist', () => {
+  it.each([
+    [undefined, []],
+    ['1', ['[MONOGRAPH] Top files: router.cjs [Module] — router.cjs']],
+  ])('adds the top-files hint only with MONOMIND_SUBAGENT_CONTEXT=%s', async (flag, expected) => {
+    if (flag) vi.stubEnv('MONOMIND_SUBAGENT_CONTEXT', flag);
+    const added = [];
     const ctx = makeCtx({
       hookInput: { description: 'implement the new routing feature' },
       getMonographSuggestions: () => [{ name: 'router.cjs', label: 'Module', file: 'router.cjs' }],
+      addContext: (line) => added.push(line),
     });
-    const lines = capture(() => loadHandler('agent-start-handler.cjs').handle(ctx));
-    expect(lines.find((l) => l.includes('[MONOGRAPH] Top files:'))).toBeTruthy();
-    expect(lines.find((l) => l.includes('router.cjs'))).toBeTruthy();
+    await loadHandler('agent-start-handler.cjs').handle(ctx);
+    expect(added).toEqual(expected);
+    vi.unstubAllEnvs();
   });
 
   it('skips top-files hint when description is too short (<= 8 chars)', () => {
