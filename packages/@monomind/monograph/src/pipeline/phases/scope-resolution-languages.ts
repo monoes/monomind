@@ -299,7 +299,8 @@ class LanguageCall {
     }
     const importedId = at ? graph.classIn(at.file, at.name) : undefined;
     if (importedId) return { file: at!.file, id: importedId, name: at!.name, how: 'import' };
-    if (!file.endsWith('.java')) return undefined;
+    // Java: an explicit import, or a name written with its package, is no sibling.
+    if (!file.endsWith('.java') || imported || rest.length > 0) return undefined;
     for (const sibling of graph.having(file, name)) {
       const id = sibling === file ? undefined : graph.classIn(sibling, name);
       if (id) return { file: sibling, id, name, how: 'same-package' };
@@ -333,9 +334,21 @@ class LanguageCall {
     return next ? this.memberOf(next, depth + 1) : undefined;
   }
 
+  /** Whether a `use` takes `name` from another crate. */
+  private foreign(name: string): boolean {
+    const bound = this.bound(name);
+    return !!bound && !bound.range && !bound.local && !bound.file;
+  }
+
   rust(): Resolution | null {
     const { graph, name, site } = this;
     const receiver = site.receiverName;
+    // A function, a type or a module of another crate, as the call names it.
+    const head =
+      site.form === 'direct'
+        ? name
+        : (this.declaredType() ?? (receiver === '.' ? undefined : receiver?.split('::')[0]));
+    if (head && this.foreign(head)) return null;
     if (site.form === 'direct') {
       if (site.local) return null;
       const bound = this.bound(name);
