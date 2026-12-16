@@ -410,15 +410,15 @@ describe('every query runs the binary that was verified (#526 review)', () => {
   });
 
   it('maps a moved folder to the file in it with Windows paths (#921)', () => {
-    const moved = [{ path: 'C:\\Users\\Op\\.monomind\\deps', quarantined: 'C:\\q\\0-deps' }];
+    const moved = [{ path: 'C:\\Users\\alice\\.monomind\\deps', quarantined: 'C:\\q\\0-deps' }];
     const at = (file: string) => movedCopy(file, moved, win32);
     // realpath may spell the drive and directories differently
-    expect(at('c:\\users\\op\\.monomind\\Deps\\sdk\\claude.exe')).toBe(
+    expect(at('c:\\users\\alice\\.monomind\\Deps\\sdk\\claude.exe')).toBe(
       'C:\\q\\0-deps\\sdk\\claude.exe',
     );
-    expect(at('C:/Users/Op/.monomind/deps/claude.exe')).toBe('C:\\q\\0-deps\\claude.exe');
-    expect(at('C:\\Users\\Op\\.monomind\\deps-old\\claude.exe')).toBeUndefined();
-    expect(at('D:\\Users\\Op\\.monomind\\deps\\claude.exe')).toBeUndefined();
+    expect(at('C:/Users/alice/.monomind/deps/claude.exe')).toBe('C:\\q\\0-deps\\claude.exe');
+    expect(at('C:\\Users\\alice\\.monomind\\deps-old\\claude.exe')).toBeUndefined();
+    expect(at('D:\\Users\\alice\\.monomind\\deps\\claude.exe')).toBeUndefined();
   });
 
   it('checks again right before a spawn hook runs', async () => {
