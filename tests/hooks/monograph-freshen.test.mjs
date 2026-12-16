@@ -492,6 +492,36 @@ describe('monograph-freshen: content the build read uncommitted', () => {
     expect(session()).toContain('index is fresh');
   });
 
+  it.each([
+    ['an edit made since', () => fs.writeFileSync(file(), 'export const a = 9;\n'), 'src/a.ts'],
+    ['a file added since', () => fs.writeFileSync(file('b.ts'), 'export {};\n'), 'src/b.ts'],
+  ])('rebuilds for %s', async (_name, change, changed) => {
+    await indexWorktree();
+    change();
+
+    expectRebuild(session(), changed);
+  });
+
+  const setMeta = (key, value) => {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(tmpDir, '.monomind', 'monograph.db'));
+    db.prepare('INSERT INTO index_meta VALUES (?, ?)').run(key, value);
+    db.close();
+  };
+
+  it.each([
+    ['a build never finished', 'build_in_progress', '1'],
+    ['another monograph version built it', 'manifest', '{"extractor":"0.9.0+abc"}'],
+    ['it read files git cannot see', 'build_inputs', '{"hidden":"abc"}'],
+  ])('leaves it to the build when %s', async (_name, key, value) => {
+    await indexWorktree();
+    setMeta(key, value);
+    const out = session();
+
+    expect(out).not.toContain('index is fresh');
+    expect(out).toContain('background build started for');
+  });
+
   it('answers within the hook timeout for a large record', async () => {
     const names = Array.from({ length: 3000 }, (_, i) => `f${i}.ts`);
     for (const name of names) fs.writeFileSync(file(name), `export const x = '${name}';\n`);

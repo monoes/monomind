@@ -10,6 +10,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- **A monograph build with nothing to do returns at once** (CLI, MCP `monograph_build`, hooks, and `buildAsync`, whose `incremental` option now defaults to `true`). `--force` / `force: true` rebuilds. A build still runs after uncommitted, untracked or deleted files, a new commit, changed build settings, another monograph version, or an earlier build that failed or was killed. Outside a git repository every build runs. `monograph_build` no longer takes `incremental`. (#881)
 - **`agent exec` streams partial text on `qwen`, `grok`, `copilot` and `crush`.** They now report `streams_incrementally: true`, so `assistant` events are deltas and `result.text` is the joined text of the turn, not only its last message. Org runs are unchanged.
 - `monomind init --json`, and `init` under `CI=true`, no longer look up the latest version on the npm registry.
 - The generated MCP server entry shortens npm's retry backoff, so with no network the server starts from the npx cache in about 1.5 s instead of 70 s. Re-run `monomind init` to update an existing project.
