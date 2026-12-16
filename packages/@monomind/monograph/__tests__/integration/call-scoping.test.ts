@@ -153,3 +153,54 @@ describe('Go', () => {
     expect(calls.get('received')).toBeUndefined();
   });
 });
+
+describe('Java', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    const cls = (name: string, method: string) =>
+      `package app;\npublic class ${name} { public void ${method}() {} }\n`;
+    calls = await callsOf({
+      'app/Date.java': cls('Date', 'getTime'),
+      'app/Cat.java': cls('Cat', 'speak'),
+      'app/Dog.java': cls('Dog', 'speak'),
+      'app/Main.java': [
+        'package app;',
+        'import java.util.Date;',
+        'public class Main {',
+        '  Cat pet;',
+        '  void imported(Date d) { d.getTime(); new Date(); }',
+        '  void loops() {',
+        '    for (Cat p : cats()) { p.speak(); }',
+        '    for (Dog p : dogs()) { }',
+        '  }',
+        '  void pattern(Object o) { if (o instanceof Dog pet) { pet.speak(); } }',
+        '  void after() { pet.speak(); }',
+        '  void unknownPattern(Object o) { if (o instanceof Other pet) { pet.speak(); } }',
+        '  void resource() throws Exception { try (var pet = open()) { pet.speak(); } }',
+        '  void anonymous() { new Object() { Dog pet; }; pet.speak(); }',
+        '}',
+      ].join('\n'),
+      'app/Full.java': [
+        'package app;',
+        'public class Full {',
+        '  void qualified(java.util.Date d) { d.getTime(); }',
+        '}',
+      ].join('\n'),
+    });
+  });
+
+  it('does not take a class of the package for an imported or a qualified one', () => {
+    expect(calls.get('imported')).toBeUndefined();
+    expect(calls.get('qualified')).toBeUndefined();
+  });
+  it('keeps the variables of a block in the block', () => {
+    expect(calls.get('loops')).toEqual(['app/Cat.java:speak@2']);
+    expect(calls.get('after')).toEqual(['app/Cat.java:speak@2']);
+    expect(calls.get('anonymous')).toEqual(['app/Cat.java:speak@2']);
+  });
+  it('types a pattern variable and a resource by their own declarations', () => {
+    expect(calls.get('pattern')).toEqual(['app/Dog.java:speak@2']);
+    expect(calls.get('unknownPattern')).toBeUndefined();
+    expect(calls.get('resource')).toBeUndefined();
+  });
+});

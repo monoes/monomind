@@ -7,7 +7,8 @@ import { join } from 'node:path';
 
 /** What a local name of an import is bound to. */
 export interface PackageImport {
-  file: string;
+  /** Absent for a name from outside the repository. */
+  file?: string;
   /** The name declared in `file`. */
   name: string;
 }
@@ -133,7 +134,8 @@ function javaImports(source: string, knownFiles: Set<string>): Map<string, Packa
     if (last === '*') continue;
     // `import static a.B.m;` takes a member of the class `a.B`.
     const file = resolveJavaClass(isStatic ? parts.join('.') : qualified!, knownFiles);
-    if (file) map.set(last, { file, name: last });
+    // An explicit import is that name, in the repository or not.
+    map.set(last, { file: file ?? undefined, name: last });
   }
   return map;
 }

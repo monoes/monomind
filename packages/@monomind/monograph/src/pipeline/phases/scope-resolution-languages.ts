@@ -299,7 +299,8 @@ class LanguageCall {
     }
     const importedId = at ? graph.classIn(at.file, at.name) : undefined;
     if (importedId) return { file: at!.file, id: importedId, name: at!.name, how: 'import' };
-    if (!file.endsWith('.java')) return undefined;
+    // Java: an explicit import, or a name written with its package, is no sibling.
+    if (!file.endsWith('.java') || imported || rest.length > 0) return undefined;
     for (const sibling of graph.having(file, name)) {
       const id = sibling === file ? undefined : graph.classIn(sibling, name);
       if (id) return { file: sibling, id, name, how: 'same-package' };

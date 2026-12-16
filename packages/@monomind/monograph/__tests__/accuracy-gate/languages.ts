@@ -78,6 +78,9 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['plants/Tree.java#water', 'soil/Bed.java#drain'],
       ['plants/Tree.java#water', 'soil/Rake.java#rake'],
       ['plants/Tree.java#water', 'soil/Bed.java#till'],
+      // A variable of one loop says nothing about its namesake in the next.
+      ['plants/Shed.java#sift', 'plants/Shed.java#shake@7'],
+      ['plants/Shed.java#sift', 'plants/Shed.java#lift'],
     ],
   },
   rust: {

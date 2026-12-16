@@ -48,12 +48,12 @@
     "total": 14
   },
   "calls.java.precision": {
-    "found": 10,
-    "total": 10
+    "found": 12,
+    "total": 12
   },
   "calls.java.recall": {
-    "found": 10,
-    "total": 11
+    "found": 12,
+    "total": 13
   },
   "calls.rust.precision": {
     "found": 12,
