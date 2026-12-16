@@ -248,6 +248,14 @@ Keep this.
 
 - **Language:** Go
 
+## Go Best Practices
+
+- OLD CONSTRAINT THAT NO LONGER SHIPS
+
+## Testing (vitest / jest)
+
+- OLD CONSTRAINT THAT NO LONGER SHIPS
+
 ## How to Run
 
 \`\`\`bash
