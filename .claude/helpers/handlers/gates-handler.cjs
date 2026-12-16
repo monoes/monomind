@@ -314,7 +314,13 @@ function toRegExp(serialized) {
  */
 function loadCompiledConfig(cwd) {
   try {
-    var configPath = path.join(monomindDir(cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()), 'guidance', 'active-gates.json');
+    var root = cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+    // The project's own override is never dropped: under `init --setup-dir`
+    // (#868) the setup folder's applies only when the project has none.
+    var configPath = path.join(root, '.monomind', 'guidance', 'active-gates.json');
+    if (!fs.existsSync(configPath)) {
+      configPath = path.join(monomindDir(root), 'guidance', 'active-gates.json');
+    }
     var stat = fs.statSync(configPath);
     if (stat.size > MAX_CONFIG_SIZE) throw new Error('active-gates.json too large');
     var raw = JSON.parse(fs.readFileSync(configPath, 'utf-8'));

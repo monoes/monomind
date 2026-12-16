@@ -472,7 +472,11 @@ function _graphGateShouldNudge(sessionId) {
   // (same override file gates-handler.cjs uses for destructive/secret patterns).
   // Fails open on unreadable/invalid content — gate stays on.
   try {
-    var gatesPath = path.join(monomindDir(CWD), 'guidance', 'active-gates.json');
+    // The project's own file first, as gates-handler.cjs reads it (#868).
+    var gatesPath = path.join(CWD, '.monomind', 'guidance', 'active-gates.json');
+    if (!fs.existsSync(gatesPath)) {
+      gatesPath = path.join(monomindDir(CWD), 'guidance', 'active-gates.json');
+    }
     var raw = fs.readFileSync(gatesPath, 'utf-8');
     var cfg = JSON.parse(raw);
     if (cfg && String(cfg.graphGate || '').toLowerCase() === 'off') return false;
