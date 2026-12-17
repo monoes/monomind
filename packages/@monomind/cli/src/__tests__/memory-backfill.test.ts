@@ -7,7 +7,7 @@
  * fails to load the model or embeds deterministically.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -43,7 +43,7 @@ let root = '';
 let doc = '';
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'mm-backfill-'));
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'mm-backfill-'));
   mkdirSync(join(root, '.monomind'), { recursive: true });
   process.env.MONOMIND_GLOBAL_BRAIN_DIR = join(root, 'global-brain');
   delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;

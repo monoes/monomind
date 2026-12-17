@@ -522,7 +522,58 @@ jobs:
     needs: changes
     name: authority mask (macos)
     runs-on: macos-latest
-    timeout-minutes: 25
+    # #927: a stalled runner is cancelled ~15 min in with no steps, which a
+    # step-level retry cannot catch. The tests take about a minute, so 10 min
+    # fails a stalled attempt fast; macos-mask-retry then runs once more. This
+    # attempt is continue-on-error so its failure alone does not fail the run
+    # (a job's `result` would then read success, so the last step publishes
+    # `ok`: a stalled or failed attempt never gets there). The retry job is the
+    # gate; a real test failure fails it too, so nothing is hidden.
+    timeout-minutes: 10
+    continue-on-error: true
+    outputs:
+      ok: ${{ steps.done.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.code == 'true'
+
+      - name: Set up Node.js
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Set up pnpm
+        if: needs.changes.outputs.code == 'true'
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Install dependencies
+        if: needs.changes.outputs.code == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "@monoes/monomindcli..."
+
+      - name: Build workspace dependencies
+        if: needs.changes.outputs.code == 'true'
+        run: pnpm --filter "@monoes/monomindcli^..." run build
+
+      - name: Run the Seatbelt mask tests
+        if: needs.changes.outputs.code == 'true'
+        working-directory: packages/@monomind/cli
+        run: npx vitest run __tests__/orgrt/authority-mask-seatbelt.test.ts
+        env:
+          CI: true
+
+      - id: done
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
+  macos-mask-retry:
+    needs: [changes, macos-mask]
+    if: ${{ always() && needs.changes.outputs.code == 'true' && needs.macos-mask.outputs.ok != 'true' }}
+    name: authority mask (macos, retry)
+    runs-on: macos-latest
+    # Second and last attempt: a real test failure fails here too.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         if: needs.changes.outputs.code == 'true'

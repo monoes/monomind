@@ -3,7 +3,7 @@
 // project and org graphs apart, warning when only the org side holds anything.
 // Real stores in a temp project (a `.git` marker makes it the project root).
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,7 @@ const roots: string[] = [];
 let project: string;
 
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), 'kg-org-read-'));
+  project = mkdtempSync(join(realpathSync(tmpdir()), 'kg-org-read-'));
   roots.push(project);
   mkdirSync(join(project, '.git'));
   mkdirSync(join(project, '.monomind', 'orgs'), { recursive: true });
