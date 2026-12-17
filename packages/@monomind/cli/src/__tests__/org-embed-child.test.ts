@@ -6,7 +6,7 @@
  * The child is a fake speaking the real protocol; the store is real.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +54,7 @@ const echoQuery = ({ prompt }: any) =>
   })();
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'mm-orgembed-'));
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'mm-orgembed-'));
   mkdirSync(join(root, '.monomind', 'orgs'), { recursive: true });
   writeFileSync(
     join(root, '.monomind', 'orgs', 'alpha.json'),

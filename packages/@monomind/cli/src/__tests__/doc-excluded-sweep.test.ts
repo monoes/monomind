@@ -12,6 +12,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -47,7 +48,7 @@ const gitEnv = () =>
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: gitEnv() });
 
 beforeEach(() => {
-  const work = mkdtempSync(join(tmpdir(), 'mm-excl-'));
+  const work = mkdtempSync(join(realpathSync(tmpdir()), 'mm-excl-'));
   made.push(work);
   root = join(work, 'project');
   mkdirSync(join(root, '.monomind'), { recursive: true });
