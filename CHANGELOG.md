@@ -11,6 +11,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- A graph build that added or removed 2,000 nodes or more ends by merging the full-text indexes (FTS5 `optimize`), and every build ends with `PRAGMA optimize`, so that the planner has statistics (#881). Clustering reads its edges in id order, so that the stored statistics cannot change how communities are numbered.
 - The event-loop stall bound in the responsive-build test is the 500 ms target of #880, no longer 750 ms (twelve local runs stalled at most 31 ms).
 
 ## [2.30.1] — 2026-12-17
