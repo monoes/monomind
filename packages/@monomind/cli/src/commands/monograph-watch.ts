@@ -85,6 +85,8 @@ export const watchCommand: Command = {
       watcher.on('monograph:error', (err: unknown) =>
         output.printError(`Watch error: ${formatErrorWithCause(err)}`),
       );
+      // fs.watch refused (limit, or a sandbox): the watcher polls instead.
+      watcher.on('monograph:warn', (msg: string) => output.printWarning(msg));
       await watcher.start();
 
       output.printSuccess('Watching for changes…');
