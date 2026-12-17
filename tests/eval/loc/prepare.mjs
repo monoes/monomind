@@ -11,6 +11,10 @@
 //   node tests/eval/loc/prepare.mjs                 # every task, reusing built snapshots
 //   node tests/eval/loc/prepare.mjs --only i40,i50  # a subset
 //   node tests/eval/loc/prepare.mjs --rebuild       # rebuild snapshots that exist
+//   node tests/eval/loc/prepare.mjs --spec task-spec-hard.json --out tasks-hard.json   # the harder set
+//
+//   --spec F    task spec (default task-spec.json); --out F  tasks file (default tasks.json)
+//               Both are resolved against this directory. Snapshots are shared (one per issue).
 //
 //   LOC_CACHE   snapshot directory (default <os.tmpdir()>/mm-loc-892)
 import { execFileSync } from 'node:child_process';
@@ -26,17 +30,18 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { ANSWER_INSTRUCTIONS, isGoldPath, redact } from './lib.mjs';
+import { ANSWER_INSTRUCTIONS, isGoldPath, leakReport, redact } from './lib.mjs';
 import { CACHE, isolatedEnv, STRIP } from './sandbox.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..', '..');
 const CLI = join(ROOT, 'packages/@monomind/cli/bin/cli.js');
-const TASKS = join(HERE, 'tasks.json');
 
 const argv = process.argv.slice(2);
 const opt = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
 const only = opt('--only')?.split(',');
+const TASKS = resolve(HERE, opt('--out') ?? 'tasks.json');
+const SPEC = resolve(HERE, opt('--spec') ?? 'task-spec.json');
 const rebuild = argv.includes('--rebuild');
 
 const git = (args, opts = {}) =>
@@ -131,7 +136,7 @@ function buildSnapshot(task, dir) {
     if (e !== 'monograph.db') rmSync(join(dir, '.monomind', e), { recursive: true, force: true });
 }
 
-const spec = JSON.parse(readFileSync(join(HERE, 'task-spec.json'), 'utf8')).tasks;
+const spec = JSON.parse(readFileSync(SPEC, 'utf8')).tasks;
 const prev = existsSync(TASKS) ? JSON.parse(readFileSync(TASKS, 'utf8')).tasks : [];
 const byId = new Map(prev.map((t) => [t.id, t]));
 mkdirSync(CACHE, { recursive: true });
@@ -163,18 +168,26 @@ for (const s of spec) {
     goldFiles,
     symbols: functions.map((f) => f.name),
   });
+  const symbols = functions.map((f) => f.name);
+  const leaks = leakReport(red.text, { goldFiles, symbols });
   byId.set(id, {
     ...task,
     goldFunctions: functions,
     raw,
     prompt: `${red.text}\n\n---\n${ANSWER_INSTRUCTIONS}`,
     redacted: red.removed,
+    // what redaction left of the answer (hand-check list; empty is the goal)
+    leaks,
     // the harder variant: the issue title alone
     promptTitle: `${redact(`# ${raw.title}`, { goldFiles, symbols: functions.map((f) => f.name) }).text}\n\n---\n${ANSWER_INSTRUCTIONS}`,
   });
   console.log(
     `${id}: ${goldFiles.length} files, ${functions.length} functions, ${red.removed.length} redactions, ${((Date.now() - t0) / 1000).toFixed(0)}s`,
   );
+  if (leaks.files.length || leaks.symbols.length)
+    console.log(
+      `  CHECK BY HAND, still in the prompt: files ${leaks.files.join(', ') || '-'}; symbols ${leaks.symbols.join(', ') || '-'}`,
+    );
   const tasks = spec.map((x) => byId.get(`i${x.issue}`)).filter(Boolean);
   writeFileSync(
     TASKS,

@@ -60,6 +60,28 @@ describe('redact', () => {
   });
 });
 
+describe('leakReport', () => {
+  const gold = {
+    goldFiles: ['packages/x/src/orgrt/checkpoint-ops.ts', 'packages/x/src/session.ts'],
+    symbols: ['resumeFromCheckpoint', 'run', 'save'],
+  };
+
+  it('lists gold file names and stems and changed symbols that survive redaction', () => {
+    const r = lib.leakReport('See checkpoint-ops and resumeFromCheckpoint; we save state.', gold);
+    expect(r.files).toEqual(['packages/x/src/orgrt/checkpoint-ops.ts']);
+    expect(r.symbols).toEqual(['resumeFromCheckpoint', 'save']);
+  });
+
+  it('matches whole words only and ignores names too short to be telling', () => {
+    const r = lib.leakReport('resumeFromCheckpointX and sessionX and a run', gold);
+    expect(r).toEqual({ files: [], symbols: [] });
+  });
+
+  it('is empty for a clean prompt', () => {
+    expect(lib.leakReport('the boss ends the run early', gold)).toEqual({ files: [], symbols: [] });
+  });
+});
+
 describe('parseAnswer and normPath', () => {
   it('reads the last ANSWER line and normalises its paths', () => {
     const text = [
