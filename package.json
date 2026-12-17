@@ -52,6 +52,7 @@
     "lint:agent-refs": "node scripts/lint-agent-refs.mjs",
     "lint:tool-refs": "node scripts/lint-tool-refs.mjs",
     "pick:eval": "node scripts/pick-eval.mjs",
+    "calibrate:injection": "node scripts/calibrate-injection-gate.mjs",
     "format": "biome format --write",
     "security:audit": "pnpm audit --audit-level high",
     "security:fix": "pnpm audit --fix",

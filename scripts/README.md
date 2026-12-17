@@ -7,6 +7,7 @@ Index of repo utility scripts. Groups: **release** (publish guards), **ci** (lin
 | `add-capability-template.ts`                                          | dev     | Print a `capability:` frontmatter block for an agent file    | manual                                               |
 | `archive-superseded-chunks.mjs`                                       | dev     | Archive orphaned `doc:` chunk rows from the memory store     | manual                                               |
 | `build-fs.mjs`                                                        | dev     | Cross-platform fs helpers for package build scripts          | package `build` scripts, `tests.yml`                 |
+| `calibrate-injection-gate.mjs`                                         | dev     | Calibrate the Second Brain injection floors on the gate prompts | `pnpm run calibrate:injection`                    |
 | `check-cli-pack.mjs`                                                  | release | Assert the CLI tarball ships the skills `init` needs         | `publish-smoke-test.yml`, cli `package.json`         |
 | `check-doc-refs.mjs`                                                  | ci      | Verify source links in `doc/` resolve                        | root `package.json`                                  |
 | `check-monograph-exports.mjs`                                         | release | Verify every name the CLI imports from monograph is exported | monograph `prepublishOnly`                           |
