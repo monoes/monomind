@@ -51,6 +51,7 @@ import { surprisesPhase } from './phases/surprises.js';
 import { testsEdgesPhase } from './phases/tests-edges.js';
 import { toolsPhase } from './phases/tools.js';
 import { wildcardSynthesisPhase } from './phases/wildcard-phase.js';
+import { optimizeAfterBuild, trackNodeChanges } from './post-build-optimize.js';
 import { PipelineRunner } from './runner.js';
 import {
   BUILD_MARKER_KEY,
@@ -207,6 +208,7 @@ async function buildAsyncLocked(
   // default cache the same index pages spill to the WAL over and over.
   db.pragma(`cache_size = -${BUILD_CACHE_KIB}`);
   const before = countGraph(db);
+  const nodeChanges = trackNodeChanges(db);
 
   // Source-scope continuity (issue: a code-only auto-refresh wiped every
   // previously-indexed Document node). A caller that doesn't state a scope
@@ -386,6 +388,8 @@ async function buildAsyncLocked(
       // Report generation is non-fatal — the build itself already committed.
     }
     db.prepare('DELETE FROM index_meta WHERE key = ?').run(BUILD_MARKER_KEY);
+    // After the marker is gone: the graph is complete, and what follows only speeds up reads.
+    optimizeAfterBuild(db, nodeChanges.count());
     return {
       status: 'built',
       nodes: { before: before.nodes, after: after.nodes },

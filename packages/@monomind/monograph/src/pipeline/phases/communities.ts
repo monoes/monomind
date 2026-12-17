@@ -84,12 +84,18 @@ export interface ClusteringEdge {
  *
  * The phase runs inside the build's open transaction on the same connection,
  * so it observes this build's writes.
+ *
+ * Ordered by id: Louvain numbers its communities by the order it meets the edges,
+ * and without an ORDER BY that follows the query plan, which changes once
+ * `PRAGMA optimize` has stored statistics (#881).
  */
 export function loadClusteringEdges(db: MonographDb): ClusteringEdge[] {
   const relations = Object.keys(CLUSTERING_RELATION_WEIGHTS);
   const placeholders = relations.map(() => '?').join(',');
   const rows = db
-    .prepare(`SELECT source_id, target_id, relation FROM edges WHERE relation IN (${placeholders})`)
+    .prepare(
+      `SELECT source_id, target_id, relation FROM edges WHERE relation IN (${placeholders}) ORDER BY id`,
+    )
     .all(...relations) as Array<{ source_id: string; target_id: string; relation: EdgeRelation }>;
 
   return rows.map((r) => ({

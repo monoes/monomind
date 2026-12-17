@@ -10,8 +10,15 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
+- `rankAffectedTests` takes `limit` to keep only the closest tests of a long selection; without it every affected test is returned, as before (#889).
+- The repository accuracy gate (`eval:accuracy`, #873) runs nightly in the `Graph search eval` workflow.
 - A nightly workflow, `knowledge-gate-nightly.yml`, runs the knowledge retrieval gate with the real embedding model (`MONOMIND_RETRIEVAL_GATE_MODEL=real`), runs the hook latency cases at 50,000 stored chunks (the size of #899's criterion) and keeps the JSON reports as an artifact (#893, #899).
 - The hook gate cases report the share of prompts answered on the first attempt (no retries) and the p95 of a freshly started server's first requests. `MONOMIND_RETRIEVAL_GATE_SCHEDULED=1`, set by the nightly workflow, makes both count; a pull-request run only reports them.
+
+### Changed
+
+- A graph build that added or removed 2,000 nodes or more ends by merging the full-text indexes (FTS5 `optimize`), and every build ends with `PRAGMA optimize`, so that the planner has statistics (#881). Clustering reads its edges in id order, so that the stored statistics cannot change how communities are numbered.
+- The event-loop stall bound in the responsive-build test is the 500 ms target of #880, no longer 750 ms (twelve local runs stalled at most 31 ms).
 
 ## [2.30.1] — 2026-12-17
 

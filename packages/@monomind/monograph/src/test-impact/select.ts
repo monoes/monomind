@@ -48,6 +48,8 @@ export interface TestSelectionInput {
   depth?: number;
   /** Where the runner configurations are read (default: the index's repository). */
   root?: string;
+  /** Keep only the closest this many tests; omitted, every affected test is returned. */
+  limit?: number;
 }
 
 const CALLER_RELATIONS = "('CALLS','REFERENCES','EXTENDS','IMPLEMENTS')";
@@ -275,5 +277,6 @@ export function rankAffectedTests(db: Database.Database, input: TestSelectionInp
         a.fanOut - b.fanOut ||
         (a.test.filePath < b.test.filePath ? -1 : 1),
     )
+    .slice(0, input.limit)
     .map(({ test: { evidence: _evidence, ...test } }) => test);
 }
