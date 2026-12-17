@@ -53,7 +53,7 @@ describe('context report', () => {
     const lean = (await claude()).sources.mcpSchemas;
     mcpJson({ MONOMIND_MCP_PROFILE: 'core' });
     const core = (await claude()).sources.mcpSchemas;
-    expect(lean.items).toHaveLength(6);
+    expect(lean.items).toHaveLength(15);
     expect(core.items).toHaveLength(22);
     expect(lean.tokens).toBeLessThan(core.tokens);
   });

@@ -1,7 +1,7 @@
 /**
  * Monomind meta-tools — discovery for the (hidden-by-default) non-core roster.
  *
- * The default `tools/list` advertises only the lean 6-tool roster (#892) to
+ * The default `tools/list` advertises only the lean roster (#892) to
  * keep the per-call schema payload small. Every other capability (knowledge,
  * memory, browser, github, claims, terminal, embeddings generation, etc.) is found through
  * `monomind_tool_search`, which returns their full inputSchema. Hosts that

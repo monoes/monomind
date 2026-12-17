@@ -296,8 +296,9 @@ describe('MCP Client', () => {
       expect(pickTools.every(t => t.category === 'pick')).toBe(true);
     });
 
-    it('should not advertise memory_* tools by default (#892)', async () => {
-      expect(await listMCPTools('memory')).toEqual([]);
+    it('advertises memory_pattern-store, which the shipped instructions call (#892)', async () => {
+      const names = (await listMCPTools('memory')).map(t => t.name);
+      expect(names).toEqual(['memory_pattern-store']);
     });
 
     it('should not advertise agent_* state-file tools by default (#410)', async () => {

@@ -51,7 +51,7 @@ describe('MCP roster with MONOGRAPH_MCP_ADVANCED=1', () => {
       expect(names.has(n), n).toBe(true);
     }
     expect(names.has('browser_open')).toBe(false);
-    expect(names.has('knowledge_search')).toBe(false);
+    expect(names.has('memory_kg_stats')).toBe(false);
     expect(await hasTool('monograph_shortest_path')).toBe(true);
   });
 });

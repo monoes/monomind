@@ -12,8 +12,9 @@ import type { MCPTool } from './mcp-tools/types.js';
  * discoverable via monomind_tool_search, it just costs no schema payload.
  *
  * MONOMIND_MCP_PROFILE picks the roster (read at module load):
- *   lean (default) - the 6 tools of LEAN_ADVERTISED_TOOLS (#892: on 30 real tasks the
+ *   lean (default) - the tools of LEAN_ADVERTISED_TOOLS: the 6 of #892 (on 30 real tasks the
  *                    22-tool set cost 25k-27k more tokens per trial for no accuracy gain)
+ *                    plus the tools the shipped instructions and hooks tell the agent to call
  *   core           - the 22 tools of CORE_ADVERTISED_TOOLS, the default before #892
  *   full           - every registered tool, same as MONOMIND_MCP_FULL=1
  * MONOMIND_MCP_FULL=1 wins over the profile. MONOGRAPH_MCP_ADVANCED=1 also
@@ -37,7 +38,13 @@ export const LEAN_ROSTER = PROFILE === 'lean';
 
 const ALL_GRAPH_TOOLS = process.env.MONOGRAPH_MCP_ADVANCED === '1';
 
-/** Default roster: code-graph navigation, picking and hidden-tool discovery. */
+/**
+ * Default roster: code-graph navigation, picking and hidden-tool discovery (the
+ * 6 of #892), plus every other tool the shipped instruction text and hooks name
+ * as callable. Claude Code can only call what tools/list advertises, so a tool
+ * named there but hidden is a dead instruction; mcp-roster-instructions.test.ts
+ * keeps the two in step.
+ */
 export const LEAN_ADVERTISED_TOOLS = new Set([
   'monograph_query',
   'monograph_brief',
@@ -45,6 +52,18 @@ export const LEAN_ADVERTISED_TOOLS = new Set([
   'monograph_context',
   'pick',
   'monomind_tool_search',
+  // [PICK] hook line, mastermind commands, jev catalog: read an Org skill
+  'org_skill_show',
+  // generated CLAUDE.md Second Brain section, route-handler hint, mastermind routing
+  'knowledge_search',
+  'knowledge_ingest',
+  'knowledge_remove',
+  // Memory Loop (GEMINI.md/AGENTS.md/Kimi), Stop-hook kg-distill request
+  'memory_kg_search',
+  'memory_kg_ingest',
+  'memory_feedback',
+  'memory_pattern-store',
+  'memory_pattern-search',
 ]);
 
 /** The MONOMIND_MCP_PROFILE=core roster, which was the default before #892. */
