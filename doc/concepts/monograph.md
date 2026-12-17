@@ -169,6 +169,7 @@ Off by default. With `MONOMIND_HINT_CONTEXT=1`, the pre-search and pre-bash hook
 Monograph ships a Language Server Protocol server as a real, separate capability from the
 MCP tool suite above:
 
+- **Removed exports (#885, breaking for importers):** 141 value exports and 65 types left the `@monoes/monograph` index, along with `src/cli/eval-server.ts` and `src/graph/loader.ts`, which only they reached. Nothing in this repository imported them; the CHANGELOG lists each name with its replacement (for example `searchGraphFused`). Code outside the repository that imported one of them must switch before upgrading.
 - **Package export:** `@monoes/monograph` exposes a dedicated `./lsp` subpath
   ([`package.json`](packages/@monomind/monograph/package.json): `import "@monoes/monograph/lsp"` resolves to `dist/src/lsp/server.js`).
 - **CLI subcommand:** `monomind monograph lsp` ([`commands/monograph-lsp.ts → lspCommand`](packages/@monomind/cli/src/commands/monograph-lsp.ts#lspCommand)) starts it.

@@ -172,6 +172,8 @@ Defined in `packages/@monomind/hooks/src/types.ts`. Nothing in monomind calls `r
 
 There is no separate background daemon. All <!-- doc-count:workers -->9<!-- /doc-count:workers --> workers (`health`, `ddd`, `security`, `cache`, `map`, `audit`, `consolidate`, `progress`, `reflexion`) live in `@monoes/hooks` (`WorkerManager`) as entries in the static `WORKER_CONFIGS` map, run in-process, and are all `enabled: false`: no worker runs on a timer, and the intervals below are nominal. A worker runs when `monomind hooks worker run <name>` asks for it, and `monomind init` seeds `map` and `audit` once. The SessionStart hook also refreshes `ddd` every session and `map`, `audit` and `consolidate` when their output file under `.monomind/metrics/` is missing or older than 6 hours, and fires a security scan, but only when `@monoes/hooks` resolves from the project (a local install) or inside the monomind repo; with a global or `npx` install no worker runs at session start. `doctor` reports worker-metrics freshness.
 
+The `consolidate` worker ingests its digest under one fixed origin, so a node that stays a candidate no longer gains a claim on every later day (#909).
+
 | Worker | Nominal interval | Priority | Purpose |
 |---|---|---|---|
 | `health` | 5 min | High | Monitor disk, memory, CPU, processes |
