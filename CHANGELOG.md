@@ -2,6 +2,17 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [Unreleased]
+
+### Fixed
+
+- The consolidation worker no longer adds a claim to a node's ledger on every later day (#909). It ingested its digest under a date-stamped origin (`consolidate-worker:2026-12-09`), and a node whose stated description keeps it a candidate (consolidated text never displaces a stated one) gained a claim per day until the 200-claim cap dropped the oldest support. Every run now writes under one origin, which replaces its own claim, so a run over unchanged data adds no rows. A test runs the worker over a real graph on three different days and compares node, edge and claim counts.
+
+### Added
+
+- A nightly workflow, `knowledge-gate-nightly.yml`, runs the knowledge retrieval gate with the real embedding model (`MONOMIND_RETRIEVAL_GATE_MODEL=real`), runs the hook latency cases at 50,000 stored chunks (the size of #899's criterion) and keeps the JSON reports as an artifact (#893, #899).
+- The hook gate cases report the share of prompts answered on the first attempt (no retries) and the p95 of a freshly started server's first requests. `MONOMIND_RETRIEVAL_GATE_SCHEDULED=1`, set by the nightly workflow, makes both count; a pull-request run only reports them.
+
 ## [2.30.1] — 2026-12-17
 
 The 2.30.0 npm umbrella publish failed: `.claude/helpers/shipped-hashes.json` was stale for `utils/monograph-resolve.cjs` (changed in e03f2d26e without regenerating the hashes), so `@monoes/monomindcli` and `monomind` 2.30.0 never reached npm. 2.30.1 is the first umbrella release that carries everything from 2.30.0 below.
