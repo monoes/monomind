@@ -23,7 +23,7 @@ describe('MonographWatcher start failure (#931)', () => {
       calls.push(Boolean(o.usePolling));
       return fake(!o.usePolling);
     });
-    const watcher = new MonographWatcher('/tmp/x', { watchFn });
+    const watcher = new MonographWatcher('/nonexistent/watch-root', { watchFn });
     const warns: string[] = [];
     watcher.on('monograph:warn', (m: string) => warns.push(m));
     await watcher.start();
@@ -34,7 +34,7 @@ describe('MonographWatcher start failure (#931)', () => {
   });
 
   it('rejects with an actionable message when polling fails too', async () => {
-    const watcher = new MonographWatcher('/tmp/x', { watchFn: () => fake(true) });
+    const watcher = new MonographWatcher('/nonexistent/watch-root', { watchFn: () => fake(true) });
     await expect(watcher.start()).rejects.toThrow(/Cannot watch .*not permitted|sandbox denies/s);
   });
 });
