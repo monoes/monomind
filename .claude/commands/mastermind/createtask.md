@@ -42,7 +42,7 @@ Parse `$ARGUMENTS`:
 ## Step 2: Enrich with Project Context
 
 Run ALL in parallel (skip errors):
-1. `mcp__monomind__monograph_suggest` with first 200 chars of `RAW_CONTENT`
+1. `npx monomind mcp exec -t monograph_suggest` with first 200 chars of `RAW_CONTENT`
 2. `mcp__monomind__monograph_query` for module/component names found in `RAW_CONTENT` (up to 5)
 3. `mcp__monomind__memory_pattern-search` with input summary
 4. Read `README.md` (first 200 lines)

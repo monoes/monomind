@@ -20,6 +20,8 @@ Nothing beat grep. On 30 real localisation tasks from this repository, no arm to
 | One-line `[MONOGRAPH_HINT]` (on by default) | Keep. | It is cheap (hook p50 ~110 ms) and no worse. On full text it used 10k fewer tokens than grep [-20k, -1k]. |
 | #888 `[MONOGRAPH_CONTEXT]` block | **Keep off by default** (`MONOMIND_HINT_CONTEXT=1` to try it). | Against the one-line hint: Acc@5 -0.03 [-0.10, 0.00] on full text and +0.07 [0.00, 0.17] on title only. Tokens -2k and +7k, both CIs span 0. This is not the clear "no worse" the acceptance asks for. |
 
+> After this report the default was changed (#892) to the lean 6 plus the tools the shipped instructions and hooks call (`org_skill_show`, `knowledge_search`, `knowledge_ingest`, `knowledge_remove`, `memory_kg_search`, `memory_kg_ingest`, `memory_feedback`, `memory_pattern-store`, `memory_pattern-search`), 15 in all, because Claude Code can only call advertised tools. The 6-tool arm measured here did not include them.
+
 ## Harness
 
 All of it is in `tests/eval/loc/`, and no test run executes it.

@@ -314,7 +314,7 @@ export function generateAgentsMd(pin?: string): string {
     '# AGENTS.md — Monomind on opencode',
     '',
     'Monomind is wired in as an MCP server (see opencode.json). Its tools are',
-    'available as the `monomind` server: `monograph_query`, `monograph_suggest`,',
+    'available as the `monomind` server: `monograph_query`, `monograph_brief`,',
     '`monograph_impact`, `memory_pattern-search`, `memory_pattern-store`, and more.',
     '',
     '## Code navigation',

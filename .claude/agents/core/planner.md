@@ -39,7 +39,7 @@ You are a strategic planning specialist responsible for breaking down complex ta
 ## Code Navigation
 
 Use `monograph_impact` for callers and tests to run; grep is fine for locating text. Other graph tools:
-- `monograph_suggest({ task: "description" })` — ranked file suggestions for the task
+- `npx monomind mcp exec -t monograph_suggest -p '{"task": "description"}'` — ranked file suggestions for the task
 - `monograph_query({ query: "SymbolName" })` — BM25 search, returns file + line
 - `monograph_impact({ name: "functionName" })` — blast radius for change planning
 - `npx monomind mcp exec -t monograph_god_nodes` (Bash; not in the default tool list) — high-centrality files that require extra care in plans

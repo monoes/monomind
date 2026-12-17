@@ -49,9 +49,9 @@ You are the lead coordinator of a hierarchical agent organization. You own the a
 ## Code Navigation
 
 Use `monograph_impact` for callers and tests to run; grep is fine for locating text. Other graph tools:
-- `monograph_suggest({ task: "description" })` — discover relevant files for task scoping
+- `npx monomind mcp exec -t monograph_suggest -p '{"task": "description"}'` — discover relevant files for task scoping
 - `monograph_impact({ name: "symbol" })` — blast radius for change assessment
-- `monograph_detect_changes()` — what a deliverable changed, and the tests to run
+- `npx monomind mcp exec -t monograph_detect_changes` — what a deliverable changed, and the tests to run
 - `npx monomind mcp exec -t monograph_god_nodes` (Bash; not in the default tool list) — high-centrality files that need careful coordination
 
 ## Operating Guidelines

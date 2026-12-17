@@ -163,7 +163,7 @@ MONOFENCE INPUT BOUNDARY SCAN (monofence_deep flag):
 
 Step 1 — Find LLM input boundary files:
   PREFERRED: monograph_query({ query: "detect isSafe prompt chat completion message" })
-             monograph_neighbors({ name: "detect" })  // trace call chains into LLM boundaries
+             npx monomind mcp exec -t monograph_neighbors -p '{"name": "detect"}'  // trace call chains into LLM boundaries
   FALLBACK (if monograph returns 0 results):
     grep -rl "detect\|isSafe\|prompt\|chat\|completion\|message" src/ --include="*.ts" --include="*.js"
     find . -name "*.ts" -path "*/routes/*" -o -name "*.ts" -path "*/handlers/*" \

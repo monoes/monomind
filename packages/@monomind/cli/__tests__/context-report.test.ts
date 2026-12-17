@@ -50,21 +50,21 @@ describe('context report', () => {
   it('sizes the MCP roster the configured server would advertise', async () => {
     expect((await claude()).sources.mcpSchemas.items).toEqual([]);
     mcpJson();
-    const core = (await claude()).sources.mcpSchemas;
-    mcpJson({ MONOMIND_MCP_PROFILE: 'lean' });
     const lean = (await claude()).sources.mcpSchemas;
+    mcpJson({ MONOMIND_MCP_PROFILE: 'core' });
+    const core = (await claude()).sources.mcpSchemas;
+    expect(lean.items).toHaveLength(15);
     expect(core.items).toHaveLength(22);
-    expect(lean.items).toHaveLength(6);
     expect(lean.tokens).toBeLessThan(core.tokens);
   });
 
   it('reads a Codex server and instruction file', async () => {
     write('AGENTS.md', 'a'.repeat(400));
-    write('.codex/config.toml', '[mcp_servers.monomind]\nenv = { MONOMIND_MCP_PROFILE = "lean" }\n');
+    write('.codex/config.toml', '[mcp_servers.monomind]\nenv = { MONOMIND_MCP_PROFILE = "core" }\n');
     const report = await buildContextReport({ projectDir: dir, user: false });
     expect(report.hosts.map((h) => h.host)).toEqual(['codex']);
     expect(report.hosts[0].sources.instructions.tokens).toBe(100);
-    expect(report.hosts[0].sources.mcpSchemas.items).toHaveLength(6);
+    expect(report.hosts[0].sources.mcpSchemas.items).toHaveLength(22);
   });
 
   it('measures hook text without changing the project or starting anything', async () => {

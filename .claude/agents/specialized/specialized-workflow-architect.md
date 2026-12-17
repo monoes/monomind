@@ -449,7 +449,7 @@ Before designing anything, discover what already exists. The graph maps symbols 
 monograph_query({ query: "route handler" })          # find all route entry points
 monograph_query({ query: "worker job consumer" })    # find background processors
 monograph_query({ query: "state transition status" })# find state machines
-monograph_suggest({ task: "workflow entry points, workers, state machines, cron jobs" })
+npx monomind mcp exec -t monograph_suggest -p '{"task": "workflow entry points, workers, state machines, cron jobs"}'
 ```
 
 ```bash

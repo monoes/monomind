@@ -47,10 +47,11 @@ describe('MCP roster with MONOGRAPH_MCP_ADVANCED=1', () => {
     vi.resetModules();
     const { listMCPTools, hasTool } = await import('../mcp-client.js');
     const names = new Set((await listMCPTools()).map((t) => t.name));
-    for (const n of [...HIDDEN_GRAPH_TOOLS, 'monograph_query', 'knowledge_search']) {
+    for (const n of [...HIDDEN_GRAPH_TOOLS, 'monograph_query', 'monograph_neighbors', 'pick']) {
       expect(names.has(n), n).toBe(true);
     }
     expect(names.has('browser_open')).toBe(false);
+    expect(names.has('memory_kg_stats')).toBe(false);
     expect(await hasTool('monograph_shortest_path')).toBe(true);
   });
 });

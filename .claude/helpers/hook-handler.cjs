@@ -350,7 +350,7 @@ function _pushHint(line, db, row) {
 
 // #413: the graph gate's one-time nudge (never a block).
 function _graphNudgeText() {
-  return '[MONOGRAPH_REMINDER] This project has a fresh code graph (' + _getNodeCount() + ' indexed nodes). For symbol and file lookups, mcp__monomind__monograph_query / monograph_suggest return file:line directly. Shown once per session.';
+  return '[MONOGRAPH_REMINDER] This project has a fresh code graph (' + _getNodeCount() + ' indexed nodes). For symbol and file lookups, mcp__monomind__monograph_query returns file:line directly. Shown once per session.';
 }
 
 // Build shared hook context — passed to extracted handler modules so they

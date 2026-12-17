@@ -271,8 +271,9 @@ export function countPackages() {
 /**
  * MCP tool counts, read from the BUILT CLI (the same source lint-tool-refs.mjs
  * uses): `full` is every tool the registry can load, which is what `tools/list`
- * returns under MONOMIND_MCP_FULL=1; `core` is the default advertised roster,
- * CORE_ADVERTISED_TOOLS limited to tools that are registered. Build the CLI first.
+ * returns under MONOMIND_MCP_FULL=1; `lean` is the default advertised roster,
+ * LEAN_ADVERTISED_TOOLS; `core` is the MONOMIND_MCP_PROFILE=core roster,
+ * CORE_ADVERTISED_TOOLS. Both are limited to registered tools. Build the CLI first.
  */
 export async function countMcpTools() {
   const dist = join(REPO_ROOT, CLI_PKG, 'dist/src');
@@ -285,6 +286,7 @@ export async function countMcpTools() {
   const names = new Set(registry.TOOL_REGISTRY.keys());
   return {
     full: names.size,
+    lean: [...roster.LEAN_ADVERTISED_TOOLS].filter((n) => names.has(n)).length,
     core: [...roster.CORE_ADVERTISED_TOOLS].filter((n) => names.has(n)).length,
   };
 }

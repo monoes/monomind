@@ -15,7 +15,7 @@ export function generateKimiAgentsMd(pin?: string): string {
     '# AGENTS.md — Monomind on Kimi Code',
     '',
     'Monomind is wired in as an MCP server (see .kimi-code/mcp.json). Its tools are',
-    'available as `mcp__monomind__*`: `monograph_query`, `monograph_suggest`,',
+    'available as `mcp__monomind__*`: `monograph_query`, `monograph_brief`,',
     '`monograph_impact`, `memory_kg_search`, `memory_pattern-store`, and more.',
     '',
     '## Code navigation',

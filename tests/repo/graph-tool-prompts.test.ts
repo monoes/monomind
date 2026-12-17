@@ -9,7 +9,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { generateHookHandler } from '../../packages/@monomind/cli/src/init/helpers-hook-handler.js';
-import { CORE_ADVERTISED_TOOLS } from '../../packages/@monomind/cli/src/mcp-client-roster.js';
+import { LEAN_ADVERTISED_TOOLS } from '../../packages/@monomind/cli/src/mcp-client-roster.js';
 import { allMonographTools } from '../../packages/@monomind/cli/src/mcp-tools/monograph/index.js';
 import { injectAiContext } from '../../packages/@monomind/monograph/src/cli/ai-context.js';
 
@@ -17,7 +17,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const TREES = ['.claude/agents', '.claude/commands', '.claude/skills'];
 
 const hidden = new Set(
-  allMonographTools.map((t) => t.name).filter((name) => !CORE_ADVERTISED_TOOLS.has(name)),
+  allMonographTools.map((t) => t.name).filter((name) => !LEAN_ADVERTISED_TOOLS.has(name)),
 );
 
 function markdown(dir: string): string[] {
@@ -32,7 +32,7 @@ describe('graph tools named in shipped prompts', () => {
   it('the generated hook handler names listed tools only', () => {
     const named = generateHookHandler().match(/monograph_[a-z_]+/g) ?? [];
     expect(named.length).toBeGreaterThan(0);
-    expect(named.filter((name) => !CORE_ADVERTISED_TOOLS.has(name))).toEqual([]);
+    expect(named.filter((name) => !LEAN_ADVERTISED_TOOLS.has(name))).toEqual([]);
   });
 
   it('a file naming an unlisted tool says how to run it', () => {

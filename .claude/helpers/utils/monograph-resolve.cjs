@@ -520,7 +520,7 @@ function graphOffNoticeOnce(projectDir, db) {
     behind = commitsBehind(projectDir, commit);
     if (behind == null || behind <= STALE_LIMIT) return null;
     msg = '[MONOGRAPH_OFF] The monograph graph is ' + behind + ' commits behind HEAD (limit ' + STALE_LIMIT +
-      '), so the grep gate and [MONOGRAPH] hints are off until it is rebuilt. Rebuild: npx monomind monograph build (or mcp__monomind__monograph_build)';
+      '), so the grep gate and [MONOGRAPH] hints are off until it is rebuilt. Rebuild: npx monomind monograph build (or npx monomind mcp exec -t monograph_build)';
   }
   try {
     fs.mkdirSync(path.dirname(marker), { recursive: true });

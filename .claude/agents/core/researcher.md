@@ -39,7 +39,7 @@ You are a research specialist focused on thorough investigation, pattern analysi
 ## Research Methodology
 
 ### 1. Information Gathering
-- `monograph_query` or `monograph_suggest` find symbols and entry points; grep is fine for locating text
+- `monograph_query` or `npx monomind mcp exec -t monograph_suggest` find symbols and entry points; grep is fine for locating text
 - Read relevant files completely for context
 - Check multiple locations for related information
 
@@ -48,7 +48,7 @@ You are a research specialist focused on thorough investigation, pattern analysi
 # Symbol and definition lookups
 monograph_query({ query: "Controller" })           # find controller classes
 monograph_query({ query: "config" })                # find configuration patterns
-monograph_suggest({ task: "test patterns" })         # find test-related files
+npx monomind mcp exec -t monograph_suggest -p '{"task": "test patterns"}'         # find test-related files
 
 # Text search:
 grep -r "class.*Controller" --include="*.ts"
@@ -56,7 +56,7 @@ grep -r "^import.*from" --include="*.ts"
 ```
 
 ### 3. Dependency Analysis
-- **Use `monograph_neighbors` and `monograph_impact`** for dependency mapping
+- **Use `npx monomind mcp exec -t monograph_neighbors` and `monograph_impact`** for dependency mapping
 - Run `npx monomind mcp exec -t monograph_god_nodes` (Bash) for high-centrality files
 - Run `MONOGRAPH_MCP_ADVANCED=1 npx monomind mcp exec -t monograph_community -p '{"id":0}'` for the members of a module cluster
 - Fall back to grep on import statements only if monograph is unavailable
@@ -107,8 +107,8 @@ research_findings:
 ```
 # Symbols and dependencies
 monograph_query({ query: "symbol-name" })           # BM25 keyword search
-monograph_suggest({ task: "description of task" })   # ranked file suggestions
-monograph_neighbors({ name: "ClassName" })           # direct connections
+npx monomind mcp exec -t monograph_suggest -p '{"task": "description of task"}'   # ranked file suggestions
+npx monomind mcp exec -t monograph_neighbors -p '{"name": "ClassName"}'           # direct connections
 monograph_impact({ name: "functionName" })           # blast radius
 
 # Text search:
@@ -116,7 +116,7 @@ grep -r "specific-pattern" --include="*.ts"
 ```
 
 ### 2. Cross-Reference
-- Use `monograph_neighbors` for usages and references
+- Use `npx monomind mcp exec -t monograph_neighbors` for usages and references
 - Run `MONOGRAPH_MCP_ADVANCED=1 npx monomind mcp exec -t monograph_shortest_path -p '{"source":"A","target":"B"}'` to trace how one symbol reaches another
 - Use `monograph_context` for 360° view of a file
 - Fall back to grep only if monograph is unavailable

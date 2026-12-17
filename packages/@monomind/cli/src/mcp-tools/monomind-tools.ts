@@ -1,13 +1,13 @@
 /**
  * Monomind meta-tools — discovery for the (hidden-by-default) non-core roster.
  *
- * The default `tools/list` advertises only the core tool set (~20 tools) to
- * keep the per-call schema payload small. Non-core capabilities (browser,
- * github, claims, terminal, embeddings generation, etc.) are found through
+ * The default `tools/list` advertises only the lean roster (#892) to
+ * keep the per-call schema payload small. Every other capability (knowledge,
+ * memory, browser, github, claims, terminal, embeddings generation, etc.) is found through
  * `monomind_tool_search`, which returns their full inputSchema. Hosts that
  * only call listed tools cannot call them directly: run them with
- * `monomind mcp exec -t <tool>`, or set MONOMIND_MCP_FULL=1 to advertise the
- * entire roster instead.
+ * `monomind mcp exec -t <tool>`, or set MONOMIND_MCP_PROFILE=core (22 tools) or
+ * MONOMIND_MCP_FULL=1 to advertise more.
  *
  * A2: the previous `import { searchNonCoreTools } from '../mcp-client.js'`
  * was a static cycle — mcp-client.ts lazy-imports monomind-tools.ts, and
@@ -60,7 +60,7 @@ export const monomindTools: MCPTool[] = [
                 note:
                   results.length === 0
                     ? 'No hidden tools matched. Set MONOMIND_MCP_FULL=1 on the MCP server to advertise the full roster, or rephrase the query.'
-                    : 'These tools are not in the default tool list, so hosts that only call listed tools cannot call them. Run one with `monomind mcp exec -t <tool> -p <json>`, or set MONOMIND_MCP_FULL=1 on the MCP server to advertise them.',
+                    : 'These tools are not in the default tool list, so hosts that only call listed tools cannot call them. Run one with `monomind mcp exec -t <tool> -p <json>`, or set MONOMIND_MCP_PROFILE=core or MONOMIND_MCP_FULL=1 on the MCP server to advertise more.',
                 tools: results,
               },
               null,

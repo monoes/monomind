@@ -68,11 +68,10 @@ After build, the graph is stored at `.monomind/monograph.db`. Run `monograph sta
 
 ## MCP Tool
 
-```javascript
-mcp__monomind__monograph_build({
-  path: "./",
-  force: false
-})
+`monograph_build` is not in the MCP server's default tool list. Run it from Bash:
+
+```bash
+npx monomind mcp exec -t monograph_build -p '{"path": "./", "force": false}'
 ```
 
 Omit `codeOnly` to keep the stored scope: `true` removes documents from the index, `false` includes them.

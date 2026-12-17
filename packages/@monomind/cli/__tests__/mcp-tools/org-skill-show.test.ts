@@ -38,9 +38,9 @@ const errorOf = (res: any): string | undefined => {
 };
 
 describe('org_skill_show', () => {
-  it('is advertised by default and callable by name through the MCP client', async () => {
+  it('is hidden by default (#892) but callable by name through the MCP client', async () => {
     expect(orgSkillShowTool.inputSchema.required).toEqual(['name']);
-    expect((await listMCPTools()).map((t) => t.name)).toContain('org_skill_show');
+    expect((await listMCPTools()).map((t) => t.name)).not.toContain('org_skill_show');
     expect(await callMCPTool('org_skill_show', { name: 'zorbling-tuning' })).toMatchObject({
       name: 'zorbling-tuning',
       origin: 'project',
