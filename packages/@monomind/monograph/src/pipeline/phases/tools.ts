@@ -7,11 +7,17 @@ import type { MonographEdge, MonographNode } from '../../types.js';
 import { makeId, toNormLabel } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
 import {
-  callArguments,
+  callArgumentSpans,
   createHandlerResolver,
+  FORWARDED_REASON,
   type HandlerTarget,
+  type InlineHandler,
   isHandlerName,
   lineOf,
+  parseInlineHandler,
+  valueSpanAt,
+  WRAPPED_REASON,
+  wrappedHandler,
 } from './handler-resolver.js';
 import type { StructureOutput } from './structure.js';
 
@@ -48,6 +54,9 @@ const TOOLS_ARRAY_VAR_RE =
 
 /** `handler: name` in a tool object; an inline function does not match. */
 const HANDLER_PROPERTY_RE = /\bhandler\s*:\s*([A-Za-z_$][\w$.]*)\s*(?=[,}\r\n])/;
+
+/** The start of a `handler` property's value. */
+const HANDLER_VALUE_RE = /\bhandler\s*:\s*/;
 
 /** How far after its name an object-style definition's handler is looked for. */
 const MAX_DEFINITION_LENGTH = 4000;
@@ -98,18 +107,28 @@ export const toolsPhase: PipelinePhase<ToolsOutput> = {
           detected[i + 1]?.offset ?? source.length,
           tool.offset + MAX_DEFINITION_LENGTH,
         );
-        const target = findHandler?.(relPath, source, tool, end);
+        const found = findHandler?.(relPath, source, tool, end);
+        const target = found?.target;
         if (target) {
+          const inferred = target.imported || target.reason !== undefined;
           handlesEdges.push({
             id: makeId(toolNodeId, target.id, 'handles_tool'),
             sourceId: toolNodeId,
             targetId: target.id,
             relation: 'HANDLES_TOOL',
-            confidence: target.imported ? 'INFERRED' : 'EXTRACTED',
-            confidenceScore: target.imported ? 0.7 : 0.9,
+            confidence: inferred ? 'INFERRED' : 'EXTRACTED',
+            confidenceScore: inferred ? 0.7 : 0.9,
+            ...(target.reason ? { reason: target.reason } : {}),
           });
           def.handlerNodeId = target.id;
         }
+        // An inline function with no one to forward to is its own handler: the
+        // graph attributes the calls inside it to the function around it.
+        const inline = found?.inline;
+        toolNodes.at(-1)!.properties = {
+          inlineHandler:
+            inline && !target ? { startLine: inline.startLine, endLine: inline.endLine } : null,
+        };
 
         toolDefs.push(def);
       }
@@ -168,6 +187,13 @@ function detectTools(source: string): DetectedTool[] {
   return [...detected.values()].sort((a, b) => a.offset - b.offset);
 }
 
+interface FoundHandler {
+  /** `reason`: how it is known when the declaration does not name it as the handler. */
+  target?: HandlerTarget & { reason?: string };
+  /** The handler is a function written in the declaration. */
+  inline?: InlineHandler;
+}
+
 /**
  * A tool's handler, only where the source ties one to it: the last argument of
  * `server.tool`, a `handler` property or method of its definition, or a function
@@ -184,29 +210,47 @@ function handlerFinder(db: Database.Database) {
   );
   const plain = (name: string) => name.toLowerCase().replace(/[_-]/g, '');
 
-  return (
-    filePath: string,
-    source: string,
-    tool: DetectedTool,
-    end: number,
-  ): HandlerTarget | undefined => {
+  return (filePath: string, source: string, tool: DetectedTool, end: number): FoundHandler => {
+    let inline: InlineHandler | null = null;
+    const forwardedTo = (handler: InlineHandler | null): FoundHandler | undefined => {
+      inline = handler;
+      const found = handler?.delegate ? resolve(filePath, handler.delegate) : undefined;
+      return (
+        found && { target: { ...found, reason: FORWARDED_REASON }, inline: handler ?? undefined }
+      );
+    };
+    const wrapped = (text: string): FoundHandler | undefined => {
+      const name = wrappedHandler(text);
+      const found = name ? resolve(filePath, name) : undefined;
+      return found && { target: { ...found, reason: WRAPPED_REASON } };
+    };
     if (tool.call !== undefined) {
-      const last = callArguments(source, tool.call)?.at(-1);
-      if (last && isHandlerName(last)) return resolve(filePath, last);
+      const last = callArgumentSpans(source, tool.call)?.at(-1);
+      if (last && isHandlerName(last.text)) return { target: resolve(filePath, last.text) };
+      const forwarded =
+        last && (wrapped(last.text) ?? forwardedTo(parseInlineHandler(last, source)));
+      if (forwarded) return forwarded;
     } else {
-      const named = HANDLER_PROPERTY_RE.exec(source.slice(tool.offset, end))?.[1];
-      if (named && isHandlerName(named)) return resolve(filePath, named);
+      const slice = source.slice(tool.offset, end);
+      const named = HANDLER_PROPERTY_RE.exec(slice)?.[1];
+      if (named && isHandlerName(named)) return { target: resolve(filePath, named) };
+      const property = HANDLER_VALUE_RE.exec(slice);
+      const value =
+        property && valueSpanAt(source, tool.offset + property.index + property[0].length);
+      const forwarded =
+        value && (wrapped(value.text) ?? forwardedTo(parseInlineHandler(value, source)));
+      if (forwarded) return forwarded;
       const own = method.get(filePath, lineOf(source, tool.offset), lineOf(source, end - 1)) as
         | { id: string }
         | undefined;
-      if (own) return { id: own.id, imported: false };
+      if (own) return { target: { id: own.id, imported: false } };
     }
     const wanted = plain(tool.name);
     const names = [wanted, `${wanted}handler`, `handle${wanted}`];
     const match = (functions.all(filePath) as { id: string; name: string }[]).find((row) =>
       names.includes(plain(row.name)),
     );
-    return match && { id: match.id, imported: false };
+    return match ? { target: { id: match.id, imported: false } } : { inline: inline ?? undefined };
   };
 }
 

@@ -2,6 +2,8 @@ import type { MonographRenameResult } from '@monoes/monograph';
 import type { MCPTool } from '../types.js';
 import {
   declaredAt,
+  handlerSummary,
+  handlerText,
   includeTestsProperty,
   nodeLocation,
   textWithData,
@@ -129,12 +131,12 @@ export const monographToolMapTool: MCPTool = {
       const hidden = includeTests ? '' : '\nTest files are not listed: includeTests=true';
       if (results.length === 0) return text(`No tools found. Run monograph_build first.${hidden}`);
       const lines = results.map((r) => {
-        const handler = r.handlerName
-          ? ` → ${r.handlerName}  (${declaredAt(r.handlerFile, r.handlerLine)})`
-          : '';
+        const handler = handlerText(r);
         return `${r.name}  ${declaredAt(r.filePath, r.line)}${handler}`;
       });
-      return text(`Tools (${results.length}):\n${lines.join('\n')}${hidden}`);
+      return text(
+        `Tools (${results.length}): ${handlerSummary(results)}\n${lines.join('\n')}${hidden}`,
+      );
     } finally {
       closeDb(db);
     }

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { MonographNode } from '../types.js';
-import { isTestDeclaration } from './declaration.js';
+import { type InlineHandlerSpan, inlineHandlerOf, isTestDeclaration } from './declaration.js';
 
 // ── Output types ───────────────────────────────────────────────────────────────
 
@@ -16,6 +16,10 @@ export interface MonographApiImpactResult {
     line: number | null;
   } | null;
   handler: MonographNode | null;
+  /** Why the handler is the one named, when the declaration does not name it. */
+  handlerNote: string | null;
+  /** The handler is a function written in the route's declaration: no symbol, so no callees. */
+  inlineHandler: InlineHandlerSpan | null;
   callees: Array<{ depth: number; node: MonographNode }>;
   affectedProcesses: Array<{ id: string; name: string }>;
   riskScore: number;
@@ -89,6 +93,8 @@ export function getMonographApiImpact(
     return {
       route: null,
       handler: null,
+      handlerNote: null,
+      inlineHandler: null,
       callees: [],
       affectedProcesses: [],
       riskScore: 0,
@@ -115,7 +121,7 @@ export function getMonographApiImpact(
   // 2. Find handler via HANDLES_ROUTE edge
   const handlerRow = db
     .prepare(
-      `SELECT n.* FROM nodes n
+      `SELECT n.*, e.reason AS handler_reason FROM nodes n
        JOIN edges e ON n.id = e.target_id
        WHERE e.source_id = ? AND e.relation = 'HANDLES_ROUTE'
        LIMIT 1`,
@@ -128,6 +134,8 @@ export function getMonographApiImpact(
     return {
       route,
       handler: null,
+      handlerNote: null,
+      inlineHandler: inlineHandlerOf(routeRow.properties),
       callees: [],
       affectedProcesses: [],
       riskScore: Math.log2(2),
@@ -177,6 +185,8 @@ export function getMonographApiImpact(
   return {
     route,
     handler,
+    handlerNote: (handlerRow?.handler_reason as string | null) ?? null,
+    inlineHandler: null,
     callees,
     affectedProcesses,
     riskScore,
