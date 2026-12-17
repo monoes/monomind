@@ -192,7 +192,11 @@ export function createConsolidateWorker(projectRoot: string): WorkerHandler {
           const r = await kg.kgIngest({
             nodes,
             edges: [],
-            originRef: `consolidate-worker:${new Date().toISOString().slice(0, 10)}`,
+            // One origin for every run: a dated ref made each later day a new
+            // origin, so a node whose stated description keeps it a candidate
+            // gained a claim a day until the ledger dropped its oldest (#909).
+            // The same origin replaces its own claim instead.
+            originRef: 'consolidate-worker:digest',
             method: 'consolidated',
           });
           if (r?.success) kgDescriptionsExtended = nodes.length;
