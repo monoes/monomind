@@ -41,6 +41,11 @@ export function resultNames(prefix: string): string[] {
 
 /** Resident and peak resident memory of this process, in MB. */
 export function memoryMb(): { rss: number; peak: number } {
+  if (!existsSync('/proc/self/status')) {
+    // No procfs (macOS): the peak is not known, so it is reported as the current size.
+    const rss = Math.round(process.memoryUsage().rss / 1024 / 1024);
+    return { rss, peak: rss };
+  }
   const status = readFileSync('/proc/self/status', 'utf8');
   const kb = (key: string) => Number(status.match(new RegExp(`${key}:\\s+(\\d+)`))?.[1] ?? 0);
   return { rss: Math.round(kb('VmRSS') / 1024), peak: Math.round(kb('VmHWM') / 1024) };
