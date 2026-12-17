@@ -55,9 +55,14 @@ function impactParts(impact: Impact, commandsFor: (files: string[]) => string[])
   const total = impact.rankedTests.length;
   const shown = impact.rankedTests.slice(0, SHOWN_TESTS);
   const listed = shown.map((t) => `${t.filePath} [${tierOf(t)}]`).join(', ');
+  const left = impact.rankedTests.slice(SHOWN_TESTS);
+  const rest =
+    left.length > 0
+      ? `, … ${left.length} more (${tierCounts(left)}): monograph_impact name=${impact.name} allTests=true`
+      : '';
   lines.push(
     total > 0
-      ? `  tests to run (${total}: ${tierCounts(impact.rankedTests)}): ${listed}${total > SHOWN_TESTS ? ' …' : ''}`
+      ? `  tests to run (${total}: ${tierCounts(impact.rankedTests)}): ${listed}${rest}`
       : '  tests to run: none found by static analysis',
   );
   const radius: Part = { lines, rank: 2 };

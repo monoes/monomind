@@ -20,6 +20,8 @@ export interface PageArgs {
   category?: string;
   pathFilter?: string;
   detailed: boolean;
+  /** List every test to run, not the closest page of them. */
+  allTests?: boolean;
 }
 
 const whole = (value: unknown): number | undefined =>
@@ -36,6 +38,7 @@ export function pageArgs(input: Record<string, unknown>): PageArgs {
     category: nonEmpty(input.category),
     pathFilter: nonEmpty(input.pathFilter),
     detailed: input.format === 'detailed',
+    allTests: input.allTests === true,
   };
 }
 
