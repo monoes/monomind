@@ -125,6 +125,13 @@ describe('vectors for entries stored without one', () => {
     expect(await vectors()).toEqual([]);
   });
 
+  it('says how many chunks of an unchanged document still lack a vector (#894)', async () => {
+    await model(false);
+    const again = await ingestDocument(doc, 'shared', root);
+    expect(again).toMatchObject({ skipped: true, unchanged: true, unembeddedChunks: 1 });
+    expect(again.reembeddedChunks).toBeUndefined();
+  });
+
   it('embeds an unchanged document once a model is available', async () => {
     await model(true);
     const again = await ingestDocument(doc, 'shared', root);

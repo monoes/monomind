@@ -100,6 +100,15 @@ describe('without an embedding model', () => {
     expect(r.warning).toMatch(new RegExp(`stored ${r.chunksIndexed} chunks? without vectors`));
   });
 
+  it('knowledge_ingest of an already indexed file still reports its unembedded chunks (#894)', async () => {
+    const path = doc('rollback.md', 'rollback');
+    const first = await tool('knowledge_ingest', { path });
+    const again = await tool('knowledge_ingest', { path });
+    expect(again.skipped).toBe(true);
+    expect(again.unembeddedChunks).toBe(first.chunksIndexed);
+    expect(again.warning).toContain('without vectors');
+  });
+
   it('knowledge_ingest reports the count for a directory', async () => {
     doc('failover.md', 'failover');
     const r = await tool('knowledge_ingest', { path: join(root, 'docs') });
