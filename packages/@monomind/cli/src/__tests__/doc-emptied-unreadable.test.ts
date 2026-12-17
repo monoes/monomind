@@ -6,7 +6,15 @@
  * Real bridge and store in a temp project, no embedding model.
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { zipSync } from 'fflate';
@@ -29,7 +37,7 @@ const locked: string[] = [];
 let root = '';
 
 beforeEach(() => {
-  const work = mkdtempSync(join(tmpdir(), 'mm-stale-'));
+  const work = mkdtempSync(join(realpathSync(tmpdir()), 'mm-stale-'));
   made.push(work);
   root = join(work, 'project');
   mkdirSync(join(root, '.monomind'), { recursive: true });

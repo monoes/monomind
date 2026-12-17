@@ -14,6 +14,18 @@ const trustModule = '../ui/trusted-projects.mjs' as string;
 const gitModule = '../ui/server-git.mjs' as string;
 const posix = process.platform !== 'win32';
 
+// The server ignores an event's `project` under /tmp and the temp directory, so
+// the base wants /var/tmp; sandboxed sessions deny it (#932), so fall back to
+// the temp directory (the test stubs TMPDIR to a subdirectory of its own).
+function outsideSlashTmp(): string {
+  if (!posix) return tmp('dash-proj-');
+  try {
+    return tmp('dash-proj-', '/var/tmp');
+  } catch {
+    return tmp('dash-proj-');
+  }
+}
+
 let base: string;
 let dir: string;
 let other: string;
@@ -22,7 +34,7 @@ const q = encodeURIComponent;
 
 beforeEach(async () => {
   // Outside the temp directories an event's `project` is ignored for.
-  base = tmp('dash-proj-', posix ? '/var/tmp' : undefined);
+  base = outsideSlashTmp();
   mkdirSync(join(base, 't'));
   vi.stubEnv('TMPDIR', join(base, 't'));
   dir = join(base, 'served');

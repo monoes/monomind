@@ -4,7 +4,7 @@
  * and search then reads it.
  */
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -38,7 +38,7 @@ async function seed(options: { dbPath?: string; scope?: KgScope } = {}) {
 }
 
 beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'mm-kg-index-'));
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'mm-kg-index-'));
   mkdirSync(join(root, '.monomind', 'orgs'), { recursive: true });
   vi.stubEnv('MONOMIND_GLOBAL_BRAIN_DIR', join(root, 'global-brain'));
   vi.stubEnv('MONOMIND_NO_LOCAL_EMBEDDINGS', '1');

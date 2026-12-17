@@ -7,7 +7,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -36,7 +36,7 @@ const gitEnv = () =>
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: gitEnv() });
 
 beforeEach(() => {
-  const work = mkdtempSync(join(tmpdir(), 'mm-auto-'));
+  const work = mkdtempSync(join(realpathSync(tmpdir()), 'mm-auto-'));
   made.push(work);
   root = join(work, 'project');
   mkdirSync(join(root, '.monomind'), { recursive: true });
