@@ -1,5 +1,6 @@
 // Token and cost estimate of the localisation eval's dry run (#892). It reads
 // earlier ledgers and a price; it calls no model and spends nothing.
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,5 +150,40 @@ describe('estimateRuns', () => {
   it('rejects a non-positive seed or task count', () => {
     expect(() => est.estimateRuns({ ...base, tasks: 0, seeds: 1 })).toThrow();
     expect(() => est.estimateRuns({ ...base, tasks: 1, seeds: 0 })).toThrow();
+  });
+});
+
+describe('run.mjs dry run', () => {
+  const dry = (...args: string[]) =>
+    spawnSync(process.execPath, [join(HERE, 'run.mjs'), ...args], {
+      encoding: 'utf8',
+      // no `claude` on PATH: a dry run that tried to spawn one would fail
+      env: { ...process.env, PATH: dirname(process.execPath) },
+    });
+
+  it('prints the plan and the estimate for the harder set and spends nothing', () => {
+    const r = dry(
+      '--tasks-file',
+      'tasks-hard.json',
+      '--seeds',
+      '3',
+      '--model',
+      'claude-sonnet-5-5',
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('19 tasks x 6 arms');
+    expect(r.stdout).toContain('= 342 trials');
+    expect(r.stdout).toMatch(/expected \$\d+\.\d\d; p90-trial bound/);
+    expect(r.stdout).toContain('DRY RUN: nothing spawned, $0 spent');
+  });
+
+  it('asks for --price on a model it cannot price, and refuses --dry-run with --execute', () => {
+    const noPrice = dry('--model', 'some-other-model');
+    expect(noPrice.status).not.toBe(0);
+    expect(noPrice.stderr).toMatch(/--price/);
+    expect(dry('--model', 'some-other-model', '--price', '1,2,0.1,5').status).toBe(0);
+    const both = dry('--dry-run', '--execute');
+    expect(both.status).not.toBe(0);
+    expect(both.stderr).toMatch(/exclude each other/);
   });
 });

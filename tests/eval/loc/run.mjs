@@ -82,15 +82,17 @@ const outFile = opt('--out');
 const variant = opt('--variant', 'full');
 if (!['full', 'title'].includes(variant)) throw new Error('--variant is full or title');
 
-const allTasks = JSON.parse(
-  readFileSync(resolve(opt('--tasks-file', join(HERE, 'tasks.json'))), 'utf8'),
-).tasks;
+/** A --tasks-file or --arms-file: as given, else next to this script (`tasks-hard.json`). */
+const dataFile = (name, dflt) => {
+  const given = opt(name);
+  if (!given) return join(HERE, dflt);
+  return existsSync(resolve(given)) ? resolve(given) : join(HERE, given);
+};
+const allTasks = JSON.parse(readFileSync(dataFile('--tasks-file', 'tasks.json'), 'utf8')).tasks;
 const only = opt('--only')?.split(',');
 const tasks = only ? allTasks.filter((t) => only.includes(t.id)) : allTasks;
 if (only && tasks.length !== only.length) throw new Error(`unknown task ids in --only ${only}`);
-const allArms = JSON.parse(
-  readFileSync(resolve(opt('--arms-file', join(HERE, 'arms.json'))), 'utf8'),
-).arms;
+const allArms = JSON.parse(readFileSync(dataFile('--arms-file', 'arms.json'), 'utf8')).arms;
 const armIds = opt('--arms', Object.keys(allArms).join(',')).split(',');
 for (const a of armIds) if (!allArms[a]) throw new Error(`unknown arm ${a}`);
 
