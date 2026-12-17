@@ -18,12 +18,14 @@
 
 'use strict';
 
+const { isSetupProject, monomindDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 
 const MAX_AUDIT_LOG_BYTES = 25 * 1024 * 1024;
 
 function getMonoDir(workDir) {
+  if (isSetupProject(workDir)) return monomindDir(workDir);
   try {
     const gitEntry = path.join(workDir, '.git');
     const st = fs.statSync(gitEntry);
@@ -36,7 +38,7 @@ function getMonoDir(workDir) {
       }
     }
   } catch { /* fall through to default below */ }
-  return path.join(workDir, '.monomind');
+  return monomindDir(workDir);
 }
 
 /** Resolve the audit log's directory + file path for a given cwd. */

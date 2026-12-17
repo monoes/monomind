@@ -59,6 +59,26 @@ export interface BackfillResult {
   failed: number;
   /** Why the first failed entry failed. */
   error?: string;
+  /** Entries still without a vector after the run; only set with `countRemaining`. */
+  remaining?: number;
+}
+
+async function countUnembedded(
+  backend: Awaited<ReturnType<typeof getBackend>>,
+  query: { namespace: string; keyPrefix?: string; liveDocHashes?: readonly string[] },
+): Promise<number> {
+  let count = 0;
+  let afterId: string | undefined;
+  for (;;) {
+    const batch: UnembeddedEntry[] = await backend.listUnembedded({
+      ...query,
+      afterId,
+      limit: BACKFILL_BATCH,
+    });
+    count += batch.length;
+    if (batch.length < BACKFILL_BATCH) return count;
+    afterId = batch[batch.length - 1].id;
+  }
 }
 
 /** Embed every entry of a namespace that has no vector. Idempotent: a second
@@ -68,12 +88,18 @@ export async function bridgeBackfillEmbeddings(options: {
   keyPrefix?: string;
   liveDocHashes?: readonly string[];
   dbPath?: string;
+  /** Count what is still unembedded afterwards (a scan: for a narrow `keyPrefix`). */
+  countRemaining?: boolean;
 }): Promise<BackfillResult> {
-  const { dbPath, ...query } = options;
+  const { dbPath, countRemaining, ...query } = options;
   const backend = await requireBackend(dbPath);
   const embed = _embedder;
   const result: BackfillResult = { available: !!embed, embedded: 0, failed: 0 };
-  if (!embed) return result;
+  const finish = async (): Promise<BackfillResult> => {
+    if (countRemaining) result.remaining = await countUnembedded(backend, query);
+    return result;
+  };
+  if (!embed) return finish();
   let afterId: string | undefined;
   let inARow = 0;
   while (inARow < BACKFILL_GIVE_UP) {
@@ -100,7 +126,7 @@ export async function bridgeBackfillEmbeddings(options: {
     }
     await flushBackend(backend);
   }
-  return result;
+  return finish();
 }
 
 /** After rows were deleted: drop the cached ANN graph, and with `erase` also

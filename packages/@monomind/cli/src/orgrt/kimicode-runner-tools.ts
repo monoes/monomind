@@ -317,3 +317,16 @@ export function messageBlocks(content: unknown): {
   }
   return { text: texts.join('\n'), toolUses, toolResults };
 }
+
+/** One `--include-partial-messages` frame (`{type:'stream_event', event}`, the
+ *  Messages API streaming shape qwen and grok write): a new message, or a text
+ *  delta of the current one. Null for the rest, sub-agent frames included. */
+export function partialDelta(ev: Raw): { start?: boolean; delta?: string; index?: number } | null {
+  if (ev.type !== 'stream_event' || ev.parent_tool_use_id) return null;
+  const e = ev.event as Raw | undefined;
+  if (e?.type === 'message_start') return { start: true };
+  const d = e?.delta as Raw | undefined;
+  return e?.type === 'content_block_delta' && d?.type === 'text_delta' && typeof d.text === 'string'
+    ? { delta: d.text, index: Number(e.index ?? 0) }
+    : null;
+}

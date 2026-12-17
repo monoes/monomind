@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { isTrustedProjectDir, trustProjectDir } from './trusted-projects.mjs';
 
@@ -30,7 +31,7 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
   async function writeDashboardToken(actualPort) {
     try {
       actualPort = Number(actualPort);
-      const authFileDir = path.join(projectDir || process.cwd(), '.monomind');
+      const authFileDir = monomindDir(projectDir || process.cwd());
       fs.mkdirSync(authFileDir, { recursive: true });
       // Primary = control.json absent/invalid, or it names this port, or
       // nothing answers on the port it names (stale record from a previous
@@ -163,7 +164,7 @@ function createDashboardTokenManager({ projectDir, dashboardAuthValue }) {
       for (const _kp of JSON.parse(fs.readFileSync(_kpFile, 'utf8'))) {
         try {
           if (!isTrustedProjectDir(_kp)) continue;
-          const _kpMono = path.join(_kp, '.monomind');
+          const _kpMono = monomindDir(_kp);
           // The token goes into the project's own directory, not through a link.
           if (fs.lstatSync(_kpMono).isSymbolicLink()) continue;
           const _kpCtl = JSON.parse(fs.readFileSync(path.join(_kpMono, 'control.json'), 'utf8'));

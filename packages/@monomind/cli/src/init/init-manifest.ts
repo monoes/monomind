@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { atomicWriteFile } from './fs-helpers.js';
 import type { InitResult } from './types.js';
 
@@ -87,7 +88,7 @@ export type InitManifestSection =
  * callers must treat that as "provenance unknown", i.e. delete nothing.
  */
 export function readInitManifest(targetDir: string): InitManifest | null {
-  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
   try {
     if (!fs.existsSync(manifestPath)) return null;
     const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -151,7 +152,7 @@ export function recordManifestHashes(
   field: 'files' | 'blocks',
   hashes: Record<string, string>,
 ): void {
-  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
   const manifest: InitManifest = readInitManifest(targetDir) ?? {
     version: 1,
     skills: [],
@@ -190,7 +191,7 @@ export function recordGenerated(
   section: InitManifestSection,
   entries: string[],
 ): void {
-  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
   const existing = readInitManifest(targetDir);
   const manifest: InitManifest = existing ?? {
     version: 1,
@@ -213,7 +214,7 @@ export function recordGenerated(
 
 /** Record, or forget, the version the user pinned the MCP server to. */
 export function recordMcpUserPin(targetDir: string, pin: string | undefined): void {
-  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
   const existing = readInitManifest(targetDir);
   if (!pin && !existing?.mcpUserPin) return;
   const manifest: InitManifest = existing ?? {
@@ -237,7 +238,7 @@ export function recordMcpUserPin(targetDir: string, pin: string | undefined): vo
 
 /** Record the opt-in packs a project has installed (GH #411). */
 export function recordPacks(targetDir: string, packs: readonly string[]): void {
-  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
   const manifest: InitManifest = readInitManifest(targetDir) ?? {
     version: 1,
     skills: [],
@@ -266,7 +267,7 @@ export function recordPacks(targetDir: string, packs: readonly string[]): void {
  * manifest — `recordGenerated` never touches this field.
  */
 function appendRetiredProvenance(targetDir: string, entry: RetiredEntry): void {
-  const manifestPath = path.join(targetDir, INIT_MANIFEST_REL);
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
   const existing = readInitManifest(targetDir);
   const manifest: InitManifest = existing ?? {
     version: 1,
@@ -299,7 +300,7 @@ const retireRoots = new WeakMap<InitResult, string>();
 function getRetireRoot(targetDir: string, result: InitResult): string {
   let root = retireRoots.get(result);
   if (!root) {
-    root = path.join(targetDir, '.monomind', 'backups', `${Date.now()}-${process.pid}`, 'retired');
+    root = path.join(monomindDir(targetDir), 'backups', `${Date.now()}-${process.pid}`, 'retired');
     retireRoots.set(result, root);
   }
   return root;

@@ -16,11 +16,13 @@ export { checkGitignoreCoverage, fixGitignoreCoverage } from './doctor-gitignore
 export { checkGuidanceGates, checkHelpersFresh, fixStaleHelpers } from './doctor-helpers-checks.js';
 export {
   checkDocumentExtractors,
+  checkKnowledgeCorpus,
   checkMemoryDatabase,
   checkMemoryKnowledgeGraph,
   checkMemoryProficiency,
   checkProjectRoot,
   checkSecondBrainModel,
+  fixKnowledgeCorpus,
   fixPostTaskGraphEntries,
 } from './doctor-memory-checks.js';
 export {
@@ -447,5 +449,24 @@ export async function checkDeprecatedSkills(cwd = process.cwd()): Promise<Health
     status: 'warn',
     message: `${found.length} deprecated skill(s) installed, removed in the next release: ${found.join(', ')}`,
     fix: `Stop relying on them and delete their directories from ${PROJECT_SKILL_TREES.join(', ')}`,
+  };
+}
+
+/** The session-start hook prints .agents/shared_instructions.md and cuts it
+ *  here (.claude/helpers/handlers/session-restore-handler.cjs). */
+export const SHARED_INSTRUCTIONS_CHAR_CAP = 1500;
+
+export async function checkSharedInstructions(cwd = process.cwd()): Promise<HealthCheck> {
+  const name = 'Shared Instructions';
+  const file = join(cwd, '.agents', 'shared_instructions.md');
+  if (!existsSync(file)) return { name, status: 'pass', message: 'No shared_instructions.md' };
+  const length = readFileSync(file, 'utf-8').length;
+  if (length <= SHARED_INSTRUCTIONS_CHAR_CAP)
+    return { name, status: 'pass', message: `${length}/${SHARED_INSTRUCTIONS_CHAR_CAP} chars` };
+  return {
+    name,
+    status: 'warn',
+    message: `.agents/shared_instructions.md is ${length} chars; the session-start hook cuts it at ${SHARED_INSTRUCTIONS_CHAR_CAP}`,
+    fix: `Shorten .agents/shared_instructions.md to ${SHARED_INSTRUCTIONS_CHAR_CAP} chars or fewer`,
   };
 }

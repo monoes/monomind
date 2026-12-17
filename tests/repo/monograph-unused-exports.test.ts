@@ -97,11 +97,35 @@ describe('check-monograph-unused', () => {
   });
 
   it('accepts a held public export until something uses it or it is gone', () => {
-    const held = { heldForMajor: { reason: 'public in 2.x', names: ['inner'] } };
-    const result = check(withIndex("export * from './inner.js';"), held);
+    const held = {
+      heldForMajor: { groups: [{ group: 'core', reason: 'public in 3.0', names: ['inner'] }] },
+    };
+    const result = check(withIndex("export { inner } from './inner.js';"), held);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     expect(check({}, held).stderr).toContain('stale allowlist export: inner is not exported');
+  });
+
+  it('rejects export * in the index, which hides what the package publishes', () => {
+    const result = check(withIndex("export * from './inner.js';"), {
+      exports: { inner: 'documented' },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("index uses export *: export * from './inner.js'");
+  });
+
+  it('accepts a held group only with a reason, and rejects a stale name in a group', () => {
+    const group = (reason: string, names: string[]) => ({
+      heldForMajor: { groups: [{ reason, names }] },
+    });
+    const index = withIndex("export { inner } from './inner.js';");
+    const ok = check(index, group('public in 3.0', ['inner']));
+    expect(ok.stderr).toBe('');
+    expect(ok.status).toBe(0);
+    expect(check(index, group('', ['inner'])).stderr).toContain('held group without a reason');
+    expect(check({}, group('public in 3.0', ['inner'])).stderr).toContain(
+      'stale allowlist export: inner is not exported',
+    );
   });
 
   it('rejects a value export no consumer names, and ignores a mention in a test or comment', () => {
@@ -116,7 +140,9 @@ describe('check-monograph-unused', () => {
   });
 
   it('rejects a file no entry point reaches', () => {
-    const result = check({ [`${PKG}/src/orphan.ts`]: 'export const orphan = 1;\n' });
+    const result = check({
+      [`${PKG}/src/orphan.ts`]: 'export const orphan = 1;\n',
+    });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('unreachable file: src/orphan.ts');
   });
@@ -128,7 +154,10 @@ describe('check-monograph-unused', () => {
         [`${PKG}/src/tool.ts`]: "import './tool-helper.js';\n",
         [`${PKG}/src/tool-helper.ts`]: 'export const helper = 1;\n',
       },
-      { exports: { inner: 'documented' }, files: { 'src/tool.ts': 'dev tool' } },
+      {
+        exports: { inner: 'documented' },
+        files: { 'src/tool.ts': 'dev tool' },
+      },
     );
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);

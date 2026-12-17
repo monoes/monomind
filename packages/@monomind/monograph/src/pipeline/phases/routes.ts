@@ -5,7 +5,17 @@ import { insertNodes } from '../../storage/node-store.js';
 import type { MonographEdge, MonographNode } from '../../types.js';
 import { makeId, toNormLabel } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
-import { callArguments, createHandlerResolver, isHandlerName, lineOf } from './handler-resolver.js';
+import {
+  callArgumentSpans,
+  createHandlerResolver,
+  FORWARDED_REASON,
+  type InlineHandler,
+  isHandlerName,
+  lineOf,
+  parseInlineHandler,
+  WRAPPED_REASON,
+  wrappedHandler,
+} from './handler-resolver.js';
 import type { StructureOutput } from './structure.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -52,7 +62,7 @@ export const routesPhase: PipelinePhase<RoutesOutput> = {
     function addRoute(relPath: string, ext: string, route: DetectedRoute, localOnly = false) {
       const routeNodeId = makeId('route', route.method, route.path, relPath);
       const name = `${route.method} ${route.path}`;
-      routeNodes.push({
+      const routeNode: MonographNode = {
         id: routeNodeId,
         label: 'Route',
         name,
@@ -62,7 +72,8 @@ export const routesPhase: PipelinePhase<RoutesOutput> = {
         endLine: route.line,
         isExported: false,
         language: langFromExt(ext),
-      });
+      };
+      routeNodes.push(routeNode);
 
       const entry: RouteEntry = {
         method: route.method,
@@ -71,18 +82,35 @@ export const routesPhase: PipelinePhase<RoutesOutput> = {
         routeNodeId,
         middlewareChain: [],
       };
-      const target = route.handlerName ? resolve?.(relPath, route.handlerName) : undefined;
+      const reason = route.handlerName
+        ? undefined
+        : route.wrapped
+          ? WRAPPED_REASON
+          : FORWARDED_REASON;
+      const wanted = route.handlerName ?? route.wrapped ?? route.inline?.delegate;
+      const target = wanted ? resolve?.(relPath, wanted) : undefined;
       if (target && !(localOnly && target.imported)) {
+        // A function that only forwards to another, or a wrapped one, is not named as the handler: INFERRED.
+        const forwarded = reason !== undefined;
         handlesEdges.push({
           id: makeId(routeNodeId, target.id, 'handles_route'),
           sourceId: routeNodeId,
           targetId: target.id,
           relation: 'HANDLES_ROUTE',
-          confidence: target.imported ? 'INFERRED' : 'EXTRACTED',
-          confidenceScore: target.imported ? 0.7 : 0.9,
+          confidence: target.imported || forwarded ? 'INFERRED' : 'EXTRACTED',
+          confidenceScore: target.imported || forwarded ? 0.7 : 0.9,
+          ...(reason ? { reason } : {}),
         });
         entry.handlerNodeId = target.id;
       }
+      // An inline function with no one to forward to is its own handler: the
+      // graph attributes the calls inside it to the function around it.
+      routeNode.properties = {
+        inlineHandler:
+          route.inline && !entry.handlerNodeId
+            ? { startLine: route.inline.startLine, endLine: route.inline.endLine }
+            : null,
+      };
       routeRegistry.push(entry);
     }
 
@@ -200,6 +228,10 @@ interface DetectedRoute {
   path: string;
   line: number;
   handlerName?: string;
+  /** The handler is a function written in the call itself. */
+  inline?: InlineHandler;
+  /** The handler is the one name a wrapper call is given: `wrap(name)`. */
+  wrapped?: string;
 }
 
 const EXPRESS_ROUTE_RE =
@@ -217,13 +249,17 @@ export function extractExpressRoutes(
     const httpMethod = match[1].toUpperCase() as HttpMethod;
     const routePath = match[2];
     // Express runs the last argument last: the earlier ones are middleware.
-    const args = callArguments(source, source.indexOf('(', match.index)) ?? [];
+    const args = callArgumentSpans(source, source.indexOf('(', match.index)) ?? [];
     const last = args.length > 1 ? args[args.length - 1] : undefined;
+    const inline = last ? parseInlineHandler(last, source) : null;
+    const wrapped = last ? wrappedHandler(last.text) : undefined;
     results.push({
       method: httpMethod,
       path: routePath,
       line: lineOf(source, match.index),
-      handlerName: last && isHandlerName(last) ? last : undefined,
+      handlerName: last && isHandlerName(last.text) ? last.text : undefined,
+      ...(inline ? { inline } : {}),
+      ...(wrapped ? { wrapped } : {}),
     });
   }
   return results;

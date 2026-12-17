@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type {
   CapabilityModule,
   DirectoryScan,
@@ -18,7 +19,7 @@ import type {
 let codeRootDir = '';
 
 function getMonographDbPath(rootDir: string): string {
-  return path.join(rootDir, '.monomind', 'monograph.db');
+  return path.join(monomindDir(rootDir), 'monograph.db');
 }
 
 export const codeCapability: CapabilityModule = {

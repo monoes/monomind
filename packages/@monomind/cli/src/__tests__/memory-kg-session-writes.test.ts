@@ -97,6 +97,32 @@ describe('doctor: leftover post-task entries (#903)', () => {
   });
 });
 
+describe('doctor: the distil request and an empty graph (#903)', () => {
+  it('says so when the graph is empty and MONOMIND_KG_NUDGE=0 turned the request off', async () => {
+    vi.stubEnv('MONOMIND_KG_NUDGE', '0');
+    const check = await checkMemoryKnowledgeGraph();
+    expect(check.status).toBe('warn');
+    expect(check.message).toContain('Empty');
+    expect(check.message).toContain('distil request is off');
+    expect(check.message).toContain('MONOMIND_KG_NUDGE=0');
+  });
+
+  it('stays quiet about it when the request is on or the graph has content', async () => {
+    for (const k of ['ORG_ROLE', 'ORG_NAME', 'SDK_AGENT', 'AGENT_EXEC'])
+      vi.stubEnv(`MONOMIND_${k}`, '');
+    vi.stubEnv('CI', '');
+    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', '');
+    vi.stubEnv('MONOMIND_KG_NUDGE', '');
+    expect((await checkMemoryKnowledgeGraph()).message).not.toContain('distil request');
+
+    vi.stubEnv('MONOMIND_KG_NUDGE', '0');
+    await kgIngest({ nodes: [{ name: 'BuildCache' }], originRef: 'session-real' });
+    const filled = await checkMemoryKnowledgeGraph();
+    expect(filled.status).toBe('pass');
+    expect(filled.message).not.toContain('distil request');
+  });
+});
+
 describe('session distil notes stay unverified (#903)', () => {
   it('stores them apart from the graph, as heuristic claims', async () => {
     const stored = await call(memoryKgIngest, note('session-distill:abcdefgh-1'));
@@ -142,6 +168,7 @@ describe('session distil notes stay unverified (#903)', () => {
     for (const name of ['ORG_ROLE', 'ORG_NAME', 'SDK_AGENT', 'AGENT_EXEC'])
       vi.stubEnv(`MONOMIND_${name}`, '');
     vi.stubEnv('MONOMIND_KG_NUDGE', 'true');
+    vi.stubEnv('CI', '');
     vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'cli');
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {

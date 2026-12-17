@@ -3,6 +3,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { output } from '../output.js';
 import { input } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const createSubcommand: Command = {
   name: 'create',
@@ -23,7 +24,9 @@ const createSubcommand: Command = {
       output.printError('Workflow name required (alphanumeric, dash, underscore, max 64 chars)');
       return { success: false, exitCode: 1 };
     }
-    const outDir = join(ctx.cwd, (ctx.flags.output as string) ?? '.monomind/workflows');
+    const outDir = ctx.flags.output
+      ? join(ctx.cwd, ctx.flags.output as string)
+      : join(monomindDir(ctx.cwd), 'workflows');
     await mkdir(outDir, { recursive: true });
     const filePath = join(outDir, `${name}.json`);
     const template = {

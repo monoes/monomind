@@ -8,6 +8,7 @@
 // (utils/dashboard-link.cjs); redirects are not followed.
 // Exit code: 0 accepted, 1 not sent or refused, 2 wrong arguments.
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const { dashboardPoster } = require('./utils/dashboard-link.cjs');
@@ -30,7 +31,7 @@ function projectDir(from) {
 
 function controlUrl(dir) {
   try {
-    const file = path.join(dir, '.monomind', 'control.json');
+    const file = path.join(monomindDir(dir), 'control.json');
     const st = fs.statSync(file);
     if (!st.isFile() || st.size > MAX_CONTROL_BYTES) return DEFAULT_URL;
     return JSON.parse(fs.readFileSync(file, 'utf8')).url || DEFAULT_URL;
@@ -50,7 +51,7 @@ function requestFor([action, value, ...rest]) {
 
 /** Resolves true when the dashboard answered with a 2xx status. */
 async function post(dir, origin, request) {
-  const poster = dashboardPoster([path.join(dir, '.monomind')], origin);
+  const poster = dashboardPoster([monomindDir(dir)], origin);
   const status = await poster.post(request.path, request.body, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

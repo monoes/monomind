@@ -1,4 +1,5 @@
 import { applyClaudePathFlag } from '../orgrt/claude-selection.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 // packages/@monomind/cli/src/commands/org-run.ts
 //
 // `monomind org run` — start an org as a foreground daemon.
@@ -10,7 +11,7 @@ import { OrgDaemon } from '../orgrt/daemon.js';
 import { sectionsOrgRefusal } from '../orgrt/documents/eval-gate.js';
 import { readRunEvents } from '../orgrt/reporting.js';
 import { startOrgServer } from '../orgrt/server.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
@@ -61,7 +62,7 @@ function resolveRunArgs(ctx: CommandContext): RunArgs | CommandResult {
   const autoApprove = parseAutoApproveFlag(ctx.flags.autoApprove);
   if ('error' in autoApprove) return { success: false, message: autoApprove.error };
   // Fail before any side effects (inbox server) when the org doesn't exist.
-  const orgsDir = join(ctx.cwd, ORG_DIR);
+  const orgsDir = projectOrgsDir(ctx.cwd);
   if (!existsSync(join(orgsDir, `${name}.json`))) {
     const known = existsSync(orgsDir)
       ? listOrgConfigFiles(orgsDir).map((f) => f.replace(/\.json$/, ''))
@@ -179,7 +180,7 @@ function installCrashHandlers(
 // (monomind init), so a stale/dead/mismatched dashboard gets healed on
 // every org run instead of silently trusting old state.
 async function printDashboardUrl(cwd: string): Promise<void> {
-  const controlPath = join(cwd, '.monomind', 'control.json');
+  const controlPath = join(monomindDir(cwd), 'control.json');
   const controlStartPath = join(cwd, '.claude', 'helpers', 'control-start.cjs');
   if (existsSync(controlStartPath)) {
     try {

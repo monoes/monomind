@@ -671,6 +671,76 @@ describe('route-handler second-brain gate', () => {
     expect(lastTelemetry(tmpDir)).toMatchObject({ injected: false, hits: 0 });
   });
 
+  describe('relevance gating (#900)', () => {
+    const live = () => {
+      writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+      writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    };
+    const judged = (key, relevance, relevanceBy = 'cosine') => ({
+      ...hit(key, 0.3),
+      relevance,
+      relevanceBy,
+    });
+
+    it('asks the server to abstain', async () => {
+      live();
+      const fetchSpy = serve([]);
+      await runCaptured(fetchSpy);
+      const body = JSON.parse(knowledgeCalls(fetchSpy)[0][1].body);
+      expect(body.abstain).toBe(true);
+      expect(body).not.toHaveProperty('relevanceFloor');
+    });
+
+    it("passes the project's floor to the server", async () => {
+      live();
+      fs.writeFileSync(
+        path.join(tmpDir, '.monomind', 'second-brain.json'),
+        '{"relevanceFloor":0.3}',
+      );
+      const fetchSpy = serve([]);
+      await runCaptured(fetchSpy);
+      expect(JSON.parse(knowledgeCalls(fetchSpy)[0][1].body).relevanceFloor).toBe(0.3);
+    });
+
+    it('injects what the server judged, whatever its fused score', async () => {
+      live();
+      const out = await runCaptured(serve([judged('a', 0.62)]));
+      expect(out).toContain('[SECOND BRAIN] 1 relevant excerpt(s)');
+      expect(lastTelemetry(tmpDir)).toMatchObject({ injected: true, arm: 'on' });
+      expect(lastTelemetry(tmpDir).tokens).toBeGreaterThan(0);
+    });
+
+    it('keeps no runner-up judged on other evidence', async () => {
+      live();
+      const out = await runCaptured(serve([judged('a', 0.7), judged('b', 0.69, 'coverage')]));
+      expect(out).toContain('[SECOND BRAIN] 1 relevant excerpt(s)');
+    });
+
+    it('keeps a runner-up that ties on the same evidence', async () => {
+      live();
+      const out = await runCaptured(serve([judged('a', 0.7), judged('b', 0.69)]));
+      expect(out).toContain('[SECOND BRAIN] 2 relevant excerpt(s)');
+    });
+
+    it('leaves out the instruction files on the keyword fallback', async () => {
+      deadServer(tmpDir);
+      writeKnowledge(tmpDir, 'chunks.jsonl');
+      const fallback = vi.fn(async () => [
+        { key: 'c', value: 'rebase nightly', score: 0.9, metadata: { filePath: '/p/CLAUDE.md' } },
+      ]);
+      const lines = [];
+      vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+      await loadRH().handle(
+        makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: () => fallback }),
+      );
+      expect(fallback.mock.calls[0][1]).toMatchObject({
+        terms: ['authentication', 'rotation', 'policy', 'details'],
+        skipFiles: ['CLAUDE.md', 'CLAUDE.local.md'],
+      });
+      expect(lines.join('\n')).not.toContain('relevant excerpt');
+    });
+  });
+
   itNoStrayStore('says so once per session when the project has no knowledge store', async () => {
     const run = async (sessionId) => {
       const lines = [];

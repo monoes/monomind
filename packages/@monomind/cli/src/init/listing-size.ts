@@ -69,8 +69,12 @@ function entry(kind: ListingEntry['kind'], name: string, text: string): ListingE
   return { kind, name, description, chars: `- ${name}: ${description}\n`.length };
 }
 
-/** Measure the listing of an installed `.claude/` directory. */
-export function measureListing(claudeDir: string): ListingSize {
+/** Measure the listing of an installed `.claude/` directory, or of another
+ *  host's directory that names its command and agent folders differently. */
+export function measureListing(
+  claudeDir: string,
+  dirs: { commands?: string; agents?: string } = {},
+): ListingSize {
   const entries: ListingEntry[] = [];
   const skillsDir = path.join(claudeDir, 'skills');
   if (fs.existsSync(skillsDir)) {
@@ -79,12 +83,12 @@ export function measureListing(claudeDir: string): ListingSize {
       if (fs.existsSync(file)) entries.push(entry('skill', name, fs.readFileSync(file, 'utf-8')));
     }
   }
-  const commandsDir = path.join(claudeDir, 'commands');
+  const commandsDir = path.join(claudeDir, dirs.commands ?? 'commands');
   for (const rel of listMd(commandsDir)) {
     const name = rel.replace(/\.md$/, '').split(path.sep).join(':');
     entries.push(entry('command', name, fs.readFileSync(path.join(commandsDir, rel), 'utf-8')));
   }
-  const agentsDir = path.join(claudeDir, 'agents');
+  const agentsDir = path.join(claudeDir, dirs.agents ?? 'agents');
   for (const rel of listMd(agentsDir)) {
     const text = fs.readFileSync(path.join(agentsDir, rel), 'utf-8');
     const name = str(parseFrontmatter(text).data.name) || path.basename(rel, '.md');
@@ -106,39 +110,48 @@ export function measureListing(claudeDir: string): ListingSize {
 }
 
 /**
- * Listing chars a pack adds, read from a source `.claude/` tree (the package's
- * own): skills and commands (the budgeted part) and agents. Directory entries
- * count what init installs from them (no docs, no deprecated agents).
+ * The listing lines a pack adds, read from a `.claude/` tree (the package's
+ * own, or an installed one). Directory entries count what init installs from
+ * them (no docs, no deprecated agents).
  */
-export function packListingChars(
-  claudeDir: string,
-  pack: AssetPack,
-): { skillsAndCommands: number; agents: number } {
-  const size = (kind: ListingEntry['kind'], file: string, name: string) =>
-    fs.existsSync(file) ? entry(kind, name, fs.readFileSync(file, 'utf-8')).chars : 0;
+export function packListingEntries(claudeDir: string, pack: AssetPack): ListingEntry[] {
+  const out: ListingEntry[] = [];
+  const add = (kind: ListingEntry['kind'], file: string, name: string) => {
+    if (fs.existsSync(file)) out.push(entry(kind, name, fs.readFileSync(file, 'utf-8')));
+  };
   const files = (root: string, rel: string): string[] => {
     const abs = path.join(root, rel);
     if (!fs.existsSync(abs)) return [];
     if (!fs.statSync(abs).isDirectory()) return [rel];
     return listMd(abs).map((f) => path.join(rel, f));
   };
-  let skillsAndCommands = 0;
-  for (const s of pack.skills) {
-    skillsAndCommands += size('skill', path.join(claudeDir, 'skills', s, 'SKILL.md'), s);
-  }
+  for (const s of pack.skills) add('skill', path.join(claudeDir, 'skills', s, 'SKILL.md'), s);
   const commandsDir = path.join(claudeDir, 'commands');
   for (const rel of pack.commands.flatMap((c) => files(commandsDir, c))) {
     if (isCommandDoc(rel)) continue;
     const name = rel.replace(/\.md$/, '').split(path.sep).join(':');
-    skillsAndCommands += size('command', path.join(commandsDir, rel), name);
+    add('command', path.join(commandsDir, rel), name);
   }
-  let agents = 0;
   const agentsDir = path.join(claudeDir, 'agents');
   for (const rel of pack.agents.flatMap((a) => files(agentsDir, a))) {
     const file = path.join(agentsDir, rel);
-    if (isDeprecatedAgent(file)) continue;
+    if (!fs.existsSync(file) || isDeprecatedAgent(file)) continue;
     const name = str(parseFrontmatter(fs.readFileSync(file, 'utf-8')).data.name);
-    agents += size('agent', file, name || path.basename(rel, '.md'));
+    add('agent', file, name || path.basename(rel, '.md'));
+  }
+  return out;
+}
+
+/** Listing chars a pack adds: skills and commands (the budgeted part) and agents. */
+export function packListingChars(
+  claudeDir: string,
+  pack: AssetPack,
+): { skillsAndCommands: number; agents: number } {
+  let skillsAndCommands = 0;
+  let agents = 0;
+  for (const e of packListingEntries(claudeDir, pack)) {
+    if (e.kind === 'agent') agents += e.chars;
+    else skillsAndCommands += e.chars;
   }
   return { skillsAndCommands, agents };
 }

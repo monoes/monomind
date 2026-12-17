@@ -8,6 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describePlatformChoice } from '../init/detect-platforms.js';
+import { isAlreadySetUp } from '../init/fast-path.js';
 import { formatKeptFiles, rehashGuard } from '../init/file-guard.js';
 import { hasMonomindSettings } from '../init/hook-settings.js';
 import { DEFAULT_INIT_OPTIONS, executeInit } from '../init/index.js';
@@ -35,11 +36,12 @@ import {
   notDownloadedNotice,
 } from '../routing/model-download.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { integrationRows } from './init-integrations.js';
 
 export function isInitialized(cwd: string): { claude: boolean; monomind: boolean } {
   const claudePath = path.join(cwd, '.claude', 'settings.json');
-  const monomindPath = path.join(cwd, '.monomind', 'config.yaml');
+  const monomindPath = path.join(monomindDir(cwd), 'config.yaml');
   return {
     claude: hasMonomindSettings(claudePath),
     monomind: fs.existsSync(monomindPath),
@@ -64,6 +66,13 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       return { success: false, exitCode: 1, message };
     }
     cwd = resolvedProject;
+  }
+
+  // `--setup-dir <dir>` (#868): keep the setup files outside the project.
+  const setupDir = (ctx.flags['setup-dir'] ?? ctx.flags.setupDir) as string | undefined;
+  if (setupDir) {
+    const { runInitSetupDir } = await import('./init-setup-dir.js');
+    return runInitSetupDir(ctx, cwd, path.resolve(ctx.cwd, setupDir), json);
   }
 
   if (ctx.flags['dry-run'] === true || ctx.flags.dryRun === true) {
@@ -129,6 +138,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
 
   try {
     const filesBefore = snapshotInitFiles(cwd);
+    const alreadySetUp = isAlreadySetUp(options.targetDir, options);
     const result = await executeInit(options);
 
     if (!result.success) {
@@ -163,10 +173,10 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
 
     // #423: the SessionStart hook starts the dashboard only when opted in.
     if (ctx.flags.dashboard === true) {
-      const monomindDir = path.join(options.targetDir, '.monomind');
-      fs.mkdirSync(monomindDir, { recursive: true });
+      const stateDir = monomindDir(options.targetDir);
+      fs.mkdirSync(stateDir, { recursive: true });
       fs.writeFileSync(
-        path.join(monomindDir, 'dashboard.json'),
+        path.join(stateDir, 'dashboard.json'),
         `${JSON.stringify({ autostart: true }, null, 2)}\n`,
       );
       output.printInfo('Dashboard auto-start enabled (.monomind/dashboard.json)');
@@ -225,7 +235,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     if (!noWatch && !skipNonInteractive) {
       try {
         const { spawn } = await import('node:child_process');
-        const pidFile = path.join(cwd, '.monomind', 'monograph.watch.pid');
+        const pidFile = path.join(monomindDir(cwd), 'monograph.watch.pid');
         let alreadyRunning = false;
         if (fs.existsSync(pidFile) && fs.statSync(pidFile).size <= 32) {
           const existingPid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
@@ -239,7 +249,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
           }
         }
         if (!alreadyRunning) {
-          const logPath = path.join(cwd, '.monomind', 'monograph.watch.log');
+          const logPath = path.join(monomindDir(cwd), 'monograph.watch.log');
           const { openSync } = fs;
           const logFd = openSync(logPath, 'a');
           const proc = spawn(process.execPath, [process.argv[1], 'monograph', 'watch'], {
@@ -495,6 +505,8 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       options.installClaudeCode !== false,
       options.selectedPlatforms?.includes('claude') ?? true,
       options.ifMissing,
+      false,
+      alreadySetUp,
     );
     rehashGuard(result); // doctor --fix may have created the .gitignore
 

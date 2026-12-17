@@ -1,4 +1,5 @@
 import { join, resolve, sep } from 'node:path';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { getDbPath, text } from './shared.js';
@@ -66,7 +67,7 @@ export const monographVisualizeTool: MCPTool = {
             ? toSvg(nodes, edges)
             : toHtml(nodes, edges);
       const ext = fmt === 'json' ? 'json' : fmt === 'svg' ? 'svg' : 'html';
-      const outDir = resolve(join(getProjectCwd(), '.monomind', 'visualize'));
+      const outDir = resolve(join(monomindDir(getProjectCwd()), 'visualize'));
       mkdirSync(outDir, { recursive: true });
       const outPath = join(outDir, `graph-${Date.now()}.${ext}`);
       writeFileSync(outPath, rendered);
@@ -108,7 +109,7 @@ export const monographExportTool: MCPTool = {
       const edges = db.prepare('SELECT * FROM edges').all() as RenderEdges;
       const fmt = input.format as string;
       const requestedOut =
-        (input.outputPath as string | undefined) ?? join(getProjectCwd(), '.monomind', 'export');
+        (input.outputPath as string | undefined) ?? join(monomindDir(getProjectCwd()), 'export');
       const outDir = resolve(getProjectCwd(), requestedOut);
       const allowedRoot = resolve(getProjectCwd());
       if (outDir !== allowedRoot && !outDir.startsWith(allowedRoot + sep)) {
@@ -178,7 +179,7 @@ export const monographSnapshotTool: MCPTool = {
         (input.name as string | undefined) ?? new Date().toISOString().replace(/[:.]/g, '-');
       const SAFE_NAME_RE = /^[a-zA-Z0-9_.-]+$/;
       if (!SAFE_NAME_RE.test(rawName)) return text(`Invalid snapshot name: ${rawName}`);
-      const snapshotDir = resolvePath(join(getProjectCwd(), '.monomind', 'snapshots'));
+      const snapshotDir = resolvePath(join(monomindDir(getProjectCwd()), 'snapshots'));
       mkdirSync(snapshotDir, { recursive: true });
       const outPath = join(snapshotDir, `${rawName}.json`);
       if (!resolvePath(outPath).startsWith(snapshotDir))
@@ -218,7 +219,7 @@ export const monographDiffTool: MCPTool = {
     const { readFileSync, existsSync, statSync: statSyncSnap } = await import('node:fs');
     const { resolve: resolvePath } = await import('node:path');
     const MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024; // 100 MB
-    const snapshotDir = resolvePath(join(getProjectCwd(), '.monomind', 'snapshots'));
+    const snapshotDir = resolvePath(join(monomindDir(getProjectCwd()), 'snapshots'));
     // Reject snapshot names containing path separators or traversal sequences
     const SAFE_SNAPSHOT_NAME = /^[a-zA-Z0-9_.-]+$/;
     const beforeName = input.before as string;
@@ -372,7 +373,7 @@ export const monographReportTool: MCPTool = {
       ].join('\n');
 
       const rawOutPath =
-        (input.path as string | undefined) ?? join(getProjectCwd(), '.monomind', 'GRAPH_REPORT.md');
+        (input.path as string | undefined) ?? join(monomindDir(getProjectCwd()), 'GRAPH_REPORT.md');
       const outPath = resolve(getProjectCwd(), rawOutPath);
       const allowedRoot = resolve(getProjectCwd());
       if (outPath !== allowedRoot && !outPath.startsWith(allowedRoot + sep)) {

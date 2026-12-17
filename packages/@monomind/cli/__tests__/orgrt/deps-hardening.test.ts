@@ -33,6 +33,7 @@ import { HOME_DENY_WRITE } from '../../src/orgrt/file-roots.js';
 import { gitCommonDir, prepareGitGuard } from '../../src/orgrt/git-guard.js';
 import {
   ensureOperatorProtectedPaths,
+  HOME_DENY_WRITE_CREATED_DIRS,
   HOME_DENY_WRITE_NOT_STUBBED,
   HOME_DENY_WRITE_STUB_DIRS,
   HOME_DENY_WRITE_STUB_FILES,
@@ -151,8 +152,22 @@ describe('(2) missing HOME_DENY_WRITE entries are stubbed before a role starts',
       expect(fs.denyWrite, p).toContain(join(home, p));
   });
 
+  it('creates ~/.monomind/deps empty (0700) on every platform (#921)', () => {
+    for (const platform of ['linux', 'darwin', 'win32'] as const) {
+      const home = scratch('dh-home-');
+      ensureOperatorProtectedPaths({ home, env: {}, platform });
+      for (const d of HOME_DENY_WRITE_CREATED_DIRS) {
+        const st = lstatSync(join(home, d));
+        expect(st.isDirectory(), `${platform} ${d}`).toBe(true);
+        expect(st.mode & 0o777, `${platform} ${d}`).toBe(0o700);
+        expect(readdirSync(join(home, d)), `${platform} ${d}`).toEqual([]);
+      }
+    }
+  });
+
   it('accounts for every HOME_DENY_WRITE entry', () => {
     const handled = [
+      ...HOME_DENY_WRITE_CREATED_DIRS,
       ...HOME_DENY_WRITE_STUB_DIRS,
       ...HOME_DENY_WRITE_STUB_FILES,
       ...HOME_DENY_WRITE_NOT_STUBBED,

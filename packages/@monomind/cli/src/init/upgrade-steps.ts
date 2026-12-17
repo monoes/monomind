@@ -127,6 +127,7 @@ export function mergeSettingsForUpgrade(
   const hookMerge = mergeMonomindHooks(retired.hooks, reference);
   merged.hooks = hookMerge.hooks;
   report.push(...hookMerge.added.map((h) => `hooks.${h}`));
+  report.push(...hookMerge.refreshed.map((h) => `hooks.${h} (updated: now on by default)`));
   if (hookMerge.timeoutsFixed > 0)
     report.push(
       `hooks: ${hookMerge.timeoutsFixed} monomind hook timeout(s) converted from milliseconds to seconds`,

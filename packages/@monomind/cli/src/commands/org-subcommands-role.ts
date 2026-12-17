@@ -18,7 +18,7 @@ import { detectAgentContextMarker } from '../orgrt/agent-context.js';
 import { roleContextMarker, signOrgDef, verifyOrgDef } from '../orgrt/org-signature.js';
 import { runnerSpec } from '../orgrt/runner-registry.js';
 import { effectiveRoleRuntime } from '../orgrt/runner-specs.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { validateOrgName } from './org-control.js';
@@ -89,7 +89,7 @@ export const setAccessAction = async (ctx: CommandContext): Promise<CommandResul
       return { success: false, message: `refused: agent context detected (${marker})` };
     }
   }
-  const path = join(ctx.cwd, ORG_DIR, `${name}.json`);
+  const path = join(projectOrgsDir(ctx.cwd), `${name}.json`);
   if (!existsSync(path)) {
     log(output.error(`Org not found: ${name}`));
     return { success: false, message: 'org not found' };

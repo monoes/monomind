@@ -13,6 +13,7 @@ import { OrgDefSchema } from '../orgrt/types.js';
 import { output } from '../output.js';
 import { getModelPrice, MODEL_PRICING } from '../pricing/model-pricing.js';
 import type { CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const log = (text: string): void => {
   console.log(text);
@@ -54,7 +55,7 @@ export async function printDryRun(
         const kg = await import('../memory/memory-kg.js');
         const { orgKgScope } = await import('../orgrt/org-memory.js');
         return await kg.kgGlossary({
-          dbPath: join(process.cwd(), '.monomind', 'org-memory'),
+          dbPath: join(monomindDir(process.cwd()), 'org-memory'),
           scope: orgKgScope(name),
         });
       } catch {

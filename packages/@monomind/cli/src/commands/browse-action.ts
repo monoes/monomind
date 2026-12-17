@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_CDP_PORT } from '@monoes/monobrowse/cdp-port';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const buildSubcommand: Command = {
   name: 'build',
@@ -29,7 +30,9 @@ const buildSubcommand: Command = {
     const url = ctx.flags.url as string;
     const task = ctx.flags.task as string;
     const port = (ctx.flags.port as number) ?? DEFAULT_CDP_PORT;
-    const outDir = join(ctx.cwd, (ctx.flags.output as string) ?? '.monomind/actions');
+    const outDir = ctx.flags.output
+      ? join(ctx.cwd, ctx.flags.output as string)
+      : join(monomindDir(ctx.cwd), 'actions');
 
     if (!url || !task) {
       output.printError('--url and --task are required');
@@ -83,7 +86,7 @@ const listSubcommand: Command = {
   aliases: ['ls'],
   description: 'List available actions (built-in + custom)',
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    const customDir = join(ctx.cwd, '.monomind', 'actions');
+    const customDir = join(monomindDir(ctx.cwd), 'actions');
     let customFiles: string[] = [];
     try {
       customFiles = (await readdir(customDir)).filter((f) => f.endsWith('.json'));
@@ -168,7 +171,7 @@ const showSubcommand: Command = {
       output.printError('Action ID required');
       return { success: false, exitCode: 1 };
     }
-    const customDir = join(ctx.cwd, '.monomind', 'actions');
+    const customDir = join(monomindDir(ctx.cwd), 'actions');
     const filename = `${actionId.replace(/[^a-z0-9_-]/gi, '_')}.json`;
     try {
       const raw = await readFile(join(customDir, filename), 'utf8');
@@ -204,7 +207,7 @@ const runSubcommand: Command = {
       if (eq > 0) params[pair.slice(0, eq)] = pair.slice(eq + 1);
     }
 
-    const customDir = join(ctx.cwd, '.monomind', 'actions');
+    const customDir = join(monomindDir(ctx.cwd), 'actions');
     const filename = `${actionId.replace(/[^a-z0-9_-]/gi, '_')}.json`;
     let def: { id: string; steps: Array<{ type: string; [k: string]: unknown }> };
     try {

@@ -65,19 +65,19 @@ Match the intent against this catalog. Pick ONE primary route, plus supporting s
 |---|---|
 | ANY UI/UX design, critique, polish, tokens, brand, image prompts, dark mode | `Skill("monodesign")` — the only design agent, mandatory first |
 | ANY web animation, motion graphics, GSAP, scroll/text animation | `Skill("monomotion")` — mandatory first |
-| Browser testing, UI QA, web navigation | `Skill("agent-browser-testing")` → `npx monomind browse` (NEVER Playwright/Puppeteer/claude-in-chrome) |
+| Browser testing, UI QA, web navigation | `Skill("agent-browser-testing")` → `npx monomind browse` (never Playwright/Puppeteer/claude-in-chrome) |
 | Actual image generation | `Skill("monoagent-image")` (monodesign only writes prompts) |
 | Charts/dashboards/data viz | `Skill("dataviz")` before any chart code |
 
 ### Understanding the codebase
 | Intent | Primary route |
 |---|---|
-| Find code, symbols, "what imports X" | `mcp__monomind__monograph_query` / `monograph_suggest` (before any grep) |
+| Find code, symbols, "what imports X" | `mcp__monomind__monograph_query` / `npx monomind mcp exec -t monograph_suggest`; grep is fine for locating text |
 | Blast radius of a change | `mcp__monomind__monograph_impact`; of an HTTP route: `npx monomind mcp exec -t monograph_api_impact -p '{"routePath":"/x"}'` |
-| What changed, and what to test (after editing) | `mcp__monomind__monograph_detect_changes` |
+| What changed, and what to test (after editing) | `npx monomind mcp exec -t monograph_detect_changes` |
 | Dead code, orphan files | `npx monomind mcp exec -t monograph_dead_code` |
 | High-centrality / god files | `npx monomind mcp exec -t monograph_god_nodes` |
-| Stale index | `mcp__monomind__monograph_build` (background) |
+| Stale index | `npx monomind mcp exec -t monograph_build` (background) |
 
 ### Research, ideas, content, business
 | Intent | Primary route |
@@ -122,9 +122,9 @@ Goal: <one sentence — the underlying goal>
   How: <exact invocation — the Skill()/MCP call or shell command, with real arguments filled in>
 
 Full playbook:
-  1. <prep step, if the goal implies one — e.g. monograph_suggest for 3+ file work, worktree for risky changes>
+  1. <prep step, if the goal implies one — e.g. npx monomind mcp exec -t monograph_suggest for 3+ file work, worktree for risky changes>
   2. <primary route>
-  3. <verification step — how the user will KNOW it worked, e.g. mastermind:verify, browse test, doctor>
+  3. <verification step — how the user will KNOW it worked, e.g. mastermind:review, browse test, doctor>
 
 Alternative: <runner-up route + when to prefer it — omit if none is close>
 DIY: <the 1–3 commands the user would type themselves to run this without me>

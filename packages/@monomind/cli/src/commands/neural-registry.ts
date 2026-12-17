@@ -6,6 +6,7 @@ import { readPatternDbRecords, writePatternDbRecords } from '../memory/intellige
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { mergeRecordsById } from '../utils/json-file.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── import subcommand ───────────────────────────────────────────────────────
 
@@ -194,7 +195,7 @@ export const importCommand: Command = {
         );
       }
 
-      const memoryDir = path.join(process.cwd(), '.monomind', 'neural');
+      const memoryDir = path.join(monomindDir(process.cwd()), 'neural');
       if (!fs.existsSync(memoryDir)) fs.mkdirSync(memoryDir, { recursive: true });
 
       const patternsFile = path.join(memoryDir, 'patterns.json');

@@ -1,6 +1,6 @@
 {
   "name": "monomind",
-  "version": "2.29.9",
+  "version": "2.31.0",
   "description": "Open-source CLI extension for Claude Code, OpenCode, Antigravity, Kimi Code, and Codex. Adds an MCP server with a codebase knowledge graph, persistent memory, multi-agent coordination, and reusable slash commands. Apache 2.0 licensed. See https://github.com/monoes/monomind/blob/main/doc/privacy.md for what leaves your machine and when.",
   "type": "module",
   "bin": {
@@ -52,6 +52,7 @@
     "lint:agent-refs": "node scripts/lint-agent-refs.mjs",
     "lint:tool-refs": "node scripts/lint-tool-refs.mjs",
     "pick:eval": "node scripts/pick-eval.mjs",
+    "calibrate:injection": "node scripts/calibrate-injection-gate.mjs",
     "format": "biome format --write",
     "security:audit": "pnpm audit --audit-level high",
     "security:fix": "pnpm audit --fix",

@@ -103,7 +103,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         const deadlineAt =
           deadlineMs > 0 ? receivedAt + Math.min(Math.max(deadlineMs, 50), 10000) : 0;
         const excerptChars = parseInt(payload.excerptChars, 10);
-        // The prompt hook's wait and 0.65 score floor assume no cross-encoder,
+        // The prompt hook's wait and injection floors assume no cross-encoder,
         // which also takes longer than a deadline allows: only a caller that
         // asks and sets no deadline (the dashboard's search box) is reranked.
         const skipRerank = payload.rerank !== true || deadlineAt > 0;
@@ -139,8 +139,10 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         } catch {
           /* router unavailable — keep all surfaces on */
         }
+        // A caller putting results in a prompt asks the server to abstain (#900).
+        const abstain = payload.abstain === true;
         let kgSearch = null;
-        if (wantKg && scope !== 'global') {
+        if (wantKg && scope !== 'global' && !abstain) {
           try {
             const graphSearch = (await import('../memory/memory-kg.js')).kgSearch;
             kgSearch = (options) => graphSearch({ ...options, skipRerank });
@@ -270,8 +272,45 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         const [[projRaw, globRaw], [rules, graph, mems]] = deadlineAt
           ? [await together(documentSearches), await oneByOne(auxiliarySearches)]
           : await Promise.all([together(documentSearches), together(auxiliarySearches)]);
+        // The evidence each bridge hit was found by, and whether it clears the
+        // floor for being put in a prompt (#900). A caller that does so sends
+        // `abstain`: it is served only hits that clear, and no knowledge-graph
+        // triplets, whose scores are on no calibrated scale.
+        let judge = null;
+        try {
+          const fusion = await import('../memory/memory-bridge-fusion.js');
+          const floor = Number(payload.relevanceFloor);
+          const floors = Number.isFinite(floor)
+            ? { semantic: floor, keyword: floor }
+            : fusion.INJECTION_FLOORS;
+          // Opt-in: one floor on the fused score in place of the two above
+          // (`true` is the calibrated one).
+          const fused =
+            payload.fusedFloor === true
+              ? fusion.FUSED_INJECTION_FLOOR
+              : typeof payload.fusedFloor === 'number' && payload.fusedFloor > 0
+                ? payload.fusedFloor
+                : undefined;
+          judge = (r) => fusion.injectionEvidence(r, floors, fused);
+        } catch {
+          /* fusion module unavailable — no evidence, and nothing clears */
+        }
+        const judged = (r) => (judge && typeof r.coverage === 'number' ? judge(r) : null);
+        const evidence = (r) => {
+          const e = judged(r);
+          return e
+            ? {
+                method: r.method,
+                ...(typeof r.cosine === 'number' ? { cosine: r.cosine } : {}),
+                coverage: r.coverage,
+                relevance: e.relevance,
+                relevanceBy: e.relevanceBy,
+              }
+            : {};
+        };
+        const clearing = (rows) => (abstain ? (rows || []).filter((r) => judged(r)?.clears) : rows);
         const lists = [
-          keepLive(projRaw?.results, liveProj, metaProj).map((r) => ({
+          keepLive(clearing(projRaw?.results), liveProj, metaProj).map((r) => ({
             id: r.id,
             key: r.key,
             content: String(r.content || '').slice(0, 2000),
@@ -279,16 +318,18 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             global: false,
             tags: r.tags,
             importance: 0.6,
+            ...evidence(r),
           })),
-          keepLive(globRaw?.results, liveGlob, metaGlob).map((r) => ({
+          keepLive(clearing(globRaw?.results), liveGlob, metaGlob).map((r) => ({
             id: r.id,
             key: r.key,
             content: String(r.content || '').slice(0, 2000),
             score: r.score,
             global: true,
             tags: r.tags,
+            ...evidence(r),
           })),
-          (rules?.results || []).map((r) => ({
+          (clearing(rules?.results) || []).map((r) => ({
             id: r.id,
             key: r.key,
             content: String(r.content || '').slice(0, 2000),
@@ -297,6 +338,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             rule: true,
             tags: r.tags,
             importance: 0.7,
+            ...evidence(r),
           })),
           (graph?.triplets || []).map((t, i) => ({
             id: `kg:${i}:${t.source}|${t.relation}|${t.target}`,
@@ -315,7 +357,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             global: false,
             triplet: true,
           })),
-          (mems?.results || []).map((r) => ({
+          (clearing(mems?.results) || []).map((r) => ({
             id: r.id,
             key: r.key,
             content: String(r.content || '').slice(0, 2000),
@@ -323,6 +365,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             global: false,
             memory: true,
             tags: r.tags,
+            ...evidence(r),
           })),
         ];
         // Rank-fuse across surfaces (raw scores aren't comparable between

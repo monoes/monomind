@@ -19,11 +19,10 @@ vi.mock('../mcp-tools/monograph/semantic.js', () => ({
 
 const FILES: Record<string, string> = {
   'src/native.c': 'void c_helper(void) {}\nvoid c_run(void) { c_helper(); }\n',
-  'src/App.java': 'class App {\n  void javaHelper() {}\n}\n',
   'src/web.ts': 'export function tsHelper() {}\nexport function tsRun() { tsHelper(); }\n',
 };
 
-const ANY_NOTICE = /call edges are (not|only partly) extracted/;
+const ANY_NOTICE = /call edges are not extracted/;
 
 describe('monograph call coverage notice', () => {
   let root: string;
@@ -76,11 +75,6 @@ describe('monograph call coverage notice', () => {
     it('says so for a query by node id alone', async () => {
       const text = await answer(tool, { nodeId: await functionId('c_helper') });
       expect(text).toContain('call edges are not extracted for C,');
-    });
-
-    it('says which calls a partly read language misses', async () => {
-      const text = await answer(tool, { name: 'javaHelper' });
-      expect(text).toContain('call edges are only partly extracted for Java');
     });
 
     it('says nothing for a language with call edges', async () => {

@@ -13,6 +13,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export interface LockOptions {
   /** Give up after this long. */
@@ -133,5 +134,5 @@ export function withVersionLock<T>(
   const name = /^[a-zA-Z0-9_-]{1,128}$/.test(contentHash)
     ? contentHash
     : crypto.createHash('sha256').update(contentHash).digest('hex');
-  return withFileLock(path.join(rootDir, '.monomind', 'knowledge', 'locks', `${name}.lock`), fn);
+  return withFileLock(path.join(monomindDir(rootDir), 'knowledge', 'locks', `${name}.lock`), fn);
 }

@@ -1,13 +1,14 @@
 'use strict';
 // Extracted from hook-handler.cjs — handles 'loops-status' command.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
 module.exports = {
   handle: function(hCtx) {
     var CWD = hCtx.CWD;
-    var loopsDir = path.join(CWD, '.monomind', 'loops');
+    var loopsDir = path.join(monomindDir(CWD), 'loops');
     if (!fs.existsSync(loopsDir)) { console.log('No loops directory.'); return; }
     var files = fs.readdirSync(loopsDir).filter(function(f) {
       return f.endsWith('.json') && !f.includes('-hil') && !f.endsWith('.stop') && !f.startsWith('._');

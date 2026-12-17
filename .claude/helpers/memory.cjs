@@ -7,6 +7,7 @@
  * Module API:    store(key, value, namespace), retrieve(query, namespace)
  */
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -14,7 +15,7 @@ const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
 // ── CLI storage (flat JSON key→value map) ─────────────────────────────────────
 
-const DATA_DIR = path.join(CWD, '.monomind', 'data');
+const DATA_DIR = path.join(monomindDir(CWD), 'data');
 const MEMORY_FILE = path.join(DATA_DIR, 'memory.json');
 
 function ensureDataDir() {
@@ -117,7 +118,7 @@ function cmdUsage() {
 
 // ── Module API (for hook-handler.cjs require()) ───────────────────────────────
 
-const HOOK_MEMORY_DIR = path.join(CWD, '.monomind', 'memory');
+const HOOK_MEMORY_DIR = path.join(monomindDir(CWD), 'memory');
 const HOOK_MEMORY_INDEX = path.join(HOOK_MEMORY_DIR, 'hook-memory.json');
 var MAX_INDEX_SIZE = 50 * 1024 * 1024;
 

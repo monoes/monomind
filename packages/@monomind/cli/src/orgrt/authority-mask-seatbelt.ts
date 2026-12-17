@@ -23,10 +23,12 @@
  * preflight warns.
  * The mask is a `['-p', profile]` argument list, run by `maskedCommand`.
  */
+
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { sbplString, seatbeltIpcRules } from './authority-mask-seatbelt-ipc.js';
 import { protectedClaudeBinary } from './claude-sdk.js';
 import { dashboardCredentialPaths, HOME_DENY_WRITE } from './file-roots.js';
@@ -119,7 +121,7 @@ export function seatbeltMaskArgs(ctx: {
   const keepInPlace = [
     ...operatorMountPoints(ctx),
     ...claudeDirs,
-    ...(ctx.orgRoot ? [ctx.orgRoot, join(ctx.orgRoot, '.monomind')] : []),
+    ...(ctx.orgRoot ? [ctx.orgRoot, monomindDir(ctx.orgRoot)] : []),
   ]
     .map(realPath)
     .filter((d) => existsSync(d));

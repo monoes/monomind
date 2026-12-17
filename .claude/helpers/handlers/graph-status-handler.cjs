@@ -3,6 +3,7 @@
 // Shows monograph node/edge counts and graph-vs-grep usage ratio.
 // Receives hCtx from dispatcher. See route-handler.cjs for hCtx field docs.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -21,7 +22,7 @@ module.exports = {
       var e = db.prepare("SELECT COUNT(*) AS c FROM edges").get().c;
       var usage = (function() {
         try {
-          var gup = path.join(CWD, '.monomind', 'metrics', 'graph-usage.json');
+          var gup = path.join(monomindDir(CWD), 'metrics', 'graph-usage.json');
           var MAX_USAGE = 64 * 1024; // 64 KiB
           if (fs.statSync(gup).size > MAX_USAGE) return {};
           return JSON.parse(fs.readFileSync(gup, 'utf-8'));

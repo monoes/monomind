@@ -39,7 +39,7 @@ export const buildCommand: Command = {
       name: 'force',
       short: 'f',
       type: 'boolean',
-      description: 'Force full rebuild even if index is fresh',
+      description: 'Rebuild even when nothing changed (an unchanged repository is skipped)',
     },
     {
       name: 'tool-assets',
@@ -163,6 +163,10 @@ export const buildCommand: Command = {
       }
 
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+      if (outcome?.status === 'skipped') {
+        spinner.succeed(`${outcome.message} (${elapsed}s). --force rebuilds.`);
+        return { success: true };
+      }
       spinner.succeed(`Build complete in ${elapsed}s`);
 
       // Show per-phase summary

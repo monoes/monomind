@@ -290,9 +290,10 @@ export async function ingestDocument(
     (await versionStored(await getBridge(), scope, hash, existing.chunkCount))
   ) {
     clearUnreadable(rootDir, scope, resolved);
-    const reembedded = await embedMissingChunks(await getBridge(), scope, hash);
+    const { embedded, remaining } = await embedMissingChunks(await getBridge(), scope, hash);
     return {
-      ...(reembedded ? { reembeddedChunks: reembedded } : {}),
+      ...(embedded ? { reembeddedChunks: embedded } : {}),
+      ...(remaining ? { unembeddedChunks: remaining } : {}),
       filePath: resolved,
       chunksIndexed: existing.chunkCount,
       scope,

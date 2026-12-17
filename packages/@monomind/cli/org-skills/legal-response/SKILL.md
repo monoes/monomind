@@ -99,7 +99,7 @@ Before generating any response, evaluate whether this situation has characterist
 - The request involves unusual subject matter (AI training data, biometric data, etc.)
 
 #### Subpoena / Legal Process Escalation Triggers
-- **ALWAYS requires counsel review** (templates are starting points only)
+- **Always requires counsel review** (templates are starting points only)
 - Privilege issues identified
 - Third-party data involved
 - Cross-border production issues
@@ -156,7 +156,7 @@ Present the draft response to the user for review before sending.
 
 #### Customization Guidelines
 
-**Required customization** — Every templated response MUST be customized with:
+**Required customization** — Every templated response must be customized with:
 - Correct names, dates, and reference numbers
 - Specific facts of the situation
 - Applicable jurisdiction and regulation

@@ -15,6 +15,7 @@
  * only the helpers dir.
  */
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -158,7 +159,7 @@ function storeFile(scope, env, opts) {
   var override = readEnvValue(env, STORE_OVERRIDE_ENV);
   if (override) return override;
   var base = scope === 'user' ? homeOf(env) : (opts && opts.cwd) || process.cwd();
-  return base ? path.join(base, '.monomind', STORE_FILE) : null;
+  return base ? path.join(monomindDir(base), STORE_FILE) : null;
 }
 
 function readStore(file) {

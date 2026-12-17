@@ -190,7 +190,7 @@ specialist_count=$(echo "$specialist_list" | jq 'length // 0' 2>/dev/null || ech
 echo "Selected specialists: $specialist_list"
 ```
 
-**CRITICAL — Variable substitution required before constructing the Task call:**
+**Variable substitution required before constructing the Task call:**
 The Task agent runs in an isolated context and cannot inherit shell variables. Before writing the Task prompt below, read the literal UUID values from the `=== IDEA BOARD LITERAL VALUES ===` echo block above and embed them as **hard-coded strings** in the prompt. Do NOT write `${BOARD_ID}`, `${COL_NEW}`, etc. in the prompt — the agent will receive those as literal dollar-sign strings and its `monotask card create` calls will fail, causing it to improvise with `monotask board create` and corrupt board names. Replace every `${BOARD_ID}`, `${COL_NEW}`, `${project_name}`, `${brain_context}`, `${prompt}`, `${date}`, and `${specialist_list}` with the actual value before calling Task. Leave `$result`, `$CARD_ID`, and other loop-internal variables as-is — they are bash variables the agent itself will set at runtime, not substitution targets.
 
 Spawn the Idea Manager with `run_in_background: false` so its output is available for Step 5.
@@ -302,7 +302,7 @@ ideas_list=$(echo "$ideas_output_json" | jq -r \
   '.[] | "- card_id: \(.card_id)\n  title: \(.title)\n  description: \(.description)\n  category: \(.category)\n  source: \(.source_angle)\n"')
 ```
 
-**CRITICAL — Variable substitution required for Step 5 Task call:**
+**Variable substitution required for Step 5 Task call:**
 Before constructing the Task prompt below, read the literal UUID values from the `=== IDEA BOARD LITERAL VALUES ===` echo block (Step 3) and embed them as hard-coded strings. Also embed the full `brain_context`, `prompt`, and `ideas_list` (built above) as literal text. Replace every `${BOARD_ID}`, `${COL_EVALUATED}`, `${COL_ICED}`, `${COL_REJECTED}`, `${brain_context}`, `${prompt}`, `${project_name}`, `${date}`, and `${ideas_list}` with its actual value before calling Task — the agent receives unsubstituted `${...}` strings verbatim and silently skips every board update.
 
 Spawn a single `general-purpose` agent via the Task tool. Do NOT substitute a specialist whose definition restricts `tools:` without Bash — it cannot execute `monotask` CLI commands. The evaluator agent produces verdicts and executes all board updates directly via Bash.
@@ -433,7 +433,7 @@ ops_ideas_list=$(echo "$verdicts_output_json" | jq -r \
    "- card_id: \(.card_id)\n  title: \(.title)\n  category: \(.category)\n  rationale: \(.rationale)\n"')
 ```
 
-**CRITICAL — Variable substitution required for Step 6a Task calls:**
+**Variable substitution required for Step 6a Task calls:**
 Elaboration agents run in isolated Task contexts. Before constructing each Task prompt, replace every `${brain_context}`, `${dev_ideas_list}`, and `${ops_ideas_list}` with the actual literal text — `brain_context` from the brain load, `dev_ideas_list` and `ops_ideas_list` built above. Do NOT leave any `${...}` placeholders in the prompt — the agent receives them as literal dollar-sign strings and produces empty ELABORATION_OUTPUT blocks.
 
 **Dev ideas** (`feature` or `technical-baseline`) — **skip if `dev_ideas_list` is empty** (no evaluated feature/technical-baseline ideas without skipElaboration; set `dev_researcher_json='[]'` and `dev_codebase_json='[]'` instead and do not spawn these agents):
@@ -729,7 +729,7 @@ ops_decomp_agent="${ops_decomp_agent:-planner}"
 echo "Dev decomp: $dev_decomp_agent | Ops decomp: $ops_decomp_agent"
 ```
 
-**CRITICAL — Variable substitution required for Step 6c Task calls:**
+**Variable substitution required for Step 6c Task calls:**
 Before constructing each Task prompt, replace `${brain_context}`, `${prompt}`, `${project_name}`, `${dev_ideas_elaborated}`, and `${ops_ideas_elaborated}` with actual literal text. Also substitute the `subagent_type` values: replace `dev_decomp_agent` and `ops_decomp_agent` with the string values echoed by the selection above (e.g. `"Software Architect"`). Build those lists from the VERDICTS_OUTPUT and ELABORATION_OUTPUT results:
 
 ```bash
@@ -1073,7 +1073,7 @@ lessons:
   - what_worked: <which angles produced the best insights>
   - what_didnt: <which angles were less useful>
 next_actions:
-  - <e.g. "run mastermind:build to prototype chosen direction">
+  - <e.g. "run mastermind:plan to prototype chosen direction">
   - <e.g. "run mastermind:research to validate top idea">
 board_url: "monotask://<project_name>/${project_name}-idea"
 task_board_url: "monotask://<project_name>/${project_name}-tasks-dev"

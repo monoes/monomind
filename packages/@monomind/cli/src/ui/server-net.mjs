@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 
 // ── Security: DNS-rebinding defence ───────────────────────────────────────────
@@ -212,7 +213,7 @@ async function findRunningDashboard(projectDir, port) {
   const ports = [];
   try {
     const ctl = JSON.parse(
-      fs.readFileSync(path.join(projectDir, '.monomind', 'control.json'), 'utf8'),
+      fs.readFileSync(path.join(monomindDir(projectDir), 'control.json'), 'utf8'),
     );
     const ctlPort = Number(ctl.port || (String(ctl.url || '').match(/:(\d+)/) || [])[1]);
     if (ctlPort) ports.push(ctlPort);

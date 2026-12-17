@@ -14,9 +14,11 @@
  * exists we leave it alone (matches the convention used for CAPABILITIES.md
  * and other generated docs).
  */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildFromTemplate } from '../orgrt/templates.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 /**
  * Write `.monomind/orgs/sample-team.json` if it does not already exist.
@@ -26,7 +28,7 @@ import { buildFromTemplate } from '../orgrt/templates.js';
  *          (so the caller can record skipped vs. updated in the InitResult)
  */
 export function writeSampleOrg(targetDir: string): boolean {
-  const orgsDir = path.join(targetDir, '.monomind', 'orgs');
+  const orgsDir = path.join(monomindDir(targetDir), 'orgs');
   const samplePath = path.join(orgsDir, 'sample-team.json');
 
   if (fs.existsSync(samplePath)) return false;

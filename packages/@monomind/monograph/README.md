@@ -48,6 +48,9 @@ monomind monograph lsp
 
 # Build a document knowledge graph from docs & PDFs (separate from the code graph above)
 monomind monograph wiki
+
+# Add compiler-resolved references from a SCIP index (opt-in, see "Importing a SCIP index")
+monomind monograph import-scip index.scip
 ```
 
 > `impact` (blast radius), `god-nodes` (high-centrality files), and freshness/staleness checks have no CLI subcommand — they're MCP-tool-only (`monograph_impact`, `monograph_god_nodes`, `monograph_health`, `monograph_staleness`), see [MCP tools](#mcp-tools) below. `stats` above reports graph size, not freshness — don't confuse the two.
@@ -74,7 +77,7 @@ Monomind's MCP server lists 8 of these by default (`monograph_build`, `monograph
 | `monograph_build` | Build or refresh the graph |
 | `monograph_suggest` | Start every task — ranked relevant files |
 | `monograph_query` | Search over names, comments and code bodies (with embeddings when the model is installed), plus the callers, containers and callees one edge from the hits as supporting context |
-| `monograph_brief` | Task text to entry points with signatures, covering docs and blast radius, within an optional `tokenBudget` |
+| `monograph_brief` | Task text to entry points with signatures, covering docs and blast radius, within an optional `tokenBudget`. Entry points follow the search order; without embeddings it is fused with which candidates call each other. It does not personalise by identifiers mentioned in the task or by edited files |
 | `monograph_impact` | Blast radius analysis (upstream + downstream) |
 | `monograph_god_nodes` | Most connected code symbols (no files, processes, documents or tests) |
 | `monograph_context` | 360° view of a file |
@@ -120,10 +123,10 @@ Parsing a language does not mean its calls are in the graph. Each cell says whet
 | Language | Extensions | Calls read from | Bare call, same file | Method on `this` / `self` | Call into another file |
 |---|---|---|---|---|---|
 | TypeScript, JavaScript | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` | syntax tree | yes | yes | yes |
-| Python | `.py` | regex | yes | partly | partly |
-| Java | `.java` | regex | no | yes | yes |
-| Rust | `.rs` | regex | no | yes | no |
-| Go | `.go` | regex | no | no | no |
+| Python | `.py` | syntax tree | yes | yes | yes |
+| Java | `.java` | syntax tree | yes | yes | yes |
+| Rust | `.rs` | syntax tree | yes | yes | yes |
+| Go | `.go` | syntax tree | yes | yes | yes |
 | C | `.c` `.h` | not read | no | — | no |
 | C++ | `.cpp` `.cc` `.cxx` `.hpp` `.hxx` | not read | no | no | no |
 | C# | `.cs` | not read | no | no | no |
@@ -141,8 +144,10 @@ Parsing a language does not mean its calls are in the graph. Each cell says whet
 
 - The "another file" calls tested are an imported function (TypeScript, JavaScript, Python), a static method of an imported class (Java), a `use`d function (Rust), a package function under a `go.mod` module path (Go) and the language's usual include, import or same-module call for the rest.
 - Python resolves a relative `from .mod import f`, a relative `from ..mod import f`, an absolute `from pkg.mod import f`, the same in a `src/` layout, a test importing a `src/` package, `from mod import f as g`, an import over several lines, `import mod` then `mod.f()`, `import pkg.mod` then `pkg.mod.f()`, `import pkg` then `pkg.mod.f()`, `from . import mod`, a name `__init__.py` imports and passes on, a name `__init__.py` takes with `*`, a name taken with `from mod import *`, and an import inside the calling function. A module is looked for beside the importer, in the directories above it, then under the nearest source root (`src/`, or the directory above a top-level package); `sys.path` settings of the project are not read.
-- Python does not resolve `obj.method()` on an object of another file, or `self.method()` inherited from another file: such a call is at most a guess.
-- Go does resolve two unusual shapes: a method on a receiver named `self`, and `pkg.F()` when the import path is itself a directory of the repository.
+- Python also resolves `obj.method()` on an object of a class of another file and `self.method()` inherited from another file: a receiver is typed by its annotation or by `x = Cls()`, and a class's first base is followed. A variable the file gives values of different types has none, and a class body's names are not seen by its methods. A method on a value of any other kind (the result of a call, an attribute) is at most a guess, and so is one a later base of several provides.
+- Go resolves a function of another file of the package, a method of the receiver's type declared in another file, a method on a value of a type of another package, a package imported under another name, and a package named apart from its directory. A package is the directory of its files, found under the `go.mod` module path that prefixes the import, or at the import path when that is a directory of the repository. A method is matched to the type of its receiver; a variable is typed from its declaration on, inside its block, and is never taken for the package of its name; a method on a value whose type the file does not spell out (the result of a call, a field) and a method an embedded struct passes on are at most a guess, and a call through an interface reaches no implementation.
+- Java resolves a method inherited from a class of another file, a method of the outer class, from an inner class, a static import, `super.m()`, a class of the same package, not imported, a method on a field of an imported class, and a method on a parameter of an imported class. A bare `m()` is looked for in the classes around the call and their superclasses; a receiver is typed by its declaration (a field, a parameter, a local, `var x = new T()`, an `instanceof` pattern), a local inside its block; a class named by an import or with its package is never taken for one of the same package. Wildcard imports are not followed, overloads of one name are one method, and a method on a value whose type the file does not declare is at most a guess.
+- Rust resolves `Self::f()`, `self.f()` of an `impl` in another file, `module::f()` of a `mod`, `crate::module::f()`, `use … as`, `Type::f()` of an imported type, a method on a parameter of a declared type, and a call inside a macro. A function of an `impl` or `trait` is reached only through its type, never by a bare call. A variable is typed by the `let` or parameter before the call, inside its block, and is never taken for the module of its name; a name a `use` takes from another crate resolves to nothing here. A path inside a macro is not followed, a trait method called through a generic or `dyn` value is at most a guess, and other crates are not read.
 - A `.vue` symbol can still have callers: calls in TypeScript and JavaScript files that import it are read. Calls written inside `.vue` files are not.
 - A Wails, Tauri or Electron bridge adds `CALLS` edges across languages, whatever this table says.
 
@@ -164,11 +169,50 @@ Monograph defines typed edges ([`types.ts`](src/types.ts), `EdgeRelation`) categ
 
 - **`CONTAINS`**: Parent container to child element (e.g. File contains Class/Function, Class contains Method).
 - **`IMPORTS`**: File/Module import dependency (`import { x } from './y'`). In JavaScript and TypeScript, literal `import()`, `require()` and `vi.mock()` count too, named in the edge's `reason`. Specifiers resolve through workspace packages (`exports`, `main`) and `tsconfig` `paths`.
-- **`CALLS`**: Function/Method invocation between symbols. JavaScript and TypeScript call sites come from the syntax tree; Python, Java, Rust and Go are read with regexes; other languages get no call edges ([Call edge support](#call-edge-support)). Each edge's `reason` records how it was resolved (`heuristic: same-file`, `import`, `this`, `super` — `EXTRACTED`; `receiver-type`, from an annotation, `new` or a return type, an interface-typed receiver naming the interface's method, and `union <Type>`, each member of a union-typed receiver that has the method — `INFERRED`; `name-only` — `AMBIGUOUS`, a guess). Impact, context, tests and processes follow all but the guesses, which are listed apart. Impact and context also list, as callers "via `Type.method`", the calls of the interface and base-class members a method overrides and the union-typed calls; such a method's answer says it may be incomplete, since a call through a type is not always traced (an untyped value, an object typed only by its shape).
+- **`CALLS`**: Function/Method invocation between symbols. JavaScript, TypeScript, Python, Java, Rust and Go call sites come from the syntax tree; other languages get no call edges ([Call edge support](#call-edge-support)). Each edge's `reason` records how it was resolved (`heuristic: same-file`, `same-package` (Go and Java), `import`, `this`, `super` — `EXTRACTED`; `receiver-type`, from an annotation, `new` or a return type, an interface-typed receiver naming the interface's method, and `union <Type>`, each member of a union-typed receiver that has the method — `INFERRED`; `name-only` — `AMBIGUOUS`, a guess). Impact, context, tests and processes follow all but the guesses, which are listed apart. Impact and context also list, as callers "via `Type.method`", the calls of the interface and base-class members a method overrides and the union-typed calls; such a method's answer says it may be incomplete, since a call through a type is not always traced (an untyped value, an object typed only by its shape).
 - **`REFERENCES` (`value reference`)**: In JavaScript and TypeScript, a function passed on rather than called (`process.on('exit', cleanup)`, `{ action: run }`, a returned or assigned handler) gets an edge from the symbol that does it, followed through its own declarations and imports only (a member of a namespace import, `ns.run`, is not followed). Impact and context list these apart from the calls, test selection follows them, and such a function is not a dead code candidate.
 - **`ENTRY_POINT_OF`**: Entry point symbol associated with an agent process or application workflow.
 - **`EXTENDS` / `IMPLEMENTS`**: JavaScript and TypeScript heritage clauses, resolved through the imports and re-exports. A `REFERENCES` edge with the reason `type reference` links the symbol around a type name to its declaration. A name that resolves to nothing in the repository gets no edge. Impact follows all three; context lists what a symbol extends and implements, and who does either to it.
 - Additional relations include `DEFINES`, `METHOD_OVERRIDES`, `METHOD_IMPLEMENTS`, `MEMBER_OF`, `STEP_IN_PROCESS`, `PARENT_SECTION`, `TAGGED_AS`, `TESTS`, `HAS_FIELD`, `RE_EXPORTS`, `EXTENDS`, `IMPLEMENTS`, `HAS_METHOD`, `HAS_PROPERTY`, `ACCESSES`, `HANDLES_ROUTE`, `FETCHES`, `HANDLES_TOOL`, `WRAPS`, `QUERIES`, `REFERENCES`, `CO_OCCURS`, and LLM-inferred semantic relations (`DESCRIBES`, `CAUSES`, `CONTRASTS_WITH`, `PART_OF`, `RELATED_TO`, `USES`, `STRUCTURALLY_SIMILAR`).
+
+## Importing a SCIP index
+
+`monomind monograph import-scip <index.scip>` reads an index written by a compiler-backed indexer (`scip-typescript`, `scip-python`, `scip-java`, ... see [scip-code/scip](https://github.com/scip-code/scip)) and adds what it resolved to the graph. It is opt-in: a build never runs it, you run the indexer yourself, and nothing needs installing in this package (the protobuf is read by a small reader in [`src/scip/`](src/scip/), no dependency). The index paths must be relative to the graph root; for an index made in a subdirectory pass `--path-prefix <dir>`. `--dry-run` counts and writes nothing.
+
+```bash
+npx @sourcegraph/scip-typescript index --output index.scip   # Apache-2.0; needs Node >= 22.23.4
+monomind monograph import-scip index.scip --dry-run          # what would change
+monomind monograph import-scip index.scip
+```
+
+For each reference occurrence the import finds the symbol of the graph around its line (the file when none is) and the symbol of the graph that holds the definition, then:
+
+- **A pair the build linked already** (`CALLS` or `REFERENCES`) is confirmed: an `evidence` entry `{ "kind": "scip", "weight": 0.95, "note": "scip-typescript 0.6.2: confirmed ..." }` is appended. The row is not replaced, and its `relation` and `reason` stay. A confirmed edge below 0.95 is raised to `EXTRACTED` 0.95 (`--keep-confidence` leaves it), and the note keeps what it was (`was AMBIGUOUS 0.2 (heuristic: name-only)`). A confirmed name-only guess is no longer one: impact and context follow it.
+- **Any other pair** gets a new edge: `REFERENCES`, `EXTRACTED`, `confidence_score` 0.95, `reason` `scip: reference`, and an `evidence` entry of kind `scip` naming the indexer and the SCIP symbol. SCIP does not say a reference is a call, so no `CALLS` edge is made.
+- **Nothing is deleted** except the `scip: reference` edges of an earlier import of the same files, so the import can be run again after a new index. Edges from a reference held by no symbol (top-level code, and the names of an `import` statement, which scip-typescript does not mark as imports) are only confirmed, never added.
+
+**The edge source marker** is therefore: `evidence` has an entry of `kind` `scip` (an edge the index confirmed or made) and, for the edges it made, `reason = 'scip: reference'`. It lives in `evidence` and `reason` and not in a new column because adding a column to `edges` is a schema migration for every graph; `kind` is the field `EvidenceEntry` already has for this. Tree-sitter edges carry no entry of that kind, so `source` is `scip` when the entry is there and `heuristic` when it is not. A full rebuild drops the edges of the files it re-reads; run the import again after one.
+
+### What it reports, and what it cannot do
+
+The report counts documents, references read, distinct pairs, `added`, `confirmed` (of which `upgraded`), `unconfirmed` (edges of the build between two indexed files that no reference of the index matches), `fileLevelSkipped`, and the references it could not place. Limits:
+
+- References to **local symbols** (parameters, local variables, nested functions, closures) are not imported: a local symbol is named `local N`, so there is no name to find its node by. References to symbols defined outside the index (libraries) have no definition to find. Together they are the bulk of what is not placed (31,153 of 47,586 references on this package's own index, not told apart in the report). Because of that, `unconfirmed` is an upper bound on the wrong edges, not a count of them: the build's same-file calls to a local function show up in it.
+- Only references between symbols the graph has a node for are placed, so the graph's own coverage (languages, anonymous functions, object members) bounds the result. `definitions with no graph node` counts the rest (parameters and modules among them).
+- The edge between a reference and its holder is a `REFERENCES`; a call is not told from a reference, and `EXTENDS`/`IMPLEMENTS` edges are not made from the index's relationships.
+- The target is chosen by name within the defining line's symbols; an overload or a merged declaration with several nodes resolves to the innermost one on that line.
+- The whole index is read into memory (up to 2 GiB) and walked twice.
+- It checks the indexer's output only through a real 2 KB index (`__tests__/fixtures/scip/`, scip-typescript 0.6.2) and a generated one; scip-python, scip-java and the others were not run.
+
+### Measuring recall and precision with the accuracy gate
+
+The gate ([`__tests__/accuracy-gate/`](__tests__/accuracy-gate/), #873) scores the graph's `CALLS` edges, keyed by caller file, target file and name, against the TypeScript checker's resolved calls (`computeTruth`, `scoreCalls`). `graphCalls(db, source, relations)` takes the edges by source: `'scip'` (confirmed by the index), `'unconfirmed'` (not), or `'all'`.
+
+1. Build the graph and index the same sources, import, then score the two halves against the same truth: `scoreCalls(graphCalls(db, 'scip'), truth, slice).precision` is the precision of the edges a compiler-backed index agrees with (expected near 1), and the same call on `'unconfirmed'` is the precision of the heuristic edges alone. The difference between those and `graphCalls(db)` before the import says how much of the heuristic graph's error the index can name. This is the issue's "edge precision against the heuristic graph".
+2. **Recall of `CALLS` does not change**: the import adds no `CALLS` edges, so `scoreCalls(...).recall` is the same before and after. To see what the added edges recover, score `graphCalls(db, 'all', ['CALLS', 'REFERENCES'])` against the truth before and after: the recall rises by the truth calls only a `REFERENCES` edge now covers, and the precision of that set falls, since a reference is not always a call.
+3. Run it on the nightly repository gate (`pnpm --filter @monoes/monograph run eval:accuracy`) with an index of the packages it scores. The gate takes its baseline from the build, so an index must be produced and imported in the measurement script; this was not done here.
+
+Measured on this package (`packages/@monomind/monograph`, 242 indexed files, scip-typescript 0.6.2, Apple silicon, Node 22.24): indexing 2.6 s and 332 MB peak (the indexer's), graph build 1.7 s, import 0.13 s with the process at 250 MB (a build of the same graph: 240 MB). Of 3,221 `CALLS` and `REFERENCES` edges of the build between indexed files, 3,029 (94%) matched a reference of the index, 192 did not; the import added 761 edges (the ones looked at were references to module-level constants inside functions, which the build only links for functions), and left 1,172 file-level references unadded. Counting the build's edges between non-test files whose holder is a symbol: of 1,341 `type reference` edges, 1,340 were confirmed; of 781 same-file calls, 652; of 14 `name-only` guesses (`AMBIGUOUS`), 3. These are agreement counts with the index, not precision against the type checker.
 
 ## Graph Freshness & Git Staleness Tracking
 

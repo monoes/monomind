@@ -1,0 +1,131 @@
+# Knowledge retrieval gate, real model and acceptance size (#893, #899).
+#
+# The pull-request gate (knowledge-retrieval-gate.test.ts and the two suites
+# beside it, run by tests.yml) uses a deterministic stand-in embedder and 5,000
+# stored chunks, so it never sees the real model's scores or the 50,000-chunk
+# size the hook's latency criterion is stated at. This job runs both, weekly
+# and on demand. Like graph-eval.yml it is kept off the pull-request path: it
+# needs the model weights, and HuggingFace rate limits already broke CI model
+# provisioning (#511).
+#
+# MONOMIND_RETRIEVAL_GATE_SCHEDULED=1 makes the first-attempt reach and the
+# cold-start p95 count (cases-hook.ts); a pull-request run only reports them.
+name: Knowledge retrieval gate (weekly)
+
+on:
+  schedule:
+    - cron: '47 3 * * 1' # weekly until a first run shows how long the real-model 50k step takes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: knowledge-gate-nightly
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MONOMIND_RETRIEVAL_GATE_SCHEDULED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - run: pnpm install --frozen-lockfile
+      # The gate runs the CLI's sources, which import their workspace
+      # dependencies' builds.
+      - run: pnpm --filter "@monoes/monomindcli..." run build
+
+      # Same locations and key as tests.yml: the weights live beside the
+      # installed @huggingface/transformers package and, for the reranker head,
+      # in ~/.monomind/models.
+      - name: Resolve embedding model cache path
+        id: model-cache-path
+        working-directory: packages/@monomind/cli
+        run: |
+          tf_dir=$(node -p "require('fs').realpathSync('node_modules/@huggingface/transformers')")
+          tf_version=$(node -p "require('$tf_dir/package.json').version")
+          echo "dir=$tf_dir/.cache" >> "$GITHUB_OUTPUT"
+          echo "transformers=$tf_version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore embedding model cache
+        id: model-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.model-cache-path.outputs.dir }}
+            ~/.monomind/models
+          key: hf-models-${{ runner.os }}-gte-modernbert-base-ettin-reranker-32m-v1-main-transformers-${{ steps.model-cache-path.outputs.transformers }}
+          restore-keys: |
+            hf-models-${{ runner.os }}-gte-modernbert-base-ettin-reranker-32m-v1-main-
+
+      - name: Provision embedding models
+        working-directory: packages/@monomind/cli
+        run: |
+          delays=(20 60)
+          for attempt in 1 2 3; do
+            if node bin/cli.js doc eval --provision-model; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=${delays[$((attempt - 1))]}
+              echo "::warning::Model provisioning attempt $attempt failed; retrying in ${delay}s"
+              sleep "$delay"
+            fi
+          done
+          echo "::error::Model provisioning failed after 3 attempts"
+          exit 1
+
+      - name: Save embedding model cache
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ steps.model-cache-path.outputs.dir }}
+            ~/.monomind/models
+          key: ${{ steps.model-cache.outputs.cache-primary-key }}
+
+      # Every behaviour case, the 30 reviewed questions and the injection
+      # floor, with the real embedder. Reports: cases.json, questions.json,
+      # injection.json.
+      - name: Gate with the real model
+        working-directory: packages/@monomind/cli
+        env:
+          MONOMIND_RETRIEVAL_GATE_MODEL: real
+          MONOMIND_RETRIEVAL_GATE_OUT: ${{ runner.temp }}/gate-real
+        run: >
+          pnpm exec vitest run
+          src/__tests__/knowledge-retrieval-gate.test.ts
+          src/__tests__/knowledge-retrieval-questions.test.ts
+          src/__tests__/knowledge-injection-gate.test.ts
+
+      # The hook's latency criterion is stated at 50,000 chunks (#899): the
+      # endpoint's p95 against the hook's deadline, first-attempt reach and the
+      # cold-start p95. Seeding takes minutes, so it is its own step. It runs
+      # even when the step above failed, so one night yields both verdicts.
+      - name: Hook latency at 50,000 chunks, real model
+        if: ${{ !cancelled() }}
+        working-directory: packages/@monomind/cli
+        env:
+          MONOMIND_RETRIEVAL_GATE_MODEL: real
+          MONOMIND_RETRIEVAL_GATE_ROWS: '50000'
+          MONOMIND_RETRIEVAL_GATE_OUT: ${{ runner.temp }}/gate-50k
+        run: pnpm exec vitest run src/__tests__/knowledge-retrieval-gate.test.ts -t "hook/"
+
+      - name: Keep the reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: knowledge-gate-reports
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/gate-real
+            ${{ runner.temp }}/gate-50k

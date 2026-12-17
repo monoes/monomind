@@ -9,52 +9,96 @@
  *
  * Critical design decisions (see plan review §1-4):
  *   1. Session resume: Vercel is stateless; we persist messages to disk via
- *      VercelSessionStore and reload on resume.
+ *      VercelSessionStore and reload on resume. Every message a turn produced
+ *      is kept — tool calls and their results too — and the history is
+ *      compacted when it nears the context window (vercel-history.ts).
  *   2. Tool policy: every tool's execute() wraps args.canUseTool — bypassing
  *      it would defeat the per-role policy engine (denyTools, file scope, etc.)
- *   3. Cost: Vercel returns token usage but no USD; the result carries no
- *      cost_usd (unknown, reported as null — never 0). Token budgets still
- *      enforce via policy.ts.
+ *      — and runs the input the policy returns (a capped Bash timeout).
+ *   3. Cost: Vercel returns token usage but no USD. The runner prices the
+ *      tokens itself only for a model the pricing table names exactly, on the
+ *      vendor's own API; anything else reports no cost_usd (unknown, never 0).
  *   4. Mailbox consumption: Vercel's streamText takes a single prompt, not an
  *      async iterable. We loop over args.prompt, running one streamText per
  *      mailbox message and accumulating into messages[].
  *
+ * A role with `builtin_tools: true` also gets Read/Write/Edit/Bash
+ * (vercel-builtin-tools.ts); without it the role has only the org tools and
+ * its tool_providers.
+ *
  * Streaming: Vercel streams per-token text-delta events. The runner joins
  * them into one `assistant` message per model step (one org chat event,
  * #563) and yields the raw deltas only when extras.includePartialMessages
- * is set, like the other runners.
+ * is set, like the other runners. Each tool call yields a `tool_use` and a
+ * matching `tool_result`.
  */
+import { resolve } from 'node:path';
+import { getExactModelPrice } from '../pricing/model-pricing.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
 import { toolInputSchema } from './tool-fence.js';
+import { buildBuiltinTools, clipMiddle } from './vercel-builtin-tools.js';
+import {
+  type CallUsage,
+  COMPACT_AT,
+  compactHistory,
+  DEFAULT_CONTEXT_WINDOW,
+  errorText,
+  needsCompaction,
+  pruneToolOutputs,
+  StepRecorder,
+  type VercelMessage,
+} from './vercel-history.js';
 import { loadVercelProvider, VERCEL_PROVIDERS } from './vercel-providers.js';
 import { VercelSessionStore } from './vercel-session-store.js';
 
 export interface VercelRunnerArgs extends AgentRunArgs {
   /** Vendor slug from the provider config (e.g. 'glm', 'openai', 'deepseek'). */
   vendor?: string;
-  /** Full provider config from the role definition. */
+  /** The role's provider: its own block, or a named provider resolved from config. */
   providerConfig?: {
     kind?: string;
     vendor?: string;
     apiKeyEnv?: string;
+    /** A named provider's key (`monomind providers configure`); never logged. */
+    apiKey?: string;
+    authToken?: string;
     baseUrl?: string;
   };
+  /** The role's `builtin_tools`: add Read/Write/Edit/Bash. */
+  builtinTools?: boolean;
+  /** The role's adapter_config.context_window (tokens). */
+  contextWindow?: number;
+  /** run_config.bash_timeout_ms. */
+  bashTimeoutMs?: number;
 }
+
+/** Longest tool result handed back to the model: the claude runtime spills
+ *  larger ones to a file (tool-spill.ts); here they are clipped in the middle. */
+const MAX_TOOL_RESULT_CHARS = 100_000;
+
+/** Vendors whose own API the pricing table's ids price. */
+const PRICED_VENDORS = new Set(['openai', 'anthropic', 'google']);
 
 export class VercelAgentRunner implements AgentRunner {
   async *run(args: VercelRunnerArgs): AsyncIterable<AgentMessage> {
-    const vendor = args.vendor ?? args.providerConfig?.vendor ?? 'openai';
+    const cfg = args.providerConfig;
+    // A base URL with no vendor is an OpenAI-compatible endpoint (Chat
+    // Completions), not OpenAI's own Responses API.
+    const vendor = args.vendor ?? cfg?.vendor ?? (cfg?.baseUrl ? 'openai-compatible' : 'openai');
     const def = VERCEL_PROVIDERS[vendor];
     if (!def) throw new Error(`VercelAgentRunner: unknown vendor "${vendor}"`);
 
     // Resolve API key from the named env var (inherited via process.env)
-    const envVarName = args.providerConfig?.apiKeyEnv ?? def.envVar;
-    const apiKey = envVarName ? (args.env[envVarName] ?? process.env[envVarName]) : undefined;
-    const baseUrl = args.providerConfig?.baseUrl ?? def.defaultBaseUrl;
+    const envVarName = cfg?.apiKeyEnv ?? def.envVar;
+    const credential =
+      cfg?.apiKey ??
+      cfg?.authToken ??
+      (envVarName ? (args.env[envVarName] ?? process.env[envVarName]) : undefined);
+    const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
 
     // Dynamic import — fails with clear error if package missing
-    const modelFactory = await loadVercelProvider(def, apiKey, baseUrl);
+    const modelFactory = await loadVercelProvider(def, credential, baseUrl);
     const modelId = args.model ?? def.defaultModel;
     if (!modelId) {
       throw new Error(
@@ -63,14 +107,15 @@ export class VercelAgentRunner implements AgentRunner {
       );
     }
     const model = modelFactory(modelId);
+    const price = PRICED_VENDORS.has(vendor) && !cfg?.baseUrl ? getExactModelPrice(modelId) : null;
 
     // Dynamic import of the Vercel AI SDK core. Specifier held in a variable
     // so TypeScript types the result as `any` and does NOT try to resolve
     // (and fail on) the missing module at compile time.
     const aiSpec = 'ai';
-    let streamText: any, tool: any, isStepCount: any;
+    let ai: any, streamText: any, tool: any, isStepCount: any;
     try {
-      const ai: any = await import(/* @vite-ignore */ aiSpec);
+      ai = await import(/* @vite-ignore */ aiSpec);
       streamText = ai.streamText;
       tool = ai.tool;
       isStepCount = ai.isStepCount;
@@ -84,36 +129,89 @@ export class VercelAgentRunner implements AgentRunner {
     const orgDir = args.env[RUNNER_DATA_DIR_ENV] ?? args.env.MONOMIND_ORG_DIR ?? args.cwd;
     const roleId = args.env.MONOMIND_ROLE_ID ?? 'default';
     const store = new VercelSessionStore(orgDir, roleId, args.resume);
-    const messages = await store.load();
+    let messages: VercelMessage[] = await store.load();
 
+    const builtins = args.builtinTools
+      ? buildBuiltinTools({
+          cwd: args.cwd,
+          env: args.env,
+          // The shell never needs a model API key.
+          hideEnv: [
+            ...new Set([cfg?.apiKeyEnv, ...Object.values(VERCEL_PROVIDERS).map((d) => d.envVar)]),
+          ].filter((k): k is string => !!k),
+          authorityMask: args.authorityMask,
+          signal: args.signal,
+          bashTimeoutMs: args.bashTimeoutMs,
+        })
+      : [];
+    const allTools = [...args.tools, ...builtins];
+    const builtinNames = new Set(builtins.map((t) => t.name));
+
+    // Calls the policy refused: their tool_result says denied, not failed.
+    const denied = new Set<string>();
     // Build tools with policy gating — CRITICAL: every execute() must call
     // canUseTool before running the handler, otherwise denyTools / file scope
     // / fence guardrails are all silently bypassed.
     const buildTools = (): Record<string, any> => {
       const vercelTools: Record<string, any> = {};
-      for (const t of args.tools) {
+      for (const t of allTools) {
         vercelTools[t.name] = tool({
           description: t.description,
           inputSchema: toolInputSchema(t),
-          execute: async (input: Record<string, unknown>): Promise<string> => {
+          execute: async (
+            input: Record<string, unknown>,
+            options?: { toolCallId?: string },
+          ): Promise<string> => {
+            const callId = options?.toolCallId;
+            // A built-in file tool's path is made absolute against the session cwd
+            // first, so the policy checks exactly the file the handler opens.
+            const checked =
+              builtinNames.has(t.name) && typeof input.file_path === 'string'
+                ? { ...input, file_path: resolve(args.cwd, input.file_path) }
+                : input;
+            let run = checked;
             if (args.canUseTool) {
-              const decision = await args.canUseTool(t.name, input);
+              const decision = await args.canUseTool(t.name, checked, { toolUseId: callId });
+              const refuse = (why: string): never => {
+                if (callId) denied.add(callId);
+                throw new Error(`Tool ${t.name} denied by policy: ${why}`);
+              };
               if (decision && typeof decision === 'object' && 'behavior' in decision) {
-                if ((decision as { behavior: string }).behavior === 'deny') {
-                  throw new Error(
-                    `Tool ${t.name} denied by policy: ${(decision as { message?: string }).message ?? 'no reason'}`,
-                  );
+                const d = decision as {
+                  behavior: string;
+                  message?: string;
+                  updatedInput?: unknown;
+                };
+                if (d.behavior === 'deny') refuse(d.message ?? 'no reason');
+                if (d.updatedInput && typeof d.updatedInput === 'object') {
+                  run = d.updatedInput as Record<string, unknown>;
                 }
               } else if (decision === false) {
-                throw new Error(`Tool ${t.name} denied by policy`);
+                refuse('no reason');
               }
             }
-            return (await t.handler(input)).text;
+            return clipMiddle((await t.handler(run)).text, MAX_TOOL_RESULT_CHARS);
           },
         });
       }
       return vercelTools;
     };
+
+    const window = args.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+    const summarize = async (system: string, transcript: string) => {
+      // Looked up when first needed: only a compaction calls it.
+      const r = await ai.generateText({
+        model,
+        system,
+        messages: [{ role: 'user', content: transcript }],
+        abortSignal: args.signal,
+      });
+      return { text: String(r.text ?? ''), usage: callUsage(r.usage) };
+    };
+    // The input tokens of the last step: the context the next turn starts from.
+    let lastInput: number | undefined;
+    // Running USD total of this run() (runners report running totals).
+    let runCost = 0;
 
     const streamPartials = args.extras?.includePartialMessages === true;
 
@@ -128,19 +226,40 @@ export class VercelAgentRunner implements AgentRunner {
             : (userMsg?.message?.content ?? String(userMsg ?? ''));
         messages.push({ role: 'user', content: userText });
 
+        let extra: CallUsage | undefined;
+        if (needsCompaction(messages, window, lastInput)) {
+          const c = await compactHistory(messages, window, summarize);
+          if (c.removed) {
+            messages = c.messages;
+            extra = c.usage;
+            lastInput = undefined;
+            await store.save(messages);
+          }
+        }
+
         const result = streamText({
           model,
           system: args.systemPrompt,
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
+          messages,
           tools: buildTools(),
           stopWhen: isStepCount(args.maxTurns),
+          // One long turn is never compacted (compaction runs between mailbox
+          // messages): once a step's input nears the window, older tool outputs
+          // in the turn are replaced by a note. Returned messages carry forward.
+          prepareStep: ({ steps, messages: sent }: { steps: any[]; messages: any[] }) => {
+            const input = steps.at(-1)?.usage?.inputTokens;
+            return typeof input === 'number' && input >= window * COMPACT_AT
+              ? { messages: pruneToolOutputs(sent) }
+              : undefined;
+          },
           // Abort hook (see AgentRunArgs.signal): no subprocess here, but
           // the SDK cancels the in-flight HTTP stream and stops issuing
           // further tool steps.
           abortSignal: args.signal,
         });
 
-        let assistantText = '';
+        const recorder = new StepRecorder();
+        const started = new Map<string, number>();
         // #563: session-run.ts emits one org bus `chat` event per `assistant`
         // message, so deltas are joined into one message per model step, as
         // the claude/codex/aider runners do. Per-delta streaming stays for
@@ -156,18 +275,46 @@ export class VercelAgentRunner implements AgentRunner {
         };
         try {
           for await (const part of result.fullStream) {
+            recorder.observe(part);
             // ai-sdk v7's text-delta stream part carries the chunk under `text`,
             // not `textDelta` — the latter is always undefined, which silently
             // concatenates the literal string "undefined" into assistantText.
             if (part.type === 'text-delta') {
-              assistantText += part.text;
               if (streamPartials) {
                 yield { type: 'assistant', session_id: store.sessionId, text: part.text };
               } else {
                 stepText += part.text;
               }
-            } else if (part.type === 'finish-step' && stepText) {
-              yield { type: 'assistant', session_id: store.sessionId, text: takeStepText() };
+            } else if (part.type === 'tool-call') {
+              started.set(part.toolCallId, Date.now());
+              yield {
+                type: 'tool_use',
+                session_id: store.sessionId,
+                tool_use_id: part.toolCallId,
+                tool: part.toolName,
+                text: part.toolName,
+                input: (part.input ?? {}) as Record<string, unknown>,
+              };
+            } else if (part.type === 'tool-result' || part.type === 'tool-error') {
+              const isError = part.type === 'tool-error';
+              const since = started.get(part.toolCallId);
+              yield {
+                type: 'tool_result',
+                session_id: store.sessionId,
+                tool_use_id: part.toolCallId,
+                tool: part.toolName,
+                text: isError ? errorText(part.error) : outputText(part.output),
+                is_error: isError,
+                ...(isError && denied.has(part.toolCallId) ? { denied: true } : {}),
+                ...(since !== undefined ? { duration_ms: Date.now() - since } : {}),
+              };
+            } else if (part.type === 'finish-step') {
+              if (typeof part.usage?.inputTokens === 'number') lastInput = part.usage.inputTokens;
+              // Saved per step, so a hard kill in a long turn keeps the record of
+              // what its tools already did (the turn's end saves the SDK's own copy).
+              await store.save([...messages, ...recorder.completed()]);
+              if (stepText)
+                yield { type: 'assistant', session_id: store.sessionId, text: takeStepText() };
             } else if (part.type === 'error') {
               failure ??= describeStreamError(part.error);
             } else if (part.type === 'abort') {
@@ -175,10 +322,13 @@ export class VercelAgentRunner implements AgentRunner {
             }
           }
         } catch (err) {
-          // An aborted or failed turn still reports the text it got so far, once.
+          // An aborted or failed turn still reports the text it got so far, once,
+          // and keeps what its tools already did.
           if (stepText) {
             yield { type: 'assistant', session_id: store.sessionId, text: takeStepText() };
           }
+          messages.push(...recorder.messages());
+          await store.save(messages);
           throw err;
         }
         // A stream that ends without a finish-step (e.g. an 'abort' part).
@@ -186,7 +336,7 @@ export class VercelAgentRunner implements AgentRunner {
           yield { type: 'assistant', session_id: store.sessionId, text: takeStepText() };
         }
 
-        messages.push({ role: 'assistant', content: assistantText });
+        messages.push(...(failure ? recorder.messages() : await turnMessages(result, recorder)));
         await store.save(messages);
 
         // Vercel SDK v4+: `result.usage` is a Promise that resolves only AFTER
@@ -195,12 +345,19 @@ export class VercelAgentRunner implements AgentRunner {
         // be undefined and budgets would silently never enforce.
         // A failed stream's usage promise can reject; the failure is still reported.
         const usage = failure ? await result.usage.catch(() => undefined) : await result.usage;
+        const turn = addUsage(callUsage(usage), extra);
+        if (price) {
+          runCost +=
+            turn.input * price.in +
+            turn.output * price.out +
+            turn.cacheRead * price.cr +
+            turn.cacheWrite * price.cw;
+        }
 
-        // Yield token usage; no cost_usd (Vercel returns no USD, so the cost
-        // is unknown, not 0 — token budgets still enforce via policy.ts). `result.usage` resolves
-        // to `totalUsage`, whose fields are `inputTokens`/`outputTokens` — not
-        // `totalInputTokens`/`totalOutputTokens` (that prefix doesn't exist on
-        // this object and silently zeroed every vercel-routed role's usage).
+        // `result.usage` resolves to `totalUsage` (every step of the turn).
+        // input_tokens is the uncached remainder, with cache reads and writes
+        // as siblings (ADR-O001 D1). cost_usd is this run()'s running total,
+        // and absent when the model is not priced (unknown, not $0).
         // A failed turn is reported like the claude runner's failed result
         // (error_during_execution, is_error); agent exec maps `text` to its
         // error code (rate-limited, auth, quota, runner-error).
@@ -208,8 +365,11 @@ export class VercelAgentRunner implements AgentRunner {
           type: 'result',
           session_id: store.sessionId,
           subtype: failure ? 'error_during_execution' : 'success',
-          input_tokens: usage?.inputTokens ?? 0,
-          output_tokens: usage?.outputTokens ?? 0,
+          input_tokens: turn.input,
+          output_tokens: turn.output,
+          ...(turn.cacheRead ? { cache_read_input_tokens: turn.cacheRead } : {}),
+          ...(turn.cacheWrite ? { cache_creation_input_tokens: turn.cacheWrite } : {}),
+          ...(price ? { cost_usd: runCost } : {}),
           is_error: failure !== undefined,
           ...(failure ? { text: failure } : {}),
         };
@@ -226,6 +386,51 @@ export class VercelAgentRunner implements AgentRunner {
   }
 }
 
+/** Every message the turn's steps produced (the SDK reports them per step:
+ *  `result.response.messages` holds the last step's only). */
+async function turnMessages(result: any, recorder: StepRecorder): Promise<VercelMessage[]> {
+  try {
+    const steps = await result.steps;
+    if (!Array.isArray(steps)) return recorder.messages();
+    return steps.flatMap((s: any) => (s?.response?.messages ?? []) as VercelMessage[]);
+  } catch {
+    return recorder.messages();
+  }
+}
+
+/** The ai SDK's LanguageModelUsage as the four billable quantities. */
+function callUsage(u: any): CallUsage {
+  const cacheRead = num(u?.inputTokenDetails?.cacheReadTokens);
+  const cacheWrite = num(u?.inputTokenDetails?.cacheWriteTokens);
+  const noCache = u?.inputTokenDetails?.noCacheTokens;
+  const input =
+    typeof noCache === 'number'
+      ? noCache
+      : Math.max(0, num(u?.inputTokens) - cacheRead - cacheWrite);
+  return { input, output: num(u?.outputTokens), cacheRead, cacheWrite };
+}
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function addUsage(a: CallUsage, b?: CallUsage): CallUsage {
+  if (!b) return a;
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cacheRead: a.cacheRead + b.cacheRead,
+    cacheWrite: a.cacheWrite + b.cacheWrite,
+  };
+}
+
+function outputText(output: unknown): string {
+  if (typeof output === 'string') return output;
+  try {
+    return JSON.stringify(output) ?? '';
+  } catch {
+    return String(output);
+  }
+}
+
 /** The message of an ai-sdk stream 'error' part (an Error, an APICallError
  *  with a statusCode, or a bare value). */
 function describeStreamError(error: unknown): string {
@@ -233,10 +438,5 @@ function describeStreamError(error: unknown): string {
     const status = (error as { statusCode?: unknown }).statusCode;
     return typeof status === 'number' ? `${error.message} (HTTP ${status})` : error.message;
   }
-  if (typeof error === 'string') return error;
-  try {
-    return JSON.stringify(error) ?? String(error);
-  } catch {
-    return String(error);
-  }
+  return errorText(error);
 }

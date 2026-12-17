@@ -46,6 +46,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { defaultOperatorDir } from './broker.js';
 import { HOME_DENY_WRITE } from './file-roots.js';
 import {
@@ -191,7 +192,7 @@ export function strayClaudeConfigs(
 export function worktreeMcpPlants(orgRoot: string | undefined, cwds: string[] = []): string[] {
   const dirs = new Set(cwds);
   if (orgRoot) {
-    const orgs = join(orgRoot, '.monomind', 'orgs');
+    const orgs = join(monomindDir(orgRoot), 'orgs');
     for (const org of listNames(orgs, /./)) {
       for (const w of listNames(join(orgs, org), /^(work|worktree)/)) {
         const top = join(orgs, org, w);
@@ -350,6 +351,17 @@ export class PlantWatch {
     if (missing.size !== before) writeBaseline(this.orgRoot, this.operatorDir, missing);
   }
 
+  /** #921: drop `path` from the baseline once the host has created it
+   *  (it exists and holds nothing yet), so a baseline recorded before the
+   *  host created it does not quarantine what the host later puts there.
+   *  A path that already holds files stays: who wrote them is unknown. */
+  forgetHostCreated(path: string): void {
+    const missing = readBaseline(this.orgRoot, this.operatorDir);
+    if (!missing.has(path) || !exists(path) || !isStubOnly(path)) return;
+    missing.delete(path);
+    writeBaseline(this.orgRoot, this.operatorDir, missing);
+  }
+
   /** What to quarantine now: both checks. */
   planted(): string[] {
     const fromBaseline = [...readBaseline(this.orgRoot, this.operatorDir)].filter(
@@ -460,6 +472,9 @@ export async function beginPlantWatch(opts: {
     plantNotifier(opts.org, () => opts),
   );
   watch.onFirstLook = firstLookAudit(() => opts);
+  // #921: monomind's own deps folder, which ensureOperatorProtectedPaths
+  // now creates; older baselines recorded it missing.
+  watch.forgetHostCreated(join(home, '.monomind', 'deps'));
   const safeCheck = async () => {
     try {
       await watch.check();

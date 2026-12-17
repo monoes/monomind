@@ -193,6 +193,12 @@ describe('release.yml', () => {
     expect(job['timeout-minutes']).toBeGreaterThanOrEqual(worst + 10);
   });
 
+  it('publishes through npm trusted publishing: a new enough npm and no token', () => {
+    const runs = job.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
+    expect(runs).toContain('npm install -g npm@^11.15.0');
+    expect(JSON.stringify(job)).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
+  });
+
   /**
    * Runs the Publish step with fake npm and pnpm; returns what each publish saw
    * and the list left in GITHUB_ENV for the later steps. `says` is what each

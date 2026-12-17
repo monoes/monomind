@@ -5,6 +5,13 @@
  * `MONOMIND_RETRIEVAL_GATE_ROWS=50000` runs the latency case at the size of the
  * issue's acceptance criterion (minutes of seeding); the default is small
  * enough for every pull request.
+ *
+ * Two numbers are always reported but judged only when
+ * `MONOMIND_RETRIEVAL_GATE_SCHEDULED=1` (the nightly run, which has the
+ * machine to itself): the share of prompts answered on the FIRST attempt, and
+ * the p95 of the requests a freshly started server answers while it reads the
+ * stored vectors. A shared pull-request runner can starve a test worker, which
+ * would make both flaky.
  */
 
 import * as fs from 'node:fs';
@@ -19,6 +26,7 @@ import { type GateStore, ingestText, useMode } from './store.js';
 
 const ROWS = Number(process.env.MONOMIND_RETRIEVAL_GATE_ROWS) || 5000;
 const SHARE = 0.95;
+const SCHEDULED = process.env.MONOMIND_RETRIEVAL_GATE_SCHEDULED === '1';
 
 const PROMPTS = [...QUESTIONS.map((q) => q.query), ...UNANSWERABLE];
 
@@ -36,11 +44,18 @@ const reach: GateCase = {
     // Speed is the latency case's subject, and a test worker can be starved of
     // CPU: a prompt that timed out is submitted again. No other miss is.
     const lines: ReturnType<typeof logged> = [];
+    // The same prompts on their first attempt: what a user's single submit sees.
+    let firstTried = 0;
+    let firstReached = 0;
     await withHook(store, async (submit) => {
       for (const [i, prompt] of PROMPTS.entries()) {
         const before = logged().length;
         for (let attempt = 0; attempt < 3; attempt++) {
           await submit(prompt, `reach-${i}-${attempt}`);
+          if (attempt === 0 && logged().length > before) {
+            firstTried++;
+            if (logged().at(-1)?.corpus === 'second-brain') firstReached++;
+          }
           if (logged().at(-1)?.skip_reason !== 'timeout') break;
         }
         if (logged().length > before) lines.push(logged()[logged().length - 1]);
@@ -50,8 +65,10 @@ const reach: GateCase = {
     const reached = lines.filter((l) => l.corpus === 'second-brain').length;
     const missed = lines.filter((l) => l.corpus !== 'second-brain').map((l) => l.skip_reason);
     return {
-      holds: reached >= lines.length * SHARE,
-      observed: `${reached}/${lines.length} from the document store; missed: ${missed.join(', ') || 'none'}`,
+      holds: reached >= lines.length * SHARE && (!SCHEDULED || firstReached >= firstTried * SHARE),
+      observed:
+        `${reached}/${lines.length} from the document store; missed: ${missed.join(', ') || 'none'}; ` +
+        `first attempt ${firstReached}/${firstTried}${SCHEDULED ? '' : ' (not judged)'}`,
     };
   },
 };
@@ -154,10 +171,14 @@ const latency: GateCase = {
     // between requests. The warm-up repeats until the documents are searched
     // in full, and every request after the first must answer in time as well.
     const warm = { requests: 0, slowest: 0, done: false, ms: 0 };
+    // Every request of the warm-up, the first included: the hook is one-shot,
+    // so these are the waits of the first prompts after a server start (no retries).
+    const cold: number[] = [];
     const warmingSince = performance.now();
     try {
       while (!warm.done && performance.now() - warmingSince < WARM_UP_MS) {
         const { ms, searched: full } = await ask('warm up the search');
+        cold.push(ms);
         if (warm.requests++ > 0) warm.slowest = Math.max(warm.slowest, ms);
         warm.done = full;
       }
@@ -171,17 +192,23 @@ const latency: GateCase = {
       endpoint.close();
     }
     times.sort((a, b) => a - b);
+    cold.sort((a, b) => a - b);
     const at = (q: number) => Math.round(times[Math.floor(q * (times.length - 1))]);
+    // Nearest rank (rounded up): with a few requests this is the slowest, i.e. the first one.
+    const coldP95 = Math.round(cold[Math.max(0, Math.ceil(0.95 * cold.length) - 1)] ?? 0);
     const warmUp =
-      `warm-up ${warm.requests} requests in ${Math.round(warm.ms)} ms` +
+      `warm-up ${warm.requests} req in ${Math.round(warm.ms)} ms` +
       `${warm.done ? '' : ' (not finished)'}, slowest after the first ${Math.round(warm.slowest)} ms`;
     return {
       holds:
         warm.done &&
         warm.slowest < timeoutMs &&
         at(0.95) < timeoutMs &&
-        searched >= times.length * SHARE,
-      observed: `p50 ${at(0.5)} ms, p95 ${at(0.95)} ms (hook waits ${timeoutMs} ms), documents searched ${searched}/${times.length}; ${warmUp}`,
+        searched >= times.length * SHARE &&
+        (!SCHEDULED || coldP95 < timeoutMs),
+      observed:
+        `p50 ${at(0.5)} ms, p95 ${at(0.95)} ms (hook waits ${timeoutMs}), searched ${searched}/${times.length}; ` +
+        `cold-start p95 ${coldP95} ms/${cold.length} req${SCHEDULED ? '' : ' (not judged)'}; ${warmUp}`,
     };
   },
 };

@@ -63,25 +63,27 @@ export async function versionStored(
 
 /**
  * Embed the chunks of a stored version that have no vector, now that a model may
- * be available (#897). Returns how many got one; 0 without a model. Never
- * fails the ingest: `memory backfill` covers what is left.
+ * be available (#897). Returns how many got one, and how many are still
+ * without (all of them without a model: #894). Never fails the ingest:
+ * `memory backfill` covers what is left.
  */
 export async function embedMissingChunks(
   bridge: Awaited<ReturnType<typeof getBridge>>,
   scope: string,
   contentHash: string,
-): Promise<number> {
+): Promise<{ embedded: number; remaining: number }> {
   try {
     const result = await bridge?.bridgeBackfillEmbeddings({
       namespace: namespace(scope),
       keyPrefix: `doc:${contentHash}:`,
       dbPath: storeDbPath(scope),
+      countRemaining: true,
     });
-    return result?.embedded ?? 0;
+    return { embedded: result?.embedded ?? 0, remaining: result?.remaining ?? 0 };
   } catch (e) {
     if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
       console.error('[ingestDocument] embedding unchanged chunks:', e);
-    return 0;
+    return { embedded: 0, remaining: 0 };
   }
 }
 

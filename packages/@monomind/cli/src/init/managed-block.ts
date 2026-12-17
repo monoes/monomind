@@ -36,6 +36,17 @@ const RETIRED_GENERATED_HEADINGS = [
   '## Quick Setup',
   '## Claude Code vs CLI Tools',
   '## Support',
+  // Dropped when the template became a map (mandates, overviews and tables).
+  '## Behavioral Rules (Always Enforced)',
+  '## Coding Principles',
+  '## Project Architecture',
+  '## Concurrency: 1 MESSAGE = ALL RELATED OPERATIONS',
+  '## Knowledge Graph — Monograph (Use Before Codebase Exploration)',
+  '## Agent Spawning & Routing',
+  '## Agent Execution Rules',
+  '## Memory Protocol',
+  '## Intelligence System',
+  '## Environment Variables',
 ];
 
 /** The same for `.monomind/CAPABILITIES.md`: its monoswarm sections (#418). */
@@ -48,7 +59,13 @@ const RETIRED_CAPABILITIES_HEADINGS = [
 const RETIRED_HEADINGS_BY_TITLE: Record<string, readonly string[]> = {
   [CLAUDE_MD_TITLE]: RETIRED_GENERATED_HEADINGS,
   [CAPABILITIES_MD_TITLE]: RETIRED_CAPABILITIES_HEADINGS,
+  '# AGENTS.md — Monomind on Kimi Code': ['## Code navigation — graph first'],
+  '# AGENTS.md — Monomind on opencode': ['## Code navigation — graph first'],
 };
+
+/** `.agents/shared_instructions.md` sections dropped to fit its 1500-character cap. */
+const RETIRED_SHARED_HEADING =
+  /^## (Project Overview|Code Quality Non-Negotiables|CI \/ CD|Monorepo Conventions|Testing \(.*\)|.* Best Practices)$/;
 
 function escapeForBlockMarker(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -153,7 +170,11 @@ function findLegacyUnmarkedRange(
     if (/^<!--\s*\/?monomind-block:/.test(line)) break;
     if (/^# /.test(line)) break;
     if (/^## /.test(line)) {
-      if (!known.has(line)) break;
+      // The retired hooks heading carried live counts.
+      const retired = title.endsWith(' — Shared Agent Instructions')
+        ? RETIRED_SHARED_HEADING.test(line)
+        : /^## Hooks System \(/.test(line);
+      if (!known.has(line) && !retired) break;
       matched++;
     }
   }

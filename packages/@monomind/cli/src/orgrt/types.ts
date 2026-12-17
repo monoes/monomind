@@ -1,5 +1,7 @@
 // packages/@monomind/cli/src/orgrt/types.ts
+import { join } from 'node:path';
 import { z } from 'zod';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { MAX_CLAUDE_BASH_TIMEOUT_MS } from './bash-timeout.js';
 import { CostTiersSchema, DEFAULT_MAX_EVIDENCE_ATTEMPTS, LoadoutSchema } from './types-cost.js';
 import { FailureRoutingSchema } from './types-handoff.js';
@@ -358,6 +360,10 @@ export type RolePolicy = z.infer<typeof RolePolicySchema>;
 export type ProviderConfig = z.infer<typeof ProviderSchema>;
 
 export const ORG_DIR = '.monomind/orgs';
+/** ORG_DIR of the project at `root`: join on this, never on ORG_DIR (#868). */
+export function projectOrgsDir(root: string): string {
+  return join(monomindDir(root), 'orgs');
+}
 
 /** The one org-name rule (CLI, daemon, broker registry): 1-64 chars, letters,
  *  digits, `-` and `_`, starting with a letter or digit. Names build paths

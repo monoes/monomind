@@ -27,6 +27,7 @@ const COMMAND_LOADERS: Record<string, CommandLoader> = {
   security: async () => (await import('./security.js')).securityCommand,
   browse: async () => (await import('./browse.js')).default,
   config: async () => (await import('./config.js')).configCommand,
+  context: async () => (await import('./context.js')).contextCommand,
   completions: async () => (await import('./completions.js')).completionsCommand,
   analyze: async () => (await import('./analyze.js')).analyzeCommand,
   route: async () => (await import('./route.js')).routeCommand,
@@ -91,7 +92,7 @@ const CATEGORY_NAMES = {
   ],
   advanced: ['security', 'performance', 'guidance', 'design', 'mesh'],
   utility: ['config', 'doctor', 'completions', 'report-crash', 'crash-reporting', 'events'],
-  analysis: ['analyze', 'route', 'pick', 'decision', 'monograph', 'tokens', 'search'],
+  analysis: ['analyze', 'context', 'route', 'pick', 'decision', 'monograph', 'tokens', 'search'],
   management: [
     'providers',
     'update',

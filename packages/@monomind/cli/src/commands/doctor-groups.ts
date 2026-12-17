@@ -36,6 +36,8 @@ const OPTIONAL = new Set([
   'reranker',
   'kg',
   'kg-index',
+  'kg-nudge',
+  'knowledge',
   'embeddings',
   'monoes',
   'memory-pkg',

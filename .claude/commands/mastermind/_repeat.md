@@ -29,7 +29,7 @@ If both `--tillend` and `--repeat <N>` are present, `--tillend` takes precedence
 
 - Set `current_rep` = N, `loop_id` from `--loop <id>`
 - Set `is_continuation = true`
-- The calling command MUST skip its empty-prompt check and intake when `is_continuation = true`
+- The calling command must skip its empty-prompt check and intake when `is_continuation = true`
 
 **First — staleness guard (run before anything else):**
 
@@ -311,13 +311,11 @@ RECENT_HIL=$(find . -maxdepth 3 \( -name "humaninloop*.md" -o -name "humaninloop
 
 After each run in tillend mode, evaluate whether this run produced **zero findings and zero actions**. The loop stops only when a complete round finds nothing new and makes no changes — not when the AI predicts there is nothing left.
 
-<EXTREMELY-IMPORTANT>
 **Anti-premature-stop rules:**
 - "I think the work is done" is NOT a reason to stop. Only the checks below decide.
 - "There's nothing more to find" is a PREDICTION, not an observation. Predictions do not stop loops.
-- You MUST run the git verification command below. If git shows changes, the round is non-empty. Period.
+- Run the git verification command below. If git shows changes, the round is non-empty.
 - Only a round where git shows NO changes AND you confirm zero findings AND zero actions qualifies as empty.
-</EXTREMELY-IMPORTANT>
 
 **Step 4a — Machine verification (REQUIRED — run this command before any self-assessment):**
 
@@ -450,7 +448,7 @@ node "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
 
 ## Notes for Calling Commands
 
-- **Async agents in loop mode**: In `--repeat` or `--tillend` mode, all subagents MUST be synchronous (`run_in_background: false` or omitted). The postamble's empty-round check runs in the same turn as the command — background agents complete in a later turn and their output is invisible to the check. If a skill must go async (e.g. it needs to spawn a long-running agent), set `LOOP_ASYNC_PENDING=true` before invoking the postamble; section 4 will skip the empty-round check and schedule the next run unconditionally. The next run will then evaluate the results.
+- **Async agents in loop mode**: In `--repeat` or `--tillend` mode, all subagents must be synchronous (`run_in_background: false` or omitted). The postamble's empty-round check runs in the same turn as the command — background agents complete in a later turn and their output is invisible to the check. If a skill must go async (e.g. it needs to spawn a long-running agent), set `LOOP_ASYNC_PENDING=true` before invoking the postamble; section 4 will skip the empty-round check and schedule the next run unconditionally. The next run will then evaluate the results.
 - **Loop state is durable across turns**: The counter and all loop parameters survive across `ScheduleWakeup` fires via two mechanisms: (1) `--rep <N> --loop <ID>` is re-encoded in every ScheduleWakeup prompt, and (2) the `.monomind/loops/<ID>.json` file stores current state persistently. There is no in-memory counter — the counter is always re-read from the prompt flags or the file.
 - **`<command_slug>`**: lowercase command name without namespace (`review` for `/mastermind:review`, `mastermind-idea` for `/mastermind:idea`)
 - **Dashboard**: the monomind panel reads `.monomind/loops/*.json`; `type` field is `"repeat"` or `"tillend"`; HIL status shows as `"hil:pending"`

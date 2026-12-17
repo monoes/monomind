@@ -640,7 +640,7 @@ if __name__ == "__main__":
 
 ### Code Composability and Reusability
 
-Your implementation MUST prioritize composability and code reuse:
+Your implementation must prioritize composability and code reuse:
 
 1. **Extract Common Functionality**:
    - Create reusable helper functions for operations used across multiple tools
@@ -650,7 +650,7 @@ Your implementation MUST prioritize composability and code reuse:
    - Extract shared markdown or JSON field selection & formatting functionality
 
 2. **Avoid Duplication**:
-   - NEVER copy-paste similar code between tools
+   - Never copy-paste similar code between tools
    - If you find yourself writing similar logic twice, extract it into a function
    - Common operations like pagination, filtering, field selection, and formatting should be shared
    - Authentication/authorization logic should be centralized

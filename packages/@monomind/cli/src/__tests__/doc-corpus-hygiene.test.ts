@@ -8,10 +8,19 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { checkKnowledgeCorpus, fixKnowledgeCorpus } from '../commands/doctor-memory-checks.js';
 import { collectGarbage } from '../knowledge/document-gc.js';
 import {
   ingestDirectory,
@@ -33,7 +42,8 @@ let work = '';
 let root = '';
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), 'mm-hygiene-'));
+  // Real path: process.cwd() is one, and the doctor check compares against it.
+  work = realpathSync(mkdtempSync(join(tmpdir(), 'mm-hygiene-')));
   made.push(work);
   root = join(work, 'project');
   mkdirSync(join(root, '.monomind'), { recursive: true });
@@ -305,6 +315,59 @@ describe('doc gc and records from dot directories', () => {
 
     expect(report.dotDirRecords).toEqual([]);
     expect(listDocuments(root).map((m) => m.filePath)).toContain(generated);
+  });
+});
+
+describe('doctor: generated-tree records', () => {
+  const generated = () => write('.agents/skills/guide.md', body('walrus'));
+
+  it('passes on a project with nothing indexed, and creates nothing', async () => {
+    const check = await checkKnowledgeCorpus();
+    expect(check.status).toBe('pass');
+    expect(existsSync(join(root, '.monomind', 'knowledge'))).toBe(false);
+    expect(await fixKnowledgeCorpus()).toBeNull();
+  });
+
+  it('warns about records from dot directories and says how many', async () => {
+    await ingestDocument(generated(), 'shared', root);
+    await ingestDocument(write('docs/normal.md', body('dolphin')), 'shared', root);
+
+    const check = await checkKnowledgeCorpus();
+
+    expect(check.name).toBe('Knowledge Corpus');
+    expect(check.status).toBe('warn');
+    expect(check.message).toContain('1 indexed document in generated trees');
+    expect(check.fix).toContain('doctor -c knowledge --fix');
+    expect(check.fix).toContain('doc gc --apply');
+    expect(listDocuments(root)).toHaveLength(2);
+  });
+
+  it('--fix forgets them, reclaims their rows, keeps the files and passes afterwards', async () => {
+    const file = generated();
+    await ingestDocument(file, 'shared', root);
+    const normal = write('docs/normal.md', body('dolphin'));
+    await ingestDocument(normal, 'shared', root);
+
+    expect(await fixKnowledgeCorpus()).toBe(true);
+
+    expect(existsSync(file)).toBe(true);
+    expect(listDocuments(root).map((m) => m.filePath)).toEqual([normal]);
+    expect(await search('walrus')).toEqual([]);
+    expect(await storedRows()).toBe(1);
+    expect((await checkKnowledgeCorpus()).status).toBe('pass');
+    expect(await fixKnowledgeCorpus()).toBeNull();
+  });
+
+  it('also covers the global brain', async () => {
+    const file = write('.claude/notes.md', body('otter'), process.env.MONOMIND_GLOBAL_BRAIN_DIR);
+    await ingestDocument(file, 'global', process.env.MONOMIND_GLOBAL_BRAIN_DIR);
+
+    const check = await checkKnowledgeCorpus();
+    expect(check.status).toBe('warn');
+    expect(check.message).toContain('global');
+
+    expect(await fixKnowledgeCorpus()).toBe(true);
+    expect((await checkKnowledgeCorpus()).status).toBe('pass');
   });
 });
 

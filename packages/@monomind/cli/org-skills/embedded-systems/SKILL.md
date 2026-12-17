@@ -35,7 +35,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Optimize for code size and RAM usage
 - Use `volatile` for hardware registers and ISR-shared variables
 - Implement proper interrupt handling (short ISRs, defer work to tasks)
@@ -45,7 +45,7 @@ Load detailed guidance based on context:
 - Handle all error conditions
 - Consider timing constraints and jitter
 
-### MUST NOT DO
+### Don't
 - Use blocking operations in ISRs
 - Allocate memory dynamically without bounds checking
 - Skip critical section protection

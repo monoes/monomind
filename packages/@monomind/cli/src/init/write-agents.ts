@@ -34,7 +34,7 @@ export function generateAgentsOnlyMd(pin?: string): string {
     '',
     '## Code navigation',
     '',
-    'Call `monograph_query` or `monograph_suggest` before using grep/rg/find for',
+    'Call `monograph_query` or `monograph_brief` before using grep/rg/find for',
     'code exploration. Fall back only when the graph has no relevant results or',
     'has not been built.',
     '',

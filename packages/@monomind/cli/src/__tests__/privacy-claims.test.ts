@@ -276,11 +276,11 @@ describe('privacy-claims (i-078)', () => {
   // STATED LIMIT 1: this does NOT and CANNOT close non-literal hosts.
   // `'https://' + host` and `` `https://${host}` `` produce no literal
   // substring, so a runtime-assembled destination is invisible to ANY
-  // static scanner, this one included. `orgrt/endpoint-roles.ts` and
-  // `monograph/src/security/safe-fetch.ts` legitimately have no literal
+  // static scanner, this one included. `orgrt/endpoint-roles.ts`
+  // legitimately has no literal
   // host — the destination is user-supplied — so a blanket "every
   // network-touching file must have a literal host" rule would
-  // false-positive on those legitimate cases and is not added.
+  // false-positive on that legitimate case and is not added.
   //
   // STATED LIMIT 2 (found by the verifier planting a FALSE row — "gexf.net
   // is fetched every time you export GEXF", a namespace URI misdescribed as
@@ -395,7 +395,7 @@ describe('privacy-claims (i-078)', () => {
     const REVIEWED_HOSTS = new Set<string>([
       // doc/privacy.md table rows.
       'registry.npmjs.org', // startup update check, `doctor` version freshness
-      'api.github.com', // `doctor` companion-tool freshness, crash report, gist-publisher
+      'api.github.com', // `doctor` companion-tool freshness, crash report
       'services.nvd.nist.gov', // `security cve` primary
       'api.osv.dev', // `security cve` fallback
       'monoes.me', // monoes.me connect

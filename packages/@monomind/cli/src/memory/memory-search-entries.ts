@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cosineSimilarity as cosineSim } from '../utils/cosine-similarity.js';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
 import { generateEmbedding } from './embedding-operations.js';
 import { safeParseEmbedding } from './memory-bridge.js';
@@ -87,8 +88,8 @@ export async function searchEntries(options: {
   } = options;
   const effectiveNamespace = namespace || 'all';
 
-  const swarmDir = path.resolve(process.cwd(), '.swarm');
-  const dbPath = customPath ? path.resolve(customPath) : path.join(swarmDir, 'memory.db');
+  const storeDir = path.resolve(swarmDir(process.cwd()));
+  const dbPath = customPath ? path.resolve(customPath) : path.join(storeDir, 'memory.db');
   const startTime = Date.now();
 
   try {

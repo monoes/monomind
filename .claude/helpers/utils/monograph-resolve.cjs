@@ -11,6 +11,7 @@
 // npx cache directory changes with every CLI version and npm prunes it, so a
 // recorded path goes stale, while scanning costs one readdir.
 
+const { monomindDir, isSetupProject } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -229,7 +230,7 @@ function checkNative(resolved, projectDir) {
   }
 }
 
-function _graphDir(projectDir) { return path.join(projectDir, '.monomind', 'graph'); }
+function _graphDir(projectDir) { return path.join(monomindDir(projectDir), 'graph'); }
 function _statusPath(projectDir) { return path.join(_graphDir(projectDir), 'rebuild-status.json'); }
 
 function readRebuildStatus(projectDir) { return _readJson(_statusPath(projectDir)); }
@@ -311,7 +312,7 @@ function _childScript(projectDir, resolved, cleanup, vacuum) {
   var j = JSON.stringify;
   var vacuumJs = !vacuum ? '' : `
   try {
-    const dbPath = ${j(path.join(projectDir, '.monomind', 'monograph.db'))};
+    const dbPath = ${j(path.join(monomindDir(projectDir), 'monograph.db'))};
     const fileMB = statSync(dbPath).size / 1024 / 1024;
     // Array argv, no shell: a project path can't inject a command (P3-8).
     const liveMB = parseInt(execFileSync('sqlite3', [dbPath, 'SELECT SUM(pgsize)/1024/1024 FROM dbstat;'],
@@ -352,6 +353,14 @@ function startRebuild(projectDir, opts) {
   if (!resolved && !bin) {
     recordRebuildFailure(projectDir, 'unresolvable',
       '@monoes/monograph not found in the project, the global npm root or the npx cache', GLOBAL_FIX);
+    return { mode: 'none' };
+  }
+  // #868: a monograph that predates setup-dir routing would write the index
+  // into the project instead of the setup dir.
+  if (resolved && isSetupProject(projectDir) &&
+      !fs.existsSync(path.join(resolved.pkgDir || '', 'dist', 'src', 'setup-dir.js'))) {
+    recordRebuildFailure(projectDir, 'unsupported',
+      '@monoes/monograph ' + (resolved.version || '') + ' at ' + resolved.pkgDir + ' cannot keep its index in --setup-dir; update it', GLOBAL_FIX);
     return { mode: 'none' };
   }
   var graphDir = _graphDir(projectDir);
@@ -442,7 +451,7 @@ function diagnose(projectDir, opts) {
   var resolved = resolveMonographEntry(projectDir, opts);
   var cliBin = resolved ? null : findMonomindBin(projectDir, opts.pathEnv);
   var native = resolved ? checkNative(resolved, projectDir) : null;
-  var dbPath = path.join(projectDir, '.monomind', 'monograph.db');
+  var dbPath = path.join(monomindDir(projectDir), 'monograph.db');
   var dbExists = fs.existsSync(dbPath);
   var commit = dbExists ? readIndexedCommit(dbPath, opts.readOnly) : null;
   var problem = null;
@@ -489,7 +498,7 @@ function sessionWarning(diag) {
  * commits behind. Later prompts with the same cause return null.
  */
 function graphOffNoticeOnce(projectDir, db) {
-  var dbPath = path.join(projectDir, '.monomind', 'monograph.db');
+  var dbPath = path.join(monomindDir(projectDir), 'monograph.db');
   var key;
   var behind = null;
   var commit = null;
@@ -511,7 +520,7 @@ function graphOffNoticeOnce(projectDir, db) {
     behind = commitsBehind(projectDir, commit);
     if (behind == null || behind <= STALE_LIMIT) return null;
     msg = '[MONOGRAPH_OFF] The monograph graph is ' + behind + ' commits behind HEAD (limit ' + STALE_LIMIT +
-      '), so the grep gate and [MONOGRAPH] hints are off until it is rebuilt. Rebuild: npx monomind monograph build (or mcp__monomind__monograph_build)';
+      '), so the grep gate and [MONOGRAPH] hints are off until it is rebuilt. Rebuild: npx monomind monograph build (or npx monomind mcp exec -t monograph_build)';
   }
   try {
     fs.mkdirSync(path.dirname(marker), { recursive: true });

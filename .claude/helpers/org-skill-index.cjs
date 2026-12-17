@@ -12,6 +12,7 @@
  *
  * First match wins by name. Body-free: only name, description and tags.
  */
+const { monomindDir } = require('./utils/setup-dir.cjs');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -111,7 +112,7 @@ function orgSkillRoots(root, opts) {
   var env = opts.env || process.env;
   var home = env.MONOMIND_HOME || path.join(opts.home || os.homedir(), '.monomind');
   var roots = [
-    { dir: path.join(root, '.monomind', 'org-skills'), origin: 'project' },
+    { dir: path.join(monomindDir(root), 'org-skills'), origin: 'project' },
     { dir: path.join(home, 'org-skills'), origin: 'user' },
   ];
   var bundled = bundledOrgSkillsDir(root, opts);
@@ -123,7 +124,7 @@ function orgSkillRoots(root, opts) {
 
 /** state.json entries, or null when there is no state file; [] + ok:false when unreadable. */
 function readCatalogState(root) {
-  var file = path.join(root, '.monomind', 'catalog', 'state.json');
+  var file = path.join(monomindDir(root), 'catalog', 'state.json');
   if (!fs.existsSync(file)) return null;
   try {
     var state = JSON.parse(fs.readFileSync(file, 'utf-8'));
@@ -161,7 +162,7 @@ function packageDigest(dir) {
 function verifyCatalogPackage(root, entry) {
   try {
     if (typeof entry.id !== 'string' || typeof entry.sha256 !== 'string') return null;
-    var store = fs.realpathSync(path.join(root, '.monomind', 'catalog', 'packages'));
+    var store = fs.realpathSync(path.join(monomindDir(root), 'catalog', 'packages'));
     var dir = fs.realpathSync(path.join(store, entry.id.split(':')[1] || '', entry.sha256.slice(0, 12)));
     var rel = path.relative(store, dir);
     if (rel.indexOf('..') === 0 || path.isAbsolute(rel)) return null;

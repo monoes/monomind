@@ -13,9 +13,11 @@ import {
   missingEmbeddingFiles,
 } from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
+import { describeKgNudge, kgNudgeState } from './doctor-kg-nudge.js';
 
 /** o-16 (AC-6): the marker walk that resolves "this project" for the Memory
  *  & Knowledge store can silently adopt a wrong ancestor — the incident that
@@ -152,13 +154,13 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     // reported on its own (#904): a sum hid an empty project graph.
     // The project root, as memory_kg_search's `org` read resolves it.
     const root = bridge.getProjectRoot();
-    const orgDb = join(root, '.monomind', 'org-memory');
+    const orgDb = join(monomindDir(root), 'org-memory');
     type Counts = { nodes: number; edges: number; rules: number };
     let orgs: { name: string; stats: Counts }[] | null = null;
     if (existsSync(orgDb)) {
       const { orgKgScope } = await import('../orgrt/org-memory.js');
       const { listOrgConfigFiles } = await import('./org.js');
-      const orgsDir = join(root, '.monomind', 'orgs');
+      const orgsDir = join(monomindDir(root), 'orgs');
       const orgNames = existsSync(orgsDir)
         ? listOrgConfigFiles(orgsDir).map((f) => f.replace(/\.json$/, ''))
         : [];
@@ -172,13 +174,14 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     const filled = (s: Counts): boolean => s.nodes + s.rules > 0;
     const orgsFilled = (orgs ?? []).filter((o) => filled(o.stats));
     const empty = project.nodes === 0 && !orgsFilled.length;
+    const nudge = kgNudgeState();
     const fmt = (s: Counts): string => `${s.nodes}n/${s.edges}e/${s.rules}r`;
     if (empty && !notes) {
       return {
         name,
         status: 'warn',
-        message: 'Empty — sessions/org runs have not distilled knowledge yet',
-        fix: 'org runs call org_learn automatically; sessions use memory_kg_ingest',
+        message: `Empty — sessions/org runs have not distilled knowledge yet${nudge.on ? '' : `; ${describeKgNudge(nudge)}`}`,
+        fix: `org runs call org_learn automatically; sessions use memory_kg_ingest`,
       };
     }
     const heuristic = health.nodes
@@ -205,7 +208,7 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
       return {
         name,
         status: 'warn',
-        message: `Project graph is empty; sessions do not read org graphs by default · ${message}`,
+        message: `Project graph is empty; sessions do not read org graphs by default${nudge.on ? '' : `; ${describeKgNudge(nudge)}`} · ${message}`,
         fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run`,
       };
     }
@@ -233,11 +236,71 @@ export async function fixPostTaskGraphEntries(): Promise<boolean | null> {
   }
 }
 
+/** The knowledge bases `doctor` looks at: this project's and the global brain. */
+async function knowledgeBases(): Promise<{ scope: string; label: string; root: string }[]> {
+  const { getProjectRoot } = await import('../memory/memory-bridge.js');
+  const { getKnowledgeRoot } = await import('../knowledge/document-store.js');
+  return [
+    { scope: 'shared', label: 'project', root: getProjectRoot() },
+    { scope: 'global', label: 'global', root: getKnowledgeRoot('global') },
+  ];
+}
+
+/** Knowledge corpus hygiene (#901): documents indexed from generated agent
+ * trees (`.claude`, `.gemini`, ...) before directory ingest stopped taking dot
+ * directories. Old stores keep them until `doc gc --apply` runs once; nothing
+ * ran it on upgrade, so search only hid the duplicates. */
+export async function checkKnowledgeCorpus(): Promise<HealthCheck> {
+  const name = 'Knowledge Corpus';
+  try {
+    const { countLeftoverDotRecords } = await import('../knowledge/document-gc.js');
+    const found = (await knowledgeBases())
+      .map((b) => ({ ...b, count: countLeftoverDotRecords(b.root) }))
+      .filter((b) => b.count > 0);
+    if (!found.length) {
+      return { name, status: 'pass', message: 'No documents indexed from generated trees' };
+    }
+    const total = found.reduce((sum, b) => sum + b.count, 0);
+    return {
+      name,
+      status: 'warn',
+      message: `${total} indexed document${total === 1 ? '' : 's'} in generated trees (${found.map((b) => `${b.label} ${b.count}`).join(', ')}) — search hides the duplicates but they stay in the store`,
+      fix: 'monomind doctor -c knowledge --fix   (the same as `monomind doc gc --apply`, plus `--global` for the global brain; run it twice: the second pass reclaims the rows)',
+    };
+  } catch (err) {
+    return {
+      name,
+      status: 'warn',
+      message: `Check failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/** `doctor --fix`: forget generated-tree records and reclaim their rows (two
+ * gc passes, the second takes what the first made unreferenced). Null: none. */
+export async function fixKnowledgeCorpus(): Promise<boolean | null> {
+  const { collectGarbage, countLeftoverDotRecords } = await import('../knowledge/document-gc.js');
+  const todo = (await knowledgeBases()).filter((b) => countLeftoverDotRecords(b.root) > 0);
+  if (!todo.length) return null;
+  try {
+    for (const { scope, root } of todo) {
+      await collectGarbage({ scope, rootDir: root, apply: true });
+      await collectGarbage({ scope, rootDir: root, apply: true });
+    }
+    return true;
+  } finally {
+    const bridge = await import('../memory/memory-bridge.js');
+    await bridge.shutdownBridge().catch(() => {
+      /* best effort */
+    });
+  }
+}
+
 /** Count live (non-tombstoned) ingested documents under a brain root, without
  * creating the directory — `listDocuments` mkdir's its metadata dir, which
  * would materialize an empty global brain just by running doctor. */
 async function countBrainDocs(root: string): Promise<number> {
-  if (!existsSync(join(root, '.monomind', 'knowledge', 'doc-metadata.jsonl'))) return 0;
+  if (!existsSync(join(monomindDir(root), 'knowledge', 'doc-metadata.jsonl'))) return 0;
   try {
     const { listDocuments } = await import('../knowledge/document-pipeline.js');
     return listDocuments(root).length;
@@ -276,7 +339,7 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
   // ingest. Unlike the document store it is written per-CWD by the session
   // hook, not at the project root, so check both rather than assuming.
   const chunksIn = (root: string): boolean =>
-    existsSync(join(root, '.monomind', 'knowledge', 'chunks.jsonl'));
+    existsSync(join(monomindDir(root), 'knowledge', 'chunks.jsonl'));
   const hasChunks = chunksIn(getProjectRoot()) || chunksIn(process.cwd());
   if (!projectDocs && !globalDocs && !hasChunks) {
     return { name, status: 'pass', message: 'No knowledge indexed (nothing to check)' };
@@ -379,7 +442,7 @@ export async function checkMemoryProficiency(): Promise<HealthCheck> {
  * activated, not re-detect. */
 function isDocumentsCapabilityActive(cwd: string): boolean {
   try {
-    const capsPath = join(cwd, '.monomind', 'capabilities.json');
+    const capsPath = join(monomindDir(cwd), 'capabilities.json');
     if (!existsSync(capsPath)) return false;
     const parsed = JSON.parse(readFileSync(capsPath, 'utf8')) as { active?: string[] };
     return Array.isArray(parsed.active) && parsed.active.includes('documents');

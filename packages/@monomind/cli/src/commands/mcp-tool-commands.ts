@@ -8,6 +8,7 @@
 import { callMCPTool, hasTool, listMCPTools } from '../mcp-client.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // MCP tools categories — `value` must match the literal `category` field set
 // on registered MCPTool entries (see mcp-tools/*.ts), not the lazy-load
@@ -129,7 +130,7 @@ export const toggleCommand: Command = {
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const stateFile = path.join(ctx.cwd, '.monomind', 'mcp-disabled-tools.json');
+    const stateFile = path.join(monomindDir(ctx.cwd), 'mcp-disabled-tools.json');
 
     let disabled: string[] = [];
     try {

@@ -58,7 +58,7 @@ independently testable deliverable.
 
 ## Plan Document Header
 
-**Every plan MUST start with this header:**
+**Every plan must start with this header:**
 
 ```markdown
 # [Feature Name] Implementation Plan

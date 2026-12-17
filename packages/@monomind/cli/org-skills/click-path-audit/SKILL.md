@@ -183,7 +183,7 @@ Agent 7: Profile, Settings, Vault, Notifications
 Agent 8: Management Suite (all pages)
 ```
 
-Agent 1 MUST complete first. Its output is input for all other agents.
+Agent 1 must complete first. Its output is input for all other agents.
 
 ---
 

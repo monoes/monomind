@@ -2,10 +2,10 @@
 // Extracted from hook-handler.cjs — monograph graph helpers.
 // All functions are stateless except for the module-level DB cache.
 
+const { claudeDir, monomindDir } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
-const { _getRecentEdits } = require('./telemetry.cjs');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
@@ -87,14 +87,14 @@ function _isValidDb(p) {
 
 function _resolveDbPath() {
   // monolean: try CWD first, then git root, so hooks work from any subdirectory
-  var candidate = path.join(CWD, '.monomind', 'monograph.db');
+  var candidate = path.join(monomindDir(CWD), 'monograph.db');
   if (_isValidDb(candidate)) return candidate;
   try {
     var { execSync } = require('child_process');
     // stderr ignored: outside a repo git's "fatal: not a git repository" would
     // otherwise be inherited into the hook's own stderr (#506).
     var root = execSync('git rev-parse --show-toplevel', { cwd: CWD, encoding: 'utf-8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    candidate = path.join(root, '.monomind', 'monograph.db');
+    candidate = path.join(monomindDir(root), 'monograph.db');
     if (_isValidDb(candidate)) return candidate;
   } catch (_) {}
   return null;
@@ -241,8 +241,8 @@ function _getDollarRate() {
   // 2. Project settings.json — the configured session model
   try {
     var settingsPaths = [
-      path.join(CWD, '.claude', 'settings.json'),
-      path.join(CWD, '.claude', 'settings.local.json'),
+      path.join(claudeDir(CWD), 'settings.json'),
+      path.join(claudeDir(CWD), 'settings.local.json'),
     ];
     for (var i = 0; i < settingsPaths.length; i++) {
       var s = JSON.parse(fs.readFileSync(settingsPaths[i], 'utf-8'));
@@ -291,7 +291,7 @@ function _isGraphFresh() {
 
 function _recordGraphTelemetry(event) {
   try {
-    var metricsDir = path.join(CWD, '.monomind', 'metrics');
+    var metricsDir = path.join(monomindDir(CWD), 'metrics');
     var f = path.join(metricsDir, 'graph-usage.json');
     fs.mkdirSync(metricsDir, { recursive: true });
     var d = {};
@@ -324,7 +324,7 @@ function _recordGraphTelemetry(event) {
 // PreToolUse additionalContext). It never blocks — a hard block on the first
 // search (#413) cost a round trip and most agents simply retried grep.
 function _graphGateStateFile() {
-  return path.join(CWD, '.monomind', 'graph-gate-state.json');
+  return path.join(monomindDir(CWD), 'graph-gate-state.json');
 }
 
 // State is a per-session MAP ({ sessions: { [id]: {queried, nudged, ts} } }).
@@ -355,7 +355,7 @@ function _graphGateWriteSessions(sessions) {
     ids.sort(function (a, b) { return (sessions[a].ts || 0) - (sessions[b].ts || 0); });
     for (var i = 0; i < ids.length - 20; i++) delete sessions[ids[i]];
   }
-  var dir = path.join(CWD, '.monomind');
+  var dir = monomindDir(CWD);
   fs.mkdirSync(dir, { recursive: true });
   var target = _graphGateStateFile();
   var tmp = target + '.' + process.pid + '.' + Math.random().toString(36).slice(2, 8) + '.tmp';
@@ -472,7 +472,11 @@ function _graphGateShouldNudge(sessionId) {
   // (same override file gates-handler.cjs uses for destructive/secret patterns).
   // Fails open on unreadable/invalid content — gate stays on.
   try {
+    // The project's own file first, as gates-handler.cjs reads it (#868).
     var gatesPath = path.join(CWD, '.monomind', 'guidance', 'active-gates.json');
+    if (!fs.existsSync(gatesPath)) {
+      gatesPath = path.join(monomindDir(CWD), 'guidance', 'active-gates.json');
+    }
     var raw = fs.readFileSync(gatesPath, 'utf-8');
     var cfg = JSON.parse(raw);
     if (cfg && String(cfg.graphGate || '').toLowerCase() === 'off') return false;
@@ -535,64 +539,6 @@ function _getNodeCount() {
   } catch (e) { return null; }
 }
 
-function _injectCompactGraphMap() {
-  try {
-    var db = _openMonographDb();
-    if (!db) return;
-    try {
-      var nodeC = db.prepare('SELECT COUNT(*) AS c FROM nodes').get().c;
-      var anchors = [];
-      var seenPaths = {};
-
-      var recentEdits = _getRecentEdits();
-      for (var ri = 0; ri < Math.min(recentEdits.length, 5); ri++) {
-        var rfile = recentEdits[ri].file;
-        // Resolve to absolute for DB lookup (DB stores absolute paths); also keep relative for OR clause
-        var rabs = path.isAbsolute(rfile) ? rfile : path.join(CWD, rfile);
-        var rrel = (rabs.indexOf(CWD) === 0) ? rabs.slice(CWD.length + 1) : rabs;
-        try {
-          var rnode = db.prepare(
-            'SELECT n.name, n.label, n.file_path, ' +
-            '(SELECT COUNT(*) FROM edges WHERE source_id=n.id OR target_id=n.id) AS deg ' +
-            'FROM nodes n WHERE n.label=\'File\' AND (n.file_path=? OR n.file_path=?) LIMIT 1'
-          ).get(rabs, rrel);
-          if (rnode && !seenPaths[rnode.file_path]) {
-            seenPaths[rnode.file_path] = 1;
-            anchors.push({ name: rnode.name, label: rnode.label, file_path: rnode.file_path, deg: rnode.deg, tag: '✎' });
-          }
-        } catch (e) { /* ignore */ }
-      }
-
-      if (anchors.length < 8) {
-        var gods = db.prepare(
-          'SELECT n.name, n.label, n.file_path, ' +
-          '(SELECT COUNT(*) FROM edges WHERE source_id=n.id OR target_id=n.id) AS deg ' +
-          'FROM nodes n ' +
-          'WHERE n.label NOT IN (\'Concept\') AND n.file_path IS NOT NULL AND n.file_path != \'\' ' +
-          'AND n.file_path NOT LIKE \'%/node_modules/%\' AND n.file_path NOT LIKE \'%node_modules%\' ' +
-          'AND n.name NOT LIKE \'(%\' AND n.name NOT LIKE \'%=>%\' AND length(n.name) >= 3 ' +
-          'ORDER BY deg DESC LIMIT 15'
-        ).all();
-        for (var gi = 0; gi < gods.length && anchors.length < 8; gi++) {
-          if (!seenPaths[gods[gi].file_path]) {
-            seenPaths[gods[gi].file_path] = 1;
-            anchors.push({ name: gods[gi].name, label: gods[gi].label, file_path: gods[gi].file_path, deg: gods[gi].deg, tag: '' });
-          }
-        }
-      }
-
-      if (anchors.length > 0) {
-        console.log('[COMPACT_GRAPH] ' + nodeC + ' nodes. Session context (✎ = recently edited):');
-        for (var ci = 0; ci < anchors.length; ci++) {
-          var g = anchors[ci];
-          console.log('  ' + (g.tag || ' ') + ' ' + g.name + ' [' + g.label + '] — ' + g.file_path + ' (deg ' + g.deg + ')');
-        }
-        console.log('  Use mcp__monomind__monograph_suggest first when navigating.');
-      }
-    } finally { /* db is shared/cached; do not close */ }
-  } catch (e) {}
-}
-
 function _findAffectedTests(filePath) {
   if (!filePath) return [];
   var db = _openMonographDb();
@@ -618,7 +564,7 @@ function _findAffectedTests(filePath) {
 
 function _maybeRebuildMonograph() {
   try {
-    var metricsDir = path.join(CWD, '.monomind', 'metrics');
+    var metricsDir = path.join(monomindDir(CWD), 'metrics');
     fs.mkdirSync(metricsDir, { recursive: true });
     var f = path.join(metricsDir, 'graph-rebuild.json');
     var d = {};
@@ -635,7 +581,7 @@ function _maybeRebuildMonograph() {
       d.lastRebuildAt = Date.now();
       fs.writeFileSync(f, JSON.stringify(d));
       try {
-        var freshenScript = path.join(CWD, '.claude', 'helpers', 'monograph-freshen.cjs');
+        var freshenScript = path.join(claudeDir(CWD), 'helpers', 'monograph-freshen.cjs');
         if (fs.existsSync(freshenScript)) {
           var spawn = require('child_process').spawn;
           var child = spawn(process.execPath, [freshenScript], {
@@ -658,7 +604,7 @@ function _maybeRebuildMonograph() {
 // Shared between session-restore-handler and any other caller that needs it.
 function injectGodNodesContext(CWD) {
   try {
-    var mgDbPath = path.join(CWD, '.monomind', 'monograph.db');
+    var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
     if (!fs.existsSync(mgDbPath)) return;
     var db = _openMonographDb();
     if (!db) return;
@@ -715,11 +661,11 @@ function injectGodNodesContext(CWD) {
         }).join(', ');
         if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') {
           console.log('[MONOGRAPH_CONTEXT] ' + nodeCount + ' nodes · ' + edgeCount + ' edges. Key nodes: ' + godStr + staleIndicator);
-          console.log('[MONOGRAPH_ACTIVE] Indexed knowledge graph available — prefer monograph_query / monograph_suggest over grep/find for symbol and definition lookups.');
+          console.log('[MONOGRAPH_ACTIVE] Indexed knowledge graph available — prefer monograph_query over grep/find for symbol and definition lookups.');
         }
 
         // Write god nodes into knowledge/chunks.jsonl so semantic search finds them.
-        var knowledgeDir = path.join(CWD, '.monomind', 'knowledge');
+        var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');
         var chunksFile = path.join(knowledgeDir, 'chunks.jsonl');
         try {
           fs.mkdirSync(knowledgeDir, { recursive: true });
@@ -747,7 +693,99 @@ function injectGodNodesContext(CWD) {
   } catch(e) { /* non-fatal */ }
 }
 
+// Refs #888: the small context block a [MONOGRAPH_HINT] grows when
+// MONOMIND_HINT_CONTEXT=1 (off by default). Built only from edges at or above
+// `threshold` (AMBIGUOUS calls never count): enclosing symbol, up to three
+// callers, two tests and three importers, cut to `maxChars`. Returns null when
+// the node or the edges table is missing; the caller keeps the one-line hint.
+var HINT_CONTEXT_THRESHOLD = 0.5;
+var HINT_CONTEXT_MAX_CHARS = 600;
+
+// Names and paths come from the indexed source, so they are data: one line
+// each, no control characters, and bounded so a long name cannot push the
+// callers, tests and importers lines past the character cap.
+var HINT_NAME_MAX = 40;
+var HINT_PATH_MAX = 70;
+var _HINT_CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+', 'g');
+function _hintClip(text, max) {
+  var s = String(text == null ? '' : text).replace(_HINT_CONTROL, ' ').trim();
+  return s.length > max ? s.slice(0, max - 3) + '...' : s;
+}
+
+function _hintContextEnabled() {
+  return String(process.env.MONOMIND_HINT_CONTEXT || '') === '1';
+}
+
+function _hintContextBlock(db, row, opts) {
+  opts = opts || {};
+  var threshold = opts.threshold != null ? opts.threshold : HINT_CONTEXT_THRESHOLD;
+  var maxChars = opts.maxChars || HINT_CONTEXT_MAX_CHARS;
+  try {
+    var node = db.prepare(
+      'SELECT id, name, label, file_path, start_line, end_line FROM nodes ' +
+      'WHERE name = ? AND file_path = ? AND (start_line = ? OR ? IS NULL) LIMIT 1'
+    ).get(row.name, row.file_path, row.start_line, row.start_line);
+    if (!node) return null;
+    var fileNode = node.label === 'File' ? node : db.prepare(
+      "SELECT id FROM nodes WHERE file_path = ? AND label = 'File' LIMIT 1"
+    ).get(node.file_path);
+    var confident = ' AND e.confidence_score >= ? AND e.confidence != \'AMBIGUOUS\'';
+    var lines = [];
+    var head = '[MONOGRAPH_CONTEXT] ' + _hintClip(node.name, HINT_NAME_MAX) + ' (' + _hintClip(node.label, 20) + ') ' + _hintClip(node.file_path, HINT_PATH_MAX);
+    if (node.start_line != null) head += ':' + node.start_line + (node.end_line != null ? '-' + node.end_line : '');
+    if (node.start_line != null && node.label !== 'File') {
+      var encl = db.prepare(
+        "SELECT name FROM nodes WHERE file_path = ? AND label IN ('Class','Function','Method','Interface') " +
+        'AND id != ? AND start_line <= ? AND end_line >= ? ORDER BY (end_line - start_line) LIMIT 1'
+      ).get(node.file_path, node.id, node.start_line, node.end_line != null ? node.end_line : node.start_line);
+      if (encl) head += ' in ' + _hintClip(encl.name, HINT_NAME_MAX);
+    }
+    lines.push(head);
+    if (node.label !== 'File') {
+      // Non-test callers only (tests get their own line); at most 10 read, 3 shown.
+      var callers = db.prepare(
+        'SELECT DISTINCT s.name, s.label, s.file_path, s.start_line, e.confidence_score AS score ' +
+        'FROM edges e JOIN nodes s ON s.id = e.source_id ' +
+        "WHERE e.target_id = ? AND e.relation = 'CALLS'" + confident +
+        ' AND NOT ' + _isTestPathSql('s.file_path') +
+        ' ORDER BY e.confidence_score DESC, s.file_path, s.name LIMIT 10'
+      ).all(node.id, threshold);
+      if (callers.length) {
+        var shown = callers.slice(0, 3).map(function (c) {
+          if (c.label === 'File') return _hintClip(c.file_path, HINT_PATH_MAX) + ' (module scope)';
+          var where = c.file_path === node.file_path ? '' : _hintClip(c.file_path, HINT_PATH_MAX);
+          return _hintClip(c.name, HINT_NAME_MAX) + ' (' + where + (c.start_line != null ? ':' + c.start_line : '') + ')';
+        });
+        var more = callers.length - 3;
+        lines.push('  callers: ' + shown.join(', ') +
+          (more > 0 ? ' (+' + more + (callers.length === 10 ? ' or more)' : ' more)') : ''));
+      }
+    }
+    var targets = fileNode && fileNode.id !== node.id ? [node.id, fileNode.id] : [node.id];
+    var inTargets = ' IN (' + targets.map(function () { return '?'; }).join(',') + ')';
+    var fromTargets = function (relation, limit, nonTest) {
+      var stmt = db.prepare(
+        'SELECT DISTINCT s.file_path FROM edges e JOIN nodes s ON s.id = e.source_id ' +
+        'WHERE e.target_id' + inTargets + ' AND e.relation = ?' + confident +
+        ' AND s.file_path IS NOT NULL AND s.file_path != ?' +
+        (nonTest ? ' AND NOT ' + _isTestPathSql('s.file_path') : '') +
+        ' ORDER BY s.file_path LIMIT ' + limit
+      );
+      return stmt.all.apply(stmt, targets.concat([relation, threshold, node.file_path]))
+        .map(function (r) { return _hintClip(r.file_path, HINT_PATH_MAX); });
+    };
+    var tests = fromTargets('TESTS', 2, false);
+    if (tests.length) lines.push('  tests: ' + tests.join(', '));
+    var importers = fromTargets('IMPORTS', 3, true);
+    if (importers.length) lines.push('  importers: ' + importers.join(', '));
+    var block = lines.join('\n');
+    return block.length > maxChars ? block.slice(0, maxChars - 3) + '...' : block;
+  } catch (e) { return null; }
+}
+
 module.exports = {
+  _hintContextBlock,
+  _hintContextEnabled,
   _requireMonograph,
   _openMonographDb,
   _isMonographDbCached,
@@ -755,7 +793,6 @@ module.exports = {
   getMonographSuggestions,
   getMonographNeighbors,
   _recordGraphTelemetry,
-  _injectCompactGraphMap,
   _findAffectedTests,
   _maybeRebuildMonograph,
   _graphGateShouldNudge,

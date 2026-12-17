@@ -48,7 +48,21 @@ const DOTTED = /[\w@-]+(?:\.[\w@-]+)+/g;
 const SOURCE_NAME = /^(.+)\.(?:[cm]?[jt]sx?|py)$/;
 const RELATIVE_NAMED = /['"`]\.{1,2}\/(?:[\w@.-]+\/)*([\w@.-]+)['"`]/g;
 const DYNAMIC_IMPORT = /\bimport\(\s*['"`](\.{1,2}\/[^'"`$]+)['"`]/g;
+/** `import(new URL('<relative path>', import.meta.url).href)`: a path, not a specifier. */
+const URL_IMPORT =
+  /\bimport\(\s*new URL\(\s*['"`](\.{1,2}\/[^'"`$]+)['"`]\s*,\s*import\.meta\.url\s*\)/g;
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
+
+/**
+ * The package and the path inside it that a URL import names in its built form
+ * (`../../../lib/dist/src/x.js` is `lib/src/x`), as the importer's own directory
+ * depth differs between the source tree and the installed one.
+ */
+function builtTail(specifier: string): string | null {
+  const m = /(?:^|\/)([\w@.-]+)\/dist\/(.+)$/.exec(specifier);
+  if (!m || m[1] === '..' || m[1] === '.') return null;
+  return `${m[1]}/${m[2]!.replace(/\.[cm]?[jt]sx?$/, '')}`;
+}
 
 const stemOf = (filePath: string): string => posix.basename(filePath).replace(/\.[^.]+$/, '');
 
@@ -71,6 +85,8 @@ interface Mentions {
   files: Map<string, Set<string>>;
   /** Files a relative `import()` names, whether or not the graph says so. */
   dynamicallyImported: Set<string>;
+  /** `pkg/path` (no extension) of built files an `import(new URL(...))` names. */
+  builtImported: Set<string>;
 }
 
 function scanSources(
@@ -79,7 +95,12 @@ function scanSources(
   names: ReadonlySet<string>,
   stems: ReadonlySet<string>,
 ): Mentions {
-  const found: Mentions = { names: new Map(), files: new Map(), dynamicallyImported: new Set() };
+  const found: Mentions = {
+    names: new Map(),
+    files: new Map(),
+    dynamicallyImported: new Set(),
+    builtImported: new Set(),
+  };
   const odd = [...names].filter((n) => n.match(IDENTIFIER)?.[0] !== n);
   const mention = (name: string, file: string): void => {
     let files = found.names.get(name);
@@ -109,8 +130,26 @@ function scanSources(
         if (target !== file) found.dynamicallyImported.add(target);
       }
     }
+    for (const match of text.matchAll(URL_IMPORT)) {
+      for (const target of targetsOf(file, match[1]!)) {
+        if (target !== file) found.dynamicallyImported.add(target);
+      }
+      const built = builtTail(match[1]!);
+      if (built) found.builtImported.add(built);
+    }
   }
   return found;
+}
+
+/** Loaded by an `import()` somewhere, by path or by the built file's package and path. */
+function isDynamicallyImported(found: Mentions, filePath: string): boolean {
+  if (found.dynamicallyImported.has(filePath)) return true;
+  if (found.builtImported.size === 0) return false;
+  const bare = filePath.replace(/\.[^./]+$/, '');
+  for (const built of found.builtImported) {
+    if (bare === built || bare.endsWith(`/${built}`)) return true;
+  }
+  return false;
 }
 
 const plural = (n: number): string => `${n} other file${n === 1 ? '' : 's'}`;
@@ -209,7 +248,7 @@ export function analyzeDeadCode(db: MonographDb, repoRoot: string): DeadCodeRepo
       staleSymbols++;
       continue;
     }
-    if (found.dynamicallyImported.has(own)) continue;
+    if (isDynamicallyImported(found, own)) continue;
     const referencedBy = [...mentions.keys()].filter((f) => f !== own).sort();
     const doubt = importedNotCalled.has(candidate.id)
       ? 'imported, no call traced'
@@ -223,7 +262,7 @@ export function analyzeDeadCode(db: MonographDb, repoRoot: string): DeadCodeRepo
 
   const orphans: OrphanFile[] = [];
   for (const file of unused) {
-    if (found.dynamicallyImported.has(file.filePath)) continue;
+    if (isDynamicallyImported(found, file.filePath)) continue;
     const referencedBy = [...(found.files.get(stemOf(file.filePath)) ?? [])]
       .filter((f) => f !== file.filePath)
       .sort();

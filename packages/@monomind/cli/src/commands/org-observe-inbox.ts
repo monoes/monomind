@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { orgJson, printOrgJson } from './org-observe-shared.js';
@@ -65,7 +65,7 @@ export const inboxAction = async (ctx: CommandContext, name: string): Promise<Co
     '../orgrt/broker.js'
   );
   const remote = lookupOrg(name);
-  const defPath = join(ctx.cwd, ORG_DIR, `${name}.json`);
+  const defPath = join(projectOrgsDir(ctx.cwd), `${name}.json`);
   if (!remote && !existsSync(defPath)) return fail(`Org not found: ${name}`);
 
   // Target role: explicit --to, else the org's coordinator (reports_to == null),

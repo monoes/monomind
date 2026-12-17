@@ -25,6 +25,7 @@ import { realPath } from './policy-paths.js';
 import { effectiveRoleRuntime } from './runner-specs.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import type { OrgDef } from './types.js';
+import { isToollessInProcess } from './vercel-builtin-tools.js';
 
 /** Test seams; each defaults to this host. */
 export interface PushCredentialHost {
@@ -44,14 +45,15 @@ const KEYRING_HELPER = /libsecret|gnome-keyring|secretservice|kwallet/;
 const GH_HELPER = /\bgh['"]?\s+auth\s+git-credential/;
 const SSH_KEYS = ['id_ed25519', 'id_ecdsa', 'id_rsa', 'id_ed25519_sk', 'id_ecdsa_sk', 'id_dsa'];
 
-/** The roles that push from inside the mask: not sessionless, not in-process
- *  (vercel), not running with full access. */
+/** The roles that push from inside the mask: not sessionless, not a vercel
+ *  role without builtin_tools (no shell to push from), not running with full
+ *  access. */
 function confinedPushRoles(def: OrgDef): string[] {
   return def.roles
     .filter((role) => {
       if (isSessionlessRole(role) || role.policy?.git !== 'push') return false;
       const runtimeId = effectiveRoleRuntime(role.runtime, def.runtime, role.provider?.kind);
-      if (runtimeId === 'vercel') return false;
+      if (isToollessInProcess(runtimeId, role)) return false;
       const opts = { unattended: isUnattendedRun(def), runtimeId };
       return resolveRoleAccess(def, role, opts).access !== 'full';
     })

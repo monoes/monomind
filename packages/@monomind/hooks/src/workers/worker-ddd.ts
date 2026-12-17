@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 import { searchDDDPatterns } from './worker-utils.js';
 
@@ -139,7 +140,7 @@ export function createDDDWorker(projectRoot: string): WorkerHandler {
     const incomplete = skippedPaths.length > 0;
 
     try {
-      const outputPath = path.join(projectRoot, '.monomind', 'metrics', 'ddd-progress.json');
+      const outputPath = path.join(monomindDir(projectRoot), 'metrics', 'ddd-progress.json');
       await fs.mkdir(path.dirname(outputPath), { recursive: true });
       await fs.writeFile(
         outputPath,

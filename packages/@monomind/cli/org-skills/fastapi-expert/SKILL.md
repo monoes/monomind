@@ -149,7 +149,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use type hints everywhere (FastAPI requires them)
 - Use Pydantic V2 syntax (`field_validator`, `model_validator`, `model_config`)
 - Use `Annotated` pattern for dependency injection
@@ -158,7 +158,7 @@ Load detailed guidance based on context:
 - Return proper HTTP status codes
 - Document endpoints (auto-generated OpenAPI)
 
-### MUST NOT DO
+### Don't
 - Use synchronous database operations
 - Skip Pydantic validation
 - Store passwords in plain text

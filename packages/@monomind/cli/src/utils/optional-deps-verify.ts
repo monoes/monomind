@@ -143,8 +143,17 @@ export function assertStillVerified(file: string, sha256: string): void {
   let key: string | undefined;
   try {
     key = statKey(file);
-  } catch {
-    /* gone */
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    // #921: gone, not replaced. Deleting the SDK and running again does
+    // not bring it back if what moved it moves the new copy too.
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      throw new Error(
+        `Refusing to run ${file}: it is no longer there: it was moved or deleted after monomind ` +
+          "verified it. If monomind's planted-path check moved it aside, its notice (warning, " +
+          'audit event and `monomind org questions <org>`) says where and how to restore it; ' +
+          'otherwise reinstall it with `monomind deps install`.',
+      );
   }
   if (!key || verified.get(file) !== `${key}:${sha256}`)
     throw new Error(

@@ -14,6 +14,7 @@ import path from 'node:path';
 // `import { buildMonoesMcpEntry } from './mcp-generator.js'` working.
 import { buildMonoesMcpEntry } from '../mcp/monoes-mcp-entry.mjs';
 import { MCP_NPM_ENV, mcpAddHint, mcpServerEntry } from '../platform-adapters/renderers/mcp.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { InitOptions } from './types.js';
 
 export { buildMonoesMcpEntry };
@@ -66,7 +67,7 @@ export function generateMCPConfig(options: InitOptions): object {
   }
 
   // Monograph knowledge graph — built into monomind MCP server since v1.8.0.
-  // Available as mcp__monomind__monograph_build, monograph_query, monograph_suggest, monograph_health.
+  // Advertised: mcp__monomind__monograph_query, monograph_brief, monograph_impact, monograph_context; the rest run through `monomind mcp exec -t <tool>`.
   // No separate server needed — the monomind entry above provides all monograph tools.
 
   // If this project already has a monoes.me connection (e.g. re-running init
@@ -77,7 +78,7 @@ export function generateMCPConfig(options: InitOptions): object {
   // one that's guaranteed to fail on every MCP startup would be worse than
   // absent (the proxy has nothing to authenticate with).
   try {
-    const connectionFile = path.join(options.targetDir, '.monomind', 'monoes-connection.json');
+    const connectionFile = path.join(monomindDir(options.targetDir), 'monoes-connection.json');
     const conn = JSON.parse(fs.readFileSync(connectionFile, 'utf8'));
     if (conn?.accessToken) {
       mcpServers.monoes = buildMonoesMcpEntry();

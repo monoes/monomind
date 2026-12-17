@@ -102,7 +102,8 @@ describe('Codex init artifacts', () => {
     expect(agents).toContain('monomind org run <name>');
     expect(agents).toContain('.agents/shared_instructions.md');
     expect(agents).toContain('native footer');
-    expect(agents).toContain('ALWAYS call `mcp__monomind__monograph_query`');
+    expect(agents).toContain('Use `monograph_impact` for callers and tests to run');
+    expect(agents).not.toMatch(/before using grep|ALWAYS call/i);
     expect(agents).toContain('native PreToolUse hook');
   });
 });

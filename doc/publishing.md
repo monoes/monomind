@@ -190,7 +190,13 @@ Root `prepublishOnly` still calls the first five scripts directly; `check-releas
 
 Tag every release `v<umbrella version>`. `node scripts/tag-release.mjs` refuses on a dirty tree or failing checks, then **prints** the `git tag -a` and `git push origin` commands; it never runs them. Pushing the tag starts `.github/workflows/release.yml`: it builds, runs `check-versions --no-registry`, then `check-release-deps` and `check-first-use-pins` (registry-backed, so not part of that run), then `test:all:run`, then publishes with pnpm, with `NPM_CONFIG_PROVENANCE` set, every package whose version differs from the previous published `v*` tag (`scripts/release-packages.mjs`: a tag whose `monomind` version is not on npm is skipped, and an unreachable registry fails the run; `--base <ref>` overrides), in dependency order (every package after the workspace packages in its `dependencies`, `optionalDependencies` and `peerDependencies`, so siblings first, then the CLI, then the umbrella; a dependency cycle fails the run), skipping versions already on npm, then verifies each published package has `dist.attestations`. A re-run may republish a version npm accepted but does not serve yet: npm's "previously published" or "previously staged" refusal of exactly that version counts as already published, and every other publish error fails the run. Run it from the Actions tab with `publish` left false for a dry run.
 
-One-time setup the maintainer owns: an `NPM_TOKEN` secret (automation token with publish rights) scoped to the `release` GitHub environment, required reviewers on that environment as the approval gate, and the workflow's `id-token: write` permission that npm provenance needs. Releases published before this workflow existed (2.29.4 and earlier) carry no provenance attestations. The first tag has no previous tag to diff against, so run `release-packages.mjs --base <ref>` by hand once to check the list.
+The workflow authenticates with npm [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC), so there is no npm token. One-time setup the maintainer owns, per published package:
+
+```bash
+npm trust github <package> --repo monoes/monomind --file release.yml --env release --allow-publish
+```
+
+It needs npm 11.15+, 2FA, and a package that already exists on npm. `--allow-publish` is required: without it npm only allows staged publishing. A setup that no publish has used expires after 48 hours, so set up a package shortly before the release that first publishes it. The workflow also needs the `release` GitHub environment and `id-token: write`. Releases published before this workflow existed (2.29.4 and earlier) carry no provenance attestations. The first tag has no previous tag to diff against, so run `release-packages.mjs --base <ref>` by hand once to check the list.
 
 ## The release org
 
@@ -219,7 +225,7 @@ Startup context is kept small: every role pins one ~5 KB shared rules skill
 captain.
 
 One run is meant to be unattended. PREFLIGHT comes first, run by `publisher` (the one role with
-credentials) as a read-only task: it checks the `NPM_TOKEN` secret the release workflow publishes with, GitHub and git
+credentials) as a read-only task: it cannot check npm trusted publishing (`npm trust list` needs a one-time password), so it checks GitHub and git
 push rights, a Claude login for the agent trials, tools and disk, and the captain asks the human
 once, only when something is missing. After that the org verifies, fixes, updates
 docs and the site, bumps the version and CHANGELOG, and re-verifies the release commit. On an

@@ -3,6 +3,7 @@
 // Handles 'session-end' hook event.
 // See route-handler.cjs for full hCtx field documentation.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const pickCore = require('./pick-core.cjs');
@@ -18,7 +19,7 @@ module.exports = {
     // sessionSuccess is derived from recent commits and working-tree changes.
     var sessionSuccess = null; // null = no evidence; only set to a boolean from real signals
     try {
-      var feedbackPath = path.join(CWD, '.monomind', 'routing-feedback.jsonl');
+      var feedbackPath = path.join(monomindDir(CWD), 'routing-feedback.jsonl');
       var endSessionId = hookInput.sessionId || hookInput.session_id || '';
       var lastRoute = pickCore.readSessionRoute(CWD, endSessionId);
       if (lastRoute) {
@@ -130,7 +131,7 @@ module.exports = {
     // Even solo sessions (no subagents) produce an episode so the
     // route handler can surface relevant past sessions.
     try {
-      var episodicDir = path.join(CWD, '.monomind', 'episodic');
+      var episodicDir = path.join(monomindDir(CWD), 'episodic');
       fs.mkdirSync(episodicDir, { recursive: true });
       var epPath = path.join(episodicDir, 'episodes.jsonl');
 
@@ -207,7 +208,7 @@ module.exports = {
     // ── Memory ops summary ──────────────────────────────────────
     try {
       var memOpsSessionId = String(hookInput.sessionId || hookInput.session_id || process.env.CLAUDE_SESSION_ID || '');
-      var memOpsPath = path.join(CWD, '.monomind', 'memory-ops-' + memOpsSessionId.slice(0, 16) + '.json');
+      var memOpsPath = path.join(monomindDir(CWD), 'memory-ops-' + memOpsSessionId.slice(0, 16) + '.json');
       if (fs.existsSync(memOpsPath)) {
         var memOps = JSON.parse(fs.readFileSync(memOpsPath, 'utf-8'));
         if (memOps.writes > 0 || memOps.searches > 0) {

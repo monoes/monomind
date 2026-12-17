@@ -1,6 +1,7 @@
 'use strict';
 // Extracted from hook-handler.cjs — micro-agent trigger scanner and knowledge base helpers.
 
+const { claudeDir, monomindDir } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -115,8 +116,8 @@ function _triggerBuildIndex(agentDir) {
 
 function scanMicroAgentTriggers(prompt) {
   if (!prompt || typeof prompt !== 'string') return { matches: [], injectAgents: [] };
-  var indexPath = path.join(CWD, '.monomind', 'trigger-index.json');
-  var agentDir = path.join(CWD, '.claude', 'agents');
+  var indexPath = path.join(monomindDir(CWD), 'trigger-index.json');
+  var agentDir = path.join(claudeDir(CWD), 'agents');
   var patterns = [];
   var cacheLoaded = false;
 
@@ -211,6 +212,61 @@ function _allowedKnowledgeSources(sources) {
   });
 }
 
+/** Enough stemming to match "tests" with "test" and "runs" with "running". */
+function _stemWord(word) {
+  var s = word;
+  if (s.length > 4 && s.endsWith('ies')) s = s.slice(0, -3) + 'y';
+  else if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3);
+  else if (s.length > 4 && s.endsWith('ed')) s = s.slice(0, -2);
+  else if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1);
+  return s.length > 3 && s.endsWith('e') ? s.slice(0, -1) : s;
+}
+
+/**
+ * Keyword search scored by absolute query coverage (#900): the IDF-weighted
+ * share of `terms` a chunk contains, matched as whole (stemmed) words. The best
+ * chunk of a weak match scores low, unlike the share of terms found anywhere in
+ * the text, which a few common words lift to 1.0. Chunks from `skipFiles`
+ * (base names) are left out.
+ */
+function _coverageSearch(lines, terms, ns, limit, minScore, skipFiles) {
+  var wanted = [];
+  terms.forEach(function(t) {
+    var s = _stemWord(String(t).toLowerCase());
+    if (s && wanted.indexOf(s) === -1) wanted.push(s);
+  });
+  if (!wanted.length) return [];
+  var verdict = require('./doc-ignore.cjs').monomindMatcher();
+  var chunks = [];
+  var df = wanted.map(function() { return 0; });
+  for (var i = 0; i < lines.length; i++) {
+    try {
+      var chunk = JSON.parse(lines[i]);
+      if (ns && chunk.namespace !== ns) continue;
+      var source = chunk.metadata && chunk.metadata.filePath;
+      if (source && verdict(source) === 'excluded') continue;
+      if (source && skipFiles.indexOf(path.basename(source)) !== -1) continue;
+      var words = new Set(String(chunk.text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).map(_stemWord));
+      var found = wanted.map(function(w) { return words.has(w); });
+      found.forEach(function(f, j) { if (f) df[j]++; });
+      chunks.push({ chunk: chunk, found: found });
+    } catch (e) {}
+  }
+  var weights = df.map(function(n) { return Math.log(1 + chunks.length / (1 + n)); });
+  var all = weights.reduce(function(a, b) { return a + b; }, 0);
+  var results = [];
+  chunks.forEach(function(c) {
+    var score = 0;
+    c.found.forEach(function(f, j) { if (f) score += weights[j]; });
+    score = all > 0 ? score / all : 0;
+    if (score > 0 && score >= minScore) {
+      results.push({ key: c.chunk.chunkId, value: c.chunk.text, score: score, metadata: c.chunk.metadata || {} });
+    }
+  });
+  results.sort(function(a, b) { return b.score - a.score; });
+  return results.slice(0, limit);
+}
+
 function _buildKnowledgeSearchFn(knowledgeDir) {
   return async function(query, opts) {
     var chunksFile = path.join(knowledgeDir, 'chunks.jsonl');
@@ -225,6 +281,7 @@ function _buildKnowledgeSearchFn(knowledgeDir) {
     var ns = (opts && opts.namespace) || null;
     var limit = (opts && opts.limit) || 10;
     var minScore = (opts && opts.minScore != null) ? opts.minScore : 0.3;
+    if (opts && Array.isArray(opts.terms)) return _coverageSearch(lines, opts.terms, ns, limit, minScore, opts.skipFiles || []);
     var queryTerms = query.toLowerCase().split(/\s+/).filter(function(t) { return t.length >= 2 && !_KNOWLEDGE_STOPWORDS.has(t); });
     if (queryTerms.length === 0) return [];
 
@@ -293,9 +350,9 @@ function _autoIndexKnowledge(knowledgeDir) {
     } catch (e) {}
   }
   try {
-    var _sSt = fs.statSync(path.join(CWD, '.monomind', 'graph', 'stats.json'));
+    var _sSt = fs.statSync(path.join(monomindDir(CWD), 'graph', 'stats.json'));
     if (_sSt.size > 256 * 1024) { throw new Error('stats.json exceeds 256 KiB'); }
-    var statsForHash = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'graph', 'stats.json'), 'utf-8'));
+    var statsForHash = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'graph', 'stats.json'), 'utf-8'));
     hashInput += 'monograph:' + (statsForHash.builtAt || 0) + ';';
   } catch(e) {}
 
@@ -334,9 +391,9 @@ function _autoIndexKnowledge(knowledgeDir) {
 
   // Inject monograph graph summary as a knowledge chunk (reads from monograph.db).
   try {
-    var mgDbPath = path.join(CWD, '.monomind', 'monograph.db');
-    var legacyStats = path.join(CWD, '.monomind', 'graph', 'stats.json');
-    var legacyGraph = path.join(CWD, '.monomind', 'graph', 'graph.json');
+    var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
+    var legacyStats = path.join(monomindDir(CWD), 'graph', 'stats.json');
+    var legacyGraph = path.join(monomindDir(CWD), 'graph', 'graph.json');
 
     var summaryText = null;
     var summaryMeta = {};
@@ -369,7 +426,7 @@ function _autoIndexKnowledge(knowledgeDir) {
               'NODE TYPE DISTRIBUTION: ' + typeStr,
               '',
               'Before grepping or globbing, prefer:',
-              '  mcp__monomind__monograph_suggest({ task: "<your task>" }) — ranked relevant files',
+              '  mcp__monomind__monograph_brief({ task: "<your task>" }) — entry points, callers, tests and blast radius',
               '  mcp__monomind__monograph_query({ q: "<symbol|keyword>" }) — BM25 search with file:line',
               '  mcp__monomind__monograph_impact({ name: "<file>" }) — upstream + downstream blast radius',
             ].join('\n');
@@ -388,7 +445,7 @@ function _autoIndexKnowledge(knowledgeDir) {
           var lNodes = Array.isArray(lGraph.nodes) ? lGraph.nodes : [];
           summaryText = 'MONOGRAPH KNOWLEDGE GRAPH SUMMARY (legacy JSON)\n' +
             'Nodes: ' + (lStats.nodes || lNodes.length) + ' | Edges: ' + (lStats.edges || 0) + '\n' +
-            'Use mcp__monomind__monograph_suggest to find files relevant to your task.';
+            'Use mcp__monomind__monograph_brief to find files relevant to your task.';
           summaryMeta = { label: 'monograph-graph-summary', source: 'legacy-json', builtAt: lStats.builtAt };
         }
       } catch (e) { /* ignore */ }

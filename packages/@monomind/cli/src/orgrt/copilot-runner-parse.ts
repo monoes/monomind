@@ -65,6 +65,11 @@ export function handleLine(line: string): CopilotStreamEvent | null {
   }
 
   const kind = ev.type ?? ev.kind;
+  if (kind === 'assistant.message_start') return { kind: 'delta', start: true };
+  if (kind === 'assistant.message_delta') {
+    const delta = ev.data?.deltaContent;
+    return delta ? { kind: 'delta', delta } : null;
+  }
   if (kind === 'assistant.message' || kind === 'assistant') {
     // `data.content` first — that is the real 1.0.83 shape (#181); the rest
     // are the previously-guessed shapes, kept as fallbacks.

@@ -6,6 +6,7 @@
 import * as path from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const LOGIN_CONFIRM_MS = 10_000;
 
@@ -42,7 +43,7 @@ const openSubcommand: Command = {
     const { existsSync, readFileSync } = await import('node:fs');
     let port = Number(ctx.flags.port) || 0;
     if (!port) {
-      const control = path.join(ctx.cwd, '.monomind', 'control.json');
+      const control = path.join(monomindDir(ctx.cwd), 'control.json');
       try {
         if (existsSync(control)) port = Number(JSON.parse(readFileSync(control, 'utf8')).port) || 0;
       } catch {

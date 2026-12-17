@@ -16,9 +16,10 @@ import {
   utcTime,
 } from '../orgrt/reporting.js';
 import { deadPidReason, recordedPidLiveness } from '../orgrt/run-liveness.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   classifyRun,
   clearPausefile,
@@ -38,7 +39,7 @@ const log = (text: string): void => {
  *  `org status` itself, which already tolerates a missing runtime.json. */
 function fullAccessRoles(cwd: string, name: string): ReturnType<typeof rolesAccessStatus> {
   try {
-    const path = join(cwd, ORG_DIR, `${name}.json`);
+    const path = join(projectOrgsDir(cwd), `${name}.json`);
     if (!existsSync(path)) return [];
     return rolesAccessStatus(OrgDefSchema.parse(JSON.parse(readFileSync(path, 'utf8'))));
   } catch {
@@ -50,7 +51,7 @@ export const stopAction = async (ctx: CommandContext): Promise<CommandResult> =>
   const validated = validateOrgName(ctx.args[0]);
   if (!validated.ok) return validated.result;
   const name = validated.name;
-  if (!existsSync(join(ctx.cwd, ORG_DIR, `${name}.json`))) {
+  if (!existsSync(join(projectOrgsDir(ctx.cwd), `${name}.json`))) {
     log(output.error(`Org not found: ${name}`));
     return { success: false, message: 'org not found' };
   }
@@ -59,7 +60,7 @@ export const stopAction = async (ctx: CommandContext): Promise<CommandResult> =>
   // no-op that still reported "daemon exits within 2s" — say what's actually true.
   let rt: { status?: string; run?: string; pid?: number; pidStart?: string } | undefined;
   try {
-    rt = JSON.parse(readFileSync(join(ctx.cwd, ORG_DIR, name, 'runtime.json'), 'utf8'));
+    rt = JSON.parse(readFileSync(join(projectOrgsDir(ctx.cwd), name, 'runtime.json'), 'utf8'));
   } catch {
     /* never run */
   }
@@ -84,8 +85,8 @@ export const stopAction = async (ctx: CommandContext): Promise<CommandResult> =>
       return { success: false, message: 'org crashed — use mark-complete' };
     }
   }
-  mkdirSync(join(ctx.cwd, ORG_DIR, name), { recursive: true });
-  writeFileSync(join(ctx.cwd, ORG_DIR, name, 'stop'), new Date().toISOString());
+  mkdirSync(join(projectOrgsDir(ctx.cwd), name), { recursive: true });
+  writeFileSync(join(projectOrgsDir(ctx.cwd), name, 'stop'), new Date().toISOString());
   log(
     output.info(
       `Stop requested for "${name}" (pid ${rt.pid}) — the daemon picks it up within ~2s.`,
@@ -98,7 +99,7 @@ export const pauseAction = async (ctx: CommandContext): Promise<CommandResult> =
   const validated = validateOrgName(ctx.args[0]);
   if (!validated.ok) return validated.result;
   const name = validated.name;
-  if (!existsSync(join(ctx.cwd, ORG_DIR, `${name}.json`))) {
+  if (!existsSync(join(projectOrgsDir(ctx.cwd), `${name}.json`))) {
     log(output.error(`Org not found: ${name}`));
     return { success: false, message: 'org not found' };
   }
@@ -106,8 +107,8 @@ export const pauseAction = async (ctx: CommandContext): Promise<CommandResult> =
     log(output.warning(`Org "${name}" is already paused.`));
     return { success: true, message: 'already paused' };
   }
-  mkdirSync(join(ctx.cwd, ORG_DIR, name), { recursive: true });
-  writeFileSync(join(ctx.cwd, ORG_DIR, name, 'pause'), new Date().toISOString());
+  mkdirSync(join(projectOrgsDir(ctx.cwd), name), { recursive: true });
+  writeFileSync(join(projectOrgsDir(ctx.cwd), name, 'pause'), new Date().toISOString());
   log(
     output.info(
       `Org "${name}" paused — current turns will finish, no new cycles will start. Resume with: monomind org resume ${name}`,
@@ -134,13 +135,15 @@ export const reloadAction = async (ctx: CommandContext): Promise<CommandResult> 
   if (!validated.ok) return validated.result;
   const name = validated.name;
   // The reload signal is a file the running daemon polls — same pattern as stop/pause.
-  mkdirSync(join(ctx.cwd, ORG_DIR, name), { recursive: true });
-  writeFileSync(join(ctx.cwd, ORG_DIR, name, 'reload'), new Date().toISOString());
+  mkdirSync(join(projectOrgsDir(ctx.cwd), name), { recursive: true });
+  writeFileSync(join(projectOrgsDir(ctx.cwd), name, 'reload'), new Date().toISOString());
   log(output.info(`Reload requested for "${name}" — the daemon picks it up within ~2s.`));
   // #502: the daemon refuses a definition that does not verify and keeps the
   // running org on its last verified one — say so here, not only in its log.
   try {
-    const raw: unknown = JSON.parse(readFileSync(join(ctx.cwd, ORG_DIR, `${name}.json`), 'utf8'));
+    const raw: unknown = JSON.parse(
+      readFileSync(join(projectOrgsDir(ctx.cwd), `${name}.json`), 'utf8'),
+    );
     const check = orgSignatureEnforced() ? verifyOrgDef(ctx.cwd, name, raw) : { ok: true };
     if (!check.ok && 'message' in check) {
       log(
@@ -162,7 +165,7 @@ export const statusAction = async (ctx: CommandContext): Promise<CommandResult> 
     if (!validated.ok) return validated.result;
     name = validated.name;
     // A named org that doesn't exist must error, not report "never run" with exit 0.
-    if (!existsSync(join(ctx.cwd, ORG_DIR, `${name}.json`))) {
+    if (!existsSync(join(projectOrgsDir(ctx.cwd), `${name}.json`))) {
       log(output.error(`Org not found: ${name}`));
       return { success: false, message: 'org not found' };
     }
@@ -171,7 +174,7 @@ export const statusAction = async (ctx: CommandContext): Promise<CommandResult> 
   // per org — the same liveness rule as the human path (a 'running' record
   // whose pid is gone is a crash, not a running org).
   if (ctx.flags.format === 'json') {
-    const orgDir = join(ctx.cwd, ORG_DIR);
+    const orgDir = projectOrgsDir(ctx.cwd);
     const targets = name
       ? [name]
       : existsSync(orgDir)
@@ -231,7 +234,7 @@ export const statusAction = async (ctx: CommandContext): Promise<CommandResult> 
     process.stdout.write(`${JSON.stringify(name ? { v: 1, ...items[0] } : { v: 1, items })}\n`);
     return { success: true };
   }
-  const orgDir = join(ctx.cwd, ORG_DIR);
+  const orgDir = projectOrgsDir(ctx.cwd);
   const targets = name
     ? [name]
     : existsSync(orgDir)
@@ -265,7 +268,7 @@ export const statusAction = async (ctx: CommandContext): Promise<CommandResult> 
         let heartbeatHint = '';
         try {
           const hb = JSON.parse(
-            readFileSync(join(ctx.cwd, '.monomind', 'serve-heartbeat.json'), 'utf8'),
+            readFileSync(join(monomindDir(ctx.cwd), 'serve-heartbeat.json'), 'utf8'),
           );
           heartbeatHint = ` (last heartbeat: ${hb.updatedAt})`;
         } catch {

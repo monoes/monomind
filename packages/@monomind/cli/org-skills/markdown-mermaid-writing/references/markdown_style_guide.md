@@ -200,7 +200,7 @@ See the [Mermaid Style Guide](mermaid_style_guide.md) for diagram conventions.
 
 ### Footnote citations
 
-**Every claim, statistic, or reference to external work MUST have a footnote citation.** This is non-negotiable for credibility.
+**Every claim, statistic, or reference to external work must have a footnote citation.** This is non-negotiable for credibility.
 
 ```markdown
 Markdown was created by John Gruber in 2004 as a lightweight
@@ -376,7 +376,7 @@ Use HTML `<details>` for supplementary content that shouldn't clutter the main f
 - **Collapsed by default** — the `<details>` tag collapses automatically
 - **Descriptive summary** — `<strong>💬 Speaker Notes</strong>` or `<strong>📋 Implementation Details</strong>`
 - **Blank line after `<summary>` tag** — required for markdown to render inside the block
-- **ALWAYS follow with `---`** — horizontal rule after every `</details>` for visual separation
+- **Always follow with `---`** — horizontal rule after every `</details>` for visual separation
 - **Any markdown works inside** — bullets, bold, links, code blocks, tables
 
 ### Common collapsible patterns

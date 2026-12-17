@@ -7,9 +7,10 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
-import { ORG_DIR, ORG_NAME_RE, OrgDefSchema } from '../orgrt/types.js';
+import { ORG_NAME_RE, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const log = (text: string): void => {
   console.log(text);
@@ -109,14 +110,14 @@ export function listOrgConfigFiles(orgsDir: string): string[] {
 
 /** Remove a lingering stopfile so a fresh `org run` doesn't self-terminate. */
 export const clearStopfile = (cwd: string, name: string): void => {
-  rmSync(join(cwd, ORG_DIR, name, 'stop'), { force: true });
+  rmSync(join(projectOrgsDir(cwd), name, 'stop'), { force: true });
 };
 
 /** Remove a lingering reload request so a fresh `org run` doesn't apply it on
  *  its first tick. One is left behind when a previous run's stop and reload
  *  landed in the same tick: the stop ends the wait before the reload poll runs. */
 export const clearReloadfile = (cwd: string, name: string): void => {
-  rmSync(join(cwd, ORG_DIR, name, 'reload'), { force: true });
+  rmSync(join(projectOrgsDir(cwd), name, 'reload'), { force: true });
 };
 
 /** Drop stop/reload requests left behind by a previous run, for every org
@@ -141,7 +142,7 @@ export const clearReloadfile = (cwd: string, name: string): void => {
  *
  *  Returns the orgs it cleared something for. */
 export const clearStaleControlFiles = (cwd: string): string[] => {
-  const orgDir = join(cwd, ORG_DIR);
+  const orgDir = projectOrgsDir(cwd);
   if (!existsSync(orgDir)) return [];
   const cleared: string[] = [];
   for (const f of listOrgConfigFiles(orgDir)) {
@@ -164,10 +165,10 @@ export const clearStaleControlFiles = (cwd: string): string[] => {
 
 /** True when a pause sentinel exists for an org. */
 export const isOrgPaused = (cwd: string, name: string): boolean =>
-  existsSync(join(cwd, ORG_DIR, name, 'pause'));
+  existsSync(join(projectOrgsDir(cwd), name, 'pause'));
 
 export const clearPausefile = (cwd: string, name: string): void => {
-  rmSync(join(cwd, ORG_DIR, name, 'pause'), { force: true });
+  rmSync(join(projectOrgsDir(cwd), name, 'pause'), { force: true });
 };
 
 /** PID of a live `org serve` daemon for this project, or null.
@@ -178,7 +179,7 @@ export const clearPausefile = (cwd: string, name: string): void => {
  *  post a runfile nobody will ever read. */
 export function liveServeDaemonPid(cwd: string): number | null {
   try {
-    const hb = JSON.parse(readFileSync(join(cwd, '.monomind', 'serve-heartbeat.json'), 'utf8')) as {
+    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
       pid?: number;
       updatedAt?: string;
     };
@@ -238,7 +239,7 @@ export function classifyRun(
   const busAge = (): number | null => {
     if (!state.run) return null;
     try {
-      const age = now - statSync(join(cwd, ORG_DIR, org, state.run, 'bus.jsonl')).mtimeMs;
+      const age = now - statSync(join(projectOrgsDir(cwd), org, state.run, 'bus.jsonl')).mtimeMs;
       return age >= 0 ? age : 0;
     } catch {
       return null;
@@ -258,7 +259,7 @@ export function classifyRun(
     return live('pid');
   }
   try {
-    const hb = JSON.parse(readFileSync(join(cwd, '.monomind', 'serve-heartbeat.json'), 'utf8')) as {
+    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
       pid?: number;
       updatedAt?: string;
       running?: string[];
@@ -311,7 +312,7 @@ export function checkServeLock(cwd: string): ServeLockCheck {
   // file still on disk here is stale (dead pid, or a SIGKILLed daemon that
   // never reached clearHeartbeat()). Remove it so it can't be misread by
   // `org run`/`org status` before this daemon's own writeHeartbeat() lands.
-  const heartbeatPath = join(cwd, '.monomind', 'serve-heartbeat.json');
+  const heartbeatPath = join(monomindDir(cwd), 'serve-heartbeat.json');
   const staleHeartbeatRemoved = existsSync(heartbeatPath);
   if (staleHeartbeatRemoved) rmSync(heartbeatPath, { force: true });
   return { ok: true, staleHeartbeatRemoved };

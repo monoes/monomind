@@ -161,7 +161,11 @@ export function extractToolBlocks(ev: Record<string, unknown>): {
  *   - 'tool':      liveness only — the spawn-time yield.
  */
 export interface GrokStreamEvent {
-  kind: 'assistant' | 'native' | 'tool';
+  kind: 'assistant' | 'native' | 'tool' | 'delta';
+  /** 'delta' (`--include-partial-messages`): see partialDelta. */
+  start?: boolean;
+  delta?: string;
+  index?: number;
   text?: string;
   rawText?: string;
   toolName?: string;

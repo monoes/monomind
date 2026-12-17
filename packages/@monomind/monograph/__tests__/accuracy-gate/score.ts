@@ -6,13 +6,35 @@ import { packageOf } from './workspace.js';
 
 export const callKey = (c: CallKey): string => `${c.from} -> ${c.to}#${c.name}`;
 
-/** Distinct `CALLS` edges of the graph, keyed like the truth. */
-export function graphCalls(db: Database.Database): CallKey[] {
+/**
+ * Which edges `graphCalls` takes: all of them, only those a SCIP import
+ * confirmed (`evidence` of kind `scip`, #891), or only those it did not, which
+ * the compiler-backed index has no match for.
+ */
+export type EdgeSource = 'all' | 'scip' | 'unconfirmed';
+
+const SCIP_MARK = `e.evidence LIKE '%"kind":"scip"%'`;
+const SOURCE_SQL: Record<EdgeSource, string> = {
+  all: '1',
+  scip: SCIP_MARK,
+  unconfirmed: `(e.evidence IS NULL OR NOT ${SCIP_MARK})`,
+};
+
+/**
+ * Distinct edges of the graph, keyed like the truth: `CALLS` unless `relations`
+ * names others (an import adds `REFERENCES`, which the truth does not tell from calls).
+ */
+export function graphCalls(
+  db: Database.Database,
+  source: EdgeSource = 'all',
+  relations: readonly ('CALLS' | 'REFERENCES')[] = ['CALLS'],
+): CallKey[] {
   return db
     .prepare(
       `SELECT DISTINCT s.file_path AS "from", t.file_path AS "to", t.name AS name
        FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id
-       WHERE e.relation = 'CALLS' AND s.file_path IS NOT NULL AND t.file_path IS NOT NULL`,
+       WHERE e.relation IN (${relations.map((r) => `'${r}'`).join(',')})
+         AND s.file_path IS NOT NULL AND t.file_path IS NOT NULL AND ${SOURCE_SQL[source]}`,
     )
     .all() as CallKey[];
 }

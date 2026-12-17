@@ -1,0 +1,313 @@
+/**
+ * Call sites of Python, Go, Java and Rust read from the syntax tree (#916): what
+ * each call names, its receiver and the type the file gives it, whether a bare
+ * name is a parameter or variable, and the lines of the function it is in.
+ */
+import { describe, expect, it } from 'vitest';
+import type { CallRecord } from '../../src/parsers/call-record.js';
+import { parseFile } from '../../src/parsers/loader.js';
+
+/** The fields a test names, in source order, with the text from the offset to the first `(`. */
+async function callsOf(file: string, source: string) {
+  const result = await parseFile(`/repo/${file}`, source, file);
+  expect(result.parseErrors).toEqual([]);
+  const symbols = result.nodes.filter((n) => ['Function', 'Method', 'Constructor'].includes(n.label));
+  const lines = symbols.map((n) => `${n.startLine}-${n.endLine}`);
+  return {
+    module: result.module,
+    calls: (result.module?.calls ?? []).map((call: CallRecord) => {
+      // Every `within` is the line range of a callable the graph holds.
+      if (call.within) expect(lines).toContain(call.within.join('-'));
+      const { at, within, ...rest } = call;
+      const fields = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+      const fn = within ? symbols.find((n) => n.startLine === within[0])?.name : undefined;
+      return { ...fields, in: fn ?? null, text: source.slice(at, source.indexOf('(', at) + 1) };
+    }),
+  };
+}
+
+const named = (calls: { name?: string }[], name: string) => calls.filter((c) => c.name === name);
+
+describe('Python call sites', () => {
+  const source = [
+    'import pkg.mod', // 1
+    'from lib import helper as h', // 2
+    '', // 3
+    'def helper():', // 4
+    '    pass', // 5
+    '', // 6
+    'def caller(cb, items, svc: Svc):', // 7
+    '    helper()', // 8
+    '    cb()', // 9
+    '    h()', // 10
+    '    pkg.mod.run(1)', // 11
+    '    items.append(2)', // 12
+    '    make()().go()', // 13
+    '    fn = lambda k: k()', // 14
+    '    fn()', // 15
+    '    s = Svc()', // 16
+    '    s.ping()', // 17
+    '    svc.ping()', // 18
+    '    "helper()"  # helper()', // 19
+    '', // 20
+    'class Box(Base):', // 21
+    '    def run(self):', // 22
+    '        self.stop()', // 23
+    '        super().run()', // 24
+    '', // 25
+    '@decorate(1)', // 26
+    'def top():', // 27
+    '    pass', // 28
+    '', // 29
+    'helper()', // 30
+    '',
+  ].join('\n');
+
+  it('reads every call shape, and nothing in strings or comments', async () => {
+    const { calls } = await callsOf('app/main.py', source);
+    expect(calls).toEqual([
+      { name: 'helper', in: 'caller', text: 'helper(' },
+      { name: 'cb', local: true, in: 'caller', text: 'cb(' },
+      { name: 'h', in: 'caller', text: 'h(' },
+      { name: 'run', method: true, receiver: 'pkg.mod', in: 'caller', text: 'pkg.mod.run(' },
+      { name: 'append', method: true, receiver: 'items', in: 'caller', text: 'items.append(' },
+      { name: 'go', method: true, in: 'caller', text: 'make(' },
+      { name: 'make', in: 'caller', text: 'make(' },
+      { name: 'k', local: true, in: 'caller', text: 'k(' },
+      { name: 'fn', local: true, in: 'caller', text: 'fn(' },
+      { name: 'Svc', in: 'caller', text: 'Svc(' },
+      {
+        name: 'ping',
+        method: true,
+        receiver: 's',
+        type: { name: 'Svc' },
+        in: 'caller',
+        text: 's.ping(',
+      },
+      {
+        name: 'ping',
+        method: true,
+        receiver: 'svc',
+        type: { name: 'Svc' },
+        in: 'caller',
+        text: 'svc.ping(',
+      },
+      {
+        name: 'stop',
+        method: true,
+        receiver: 'self',
+        type: { name: 'Box' },
+        in: 'run',
+        text: 'self.stop(',
+      },
+      // `super()` is a call; the method it is the receiver of names no receiver.
+      { name: 'run', method: true, in: 'run', text: 'super(' },
+      { name: 'super', in: 'run', text: 'super(' },
+      { name: 'decorate', in: null, text: 'decorate(' },
+      { name: 'helper', in: null, text: 'helper(' },
+    ]);
+  });
+
+  it('records the base of each class', async () => {
+    const { module } = await callsOf('app/main.py', source);
+    expect(module?.declarations.classes.Box?.extends).toBe('Base');
+  });
+});
+
+describe('Go call sites', () => {
+  const source = [
+    'package main', // 1
+    '', // 2
+    'import "example.com/m/lib"', // 3
+    '', // 4
+    'type Box struct{}', // 5
+    '', // 6
+    'func (b *Box) Run(n int, p *lib.Svc) {', // 7
+    '\tb.Stop()', // 8
+    '\thelper()', // 9
+    '\tlib.Do()', // 10
+    '\tf := func() { inner() }', // 11
+    '\tf()', // 12
+    '\tvar s Svc', // 13
+    '\ts.Go()', // 14
+    '\tt := &Svc{}', // 15
+    '\tt.Go()', // 16
+    '\tp.Go()', // 17
+    '\tb.field.Go()', // 18
+    '}', // 19
+    '', // 20
+    'func helper() {}', // 21
+    '',
+  ].join('\n');
+
+  it('reads every call shape, with the receiver type the file shows', async () => {
+    const { calls } = await callsOf('app/main.go', source);
+    expect(calls).toEqual([
+      {
+        name: 'Stop',
+        method: true,
+        receiver: 'this',
+        type: { name: 'Box' },
+        in: 'Run',
+        text: 'b.Stop(',
+      },
+      { name: 'helper', in: 'Run', text: 'helper(' },
+      { name: 'Do', method: true, receiver: 'lib', in: 'Run', text: 'lib.Do(' },
+      { name: 'inner', in: 'Run', text: 'inner(' },
+      { name: 'f', local: true, in: 'Run', text: 'f(' },
+      { name: 'Go', method: true, receiver: 's', type: { name: 'Svc' }, in: 'Run', text: 's.Go(' },
+      { name: 'Go', method: true, receiver: 't', type: { name: 'Svc' }, in: 'Run', text: 't.Go(' },
+      {
+        name: 'Go',
+        method: true,
+        receiver: 'p',
+        type: { name: 'lib.Svc' },
+        in: 'Run',
+        text: 'p.Go(',
+      },
+      { name: 'Go', method: true, receiver: '.', in: 'Run', text: 'b.field.Go(' },
+    ]);
+  });
+
+  it('records the receiver type of each method', async () => {
+    const { module } = await callsOf('app/main.go', source);
+    expect(module?.owned).toEqual([{ name: 'Run', line: 7, type: 'Box' }]);
+  });
+});
+
+describe('Java call sites', () => {
+  const source = [
+    'package app;', // 1
+    'import app.Lib;', // 2
+    'class M extends Base {', // 3
+    '  private Svc s;', // 4
+    '  void f(Svc p) {', // 5
+    '    g();', // 6
+    '    this.h();', // 7
+    '    super.k();', // 8
+    '    Lib.x();', // 9
+    '    s.run();', // 10
+    '    this.s.run();', // 11
+    '    p.go();', // 12
+    '    new Lib();', // 13
+    '    var v = new Svc();', // 14
+    '    v.run();', // 15
+    '    Runnable r = () -> q();', // 16
+    '    a.b.c();', // 17
+    '  }', // 18
+    '  class Inner {', // 19
+    '    void z() { g(); }', // 20
+    '  }', // 21
+    '}', // 22
+    '',
+  ].join('\n');
+
+  it('reads every call shape, with the class around it and the receiver type', async () => {
+    const { calls } = await callsOf('app/M.java', source);
+    const M = { name: 'M' };
+    expect(calls).toEqual([
+      { name: 'g', type: M, in: 'f', text: 'g(' },
+      { name: 'h', method: true, receiver: 'this', type: M, in: 'f', text: 'this.h(' },
+      { name: 'k', method: true, receiver: 'super', type: M, in: 'f', text: 'super.k(' },
+      { name: 'x', method: true, receiver: 'Lib', in: 'f', text: 'Lib.x(' },
+      { name: 'run', method: true, receiver: 's', type: { name: 'Svc' }, in: 'f', text: 's.run(' },
+      {
+        name: 'run',
+        method: true,
+        receiver: '.',
+        type: { name: 'Svc' },
+        in: 'f',
+        text: 'this.s.run(',
+      },
+      { name: 'go', method: true, receiver: 'p', type: { name: 'Svc' }, in: 'f', text: 'p.go(' },
+      { name: 'Lib', isNew: true, in: 'f', text: 'new Lib(' },
+      { name: 'Svc', isNew: true, in: 'f', text: 'new Svc(' },
+      { name: 'run', method: true, receiver: 'v', type: { name: 'Svc' }, in: 'f', text: 'v.run(' },
+      { name: 'q', type: M, in: 'f', text: 'q(' },
+      { name: 'c', method: true, receiver: '.', in: 'f', text: 'a.b.c(' },
+      { name: 'g', type: { name: 'M.Inner' }, in: 'z', text: 'g(' },
+    ]);
+  });
+
+  it('records the superclass of each class', async () => {
+    const { module } = await callsOf('app/M.java', source);
+    expect(module?.declarations.classes.M?.extends).toBe('Base');
+    expect(module?.declarations.classes['M.Inner']?.extends).toBeUndefined();
+  });
+});
+
+describe('Rust call sites', () => {
+  const source = [
+    'mod util;', // 1
+    'use crate::lib_mod::helper;', // 2
+    '', // 3
+    'fn free() {}', // 4
+    '', // 5
+    'struct BoxRs;', // 6
+    '', // 7
+    'impl BoxRs {', // 8
+    '    fn make() -> Self { Self::build() }', // 9
+    '    fn run(&self, other: &Svc) {', // 10
+    '        self.stop();', // 11
+    '        free();', // 12
+    '        helper();', // 13
+    '        util::go();', // 14
+    '        crate::a::b();', // 15
+    '        other.ping();', // 16
+    '        let c = |z: u8| z;', // 17
+    '        c(1);', // 18
+    '        println!("{}", free());', // 19
+    '        BoxRs::make();', // 20
+    '        let w = Svc::new();', // 21
+    '        w.ping();', // 22
+    '        Vec::<u8>::new();', // 23
+    '    }', // 24
+    '}', // 25
+    '',
+  ].join('\n');
+
+  it('reads every call shape, macros included', async () => {
+    const { calls } = await callsOf('src/main.rs', source);
+    const own = { name: 'BoxRs' };
+    expect(calls).toEqual([
+      { name: 'build', method: true, receiver: 'Self', type: own, in: 'make', text: 'Self::build(' },
+      { name: 'stop', method: true, receiver: 'self', type: own, in: 'run', text: 'self.stop(' },
+      { name: 'free', in: 'run', text: 'free(' },
+      { name: 'helper', in: 'run', text: 'helper(' },
+      { name: 'go', method: true, receiver: 'util', in: 'run', text: 'util::go(' },
+      { name: 'b', method: true, receiver: 'crate::a', in: 'run', text: 'crate::a::b(' },
+      {
+        name: 'ping',
+        method: true,
+        receiver: 'other',
+        type: { name: 'Svc' },
+        in: 'run',
+        text: 'other.ping(',
+      },
+      { name: 'c', local: true, in: 'run', text: 'c(' },
+      { name: 'free', in: 'run', text: 'free(' },
+      { name: 'make', method: true, receiver: 'BoxRs', in: 'run', text: 'BoxRs::make(' },
+      { name: 'new', method: true, receiver: 'Svc', in: 'run', text: 'Svc::new(' },
+      { name: 'ping', method: true, receiver: 'w', type: { name: 'Svc' }, in: 'run', text: 'w.ping(' },
+      { name: 'new', method: true, receiver: 'Vec', in: 'run', text: 'Vec::<u8>::new(' },
+    ]);
+  });
+
+  it('records the type of each impl function', async () => {
+    const { module } = await callsOf('src/main.rs', source);
+    expect(module?.owned).toEqual([
+      { name: 'make', line: 9, type: 'BoxRs' },
+      { name: 'run', line: 10, type: 'BoxRs' },
+    ]);
+  });
+
+  // Up to the parse size limit (512 KB): a long literal, and a macro of many tokens.
+  it('reads long tokens and long macros in linear time', async () => {
+    const literal = `fn f() { g("${'a'.repeat(200_000)}"); }\nfn g(_: &str) {}\n`;
+    const tokens = `fn h() { v![${'x, '.repeat(60_000)}g("")]; m! { fn g(_: u8) {} } }\n`;
+    const started = performance.now();
+    const { calls } = await callsOf('src/long.rs', literal + tokens);
+    expect(named(calls, 'g')).toHaveLength(2);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});

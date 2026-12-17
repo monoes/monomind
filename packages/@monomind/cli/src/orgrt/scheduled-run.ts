@@ -8,7 +8,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OrgDaemon } from './daemon.js';
 import { parseSchedule } from './scheduler.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 export const SCHEDULE_AUDIT_FILE = 'schedule-audit.jsonl';
 
@@ -26,7 +26,7 @@ export function auditScheduledTick(
 ): void {
   if (daemon.hasOrgDef(name)) {
     try {
-      const dir = join(daemon.root, ORG_DIR, name);
+      const dir = join(projectOrgsDir(daemon.root), name);
       mkdirSync(dir, { recursive: true });
       appendFileSync(
         join(dir, SCHEDULE_AUDIT_FILE),

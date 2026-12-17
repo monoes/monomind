@@ -6,7 +6,7 @@ type: shared
 
 # Agent Delegation Capability
 
-This file defines the **AGENT DELEGATION CAPABILITY** block that MUST be included verbatim in every `Task` / `Agent` spawn within mastermind and monomind commands.
+This file defines the **AGENT DELEGATION CAPABILITY** block that must be included verbatim in every `Task` / `Agent` spawn within mastermind and monomind commands.
 
 Including it in every agent prompt makes delegation **recursive**: an agent can spawn sub-agents, which can spawn their own sub-agents, each with full access to the same capability.
 

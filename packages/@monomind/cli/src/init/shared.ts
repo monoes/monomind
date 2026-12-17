@@ -57,7 +57,7 @@ export function workerTableRows(rows: WorkerRow[]): string {
  * `import.meta.resolve()` resolves both require- and import-only export
  * shapes; it is synchronous and throws on failure (not a truthiness check),
  * so the try/catch shape here is unchanged. The sole helper for this
- * question — claudemd-generator.ts's detectOptionalPackages() calls this
+ * question — write-capabilities.ts calls this
  * rather than re-implementing its own resolver.
  */
 export function _isOptionalPackageResolvable(pkg: string): boolean {
@@ -98,6 +98,7 @@ export function findSourceHelpersDir(sourceBaseDir?: string): string | null {
     path.join('utils', 'telemetry.cjs'),
     path.join('utils', 'monograph.cjs'),
     path.join('utils', 'micro-agents.cjs'),
+    path.join('utils', 'setup-dir.cjs'),
   ];
 
   // If explicit source base directory is provided, check it first

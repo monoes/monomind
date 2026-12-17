@@ -1,9 +1,8 @@
-import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
-import { getDbPath } from './monograph-shared.js';
+import { resolveReadIndex } from './monograph-shared.js';
 
 // ── search subcommand ─────────────────────────────────────────────────────────
 
@@ -54,7 +53,6 @@ export const searchCommand: Command = {
     const rawLabel = ctx.flags.label as string | undefined;
     const rawMode = (ctx.flags.mode as string | undefined) ?? 'hybrid';
     const root = resolve((ctx.flags.path as string | undefined) ?? process.cwd());
-    const dbPath = getDbPath(root);
 
     // Cap query to prevent SQLite FTS DoS from multi-MB query strings
     const MAX_QUERY_LEN = 2048;
@@ -75,10 +73,12 @@ export const searchCommand: Command = {
     const MAX_LABEL_LEN = 64;
     const label = typeof rawLabel === 'string' ? rawLabel.slice(0, MAX_LABEL_LEN) : undefined;
 
-    if (!existsSync(dbPath)) {
+    const index = await resolveReadIndex(root);
+    if (!index) {
       output.printWarning('No knowledge graph found. Run: monomind monograph build');
       return { success: false, exitCode: 1 };
     }
+    const dbPath = index.dbPath;
 
     const jsonOutput = ctx.flags.format === 'json';
 
@@ -88,6 +88,7 @@ export const searchCommand: Command = {
       output.writeln(
         output.dim(`  mode: ${mode}${label ? `  label: ${label}` : ''}  limit: ${limit}`),
       );
+      if (index.notice) output.writeln(output.dim(`  ${index.notice}`));
       output.writeln();
     }
 
@@ -148,7 +149,15 @@ export const searchCommand: Command = {
       closeDb(db);
 
       if (jsonOutput) {
-        output.printJson({ query, mode, label, limit, count: results.length, results });
+        output.printJson({
+          query,
+          mode,
+          label,
+          limit,
+          count: results.length,
+          ...(index.notice ? { note: index.notice } : {}),
+          results,
+        });
         return { success: true, data: results };
       }
 

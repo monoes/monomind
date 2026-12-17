@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { checklistErrorsForRaw } from '../orgrt/validate-checklist.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import {
   assertValidOrgDef,
@@ -37,7 +38,7 @@ function writeOrgDefinition(res, corsOrigin, dir, name, getCfg) {
       return sendJson(res, corsOrigin, 409, {
         error: `org "${name}" is running — stop it before replacing its definition`,
       });
-    const orgsDir = path.join(dir, '.monomind', 'orgs');
+    const orgsDir = path.join(monomindDir(dir), 'orgs');
     fs.mkdirSync(orgsDir, { recursive: true });
     const destFile = path.join(orgsDir, `${name}.json`);
     writeFileAtomic(destFile, JSON.stringify(cfg, null, 2));
@@ -80,7 +81,7 @@ export async function handleOrgConfigRoutes(req, res, url, corsOrigin, ctx) {
       const _orgsSeen = new Set();
       const orgs = [];
       for (const _opd of _orgsProjDirs) {
-        const orgsDir = path.join(_opd, '.monomind', 'orgs');
+        const orgsDir = path.join(monomindDir(_opd), 'orgs');
         if (!fs.existsSync(orgsDir)) continue;
         const files = fs
           .readdirSync(orgsDir)
@@ -180,7 +181,7 @@ export async function handleOrgConfigRoutes(req, res, url, corsOrigin, ctx) {
       const _orgsOneQs = new URL(req.url, 'http://localhost').searchParams;
       const _orgsOneRoot = path.resolve(_orgsOneQs.get('dir') || ctx.projectDir || process.cwd());
       const _orgsOneProjDir = ctx._resolveOrgProjectDir(orgName, _orgsOneRoot) || _orgsOneRoot;
-      const f = path.join(_orgsOneProjDir, '.monomind', 'orgs', `${orgName}.json`);
+      const f = path.join(monomindDir(_orgsOneProjDir), 'orgs', `${orgName}.json`);
       if (!fs.existsSync(f)) {
         res.writeHead(404);
         res.end('{"error":"not found"}');
@@ -211,7 +212,7 @@ export async function handleOrgConfigRoutes(req, res, url, corsOrigin, ctx) {
       const _orgServerRoot = path.resolve(_orgQs.get('dir') || ctx.projectDir || process.cwd());
       // Resolve which project dir actually has this org's config
       const d = ctx._resolveOrgProjectDir(orgName, _orgServerRoot) || _orgServerRoot;
-      const orgsDir = path.join(d, '.monomind', 'orgs');
+      const orgsDir = path.join(monomindDir(d), 'orgs');
 
       const readJsonSafe = (f) => {
         try {
@@ -240,7 +241,7 @@ export async function handleOrgConfigRoutes(req, res, url, corsOrigin, ctx) {
       // Path must match what `org run`'s poll loop and `org serve`'s pollStopfiles()
       // actually watch (.monomind/orgs/<name>/stop) — see the POST .../stop handler below.
       const stopFile = path.join(orgsDir, orgName, 'stop');
-      const _loopsDir = path.join(d, '.monomind', 'loops');
+      const _loopsDir = path.join(monomindDir(d), 'loops');
       const _loopRunning = (() => {
         try {
           if (!fs.existsSync(_loopsDir)) return false;
@@ -254,7 +255,7 @@ export async function handleOrgConfigRoutes(req, res, url, corsOrigin, ctx) {
           })();
           // Also check org's most recent run file mtime
           const orgRunsDir = path.join(
-            ctx._getGitMonomindDir(d) || path.join(d, '.monomind'),
+            ctx._getGitMonomindDir(d) || monomindDir(d),
             'orgs',
             orgName,
             'runs',
@@ -370,7 +371,7 @@ export async function handleOrgConfigRoutes(req, res, url, corsOrigin, ctx) {
       const _actQs = new URL(req.url, 'http://localhost').searchParams;
       const _actServerRoot = path.resolve(_actQs.get('dir') || ctx.projectDir || process.cwd());
       const d = ctx._resolveOrgProjectDir(orgName, _actServerRoot) || _actServerRoot;
-      const orgsDir = path.join(d, '.monomind', 'orgs');
+      const orgsDir = path.join(monomindDir(d), 'orgs');
       const readJ = (f) => {
         try {
           return JSON.parse(fs.readFileSync(f, 'utf8'));

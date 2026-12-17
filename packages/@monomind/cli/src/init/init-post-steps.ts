@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { resolveMonographEntryUrl } from './shared.js';
 import type { InitResult } from './types.js';
 
@@ -16,7 +17,7 @@ import type { InitResult } from './types.js';
  * hook build is already running, we skip to avoid SQLITE_BUSY.
  */
 export async function initKnowledgeGraph(targetDir: string, result: InitResult): Promise<void> {
-  const outputDir = path.join(targetDir, '.monomind', 'graph');
+  const outputDir = path.join(monomindDir(targetDir), 'graph');
   fs.mkdirSync(outputDir, { recursive: true });
 
   const lockPath = path.join(outputDir, 'build.lock');
@@ -136,6 +137,10 @@ async function mayInstallClaudeCode(claudeSelected: boolean): Promise<boolean> {
  * `ifMissing` (`init --if-missing`): the gitignore fix may create a missing
  * project `.gitignore` but never appends to an existing one (#868), and the
  * helper fix only creates missing helpers (#911).
+ *
+ * `headless` (`init --json`), like `CI=true`, skips the version check's `npm view`.
+ *
+ * `alreadySetUp` (fast-path.ts) leaves out the checks of the machine itself.
  */
 export async function runDoctorFix(
   targetDir: string,
@@ -143,6 +148,8 @@ export async function runDoctorFix(
   allowInstall = true,
   claudeSelected = true,
   ifMissing = false,
+  headless = false,
+  alreadySetUp = false,
 ): Promise<void> {
   try {
     const { doctorCommand } = await import('../commands/doctor.js');
@@ -169,6 +176,9 @@ export async function runDoctorFix(
         keepHelpers: ifMissing,
         // init moves the pin itself (write-claude.ts), by this run's options.
         keepMcpPin: true,
+        skipVersionCheck: headless || process.env.CI === 'true',
+        // A re-run of a folder this release set up: no machine-level checks.
+        skipMachineChecks: alreadySetUp,
         skipClaudeHelpers: !claudeSelected,
       },
       cwd: targetDir,

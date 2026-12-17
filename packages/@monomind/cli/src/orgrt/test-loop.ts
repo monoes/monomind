@@ -1,14 +1,16 @@
 // packages/@monomind/cli/src/orgrt/test-loop.ts
+
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { OrgBus } from './bus.js';
 import { OrgDaemon } from './daemon.js';
 import { queueMessage } from './inbox.js';
 import { orgSignaturePath, signOrgDef } from './org-signature.js';
 import { PolicyEngine } from './policy.js';
 import { startOrgServer } from './server.js';
-import { type BusEvent, ORG_DIR, RolePolicySchema } from './types.js';
+import { type BusEvent, projectOrgsDir, RolePolicySchema } from './types.js';
 
 /** Test scenario definition - declarative scenario files for scripted org tests */
 interface TestScenario {
@@ -40,7 +42,7 @@ interface TestScenario {
 
 /** Load a test scenario from a JSON file */
 function loadScenario(root: string, scenarioFile: string): TestScenario | null {
-  const scenarioPath = join(root, '.monomind', 'scenarios', scenarioFile);
+  const scenarioPath = join(monomindDir(root), 'scenarios', scenarioFile);
   if (!existsSync(scenarioPath)) return null;
 
   try {
@@ -93,7 +95,7 @@ function runScenario(daemon: OrgDaemon, scenario: TestScenario, root: string): P
   return (async () => {
     // Create org definitions from scenario
     for (const orgDef of scenario.orgs) {
-      const dir = join(root, ORG_DIR);
+      const dir = projectOrgsDir(root);
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         join(dir, `${orgDef.name}.json`),
@@ -114,7 +116,11 @@ function runScenario(daemon: OrgDaemon, scenario: TestScenario, root: string): P
     const buses = new Map<string, OrgBus>();
     const observed: BusEvent[] = [];
     for (const orgDef of scenario.orgs) {
-      const bus = new OrgBus(orgDef.name, 'scenario', join(root, ORG_DIR, orgDef.name, 'scenario'));
+      const bus = new OrgBus(
+        orgDef.name,
+        'scenario',
+        join(projectOrgsDir(root), orgDef.name, 'scenario'),
+      );
       bus.subscribe((e) => observed.push(e));
       buses.set(orgDef.name, bus);
     }
@@ -265,7 +271,7 @@ export interface LoopReport {
 }
 
 function writeFixtures(root: string): void {
-  const dir = join(root, ORG_DIR);
+  const dir = projectOrgsDir(root);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, 'alpha.json'),
@@ -375,7 +381,9 @@ async function fixtureLoop(root: string, times: number): Promise<LoopReport> {
     srv.close();
     const evs = alpha.busEvents();
     const has = (pred: (e: BusEvent) => boolean) => evs.some(pred);
-    const persistedCount = OrgBus.readHistory(join(root, ORG_DIR, 'alpha', alpha.run)).length;
+    const persistedCount = OrgBus.readHistory(
+      join(projectOrgsDir(root), 'alpha', alpha.run),
+    ).length;
     const partnerEvs = partner.busEvents();
     const checks: Record<string, boolean> = {
       chat: has((e) => e.type === 'chat'),

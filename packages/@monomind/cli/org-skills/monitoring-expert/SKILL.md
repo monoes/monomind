@@ -156,7 +156,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use structured logging (JSON)
 - Include request IDs for correlation
 - Set up alerts for critical paths
@@ -164,7 +164,7 @@ Load detailed guidance based on context:
 - Use appropriate metric types (counter/gauge/histogram)
 - Implement health check endpoints
 
-### MUST NOT DO
+### Don't
 - Log sensitive data (passwords, tokens, PII)
 - Alert on every error (alert fatigue)
 - Use string interpolation in logs (use structured fields)

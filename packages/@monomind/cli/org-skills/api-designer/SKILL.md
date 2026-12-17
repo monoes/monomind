@@ -35,7 +35,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Follow REST principles (resource-oriented, proper HTTP methods)
 - Use consistent naming conventions (snake_case or camelCase — pick one, apply everywhere)
 - Include comprehensive OpenAPI 3.1 specification
@@ -45,7 +45,7 @@ Load detailed guidance based on context:
 - Document authentication and authorization
 - Provide request/response examples
 
-### MUST NOT DO
+### Don't
 - Use verbs in resource URIs (use `/users/{id}`, not `/getUser/{id}`)
 - Return inconsistent response structures
 - Skip error code documentation

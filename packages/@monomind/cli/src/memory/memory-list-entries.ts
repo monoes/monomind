@@ -8,6 +8,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { swarmDir } from '../utils/setup-dir.mjs';
 import { storeFailureOf } from './memory-crud-shared.js';
 import { isClosedFactRow } from './memory-kg-validity.js';
 import { ensureSchemaColumns } from './memory-migrations.js';
@@ -81,8 +82,8 @@ export async function listEntries(options: {
   // Fallback: raw sql.js
   const { namespace, limit = 20, offset = 0, dbPath: customPath } = options;
 
-  const swarmDir = path.join(process.cwd(), '.swarm');
-  const dbPath = customPath || path.join(swarmDir, 'memory.db');
+  const storeDir = swarmDir(process.cwd());
+  const dbPath = customPath || path.join(storeDir, 'memory.db');
 
   try {
     if (!fs.existsSync(dbPath)) {

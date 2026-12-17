@@ -4,9 +4,9 @@
  * report `building`, so it never skipped.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readManifest } from '../../src/pipeline/manifest.js';
 import { type BuildOptions, buildAsync } from '../../src/pipeline/orchestrator.js';
 import { recordRefreshFailure } from '../../src/staleness/refresh-status.js';
@@ -84,7 +84,7 @@ describe('buildAsync with incremental: true', () => {
     await build({ maxFileSizeBytes: 200 });
     expect(manifest()?.parseWarnings.count).toBeGreaterThan(0);
 
-    const result = await incremental();
+    const result = await incremental({ maxFileSizeBytes: 200 });
 
     expect(result).toMatchObject({ status: 'skipped', reason: 'fresh' });
     expect(result).toHaveProperty('message', expect.stringContaining('parser warning'));
@@ -134,5 +134,82 @@ describe('buildAsync with incremental: true', () => {
     expect((await incremental({ includeToolAssets: false })).status).toBe('skipped');
     expect((await incremental({ includeToolAssets: true })).status).toBe('built');
     expect(manifest()?.toolAssets).toBe(true);
+  }, 60_000);
+});
+
+describe('buildAsync skips a fresh index by default (#881)', () => {
+  const marker = () =>
+    withDb(repo, (db) =>
+      db.prepare("SELECT value FROM index_meta WHERE key = 'build_in_progress'").get(),
+    );
+
+  it('returns without writing when nothing changed, and force rebuilds', async () => {
+    await build();
+    const before = manifest();
+
+    expect(await build()).toMatchObject({ status: 'skipped', reason: 'fresh' });
+    expect(manifest()).toEqual(before);
+    expect((await build({ force: true })).status).toBe('built');
+  }, 60_000);
+
+  it('rebuilds for an untracked file, then skips it', async () => {
+    await build();
+    writeFiles(repo, { 'src/new.ts': 'export const n = 1;\n' });
+
+    expect((await build()).status).toBe('built');
+    expect((await build()).status).toBe('skipped');
+  }, 60_000);
+
+  it('rebuilds for a deleted file', async () => {
+    await build();
+    rmSync(join(repo, 'src/a.ts'));
+
+    expect((await build()).status).toBe('built');
+  }, 60_000);
+
+  it.each([
+    ['maxFileSizeBytes', { maxFileSizeBytes: 200 }],
+    ['ignore', { ignore: ['docs'] }],
+    ['llmMaxSections', { llmMaxSections: 1 }],
+    ['reportPath', { reportPath: '.monomind/other.md' }],
+  ])('rebuilds when %s changes', async (_name, options) => {
+    // No LLM is run: the section cap alone is what changes.
+    vi.stubEnv('PATH_TO_CLAUDE_CODE_EXECUTABLE', '/nonexistent');
+    await build();
+
+    expect((await build(options)).status).toBe('built');
+  }, 60_000);
+
+  it('rebuilds when the requested report is gone', async () => {
+    await build({ reportPath: '.monomind/r.md' });
+    rmSync(join(repo, '.monomind/r.md'));
+
+    expect((await build({ reportPath: '.monomind/r.md' })).status).toBe('built');
+  }, 60_000);
+
+  it('rebuilds when a gitignored file it indexes changes', async () => {
+    writeFiles(repo, {
+      '.gitignore': '.monomind/\ngen/\n',
+      '.monographignore': '!gen/**\n',
+      'gen/g.ts': 'export const g = 1;\n',
+    });
+    commitAll();
+    await build();
+    expect((await build()).status).toBe('skipped');
+
+    writeFiles(repo, { 'gen/g.ts': 'export const gee = 22;\n' });
+
+    expect((await build()).status).toBe('built');
+  }, 60_000);
+
+  it('rebuilds after a build that never finished', async () => {
+    await build();
+    expect(marker()).toBeUndefined();
+    withDb(repo, (db) =>
+      db.prepare("INSERT INTO index_meta VALUES ('build_in_progress', '1')").run(),
+    );
+
+    expect((await build()).status).toBe('built');
+    expect(marker()).toBeUndefined();
   }, 60_000);
 });

@@ -1,5 +1,6 @@
 import { join, resolve, sep } from 'node:path';
 import { explainMonographError } from '../../utils/native-binding.js';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { buildInChild } from './build-process.js';
@@ -14,7 +15,7 @@ const _activeWatchers = new Map<string, any>();
 
 export const monographBuildTool: MCPTool = {
   name: 'monograph_build',
-  description: 'Build (or rebuild) the Monograph code graph of a repository.',
+  description: 'Build the Monograph code graph of a repository; returns at once when fresh.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -23,15 +24,10 @@ export const monographBuildTool: MCPTool = {
         type: 'boolean',
         description: 'true drops docs from the index; omit to keep scope',
       },
-      force: { type: 'boolean', description: 'Force full rebuild even if index is fresh' },
+      force: { type: 'boolean', description: 'Rebuild even if nothing changed' },
       toolAssets: {
         type: 'boolean',
         description: 'Index .pi/.claude assets (opt-in)',
-      },
-      incremental: {
-        type: 'boolean',
-        description:
-          'Skip rebuild if the index is current: at HEAD, no edits since (default false)',
       },
     },
   },
@@ -46,7 +42,6 @@ export const monographBuildTool: MCPTool = {
           codeOnly: input.codeOnly as boolean | undefined,
           force: (input.force as boolean | undefined) ?? false,
           includeToolAssets: input.toolAssets as boolean | undefined,
-          incremental: (input.incremental as boolean | undefined) ?? false,
         },
         (p) => progress.push(p),
       );
@@ -63,7 +58,7 @@ export const monographBuildTool: MCPTool = {
       };
     }
     const skipped = outcome?.status === 'skipped';
-    if (!skipped) triggerBackgroundEmbed(join(resolve(repoPath), '.monomind', 'monograph.db'));
+    if (!skipped) triggerBackgroundEmbed(join(monomindDir(resolve(repoPath)), 'monograph.db'));
     const headline = skipped
       ? `Index was already fresh — no rebuild needed for ${repoPath}`
       : `Monograph build complete for ${repoPath}`;
@@ -191,12 +186,12 @@ export const monographSkillGenTool: MCPTool = {
     // The graph may be the main checkout's; the files always go into this one.
     const result = await generateSkillFiles(
       getIndexRoot(),
-      input.outputDir ? resolve(input.outputDir as string) : join(repoPath, '.monomind', 'skills'),
+      input.outputDir ? resolve(input.outputDir as string) : join(monomindDir(repoPath), 'skills'),
     );
     const dir =
       result.filesWritten.length > 0
         ? result.filesWritten[0].replace(/\/[^/]+$/, '/')
-        : `${join(repoPath, '.monomind', 'skills')}/`;
+        : `${join(monomindDir(repoPath), 'skills')}/`;
     return text(`Generated ${result.communityCount} skill files in ${dir}`);
   },
 };

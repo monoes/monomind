@@ -63,12 +63,12 @@ asm = allotrope_from_file("instrument_data.csv", Vendor.BECKMAN_VI_CELL_BLU)
 
 ## Calculated Data Handling
 
-**IMPORTANT:** Separate raw measurements from calculated/derived values.
+Separate raw measurements from calculated/derived values.
 
 - **Raw data** → `measurement-document` (direct instrument readings)
 - **Calculated data** → `calculated-data-aggregate-document` (derived values)
 
-Calculated values MUST include traceability via `data-source-aggregate-document`:
+Calculated values must include traceability via `data-source-aggregate-document`:
 
 ```json
 "calculated-data-aggregate-document": {
@@ -175,7 +175,7 @@ For PDF-only files, extract tables using pdfplumber, then apply Tier 2 parsing.
 
 ## Pre-Parsing Checklist
 
-Before writing a custom parser, ALWAYS:
+Before writing a custom parser, always:
 
 1. **Check if allotropy supports it** - Use native parser if available
 2. **Find a reference ASM file** - Check `references/examples/` or ask user

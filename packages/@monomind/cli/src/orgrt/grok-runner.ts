@@ -81,11 +81,13 @@
  * turn-error builder (turnError) live in grok-runner-stream.ts — both
  * re-exported below where other modules import them from here.
  */
+
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import type { TurnOutcome } from './grok-runner-stream.js';
 import { streamTurn, turnError } from './grok-runner-stream.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
+import { PiTextStream } from './pi-runner-state.js';
 import {
   buildToolProtocol,
   formatToolResults,
@@ -144,14 +146,21 @@ export class GrokAgentRunner implements AgentRunner {
           // collected here while the stripped prose streams out live below.
           const rawTexts: string[] = [];
 
+          const stream = new PiTextStream(args.extras?.includePartialMessages === true);
           for await (const ev of streamTurn(bin, promptWithSystem, sessionId, args, outcome)) {
+            if (ev.kind === 'delta') {
+              if (ev.start) stream.messageStart();
+              const t = ev.delta ? stream.delta(ev.index ?? 0, ev.delta) : undefined;
+              if (t) yield { type: 'assistant', session_id: sessionId, text: t };
+            }
             if (ev.sessionId) sessionId = ev.sessionId;
             if (ev.kind === 'assistant' && ev.rawText !== undefined) {
               rawTexts.push(ev.rawText);
               // Yield assistant prose AS IT ARRIVES (per parsed line, not
               // after process exit): a grok turn can run many minutes, and
               // session.ts's watchdog must see messages DURING the turn.
-              if (ev.text) yield { type: 'assistant', session_id: sessionId, text: ev.text };
+              const shown = stream.messageEnd(ev.rawText);
+              if (shown) yield { type: 'assistant', session_id: sessionId, text: shown };
             }
             // grok's own tool_use/tool_result blocks, paired by their ids.
             for (const u of ev.toolUses ?? []) {
@@ -169,6 +178,8 @@ export class GrokAgentRunner implements AgentRunner {
               yield { type: 'tool_use', session_id: sessionId };
             }
           }
+          const rest = stream.flush();
+          if (rest) yield { type: 'assistant', session_id: sessionId, text: rest };
           if (outcome.sessionId) sessionId = outcome.sessionId;
 
           if (

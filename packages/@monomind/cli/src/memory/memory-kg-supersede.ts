@@ -4,6 +4,8 @@
  * must not settle. Deterministic, over (subject, relation, qualifier) slots:
  *
  *  - one asserted value for a declared single-valued slot closes the others;
+ *    a short built-in list of relations counts as declared (`singleValued:
+ *    false` opts out);
  *  - two asserted values in one call, or an inferred value against an existing
  *    one, are ambiguous: flagged for the calling agent, nothing closed;
  *  - `supersedes` / `invalidate` close the facts they name.
@@ -18,7 +20,7 @@ import { onEntrySupported, readAdj, readIndexStatus } from './memory-kg-index.js
 import type { KgEdgeRef, KgNamespaces, KgSupersededFact } from './memory-kg-model.js';
 import { edgeKey, legacyEdgeKey, normalizeName } from './memory-kg-model.js';
 import { resolveEntity } from './memory-kg-names.js';
-import { canonicalRelation } from './memory-kg-relations.js';
+import { canonicalRelation, isDefaultSingleRelation } from './memory-kg-relations.js';
 import type { FailureLog, ScannedEntry } from './memory-kg-scan.js';
 import { MAX_FAILURES, scanNamespace, withCasRetry } from './memory-kg-scan.js';
 import { declaresSingle, isContested, isCurrentFact } from './memory-kg-validity.js';
@@ -31,6 +33,9 @@ export interface WrittenEdge {
   qualifier?: string;
   /** The caller declared the relation single-valued. */
   single: boolean;
+  /** The caller said the relation is multi-valued, which turns off the
+   *  built-in single-valued list for this slot. */
+  multi?: boolean;
   /** For messages: "source relation target". */
   label: string;
   supersedes?: KgEdgeRef[];
@@ -82,7 +87,9 @@ export async function applySupersession(
 async function settleSlots(ctx: Context, all: WrittenEdge[]): Promise<void> {
   if (!all.length) return;
   const relations = await declaredRelations(ctx, all);
-  const written = relations ? all.filter((w) => relations.has(canonicalRelation(w.relation))) : all;
+  const written = relations
+    ? all.filter((w) => relations.has(canonicalRelation(w.relation)) || builtIn(w))
+    : all;
   if (!written.length) return;
   const slots = new Map<string, WrittenEdge[]>();
   for (const w of written) {
@@ -96,7 +103,7 @@ async function settleSlots(ctx: Context, all: WrittenEdge[]): Promise<void> {
   }
   for (const [slot, edges] of slots) {
     const members = rows.get(slot) ?? [];
-    if (!members.some((r) => declaresSingle(r.metadata))) continue;
+    if (!members.some((r) => declaresSingle(r.metadata)) && !edges.some(builtIn)) continue;
     const byKey = new Map(edges.map((e) => [e.key, e]));
     if (ctx.method !== 'asserted') {
       // Inferred content never closes a fact; it only marks itself.
@@ -118,6 +125,10 @@ async function settleSlots(ctx: Context, all: WrittenEdge[]): Promise<void> {
     }
   }
 }
+
+/** A written edge of a built-in single-valued relation its caller did not opt
+ *  out of. */
+const builtIn = (w: WrittenEdge): boolean => !w.multi && isDefaultSingleRelation(w.relation);
 
 const DECLARED_KEY = 'single-valued-relations';
 

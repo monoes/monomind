@@ -1,14 +1,16 @@
 // packages/@monomind/cli/src/orgrt/org-state-file.ts
 // Extracted from daemon.ts — the daemon's on-disk state: runtime.json
 // (persistState, persistCrashStateAll) and the serve heartbeat.
+
 import { mkdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { captureCheckpoint, generateChecksum, type OrgCheckpoint } from './checkpoint.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { ownStartId } from './run-liveness.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 function pidStartField(): { pidStart?: string } {
   const pidStart = ownStartId();
@@ -24,7 +26,7 @@ export function persistState(
   checkpointOverride?: OrgCheckpoint | null,
   closedBy?: string,
 ): void {
-  const p = join(daemon.root, ORG_DIR, name, 'runtime.json');
+  const p = join(projectOrgsDir(daemon.root), name, 'runtime.json');
   const missing = [...(daemon.abandoned.get(name) ?? [])];
   const memoryError = daemon.memoryErrors.get(name);
   const running = org ?? daemon.orgs.get(name);
@@ -76,10 +78,44 @@ export function persistState(
   });
 }
 
+/** How often a running org's checkpoint is rewritten. */
+export const CHECKPOINT_INTERVAL_MS = 60_000;
+
+/** Rewrites `running`'s checkpoint into runtime.json every interval, so a hard
+ *  kill (SIGKILL, OOM, power loss) loses at most that much task progress — the
+ *  checkpoint used to be written only at start, respawn, stop and in the crash
+ *  handler. A tick after the org was stopped or replaced writes nothing: a
+ *  late 'running' record would outlive the stop. Returns the canceller. */
+export function startPeriodicCheckpoint(
+  daemon: OrgDaemon,
+  name: string,
+  running: RunningOrg,
+  intervalMs = CHECKPOINT_INTERVAL_MS,
+  /** Test seam: the write. */
+  write: typeof persistState = persistState,
+): () => void {
+  let warned = false;
+  const timer = setInterval(() => {
+    if (daemon.orgs.get(name) !== running || daemon.stopping.has(name)) return;
+    try {
+      write(daemon, name, 'running', running.run, running);
+    } catch (err) {
+      if (!warned)
+        console.error(
+          `org ${name}: periodic checkpoint failed (retried every ${intervalMs / 1000}s):`,
+          err instanceof Error ? err.message : err,
+        );
+      warned = true;
+    }
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 export function persistCrashStateAll(daemon: OrgDaemon, error?: string): void {
   for (const [name, org] of daemon.orgs) {
     try {
-      const p = join(daemon.root, ORG_DIR, name, 'runtime.json');
+      const p = join(projectOrgsDir(daemon.root), name, 'runtime.json');
       // Capture separately from the write below: a throw here (e.g. a
       // cyclic structure in roleState reaching generateChecksum) must not
       // suppress the base crash record, which is the actually-important
@@ -109,13 +145,13 @@ export function persistCrashStateAll(daemon: OrgDaemon, error?: string): void {
 }
 
 function heartbeatPath(daemon: OrgDaemon): string {
-  return join(daemon.root, '.monomind', 'serve-heartbeat.json');
+  return join(monomindDir(daemon.root), 'serve-heartbeat.json');
 }
 
 export function writeHeartbeat(daemon: OrgDaemon): void {
   try {
     const p = heartbeatPath(daemon);
-    mkdirSync(join(daemon.root, '.monomind'), { recursive: true });
+    mkdirSync(monomindDir(daemon.root), { recursive: true });
     // C4: atomic write — heartbeat corruption is how `org status` reports
     // a phantom daemon after a crash.
     writeJsonFileAtomic(p, {

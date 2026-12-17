@@ -10,13 +10,9 @@ If you were dispatched as a subagent to execute a specific task, skip the MASTER
 
 ## MASTERMIND PROTOCOL
 
-<EXTREMELY-IMPORTANT>
-If you think there is even a 1% chance a mastermind skill applies to what you are about to do, you ABSOLUTELY MUST invoke the skill — including before any clarifying questions or other action.
+If a mastermind skill may apply to what you are about to do, invoke it before acting, including before clarifying questions: the skill defines how those are asked.
 
-IF A SKILL APPLIES TO YOUR TASK, YOU DO NOT HAVE A CHOICE. YOU MUST INVOKE IT.
-
-This is not negotiable. This is not optional. You cannot rationalize your way out of this.
-</EXTREMELY-IMPORTANT>
+An invoked skill that turns out not to fit costs little; a skipped one loses its intake and verification steps.
 
 ### Instruction Priority
 
@@ -52,7 +48,7 @@ User instructions say **WHAT** to do, not **HOW** to do it. "Build X" or "Fix Y"
 
 ### The Rule
 
-**Invoke the matching mastermind skill BEFORE any response or action.** Even a 1% chance a skill applies means you must check. If you invoke a skill and it turns out not to fit the situation, you don't need to follow it — but you must check first.
+Invoke the matching mastermind skill before responding or acting on a task it covers. If it turns out not to fit, you don't need to follow it.
 
 ### Command-to-Skill Routing
 
@@ -80,7 +76,7 @@ digraph mastermind_routing {
     "Brain already loaded?" -> "Load brain (Brain Load Procedure)" [label="no"];
     "Brain already loaded?" -> "Might a mastermind skill apply?" [label="yes"];
     "Load brain (Brain Load Procedure)" -> "Might a mastermind skill apply?";
-    "Might a mastermind skill apply?" -> "Invoke Skill() tool" [label="yes, even 1%"];
+    "Might a mastermind skill apply?" -> "Invoke Skill() tool" [label="yes"];
     "Might a mastermind skill apply?" -> "Respond or act (including clarifications)" [label="definitely not"];
     "Invoke Skill() tool" -> "Announce: Using [skill] for [purpose]";
     "Announce: Using [skill] for [purpose]" -> "Has checklist?";
@@ -168,8 +164,8 @@ These thoughts mean **STOP** — you are rationalizing. Check for a skill first.
 | "This feels productive" | Undisciplined action creates drift. Skills prevent this. |
 | "Auto mode means I should move fast" | Speed without discipline creates drift. Use skills. |
 | "The user said --auto, so I skip confirmation" | --auto skips user confirmation. It does NOT skip skill invocation. |
-| "Spawned agents don't need to check skills" | Subagents that have Skill access MUST use it. Only subagents with the `<SUBAGENT-STOP>` gate may skip. |
-| "Agent said success" / "should work now" | Agent reports ≠ evidence. Run `mastermind:verify` independently — fresh and complete. |
+| "Spawned agents don't need to check skills" | Subagents that have Skill access must use it. Only subagents with the `<SUBAGENT-STOP>` gate may skip. |
+| "Agent said success" / "should work now" | Agent reports ≠ evidence. Run `mastermind:review` independently — fresh and complete. |
 | "I'll just make a quick change on main" | No changes on main/master without explicit user consent. `mastermind:worktree` first. |
 | "Should I continue?" (in auto mode) | Never ask. Auto mode means execute continuously until blocked or all tasks complete. |
 | "TBD / TODO / implement later" (in a plan) | Placeholder = plan failure. Every step needs exact paths, complete code, runnable commands. |
@@ -181,15 +177,15 @@ These thoughts mean **STOP** — you are rationalizing. Check for a skill first.
 These sequences are non-negotiable in all modes:
 
 - **Before building**: Load brain → `mastermind:design` (questions → approaches → approved spec) → `mastermind:plan` (complete plan + execution handoff) → then build
-- **When fixing bugs**: `mastermind:debug` first (root cause) → write failing test via `mastermind:tdd` → fix → `mastermind:verify`
+- **When fixing bugs**: `mastermind:debug` first (root cause, then a failing test, then the fix) → `mastermind:review`
 - **After building**: `mastermind:review` — at minimum one pass before reporting complete
 - **Consuming a review**: `mastermind:receive-review` — verify before implementing, clarify unclear items first
 - **After any run**: Brain Write Procedure — score decisions, append to the memory store
-- **Before releasing**: `mastermind:review --tillend --auto` → `mastermind:verify` → `mastermind:finish`
+- **Before releasing**: `mastermind:review --tillend --auto` → `mastermind:release`
 - **Isolated work**: `mastermind:worktree` before making changes to avoid contaminating main
-- **Before claiming complete**: Run `mastermind:verify` — never claim completion based on agent reports, linter passes, or partial checks
+- **Before claiming complete**: Run `mastermind:review` — never claim completion based on agent reports, linter passes, or partial checks
 - **When writing a plan**: Map file structure first → copy spec-wide Global Constraints into the plan header → right-size tasks (smallest unit with its own test cycle) with exact paths, complete code, and Interfaces (Consumes/Produces) blocks — no placeholders → self-review (spec coverage, placeholder scan, type consistency) → offer execution mode choice (subagent-driven vs inline)
-- **When executing with subagents**: Hand each implementer its task as a brief file (never make them read the plan file) → spec compliance review FIRST → code quality review SECOND → re-review until both ✅ → record each completed task in the durable progress ledger (`.monomind/taskdev/progress.md`) → dispatch final whole-branch reviewer (most capable model, diff handed over as a file) after all tasks complete → then `mastermind:finish`
+- **When executing with subagents**: Hand each implementer its task as a brief file (never make them read the plan file) → spec compliance review FIRST → code quality review SECOND → re-review until both ✅ → record each completed task in the durable progress ledger (`.monomind/taskdev/progress.md`) → dispatch final whole-branch reviewer (most capable model, diff handed over as a file) after all tasks complete → then `mastermind:release`
 - **When blocked during execution**: Stop immediately — do not guess or force through. Diagnose, provide context, re-dispatch with more capable model, or escalate to user
 
 ### Iron Laws
@@ -198,9 +194,9 @@ These are inviolable regardless of mode, pressure, or context. Violating the let
 
 | Law | Rule |
 |---|---|
-| **TDD** | No production code without a failing test first. Entry point: `mastermind:tdd`. |
+| **TDD** | No production code without a failing test first. Entry point: `mastermind:debug`. |
 | **Debug** | No fix without root cause investigation first. Entry point: `mastermind:debug`. |
-| **Verify** | No completion claim without fresh verification evidence. Entry point: `mastermind:verify`. |
+| **Verify** | No completion claim without fresh verification evidence. Entry point: `mastermind:review`. |
 | **Isolation** | No changes on main/master without explicit user consent. Entry point: `mastermind:worktree`. |
 | **Plans** | No placeholders: every plan step has exact file paths, complete code, and runnable commands. Entry point: `mastermind:plan`. |
 
@@ -362,7 +358,7 @@ If the Design Gate ran (build work), do NOT skip planning. After `mastermind:des
 1. Invoke `Skill("mastermind-plan")` NOW — pass `build_spec`, the brain context, and mode
 2. The plan skill produces `docs/mastermind/plans/YYYY-MM-DD-<feature>.md` with the complete header (Goal, Architecture, Tech Stack, Global Constraints), right-sized tasks with Interfaces (Consumes/Produces) blocks, bite-sized TDD steps, and no placeholders — then runs its self-review (spec coverage, placeholder scan, type consistency)
 3. The plan skill's Execution Handoff resolves the execution mode. Record it: `build_exec_mode` = `taskdev` (subagent-driven) or `execute` (inline), and save the plan path as `build_plan` in `current.json`
-4. Step 5 MUST NOT re-ask the execution-mode question when this gate already resolved `build_exec_mode`
+4. Step 5 must not re-ask the execution-mode question when this gate already resolved `build_exec_mode`
 5. Only then continue to Step 4
 
 If `domains_needed` contains ONLY non-build domains: skip this gate (same rule as Step 3.5).
@@ -382,7 +378,7 @@ Complexity threshold for manager agent: any of these is true:
 - Has external dependencies (APIs, services)
 - Is estimated to take more than one conversation turn
 
-**DOMAIN EXCEPTION — `idea`:** The `idea` domain MUST always be handled by the master invoking `Skill("mastermind-idea")` directly — NEVER by spawning a Task agent. Spawned agents do not have Skill tool access, so delegating `idea` to a Task agent silently degrades to raw analysis with no pipeline execution. After `mastermind:idea` returns, treat its output as the `idea` domain's unified output schema and proceed to the next domain.
+**DOMAIN EXCEPTION — `idea`:** The `idea` domain must always be handled by the master invoking `Skill("mastermind-idea")` directly — never by spawning a Task agent. Spawned agents do not have Skill tool access, so delegating `idea` to a Task agent silently degrades to raw analysis with no pipeline execution. After `mastermind:idea` returns, treat its output as the `idea` domain's unified output schema and proceed to the next domain.
 
 **Per-domain goal extraction:** For each activated domain, extract a one-sentence goal from the prompt describing what that domain must accomplish. Then **run the following Bash block**, substituting `<domain_goals_json>` with a JSON object mapping each domain name to its one-sentence goal (use the full `resolved_prompt` as the value for any domain where no specific goal is extractable):
 
@@ -447,7 +443,7 @@ If mode = confirm: show plan and wait for user response. Valid responses:
 - "cancel" or "stop" — emit `session:complete` with `status: blocked`, reason "cancelled by user", then STOP
 
 If the Step 3.6 Plan Gate already resolved `build_exec_mode`, skip the question below and use that value. Otherwise, after the user says "go" (and `build` is in `domains_needed`), ask once:
-> "For the build work: **subagents** (recommended — fresh agent per task with 2-stage review, like mastermind:taskdev) or **inline** (direct execution, mastermind:execute)?"
+> "For the build work: **subagents** (recommended — fresh agent per task with 2-stage review, like mastermind:execute) or **inline** (direct execution, mastermind:execute)?"
 
 - "subagents" → `build_exec_mode = "taskdev"`
 - "inline" → `build_exec_mode = "execute"`
@@ -593,7 +589,7 @@ echo "Session state saved to current.json"
 
 **BEFORE THIS STEP:** If `idea` is in `domains_needed`, invoke `Skill("mastermind-idea")` directly now (master context has Skill tool access). Pass the resolved prompt, project path, and mode. The idea skill's Step 7 writes its output to `$MONO_DIR/sessions/<SESSION_ID>/idea.json` automatically — do not write it again. Mark the `idea` domain as handled. Do NOT include `idea` in the Task spawning below.
 
-**IDEA PIPELINE REQUIREMENT:** `mastermind:idea` runs a multi-step pipeline (Steps 3–6 inside idea.md). You MUST follow all of those steps — do NOT shortcut to manually creating cards. The full pipeline is:
+**IDEA PIPELINE REQUIREMENT:** `mastermind:idea` runs a multi-step pipeline (Steps 3–6 inside idea.md). You must follow all of those steps — do NOT shortcut to manually creating cards. The full pipeline is:
 - Step 3: Board setup — find-or-create `<project_name>-idea` board (master's Step 6 already created it with correct columns: New → Evaluated → Elaborated → Tasked → Iced → Rejected). Load column IDs from existing board.
 - Step 4: Spawn Idea Manager agent (coordinator) with specialist sub-agents per angle — generates ideas as cards in the `New` column.
 - Step 5: Spawn PM agent for validation — moves each card to `Evaluated`, `Iced`, or `Rejected`, sets impact/effort.
@@ -786,7 +782,7 @@ Each Task call must include a complete briefing following the Monotask Task Brie
 
 Example Task call for Development Manager. Substitute all **pre-known** `<…>` placeholders (project_name, SESSION_ID, board/col IDs, goals, manager name) before calling Task. Placeholders like `<status>`, `<path1>`, `<action1>` are filled at runtime by the spawned agent — do not attempt to substitute them. `subagent_type` is the **string value** of `$domain_manager_build` (e.g. `"Backend Architect"`), not a variable reference.
 
-**IMPORTANT — `<SESSION_ID>` appears 6 times in the template below. ALL must be replaced with the resolved value:**
+**Important — `<SESSION_ID>` appears 6 times in the template below. ALL must be replaced with the resolved value:**
 1. `SESSION ID: <SESSION_ID>` — the header line in the prompt
 2. `--arg sid '<SESSION_ID>'` in the agent:spawn event
 3. `--arg sid '<SESSION_ID>'` in the intercom event

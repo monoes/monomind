@@ -442,14 +442,14 @@ Use this when joining a new project or auditing an existing system:
 
 ### Step 0: Discovery Pass (always first)
 
-Before designing anything, discover what already exists. **Use monograph first** — fall back to grep only if monograph returns 0 results or the DB is not built.
+Before designing anything, discover what already exists. The graph maps symbols and routes; grep is fine for locating text.
 
 ```
-# PREFERRED: monograph-based discovery
+# Graph discovery
 monograph_query({ query: "route handler" })          # find all route entry points
 monograph_query({ query: "worker job consumer" })    # find background processors
 monograph_query({ query: "state transition status" })# find state machines
-monograph_suggest({ task: "workflow entry points, workers, state machines, cron jobs" })
+npx monomind mcp exec -t monograph_suggest -p '{"task": "workflow entry points, workers, state machines, cron jobs"}'
 ```
 
 ```bash
@@ -458,7 +458,7 @@ npx monomind mcp exec -t monograph_route_map
 ```
 
 ```bash
-# FALLBACK (only if monograph returns 0 results):
+# Text search
 grep -rn "router\.\(post\|put\|delete\|get\|patch\)" src/routes/ --include="*.ts" --include="*.js"
 grep -rn "@app\.\(route\|get\|post\|put\|delete\)" src/ --include="*.py"
 find src/ -type f -name "*worker*" -o -name "*job*" -o -name "*consumer*" -o -name "*processor*"

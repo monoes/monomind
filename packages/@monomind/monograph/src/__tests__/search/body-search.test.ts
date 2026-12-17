@@ -24,6 +24,16 @@ describe('identifier-aware terms', () => {
     );
   });
 
+  it('gives the same terms for a name seen before, also after many other names (#881)', () => {
+    const body = 'const total = getMonographImpact(db) + the_loader';
+    const first = indexTerms(body);
+    expect(indexTerms(body)).toBe(first);
+    // More distinct names than the per-name cache keeps.
+    for (let i = 0; i < 120_000; i++) indexTerms(`name${i}Part`);
+    expect(indexTerms(body)).toBe(first);
+    expect(first).toBe('total getmonographimpact get monograph impact db theloader the loader');
+  });
+
   it('splits a query the same way', () => {
     expect(queryBodyTerms('where is pickRoleForTask used')).toEqual(
       expect.arrayContaining(['pickrolefortask', 'pick', 'role', 'task']),
@@ -239,7 +249,8 @@ describe('the body index across rebuilds and schema versions', () => {
     downgrade(2);
     db = openDb(dbPath());
     expect(tables()).toEqual(['node_bodies', 'node_bodies_fts']);
-    expect(version()).toBe(3);
+    // Version 3 ran, and so did the one after it.
+    expect(version()).toBe(4);
   });
 
   it('records no later version while an earlier migration still waits for a writer', () => {
@@ -256,7 +267,7 @@ describe('the body index across rebuilds and schema versions', () => {
       writer.close();
     }
     db = openDb(dbPath());
-    expect(version()).toBe(3);
+    expect(version()).toBe(4);
   }, 60_000);
 
   it('is written afresh by every rebuild, leaving nothing of the previous one', async () => {

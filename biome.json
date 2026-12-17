@@ -15,6 +15,7 @@
       "packages/@monoes/*/__tests__/**",
       "packages/@monoes/*/tests/**",
       "!packages/@monomind/cli/src/__tests__/fixtures/capture",
+      "!packages/@monomind/cli/src/__tests__/fixtures/okf-spec",
       "!packages/@monomind/monograph/__tests__/fixtures",
       "!packages/@monoes/monodesign/tests/fixtures",
       "packages/@monoes/monodesign/cli/**",

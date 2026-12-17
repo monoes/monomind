@@ -1,128 +1,255 @@
-export * from './analysis/benchmark.js';
-export * from './analysis/cluster-quality.js';
-export * from './analysis/corpus-health.js';
-export * from './analysis/dependency-health.js';
-export * from './analysis/file-classifier.js';
-export * from './analysis/git-ref.js';
-export * from './analysis/node-similarity.js';
-export * from './analysis/shape-extractor.js';
-export * from './analysis/surprise-scorer.js';
-export * from './cache/augment-cache.js';
-export * from './cache/extraction-cache.js';
-export * from './cli/ai-context.js';
-export * from './cli/augment.js';
-export * from './cli/check-update.js';
-export * from './cli/doctor.js';
-export * from './cli/eval-server.js';
-export * from './cli/hooks-install.js';
-export * from './cli/setup.js';
-export * from './cli/skill-gen.js';
-export * from './embeddings/model-weights.js';
-export * from './embeddings/store.js';
-export * from './embeddings/transformers-embedder.js';
-export * from './export/adjacency-matrix.js';
-export * from './export/canvas.js';
-export * from './export/csv.js';
-export * from './export/cypher.js';
-export * from './export/graphml.js';
-export * from './export/html.js';
-export * from './export/json.js';
-export * from './export/mermaid.js';
-export * from './export/obsidian.js';
-export * from './export/sarif.js';
-export * from './export/svg.js';
-export * from './graph/analyzer.js';
-export * from './graph/cycles.js';
-export * from './graph/dead-code.js';
-export * from './graph/dead-code-report.js';
-export * from './graph/dfs.js';
-export * from './graph/diff.js';
-export * from './graph/edge-filter.js';
-export * from './graph/import-chain.js';
-export * from './graph/loader.js';
-export * from './graph/merge.js';
-export * from './graph/node-search.js';
-export * from './graph/normalize-id.js';
-export * from './graph/pagerank.js';
-export * from './graph/regex-search.js';
-export * from './graph/ripple-impact.js';
-export * from './graph/topo-sort.js';
-export * from './graph/wcc.js';
-export * from './groups/contract-bridge.js';
-export * from './groups/contract-registry.js';
-export * from './groups/group-config.js';
-export * from './groups/group-search.js';
-export * from './groups/group-sync.js';
-export * from './groups/grpc-extractor.js';
-export * from './groups/service-boundary.js';
-export * from './groups/topic-extractor.js';
-export * from './ingest/git-clone.js';
-export * from './ingest/query-memory.js';
-export * from './ingest/transcribe.js';
-export * from './ingest/url-ingest.js';
-export * from './mcp-resources/index.js';
+export { InvalidGitRefError, validateGitRef } from './analysis/git-ref.js';
+export {
+  type AiContextOptions,
+  type AiContextResult,
+  type AiContextTarget,
+  injectAiContext,
+} from './cli/ai-context.js';
+export {
+  type AugmentContextOptions,
+  type AugmentContextResult,
+  augmentContext,
+} from './cli/augment.js';
+export {
+  type DoctorCheck,
+  type DoctorResult,
+  runDoctor,
+} from './cli/doctor.js';
+export { generateSkillFiles, type SkillGenResult } from './cli/skill-gen.js';
+export { type ModelDtype, missingModelFiles } from './embeddings/model-weights.js';
+export {
+  type Embedder,
+  type EmbeddingStatus,
+  type EmbedOptions,
+  type EmbedResult,
+  embeddingStatus,
+  embedPending,
+  type SemanticHit,
+  semanticSearch,
+} from './embeddings/store.js';
+export { createTransformersEmbedder } from './embeddings/transformers-embedder.js';
+export { toCanvas } from './export/canvas.js';
+export { toCypher } from './export/cypher.js';
+export { toGraphml } from './export/graphml.js';
+export { toHtml } from './export/html.js';
+export { toJson } from './export/json.js';
+export { toObsidian } from './export/obsidian.js';
+export {
+  exportHealthSarif,
+  type SarifDocument,
+  type SarifHealthFinding,
+  type SarifResult,
+  type SarifRule,
+} from './export/sarif.js';
+export { toSvg } from './export/svg.js';
+export {
+  analyzeDeadCode,
+  type DeadCodeReport,
+  type DeadSymbol,
+  type OrphanFile,
+} from './graph/dead-code-report.js';
+export { diffSnapshots, type GraphDiff, type GraphSnapshot, snapshotFromDb } from './graph/diff.js';
+export { type GroupConfig, type GroupRepo, parseGroupConfig } from './groups/group-config.js';
+export { type GroupResult, groupQuery } from './groups/group-search.js';
+export {
+  type CommunitiesResourceData,
+  type CommunityEntry,
+  type CommunityMember,
+  type EdgeRelationCount,
+  type GraphData,
+  getCommunitiesResource,
+  getGraphResource,
+  getProcessesResource,
+  getSchemaResource,
+  type NodeLabelCount,
+  type ProcessEntry,
+  type ProcessesResourceData,
+  type ProcessStep,
+  type SchemaResourceData,
+} from './mcp-resources/index.js';
 // mcp-tools/graph-query.js re-exported via mcp-tools/index.js to avoid queryGraph duplicate
-export * from './mcp-tools/explain.js';
-export * from './mcp-tools/group-list.js';
-export * from './mcp-tools/group-query.js';
-export * from './mcp-tools/group-sync.js';
-export * from './mcp-tools/index.js';
-export * from './mcp-tools/list-repos.js';
-export * from './mcp-tools/neighbors.js';
-export * from './mcp-tools/query.js';
-export * from './mcp-tools/shape-check.js';
-export * from './mcp-tools/tool-map.js';
-export * from './parsers/language-parsers.js';
-export * from './parsers/named-bindings.js';
-export * from './pipeline/cluster-only.js';
-export * from './pipeline/manifest.js';
-export * from './pipeline/orchestrator.js';
+export {
+  type GroupInfo,
+  type GroupListResult,
+  type GroupRepoInfo,
+  getGroupList,
+} from './mcp-tools/group-list.js';
+export { runGroupQuery } from './mcp-tools/group-query.js';
+export { type GroupSyncResult, runGroupSync } from './mcp-tools/group-sync.js';
+export {
+  type BriefSymbol,
+  type ChangedSymbol,
+  type ContextList,
+  type CypherResult,
+  type DirectKind,
+  detectMonographChanges,
+  explainNoMatch,
+  findSymbolPath,
+  getCallCoverageNotice,
+  getMonographApiImpact,
+  getMonographBrief,
+  getMonographContext,
+  getMonographCypher,
+  getMonographImpact,
+  getMonographRename,
+  getMonographRouteMap,
+  getWikiToolResult,
+  type ImpactOptions,
+  isInstructionFile,
+  type MonographApiImpactResult,
+  type MonographBrief,
+  type MonographContextResult,
+  type MonographDetectChangesResult,
+  type MonographImpactResult,
+  type MonographRenameResult,
+  type MonographRouteMapResult,
+  type NoMatch,
+  type PathHop,
+  placeRank,
+  productionFirst,
+  qualifiedName,
+  type RefNode,
+  type RiskLevel,
+  type RouteMapEntry,
+  rankDocuments,
+  resolveNode,
+  rowsBySymbolId,
+  runWikiBuildTool,
+  type ServeOptions,
+  type ServeResult,
+  type SymbolCandidate,
+  type SymbolPathInput,
+  type SymbolPathResult,
+  type SymbolRef,
+  serveMonograph,
+  symbolRefs,
+  type WikiBuildToolInput,
+  type WikiBuildToolResult,
+  type WikiPage,
+  type WikiToolInput,
+  type WikiToolResult,
+} from './mcp-tools/index.js';
+export {
+  getMonographNeighbors,
+  type MonographNeighborsInput,
+  type MonographNeighborsResult,
+  type NeighborCandidate,
+  type NeighborEntry,
+} from './mcp-tools/neighbors.js';
+export { getShapeCheck, type ShapeCheckResult } from './mcp-tools/shape-check.js';
+export { getToolMap, type ToolEntry } from './mcp-tools/tool-map.js';
+export {
+  type IndexManifest,
+  readManifest,
+} from './pipeline/manifest.js';
+export {
+  type BuildOptions,
+  type BuildResult,
+  buildAsync,
+} from './pipeline/orchestrator.js';
 export { missingSourceWarnings } from './pipeline/parse-warnings.js';
-export * from './pipeline/phases/evidence.js';
-export * from './pipeline/phases/field-access.js';
-export * from './pipeline/phases/framework-detect.js';
-export * from './pipeline/phases/import-resolver.js';
 export { listDocumentFiles } from './pipeline/phases/scan.js';
-export * from './pipeline/phases/wildcard-phase.js';
-export * from './pipeline/phases/wildcard-synthesis.js';
-export * from './pipeline/runner.js';
-export * from './pipeline/types.js';
-export * from './registry/repo-registry.js';
-export * from './reporting/graph-report.js';
-export * from './scope-resolution/evidence-weights.js';
-export * from './search/ast-chunker.js';
-export * from './search/diacritic.js';
-export * from './search/fused-search.js';
-export * from './search/hybrid-query.js';
-export * from './search/relevance.js';
-export * from './search/rrf.js';
-export * from './security/safe-fetch.js';
-export * from './security/sensitive-files.js';
-export * from './skills/platform-skills.js';
-export * from './staleness/git-staleness.js';
+export type { PipelineOptions } from './pipeline/types.js';
+export {
+  listRepos,
+  type RepoRegistry,
+  type RepoRegistryEntry,
+} from './registry/repo-registry.js';
+export {
+  importScip,
+  ScipDecodeError,
+  type ScipImportOptions,
+  type ScipImportReport,
+} from './scip/index.js';
+export {
+  type FusedSearchOptions,
+  searchGraphFused,
+} from './search/fused-search.js';
+export type {
+  GraphSearchOptions,
+  GraphSearchResult,
+  RetrievalMode,
+  SearchScope,
+} from './search/hybrid-query.js';
+export {
+  assessRelevance,
+  type RelevanceVerdict,
+} from './search/relevance.js';
+export {
+  installSkillsForPlatform,
+  type PlatformSkillConfig,
+  type SkillInstallResult,
+  type SkillPlatform,
+  type SyncSkillInstallResult,
+} from './skills/platform-skills.js';
+export {
+  checkStaleness,
+  checkStalenessAsync,
+  type IndexFreshnessState,
+  type StalenessReport,
+} from './staleness/git-staleness.js';
 export { recordRefreshFailure } from './staleness/refresh-status.js';
 export { filesDifferingFromBuild } from './staleness/worktree-state.js';
-export * from './storage/db.js';
-export * from './storage/edge-store.js';
-export * from './storage/fts-store.js';
-export * from './storage/god-node-query.js';
-export * from './storage/node-store.js';
-export * from './test-impact/command.js';
-export { COVERAGE_DIR, type CoverageSummary } from './test-impact/coverage-ingest.js';
-export * from './test-impact/select.js';
+export {
+  closeDb,
+  type MonographDb,
+  type OpenDbOptions,
+  openDb,
+} from './storage/db.js';
+export {
+  countEdges,
+  insertEdge,
+  insertEdges,
+} from './storage/edge-store.js';
+export {
+  type FtsResult,
+  ftsSearch,
+  type HybridSearchResult,
+  hybridSearch,
+} from './storage/fts-store.js';
+export { type GodNodeRow, queryGodNodes } from './storage/god-node-query.js';
+export {
+  countNodes,
+  getNode,
+  insertNode,
+  type PropertyDef,
+} from './storage/node-store.js';
+export { type TestCommands, testCommands } from './test-impact/command.js';
+export type { RankedTest, TestTier } from './test-impact/select.js';
 export type { Dependent, UneditedDependents } from './test-impact/unedited-dependents.js';
-export * from './types.js';
-export * from './validation/extraction-validator.js';
-export * from './watch/rebuild-queue.js';
-export * from './watch/watcher.js';
-export * from './web/analyze-api.js';
-export * from './web/api.js';
-export * from './web/async-jobs.js';
-export * from './web/mcp-http.js';
-export * from './web/react-ui.js';
-export * from './web/server.js';
-export * from './wiki/gist-publisher.js';
+export {
+  type AnnotatedFinding,
+  type ComplexityMetrics,
+  type CrapScore,
+  EDGE_RELATIONS,
+  type EdgeConfidence,
+  type EdgeRelation,
+  type EvidenceEntry,
+  type FindingAction,
+  type FindingActionType,
+  fileId,
+  type GodNode,
+  type MonographCommunity,
+  type MonographEdge,
+  type MonographNode,
+  NODE_LABELS,
+  type NodeLabel,
+  type PathNodeKind,
+  type PipelineProgress,
+  type SuggestedQuestion,
+  type SurprisingConnection,
+  type SymbolIdParts,
+} from './types.js';
+export {
+  createRebuildQueue,
+  describeRebuildEvent,
+  type RebuildEvent,
+  type RebuildQueue,
+  type RebuildQueueOptions,
+} from './watch/rebuild-queue.js';
+export {
+  MonographWatcher,
+  type WatchAsyncOptions,
+  type WatcherOptions,
+} from './watch/watcher.js';
 // wiki/wiki-store.js intentionally not re-exported: its WikiPage conflicts with mcp-tools/wiki.ts's WikiPage
-export * from './wiki/prompt-builder.js';
-export * from './wiki/providers.js';
-export * from './wiki/wiki-generator.js';

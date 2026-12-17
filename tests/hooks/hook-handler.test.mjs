@@ -49,17 +49,11 @@ describe('hook-handler.cjs dispatch', () => {
 // ── handler-specific output ────────────────────────────────────────────────────
 
 describe('hook-handler.cjs — per-handler output', () => {
-  it('"compact-manual" exits 0 and logs [COMPACT]', () => {
-    const r = run('compact-manual');
+  it.each(['compact-manual', 'compact-auto'])('"%s" prints what the summary must keep', (cmd) => {
+    const r = run(cmd);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('[COMPACT]');
-  });
-
-  it('"compact-auto" exits 0 and logs [COMPACT] + GOLDEN RULE', () => {
-    const r = run('compact-auto');
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain('[COMPACT]');
-    expect(r.stdout).toContain('GOLDEN RULE');
+    expect(r.stdout).toMatch(/^In the summary, keep:\n- the user's instructions, constraints/);
+    expect(r.stdout).not.toContain('GOLDEN RULE');
   });
 
   it('"budget-status" exits 0', () => {

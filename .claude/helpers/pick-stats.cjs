@@ -31,6 +31,7 @@
  * pick needs to be shown, so a confident relevance gap is never flipped.
  */
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -81,7 +82,7 @@ function normName(name) {
 }
 
 function statsPath(root) {
-  return path.join(root, '.monomind', STATS_FILE);
+  return path.join(monomindDir(root), STATS_FILE);
 }
 
 var AGENT_COUNTS = ['recommended', 'followed', 'overridden', 'chosen', 'success', 'failure'];
@@ -257,7 +258,7 @@ function readNew(file, cursor) {
  *  null when it cannot be read (then nothing is filtered). */
 function registryNames(root) {
   try {
-    var file = path.join(root, '.monomind', 'registry.json');
+    var file = path.join(monomindDir(root), 'registry.json');
     if (fs.statSync(file).size > 5 * 1024 * 1024) return null;
     var reg = JSON.parse(fs.readFileSync(file, 'utf-8'));
     if (!reg || !Array.isArray(reg.agents)) return null;
@@ -379,7 +380,7 @@ function update(root, opts) {
   try {
     var persist = !opts || opts.persist !== false;
     var stats = load(root);
-    var dir = path.join(root, '.monomind');
+    var dir = monomindDir(root);
     var known = registryNames(root);
     Object.defineProperty(stats, '_known', { value: known, enumerable: false });
     if (known) {

@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 import { countFilesRecursive, countLines } from './worker-utils.js';
 
@@ -164,7 +165,7 @@ export function createProgressWorker(projectRoot: string): WorkerHandler {
     };
 
     try {
-      const metricsDir = path.join(projectRoot, '.monomind', 'metrics');
+      const metricsDir = path.join(monomindDir(projectRoot), 'metrics');
       await fs.mkdir(metricsDir, { recursive: true });
       const outputPath = path.join(metricsDir, 'v1-progress.json');
       await fs.writeFile(outputPath, JSON.stringify(metrics, null, 2));

@@ -9,11 +9,12 @@
  */
 
 /* eslint-disable @typescript-eslint/no-var-requires */
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 
 const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const LOOPS_DIR = path.join(CWD, '.monomind', 'loops');
+const LOOPS_DIR = path.join(monomindDir(CWD), 'loops');
 
 const STDIN_MAX_BYTES = 1 * 1024 * 1024; // 1 MiB cap to prevent OOM
 

@@ -1,5 +1,6 @@
 /**
- * Two things the product keeps to itself: the weight of the semantic ranking in
+ * Two things the product keeps to itself (and the guard that skips the semantic lane,
+ * which is imported): the weight of the semantic ranking in
  * `searchGraphFused`, and the rule by which `evaluateRetrieval` says a hit is
  * the expected one. Both are copied here so that other weights and node-id
  * questions can be measured; `retrieve.ab.ts` and `parity.ab.ts` fail when a
@@ -9,7 +10,7 @@
 import { basename, extname } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { SemanticHit } from '../../src/embeddings/store.js';
-import { isIdentifierQuery } from '../../src/search/fused-search.js';
+import { isIdentifierQuery, keywordIsConfident } from '../../src/search/fused-search.js';
 import {
   AGENT_SCOPE_LABELS,
   CODE_SCOPE_LABELS,
@@ -55,7 +56,8 @@ export function fuse(
   const limit = options.limit;
   const q = query.trim();
   const lexical = searchGraph(db, q, { ...options, limit: Math.max(limit * 5, 50) });
-  if (sem.length === 0) return lexical.slice(0, limit);
+  // The guard of `searchGraphFused` is shared, not copied: a confident keyword search skips the lane.
+  if (sem.length === 0 || keywordIsConfident(q, lexical)) return lexical.slice(0, limit);
   const [wl, ws] = isIdentifierQuery(q) ? [2, 1] : [1, semanticWeight];
   const wantsTests = TEST_INTENT.test(q);
   const fused = new Map<string, { hit: GraphSearchResult; score: number }>();

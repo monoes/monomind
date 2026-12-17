@@ -80,7 +80,9 @@ describe('test tiers and commands in monograph tool answers', () => {
 
   it('impact pages the tests, and the command follows the page', async () => {
     const out = await call('monograph_impact', { name: 'helper', category: 'tests', limit: 1 });
-    expect(out).toContain('… 1 more: category=tests offset=1');
+    expect(out).toContain(
+      '… 1 more (1 transitive): category=tests offset=1, or allTests=true for all',
+    );
     expect(out).toContain('Run those listed:\n  npx --no-install vitest run tests/direct.test.ts');
     expect(out).not.toContain('indirect.test.ts');
   });

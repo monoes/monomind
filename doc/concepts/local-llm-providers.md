@@ -70,7 +70,9 @@ llama.cpp, LM Studio and Ollama's `/v1` endpoint use `vendor: "openai-compatible
 
 - Local models may have smaller context windows than Claude/GPT — adjust `max_turns_per_message` in your org config accordingly.
 - Tool calling quality varies by model. Llama 3.1+ and Qwen 2.5+ have the best tool-calling support among open models.
-- No USD cost tracking — the Vercel runner reports token usage but no cost, so recorded spend for these roles is unknown rather than $0 (token budgets still apply). The upfront `org run` estimate prices models it does not recognize at a default rate, so it overstates local runs; override with `~/.monomind/rates.json`.
+- No USD cost tracking — the Vercel runner prices only models its pricing table names exactly on the vendor's own API, so recorded spend for local and custom-endpoint roles is unknown rather than $0 (token budgets still apply).
+- Set `adapter_config.context_window` to your model's window (default 128 000 tokens): the Vercel runner compacts the saved conversation when a turn's input reaches 75% of it.
+- A role has only the org tools unless it sets `builtin_tools: true`, which adds `Read`, `Write`, `Edit` and `Bash` (see [Org Runtime §2.4](./org-runtime.md)). The upfront `org run` estimate prices models it does not recognize at a default rate, so it overstates local runs; override with `~/.monomind/rates.json`.
 
 ## See also
 

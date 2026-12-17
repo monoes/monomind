@@ -601,6 +601,7 @@
 | Surface | Command |
 |---|---|
 | One-shot agent turn | `monomind agent exec` (§3) |
+| Many turns in one process | `monomind agent serve` ([agent-serve-protocol.md](agent-serve-protocol.md)) |
 | Installed-agent detection | `monomind agent scan --json` (§6) |
 | Capability handshake | `monomind --version --json` (§2) |
 | Org observe | `monomind org <cmd> --json` (§7) |
@@ -618,7 +619,7 @@ by swarm management and is NOT reused by this protocol — the installed-only vi
 
 ```
 $ monomind --version --json
-{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost"]}
+{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost","agent-serve"]}
 ```
 
 Callers MUST handshake before use and fail with an actionable message (install/upgrade hint)
@@ -1166,6 +1167,9 @@ protocol already supported better.
      branch — with the flag off, the high-water mark never advances, so it naturally degrades to
      "reveal the whole text," byte-for-byte the pre-streaming behavior.
    - Set `streamsIncrementally: true` in `runner-specs.ts`'s `RunnerSpec`.
+   `qwen` and `grok` (`--include-partial-messages`), `copilot` (`--stream on`) and `crush`
+   (plain stdout, chunk by chunk) stream this way. No partial-text flag was found for `codex`
+   (0.178.0), `kimicode` (2.9.1), `kilo` (7.8.3), `dsh` (0.2.2-rc.3) or `hermes`.
 3. **If no — set `streamsIncrementally: false`** and make sure the runner still yields each
    complete message the instant it lands, with zero added buffering — waiting for a step boundary
    or the whole turn to finish when the message was already complete earlier is its own bug,
@@ -1191,7 +1195,7 @@ feature alone:
   `"start"` under a locally-minted id, with no matching `"end"` — do not invent one; a fabricated
   `ok`/`duration_ms` a caller can't verify is worse than omitting it.
 - `"none"` — the runner's `AgentMessage` stream carries no tool signal a caller could act on at all,
-  whether because it never yields `'tool_use'` (`vercel`, `qwen-rpc` today; `crush`
+  whether because it never yields `'tool_use'` (`qwen-rpc` today; `crush`
   yields only label-free liveness pings) or
   because what it yields isn't really per-call information (`hermes`'s own `'tool_use'` is a single
   fixed `"turn started"` placeholder ping per turn, not a tool name — mapping it through the
@@ -1379,6 +1383,42 @@ for or forcing a real turn. It never writes to `~/.claude.json`. `claude_project
 the JSON result reflects the filesystem truthfully either way — it is `true` exactly when that
 directory exists, regardless of how it got there (a prior real session, a prior
 `--register-claude-project` call, or this run's own).
+
+### 11.4 Setup files outside the project (`--setup-dir`)
+
+```bash
+$ monomind init --project /path/to/project --setup-dir /path/to/setup --json
+{"success":true,"project":"/path/to/project","setupDir":"/path/to/setup",
+ "env":{"MONOMIND_SETUP_DIR":"/path/to/setup","MONOMIND_SETUP_PROJECT":"/path/to/project"},
+ "launchArgs":["--settings","/path/to/setup/.claude/settings.json",
+               "--mcp-config","/path/to/setup/.mcp.json","--add-dir","/path/to/setup"]}
+```
+
+Opt-in, Claude Code only, one setup folder per project, outside it. A caller starts the session
+with the project as the working directory and appends `launchArgs`:
+
+```bash
+claude --settings <setup>/.claude/settings.json --mcp-config <setup>/.mcp.json --add-dir <setup>
+```
+
+- `--settings` carries the hooks, status line, permission rules and the `env` pair above;
+  `--mcp-config` the MCP servers; `--add-dir` the skills, agents and commands. Without all three
+  the session is only partly set up.
+- To load the generated `CLAUDE.md` too, set `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`.
+- Add `--strict-mcp-config` only to hide every other MCP server, the user's own included.
+- A `monomind` command the caller runs itself for this project needs the `env` pair.
+- While both variables are set, monomind reads and writes this project's `.monomind/` and `.swarm/`
+  in the setup folder. Other projects, and everything under `~/.monomind`, are unaffected.
+- Monomind does not move data: an existing `.monomind/` in the project is not read. The exception
+  is `.monomind/guidance/active-gates.json`, which stays in force; the setup folder's copy applies
+  only when the project has none.
+- The `[PICK]` index covers what is in the setup folder and the user's `~/.claude`, not the
+  project's own `.claude/` skills and agents.
+- `monomind cleanup` works on the project; delete the setup folder to remove this setup.
+- Not verified in this mode: org runs (sandboxed roles may be refused writes outside the project),
+  the dashboard, and coding tools other than Claude Code.
+- To update the setup folder, run the same command again (`--force` to replace its files). The
+  session-start helper self-heal is off in this mode.
 
 ## 12. `monomind agent models --json` (capability `agent-models`, rev 14)
 

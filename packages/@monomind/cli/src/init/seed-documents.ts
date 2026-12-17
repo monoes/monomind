@@ -8,6 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { unembeddedWarning } from '../knowledge/search-method.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { InitResult } from './types.js';
 
 /** Non-fatal: a failure is recorded in `result.skipped`. Chunks stored without
@@ -18,6 +19,8 @@ export async function seedSecondBrain(
   result: InitResult,
 ): Promise<void> {
   try {
+    const knowledgeDir = path.join(monomindDir(targetDir), 'knowledge');
+    const hadKnowledge = fs.existsSync(knowledgeDir);
     const { ingestDirectory, ingestDocument } = await import('../knowledge/document-pipeline.js');
     let indexedAnything = false;
     let unembedded = 0;
@@ -81,8 +84,8 @@ export async function seedSecondBrain(
     if (unembedded) (result.warnings ??= []).push(`Second Brain: ${unembeddedWarning(unembedded)}`);
     // Idempotency: a re-run over unchanged docs indexes nothing new
     // (ingestDirectory/ingestDocument skip already-ingested content by
-    // hash), so only report "created" when something was actually added.
-    if (indexedAnything) result.created.files.push('.monomind/knowledge/');
+    // hash), so only report "created" when the knowledge dir is new.
+    if (indexedAnything && !hadKnowledge) result.created.files.push('.monomind/knowledge/');
   } catch (docErr) {
     result.skipped.push(
       `knowledge indexing: ${docErr instanceof Error ? docErr.message : String(docErr)}`,

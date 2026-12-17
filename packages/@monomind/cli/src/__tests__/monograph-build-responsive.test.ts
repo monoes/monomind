@@ -5,7 +5,15 @@
 
 import { execFileSync } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -35,13 +43,14 @@ vi.mock('@monoes/monograph', async (importOriginal) => {
 /** Rows the slowed build counts inside its transaction: a few seconds of synchronous SQLite. */
 const SLOW_ROWS = 40_000_000;
 /**
- * Near the targets of #880 (500 ms, 1 s). Six runs at load 5-7 on an Apple M4
- * saw at most 103 ms stalled and 112 ms per query, but opening the database
- * while a build writes has waited up to 243 ms on its own (the loop below opens
- * it three times per query), so the stall bound leaves room for that on a
- * slower CI runner.
+ * The targets of #880 (500 ms, 1 s). Twelve runs on an Apple M4 at load 5-12 saw
+ * at most 31 ms stalled and 151 ms for one query (opening the database while a
+ * build writes has waited up to 243 ms on its own, and the loop below opens it
+ * three times per query). The stall bound is the target itself, so a CI runner
+ * several times slower still passes; the first query of a process, which starts
+ * the read worker and is what passed 1 s in #918, is asked before the build.
  */
-const MAX_STALL_MS = 750;
+const MAX_STALL_MS = 500;
 const MAX_QUERY_MS = 1_000;
 
 let repo: string;
@@ -171,6 +180,11 @@ beforeAll(async () => {
   process.env.MONOMIND_CWD = repo;
   const { buildAsync } = await import('@monoes/monograph');
   await buildAsync(repo, { codeOnly: true, onProgress: () => {} });
+  // The first query of a process also starts the read worker, under tsx here,
+  // which takes several times as long as a later query and passed 1 s on a CI
+  // runner: not what a build does to a query (#918). Asked while the index is
+  // fresh, so it starts no refresh.
+  await call('monograph_query', { query: 'helper' });
   await slowBuilds();
 }, 120_000);
 
@@ -211,6 +225,8 @@ describe('the server stays responsive while the graph builds', () => {
     const before = await meta('indexed_at');
     await call('monograph_watch');
     try {
+      // A batch that changed nothing is skipped as fresh (#881).
+      appendFileSync(join(repo, 'src/util.ts'), 'export const watched = 1;\n');
       (state.watcher as EventEmitter).emit('monograph:updated', [join(repo, 'src/util.ts')]);
 
       const seen = await queryUntil(async () => (await meta('indexed_at')) !== before);

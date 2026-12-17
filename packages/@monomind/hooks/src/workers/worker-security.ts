@@ -17,6 +17,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 import { scanDirectoryForPatterns } from './worker-utils.js';
 
@@ -86,7 +87,7 @@ export function createSecurityWorker(projectRoot: string): WorkerHandler {
             : 'clean';
 
     try {
-      const outputPath = path.join(projectRoot, '.monomind', 'security', 'scan-results.json');
+      const outputPath = path.join(monomindDir(projectRoot), 'security', 'scan-results.json');
       await fs.mkdir(path.dirname(outputPath), { recursive: true });
       await fs.writeFile(
         outputPath,

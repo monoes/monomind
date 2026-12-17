@@ -5,6 +5,8 @@
  * `bareTo_cs`), so no name-only match can cross languages.
  */
 
+import { go, java, rust } from './call-support-languages.js';
+
 export type Shape = 'bare' | 'self' | 'across';
 
 export interface Fixture {
@@ -137,7 +139,7 @@ function elixir(x: string): Fixture {
 
 /**
  * Python's import layouts, each in a directory of its own under `ext_py/` with
- * package names of its own, and the two method calls that stay unresolved.
+ * package names of its own, and two method calls followed through classes.
  */
 function python(): Fixture {
   const files: Record<string, string> = {
@@ -154,13 +156,12 @@ function python(): Fixture {
     key: string,
     name: string,
     sources: (to: string, from: string) => Record<string, string>,
-    resolved = true,
   ): Way => {
     const [from, to] = [`from_${key}_py`, `to_${key}_py`];
     for (const [file, text] of Object.entries(sources(to, from))) {
       files[`ext_py/${key}/${file}`] = text;
     }
-    return { way: name, from, to, resolved };
+    return { way: name, from, to, resolved: true };
   };
   const def = (to: string) => `def ${to}():\n    pass\n`;
   const caller = (from: string, imports: string, call: string) =>
@@ -238,14 +239,13 @@ function python(): Fixture {
       'main.py': `def ${from}():\n    from helper_local import ${to}\n    ${to}()\n`,
     })),
   );
-  const unresolved = way(
+  const typed = way(
     'object',
-    '`obj.method()` on an object of another file',
+    '`obj.method()` on an object of a class of another file',
     (to, from) => ({
       'svc.py': `class Svc_object:\n    def ${to}(self):\n        pass\n`,
       'main.py': `from svc import Svc_object\n\ndef ${from}():\n    s = Svc_object()\n    s.${to}()\n`,
     }),
-    false,
   );
   const inherited = way(
     'inherit',
@@ -256,9 +256,8 @@ function python(): Fixture {
         'from base_inherit import Root_inherit\n\n' +
         `class Leaf_inherit(Root_inherit):\n    def ${from}(self):\n        self.${to}()\n`,
     }),
-    false,
   );
-  return { shapes: ALL, files, also: { self: [inherited], across: [...ways, unresolved] } };
+  return { shapes: ALL, files, also: { self: [inherited], across: [...ways, typed] } };
 }
 
 /** Keyed by extension without the dot: every extension monograph parses. */
@@ -270,43 +269,9 @@ export const FIXTURES: Record<string, Fixture> = {
   mjs: script('mjs'),
   cjs: script('cjs'),
   py: python(),
-  java: {
-    shapes: ALL,
-    files: {
-      'ext_java/Same.java':
-        'class Box_java {\n  static void bareTo_java() {}\n  static void bareFrom_java() { bareTo_java(); }\n' +
-        '  void selfTo_java() {}\n  void selfFrom_java() { this.selfTo_java(); }\n}\n',
-      // Java imports resolve from the repository root.
-      'app/Lib.java':
-        'package app;\npublic class Lib {\n  public static void acrossTo_java() {}\n}\n',
-      'app/Main.java':
-        'package app;\nimport app.Lib;\nclass Main {\n  void acrossFrom_java() { Lib.acrossTo_java(); }\n}\n',
-    },
-  },
-  go: {
-    shapes: ALL,
-    files: {
-      'go.mod': 'module example.com/m\n',
-      'ext_go/same.go':
-        'package main\n\nfunc bareTo_go() {}\n\nfunc bareFrom_go() { bareTo_go() }\n\n' +
-        'type Box_go struct{}\n\nfunc (b *Box_go) selfTo_go() {}\n\n' +
-        'func (b *Box_go) selfFrom_go() { b.selfTo_go() }\n',
-      'ext_go/lib/lib.go': 'package lib\n\nfunc AcrossTo_go() {}\n',
-      'ext_go/main.go':
-        'package main\n\nimport "example.com/m/ext_go/lib"\n\nfunc acrossFrom_go() { lib.AcrossTo_go() }\n',
-    },
-  },
-  rs: {
-    shapes: ALL,
-    files: {
-      'src/same.rs':
-        'fn bareTo_rs() {}\n\nfn bareFrom_rs() { bareTo_rs(); }\n\nstruct BoxRs;\n\n' +
-        'impl BoxRs {\n    fn selfTo_rs(&self) {}\n    fn selfFrom_rs(&self) { self.selfTo_rs(); }\n}\n',
-      'src/lib_mod.rs': 'pub fn acrossTo_rs() {}\n',
-      'src/main.rs':
-        'mod lib_mod;\nuse crate::lib_mod::acrossTo_rs;\n\nfn acrossFrom_rs() { acrossTo_rs(); }\n',
-    },
-  },
+  java: java(),
+  go: go(),
+  rs: rust(),
   c: {
     shapes: NO_SELF,
     files: {

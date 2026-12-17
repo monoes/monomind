@@ -42,7 +42,7 @@ Parse `$ARGUMENTS`:
 ## Step 2: Enrich with Project Context
 
 Run ALL in parallel (skip errors):
-1. `mcp__monomind__monograph_suggest` with first 200 chars of `RAW_CONTENT`
+1. `npx monomind mcp exec -t monograph_suggest` with first 200 chars of `RAW_CONTENT`
 2. `mcp__monomind__monograph_query` for module/component names found in `RAW_CONTENT` (up to 5)
 3. `mcp__monomind__memory_pattern-search` with input summary
 4. Read `README.md` (first 200 lines)
@@ -310,7 +310,7 @@ Mode selection: **parallel** = mostly independent tasks; **minimal** = mixed; **
 
 Spawn a fresh `reviewer` agent. Provide the complete `TASKS` array and `REPO_NAME`.
 
-The agent MUST check:
+The agent must check:
 - **Prerequisite integrity**: all referenced prerequisites exist, no circular deps, no orphans
 - **Context group consistency**: compatible agent types per group, no group >4 tasks, tasks in group are chained
 - **Critical path**: identify longest chain, flag if >6 tasks or any single task >effort 7

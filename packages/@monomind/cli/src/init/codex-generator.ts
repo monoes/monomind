@@ -11,7 +11,7 @@ import type { InitOptions } from './types.js';
 
 /**
  * Selecting Codex must also install the native hook bridge: it is what turns
- * graph-first navigation from guidance into a deterministic pre-tool gate.
+ * the graph note into a deterministic pre-tool hook.
  */
 export function codexHooksEnabled(options: InitOptions): boolean {
   return options.components.codex === true || options.enablePlatformHooks === true;
@@ -226,11 +226,10 @@ export function generateCodexAgentsMd(pin?: string): string {
     '',
     '## Code navigation',
     '',
-    'ALWAYS call `mcp__monomind__monograph_query` or `monograph_suggest` before',
-    'using grep/rg/find for code exploration. Fall back only when the graph has',
-    'no relevant results or has not been built. The native PreToolUse hook',
-    'adds a one-time reminder to the first source search of each session',
-    '(when `.claude/helpers/` is installed; without it the hooks do nothing).',
+    'Use `monograph_impact` for callers and tests to run; grep is fine for locating text.',
+    'The native PreToolUse hook adds a one-time note about the graph to the first',
+    'source search of a session (when `.claude/helpers/` is installed; without',
+    'it the hooks do nothing).',
     '',
     '## Memory',
     '',
@@ -243,7 +242,7 @@ export function generateCodexAgentsMd(pin?: string): string {
     '',
     '## Security',
     '',
-    '- Never hardcode secrets or commit `.env` files.',
+    '- NEVER hardcode secrets or commit `.env` files.',
     '- Validate input at system boundaries.',
     `- Run \`${monomindNpx(pin)} security scan\` after security-related changes.`,
     '',

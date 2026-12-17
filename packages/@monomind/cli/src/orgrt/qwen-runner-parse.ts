@@ -2,7 +2,7 @@
 // Split out of qwen-runner.ts (file-size sweep) — the stream-json wire types,
 // the per-event normalizer (handleQwenEvent), and the batch parser built on
 // it. See qwen-runner.ts's header for the live-verified wire shape.
-import { messageBlocks } from './kimicode-runner-tools.js';
+import { messageBlocks, partialDelta } from './kimicode-runner-tools.js';
 import { TOOL_CALL_RE } from './tool-fence.js';
 
 export interface QwenMessage {
@@ -11,7 +11,7 @@ export interface QwenMessage {
 
 export interface QwenEvent {
   /** 'user' frames carry qwen's own tool results (tool_result blocks). */
-  type?: 'system' | 'assistant' | 'user' | 'result';
+  type?: 'system' | 'assistant' | 'user' | 'result' | 'stream_event';
   subtype?: string;
   session_id?: string;
   message?: QwenMessage;
@@ -37,7 +37,11 @@ export interface QwenEvent {
  *   - 'meta':      any other event that only carries a session id.
  */
 export interface QwenStreamEvent {
-  kind: 'assistant' | 'native' | 'tool' | 'meta';
+  kind: 'assistant' | 'native' | 'tool' | 'meta' | 'delta';
+  /** 'delta' (`--include-partial-messages`): see partialDelta. */
+  start?: boolean;
+  delta?: string;
+  index?: number;
   text?: string;
   rawText?: string;
   toolName?: string;
@@ -68,6 +72,9 @@ export function handleQwenEvent(
   ev: QwenEvent,
   outcome: Pick<TurnOutcome, 'inputTokens' | 'outputTokens' | 'error'>,
 ): QwenStreamEvent | null {
+  const partial = partialDelta(ev as Record<string, unknown>);
+  if (partial) return { kind: 'delta', sessionId: ev.session_id, ...partial };
+
   if ((ev.type === 'assistant' || ev.type === 'user') && ev.message?.content) {
     const { text, toolUses, toolResults } = messageBlocks(ev.message.content);
     const tools = {

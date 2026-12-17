@@ -6,6 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { monomindNpx } from '../platform-adapters/renderers/mcp.js';
 import { foldLegacySharedSkills } from '../platform-adapters/shared-surface.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { refreshBundledAgents } from './agent-refresh.js';
 import { finalizeGuard, guardFor, pruneBackups } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
@@ -192,7 +193,7 @@ export async function executeUpgrade(
     // writers `init` itself uses, and fold the outcome back into
     // updated/created based on whether the file existed beforehand.
     const claudeMdPath = path.join(targetDir, 'CLAUDE.md');
-    const capabilitiesPath = path.join(targetDir, '.monomind', 'CAPABILITIES.md');
+    const capabilitiesPath = path.join(monomindDir(targetDir), 'CAPABILITIES.md');
     const claudeMdExisted = fs.existsSync(claudeMdPath);
     const capabilitiesExisted = fs.existsSync(capabilitiesPath);
     // i-035 reviewer MINOR 5: writeClaudeMd/writeCapabilitiesDoc both skip
@@ -228,8 +229,8 @@ export async function executeUpgrade(
     }
 
     // 2. Create MISSING metrics files only (preserve existing data)
-    const metricsDir = path.join(targetDir, '.monomind', 'metrics');
-    const securityDir = path.join(targetDir, '.monomind', 'security');
+    const metricsDir = path.join(monomindDir(targetDir), 'metrics');
+    const securityDir = path.join(monomindDir(targetDir), 'security');
 
     // v1-progress.json
     const progressPath = path.join(metricsDir, 'v1-progress.json');

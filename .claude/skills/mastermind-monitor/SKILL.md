@@ -743,7 +743,7 @@ This section runs ONLY when `task_claimed = true` (a task was found and claimed 
 if [ "$task_claimed" = "true" ]; then
 ```
 
-Each source adapter MUST have set `task_json` to a complete JSON object before `task_claimed=true`. The full task object includes all fields used by Step 3 and Step 4 for that source type.
+Each source adapter must have set `task_json` to a complete JSON object before `task_claimed=true`. The full task object includes all fields used by Step 3 and Step 4 for that source type.
 
 **Extract task metadata (must run first, before all blocks below):**
 ```bash

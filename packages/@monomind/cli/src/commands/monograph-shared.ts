@@ -5,9 +5,27 @@
 
 import { existsSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { resolveIndex, sharedIndexNotice } from '../mcp-tools/monograph/index-location.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export function getDbPath(root: string) {
-  return join(root, '.monomind', 'monograph.db');
+  return join(monomindDir(root), 'monograph.db');
+}
+
+/**
+ * The index the read commands (stats, search) answer from: the one the MCP read
+ * tools use, so inside a linked git worktree without an index of its own it is
+ * the main checkout's (#879). `notice` says so; null when the index is `root`'s own.
+ */
+export async function resolveReadIndex(
+  root: string,
+): Promise<{ dbPath: string; notice: string | null } | null> {
+  const location = await resolveIndex(root);
+  if (!location) return null;
+  return {
+    dbPath: location.dbPath,
+    notice: location.shared ? await sharedIndexNotice(root, location) : null,
+  };
 }
 
 /** The scope the index under `root` was last built with; null when there is none to read. */

@@ -17,14 +17,10 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { writeJsonFileAtomic } from '../shared/json-file.js';
+import type { VercelMessage } from './vercel-history.js';
 
-/** Cap to prevent unbounded growth; oldest non-system messages dropped. */
-const MAX_MESSAGES = 200;
-
-export interface VercelMessage {
-  role: 'user' | 'assistant' | 'system' | 'tool';
-  content: string;
-}
+export type { VercelMessage };
 
 export class VercelSessionStore {
   readonly sessionId: string;
@@ -46,14 +42,11 @@ export class VercelSessionStore {
     }
   }
 
+  /** Saved whole: growth is bounded by compaction (vercel-history.ts), which
+   *  cuts only where no tool call loses its result. Atomic (temp file and
+   *  rename): it is saved after every step, and a file cut off by a kill
+   *  would load as an empty history. */
   async save(messages: VercelMessage[]): Promise<void> {
-    const trimmed =
-      messages.length > MAX_MESSAGES
-        ? [
-            ...messages.filter((m) => m.role === 'system'),
-            ...messages.filter((m) => m.role !== 'system').slice(-(MAX_MESSAGES - 1)),
-          ]
-        : messages;
-    await fs.promises.writeFile(this.filePath, JSON.stringify(trimmed, null, 2));
+    writeJsonFileAtomic(this.filePath, messages);
   }
 }

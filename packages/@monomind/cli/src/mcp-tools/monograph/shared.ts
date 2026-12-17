@@ -1,4 +1,5 @@
 import { dirname, join } from 'node:path';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import { getProjectCwd } from '../types.js';
 import { buildInChild } from './build-process.js';
 import {
@@ -94,7 +95,7 @@ export function triggerBackgroundBuild(repoPath: string, head: string): boolean 
     .then((result) => {
       // A build that ran clears the cooldown: the next checkout of this HEAD refreshes again.
       if (result.status !== 'skipped') _attempts.delete(attempt);
-      triggerBackgroundEmbed(join(root, '.monomind', 'monograph.db'));
+      triggerBackgroundEmbed(join(monomindDir(root), 'monograph.db'));
     })
     .catch((e) => {
       if (process.env.DEBUG || process.env.MONOMIND_DEBUG)

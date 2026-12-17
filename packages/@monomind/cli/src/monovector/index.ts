@@ -11,6 +11,7 @@
  */
 
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   computeAdherence,
   computeRoutingAccuracy,
@@ -94,7 +95,7 @@ export interface RouteDecision {
 export type KeywordRouterConfig = {};
 
 export function createKeywordRouter(_config?: KeywordRouterConfig): KeywordRouter {
-  const baseDir = join(process.cwd(), '.monomind');
+  const baseDir = monomindDir(process.cwd());
 
   return {
     // Delegates to the central picker so `route task` agrees with `monomind

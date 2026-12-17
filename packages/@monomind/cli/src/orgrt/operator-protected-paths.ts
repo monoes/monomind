@@ -39,6 +39,8 @@
 
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { protectedClaudeBinary } from './claude-sdk.js';
 import { ensureLoginDirs, loginLoadedPaths } from './login-loaded-paths.js';
 import { OPERATOR_SETTINGS_DEFAULT, OPERATOR_SETTINGS_FILE } from './operator-settings.js';
@@ -337,7 +339,7 @@ function protectedCandidates(ctx: ProtectedCtx): string[] {
   // #527 review round 2: with the org root at $HOME, ~/.monomind/orgs is the
   // org's own orgs dir, whose work dirs its roles write; its authority files
   // stay protected (org-authority-files.ts).
-  const ownOrgs = ctx.orgRoot ? realPath(join(ctx.orgRoot, '.monomind', 'orgs')) : undefined;
+  const ownOrgs = ctx.orgRoot ? realPath(join(monomindDir(ctx.orgRoot), 'orgs')) : undefined;
   try {
     for (const e of readdirSync(mmHome))
       if (!ROLE_WRITABLE_MONOMIND.has(e) && realPath(join(mmHome, e)) !== ownOrgs)
@@ -350,8 +352,8 @@ function protectedCandidates(ctx: ProtectedCtx): string[] {
     ...roots.map((r) => join(r, '.claude')),
     // The project's MCP servers, which the operator's Claude Code starts.
     ...roots.map((r) => join(r, '.mcp.json')),
-    ...roots.map((r) => join(r, '.monomind', 'org-skills')),
-    ...roots.map((r) => join(r, '.monomind', 'catalog')),
+    ...roots.map((r) => join(monomindDir(r), 'org-skills')),
+    ...roots.map((r) => join(monomindDir(r), 'catalog')),
     ...roots.flatMap((r) => runtimeConfigUnder(r, ctx.home)),
     join(mmHome, 'org-skills'),
     // #599: protect future CLI inputs even before any file-based runner runs.
@@ -438,8 +440,8 @@ export function ensureOperatorProtectedPaths(ctx: {
   }
   if (ctx.orgRoot)
     dirs.push(
-      join(ctx.orgRoot, '.monomind', 'org-skills'),
-      join(ctx.orgRoot, '.monomind', 'catalog'),
+      join(monomindDir(ctx.orgRoot), 'org-skills'),
+      join(monomindDir(ctx.orgRoot), 'catalog'),
     );
   for (const d of dirs) {
     try {
@@ -472,6 +474,7 @@ export function ensureOperatorProtectedPaths(ctx: {
   ensureToolchainDirs(ctx.home, ctx.env);
   resetToolchainMemo();
   ensureHomeDenyWriteStubs(ctx.home, ctx.env, ctx.platform ?? process.platform);
+  ensureHomeDenyWriteDirs(ctx.home, ctx.env);
   if ((ctx.platform ?? process.platform) === 'linux') ensureLoginDirs(ctx.home, ctx.env);
 }
 
@@ -496,6 +499,13 @@ export function ensureOperatorProtectedPaths(ctx: {
  *  that the entries below it can be passed (their parent must exist). */
 export const HOME_DENY_WRITE_STUB_DIRS = ['.ssh', '.config/git', '.config/gh', '.config/npm'];
 export const HOME_DENY_WRITE_STUB_FILES = ['.npmrc', '.bashrc', '.profile'];
+/** #921: created empty (0700) on every platform, before a role session
+ *  records what is missing. `.monomind/deps` is monomind's own install
+ *  folder: the host installs into it while a role may already run, and a
+ *  folder recorded missing would then look planted. Empty, it means what
+ *  its absence meant: nothing installed (optional-deps.ts creates it the
+ *  same way before an install). The custom $MONOMIND_HOME/deps too. */
+export const HOME_DENY_WRITE_CREATED_DIRS = ['.monomind/deps'];
 /** Never created, left to the planted-path watch (planted-paths.ts; on
  *  macOS the SDK's seatbelt also denies creating them, by path):
  *  - `.bash_profile`, `.bash_login`: an empty one makes a bash login shell
@@ -505,8 +515,7 @@ export const HOME_DENY_WRITE_STUB_FILES = ['.npmrc', '.bashrc', '.profile'];
  *  - `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`: with none of them, zsh
  *    runs its new-user setup, and an empty one would stop that;
  *  - `.claude`, `.claude.json`: Claude Code's own state (an empty
- *    `.claude.json` is a corrupt config);
- *  - `.monomind/deps`: optional-deps.ts creates it. */
+ *    `.claude.json` is a corrupt config). */
 export const HOME_DENY_WRITE_NOT_STUBBED = [
   '.bash_profile',
   '.bash_login',
@@ -517,8 +526,18 @@ export const HOME_DENY_WRITE_NOT_STUBBED = [
   '.zlogin',
   '.claude',
   '.claude.json',
-  '.monomind/deps',
 ];
+
+function ensureHomeDenyWriteDirs(home: string, env: NodeJS.ProcessEnv): void {
+  for (const d of HOME_DENY_WRITE_CREATED_DIRS) {
+    try {
+      mkdirSync(join(home, d), { recursive: true, mode: 0o700 });
+    } catch {
+      /* unwritable: nothing can plant it either */
+    }
+  }
+  protectableDepsRoot(env, home);
+}
 
 function ensureHomeDenyWriteStubs(
   home: string,

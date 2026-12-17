@@ -3,6 +3,7 @@
 // Handles 'pre-task' and 'post-task' hook events.
 // See route-handler.cjs for full hCtx field documentation.
 
+const { claudeDir, monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 const { purgeStaleRegistrations } = require('../utils/agent-registrations.cjs');
@@ -50,7 +51,7 @@ module.exports = {
     var completedAgent = String(hookInput.agent_type || hookInput.subagent_type || hookInput.agentType
       || hookInput.agentSlug || hookInput.agent_slug || '').slice(0, 128) || 'unknown';
     // Each TeammateIdle/TaskCompleted = one agent done → remove its registration.
-    const regDir = path.join(CWD, '.monomind', 'agents', 'registrations');
+    const regDir = path.join(monomindDir(CWD), 'agents', 'registrations');
     try {
       if (fs.existsSync(regDir)) {
         const files = fs.readdirSync(regDir).filter(f => f.endsWith('.json'));
@@ -94,7 +95,7 @@ module.exports = {
         // writer (same path + '.lock') so the read-prevLastActive-then-write
         // cycle can't race with that handler's concurrent write and silently
         // drop whichever one wrote last — see that file for full rationale.
-        const _actPath = path.join(CWD, '.monomind', 'metrics', 'monoswarm-activity.json');
+        const _actPath = path.join(monomindDir(CWD), 'metrics', 'monoswarm-activity.json');
         withLock(_actPath + '.lock', function() {
           let _prevLastActive = 0;
           try { var _actSt = fs.statSync(_actPath); if (_actSt.size < 65536) { _prevLastActive = (JSON.parse(fs.readFileSync(_actPath, 'utf-8'))?.monoswarm?.lastActive) || 0; } } catch { /* ignore */ }
@@ -159,7 +160,7 @@ module.exports = {
       if (!taskSuccess) {
         var dlqMod = await import('file://' + path.join(CWD, 'packages/@monomind/cli/dist/src/dlq/dlq-writer.js'));
         if (dlqMod && dlqMod.DLQWriter) {
-          var dlqDir = path.join(CWD, '.monomind', 'dlq');
+          var dlqDir = path.join(monomindDir(CWD), 'dlq');
           var dlqWriter = new dlqMod.DLQWriter(dlqDir);
           dlqWriter.enqueue({
             toolName: 'post-task',
@@ -177,7 +178,7 @@ module.exports = {
     // When adr.autoGenerate is true and task involved architect-level work,
     // create an ADR stub in the configured directory
     try {
-      var settingsPath = path.join(CWD, '.claude', 'settings.json');
+      var settingsPath = path.join(claudeDir(CWD), 'settings.json');
       var adrCfg = {};
       if (fs.existsSync(settingsPath)) {
         var settingsSt = fs.statSync(settingsPath);

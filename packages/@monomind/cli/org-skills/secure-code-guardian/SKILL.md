@@ -41,7 +41,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Hash passwords with bcrypt/argon2 (never MD5/SHA-1/unsalted hashes)
 - Use parameterized queries (never string-interpolated SQL)
 - Validate and sanitize all user input before use
@@ -50,7 +50,7 @@ Load detailed guidance based on context:
 - Log security events (failed auth, privilege escalation attempts)
 - Store secrets in environment variables or secret managers (never in source code)
 
-### MUST NOT DO
+### Don't
 - Store passwords in plaintext or reversibly encrypted form
 - Trust user input without validation
 - Expose sensitive data in logs or error responses

@@ -66,6 +66,8 @@ async function finishStop(
   if (cleanup) process.removeListener('exit', cleanup);
   daemon.leadWatches.get(name)?.();
   daemon.leadWatches.delete(name);
+  daemon.checkpointTimers.get(name)?.();
+  daemon.checkpointTimers.delete(name);
   const wd = daemon.watchdogs.get(name);
   if (wd) {
     clearInterval(wd);

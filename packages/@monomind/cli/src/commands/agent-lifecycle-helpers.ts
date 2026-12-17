@@ -4,12 +4,13 @@ import { registryPath } from '../agents/registry-freshness.js';
 import { agentCatalog } from '../decision/catalogs.js';
 import { output } from '../output.js';
 import { writeJsonFileAtomic } from '../utils/json-file.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── Shared utilities ────────────────────────────────────────────────────────
 
 export function updateSwarmActivityMetrics(agentCountDelta: number): void {
   try {
-    const metricsDir = path.join(process.cwd(), '.monomind', 'metrics');
+    const metricsDir = path.join(monomindDir(process.cwd()), 'metrics');
     const activityPath = path.join(metricsDir, 'monoswarm-activity.json');
 
     let data: Record<string, unknown> = {

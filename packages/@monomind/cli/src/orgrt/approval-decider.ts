@@ -30,7 +30,7 @@ import { checkApprovalEntry, setApproval } from './approvals.js';
 import type { OrgDaemon } from './daemon.js';
 import { consultDecisionRole, type RoleLike, roleDeciderTarget } from './decision-decider.js';
 import { DECISION_TIMEOUT_MS, type DecisionDeps, findDecisionRole } from './decision-roles.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 /** mono-agent's decider timeout when none is set (orgdecide/store.go:29). */
 export const DECIDER_TIMEOUT_DEFAULT_S = 120;
@@ -193,7 +193,7 @@ const autonomyCache = new Map<string, { mtimeMs: number; size: number; autonomy:
  *  level change made while the org runs is seen on the next check. Undefined
  *  when the file is missing or unparseable. */
 export function readOrgAutonomy(root: string, org: string): unknown {
-  const path = join(root, ORG_DIR, `${org}.json`);
+  const path = join(projectOrgsDir(root), `${org}.json`);
   try {
     const st = statSync(path);
     const hit = autonomyCache.get(path);

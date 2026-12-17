@@ -1,6 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { SESSION_ID_RE } from './server-constants.mjs';
@@ -271,10 +272,10 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
   }
 
   // Watch .monomind directory
-  const monomindDir = path.join(projectDir || process.cwd(), '.monomind');
-  if (fs.existsSync(monomindDir)) {
+  const stateDir = monomindDir(projectDir || process.cwd());
+  if (fs.existsSync(stateDir)) {
     try {
-      const w = watchSafely(watchTree(monomindDir, scheduleRefresh), '.monomind');
+      const w = watchSafely(watchTree(stateDir, scheduleRefresh), '.monomind');
       activeWatchers.push(w);
     } catch {
       // Directory may not support recursive watch on all platforms — ignore
@@ -447,7 +448,7 @@ function setupServerLifecycle({ projectDir, MONOMIND_HOME, boundPort, dashboardA
         // necessarily MONOMIND_HOME.
         const _hbProj = _resolveOrgProjectDir(_hbOrg, MONOMIND_HOME) || MONOMIND_HOME;
         const _hbRt = JSON.parse(
-          fs.readFileSync(path.join(_hbProj, '.monomind', 'orgs', _hbOrg, 'runtime.json'), 'utf8'),
+          fs.readFileSync(path.join(monomindDir(_hbProj), 'orgs', _hbOrg, 'runtime.json'), 'utf8'),
         );
         if (typeof _hbRt?.pid !== 'number') continue;
         // A newer run may not have rewritten runtime.json yet: only judge the run it records.

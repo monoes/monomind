@@ -72,7 +72,7 @@ Use `AskUserQuestion` to let the user choose how to challenge their idea.
 
 ## Constraints
 
-### MUST DO
+### Do
 - Steelman the thesis before challenging it (restate in strongest form)
 - Use `AskUserQuestion` for mode selection — never assume which mode
 - Ground challenges in specific, concrete reasoning (not vague "what ifs")
@@ -81,7 +81,7 @@ Use `AskUserQuestion` to let the user choose how to challenge their idea.
 - Limit challenges to 3-5 strongest points (depth over breadth)
 - Ask user to engage with challenges before synthesizing
 
-### MUST NOT DO
+### Don't
 - Strawman the user's position
 - Generate challenges for the sake of disagreement
 - Be nihilistic or purely destructive

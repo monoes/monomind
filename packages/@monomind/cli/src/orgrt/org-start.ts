@@ -1,10 +1,12 @@
 // packages/@monomind/cli/src/orgrt/org-start.ts
 // Extracted from daemon.ts — starting an org run: the reservation guard
 // (startOrg) and the run setup it protects (startOrgInner).
+
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
@@ -17,6 +19,7 @@ import { attachForwarder } from './forwarder.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
+import { startPeriodicCheckpoint } from './org-state-file.js';
 import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
@@ -203,7 +206,10 @@ async function startOrgInner(
   if (daemon.opts.forward !== false)
     daemon.forwarders.set(
       name,
-      attachForwarder(bus, daemon.opts.controlJson ?? join(daemon.root, '.monomind/control.json')),
+      attachForwarder(
+        bus,
+        daemon.opts.controlJson ?? join(monomindDir(daemon.root), 'control.json'),
+      ),
     );
 
   const running: RunningOrg = {
@@ -476,6 +482,7 @@ async function startOrgInner(
     });
   }
   daemon.persistState(name, 'running', run);
+  daemon.checkpointTimers.set(name, startPeriodicCheckpoint(daemon, name, running));
 
   idleWatchdog.startIdleWatchdog(daemon, name, running, bossRole, {
     lastActivity: () => lastActivity,

@@ -1,6 +1,11 @@
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
-import { declaredAt, includeTestsProperty } from './impact-tools-shared.js';
+import {
+  declaredAt,
+  handlerSummary,
+  handlerText,
+  includeTestsProperty,
+} from './impact-tools-shared.js';
 import { fitted, pageArgs, rowsFor } from './listing.js';
 import { getDbPath, text } from './shared.js';
 
@@ -55,11 +60,9 @@ export const monographRouteMapTool: MCPTool = {
           page.offset,
           page.offset + rowsFor(page, ROUTE_ROWS, scale),
         );
-        const lines = [`Routes (${result.total} total):`];
+        const lines = [`Routes (${result.total} total): ${handlerSummary(result.routes)}`];
         for (const r of shown) {
-          const handler = r.handlerName
-            ? ` → ${r.handlerName}  (${declaredAt(r.handlerFile, r.handlerLine)})`
-            : '';
+          const handler = handlerText(r);
           const mw =
             r.middlewareChain.length > 0 ? `  middleware: ${r.middlewareChain.join(' → ')}` : '';
           lines.push(`  ${r.method} ${r.path}  ${declaredAt(r.filePath, r.line)}${handler}${mw}`);

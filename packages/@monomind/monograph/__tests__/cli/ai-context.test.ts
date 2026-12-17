@@ -56,11 +56,21 @@ describe('injectAiContext — CLAUDE.md', () => {
     expect(result.updated).not.toContain('CLAUDE.md');
   });
 
-  it('contains imperative rules (MUST/NEVER)', async () => {
+  it('advises without mandates or a graph-before-grep rule', async () => {
     await injectAiContext({ repoPath: tempDir, targets: ['claude'] });
     const content = await fs.readFile(path.join(tempDir, 'CLAUDE.md'), 'utf-8');
-    expect(content).toContain('MUST');
-    expect(content).toContain('NEVER');
+    expect(content).toContain('grep is fine for locating text');
+    expect(content).not.toMatch(/\b(MUST|NEVER|ALWAYS)\b|Always Do|instead of grep/);
+  });
+
+  it('replaces an older block that still carries the mandates', async () => {
+    const file = path.join(tempDir, 'CLAUDE.md');
+    await fs.writeFile(
+      file,
+      '<!-- monograph:context:start -->\n- **MUST run it.**\n<!-- monograph:context:end -->\n',
+    );
+    await injectAiContext({ repoPath: tempDir, targets: ['claude'] });
+    expect(await fs.readFile(file, 'utf-8')).not.toContain('MUST');
   });
 
   it('contains start and end markers', async () => {

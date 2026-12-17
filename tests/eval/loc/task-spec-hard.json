@@ -1,0 +1,24 @@
+{
+  "_comment": "Harder localisation tasks for #892, same format as task-spec.json: a closed issue of this repository and the first commit that fixed it. Selection rule: the fix is the earliest commit naming the issue (\\\"#N\\\") that changed 4 to 8 source files (the easy set has 1 to 3), outside .claude/ and tests; the issue is not one of the 30 easy tasks and one commit fixes it (umbrella issues fixed piecemeal over several commits, such as #655, were left out because one commit's files are only part of the answer). Refactors that only delete code, pull requests (issue numbers that are PRs) and fixes whose issue text is a design spec of the solution were left out. Licence: every task is this repository's own history (Apache-2.0, see LICENSE): code at the fix's parent commit, the maintainer-written issue text (all 19 issues were opened by the repository owner, checked with `gh issue view`) and the fix diff. No external dataset is vendored: Loc-Bench (czlll/Loc-Bench_V1) declares no licence on its dataset card, ContextBench is built on SWE-bench Verified/Pro/Poly/Multi issues of third-party repositories with mixed and copyleft licences, and the SWE-Explore-Bench dataset is CC-BY-NC-ND-4.0 (only its code is MIT).",
+  "tasks": [
+    { "issue": 140, "fix": "52acf3be5" },
+    { "issue": 302, "fix": "64084a121" },
+    { "issue": 312, "fix": "6a042727d" },
+    { "issue": 401, "fix": "6280a7514" },
+    { "issue": 405, "fix": "e6ecd5087" },
+    { "issue": 412, "fix": "baf9bdb22" },
+    { "issue": 414, "fix": "101a385f0" },
+    { "issue": 420, "fix": "6eab27a88" },
+    { "issue": 425, "fix": "4bfd095b6" },
+    { "issue": 426, "fix": "d8b374196" },
+    { "issue": 597, "fix": "54197227b" },
+    { "issue": 857, "fix": "1616e05b2" },
+    { "issue": 860, "fix": "215bf5167" },
+    { "issue": 862, "fix": "9b6a8e051" },
+    { "issue": 868, "fix": "f7232a27e" },
+    { "issue": 889, "fix": "61c52096f" },
+    { "issue": 898, "fix": "4f432486b" },
+    { "issue": 899, "fix": "f480e2378" },
+    { "issue": 916, "fix": "9de38eb2a" }
+  ]
+}

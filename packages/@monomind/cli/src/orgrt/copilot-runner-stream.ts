@@ -94,6 +94,8 @@ export async function* streamTurn(
     '--usage-output-file',
     usageFile,
   ];
+  // `assistant.message_delta` lines; a user setting can turn streaming off.
+  if (args.extras?.includePartialMessages) cliArgs.push('--stream', 'on');
   if (args.model) cliArgs.push(`--model=${args.model}`);
   if (args.effort) cliArgs.push('--reasoning-effort', COPILOT_EFFORT[args.effort]);
   // `=` form: --resume takes an optional value.
