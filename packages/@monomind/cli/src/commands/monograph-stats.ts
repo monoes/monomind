@@ -1,9 +1,8 @@
-import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
-import { getDbPath } from './monograph-shared.js';
+import { getDbPath, resolveReadIndex } from './monograph-shared.js';
 
 // ── stats subcommand ──────────────────────────────────────────────────────────
 
@@ -28,9 +27,9 @@ export const statsCommand: Command = {
     const rawTop = parseInt((ctx.flags.top as string) || '10', 10);
     // Clamp top-N to prevent arbitrarily large SQL LIMIT values
     const top = Number.isFinite(rawTop) && rawTop > 0 ? Math.min(rawTop, 200) : 10;
-    const dbPath = getDbPath(root);
+    const index = await resolveReadIndex(root);
 
-    if (!existsSync(dbPath)) {
+    if (!index) {
       output.printWarning('No knowledge graph found. Run: monomind monograph build');
       return { success: false, exitCode: 1 };
     }
@@ -38,10 +37,11 @@ export const statsCommand: Command = {
     output.writeln();
     output.writeln(output.bold('Monograph — Knowledge Graph Statistics'));
     output.writeln(output.dim('─'.repeat(60)));
+    if (index.notice) output.writeln(output.dim(`  ${index.notice}`));
     output.writeln();
 
     try {
-      await printStats(root, top, true);
+      await printStats(root, top, true, index.dbPath);
       return { success: true };
     } catch (err) {
       output.printError(formatErrorWithCause(err));
@@ -52,9 +52,14 @@ export const statsCommand: Command = {
 
 // ── shared helper ─────────────────────────────────────────────────────────────
 
-export async function printStats(root: string, topN = 10, detailed = false): Promise<void> {
+export async function printStats(
+  root: string,
+  topN = 10,
+  detailed = false,
+  dbPath = getDbPath(root),
+): Promise<void> {
   const { openDb, closeDb } = await import('@monoes/monograph');
-  const db = openDb(getDbPath(root), { fileMustExist: true });
+  const db = openDb(dbPath, { fileMustExist: true });
 
   try {
     type Row = Record<string, unknown>;
@@ -147,7 +152,7 @@ export async function printStats(root: string, topN = 10, detailed = false): Pro
     output.writeln(
       output.dim(`  CO_OCCURS edges: ${coOccurCount}   Inferred (heuristic) edges: ${llmCount}`),
     );
-    output.writeln(output.dim(`  Database: ${getDbPath(root)}`));
+    output.writeln(output.dim(`  Database: ${dbPath}`));
   } finally {
     closeDb(db);
   }
