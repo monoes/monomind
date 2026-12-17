@@ -13,9 +13,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createConsolidateWorker } from '../src/workers/worker-consolidate.js';
+import { createConsolidateWorker } from '@monoes/hooks';
 
-const CLI_ROOT = path.resolve(import.meta.dirname, '../../cli');
+const CLI_ROOT = path.resolve(import.meta.dirname, '../..');
 const MEMORY = path.join(CLI_ROOT, 'dist', 'src', 'memory');
 const built = fs.existsSync(path.join(MEMORY, 'memory-kg.js'));
 
