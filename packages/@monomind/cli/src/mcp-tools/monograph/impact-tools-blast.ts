@@ -24,12 +24,14 @@ import {
   symbolLine,
 } from './listing.js';
 import { getDbPath, text } from './shared.js';
-import { runLines, testLine, tierLines } from './test-lines.js';
+import { runLines, testLine, tierCounts, tierLines } from './test-lines.js';
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
 const CALLER_ROWS = 30;
 const TEST_ROWS = 15;
+/** The most tests one `allTests` answer lists; the rest page on. */
+const ALL_TESTS_ROWS = 500;
 const IMPORTER_ROWS = 10;
 const TYPE_ROWS = 5;
 const DOCUMENT_ROWS = 3;
@@ -52,6 +54,7 @@ export const monographImpactTool: MCPTool = {
       },
       depth: { type: 'number', description: 'Max BFS depth (default 3, max 6)' },
       category: { type: 'string', enum: ['callers', 'tests', 'importers', 'types', 'documents'] },
+      allTests: { type: 'boolean', description: 'List every test to run, not the closest page' },
       ...pageProperties,
     },
     required: ['name'],
@@ -186,12 +189,27 @@ function renderImpact(
   ];
   const wanted = (category: string) => !page.category || page.category === category;
   /** The page of one list, and the line saying where the next starts. */
-  const paged = <T>(category: string, items: T[], fallback: number, hint = '') => {
-    const shown = items.slice(page.offset, page.offset + rowsFor(page, fallback, scale));
+  const paged = <T>(
+    category: string,
+    items: T[],
+    fallback: number,
+    hint = '',
+    tiers?: (rest: T[]) => string,
+  ) => {
+    const rows =
+      tiers && page.allTests
+        ? Math.min(items.length, ALL_TESTS_ROWS)
+        : rowsFor(page, fallback, scale);
+    const shown = items.slice(page.offset, page.offset + rows);
     const next = page.offset + shown.length;
+    // Ranked tests are cut by tier: say which tiers the rest holds and how to list them.
+    const rest = tiers ? ` (${tiers(items.slice(next))})` : '';
+    const all = tiers ? ', or allTests=true for all' : '';
     const more =
       next < items.length
-        ? [`  … ${items.length - next} more: category=${category} offset=${next}${hint}`]
+        ? [
+            `  … ${items.length - next} more${rest}: category=${category} offset=${next}${all}${hint}`,
+          ]
         : [];
     return { shown, more };
   };
@@ -213,7 +231,7 @@ function renderImpact(
   const tests = result.rankedTests.filter((t) => matchesPath(page, t.filePath));
   if (wanted('tests')) {
     if (tests.length > 0) {
-      const { shown, more } = paged('tests', tests, TEST_ROWS);
+      const { shown, more } = paged('tests', tests, TEST_ROWS, '', tierCounts);
       lines.push(`Tests to run (${tests.length}, closest first):`, ...shown.map(testLine), ...more);
       lines.push(...tierLines(tests), ...runLines(run(shown.map((t) => t.filePath))), '');
     }
