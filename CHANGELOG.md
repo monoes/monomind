@@ -2,6 +2,17 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [Unreleased]
+
+### Added
+
+- `rankAffectedTests` takes `limit` to keep only the closest tests of a long selection; without it every affected test is returned, as before (#889).
+- The repository accuracy gate (`eval:accuracy`, #873) runs nightly in the `Graph search eval` workflow.
+
+### Changed
+
+- The event-loop stall bound in the responsive-build test is the 500 ms target of #880, no longer 750 ms (twelve local runs stalled at most 31 ms).
+
 ## [2.30.1] — 2026-12-17
 
 The 2.30.0 npm umbrella publish failed: `.claude/helpers/shipped-hashes.json` was stale for `utils/monograph-resolve.cjs` (changed in e03f2d26e without regenerating the hashes), so `@monoes/monomindcli` and `monomind` 2.30.0 never reached npm. 2.30.1 is the first umbrella release that carries everything from 2.30.0 below.

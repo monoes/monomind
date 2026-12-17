@@ -43,13 +43,14 @@ vi.mock('@monoes/monograph', async (importOriginal) => {
 /** Rows the slowed build counts inside its transaction: a few seconds of synchronous SQLite. */
 const SLOW_ROWS = 40_000_000;
 /**
- * Near the targets of #880 (500 ms, 1 s). Six runs at load 5-7 on an Apple M4
- * saw at most 103 ms stalled and 112 ms per query, but opening the database
- * while a build writes has waited up to 243 ms on its own (the loop below opens
- * it three times per query), so the stall bound leaves room for that on a
- * slower CI runner.
+ * The targets of #880 (500 ms, 1 s). Twelve runs on an Apple M4 at load 5-12 saw
+ * at most 31 ms stalled and 151 ms for one query (opening the database while a
+ * build writes has waited up to 243 ms on its own, and the loop below opens it
+ * three times per query). The stall bound is the target itself, so a CI runner
+ * several times slower still passes; the first query of a process, which starts
+ * the read worker and is what passed 1 s in #918, is asked before the build.
  */
-const MAX_STALL_MS = 750;
+const MAX_STALL_MS = 500;
 const MAX_QUERY_MS = 1_000;
 
 let repo: string;

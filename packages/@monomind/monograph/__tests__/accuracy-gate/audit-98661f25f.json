@@ -1,0 +1,23 @@
+{
+  "note": "Historical, not read by any test. The table of the #873 audit, measured by the code of commit 98661f25f on its own sources. baseline-repo.json is the gate's baseline instead: the current code on the sources of that commit, rewritten as #874, #877 and #886 raised the numbers.",
+  "commit": "98661f25f",
+  "retrieval": {
+    "gold.recallAt10": 0.716,
+    "gold.mrr": 0.528,
+    "natural.recallAt10": 0.62,
+    "natural-heldout.recallAt10": 0.61,
+    "agent.recallAt10": 0.5,
+    "exact.recallAt10": 1.0,
+    "gold.nameEquality.recallAt10": 0.657,
+    "gold.nameEquality.mrr": 0.468
+  },
+  "calls": {
+    "withinPackage.precision": 0.95,
+    "monograph.recall": 0.939,
+    "cli.recall": 0.857,
+    "cliCrossFile.recall": 0.831,
+    "crossPackage.recall": { "found": 0, "total": 41 }
+  },
+  "testImports": { "static": 0.995, "dynamic": 0.016 },
+  "timingsMs": { "queryP50": 11, "queryP95": 32 }
+}
