@@ -2,6 +2,13 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [Unreleased]
+
+### Changed
+
+- **`@monoes/monograph` lists its exports by name (#885).** `src/index.ts` no longer uses `export *`: each of its 76 star lines is now a named list, so the package's public surface is readable in one file. The surface is the same as in 3.0.2 (the same 227 values and the same types), so no import breaks. The unused-export check (`scripts/ci/check-monograph-unused.mjs`) now fails on any `export *` in the index.
+- **The 141 unused public exports are kept in 3.0.x, by group.** 3.0.2 already carries them on npm, so removing one would be a breaking change in a minor or patch release. `check-monograph-unused.allowlist.json` now records one reason per group (storage, pipeline internals, search, dashboard web server, wiki, exporters and reports, MCP tool helpers, groups/registry/dead code, caches and small helpers, ids and types), and a group without a reason fails the check. The next major drops them or moves a group to a subpath export; that release is a maintainer decision and not made here.
+
 ## [2.30.1] — 2026-12-17
 
 The 2.30.0 npm umbrella publish failed: `.claude/helpers/shipped-hashes.json` was stale for `utils/monograph-resolve.cjs` (changed in e03f2d26e without regenerating the hashes), so `@monoes/monomindcli` and `monomind` 2.30.0 never reached npm. 2.30.1 is the first umbrella release that carries everything from 2.30.0 below.
