@@ -105,7 +105,8 @@ function applyMigrations(db: MonographDb): void {
   // In order, stopping at one that has to wait: a later version recorded first
   // would mark the earlier one as done.
   if (current < 2 && !migrateUnlessBusy(db, 2, toV2)) return;
-  if (current < 3) migrateUnlessBusy(db, 3, toV3);
+  if (current < 3 && !migrateUnlessBusy(db, 3, toV3)) return;
+  if (current < 4) migrateUnlessBusy(db, 4, toV4);
 }
 
 /**
@@ -124,6 +125,21 @@ function toV2(db: MonographDb): void {
 function toV3(db: MonographDb): void {
   db.exec(CREATE_NODE_BODIES);
   db.exec(CREATE_NODE_BODIES_FTS);
+}
+
+/**
+ * v4 (#881 follow-up): removes what nothing uses. `idx_edges_target` is a prefix of
+ * `idx_edges_target_relation`; the `embeddings` table and the `nodes.embedding`
+ * column belonged to a vector branch that was removed (the semantic index is
+ * `node_embeddings`). The file keeps its size until the freed pages are reused
+ * or the database is rebuilt: VACUUM cannot run inside this transaction.
+ */
+function toV4(db: MonographDb): void {
+  db.exec('DROP INDEX IF EXISTS idx_edges_target');
+  db.exec('DROP TABLE IF EXISTS embeddings');
+  const columns = db.pragma('table_info(nodes)') as { name: string }[];
+  if (columns.some((c) => c.name === 'embedding'))
+    db.exec('ALTER TABLE nodes DROP COLUMN embedding');
 }
 
 /**

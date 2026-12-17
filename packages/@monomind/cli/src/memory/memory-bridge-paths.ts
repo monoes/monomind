@@ -8,6 +8,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { logBridgeError } from './memory-bridge-core.js';
 
 // ===== DB path resolution =====
@@ -160,7 +161,7 @@ function walkToProjectRoot(start: string): ProjectRootResolution {
   for (;;) {
     if (dir === home) break;
     if (markerExists(path.join(dir, '.git'))) return { root: dir, reason: 'git', invalidAnchor };
-    if (markerExists(path.join(dir, '.monomind'))) {
+    if (markerExists(monomindDir(dir))) {
       if (atStart) return { root: dir, reason: 'monomind-at-start', invalidAnchor };
       const corroborated = INDEPENDENT_PROJECT_MARKERS.some((m) => markerExists(path.join(dir, m)));
       if (corroborated) return { root: dir, reason: 'monomind-with-marker', invalidAnchor };

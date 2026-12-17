@@ -7,6 +7,11 @@
  * part of the test run. It prints each metric next to baseline-repo.json and
  * fails on a regression. `MONOMIND_GRAPH_GATE_COMMIT=<rev>` measures another
  * revision (reported, not judged); the other switches are described in gate.ts.
+ *
+ * baseline-repo.json is the current code measured on the sources of the pinned
+ * commit, so `commit` names the corpus. The audit's own numbers, which the code
+ * of that commit produced, are in audit-98661f25f.json. CI runs this nightly
+ * (.github/workflows/graph-eval.yml, job `accuracy-repo`).
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';

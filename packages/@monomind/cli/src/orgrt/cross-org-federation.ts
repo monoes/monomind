@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OrgDaemon, RunningOrg } from './daemon.js';
-import { ORG_DIR, type OrgDef } from './types.js';
+import { type OrgDef, projectOrgsDir } from './types.js';
 
 // ── M4 federation ───────────────────────────────────────────────────────
 
@@ -21,7 +21,7 @@ export function federationDef(
   const running = daemon.orgs.get(org);
   if (running) return running.def;
   if (!daemon.hasOrgDef(org)) return undefined;
-  const path = join(daemon.root, ORG_DIR, `${org}.json`);
+  const path = join(projectOrgsDir(daemon.root), `${org}.json`);
   try {
     if (!existsSync(path)) return undefined;
     return JSON.parse(readFileSync(path, 'utf8')) as Pick<OrgDef, 'federation'>;

@@ -16,6 +16,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { bridgeGetDbPath } from '../memory/memory-bridge.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { excludedRecords } from './document-exclusion.js';
 import { forgetRecords } from './document-index.js';
 import { withVersionLock } from './document-lock.js';
@@ -45,6 +46,16 @@ function leftoverDotRecords(rootDir: string, marker: string): DocumentMeta[] {
     if (parts[0] === '..' || path.isAbsolute(parts[0])) return false;
     return parts.slice(0, -1).some(isDotName);
   });
+}
+
+/**
+ * How many records of one knowledge base the dot-directory cleanup would still
+ * forget. Reads only the metadata log, so it opens no store and creates
+ * nothing: `doctor` runs it on every project.
+ */
+export function countLeftoverDotRecords(rootDir: string): number {
+  const marker = path.join(monomindDir(rootDir), 'knowledge', DOT_CLEANUP_MARKER);
+  return leftoverDotRecords(rootDir, marker).length;
 }
 
 export interface GcReport {
@@ -160,7 +171,7 @@ export async function collectGarbage(options: {
 
     // After the chunk pass, so these rows stay until the next run and the
     // archive can still bring the documents back.
-    const marker = path.join(rootDir, '.monomind', 'knowledge', DOT_CLEANUP_MARKER);
+    const marker = path.join(monomindDir(rootDir), 'knowledge', DOT_CLEANUP_MARKER);
     const leftover = leftoverDotRecords(rootDir, marker);
     report.dotDirRecords = leftover.map((m) => m.filePath);
     if (apply) {

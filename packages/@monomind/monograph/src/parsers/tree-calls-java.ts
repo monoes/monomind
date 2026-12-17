@@ -26,6 +26,8 @@ function typeName(node: Node | null | undefined, depth = 0): string | undefined 
       return node.text === 'var' ? undefined : node.text;
     case 'generic_type':
     case 'scoped_type_identifier': {
+      // `java.util.Date` keeps its package; `Outer.Inner` is its last name.
+      if (node.type === 'scoped_type_identifier' && /^[a-z]/.test(node.text)) return node.text;
       const parts = kids(node).filter((c) => c.type !== 'type_arguments');
       return typeName(node.type === 'generic_type' ? parts[0] : parts.at(-1), depth + 1);
     }
@@ -47,8 +49,19 @@ function isChain(node: Node | null, depth = 0): boolean {
   return node.type === 'field_access' && isChain(node.childForFieldName('object'), depth + 1);
 }
 
+const BLOCKS = [
+  'block',
+  'for_statement',
+  'if_statement',
+  'try_with_resources_statement',
+  'catch_clause',
+  'switch_block',
+  'switch_rule',
+];
+
 class JavaCalls extends CallWalker {
   protected readonly callableLocals = false;
+  protected readonly blocks = BLOCKS;
   protected readonly visited = [
     ...CLASSES,
     'method_declaration',
@@ -60,8 +73,14 @@ class JavaCalls extends CallWalker {
     'catch_formal_parameter',
     'local_variable_declaration',
     'enhanced_for_statement',
+    'instanceof_expression',
+    'type_pattern',
+    'record_pattern_component',
+    'resource',
+    'class_body',
     'method_invocation',
     'object_creation_expression',
+    ...BLOCKS,
   ];
 
   protected visit(node: Node): void {
@@ -77,6 +96,23 @@ class JavaCalls extends CallWalker {
         for (const name of untyped) if (name.type === 'identifier') this.bind(name.text);
         return;
       }
+      case 'instanceof_expression':
+        this.bind(node.childForFieldName('name')?.text, typeName(node.childForFieldName('right')));
+        return;
+      case 'type_pattern':
+      case 'record_pattern_component':
+        this.bind(kids(node).find((c) => c.type === 'identifier')?.text, typeName(kids(node)[0]));
+        return;
+      case 'resource':
+        this.bind(
+          node.childForFieldName('name')?.text,
+          typeName(node.childForFieldName('type')) ?? created(node.childForFieldName('value')),
+        );
+        return;
+      case 'class_body':
+        // An anonymous class: its fields stay inside it.
+        if (node.parent?.type === 'object_creation_expression') this.open(node);
+        return;
       case 'field_declaration':
       case 'local_variable_declaration': {
         const type = typeName(node.childForFieldName('type'));
@@ -88,8 +124,16 @@ class JavaCalls extends CallWalker {
         return;
       }
       case 'formal_parameter':
-      case 'enhanced_for_statement':
         this.bind(node.childForFieldName('name')?.text, typeName(node.childForFieldName('type')));
+        return;
+      case 'enhanced_for_statement':
+        // The loop variable holds in the body, which is inside the statement.
+        this.open(node);
+        this.bind(
+          node.childForFieldName('name')?.text,
+          typeName(node.childForFieldName('type')),
+          node.childForFieldName('value')?.endIndex,
+        );
         return;
       case 'spread_parameter':
       case 'catch_formal_parameter': {
@@ -104,7 +148,7 @@ class JavaCalls extends CallWalker {
         this.site(node, (scope) => this.shape(node, scope));
         return;
       default:
-        this.declareClass(node);
+        if (CLASSES.includes(node.type)) this.declareClass(node);
     }
   }
 

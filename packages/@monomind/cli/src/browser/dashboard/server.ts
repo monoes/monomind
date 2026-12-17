@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
+import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { RunRecord, StepEvent } from '../workflow/types.js';
 
 // Matches StepEvent (workflow/types.ts) exactly. Anything that doesn't fit this
@@ -97,7 +98,7 @@ async function readJsonSafe(path: string): Promise<unknown> {
 }
 
 async function readMetricsDir(root: string): Promise<Record<string, unknown>> {
-  const metricsDir = join(root, '.monomind', 'metrics');
+  const metricsDir = join(monomindDir(root), 'metrics');
   const out: Record<string, unknown> = {};
   try {
     const files = await readdir(metricsDir);
@@ -116,8 +117,8 @@ async function readMetricsDir(root: string): Promise<Record<string, unknown>> {
 async function collectDashboardState(root: string) {
   const [workerMetrics, lastRoute, autoMemory] = await Promise.all([
     readMetricsDir(root),
-    readJsonSafe(join(root, '.monomind', 'last-route.json')),
-    readJsonSafe(join(root, '.monomind', 'data', 'auto-memory-store.json')),
+    readJsonSafe(join(monomindDir(root), 'last-route.json')),
+    readJsonSafe(join(monomindDir(root), 'data', 'auto-memory-store.json')),
   ]);
   return { workerMetrics, lastRoute, autoMemory };
 }

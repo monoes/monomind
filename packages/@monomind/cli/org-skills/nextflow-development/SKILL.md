@@ -114,7 +114,7 @@ For pipeline-specific details:
 
 ## Step 3: Run Test Profile
 
-**Validates environment with small data. MUST pass before real data.**
+**Validates environment with small data. Must pass before real data.**
 
 ```bash
 nextflow run nf-core/<pipeline> -r <version> -profile test,docker --outdir test_output

@@ -1,7 +1,9 @@
 // packages/@monomind/cli/src/orgrt/org-memory.ts
 // Extracted from daemon.ts — org cross-run memory, recall, learn, knowledge search.
+
 import { join } from 'node:path';
 import type { KgScope } from '../memory/memory-kg.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
 import type { RunSummary } from './reporting.js';
 import type { OrgDef } from './types.js';
@@ -29,7 +31,7 @@ export function orgKgScope(name: string): KgScope {
  *  path guard accepts it when the daemon runs from the project (the normal
  *  case) and test roots stay isolated. */
 export function orgMemoryDbPath(root: string): string {
-  return join(root, '.monomind', 'org-memory');
+  return join(monomindDir(root), 'org-memory');
 }
 
 /** The memory bridge's traversal guard silently redirects out-of-tree paths

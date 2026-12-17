@@ -5,8 +5,9 @@
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { output } from '../output.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 /** Scratch pruning (--scratch): taskdev handoff files and loop state. */
 // monolean: manual flag only — upgrade path: invoke from the `cache` background worker so crashed-run scratch is pruned without anyone remembering the flag
@@ -33,7 +34,7 @@ export interface StaleScratchItem {
  */
 export function findStaleScratch(cwd: string, now: number): StaleScratchItem[] {
   const out: StaleScratchItem[] = [];
-  const taskdevDir = join(cwd, '.monomind', 'taskdev');
+  const taskdevDir = join(monomindDir(cwd), 'taskdev');
   if (existsSync(taskdevDir)) {
     for (const f of readdirSync(taskdevDir)) {
       if (f === 'progress.md') continue; // the ledger is the recovery map — never auto-prune
@@ -41,7 +42,7 @@ export function findStaleScratch(cwd: string, now: number): StaleScratchItem[] {
         const st = lstatSync(join(taskdevDir, f));
         if (st.isFile() && now - st.mtimeMs > SCRATCH_MAX_AGE_MS) {
           out.push({
-            path: join('.monomind', 'taskdev', f),
+            path: relative(cwd, join(taskdevDir, f)),
             description: 'stale taskdev scratch',
             size: st.size,
           });
@@ -51,7 +52,7 @@ export function findStaleScratch(cwd: string, now: number): StaleScratchItem[] {
       }
     }
   }
-  const loopsDir = join(cwd, '.monomind', 'loops');
+  const loopsDir = join(monomindDir(cwd), 'loops');
   if (existsSync(loopsDir)) {
     const entries = readdirSync(loopsDir);
     const jsonStems = new Set(
@@ -74,14 +75,14 @@ export function findStaleScratch(cwd: string, now: number): StaleScratchItem[] {
             now - nextRunAt > LOOP_STALE_GRACE_MS;
           if (isStale) {
             out.push({
-              path: join('.monomind', 'loops', f),
+              path: relative(cwd, join(loopsDir, f)),
               description: 'abandoned loop state',
               size: st.size,
             });
           }
         } else if (f.endsWith('.stop') && !jsonStems.has(f.replace(/\.stop$/, ''))) {
           out.push({
-            path: join('.monomind', 'loops', f),
+            path: relative(cwd, join(loopsDir, f)),
             description: 'orphaned loop stopfile',
             size: st.size,
           });

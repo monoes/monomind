@@ -355,6 +355,8 @@ export interface DescendantTracker {
    *  (already unref'd — see `trackDescendants`) interval is freed
    *  promptly rather than lingering until the process exits anyway. */
   stop(): void;
+  /** Sample periodically again after `stop()` (a CLI kept for another turn). */
+  resume(): void;
 }
 
 /**
@@ -397,13 +399,16 @@ export function trackDescendants(
     }
   };
 
-  if (supported) {
+  const start = () => {
+    if (!supported || timer) return;
     sampleOnce();
     timer = setInterval(sampleOnce, intervalMs);
     timer.unref?.();
-  }
+  };
+  start();
 
   return {
+    resume: start,
     liveMembers(): GroupMembersResult {
       if (!supported) return { pids: [], supported: false };
       const table = readTable(plat);

@@ -145,7 +145,7 @@ print(df.memory_usage(deep=True).sum() / 1e6, "MB after optimization")
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use vectorized operations instead of loops
 - Set appropriate dtypes (categorical for low-cardinality strings)
 - Check memory usage with `.memory_usage(deep=True)`
@@ -155,7 +155,7 @@ print(df.memory_usage(deep=True).sum() / 1e6, "MB after optimization")
 - Validate data quality before and after transformations
 - Use `.copy()` when modifying subsets to avoid SettingWithCopyWarning
 
-### MUST NOT DO
+### Don't
 - Iterate over DataFrame rows with `.iterrows()` unless absolutely necessary
 - Use chained indexing (`df['A']['B']`) — use `.loc[]` or `.iloc[]`
 - Ignore SettingWithCopyWarning messages

@@ -48,8 +48,8 @@ npx monomind mcp exec -t monograph_health
 ```
 ```
 IF the report says the index is not fresh:
-  Call mcp__monomind__monograph_build({})   // answers when the build has finished
-// If index is already fresh, skip monograph_build and proceed directly to Step 2
+  Call npx monomind mcp exec -t monograph_build   // answers when the build has finished
+// If index is already fresh, skip npx monomind mcp exec -t monograph_build and proceed directly to Step 2
 ```
 
 **Step 2 — query the fresh index (run after Step 1 completes):**
@@ -325,7 +325,7 @@ find "{source_path}/src" -name "*.tsx" -o -name "*.vue" 2>/dev/null | grep -v no
 
 ### 1F — Dependency Graph Analysis of Source Project
 
-`monograph_build` only indexes the current monomind workspace and cannot analyze an external project. Use filesystem tooling instead:
+`npx monomind mcp exec -t monograph_build` only indexes the current monomind workspace and cannot analyze an external project. Use filesystem tooling instead:
 
 ```bash
 src="{source_path}"
@@ -704,7 +704,7 @@ cat {written_file} | grep -E "^export class|^export interface|^export function" 
 
 ```bash
 # Rebuild monomind graph
-Call mcp__monomind__monograph_build({})
+Call npx monomind mcp exec -t monograph_build
 
 # Show what changed
 git diff --stat $SNAPSHOT_SHA
@@ -770,11 +770,11 @@ run_id: techport-<timestamp>
 
 - NEVER port GPL / AGPL / proprietary code — Inspiration-Only and tell user why
 - NEVER copy files containing secrets found by gitleaks — STOP and report
-- NEVER use the source project's brand name in ported code (exception: single attribution comment per file)
-- NEVER overwrite an existing monomind file without reading it first
-- NEVER proceed past Phase 3 in confirm mode without explicit approval
-- NEVER port test fixtures, seed data, or hardcoded example data
-- ALWAYS resolve naming collisions before writing any code (Phase 4B must complete first)
-- ALWAYS run `rg -i "{source_brand}"` verification after each written file
-- ALWAYS add `index.ts` barrel for any new directory created
-- ALWAYS use `async/await` — never port `.then()` chains or callback patterns without converting
+- Never use the source project's brand name in ported code (exception: single attribution comment per file)
+- Never overwrite an existing monomind file without reading it first
+- Never proceed past Phase 3 in confirm mode without explicit approval
+- Never port test fixtures, seed data, or hardcoded example data
+- Always resolve naming collisions before writing any code (Phase 4B must complete first)
+- Always run `rg -i "{source_brand}"` verification after each written file
+- Always add `index.ts` barrel for any new directory created
+- Always use `async/await` — never port `.then()` chains or callback patterns without converting

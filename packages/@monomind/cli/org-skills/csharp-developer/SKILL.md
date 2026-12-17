@@ -45,7 +45,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Enable nullable reference types in all projects
 - Use file-scoped namespaces and primary constructors (C# 12)
 - Apply async/await for all I/O operations — always accept and forward `CancellationToken`:
@@ -66,7 +66,7 @@ Load detailed guidance based on context:
   ```
 - Use strongly-typed configuration with `IOptions<T>`
 
-### MUST NOT DO
+### Don't
 - Use blocking calls (`.Result`, `.Wait()`) in async code:
   ```csharp
   // Wrong — blocks thread and risks deadlock

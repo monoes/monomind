@@ -6,6 +6,7 @@
 
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir, swarmDir } from '../utils/setup-dir.mjs';
 import {
   getSecurityStatus,
   getSwarmStatus,
@@ -151,13 +152,13 @@ export const statuslineCommand: Command = {
     const memoryStats = { vectorCount: 0, dbSizeKB: 0, hasHnsw: false };
 
     const dbPaths = [
-      path.join(process.cwd(), '.swarm', 'memory.db'),
-      path.join(process.cwd(), '.monomind', 'memory.db'),
+      path.join(swarmDir(process.cwd()), 'memory.db'),
+      path.join(monomindDir(process.cwd()), 'memory.db'),
       path.join(process.cwd(), '.claude', 'memory.db'),
       path.join(process.cwd(), 'data', 'memory.db'),
       path.join(process.cwd(), 'memory.db'),
-      path.join(process.cwd(), '.swarm', 'lancedb'),
-      path.join(process.cwd(), '.monomind', 'memory', 'lancedb'),
+      path.join(swarmDir(process.cwd()), 'lancedb'),
+      path.join(monomindDir(process.cwd()), 'memory', 'lancedb'),
     ];
     for (const dbPath of dbPaths) {
       if (fs.existsSync(dbPath)) {
@@ -175,8 +176,8 @@ export const statuslineCommand: Command = {
 
     if (memoryStats.vectorCount === 0) {
       const lancedbDirs = [
-        path.join(process.cwd(), '.monomind', 'lancedb'),
-        path.join(process.cwd(), '.swarm', 'lancedb'),
+        path.join(monomindDir(process.cwd()), 'lancedb'),
+        path.join(swarmDir(process.cwd()), 'lancedb'),
         path.join(process.cwd(), 'data', 'lancedb'),
       ];
       for (const dir of lancedbDirs) {
@@ -200,8 +201,8 @@ export const statuslineCommand: Command = {
     }
 
     const hnswPaths = [
-      path.join(process.cwd(), '.monomind', 'hnsw'),
-      path.join(process.cwd(), '.swarm', 'hnsw'),
+      path.join(monomindDir(process.cwd()), 'hnsw'),
+      path.join(swarmDir(process.cwd()), 'hnsw'),
       path.join(process.cwd(), 'data', 'hnsw'),
     ];
     for (const hnswPath of hnswPaths) {
@@ -224,7 +225,7 @@ export const statuslineCommand: Command = {
       }
     }
 
-    const vectorsPath = path.join(process.cwd(), '.monomind', 'vectors.json');
+    const vectorsPath = path.join(monomindDir(process.cwd()), 'vectors.json');
     if (fs.existsSync(vectorsPath) && memoryStats.vectorCount === 0) {
       try {
         if (fs.statSync(vectorsPath).size <= 8_388_608) {

@@ -1,8 +1,10 @@
 // packages/@monomind/cli/src/orgrt/role-sandbox-restrictions.ts
+
 import { accessSync, constants, existsSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   authorityDirs,
   authorityFilePaths,
@@ -245,8 +247,8 @@ export function buildClaudeRestrictions(
     // Human-authority credentials: the dashboard token in the project's
     // .monomind/ and the operator credentials (file-roots.ts).
     ...uniq([ctx.cwd, ctx.orgRoot]).flatMap((r) => [
-      rule('Read', join(r, '.monomind', 'dashboard-token*')),
-      rule('Edit', join(r, '.monomind', 'dashboard-token*')),
+      rule('Read', join(monomindDir(r), 'dashboard-token*')),
+      rule('Edit', join(monomindDir(r), 'dashboard-token*')),
     ]),
     ...authorityDirs(home, env).flatMap((d) => [rule('Read', `${d}/**`), rule('Edit', `${d}/**`)]),
     ...roleDenyWrite.flatMap((d) => [rule('Edit', d), rule('Edit', `${d}/**`)]),
@@ -261,7 +263,7 @@ export function buildClaudeRestrictions(
           ...['*.json', '*.jsonl', '*.yaml', '*.yml'],
           ...[...DECISION_FILES, ...ORG_STATE_FILES, ...CONTROL_FILES].map((f) => join('*', f)),
           `${join('*', GIT_GUARD_DIR)}/**`,
-        ].map((f) => rule('Edit', join(ctx.orgRoot as string, '.monomind', 'orgs', f)))
+        ].map((f) => rule('Edit', join(monomindDir(ctx.orgRoot as string), 'orgs', f)))
       : []),
   ];
   // Windows: no SDK sandbox to configure; the role runs inside the mask instead.

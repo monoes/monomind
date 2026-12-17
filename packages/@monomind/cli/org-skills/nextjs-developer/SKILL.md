@@ -35,7 +35,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO (Next.js-specific)
+### Do (Next.js-specific)
 - Use App Router (`app/` directory), never Pages Router (`pages/`)
 - Keep components as Server Components by default; add `'use client'` only at the leaf boundary where interactivity is required
 - Use native `fetch` with explicit `cache` / `next.revalidate` options — do not rely on implicit caching
@@ -43,7 +43,7 @@ Load detailed guidance based on context:
 - Optimize every image with `next/image`; never use a plain `<img>` tag for content images
 - Add `loading.tsx` and `error.tsx` at every route segment that performs async data fetching
 
-### MUST NOT DO
+### Don't
 - Convert components to Client Components just to access data — fetch server-side first
 - Skip `loading.tsx`/`error.tsx` boundaries on async route segments
 - Deploy without running `next build` to confirm zero errors

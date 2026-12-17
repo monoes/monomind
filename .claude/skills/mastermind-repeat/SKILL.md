@@ -6,20 +6,18 @@ type: protocol-skill
 
 # REPEAT POSTAMBLE
 
-<EXTREMELY-IMPORTANT>
-## MANDATORY EXECUTION — READ THIS FIRST
+## Execute every step — read this first
 
-This postamble is **not optional**. You MUST execute every step below. You MUST call ScheduleWakeup unless a legitimate stop condition is met (stop file, empty round confirmed by git, or count reached).
+Run every step below. Call ScheduleWakeup unless a stop condition is met (stop file, empty round confirmed, run count reached): without that call the loop ends.
 
 **Anti-rationalization rules:**
 - "I think the work is done" is NOT a reason to stop. Only the checks below decide.
 - "The skill already handled everything" is NOT a reason to skip this postamble.
 - "There's nothing more to do" is NOT your decision — the tillend check decides.
-- For `--repeat N`: you MUST run all N iterations. The count is non-negotiable. You cannot stop at run 3 of 5 because you think 3 was enough.
-- For `--tillend`: you MUST continue until git AND your assessment BOTH confirm an empty round. Your feeling that "it's probably clean" is not evidence.
+- For `--repeat N`: run all N iterations. The user chose the count, so do not stop early because it looks done.
+- For `--tillend`: continue until git and your assessment both confirm an empty round. A feeling that it is probably clean is not evidence.
 
 If you are about to end your response without calling ScheduleWakeup and you have not hit a legitimate stop condition, **YOU ARE MAKING AN ERROR. Go back and call ScheduleWakeup.**
-</EXTREMELY-IMPORTANT>
 
 **If neither `tillend_mode = true` nor `repeat_count ≥ 2` was active in this invocation, stop immediately — this skill is a no-op.**
 

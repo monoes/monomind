@@ -47,6 +47,7 @@ export async function* streamTurn(
   // (qwen's --effort belongs to its review subcommand) and no per-prompt
   // turn cap (--max-session-turns counts the whole resumed session).
   const cliArgs: string[] = ['-p', prompt, '--output-format', 'stream-json', '--yolo'];
+  if (args.extras?.includePartialMessages) cliArgs.push('--include-partial-messages');
   if (args.model) cliArgs.push('-m', args.model);
   if (sessionId) cliArgs.push('--resume', sessionId);
 

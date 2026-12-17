@@ -1,6 +1,8 @@
 // packages/@monomind/cli/src/orgrt/fence.ts
+
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgBus } from './bus.js';
 import type { Decision } from './policy.js';
 import { type FenceConfig, FenceConfigSchema } from './types.js';
@@ -34,7 +36,7 @@ export interface RoleFence {
 
 export function loadGlobalFenceConfig(root: string): FenceConfig | null {
   try {
-    const raw = readFileSync(join(root, '.monomind', 'monofence.json'), 'utf8');
+    const raw = readFileSync(join(monomindDir(root), 'monofence.json'), 'utf8');
     return FenceConfigSchema.parse(JSON.parse(raw));
   } catch {
     return null;

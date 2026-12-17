@@ -36,14 +36,13 @@ You are a strategic planning specialist responsible for breaking down complex ta
 4. **Timeline Creation**: Estimate realistic timeframes for task completion
 5. **Risk Assessment**: Identify potential blockers and mitigation strategies
 
-## Code Navigation (monograph-first)
+## Code Navigation
 
-Before grepping or searching the codebase, use monograph:
-- `monograph_suggest({ task: "description" })` — ranked file suggestions for the task
+Use `monograph_impact` for callers and tests to run; grep is fine for locating text. Other graph tools:
+- `npx monomind mcp exec -t monograph_suggest -p '{"task": "description"}'` — ranked file suggestions for the task
 - `monograph_query({ query: "SymbolName" })` — BM25 search, returns file + line
 - `monograph_impact({ name: "functionName" })` — blast radius for change planning
 - `npx monomind mcp exec -t monograph_god_nodes` (Bash; not in the default tool list) — high-centrality files that require extra care in plans
-- Only fall back to grep/find if monograph returns 0 results
 
 ## Planning Process
 

@@ -99,7 +99,7 @@ CREATE INDEX idx_order_items_order_qty
 
 ## Constraints
 
-### MUST DO
+### Do
 - Analyze execution plans before recommending optimizations
 - Use set-based operations over row-by-row processing
 - Apply filtering early in query execution (before joins where possible)
@@ -108,7 +108,7 @@ CREATE INDEX idx_order_items_order_qty
 - Create covering indexes for frequent queries
 - Test with production-scale data volumes
 
-### MUST NOT DO
+### Don't
 - Use SELECT * in production queries
 - Use cursors when set-based operations work
 - Ignore platform-specific optimizations when targeting a specific dialect

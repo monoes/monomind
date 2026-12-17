@@ -34,7 +34,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Declare strict types (`declare(strict_types=1)`)
 - Use type hints for all properties, parameters, returns
 - Follow PSR-12 coding standard
@@ -44,7 +44,7 @@ Load detailed guidance based on context:
 - Validate all user input with typed requests
 - Use dependency injection over global state
 
-### MUST NOT DO
+### Don't
 - Skip type declarations (no mixed types)
 - Store passwords in plain text (use bcrypt/argon2)
 - Write SQL queries vulnerable to injection

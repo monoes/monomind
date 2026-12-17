@@ -8,6 +8,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import { closeDb, openDb } from '../storage/db.js';
 
 // ============================================================================
@@ -54,8 +55,8 @@ export async function generateSkillFiles(
   repoPath: string,
   outputDir?: string,
 ): Promise<SkillGenResult> {
-  const dbPath = path.join(repoPath, '.monomind', 'monograph.db');
-  const skillsDir = outputDir ?? path.join(repoPath, '.monomind', 'skills');
+  const dbPath = path.join(monomindDir(repoPath), 'monograph.db');
+  const skillsDir = outputDir ?? path.join(monomindDir(repoPath), 'skills');
 
   const db = openDb(dbPath, { fileMustExist: true });
 

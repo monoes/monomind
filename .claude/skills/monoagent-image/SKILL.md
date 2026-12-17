@@ -17,7 +17,7 @@ tools:
 **Engine:** `monoagentcli node run gemini.generate_image` — opens `gemini.google.com` in a real
 browser session (no API key, no billing) and downloads the resulting image to disk.
 
-**Profile rule — no exceptions:** every invocation MUST pass `--profile monoes`. Gemini is
+**Profile rule — no exceptions:** every invocation must pass `--profile monoes`. Gemini is
 already logged in under that profile (`monoagentcli --profile monoes login status` shows
 `gemini` as `active`). Never omit `--profile` and never use another profile for this skill —
 sessions, credentials, and downloads are fully profile-scoped, and running without

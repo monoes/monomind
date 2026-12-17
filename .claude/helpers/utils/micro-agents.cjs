@@ -1,6 +1,7 @@
 'use strict';
 // Extracted from hook-handler.cjs — micro-agent trigger scanner and knowledge base helpers.
 
+const { claudeDir, monomindDir } = require('./setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -115,8 +116,8 @@ function _triggerBuildIndex(agentDir) {
 
 function scanMicroAgentTriggers(prompt) {
   if (!prompt || typeof prompt !== 'string') return { matches: [], injectAgents: [] };
-  var indexPath = path.join(CWD, '.monomind', 'trigger-index.json');
-  var agentDir = path.join(CWD, '.claude', 'agents');
+  var indexPath = path.join(monomindDir(CWD), 'trigger-index.json');
+  var agentDir = path.join(claudeDir(CWD), 'agents');
   var patterns = [];
   var cacheLoaded = false;
 
@@ -349,9 +350,9 @@ function _autoIndexKnowledge(knowledgeDir) {
     } catch (e) {}
   }
   try {
-    var _sSt = fs.statSync(path.join(CWD, '.monomind', 'graph', 'stats.json'));
+    var _sSt = fs.statSync(path.join(monomindDir(CWD), 'graph', 'stats.json'));
     if (_sSt.size > 256 * 1024) { throw new Error('stats.json exceeds 256 KiB'); }
-    var statsForHash = JSON.parse(fs.readFileSync(path.join(CWD, '.monomind', 'graph', 'stats.json'), 'utf-8'));
+    var statsForHash = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'graph', 'stats.json'), 'utf-8'));
     hashInput += 'monograph:' + (statsForHash.builtAt || 0) + ';';
   } catch(e) {}
 
@@ -390,9 +391,9 @@ function _autoIndexKnowledge(knowledgeDir) {
 
   // Inject monograph graph summary as a knowledge chunk (reads from monograph.db).
   try {
-    var mgDbPath = path.join(CWD, '.monomind', 'monograph.db');
-    var legacyStats = path.join(CWD, '.monomind', 'graph', 'stats.json');
-    var legacyGraph = path.join(CWD, '.monomind', 'graph', 'graph.json');
+    var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
+    var legacyStats = path.join(monomindDir(CWD), 'graph', 'stats.json');
+    var legacyGraph = path.join(monomindDir(CWD), 'graph', 'graph.json');
 
     var summaryText = null;
     var summaryMeta = {};
@@ -425,7 +426,7 @@ function _autoIndexKnowledge(knowledgeDir) {
               'NODE TYPE DISTRIBUTION: ' + typeStr,
               '',
               'Before grepping or globbing, prefer:',
-              '  mcp__monomind__monograph_suggest({ task: "<your task>" }) — ranked relevant files',
+              '  mcp__monomind__monograph_brief({ task: "<your task>" }) — entry points, callers, tests and blast radius',
               '  mcp__monomind__monograph_query({ q: "<symbol|keyword>" }) — BM25 search with file:line',
               '  mcp__monomind__monograph_impact({ name: "<file>" }) — upstream + downstream blast radius',
             ].join('\n');
@@ -444,7 +445,7 @@ function _autoIndexKnowledge(knowledgeDir) {
           var lNodes = Array.isArray(lGraph.nodes) ? lGraph.nodes : [];
           summaryText = 'MONOGRAPH KNOWLEDGE GRAPH SUMMARY (legacy JSON)\n' +
             'Nodes: ' + (lStats.nodes || lNodes.length) + ' | Edges: ' + (lStats.edges || 0) + '\n' +
-            'Use mcp__monomind__monograph_suggest to find files relevant to your task.';
+            'Use mcp__monomind__monograph_brief to find files relevant to your task.';
           summaryMeta = { label: 'monograph-graph-summary', source: 'legacy-json', builtAt: lStats.builtAt };
         }
       } catch (e) { /* ignore */ }

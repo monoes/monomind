@@ -10,7 +10,7 @@ import { sectionBudgetReportLines } from '../orgrt/documents/section-budget-repo
 import { roleTokensNote, type TokenBasis } from '../orgrt/report-budget.js';
 import { readHistory, readRunEvents, summarizeRun } from '../orgrt/reporting.js';
 import { isSessionlessRole } from '../orgrt/sessionless-roles.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
@@ -64,7 +64,7 @@ export const reportAction = async (ctx: CommandContext, name: string): Promise<C
 
   // --context: per-call context and cache figures from the run's context.jsonl.
   if (ctx.flags.context === true) {
-    const rows = summarizeContextLog(readContextLog(join(ctx.cwd, ORG_DIR, name, run)));
+    const rows = summarizeContextLog(readContextLog(join(projectOrgsDir(ctx.cwd), name, run)));
     for (const id of endpointIds) {
       const i = rows.findIndex((r) => r.role === id);
       if (i >= 0) rows.splice(i, 1);
@@ -251,7 +251,7 @@ export const reportAction = async (ctx: CommandContext, name: string): Promise<C
   let sectionBudgetLines: string[] = [];
   try {
     const def = OrgDefSchema.parse(
-      JSON.parse(readFileSync(join(ctx.cwd, ORG_DIR, `${name}.json`), 'utf8')),
+      JSON.parse(readFileSync(join(projectOrgsDir(ctx.cwd), `${name}.json`), 'utf8')),
     );
     const sessionRoles = def.roles.filter((r) => !isSessionlessRole(r));
     perRoleBudget = Math.floor(
@@ -339,7 +339,7 @@ export const costsAction = async (ctx: CommandContext, name: string): Promise<Co
     };
 
   // Read runtime.json for the per-role metrics
-  const rtPath = join(ctx.cwd, ORG_DIR, name, 'runtime.json');
+  const rtPath = join(projectOrgsDir(ctx.cwd), name, 'runtime.json');
   if (!existsSync(rtPath)) {
     return { success: false, message: `no runtime state found for org ${name}` };
   }

@@ -10,7 +10,7 @@ Monomind extends Antigravity with a local codebase knowledge graph, persistent c
 ## Core Rules & Workflow Integration
 
 ### 1. Codebase Knowledge Graph (Monograph)
-Before searching or modifying code touching 3+ files or exploring a new module:
+Useful for work touching 3+ files or a new module; grep is fine for locating text.
 - Call `mcp__monomind__monograph_suggest` to discover relevant files, bridge nodes, and isolated nodes.
 - Call `mcp__monomind__monograph_query` for symbol/keyword search, with optional one-hop neighbor-expansion reranking.
 - Call `mcp__monomind__monograph_impact` before editing to compute the exact blast radius of a symbol or class change.

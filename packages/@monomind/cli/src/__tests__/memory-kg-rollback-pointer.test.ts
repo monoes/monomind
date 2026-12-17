@@ -4,7 +4,7 @@
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { execCommand } from '../commands/mcp-tool-commands.js';
-import { listMCPTools } from '../mcp-client.js';
+import { getToolMetadata, listMCPTools } from '../mcp-client.js';
 import { output } from '../output.js';
 import type { CommandContext } from '../types.js';
 
@@ -13,10 +13,9 @@ const COMMAND = 'monomind mcp exec -t memory_kg_rollback';
 afterAll(() => vi.restoreAllMocks());
 
 describe('pointer to memory_kg_rollback', () => {
-  it('is a command in the advertised memory_kg_ingest text', async () => {
-    const tools = await listMCPTools();
-    expect(tools.map((t) => t.name)).not.toContain('memory_kg_rollback');
-    const ingest = tools.find((t) => t.name === 'memory_kg_ingest');
+  it('is a command in the memory_kg_ingest text', async () => {
+    expect((await listMCPTools()).map((t) => t.name)).not.toContain('memory_kg_rollback');
+    const ingest = await getToolMetadata('memory_kg_ingest');
     const properties = ingest?.inputSchema.properties as Record<string, { description: string }>;
     expect(properties.originRef.description).toContain(COMMAND);
   });

@@ -40,11 +40,13 @@
  * barriers for a running org are the daemon holding its gates in memory
  * (decisions.ts's gatesFor) and signed inbox entries (inbox.ts).
  */
+
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { protectableDepsRoot } from '../utils/optional-deps.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   isSeatbeltMask,
   SANDBOX_EXEC,
@@ -190,7 +192,7 @@ export function authorityMaskArgs(ctx: {
   // #498: the org root and its .monomind become mount points, so neither can
   // be renamed away and replaced by a tree with a forged org definition.
   if (ctx.orgRoot)
-    for (const d of [ctx.orgRoot, join(ctx.orgRoot, '.monomind')].map(realPath))
+    for (const d of [ctx.orgRoot, monomindDir(ctx.orgRoot)].map(realPath))
       if (existsSync(d)) args.push('--bind', d, d);
   // #527 review round 2: an org root that holds ~/.monomind ($HOME itself)
   // was just bound read-write from the host, uncovering the layout above:

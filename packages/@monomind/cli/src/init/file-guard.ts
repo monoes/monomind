@@ -34,6 +34,8 @@ import * as path from 'node:path';
 import { withoutSkillOwnership } from '../platform-adapters/merge.js';
 import { backup } from '../platform-adapters/mutation.js';
 import type { ManagedBlockForm } from '../platform-adapters/types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
+import { CopyStamps } from './copy-stamps.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { helperName, isShippedAsset, isShippedHelper } from './helper-ownership.js';
 import { readInitManifest, recordManifestHashes } from './init-manifest.js';
@@ -113,6 +115,7 @@ export class FileGuard {
   private readonly files: Record<string, string>;
   private readonly blocks: Record<string, string>;
   private readonly touched = new Set<string>();
+  private readonly stamps: CopyStamps;
   /** sha256 of each merge target at construction, or null when it was absent. */
   private readonly preMerge = new Map<string, string | null>();
 
@@ -123,7 +126,8 @@ export class FileGuard {
     const manifest = readInitManifest(targetDir);
     this.files = { ...(manifest?.files ?? {}) };
     this.blocks = { ...(manifest?.blocks ?? {}) };
-    this.backupDir = path.join(targetDir, '.monomind', 'backups', `${Date.now()}-${process.pid}`);
+    this.stamps = new CopyStamps(targetDir);
+    this.backupDir = path.join(monomindDir(targetDir), 'backups', `${Date.now()}-${process.pid}`);
     for (const rel of MERGE_TARGETS) {
       try {
         this.preMerge.set(rel, sha256(fs.readFileSync(path.join(targetDir, rel))));
@@ -224,6 +228,20 @@ export class FileGuard {
    *  existed and matched (or, under `--if-missing`, simply already existed).
    *  `skip` leaves out any source file or directory it returns true for. */
   copyDir(src: string, dest: string, skip?: (srcPath: string) => boolean): boolean {
+    // A directory unchanged on both sides since a copy that kept nothing back
+    // has nothing to write or report: leave it unread. `--force` and
+    // `--if-missing` always walk it, as does a copy with a `skip` filter.
+    const stampable = !skip && !this.options.replaceUnrecorded && !this.options.ifMissing;
+    const key = this.rel(dest);
+    if (stampable && this.stamps.matches(key, src, dest)) return false;
+    const keptBefore = this.kept.length;
+    const changed = this.copyEntries(src, dest, skip);
+    if (stampable && this.kept.length === keptBefore) this.stamps.remember(key, src, dest);
+    else this.stamps.forget(key);
+    return changed;
+  }
+
+  private copyEntries(src: string, dest: string, skip?: (srcPath: string) => boolean): boolean {
     let changed = false;
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
       // Skip exFAT/macOS AppleDouble junk files (e.g. "._foo.js").
@@ -232,7 +250,7 @@ export class FileGuard {
       const to = path.join(dest, entry.name);
       if (skip?.(from)) continue;
       if (entry.isDirectory()) {
-        if (this.copyDir(from, to, skip)) changed = true;
+        if (this.copyEntries(from, to, skip)) changed = true;
       } else if (this.copyFile(from, to) === 'written') {
         changed = true;
       }
@@ -307,11 +325,13 @@ export class FileGuard {
       if (fs.existsSync(file)) this.files[rel] = sha256(fs.readFileSync(file));
     }
     recordManifestHashes(this.targetDir, 'files', this.files);
+    this.stamps.flush();
   }
 
   /** Persist hashes now (a writer called outside a full run has no finalize). */
   flush(): void {
     recordManifestHashes(this.targetDir, 'files', this.files);
+    this.stamps.flush();
   }
 }
 
@@ -367,7 +387,7 @@ export function formatKeptFiles(kept: readonly string[] | undefined): string {
  * be the only copy of a user's file.
  */
 export function pruneBackups(targetDir: string, keep = BACKUPS_KEPT): string[] {
-  const root = path.join(targetDir, '.monomind', 'backups');
+  const root = path.join(monomindDir(targetDir), 'backups');
   let names: string[];
   try {
     names = fs.readdirSync(root).filter((name) => /^\d+-\d+$/.test(name));

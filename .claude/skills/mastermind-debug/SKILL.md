@@ -9,7 +9,7 @@ description: "Root-cause debugging protocol to run before any fix: test failures
 
 Random fixes waste time and create new bugs. Quick patches mask underlying issues.
 
-**Core principle:** ALWAYS find root cause before attempting fixes. Symptom fixes are failure.
+**Core principle:** always find root cause before attempting fixes. Symptom fixes are failure.
 
 **Violating the letter of this process is violating the spirit of debugging.**
 
@@ -45,7 +45,7 @@ Use for ANY technical issue:
 
 ## The Four Phases
 
-You MUST complete each phase before proceeding to the next.
+You must complete each phase before proceeding to the next.
 
 ---
 
@@ -158,7 +158,7 @@ Once you understand WHERE the break is, find existing working examples:
 1. **Write a failing test first** (before touching production code)
    - Automated test where possible; a one-off test script if no framework
    - Write the test so it fails for the stated root cause, not for a setup error
-   - The test MUST fail before the fix proves it
+   - The test must fail before the fix proves it
 
 2. **Implement a single fix**
    - Address the root cause identified in Phase 3

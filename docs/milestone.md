@@ -299,7 +299,7 @@ A daemon-coordinated system for autonomous multi-agent "organizations": a boss p
 This is the MCP surface `@monomind/cli` exposes to Claude Code and other clients (`mcp-tools/**`, 25 modules, three stdio request loops). It also fronts two knowledge stores: the memory knowledge graph (`memory-kg.ts`) and the Second Brain document index (`document-pipeline.ts`), fused by `query-router.ts` behind `knowledge_search` and `doc search`.
 
 ### Achieved Milestones
-- `tools/list` advertises 67 tools by default (~7.5k tokens per session; measured again 2026-09-18 at 7,528) and 210 under `MONOMIND_MCP_FULL=1`. Rev ≤ 9 latency: `initialize` 20–23 ms; `monograph_query` 6.9 ms, `knowledge_search` 4.7 ms, `memory_kg_search` 0.9 ms medians. No hangs or crashes on 12 malformed calls.
+- `tools/list` advertises 22 tools by default (the 2026-09-18 measurement of 67 tools, ~7.5k tokens, predates the default-set trim) and 231 under `MONOMIND_MCP_FULL=1`. Rev ≤ 9 latency: `initialize` 20–23 ms; `monograph_query` 6.9 ms, `knowledge_search` 4.7 ms, `memory_kg_search` 0.9 ms medians. No hangs or crashes on 12 malformed calls.
 - **Fixed (2026-09-16):** the 14 deprecated `graphify_*` MCP tool shims are deleted (`mcp-tools/graphify-tools.ts`, its test, and the `index.ts`/`mcp-client.ts` references); `init --force` rebuilds `monograph.db` unconditionally, so no migration was needed.
 - Monograph reads during a build are sound: 214 `monograph_query` calls across a forced rebuild, 0 errors, p95 5 ms.
 - Module verdicts: **real** — `system`, `platforms`, `terminal`, `browser`, `performance`, `analyze`, `transfer`, `claims`; **partial** — `config`, `guidance`, `github`, `embeddings`, `autopilot`.

@@ -12,10 +12,10 @@ import {
   roleRemovedFromOrgDef,
   savedOrgDefHasRole,
 } from './question-state.js';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 export function questionsPath(root: string, org: string): string {
-  return join(root, ORG_DIR, org, 'questions.json');
+  return join(projectOrgsDir(root), org, 'questions.json');
 }
 
 export function readQuestions(
@@ -53,7 +53,7 @@ export function writeQuestions(
   data: ReturnType<typeof readQuestions>,
 ): void {
   const dest = questionsPath(root, org);
-  mkdirSync(join(root, ORG_DIR, org), { recursive: true });
+  mkdirSync(join(projectOrgsDir(root), org), { recursive: true });
   const tmp = `${dest}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 2));
   renameSync(tmp, dest);

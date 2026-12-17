@@ -193,13 +193,9 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
     binEnv: 'GROK_CLI_BIN',
     installHint: 'install the Grok Build CLI per https://docs.x.ai/build/cli',
     loginHint: 'grok login',
-    // Whole messages only with the flag grok-runner.ts currently passes
-    // (`--output-format json`) — confirmed via its own event-shape parser,
-    // which has no delta field. Its header flags an untested
-    // `streaming-messages-json` mode (Anthropic Messages wire format) as a
-    // possible source of real deltas — unconfirmed, left `false` until
-    // verified live.
-    streamsIncrementally: false,
+    // `--include-partial-messages` text deltas, checked on grok 1.0.112 against
+    // a local mock model; opt-in via extras.includePartialMessages.
+    streamsIncrementally: true,
     supportsFullAccess: true,
     // Rev 19: the runner yields id-carrying tool_use + matched tool_result
     // from the CLI's own tool start/complete events.
@@ -211,10 +207,9 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
     binEnv: 'QWEN_CLI_BIN',
     installHint: 'npm install -g @qwen-code/qwen-code',
     loginHint: 'qwen (interactive first run)',
-    // Hard protocol limitation, confirmed live: qwen-runner.ts's own
-    // header states directly "qwen's stream-json sends whole messages per
-    // event, not per-token deltas — confirmed live, #182".
-    streamsIncrementally: false,
+    // `--include-partial-messages` text deltas, checked on qwen 0.30.3 against
+    // a local mock model; opt-in via extras.includePartialMessages.
+    streamsIncrementally: true,
     supportsFullAccess: true,
     // Rev 19: the runner yields id-carrying tool_use + matched tool_result
     // from the CLI's own tool start/complete events.
@@ -254,11 +249,10 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
     installHint: 'install Crush per https://github.com/charmbracelet/crush',
     // #473: crush's own sign-in error says "please run 'crush' to set up a provider".
     loginHint: 'crush (interactive provider setup)',
-    // No structured protocol at all — crush's `run` subcommand has no
-    // documented JSON event stream, just plain text (crush-runner.ts
-    // header). The runner already streams each line the instant it
-    // arrives; there is no finer granularity available to request.
-    streamsIncrementally: false,
+    // No JSON protocol, but `crush run` writes stdout as the model streams
+    // (checked on 1.0.0 against a local mock model). Opt-in via
+    // extras.includePartialMessages; one message per line otherwise.
+    streamsIncrementally: true,
     supportsFullAccess: true,
     // Rev 19: `crush run` prints plain text with no native tool events; its
     // only tool_use messages are label-free liveness pings, which never
@@ -271,12 +265,9 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
     binEnv: 'COPILOT_CLI_BIN',
     installHint: 'npm install -g @github/copilot',
     loginHint: 'copilot (interactive first run)',
-    // Whole-message NDJSON per copilot-runner.ts's own header — but that
-    // header also notes the protocol is sourced from public docs, "NOT
-    // byte-verified" against the real CLI, so this is lower-confidence
-    // than qwen/pi's live-confirmed `false`s. Worth re-checking live
-    // before assuming it can never stream.
-    streamsIncrementally: false,
+    // `--stream on` `assistant.message_delta` lines, checked on copilot 1.0.128
+    // against a local mock model; opt-in via extras.includePartialMessages.
+    streamsIncrementally: true,
     supportsFullAccess: true,
     // Rev 19: the runner yields id-carrying tool_use + matched tool_result
     // from the CLI's own tool start/complete events.

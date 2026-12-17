@@ -7,6 +7,7 @@ import { output } from '../output.js';
 import type { Command, CommandResult } from '../types.js';
 import { buildCommand } from './monograph-build.js';
 import { embedCommand } from './monograph-embed.js';
+import { importScipCommand } from './monograph-import-scip.js';
 import { lspCommand } from './monograph-lsp.js';
 import { searchCommand } from './monograph-search.js';
 import { statsCommand } from './monograph-stats.js';
@@ -22,6 +23,7 @@ export const monographCommand: Command = {
   subcommands: [
     buildCommand,
     embedCommand,
+    importScipCommand,
     wikiCommand,
     searchCommand,
     statsCommand,
@@ -42,6 +44,10 @@ export const monographCommand: Command = {
     { command: 'monomind monograph stats', description: 'Show graph statistics' },
     { command: 'monomind monograph watch', description: 'Watch for changes and rebuild' },
     { command: 'monomind monograph lsp', description: 'Start LSP server for editor integration' },
+    {
+      command: 'monomind monograph import-scip index.scip',
+      description: 'Add compiler-resolved references from a SCIP index',
+    },
   ],
   action: async (): Promise<CommandResult> => {
     output.writeln();
@@ -56,6 +62,7 @@ export const monographCommand: Command = {
       'stats     — Node/edge counts, top concepts',
       'watch     — Auto-rebuild on file changes',
       'lsp       — Start LSP server over stdio (editor integration)',
+      'import-scip — Add compiler-resolved references from a SCIP index (opt-in)',
     ]);
     output.writeln();
     output.writeln('Examples:');

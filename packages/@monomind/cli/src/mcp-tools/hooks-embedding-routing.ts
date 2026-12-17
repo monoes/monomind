@@ -5,6 +5,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 // ── Runtime routing outcome persistence ──────────────────────────────
@@ -12,7 +13,7 @@ import { getProjectCwd } from './types.js';
 
 // Evaluated lazily via getter so it uses runtime CWD, not import-time CWD
 export function getRoutingOutcomesPath(): string {
-  return join(getProjectCwd(), '.monomind', 'routing-outcomes.json');
+  return join(monomindDir(getProjectCwd()), 'routing-outcomes.json');
 }
 
 export const ROUTING_STOPWORDS = new Set([

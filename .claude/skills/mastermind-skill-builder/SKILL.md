@@ -85,7 +85,7 @@ API docs, syntax guides, tool documentation
 - `description`: Third-person, describes ONLY when to use (NOT what it does)
   - Start with "Use when..." to focus on triggering conditions
   - Include specific symptoms, situations, and contexts
-  - **NEVER summarize the skill's process or workflow** (see CSO section)
+  - **Never summarize the skill's process or workflow** (see CSO section)
   - Keep under 500 characters if possible
 
 ```markdown
@@ -383,14 +383,14 @@ helper1, helper2, step3, pattern4
 
 ## STOP: Before Moving to Next Skill
 
-**After writing ANY skill, you MUST STOP and complete the deployment process.**
+**After writing ANY skill, you must STOP and complete the deployment process.**
 
 **Do NOT:**
 - Create multiple skills in batch without testing each
 - Move to the next skill before the current one is verified
 - Skip testing because "batching is more efficient"
 
-**The deployment checklist below is MANDATORY for EACH skill.** Deploying untested skills = deploying untested code.
+**The deployment checklist below is mandatory for EACH skill.** Deploying untested skills = deploying untested code.
 
 ## Skill Creation Checklist
 

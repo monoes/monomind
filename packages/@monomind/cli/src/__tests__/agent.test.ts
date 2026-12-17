@@ -9,6 +9,7 @@ import {
 } from '../commands/agent-lifecycle.js';
 import { modelsCommand } from '../commands/agent-models.js';
 import { healthCommand, metricsCommand, poolCommand } from '../commands/agent-ops.js';
+import { serveCommand } from '../commands/agent-serve.js';
 import { testCommand } from '../commands/agent-test.js';
 import type { CommandContext } from '../types.js';
 
@@ -23,7 +24,7 @@ function makeCtx(overrides: Partial<CommandContext> = {}): CommandContext {
 }
 
 describe('agentCommand registration', () => {
-  it('registers all 11 documented subcommands, in the documented order', () => {
+  it('registers all 12 documented subcommands, in the documented order', () => {
     expect(agentCommand.name).toBe('agent');
     expect(agentCommand.subcommands?.map((c) => c.name)).toEqual([
       'spawn',
@@ -34,6 +35,7 @@ describe('agentCommand registration', () => {
       'pool',
       'health',
       'exec',
+      'serve',
       'scan',
       'models',
       'test',
@@ -53,9 +55,10 @@ describe('agentCommand registration', () => {
     expect(subs[5]).toBe(poolCommand);
     expect(subs[6]).toBe(healthCommand);
     expect(subs[7]).toBe(execCommand);
-    expect(subs[8]).toBe(scanCommand);
-    expect(subs[9]).toBe(modelsCommand);
-    expect(subs[10]).toBe(testCommand);
+    expect(subs[8]).toBe(serveCommand);
+    expect(subs[9]).toBe(scanCommand);
+    expect(subs[10]).toBe(modelsCommand);
+    expect(subs[11]).toBe(testCommand);
   });
 
   it('has no top-level options and includes usage examples', () => {

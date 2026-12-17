@@ -39,14 +39,12 @@ const mockFtsSearch = vi.fn((db: unknown, query: string, limit: number) => [
 
 const mockOpenDb = vi.fn((_path: string) => ({ __isMockDb: true }));
 const mockCloseDb = vi.fn();
-const mockHybridQuery = vi.fn(async () => []);
 
 vi.mock('@monoes/monograph', () => ({
   buildAsync: mockBuildAsync,
   openDb: mockOpenDb,
   closeDb: mockCloseDb,
   ftsSearch: mockFtsSearch,
-  hybridQuery: mockHybridQuery,
 }));
 
 // ---------------------------------------------------------------------------

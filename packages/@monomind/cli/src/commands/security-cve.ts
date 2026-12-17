@@ -11,6 +11,7 @@ import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { writeJsonFileAtomic } from '../utils/json-file.js';
 import { npmInvocation } from '../utils/npm-command.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── CVE helpers ─────────────────────────────────────────────────────────────
 
@@ -134,7 +135,7 @@ async function runCve(ctx: CommandContext): Promise<CommandResult> {
     }
 
     const cveId = checkCve.toUpperCase();
-    const cacheDir = join(ctx.cwd, '.monomind', 'cache', 'cve');
+    const cacheDir = join(monomindDir(ctx.cwd), 'cache', 'cve');
 
     let cveData: unknown | null = noCache ? null : getCveCache(cveId, cacheDir);
     let source = 'cache';

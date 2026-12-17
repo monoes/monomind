@@ -3,6 +3,7 @@
  * the shared helper (.claude/helpers/jev-catalog.cjs) so the hook and the CLI
  * read them identically; both indexes are refreshed first when stale.
  */
+
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -14,6 +15,7 @@ import {
 } from '../agents/registry-builder.js';
 import { ensureRegistry, findProjectRoot, registryPath } from '../agents/registry-freshness.js';
 import { bundledSkillsDir } from '../shared/skill-roots.js';
+import { claudeDir } from '../utils/setup-dir.mjs';
 import { type CatalogItem, jevModule } from './jev.js';
 
 // Moved out for the orgrt import cycle; re-exported for existing importers.
@@ -118,7 +120,7 @@ export function skillIndex(root: string, opts: { user?: boolean } = {}): unknown
     const bundledDir = bundledSkillsDir();
     if (opts.user === false) return builder.build(root, { bundledDir, user: false });
     const project = findProjectRoot(root);
-    return project && existsSync(join(project, '.claude'))
+    return project && existsSync(claudeDir(project))
       ? builder.ensure(project, { bundledDir })
       : builder.build(project ?? root, { bundledDir });
   } catch {

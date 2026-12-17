@@ -22,7 +22,7 @@ import { resolveRoleRunner } from './runner-resolve.js';
 import { effectiveToolProviders } from './skill-library.js';
 import { isTerminalStatus } from './task-dag.js';
 import { resolveAutoAssignee, type TaskPick } from './task-match.js';
-import { type DecisionKind, ORG_DIR, type OrgRole } from './types.js';
+import { type DecisionKind, type OrgRole, projectOrgsDir } from './types.js';
 
 /** #302: the `org_complete` consent gate's emit-and-return logic, extracted
  *  (matching `resolvedIdleNudgeCount`'s and `runOutcomeResult`'s precedent)
@@ -108,7 +108,7 @@ export function buildRoleSessionOpts(
     // Pass the org state directory so runners that persist per-role state
     // (VercelAgentRunner session files) write under .monomind/orgs/<name>
     // instead of polluting the workspace cwd.
-    orgDir: join(daemon.root, ORG_DIR, name),
+    orgDir: join(projectOrgsDir(daemon.root), name),
     // Project root for named-provider (`adapter_config.provider`) config
     // lookup — role cwd may be an isolated workspace with no config file.
     orgRoot: daemon.root,

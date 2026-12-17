@@ -13,6 +13,7 @@
  * nothing.
  */
 
+const { claudeDir, monomindDir } = require('./setup-dir.cjs');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -70,12 +71,12 @@ function versionIn(file) {
  * newer release than the bundle wrote the project's helpers.
  */
 function syncHelpers(projectDir, bundledDir, names) {
-  const manifestFile = path.join(projectDir, '.monomind', 'init-manifest.json');
+  const manifestFile = path.join(monomindDir(projectDir), 'init-manifest.json');
   const manifest = readJson(manifestFile); // null: leave it alone
   const files = Object.assign({}, manifest && manifest.files);
   const shipped = readJson(path.join(bundledDir, 'shipped-hashes.json')) || {};
   const result = { written: [], kept: [] };
-  const stampFile = path.join(projectDir, '.monomind', 'helpers-version.json');
+  const stampFile = path.join(monomindDir(projectDir), 'helpers-version.json');
   // <package>/.claude/helpers: the bundle's own package.json names its release.
   const bundled = versionIn(path.join(bundledDir, '..', '..', 'package.json'));
   const recorded = versionIn(stampFile);
@@ -89,7 +90,7 @@ function syncHelpers(projectDir, bundledDir, names) {
       const source = path.join(bundledDir, name);
       if (!fs.existsSync(source)) continue;
       const next = fs.readFileSync(source);
-      const local = path.join(projectDir, '.claude', 'helpers', name);
+      const local = path.join(claudeDir(projectDir), 'helpers', name);
       const key = '.claude/helpers/' + name;
       const beside = local + '.monomind-new';
       if (fs.existsSync(local)) {

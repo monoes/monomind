@@ -10,6 +10,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { isMonomindMcpServer, processCwd } from './mcp-pid-owner.js';
 import type { MCPServerOptions, McpRuntimeMeta } from './mcp-server-types.js';
+import { monomindDir } from './utils/setup-dir.mjs';
 
 type PidOptions = Required<MCPServerOptions>;
 
@@ -181,7 +182,7 @@ export async function removeServerRecord(record: Pick<McpServerRecord, 'pidFile'
   if (!record.legacy) return;
   // Also clean up legacy PID file location from older versions
   try {
-    await fs.promises.unlink(path.join(projectDir(), '.monomind', 'mcp-server.pid'));
+    await fs.promises.unlink(path.join(monomindDir(projectDir()), 'mcp-server.pid'));
   } catch {
     // Ignore — file may not exist
   }

@@ -3,6 +3,7 @@
 // Drafts an ADR from accumulated decision markers in .monomind/decisions.jsonl.
 // Receives hCtx from dispatcher. See route-handler.cjs for hCtx field docs.
 
+const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -10,7 +11,7 @@ module.exports = {
   handle: function(hCtx) {
     var CWD = hCtx.CWD;
 
-    var jsonl = path.join(CWD, '.monomind', 'decisions.jsonl');
+    var jsonl = path.join(monomindDir(CWD), 'decisions.jsonl');
     if (!fs.existsSync(jsonl)) {
       console.log('[ADR] No decisions recorded yet. Type prompts containing markers like "let\'s go with X", "we chose Y", "decision: Z" to populate the log.');
       return;

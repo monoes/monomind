@@ -142,7 +142,7 @@ emitted for new projects by `src/init/claudemd-generator.ts` stops at code 9.
 | ----------- | ----------- | ------------------------------------------------------------------------ | --------------- |
 | `init`      | 6           | Project initialization with wizard, presets, skills, hooks               | Working         |
 | `ui`        | 1           | Start the Neural Control Room dashboard (`--no-open`, `--port`; alias `dashboard`; subcommand `open`) | Working         |
-| `agent`     | 11          | Agent lifecycle (spawn, list, status, stop, metrics, pool, health, exec, scan, models, test) | Working — runs in-process, no MCP server needed |
+| `agent`     | 12          | Agent lifecycle (spawn, list, status, stop, metrics, pool, health, exec, serve, scan, models, test) | Working — runs in-process, no MCP server needed |
 | `memory`    | 12          | Memory store (SQLite/JSON; optional vector search)                        | Working         |
 | `mcp`       | 11          | MCP server management and tool execution                                 | Working         |
 | `task`      | 5           | Task creation, assignment, and lifecycle                                 | Working         |
@@ -442,7 +442,7 @@ For a comprehensive overview of all Monomind features, agents, commands, and int
 It includes:
 
 - Agent type definitions with recommendations
-- All <!-- doc-count:cli-commands -->40<!-- /doc-count:cli-commands --> CLI commands
+- All <!-- doc-count:cli-commands -->41<!-- /doc-count:cli-commands --> CLI commands
 - All <!-- doc-count:hooks-subcommands -->28<!-- /doc-count:hooks-subcommands --> hook subcommands + <!-- doc-count:workers -->9<!-- /doc-count:workers --> background workers (@monoes/hooks)
 - Intelligence system details (keyword routing + trajectory/outcome logging)
 - Integration ecosystem (agentic-flow, agentic-jujutsu)

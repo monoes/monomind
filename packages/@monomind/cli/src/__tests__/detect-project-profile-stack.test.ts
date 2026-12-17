@@ -44,7 +44,7 @@ describe('detectProjectProfile — an incidental root package.json does not win 
     expect(profile.packageManager).not.toBe('npm');
 
     const rendered = generateSharedInstructions(profile);
-    expect(rendered).toContain('**Language:** Go');
+    expect(rendered).toContain('Stack: **Go**');
     expect(rendered).not.toContain('npm install');
     expect(rendered).not.toContain('npm test');
     // "unknown" is technically accurate (Go has no separate package

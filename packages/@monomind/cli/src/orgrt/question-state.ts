@@ -5,7 +5,7 @@
 // (ui/org-hil.mjs). A question is open until a human answers or dismisses it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ORG_DIR } from './types.js';
+import { projectOrgsDir } from './types.js';
 
 /** A dismissed question: closed without an answer. Recorded in questions.json
  *  next to the question itself; `answer` stays null. */
@@ -37,7 +37,7 @@ export function closedQuestionReason(
 export function savedOrgDefHasRole(root: string, org: string, role: string): boolean | undefined {
   let def: { roles?: unknown };
   try {
-    def = JSON.parse(readFileSync(join(root, ORG_DIR, `${org}.json`), 'utf8'));
+    def = JSON.parse(readFileSync(join(projectOrgsDir(root), `${org}.json`), 'utf8'));
   } catch {
     return undefined;
   }

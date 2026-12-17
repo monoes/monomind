@@ -6,6 +6,7 @@ import path from 'node:path';
 // companionEvents() are pure — no filesystem or process side effects — so
 // importing them here doesn't pull in attachForwarder's spawn/heal logic.
 import { companionEvents, translate } from '../orgrt/forwarder.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 import { decodeHilSegment } from './routes-org-helpers.mjs';
 import { _readTailLines } from './server-fileutils.mjs';
@@ -74,7 +75,7 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
         return true;
       }
       const runId = ctx.activeOrgRuns.get(orgName);
-      const monoDir = ctx._getGitMonomindDir(root) || path.join(root, '.monomind');
+      const monoDir = ctx._getGitMonomindDir(root) || monomindDir(root);
       // Try active run first, then fall back to most recent run file.
       // Org Runtime v2 (#238): the active run's own events live under
       // orgs/<org>/<runId>/bus.jsonl, never the v1 flat orgs/<org>/runs/
@@ -83,8 +84,8 @@ export async function handleOrgLiveRoutes(req, res, url, corsOrigin, ctx) {
       // in a git project the server's own files sit under the git monomind
       // dir. Look in both, as GET /api/org/:name/runs does.
       const v2OrgDirs = [path.join(monoDir, 'orgs', orgName)];
-      if (monoDir !== path.join(root, '.monomind'))
-        v2OrgDirs.push(path.join(root, '.monomind', 'orgs', orgName));
+      if (monoDir !== monomindDir(root))
+        v2OrgDirs.push(path.join(monomindDir(root), 'orgs', orgName));
       let runFile = null;
       let isV2 = false;
       if (runId) {

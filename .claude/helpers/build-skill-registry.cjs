@@ -29,6 +29,7 @@
  * Usage:  node .claude/helpers/build-skill-registry.cjs [projectRoot]
  */
 
+const { claudeDir, monomindDir } = require('./utils/setup-dir.cjs');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -203,7 +204,7 @@ function walkMarkdown(dir, out) {
 
 /** Scan .claude/commands -> slash-command entries. */
 function scanCommands(root) {
-  var base = path.join(root, '.claude', 'commands');
+  var base = path.join(claudeDir(root), 'commands');
   if (!fs.existsSync(base)) return [];
   var files = walkMarkdown(base, []);
   var out = [];
@@ -302,7 +303,7 @@ function scanSkillDir(base, label, origin) {
 
 /** Project skills, then the user's ~/.claude/skills for names the project lacks. */
 function scanSkills(root, opts) {
-  var project = scanSkillDir(path.join(root, '.claude', 'skills'), '.claude/skills');
+  var project = scanSkillDir(path.join(claudeDir(root), 'skills'), '.claude/skills');
   if (opts && opts.user === false) return project;
   var taken = new Set(project.map(function (e) { return e.skill; }));
   var user = scanSkillDir(path.join(homeDir(opts), '.claude', 'skills'), '~/.claude/skills', 'user')
@@ -315,7 +316,7 @@ function homeDir(opts) {
 }
 
 function indexPath(root) {
-  return path.join(root, '.claude', 'helpers', 'skill-registry.json');
+  return path.join(claudeDir(root), 'helpers', 'skill-registry.json');
 }
 
 function readIndex(root) {
@@ -436,12 +437,12 @@ function mtime(p) {
  *  a few ms for ~500 skills). */
 function sourcesMtime(root, opts) {
   var newest = Math.max(
-    skillTreeMtime(path.join(root, '.claude', 'skills')),
-    mtime(path.join(root, '.monomind', 'catalog', 'state.json')),
+    skillTreeMtime(path.join(claudeDir(root), 'skills')),
+    mtime(path.join(monomindDir(root), 'catalog', 'state.json')),
     mtime(__filename),
     mtime(require.resolve('./org-skill-index.cjs'))
   );
-  walkMarkdown(path.join(root, '.claude', 'commands'), []).forEach(function (f) {
+  walkMarkdown(path.join(claudeDir(root), 'commands'), []).forEach(function (f) {
     newest = Math.max(newest, mtime(f), mtime(path.dirname(f)));
   });
   if (!opts || opts.user !== false) newest = Math.max(newest, skillTreeMtime(path.join(homeDir(opts), '.claude', 'skills')));
@@ -494,7 +495,7 @@ function findProjectRoot(cwd, home) {
   var dir = path.resolve(cwd);
   for (;;) {
     if (isHomeDir(dir, stopAt)) return null;
-    if (fs.existsSync(path.join(dir, '.claude')) || fs.existsSync(path.join(dir, '.monomind'))) return dir;
+    if (fs.existsSync(path.join(dir, '.claude')) || fs.existsSync(monomindDir(dir))) return dir;
     if (fs.existsSync(path.join(dir, '.git'))) return null;
     var parent = path.dirname(dir);
     if (parent === dir) return null;

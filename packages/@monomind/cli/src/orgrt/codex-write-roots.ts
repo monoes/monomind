@@ -25,8 +25,10 @@
  * root for a symlink in that window, so keep allowWrite roots under directories
  * no role can write.
  */
+
 import { statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { authorityDirs } from './authority-mask.js';
 import type { OrgBus } from './bus.js';
 import { fileToolDenied } from './file-roots.js';
@@ -80,7 +82,7 @@ export function codexWriteRoots(ctx: CodexWriteRootsCtx): CodexWriteRoots {
     ...fileToolDenied(ctx.home, ctx.env),
     ...authorityDirs(ctx.home, ctx.env),
     ...operatorProtectedPaths({ home: ctx.home, env: ctx.env, orgRoot: ctx.orgRoot, cwd: ctx.cwd }),
-    ...[ctx.orgRoot, ctx.cwd].filter((r): r is string => !!r).map((r) => join(r, '.monomind')),
+    ...[ctx.orgRoot, ctx.cwd].filter((r): r is string => !!r).map((r) => monomindDir(r)),
   ].map((p) => ({ p, real: realPath(p), kind: 'protected' }));
   const denied = (ctx.denyWrite ?? []).map((d) => {
     const p = resolve(base, d);

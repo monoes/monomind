@@ -8,7 +8,7 @@
  *    BM25/LIKE/fuzzy combinations, and the CLI's `MONOGRAPH_EMBEDDINGS=true`
  *    branch forwarded FTS5's *negative* `rank` straight into a ranker that
  *    takes maxima — so an unrelated neighbour sitting at 0 outranked a genuine
- *    match at -0.656. Both adapters now call the one `searchGraph` service and
+ *    match at -0.656. Both adapters now call the one `searchGraphFused` service and
  *    every score is higher-is-better.
  *
  * 2. NEIGHBOR EXPANSION. The one-hop expansion used to leak past the `label`
@@ -26,9 +26,8 @@ import {
   closeDb,
   insertEdge,
   insertNode,
-  monographQueryTool as packageQueryTool,
   openDb,
-  searchGraph,
+  searchGraphFused,
 } from '@monoes/monograph';
 
 let repoDir: string;
@@ -132,6 +131,11 @@ afterAll(() => {
   rmSync(repoDir, { recursive: true, force: true });
 });
 
+/** What the package search service returns, which the CLI adapter renders. */
+async function packageNames(query: string): Promise<string[]> {
+  return (await searchGraphFused(db, query, { limit: 10 })).map((r) => r.name);
+}
+
 /** Pull the node names out of the CLI adapter's rendered text, in rank order. */
 function cliNames(rendered: string): string[] {
   return rendered
@@ -148,7 +152,7 @@ async function runCli(input: Record<string, unknown>): Promise<string> {
 
 // ── 1. Adapter parity ────────────────────────────────────────────────────────
 
-describe('adapter parity: CLI-hosted and package-level monograph_query agree', () => {
+describe('adapter parity: the CLI-hosted monograph_query and the package search service agree', () => {
   // `expectHits` guards the assertion from degrading into a vacuous [] === [].
   const cases: Array<{ label: string; query: string; expectHits: boolean }> = [
     { label: 'short identifier', query: 'db', expectHits: true },
@@ -172,8 +176,7 @@ describe('adapter parity: CLI-hosted and package-level monograph_query agree', (
 
       for (const { label, query, expectHits } of cases) {
         it(`returns the same ranking for ${label} ("${query}")`, async () => {
-          const pkg = await packageQueryTool.handler({ query, topK: 10, db });
-          const pkgNames = pkg.results.map((r) => r.name);
+          const pkgNames = await packageNames(query);
 
           const rendered = await runCli({ query, limit: 10, expandNeighbors: false });
           const names = rendered.startsWith('No results found.') ? [] : cliNames(rendered);
@@ -201,15 +204,13 @@ describe('adapter parity: CLI-hosted and package-level monograph_query agree', (
   it('finds a diacritic-bearing identifier by its literal spelling', async () => {
     // Regression: the query used to be diacritic-stripped while the index was
     // not, so `naïveResolver` could not find the symbol named `naïveResolver`.
-    const pkg = await packageQueryTool.handler({ query: 'naïveResolver', topK: 10, db });
-    expect(pkg.results.map((r) => r.name)).toContain('naïveResolver');
+    expect(await packageNames('naïveResolver')).toContain('naïveResolver');
     const rendered = await runCli({ query: 'naïveResolver', limit: 10, expandNeighbors: false });
     expect(rendered).toContain('naïveResolver');
   });
 
   it('a no-hits query reports no results from both adapters', async () => {
-    const pkg = await packageQueryTool.handler({ query: 'zzzznotpresentzzzz', topK: 10, db });
-    expect(pkg.results).toEqual([]);
+    expect(await packageNames('zzzznotpresentzzzz')).toEqual([]);
     const rendered = await runCli({ query: 'zzzznotpresentzzzz', limit: 10 });
     expect(rendered).toContain('No results found.');
   });
@@ -218,26 +219,26 @@ describe('adapter parity: CLI-hosted and package-level monograph_query agree', (
 // ── 2. Score convention ──────────────────────────────────────────────────────
 
 describe('score convention: higher is better, never negative', () => {
-  it('searchGraph reports non-negative relevance in both modes', () => {
+  it('searchGraphFused reports non-negative relevance in both modes', async () => {
     for (const mode of ['bm25', 'hybrid'] as const) {
-      const results = searchGraph(db, 'PaymentProcessor', { limit: 10, mode });
+      const results = await searchGraphFused(db, 'PaymentProcessor', { limit: 10, mode });
       expect(results.length).toBeGreaterThan(0);
       for (const r of results) expect(r.relevance).toBeGreaterThanOrEqual(0);
     }
   });
 
-  it('a genuine match outranks an unrelated node — the reproduced inversion', () => {
+  it('a genuine match outranks an unrelated node — the reproduced inversion', async () => {
     // Under the old convention the real hit scored ≈ -0.656 and lost to an
     // unrelated node at 0. Higher-is-better means the real hit must win.
-    const results = searchGraph(db, 'PaymentProcessor', { limit: 10, mode: 'bm25' });
+    const results = await searchGraphFused(db, 'PaymentProcessor', { limit: 10, mode: 'bm25' });
     const hit = results.find((r) => r.name === 'PaymentProcessor');
     expect(hit).toBeDefined();
     expect(hit?.relevance).toBeGreaterThan(0);
     for (const r of results) expect(hit?.relevance).toBeGreaterThanOrEqual(r.relevance);
   });
 
-  it('results are sorted by descending relevance', () => {
-    const results = searchGraph(db, 'payment', { limit: 10 });
+  it('results are sorted by descending relevance', async () => {
+    const results = await searchGraphFused(db, 'payment', { limit: 10 });
     const scores = results.map((r) => r.relevance);
     expect([...scores].sort((a, b) => b - a)).toEqual(scores);
   });

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { missingEmbeddingFiles, ROUTING_EMBEDDING_MODEL } from '../utils/embedding-models.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { type HealthCheck, MAX_DOCTOR_PKG_BYTES } from './doctor-env-checks.js';
 import { monographFreshnessCore } from './doctor-graph-freshness.js';
 
@@ -88,7 +89,7 @@ export async function checkMonoesMemory(): Promise<HealthCheck> {
 
 /** Whether the project's graph indexes tool-managed assets (.pi/, .claude agents and skills); null when unknown. */
 export function readToolAssetsSetting(cwd: string): boolean | null {
-  const dbPath = join(cwd, '.monomind', 'monograph.db');
+  const dbPath = join(monomindDir(cwd), 'monograph.db');
   if (!existsSync(dbPath)) return null;
   try {
     const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -125,7 +126,7 @@ export async function checkMonographSemantic(
 ): Promise<HealthCheck> {
   const name = 'Graph semantic search';
   try {
-    const dbPath = join(cwd, '.monomind', 'monograph.db');
+    const dbPath = join(monomindDir(cwd), 'monograph.db');
     if (!existsSync(dbPath)) return { name, status: 'pass', message: 'No graph built yet' };
     // Immutable read-only: `doctor` must not touch the project, and a normal open of
     // a WAL database (or monograph's own openDb, which migrates) writes files.

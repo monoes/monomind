@@ -1,6 +1,6 @@
 # Google RSA Output Spec
 
-When the user requests Google Ads RSAs (Responsive Search Ads), output MUST comply with these platform limits and structural requirements. Do not output any RSA that violates them.
+When the user requests Google Ads RSAs (Responsive Search Ads), output must comply with these platform limits and structural requirements. Do not output any RSA that violates them.
 
 ## Hard limits per RSA (enforce before responding)
 
@@ -30,7 +30,7 @@ Use neutral framing: `atendimento`, `consulta`, `avaliação`, `segunda opinião
 ## Output ORDER (mandatory — emit in this order to avoid truncation)
 
 1. **Ad group structure** (short)
-2. **Negative keywords** (≥8, MANDATORY — emit BEFORE RSAs so it isn't dropped if output runs long)
+2. **Negative keywords** (≥8, mandatory — emit BEFORE RSAs so it isn't dropped if output runs long)
 3. **Sitelinks** (≥4)
 4. **Callouts** (≥4)
 5. **RSA1, RSA2, RSA3** (largest section, last — safe to truncate gracefully)

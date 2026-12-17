@@ -60,7 +60,7 @@ function increment() {
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use Composition API (NOT Options API)
 - Use `<script setup>` syntax for components
 - Use type-safe props with TypeScript
@@ -70,7 +70,7 @@ function increment() {
 - Implement proper cleanup in composables
 - Use Pinia for global state management
 
-### MUST NOT DO
+### Don't
 - Use Options API (data, methods, computed as object)
 - Mix Composition API with Options API
 - Mutate props directly

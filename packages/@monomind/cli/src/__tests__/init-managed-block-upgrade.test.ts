@@ -248,6 +248,14 @@ Keep this.
 
 - **Language:** Go
 
+## Go Best Practices
+
+- OLD CONSTRAINT THAT NO LONGER SHIPS
+
+## Testing (vitest / jest)
+
+- OLD CONSTRAINT THAT NO LONGER SHIPS
+
 ## How to Run
 
 \`\`\`bash
@@ -277,7 +285,7 @@ go build ./...
   });
 });
 
-// PR #501 renamed `## Auto-Learning Protocol` to `## Memory Protocol`. A
+// PR #501 renamed `## Auto-Learning Protocol`, later dropped altogether. A
 // pre-delimiter full-template CLAUDE.md still carries the old heading; if the
 // legacy-range scan stopped there, the old tail (Memory Commands, Intelligence
 // System, Support, ...) would survive under the new block, duplicated.
@@ -287,8 +295,8 @@ describe('legacy full-template CLAUDE.md with the retired `## Auto-Learning Prot
       { ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() },
       'full',
     );
-    expect(generated).toContain('## Memory Protocol');
-    const legacy = generated.replace('## Memory Protocol', '## Auto-Learning Protocol');
+    expect(generated).toContain('## Code Navigation');
+    const legacy = generated.replace('## Code Navigation', '## Auto-Learning Protocol');
     expect(legacy).toContain('## Auto-Learning Protocol');
 
     const merged = mergeGeneratedBlock(legacy, 'claude-md', generated);
@@ -297,6 +305,29 @@ describe('legacy full-template CLAUDE.md with the retired `## Auto-Learning Prot
     for (const heading of generated.split('\n').filter((l) => l.startsWith('## '))) {
       expect(count(merged, `${heading}\n`), heading).toBe(1);
     }
+    expect(count(merged, '# Claude Code Configuration - Monomind')).toBe(1);
+  });
+});
+
+// Headings the generator stopped emitting when the template became a map.
+describe('pre-delimiter CLAUDE.md written by the previous lean template', () => {
+  it('is replaced whole on upgrade, leaving no retired section behind', () => {
+    const generated = generateClaudeMd({ ...DEFAULT_INIT_OPTIONS, targetDir: process.cwd() });
+    const legacy = [
+      '# Claude Code Configuration - Monomind',
+      '## Behavioral Rules (Always Enforced)',
+      '## Coding Principles',
+      '## Project Architecture',
+      '## Security Rules',
+      '## Concurrency: 1 MESSAGE = ALL RELATED OPERATIONS',
+      '## Hooks System (28 Hook Subcommands + 9 Background Workers)',
+      '## Knowledge Graph — Monograph (Use Before Codebase Exploration)',
+      '- OLD MANDATE',
+    ].join('\n\n');
+
+    const merged = mergeGeneratedBlock(legacy, 'claude-md', generated);
+
+    expect(merged).not.toMatch(/OLD MANDATE|## Coding Principles|## Hooks System/);
     expect(count(merged, '# Claude Code Configuration - Monomind')).toBe(1);
   });
 });

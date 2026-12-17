@@ -30,7 +30,13 @@ import { currentRoleTrace, type RoleTrace } from './role-trace.js';
 import { buildRuntimeOptions, type RuntimeOptionsReceipt } from './runtime-options.js';
 import * as scheduler from './scheduler-integration.js';
 import { ToolProviderHub } from './tool-providers.js';
-import { type BusEvent, type DecisionGate, ORG_DIR, ORG_NAME_RE, type OrgDef } from './types.js';
+import {
+  type BusEvent,
+  type DecisionGate,
+  ORG_NAME_RE,
+  type OrgDef,
+  projectOrgsDir,
+} from './types.js';
 
 export {
   type AgentRuntime,
@@ -226,7 +232,7 @@ export class OrgDaemon {
   /** @internal */
   hasOrgDef(name: string): boolean {
     if (!ORG_NAME_RE.test(name)) return false;
-    return existsSync(join(this.root, ORG_DIR, `${name}.json`));
+    return existsSync(join(projectOrgsDir(this.root), `${name}.json`));
   }
 
   /** @param opts.drainMs how long to let in-flight agent sessions finish before

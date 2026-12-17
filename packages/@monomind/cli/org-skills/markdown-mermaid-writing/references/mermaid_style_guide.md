@@ -36,7 +36,7 @@
 
 ## Accessibility Requirements
 
-**Every diagram MUST include both `accTitle` and `accDescr`:**
+**Every diagram must include both `accTitle` and `accDescr`:**
 
 ```
 accTitle: Short Name 3-8 Words

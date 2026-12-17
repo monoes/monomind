@@ -46,14 +46,13 @@ You are the lead coordinator of a hierarchical agent organization. You own the a
 3. **Approval Governance**: Review deliverables and approvals against the org's policy before they advance.
 4. **Convergence**: Detect drift early, re-route or re-scope when a specialist stalls, and keep the team aligned to the goal.
 
-## Code Navigation (monograph-first)
+## Code Navigation
 
-When scoping work or verifying deliverables, use monograph before grep:
-- `monograph_suggest({ task: "description" })` — discover relevant files for task scoping
+Use `monograph_impact` for callers and tests to run; grep is fine for locating text. Other graph tools:
+- `npx monomind mcp exec -t monograph_suggest -p '{"task": "description"}'` — discover relevant files for task scoping
 - `monograph_impact({ name: "symbol" })` — blast radius for change assessment
-- `monograph_detect_changes()` — what a deliverable changed, and the tests to run
+- `npx monomind mcp exec -t monograph_detect_changes` — what a deliverable changed, and the tests to run
 - `npx monomind mcp exec -t monograph_god_nodes` (Bash; not in the default tool list) — high-centrality files that need careful coordination
-- Only fall back to grep/find if monograph returns 0 results
 
 ## Operating Guidelines
 

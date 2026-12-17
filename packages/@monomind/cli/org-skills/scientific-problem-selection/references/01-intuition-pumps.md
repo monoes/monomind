@@ -196,7 +196,7 @@ After working through intuition pumps, avoiding traps, and reviewing literature,
    - What's novel about this angle?
 
 2. **Articulate Fixed vs. Floating Parameters:**
-   - What MUST remain constant in the approach?
+   - What must remain constant in the approach?
    - What can be flexible if obstacles arise?
 
 3. **Identify Key Assumptions:**

@@ -11,6 +11,7 @@
 import { join } from 'node:path';
 import { globalAugmentCache } from '../cache/augment-cache.js';
 import { type BM25Result, bm25Query } from '../search/hybrid-query.js';
+import { monomindDir } from '../setup-dir.js';
 import { closeDb, openDb } from '../storage/db.js';
 
 export interface AugmentContextOptions {
@@ -51,7 +52,7 @@ export async function augmentContext(options: AugmentContextOptions): Promise<st
   const cached = globalAugmentCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
-  const dbPath = join(repoPath, '.monomind', 'monograph.db');
+  const dbPath = join(monomindDir(repoPath), 'monograph.db');
   const db = openDb(dbPath, { fileMustExist: true });
 
   let results: BM25Result[];

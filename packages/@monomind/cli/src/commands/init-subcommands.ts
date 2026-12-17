@@ -13,6 +13,7 @@ import {
 import { parsePackList } from '../init/packs.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { isInitialized } from './init-action.js';
 
 export const checkCommand: Command = {
@@ -28,7 +29,7 @@ export const checkCommand: Command = {
       paths: {
         claudeSettings: initialized.claude ? path.join(ctx.cwd, '.claude', 'settings.json') : null,
         monomindConfig: initialized.monomind
-          ? path.join(ctx.cwd, '.monomind', 'config.yaml')
+          ? path.join(monomindDir(ctx.cwd), 'config.yaml')
           : null,
       },
     };

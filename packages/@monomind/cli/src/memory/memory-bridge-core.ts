@@ -7,6 +7,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ===== Embedding validation =====
 
@@ -91,7 +92,7 @@ export function getAutomemConfig(): {
     feedbackInfluence: 0.2,
   };
   try {
-    const configPath = path.join(process.cwd(), '.monomind', 'automem-config.json');
+    const configPath = path.join(monomindDir(process.cwd()), 'automem-config.json');
     if (!fs.existsSync(configPath)) return defaults;
     const stat = fs.statSync(configPath);
     if (stat.size > 64 * 1024) return defaults;

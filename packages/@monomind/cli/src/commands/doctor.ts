@@ -6,9 +6,11 @@
  */
 
 import * as path from 'node:path';
+import { MACHINE_ONLY_CHECKS } from '../init/fast-path.js';
 import { output } from '../output.js';
 import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { checkCatalog, checkOrgSkills } from './doctor-catalog-checks.js';
 import { checkTokenCostSettings } from './doctor-cost-checks.js';
 import { checkDecisionModel, checkDecisionModelIfConfigured } from './doctor-decision-checks.js';
@@ -33,6 +35,8 @@ import { checkHookMonograph } from './doctor-hook-monograph-checks.js';
 import { checkHookSettings } from './doctor-hook-settings-checks.js';
 import { type DoctorResult, doctorJsonPayload } from './doctor-json.js';
 import { checkMemoryKgIndex, fixMemoryKgIndex } from './doctor-kg-index-checks.js';
+import { checkKgNudge } from './doctor-kg-nudge.js';
+import { checkListingBudget } from './doctor-listing-checks.js';
 import { checkMcpPins, fixMcpPin, mcpPinCurrent } from './doctor-mcp-pin-checks.js';
 import { checkMemoryStoreLink } from './doctor-memory-link-checks.js';
 import {
@@ -59,6 +63,7 @@ import {
   checkGitignoreCoverage,
   checkGuidanceGates,
   checkHelpersFresh,
+  checkKnowledgeCorpus,
   checkMcpServers,
   checkMemoryDatabase,
   checkMemoryKnowledgeGraph,
@@ -72,8 +77,10 @@ import {
   checkProjectRoot,
   checkSecondBrainModel,
   checkSecurityAuditFindings,
+  checkSharedInstructions,
   fixAppleDoubleSidecars,
   fixGitignoreCoverage,
+  fixKnowledgeCorpus,
   fixPostTaskGraphEntries,
   fixStaleHelpers,
 } from './doctor-project-checks.js';
@@ -117,7 +124,7 @@ export const doctorCommand: Command = {
       name: 'component',
       short: 'c',
       description:
-        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
+        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, kg-nudge, knowledge, listing, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
       type: 'string',
     },
     { name: 'verbose', short: 'v', description: 'Verbose output', type: 'boolean', default: false },
@@ -214,8 +221,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   let isCodeProject = true;
   try {
     const { loadFingerprint } = await import('../capabilities/index.js');
-    const monomindDir = path.join(cwd, '.monomind');
-    const fingerprint = await loadFingerprint(monomindDir);
+    const stateDir = monomindDir(cwd);
+    const fingerprint = await loadFingerprint(stateDir);
     isCodeProject = !fingerprint || fingerprint.capabilities.code.confidence >= 0.1;
   } catch {
     // Fingerprint unavailable — default to treating this as a code project
@@ -253,7 +260,9 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['second-brain', checkSecondBrainModel],
     ['reranker', checkSearchReranker],
     ['kg', checkMemoryKnowledgeGraph],
+    ['kg-nudge', checkKgNudge],
     ['kg-index', () => checkMemoryKgIndex({ cwd })],
+    ['knowledge', checkKnowledgeCorpus],
     ['embeddings', checkEmbeddingCoverage],
     ['appledouble', () => checkAppleDoubleSidecars(cwd)],
     ['documents', checkDocumentExtractors],
@@ -270,6 +279,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['org-skills', () => checkOrgSkills(ctx.cwd || process.cwd(), mode.readOnly)],
     ['supply-chain', () => checkSupplyChain(ctx.cwd || process.cwd())],
     ['deprecated', () => checkDeprecatedSkills(ctx.cwd || process.cwd())],
+    ['listing', () => checkListingBudget(cwd)],
+    ['shared-instructions', () => checkSharedInstructions(ctx.cwd || process.cwd())],
   ];
   const codeOnlyChecks: [string, CheckFn][] = [
     ['git-repo', () => checkGitRepo(cwd)],
@@ -315,7 +326,9 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     'second-brain': checkSecondBrainModel,
     reranker: checkSearchReranker,
     kg: checkMemoryKnowledgeGraph,
+    'kg-nudge': checkKgNudge,
     'kg-index': () => checkMemoryKgIndex({ cwd }),
+    knowledge: checkKnowledgeCorpus,
     embeddings: checkEmbeddingCoverage,
     appledouble: () => checkAppleDoubleSidecars(cwd),
     sidecars: () => checkAppleDoubleSidecars(cwd),
@@ -357,6 +370,8 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     'org-skills': () => checkOrgSkills(ctx.cwd || process.cwd(), mode.readOnly),
     'supply-chain': () => checkSupplyChain(ctx.cwd || process.cwd()),
     deprecated: () => checkDeprecatedSkills(ctx.cwd || process.cwd()),
+    listing: () => checkListingBudget(cwd),
+    'shared-instructions': () => checkSharedInstructions(ctx.cwd || process.cwd()),
     // Opt-in: rebuilds stale indexes and scores the eval set, so it stays out
     // of the default run.
     pick: () => checkPick(ctx.cwd || process.cwd()),
@@ -380,7 +395,13 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
 
   const checksToRun: [string, CheckFn][] = component
     ? [[component, componentMap[component]]]
-    : allChecks;
+    : // Internal (init under --json or CI): the version check is an `npm view`
+      // round trip to the registry that no one is there to act on.
+      ctx.flags.skipMachineChecks === true
+      ? allChecks.filter(([id]) => !MACHINE_ONLY_CHECKS.has(id))
+      : ctx.flags.skipVersionCheck === true
+        ? allChecks.filter(([id]) => id !== 'version')
+        : allChecks;
   const results: DoctorResult[] = [];
   const warnedBeforeDowngrade = new Set<string>();
   const fixOutcomes: { component: string; outcome: 'applied' | 'failed' }[] = [];
@@ -515,6 +536,9 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
           }),
         () => checkHelpersFresh(cwd),
       );
+    // Like the graph check below, this reads this process's project.
+    if (showFix && needsFix('Knowledge Corpus') && path.resolve(cwd) === process.cwd())
+      await applyFix('Knowledge Corpus', 'knowledge', fixKnowledgeCorpus, checkKnowledgeCorpus);
     // The graph check reads this process's project, so never clean it for another `cwd`.
     if (showFix && needsFix('Memory Knowledge Graph') && path.resolve(cwd) === process.cwd())
       await applyFix(

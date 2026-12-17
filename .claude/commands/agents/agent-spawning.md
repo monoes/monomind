@@ -9,7 +9,7 @@ Guide to spawning agents with Claude Code's Task tool.
 
 ## Using Claude Code's Task Tool
 
-**CRITICAL**: Always use Claude Code's Task tool for actual agent execution:
+Use Claude Code's Task tool for actual agent execution (MCP only records the agent):
 
 ```javascript
 // Spawn ALL agents in ONE message

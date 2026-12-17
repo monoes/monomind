@@ -102,8 +102,9 @@ describe('single-valued slots', () => {
   });
 
   it('keeps every value of a relation nobody declared single-valued', async () => {
-    await fact('MySQL', 'o:a');
-    await fact('PostgreSQL', 'o:b');
+    const multi = { relation: 'depends_on' };
+    await fact('MySQL', 'o:a', multi);
+    await fact('PostgreSQL', 'o:b', multi);
     expect(await targets()).toEqual(['MySQL', 'PostgreSQL']);
   });
 
@@ -298,8 +299,9 @@ describe('only asserted claims close a fact', () => {
     });
 
     it(`a ${method} claim cannot declare a slot single-valued`, async () => {
-      await fact('MySQL', 'o:a', single, { method });
-      await fact('PostgreSQL', 'o:b');
+      const multi = { relation: 'depends_on' };
+      await fact('MySQL', 'o:a', { ...single, ...multi }, { method });
+      await fact('PostgreSQL', 'o:b', multi);
       expect(await targets()).toEqual(['MySQL', 'PostgreSQL']);
     });
 

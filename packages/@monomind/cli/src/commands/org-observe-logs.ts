@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatEvent } from '../orgrt/reporting.js';
-import { type BusEvent, ORG_DIR } from '../orgrt/types.js';
+import { type BusEvent, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { followUntilDone, tailRun } from './org-follow.js';
@@ -24,7 +24,7 @@ export const logsAction = async (ctx: CommandContext, name: string): Promise<Com
       success: false,
       message: `no runs found for org ${name} — start one with: monomind org run ${name}`,
     };
-  const file = join(ctx.cwd, ORG_DIR, name, run, 'bus.jsonl');
+  const file = join(projectOrgsDir(ctx.cwd), name, run, 'bus.jsonl');
   const roleFilter = typeof ctx.flags.role === 'string' ? ctx.flags.role : null;
   const filterTool = typeof ctx.flags['filter-tool'] === 'string' ? ctx.flags['filter-tool'] : null;
   const filterRole = typeof ctx.flags['filter-role'] === 'string' ? ctx.flags['filter-role'] : null;

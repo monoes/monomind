@@ -6,6 +6,7 @@
 // holder applies it (#864). The CLI's monovector/route-outcomes.ts follows the
 // same rules.
 
+const { monomindDir } = require('./setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -20,7 +21,7 @@ var MAX_JOIN_BYTES = 2 * 1024 * 1024;
 var LOCK_WAIT_MS = 5000;
 var LOCK_STALE_MS = 10000;
 
-function outcomesFile(CWD) { return path.join(CWD, '.monomind', 'route-outcomes.jsonl'); }
+function outcomesFile(CWD) { return path.join(monomindDir(CWD), 'route-outcomes.jsonl'); }
 function pendingDir(file) { return path.join(path.dirname(file), 'route-outcomes.pending'); }
 
 /** A lock past LOCK_STALE_MS whose holder pid is still alive is a slow holder

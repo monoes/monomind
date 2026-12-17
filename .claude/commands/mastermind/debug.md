@@ -18,4 +18,4 @@ Invoke `Skill("mastermind-debug")` passing: brain_context, problem_description, 
 
 After skill returns: follow `mastermind-protocol/SKILL.md` Brain Write Procedure for domain `debug`.
 
-**MANDATORY — invoke `Skill("mastermind-repeat")` now.** This is required regardless of how the skill above completed, regardless of whether you think the work is done, regardless of whether you plan to end your response. For `--repeat N`: the count is non-negotiable — all N runs must happen. For `--tillend`: only a verified empty round (confirmed by git diff) stops the loop. Do not end your response without invoking this skill.
+Now invoke `Skill("mastermind-repeat")`, however the skill above ended: it decides whether a --repeat or --tillend loop continues, so skipping it silently ends the loop.

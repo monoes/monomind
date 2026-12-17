@@ -20,6 +20,8 @@ Nothing beat grep. On 30 real localisation tasks from this repository, no arm to
 | One-line `[MONOGRAPH_HINT]` (on by default) | Keep. | It is cheap (hook p50 ~110 ms) and no worse. On full text it used 10k fewer tokens than grep [-20k, -1k]. |
 | #888 `[MONOGRAPH_CONTEXT]` block | **Keep off by default** (`MONOMIND_HINT_CONTEXT=1` to try it). | Against the one-line hint: Acc@5 -0.03 [-0.10, 0.00] on full text and +0.07 [0.00, 0.17] on title only. Tokens -2k and +7k, both CIs span 0. This is not the clear "no worse" the acceptance asks for. |
 
+> After this report the default was changed (#892) to the lean 6 plus the tools the shipped instructions and hooks call (`org_skill_show`, `knowledge_search`, `knowledge_ingest`, `knowledge_remove`, `memory_kg_search`, `memory_kg_ingest`, `memory_feedback`, `memory_pattern-store`, `memory_pattern-search`), 15 in all, because Claude Code can only call advertised tools. The 6-tool arm measured here did not include them.
+
 ## Harness
 
 All of it is in `tests/eval/loc/`, and no test run executes it.
@@ -34,6 +36,7 @@ All of it is in `tests/eval/loc/`, and no test run executes it.
   - A haiku probe confirmed the setup: no user MCP servers, no user CLAUDE.md text, and denied reads outside the trial directory. Every trial's init event confirms the tool list and MCP status.
   - The ledger is JSONL, one record per trial, and a rerun skips what it holds. It enforces a hard spend cap, charging an unreported cost at the per-trial cap.
 - `report.mjs` computes per-arm rates with Wilson 95% intervals. It pairs each arm with a base arm per task: exact McNemar on Acc@5 and hit@5, and bootstrap 95% CIs (10,000 resamples over tasks) for the differences in Acc@5, tokens and cost.
+- Added after the run (no spend): `node tests/eval/loc/run.mjs --seeds N --variant full|title --model ID` is a dry run that prints the trials, tokens and USD per arm (`estimate.mjs`, learned from the ledgers below; `--price` for a model it has no price for), and `task-spec-hard.json` lists 19 harder tasks (4 to 8 gold files from this repository's own history; `prepare.mjs --spec task-spec-hard.json --out tasks-hard.json`, then `run.mjs --tasks-file tasks-hard.json`). The trial loop is in `trial.mjs` and is unit-tested with a mocked agent.
 - Ledgers of this run: `tests/eval/loc/results/2026-12-full.jsonl` and `2026-12-title.jsonl`. Regenerate the tables with `node tests/eval/loc/report.mjs <ledger> [--base <arm>]`.
 
 The answer contract: the reply ends with `ANSWER: {"files": [...], "functions": ["path::name", ...]}`, up to 10 of each. **Acc@k** means every gold file is in the top k (LocBench's definition). **hit@k** means at least one is. Function scoring matches the file and the bare name. All 360 replies parsed. No trial had an error, a permission denial, or a native tool path outside its directory.

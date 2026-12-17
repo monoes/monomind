@@ -313,7 +313,7 @@ Collect in parallel (skip any that error):
 1. **README**: Read `README.md` (first 200 lines).
 2. **Package manifest**: Read whichever exists first: `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`.
 3. **Memory search**: Call `mcp__monomind__memory_pattern-search` with the first task's title.
-4. **Knowledge graph**: Call `mcp__monomind__monograph_suggest` with the first task's title.
+4. **Knowledge graph**: Call `npx monomind mcp exec -t monograph_suggest` with the first task's title.
 
 Bundle into `PROJECT_CONTEXT` and include in every agent prompt.
 
@@ -383,7 +383,7 @@ Spawn a `reviewer` agent via the Agent tool. Provide:
 - The `PROJECT_CONTEXT`
 - Instructions: review the changes for correctness, bugs, security issues, test coverage, and adherence to the task requirements. Run the test suite if one exists.
 
-The reviewer MUST report:
+The reviewer must report:
 - **APPROVED**: Changes look correct, tests pass, no issues found.
 - **BUGS_FOUND**: List of specific bugs or issues found, with file paths and descriptions.
 - **TESTS_FAILING**: Which tests fail and why.

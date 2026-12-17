@@ -122,7 +122,8 @@ export const CREATE_INDEXES = [
   `CREATE INDEX IF NOT EXISTS idx_nodes_name_nocase ON nodes(name COLLATE NOCASE)`,
   `CREATE INDEX IF NOT EXISTS idx_nodes_name_label ON nodes(name, label) WHERE file_path IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target_id)`,
+  // No index on target_id alone: idx_edges_target_relation below starts with it, so a
+  // second one only cost write time and space (removed by schema version 4).
   `CREATE INDEX IF NOT EXISTS idx_edges_relation ON edges(relation)`,
   `CREATE INDEX IF NOT EXISTS idx_edges_confidence ON edges(confidence)`,
   // MONO-6: compound (target_id, relation) index — hottest path for blast-radius

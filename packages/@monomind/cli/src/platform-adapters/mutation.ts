@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { resolveArtifactLocation } from './locations.js';
 import { removeManagedMarker } from './merge.js';
 import type { InstallRequest, PlatformAdapter } from './types.js';
@@ -41,7 +42,7 @@ export function backup(
   runDir?: string,
 ): string | undefined {
   if (!existsSync(path)) return undefined;
-  const backupRoot = runDir ?? join(root, '.monomind', 'backups', `${Date.now()}-${process.pid}`);
+  const backupRoot = runDir ?? join(monomindDir(root), 'backups', `${Date.now()}-${process.pid}`);
   mkdirSync(backupRoot, { recursive: true, mode: privateBackup ? 0o700 : undefined });
   // mkdir's mode is subject to umask and does not change an existing path. A
   // user-scope backup can contain credentials from a platform config, so its
@@ -67,7 +68,7 @@ export function backup(
 
 export function scopeStateRoot(request: Pick<InstallRequest, 'scope' | 'path'>): string {
   return request.scope === 'project'
-    ? resolve(request.path ?? process.cwd(), '.monomind')
+    ? resolve(monomindDir(request.path ?? process.cwd()))
     : join(homedir(), '.monomind');
 }
 

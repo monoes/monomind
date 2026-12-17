@@ -9,6 +9,7 @@ import { DEFAULT_EMBEDDING_DIMS, DEFAULT_EMBEDDING_MODEL } from '../init/types.j
 import { readPatternDbRecords, writePatternDbRecords } from '../memory/intelligence-pattern-db.js';
 import { validateMcpString } from '../utils/input-guards.js';
 import { mergeRecordsById } from '../utils/json-file.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getIntelligenceStatsFromMemory, getSONAOptimizer } from './hooks-embedding.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 
@@ -240,13 +241,13 @@ export const hooksTransfer: MCPTool = {
     // the same `.monomind/neural/patterns.json` file `hooks intelligence
     // import` writes to and intelligence.ts reads from (src/memory/intelligence.ts
     // getPatternsPath()).
-    const sourcePatternsPath = join(resolvedSource, '.monomind', 'neural', 'patterns.json');
+    const sourcePatternsPath = join(monomindDir(resolvedSource), 'neural', 'patterns.json');
     let sourcePatterns: NeuralPattern[] = [];
 
     const MAX_SOURCE_PATTERNS_BYTES = 50 * 1024 * 1024; // 50 MB — matches other store readers
     // The source's SQLite store (patterns.db, opened read-only) when it has
     // one, else its patterns.json.
-    const sourceDbRecords = readPatternDbRecords(join(resolvedSource, '.monomind', 'neural'));
+    const sourceDbRecords = readPatternDbRecords(join(monomindDir(resolvedSource), 'neural'));
     try {
       if (sourceDbRecords) {
         sourcePatterns = sourceDbRecords as NeuralPattern[];
@@ -293,7 +294,7 @@ export const hooksTransfer: MCPTool = {
 
     // Merge into this project's pattern store, reusing the same by-id dedupe
     // logic as `hooks intelligence import` (neural-registry.ts's importCommand).
-    const destDir = join(getProjectCwd(), '.monomind', 'neural');
+    const destDir = join(monomindDir(getProjectCwd()), 'neural');
     const destPatternsPath = join(destDir, 'patterns.json');
     let destPatterns: NeuralPattern[] = [];
     const destDbRecords = readPatternDbRecords(destDir);

@@ -98,9 +98,9 @@ describe('TaskDag — block/unblockExpired/hasActiveBlock', () => {
     const dag = new TaskDag();
     const t = dag.add('x', 'a');
     dag.markRunning(t.id);
-    dag.block(t.id, Date.now() + 1, 'brief wait');
+    dag.block(t.id, Date.now() + 1000, 'brief wait');
 
-    const unblocked = dag.unblockExpired(Date.now() + 100); // "now" is past the block time
+    const unblocked = dag.unblockExpired(Date.now() + 2000); // "now" is past the block time
     expect(unblocked).toHaveLength(1);
     expect(unblocked[0].id).toBe(t.id);
     expect(unblocked[0].status).toBe('running');

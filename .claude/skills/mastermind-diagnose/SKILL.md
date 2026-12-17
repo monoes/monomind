@@ -22,7 +22,7 @@ This skill is invoked directly via `/mastermind-diagnose`.
 
 ---
 
-## Three Invariants (MUST be preserved in all analysis and proposed fixes)
+## Three Invariants (must be preserved in all analysis and proposed fixes)
 
 Every diagnosis and every proposed rule must hold these three invariants together:
 

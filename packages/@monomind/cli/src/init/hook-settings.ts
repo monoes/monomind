@@ -108,7 +108,19 @@ export interface HookMergeResult {
   added: string[];
   /** How many monomind-owned timeouts were converted from ms to seconds. */
   timeoutsFixed: number;
+  /** `Event: id` of every command replaced by the reference's (see LEGACY_GUARDS). */
+  refreshed: string[];
 }
+
+/**
+ * A command written with a shell guard that a later version changed. The guard
+ * decides whether `node` starts at all, so an install that keeps the old one
+ * also keeps the old behaviour. The Stop kg-distill guard used to exit unless
+ * MONOMIND_KG_NUDGE was `true`; the request is now on by default (#903).
+ */
+const LEGACY_GUARDS: Record<string, string> = {
+  'hook-handler.cjs kg-distill': '[ "$MONOMIND_KG_NUDGE" = true ] || exit 0;',
+};
 
 /**
  * Add every monomind hook in `reference` that `existing` lacks and convert
@@ -123,6 +135,7 @@ export function mergeMonomindHooks(
 ): HookMergeResult {
   const hooks: HooksByEvent = JSON.parse(JSON.stringify(existing ?? {}));
   let timeoutsFixed = 0;
+  const refreshed: string[] = [];
   for (const groups of Object.values(hooks)) {
     if (!Array.isArray(groups)) continue;
     for (const group of groups) {
@@ -136,6 +149,21 @@ export function mergeMonomindHooks(
           timeoutsFixed++;
         }
       }
+    }
+  }
+
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const entry of groups.flatMap((g) => g?.hooks ?? [])) {
+      const id = monomindHookId(entry?.command);
+      const legacy = id && LEGACY_GUARDS[id];
+      if (!legacy || !String(entry.command).includes(legacy)) continue;
+      const current = (reference[event] ?? [])
+        .flatMap((g) => g.hooks ?? [])
+        .find((e) => monomindHookId(e.command) === id);
+      if (!current?.command) continue;
+      entry.command = current.command;
+      refreshed.push(`${event}: ${id}`);
     }
   }
 
@@ -160,7 +188,7 @@ export function mergeMonomindHooks(
       for (const e of missing) added.push(`${event}: ${monomindHookId(e.command)}`);
     }
   }
-  return { hooks, added, timeoutsFixed };
+  return { hooks, added, timeoutsFixed, refreshed };
 }
 
 /**

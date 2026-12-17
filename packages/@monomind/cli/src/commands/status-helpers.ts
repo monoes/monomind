@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Status refresh interval (ms)
 export const DEFAULT_WATCH_INTERVAL = 2000;
@@ -39,7 +40,7 @@ export function getProcessMemoryUsage(): number {
 
 // Check if project is initialized
 export function isInitialized(cwd: string): boolean {
-  const configPath = path.join(cwd, '.monomind', 'config.yaml');
+  const configPath = path.join(monomindDir(cwd), 'config.yaml');
   return fs.existsSync(configPath);
 }
 
@@ -58,7 +59,7 @@ function isPidAlive(pid: number): boolean {
 // Whether the `monomind start --daemon` background process is actually
 // alive, determined by reading its real pid file — not assumed.
 export function isDaemonRunning(cwd: string): boolean {
-  const daemonPidPath = path.join(cwd, '.monomind', 'daemon.pid');
+  const daemonPidPath = path.join(monomindDir(cwd), 'daemon.pid');
   if (!fs.existsSync(daemonPidPath)) return false;
   try {
     const pid = Number(fs.readFileSync(daemonPidPath, 'utf-8').trim());

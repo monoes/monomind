@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 // Memory store types and helpers
@@ -26,7 +27,7 @@ export const MEMORY_DIR = '.monomind/memory';
 export const MEMORY_FILE = 'store.json';
 
 export function getMemoryPath(): string {
-  return join(getProjectCwd(), MEMORY_DIR, MEMORY_FILE);
+  return join(monomindDir(getProjectCwd()), 'memory', MEMORY_FILE);
 }
 
 // Maximum size of the legacy JSON memory store before reads are skipped.

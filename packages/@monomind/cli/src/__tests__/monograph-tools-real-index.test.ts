@@ -123,7 +123,9 @@ describe('monograph tools against a real index', () => {
     // print `affectedFiles.length` as a symbol count and recompute the risk
     // label with its own thresholds, so both numbers and severity could
     // disagree with what the library actually computed.
-    const { computeRiskLevel } = await import('@monoes/monograph');
+    // The library's thresholds: above 0.75 CRITICAL, 0.5 HIGH, 0.25 MEDIUM.
+    const riskFor = (score: number) =>
+      score > 0.75 ? 'CRITICAL' : score > 0.5 ? 'HIGH' : score > 0.25 ? 'MEDIUM' : 'LOW';
     const out = await textOf('monograph_impact', { name: 'helper' });
     const counts = /Blast radius:\s*(\d+) symbols across (\d+) files/.exec(out);
     expect(counts).not.toBeNull();
@@ -132,7 +134,7 @@ describe('monograph tools against a real index', () => {
 
     const risk = /Risk: (LOW|MEDIUM|HIGH|CRITICAL) \((\d+\.\d\d)\)/.exec(out);
     expect(risk).not.toBeNull();
-    expect(risk?.[1]).toBe(computeRiskLevel(Number(risk?.[2])));
+    expect(risk?.[1]).toBe(riskFor(Number(risk?.[2])));
 
     // One block of prose, not prose followed by a JSON copy of it.
     const raw = (await tool('monograph_impact').handler({ name: 'helper' }, undefined)) as {

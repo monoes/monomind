@@ -47,7 +47,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use semantic versioning and pin provider versions
 - Enable remote state with locking and encryption
 - Validate inputs with validation blocks
@@ -55,7 +55,7 @@ Load detailed guidance based on context:
 - Document module interfaces
 - Run `terraform fmt` and `terraform validate`
 
-### MUST NOT DO
+### Don't
 - Store secrets in plain text or hardcode environment-specific values
 - Use local state for production or skip state locking
 - Mix provider versions without constraints

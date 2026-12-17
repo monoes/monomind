@@ -97,7 +97,7 @@ mcp__monomind__memory_pattern-store({ pattern: "...", type: "..." })
 mcp__monomind__memory_pattern-search({ query: "..." })
 
 // Knowledge graph
-mcp__monomind__monograph_suggest({ task: "..." })
+npx monomind mcp exec -t monograph_suggest -p '{"task": "..."}'
 mcp__monomind__monograph_query({ query: "..." })
 
 // System

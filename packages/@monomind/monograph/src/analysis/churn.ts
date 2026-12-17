@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 
 export type ChurnTrend = 'accelerating' | 'stable' | 'cooling';
 
@@ -129,7 +130,7 @@ export async function analyzeChurn(
   // recency weighting is time-dependent, not just HEAD-dependent).
   // Under .monomind/ with the rest of monograph's state, not a separate
   // .monograph/ dir in the user's repo (#414).
-  const cacheDir = join(root, '.monomind', 'cache');
+  const cacheDir = join(monomindDir(root), 'cache');
   const dateBucket = todayBucket();
   pruneChurnCache(cacheDir);
   let treeHash = '';

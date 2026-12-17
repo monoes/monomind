@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { deadPidReason, recordedPidLiveness, recordedPidVerified } from '../orgrt/run-liveness.js';
-import { ORG_DIR } from '../orgrt/types.js';
+import { projectOrgsDir } from '../orgrt/types.js';
 import { classifyRun, listOrgConfigFiles } from './org-control.js';
 
 /** `closedBy` on a record this module closed. */
@@ -114,7 +114,7 @@ export function reconcileStaleRun(
   by: string,
   now: number = Date.now(),
 ): StaleRunCheck {
-  const path = join(cwd, ORG_DIR, org, 'runtime.json');
+  const path = join(projectOrgsDir(cwd), org, 'runtime.json');
   const rt = readRecord(path);
   if (rt?.status !== 'running' || rt.pid === process.pid) return { outcome: 'none' };
   const verdict = classifyRun(cwd, org, rt, now);
@@ -144,7 +144,7 @@ export function reconcileStaleRun(
     return { outcome: 'none' }; // readers still classify it crashed on their own
   try {
     appendFileSync(
-      join(cwd, ORG_DIR, org, 'liveness.jsonl'),
+      join(projectOrgsDir(cwd), org, 'liveness.jsonl'),
       `${JSON.stringify({ ts: updated, run: rt.run, pid: rt.pid, status: 'crashed', reason, by })}\n`,
     );
   } catch {
@@ -161,7 +161,7 @@ export function reconcileAllStaleRuns(
   const closed: Array<{ org: string } & Extract<StaleRunCheck, { outcome: 'crashed' }>> = [];
   let names: string[] = [];
   try {
-    names = listOrgConfigFiles(join(cwd, ORG_DIR)).map((f) => f.replace(/\.json$/, ''));
+    names = listOrgConfigFiles(projectOrgsDir(cwd)).map((f) => f.replace(/\.json$/, ''));
   } catch {
     return closed;
   }

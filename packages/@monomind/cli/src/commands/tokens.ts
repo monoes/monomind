@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 function getTrackerPath(): string | null {
   const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -180,7 +181,7 @@ const leanDeltaSubcommand: Command = {
       // Locate capture directory relative to the invoking project (cwd),
       // matching how the rest of the CLI resolves `.monomind` paths.
       const projectRoot = process.cwd();
-      const captureDir = pathJoin(projectRoot, '.monomind', 'capture');
+      const captureDir = pathJoin(monomindDir(projectRoot), 'capture');
 
       // Load all run capture logs
       const snapshots: Array<{
@@ -190,7 +191,7 @@ const leanDeltaSubcommand: Command = {
         tokens_out?: number;
       }> = [];
       try {
-        const orgsDir = pathJoin(projectRoot, '.monomind', 'orgs');
+        const orgsDir = pathJoin(monomindDir(projectRoot), 'orgs');
         const orgEntries = readdirSync(orgsDir, { withFileTypes: true });
         for (const org of orgEntries) {
           if (!org.isDirectory()) continue;

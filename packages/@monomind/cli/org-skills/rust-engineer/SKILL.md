@@ -128,7 +128,7 @@ cargo bench                                # criterion benchmarks (if present)
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use ownership and borrowing for memory safety
 - Minimize unsafe code (document all unsafe blocks with safety invariants)
 - Use type system for compile-time guarantees
@@ -138,7 +138,7 @@ cargo bench                                # criterion benchmarks (if present)
 - Use `cargo fmt` for consistent formatting
 - Write tests including doctests
 
-### MUST NOT DO
+### Don't
 - Use `unwrap()` in production code (prefer `expect()` with messages)
 - Create memory leaks or dangling pointers
 - Use `unsafe` without documenting safety invariants

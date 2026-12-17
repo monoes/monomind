@@ -53,14 +53,14 @@ The monograph MCP tools (available in Claude Code via monomind MCP server) provi
 
 | Tool | Use When |
 |---|---|
-| `mcp__monomind__monograph_build` | Build/rebuild the graph |
+| `npx monomind mcp exec -t monograph_build` | Build/rebuild the graph |
 | `mcp__monomind__monograph_query` | BM25 keyword search; returns file + line number |
 | `mcp__monomind__monograph_brief` | Start every task — task in plain words → entry points (callers, callees, tests), docs, blast radius |
-| `mcp__monomind__monograph_suggest` | Relevant nodes ranked by task description |
+| `npx monomind mcp exec -t monograph_suggest` | Relevant nodes ranked by task description |
 | `mcp__monomind__monograph_context` | 360-degree view of a file: importers, imports, siblings |
-| `mcp__monomind__monograph_neighbors` | Direct connections of a symbol |
+| `npx monomind mcp exec -t monograph_neighbors` | Direct connections of a symbol |
 | `mcp__monomind__monograph_impact` | What a change to a symbol reaches |
-| `mcp__monomind__monograph_detect_changes` | After editing: changed symbols, their callers and the tests to run |
+| `npx monomind mcp exec -t monograph_detect_changes` | After editing: changed symbols, their callers and the tests to run |
 
 These are the graph tools the server lists by default. The others, such as `monograph_god_nodes`, `monograph_stats` and `monograph_health` (index staleness), are run from the shell:
 

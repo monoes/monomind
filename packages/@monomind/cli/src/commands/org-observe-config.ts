@@ -12,7 +12,7 @@ import { checkOrgStructure } from '../orgrt/migrate.js';
 import { gitEnforcementFindings } from '../orgrt/role-sandbox.js';
 import { resolveModel } from '../orgrt/session.js';
 import { buildFromTemplate, ORG_TEMPLATES } from '../orgrt/templates.js';
-import { ORG_DIR, OrgDefSchema } from '../orgrt/types.js';
+import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
@@ -26,7 +26,7 @@ const log = (text: string): void => {
  * perform — plus the structural invariants the runtime assumes but the schema can't
  * express (single root role, resolvable reports_to, unique ids, parseable schedule). */
 export const validateAction = async (ctx: CommandContext): Promise<CommandResult> => {
-  const orgsDir = join(ctx.cwd || process.cwd(), ORG_DIR);
+  const orgsDir = projectOrgsDir(ctx.cwd || process.cwd());
   let files: string[];
   if (ctx.args[0]) {
     const validated = validateOrgName(ctx.args[0]);
@@ -154,7 +154,7 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
     return { success: false, message: 'unknown template' };
   }
   if (typeof ctx.flags.schedule === 'string') def.schedule = ctx.flags.schedule;
-  const file = join(ctx.cwd, ORG_DIR, `${name}.json`);
+  const file = join(projectOrgsDir(ctx.cwd), `${name}.json`);
   if (existsSync(file) && ctx.flags.force !== true) {
     log(output.error(`Org "${name}" already exists — pass --force to overwrite.`));
     return { success: false, message: 'org exists' };
@@ -207,7 +207,7 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
   }
 
   const { mkdirSync } = await import('node:fs');
-  mkdirSync(join(ctx.cwd, ORG_DIR), { recursive: true });
+  mkdirSync(projectOrgsDir(ctx.cwd), { recursive: true });
   writeFileSync(file, `${JSON.stringify(def, null, 2)}\n`, 'utf8');
   log(
     output.success(

@@ -41,6 +41,74 @@ describe('arm', () => {
   });
 });
 
+describe('arm, holding out prompts', () => {
+  it('holds out about the share of prompts, the same prompt of a session the same way', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', '');
+    const conf = { holdout: 0.3, holdoutBy: 'prompt' };
+    const prompts = Array.from({ length: 1000 }, (_, i) => `how do I do thing number ${i}`);
+    const off = prompts.filter((q) => gate.arm(conf, 'one-session', q) === 'off');
+    expect(off.length).toBeGreaterThan(250);
+    expect(off.length).toBeLessThan(350);
+    expect(prompts.filter((q) => gate.arm(conf, 'one-session', q) === 'off')).toEqual(off);
+    // One session sees both arms, and another session splits the prompts differently.
+    const other = prompts.filter((q) => gate.arm(conf, 'another-session', q) === 'off');
+    expect(other).not.toEqual(off);
+  });
+
+  it('works without a session id, and a share of 1 holds every prompt out', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', '');
+    expect(gate.arm({ holdout: 1, holdoutBy: 'prompt' }, undefined, 'a prompt')).toBe('off');
+    expect(gate.arm({ holdout: 0.5, holdoutBy: 'prompt' }, undefined, 'a prompt')).toMatch(
+      /^o(n|ff)$/,
+    );
+  });
+
+  it('keeps holding out by session unless asked otherwise', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', '');
+    const sessions = Array.from({ length: 200 }, (_, i) => `s-${i}`);
+    for (const id of sessions) {
+      expect(gate.arm({ holdout: 0.5 }, id, 'first prompt')).toBe(
+        gate.arm({ holdout: 0.5 }, id, 'second prompt'),
+      );
+    }
+    expect(gate.arm({ holdout: 0.5, holdoutBy: 'session' }, 's-1', 'x')).toBe(
+      gate.arm({ holdout: 0.5 }, 's-1', 'y'),
+    );
+  });
+
+  it('is overridden by the environment switch', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN', 'off');
+    expect(gate.arm({ holdout: 0, holdoutBy: 'prompt' }, 's', 'q')).toBe('off');
+  });
+});
+
+describe('fusedGate', () => {
+  it('is off unless the config or the environment turns it on', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_FUSED_GATE', '');
+    expect(gate.fusedGate({})).toBeUndefined();
+    expect(gate.fusedGate(undefined)).toBeUndefined();
+    expect(gate.fusedGate({ fusedGate: false })).toBeUndefined();
+    expect(gate.fusedGate({ fusedGate: true })).toBe(true);
+    expect(gate.fusedGate({ fusedGate: 0.8 })).toBe(0.8);
+    expect(gate.fusedGate({ fusedGate: 'yes' })).toBeUndefined();
+    expect(gate.fusedGate({ fusedGate: 0 })).toBeUndefined();
+    expect(gate.fusedGate({ fusedGate: 2 })).toBeUndefined();
+  });
+
+  it('reads MONOMIND_SECOND_BRAIN_FUSED_GATE, which wins over the config', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_FUSED_GATE', '1');
+    expect(gate.fusedGate({})).toBe(true);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_FUSED_GATE', 'on');
+    expect(gate.fusedGate({})).toBe(true);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_FUSED_GATE', '0.75');
+    expect(gate.fusedGate({})).toBe(0.75);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_FUSED_GATE', 'off');
+    expect(gate.fusedGate({ fusedGate: true })).toBeUndefined();
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_FUSED_GATE', 'nonsense');
+    expect(gate.fusedGate({ fusedGate: 0.6 })).toBe(0.6);
+  });
+});
+
 describe('unseen and remember', () => {
   const hits = (...keys) => keys.map((key) => ({ key }));
 

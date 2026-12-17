@@ -35,6 +35,7 @@
  *    .monomind/metrics/) can meaningfully bridge across separate events.
  */
 
+const { monomindDir } = require('./utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
 
@@ -44,6 +45,7 @@ const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const telemetry = require('./utils/telemetry.cjs');
 const monograph = require('./utils/monograph.cjs');
 const microAgents = require('./utils/micro-agents.cjs');
+const hookOutput = require('./utils/hook-output.cjs');
 
 const {
   _recordRecentEdit, _getRecentEdits, _recordToolCall,
@@ -54,7 +56,7 @@ const {
   _requireMonograph, _openMonographDb, _isGraphFresh,
   _isMonographDbCached,
   getMonographSuggestions, getMonographNeighbors,
-  _recordGraphTelemetry, _injectCompactGraphMap,
+  _recordGraphTelemetry,
   _findAffectedTests, _maybeRebuildMonograph,
   _graphGateShouldNudge, _isSourceSearchCommand, _isSourceSearchPaths, _graphGateMarkQueried, _getNodeCount,
 } = monograph;
@@ -135,7 +137,7 @@ function _warnHooksBridgeUnavailable() {
   try {
     var sessId = _hookSessionId;
     if (!sessId) return;
-    var markerDir = path.join(CWD, '.monomind', 'hooks-bridge-warned');
+    var markerDir = path.join(monomindDir(CWD), 'hooks-bridge-warned');
     var marker = path.join(markerDir, sessId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128));
     if (fs.existsSync(marker)) return;
     try {
@@ -321,11 +323,19 @@ var _securityGateCompleted = false;
 // printed as ONE JSON document — never on a block (exit 2 reads stderr).
 var _hookContext = [];
 function _emitHookContext() {
-  if (_hookContext.length === 0 || process.exitCode === 2) return;
-  process.stdout.write(JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: _hookContext.join('\n') },
-  }) + '\n');
+  if (process.exitCode === 2) return;
+  hookOutput.emit('PreToolUse', _hookContext);
 }
+
+// Commands whose event does not hand plain stdout to the model (session-end
+// also runs on PreCompact, where stdout would become compaction instructions).
+// Text for the model goes through hCtx.addContext; anything else they or a
+// library print goes to stderr, so it cannot break the JSON on stdout.
+var _CONTEXT_EVENTS = {
+  'post-edit': 'PostToolUse', 'post-graph-tool': 'PostToolUse', 'agent-start': 'SubagentStart',
+  'pre-task': 'SubagentStart', 'post-task': 'SubagentStop', 'session-end': 'SessionEnd',
+};
+var _eventContext = [];
 
 // Refs #888: a hint line, plus (MONOMIND_HINT_CONTEXT=1, off by default) one
 // [MONOGRAPH_CONTEXT] block per hook call for the hinted node. Fails open: a
@@ -340,7 +350,7 @@ function _pushHint(line, db, row) {
 
 // #413: the graph gate's one-time nudge (never a block).
 function _graphNudgeText() {
-  return '[MONOGRAPH_REMINDER] This project has a fresh code graph (' + _getNodeCount() + ' indexed nodes). For symbol and file lookups, mcp__monomind__monograph_query / monograph_suggest return file:line directly. Shown once per session.';
+  return '[MONOGRAPH_REMINDER] This project has a fresh code graph (' + _getNodeCount() + ' indexed nodes). For symbol and file lookups, mcp__monomind__monograph_query returns file:line directly. Shown once per session.';
 }
 
 // Build shared hook context — passed to extracted handler modules so they
@@ -365,7 +375,6 @@ var hCtx = {
   _findAffectedTests: _findAffectedTests,
   _recordHookLatency: _recordHookLatency,
   _getBudgetStatus: _getBudgetStatus,
-  _injectCompactGraphMap: _injectCompactGraphMap,
   _maybeRebuildMonograph: _maybeRebuildMonograph,
   _buildKnowledgeSearchFn: _buildKnowledgeSearchFn,
   getMonographSuggestions: getMonographSuggestions,
@@ -387,6 +396,7 @@ var hCtx = {
   _triggerBuildIndex: _triggerBuildIndex,
   _autoIndexKnowledge: _autoIndexKnowledge,
   helpersDir: helpersDir,
+  addContext: function(line) { _eventContext.push(line); },
   fs: fs,
   path: path,
 };
@@ -940,6 +950,8 @@ const handlers = {
 
 if (command && handlers[command]) {
     var _hookStart = Date.now();
+    var _event = _CONTEXT_EVENTS[command];
+    if (_event) console.log = console.info = console.error;
     try {
       await Promise.resolve(handlers[command]());
     } catch (e) {
@@ -963,6 +975,7 @@ if (command && handlers[command]) {
         process.stderr.write('[WARN] Hook ' + command + ' encountered an error: ' + e.message + '\n');
       }
     } finally {
+      if (_event) hookOutput.emit(_event, _eventContext);
       try { _recordHookLatency(command, Date.now() - _hookStart); } catch (_) {}
     }
   } else if (command) {

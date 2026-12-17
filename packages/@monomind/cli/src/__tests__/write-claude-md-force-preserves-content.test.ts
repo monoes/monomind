@@ -87,7 +87,7 @@ describe('writeClaudeMd --force preserves hand-authored content (GH #241)', () =
 
     const after = readFileSync(claudeMdPath, 'utf-8');
     expect(after).toContain('# Claude Code Configuration - Monomind');
-    expect(after).toContain('## Behavioral Rules (Always Enforced)');
+    expect(after).toContain('## Behavioral Rules\n');
   });
 
   it('does not silently discard content the way a raw overwrite would (negative control)', async () => {
@@ -113,7 +113,7 @@ describe('writeClaudeMd --force preserves hand-authored content (GH #241)', () =
 
     await writeClaudeMd(projectDir, options, freshResult());
     const afterFirst = readFileSync(claudeMdPath, 'utf-8');
-    expect(afterFirst).toContain('## Behavioral Rules (Always Enforced)');
+    expect(afterFirst).toContain('## Behavioral Rules\n');
 
     // Mutate the managed block's content to something obviously stale, as if
     // an older monomind version had generated it.
@@ -127,7 +127,7 @@ describe('writeClaudeMd --force preserves hand-authored content (GH #241)', () =
     const afterSecond = readFileSync(claudeMdPath, 'utf-8');
 
     // The block was actually refreshed, not just left alone...
-    expect(afterSecond).toContain('## Behavioral Rules (Always Enforced)');
+    expect(afterSecond).toContain('## Behavioral Rules\n');
     expect(afterSecond).not.toContain('STALE BEHAVIORAL RULES FROM AN OLD VERSION');
     // ...hand-authored content is still intact...
     expect(afterSecond).toContain('mono-agent (`github.com/monoes/mono-agent`)');

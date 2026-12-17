@@ -1,0 +1,1413 @@
+{
+  "schema": "monomind.loc-eval-tasks/v1",
+  "tasks": [
+    {
+      "id": "i140",
+      "issue": 140,
+      "fix": "52acf3be51010c77a27d611a96ba3db6b26f1404",
+      "parent": "c2b00b2d7974376fd38176625431ce3ce006ed9f",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/org-observe.ts",
+        "packages/@monomind/cli/src/commands/org.ts",
+        "packages/@monomind/cli/src/orgrt/checkpoint-ops.ts",
+        "packages/@monomind/cli/src/orgrt/checkpoint.ts",
+        "packages/@monomind/cli/src/orgrt/daemon.ts",
+        "packages/@monomind/cli/src/orgrt/session.ts",
+        "packages/@monomind/cli/src/orgrt/templates.ts",
+        "packages/@monomind/cli/src/orgrt/types.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/org-observe.ts",
+          "name": "createAction",
+          "start": 494,
+          "end": 518
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/org.ts",
+          "name": "runAction",
+          "start": 86,
+          "end": 318
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/checkpoint-ops.ts",
+          "name": "resumeOrg",
+          "start": 84,
+          "end": 228
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/checkpoint.ts",
+          "name": "captureCheckpoint",
+          "start": 59,
+          "end": 100
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "startOrg",
+          "start": 404,
+          "end": 1133
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "spawnRole",
+          "start": 636,
+          "end": 936
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "finishStop",
+          "start": 1170,
+          "end": 1303
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "persistState",
+          "start": 1313,
+          "end": 1342
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/session.ts",
+          "name": "runAgentSession",
+          "start": 207,
+          "end": 263
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/templates.ts",
+          "name": "buildFromTemplate",
+          "start": 78,
+          "end": 90
+        }
+      ],
+      "raw": {
+        "title": "org runtime: a role that hits error_max_turns crashes with no requeue, and 'monomind org run' can't resume — checkpoint is write-only",
+        "body": "## Summary\n\nTwo related problems found running a real 22-role org (`monomind org run <name>`, no `--resume` flag exists):\n\n1. A role that exhausts its Claude Code turn budget (`max_turns_per_message`) is marked **crashed** and permanently dropped — there is no retry/requeue of its in-flight task.\n2. Re-running `monomind org run <name>` after that does **not** resume the crashed role (or the org) from the persisted checkpoint — it starts an entirely new run from scratch, dispatching the boss role fresh. The `checkpoint` object persisted in `runtime.json` (full `roleState`, `pendingRoles`, `abandonedRoles`, a checksum) is never read back by anything — it's write-only.\n\n## Root cause — 1: crash on max-turns, no recovery\n\nFrom the run's logs (role `frontend-lead`, task \"Web Client Foundation\"):\n\n```\n15:04:23 ⚠️  frontend-lead turn ended with subtype \"error_max_turns\" (is_error) - the role produced no usable output\n15:12:31 ▪ frontend-lead status: session error: Claude Code returned an error result: Reached maximum number of turns (40)\n15:12:31 ⚠️  frontend-lead agent \"frontend-lead\" crashed: Claude Code returned an error result: Reached maximum number of turns (40)\n```\n\nThe role had made real, useful progress (10+ file writes: `vite.config.ts`, `Terminal.tsx`, `websocket-client.ts`, `App.tsx`, `package.json`, etc.) inside a single long-running task before running out of turns mid-task. Once it hits `error_max_turns`, the runtime marks it `\"status\": \"crashed\"` in `roleState` and closes its mailbox (`mailboxClosed: true`) — permanently. The org's own final report (`monomind org report <name>`) shows the eng-director wound the whole org down into \"monitoring mode\" shortly after, likely because the role dependent on frontend-lead's output (`frontend-engineer`) had nothing to build on.\n\nThere's no automatic mid-task checkpoint/resume for a role that simply ran long — a `max_turns_per_message` ceiling (here: 40) is a hard, unrecoverable failure for any task that legitimately needs more turns than that to finish, rather than triggering a fresh continuation turn with the partial work preserved.\n\n## Root cause — 2: checkpoint is persisted but never consumed\n\n`.monomind/orgs/<name>/runtime.json` after the crashed run:\n\n```json\n{\n  \"status\": \"stopped\",\n  \"run\": \"run-20260814145313-k47j\",\n  ...\n  \"checkpoint\": {\n    \"status\": \"running\",          // <- stale: doesn't match top-level \"stopped\"\n    \"run\": \"run-20260814145313-k47j\",\n    \"roleState\": {\n      \"frontend-lead\": {\n        \"status\": \"crashed\",\n        \"error\": \"Claude Code returned an error result: Reached maximum number of turns (40)\",\n        \"mailboxClosed\": true,\n        \"scrollback\": [ /* 2 entries — its partial progress */ ]\n      },\n      ...\n    },\n    \"pendingRoles\": [],\n    \"abandonedRoles\": [],          // <- frontend-lead is crashed but never moved here either\n    \"checksum\": \"...\"\n  }\n}\n```\n\nThis is a real, detailed checkpoint — it clearly exists to support resuming. But `monomind org run <name> --help` exposes only `--task`, `--cross-process`, `--dry-run` — no `--resume`, and running it again does not use this checkpoint at all:\n\n```\n$ monomind org run monoterminal-dev\n# → new run id run-20260814155053-fmsk, eng-director dispatched from scratch,\n#   frontend-lead's crash and partial work never referenced\n```\n\n`org status` does surface `prev cycle: 20m32s, partial, ...` as a stat line, but that's informational only — nothing in the new run actually reads `checkpoint.roleState` to reassign frontend-lead's task or hand the new instance its prior scrollback/partial output. Every `org run` after a crash is a cold start; the only thing \"coming back\" is the org config and its own memory files (`org_recall`), not the interrupted work itself.\n\n## Suggested fixes\n\n- On `error_max_turns`, don't hard-crash the role — either grant a continuation turn budget automatically (carrying forward scrollback/partial state), or explicitly requeue its task back onto the DAG so another instance of the same role (or a sibling) can pick it up, instead of silently losing it.\n- If `checkpoint` is meant to support resuming a stopped/crashed run, expose it: a `monomind org run <name> --resume` (or auto-resume when `runtime.json.status` is `stopped` with a non-empty checkpoint and the user didn't pass `--task`) that reconstructs `roleState`/`pendingRoles` instead of always starting a fresh run.\n- At minimum, fix the `checkpoint.status: \"running\"` vs top-level `status: \"stopped\"` inconsistency — right now the persisted checkpoint doesn't even agree with itself about whether the run it describes is still active.\n\n## Repro\n\n1. Run an org with `max_turns_per_message` low enough that at least one role's task realistically needs more turns than that to finish (here: 40, on a \"scaffold a full PWA client\" task).\n2. Watch that role hit `error_max_turns` and crash.\n3. `monomind org run <name>` again — observe a new run id, no reference to the crashed role's prior state or partial output.\n\n## Environment\n\n- `monomind` v2.9.7 (via `npx monomind@latest`)\n- Windows 11, Org Runtime v2, 22-role org, `max_turns_per_message: 40`"
+      },
+      "prompt": "# org runtime: a role that hits error_max_turns crashes with no requeue, and 'monomind org run' can't resume — checkpoint is write-only\n\n## Summary\n\nTwo related problems found running a real 22-role org (`monomind org run <name>`, no `--resume` flag exists):\n\n1. A role that exhausts its Claude Code turn budget (`max_turns_per_message`) is marked **crashed** and permanently dropped — there is no retry/requeue of its in-flight task.\n2. Re-running `monomind org run <name>` after that does **not** resume the crashed role (or the org) from the persisted checkpoint — it starts an entirely new run from scratch, dispatching the boss role fresh. The `checkpoint` object persisted in `runtime.json` (full `roleState`, `pendingRoles`, `abandonedRoles`, a checksum) is never read back by anything — it's write-only.\n\n## Root cause — 1: crash on max-turns, no recovery\n\nFrom the run's logs (role `frontend-lead`, task \"Web Client Foundation\"):\n\n```\n15:04:23 ⚠️  frontend-lead turn ended with subtype \"error_max_turns\" (is_error) - the role produced no usable output\n15:12:31 ▪ frontend-lead status: session error: Claude Code returned an error result: Reached maximum number of turns (40)\n15:12:31 ⚠️  frontend-lead agent \"frontend-lead\" crashed: Claude Code returned an error result: Reached maximum number of turns (40)\n```\n\nThe role had made real, useful progress (10+ file writes: `[file]`, `[file]`, `[file]`, `[file]`, `package.json`, etc.) inside a single long-running task before running out of turns mid-task. Once it hits `error_max_turns`, the runtime marks it `\"status\": \"crashed\"` in `roleState` and closes its mailbox (`mailboxClosed: true`) — permanently. The org's own final report (`monomind org report <name>`) shows the eng-director wound the whole org down into \"monitoring mode\" shortly after, likely because the role dependent on frontend-lead's output (`frontend-engineer`) had nothing to build on.\n\nThere's no automatic mid-task checkpoint/resume for a role that simply ran long — a `max_turns_per_message` ceiling (here: 40) is a hard, unrecoverable failure for any task that legitimately needs more turns than that to finish, rather than triggering a fresh continuation turn with the partial work preserved.\n\n## Root cause — 2: checkpoint is persisted but never consumed\n\n`[path]<name>/runtime.json` after the crashed run:\n\n```json\n{\n  \"status\": \"stopped\",\n  \"run\": \"run-20260814145313-k47j\",\n  ...\n  \"checkpoint\": {\n    \"status\": \"running\",          // <- stale: doesn't match top-level \"stopped\"\n    \"run\": \"run-20260814145313-k47j\",\n    \"roleState\": {\n      \"frontend-lead\": {\n        \"status\": \"crashed\",\n        \"error\": \"Claude Code returned an error result: Reached maximum number of turns (40)\",\n        \"mailboxClosed\": true,\n        \"scrollback\": [ /* 2 entries — its partial progress */ ]\n      },\n      ...\n    },\n    \"pendingRoles\": [],\n    \"abandonedRoles\": [],          // <- frontend-lead is crashed but never moved here either\n    \"checksum\": \"...\"\n  }\n}\n```\n\nThis is a real, detailed checkpoint — it clearly exists to support resuming. But `monomind org run <name> --help` exposes only `--task`, `--cross-process`, `--dry-run` — no `--resume`, and running it again does not use this checkpoint at all:\n\n```\n$ monomind org run monoterminal-dev\n# → new run id run-20260814155053-fmsk, eng-director dispatched from scratch,\n#   frontend-lead's crash and partial work never referenced\n```\n\n`org status` does surface `prev cycle: 20m32s, partial, ...` as a stat line, but that's informational only — nothing in the new run actually reads `checkpoint.roleState` to reassign frontend-lead's task or hand the new instance its prior scrollback/partial output. Every `org run` after a crash is a cold start; the only thing \"coming back\" is the org config and its own memory files (`org_recall`), not the interrupted work itself.\n\n## Suggested fixes\n\n- On `error_max_turns`, don't hard-crash the role — either grant a continuation turn budget automatically (carrying forward scrollback/partial state), or explicitly requeue its task back onto the DAG so another instance of the same role (or a sibling) can pick it up, instead of silently losing it.\n- If `checkpoint` is meant to support resuming a stopped/crashed run, expose it: a `monomind org run <name> --resume` (or auto-resume when `runtime.json.status` is `stopped` with a non-empty checkpoint and the user didn't pass `--task`) that reconstructs `roleState`/`pendingRoles` instead of always starting a fresh run.\n- At minimum, fix the `checkpoint.status: \"running\"` vs top-level `status: \"stopped\"` inconsistency — right now the persisted checkpoint doesn't even agree with itself about whether the run it describes is still active.\n\n## Repro\n\n1. Run an org with `max_turns_per_message` low enough that at least one role's task realistically needs more turns than that to finish (here: 40, on a \"scaffold a full PWA client\" task).\n2. Watch that role hit `error_max_turns` and crash.\n3. `monomind org run <name>` again — observe a new run id, no reference to the crashed role's prior state or partial output.\n\n## Environment\n\n- `monomind` v2.9.7 (via `npx monomind@latest`)\n- Windows 11, Org Runtime v2, 22-role org, `max_turns_per_message: 40`\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        ".monomind/orgs/",
+        "vite.config.ts",
+        "Terminal.tsx",
+        "websocket-client.ts",
+        "App.tsx"
+      ],
+      "leaks": {
+        "files": [
+          "packages/@monomind/cli/src/orgrt/checkpoint.ts",
+          "packages/@monomind/cli/src/orgrt/session.ts"
+        ],
+        "symbols": []
+      },
+      "promptTitle": "# org runtime: a role that hits error_max_turns crashes with no requeue, and 'monomind org run' can't resume — checkpoint is write-only\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i302",
+      "issue": 302,
+      "fix": "64084a12129f00b0fb7bcb088bfb35fe05e964f2",
+      "parent": "4956523b11e62bd41b8583858c793a2e114746f8",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/org-observe.ts",
+        "packages/@monomind/cli/src/commands/org.ts",
+        "packages/@monomind/cli/src/orgrt/daemon.ts",
+        "packages/@monomind/cli/src/orgrt/reporting.ts",
+        "packages/@monomind/cli/src/orgrt/scheduler-integration.ts",
+        "packages/@monomind/cli/src/orgrt/session.ts",
+        "packages/@monomind/cli/src/orgrt/task-dag.ts",
+        "packages/@monomind/cli/src/orgrt/types.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/org-observe.ts",
+          "name": "reportAction",
+          "start": 323,
+          "end": 549
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/org.ts",
+          "name": "statusAction",
+          "start": 951,
+          "end": 1145
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/org.ts",
+          "name": "serveAction",
+          "start": 1395,
+          "end": 1690
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "startOrg",
+          "start": 683,
+          "end": 735
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "idleStop",
+          "start": 1313,
+          "end": 1319
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "spawnRoleIncarnation",
+          "start": 1572,
+          "end": 2081
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/daemon.ts",
+          "name": "finishStop",
+          "start": 2461,
+          "end": 2716
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/reporting.ts",
+          "name": "summarizeRun",
+          "start": 47,
+          "end": 117
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/scheduler-integration.ts",
+          "name": "scheduleBossRestart",
+          "start": 74,
+          "end": 139
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/session.ts",
+          "name": "buildOrgTools",
+          "start": 996,
+          "end": 1287
+        }
+      ],
+      "raw": {
+        "title": "org: the boss can end a run as 'partial' while the backlog is still full, and nothing stops it",
+        "body": "## Problem\nIn the monomind-dev run (2026-09-18, 3h37m), the goal said to keep going until every item was done, skipped or blocked. The boss called `org_complete` with outcome `partial` while about 93 approved, unbuilt items were in its ledger. There was no blocker: every role had used about 2% of its token budget, and there were no errors or pending human questions. The runtime only discourages this in the briefing and idle-nudge text (daemon.ts, around lines 1245 and 1405). It enforces nothing.\n\nThis is related to #152 (org_complete while workers are still producing output), but it's a different case: the workers were idle because the boss stopped dispatching.\n\n## Suggested fix\n- `run_config.completion: 'boss' | 'dag'`. With `'dag'`, `org_complete` with `partial`/`achieved` is refused while `org_tasks` has runnable or unblocked tasks. The tool result tells the boss to dispatch the next task or `org_task_block` it.\n- At minimum, require `partial` to name its blocker (budget, human, external, time) and refuse \"none\", so an early stop is a deliberate, recorded decision."
+      },
+      "prompt": "# org: the boss can end a run as 'partial' while the backlog is still full, and nothing stops it\n\n## Problem\nIn the monomind-dev run (2026-09-18, 3h37m), the goal said to keep going until every item was done, skipped or blocked. The boss called `org_complete` with outcome `partial` while about 93 approved, unbuilt items were in its ledger. There was no blocker: every role had used about 2% of its token budget, and there were no errors or pending human questions. The runtime only discourages this in the briefing and idle-nudge text ([file], around [line] and 1405). It enforces nothing.\n\nThis is related to #152 (org_complete while workers are still producing output), but it's a different case: the workers were idle because the boss stopped dispatching.\n\n## Suggested fix\n- `run_config.completion: 'boss' | 'dag'`. With `'dag'`, `org_complete` with `partial`/`achieved` is refused while `org_tasks` has runnable or unblocked tasks. The tool result tells the boss to dispatch the next task or `org_task_block` it.\n- At minimum, require `partial` to name its blocker (budget, human, external, time) and refuse \"none\", so an early stop is a deliberate, recorded decision.\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": ["daemon.ts", "lines 1245"],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# org: the boss can end a run as 'partial' while the backlog is still full, and nothing stops it\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i312",
+      "issue": 312,
+      "fix": "6a042727d65119928291f804ebb0823750effd11",
+      "parent": "87b75803b6cc6a72ac715b86632e3429bfe9f67b",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/doctor-project-checks.ts",
+        "packages/@monomind/cli/src/commands/init.ts",
+        "packages/@monomind/cli/src/commands/mcp.ts",
+        "packages/@monomind/cli/src/init/claudemd-generator.ts",
+        "packages/@monomind/cli/src/init/mcp-generator.ts",
+        "packages/@monomind/cli/src/init/types.ts",
+        "packages/@monomind/cli/src/platform-adapters/renderers/mcp.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor-project-checks.ts",
+          "name": "checkMcpServers",
+          "start": 340,
+          "end": 379
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/init.ts",
+          "name": "initAction",
+          "start": 41,
+          "end": 685
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-generator.ts",
+          "name": "setupAndBoundary",
+          "start": 530,
+          "end": 553
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/mcp-generator.ts",
+          "name": "generateMCPConfig",
+          "start": 24,
+          "end": 68
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/mcp-generator.ts",
+          "name": "generateMCPCommands",
+          "start": 81,
+          "end": 89
+        },
+        {
+          "file": "packages/@monomind/cli/src/platform-adapters/renderers/mcp.ts",
+          "name": "mcpCommand",
+          "start": 20,
+          "end": 26
+        },
+        {
+          "file": "packages/@monomind/cli/src/platform-adapters/renderers/mcp.ts",
+          "name": "mcpServerEntry",
+          "start": 33,
+          "end": 45
+        },
+        {
+          "file": "packages/@monomind/cli/src/platform-adapters/renderers/mcp.ts",
+          "name": "renderMcpArtifacts",
+          "start": 52,
+          "end": 97
+        }
+      ],
+      "raw": {
+        "title": "MCP server won't start when .mcp.json pins @monoes/monomindcli (npx: could not determine executable)",
+        "body": "## Summary\n\nPinning the canonical scoped package in `.mcp.json` makes the MCP server fail to start, and nothing reports it. Claude Code shows `monomind (CONNECTION_CLOSED)`, no monograph/graph tools load, and agents fall back to grep without anyone noticing.\n\nFound in `monoes/mono-agent`. Its `.mcp.json` pins `@monoes/monomindcli@2.11.1` (the security hardening, MA-04, forbids `@latest`).\n\n## Repro\n\n```bash\nnpx -y @monoes/monomindcli@2.11.1 mcp start\n# npm error could not determine executable to run\n```\n\nAlso fails on 2.13.0.\n\n## Cause\n\n`packages/@monomind/cli/package.json` `bin`:\n\n```json\n{ \"cli\": \"./bin/cli.js\", \"monomind\": \"./bin/cli.js\", \"monomind-mcp\": \"./bin/mcp-server.js\" }\n```\n\nThe package has more than one command and none is named `monomindcli`, so `npx <pkg>` can't choose one. `monomind@latest` works because the unscoped package has a single command.\n\nWorkaround (confirmed to complete the MCP startup handshake): `npx -y --package=@monoes/monomindcli@2.11.1 monomind mcp start`\n\n## Proposed fixes\n\n1. **Add a bin named after the package.** Add `\"monomindcli\": \"./bin/cli.js\"` to `bin` so `npx -y @monoes/monomindcli@X mcp start` works.\n2. **Let `init` write a pinned command.** `mcpCommand()` in `src/platform-adapters/renderers/mcp.ts` always writes `npx -y monomind@latest mcp start`, a floating version. Projects that want an exact pin have to edit it by hand, which is how the broken form got in. Options: pin to the running version, or add a `--pin` flag that writes `--package=@monoes/monomindcli@<v> monomind mcp start`. (Behavior change: decide on the default.) The `claude mcp add … monomind@latest` hints in `doctor-project-checks.ts`, `commands/mcp.ts` and `init/claudemd-generator.ts` should match whatever is chosen.\n3. **`doctor mcp` should check that the server starts.** `checkMcpServers()` in `src/commands/doctor-project-checks.ts` only checks that a `monomind` key exists, so it passed here. Run the configured `command` + `args`, send `initialize`, use a short timeout, and fail with the stderr (e.g. \"could not determine executable\") and a fix.\n4. *(nice to have)* Show when the MCP server is down, e.g. a statusline/hook warning like \"monomind MCP down: graph tools unavailable\", so a fallback to grep is visible.\n\n## Acceptance\n\n- [ ] `npx -y @monoes/monomindcli@<new> mcp start` answers `initialize`\n- [ ] `monomind doctor -c mcp` fails when the configured command can't start\n- [ ] `init` can write an exact-pinned MCP entry that works\n"
+      },
+      "prompt": "# MCP server won't start when .mcp.json pins @monoes/monomindcli (npx: could not determine executable)\n\n## Summary\n\nPinning the canonical scoped package in `.mcp.json` makes the MCP server fail to start, and nothing reports it. Claude Code shows `monomind (CONNECTION_CLOSED)`, no monograph/graph tools load, and agents fall back to grep without anyone noticing.\n\nFound in `monoes/mono-agent`. Its `.mcp.json` pins `[path]` (the security hardening, MA-04, forbids `@latest`).\n\n## Repro\n\n```bash\nnpx -y [path] mcp start\n# npm error could not determine executable to run\n```\n\nAlso fails on 2.13.0.\n\n## Cause\n\n`[path]` `bin`:\n\n```json\n{ \"cli\": \"[path]\", \"monomind\": \"[path]\", \"monomind-mcp\": \"[path]\" }\n```\n\nThe package has more than one command and none is named `monomindcli`, so `npx <pkg>` can't choose one. `monomind@latest` works because the unscoped package has a single command.\n\nWorkaround (confirmed to complete the MCP startup handshake): `npx -y --package=[path] monomind mcp start`\n\n## Proposed fixes\n\n1. **Add a bin named after the package.** Add `\"monomindcli\": \"[path]\"` to `bin` so `npx -y @monoes/monomindcli@X mcp start` works.\n2. **Let `init` write a pinned command.** `[symbol]()` in `[path]` always writes `npx -y monomind@latest mcp start`, a floating version. Projects that want an exact pin have to edit it by hand, which is how the broken form got in. Options: pin to the running version, or add a `--pin` flag that writes `--package=@monoes/monomindcli@<v> monomind mcp start`. (Behavior change: decide on the default.) The `claude mcp add … monomind@latest` hints in `[file]`, `[path]` and `[path]` should match whatever is chosen.\n3. **`doctor mcp` should check that the server starts.** `[symbol]()` in `[path]` only checks that a `monomind` key exists, so it passed here. Run the configured `command` + `args`, send `initialize`, use a short timeout, and fail with the stderr (e.g. \"could not determine executable\") and a fix.\n4. *(nice to have)* Show when the MCP server is down, e.g. a statusline/hook warning like \"monomind MCP down: graph tools unavailable\", so a fallback to grep is visible.\n\n## Acceptance\n\n- [ ] `npx -y @monoes/monomindcli@<new> mcp start` answers `initialize`\n- [ ] `monomind doctor -c mcp` fails when the configured command can't start\n- [ ] `init` can write an exact-pinned MCP entry that works\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "@monoes/monomindcli@2.11.1",
+        "packages/@monomind/cli/package.json",
+        "./bin/cli.js",
+        "./bin/mcp-server.js",
+        "src/platform-adapters/renderers/mcp.ts",
+        "commands/mcp.ts",
+        "init/claudemd-generator.ts",
+        "src/commands/doctor-project-checks.ts",
+        "doctor-project-checks.ts",
+        "checkMcpServers",
+        "mcpCommand"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# MCP server won't start when .mcp.json pins @monoes/monomindcli (npx: could not determine executable)\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i401",
+      "issue": 401,
+      "fix": "6280a75141ee68d0e64cd175f89b100312022d78",
+      "parent": "45d55c1e1ae39800c591660bff06e53c2bd2a0c5",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/cleanup-plan.ts",
+        "packages/@monomind/cli/src/commands/cleanup.ts",
+        "packages/@monomind/cli/src/init/file-guard.ts",
+        "packages/@monomind/cli/src/init/opencode-generator.ts",
+        "packages/@monomind/cli/src/init/write-antigravity.ts",
+        "packages/@monomind/cli/src/init/write-kimicode.ts",
+        "packages/@monomind/cli/src/init/write-opencode.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/cleanup-plan.ts",
+          "name": "walk",
+          "start": 282,
+          "end": 327
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/cleanup-plan.ts",
+          "name": "planMarkedFile",
+          "start": 340,
+          "end": 374
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/cleanup-plan.ts",
+          "name": "planJsonEntry",
+          "start": 376,
+          "end": 404
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/cleanup-plan.ts",
+          "name": "buildCleanupPlan",
+          "start": 414,
+          "end": 425
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/opencode-generator.ts",
+          "name": "generateOpencodeConfig",
+          "start": 38,
+          "end": 85
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/write-antigravity.ts",
+          "name": "writeGeminiFiles",
+          "start": 25,
+          "end": 124
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/write-kimicode.ts",
+          "name": "writeKimiFiles",
+          "start": 43,
+          "end": 232
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/write-opencode.ts",
+          "name": "writeOpencodeFiles",
+          "start": 38,
+          "end": 239
+        }
+      ],
+      "raw": {
+        "title": "cleanup leaves 17 hook entries pointing at deleted helpers (every tool call then errors), plus MCP entries and 284 files",
+        "body": "## Problem\nAfter a default `init`, `cleanup --force --purge-data` deletes `.claude/helpers/` but keeps `.claude/settings.json` (`cleanup.ts:59`: \"always kept\") with all 17 monomind hook commands. Running one fails with `Cannot find module …/hook-handler.cjs`, so every prompt, tool call and session start in that project hits a failing hook.\n\nIt also leaves: the Kimi `mcp.json` monomind entry, the Codex `[mcp_servers.monomind]` block (reported as \"edited\"), the opencode.json permission rules, the `.gemini/settings.json` statusLine, and 284 agent/command files (`.opencode/agent` 88, `.opencode/command` 108, `.kimi-code/agents` 88) that init wrote but its manifest does not record (`cleanup-plan.ts:202-209`).\n\n## Fix\n- When helpers are removed, strip monomind hook entries (commands referencing `.claude/helpers/`) and the monomind `statusLine` from `.claude/settings.json`; keep everything else in the file.\n- Remove the monomind MCP entries from `.mcp.json`, Kimi `mcp.json`, Codex `config.toml`, and monomind rules in `opencode.json`.\n- Record `.opencode/agent`, `.opencode/command`, `.kimi-code/agents` in the init manifest so cleanup can prove ownership.\n\n## Acceptance\n- E2E test: `init` → `cleanup --force --purge-data` → no remaining config references a missing helper; no monomind MCP entry remains; user-authored settings keys survive.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# cleanup leaves 17 hook entries pointing at deleted helpers (every tool call then errors), plus MCP entries and 284 files\n\n## Problem\nAfter a default `init`, `cleanup --force --purge-data` deletes `[path]` but keeps `[path]` (`[file]`: \"always kept\") with all 17 monomind hook commands. Running one fails with `Cannot find module …/[file]`, so every prompt, tool call and session start in that project hits a failing hook.\n\nIt also leaves: the Kimi `mcp.json` monomind entry, the Codex `[mcp_servers.monomind]` block (reported as \"edited\"), the opencode.json permission rules, the `[path]` statusLine, and 284 agent/command files (`.opencode/agent` 88, `.opencode/command` 108, `.kimi-code/agents` 88) that init wrote but its manifest does not record (`[file]`).\n\n## Fix\n- When helpers are removed, strip monomind hook entries (commands referencing `[path]`) and the monomind `statusLine` from `[path]`; keep everything else in the file.\n- Remove the monomind MCP entries from `.mcp.json`, Kimi `mcp.json`, Codex `config.toml`, and monomind rules in `opencode.json`.\n- Record `.opencode/agent`, `.opencode/command`, `.kimi-code/agents` in the init manifest so cleanup can prove ownership.\n\n## Acceptance\n- E2E test: `init` → `cleanup --force --purge-data` → no remaining config references a missing helper; no monomind MCP entry remains; user-authored settings keys survive.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        ".claude/helpers/",
+        ".claude/settings.json",
+        ".gemini/settings.json",
+        "cleanup.ts:59",
+        "hook-handler.cjs",
+        "cleanup-plan.ts:202-209"
+      ],
+      "leaks": {
+        "files": ["packages/@monomind/cli/src/commands/cleanup.ts"],
+        "symbols": []
+      },
+      "promptTitle": "# cleanup leaves 17 hook entries pointing at deleted helpers (every tool call then errors), plus MCP entries and 284 files\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i405",
+      "issue": 405,
+      "fix": "e6ecd5087e2025906e5ac51340b87715991fa74c",
+      "parent": "ca99b5fe5100d016ead6e36640a92797005d08ea",
+      "goldFiles": [
+        "packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts",
+        "packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-shared.ts",
+        "packages/@monomind/cli/src/mcp-tools/monograph/query-tools-nav.ts",
+        "packages/@monomind/monograph/src/mcp-tools/context.ts",
+        "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+        "packages/@monomind/monograph/src/mcp-tools/index.ts",
+        "packages/@monomind/monograph/src/mcp-tools/neighbors.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/context.ts",
+          "name": "getMonographContext",
+          "start": 42,
+          "end": 100
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+          "name": "getMonographImpact",
+          "start": 88,
+          "end": 123
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/neighbors.ts",
+          "name": "toCandidate",
+          "start": 104,
+          "end": 112
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/neighbors.ts",
+          "name": "matchesFilePath",
+          "start": 115,
+          "end": 118
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/neighbors.ts",
+          "name": "getMonographNeighbors",
+          "start": 135,
+          "end": 187
+        }
+      ],
+      "raw": {
+        "title": "monograph_impact/context silently pick one of several same-named symbols (e.g. a test mock) and report \"0 callers, Risk LOW\"",
+        "body": "## Problem\n`monograph_impact` for `bridgeStoreEntry` without a file path chose a test mock and reported \"0 callers, Risk LOW\"; `grep` finds 29 call sites in 19 files. The pre-grep `[MONOGRAPH_HINT]` pointed at the same mock. For a blast-radius tool a silent wrong pick is worse than no answer.\n\n## Fix\nWhen a name resolves to more than one definition and no `filePath` is given, return the candidate list (non-test definitions first) instead of picking one. Prefer non-test definitions in the grep hint.\n\n## Acceptance\n- Test with two same-named symbols (one in a test file): impact/context return candidates, not a LOW-risk verdict.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# monograph_impact/context silently pick one of several same-named symbols (e.g. a test mock) and report \"0 callers, Risk LOW\"\n\n## Problem\n`monograph_impact` for `bridgeStoreEntry` without a file path chose a test mock and reported \"0 callers, Risk LOW\"; `grep` finds 29 call sites in 19 files. The pre-grep `[MONOGRAPH_HINT]` pointed at the same mock. For a blast-radius tool a silent wrong pick is worse than no answer.\n\n## Fix\nWhen a name resolves to more than one definition and no `filePath` is given, return the candidate list (non-test definitions first) instead of picking one. Prefer non-test definitions in the grep hint.\n\n## Acceptance\n- Test with two same-named symbols (one in a test file): impact/context return candidates, not a LOW-risk verdict.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [],
+      "leaks": {
+        "files": [
+          "packages/@monomind/monograph/src/mcp-tools/context.ts",
+          "packages/@monomind/monograph/src/mcp-tools/impact.ts"
+        ],
+        "symbols": []
+      },
+      "promptTitle": "# monograph_impact/context silently pick one of several same-named symbols (e.g. a test mock) and report \"0 callers, Risk LOW\"\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i412",
+      "issue": 412,
+      "fix": "baf9bdb229f26cb0c15590e2053a61011825fd36",
+      "parent": "94e91ef7dc734a9b79347b300c4ce93ee419fc12",
+      "goldFiles": [
+        "packages/@monomind/cli/src/init/claudemd-detect.ts",
+        "packages/@monomind/cli/src/init/claudemd-generator.ts",
+        "packages/@monomind/cli/src/init/claudemd-sections-core.ts",
+        "packages/@monomind/cli/src/init/claudemd-sections-reference.ts",
+        "packages/@monomind/cli/src/init/managed-block.ts",
+        "packages/@monomind/cli/src/init/write-claude.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-detect.ts",
+          "name": "detectStackConventions",
+          "start": 27,
+          "end": 54
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-generator.ts",
+          "name": "generateClaudeMd",
+          "start": 183,
+          "end": 191
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-core.ts",
+          "name": "behavioralRules",
+          "start": 20,
+          "end": 33
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-core.ts",
+          "name": "fileOrganization",
+          "start": 66,
+          "end": 78
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-core.ts",
+          "name": "projectArchitecture",
+          "start": 80,
+          "end": 96
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-core.ts",
+          "name": "concurrencyRules",
+          "start": 98,
+          "end": 107
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-core.ts",
+          "name": "swarmRules",
+          "start": 119,
+          "end": 127
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-reference.ts",
+          "name": "agentPicking",
+          "start": 56,
+          "end": 64
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-reference.ts",
+          "name": "buildAndTest",
+          "start": 157,
+          "end": 175
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-reference.ts",
+          "name": "secondBrainSection",
+          "start": 231,
+          "end": 245
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/claudemd-sections-reference.ts",
+          "name": "monographSection",
+          "start": 247,
+          "end": 269
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/managed-block.ts",
+          "name": "findLegacyUnmarkedRange",
+          "start": 89,
+          "end": 130
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/write-claude.ts",
+          "name": "writeClaudeMd",
+          "start": 229,
+          "end": 265
+        }
+      ],
+      "raw": {
+        "title": "Generated CLAUDE.md is 10.7 KB (~2.7k tokens per request and per subagent), ~40% boilerplate, and lists npm scripts that do not exist",
+        "body": "## Problem\nThe init-generated CLAUDE.md carries sections that do not change model behaviour for the user's project (CLI command tables, Monoswarm rules, \"15-agent\" project config, curated agent list, \"5-10+ todos minimum\", DDD/TDD-London/event-sourcing mandates) and emits `npm run build/test/lint` even when package.json has no such scripts. Initialising a parent directory duplicates it (no ancestor check).\n\n## Fix\nTrim to project-true rules (~3.5 KB); emit build/test/lint lines only for scripts that exist; skip/merge when an ancestor directory already carries the managed block.\n\n## Acceptance\n- Tests: generated file under a size budget; no nonexistent scripts; ancestor block detected.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# Generated CLAUDE.md is 10.7 KB (~2.7k tokens per request and per subagent), ~40% boilerplate, and lists npm scripts that do not exist\n\n## Problem\nThe init-generated CLAUDE.md carries sections that do not change model behaviour for the user's project (CLI command tables, Monoswarm rules, \"15-agent\" project config, curated agent list, \"5-10+ todos minimum\", [path] mandates) and emits `npm run [path]` even when package.json has no such scripts. Initialising a parent directory duplicates it (no ancestor check).\n\n## Fix\nTrim to project-true rules (~3.5 KB); emit [path] lines only for scripts that exist; skip/merge when an ancestor directory already carries the managed block.\n\n## Acceptance\n- Tests: generated file under a size budget; no nonexistent scripts; ancestor block detected.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": ["DDD/TDD-London/event-sourcing", "build/test/lint"],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# Generated CLAUDE.md is 10.7 KB (~2.7k tokens per request and per subagent), ~40% boilerplate, and lists npm scripts that do not exist\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i414",
+      "issue": 414,
+      "fix": "101a385f0c680da49540f728df29d175525f033d",
+      "parent": "03c1dc2859c4e02e4445ad6c098a670cf8521d37",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/monograph-build.ts",
+        "packages/@monomind/monograph/src/analysis/churn.ts",
+        "packages/@monomind/monograph/src/pipeline/orchestrator.ts",
+        "packages/@monomind/monograph/src/pipeline/phases/scan.ts",
+        "packages/@monomind/monograph/src/reporting/graph-report.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/monograph-build.ts",
+          "name": "runBuild",
+          "start": 93,
+          "end": 105
+        },
+        {
+          "file": "packages/@monomind/monograph/src/analysis/churn.ts",
+          "name": "analyzeChurn",
+          "start": 121,
+          "end": 275
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/orchestrator.ts",
+          "name": "buildAsyncLocked",
+          "start": 107,
+          "end": 363
+        },
+        {
+          "file": "packages/@monomind/monograph/src/reporting/graph-report.ts",
+          "name": "generateGraphReport",
+          "start": 400,
+          "end": 468
+        }
+      ],
+      "raw": {
+        "title": "monograph-freshen rebuilds the whole graph at every session start in non-git directories; GRAPH_REPORT.md written to repo root on every build",
+        "body": "## Problem\n- `commitsBehind()` returns null without a git HEAD and freshen only skips on `=== 0`, so non-git directories rebuild the full graph every session (a workspace parent reached 3.4 GB and was still building after 94 min).\n- Every build writes a 229 KB `GRAPH_REPORT.md` into the user's repo root and a churn cache in `.monograph/`.\n\n## Fix\nSkip freshen for non-git directories (print the manual command); rate-limit full builds; make GRAPH_REPORT.md opt-in or write it under `.monomind/`.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# monograph-freshen rebuilds the whole graph at every session start in non-git directories; GRAPH_REPORT.md written to repo root on every build\n\n## Problem\n- `commitsBehind()` returns null without a git HEAD and freshen only skips on `=== 0`, so non-git directories rebuild the full graph every session (a workspace parent reached 3.4 GB and was still building after 94 min).\n- Every build writes a 229 KB `GRAPH_REPORT.md` into the user's repo root and a churn cache in `.monograph/`.\n\n## Fix\nSkip freshen for non-git directories (print the manual command); rate-limit full builds; make GRAPH_REPORT.md opt-in or write it under `.monomind/`.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [],
+      "leaks": {
+        "files": ["packages/@monomind/monograph/src/analysis/churn.ts"],
+        "symbols": []
+      },
+      "promptTitle": "# monograph-freshen rebuilds the whole graph at every session start in non-git directories; GRAPH_REPORT.md written to repo root on every build\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i420",
+      "issue": 420,
+      "fix": "6eab27a884dfe8797444980dbfe66a69be91228d",
+      "parent": "03c1dc2859c4e02e4445ad6c098a670cf8521d37",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/init-action.ts",
+        "packages/@monomind/cli/src/init/executor.ts",
+        "packages/@monomind/cli/src/init/init-post-steps.ts",
+        "packages/@monomind/cli/src/init/shared.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/init-action.ts",
+          "name": "initAction",
+          "start": 35,
+          "end": 537
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/executor.ts",
+          "name": "executeInit",
+          "start": 71,
+          "end": 404
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/init-post-steps.ts",
+          "name": "initKnowledgeGraph",
+          "start": 19,
+          "end": 162
+        }
+      ],
+      "raw": {
+        "title": "init: writes 2,060 files for all 5 platforms by default, `--minimal` writes 1,064, and runs `npm install @monoes/monograph` into the user's package.json",
+        "body": "## Problem\n- Default init targets every platform (Claude, Codex, OpenCode, Kimi, Antigravity/Gemini): 2,060 files / 23 MB in an empty repo.\n- `init-post-steps.ts:44-50` `require.resolve`s `@monoes/monograph/dist/src/index.js`, which is not in monograph's `exports` map (`ERR_PACKAGE_PATH_NOT_EXPORTED`), then falls back to `npm install @monoes/monograph` inside the user's project (`:74-84`), editing package.json and adding ~61 MB.\n- The summary says \"267 created, 101 already exist\" for an empty repo (`init-action.ts:223-228`).\n\n## Fix\nResolve monograph via its public entry; never install into the user's project; detect installed platforms (default Claude); fix the summary counts.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# init: writes 2,060 files for all 5 platforms by default, `--minimal` writes 1,064, and runs `npm install @monoes/monograph` into the user's package.json\n\n## Problem\n- Default init targets every platform (Claude, Codex, OpenCode, Kimi, Antigravity/Gemini): 2,060 files / 23 MB in an empty repo.\n- `[file]` `require.resolve`s `[path]`, which is not in monograph's `exports` map (`ERR_PACKAGE_PATH_NOT_EXPORTED`), then falls back to `npm install @monoes/monograph` inside the user's project (`:74-84`), editing package.json and adding ~61 MB.\n- The summary says \"267 created, 101 already exist\" for an empty repo (`[file]`).\n\n## Fix\nResolve monograph via its public entry; never install into the user's project; detect installed platforms (default Claude); fix the summary counts.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "@monoes/monograph/dist/src/index.js",
+        "init-post-steps.ts:44-50",
+        "init-action.ts:223-228"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# init: writes 2,060 files for all 5 platforms by default, `--minimal` writes 1,064, and runs `npm install @monoes/monograph` into the user's package.json\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i425",
+      "issue": 425,
+      "fix": "4bfd095b67eda95f7be5d48f2d13f7a526a7be65",
+      "parent": "54ab15ff77ff384a6417ca97b2966eafc8094e3b",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/doctor-routing-checks.ts",
+        "packages/@monomind/cli/src/commands/doctor.ts",
+        "packages/@monomind/cli/src/commands/init-action.ts",
+        "packages/@monomind/cli/src/init/executor.ts",
+        "packages/@monomind/cli/src/init/init-post-steps.ts",
+        "packages/@monomind/cli/src/init/types-options.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor-routing-checks.ts",
+          "name": "routingAccuracyLine",
+          "start": 14,
+          "end": 34
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor-routing-checks.ts",
+          "name": "routingFeedbackFallback",
+          "start": 37,
+          "end": 87
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor-routing-checks.ts",
+          "name": "checkMonoesIntegration",
+          "start": 89,
+          "end": 109
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor.ts",
+          "name": "runDoctor",
+          "start": 166,
+          "end": 483
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor.ts",
+          "name": "applyFix",
+          "start": 394,
+          "end": 411
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/init-action.ts",
+          "name": "initAction",
+          "start": 35,
+          "end": 537
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/executor.ts",
+          "name": "executeInit",
+          "start": 71,
+          "end": 404
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/init-post-steps.ts",
+          "name": "runDoctorFix",
+          "start": 174,
+          "end": 219
+        }
+      ],
+      "raw": {
+        "title": "doctor: \"routing accuracy 100%\" from 13 all-true records; embedded doctor in init contradicts itself",
+        "body": "## Problem\nDoctor's routing learning line reports 100% accuracy computed from 13 records all marked successful. Init's embedded doctor prints \"No .gitignore found\" and later \"All … gitignored\" in the same run.\n\n## Fix\nReport follow rate and sample size; warn when n is small; run doctor once after init writes (failures only).\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# doctor: \"routing accuracy 100%\" from 13 all-true records; embedded doctor in init contradicts itself\n\n## Problem\nDoctor's routing learning line reports 100% accuracy computed from 13 records all marked successful. Init's embedded doctor prints \"No .gitignore found\" and later \"All … gitignored\" in the same run.\n\n## Fix\nReport follow rate and sample size; warn when n is small; run doctor once after init writes (failures only).\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [],
+      "leaks": {
+        "files": ["packages/@monomind/cli/src/commands/doctor.ts"],
+        "symbols": []
+      },
+      "promptTitle": "# doctor: \"routing accuracy 100%\" from 13 all-true records; embedded doctor in init contradicts itself\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i426",
+      "issue": 426,
+      "fix": "d8b374196765590bfb32148d437442d025159c90",
+      "parent": "03c1dc2859c4e02e4445ad6c098a670cf8521d37",
+      "goldFiles": [
+        "packages/@monomind/cli/src/cli-help.ts",
+        "packages/@monomind/memory/src/hnsw-index.ts",
+        "packages/@monomind/memory/src/sql-backend-reads.ts",
+        "packages/@monomind/memory/src/sql-backend.ts",
+        "packages/@monomind/memory/src/sql-schema.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/cli-help.ts",
+          "name": "printMainHelp",
+          "start": 24,
+          "end": 116
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-schema.ts",
+          "name": "createFTS5Index",
+          "start": 218,
+          "end": 268
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-schema.ts",
+          "name": "initializeSchema",
+          "start": 342,
+          "end": 353
+        }
+      ],
+      "raw": {
+        "title": "memory/knowledge scale: 522 MB JSON HNSW cache (10 s load, 1.6 GB RSS), knowledge_search 28–42 s (schema dedupe on every open)",
+        "body": "## Problem\n- The HNSW index is cached as JSON (`memory/src/sql-backend-ann.ts:27`): 522 MB, ~10 s load, 1.6 GB RSS at ~17k vectors.\n- `knowledge_search` takes 28–42 s; `initializeSchema` runs `enforceNamespaceKeyUnique`/`dedupeFTS5Rows` on every open (~20 s + 1.5 s measured).\n\n## Fix\nRun the dedupe migrations once (schema version flag); use a binary index format or brute force below ~100k vectors.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
+      },
+      "prompt": "# memory/knowledge scale: 522 MB JSON HNSW cache (10 s load, 1.6 GB RSS), knowledge_search 28–42 s (schema dedupe on every open)\n\n## Problem\n- The HNSW index is cached as JSON (`[path]`): 522 MB, ~10 s load, 1.6 GB RSS at ~17k vectors.\n- `knowledge_search` takes 28–42 s; `[symbol]` runs `enforceNamespaceKeyUnique`/`dedupeFTS5Rows` on every open (~20 s + 1.5 s measured).\n\n## Fix\nRun the dedupe migrations once (schema version flag); use a binary index format or brute force below ~100k vectors.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": ["memory/src/sql-backend-ann.ts:27", "initializeSchema"],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# memory/knowledge scale: 522 MB JSON HNSW cache (10 s load, 1.6 GB RSS), knowledge_search 28–42 s (schema dedupe on every open)\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i597",
+      "issue": 597,
+      "fix": "54197227bdc2e062052ad7b8f58cf0fb62ab8388",
+      "parent": "9332d4db922f1db0e13afa7c93f08834b23e9464",
+      "goldFiles": [
+        "packages/@monomind/cli/src/orgrt/agent-runner-claude.ts",
+        "packages/@monomind/cli/src/orgrt/agent-runner-types.ts",
+        "packages/@monomind/cli/src/orgrt/session-run.ts",
+        "packages/@monomind/cli/src/orgrt/session-usage.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-runner-claude.ts",
+          "name": "run",
+          "start": 57,
+          "end": 474
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/session-run.ts",
+          "name": "runOneSession",
+          "start": 44,
+          "end": 490
+        }
+      ],
+      "raw": {
+        "title": "Token meter double-counts assistant usage (no message.id de-duplication)",
+        "body": "## Problem\n\n`packages/@monomind/cli/src/orgrt/session-run.ts:306-309` adds each assistant message's `usage` to the live token meter as it arrives (`turnBreakdown` → `addTo(messageTurnTokens, …)` → `policy.addTokenUsage`).\n\nA single API response can arrive as several assistant messages that share one `message.id` and carry identical `usage`. In one local Claude Code transcript from this project (2026-10-01), 274 assistant messages came from 128 API responses; 97 responses were split across 2+ messages with the same id and the same usage.\n\nThe end-of-turn settle cannot correct this: `settleResultTokens` (`session-usage.ts:105-120`) only adds a shortfall (`max(0, result - turns)`), never subtracts, so an over-count stays in the meter and in the emitted usage event.\n\n## Likely effects\n\n- `budget_tokens` / role `maxTokens` close sessions early (on the `billable` basis especially, since cache reads are repeated too).\n- Token `usage` events are inflated, roughly 2× on the sample above.\n- `total_cost_usd` and `budget_usd` are **not** affected (cost comes from the result message).\n\n## Fix\n\n1. First confirm with one recorded SDK stream (`agent-runner-claude.ts`, the `assistant` branch around lines 356-416) that the stream repeats usage per content block the way transcripts do.\n2. De-duplicate by `message.id` before metering, counting each API response once, subagent messages (`parent_tool_use_id`) included.\n3. Test: several assistant messages with one id and identical usage count once; distinct ids sum; the settled total matches the de-duplicated live total.\n\nFound while reviewing the org sections design (ADR-O001 follow-up); it is a prerequisite for that work's Phase 0 baseline."
+      },
+      "prompt": "# Token meter double-counts assistant usage (no message.id de-duplication)\n\n## Problem\n\n`[path]` adds each assistant message's `usage` to the live token meter as it arrives (`turnBreakdown` → `addTo(messageTurnTokens, …)` → `policy.addTokenUsage`).\n\nA single API response can arrive as several assistant messages that share one `message.id` and carry identical `usage`. In one local Claude Code transcript from this project (2026-10-01), 274 assistant messages came from 128 API responses; 97 responses were split across 2+ messages with the same id and the same usage.\n\nThe end-of-turn settle cannot correct this: `settleResultTokens` (`[file]`) only adds a shortfall (`max(0, result - turns)`), never subtracts, so an over-count stays in the meter and in the emitted usage event.\n\n## Likely effects\n\n- `budget_tokens` / role `maxTokens` close sessions early (on the `billable` basis especially, since cache reads are repeated too).\n- Token `usage` events are inflated, roughly 2× on the sample above.\n- `total_cost_usd` and `budget_usd` are **not** affected (cost comes from the result message).\n\n## Fix\n\n1. First confirm with one recorded SDK stream (`[file]`, the `assistant` branch around [line]) that the stream repeats usage per content block the way transcripts do.\n2. De-duplicate by `message.id` before metering, counting each API response once, subagent messages (`parent_tool_use_id`) included.\n3. Test: several assistant messages with one id and identical usage count once; distinct ids sum; the settled total matches the de-duplicated live total.\n\nFound while reviewing the org sections design (ADR-O001 follow-up); it is a prerequisite for that work's Phase 0 baseline.\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "packages/@monomind/cli/src/orgrt/session-run.ts:306-309",
+        "session-usage.ts:105-120",
+        "agent-runner-claude.ts",
+        "lines 356-416"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# Token meter double-counts assistant usage (no message.id de-duplication)\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i857",
+      "issue": 857,
+      "fix": "1616e05b25d2fe62fcb5be8b1bbec610d1533017",
+      "parent": "c747813d71f483619fce203b16ea73c9f735727f",
+      "goldFiles": [
+        "packages/@monomind/cli/src/orgrt/agent-models.ts",
+        "packages/@monomind/cli/src/orgrt/org-model-guard.ts",
+        "packages/@monomind/cli/src/orgrt/role-run-spec.ts",
+        "packages/@monomind/cli/src/orgrt/session-prompt.ts",
+        "packages/@monomind/cli/src/orgrt/session-run.ts",
+        "packages/@monomind/cli/src/orgrt/templates.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-models.ts",
+          "name": "listRuntimeModels",
+          "start": 229,
+          "end": 235
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/org-model-guard.ts",
+          "name": "check",
+          "start": 46,
+          "end": 53
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/role-run-spec.ts",
+          "name": "roleRunSpec",
+          "start": 26,
+          "end": 36
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/session-prompt.ts",
+          "name": "pickModel",
+          "start": 56,
+          "end": 80
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/session-run.ts",
+          "name": "runOneSession",
+          "start": 55,
+          "end": 644
+        }
+      ],
+      "raw": {
+        "title": "Never run superseded models: 1M context warning, Haiku 4.5 background work, planner/boss defaults",
+        "body": "Claude turns can run on superseded models, and the context warning assumes a 200k window. mono-agent is working around both on its side; the runner should fix them so every caller (agent exec, coder mode, org runtime) gets the same behaviour.\n\nRule requested by the owner: **no turn ever runs an older model of a family** (older ones are weaker and cost more), and **planners and bosses get a strong model**.\n\nChecked against `main` at b907bae65.\n\n## 1. Context warning is fixed at 200k\n\n`orgrt/agent-exec.ts`: `const CONTEXT_WARN_TOKENS = 200_000`, so `context_warning` is set at 20% of the window on current models. Claude Code 2.1.319 reports `modelUsage[model].contextWindow = 1000000` for `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-fable-5-1`. Callers act on this flag (mono-agent compacted the conversation).\n\n- [ ] Compare the peak with the served model's `contextWindow` (a fraction of it, e.g. 80%) instead of a constant.\n- [ ] Pass `context_window` through in `model_usage` (`perModelUsage` in `orgrt/agent-runner-claude.ts` drops it), so callers can show the real window.\n\n## 2. Background work can run on Haiku 4.5\n\nClaude Code picks its own model for aliases and background work. Reproduced with one `-p` turn that calls WebFetch, on `claude-sonnet-5-5`:\n\n| Claude Code | background model |\n|---|---|\n| 2.1.289 | `claude-haiku-4-5-20251001` (200k) |\n| 2.1.303, 2.1.319 | `claude-haiku-5-5` |\n| 2.1.289 with `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5` | `claude-haiku-5-5` |\n\nNothing in the claude runner sets the alias variables (`session-stream.ts` sets `ANTHROPIC_SMALL_FAST_MODEL` only for custom-endpoint providers).\n\n- [ ] For first-party Claude, set `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` (and `..._FABLE_...`) from `latestModel()`, keeping a current value the operator set, and leaving custom endpoints, Bedrock, Vertex and Foundry alone (including when a settings file's `env` selects them).\n- [ ] Note: Claude Code's quota / API-key probe has `haiku45` hardcoded for some first-party accounts. It did not appear in `modelUsage` in these runs.\n\n## 3. Older models are hinted, not prevented\n\n- [ ] `outdatedModelHint` only hints (`orgrt/org-model-guard.ts`). Resolve a superseded pin to the newest of its family at run time, for `agent exec --model` and org roles.\n- [ ] `agent models` still lists superseded models; leave them out (or mark them) so pickers cannot offer them.\n- [ ] `latest-models.ts`: the Claude pattern is `claude-(opus|sonnet|haiku)-…`, so Fable is never judged, and `LATEST_FLOOR` has no `fable` entry.\n\n## 4. Lead roles default to Sonnet\n\nIn `ORG_TEMPLATES` the `boss` roles pin no model, so `resolveModel` gives them `defaultClaudeModel()` (newest Sonnet), including \"Advisor (Planner)\", described as a frontier planner.\n\n- [ ] Give boss / planner roles the strongest ready model by default.\n\n## 5. `unexpected_models` noise\n\n`resultVisibility` lists every served model other than the selected one, so the expected small helper model is reported on ordinary turns.\n\n- [ ] Leave the current helper model out (still report superseded ones).\n- [ ] From reading the code, not reproduced: `perModelUsage` copies the SDK's per-model running totals as they are, so a resumed session may keep listing a model that only earlier turns used. Worth checking, and diffing like `CumulativeMeter` does for cost.\n"
+      },
+      "prompt": "# Never run superseded models: 1M context warning, Haiku 4.5 background work, planner/boss defaults\n\nClaude turns can run on superseded models, and the context warning assumes a 200k window. mono-agent is working around both on its side; the runner should fix them so every caller (agent exec, coder mode, org runtime) gets the same behaviour.\n\nRule requested by the owner: **no turn ever runs an older model of a family** (older ones are weaker and cost more), and **planners and bosses get a strong model**.\n\nChecked against `main` at b907bae65.\n\n## 1. Context warning is fixed at 200k\n\n`[path]`: `const CONTEXT_WARN_TOKENS = 200_000`, so `context_warning` is set at 20% of the window on current models. Claude Code 2.1.319 reports `modelUsage[model].contextWindow = 1000000` for `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-fable-5-1`. Callers act on this flag (mono-agent compacted the conversation).\n\n- [ ] Compare the peak with the served model's `contextWindow` (a fraction of it, e.g. 80%) instead of a constant.\n- [ ] Pass `context_window` through in `model_usage` (`perModelUsage` in `[path]` drops it), so callers can show the real window.\n\n## 2. Background work can run on Haiku 4.5\n\nClaude Code picks its own model for aliases and background work. Reproduced with one `-p` turn that calls WebFetch, on `claude-sonnet-5-5`:\n\n| Claude Code | background model |\n|---|---|\n| 2.1.289 | `claude-haiku-4-5-20251001` (200k) |\n| 2.1.303, 2.1.319 | `claude-haiku-5-5` |\n| 2.1.289 with `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5` | `claude-haiku-5-5` |\n\nNothing in the claude runner sets the alias variables (`[file]` sets `ANTHROPIC_SMALL_FAST_MODEL` only for custom-endpoint providers).\n\n- [ ] For first-party Claude, set `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` (and `..._FABLE_...`) from `latestModel()`, keeping a current value the operator set, and leaving custom endpoints, Bedrock, Vertex and Foundry alone (including when a settings file's `env` selects them).\n- [ ] Note: Claude Code's quota / API-key probe has `haiku45` hardcoded for some first-party accounts. It did not appear in `modelUsage` in these runs.\n\n## 3. Older models are hinted, not prevented\n\n- [ ] `outdatedModelHint` only hints (`[path]`). Resolve a superseded pin to the newest of its family at run time, for `agent exec --model` and org roles.\n- [ ] `agent models` still lists superseded models; leave them out (or mark them) so pickers cannot offer them.\n- [ ] `[file]`: the Claude pattern is `claude-(opus|sonnet|haiku)-…`, so Fable is never judged, and `LATEST_FLOOR` has no `fable` entry.\n\n## 4. Lead roles default to Sonnet\n\nIn `ORG_TEMPLATES` the `boss` roles pin no model, so `resolveModel` gives them `defaultClaudeModel()` (newest Sonnet), including \"Advisor (Planner)\", described as a frontier planner.\n\n- [ ] Give boss / planner roles the strongest ready model by default.\n\n## 5. `unexpected_models` noise\n\n`resultVisibility` lists every served model other than the selected one, so the expected small helper model is reported on ordinary turns.\n\n- [ ] Leave the current helper model out (still report superseded ones).\n- [ ] From reading the code, not reproduced: `perModelUsage` copies the SDK's per-model running totals as they are, so a resumed session may keep listing a model that only earlier turns used. Worth checking, and diffing like `CumulativeMeter` does for cost.\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "orgrt/agent-exec.ts",
+        "orgrt/agent-runner-claude.ts",
+        "orgrt/org-model-guard.ts",
+        "session-stream.ts",
+        "latest-models.ts"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# Never run superseded models: 1M context warning, Haiku 4.5 background work, planner/boss defaults\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i860",
+      "issue": 860,
+      "fix": "215bf51679c1e295bc57b4b0830c37a3ca5dc7ed",
+      "parent": "0947eabea11abb4a9f2c22fc15782ef95f02c5d6",
+      "goldFiles": [
+        "packages/@monomind/cli/src/orgrt/agent-exec-bridge.ts",
+        "packages/@monomind/cli/src/orgrt/agent-exec-retry.ts",
+        "packages/@monomind/cli/src/orgrt/agent-exec.ts",
+        "packages/@monomind/cli/src/orgrt/agent-runner-claude.ts",
+        "packages/@monomind/cli/src/orgrt/agent-runner-types.ts",
+        "packages/@monomind/cli/src/orgrt/claude-model-usage.ts",
+        "packages/@monomind/cli/src/protocol-capabilities.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-exec-bridge.ts",
+          "name": "delta",
+          "start": 149,
+          "end": 167
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-exec-retry.ts",
+          "name": "runWithRateLimitRetry",
+          "start": 69,
+          "end": 158
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-exec-retry.ts",
+          "name": "emit",
+          "start": 89,
+          "end": 98
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-exec.ts",
+          "name": "runAgentExecOnce",
+          "start": 68,
+          "end": 543
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/agent-runner-claude.ts",
+          "name": "run",
+          "start": 68,
+          "end": 578
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/claude-model-usage.ts",
+          "name": "resumedModelUsage",
+          "start": 51,
+          "end": 71
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/claude-model-usage.ts",
+          "name": "perModelUsage",
+          "start": 77,
+          "end": 98
+        },
+        {
+          "file": "packages/@monomind/cli/src/orgrt/claude-model-usage.ts",
+          "name": "priced",
+          "start": 85,
+          "end": 86
+        }
+      ],
+      "raw": {
+        "title": "agent exec: cost_usd on a resumed session includes earlier turns",
+        "body": "Found while fixing #857. On a resumed session, `agent exec` reports `cost_usd` as the running total including earlier turns (offline probe: the second turn showed 0.00075, which is 0.00025 + 0.0005). `model_usage` was made per-turn in the #857 work on local main; `cost_usd` should be consistent with it (diff like CumulativeMeter does), or the protocol doc must say it is cumulative. mono-agent consumes this field."
+      },
+      "prompt": "# agent exec: cost_usd on a resumed session includes earlier turns\n\nFound while fixing #857. On a resumed session, `agent exec` reports `cost_usd` as the running total including earlier turns (offline probe: the second turn showed 0.00075, which is 0.00025 + 0.0005). `model_usage` was made per-turn in the #857 work on local main; `cost_usd` should be consistent with it (diff like CumulativeMeter does), or the protocol doc must say it is cumulative. mono-agent consumes this field.\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# agent exec: cost_usd on a resumed session includes earlier turns\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i862",
+      "issue": 862,
+      "fix": "9b6a8e051f4f0344efca7062d590047f5aeed1e4",
+      "parent": "81074e513b0b13803d6e3b27054f437ac5d3c17e",
+      "goldFiles": [
+        ".pi/extensions/monomind-mesh.ts",
+        "packages/@monomind/cli/src/init/pi-generator.ts",
+        "packages/@monomind/cli/src/mesh/client.ts",
+        "packages/@monomind/cli/src/mesh/hub.ts",
+        "packages/@monomind/cli/src/mesh/protocol.ts",
+        "packages/@monomind/cli/src/mesh/store.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/init/pi-generator.ts",
+          "name": "generatePiMeshExtension",
+          "start": 11,
+          "end": 398
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/client.ts",
+          "name": "constructor",
+          "start": 7,
+          "end": 10
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/client.ts",
+          "name": "meshCall",
+          "start": 20,
+          "end": 58
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/client.ts",
+          "name": "callWithHub",
+          "start": 79,
+          "end": 119
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/hub.ts",
+          "name": "dispatch",
+          "start": 232,
+          "end": 292
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/store.ts",
+          "name": "open",
+          "start": 126,
+          "end": 142
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/store.ts",
+          "name": "addMessage",
+          "start": 310,
+          "end": 331
+        },
+        {
+          "file": "packages/@monomind/cli/src/mesh/store.ts",
+          "name": "takeInbox",
+          "start": 334,
+          "end": 367
+        }
+      ],
+      "raw": {
+        "title": "Mesh: a retried send after a hub timeout can deliver a message twice",
+        "body": "Found by code reading while fixing mesh test flakes (not reproduced). In mesh/client.ts, callWithHub retries after a timeout and `send` has no deduplication, so a slow hub could process both attempts and deliver the message twice. Reproduce with a delayed hub, then either make send idempotent (message id the hub remembers) or do not retry non-idempotent calls."
+      },
+      "prompt": "# Mesh: a retried send after a hub timeout can deliver a message twice\n\nFound by code reading while fixing mesh test flakes (not reproduced). In [path], [symbol] retries after a timeout and `send` has no deduplication, so a slow hub could process both attempts and deliver the message twice. Reproduce with a delayed hub, then either make send idempotent (message id the hub remembers) or do not retry non-idempotent calls.\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": ["mesh/client.ts", "callWithHub"],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# Mesh: a retried send after a hub timeout can deliver a message twice\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i868",
+      "issue": 868,
+      "fix": "f7232a27e0f70ea8c24fddf846c3295551fe22e4",
+      "parent": "98661f25f5f2a44328c81815fc57ef36af379eef",
+      "goldFiles": [
+        "packages/@monomind/cli/src/commands/doctor.ts",
+        "packages/@monomind/cli/src/commands/init-action.ts",
+        "packages/@monomind/cli/src/commands/init.ts",
+        "packages/@monomind/cli/src/init/executor.ts",
+        "packages/@monomind/cli/src/init/init-post-steps.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/commands/doctor.ts",
+          "name": "runDoctor",
+          "start": 176,
+          "end": 522
+        },
+        {
+          "file": "packages/@monomind/cli/src/commands/init-action.ts",
+          "name": "initAction",
+          "start": 46,
+          "end": 585
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/executor.ts",
+          "name": "executeInit",
+          "start": 77,
+          "end": 470
+        },
+        {
+          "file": "packages/@monomind/cli/src/init/init-post-steps.ts",
+          "name": "runDoctorFix",
+          "start": 136,
+          "end": 184
+        }
+      ],
+      "raw": {
+        "title": "init --if-missing appends to the project's .gitignore and has no way to keep setup files outside the project",
+        "body": "Filed from monoes/mono-agent-src#1755.\n\n## What happens\n`monomind init --if-missing`, run in a user's own git project, appends to the project's `.gitignore` even though `--if-missing` was passed. It also adds `.claude/` (settings.json and several hundred files), `.mcp.json`, `.monomind/` and `.swarm` inside the project.\n\nReproduced with a real `monomind init` in a scratch directory, offline. mono-agent now restores `.gitignore` and excludes the new files on its side after the call it makes.\n\n## Ask\n- With `--if-missing`, do not modify an existing `.gitignore`\n- Check whether later session helpers edit it again (not verified)\n- Longer term: a way to keep the assistant setup files outside the user's project folder\n"
+      },
+      "prompt": "# init --if-missing appends to the project's .gitignore and has no way to keep setup files outside the project\n\nFiled from monoes/mono-agent-src#1755.\n\n## What happens\n`monomind init --if-missing`, run in a user's own git project, appends to the project's `.gitignore` even though `--if-missing` was passed. It also adds `.claude/` (settings.json and several hundred files), `.mcp.json`, `.monomind/` and `.swarm` inside the project.\n\nReproduced with a real `monomind init` in a scratch directory, offline. mono-agent now restores `.gitignore` and excludes the new files on its side after the call it makes.\n\n## Ask\n- With `--if-missing`, do not modify an existing `.gitignore`\n- Check whether later session helpers edit it again (not verified)\n- Longer term: a way to keep the assistant setup files outside the user's project folder\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# init --if-missing appends to the project's .gitignore and has no way to keep setup files outside the project\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i889",
+      "issue": 889,
+      "fix": "61c52096f2e908db4a35362ab28ef90c511c6b5f",
+      "parent": "dafc98f6ac10d234d6da534c170233f11099ac90",
+      "goldFiles": [
+        "packages/@monomind/cli/src/mcp-tools/monograph/brief-tool.ts",
+        "packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts",
+        "packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts",
+        "packages/@monomind/monograph/src/index.ts",
+        "packages/@monomind/monograph/src/mcp-tools/brief.ts",
+        "packages/@monomind/monograph/src/mcp-tools/detect-changes.ts",
+        "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+        "packages/@monomind/monograph/src/pipeline/orchestrator.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts",
+          "name": "renderChanges",
+          "start": 145,
+          "end": 168
+        },
+        {
+          "file": "packages/@monomind/cli/src/mcp-tools/monograph/impact-tools-blast.ts",
+          "name": "renderImpact",
+          "start": 111,
+          "end": 180
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/brief.ts",
+          "name": "getMonographBrief",
+          "start": 73,
+          "end": 124
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/detect-changes.ts",
+          "name": "symbolsOfFile",
+          "start": 149,
+          "end": 188
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/detect-changes.ts",
+          "name": "dependents",
+          "start": 192,
+          "end": 225
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/detect-changes.ts",
+          "name": "detectMonographChanges",
+          "start": 252,
+          "end": 309
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+          "name": "getMonographImpact",
+          "start": 114,
+          "end": 147
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+          "name": "extractCallerResult",
+          "start": 151,
+          "end": 209
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+          "name": "findAffectedTests",
+          "start": 248,
+          "end": 272
+        },
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/impact.ts",
+          "name": "monographImpact",
+          "start": 276,
+          "end": 305
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/orchestrator.ts",
+          "name": "matchesRequest",
+          "start": 112,
+          "end": 117
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/orchestrator.ts",
+          "name": "buildAsyncLocked",
+          "start": 144,
+          "end": 387
+        }
+      ],
+      "raw": {
+        "title": "monograph: ranked, tiered affected-test selection and an \"unedited dependents\" check after edits",
+        "body": "**Priority:** P2 · **Effort:** M · **Part of** #869 · `MG/` = `packages/@monomind/monograph/src/`, `CLI/` = `packages/@monomind/cli/src/`.\n\nDepends on: #875, #878.\n\n## Work\n1. Rank and tier affected tests (direct call, then coverage, then transitive hops, then import), cap the list, print a runnable command.\n2. Ingest per-test coverage (V8/lcov) when present to add high-confidence `TESTS` edges, with freshness tracked.\n3. After edits, list unchanged callers, overrides and tests of changed signatures, compactly.\n4. Measure recall of tests that actually failed on past commits.\n\n## Research basis (weak to moderate)\n- TDAD (https://arxiv.org/abs/2603.17973, code MIT https://github.com/pepealonso95/TDAD): test-level regressions 6.08% to 1.82% on 100 tasks with a 30B model, but resolve rate 31% to 29%, instance-level regressions not better, no significance test. Paper weights: 0.95 direct, 0.80 coverage, 0.70 transitive, 0.50 import.\n- GraphScent (https://arxiv.org/abs/2611.17527): an unedited-dependents check surfaced a missed file in 11 of 22 unresolved multi-file tasks.\n\n## Acceptance criteria\n- [ ] Historical failing-test recall reported before and after; output includes the command and the tier of each test.\n\n## Working rules\n- Baseline `98661f25f` (2026-11-28); line numbers refer to it, re-check before editing.\n- Work in a git worktree; write the failing test first.\n- Verify with `pnpm run build` and `pnpm run test:all:run` (`pnpm test` skips package tests).\n- Experiments only under a temp `HOME` with `XDG_*` pointed into it; never against live stores.\n- Research figures are mostly unreplicated preprints; check a figure before relying on it.\n"
+      },
+      "prompt": "# monograph: ranked, tiered affected-test selection and an \"unedited dependents\" check after edits\n\n**Priority:** P2 · **Effort:** M · **Part of** #869 · `MG/` = `[path]`, `CLI/` = `[path]`.\n\nDepends on: #875, #878.\n\n## Work\n1. Rank and tier affected tests (direct call, then coverage, then transitive hops, then import), cap the list, print a runnable command.\n2. Ingest per-test coverage (V8/lcov) when present to add high-confidence `TESTS` edges, with freshness tracked.\n3. After edits, list unchanged callers, overrides and tests of changed signatures, compactly.\n4. Measure recall of tests that actually failed on past commits.\n\n## Research basis (weak to moderate)\n- TDAD ([link] code MIT [link] test-level regressions 6.08% to 1.82% on 100 tasks with a 30B model, but resolve rate 31% to 29%, instance-level regressions not better, no significance test. Paper weights: 0.95 direct, 0.80 coverage, 0.70 transitive, 0.50 import.\n- GraphScent ([link] an unedited-dependents check surfaced a missed file in 11 of 22 unresolved multi-file tasks.\n\n## Acceptance criteria\n- [ ] Historical failing-test recall reported before and after; output includes the command and the tier of each test.\n\n## Working rules\n- Baseline `98661f25f` (2026-11-28); line numbers refer to it, re-check before editing.\n- Work in a git worktree; write the failing test first.\n- Verify with `pnpm run build` and `pnpm run test:all:run` (`pnpm test` skips package tests).\n- Experiments only under a temp `HOME` with `XDG_*` pointed into it; never against live stores.\n- Research figures are mostly unreplicated preprints; check a figure before relying on it.\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "https://arxiv.org/abs/2603.17973,",
+        "https://github.com/pepealonso95/TDAD):",
+        "https://arxiv.org/abs/2611.17527):",
+        "packages/@monomind/monograph/src/",
+        "packages/@monomind/cli/src/"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": ["dependents"]
+      },
+      "promptTitle": "# monograph: ranked, tiered affected-test selection and an \"unedited dependents\" check after edits\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i898",
+      "issue": 898,
+      "fix": "4f432486b90ba24a9363f601534fb6b5264660a9",
+      "parent": "44a3ca837ba624f7fbac91197c02ab3b8c1a571c",
+      "goldFiles": [
+        "packages/@monomind/cli/src/mcp-tools/memory-maintenance-tools.ts",
+        "packages/@monomind/cli/src/memory/memory-bridge-core.ts",
+        "packages/@monomind/cli/src/memory/memory-bridge-search.ts",
+        "packages/@monomind/cli/src/memory/memory-bridge.ts",
+        "packages/@monomind/memory/src/sql-backend-reads.ts",
+        "packages/@monomind/memory/src/sql-backend.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/memory/memory-bridge-core.ts",
+          "name": "getAutomemConfig",
+          "start": 70,
+          "end": 100
+        },
+        {
+          "file": "packages/@monomind/cli/src/memory/memory-bridge-search.ts",
+          "name": "bridgeSearchEntries",
+          "start": 27,
+          "end": 475
+        },
+        {
+          "file": "packages/@monomind/cli/src/memory/memory-bridge-search.ts",
+          "name": "durableNs",
+          "start": 391,
+          "end": 396
+        },
+        {
+          "file": "packages/@monomind/cli/src/memory/memory-bridge.ts",
+          "name": "bridgeConsolidate",
+          "start": 263,
+          "end": 308
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-backend-reads.ts",
+          "name": "keywordSearch",
+          "start": 282,
+          "end": 338
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-backend-reads.ts",
+          "name": "search",
+          "start": 311,
+          "end": 322
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-backend.ts",
+          "name": "keywordSearch",
+          "start": 300,
+          "end": 307
+        }
+      ],
+      "raw": {
+        "title": "memory: ordinary entries disappear from semantic search after 7 days",
+        "body": "**Priority:** P1 · **Effort:** S · **Part of** #869 · `MG/` = `packages/@monomind/monograph/src/`, `CLI/` = `packages/@monomind/cli/src/`.\n\n## Evidence (reproduced; source checked)\n`getAutomemConfig()` defaults `staleDays: 7` (`CLI/memory/memory-bridge-core.ts:75`). `memory-bridge-search.ts:~391-405` hard-filters older results outside `knowledge:`, `org:`, `agent:`, `kg:`, `rules`. This includes `patterns` (the `memory` surface of `knowledge_search`, `memory_pattern-search`) and CLI `memory store` namespaces. Keyword FTS hits carry `_createdAt: 0` and are exempt, so visibility depends on which path found the entry. An entry aged 8 days: 0 semantic results, 1 keyword result.\n\nAlso review: consolidation uses 7 days and deletes rows with `access_count = 0`, and every row in the audited store had `access_count = 0` (see #909).\n\n## Decision (approved by the maintainer 2026-11-29)\nMake age a ranking decay (opt-in per namespace for a hard cut), never a silent default filter; apply it identically to both paths; base it on `updatedAt` or last use. Aggressive forgetting measurably hurts recall (https://arxiv.org/html/2605.08538).\n\n## Acceptance criteria\n- [ ] 8-day-old and 1-year-old entries are returned in both modes; consolidation cannot delete entries only because usage is not recorded.\n- [ ] Config documented in `doc/concepts/memory.md`; tests for both paths.\n\n## Working rules\n- Baseline `98661f25f` (2026-11-28); line numbers refer to it, re-check before editing.\n- Work in a git worktree; write the failing test first.\n- Verify with `pnpm run build` and `pnpm run test:all:run` (`pnpm test` skips package tests).\n- Experiments only under a temp `HOME` with `XDG_*` pointed into it; never against live stores.\n- Research figures are mostly unreplicated preprints; check a figure before relying on it.\n"
+      },
+      "prompt": "# memory: ordinary entries disappear from semantic search after 7 days\n\n**Priority:** P1 · **Effort:** S · **Part of** #869 · `MG/` = `[path]`, `CLI/` = `[path]`.\n\n## Evidence (reproduced; source checked)\n`[symbol]()` defaults `staleDays: 7` (`[path]`). `[file]:~391-405` hard-filters older results outside `knowledge:`, `org:`, `agent:`, `kg:`, `rules`. This includes `patterns` (the `memory` surface of `knowledge_search`, `memory_pattern-search`) and CLI `memory store` namespaces. Keyword FTS hits carry `_createdAt: 0` and are exempt, so visibility depends on which path found the entry. An entry aged 8 days: 0 semantic results, 1 keyword result.\n\nAlso review: consolidation uses 7 days and deletes rows with `access_count = 0`, and every row in the audited store had `access_count = 0` (see #909).\n\n## Decision (approved by the maintainer 2026-11-29)\nMake age a ranking decay (opt-in per namespace for a hard cut), never a silent default filter; apply it identically to both paths; base it on `updatedAt` or last use. Aggressive forgetting measurably hurts recall ([link]\n\n## Acceptance criteria\n- [ ] 8-day-old and 1-year-old entries are returned in both modes; consolidation cannot delete entries only because usage is not recorded.\n- [ ] Config documented in `[path]`; tests for both paths.\n\n## Working rules\n- Baseline `98661f25f` (2026-11-28); line numbers refer to it, re-check before editing.\n- Work in a git worktree; write the failing test first.\n- Verify with `pnpm run build` and `pnpm run test:all:run` (`pnpm test` skips package tests).\n- Experiments only under a temp `HOME` with `XDG_*` pointed into it; never against live stores.\n- Research figures are mostly unreplicated preprints; check a figure before relying on it.\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "https://arxiv.org/html/2605.08538).",
+        "packages/@monomind/monograph/src/",
+        "packages/@monomind/cli/src/",
+        "CLI/memory/memory-bridge-core.ts:75",
+        "doc/concepts/memory.md",
+        "memory-bridge-search.ts",
+        "getAutomemConfig"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": ["search"]
+      },
+      "promptTitle": "# memory: ordinary entries disappear from semantic search after 7 days\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i899",
+      "issue": 899,
+      "fix": "f480e2378187dd4179d44dcaa2cf39987228d913",
+      "parent": "ed1c5e83a8defd11518c8c10412baceada018b6f",
+      "goldFiles": [
+        "packages/@monomind/cli/src/knowledge/document-chunking.ts",
+        "packages/@monomind/cli/src/knowledge/document-search.ts",
+        "packages/@monomind/cli/src/memory/memory-bridge-search.ts",
+        "packages/@monomind/cli/src/ui/routes-org-knowledge.mjs",
+        "packages/@monomind/memory/src/sql-backend-ann.ts",
+        "packages/@monomind/memory/src/sql-backend-reads.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/cli/src/knowledge/document-chunking.ts",
+          "name": "extractDocSummary",
+          "start": 173,
+          "end": 201
+        },
+        {
+          "file": "packages/@monomind/cli/src/knowledge/document-search.ts",
+          "name": "searchKnowledge",
+          "start": 35,
+          "end": 170
+        },
+        {
+          "file": "packages/@monomind/cli/src/memory/memory-bridge-search.ts",
+          "name": "bridgeSearchEntries",
+          "start": 28,
+          "end": 463
+        },
+        {
+          "file": "packages/@monomind/cli/src/ui/routes-org-knowledge.mjs",
+          "name": "handleOrgKnowledgeRoutes",
+          "start": 6,
+          "end": 259
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-backend-ann.ts",
+          "name": "getAnnIndex",
+          "start": 56,
+          "end": 150
+        },
+        {
+          "file": "packages/@monomind/memory/src/sql-backend-reads.ts",
+          "name": "search",
+          "start": 205,
+          "end": 281
+        }
+      ],
+      "raw": {
+        "title": "Second Brain injection: prompts almost never reach the document store, and excerpts omit the matched passage",
+        "body": "**Priority:** P1 · **Effort:** M · **Part of** #869 · `MG/` = `packages/@monomind/monograph/src/`, `CLI/` = `packages/@monomind/cli/src/`.\n\nRelated: #896 (store size drives latency), #900.\n\n## 1. Hook rarely reaches the store (telemetry and timing confirmed; cause split suspected)\n30 of 32 logged prompts used the `project-instructions` fallback; 2 used the document store; none semantic. The hook aborts the warm-server request after 250 ms (`.claude/helpers/handlers/route-handler.cjs:323`, introduced for #416). Timed local requests took 0.04 to 0.96 s, about 5 of 13 above 250 ms in keyword mode. `ui/routes-org-knowledge.mjs` runs up to five searches per request.\n\n## 2. Excerpts show the wrong text (reproduced)\nIngest prefixes non-first chunks with title and a constant document summary (`knowledge/document-chunking.ts:173,258-289`). The hook strips only the first `§` line and injects 160 characters (`route-handler.cjs:419`), so it shows the summary (README banner HTML, frontmatter). `knowledge_search` returns the first 800 of about 3,200 characters (`knowledge/document-search.ts:33,145`). A fact at offset 2,201 of a 3,270-character chunk appears in neither.\n\n## Fix\n- Query-centred excerpt window from the raw chunk; strip enrichment by stored spans; skip frontmatter and HTML in summaries.\n- Reduce server latency (query only chunks for the hook, other surfaces in parallel under a deadline with partial answers); pass the deadline in the request or set it from measured p95.\n- Log a `skip_reason` (timeout, dead pid, auth, empty).\n\n## Acceptance criteria\n- [ ] The fixture's injected and returned excerpts contain the answer; none begins with frontmatter or raw HTML.\n- [ ] On a seeded 50k-row store endpoint p95 is below the hook deadline; at least 95% of eligible prompts use the document store with a healthy server.\n- [ ] Hook latency budget from #416 still holds.\n\n## Working rules\n- Baseline `98661f25f` (2026-11-28); line numbers refer to it, re-check before editing.\n- Work in a git worktree; write the failing test first.\n- Verify with `pnpm run build` and `pnpm run test:all:run` (`pnpm test` skips package tests).\n- Experiments only under a temp `HOME` with `XDG_*` pointed into it; never against live stores.\n- Research figures are mostly unreplicated preprints; check a figure before relying on it.\n"
+      },
+      "prompt": "# Second Brain injection: prompts almost never reach the document store, and excerpts omit the matched passage\n\n**Priority:** P1 · **Effort:** M · **Part of** #869 · `MG/` = `[path]`, `CLI/` = `[path]`.\n\nRelated: #896 (store size drives latency), #900.\n\n## 1. Hook rarely reaches the store (telemetry and timing confirmed; cause split suspected)\n30 of 32 logged prompts used the `project-instructions` fallback; 2 used the document store; none semantic. The hook aborts the warm-server request after 250 ms (`[path]`, introduced for #416). Timed local requests took 0.04 to 0.96 s, about 5 of 13 above 250 ms in keyword mode. `[path]` runs up to five searches per request.\n\n## 2. Excerpts show the wrong text (reproduced)\nIngest prefixes non-first chunks with title and a constant document summary (`[path],258-289`). The hook strips only the first `§` line and injects 160 characters (`[file]`), so it shows the summary (README banner HTML, frontmatter). `knowledge_search` returns the first 800 of about 3,200 characters (`[path],145`). A fact at offset 2,201 of a 3,270-character chunk appears in neither.\n\n## Fix\n- Query-centred excerpt window from the raw chunk; strip enrichment by stored spans; skip frontmatter and HTML in summaries.\n- Reduce server latency (query only chunks for the hook, other surfaces in parallel under a deadline with partial answers); pass the deadline in the request or set it from measured p95.\n- Log a `skip_reason` (timeout, dead pid, auth, empty).\n\n## Acceptance criteria\n- [ ] The fixture's injected and returned excerpts contain the answer; none begins with frontmatter or raw HTML.\n- [ ] On a seeded 50k-row store endpoint p95 is below the hook deadline; at least 95% of eligible prompts use the document store with a healthy server.\n- [ ] Hook latency budget from #416 still holds.\n\n## Working rules\n- Baseline `98661f25f` (2026-11-28); line numbers refer to it, re-check before editing.\n- Work in a git worktree; write the failing test first.\n- Verify with `pnpm run build` and `pnpm run test:all:run` (`pnpm test` skips package tests).\n- Experiments only under a temp `HOME` with `XDG_*` pointed into it; never against live stores.\n- Research figures are mostly unreplicated preprints; check a figure before relying on it.\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": [
+        "packages/@monomind/monograph/src/",
+        "packages/@monomind/cli/src/",
+        ".claude/helpers/handlers/route-handler.cjs:323",
+        "ui/routes-org-knowledge.mjs",
+        "knowledge/document-chunking.ts:173",
+        "knowledge/document-search.ts:33",
+        "route-handler.cjs:419"
+      ],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# Second Brain injection: prompts almost never reach the document store, and excerpts omit the matched passage\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    },
+    {
+      "id": "i916",
+      "issue": 916,
+      "fix": "9de38eb2a8f9d1b5cd2a453953fd5d2ff31a8bfa",
+      "parent": "59c4783e67a62196415ac70b6e1ff44b1a236b95",
+      "goldFiles": [
+        "packages/@monomind/monograph/src/mcp-tools/call-coverage.ts",
+        "packages/@monomind/monograph/src/parsers/extractor.ts",
+        "packages/@monomind/monograph/src/parsers/module-record.ts",
+        "packages/@monomind/monograph/src/pipeline/phases/call-site-extractors.ts",
+        "packages/@monomind/monograph/src/pipeline/phases/module-resolution.ts",
+        "packages/@monomind/monograph/src/pipeline/phases/scope-resolution-edges.ts",
+        "packages/@monomind/monograph/src/pipeline/phases/scope-resolution-target.ts",
+        "packages/@monomind/monograph/src/pipeline/phases/scope-resolution.ts"
+      ],
+      "goldFunctions": [
+        {
+          "file": "packages/@monomind/monograph/src/mcp-tools/call-coverage.ts",
+          "name": "callCoverageNotice",
+          "start": 47,
+          "end": 59
+        },
+        {
+          "file": "packages/@monomind/monograph/src/parsers/extractor.ts",
+          "name": "extractSymbols",
+          "start": 10,
+          "end": 228
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/call-site-extractors.ts",
+          "name": "extractSimpleCallSites",
+          "start": 200,
+          "end": 234
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/call-site-extractors.ts",
+          "name": "extractGoCallSites",
+          "start": 236,
+          "end": 242
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/call-site-extractors.ts",
+          "name": "extractJavaCallSites",
+          "start": 244,
+          "end": 250
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/call-site-extractors.ts",
+          "name": "extractRustCallSites",
+          "start": 252,
+          "end": 258
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/call-site-extractors.ts",
+          "name": "extractCallSites",
+          "start": 284,
+          "end": 336
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/module-resolution.ts",
+          "name": "resolveGoPackage",
+          "start": 58,
+          "end": 67
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/module-resolution.ts",
+          "name": "resolveJavaImport",
+          "start": 69,
+          "end": 85
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/module-resolution.ts",
+          "name": "resolveRustUse",
+          "start": 87,
+          "end": 107
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/module-resolution.ts",
+          "name": "buildAllImportMapsFromSource",
+          "start": 200,
+          "end": 281
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/scope-resolution-target.ts",
+          "name": "resolveTarget",
+          "start": 82,
+          "end": 256
+        },
+        {
+          "file": "packages/@monomind/monograph/src/pipeline/phases/scope-resolution.ts",
+          "name": "execute",
+          "start": 73,
+          "end": 294
+        }
+      ],
+      "raw": {
+        "title": "monograph: read call sites from the syntax tree for the languages that have no or regex-only call edges",
+        "body": "Part 2 of #883, split out when its first part (the call-support matrix in the monograph README and the \"0 callers does not mean unused\" notice in impact and context, dafc98f6a, released in 2.29.7) was closed.\n\nMost languages monograph parses still have no `CALLS` edges, or only regex-read ones:\n\n- Read with regexes, incomplete: Python (method and cross-file calls partly), Java (no bare same-file calls), Rust (no bare or cross-file calls), Go (none of the three shapes).\n- Not read at all: C, C++, C#, Ruby, Swift, PHP, Vue (calls inside `.vue` files), Kotlin, Dart, Scala, Lua, Zig, PowerShell, Elixir.\n\nGoal: read call sites from the tree-sitter grammars monograph already loads, starting with the most used languages (Python, Go, Java, Rust, C#, C/C++), resolve them through each language's imports where possible, and record each edge's `reason` as the TypeScript path does.\n\nAcceptance:\n- Each language moved to the syntax tree has its row in the README matrix updated, and `call-support-matrix.test.ts` checks the new cells.\n- The accuracy gate (#873) gets cases for the newly supported languages, with precision and recall reported per language.\n- Build time and database size for this repository stay within the gate's budgets.\n"
+      },
+      "prompt": "# monograph: read call sites from the syntax tree for the languages that have no or regex-only call edges\n\nPart 2 of #883, split out when its first part (the call-support matrix in the monograph README and the \"0 callers does not mean unused\" notice in impact and context, dafc98f6a, released in 2.29.7) was closed.\n\nMost languages monograph parses still have no `CALLS` edges, or only regex-read ones:\n\n- Read with regexes, incomplete: Python (method and cross-file calls partly), Java (no bare same-file calls), Rust (no bare or cross-file calls), Go (none of the three shapes).\n- Not read at all: C, C++, C#, Ruby, Swift, PHP, Vue (calls inside `.vue` files), Kotlin, Dart, Scala, Lua, Zig, PowerShell, Elixir.\n\nGoal: read call sites from the tree-sitter grammars monograph already loads, starting with the most used languages (Python, Go, Java, Rust, C#, C/C++), resolve them through each language's imports where possible, and record each edge's `reason` as the TypeScript path does.\n\nAcceptance:\n- Each language moved to the syntax tree has its row in the README matrix updated, and `[file]` checks the new cells.\n- The accuracy gate (#873) gets cases for the newly supported languages, with precision and recall reported per language.\n- Build time and database size for this repository stay within the gate's budgets.\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
+      "redacted": ["call-support-matrix.test.ts"],
+      "leaks": {
+        "files": [],
+        "symbols": []
+      },
+      "promptTitle": "# monograph: read call sites from the syntax tree for the languages that have no or regex-only call edges\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
+    }
+  ]
+}

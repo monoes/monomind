@@ -3,12 +3,12 @@
  * Extracted from hooks-embedding.ts.
  */
 
-import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
 // Base dir for per-route outcome records — sits alongside routing-outcomes.json
 export function getRouteOutcomesBaseDir(): string {
-  return join(getProjectCwd(), '.monomind');
+  return monomindDir(getProjectCwd());
 }
 
 // Real vector search functions - lazy loaded to avoid circular imports

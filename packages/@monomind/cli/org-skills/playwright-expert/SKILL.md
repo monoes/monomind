@@ -34,7 +34,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use role-based selectors when possible
 - Leverage auto-waiting (don't add arbitrary timeouts)
 - Keep tests independent (no shared state)
@@ -42,7 +42,7 @@ Load detailed guidance based on context:
 - Enable traces/screenshots for debugging
 - Run tests in parallel
 
-### MUST NOT DO
+### Don't
 - Use `waitForTimeout()` (use proper waits)
 - Rely on CSS class selectors (brittle)
 - Share state between tests

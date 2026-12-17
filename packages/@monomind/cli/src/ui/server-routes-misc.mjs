@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
 import { looksLikeOurProcess } from './server-rundb.mjs';
 
@@ -36,7 +37,7 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
     const d = projectDir || process.cwd();
     for (const pidName of ['monograph.watch.pid', 'monograph-watch.pid']) {
       try {
-        const wp = path.join(d, '.monomind', pidName);
+        const wp = path.join(monomindDir(d), pidName);
         if (fs.statSync(wp).size > 32) continue;
         const wpid = parseInt(fs.readFileSync(wp, 'utf-8').trim(), 10);
         if (!Number.isInteger(wpid) || wpid <= 0) {
@@ -53,7 +54,7 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
     }
     // Remove control.json so startup knows we're gone
     try {
-      fs.unlinkSync(path.join(d, '.monomind', 'control.json'));
+      fs.unlinkSync(path.join(monomindDir(d), 'control.json'));
     } catch {}
     setTimeout(shutdown, 100);
     return true;
@@ -75,7 +76,7 @@ export async function handleRoutesMisc(req, res, url, corsOrigin, ctx) {
         const summary = (() => {
           try {
             return JSON.parse(
-              fs.readFileSync(path.join(dir, '.monomind', 'metrics', 'token-summary.json'), 'utf8'),
+              fs.readFileSync(path.join(monomindDir(dir), 'metrics', 'token-summary.json'), 'utf8'),
             );
           } catch {
             return {};

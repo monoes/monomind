@@ -171,7 +171,9 @@ export function buildAllImportMapsFromSource(
             [{ imported: name, module: file, file, name }],
           ]),
         ),
-        modules: new Map([...importMap.values()].map(({ file }) => [file, 'static'])),
+        modules: new Map(
+          [...importMap.values()].flatMap(({ file }) => (file ? [[file, 'static' as const]] : [])),
+        ),
       });
     }
   }

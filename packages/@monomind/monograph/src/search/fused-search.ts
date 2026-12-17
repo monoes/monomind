@@ -8,9 +8,14 @@
  * exact name match is always pinned first.
  *
  * Degrades to plain lexical search when no embedder is supplied, nothing has
- * been embedded yet, or the query only concerns documentation.
+ * been embedded yet, or the query only concerns documentation. It also skips
+ * the semantic lane, and the cost of embedding the query, when keyword search
+ * is already confident ({@link keywordIsConfident}): on long descriptive
+ * questions the keyword lanes agree with each other and the sentence embedding
+ * of a small model only blurs them (#886 follow-up).
  */
 
+import { basename, extname } from 'node:path';
 import type Database from 'better-sqlite3';
 import { type Embedder, type SemanticHit, semanticSearch } from '../embeddings/store.js';
 import {
@@ -31,13 +36,46 @@ const PROTECTED_LEXICAL = 2;
 const WEIGHTS_IDENTIFIER: readonly [number, number] = [2, 1];
 const WEIGHTS_NATURAL: readonly [number, number] = [1, 2];
 
+/**
+ * A question this long gives the keyword lanes many terms to agree on. Shorter
+ * ones ("format a money amount") are where the embedding earns its place.
+ */
+const CONFIDENT_QUESTION_WORDS = 8;
+/**
+ * Relevance of a question's best hit when it leads the name-and-summary lane and
+ * the body lane (1 for a first place, plus half a first place in the body lane,
+ * see body-lane.ts); 1.4 allows a place or two to slip in either.
+ */
+const CONFIDENT_RELEVANCE = 1.4;
+
 export interface FusedSearchOptions extends GraphSearchOptions {
   embedder?: Embedder | null;
+  /**
+   * Skip the semantic lane when keyword search is confident (default true;
+   * `MONOGRAPH_VECTOR_GUARD=0` turns it off for every search).
+   */
+  vectorGuard?: boolean;
 }
 
 /** A single token (`UserService`, `agent-pick`, `fts-store.ts`) is a name, not a question. */
 export function isIdentifierQuery(query: string): boolean {
   return !/\s/.test(query.trim());
+}
+
+/**
+ * Whether keyword search alone answers the query: a name or file that is the
+ * very identifier typed, or a long question whose best hit both keyword lanes
+ * put first. `lexical` is the best-first output of `searchGraph`.
+ */
+export function keywordIsConfident(query: string, lexical: GraphSearchResult[]): boolean {
+  const top = lexical[0];
+  const q = query.trim().toLowerCase();
+  if (!top || !q) return false;
+  if (isIdentifierQuery(q)) {
+    const name = top.name.toLowerCase();
+    return name === q || (top.label === 'File' && basename(name, extname(name)) === q);
+  }
+  return q.split(/\s+/).length >= CONFIDENT_QUESTION_WORDS && top.relevance >= CONFIDENT_RELEVANCE;
 }
 
 function semanticLabels(options: GraphSearchOptions): readonly string[] | string | undefined {
@@ -53,7 +91,7 @@ export async function searchGraphFused(
   query: string,
   options: FusedSearchOptions = {},
 ): Promise<GraphSearchResult[]> {
-  const { embedder, ...base } = options;
+  const { embedder, vectorGuard = true, ...base } = options;
   const limit = base.limit ?? 20;
   const q = (query ?? '').trim();
   if (limit <= 0 || !q) return [];
@@ -62,6 +100,8 @@ export async function searchGraphFused(
   const lexical = searchGraph(db, q, { ...base, limit: pool });
 
   if (!embedder) return lexical.slice(0, limit);
+  if (vectorGuard && process.env.MONOGRAPH_VECTOR_GUARD !== '0' && keywordIsConfident(q, lexical))
+    return lexical.slice(0, limit);
 
   let sem: SemanticHit[] = [];
   try {

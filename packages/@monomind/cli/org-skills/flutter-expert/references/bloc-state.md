@@ -232,7 +232,7 @@ blocTest<CounterBloc, CounterState>(
 
 ---
 
-## Best Practices (MUST FOLLOW)
+## Best Practices
 
 ✅ Immutable states
 ✅ Small, focused blocs

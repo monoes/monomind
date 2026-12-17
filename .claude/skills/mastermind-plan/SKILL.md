@@ -69,7 +69,7 @@ A task is the smallest unit that carries its own test cycle and is worth a fresh
 
 ## Plan Document Header
 
-**Every plan MUST start with this header:**
+**Every plan must start with this header:**
 
 ```markdown
 # [Feature Name] Implementation Plan

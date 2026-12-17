@@ -49,6 +49,14 @@ const ruleEntry = async (dbPath: string, rule: string) =>
   (await bridgeGetEntry({ key: ruleKey(rule), namespace: RULES_NS, dbPath }))?.entry;
 
 describe.each([
+  [
+    // #897: a paraphrase above the 0.78 cosine threshold is not `already_known`.
+    // Only identical normalised text is. The paraphrase is kept as its own rule
+    // and the near match is listed, which doc/concepts/memory.md documents.
+    'a paraphrase above the similarity threshold',
+    'Run the smoke suite before every release goes out',
+    'Prior to shipping, always execute our quick checks',
+  ],
   ['an opposite rule', 'Use pnpm, not npm', 'Use npm, not pnpm'],
   [
     'a negated rule',

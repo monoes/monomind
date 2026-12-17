@@ -97,6 +97,7 @@ export async function runInitWorkspace(ctx: CommandContext, cwd: string): Promis
   const options = resolved.options;
   // Headless: never stop to ask about installing the Claude Code CLI (#420).
   options.installClaudeCode = false;
+  options.headless = true;
 
   // executeInit's deeper writers (capability scan, doctor auto-fix — which
   // runs the `doctor` command's own action, spinner included, …) print

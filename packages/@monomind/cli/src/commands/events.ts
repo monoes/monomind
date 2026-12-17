@@ -16,6 +16,7 @@ import {
   loopbackOrigin,
   openDashboard,
 } from '../utils/dashboard-endpoint.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 const CHECK_TIMEOUT_MS = 5_000;
 
@@ -35,7 +36,7 @@ export const eventsCommand: Command = {
 
     let ctrlUrl = 'http://localhost:4242';
     try {
-      const ctl = JSON.parse(readFileSync(join(cwd, '.monomind', 'control.json'), 'utf8')) as {
+      const ctl = JSON.parse(readFileSync(join(monomindDir(cwd), 'control.json'), 'utf8')) as {
         url?: string;
       };
       if (ctl.url) ctrlUrl = ctl.url;
@@ -60,7 +61,7 @@ export const eventsCommand: Command = {
     let session: DashboardSession | null = null;
     let res: IncomingMessage;
     try {
-      const tokens = dashboardTokens([join(cwd, '.monomind')], origin);
+      const tokens = dashboardTokens([monomindDir(cwd)], origin);
       session = await openDashboard(origin, tokens, { signal: check.signal });
       if (!session) {
         output.printError(

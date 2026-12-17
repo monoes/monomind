@@ -128,7 +128,7 @@ category boundary (default vs. advanced-gated):
 
 Arguments are checked before a tool runs: `relationFilter`, `label`, `category`, `scope`, `mode` and `format` are read in any case and an unknown value is refused with the accepted ones, as is a `limit`, `offset` or `depth` that is not a number in range. A symbol name may be `Class.method`. A wrong `filePath` or `nodeId`, and a filter that excludes everything, is named in the answer.
 
-1. `monograph_build` ([`build-tools.ts → monographBuildTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographBuildTool)): Builds or rebuilds the knowledge graph. `incremental: true` only skips the build when the index is current: it matches HEAD and the files hold what was indexed, no refresh has failed since, and it was built by the installed extractor with the scope and tool-asset setting asked for (parser warnings do not force a build); otherwise the full pipeline runs, with the parse cache (`.monomind/parse-cache`) letting unchanged files skip re-extraction.
+1. `monograph_build` ([`build-tools.ts → monographBuildTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographBuildTool)): Builds or rebuilds the knowledge graph. It returns without writing when the index is current (`force: true` rebuilds): it matches HEAD and the files hold what was indexed, the last build finished, no refresh has failed since, and it was built by the installed extractor with the settings asked for (parser warnings do not force a build). Otherwise the full pipeline runs, with the parse cache (`.monomind/parse-cache`) letting unchanged files skip re-extraction.
    - **Tool-managed assets** (`.pi/` and the Agent/Skill definitions under `.claude/`) are left out of the graph by default. A project opts in with `monomind monograph build --tool-assets` or `monograph_build toolAssets:true` (`--no-tool-assets` / `toolAssets:false` opts out). The choice is stored in the project's `index_meta` (`tool_assets`), like the code-only scope, so watcher, hook and auto-freshen rebuilds that state nothing keep it; `monograph_stats` and `doctor -c graph-freshness` show whether it is on.
 2. `monograph_watch` ([`build-tools.ts → monographWatchTool`](packages/@monomind/cli/src/mcp-tools/monograph/build-tools.ts#monographWatchTool)): Starts the live file-watcher described in §5.2 above.
 3. `monograph_query` ([`query-tools-search.ts → monographQueryTool`](packages/@monomind/cli/src/mcp-tools/monograph/query-tools-search.ts#monographQueryTool)): BM25/FTS search over names plus stemmed symbol summaries. By default (`expandNeighbors`) it adds what is one edge from a hit as supporting context, listed apart from the direct matches, which keep the search's order: a neighbor takes `damping` (0.5) of the hit's score as a caller, 0.8 of that as its container and 0.2 of it as a callee, less when it has more than 25 edges. Guessed calls, imports, type references and documents are not followed. This is not PageRank: nothing iterates. `scope` picks the part of the graph: `auto` (default) lists code first and fills with docs — a docs-flavoured query reverses that, a multi-word question that names an agent or skill puts agents first; `code`, `docs`, `agents` restrict (docs-scope search also matches words from the document body, not only titles and headings); `all` ranks by relevance alone. Test files rank below the code they exercise unless the query mentions tests. A query of two or more words also searches code bodies (`node_bodies_fts`, BM25), fused with the name-and-summary ranking by reciprocal rank at half its weight; the two best body matches rank no lower than a name match in sixth place, and variables a module does not export are down-weighted. Questions that mention an agent or a skill, and single-token queries, do not search bodies. When vectors exist, lexical and semantic rankings are fused by reciprocal rank (`searchGraphFused`): a one-token query favours lexical and pins an exact name match first, a sentence favours semantic. Keyword search's two best hits are never dropped by the fusion (a sentence that contains a real name keeps its keyword match). With no model, no vectors yet, or `MONOGRAPH_EMBED=0` it is lexical only — never an error. The ~88 MB model is never downloaded implicitly: without it on disk semantic search stays off (`monomind download-embeddings` installs it; `MONOGRAPH_ALLOW_DOWNLOAD=1` lets the background job fetch it). `monomind doctor -c graph-semantic` reports which of the three — no summaries, no model, vectors still catching up — applies.
@@ -150,13 +150,17 @@ Arguments are checked before a tool runs: `relationFilter`, `label`, `category`,
 > earlier, smaller version of this section, not a deliberately curated "most important" or
 > "most used" list.** The real, principled category boundary is default vs. advanced-gated.
 > The full registry
-> ([`mcp-tools/monograph/index.ts`](packages/@monomind/cli/src/mcp-tools/monograph/index.ts)) registers **20 tools by default** (8 of them listed in
+> ([`mcp-tools/monograph/index.ts`](packages/@monomind/cli/src/mcp-tools/monograph/index.ts)) registers **20 tools by default** (4 of them listed in
 > `tools/list`) plus **27 more gated behind `MONOGRAPH_MCP_ADVANCED=1` or `MONOMIND_MCP_FULL=1`** — 47 total. Of the 16 above, `monograph_shortest_path`,
 > `monograph_community`, `monograph_surprises`, and `monograph_cypher` happen to be in the
 > advanced-gated set ([`index.ts → advancedMonographTools`](packages/@monomind/cli/src/mcp-tools/monograph/index.ts#advancedMonographTools)); the other 12 are in the default set. The
 > remaining ~31 tools (including `monograph_doctor`, `monograph_dead_code`, `monograph_rename`,
 > `monograph_wiki`, the `monograph_group_*` family, `monograph_agent_*` family, and more)
 > aren't individually catalogued here yet.
+
+### Graph context after a hint (`MONOMIND_HINT_CONTEXT=1`)
+
+Off by default. With `MONOMIND_HINT_CONTEXT=1`, the pre-search and pre-bash hooks add one `[MONOGRAPH_CONTEXT]` block after a `[MONOGRAPH_HINT]` line: the node's line range and enclosing symbol, up to 3 non-test callers, 2 tests and 3 importers. Only edges with a confidence score of 0.5 or more count, `AMBIGUOUS` calls never do, names and paths are clipped, and the block is cut at 600 characters. Any graph error leaves the one-line hint. The A/B result that keeps it off is in `doc/reports/graph-agent-eval-2026-12.md`.
 
 ---
 
@@ -165,6 +169,7 @@ Arguments are checked before a tool runs: `relationFilter`, `label`, `category`,
 Monograph ships a Language Server Protocol server as a real, separate capability from the
 MCP tool suite above:
 
+- **Removed exports (#885, breaking for importers):** 141 value exports and 65 types left the `@monoes/monograph` index, along with `src/cli/eval-server.ts` and `src/graph/loader.ts`, which only they reached. Nothing in this repository imported them; the CHANGELOG lists each name with its replacement (for example `searchGraphFused`). Code outside the repository that imported one of them must switch before upgrading.
 - **Package export:** `@monoes/monograph` exposes a dedicated `./lsp` subpath
   ([`package.json`](packages/@monomind/monograph/package.json): `import "@monoes/monograph/lsp"` resolves to `dist/src/lsp/server.js`).
 - **CLI subcommand:** `monomind monograph lsp` ([`commands/monograph-lsp.ts → lspCommand`](packages/@monomind/cli/src/commands/monograph-lsp.ts#lspCommand)) starts it.
@@ -189,6 +194,6 @@ Before touching any file, Monomind queries **Monograph** — a SQLite-backed kno
 # → "find all callers of validateToken()"
 ```
 
-8 Monograph MCP tools listed by default, 47 with `MONOGRAPH_MCP_ADVANCED=1`. Impact analysis. Change detection. Zero grep.
+4 Monograph MCP tools listed by default, 47 with `MONOGRAPH_MCP_ADVANCED=1`. Impact analysis. Change detection. Zero grep.
 
-The MCP server advertises a lean core of <!-- doc-count:mcp-tools-default -->21<!-- /doc-count:mcp-tools-default --> tools by default to keep Claude's context small. Every other tool stays callable by name, and `monomind_tool_search` finds it. `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full --> ([MCP server](../concepts/mcp-server.md)).
+The MCP server advertises a lean <!-- doc-count:mcp-tools-default -->15<!-- /doc-count:mcp-tools-default --> tools by default (four graph tools, `pick`, `monomind_tool_search` and the nine knowledge, memory and `org_skill_show` tools the shipped instructions call) to keep Claude's context small. Every other tool stays callable by name, and `monomind_tool_search` finds it; `MONOMIND_MCP_PROFILE=core` advertises <!-- doc-count:mcp-tools-core -->22<!-- /doc-count:mcp-tools-core -->. `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->204<!-- /doc-count:mcp-tools-full --> ([MCP server](../concepts/mcp-server.md)).

@@ -6,6 +6,7 @@ import { patternDbStats, readPatternDbRecords } from '../memory/intelligence-pat
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { redact } from '../utils/redaction.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── optimize subcommand ─────────────────────────────────────────────────────
 
@@ -56,7 +57,7 @@ export const optimizeCommand: Command = {
       const patterns = await getAllPatterns();
       const stats = getIntelligenceStats();
 
-      const patternDir = path.join(process.cwd(), '.monomind', 'neural');
+      const patternDir = path.join(monomindDir(process.cwd()), 'neural');
       let beforeSize = 0;
       try {
         const dbStats = patternDbStats(patternDir);
@@ -253,7 +254,7 @@ export const exportCommand: Command = {
         },
       };
 
-      const memoryDir = path.join(process.cwd(), '.monomind', 'neural');
+      const memoryDir = path.join(monomindDir(process.cwd()), 'neural');
       const patternsFile = path.join(memoryDir, 'patterns.json');
       const dbRecords = readPatternDbRecords(memoryDir);
 

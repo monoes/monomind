@@ -77,7 +77,7 @@ Strategic personality injection — micro-interactions, Easter eggs, brand chara
 
 ## Core Principles
 
-These are non-negotiable. They override any project brief, user preference, or aesthetic trend.
+These are the defaults, chosen to keep output from looking templated and to stay accessible. A project brief or the user's stated preference wins over the style ones; keep reduced-motion support either way.
 
 1. **No side-stripe borders** — `border-left/right > 1px` as decorative accent = never
 2. **No gradient text** — `background-clip: text` = never

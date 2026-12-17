@@ -8,13 +8,13 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { recordCommand } from '../monovector/command-outcomes.js';
 import { validateMcpString } from '../utils/input-guards.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import {
   assessCommandRisk,
   getFileExtension,
   getMemoryPath,
   getRouteOutcomesBaseDir,
   loadMemoryStore,
-  MEMORY_DIR,
   suggestAgentsForFile,
 } from './hooks-embedding.js';
 import { getProjectCwd, type MCPTool } from './types.js';
@@ -246,7 +246,7 @@ export const hooksPostCommand: MCPTool = {
           namespace: 'commands',
           createdAt: new Date().toISOString(),
         } as any;
-        const memDir = join(getProjectCwd(), MEMORY_DIR);
+        const memDir = join(monomindDir(getProjectCwd()), 'memory');
         if (!existsSync(memDir)) mkdirSync(memDir, { recursive: true });
         const _mp = getMemoryPath();
         const _mptmp = `${_mp}.tmp`;

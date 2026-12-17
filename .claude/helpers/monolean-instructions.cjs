@@ -1,4 +1,5 @@
 'use strict';
+const { claudeDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const { DEFAULT_MODE, normalizeMode, normalizePersistedMode } = require('./monolean-config.cjs');
@@ -21,7 +22,7 @@ function findSkillPath() {
     dir = parent;
   }
   for (const base of candidates) {
-    const p = path.join(base, '.claude', 'skills', 'monolean', 'SKILL.md');
+    const p = path.join(claudeDir(base), 'skills', 'monolean', 'SKILL.md');
     if (fs.existsSync(p)) return p;
   }
   return null;

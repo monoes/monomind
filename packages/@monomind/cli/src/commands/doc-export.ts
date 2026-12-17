@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 export const exportDocCommand: Command = {
   name: 'export',
@@ -30,7 +31,9 @@ export const exportDocCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { exportToOKF, getKnowledgeRoot } = await import('../knowledge/document-pipeline.js');
-    const outDir = path.resolve(String(ctx.flags.output || '.monomind/knowledge-export'));
+    const outDir = path.resolve(
+      String(ctx.flags.output || path.join(monomindDir('.'), 'knowledge-export')),
+    );
     const isGlobal = ctx.flags.global === true;
     const scope = isGlobal ? 'global' : String(ctx.flags.scope || 'shared');
 

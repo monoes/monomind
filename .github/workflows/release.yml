@@ -53,6 +53,12 @@ jobs:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
+      # Trusted publishing (OIDC, no token) needs npm 11.5.1+, newer than Node 22 ships; pnpm
+      # hands `pnpm publish` to this npm. Each package on npmjs.com trusts this workflow and the
+      # `release` environment (doc/publishing.md).
+      - name: Install an npm that supports trusted publishing
+        run: npm install -g npm@^11.15.0
+
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -109,7 +115,6 @@ jobs:
 
       - name: Publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
         run: |
           set -euo pipefail

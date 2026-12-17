@@ -47,7 +47,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Document all significant decisions with ADRs
 - Consider non-functional requirements explicitly
 - Evaluate trade-offs, not just benefits
@@ -55,7 +55,7 @@ Load detailed guidance based on context:
 - Consider operational complexity
 - Review with stakeholders before finalizing
 
-### MUST NOT DO
+### Don't
 - Over-engineer for hypothetical scale
 - Choose technology without evaluating alternatives
 - Ignore operational costs

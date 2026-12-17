@@ -5,7 +5,7 @@ import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { sourceRootOf } from './index-location.js';
 import { getDbPath, text } from './shared.js';
-import { dependentLines, runLines, testLine, tierLines } from './test-lines.js';
+import { dependentLines, runLines, testLine, tierCounts, tierLines } from './test-lines.js';
 
 /** Entries of each list on one page. */
 const PAGE = { files: 30, symbols: 40, callers: 20, tests: 20, processes: 10 };
@@ -37,6 +37,7 @@ function renderChanges(
   symbols: string[],
   run: (files: string[]) => TestCommands,
   offset: number,
+  allTests: boolean,
 ): string {
   const leftOut = r.assetFiles.length
     ? [
@@ -47,7 +48,13 @@ function renderChanges(
     return [`No changes. Compared: ${r.comparison}.`, ...leftOut].join('\n');
   }
   const lines: string[] = [`Compared: ${r.comparison}.`, ...leftOut];
-  const section = <T>(title: string, items: T[], size: number, line: (item: T) => string) => {
+  const section = <T>(
+    title: string,
+    items: T[],
+    size: number,
+    line: (item: T) => string,
+    more = (rest: T[], next: number) => `${rest.length} more (offset=${next})`,
+  ) => {
     if (items.length === 0) return;
     if (offset >= items.length) {
       lines.push('', `${title} (${items.length}): none from offset ${offset}.`);
@@ -56,8 +63,8 @@ function renderChanges(
     const from = offset > 0 ? `, from ${offset + 1}` : '';
     lines.push('', `${title} (${items.length}${from}):`);
     for (const item of items.slice(offset, offset + size)) lines.push(`  ${line(item)}`);
-    const more = items.length - offset - size;
-    if (more > 0) lines.push(`  … ${more} more (offset=${offset + size})`);
+    const rest = items.slice(offset + size);
+    if (rest.length > 0) lines.push(`  … ${more(rest, offset + size)}`);
   };
   const at = (n: { filePath: string | null; startLine: number | null }) =>
     n.filePath ? (n.startLine != null ? `${n.filePath}:${n.startLine}` : n.filePath) : '';
@@ -72,9 +79,17 @@ function renderChanges(
   section('Direct callers', r.affectedCallers, PAGE.callers, (n) => {
     return `[${n.label}] ${n.name}  ${at(n)}`;
   });
-  section('Tests to run', r.rankedTests, PAGE.tests, (t) => testLine(t).trimStart());
+  const testRows = allTests ? r.rankedTests.length : PAGE.tests;
+  section(
+    'Tests to run',
+    r.rankedTests,
+    testRows,
+    (t) => testLine(t).trimStart(),
+    (rest, next) =>
+      `${rest.length} more (${tierCounts(rest)}): offset=${next}, or allTests=true for all`,
+  );
   lines.push(...tierLines(r.rankedTests));
-  const listed = r.rankedTests.slice(offset, offset + PAGE.tests).map((t) => t.filePath);
+  const listed = r.rankedTests.slice(offset, offset + testRows).map((t) => t.filePath);
   if (listed.length > 0) lines.push(...runLines(run(listed)));
   if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
   lines.push(...dependentLines(r.uneditedDependents, offset));
@@ -92,6 +107,7 @@ export const monographDetectChangesTool: MCPTool = {
       baseBranch: { type: 'string', description: "Default: the repo's default branch" },
       includeTests: { type: 'boolean', description: 'Include changed tests (default true)' },
       offset: { type: 'number', description: 'Skip this many entries per list' },
+      allTests: { type: 'boolean', description: 'List all tests' },
     },
   },
   handler: async (input) => {
@@ -113,7 +129,15 @@ export const monographDetectChangesTool: MCPTool = {
       }
       const offset = Math.floor((input.offset as number | undefined) ?? 0);
       const symbols = symbolRows(result.affectedSymbols, isInstructionFile);
-      return text(renderChanges(result, symbols, (files) => testCommands(source, files), offset));
+      return text(
+        renderChanges(
+          result,
+          symbols,
+          (files) => testCommands(source, files),
+          offset,
+          input.allTests === true,
+        ),
+      );
     } finally {
       closeDb(db);
     }

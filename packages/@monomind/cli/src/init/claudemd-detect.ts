@@ -1,12 +1,10 @@
 /**
- * CLAUDE.md generator support: stack-convention detection and optional
- * package availability used by the section generators.
+ * CLAUDE.md generator support: stack-convention detection used by the section generators.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { WORKER_COUNT } from './generated-counts.js';
-import { _isOptionalPackageResolvable } from './shared.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { detectProjectProfile } from './shared-instructions-generator.js';
 
 /** Build/test/lint commands and layout for the stack actually in the repo. */
@@ -35,7 +33,7 @@ function readPackageScripts(targetDir: string): Record<string, string> {
 export function isCapabilityActive(targetDir: string, name: string): boolean {
   try {
     const caps = JSON.parse(
-      fs.readFileSync(path.join(targetDir, '.monomind', 'capabilities.json'), 'utf-8'),
+      fs.readFileSync(path.join(monomindDir(targetDir), 'capabilities.json'), 'utf-8'),
     );
     return Array.isArray(caps?.active) && caps.active.includes(name);
   } catch {
@@ -81,46 +79,4 @@ export function detectStackConventions(targetDir: string): StackConventions {
       };
     }
   }
-}
-
-// --- Optional package availability (P1-23) ---
-// The docs below advertise features backed by optionalDependencies (npm may
-// silently skip installing these), so the generated CLAUDE.md can say
-// "(unavailable in this install)" instead of presenting an unresolvable
-// package's features as unconditionally working. Resolution goes through
-// _isOptionalPackageResolvable (shared.ts) — the one resolver for this
-// question; write-capabilities.ts uses the same helper directly.
-export interface OptionalPackageAvailability {
-  hooks: boolean;
-  mcp: boolean;
-  routing: boolean;
-  monofence: boolean;
-}
-let _availabilityCache: OptionalPackageAvailability | null = null;
-/** Test-only: `_availabilityCache` is module-level, so tests asserting both
- * the resolvable and unresolvable branches must clear it between cases. */
-export function _resetOptionalPackageCache(): void {
-  _availabilityCache = null;
-}
-export function detectOptionalPackages(): OptionalPackageAvailability {
-  if (_availabilityCache) return _availabilityCache;
-  _availabilityCache = {
-    hooks: _isOptionalPackageResolvable('@monoes/hooks'),
-    mcp: _isOptionalPackageResolvable('@monoes/mcp'),
-    routing: _isOptionalPackageResolvable('@monoes/routing'),
-    monofence: _isOptionalPackageResolvable('monofence-ai'),
-  };
-  return _availabilityCache;
-}
-export function unavailNote(available: boolean): string {
-  return available ? '' : ' _(unavailable in this install)_';
-}
-
-// WORKER_COUNT (generated-counts.ts) is a build-time constant, computed
-// from source regardless of whether @monoes/hooks resolves at `init` time —
-// but printing it when the package is NOT resolvable would claim a count of
-// workers that cannot actually run in this install, the same class of lie
-// as a wrong number. Shown only when the package is genuinely available.
-export function workerCountLabel(hooksAvailable: boolean): string {
-  return hooksAvailable ? `${WORKER_COUNT} ` : '';
 }

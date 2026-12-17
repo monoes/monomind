@@ -3,6 +3,7 @@ import { basename, extname, join, relative, resolve } from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { isSupportedExtension } from '../parsers/loader.js';
 import { readIndexScope } from '../pipeline/index-scope.js';
+import { monomindDir } from '../setup-dir.js';
 import { closeDb, openDb } from '../storage/db.js';
 import type { PipelineProgress } from '../types.js';
 import { createRebuildQueue, describeRebuildEvent } from './rebuild-queue.js';
@@ -29,7 +30,7 @@ function isBuildReport(repoPath: string, filePath: string): boolean {
 /** Whether the stored index under `repoPath` leaves documents out. */
 function isCodeOnlyIndex(repoPath: string): boolean {
   try {
-    const db = openDb(join(repoPath, '.monomind', 'monograph.db'), { fileMustExist: true });
+    const db = openDb(join(monomindDir(repoPath), 'monograph.db'), { fileMustExist: true });
     try {
       return readIndexScope(db) === 'code';
     } finally {
@@ -44,6 +45,27 @@ export interface WatcherOptions {
   debounceMs?: number; // default 3000ms
   /** The scope the rebuilds ask for; unstated, they keep the index's stored one. */
   codeOnly?: boolean;
+  /** Creates the file watcher; defaults to chokidar.watch. Injected by tests. */
+  watchFn?: (paths: string, options: ChokidarOptions) => FSWatcher;
+}
+
+type ChokidarOptions = NonNullable<Parameters<typeof chokidar.watch>[1]>;
+
+/** Explains a watch setup failure: Node reports a denied fs.watch as EMFILE. */
+export function describeWatchFailure(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code;
+  const raw = err instanceof Error ? err.message : String(err);
+  if (code === 'EMFILE' || code === 'ENOSPC') {
+    return (
+      `${raw}. Either the process hit its file-watcher limit (raise ulimit -n or ` +
+      'fs.inotify.max_user_watches) or a sandbox denies fs.watch: Node reports a denied ' +
+      'fs.watch as EMFILE even when ulimit -n is large. Set MONOGRAPH_WATCH_POLL=1 to poll instead.'
+    );
+  }
+  if (code === 'EPERM' || code === 'EACCES') {
+    return `${raw}. fs.watch is not permitted here (a sandbox or file permissions). Set MONOGRAPH_WATCH_POLL=1 to poll instead.`;
+  }
+  return raw;
 }
 
 export interface WatchAsyncOptions extends WatcherOptions {
@@ -134,6 +156,7 @@ export async function watchAsync(
     queue.enqueue(files);
   });
 
+  watcher.on('monograph:warn', (message: string) => opts.onProgress?.({ phase: 'watch', message }));
   await watcher.start();
   resetIdle();
   return {
@@ -152,6 +175,7 @@ export class MonographWatcher extends EventEmitter {
   private pendingChanges = new Set<string>();
   private readonly debounceMs: number;
   private readonly codeOnly: boolean | undefined;
+  private readonly watchFn: NonNullable<WatcherOptions['watchFn']>;
 
   constructor(
     private readonly repoPath: string,
@@ -160,18 +184,36 @@ export class MonographWatcher extends EventEmitter {
     super();
     this.debounceMs = opts.debounceMs ?? 3000;
     this.codeOnly = opts.codeOnly;
+    this.watchFn = opts.watchFn ?? ((p, o) => chokidar.watch(p, o));
   }
 
   async start(): Promise<void> {
     // FSEvents works natively on macOS — polling the whole tree every second is
     // far more expensive (especially on external/exFAT volumes). Poll only when
     // explicitly requested via env (e.g. network mounts where events don't fire).
-    const usePolling = process.env.MONOGRAPH_WATCH_POLL === '1';
+    const poll = process.env.MONOGRAPH_WATCH_POLL === '1';
+    try {
+      await this.startWatching(poll);
+    } catch (err) {
+      if (poll) throw new Error(`Cannot watch ${this.repoPath}: ${describeWatchFailure(err)}`);
+      // fs.watch refused (limit hit, or a sandbox denying it): poll instead.
+      this.emit(
+        'monograph:warn',
+        `File events unavailable (${describeWatchFailure(err)}) — falling back to polling.`,
+      );
+      try {
+        await this.startWatching(true);
+      } catch (err2) {
+        throw new Error(`Cannot watch ${this.repoPath}: ${describeWatchFailure(err2)}`);
+      }
+    }
+  }
 
+  private async startWatching(usePolling: boolean): Promise<void> {
     // chokidar tests `ignored` against the full path, so match on the path
     // relative to the repo root — otherwise a repo under a dot-directory or a
     // `build/`/`dist/` ancestor has every file ignored (#255).
-    this.watcher = chokidar.watch(this.repoPath, {
+    const w = this.watchFn(this.repoPath, {
       ignored: (p: string) => {
         const rel = relative(this.repoPath, p).replace(/\\/g, '/');
         return IGNORED_RELATIVE_PATHS.some((re) => re.test(rel));
@@ -181,13 +223,31 @@ export class MonographWatcher extends EventEmitter {
       usePolling,
       interval: usePolling ? 1000 : undefined,
     });
+    this.watcher = w;
 
-    this.watcher.on('change', (path: string) => this.handleChange(path));
-    this.watcher.on('add', (path: string) => this.handleChange(path));
-    this.watcher.on('unlink', (path: string) => this.handleChange(path));
-    this.watcher.on('error', (err: unknown) => this.emit('monograph:error', err));
+    w.on('change', (path: string) => this.handleChange(path));
+    w.on('add', (path: string) => this.handleChange(path));
+    w.on('unlink', (path: string) => this.handleChange(path));
 
-    await new Promise<void>((resolve) => this.watcher?.once('ready', resolve));
+    // An error before 'ready' means the watch could not be set up (no 'ready'
+    // would ever follow); after it, the error is reported and watching goes on.
+    await new Promise<void>((resolve, reject) => {
+      let ready = false;
+      w.on('error', (err: unknown) => {
+        if (ready) {
+          this.emit('monograph:error', err);
+          return;
+        }
+        this.watcher = null;
+        Promise.resolve(w.close())
+          .catch(() => {})
+          .then(() => reject(err));
+      });
+      w.once('ready', () => {
+        ready = true;
+        resolve();
+      });
+    });
   }
 
   async stop(): Promise<void> {

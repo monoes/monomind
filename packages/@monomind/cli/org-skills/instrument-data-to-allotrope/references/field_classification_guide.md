@@ -345,7 +345,7 @@ ASM uses nested documents for semantic grouping:
 
 ### Sample Document Fields
 
-These fields MUST be inside `sample document`, not flattened on measurement:
+These fields must be inside `sample document`, not flattened on measurement:
 
 ```json
 // ❌ WRONG - Fields flattened on measurement
@@ -379,7 +379,7 @@ These fields MUST be inside `sample document`, not flattened on measurement:
 
 ### Device Control Document Fields
 
-Instrument settings MUST be inside `device control aggregate document`:
+Instrument settings must be inside `device control aggregate document`:
 
 ```json
 // ❌ WRONG - Device settings flattened

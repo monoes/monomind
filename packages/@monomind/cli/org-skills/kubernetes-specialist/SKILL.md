@@ -48,7 +48,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Use declarative YAML manifests (avoid imperative kubectl commands)
 - Set resource requests and limits on all containers
 - Include liveness and readiness probes
@@ -59,7 +59,7 @@ Load detailed guidance based on context:
 - Label resources consistently for organization
 - Document configuration decisions in annotations
 
-### MUST NOT DO
+### Don't
 - Deploy to production without resource limits
 - Store secrets in ConfigMaps or as plain environment variables
 - Use default ServiceAccount for application pods

@@ -6,15 +6,11 @@
 // measure injection against memory off. route-handler.cjs applies these.
 
 const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
-const pickCore = require('./pick-core.cjs');
+const sessionSeen = require('../utils/session-seen.cjs');
 
 // Claude Code loads these into every session itself.
 const INSTRUCTION_FILES = ['CLAUDE.md', 'CLAUDE.local.md'];
-// Bounds of the record of excerpts already injected.
-const SEEN_SESSIONS = 20;
-const SEEN_KEYS = 200;
 
 /** A hit whose source is one of the instruction files. */
 function fromInstructionFile(hit) {
@@ -26,49 +22,51 @@ function fromInstructionFile(hit) {
  * 'off' when this session is held out: MONOMIND_SECOND_BRAIN=off, or the
  * session id hashes into the `holdout` share (0 to 1) of second-brain.json.
  * The assignment is stable for a session. Without a session id: 'on'.
+ *
+ * `"holdoutBy": "prompt"` holds out that share of prompts instead (opt-in): the
+ * arm is a hash of the session id and the prompt, so a session sees both arms
+ * and the same prompt gets the same arm within it. Without a session id the
+ * prompt alone decides.
  */
-function arm(conf, sessionId) {
+function arm(conf, sessionId, prompt) {
   if (String(process.env.MONOMIND_SECOND_BRAIN || '').toLowerCase() === 'off') return 'off';
   const share = Number(conf && conf.holdout);
-  if (!(share > 0) || !sessionId) return 'on';
-  const point = crypto.createHash('sha256').update(String(sessionId)).digest().readUInt32BE(0) / 0x100000000;
+  if (!(share > 0)) return 'on';
+  const byPrompt = conf.holdoutBy === 'prompt' && typeof prompt === 'string' && prompt !== '';
+  if (!byPrompt && !sessionId) return 'on';
+  const unit = byPrompt ? String(sessionId || '') + '\0' + prompt : String(sessionId);
+  const point = crypto.createHash('sha256').update(unit).digest().readUInt32BE(0) / 0x100000000;
   return point < Math.min(share, 1) ? 'off' : 'on';
 }
 
-const seenFile = (cwd) => path.join(cwd, '.monomind', 'metrics', 'second-brain-seen.json');
-
-function readSeen(cwd) {
-  try {
-    const data = JSON.parse(fs.readFileSync(seenFile(cwd), 'utf-8'));
-    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
-  } catch (_) {
-    return {};
-  }
+/**
+ * The opt-in fused-score gate (#900): `true` for the calibrated floor, a number
+ * (above 0, up to 1) for one of your own, undefined when off. The default is
+ * off. MONOMIND_SECOND_BRAIN_FUSED_GATE (`1`, `on`, `true`, a number, or `0`,
+ * `off`, `false`) wins over `"fusedGate"` in second-brain.json; any other value
+ * of it is ignored.
+ */
+function fusedGate(conf) {
+  const fromValue = function(v) {
+    if (v === true) return true;
+    return typeof v === 'number' && v > 0 && v <= 1 ? v : undefined;
+  };
+  const env = String(process.env.MONOMIND_SECOND_BRAIN_FUSED_GATE || '').trim().toLowerCase();
+  if (env === '1' || env === 'on' || env === 'true') return true;
+  if (env === '0' || env === 'off' || env === 'false') return undefined;
+  if (env !== '' && Number.isFinite(Number(env))) return fromValue(Number(env));
+  return fromValue(conf && conf.fusedGate);
 }
 
 /** `hits` without those already injected in this session. */
 function unseen(cwd, sessionId, hits) {
-  const sid = pickCore.safeSessionId(sessionId);
-  if (!sid) return hits;
-  const keys = readSeen(cwd)[sid];
-  if (!Array.isArray(keys)) return hits;
-  return hits.filter(function(h) { return keys.indexOf(String(h.key)) === -1; });
+  const fresh = sessionSeen.unseen(cwd, 'second-brain', sessionId, hits.map(function(h) { return String(h.key); }));
+  return hits.filter(function(h) { return fresh.indexOf(String(h.key)) !== -1; });
 }
 
 /** Note `hits` as injected in this session (in the holdout too: what it would have injected). */
 function remember(cwd, sessionId, hits) {
-  const sid = pickCore.safeSessionId(sessionId);
-  if (!sid || !hits.length) return;
-  try {
-    const seen = readSeen(cwd);
-    const keys = (Array.isArray(seen[sid]) ? seen[sid] : []).concat(hits.map(function(h) { return String(h.key); }));
-    delete seen[sid];
-    seen[sid] = keys.slice(-SEEN_KEYS);
-    const sessions = Object.keys(seen);
-    for (let i = 0; i < sessions.length - SEEN_SESSIONS; i++) delete seen[sessions[i]];
-    fs.mkdirSync(path.dirname(seenFile(cwd)), { recursive: true });
-    fs.writeFileSync(seenFile(cwd), JSON.stringify(seen), 'utf-8');
-  } catch (_) { /* the record is best effort */ }
+  sessionSeen.remember(cwd, 'second-brain', sessionId, hits.map(function(h) { return String(h.key); }));
 }
 
 /** Tokens of printed text, as the gate reports them (characters / 4). */
@@ -80,6 +78,7 @@ module.exports = {
   INSTRUCTION_FILES: INSTRUCTION_FILES,
   fromInstructionFile: fromInstructionFile,
   arm: arm,
+  fusedGate: fusedGate,
   unseen: unseen,
   remember: remember,
   tokens: tokens,

@@ -199,9 +199,13 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
 
     let reexportEdges = 0;
     if (ctx.db) {
+      // A pair a value reference already links stays as it is: it carries the
+      // reason, and a second row would only count the same use twice.
       const insertRef = ctx.db.prepare(`
         INSERT OR IGNORE INTO edges (id, source_id, target_id, relation, confidence, confidence_score)
-        VALUES (?, ?, ?, 'REFERENCES', 'EXTRACTED', 0.85)
+        SELECT @id, @source, @target, 'REFERENCES', 'EXTRACTED', 0.85
+        WHERE NOT EXISTS (SELECT 1 FROM edges WHERE source_id = @source AND +target_id = @target
+          AND +relation = 'REFERENCES')
       `);
       const insertReexports = ctx.db.transaction(() => {
         for (const [filePath, record] of moduleRecords) {
@@ -222,7 +226,7 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
               ids.length === 1 ? ids[0] : (ids.find((id) => id.endsWith('_function')) ?? ids[0]);
             const edgeId = makeId(fileNode.id, targetId, 'reexport_ref');
             try {
-              insertRef.run(edgeId, fileNode.id, targetId);
+              insertRef.run({ id: edgeId, source: fileNode.id, target: targetId });
               reexportEdges++;
             } catch {
               /* duplicate */

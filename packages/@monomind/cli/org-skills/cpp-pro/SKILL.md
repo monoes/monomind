@@ -34,7 +34,7 @@ Load detailed guidance based on context:
 
 ## Constraints
 
-### MUST DO
+### Do
 - Follow C++ Core Guidelines
 - Use concepts for template constraints
 - Apply RAII universally
@@ -44,7 +44,7 @@ Load detailed guidance based on context:
 - Run AddressSanitizer and UndefinedBehaviorSanitizer
 - Write const-correct code
 
-### MUST NOT DO
+### Don't
 - Use raw `new`/`delete` (prefer smart pointers)
 - Ignore compiler warnings
 - Use C-style casts (use static_cast, etc.)

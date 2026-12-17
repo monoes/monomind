@@ -7,7 +7,7 @@
  * fails to load the model or embeds deterministically.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -43,7 +43,7 @@ let root = '';
 let doc = '';
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'mm-backfill-'));
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'mm-backfill-'));
   mkdirSync(join(root, '.monomind'), { recursive: true });
   process.env.MONOMIND_GLOBAL_BRAIN_DIR = join(root, 'global-brain');
   delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
@@ -123,6 +123,13 @@ describe('vectors for entries stored without one', () => {
     const result = await memory('backfill');
     expect(result.success).toBe(false);
     expect(await vectors()).toEqual([]);
+  });
+
+  it('says how many chunks of an unchanged document still lack a vector (#894)', async () => {
+    await model(false);
+    const again = await ingestDocument(doc, 'shared', root);
+    expect(again).toMatchObject({ skipped: true, unchanged: true, unembeddedChunks: 1 });
+    expect(again.reembeddedChunks).toBeUndefined();
   });
 
   it('embeds an unchanged document once a model is available', async () => {

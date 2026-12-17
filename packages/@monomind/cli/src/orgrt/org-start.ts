@@ -1,10 +1,12 @@
 // packages/@monomind/cli/src/orgrt/org-start.ts
 // Extracted from daemon.ts — starting an org run: the reservation guard
 // (startOrg) and the run setup it protects (startOrgInner).
+
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
@@ -204,7 +206,10 @@ async function startOrgInner(
   if (daemon.opts.forward !== false)
     daemon.forwarders.set(
       name,
-      attachForwarder(bus, daemon.opts.controlJson ?? join(daemon.root, '.monomind/control.json')),
+      attachForwarder(
+        bus,
+        daemon.opts.controlJson ?? join(monomindDir(daemon.root), 'control.json'),
+      ),
     );
 
   const running: RunningOrg = {

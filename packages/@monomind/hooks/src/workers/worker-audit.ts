@@ -10,6 +10,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { monomindDir } from '../setup-dir.js';
 import type { WorkerHandler, WorkerResult } from './worker-manager.js';
 
 /**
@@ -25,7 +26,7 @@ export function isBarrelReExport(r: { relation: string; src_file: string | null 
 export function createAuditWorker(projectRoot: string): WorkerHandler {
   return async (): Promise<WorkerResult> => {
     const startTime = Date.now();
-    const metricsDir = path.join(projectRoot, '.monomind', 'metrics');
+    const metricsDir = path.join(monomindDir(projectRoot), 'metrics');
     const auditFile = path.join(metricsDir, 'security-audit.json');
 
     if (!fs.existsSync(metricsDir)) {
@@ -103,7 +104,7 @@ export function createAuditWorker(projectRoot: string): WorkerHandler {
     try {
       const monographSpec = '@monoes/monograph';
       const { openDb, closeDb } = await import(monographSpec);
-      const dbPath = path.join(projectRoot, '.monomind', 'monograph.db');
+      const dbPath = path.join(monomindDir(projectRoot), 'monograph.db');
       if (fs.existsSync(dbPath)) {
         const db = openDb(dbPath);
         try {

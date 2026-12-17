@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import fs from './project-fs.mjs';
 import { readBodyOrReply } from './routes-org-helpers.mjs';
@@ -18,7 +19,7 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _budgetsQs = new URL(req.url, 'http://localhost').searchParams;
       const _budgetsRoot = path.resolve(_budgetsQs.get('dir') || ctx.projectDir || process.cwd());
-      const base = path.join(_budgetsRoot, '.monomind', 'orgs');
+      const base = path.join(monomindDir(_budgetsRoot), 'orgs');
       // #400: limits are the caps the org runtime enforces, read from the org
       // definition (roles[].budget_usd / budget_tokens, run_config.budget_tokens)
       // — not a side-car <org>-budgets.json that nothing enforces. There is no
@@ -76,7 +77,7 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
           // project (server-mastermind-event.mjs), else under .monomind: read both.
           const _runsDirs = [path.join(base, orgName, 'runs')];
           const _gitMonoDir = ctx._getGitMonomindDir?.(_budgetsRoot);
-          if (_gitMonoDir && _gitMonoDir !== path.join(_budgetsRoot, '.monomind'))
+          if (_gitMonoDir && _gitMonoDir !== monomindDir(_budgetsRoot))
             _runsDirs.unshift(path.join(_gitMonoDir, 'orgs', orgName, 'runs'));
           const _seenRunFiles = new Set();
           if (_runsDirs.some((d) => fs.existsSync(d))) {
@@ -181,8 +182,7 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
       const _routinesBase = path.resolve(_routinesQs.get('dir') || ctx.projectDir || process.cwd());
       const _routinesProjDir = ctx._resolveOrgProjectDir(orgName, _routinesBase) || _routinesBase;
       const routinesFile = path.join(
-        _routinesProjDir,
-        '.monomind',
+        monomindDir(_routinesProjDir),
         'orgs',
         `${orgName}-routines.json`,
       );
@@ -195,7 +195,7 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
         try {
           const orgCfg = JSON.parse(
             fs.readFileSync(
-              path.join(_routinesProjDir, '.monomind', 'orgs', `${orgName}.json`),
+              path.join(monomindDir(_routinesProjDir), 'orgs', `${orgName}.json`),
               'utf8',
             ),
           );
@@ -263,8 +263,7 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _postGoalsQs = new URL(req.url, 'http://localhost').searchParams;
       const goalsFile = path.join(
-        path.resolve(_postGoalsQs.get('dir') || ctx.projectDir || process.cwd()),
-        '.monomind',
+        monomindDir(path.resolve(_postGoalsQs.get('dir') || ctx.projectDir || process.cwd())),
         'orgs',
         `${orgName}-goals.json`,
       );
@@ -302,8 +301,7 @@ export async function handleOrgPlanningRoutes(req, res, url, corsOrigin, ctx) {
       }
       const _postRoutinesQs = new URL(req.url, 'http://localhost').searchParams;
       const routinesFile = path.join(
-        path.resolve(_postRoutinesQs.get('dir') || ctx.projectDir || process.cwd()),
-        '.monomind',
+        monomindDir(path.resolve(_postRoutinesQs.get('dir') || ctx.projectDir || process.cwd())),
         'orgs',
         `${orgName}-routines.json`,
       );

@@ -15,6 +15,7 @@
  */
 
 /* eslint-disable @typescript-eslint/no-var-requires */
+const { claudeDir, monomindDir, swarmDir } = require('./utils/setup-dir.cjs');
 const fs = require('fs');
 const path = require('path');
 const { execSync, spawnSync } = require('child_process');
@@ -31,7 +32,7 @@ const CWD = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
 // Segments that spawn a process (git, sqlite3, curl, npm) are cached per
 // project with these TTLs, so a warm render is file reads + formatting (#429).
-const cached = createSegmentCache(path.join(CWD, '.monomind', 'cache', 'statusline.json'));
+const cached = createSegmentCache(path.join(monomindDir(CWD), 'cache', 'statusline.json'));
 const TTL = { git: 5000, counts: 30000, slow: 10 * 60 * 1000 };
 
 // Read monomind version — check global install first, then CWD package.json
@@ -148,8 +149,8 @@ function safeStat(filePath) {
 let _settingsCache = undefined;
 function getSettings() {
   if (_settingsCache !== undefined) return _settingsCache;
-  _settingsCache = readJSON(path.join(CWD, '.claude', 'settings.json'))
-                || readJSON(path.join(CWD, '.claude', 'settings.local.json'))
+  _settingsCache = readJSON(path.join(claudeDir(CWD), 'settings.json'))
+                || readJSON(path.join(claudeDir(CWD), 'settings.local.json'))
                 || null;
   return _settingsCache;
 }
@@ -322,9 +323,9 @@ function getModelName() {
 // Get learning stats from memory database (pure stat calls)
 function getLearningStats() {
   const memoryPaths = [
-    path.join(CWD, '.swarm', 'memory.db'),
-    path.join(CWD, '.monomind', 'memory.db'),
-    path.join(CWD, '.claude', 'memory.db'),
+    path.join(swarmDir(CWD), 'memory.db'),
+    path.join(monomindDir(CWD), 'memory.db'),
+    path.join(claudeDir(CWD), 'memory.db'),
     path.join(CWD, 'data', 'memory.db'),
     path.join(CWD, '.lancedb', 'memory.db'),
   ];
@@ -344,7 +345,7 @@ function getLearningStats() {
   // Check session files count
   let sessions = 0;
   try {
-    const sessDir = path.join(CWD, '.claude', 'sessions');
+    const sessDir = path.join(claudeDir(CWD), 'sessions');
     if (fs.existsSync(sessDir)) {
       sessions = cleanEntries(sessDir, f => f.endsWith('.json')).length;
     }
@@ -358,7 +359,7 @@ function getv1Progress() {
   const learning = getLearningStats();
   const totalDomains = 5;
 
-  const dddData = readJSON(path.join(CWD, '.monomind', 'metrics', 'ddd-progress.json'));
+  const dddData = readJSON(path.join(monomindDir(CWD), 'metrics', 'ddd-progress.json'));
   let dddProgress = dddData?.progress || 0;
   let domainsCompleted = Math.min(5, Math.floor(dddProgress / 20));
 
@@ -380,7 +381,7 @@ function getv1Progress() {
 
 // Security status (pure file reads)
 function getSecurityStatus() {
-  const auditData = readJSON(path.join(CWD, '.monomind', 'security', 'audit-status.json'));
+  const auditData = readJSON(path.join(monomindDir(CWD), 'security', 'audit-status.json'));
   if (auditData) {
     const auditDate = auditData.lastAudit || auditData.lastScan;
     if (!auditDate) {
@@ -398,7 +399,7 @@ function getSecurityStatus() {
 
   let scanCount = 0;
   try {
-    const scanDir = path.join(CWD, '.claude', 'security-scans');
+    const scanDir = path.join(claudeDir(CWD), 'security-scans');
     if (fs.existsSync(scanDir)) {
       scanCount = cleanEntries(scanDir, f => f.endsWith('.json')).length;
     }
@@ -419,7 +420,7 @@ function getMonoswarmStatus() {
 
   // PRIMARY: count live registration files written by SubagentStart hook
   // Each file = one active sub-agent. Stale files (>30 min) are ignored.
-  const regDir = path.join(CWD, '.monomind', 'agents', 'registrations');
+  const regDir = path.join(monomindDir(CWD), 'agents', 'registrations');
   if (fs.existsSync(regDir)) {
     try {
       const files = cleanEntries(regDir, f => f.endsWith('.json'));
@@ -439,7 +440,7 @@ function getMonoswarmStatus() {
   }
 
   // SECONDARY: monoswarm-activity.json refreshed by post-task hook
-  const activityData = readJSON(path.join(CWD, '.monomind', 'metrics', 'monoswarm-activity.json'));
+  const activityData = readJSON(path.join(monomindDir(CWD), 'metrics', 'monoswarm-activity.json'));
   if (activityData?.monoswarm) {
     const updatedAt = activityData.timestamp || activityData.monoswarm.timestamp;
     const age = updatedAt ? now - new Date(updatedAt).getTime() : Infinity;
@@ -462,7 +463,7 @@ function getSystemMetrics() {
   const lancedb = getLanceDBStats();
 
   // Intelligence from learning.json
-  const learningData = readJSON(path.join(CWD, '.monomind', 'metrics', 'learning.json'));
+  const learningData = readJSON(path.join(monomindDir(CWD), 'metrics', 'learning.json'));
   let intelligencePct = 0;
   let contextPct = 0;
 
@@ -478,7 +479,7 @@ function getSystemMetrics() {
   // Maturity fallback (pure fs checks, no git exec)
   if (intelligencePct === 0) {
     let score = 0;
-    if (fs.existsSync(path.join(CWD, '.claude'))) score += 15;
+    if (fs.existsSync(path.join(claudeDir(CWD)))) score += 15;
     const srcDirs = ['src', 'lib', 'app', 'packages', 'v1'];
     for (const d of srcDirs) { if (fs.existsSync(path.join(CWD, d))) { score += 15; break; } }
     const testDirs = ['tests', 'test', '__tests__', 'spec'];
@@ -496,7 +497,7 @@ function getSystemMetrics() {
 
   // Sub-agents from file metrics (no ps aux)
   let subAgents = 0;
-  const activityData = readJSON(path.join(CWD, '.monomind', 'metrics', 'monoswarm-activity.json'));
+  const activityData = readJSON(path.join(monomindDir(CWD), 'metrics', 'monoswarm-activity.json'));
   if (activityData?.processes?.estimated_agents) {
     subAgents = activityData.processes.estimated_agents;
   }
@@ -511,7 +512,7 @@ function getADRStatus() {
     path.join(CWD, 'packages', 'implementation', 'adrs'),
     path.join(CWD, 'doc', 'adrs'),
     path.join(CWD, 'docs', 'adrs'),
-    path.join(CWD, '.monomind', 'adrs'),
+    path.join(monomindDir(CWD), 'adrs'),
   ];
 
   for (const adrPath of adrPaths) {
@@ -550,7 +551,7 @@ function getHooksStatus() {
   }
 
   try {
-    const hooksDir = path.join(CWD, '.claude', 'hooks');
+    const hooksDir = path.join(claudeDir(CWD), 'hooks');
     if (fs.existsSync(hooksDir)) {
       const hookFiles = cleanEntries(hooksDir, f => f.endsWith('.js') || f.endsWith('.sh')).length;
       total = Math.max(total, hookFiles);
@@ -563,7 +564,7 @@ function getHooksStatus() {
 
 // Active agent — reads last routing result persisted by hook-handler
 function getActiveAgent() {
-  const routeFile = path.join(CWD, '.monomind', 'last-route.json');
+  const routeFile = path.join(monomindDir(CWD), 'last-route.json');
   try {
     if (!fs.existsSync(routeFile)) return null;
     const data = JSON.parse(fs.readFileSync(routeFile, 'utf-8'));
@@ -596,7 +597,7 @@ function getLanceDBStats() {
   let hasHnsw = false;
 
   // 1. Count real entries from auto-memory-store.json
-  const storePath = path.join(CWD, '.monomind', 'data', 'auto-memory-store.json');
+  const storePath = path.join(monomindDir(CWD), 'data', 'auto-memory-store.json');
   const storeStat = safeStat(storePath);
   if (storeStat) {
     dbSizeKB += storeStat.size / 1024;
@@ -608,7 +609,7 @@ function getLanceDBStats() {
   }
 
   // 2. Count entries from ranked-context.json
-  const rankedPath = path.join(CWD, '.monomind', 'data', 'ranked-context.json');
+  const rankedPath = path.join(monomindDir(CWD), 'data', 'ranked-context.json');
   try {
     const ranked = readJSON(rankedPath);
     if (ranked?.entries?.length > vectorCount) vectorCount = ranked.entries.length;
@@ -617,8 +618,8 @@ function getLanceDBStats() {
   // 3. Add DB file sizes
   const dbFiles = [
     path.join(CWD, 'data', 'memory.db'),
-    path.join(CWD, '.monomind', 'memory.db'),
-    path.join(CWD, '.swarm', 'memory.db'),
+    path.join(monomindDir(CWD), 'memory.db'),
+    path.join(swarmDir(CWD), 'memory.db'),
   ];
   for (const f of dbFiles) {
     const stat = safeStat(f);
@@ -635,8 +636,8 @@ function getLanceDBStats() {
 
   // 5. HNSW index
   const hnswPaths = [
-    path.join(CWD, '.swarm', 'hnsw.index'),
-    path.join(CWD, '.monomind', 'hnsw.index'),
+    path.join(swarmDir(CWD), 'hnsw.index'),
+    path.join(monomindDir(CWD), 'hnsw.index'),
   ];
   for (const p of hnswPaths) {
     const stat = safeStat(p);
@@ -715,8 +716,8 @@ function getIntegrationStatus() {
     }
   }
 
-  const hasDatabase = ['.swarm/memory.db', '.monomind/memory.db', 'data/memory.db']
-    .some(p => fs.existsSync(path.join(CWD, p)));
+  const hasDatabase = [path.join(swarmDir(CWD), 'memory.db'), path.join(monomindDir(CWD), 'memory.db'),
+    path.join(CWD, 'data/memory.db')].some(p => fs.existsSync(p));
   const hasApi = !!(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
 
   return { mcpServers, hasDatabase, hasApi };
@@ -724,8 +725,8 @@ function getIntegrationStatus() {
 
 // Session stats (pure file reads)
 function getSessionStats() {
-  for (const p of ['.monomind/session.json', '.claude/session.json']) {
-    const data = readJSON(path.join(CWD, p));
+  for (const p of [path.join(monomindDir(CWD), 'session.json'), path.join(CWD, '.claude/session.json')]) {
+    const data = readJSON(p);
     if (data?.startTime) {
       const diffMs = Date.now() - new Date(data.startTime).getTime();
       const mins = Math.floor(diffMs / 60000);
@@ -808,8 +809,8 @@ function secBadge(status) {
 
 // ── Knowledge & trigger stats (Tasks 28 + 32) ────────────────────
 function getKnowledgeStats() {
-  const chunksPath = path.join(CWD, '.monomind', 'knowledge', 'chunks.jsonl');
-  const skillsPath = path.join(CWD, '.monomind', 'skills.jsonl');
+  const chunksPath = path.join(monomindDir(CWD), 'knowledge', 'chunks.jsonl');
+  const skillsPath = path.join(monomindDir(CWD), 'skills.jsonl');
   let chunks = 0, skills = 0;
   try {
     if (fs.existsSync(chunksPath)) {
@@ -825,7 +826,7 @@ function getKnowledgeStats() {
 }
 
 function getTriggerStats() {
-  const indexPath = path.join(CWD, '.monomind', 'trigger-index.json');
+  const indexPath = path.join(monomindDir(CWD), 'trigger-index.json');
   try {
     if (!fs.existsSync(indexPath)) return { triggers: 0, agents: 0 };
     const raw = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
@@ -838,7 +839,7 @@ function getTriggerStats() {
 
 // Hook latency — surface slow per-prompt hooks in the statusline.
 function getHookLatency() {
-  const p = path.join(CWD, '.monomind', 'metrics', 'hook-latency.json');
+  const p = path.join(monomindDir(CWD), 'metrics', 'hook-latency.json');
   try {
     if (!fs.existsSync(p)) return null;
     const d = JSON.parse(fs.readFileSync(p, 'utf-8'));
@@ -860,7 +861,7 @@ function getHookLatency() {
 // Graph usage telemetry — counts ALL graph wins (MCP calls + silent assists)
 // vs greps that got no graph help.
 function getGraphUsage() {
-  const usagePath = path.join(CWD, '.monomind', 'metrics', 'graph-usage.json');
+  const usagePath = path.join(monomindDir(CWD), 'metrics', 'graph-usage.json');
   try {
     if (!fs.existsSync(usagePath)) return null;
     const d = JSON.parse(fs.readFileSync(usagePath, 'utf-8'));
@@ -876,8 +877,8 @@ function getGraphUsage() {
 
 // Graph freshness — compare last build time vs commits since
 function getGraphFreshness() {
-  const lockPath = path.join(CWD, '.monomind', 'graph', '.rebuild-lock');
-  const dbPath   = path.join(CWD, '.monomind', 'monograph.db');
+  const lockPath = path.join(monomindDir(CWD), 'graph', '.rebuild-lock');
+  const dbPath   = path.join(monomindDir(CWD), 'monograph.db');
   let buildMs = 0;
   try {
     const lockStat = safeStat(lockPath);
@@ -893,7 +894,7 @@ function getGraphFreshness() {
 
 // Active loops — scan .monomind/loops/*.json, skip stale (>6h)
 function getLoopStatus() {
-  const loopsDir = path.join(CWD, '.monomind', 'loops');
+  const loopsDir = path.join(monomindDir(CWD), 'loops');
   if (!fs.existsSync(loopsDir)) return { count: 0, loops: [] };
   const STALE_MS = 6 * 60 * 60 * 1000;
   const now = Date.now();
@@ -920,7 +921,7 @@ function getLoopStatus() {
 
 // HIL pending — count <id>-hil.md files with no human response yet
 function getHILPending() {
-  const loopsDir = path.join(CWD, '.monomind', 'loops');
+  const loopsDir = path.join(monomindDir(CWD), 'loops');
   if (!fs.existsSync(loopsDir)) return { pending: 0 };
   let pending = 0;
   try {
@@ -964,7 +965,7 @@ function isRecordedPidAlive(pid, pidStart) {
 // and fallback to .monomind/orgs/*/runs/*.jsonl / <runId>/bus.jsonl.
 function getActiveOrgs() {
   // Try git-common-dir path first (mastermind orgs store run files there)
-  let orgsDir = path.join(CWD, '.monomind', 'orgs');
+  let orgsDir = path.join(monomindDir(CWD), 'orgs');
   try {
     const gitCommon = cached('gitCommonDir', TTL.slow, () => safeExec('git rev-parse --git-common-dir 2>/dev/null', 1000));
     if (gitCommon) {
@@ -1042,9 +1043,9 @@ function getActiveOrgs() {
 //   2. .monomind/monograph.db         — live SQLite (read counts via sqlite3)
 //   3. .monomind/graph/graph.json     — legacy JSON dump
 function getMonographStats() {
-  const statsPath = path.join(CWD, '.monomind', 'graph', 'stats.json');
-  const dbPath    = path.join(CWD, '.monomind', 'monograph.db');
-  const graphPath = path.join(CWD, '.monomind', 'graph', 'graph.json');
+  const statsPath = path.join(monomindDir(CWD), 'graph', 'stats.json');
+  const dbPath    = path.join(monomindDir(CWD), 'monograph.db');
+  const graphPath = path.join(monomindDir(CWD), 'graph', 'graph.json');
 
   try {
     const s = readJSON(statsPath);
@@ -1083,9 +1084,9 @@ function getMonographStats() {
 
 // Document / knowledge stats — docs indexed + chunks + memory entries
 function getDocStats() {
-  const docPath    = path.join(CWD, '.monomind', 'knowledge', 'doc-metadata.jsonl');
-  const chunksPath = path.join(CWD, '.monomind', 'knowledge', 'chunks.jsonl');
-  const memDbPath  = path.join(CWD, '.monomind', 'memory', 'memory.db');
+  const docPath    = path.join(monomindDir(CWD), 'knowledge', 'doc-metadata.jsonl');
+  const chunksPath = path.join(monomindDir(CWD), 'knowledge', 'chunks.jsonl');
+  const memDbPath  = path.join(monomindDir(CWD), 'memory', 'memory.db');
   let docs = 0, chunks = 0, memories = 0, exists = false;
   try {
     const ds = safeStat(docPath);
@@ -1129,7 +1130,7 @@ function getSIBudget() {
 // Returns null if file absent, stale (cachedAt is not today in UTC), or cost is zero.
 // All costs are aggregated across ALL Claude Code projects, not just this repo.
 function getTokenCostSummary() {
-  const summaryPath = path.join(CWD, '.monomind', 'metrics', 'token-summary.json');
+  const summaryPath = path.join(monomindDir(CWD), 'metrics', 'token-summary.json');
   const d = readJSON(summaryPath);
   if (!d) return null;
 
@@ -1244,7 +1245,7 @@ function generateStatusline() {
 // by control-start.cjs when it spawns src/ui/server.mjs. No control.json means
 // the dashboard was never started in this project — caller hides the row.
 function getDashboardHealth() {
-  const ctl = readJSON(path.join(CWD, '.monomind', 'control.json'));
+  const ctl = readJSON(path.join(monomindDir(CWD), 'control.json'));
   const port = ctl && Number(ctl.port);
   if (!port) return { configured: false, port: 0, frontendUp: false, backendUp: false };
   // One curl, two transfers (curl re-applies -w after each URL/-o pair) — half the
@@ -1403,7 +1404,7 @@ function generateDashboard() {
     if (docStats.chunks > 0) parts.push(`${x.bold}${docStats.chunks}${x.reset}${x.slate}chunks${x.reset}`);
     if (docStats.memories > 0) parts.push(`${x.bold}${docStats.memories}${x.reset}${x.slate}mem${x.reset}`);
     // OKF export check
-    const okfDir = path.join(CWD, '.monomind', 'exports');
+    const okfDir = path.join(monomindDir(CWD), 'exports');
     try {
       if (fs.existsSync(okfDir)) {
         const okfFiles = cleanEntries(okfDir, f => f.endsWith('.md') || f.endsWith('.json'));
@@ -1465,7 +1466,7 @@ function generateJSON() {
 }
 
 // ─── Mode state file ─────────────────────────────────────────────
-const MODE_FILE = path.join(CWD, '.monomind', 'statusline-mode.txt');
+const MODE_FILE = path.join(monomindDir(CWD), 'statusline-mode.txt');
 
 function readMode() {
   try {
