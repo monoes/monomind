@@ -3,16 +3,26 @@
 // `claude -p` in a fresh copy of the task's snapshot under every arm of
 // arms.json; the reply's ANSWER line is scored against the files and
 // functions the real fix changed. It spends real money, so the default is a
-// DRY RUN that prints the plan and an estimate and spawns nothing.
+// DRY RUN that prints the plan, the token and cost estimate, and spawns nothing.
 //
-//   node tests/eval/loc/run.mjs                                  # dry run, all tasks x arms, 1 rep
+//   node tests/eval/loc/run.mjs                                  # dry run, all tasks x arms, 1 seed
+//   node tests/eval/loc/run.mjs --seeds 3 --variant title --model claude-sonnet-5-5
+//   node tests/eval/loc/run.mjs --tasks-file tasks-hard.json --scale 1.5 --seeds 3
 //   node tests/eval/loc/run.mjs --only i40,i913 --arms grep,graph
 //   node tests/eval/loc/run.mjs --execute --model claude-sonnet-5-5 --max-usd 20 --out r.jsonl
 //
-//   --tasks-file F   tasks (default tasks.json, written by prepare.mjs)
+//   --tasks-file F   tasks (default tasks.json, written by prepare.mjs; tasks-hard.json is the harder set)
 //   --arms-file F    arm specs (default arms.json); --arms a,b selects some
-//   --only a,b       task ids; --reps N (default 1); --seed N (run order, default 1)
-//   --model ID       REQUIRED with --execute; the same model for every arm
+//   --only a,b       task ids; --seeds N (alias --reps N, default 1): repetitions of each
+//                    task and arm; --seed N (run order, default 1)
+//   --dry-run        the default; cannot be combined with --execute
+//   --model ID       REQUIRED with --execute; the same model for every arm. The dry run's
+//                    estimate defaults to claude-sonnet-5-5
+//   --price I,W,R,O  USD per million tokens (input, cache write, cache read, output) for a model
+//                    without a built-in price (estimate.mjs)
+//   --scale N        multiply the estimate (default 1): tasks of an unmeasured harder set use
+//                    more tokens than the ledgers show; 1.5 is a guess, not a measurement
+//   --estimate-from  comma-separated ledgers the estimate learns from (default results/*.jsonl)
 //   --max-usd N      REQUIRED with --execute: hard cap over the whole ledger, earlier runs included
 //   --run-cap-usd N  per-trial --max-budget-usd (default 1.5); --max-turns N (default 40)
 //   --assume-usd N   cost per trial for the estimate and the start check (default 0.30)
@@ -30,6 +40,7 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -37,16 +48,9 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planRuns, SpendGuard } from '../ab/lib.mjs';
-import {
-  claudeArgs,
-  outsidePaths,
-  parseAnswer,
-  parseStream,
-  scoreAnswer,
-  toolSummary,
-  totalTokens,
-} from './lib.mjs';
+import { estimateRuns, priorsFromLedgers, resolvePrice } from './estimate.mjs';
 import { CACHE, isolatedEnv } from './sandbox.mjs';
+import { runOne, runPlan } from './trial.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..', '..');
@@ -63,8 +67,12 @@ const num = (n, d) => {
 };
 
 const execute = flag('--execute');
+if (execute && flag('--dry-run')) throw new Error('--dry-run and --execute exclude each other');
 const model = opt('--model');
-const reps = num('--reps', 1);
+if (flag('--seeds') && flag('--reps'))
+  throw new Error('--seeds and --reps are the same option; give one');
+const reps = num('--seeds', num('--reps', 1));
+if (!Number.isInteger(reps) || reps < 1) throw new Error('--seeds needs a positive integer');
 const seed = num('--seed', 1);
 const runCap = num('--run-cap-usd', 1.5);
 const maxTurns = num('--max-turns', 40);
@@ -99,13 +107,62 @@ const done = new Set(ledger.map(key));
 const todo = plan.filter((r) => !done.has(key({ task: r.task.id, arm: r.arm, rep: r.rep })));
 const spentBefore = ledger.reduce((a, r) => a + (r.chargedUsd ?? 0), 0);
 
+function printEstimate() {
+  const estModel = model ?? 'claude-sonnet-5-5';
+  const price = resolvePrice(estModel, opt('--price'));
+  const dir = join(HERE, 'results');
+  const files = opt('--estimate-from')
+    ? opt('--estimate-from').split(',')
+    : existsSync(dir)
+      ? readdirSync(dir)
+          .filter((f) => f.endsWith('.jsonl'))
+          .map((f) => join(dir, f))
+      : [];
+  const rows = files.flatMap((f) =>
+    readFileSync(f, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l)),
+  );
+  const scale = num('--scale', 1);
+  const e = estimateRuns({
+    tasks: tasks.length,
+    arms: armIds,
+    seeds: reps,
+    variant,
+    price,
+    priors: priorsFromLedgers(rows),
+    scale,
+    assumeUsd,
+    runCapUsd: runCap,
+  });
+  console.log(
+    `\ntoken and cost estimate (full plan) for ${estModel} (price ${price.source}: $${price.input}/$${price.cacheWrite}/$${price.cacheRead}/$${price.output} per M in/cache-write/cache-read/out), variant ${variant}, ${tasks.length} tasks x ${armIds.length} arms x ${reps} seeds = ${e.trials} trials, scale ${scale}:`,
+  );
+  console.log(`  learned from ${rows.length} trials in ${files.length} ledger file(s)`);
+  for (const a of e.perArm)
+    console.log(
+      `  ${a.arm.padEnd(12)} ${String(a.trials).padStart(4)} trials  ${a.tokensPerTrial === null ? '       n/a' : `${(a.tokensPerTrial / 1000).toFixed(0).padStart(6)}k tok`}/trial  $${a.usdPerTrial.toFixed(3)}/trial  $${a.usd.toFixed(2)}  (${a.basis})`,
+    );
+  console.log(
+    `  total: ${(e.totalTokens / 1e6).toFixed(1)}M tokens, expected $${e.totalUsd.toFixed(2)}; p90-trial bound $${e.p90Usd.toFixed(2)}; hard ceiling at the per-trial cap $${e.ceilingUsd.toFixed(2)}`,
+  );
+  if (e.perArm.some((a) => a.basis !== 'ledger'))
+    console.log(
+      '  arms marked other than (ledger) have no trials of this variant in the ledgers: a rougher guess',
+    );
+}
+
 console.log(
   `${tasks.length} tasks x ${armIds.length} arms (${armIds.join(', ')}) x ${reps} reps = ${plan.length} trials`,
 );
 console.log(
   `ledger: ${ledger.length} done, $${spentBefore.toFixed(2)} spent; ${todo.length} to run`,
 );
-console.log(`estimate at $${assumeUsd.toFixed(2)}/trial: $${(todo.length * assumeUsd).toFixed(2)}`);
+console.log(
+  `flat estimate at $${assumeUsd.toFixed(2)}/trial: $${(todo.length * assumeUsd).toFixed(2)}`,
+);
+printEstimate();
 const missing = tasks.filter(
   (t) => !existsSync(join(CACHE, 'snap', t.id, '.monomind/monograph.db')),
 );
@@ -240,80 +297,50 @@ function runTrial(run) {
       }),
     );
   }
-  const cap = Math.min(guard.remainingUsd, runCap);
-  const t0 = Date.now();
-  const p = spawnSync(
-    'claude',
-    claudeArgs({
-      model,
-      prompt: variant === 'title' ? run.task.promptTitle : run.task.prompt,
-      arm,
-      mcpConfig,
-      settingsFile,
-      maxBudgetUsd: cap,
-      maxTurns,
-    }),
-    {
+  // the real agent: `claude -p` in the trial directory, its stream kept beside the ledger
+  const agent = (argv) => {
+    const p = spawnSync('claude', argv, {
       cwd: dir,
       env: agentEnv(iso),
       encoding: 'utf8',
       maxBuffer: 1 << 28,
       timeout: 1_200_000,
-    },
-  );
-  const wallMs = Date.now() - t0;
-  const s = parseStream(p.stdout);
-  mkdirSync(join(CACHE, 'streams'), { recursive: true });
-  writeFileSync(join(CACHE, 'streams', `${id}.jsonl`), p.stdout ?? '');
-  const answer = parseAnswer(s.text, dir);
-  const charged = guard.record(s.costUsd, cap);
-  const rec = {
-    task: run.task.id,
+    });
+    mkdirSync(join(CACHE, 'streams'), { recursive: true });
+    writeFileSync(join(CACHE, 'streams', `${id}.jsonl`), p.stdout ?? '');
+    return p;
+  };
+  const rec = runOne({
+    run,
+    arm,
     variant,
-    arm: run.arm,
-    rep: run.rep,
     model,
     dir,
-    at: new Date().toISOString(),
-    exit: p.status,
-    error: p.error ? String(p.error.message) : s.isError ? (s.result?.subtype ?? 'error') : null,
-    stderrTail: (p.stderr ?? '').slice(-400) || null,
-    costUsd: s.costUsd,
-    chargedUsd: charged.chargedUsd,
-    costKnown: charged.costKnown,
-    usage: s.usage,
-    tokens: totalTokens(s.usage),
-    numTurns: s.numTurns,
-    wallMs,
-    tools: toolSummary(s.toolCalls),
-    hintLines: s.hookContexts,
-    hintBlocks: s.hintBlocks,
-    init: s.init,
-    outside: outsidePaths(s.toolInputs, dir),
-    denials: s.denials,
-    answer,
-    score: scoreAnswer(answer, { files: run.task.goldFiles, functions: run.task.goldFunctions }),
-    finalText: s.text.slice(-1500),
-  };
+    guard,
+    runCap,
+    maxTurns,
+    mcpConfig,
+    settingsFile,
+    agent,
+  });
   if (!flag('--keep')) rmSync(dir, { recursive: true, force: true });
   rmSync(meta, { recursive: true, force: true });
   rmSync(iso.home, { recursive: true, force: true });
   return rec;
 }
 
-for (let i = 0; i < todo.length; i++) {
-  const run = todo[i];
-  if (!guard.canStart(assumeUsd)) {
+runPlan({
+  todo,
+  guard,
+  assumeUsd,
+  runTrial,
+  log: console.log,
+  append(rec, i) {
+    appendFileSync(outFile, `${JSON.stringify(rec)}\n`);
+    const f5 = rec.score.file[5];
     console.log(
-      `stopping: $${guard.spentUsd.toFixed(2)} spent, next trial could pass the $${maxUsd} cap`,
+      `[${i + 1}/${todo.length}] ${rec.task} ${rec.arm}#${rec.rep} acc@5=${f5?.all ? 1 : 0} hit@5=${f5?.any ? 1 : 0} graph=${rec.tools.graph}/${rec.tools.total} $${(rec.costUsd ?? Number.NaN).toFixed(3)} total $${guard.spentUsd.toFixed(2)}/${maxUsd}${rec.error ? ` error=${rec.error}` : ''}`,
     );
-    break;
-  }
-  const rec = runTrial(run);
-  appendFileSync(outFile, `${JSON.stringify(rec)}\n`);
-  const f5 = rec.score.file[5];
-  console.log(
-    `[${i + 1}/${todo.length}] ${rec.task} ${rec.arm}#${rec.rep} acc@5=${f5?.all ? 1 : 0} hit@5=${f5?.any ? 1 : 0} graph=${rec.tools.graph}/${rec.tools.total} $${(rec.costUsd ?? Number.NaN).toFixed(3)} total $${guard.spentUsd.toFixed(2)}/${maxUsd}${rec.error ? ` error=${rec.error}` : ''}`,
-  );
-}
+  },
+});
 console.log(`spent $${guard.spentUsd.toFixed(2)} of $${maxUsd} (ledger ${outFile})`);
