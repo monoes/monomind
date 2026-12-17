@@ -129,6 +129,7 @@ class Slot {
   private out: Channel<AgentMessage> | null = null;
   private args: AgentRunArgs | null = null;
   private closing = false;
+  private graceTimer: NodeJS.Timeout | undefined;
   dead = false;
   sessionId: string | undefined;
   spawned: Spawned | undefined;
@@ -237,8 +238,13 @@ class Slot {
     if (!this.closing) {
       this.closing = true;
       this.input.end();
+    }
+    // `Infinity`: the CLI ends when its own background work does, as after a
+    // one-shot exec. A later finite grace (shutdown) still arms the abort.
+    if (Number.isFinite(graceMs) && !this.graceTimer) {
       const t = setTimeout(() => this.abort.abort(), graceMs);
       t.unref?.();
+      this.graceTimer = t;
       void this.done.finally(() => clearTimeout(t));
     }
     return this.done;
@@ -430,6 +436,8 @@ export class WarmPool {
     // the way a one-shot exec does.
     let background = 0;
     let lingering = false;
+    // The turn ended with its own result: its CLI is idle, not mid-work.
+    let finished = false;
     try {
       if (args.signal?.aborted) return;
       const first = await (args.prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next();
@@ -463,10 +471,13 @@ export class WarmPool {
         const priced = turnShare(m, slot);
         if (warm) delete m.restored_totals;
         if (lingering || background > 0) {
-          void slot.close();
+          // The turn's own timeout and cancel (args.signal) still bound it.
+          finished = true;
+          void slot.close(Number.POSITIVE_INFINITY);
           yield m;
           continue;
         }
+        finished = true;
         keep = priced && !m.is_error && (m.subtype ?? 'success') === 'success';
         yield m;
         break;
@@ -476,7 +487,13 @@ export class WarmPool {
       slot.detach();
       keep &&= !args.signal?.aborted && !turn.closed?.();
       if (keep && !slot.dead) this.keep(slot, turn, env);
-      else if (!keep) slot.kill();
+      // A finished turn that is not kept ends its CLI by closing its input:
+      // a kill signals the whole tree, including earlier turns' background
+      // jobs. Cancel, timeout and error have no such choice.
+      else if (!keep) {
+        if (!finished || args.signal?.aborted) slot.kill();
+        else if (!slot.dead) void slot.close(Number.POSITIVE_INFINITY);
+      }
     }
   }
 }

@@ -81,8 +81,11 @@ function parseTurn(frame: Frame): { flags: Record<string, unknown> } | { error: 
   return { flags: record };
 }
 
-/** Serve until `input` ends (or `signal` aborts). */
-export async function runAgentServe(opts: ServeOptions): Promise<void> {
+/** Serve until `input` ends (or `signal` aborts). Resolves to the exit code:
+ *  0, or 1 when a frame outgrew MAX_FRAME_BYTES. */
+export async function runAgentServe(opts: ServeOptions): Promise<number> {
+  let shuttingDown = false;
+  let exitCode = 0;
   const turns = new Map<string, Running>();
   const resolveRunner = opts.runner ?? resolveExecRunner;
 
@@ -184,6 +187,20 @@ export async function runAgentServe(opts: ServeOptions): Promise<void> {
       return;
     }
     const id = typeof frame.turn === 'string' ? frame.turn : '';
+    if (shuttingDown) {
+      const message = 'the server is shutting down: no new frames are accepted';
+      if (frame.type === 'turn' && id) reject(id, 'shutting-down', message, 1);
+      else
+        opts.write({
+          v: 1,
+          type: 'error',
+          code: 'shutting-down',
+          fatal: true,
+          message,
+          ...(id ? { turn: id } : {}),
+        });
+      return;
+    }
     const bad = (message: string): void =>
       opts.write({
         v: 1,
@@ -242,7 +259,12 @@ export async function runAgentServe(opts: ServeOptions): Promise<void> {
   await new Promise<void>((resolve) => {
     let buffer = '';
     opts.input.setEncoding('utf8');
+    const stop = (): void => {
+      shuttingDown = true;
+      resolve();
+    };
     opts.input.on('data', (chunk: string) => {
+      // After shutdown starts, `handle` still answers what arrives.
       buffer += chunk;
       let nl: number;
       while ((nl = buffer.indexOf('\n')) !== -1) {
@@ -250,11 +272,24 @@ export async function runAgentServe(opts: ServeOptions): Promise<void> {
         buffer = buffer.slice(nl + 1);
         if (line) handle(line);
       }
-      if (buffer.length > MAX_FRAME_BYTES) resolve();
+      if (buffer.length > MAX_FRAME_BYTES) {
+        if (!shuttingDown) {
+          exitCode = 1;
+          opts.write({
+            v: 1,
+            type: 'error',
+            code: 'frame-too-large',
+            fatal: true,
+            message: `a frame is larger than ${MAX_FRAME_BYTES} bytes: shutting down`,
+          });
+        }
+        stop();
+        buffer = '';
+      }
     });
-    opts.input.on('end', resolve);
-    opts.input.on('error', () => resolve());
-    opts.signal?.addEventListener('abort', () => resolve(), { once: true });
+    opts.input.on('end', stop);
+    opts.input.on('error', stop);
+    opts.signal?.addEventListener('abort', stop, { once: true });
   });
 
   // The caller is gone: cancel what runs, then end every kept process.
@@ -268,4 +303,5 @@ export async function runAgentServe(opts: ServeOptions): Promise<void> {
   ]);
   clearTimeout(timer);
   await opts.pool.shutdown();
+  return exitCode;
 }
