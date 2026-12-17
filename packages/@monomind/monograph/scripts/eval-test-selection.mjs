@@ -1,26 +1,44 @@
 #!/usr/bin/env node
 /**
- * Recall of affected-test selection on tests that failed in CI (#889).
+ * Size and recall of affected-test selection on tests that failed in CI (#889).
  *
  * Ground truth: for a failed `Tests` run, the test files its log reports as
  * failing, against the diff from the nearest ancestor commit whose run passed.
  * CI failures include flaky and platform-only ones; see `summary` subsets.
  *
- * Work in a throwaway clone (it is checked out over and over):
- *   git clone --no-checkout <repository> <clone>
+ * Offline reproduction (needs no network, login or key). The 83 cases of the
+ * last collection are committed in eval/test-selection-ci-failures.json. Build
+ * monograph first (`pnpm --filter @monoes/monograph run build`), then use a
+ * throwaway clone of a repository that holds the cases' commits: the run checks
+ * it out over and over and appends to its .git/info/exclude.
+ *
+ *   git clone --no-checkout --local <repository> <clone>
+ *   git -C <clone> fetch <repository> '+refs/*:refs/orig/*'   # the remote-tracking branches too
+ *   node scripts/eval-test-selection.mjs run --repo <clone> \
+ *     --cases eval/test-selection-ci-failures.json --out results.json \
+ *     [--before <dist/src/index.js of the version to compare>] [--limit <cases>]
+ *
+ * A case whose base or head commit is not in the clone is skipped and counted
+ * (`skippedCases` in the output); with `--remote <url>` it is fetched first
+ * (that one needs the network). The last line printed is the answer in short:
+ * cases scored, median files selected, its share of all test files, and recall
+ * of the failing tests over the whole selection and its first 5, 10 and 20.
+ * Pass `--coverage <dir>` with per-test coverage reports (lcov or V8 JSON) to
+ * copy to `<clone>/.monomind/test-coverage` before the run, so the coverage tier
+ * is exercised; without reports that tier finds nothing.
+ *
+ * To collect new cases from CI (needs `gh` logged in; read-only):
  *   gh run list --workflow Tests --status failure --limit 200 \
  *     --json databaseId,headSha,headBranch > failed.json
  *   gh run list --workflow Tests --status success --limit 1000 --json headSha > green.json
  *   gh run view <id> --log-failed > <logs>/<id>.log      (for each failed run)
  *
- *   node eval-test-selection.mjs collect --repo <clone> --runs failed.json \
+ *   node scripts/eval-test-selection.mjs collect --repo <clone> --runs failed.json \
  *     --green green.json --logs <logs> [--remote <url>] --out cases.json
- *   node eval-test-selection.mjs run --repo <clone> --cases cases.json \
- *     [--before <dist/src/index.js of the version to compare>] --out results.json
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -194,6 +212,20 @@ function summarise(rows, variants) {
   };
 }
 
+/** The numbers worth comparing between runs, on one line per variant. */
+function shortAnswer({ subsets }, skipped) {
+  const lines = [`skipped cases (commit not in the clone): ${skipped.missingCommit}`];
+  for (const [variant, a] of Object.entries(subsets.all)) {
+    const r = a.recall;
+    lines.push(
+      `${variant}: ${a.cases} cases, ${a.failingTests} failing tests, median ${a.medianSelected} files ` +
+        `selected (${round(a.medianShareOfAllTests * 100)}% of all test files), recall ` +
+        `all ${r.all.pooled}, @5 ${r[5].pooled}, @10 ${r[10].pooled}, @20 ${r[20].pooled}`,
+    );
+  }
+  return lines.join('\n');
+}
+
 async function run() {
   const load = (path) => import(pathToFileURL(resolve(path)).href);
   const after = await load(new URL('../dist/src/index.js', import.meta.url).pathname);
@@ -202,7 +234,19 @@ async function run() {
   const rows = [];
   // What a build writes must not count as part of a change. Nothing is deleted.
   appendFileSync(join(root, '.git', 'info', 'exclude'), '.monomind/\nGRAPH_REPORT.md\n');
+  if (args.coverage) cpSync(resolve(args.coverage), join(root, '.monomind', 'test-coverage'), { recursive: true });
+  const skippedCases = { missingCommit: 0 };
+  const limit = args.limit ? Number(args.limit) : Number.POSITIVE_INFINITY;
   for (const c of readJson(args.cases).cases) {
+    if (rows.length >= limit) break;
+    const have = (sha) => succeeds('cat-file', '-e', `${sha}^{commit}`);
+    const present = [c.base, c.head].every(
+      (sha) => have(sha) || (args.remote && succeeds('fetch', '-q', '--no-tags', args.remote, sha)),
+    );
+    if (!present) {
+      skippedCases.missingCommit++;
+      continue;
+    }
     git('checkout', '-q', '-f', '--detach', c.head);
     await after.buildAsync(root, { codeOnly: true, onProgress: () => {} });
     const db = after.openDb(join(root, '.monomind', 'monograph.db'), { fileMustExist: true });
@@ -240,8 +284,9 @@ async function run() {
   }
   const variants = before ? ['before', 'after'] : ['after'];
   const summary = summarise(rows, variants);
-  writeFileSync(args.out, `${JSON.stringify({ summary, rows }, null, 1)}\n`);
+  writeFileSync(args.out, `${JSON.stringify({ skippedCases, summary, rows }, null, 1)}\n`);
   console.log(JSON.stringify(summary, null, 1));
+  console.log(shortAnswer(summary, skippedCases));
 }
 
 if (mode === 'collect') collect();
