@@ -4,18 +4,20 @@
  * this repository uses (#885: half of the package had become unwired).
  *
  * Rules:
- *  1. Every value `src/index.ts` exports, by name or through `export *`, is
- *     named by a non-test file outside the package that loads monograph. Types
- *     are exempt: callers need them to name results.
+ *  1. Every value `src/index.ts` exports is named by a non-test file outside
+ *     the package that loads monograph. Types are exempt: callers need them to
+ *     name results. The index lists its exports by name: `export *` there
+ *     fails, because it hides what the package publishes.
  *  2. Every source file is reachable by imports from a package.json `exports`
  *     entry, or from a `monograph/dist/src/…` path written outside the package.
  *
  * What is kept on purpose goes in check-monograph-unused.allowlist.json:
  * { "exports": { "<name>": "<reason>" },
- *   "heldForMajor": { "reason": "…", "names": ["<name>"] },
+ *   "heldForMajor": { "groups": [{ "group": "<area>", "reason": "…", "names": ["<name>"] }] },
  *   "files": { "src/…": "<reason>" } }
  * `heldForMajor` is the unused public surface that only a major release may
- * drop. An entry that is no longer needed fails.
+ * drop, one group per area, each with its reason. A group without a reason, or
+ * an entry that is no longer needed, fails.
  *
  * Usage: node scripts/ci/check-monograph-unused.mjs [--root <repo>] [--allowlist <file>]
  */
@@ -120,6 +122,7 @@ const problems = [];
 const DECLARED =
   /^export\s+(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\b\s*\*?|const\s+enum\b|(?:const|let|var|class|enum)\b)\s*([A-Za-z_$][\w$]*)/gm;
 const LISTED = /^export\s+(type\s+)?\{([^}]*)\}/gm;
+const STARRED_LINE = /^(export\s+\*\s+from\s*['"][^'"]+['"])/gm;
 const STARRED = /^export\s+\*\s+from\s*['"](\.{1,2}\/[^'"]+)['"]/gm;
 /** Value names `file` exports, its `export *` targets included. */
 function valueExports(file, seen = new Set()) {
@@ -138,7 +141,14 @@ function valueExports(file, seen = new Set()) {
 }
 const published = new Set(valueExports(INDEX));
 const allowedExports = allowlist.exports ?? {};
-const held = new Set(allowlist.heldForMajor?.names ?? []);
+const heldGroups = allowlist.heldForMajor?.groups ?? [];
+const held = new Set(heldGroups.flatMap((g) => g.names ?? []));
+for (const g of heldGroups) {
+  if (!g.reason?.trim()) problems.push(`held group without a reason: ${g.group ?? '(unnamed)'}`);
+}
+for (const [, spec] of code(`${PKG}/${INDEX}`).matchAll(STARRED_LINE)) {
+  problems.push(`index uses export *: ${spec.trim()}`);
+}
 for (const name of [...published].sort()) {
   if (!consumerWords.has(name) && !allowedExports[name] && !held.has(name)) {
     problems.push(`unused export: ${name} (exported by ${INDEX}, named by no consumer)`);
