@@ -69,7 +69,7 @@ export const serveCommand: Command = {
     process.on('exit', () => pool.killAll());
     void loadClaudeSdk().catch(() => {}); // so the first claude turn does not wait
 
-    await runAgentServe({
+    const code = await runAgentServe({
       input: process.stdin,
       write: (frame) => {
         process.stdout.write(`${JSON.stringify(frame)}\n`);
@@ -80,6 +80,6 @@ export const serveCommand: Command = {
       signal: stop.signal,
     });
     await new Promise<void>((r) => process.stdout.write('', () => r()));
-    process.exit(0);
+    process.exit(code);
   },
 };

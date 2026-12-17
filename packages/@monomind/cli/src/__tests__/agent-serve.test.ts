@@ -30,6 +30,8 @@ function fakeClaude() {
             throw new Error('aborted');
           }
           let text = `process ${process} turn ${turn}: ${prompt}`;
+          if (prompt === 'bg')
+            yield { type: 'tool_use', session_id, input: { run_in_background: true } };
           if (prompt === 'tool') text = (await args.tools[0].handler({})).text;
           yield { type: 'assistant', session_id, text };
           yield {
@@ -339,6 +341,59 @@ describe('agent serve: frames', () => {
     expect((await s.turn('two')).error?.code).toBe('busy');
     s.send({ type: 'cancel', turn: 't1' });
     await hung;
+  });
+});
+
+describe('agent serve: background work and shutdown', () => {
+  it('does not cut a conversation turn with background work off after 5 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const s = serve();
+      await s.turn('bg');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(s.starts[0].signal?.aborted).toBe(false);
+      s.input.end();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await s.finished;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not signal the CLI (and its earlier jobs) after an unkept finished turn', async () => {
+    const s = serve();
+    const a = await s.turn('one');
+    await s.turn('fail', {}, ['--resume', a.session]);
+    await vi.waitFor(() => expect(s.ended).toContain(1));
+    expect(s.starts[0].signal?.aborted).toBe(false);
+  });
+
+  it('answers frames with an error and starts no turn once shutting down', async () => {
+    const s = serve();
+    s.stop.abort();
+    await s.finished;
+    s.send({
+      type: 'turn',
+      turn: 'late',
+      prompt: 'x',
+      args: ['--runtime', 'claude', '--cwd', s.cwd],
+    });
+    s.send({ type: 'cancel', turn: 'late' });
+    await s.until((e) => e.turn === 'late' && e.type === 'done');
+    const late = s.events.filter((e) => e.turn === 'late');
+    expect(late.map((e) => e.type)).toEqual(['error', 'done', 'error']);
+    expect(late[0].code).toBe('shutting-down');
+    expect(s.starts).toHaveLength(0);
+  });
+
+  it('sends an error frame and ends non-zero on an oversized frame', async () => {
+    const s = serve();
+    s.input.write('x'.repeat(10 * 1024 * 1024 + 1));
+    expect(await s.finished).toBe(1);
+    expect(s.events.find((e) => e.type === 'error')).toMatchObject({
+      code: 'frame-too-large',
+      fatal: true,
+    });
   });
 });
 

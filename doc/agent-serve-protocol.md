@@ -34,6 +34,8 @@ The first line out is `{"v":1,"type":"ready","version","capabilities","pid","max
 - `prompt` may replace `--prompt` / `--prompt-file`.
 - `env` adds variables for this turn's agent process, like `--env`. It cannot remove one, and it does not configure monomind itself. Start the server without session tokens or other per-turn variables in its own environment, and start one server per `HOME`.
 - Closing stdin cancels running turns, ends every kept CLI and exits.
+- Once the server is shutting down (stdin closed, SIGINT/SIGTERM, or an oversized frame) it starts no turn. A `turn` frame that arrives then gets `error` (`shutting-down`) and `done` (`exit_code` 1); any other frame gets `error` (`shutting-down`).
+- A frame (one line) may not exceed 10 MiB. The server sends `error` (`frame-too-large`, fatal, no `turn`), cancels running turns, ends every kept CLI and exits with status 1. Every other shutdown exits 0.
 
 Events are those of `agent exec`, each with `"turn":"<id>"`. New error codes: `bad-request` (refused turn, `exit_code` 2), `busy` (past `--max-concurrent`) and `bad-frame`. `start.pid` is the server: never signal it to stop one turn, send `cancel`.
 
@@ -58,7 +60,9 @@ All of these must hold, otherwise the turn starts a new CLI (with `--resume` if 
 - At most `--max-warm` idle CLIs, each for at most `--idle-timeout` seconds.
 - It does not reread what claude reads at startup (CLAUDE.md, settings, MCP config, skills). Send `close` after changing them, and on logout or account switch.
 - Its MCP servers and hooks keep running between turns, with the environment of the turn that started it.
-- Cancelling a full-access turn kills the CLI's process tree, including background jobs that earlier turns of the same CLI left running.
+- A turn that ends normally but is not kept (a failed result, an unknown cost, a `close` for its conversation) ends its CLI by closing its input, the way a one-shot exec's CLI ends: nothing is signalled, and the CLI exits when its own background work does.
+- A turn that has native background work (a background tool call or subagent) is ended the same way after its `result`, and is not cut off earlier than a one-shot `agent exec` would be: only the turn's own `--timeout-ms`, a `cancel` or server shutdown end it.
+- Cancel, timeout, budget stop, a runner error and a message arriving between turns kill the CLI's process tree. With `--access full` that includes background jobs that earlier turns of the same CLI left running: a CLI is shared by the turns of a conversation and cannot be ended without its tree.
 
 ### Per-turn credentials
 
