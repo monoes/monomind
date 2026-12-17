@@ -9,12 +9,6 @@ vi.mock('@monoes/monograph', () => ({
     close: vi.fn(),
   }),
   closeDb: vi.fn(),
-  SYMBOL_NODE_LABELS: new Set([
-    'Function', 'Class', 'Method', 'Interface', 'Variable', 'Struct', 'Enum',
-    'Macro', 'Typedef', 'Union', 'Namespace', 'Trait', 'Impl', 'TypeAlias',
-    'Const', 'Static', 'Property', 'Record', 'Delegate', 'Annotation',
-    'Constructor', 'Template', 'Module',
-  ]),
 }));
 
 describe('monograph tools are importable', () => {
