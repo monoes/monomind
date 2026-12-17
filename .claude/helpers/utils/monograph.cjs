@@ -701,6 +701,17 @@ function injectGodNodesContext(CWD) {
 var HINT_CONTEXT_THRESHOLD = 0.5;
 var HINT_CONTEXT_MAX_CHARS = 600;
 
+// Names and paths come from the indexed source, so they are data: one line
+// each, no control characters, and bounded so a long name cannot push the
+// callers, tests and importers lines past the character cap.
+var HINT_NAME_MAX = 40;
+var HINT_PATH_MAX = 70;
+var _HINT_CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+', 'g');
+function _hintClip(text, max) {
+  var s = String(text == null ? '' : text).replace(_HINT_CONTROL, ' ').trim();
+  return s.length > max ? s.slice(0, max - 3) + '...' : s;
+}
+
 function _hintContextEnabled() {
   return String(process.env.MONOMIND_HINT_CONTEXT || '') === '1';
 }
@@ -720,14 +731,14 @@ function _hintContextBlock(db, row, opts) {
     ).get(node.file_path);
     var confident = ' AND e.confidence_score >= ? AND e.confidence != \'AMBIGUOUS\'';
     var lines = [];
-    var head = '[MONOGRAPH_CONTEXT] ' + node.name + ' (' + node.label + ') ' + node.file_path;
+    var head = '[MONOGRAPH_CONTEXT] ' + _hintClip(node.name, HINT_NAME_MAX) + ' (' + _hintClip(node.label, 20) + ') ' + _hintClip(node.file_path, HINT_PATH_MAX);
     if (node.start_line != null) head += ':' + node.start_line + (node.end_line != null ? '-' + node.end_line : '');
     if (node.start_line != null && node.label !== 'File') {
       var encl = db.prepare(
         "SELECT name FROM nodes WHERE file_path = ? AND label IN ('Class','Function','Method','Interface') " +
         'AND id != ? AND start_line <= ? AND end_line >= ? ORDER BY (end_line - start_line) LIMIT 1'
       ).get(node.file_path, node.id, node.start_line, node.end_line != null ? node.end_line : node.start_line);
-      if (encl) head += ' in ' + encl.name;
+      if (encl) head += ' in ' + _hintClip(encl.name, HINT_NAME_MAX);
     }
     lines.push(head);
     if (node.label !== 'File') {
@@ -741,9 +752,9 @@ function _hintContextBlock(db, row, opts) {
       ).all(node.id, threshold);
       if (callers.length) {
         var shown = callers.slice(0, 3).map(function (c) {
-          if (c.label === 'File') return c.file_path + ' (module scope)';
-          var where = c.file_path === node.file_path ? '' : c.file_path;
-          return c.name + ' (' + where + (c.start_line != null ? ':' + c.start_line : '') + ')';
+          if (c.label === 'File') return _hintClip(c.file_path, HINT_PATH_MAX) + ' (module scope)';
+          var where = c.file_path === node.file_path ? '' : _hintClip(c.file_path, HINT_PATH_MAX);
+          return _hintClip(c.name, HINT_NAME_MAX) + ' (' + where + (c.start_line != null ? ':' + c.start_line : '') + ')';
         });
         var more = callers.length - 3;
         lines.push('  callers: ' + shown.join(', ') +
@@ -761,7 +772,7 @@ function _hintContextBlock(db, row, opts) {
         ' ORDER BY s.file_path LIMIT ' + limit
       );
       return stmt.all.apply(stmt, targets.concat([relation, threshold, node.file_path]))
-        .map(function (r) { return r.file_path; });
+        .map(function (r) { return _hintClip(r.file_path, HINT_PATH_MAX); });
     };
     var tests = fromTargets('TESTS', 2, false);
     if (tests.length) lines.push('  tests: ' + tests.join(', '));

@@ -2,6 +2,12 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [Unreleased]
+
+### Changed
+
+- The opt-in `[MONOGRAPH_CONTEXT]` block (`MONOMIND_HINT_CONTEXT=1`, off by default, #888) clips every symbol name and path to a short length and strips control characters, so one very long or odd name can no longer push the tests and importers lines out of the 600-character cap or break the block across lines. The block's queries were already bounded by `LIMIT`; tests now pin this for a node with 127 callers and for the 0.5 confidence threshold.
+
 ## [2.30.1] — 2026-12-17
 
 The 2.30.0 npm umbrella publish failed: `.claude/helpers/shipped-hashes.json` was stale for `utils/monograph-resolve.cjs` (changed in e03f2d26e without regenerating the hashes), so `@monoes/monomindcli` and `monomind` 2.30.0 never reached npm. 2.30.1 is the first umbrella release that carries everything from 2.30.0 below.
