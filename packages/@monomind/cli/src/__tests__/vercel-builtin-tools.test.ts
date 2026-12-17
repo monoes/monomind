@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildBuiltinTools } from '../orgrt/vercel-builtin-tools.js';
+import { seatbeltNests } from './seatbelt-probe.js';
 
 let dir: string;
 beforeEach(() => {
@@ -87,8 +88,9 @@ describe('built-in tool handlers', () => {
     expect(Object.keys(tools({ platform: 'win32' }))).toEqual(['Read', 'Write', 'Edit']);
   });
 
-  // reason: Seatbelt (sandbox-exec) exists only on macOS.
-  it.runIf(process.platform === 'darwin')(
+  // reason: Seatbelt (sandbox-exec) exists only on macOS, and cannot be applied
+  // from inside another Seatbelt sandbox (sandbox_apply: Operation not permitted, #932).
+  it.runIf(seatbeltNests('vercel-builtin-tools'))(
     'Bash runs inside the Seatbelt authority mask',
     async () => {
       const { authorityMaskArgs } = await import('../orgrt/authority-mask.js');
