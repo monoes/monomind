@@ -223,14 +223,7 @@ export interface RootsListResult {
 // ============================================================================
 
 export type MCPLogLevel =
-  | 'debug'
-  | 'info'
-  | 'notice'
-  | 'warning'
-  | 'error'
-  | 'critical'
-  | 'alert'
-  | 'emergency';
+  'debug' | 'info' | 'notice' | 'warning' | 'error' | 'critical' | 'alert' | 'emergency';
 
 export interface LoggingMessage {
   level: MCPLogLevel;

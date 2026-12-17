@@ -40,8 +40,7 @@ export type WaitHold = Exclude<IdleHold, 'disabled'>;
  *  the first turn after the gap costing $17.33 because the prompt cache had
  *  long since expired. */
 export type IdleHoldState =
-  | { reason: 'disabled'; until: null }
-  | { reason: WaitHold; until: string };
+  { reason: 'disabled'; until: null } | { reason: WaitHold; until: string };
 
 /** How long any single wait may suppress the idle watchdog before the run
  *  goes back on the normal nudge-then-stop path. Deliberately generous — a

@@ -1,14 +1,7 @@
 import { extname } from 'node:path';
 
 export type FileType =
-  | 'CODE'
-  | 'DOCUMENT'
-  | 'PAPER'
-  | 'IMAGE'
-  | 'VIDEO'
-  | 'AUDIO'
-  | 'DATA'
-  | 'UNKNOWN';
+  'CODE' | 'DOCUMENT' | 'PAPER' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DATA' | 'UNKNOWN';
 
 const CODE_EXTENSIONS = new Set([
   '.ts',

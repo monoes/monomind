@@ -76,12 +76,7 @@ export interface InitManifest {
 }
 
 export type InitManifestSection =
-  | 'skills'
-  | 'commands'
-  | 'agents'
-  | 'kimiSkills'
-  | 'kimiPluginCommands'
-  | 'opencodeSkills';
+  'skills' | 'commands' | 'agents' | 'kimiSkills' | 'kimiPluginCommands' | 'opencodeSkills';
 
 /**
  * Read the provenance manifest. Returns null when absent or unreadable —

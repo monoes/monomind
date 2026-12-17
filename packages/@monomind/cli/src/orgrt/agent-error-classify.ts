@@ -14,13 +14,7 @@
 import { classifyStderr } from './kimicode-runner-parse.js';
 
 export type AgentFailureStatus =
-  | 'auth'
-  | 'quota'
-  | 'rate_limited'
-  | 'model_unavailable'
-  | 'timeout'
-  | 'missing_binary'
-  | 'error';
+  'auth' | 'quota' | 'rate_limited' | 'model_unavailable' | 'timeout' | 'missing_binary' | 'error';
 
 export interface AgentErrorInput {
   /** The §3.4 code the engine emitted (`runner-error`, `auth`, …), if any. */

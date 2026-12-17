@@ -9,14 +9,7 @@ import { isSessionlessRole } from './sessionless-roles.js';
 import type { OrgDef, OrgRole } from './types.js';
 
 export type RoleSlotPhase =
-  | 'pending'
-  | 'starting'
-  | 'running'
-  | 'draining'
-  | 'ended'
-  | 'crashed'
-  | 'stuck'
-  | 'removed';
+  'pending' | 'starting' | 'running' | 'draining' | 'ended' | 'crashed' | 'stuck' | 'removed';
 
 export interface RetiredUsage {
   tokens: number;

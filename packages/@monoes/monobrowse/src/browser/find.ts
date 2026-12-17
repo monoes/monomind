@@ -4,14 +4,7 @@ import { getObjectIdForRef } from './snapshot.js';
 import type { ElementRef } from './types.js';
 
 export type FindAction =
-  | 'click'
-  | 'fill'
-  | 'type'
-  | 'hover'
-  | 'focus'
-  | 'check'
-  | 'uncheck'
-  | 'text';
+  'click' | 'fill' | 'type' | 'hover' | 'focus' | 'check' | 'uncheck' | 'text';
 
 export interface FindOptions {
   name?: string;

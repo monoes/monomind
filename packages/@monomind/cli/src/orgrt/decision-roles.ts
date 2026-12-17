@@ -110,8 +110,7 @@ export interface DecisionArgs {
 }
 
 type Verdict =
-  | { above: true; reply: string; detail: Record<string, unknown> }
-  | { above: false; why: string };
+  { above: true; reply: string; detail: Record<string, unknown> } | { above: false; why: string };
 
 function buildQuestion(d: NonNullable<OrgRole['decision']>): JevQuestion {
   if (d.question === 'choice')

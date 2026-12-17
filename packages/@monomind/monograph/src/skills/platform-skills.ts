@@ -16,15 +16,7 @@ import path from 'node:path';
 // ============================================================================
 
 export type SkillPlatform =
-  | 'claude'
-  | 'cursor'
-  | 'vscode'
-  | 'zed'
-  | 'codex'
-  | 'gemini'
-  | 'aider'
-  | 'copilot'
-  | 'kiro';
+  'claude' | 'cursor' | 'vscode' | 'zed' | 'codex' | 'gemini' | 'aider' | 'copilot' | 'kiro';
 
 export interface PlatformSkillConfig {
   platform: SkillPlatform;

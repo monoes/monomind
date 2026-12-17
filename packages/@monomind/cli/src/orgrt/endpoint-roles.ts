@@ -86,8 +86,7 @@ export function endpointBriefingLines(def: Pick<OrgDef, 'roles'> | undefined): s
 // ── Credential + POST ────────────────────────────────────────────────────
 
 export type EndpointAttempt =
-  | { ok: true; status: number }
-  | { ok: false; error: string; insecure?: boolean };
+  { ok: true; status: number } | { ok: false; error: string; insecure?: boolean };
 
 /** Read `credential_file` at delivery time (rotation needs no restart). It
  *  must be absolute, mode 0600 and owned by the daemon's user. */

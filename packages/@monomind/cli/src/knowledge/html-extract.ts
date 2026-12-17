@@ -51,9 +51,7 @@ interface OpenTag {
 }
 
 type Token =
-  | { t: 'open'; tag: OpenTag }
-  | { t: 'close'; name: string }
-  | { t: 'text'; value: string };
+  { t: 'open'; tag: OpenTag } | { t: 'close'; name: string } | { t: 'text'; value: string };
 
 const ATTR_RE = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*("[^"]*"|'[^']*'|[^\s"'`=<>]+))?/g;
 
