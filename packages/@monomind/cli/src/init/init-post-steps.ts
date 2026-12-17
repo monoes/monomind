@@ -139,6 +139,8 @@ async function mayInstallClaudeCode(claudeSelected: boolean): Promise<boolean> {
  * helper fix only creates missing helpers (#911).
  *
  * `headless` (`init --json`), like `CI=true`, skips the version check's `npm view`.
+ *
+ * `alreadySetUp` (fast-path.ts) leaves out the checks of the machine itself.
  */
 export async function runDoctorFix(
   targetDir: string,
@@ -147,6 +149,7 @@ export async function runDoctorFix(
   claudeSelected = true,
   ifMissing = false,
   headless = false,
+  alreadySetUp = false,
 ): Promise<void> {
   try {
     const { doctorCommand } = await import('../commands/doctor.js');
@@ -174,6 +177,8 @@ export async function runDoctorFix(
         // init moves the pin itself (write-claude.ts), by this run's options.
         keepMcpPin: true,
         skipVersionCheck: headless || process.env.CI === 'true',
+        // A re-run of a folder this release set up: no machine-level checks.
+        skipMachineChecks: alreadySetUp,
         skipClaudeHelpers: !claudeSelected,
       },
       cwd: targetDir,

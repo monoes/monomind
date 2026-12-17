@@ -8,6 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describePlatformChoice } from '../init/detect-platforms.js';
+import { isAlreadySetUp } from '../init/fast-path.js';
 import { formatKeptFiles, rehashGuard } from '../init/file-guard.js';
 import { hasMonomindSettings } from '../init/hook-settings.js';
 import { DEFAULT_INIT_OPTIONS, executeInit } from '../init/index.js';
@@ -137,6 +138,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
 
   try {
     const filesBefore = snapshotInitFiles(cwd);
+    const alreadySetUp = isAlreadySetUp(options.targetDir, options);
     const result = await executeInit(options);
 
     if (!result.success) {
@@ -503,6 +505,8 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       options.installClaudeCode !== false,
       options.selectedPlatforms?.includes('claude') ?? true,
       options.ifMissing,
+      false,
+      alreadySetUp,
     );
     rehashGuard(result); // doctor --fix may have created the .gitignore
 

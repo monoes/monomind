@@ -123,6 +123,12 @@ describe('runDoctorFix version lookup', () => {
     await runDoctorFix('/x', result(), false, true);
     expect(state.doctorFlags.map((f) => f.skipVersionCheck)).toEqual([false, true, true]);
   });
+
+  it('skips the machine checks only for a folder that is already set up', async () => {
+    await runDoctorFix('/x', result(), false, true);
+    await runDoctorFix('/x', result(), false, true, false, false, true);
+    expect(state.doctorFlags.map((f) => f.skipMachineChecks)).toEqual([false, true]);
+  });
 });
 
 describe('checkClaudeCode finds a claude outside PATH (#420)', () => {
