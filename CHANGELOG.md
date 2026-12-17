@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.31.0] — 2026-12-17
+
 ### Fixed
 
 - Re-ingesting an indexed, unchanged file whose chunks have no vectors (`knowledge_ingest`, `doc ingest`, a directory ingest) now reports them: `unembeddedChunks` is the count still without a vector after the attempt to embed them, with the warning, where it was 0 and silent without an embedding model (#894).
@@ -51,6 +53,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - The event-loop stall bound in the responsive-build test is the 500 ms target of #880, no longer 750 ms (twelve local runs stalled at most 31 ms).
 - With an embedding model, graph search skips the semantic lane (and does not embed the query) when keyword search is already confident: an identifier that is exactly the name or file of its best hit, or a question of 8 or more words whose best hit both keyword lanes put first (relevance 1.4 or more). On the audit graph with the shipped arctic model, docstring questions go from MRR@10 0.206 to 0.302 (keyword alone 0.301), plain cross-package questions from 0.266 to 0.280, ambiguous names from 0.833 to 1.000, and exact-name recall stays 1.000; natural questions go from 0.484 to 0.467 (one question of 41 ranked lower). `searchGraphFused` takes `vectorGuard: false`, and `MONOGRAPH_VECTOR_GUARD=0` turns the guard off everywhere (#886 follow-up).
 - Graph databases drop `idx_edges_target` (a prefix of `idx_edges_target_relation`), the unused `embeddings` table and the unused `nodes.embedding` column, in schema version 4 on open (#881 follow-up). Rows are kept. A fresh build of this repository is 16.9 MB (5.4%) smaller; an existing file keeps its size until its freed pages are reused or it is rebuilt or vacuumed. Integer node keys were left out: they rewrite every table and key.
+
+### Documentation
+
+- Concept docs updated for the knowledge corpus, the lean MCP roster and the opt-in injection gate (e349369b9).
 
 ## [2.30.2] — 2026-12-17
 
