@@ -4,6 +4,11 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- `monomind doctor` has a `Knowledge Corpus` check (`-c knowledge`) that counts documents still indexed from generated agent trees (`.claude`, `.gemini` and other dot directories), in the project and the global brain, without opening the store. `doctor --fix` runs the dot-directory cleanup and reclaims the rows (the same as `doc gc --apply`, twice). Stores indexed before directory ingest skipped dot directories (#416) kept those records until someone ran `doc gc --apply` (#901).
+- `doctor -c kg` says when the project graph is empty and `MONOMIND_KG_NUDGE` is not `true`, since the once-per-session Stop-hook request that fills the graph from interactive sessions is off by default (#903). A paraphrased rule above the 0.78 similarity threshold stays `accepted` with its near match listed, not `already_known`; a test pins it (#897).
+
 ### Changed
 
 - The opt-in `[MONOGRAPH_CONTEXT]` block (`MONOMIND_HINT_CONTEXT=1`, off by default, #888) clips every symbol name and path to a short length and strips control characters, so one very long or odd name can no longer push the tests and importers lines out of the 600-character cap or break the block across lines. The block's queries were already bounded by `LIMIT`; tests now pin this for a node with 127 callers and for the 0.5 confidence threshold.

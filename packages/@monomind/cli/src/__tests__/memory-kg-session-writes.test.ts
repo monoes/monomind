@@ -97,6 +97,33 @@ describe('doctor: leftover post-task entries (#903)', () => {
   });
 });
 
+describe('doctor: the distil request is off by default (#903)', () => {
+  it('says so when the graph is empty and MONOMIND_KG_NUDGE is unset', async () => {
+    vi.stubEnv('MONOMIND_KG_NUDGE', '');
+    const check = await checkMemoryKnowledgeGraph();
+    expect(check.status).toBe('warn');
+    expect(check.message).toContain('Empty');
+    expect(check.message).toContain('distil request is off');
+    expect(check.fix).toContain('MONOMIND_KG_NUDGE=true');
+  });
+
+  it('stays quiet about it when the request is on or the graph has content', async () => {
+    vi.stubEnv('MONOMIND_KG_NUDGE', 'true');
+    expect((await checkMemoryKnowledgeGraph()).message).not.toContain('distil request');
+
+    vi.stubEnv('MONOMIND_KG_NUDGE', '');
+    await kgIngest({ nodes: [{ name: 'BuildCache' }], originRef: 'session-real' });
+    const filled = await checkMemoryKnowledgeGraph();
+    expect(filled.status).toBe('pass');
+    expect(filled.message).not.toContain('distil request');
+  });
+
+  it('counts only the exact value the Stop hook accepts as on', async () => {
+    vi.stubEnv('MONOMIND_KG_NUDGE', '1');
+    expect((await checkMemoryKnowledgeGraph()).message).toContain('distil request is off');
+  });
+});
+
 describe('session distil notes stay unverified (#903)', () => {
   it('stores them apart from the graph, as heuristic claims', async () => {
     const stored = await call(memoryKgIngest, note('session-distill:abcdefgh-1'));

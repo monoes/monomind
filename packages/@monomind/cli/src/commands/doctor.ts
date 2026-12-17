@@ -62,6 +62,7 @@ import {
   checkGitignoreCoverage,
   checkGuidanceGates,
   checkHelpersFresh,
+  checkKnowledgeCorpus,
   checkMcpServers,
   checkMemoryDatabase,
   checkMemoryKnowledgeGraph,
@@ -78,6 +79,7 @@ import {
   checkSharedInstructions,
   fixAppleDoubleSidecars,
   fixGitignoreCoverage,
+  fixKnowledgeCorpus,
   fixPostTaskGraphEntries,
   fixStaleHelpers,
 } from './doctor-project-checks.js';
@@ -121,7 +123,7 @@ export const doctorCommand: Command = {
       name: 'component',
       short: 'c',
       description:
-        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, listing, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
+        'Check specific component (agent-runtimes, api, appledouble, catalog, claude, claude-runtime, config, cost-settings, crash-reporting, dashboard-token, decision, deprecated, disk, doc-extractors, documents, freshness, gates, git, gitignore, graph-freshness, graph-semantic, helpers, hook-monograph, hook-settings, jev, kg, kg-index, knowledge, listing, mcp, mcp-pin, mcp-running, memory, memory-pkg, memory-proficiency, metrics-freshness, monoes, monoes-token, monoes-tools, monograph, native, native-modules, node, npm, org-skills, pick, platforms, project-root, registry, reranker, second-brain, security-audit, sidecars, supply-chain, typescript, usage-counters, version)',
       type: 'string',
     },
     { name: 'verbose', short: 'v', description: 'Verbose output', type: 'boolean', default: false },
@@ -258,6 +260,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['reranker', checkSearchReranker],
     ['kg', checkMemoryKnowledgeGraph],
     ['kg-index', () => checkMemoryKgIndex({ cwd })],
+    ['knowledge', checkKnowledgeCorpus],
     ['embeddings', checkEmbeddingCoverage],
     ['appledouble', () => checkAppleDoubleSidecars(cwd)],
     ['documents', checkDocumentExtractors],
@@ -322,6 +325,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     reranker: checkSearchReranker,
     kg: checkMemoryKnowledgeGraph,
     'kg-index': () => checkMemoryKgIndex({ cwd }),
+    knowledge: checkKnowledgeCorpus,
     embeddings: checkEmbeddingCoverage,
     appledouble: () => checkAppleDoubleSidecars(cwd),
     sidecars: () => checkAppleDoubleSidecars(cwd),
@@ -529,6 +533,9 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
           }),
         () => checkHelpersFresh(cwd),
       );
+    // Like the graph check below, this reads this process's project.
+    if (showFix && needsFix('Knowledge Corpus') && path.resolve(cwd) === process.cwd())
+      await applyFix('Knowledge Corpus', 'knowledge', fixKnowledgeCorpus, checkKnowledgeCorpus);
     // The graph check reads this process's project, so never clean it for another `cwd`.
     if (showFix && needsFix('Memory Knowledge Graph') && path.resolve(cwd) === process.cwd())
       await applyFix(
