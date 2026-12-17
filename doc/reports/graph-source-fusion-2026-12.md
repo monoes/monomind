@@ -72,7 +72,20 @@ Neither harness runs in CI (`*.ab.ts`; they need the model and take minutes). Wh
 
 Held-out questions whose rank changed (exact match): "approximate nearest neighbour index for vectors" 1 to 2; "read the frontmatter of agent markdown files" 5 to 2; "resolve imports between files" 2 to 3; "find api routes and handlers" 5 to not found; "keep track of what the last build produced" 2 to 3; "watch files and rebuild when they change" 2 to 3.
 
-The graph here is today's, not the one the commit was measured on, so this does not prove the commit's gain was absent then. It does show that the ranking has no demonstrated benefit now. Whether to keep it is a maintainer decision and nothing was changed.
+The graph here is today's, not the one the commit was measured on, so this does not prove the commit's gain was absent then. It does show that the ranking has no demonstrated benefit now. 
+
+Rerun on the repository at `3cf1f1df1` (graph from `buildAsync` with `codeOnly`, same harness and command, all 67 questions of `gold.json`): the ranking changed the rank of 2 questions on the exact measure and 4 on the substring measure, and of no other.
+
+| measure | split | recall@5 before | after | MRR before | after | better | worse |
+|---|---|---|---|---|---|---|---|
+| exact | natural (13) | 0.462 | 0.462 | 0.276 | 0.263 | 0 | 1 |
+| exact | natural-heldout (28) | 0.464 | 0.464 | 0.264 | 0.263 | 0 | 1 |
+| substring | natural (13) | 0.615 | 0.615 | 0.455 | 0.455 | 0 | 0 |
+| substring | natural-heldout (28) | 0.607 | 0.643 | 0.402 | 0.414 | 2 | 2 |
+
+The exact, agent, ambiguous and doc questions are unchanged (single names keep their order; the rest have no calls among their candidates). Held-out, over the two graphs (the first run above, then this one): exact 1 better and 5 worse, then 0 and 1; substring 2 better and 3 worse, then 2 and 2. The sign tests have 1 to 6 discordant questions, so they cannot tell a small gain from a small loss.
+
+Decision: **kept**. The numbers do not show the ranking to be better, but they do not show it to be worse either (no p below 0.2 in any run, and the point estimates move with the graph's build), so the condition for reverting it was not met. It costs about one indexed query per candidate and is off when embeddings are present. A revert would remove `brief-rank.ts` and its tests. A decision between keeping and reverting needs more held-out questions than these 41.
 
 ### Not shipped from #890
 
