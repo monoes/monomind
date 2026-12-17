@@ -24,6 +24,7 @@ const FIX_APPLY: Record<string, { safety: 'auto' | 'confirm'; flag: '--fix' | '-
   gitignore: { safety: 'auto', flag: '--fix' },
   appledouble: { safety: 'auto', flag: '--fix' },
   sidecars: { safety: 'auto', flag: '--fix' },
+  knowledge: { safety: 'auto', flag: '--fix' },
   'monoes-tools': { safety: 'confirm', flag: '--fix' },
   claude: { safety: 'confirm', flag: '--install' },
 };

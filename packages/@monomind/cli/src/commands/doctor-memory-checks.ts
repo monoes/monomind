@@ -126,6 +126,13 @@ function age(at: number | null): string {
   return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
+/** The Stop hook asks for a session's durable facts only when this is exactly
+ * `true` (kg-distill-handler.cjs), so on a default install an interactive
+ * session never fills the graph. Said only while the project graph is empty. */
+const NUDGE_OFF = 'the once-per-session distil request is off (MONOMIND_KG_NUDGE is not "true")';
+const NUDGE_FIX = 'set MONOMIND_KG_NUDGE=true to have the Stop hook ask once per session';
+const nudgeIsOff = (): boolean => process.env.MONOMIND_KG_NUDGE !== 'true';
+
 /** Memory knowledge graph (cognee port): entities/relations/rules distilled
  * from sessions and org runs. Informational — an empty graph on a fresh
  * project is normal, so it never fails; leftover post-task entries warn. */
@@ -178,8 +185,8 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
       return {
         name,
         status: 'warn',
-        message: 'Empty — sessions/org runs have not distilled knowledge yet',
-        fix: 'org runs call org_learn automatically; sessions use memory_kg_ingest',
+        message: `Empty — sessions/org runs have not distilled knowledge yet${nudgeIsOff() ? `; ${NUDGE_OFF}` : ''}`,
+        fix: `org runs call org_learn automatically; sessions use memory_kg_ingest${nudgeIsOff() ? `; ${NUDGE_FIX}` : ''}`,
       };
     }
     const heuristic = health.nodes
@@ -206,8 +213,8 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
       return {
         name,
         status: 'warn',
-        message: `Project graph is empty; sessions do not read org graphs by default · ${message}`,
-        fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run`,
+        message: `Project graph is empty; sessions do not read org graphs by default${nudgeIsOff() ? `; ${NUDGE_OFF}` : ''} · ${message}`,
+        fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run${nudgeIsOff() ? `; ${NUDGE_FIX}` : ''}`,
       };
     }
     return { name, status: 'pass', message };
@@ -226,6 +233,66 @@ export async function fixPostTaskGraphEntries(): Promise<boolean | null> {
   try {
     if (!(await kgHealth()).postTaskOrigins.length) return null;
     return (await kgRemovePostTaskEntries()).success;
+  } finally {
+    const bridge = await import('../memory/memory-bridge.js');
+    await bridge.shutdownBridge().catch(() => {
+      /* best effort */
+    });
+  }
+}
+
+/** The knowledge bases `doctor` looks at: this project's and the global brain. */
+async function knowledgeBases(): Promise<{ scope: string; label: string; root: string }[]> {
+  const { getProjectRoot } = await import('../memory/memory-bridge.js');
+  const { getKnowledgeRoot } = await import('../knowledge/document-store.js');
+  return [
+    { scope: 'shared', label: 'project', root: getProjectRoot() },
+    { scope: 'global', label: 'global', root: getKnowledgeRoot('global') },
+  ];
+}
+
+/** Knowledge corpus hygiene (#901): documents indexed from generated agent
+ * trees (`.claude`, `.gemini`, ...) before directory ingest stopped taking dot
+ * directories. Old stores keep them until `doc gc --apply` runs once; nothing
+ * ran it on upgrade, so search only hid the duplicates. */
+export async function checkKnowledgeCorpus(): Promise<HealthCheck> {
+  const name = 'Knowledge Corpus';
+  try {
+    const { countLeftoverDotRecords } = await import('../knowledge/document-gc.js');
+    const found = (await knowledgeBases())
+      .map((b) => ({ ...b, count: countLeftoverDotRecords(b.root) }))
+      .filter((b) => b.count > 0);
+    if (!found.length) {
+      return { name, status: 'pass', message: 'No documents indexed from generated trees' };
+    }
+    const total = found.reduce((sum, b) => sum + b.count, 0);
+    return {
+      name,
+      status: 'warn',
+      message: `${total} indexed document${total === 1 ? '' : 's'} in generated trees (${found.map((b) => `${b.label} ${b.count}`).join(', ')}) — search hides the duplicates but they stay in the store`,
+      fix: 'monomind doctor -c knowledge --fix   (the same as `monomind doc gc --apply`, plus `--global` for the global brain; run it twice: the second pass reclaims the rows)',
+    };
+  } catch (err) {
+    return {
+      name,
+      status: 'warn',
+      message: `Check failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/** `doctor --fix`: forget generated-tree records and reclaim their rows (two
+ * gc passes, the second takes what the first made unreferenced). Null: none. */
+export async function fixKnowledgeCorpus(): Promise<boolean | null> {
+  const { collectGarbage, countLeftoverDotRecords } = await import('../knowledge/document-gc.js');
+  const todo = (await knowledgeBases()).filter((b) => countLeftoverDotRecords(b.root) > 0);
+  if (!todo.length) return null;
+  try {
+    for (const { scope, root } of todo) {
+      await collectGarbage({ scope, rootDir: root, apply: true });
+      await collectGarbage({ scope, rootDir: root, apply: true });
+    }
+    return true;
   } finally {
     const bridge = await import('../memory/memory-bridge.js');
     await bridge.shutdownBridge().catch(() => {

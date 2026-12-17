@@ -16,11 +16,13 @@ export { checkGitignoreCoverage, fixGitignoreCoverage } from './doctor-gitignore
 export { checkGuidanceGates, checkHelpersFresh, fixStaleHelpers } from './doctor-helpers-checks.js';
 export {
   checkDocumentExtractors,
+  checkKnowledgeCorpus,
   checkMemoryDatabase,
   checkMemoryKnowledgeGraph,
   checkMemoryProficiency,
   checkProjectRoot,
   checkSecondBrainModel,
+  fixKnowledgeCorpus,
   fixPostTaskGraphEntries,
 } from './doctor-memory-checks.js';
 export {

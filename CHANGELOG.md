@@ -10,6 +10,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
+- `monomind doctor` has a `Knowledge Corpus` check (`-c knowledge`) that counts documents still indexed from generated agent trees (`.claude`, `.gemini` and other dot directories), in the project and the global brain, without opening the store. `doctor --fix` runs the dot-directory cleanup and reclaims the rows (the same as `doc gc --apply`, twice). Stores indexed before directory ingest skipped dot directories (#416) kept those records until someone ran `doc gc --apply` (#901).
+- `doctor -c kg` says when the project graph is empty and `MONOMIND_KG_NUDGE` is not `true`, since the once-per-session Stop-hook request that fills the graph from interactive sessions is off by default (#903). A paraphrased rule above the 0.78 similarity threshold stays `accepted` with its near match listed, not `already_known`; a test pins it (#897).
 - `rankAffectedTests` takes `limit` to keep only the closest tests of a long selection; without it every affected test is returned, as before (#889).
 - The repository accuracy gate (`eval:accuracy`, #873) runs nightly in the `Graph search eval` workflow.
 - A nightly workflow, `knowledge-gate-nightly.yml`, runs the knowledge retrieval gate with the real embedding model (`MONOMIND_RETRIEVAL_GATE_MODEL=real`), runs the hook latency cases at 50,000 stored chunks (the size of #899's criterion) and keeps the JSON reports as an artifact (#893, #899).
@@ -17,6 +19,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- The opt-in `[MONOGRAPH_CONTEXT]` block (`MONOMIND_HINT_CONTEXT=1`, off by default, #888) clips every symbol name and path to a short length and strips control characters, so one very long or odd name can no longer push the tests and importers lines out of the 600-character cap or break the block across lines. The block's queries were already bounded by `LIMIT`; tests now pin this for a node with 127 callers and for the 0.5 confidence threshold.
 - A graph build that added or removed 2,000 nodes or more ends by merging the full-text indexes (FTS5 `optimize`), and every build ends with `PRAGMA optimize`, so that the planner has statistics (#881). Clustering reads its edges in id order, so that the stored statistics cannot change how communities are numbered.
 - The event-loop stall bound in the responsive-build test is the 500 ms target of #880, no longer 750 ms (twelve local runs stalled at most 31 ms).
 

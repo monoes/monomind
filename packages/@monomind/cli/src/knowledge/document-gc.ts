@@ -48,6 +48,16 @@ function leftoverDotRecords(rootDir: string, marker: string): DocumentMeta[] {
   });
 }
 
+/**
+ * How many records of one knowledge base the dot-directory cleanup would still
+ * forget. Reads only the metadata log, so it opens no store and creates
+ * nothing: `doctor` runs it on every project.
+ */
+export function countLeftoverDotRecords(rootDir: string): number {
+  const marker = path.join(monomindDir(rootDir), 'knowledge', DOT_CLEANUP_MARKER);
+  return leftoverDotRecords(rootDir, marker).length;
+}
+
 export interface GcReport {
   applied: boolean;
   /** Chunk rows deleted, or on a dry run the rows that would be. */
