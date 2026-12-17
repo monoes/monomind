@@ -74,7 +74,7 @@ Monomind's MCP server lists 8 of these by default (`monograph_build`, `monograph
 | `monograph_build` | Build or refresh the graph |
 | `monograph_suggest` | Start every task — ranked relevant files |
 | `monograph_query` | Search over names, comments and code bodies (with embeddings when the model is installed), plus the callers, containers and callees one edge from the hits as supporting context |
-| `monograph_brief` | Task text to entry points with signatures, covering docs and blast radius, within an optional `tokenBudget` |
+| `monograph_brief` | Task text to entry points with signatures, covering docs and blast radius, within an optional `tokenBudget`. Entry points follow the search order; without embeddings it is fused with which candidates call each other. It does not personalise by identifiers mentioned in the task or by edited files |
 | `monograph_impact` | Blast radius analysis (upstream + downstream) |
 | `monograph_god_nodes` | Most connected code symbols (no files, processes, documents or tests) |
 | `monograph_context` | 360° view of a file |
