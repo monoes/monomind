@@ -48,6 +48,9 @@ monomind monograph lsp
 
 # Build a document knowledge graph from docs & PDFs (separate from the code graph above)
 monomind monograph wiki
+
+# Add compiler-resolved references from a SCIP index (opt-in, see "Importing a SCIP index")
+monomind monograph import-scip index.scip
 ```
 
 > `impact` (blast radius), `god-nodes` (high-centrality files), and freshness/staleness checks have no CLI subcommand — they're MCP-tool-only (`monograph_impact`, `monograph_god_nodes`, `monograph_health`, `monograph_staleness`), see [MCP tools](#mcp-tools) below. `stats` above reports graph size, not freshness — don't confuse the two.
@@ -171,6 +174,45 @@ Monograph defines typed edges ([`types.ts`](src/types.ts), `EdgeRelation`) categ
 - **`ENTRY_POINT_OF`**: Entry point symbol associated with an agent process or application workflow.
 - **`EXTENDS` / `IMPLEMENTS`**: JavaScript and TypeScript heritage clauses, resolved through the imports and re-exports. A `REFERENCES` edge with the reason `type reference` links the symbol around a type name to its declaration. A name that resolves to nothing in the repository gets no edge. Impact follows all three; context lists what a symbol extends and implements, and who does either to it.
 - Additional relations include `DEFINES`, `METHOD_OVERRIDES`, `METHOD_IMPLEMENTS`, `MEMBER_OF`, `STEP_IN_PROCESS`, `PARENT_SECTION`, `TAGGED_AS`, `TESTS`, `HAS_FIELD`, `RE_EXPORTS`, `EXTENDS`, `IMPLEMENTS`, `HAS_METHOD`, `HAS_PROPERTY`, `ACCESSES`, `HANDLES_ROUTE`, `FETCHES`, `HANDLES_TOOL`, `WRAPS`, `QUERIES`, `REFERENCES`, `CO_OCCURS`, and LLM-inferred semantic relations (`DESCRIBES`, `CAUSES`, `CONTRASTS_WITH`, `PART_OF`, `RELATED_TO`, `USES`, `STRUCTURALLY_SIMILAR`).
+
+## Importing a SCIP index
+
+`monomind monograph import-scip <index.scip>` reads an index written by a compiler-backed indexer (`scip-typescript`, `scip-python`, `scip-java`, ... see [scip-code/scip](https://github.com/scip-code/scip)) and adds what it resolved to the graph. It is opt-in: a build never runs it, you run the indexer yourself, and nothing needs installing in this package (the protobuf is read by a small reader in [`src/scip/`](src/scip/), no dependency). The index paths must be relative to the graph root; for an index made in a subdirectory pass `--path-prefix <dir>`. `--dry-run` counts and writes nothing.
+
+```bash
+npx @sourcegraph/scip-typescript index --output index.scip   # Apache-2.0; needs Node >= 22.23.4
+monomind monograph import-scip index.scip --dry-run          # what would change
+monomind monograph import-scip index.scip
+```
+
+For each reference occurrence the import finds the symbol of the graph around its line (the file when none is) and the symbol of the graph that holds the definition, then:
+
+- **A pair the build linked already** (`CALLS` or `REFERENCES`) is confirmed: an `evidence` entry `{ "kind": "scip", "weight": 0.95, "note": "scip-typescript 0.6.2: confirmed ..." }` is appended. The row is not replaced, and its `relation` and `reason` stay. A confirmed edge below 0.95 is raised to `EXTRACTED` 0.95 (`--keep-confidence` leaves it), and the note keeps what it was (`was AMBIGUOUS 0.2 (heuristic: name-only)`). A confirmed name-only guess is no longer one: impact and context follow it.
+- **Any other pair** gets a new edge: `REFERENCES`, `EXTRACTED`, `confidence_score` 0.95, `reason` `scip: reference`, and an `evidence` entry of kind `scip` naming the indexer and the SCIP symbol. SCIP does not say a reference is a call, so no `CALLS` edge is made.
+- **Nothing is deleted** except the `scip: reference` edges of an earlier import of the same files, so the import can be run again after a new index. Edges from a reference held by no symbol (top-level code, and the names of an `import` statement, which scip-typescript does not mark as imports) are only confirmed, never added.
+
+**The edge source marker** is therefore: `evidence` has an entry of `kind` `scip` (an edge the index confirmed or made) and, for the edges it made, `reason = 'scip: reference'`. It lives in `evidence` and `reason` and not in a new column because adding a column to `edges` is a schema migration for every graph; `kind` is the field `EvidenceEntry` already has for this. Tree-sitter edges carry no entry of that kind, so `source` is `scip` when the entry is there and `heuristic` when it is not. A full rebuild drops the edges of the files it re-reads; run the import again after one.
+
+### What it reports, and what it cannot do
+
+The report counts documents, references read, distinct pairs, `added`, `confirmed` (of which `upgraded`), `unconfirmed` (edges of the build between two indexed files that no reference of the index matches), `fileLevelSkipped`, and the references it could not place. Limits:
+
+- References to **local symbols** (parameters, local variables, nested functions, closures) are not imported: a local symbol is named `local N`, so there is no name to find its node by. References to symbols defined outside the index (libraries) have no definition to find. Together they are the bulk of what is not placed (31,153 of 47,586 references on this package's own index, not told apart in the report). Because of that, `unconfirmed` is an upper bound on the wrong edges, not a count of them: the build's same-file calls to a local function show up in it.
+- Only references between symbols the graph has a node for are placed, so the graph's own coverage (languages, anonymous functions, object members) bounds the result. `definitions with no graph node` counts the rest (parameters and modules among them).
+- The edge between a reference and its holder is a `REFERENCES`; a call is not told from a reference, and `EXTENDS`/`IMPLEMENTS` edges are not made from the index's relationships.
+- The target is chosen by name within the defining line's symbols; an overload or a merged declaration with several nodes resolves to the innermost one on that line.
+- The whole index is read into memory (up to 2 GiB) and walked twice.
+- It checks the indexer's output only through a real 2 KB index (`__tests__/fixtures/scip/`, scip-typescript 0.6.2) and a generated one; scip-python, scip-java and the others were not run.
+
+### Measuring recall and precision with the accuracy gate
+
+The gate ([`__tests__/accuracy-gate/`](__tests__/accuracy-gate/), #873) scores the graph's `CALLS` edges, keyed by caller file, target file and name, against the TypeScript checker's resolved calls (`computeTruth`, `scoreCalls`). `graphCalls(db, source, relations)` takes the edges by source: `'scip'` (confirmed by the index), `'unconfirmed'` (not), or `'all'`.
+
+1. Build the graph and index the same sources, import, then score the two halves against the same truth: `scoreCalls(graphCalls(db, 'scip'), truth, slice).precision` is the precision of the edges a compiler-backed index agrees with (expected near 1), and the same call on `'unconfirmed'` is the precision of the heuristic edges alone. The difference between those and `graphCalls(db)` before the import says how much of the heuristic graph's error the index can name. This is the issue's "edge precision against the heuristic graph".
+2. **Recall of `CALLS` does not change**: the import adds no `CALLS` edges, so `scoreCalls(...).recall` is the same before and after. To see what the added edges recover, score `graphCalls(db, 'all', ['CALLS', 'REFERENCES'])` against the truth before and after: the recall rises by the truth calls only a `REFERENCES` edge now covers, and the precision of that set falls, since a reference is not always a call.
+3. Run it on the nightly repository gate (`pnpm --filter @monoes/monograph run eval:accuracy`) with an index of the packages it scores. The gate takes its baseline from the build, so an index must be produced and imported in the measurement script; this was not done here.
+
+Measured on this package (`packages/@monomind/monograph`, 242 indexed files, scip-typescript 0.6.2, Apple silicon, Node 22.24): indexing 2.6 s and 332 MB peak (the indexer's), graph build 1.7 s, import 0.13 s with the process at 250 MB (a build of the same graph: 240 MB). Of 3,221 `CALLS` and `REFERENCES` edges of the build between indexed files, 3,029 (94%) matched a reference of the index, 192 did not; the import added 761 edges (the ones looked at were references to module-level constants inside functions, which the build only links for functions), and left 1,172 file-level references unadded. Counting the build's edges between non-test files whose holder is a symbol: of 1,341 `type reference` edges, 1,340 were confirmed; of 781 same-file calls, 652; of 14 `name-only` guesses (`AMBIGUOUS`), 3. These are agreement counts with the index, not precision against the type checker.
 
 ## Graph Freshness & Git Staleness Tracking
 
