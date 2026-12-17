@@ -3,18 +3,18 @@
 # The pull-request gate (knowledge-retrieval-gate.test.ts and the two suites
 # beside it, run by tests.yml) uses a deterministic stand-in embedder and 5,000
 # stored chunks, so it never sees the real model's scores or the 50,000-chunk
-# size the hook's latency criterion is stated at. This job runs both, nightly
+# size the hook's latency criterion is stated at. This job runs both, weekly
 # and on demand. Like graph-eval.yml it is kept off the pull-request path: it
 # needs the model weights, and HuggingFace rate limits already broke CI model
 # provisioning (#511).
 #
 # MONOMIND_RETRIEVAL_GATE_SCHEDULED=1 makes the first-attempt reach and the
 # cold-start p95 count (cases-hook.ts); a pull-request run only reports them.
-name: Knowledge retrieval gate (nightly)
+name: Knowledge retrieval gate (weekly)
 
 on:
   schedule:
-    - cron: '47 3 * * *'
+    - cron: '47 3 * * 1' # weekly until a first run shows how long the real-model 50k step takes
   workflow_dispatch:
 
 permissions:

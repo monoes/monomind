@@ -194,7 +194,8 @@ const latency: GateCase = {
     times.sort((a, b) => a - b);
     cold.sort((a, b) => a - b);
     const at = (q: number) => Math.round(times[Math.floor(q * (times.length - 1))]);
-    const coldP95 = Math.round(cold[Math.floor(0.95 * (cold.length - 1))] ?? 0);
+    // Nearest rank (rounded up): with a few requests this is the slowest, i.e. the first one.
+    const coldP95 = Math.round(cold[Math.max(0, Math.ceil(0.95 * cold.length) - 1)] ?? 0);
     const warmUp =
       `warm-up ${warm.requests} req in ${Math.round(warm.ms)} ms` +
       `${warm.done ? '' : ' (not finished)'}, slowest after the first ${Math.round(warm.slowest)} ms`;
