@@ -107,7 +107,7 @@ export const monographDetectChangesTool: MCPTool = {
       baseBranch: { type: 'string', description: "Default: the repo's default branch" },
       includeTests: { type: 'boolean', description: 'Include changed tests (default true)' },
       offset: { type: 'number', description: 'Skip this many entries per list' },
-      allTests: { type: 'boolean', description: 'List every test to run, not the closest page' },
+      allTests: { type: 'boolean', description: 'List all tests' },
     },
   },
   handler: async (input) => {

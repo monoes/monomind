@@ -54,7 +54,7 @@ export const monographImpactTool: MCPTool = {
       },
       depth: { type: 'number', description: 'Max BFS depth (default 3, max 6)' },
       category: { type: 'string', enum: ['callers', 'tests', 'importers', 'types', 'documents'] },
-      allTests: { type: 'boolean', description: 'List every test to run, not the closest page' },
+      allTests: { type: 'boolean', description: 'List all tests' },
       ...pageProperties,
     },
     required: ['name'],
