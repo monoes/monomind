@@ -87,7 +87,7 @@ mcp__monomind__monograph_query({
 })
 ```
 
-Use `mcp__monomind__monograph_suggest` for task-oriented lookup that returns files ranked by relevance to your current work.
+Use `npx monomind mcp exec -t monograph_suggest` for task-oriented lookup that returns files ranked by relevance to your current work.
 
 ## See Also
 

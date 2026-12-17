@@ -93,9 +93,9 @@ const heavyModule = () => import('./heavy-module');
 
 Use `monograph_impact` for callers and tests to run; grep is fine for locating text. Other graph tools:
 - `monograph_query({ query: "SymbolName" })` — BM25 search, returns file + line
-- `monograph_suggest({ task: "what you're doing" })` — ranked file suggestions for multi-file tasks
+- `npx monomind mcp exec -t monograph_suggest -p '{"task": "<what you are doing>"}'` — ranked file suggestions for multi-file tasks
 - `monograph_impact({ name: "functionName" })` — blast radius before changing anything
-- `monograph_neighbors({ name: "ClassName" })` — direct callers/callees
+- `npx monomind mcp exec -t monograph_neighbors -p '{"name": "ClassName"}'` — direct callers/callees
 
 ## Implementation Process
 

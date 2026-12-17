@@ -2,29 +2,37 @@ import { describe, expect, it } from 'vitest';
 import { callMCPTool, hasTool, listMCPTools, searchNonCoreTools } from '../mcp-client.js';
 
 /**
- * The default `tools/list` advertises only a lean core roster (issue #410) to
- * keep the per-call schema payload small. Non-core tools stay callable by name
- * and discoverable via monomind_tool_search. MONOMIND_MCP_FULL=1 restores the
- * full roster, but that env var is read at module load — these tests run in
- * the default (core) mode; mcp-roster-full.test.ts covers FULL=1.
+ * The default `tools/list` advertises only the lean 6-tool roster (#892; issue
+ * #410 started the shrink). Every other tool stays callable by name and
+ * discoverable via monomind_tool_search. MONOMIND_MCP_PROFILE=core restores the
+ * previous 22-tool roster and MONOMIND_MCP_FULL=1 (or PROFILE=full) the whole
+ * registry, but those env vars are read at module load: these tests run in the
+ * default mode; mcp-roster-core.test.ts, mcp-roster-full.test.ts and
+ * mcp-roster-lean.test.ts cover the others.
  */
-const CORE = [
-  'monograph_build',
-  'monograph_query',
-  'monograph_suggest',
+const DEFAULT_ROSTER = [
   'monograph_brief',
-  'monograph_impact',
   'monograph_context',
+  'monograph_impact',
+  'monograph_query',
+  'monomind_tool_search',
+  'pick',
+];
+
+/** Monograph tools the 22-tool roster advertised that the default no longer does. */
+const NOW_HIDDEN = [
+  'monograph_build',
+  'monograph_suggest',
   'monograph_neighbors',
   'monograph_detect_changes',
-  'pick',
   'org_skill_show',
-  'monomind_tool_search',
   'knowledge_search',
   'knowledge_ingest',
+  'knowledge_remove',
   'monodesign_detect',
   'monodesign_fix',
   'monodesign_palette',
+  'memory_kg_search',
 ];
 
 const PLACEBO_PREFIXES = [
@@ -38,9 +46,22 @@ const PLACEBO_PREFIXES = [
 ];
 
 describe('MCP core-roster filter', () => {
-  it('advertises the lean core set', async () => {
+  it('advertises exactly the lean 6-tool roster by default', async () => {
+    const names = (await listMCPTools()).map((t) => t.name).sort();
+    expect(names).toEqual(DEFAULT_ROSTER);
+  });
+
+  it('keeps the other monograph, knowledge and memory tools callable by name', async () => {
     const names = new Set((await listMCPTools()).map((t) => t.name));
-    for (const name of CORE) expect(names.has(name), name).toBe(true);
+    for (const name of NOW_HIDDEN) {
+      expect(names.has(name), name).toBe(false);
+      expect(await hasTool(name), name).toBe(true);
+    }
+  });
+
+  it('finds the hidden monograph tools through monomind_tool_search', async () => {
+    const hits = await searchNonCoreTools('monograph neighbors', undefined, 5);
+    expect(hits.some((t) => t.name === 'monograph_neighbors')).toBe(true);
   });
 
   it('does not advertise state-file tools (agent_/task_/session_/config_/system_/guidance_/hooks_, mcp_status)', async () => {
@@ -62,8 +83,8 @@ describe('MCP core-roster filter', () => {
         inputSchema: t.inputSchema,
       })),
     });
-    expect(tools.length).toBeLessThanOrEqual(25);
-    expect(Buffer.byteLength(payload)).toBeLessThan(16_000);
+    expect(tools.length).toBe(6);
+    expect(Buffer.byteLength(payload)).toBeLessThan(8_000);
   });
 
   it('keeps hidden tools callable by name', async () => {

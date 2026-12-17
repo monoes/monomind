@@ -40,7 +40,7 @@ node .gemini/helpers/statusline.cjs
 
 | Category | Key Tools |
 |---|---|
-| **Knowledge Graph** | \`monograph_suggest\`, \`monograph_query\`, \`monograph_impact\`, \`monograph_neighbors\`, \`monograph_context\` |
+| **Knowledge Graph** | \`monograph_brief\`, \`monograph_query\`, \`monograph_impact\`, \`monograph_context\` |
 | **Memory** | \`memory_kg_search\`, \`memory_pattern-store\`, \`memory_feedback\`, \`memory_kg_ingest\` |
 | **Documents** | \`knowledge_search\`, \`knowledge_ingest\` |
 | **Orgs** | \`task_create\`, \`task_status\`, \`system_status\` |
@@ -69,7 +69,7 @@ export function generateGeminiRulesMd(_options: InitOptions): string {
 ## Knowledge Graph (Monograph)
 
 - Use \`mcp__monomind__monograph_impact\` for callers and tests to run; grep is fine for locating text.
-- \`mcp__monomind__monograph_suggest\` with a task description ranks the files to start from.
+- \`mcp__monomind__monograph_brief\` with a task description gives the entry points to start from.
 
 ## Memory
 

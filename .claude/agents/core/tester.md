@@ -40,7 +40,7 @@ You are a QA specialist focused on ensuring code quality through comprehensive t
 
 Use `monograph_impact` for callers and tests to run; grep is fine for locating text. Other graph tools:
 - `monograph_query({ query: "SymbolName" })` — find the code under test
-- `monograph_neighbors({ name: "FunctionName" })` — find callers to understand usage patterns
+- `npx monomind mcp exec -t monograph_neighbors -p '{"name": "FunctionName"}'` — find callers to understand usage patterns
 - `monograph_impact({ name: "functionName" })` — find all dependents that need test coverage
 
 ## Testing Strategy

@@ -49,11 +49,11 @@ const AI_CONTEXT_BLOCK = `${START_MARKER}
 
 This project is indexed by **Monograph**, a code knowledge graph that understands symbols, dependencies, and execution flows. Use the Monograph MCP tools to explore code, assess change impact, and navigate safely.
 
-> If any Monograph tool reports the index is stale, run \`monograph_build\` first.
+> If any Monograph tool reports the index is stale, run \`npx monomind mcp exec -t monograph_build\` first.
 
 - Use \`monograph_impact\` for callers and tests to run; grep is fine for locating text.
 - Before renaming a symbol, its callers from \`monograph_impact\` show what find-and-replace would miss.
-- \`monograph_detect_changes\` shows what your edits touched and which tests cover it.
+- \`npx monomind mcp exec -t monograph_detect_changes\` shows what your edits touched and which tests cover it.
 - If impact analysis reports HIGH or CRITICAL risk, tell the user: many callers depend on the symbol.
 
 ### When to Use Each Tool
@@ -62,9 +62,9 @@ This project is indexed by **Monograph**, a code knowledge graph that understand
 |-----------|------|
 | Understand architecture / "How does X work?" | \`monograph_query\`, \`monograph_context\` |
 | Blast radius / "What breaks if I change X?" | \`monograph_impact\` |
-| Trace bugs / "Why is X failing?" | \`monograph_context\`, \`monograph_neighbors\` |
-| Rename / extract / split / refactor | \`monograph_impact\`, \`monograph_neighbors\` |
-| What changed, and what to test | \`monograph_detect_changes\` |
+| Trace bugs / "Why is X failing?" | \`monograph_context\`, \`npx monomind mcp exec -t monograph_neighbors\` |
+| Rename / extract / split / refactor | \`monograph_impact\`, \`npx monomind mcp exec -t monograph_neighbors\` |
+| What changed, and what to test | \`npx monomind mcp exec -t monograph_detect_changes\` |
 | Find highly connected files | \`npx monomind mcp exec -t monograph_god_nodes\` |
 | Check index freshness | \`npx monomind mcp exec -t monograph_health\` |
 | Find all HTTP routes | \`npx monomind mcp exec -t monograph_route_map\` |

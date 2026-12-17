@@ -426,7 +426,7 @@ function _autoIndexKnowledge(knowledgeDir) {
               'NODE TYPE DISTRIBUTION: ' + typeStr,
               '',
               'Before grepping or globbing, prefer:',
-              '  mcp__monomind__monograph_suggest({ task: "<your task>" }) — ranked relevant files',
+              '  mcp__monomind__monograph_brief({ task: "<your task>" }) — entry points, callers, tests and blast radius',
               '  mcp__monomind__monograph_query({ q: "<symbol|keyword>" }) — BM25 search with file:line',
               '  mcp__monomind__monograph_impact({ name: "<file>" }) — upstream + downstream blast radius',
             ].join('\n');
@@ -445,7 +445,7 @@ function _autoIndexKnowledge(knowledgeDir) {
           var lNodes = Array.isArray(lGraph.nodes) ? lGraph.nodes : [];
           summaryText = 'MONOGRAPH KNOWLEDGE GRAPH SUMMARY (legacy JSON)\n' +
             'Nodes: ' + (lStats.nodes || lNodes.length) + ' | Edges: ' + (lStats.edges || 0) + '\n' +
-            'Use mcp__monomind__monograph_suggest to find files relevant to your task.';
+            'Use mcp__monomind__monograph_brief to find files relevant to your task.';
           summaryMeta = { label: 'monograph-graph-summary', source: 'legacy-json', builtAt: lStats.builtAt };
         }
       } catch (e) { /* ignore */ }

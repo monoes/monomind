@@ -67,7 +67,7 @@ export function generateMCPConfig(options: InitOptions): object {
   }
 
   // Monograph knowledge graph — built into monomind MCP server since v1.8.0.
-  // Available as mcp__monomind__monograph_build, monograph_query, monograph_suggest, monograph_health.
+  // Advertised: mcp__monomind__monograph_query, monograph_brief, monograph_impact, monograph_context; the rest run through `monomind mcp exec -t <tool>`.
   // No separate server needed — the monomind entry above provides all monograph tools.
 
   // If this project already has a monoes.me connection (e.g. re-running init

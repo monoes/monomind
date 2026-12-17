@@ -73,7 +73,8 @@ const COUNTS = {
   'pickable-skills': SHIPPED_INDEX.skills,
   'slash-commands': SHIPPED_INDEX.commands,
   'org-skills': countOrgSkills(),
-  'mcp-tools-default': MCP_TOOLS.core,
+  'mcp-tools-default': MCP_TOOLS.lean,
+  'mcp-tools-core': MCP_TOOLS.core,
   'mcp-tools-full': MCP_TOOLS.full,
 };
 

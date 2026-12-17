@@ -101,7 +101,7 @@ npx monomind monograph build
 
 # In the agent: blast radius and neighbours of each changed symbol
 mcp__monomind__monograph_impact { name: "ChangedFunction" }
-mcp__monomind__monograph_neighbors { name: "ChangedClass" }
+npx monomind mcp exec -t monograph_neighbors { name: "ChangedClass" }
 
 # Import coupling of the changed area
 npx monomind analyze imports src/

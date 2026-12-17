@@ -290,10 +290,14 @@ describe('MCP Client', () => {
     });
 
     it('should filter tools by category', async () => {
-      const memoryTools = await listMCPTools('memory');
+      const pickTools = await listMCPTools('pick');
 
-      expect(memoryTools.length).toBeGreaterThan(0);
-      expect(memoryTools.every(t => t.category === 'memory')).toBe(true);
+      expect(pickTools.length).toBeGreaterThan(0);
+      expect(pickTools.every(t => t.category === 'pick')).toBe(true);
+    });
+
+    it('should not advertise memory_* tools by default (#892)', async () => {
+      expect(await listMCPTools('memory')).toEqual([]);
     });
 
     it('should not advertise agent_* state-file tools by default (#410)', async () => {
