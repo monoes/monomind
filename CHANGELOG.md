@@ -6,6 +6,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- A graph build no longer writes two `REFERENCES` edges for a file that re-exports a function and also lists it in an object it exports (for example `export { f } from './x'` plus `export default { f }` in the same file). The value-reference phase and the re-export phase each added one under their own id, so 19 file-to-function pairs were doubled in this repository's graph; the re-export phase now leaves a pair that is already linked alone (#869, keep list: no duplicate edges).
 - The consolidation worker no longer adds a claim to a node's ledger on every later day (#909). It ingested its digest under a date-stamped origin (`consolidate-worker:2026-12-09`), and a node whose stated description keeps it a candidate (consolidated text never displaces a stated one) gained a claim per day until the 200-claim cap dropped the oldest support. Every run now writes under one origin, which replaces its own claim, so a run over unchanged data adds no rows. A test runs the worker over a real graph on three different days and compares node, edge and claim counts.
 
 ### Added
