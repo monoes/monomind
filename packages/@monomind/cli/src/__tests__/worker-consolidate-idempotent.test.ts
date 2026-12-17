@@ -12,8 +12,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createConsolidateWorker } from '@monoes/hooks';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const CLI_ROOT = path.resolve(import.meta.dirname, '../..');
 const MEMORY = path.join(CLI_ROOT, 'dist', 'src', 'memory');
@@ -94,7 +94,13 @@ describe('consolidate worker: repeated runs over a real graph', () => {
   /** Row counts per namespace, and how many claims the nodes and edges hold. */
   async function rows(): Promise<Record<string, number>> {
     const out: Record<string, number> = {};
-    for (const ns of [kg.KG_NODES_NS, kg.KG_EDGES_NS, kg.KG_ORIGIN_IDX_NS, kg.KG_ADJ_NS, kg.KG_NAMES_NS]) {
+    for (const ns of [
+      kg.KG_NODES_NS,
+      kg.KG_EDGES_NS,
+      kg.KG_ORIGIN_IDX_NS,
+      kg.KG_ADJ_NS,
+      kg.KG_NAMES_NS,
+    ]) {
       const list = await bridge.bridgeListEntries({ namespace: ns, limit: 10_000 });
       out[ns] = list?.entries.length ?? 0;
       if (ns === kg.KG_NODES_NS || ns === kg.KG_EDGES_NS) {
