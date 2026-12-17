@@ -275,6 +275,7 @@ export async function kgIngest(options: {
         relation,
         qualifier,
         single: e.singleValued === true,
+        multi: e.singleValued === false,
         label: fallbackFact,
         supersedes: e.supersedes,
       });

@@ -47,3 +47,32 @@ export function canonicalRelation(relation: string): string {
   );
   return SYNONYMS.get(label) ?? label;
 }
+
+/** Relations whose subject can hold one value at a time (#905), by canonical
+ *  name. Deliberately short: a wrong entry silently closes a true fact, a
+ *  missing one only leaves the conflict flagged for the caller. "uses",
+ *  "owns" and "primary_key" are absent because one subject has several. A
+ *  caller opts out per edge with `singleValued: false`. */
+const SINGLE_VALUED = new Set([
+  'version',
+  'has_version',
+  'current_version',
+  'latest_version',
+  'default_version',
+  'status',
+  'has_status',
+  'current_status',
+  'primary_database',
+  'default_database',
+  'current_database',
+  'primary_language',
+  'default_language',
+  'default_branch',
+  'primary_owner',
+  'current_owner',
+]);
+
+/** Whether `relation` is one a subject has a single current value of. */
+export function isDefaultSingleRelation(relation: string): boolean {
+  return SINGLE_VALUED.has(canonicalRelation(relation));
+}
