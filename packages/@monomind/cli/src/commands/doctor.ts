@@ -6,6 +6,7 @@
  */
 
 import * as path from 'node:path';
+import { MACHINE_ONLY_CHECKS } from '../init/fast-path.js';
 import { output } from '../output.js';
 import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -389,9 +390,11 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ? [[component, componentMap[component]]]
     : // Internal (init under --json or CI): the version check is an `npm view`
       // round trip to the registry that no one is there to act on.
-      ctx.flags.skipVersionCheck === true
-      ? allChecks.filter(([id]) => id !== 'version')
-      : allChecks;
+      ctx.flags.skipMachineChecks === true
+      ? allChecks.filter(([id]) => !MACHINE_ONLY_CHECKS.has(id))
+      : ctx.flags.skipVersionCheck === true
+        ? allChecks.filter(([id]) => id !== 'version')
+        : allChecks;
   const results: DoctorResult[] = [];
   const warnedBeforeDowngrade = new Set<string>();
   const fixOutcomes: { component: string; outcome: 'applied' | 'failed' }[] = [];

@@ -19,6 +19,7 @@ import { monomindDir } from '../utils/setup-dir.mjs';
 // Split modules
 import { DIRECTORIES } from './asset-maps.js';
 import { copyAgents, copyCommands, copySkills } from './copy-assets.js';
+import { isAlreadySetUp } from './fast-path.js';
 import { finalizeGuard, guardFor, pruneBackups } from './file-guard.js';
 import { recordPacks } from './init-manifest.js';
 import { initProjectMemory, seedProjectMemory } from './init-memory.js';
@@ -100,6 +101,8 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
   };
 
   const targetDir = options.targetDir;
+  // Decided before this run writes the records it is judged by.
+  const alreadySetUp = isAlreadySetUp(targetDir, options);
 
   // `--target agents`: AGENTS.md only — no directories, state, memory, graph
   // or doctor pass (write-agents.ts).
@@ -353,8 +356,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
       }
     }
     if (result.indexes.agents) {
-      const after = readIfExists(registryFile);
-      if (!beforeRegistry || !after?.equals(beforeRegistry)) {
+      if (!beforeRegistry || !sameRegistry(beforeRegistry, readIfExists(registryFile))) {
         result.created.files.push('.monomind/registry.json');
       }
     }
@@ -394,6 +396,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         options.selectedPlatforms?.includes('claude') ?? true,
         options.ifMissing,
         options.headless,
+        alreadySetUp,
       );
 
     // Hash what this run left on disk (after adapters and doctor rewrote some
@@ -439,3 +442,20 @@ async function createDirectories(
 }
 
 export default executeInit;
+
+const REGISTRY_STAMPS = new Set(['generatedAt', 'registeredAt', 'lastUpdated']);
+
+/** Whether two registry files list the same agents; the times they were built at do not count. */
+function sameRegistry(before: Buffer, after: Buffer | null): boolean {
+  if (!after) return false;
+  if (before.equals(after)) return true;
+  const strip = (raw: Buffer) =>
+    JSON.stringify(JSON.parse(raw.toString('utf8')), (key, value) =>
+      REGISTRY_STAMPS.has(key) ? undefined : value,
+    );
+  try {
+    return strip(before) === strip(after);
+  } catch {
+    return false;
+  }
+}
