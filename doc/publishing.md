@@ -225,7 +225,7 @@ Startup context is kept small: every role pins one ~5 KB shared rules skill
 captain.
 
 One run is meant to be unattended. PREFLIGHT comes first, run by `publisher` (the one role with
-credentials) as a read-only task: it checks that npm trusts the release workflow for each package, GitHub and git
+credentials) as a read-only task: it cannot check npm trusted publishing (`npm trust list` needs a one-time password), so it checks GitHub and git
 push rights, a Claude login for the agent trials, tools and disk, and the captain asks the human
 once, only when something is missing. After that the org verifies, fixes, updates
 docs and the site, bumps the version and CHANGELOG, and re-verifies the release commit. On an
