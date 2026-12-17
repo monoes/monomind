@@ -44,11 +44,15 @@ function hookHandlerCmd(subcommand: string): string {
   return hookCmd('.claude/helpers/hook-handler.cjs', subcommand);
 }
 
-/** A hook-handler command that exits at once, without starting `node`, unless
- *  the environment variable `flag` is `true`. */
-function optInHookCmd(flag: string, subcommand: string): string {
-  const guard = `[ "$${flag}" = true ] || exit 0;`;
-  return hookHandlerCmd(subcommand).replace("sh -c '", `sh -c '${guard} `);
+/** The `Stop` kg-distill command: exits at once, without starting `node`, when
+ *  MONOMIND_KG_NUDGE is an off value or the environment names an unattended
+ *  run. The handler repeats these checks and adds the rest (headless, CI). */
+export const KG_DISTILL_GUARD =
+  'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
+  '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
+
+function kgDistillCmd(): string {
+  return hookHandlerCmd('kg-distill').replace("sh -c '", `sh -c '${KG_DISTILL_GUARD} `);
 }
 
 /** Shorthand for capture-handler (agent telemetry for org dashboard) */
@@ -332,10 +336,10 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
     },
   ];
 
-  // Stop — the opt-in session distil request (#903;
-  // handlers/kg-distill-handler.cjs). Inert unless MONOMIND_KG_NUDGE=true.
+  // Stop — the session distil request (#903; handlers/kg-distill-handler.cjs).
+  // On for interactive sessions; MONOMIND_KG_NUDGE=0 turns it off.
   if (config.stop) {
-    const command = optInHookCmd('MONOMIND_KG_NUDGE', 'kg-distill');
+    const command = kgDistillCmd();
     hooks.Stop = [{ hooks: [{ type: 'command', command, timeout: 5 }] }];
   }
 

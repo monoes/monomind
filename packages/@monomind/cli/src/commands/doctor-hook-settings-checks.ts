@@ -12,7 +12,12 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { type HooksByEvent, missingMonomindHooks, msTimeoutHooks } from '../init/hook-settings.js';
+import {
+  type HooksByEvent,
+  mergeMonomindHooks,
+  missingMonomindHooks,
+  msTimeoutHooks,
+} from '../init/hook-settings.js';
 import { generateSettings } from '../init/settings-generator.js';
 import { DEFAULT_INIT_OPTIONS } from '../init/types.js';
 import type { HealthCheck } from './doctor-env-checks.js';
@@ -51,6 +56,9 @@ export async function checkHookSettings(cwd: string = process.cwd()): Promise<He
   const missingMesh = missing.filter((h) => MESH_HOOKS.includes(h));
   const msTimeouts = msTimeoutHooks(hooks);
   const problems: string[] = [];
+  const old = mergeMonomindHooks(hooks, reference).refreshed;
+  if (old.length)
+    problems.push(`old opt-in form of ${old.join(', ')} (the session distil request stays off)`);
   if (missingPick.length) problems.push(`missing pick hook(s): ${missingPick.join(', ')}`);
   if (missingMesh.length) problems.push(`missing mesh hook(s): ${missingMesh.join(', ')}`);
   if (msTimeouts.length)

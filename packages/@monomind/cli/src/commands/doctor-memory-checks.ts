@@ -17,6 +17,7 @@ import { monomindDir } from '../utils/setup-dir.mjs';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
+import { describeKgNudge, kgNudgeState } from './doctor-kg-nudge.js';
 
 /** o-16 (AC-6): the marker walk that resolves "this project" for the Memory
  *  & Knowledge store can silently adopt a wrong ancestor — the incident that
@@ -126,13 +127,6 @@ function age(at: number | null): string {
   return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
-/** The Stop hook asks for a session's durable facts only when this is exactly
- * `true` (kg-distill-handler.cjs), so on a default install an interactive
- * session never fills the graph. Said only while the project graph is empty. */
-const NUDGE_OFF = 'the once-per-session distil request is off (MONOMIND_KG_NUDGE is not "true")';
-const NUDGE_FIX = 'set MONOMIND_KG_NUDGE=true to have the Stop hook ask once per session';
-const nudgeIsOff = (): boolean => process.env.MONOMIND_KG_NUDGE !== 'true';
-
 /** Memory knowledge graph (cognee port): entities/relations/rules distilled
  * from sessions and org runs. Informational — an empty graph on a fresh
  * project is normal, so it never fails; leftover post-task entries warn. */
@@ -180,13 +174,14 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     const filled = (s: Counts): boolean => s.nodes + s.rules > 0;
     const orgsFilled = (orgs ?? []).filter((o) => filled(o.stats));
     const empty = project.nodes === 0 && !orgsFilled.length;
+    const nudge = kgNudgeState();
     const fmt = (s: Counts): string => `${s.nodes}n/${s.edges}e/${s.rules}r`;
     if (empty && !notes) {
       return {
         name,
         status: 'warn',
-        message: `Empty — sessions/org runs have not distilled knowledge yet${nudgeIsOff() ? `; ${NUDGE_OFF}` : ''}`,
-        fix: `org runs call org_learn automatically; sessions use memory_kg_ingest${nudgeIsOff() ? `; ${NUDGE_FIX}` : ''}`,
+        message: `Empty — sessions/org runs have not distilled knowledge yet${nudge.on ? '' : `; ${describeKgNudge(nudge)}`}`,
+        fix: `org runs call org_learn automatically; sessions use memory_kg_ingest`,
       };
     }
     const heuristic = health.nodes
@@ -213,8 +208,8 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
       return {
         name,
         status: 'warn',
-        message: `Project graph is empty; sessions do not read org graphs by default${nudgeIsOff() ? `; ${NUDGE_OFF}` : ''} · ${message}`,
-        fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run${nudgeIsOff() ? `; ${NUDGE_FIX}` : ''}`,
+        message: `Project graph is empty; sessions do not read org graphs by default${nudge.on ? '' : `; ${describeKgNudge(nudge)}`} · ${message}`,
+        fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run`,
       };
     }
     return { name, status: 'pass', message };

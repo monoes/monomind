@@ -121,6 +121,19 @@ describe('mergeMonomindHooks on 2.16.2 settings', () => {
     expect(twice.hooks).toEqual(once.hooks);
   });
 
+  it('replaces the old opt-in Stop guard, so the distil request is on by default (#903)', () => {
+    const legacy = `sh -c '[ "$MONOMIND_KG_NUDGE" = true ] || exit 0; p="$CLAUDE_PROJECT_DIR"; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill'`;
+    const old = oldSettings();
+    old.hooks.Stop = [{ hooks: [{ type: 'command', command: legacy, timeout: 5 }] }];
+    const once = mergeMonomindHooks(old.hooks, reference());
+    expect(once.refreshed).toEqual(['Stop: hook-handler.cjs kg-distill']);
+    const command = once.hooks.Stop[0].hooks?.[0].command ?? '';
+    expect(command).not.toContain('= true');
+    expect(command).toContain('kg-distill');
+    expect(once.hooks.Stop).toHaveLength(1);
+    expect(mergeMonomindHooks(once.hooks, reference()).refreshed).toEqual([]);
+  });
+
   it('adds SubagentStart/SubagentStop capture hooks to installs that predate them', () => {
     const old = oldSettings();
     delete old.hooks.SubagentStart;

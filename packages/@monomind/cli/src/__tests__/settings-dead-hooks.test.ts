@@ -40,7 +40,7 @@ describe('dead hooks are not registered (#417)', () => {
     expect(hooks.Notification).toBeUndefined();
   });
 
-  it('Stop carries only the session distil request, and only when enabled (#903)', () => {
+  it('Stop carries only the session distil request, and not under init --minimal (#903)', () => {
     const stop = (options: typeof DEFAULT_INIT_OPTIONS) =>
       (generateSettings(options) as { hooks: Hooks }).hooks.Stop;
     expect(commands({ Stop: stop(DEFAULT_INIT_OPTIONS) })).toEqual([
@@ -51,7 +51,7 @@ describe('dead hooks are not registered (#417)', () => {
 
   // reason: the generated hook command is POSIX `sh -c`, and the node stand-in is a shell script
   it.skipIf(process.platform === 'win32')(
-    'the Stop hook starts no node process unless the user opted in (#903)',
+    'the Stop hook starts no node process when the request is switched off or unattended (#903)',
     () => {
       const settings = generateSettings(DEFAULT_INIT_OPTIONS) as {
         hooks: Hooks;
@@ -75,13 +75,27 @@ describe('dead hooks are not registered (#417)', () => {
           encoding: 'utf-8',
         });
       try {
-        const off: Record<string, string>[] = [{}, { MONOMIND_KG_NUDGE: 'false' }];
+        const off: Record<string, string>[] = [
+          { MONOMIND_KG_NUDGE: '0' },
+          { MONOMIND_KG_NUDGE: 'false' },
+          { MONOMIND_ORG_ROLE: 'builder' },
+          { MONOMIND_SDK_AGENT: '1' },
+        ];
         for (const env of off) {
           expect(run(env)).toMatchObject({ status: 0, stdout: '', stderr: '' });
           expect(existsSync(ran)).toBe(false);
         }
-        expect(run({ MONOMIND_KG_NUDGE: 'true' }).status).toBe(0);
-        expect(readFileSync(ran, 'utf-8')).toContain('hook-handler.cjs kg-distill');
+        // Unset, empty and `true` all run the handler: it is on by default.
+        const on: Record<string, string>[] = [
+          {},
+          { MONOMIND_KG_NUDGE: '' },
+          { MONOMIND_KG_NUDGE: 'true' },
+        ];
+        for (const env of on) {
+          rmSync(ran, { force: true });
+          expect(run(env).status).toBe(0);
+          expect(readFileSync(ran, 'utf-8')).toContain('hook-handler.cjs kg-distill');
+        }
       } finally {
         rmSync(join(dir, 'node'), { force: true });
         rmSync(ran, { force: true });
