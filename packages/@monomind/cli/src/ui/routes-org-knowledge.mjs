@@ -283,7 +283,15 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           const floors = Number.isFinite(floor)
             ? { semantic: floor, keyword: floor }
             : fusion.INJECTION_FLOORS;
-          judge = (r) => fusion.injectionEvidence(r, floors);
+          // Opt-in: one floor on the fused score in place of the two above
+          // (`true` is the calibrated one).
+          const fused =
+            payload.fusedFloor === true
+              ? fusion.FUSED_INJECTION_FLOOR
+              : typeof payload.fusedFloor === 'number' && payload.fusedFloor > 0
+                ? payload.fusedFloor
+                : undefined;
+          judge = (r) => fusion.injectionEvidence(r, floors, fused);
         } catch {
           /* fusion module unavailable — no evidence, and nothing clears */
         }

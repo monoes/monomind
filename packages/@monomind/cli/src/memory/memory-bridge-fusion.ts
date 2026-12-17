@@ -96,17 +96,47 @@ const rank = (dense: number, covered: number): number =>
  */
 export const INJECTION_FLOORS = { semantic: 0.79, keyword: 0.81 };
 
+/**
+ * The fused score of a hit as the rank formula gives it, with the unblended
+ * cosine (usage feedback cannot raise it, as with the floors above) and the
+ * query coverage; a hit the vector path did not return has the assumed vector
+ * score.
+ */
+export function fusedScore(hit: { cosine?: number; coverage: number }): number {
+  return rank(hit.cosine ?? UNSCORED_DENSE, hit.coverage);
+}
+
+/**
+ * Floor of the opt-in fused-score gate (#900): a hit is put in a prompt only
+ * when its fused score reaches it, whatever found the hit. Calibrated the way
+ * the floors above are, on the retrieval gate's dev split with
+ * gte-modernbert-base: the lowest value, rounded up to 0.01, that no dev
+ * question without an answer reached (the best one, a near miss, scored
+ * 0.7395). `scripts/calibrate-injection-gate.mjs` reproduces it and the
+ * precision, recall and abstention it gives.
+ *
+ * A hit found by words alone scores at most 0.3 + 0.4 x coverage, under the
+ * floor: it never clears.
+ */
+export const FUSED_INJECTION_FLOOR = 0.74;
+
 export interface InjectionEvidence {
   /** The value the floor applies to. */
   relevance: number;
-  relevanceBy: 'cosine' | 'coverage';
+  relevanceBy: 'cosine' | 'coverage' | 'fused';
   clears: boolean;
 }
 
+/** `fused` (a floor on the fused score) replaces the two floors. */
 export function injectionEvidence(
   hit: { cosine?: number; coverage: number },
   floors: { semantic: number; keyword: number } = INJECTION_FLOORS,
+  fused?: number,
 ): InjectionEvidence {
+  if (fused !== undefined) {
+    const relevance = fusedScore(hit);
+    return { relevance, relevanceBy: 'fused', clears: relevance >= fused };
+  }
   return hit.cosine !== undefined
     ? { relevance: hit.cosine, relevanceBy: 'cosine', clears: hit.cosine >= floors.semantic }
     : { relevance: hit.coverage, relevanceBy: 'coverage', clears: hit.coverage >= floors.keyword };

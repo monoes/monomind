@@ -301,7 +301,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         var sbSkip = null;
         // Set when the server searched the document store by keyword only.
         var sbWhy = '';
-        // .monomind/second-brain.json: relevanceFloor, injectionLimit, injectCaptures, holdout.
+        // .monomind/second-brain.json: relevanceFloor, injectionLimit, injectCaptures,
+        // holdout, holdoutBy, fusedGate.
         var sbConf = {};
         try { sbConf = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'second-brain.json'), 'utf-8')) || {}; } catch (_) {}
         // Captured web pages are injected only when the project asks for them.
@@ -311,7 +312,12 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         var sbSession = hookInput.session_id || hookInput.sessionId;
         // A held-out session runs the same search and logs what it would have
         // injected, but injects nothing (#900).
-        var sbArm = sbGate.arm(sbConf, sbSession);
+        var sbArm = sbGate.arm(sbConf, sbSession, sbPrompt);
+        // Opt-in (off by default): the warm endpoint judges each hit by its fused
+        // score against one calibrated floor, in place of the cosine and
+        // coverage floors (#900). The keyword fallback has no such score and
+        // keeps its own floor.
+        var sbFused = sbGate.fusedGate(sbConf);
         // Set when the server judged each hit against the injection floors.
         var sbJudged = false;
         var sbHasFloor = typeof sbConf.relevanceFloor === 'number';
@@ -368,6 +374,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
                 // undefined leaves the server's floors in place.
                 abstain: true,
                 relevanceFloor: sbHasFloor ? sbConf.relevanceFloor : undefined,
+                fusedFloor: sbFused,
               }),
               signal: sbSignal,
             });
@@ -393,11 +400,16 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
                 var value = stale ? String(r.content || '').replace(/^\[stale: [^\]\n]*\]\s*/, '') : r.content;
                 return { key: r.key, value: value, stale: stale, score: r.score, relevance: r.relevance, relevanceBy: r.relevanceBy, global: !!r.global, kind: sbBlock.kindOf(r), metadata: src ? { filePath: src.slice(4) } : {} };
               });
+              // A server without the fused gate judged them by its other floors.
+              if (sbFused !== undefined && sbHits.length) {
+                sbHits = sbHits.filter(function(h) { return h.relevanceBy === 'fused'; });
+                if (!sbHits.length) sbSkip = 'server-without-fused-gate';
+              }
               // A server from before #900 serves hits without their evidence.
               sbJudged = sbHits.length > 0 && sbHits.every(function(h) { return typeof h.relevance === 'number'; });
               sbMethod = sbData && sbData.method === 'semantic' ? 'semantic' : 'keyword';
               sbCorpus = 'second-brain';
-              if (!sbHits.length) sbSkip = 'empty';
+              if (!sbHits.length && !sbSkip) sbSkip = 'empty';
             }
           } else {
             sbSkip = sbResp.status === 401 || sbResp.status === 403 ? 'auth' : 'http-' + sbResp.status;
@@ -520,6 +532,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             terms: _sbSubstantive.length,
             corpus: sbCorpus,
             injected: !!sbText && !sbHeld,
+            ...(sbFused !== undefined ? { gate: 'fused' } : {}),
             store: _sbStore,
             // Token counts only (#900): what reached the prompt, and in the
             // holdout arm what would have.

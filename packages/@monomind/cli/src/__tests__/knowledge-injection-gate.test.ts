@@ -41,8 +41,9 @@ vi.mock('../utils/transformers-loader.js', async (original) => {
   return { ...actual, loadTransformers: async () => fakeTransformers() };
 });
 
-type Path = 'semantic' | 'keyword' | 'fallback';
-const PATHS: Path[] = ['semantic', 'keyword', 'fallback'];
+/** `fused` is the semantic path with the opt-in fused-score gate on. */
+type Path = 'semantic' | 'fused' | 'keyword' | 'fallback';
+const PATHS: Path[] = ['semantic', 'fused', 'keyword', 'fallback'];
 
 const runs = {} as Record<Path, Delivery[]>;
 const evidence = {} as Record<'semantic' | 'keyword', Map<string, Evidence[]>>;
@@ -54,6 +55,10 @@ beforeAll(async () => {
     await index(store, DOCUMENTS);
     evidence.semantic = await endpointEvidence();
     runs.semantic = await viaEndpoint(store, 'semantic');
+    const conf = path.join(store.root, '.monomind', 'second-brain.json');
+    fs.writeFileSync(conf, JSON.stringify({ fusedGate: true }));
+    runs.fused = await viaEndpoint(store, 'fused');
+    fs.rmSync(conf, { force: true });
     await useMode('keyword');
     evidence.keyword = await endpointEvidence();
     runs.keyword = await viaEndpoint(store, 'keyword');
@@ -160,9 +165,14 @@ afterAll(() => {
  */
 const BOUNDS: Record<Path, { right: number; nearMiss: number }> = {
   semantic: { right: 2, nearMiss: 1 },
+  // The stand-in embedder's cosines stay under the fused floor: nothing is injected.
+  fused: { right: 0, nearMiss: 0 },
   keyword: { right: 3, nearMiss: 1 },
   fallback: { right: 7, nearMiss: 1 },
 };
+
+/** What the calibrated fused floor (0.74) reached with the real model: 6 of 30, no near miss. */
+const REAL_FUSED_BOUND = { right: 6, nearMiss: 0 };
 
 describe('prompt injection gate', () => {
   for (const path of PATHS) {
@@ -178,8 +188,10 @@ describe('prompt injection gate', () => {
       `stays within its bounds on near misses and answerable questions (${path})`,
       () => {
         const s = summarise(path);
-        expect(s.nearMiss).toBeLessThanOrEqual(BOUNDS[path].nearMiss);
-        expect(s.correct).toBeGreaterThanOrEqual(BOUNDS[path].right);
+        // The fused floor is calibrated on the real model, and holds its numbers there.
+        const bound = REAL_MODEL && path === 'fused' ? REAL_FUSED_BOUND : BOUNDS[path];
+        expect(s.nearMiss).toBeLessThanOrEqual(bound.nearMiss);
+        expect(s.correct).toBeGreaterThanOrEqual(bound.right);
         expect(s.wrong).toBe(0);
       },
     );
@@ -297,6 +309,97 @@ describe('what the hook does with hits that clear the floor', () => {
           injects(await ask(store, submit, 'how do I run the root tests in watch mode', 'low')),
         ).toBe(true);
       });
+    });
+  });
+});
+
+describe('the opt-in fused-score gate', () => {
+  const ANSWERED = QUESTIONS.find((q) => q.id === 'q-shared') as (typeof QUESTIONS)[number];
+  const logged = (root: string) =>
+    fs
+      .readFileSync(path.join(root, '.monomind', 'metrics', 'second-brain.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const conf = (root: string, value: object) =>
+    fs.writeFileSync(path.join(root, '.monomind', 'second-brain.json'), JSON.stringify(value));
+  const injects = (out: string) => /\[SECOND BRAIN\] \d+ relevant excerpt/.test(out);
+  /** Submits again while the hook gave up waiting for a starved server. */
+  const ask = async (
+    store: GateStore,
+    submit: (text: string, session: string) => Promise<string>,
+    session: string,
+  ) => {
+    let out = '';
+    for (let attempt = 0; attempt < 20; attempt++) {
+      out = await submit(ANSWERED.query, session);
+      if (logged(store.root).at(-1)?.skip_reason !== 'timeout') break;
+    }
+    return out;
+  };
+  const withDocs = <T>(run: (store: GateStore) => Promise<T>) =>
+    withStore(async (store) => {
+      await useMode('semantic');
+      for (const d of DOCUMENTS) await ingestText(store, `${d.id}.md`, render(d));
+      return run(store);
+    });
+  const asked = (store: GateStore, session: string) =>
+    withHook(store, (submit) => ask(store, submit, session));
+
+  it('injects only hits whose fused score reaches the floor it is given, and logs the gate', async () => {
+    await withDocs(async (store) => {
+      conf(store.root, { fusedGate: 0.01 });
+      expect(injects(await asked(store, 'low'))).toBe(true);
+      expect(logged(store.root).at(-1)).toMatchObject({ injected: true, gate: 'fused' });
+      conf(store.root, { fusedGate: 1 });
+      expect(injects(await asked(store, 'high'))).toBe(false);
+      expect(logged(store.root).at(-1)).toMatchObject({ injected: false, gate: 'fused' });
+    });
+  });
+
+  it('replaces the cosine and coverage floors, and the relevance floor of the config', async () => {
+    await withDocs(async (store) => {
+      // 1.01 would keep out everything under the default gate.
+      conf(store.root, { fusedGate: 0.01, relevanceFloor: 1.01 });
+      expect(injects(await asked(store, 'replaces'))).toBe(true);
+    });
+  });
+
+  it('is off by default: the logged line names no gate, and the cosine floor holds', async () => {
+    await withDocs(async (store) => {
+      conf(store.root, { relevanceFloor: 1.01 });
+      expect(injects(await asked(store, 'off'))).toBe(false);
+      expect(logged(store.root).at(-1)?.gate).toBeUndefined();
+    });
+  });
+
+  it('is turned on by MONOMIND_SECOND_BRAIN_FUSED_GATE, with a floor of its own', async () => {
+    await withDocs(async (store) => {
+      const saved = process.env.MONOMIND_SECOND_BRAIN_FUSED_GATE;
+      try {
+        conf(store.root, {});
+        process.env.MONOMIND_SECOND_BRAIN_FUSED_GATE = '1';
+        await asked(store, 'env-default');
+        expect(logged(store.root).at(-1)).toMatchObject({ gate: 'fused' });
+        process.env.MONOMIND_SECOND_BRAIN_FUSED_GATE = '0.01';
+        expect(injects(await asked(store, 'env-low'))).toBe(true);
+      } finally {
+        if (saved === undefined) delete process.env.MONOMIND_SECOND_BRAIN_FUSED_GATE;
+        else process.env.MONOMIND_SECOND_BRAIN_FUSED_GATE = saved;
+      }
+    });
+  });
+
+  it('holds out prompts, not sessions, with holdoutBy', async () => {
+    await withDocs(async (store) => {
+      conf(store.root, { fusedGate: 0.01, holdout: 1, holdoutBy: 'prompt' });
+      expect(await asked(store, 'held')).toBe('');
+      expect(logged(store.root).at(-1)).toMatchObject({
+        arm: 'off',
+        injected: false,
+        gate: 'fused',
+      });
+      expect(logged(store.root).at(-1)?.heldTokens).toBeGreaterThan(0);
     });
   });
 });
