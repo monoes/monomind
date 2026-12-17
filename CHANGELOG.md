@@ -2,6 +2,21 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [2.30.2] — 2026-12-17
+
+### Changed
+
+- `monomind init` on a folder that is already set up takes a fast path, and re-runs no longer report existing files as created (73377230c).
+
+### Fixed
+
+- `agent serve`: background turns, shutdown, kill scope and oversized frames are handled correctly (914dd2b4c).
+- The release org no longer requires `npm trust list`, which needs a one-time password (6bad4de55).
+
+### Documentation
+
+- The default MCP tool count is 22 (231 with `MONOMIND_MCP_FULL=1`) (10b8c4c74).
+
 ## [2.30.1] — 2026-12-17
 
 The 2.30.0 npm umbrella publish failed: `.claude/helpers/shipped-hashes.json` was stale for `utils/monograph-resolve.cjs` (changed in e03f2d26e without regenerating the hashes), so `@monoes/monomindcli` and `monomind` 2.30.0 never reached npm. 2.30.1 is the first umbrella release that carries everything from 2.30.0 below.
