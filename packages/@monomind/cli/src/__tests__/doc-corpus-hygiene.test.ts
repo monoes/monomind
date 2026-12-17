@@ -8,7 +8,15 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -34,7 +42,8 @@ let work = '';
 let root = '';
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), 'mm-hygiene-'));
+  // Real path: process.cwd() is one, and the doctor check compares against it.
+  work = realpathSync(mkdtempSync(join(tmpdir(), 'mm-hygiene-')));
   made.push(work);
   root = join(work, 'project');
   mkdirSync(join(root, '.monomind'), { recursive: true });
