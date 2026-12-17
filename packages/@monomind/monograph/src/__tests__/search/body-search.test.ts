@@ -249,7 +249,8 @@ describe('the body index across rebuilds and schema versions', () => {
     downgrade(2);
     db = openDb(dbPath());
     expect(tables()).toEqual(['node_bodies', 'node_bodies_fts']);
-    expect(version()).toBe(3);
+    // Version 3 ran, and so did the one after it.
+    expect(version()).toBe(4);
   });
 
   it('records no later version while an earlier migration still waits for a writer', () => {
@@ -266,7 +267,7 @@ describe('the body index across rebuilds and schema versions', () => {
       writer.close();
     }
     db = openDb(dbPath());
-    expect(version()).toBe(3);
+    expect(version()).toBe(4);
   }, 60_000);
 
   it('is written afresh by every rebuild, leaving nothing of the previous one', async () => {
