@@ -79,6 +79,27 @@ export function redact(text, { goldFiles = [], symbols = [] } = {}) {
   return { text: out, removed: [...removed] };
 }
 
+/**
+ * What of the answer is still in an already redacted prompt: gold file base
+ * names and stems, and changed symbol names (plain words included, which
+ * redact() leaves alone). A hand-check list, not a verdict: a short common
+ * word that names a symbol shows up here and may be fine.
+ */
+export function leakReport(text, { goldFiles = [], symbols = [] } = {}) {
+  const has = (word) =>
+    new RegExp(`(?<![\\w$-])${word.replace(/[.*+?^${}()|[\]\\$]/g, '\\$&')}(?![\\w$-])`, 'i').test(
+      text,
+    );
+  const files = new Set();
+  for (const f of goldFiles) {
+    const base = f.split('/').pop();
+    const stem = base.replace(/\.[^.]+$/, '');
+    if (has(base) || (stem.length >= 5 && has(stem))) files.add(f);
+  }
+  const syms = [...new Set(symbols.filter((n) => n.length >= 4 && has(n)))];
+  return { files: [...files], symbols: syms };
+}
+
 /** The instruction every arm gets after the issue text. */
 export const ANSWER_INSTRUCTIONS = [
   'You are localising the code change that resolves the issue above, in the repository in your working directory.',
