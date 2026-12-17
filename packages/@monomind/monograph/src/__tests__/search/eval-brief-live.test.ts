@@ -51,6 +51,7 @@ function signTestP(wins: number, losses: number): number {
   return Math.min(1, (2 * tail) / 2 ** n);
 }
 
+// reason: needs a built monograph database (MONOGRAPH_EVAL_DB); a report script, not a gate.
 describe.skipIf(!dbPath)('brief ranking before and after', () => {
   it('reports recall and MRR of the entry points on the dev and the held-out split', async () => {
     const { getMonographBrief } = await import('../../mcp-tools/brief.js');
