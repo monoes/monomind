@@ -13,7 +13,7 @@ Defined in `packages/@monomind/cli/src/commands/monograph.ts` and `packages/@mon
 
 ---
 
-## CLI Subcommands (7)
+## CLI Subcommands (8)
 
 Every subcommand takes `-p, --path <dir>` for the root to work on (default: the current directory).
 
@@ -21,6 +21,7 @@ Every subcommand takes `-p, --path <dir>` for the root to work on (default: the 
 |---|---|---|---|
 | `build` | Builds or rebuilds the graph from code, docs and PDFs | `-f, --force` (full rebuild even if the index is fresh), `--code-only` (index code only and remove documents from the index; remembered per project, `--no-code-only` indexes documents again; without either flag the stored scope is kept), `--llm` and `--llm-sections <n>` (Claude semantic extraction, default 50 sections), `--tool-assets` (also index `.pi/` and the agent/skill definitions under `.claude/`; off by default, remembered per project, `--no-tool-assets` turns it off), `--report-path <path>` (where `GRAPH_REPORT.md` goes; default `.monomind/GRAPH_REPORT.md`, env `MONOGRAPH_REPORT_PATH`) | [`monograph-build.ts → buildCommand`](packages/@monomind/cli/src/commands/monograph-build.ts#buildCommand) |
 | `embed` | Embeds symbol and document summaries so search can answer plain-language questions. Incremental (only new or changed summaries) and resumable; a cold run over a large repository takes minutes, so it normally runs in the background after a build instead | `-p, --path`, `--max-seconds <n>` (stop after N seconds; run again to continue). Needs the local model (`monomind download-embeddings`); `MONOGRAPH_EMBED=0` turns the semantic index off | [`monograph-embed.ts → embedCommand`](packages/@monomind/cli/src/commands/monograph-embed.ts#embedCommand) |
+| `import-scip` | Opt-in: reads a SCIP index (`scip-typescript`, `scip-python`, ...) and adds compiler-resolved references to the graph. A pair the build already linked is confirmed with an `evidence` entry of kind `scip` (its row is not replaced); any other pair gets a `REFERENCES` edge with the reason `scip: reference` at confidence 0.95. See the package README, "Importing a SCIP index" | `<index.scip>` (argument), `-p, --path`, `--path-prefix <dir>`, `--keep-confidence`, `--dry-run` | [`monograph-import-scip.ts`](packages/@monomind/cli/src/commands/monograph-import-scip.ts) |
 | `wiki` | Scans all docs and PDFs in the project into a searchable document graph (exits with an error on a code-only index) | `-f, --force`, `--llm`, `--llm-sections <n>` (default 100) | [`monograph-wiki.ts`](packages/@monomind/cli/src/commands/monograph-wiki.ts) |
 | `search` | Searches the graph. Lexical in every mode: the CLI loads no embedder, and `semantic` runs the lexical hybrid search (FTS5 BM25, LIKE fallback and fuzzy matching), so `semantic` and `hybrid` do not use embeddings. Use the `monograph_query` MCP tool for embedding search | `-q, --query` (required), `-l, --limit` (default 15), `-m, --mode bm25\|semantic\|hybrid` (default `hybrid`), `--label <type>` (filter by node type such as `Section`, `Function`, `Concept`, `File`) | [`monograph-search.ts`](packages/@monomind/cli/src/commands/monograph-search.ts) |
 | `stats` | Displays node counts, edge types and top concepts | `--top <n>` (default 10) | [`monograph-stats.ts`](packages/@monomind/cli/src/commands/monograph-stats.ts) |

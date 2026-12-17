@@ -267,6 +267,12 @@ export {
   generateGraphReportFromDb,
 } from './reporting/graph-report.js';
 export {
+  importScip,
+  ScipDecodeError,
+  type ScipImportOptions,
+  type ScipImportReport,
+} from './scip/index.js';
+export {
   type FusedSearchOptions,
   isIdentifierQuery,
   searchGraphFused,
