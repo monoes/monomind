@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
+import Graph from 'graphology';
 import louvain from 'graphology-communities-louvain';
 import { describe, expect, it } from 'vitest';
-import { loadGraphFromEdges } from '../../../graph/loader.js';
 import {
   CLUSTERING_RELATION_WEIGHTS,
   communitiesPhase,
@@ -10,6 +10,17 @@ import {
 import type { PipelineContext } from '../../../pipeline/types.js';
 import { CREATE_COMMUNITIES, CREATE_EDGES, CREATE_NODES } from '../../../storage/schema.js';
 import type { MonographEdge } from '../../../types.js';
+
+/** The directed multigraph the old clustering input was built into. */
+function loadGraphFromEdges(edges: MonographEdge[]): Graph {
+  const graph = new Graph({ multi: true, type: 'directed' });
+  for (const edge of edges) {
+    graph.mergeNode(edge.sourceId);
+    graph.mergeNode(edge.targetId);
+    graph.addEdge(edge.sourceId, edge.targetId, { id: edge.id, relation: edge.relation });
+  }
+  return graph;
+}
 
 /**
  * Two files whose ONLY meaningful link is a *resolved* call: `a.ts::run` calls
