@@ -100,7 +100,9 @@ describe('monograph CLI in a linked worktree', () => {
   it('search answers from the main checkout index and names it', async () => {
     const out = capture();
     try {
-      const result = await (await sub('search'))(ctx(worktree, { query: 'helper', path: worktree }));
+      const result = await (await sub('search'))(
+        ctx(worktree, { query: 'helper', path: worktree }),
+      );
       expect(result?.success).toBe(true);
       expect(out.text()).not.toMatch(/No knowledge graph found/);
       expect(out.text()).toContain('shared index of the main checkout');
@@ -118,7 +120,10 @@ describe('monograph CLI in a linked worktree', () => {
       const result = await run(ctx(worktree, { query: 'helper', path: worktree, format: 'json' }));
       expect(result?.success).toBe(true);
       expect(output.printJson).toHaveBeenCalledTimes(1);
-      const emitted = vi.mocked(output.printJson).mock.calls[0][0] as { note?: string; count: number };
+      const emitted = vi.mocked(output.printJson).mock.calls[0][0] as {
+        note?: string;
+        count: number;
+      };
       expect(emitted.note).toContain('shared index of the main checkout');
       expect(emitted.count).toBeGreaterThan(0);
       expect(output.writeln).not.toHaveBeenCalled();
