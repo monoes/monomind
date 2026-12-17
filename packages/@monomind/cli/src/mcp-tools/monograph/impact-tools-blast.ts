@@ -369,7 +369,13 @@ export const monographApiImpactTool: MCPTool = {
       ];
       if (result.handler) {
         const { name, filePath, startLine } = result.handler;
-        lines.push(`Handler: ${name}  ${declaredAt(filePath, startLine)}`);
+        const note = result.handlerNote ? `  [${result.handlerNote}]` : '';
+        lines.push(`Handler: ${name}  ${declaredAt(filePath, startLine)}${note}`);
+      } else if (result.inlineHandler) {
+        const { startLine, endLine } = result.inlineHandler;
+        lines.push(
+          `Handler: inline function, lines ${startLine}-${endLine} of ${declaredAt(result.route.filePath, null)}: no symbol, so its callees are not listed (calls inside it are not traced to it)`,
+        );
       } else {
         lines.push('Handler: not resolved to a symbol (an inline function, or an unknown name)');
       }

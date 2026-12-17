@@ -106,3 +106,39 @@ export function ambiguityResult(name: string, candidates: SymbolCandidate[]): MC
     ].join('\n'),
   );
 }
+
+/**
+ * What follows `→` for a route or tool: its handler symbol, or, for a function
+ * written in the declaration, that the graph has no symbol for it and traces no
+ * calls from inside it (they count towards the function around it).
+ */
+export function handlerText(h: {
+  handlerName: string | null;
+  handlerFile: string | null;
+  handlerLine: number | null;
+  handlerNote: string | null;
+  inlineHandler: { startLine: number; endLine: number } | null;
+}): string {
+  if (h.handlerName) {
+    const note = h.handlerNote ? `  [${h.handlerNote}]` : '';
+    return ` → ${h.handlerName}  (${declaredAt(h.handlerFile, h.handlerLine)})${note}`;
+  }
+  if (h.inlineHandler) {
+    const { startLine, endLine } = h.inlineHandler;
+    return ` → inline function, lines ${startLine}-${endLine}  [its calls are not traced to it]`;
+  }
+  return '';
+}
+
+/** One line on how many handlers the graph linked, so a list of bare declarations is not read as complete. */
+export function handlerSummary(
+  items: { handlerName: string | null; inlineHandler: unknown }[],
+): string {
+  const linked = items.filter((i) => i.handlerName).length;
+  const inline = items.filter((i) => !i.handlerName && i.inlineHandler).length;
+  const missing = items.length - linked - inline;
+  const parts = [`${linked} linked`];
+  if (inline > 0) parts.push(`${inline} inline (calls inside them not traced)`);
+  if (missing > 0) parts.push(`${missing} not found`);
+  return `Handlers: ${parts.join(', ')}`;
+}

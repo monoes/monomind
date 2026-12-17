@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import type Database from 'better-sqlite3';
 import { extractMiddlewareChain } from '../pipeline/phases/middleware-extractor.js';
-import { isTestDeclaration } from './declaration.js';
+import { type InlineHandlerSpan, inlineHandlerOf, isTestDeclaration } from './declaration.js';
 
 // ── Output types ───────────────────────────────────────────────────────────────
 
@@ -14,6 +14,10 @@ export interface RouteMapEntry {
   handlerName: string | null;
   handlerFile: string | null;
   handlerLine: number | null;
+  /** Why the handler is the one named, when the declaration does not name it. */
+  handlerNote: string | null;
+  /** The handler is a function written in the declaration: no symbol, calls inside it not traced to it. */
+  inlineHandler: InlineHandlerSpan | null;
   routeNodeId: string;
   middlewareChain: string[];
 }
@@ -63,7 +67,7 @@ export function getMonographRouteMap(
 
   // 2. For each route, find handler via HANDLES_ROUTE edge (prepared once)
   const handlerStmt = db.prepare(
-    `SELECT n.name, n.file_path, n.start_line FROM nodes n
+    `SELECT n.name, n.file_path, n.start_line, e.reason FROM nodes n
      JOIN edges e ON n.id = e.target_id
      WHERE e.source_id = ? AND e.relation = 'HANDLES_ROUTE'
      LIMIT 1`,
@@ -80,7 +84,7 @@ export function getMonographRouteMap(
 
     // Look up handler
     const handlerRow = handlerStmt.get(routeNodeId) as
-      | { name: string; file_path: string | null; start_line: number | null }
+      | { name: string; file_path: string | null; start_line: number | null; reason: string | null }
       | undefined;
 
     // Detect middleware chain at query time when requested
@@ -106,6 +110,8 @@ export function getMonographRouteMap(
       handlerName: handlerRow?.name ?? null,
       handlerFile: handlerRow?.file_path ?? null,
       handlerLine: handlerRow?.start_line ?? null,
+      handlerNote: handlerRow?.reason ?? null,
+      inlineHandler: handlerRow ? null : inlineHandlerOf(row.properties),
       routeNodeId,
       middlewareChain,
     };
