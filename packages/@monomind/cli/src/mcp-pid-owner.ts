@@ -8,6 +8,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readlinkSync } from 'node:fs';
+import { windowsProcess } from './shared/proc-info.js';
 
 /** The process's working directory from procfs (Linux) or lsof (macOS, BSD), else undefined. */
 export function processCwd(pid: number): string | undefined {
@@ -39,6 +40,9 @@ export function processArgv(pid: number): string[] | undefined {
     if (raw) return raw.split('\0').filter(Boolean);
   } catch {
     /* no procfs (macOS) or gone */
+  }
+  if (process.platform === 'win32') {
+    return windowsProcess(pid)?.commandLine?.split(/\s+/);
   }
   try {
     const out = execFileSync('ps', ['-p', String(pid), '-o', 'args='], {

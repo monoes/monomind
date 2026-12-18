@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { windowsProcess } from '../shared/proc-info.js';
 
 /** What control.json records about the dashboard server. */
 export interface ControlRecord {
@@ -127,10 +128,15 @@ const procInfo = (pid: number): ProcInfo | null => {
   } catch {
     /* no procfs */
   }
+  if (process.platform === 'win32') {
+    const cmd = windowsProcess(pid)?.commandLine;
+    return cmd ? { argv: cmd.split(/\s+/) } : null;
+  }
   try {
     const out = execFileSync('ps', ['-p', String(pid), '-o', 'args='], {
       encoding: 'utf8',
       timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     return out ? { argv: out.split(/\s+/) } : null;
   } catch {
