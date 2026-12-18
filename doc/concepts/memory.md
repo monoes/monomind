@@ -217,6 +217,8 @@ monomind monograph build --llm
 monomind monograph watch
 ```
 
+If the OS refuses `fs.watch` (EMFILE, or a sandbox that denies it), `monograph watch` prints a warning that names the cause and falls back to polling instead of exiting.
+
 ### MCP Tools Quick Reference
 
 | Tool | When to use |
