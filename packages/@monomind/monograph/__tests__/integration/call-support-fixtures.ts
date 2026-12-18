@@ -5,7 +5,7 @@
  * `bareTo_cs`), so no name-only match can cross languages.
  */
 
-import { c, cHeader, csharp, go, java, rust } from './call-support-languages.js';
+import { c, cHeader, cpp, csharp, go, java, rust } from './call-support-languages.js';
 
 export type Shape = 'bare' | 'self' | 'across';
 
@@ -45,21 +45,6 @@ function script(x: string): Fixture {
       [`${d}/main.${x}`]:
         `import { acrossTo_${x} } from './lib.${x}';\n` +
         `export function acrossFrom_${x}() { acrossTo_${x}(); }\n`,
-    },
-  };
-}
-
-function cpp(x: string, header: string): Fixture {
-  const d = `ext_${x}`;
-  return {
-    shapes: ALL,
-    files: {
-      [`${d}/same.${x}`]:
-        `void bareTo_${x}() {}\nvoid bareFrom_${x}() { bareTo_${x}(); }\n` +
-        `class Box_${x} {\n  void selfTo_${x}() {}\n  void selfFrom_${x}() { this->selfTo_${x}(); }\n};\n`,
-      [`${d}/lib.${header}`]: `inline void acrossTo_${x}() {}\n`,
-      [`${d}/main.${x}`]:
-        `#include "lib.${header}"\nvoid acrossFrom_${x}() { acrossTo_${x}(); }\n`,
     },
   };
 }

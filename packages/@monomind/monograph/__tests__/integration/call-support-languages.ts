@@ -1,5 +1,5 @@
 /**
- * The Go, Java, Rust, C# and C fixtures of the call support matrix (#916): the three
+ * The Go, Java, Rust, C#, C and C++ fixtures of the call support matrix (#916): the three
  * shapes, and further ways each language writes them, each a caller and callee
  * of names unique to it.
  */
@@ -248,6 +248,60 @@ export function cHeader(): Fixture {
     },
     also: {
       across: [way('a function of a header included through another header', 'from_deep_h', 'to_deep_h')],
+    },
+  };
+}
+
+/** C++: one source for each extension; `header` is the extension of its headers. */
+export function cpp(x: string, header: string): Fixture {
+  const d = `ext_${x}`;
+  const h = (name: string) => `${d}/${name}.${header}`;
+  return {
+    shapes: ['bare', 'self', 'across'],
+    files: {
+      [`${d}/same.${x}`]:
+        `void bareTo_${x}() {}\nvoid bareFrom_${x}() { bareTo_${x}(); }\n` +
+        `class Box_${x} {\n  void selfTo_${x}() {}\n  void selfFrom_${x}() { this->selfTo_${x}(); }\n};\n`,
+      [h('lib')]: `inline void acrossTo_${x}() {}\n`,
+      [`${d}/main.${x}`]: `#include "lib.${header}"\nvoid acrossFrom_${x}() { acrossTo_${x}(); }\n`,
+      [h('base')]: `class Base_${x} {\n public:\n  void to_inherit_${x}() {}\n};\n`,
+      [h('sub')]:
+        `#include "base.${header}"\nclass Sub_${x} : public Base_${x} {\n public:\n` +
+        `  void from_inherit_${x}() { to_inherit_${x}(); }\n};\n`,
+      [h('split')]:
+        `class Split_${x} {\n public:\n  void to_split_${x}();\n  void from_split_${x}();\n};\n`,
+      [`${d}/split_impl.${x}`]:
+        `#include "split.${header}"\nvoid Split_${x}::to_split_${x}() {}\n` +
+        `void Split_${x}::from_split_${x}() { to_split_${x}(); }\n`,
+      [h('svc')]:
+        `class Svc_${x} {\n public:\n  void to_param_${x}() {}\n  void to_obj_${x}() {}\n` +
+        `  static void to_static_${x}() {}\n};\n`,
+      [`${d}/typed.${x}`]:
+        `#include "svc.${header}"\nvoid from_param_${x}(Svc_${x}* s) { s->to_param_${x}(); }\n` +
+        `void from_obj_${x}() { Svc_${x} v; v.to_obj_${x}(); }\n` +
+        `void from_static_${x}() { Svc_${x}::to_static_${x}(); }\n`,
+      [h('space')]: `namespace space_${x} {\nvoid to_space_${x}();\n}\n`,
+      [`${d}/space_impl.${x}`]:
+        `#include "space.${header}"\nnamespace space_${x} {\nvoid to_space_${x}() {}\n}\n`,
+      [`${d}/space_use.${x}`]:
+        `#include "space.${header}"\nvoid from_space_${x}() { space_${x}::to_space_${x}(); }\n`,
+      [h('proto')]: `void to_decl_${x}();\n`,
+      [`${d}/proto_impl.${x}`]: `#include "proto.${header}"\nvoid to_decl_${x}() {}\n`,
+      [`${d}/proto_use.${x}`]:
+        `#include "proto.${header}"\nvoid from_decl_${x}() { to_decl_${x}(); }\n`,
+    },
+    also: {
+      bare: [
+        way('a method inherited from a base class declared in a header', `from_inherit_${x}`, `to_inherit_${x}`),
+        way('a method defined out of line in a source file', `Split_${x}::from_split_${x}`, `Split_${x}::to_split_${x}`),
+      ],
+      across: [
+        way('a method on a parameter of a class declared in a header', `from_param_${x}`, `to_param_${x}`),
+        way('a method on a variable of a class declared in a header', `from_obj_${x}`, `to_obj_${x}`),
+        way('`Type::f()` of a class declared in a header', `from_static_${x}`, `to_static_${x}`),
+        way('`space::f()` of a namespace', `from_space_${x}`, `to_space_${x}`),
+        way('a function a header declares, defined in a source file', `from_decl_${x}`, `to_decl_${x}`),
+      ],
     },
   };
 }

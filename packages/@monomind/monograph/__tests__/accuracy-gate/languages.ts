@@ -1,5 +1,5 @@
 /**
- * Call edges of Python, Go, Java, Rust, C# and C (#916), judged against the calls of
+ * Call edges of Python, Go, Java, Rust, C#, C and C++ (#916), judged against the calls of
  * the corpus under `langs/` listed here by hand: the type checker that judges
  * TypeScript reads none of them. Each corpus also holds calls that must yield no
  * edge (of a parameter or a closure, into the standard library, in a comment or
@@ -143,6 +143,28 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       ['main.c#main', 'plants.c#water'],
       // A call through a function pointer: missed.
       ['main.c#main', 'soil.c#moisten'],
+    ],
+  },
+  cpp: {
+    root: 'langs/cpp/',
+    calls: [
+      ['src/soil.cpp#Bed::moisten', 'src/soil.cpp#Bed::absorb'],
+      ['src/soil.cpp#rake', 'src/soil.cpp#Bed::till'],
+      ['include/plant.hpp#sprout', 'include/plant.hpp#grow'],
+      ['src/plant.cpp#Tree::mature', 'include/plant.hpp#sprout'],
+      ['src/plant.cpp#Tree::mature', 'include/plant.hpp#grow'],
+      ['src/plant.cpp#Tree::water', 'src/soil.cpp#Bed::moisten'],
+      ['src/plant.cpp#Tree::water', 'include/soil.hpp#Bed'],
+      // A method on the result of a call: missed.
+      ['src/plant.cpp#Tree::water', 'include/soil.hpp#drain'],
+      ['src/plant.cpp#Tree::water', 'src/soil.cpp#rake'],
+      ['src/plant.cpp#Tree::water', 'src/soil.cpp#Bed::till'],
+      // A variable of one loop says nothing about its namesake in the next.
+      ['src/shed.cpp#sift', 'src/shed.cpp#shake@4'],
+      ['src/shed.cpp#sift', 'src/shed.cpp#lift'],
+      ['src/main.cpp#tend', 'src/plant.cpp#Tree::mature'],
+      ['src/main.cpp#tend', 'src/plant.cpp#Tree::water'],
+      ['src/main.cpp#main', 'src/main.cpp#tend'],
     ],
   },
 };

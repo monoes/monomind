@@ -83,12 +83,12 @@ export class CCalls extends CallWalker {
     if (text) this.includes.push({ path: text, ...(system ? { system } : {}) });
   }
 
-  private isStatic(node: Node): boolean {
+  protected isStatic(node: Node): boolean {
     return kids(node).some((c) => c.type === 'storage_class_specifier' && c.text === 'static');
   }
 
   /** Whether a parameter belongs to the definition whose scope is open. */
-  private ofDefinition(node: Node): boolean {
+  protected ofDefinition(node: Node): boolean {
     let at: Node | null = node.parent?.parent ?? null;
     if (at?.type !== 'function_declarator') return false;
     while (
@@ -119,7 +119,7 @@ export class CCalls extends CallWalker {
   }
 
   /** A prototype is a function; any other declarator is a variable of this block. */
-  private declaration(node: Node): void {
+  protected declaration(node: Node): void {
     for (const declarator of node.childrenForFieldName('declarator')) {
       if (!declarator?.isNamed) continue;
       const target =
@@ -129,20 +129,30 @@ export class CCalls extends CallWalker {
       if (isFunctionDeclarator(target)) {
         const name = declaratorName(target.childForFieldName('declarator'));
         if (name && !this.scope.within && this.indexed(target, name)) {
-          this.functions.push({
-            name,
-            line: target.startPosition.row + 1,
-            defined: false,
-            internal: this.isStatic(node),
-          });
+          this.functions.push(this.prototype(target, name, node));
         }
         continue;
       }
-      this.bind(declaratorName(target));
+      this.variable(declarator, target);
     }
   }
 
-  private call(node: Node): void {
+  /** A function the file declares without a body. */
+  protected prototype(symbol: Node, name: string, declaration: Node): CFunction {
+    return {
+      name,
+      line: symbol.startPosition.row + 1,
+      defined: false,
+      internal: this.isStatic(declaration),
+    };
+  }
+
+  /** A variable of this block: its declarator, and the name it is declared under. */
+  protected variable(_declarator: Node, target: Node | null): void {
+    this.bind(declaratorName(target));
+  }
+
+  protected call(node: Node): void {
     const callee = node.childForFieldName('function');
     if (callee?.type === 'identifier') this.site(node, () => ({ name: callee.text }));
   }

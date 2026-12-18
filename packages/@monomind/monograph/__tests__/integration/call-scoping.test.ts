@@ -351,6 +351,88 @@ describe('C', () => {
   });
 });
 
+describe('C++', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    calls = await callsOf({
+      'inc/shape.hpp': [
+        'class Shape {',
+        ' public:',
+        '  int area();',
+        '  virtual int sides() { return 0; }', // 4
+        '  static int count();',
+        '};',
+        'class Square : public Shape { public: int side(); };',
+      ].join('\n'),
+      'inc/holder.hpp': '#include "shape.hpp"\nclass Holder {\n  Shape s;\n public:\n  int run();\n};\n',
+      'inc/over.hpp': 'struct Over { int add(int); int add(double); };\n',
+      'inc/util.hpp': 'namespace util { int helper(int); }\n',
+      'src/shape.cpp': [
+        '#include "../inc/shape.hpp"',
+        'int Shape::area() { return sides(); }', // 2
+        'int Shape::count() { return 0; }', // 3
+        'int Square::side() { return area(); }', // 4
+      ].join('\n'),
+      'src/holder.cpp': '#include "../inc/holder.hpp"\nint Holder::run() { return s.area(); }\n',
+      'src/over.cpp': [
+        '#include "../inc/over.hpp"',
+        'int Over::add(int x) { return x; }',
+        'int Over::add(double x) { return 1; }',
+        'int callOver(Over& o) { return o.add(1); }',
+      ].join('\n'),
+      'src/util.cpp': [
+        '#include "../inc/util.hpp"',
+        'namespace util {',
+        'int helper(int x) { return x; }', // 3
+        'int inner() { return helper(1); }',
+        '}',
+      ].join('\n'),
+      'src/main.cpp': [
+        '#include "../inc/shape.hpp"',
+        '#include "../inc/util.hpp"',
+        'int viaObj(Square s) { return s.area(); }',
+        'int viaPtr(Shape* p) { return p->sides(); }',
+        'int viaStatic() { return Shape::count(); }',
+        'int viaAuto() { auto s = new Square(); return s->side(); }',
+        'int viaOther(Other o) { return o.area(); }',
+        'int viaInt(int x) { return x.area(); }',
+        'int shadow() { Square a; { Shape a; a.sides(); } return a.side(); }',
+        'int outer() { return util::helper(2); }',
+        'int viaNs() { return other::helper(3); }',
+        'int viaLocal(void (*helper)(int)) { helper(1); return 0; }',
+      ].join('\n'),
+    });
+  });
+
+  it('follows a method to the class, its bases and the file that defines it', () => {
+    expect(calls.get('Shape::area')).toEqual(['inc/shape.hpp:sides@4']);
+    expect(calls.get('Square::side')).toEqual(['src/shape.cpp:Shape::area@2']);
+    expect(calls.get('viaObj')).toEqual(['src/shape.cpp:Shape::area@2']);
+    expect(calls.get('viaPtr')).toEqual(['inc/shape.hpp:sides@4']);
+    expect(calls.get('viaStatic')).toEqual(['src/shape.cpp:Shape::count@3']);
+    expect(calls.get('viaAuto')).toEqual(['src/shape.cpp:Square::side@4']);
+  });
+  it('types a field of the class an out-of-line definition belongs to', () => {
+    expect(calls.get('Holder::run')).toEqual(['src/shape.cpp:Shape::area@2']);
+  });
+  it('gives nothing for a type outside the repository or a value of no class', () => {
+    expect(calls.get('viaOther')).toBeUndefined();
+    expect(calls.get('viaInt')).toBeUndefined();
+  });
+  it('types a variable by the declaration before the call, in its block', () => {
+    expect(calls.get('shadow')).toEqual(['inc/shape.hpp:sides@4', 'src/shape.cpp:Square::side@4']);
+  });
+  it('gives nothing for an overloaded name', () => {
+    expect(calls.get('callOver')).toBeUndefined();
+  });
+  it('follows a namespace qualifier to the functions of that namespace', () => {
+    expect(calls.get('inner')).toEqual(['src/util.cpp:helper@3']);
+    expect(calls.get('outer')).toEqual(['src/util.cpp:helper@3']);
+    expect(calls.get('viaNs')).toBeUndefined();
+    expect(calls.get('viaLocal')).toBeUndefined();
+  });
+});
+
 describe('Rust', () => {
   let calls: Map<string, string[]>;
   beforeAll(async () => {

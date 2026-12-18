@@ -1,7 +1,7 @@
 // ── Call site extraction by language ──────────────────────────────────────────
 // Every site comes from the syntax tree, read at parse time into the file's
 // record: JavaScript and TypeScript (`CallRecord`, #874), and Python, Go, Java,
-// Rust, C# and C (#916).
+// Rust, C#, C and C++ (#916).
 
 import type { ModuleRecord } from '../../parsers/module-record.js';
 import type { TypeRef } from '../../parsers/type-record.js';
@@ -44,6 +44,7 @@ const JAVA_EXTS = new Set(['.java']);
 const RUST_EXTS = new Set(['.rs']);
 const CSHARP_EXTS = new Set(['.cs']);
 const C_EXTS = new Set(['.c', '.h']);
+const CPP_EXTS = new Set(['.cpp', '.cc', '.cxx', '.hpp', '.hxx']);
 
 export function isSupportedExt(ext: string): boolean {
   return (
@@ -54,7 +55,8 @@ export function isSupportedExt(ext: string): boolean {
     JAVA_EXTS.has(ext) ||
     RUST_EXTS.has(ext) ||
     CSHARP_EXTS.has(ext) ||
-    C_EXTS.has(ext)
+    C_EXTS.has(ext) ||
+    CPP_EXTS.has(ext)
   );
 }
 

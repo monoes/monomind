@@ -7,6 +7,7 @@ import type { Members } from '../../parsers/type-record.js';
 import type { How, Resolution, SymbolIndex } from './scope-resolution-target.js';
 
 export const parent = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
+export const CPP_EXTENSIONS = ['.cpp', '.cc', '.cxx', '.hpp', '.hxx'];
 export const extOf = (path: string): string => path.slice(path.lastIndexOf('.'));
 
 /** Candidates for one call: one is resolved, several are a guess at each. */
@@ -39,6 +40,8 @@ export class Graph {
   private definitions?: Map<string, { file: string; fn: CFunction }[]>;
   private readonly reached = new Map<string, Set<string>>();
   private readonly direct = new Map<string, string[]>();
+  private methods?: Map<string, { file: string; fn: CFunction }[]>;
+  private classes?: Map<string, { files: string[]; members: Members[] }>;
 
   constructor(readonly index: SymbolIndex) {}
 
@@ -262,6 +265,48 @@ export class Graph {
     }
     this.reached.set(file, reached);
     return reached;
+  }
+  /** C++: the definitions of the method `method` of `type`, read once over every record. */
+  methodsOf(type: string, method: string): { file: string; fn: CFunction }[] {
+    if (!this.methods) {
+      this.methods = new Map();
+      for (const [file, record] of this.index.records) {
+        for (const fn of record.functions ?? []) {
+          if (!fn.defined || !fn.type || !fn.method) continue;
+          const key = `${fn.type}\0${fn.method}`;
+          const found = this.methods.get(key);
+          if (found) found.push({ file, fn });
+          else this.methods.set(key, [{ file, fn }]);
+        }
+      }
+    }
+    return this.methods.get(`${type}\0${method}`) ?? [];
+  }
+
+  private classesIndex(): Map<string, { files: string[]; members: Members[] }> {
+    if (!this.classes) {
+      this.classes = new Map();
+      for (const [file, record] of this.index.records) {
+        if (!CPP_EXTENSIONS.includes(extOf(file))) continue;
+        for (const [key, members] of Object.entries(record.declarations.classes)) {
+          const found = this.classes.get(key) ?? { files: [], members: [] };
+          this.classes.set(key, found);
+          found.files.push(file);
+          found.members.push(members);
+        }
+      }
+    }
+    return this.classes;
+  }
+
+  /** C++: what the files record of the classes named `name`. */
+  classesNamed(name: string): Members[] {
+    return this.classesIndex().get(name)?.members ?? [];
+  }
+
+  /** C++: the files that declare a class named `name`. */
+  typeFilesOf(name: string): string[] {
+    return this.classesIndex().get(name)?.files ?? [];
   }
 }
 

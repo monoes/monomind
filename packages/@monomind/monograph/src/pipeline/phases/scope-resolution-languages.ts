@@ -9,8 +9,16 @@ import type { CallSite } from './call-site-extractors.js';
 import { resolveRustUse } from './package-imports.js';
 import { bindingAt } from './receiver-types.js';
 import { resolveC } from './scope-resolution-c.js';
+import { resolveCpp } from './scope-resolution-cpp.js';
 import { CsharpCall } from './scope-resolution-csharp.js';
-import { type ClassAt, extOf, type Graph, graphOf, pick } from './scope-resolution-graph.js';
+import {
+  type ClassAt,
+  CPP_EXTENSIONS,
+  extOf,
+  type Graph,
+  graphOf,
+  pick,
+} from './scope-resolution-graph.js';
 import type { Caller, How, Resolution, SymbolIndex } from './scope-resolution-target.js';
 
 /** How many superclasses up a Java method is looked for. */
@@ -268,16 +276,18 @@ class LanguageCall {
   }
 }
 
-/** The target of a Go, Java, Rust, C# or C call, and of some Python ones; undefined for the rest. */
+/** The target of a Go, Java, Rust, C#, C or C++ call, and of some Python ones; undefined for the rest. */
 export function resolveInLanguage(
   site: CallSite,
   caller: Caller,
   index: SymbolIndex,
 ): Resolution | null | undefined {
   const ext = extOf(caller.filePath);
-  if (!['.go', '.java', '.rs', '.py', '.cs', '.c', '.h'].includes(ext)) return undefined;
+  if (!['.go', '.java', '.rs', '.py', '.cs', '.c', '.h', ...CPP_EXTENSIONS].includes(ext))
+    return undefined;
   if (!site.methodName || site.form === 'dynamic') return null;
   if (ext === '.c' || ext === '.h') return resolveC(site, caller, graphOf(index));
+  if (CPP_EXTENSIONS.includes(ext)) return resolveCpp(site, caller, graphOf(index));
   if (ext === '.cs') return new CsharpCall(site, caller, graphOf(index)).resolve();
   const call = new LanguageCall(site, caller, graphOf(index));
   if (ext === '.py') return call.python();

@@ -1,5 +1,5 @@
 /**
- * Call sites of Python, Go, Java, Rust, C# and C read from the syntax tree (#916): what
+ * Call sites of Python, Go, Java, Rust, C#, C and C++ read from the syntax tree (#916): what
  * each call names, its receiver and the type the file gives it, whether a bare
  * name is a parameter or variable, and the lines of the function it is in.
  */
@@ -440,6 +440,85 @@ describe('C call sites', () => {
       { name: 'helper', line: 5, defined: true, internal: true },
       { name: 'dup', line: 6, defined: true, internal: false },
       { name: 'later', line: 18, defined: true, internal: false },
+    ]);
+  });
+});
+
+describe('C++ call sites', () => {
+  const source = [
+    '#include "box.hpp"', // 1
+    'namespace app {', // 2
+    'class Box : public Base {', // 3
+    ' public:', // 4
+    '  void run();', // 5
+    '  void inl() { run(); this->run(); helper(); }', // 6
+    '  Svc svc;', // 7
+    '};', // 8
+    'static void hidden() {}', // 9
+    'void Box::run(Svc* p, void (*cb)()) {', // 10
+    '  svc.ping();', // 11
+    '  Box::make();', // 12
+    '  util::go();', // 13
+    '  std::sort(a, b);', // 14
+    '  p->ping();', // 15
+    '  Box b; b.run();', // 16
+    '  auto q = new Box(); q->run();', // 17
+    '  a.b.c();', // 18
+    '  cb();', // 19
+    '  this->svc.ping();', // 20
+    '  ::top();', // 21
+    '  for (Svc& s : all) { s.ping(); }', // 22
+    '  auto f = [&](Svc x) { x.ping(); b.run(); };', // 23
+    '  std::unique_ptr<Svc> u; u->ping();', // 24
+    '}', // 25
+    '}', // 26
+    '',
+  ].join('\n');
+
+  it('reads every call shape, with the class around it and the receiver type', async () => {
+    const { calls } = await callsOf('src/box.cpp', source);
+    const box = { name: 'Box' };
+    const svc = { name: 'Svc' };
+    expect(calls).toEqual([
+      { name: 'run', type: box, in: 'inl', text: 'run(' },
+      { name: 'run', method: true, receiver: 'this', type: box, in: 'inl', text: 'this->run(' },
+      { name: 'helper', type: box, in: 'inl', text: 'helper(' },
+      { name: 'ping', method: true, receiver: 'svc', owner: 'Box', in: 'Box::run', text: 'svc.ping(' },
+      { name: 'make', method: true, receiver: 'Box::', owner: 'Box', in: 'Box::run', text: 'Box::make(' },
+      { name: 'go', method: true, receiver: 'util::', owner: 'Box', in: 'Box::run', text: 'util::go(' },
+      { name: 'sort', method: true, receiver: 'std::', owner: 'Box', in: 'Box::run', text: 'std::sort(' },
+      { name: 'ping', method: true, receiver: 'p', type: svc, in: 'Box::run', text: 'p->ping(' },
+      { name: 'run', method: true, receiver: 'b', type: box, in: 'Box::run', text: 'b.run(' },
+      { name: 'Box', isNew: true, in: 'Box::run', text: 'new Box(' },
+      { name: 'run', method: true, receiver: 'q', type: box, in: 'Box::run', text: 'q->run(' },
+      { name: 'c', method: true, receiver: '.', in: 'Box::run', text: 'a.b.c(' },
+      { name: 'cb', local: true, type: box, in: 'Box::run', text: 'cb(' },
+      { name: 'ping', method: true, receiver: '.', in: 'Box::run', text: 'this->svc.ping(' },
+      { name: 'top', method: true, receiver: '::', owner: 'Box', in: 'Box::run', text: '::top(' },
+      { name: 'ping', method: true, receiver: 's', type: svc, in: 'Box::run', text: 's.ping(' },
+      { name: 'ping', method: true, receiver: 'x', type: svc, in: 'Box::run', text: 'x.ping(' },
+      { name: 'run', method: true, receiver: 'b', type: box, in: 'Box::run', text: 'b.run(' },
+      { name: 'ping', method: true, receiver: 'u', type: svc, in: 'Box::run', text: 'u->ping(' },
+    ]);
+  });
+
+  it('records the base class and the functions of the file', async () => {
+    const { module } = await callsOf('src/box.cpp', source);
+    expect(module?.declarations.classes.Box?.extends).toBe('Base');
+    expect(module?.declarations.classes.Box?.fields).toEqual({ svc: { name: 'Svc' } });
+    expect(module?.includes).toEqual([{ path: 'box.hpp' }]);
+    expect(module?.functions).toEqual([
+      { name: 'inl', line: 6, defined: true, internal: false, type: 'Box', space: 'app', method: 'inl' },
+      { name: 'hidden', line: 9, defined: true, internal: true, space: 'app' },
+      {
+        name: 'Box::run',
+        line: 10,
+        defined: true,
+        internal: false,
+        type: 'Box',
+        space: 'app',
+        method: 'run',
+      },
     ]);
   });
 });

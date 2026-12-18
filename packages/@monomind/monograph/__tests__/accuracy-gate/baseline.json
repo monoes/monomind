@@ -73,10 +73,18 @@
   },
   "calls.c.precision": {
     "found": 10,
-    "total": 10
+    "total": 12
   },
   "calls.c.recall": {
     "found": 10,
     "total": 11
+  },
+  "calls.cpp.precision": {
+    "found": 14,
+    "total": 14
+  },
+  "calls.cpp.recall": {
+    "found": 14,
+    "total": 15
   }
 }

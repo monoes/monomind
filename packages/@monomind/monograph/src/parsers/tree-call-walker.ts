@@ -60,8 +60,14 @@ export interface CFunction {
   line: number;
   /** It has a body; a declaration alone is no callee. */
   defined: boolean;
-  /** `static`: reached only from its own file. */
+  /** `static`, or in an anonymous namespace: reached only from its own file. */
   internal: boolean;
+  /** C++: the class a method belongs to, or the scope its out-of-line definition names. */
+  type?: string;
+  /** C++: the namespaces around the definition, `a::b`. */
+  space?: string;
+  /** C++: the name a method is called by, where the symbol is `Type::name`. */
+  method?: string;
 }
 
 /** What a call names, before where it is. */
