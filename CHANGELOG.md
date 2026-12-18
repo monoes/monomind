@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows org runtime (orgrt): the mask adds the logon SID (TokenLogonSid) to the restricting SIDs, so user32-using programs such as codex no longer exit 0xC0000142 (#933). The Schannel probe script no longer aborts on curl's stderr or picks two curl paths (#934).
+
 ## [2.31.2] — 2026-12-18
 
 ### Fixed
