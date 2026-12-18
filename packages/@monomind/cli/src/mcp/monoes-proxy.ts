@@ -41,8 +41,7 @@ const REAUTH_HINT = 'Run `monomind ui`, then monoes.me -> Disconnect -> Connect 
 export type AuthFailureReason = 'not_connected' | 'timeout';
 
 export type AuthResolution =
-  | { ok: true; headers: Record<string, string> }
-  | { ok: false; reason: AuthFailureReason };
+  { ok: true; headers: Record<string, string> } | { ok: false; reason: AuthFailureReason };
 
 /**
  * Resolve MONOMIND_HOME the same way the dashboard server does: explicit

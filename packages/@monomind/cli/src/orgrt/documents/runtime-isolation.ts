@@ -30,11 +30,7 @@ import { dirname, join, relative } from 'node:path';
 import type { RuntimeKind } from '../daemon.js';
 
 export type IsolationStrategy =
-  | 'mask-bind'
-  | 'in-process'
-  | 'config-env'
-  | 'private-home'
-  | 'refused';
+  'mask-bind' | 'in-process' | 'config-env' | 'private-home' | 'refused';
 
 /** Runners that keep their own session files read this variable (a directory). */
 export const RUNNER_DATA_DIR_ENV = 'MONOMIND_RUNNER_DATA_DIR';

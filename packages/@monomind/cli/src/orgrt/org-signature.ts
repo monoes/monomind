@@ -75,8 +75,7 @@ const SIGNATURE_VERSION = 1;
 export type OrgSignatureReason = 'unsigned' | 'changed' | 'invalid-signature' | 'forbidden-key';
 
 export type OrgSignatureCheck =
-  | { ok: true }
-  | { ok: false; reason: OrgSignatureReason; message: string };
+  { ok: true } | { ok: false; reason: OrgSignatureReason; message: string };
 
 export class OrgSignatureError extends Error {
   constructor(

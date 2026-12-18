@@ -108,8 +108,7 @@ export function routeFor(level: string, tier: Tier): 'rule' | 'decider' | 'human
 }
 
 export type ApprovalOwnership =
-  | { owner: 'human' }
-  | { owner: 'decider'; decider: string; waitMs: number; role?: string };
+  { owner: 'human' } | { owner: 'decider'; decider: string; waitMs: number; role?: string };
 
 /** What the approval gate returns: the verdict plus who owns the request.
  *  `approved: null` means still pending (a human request, or an automated

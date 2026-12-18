@@ -285,8 +285,7 @@ export function classifyRun(
 
 /** Result of {@link checkServeLock}. */
 export type ServeLockCheck =
-  | { ok: true; staleHeartbeatRemoved: boolean }
-  | { ok: false; pid: number };
+  { ok: true; staleHeartbeatRemoved: boolean } | { ok: false; pid: number };
 
 /** Mutual-exclusion check for `org serve` startup.
  *

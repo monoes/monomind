@@ -51,8 +51,7 @@ export interface BuildLockHolder {
 }
 
 export type BuildLock =
-  | { acquired: true; release: () => void }
-  | { acquired: false; holder: BuildLockHolder | null };
+  { acquired: true; release: () => void } | { acquired: false; holder: BuildLockHolder | null };
 
 export const buildLockPath = (dbPath: string): string => `${dbPath}.build-lock`;
 

@@ -13,9 +13,7 @@ import { projectOrgsDir } from './types.js';
 export const SCHEDULE_AUDIT_FILE = 'schedule-audit.jsonl';
 
 export type ScheduleAuditEvent =
-  | 'scheduled-start-refused'
-  | 'scheduled-tick-skipped'
-  | 'scheduled-tick-deferred';
+  'scheduled-start-refused' | 'scheduled-tick-skipped' | 'scheduled-tick-deferred';
 
 /** Best effort: an audit write that fails must never fail the tick. */
 export function auditScheduledTick(

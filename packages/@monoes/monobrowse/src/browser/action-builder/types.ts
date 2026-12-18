@@ -37,13 +37,7 @@ export interface ConditionStep {
 }
 
 export type StepDef =
-  | NavigateStep
-  | FindStep
-  | ClickStep
-  | TypeStep
-  | WaitStep
-  | ExtractStep
-  | ConditionStep;
+  NavigateStep | FindStep | ClickStep | TypeStep | WaitStep | ExtractStep | ConditionStep;
 
 export interface ActionDef {
   id: string;

@@ -167,9 +167,4 @@ export interface RuntimeConfig {
 
 /** Template variants for generated CLAUDE.md files */
 export type ClaudeMdTemplate =
-  | 'minimal'
-  | 'standard'
-  | 'full'
-  | 'security'
-  | 'performance'
-  | 'solo';
+  'minimal' | 'standard' | 'full' | 'security' | 'performance' | 'solo';

@@ -104,8 +104,7 @@ const sameFile = (a: LoadedKey, st: Stats): boolean =>
   a.dev === st.dev && a.ino === st.ino && a.mtimeMs === st.mtimeMs && a.size === st.size;
 
 export type OperatorKey =
-  | { key: Buffer; problem?: undefined }
-  | { key?: undefined; problem: string };
+  { key: Buffer; problem?: undefined } | { key?: undefined; problem: string };
 
 /** The operator key or why it can't be used. Never throws, never creates it. */
 export function loadOperatorKey(

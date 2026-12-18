@@ -30,8 +30,7 @@ import {
 import { PACK_NAMES, parsePackList } from './packs.js';
 
 export type ResolveInitOptionsResult =
-  | { ok: true; options: InitOptions; platforms: PlatformChoice }
-  | { ok: false; message: string };
+  { ok: true; options: InitOptions; platforms: PlatformChoice } | { ok: false; message: string };
 
 /**
  * Builds `InitOptions` for `targetDir` from `ctx.flags`. The only I/O is the

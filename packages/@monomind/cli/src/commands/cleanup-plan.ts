@@ -72,8 +72,7 @@ export interface CleanupPlanOptions {
 }
 
 export type CleanupPlanResult =
-  | { ok: true; entries: CleanupPlanEntry[] }
-  | { ok: false; error: string };
+  { ok: true; entries: CleanupPlanEntry[] } | { ok: false; error: string };
 
 /** Directories whose every untracked, non-data entry is monomind's own state. */
 const NAMESPACE_DIRS = ['.monomind', '.swarm', '.hive-mind'];

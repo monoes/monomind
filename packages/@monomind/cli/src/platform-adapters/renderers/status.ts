@@ -9,8 +9,7 @@ export interface EnhancementRenderOptions {
 }
 
 export type StatusRenderResult =
-  | { intent: ArtifactIntent; diagnostic?: never }
-  | { intent?: never; diagnostic: string };
+  { intent: ArtifactIntent; diagnostic?: never } | { intent?: never; diagnostic: string };
 
 function statusContent(adapter: PlatformAdapter): string {
   if (adapter.id === 'opencode') {

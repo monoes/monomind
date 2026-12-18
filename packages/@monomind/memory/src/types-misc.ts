@@ -13,12 +13,7 @@ import type { MemoryEntry, MemoryEntryInput, MemoryType } from './types-core.js'
  * Migration source type
  */
 export type MigrationSource =
-  | 'sqlite'
-  | 'markdown'
-  | 'json'
-  | 'memory-manager'
-  | 'monoswarm-memory'
-  | 'distributed-memory';
+  'sqlite' | 'markdown' | 'json' | 'memory-manager' | 'monoswarm-memory' | 'distributed-memory';
 
 /**
  * Migration configuration
