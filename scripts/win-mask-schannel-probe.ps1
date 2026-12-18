@@ -31,18 +31,26 @@ if (-not $Launcher) {
   $Launcher = (Get-ChildItem -LiteralPath $dir -Filter 'launcher-*.ps1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 }
 Write-Output "launcher: $Launcher"
-$curl = (Get-Command curl.exe -CommandType Application).Source
+# Schannel curl is the one under test; Git's curl on PATH would make Get-Command return two paths.
+$curl = Join-Path $env:SystemRoot 'System32\curl.exe'
 function B64($o) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $o -Compress))) }
 function Masked($extra) {
   $spec = @{ markers = @($marker); deny = @() }
   if ($extra.Count -gt 0) { $spec.extraSids = @($extra) }
   $argv = @($curl, '-sS', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '20', $Url)
   $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  # PowerShell 5.1: 2>&1 on a native command turns its first stderr line into a terminating error under 'Stop'.
+  $ErrorActionPreference = 'Continue'
   $out = & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Launcher (B64 $spec) (B64 $argv) 2>&1
-  "exit=$LASTEXITCODE  $($out -join ' ')"
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  "exit=$code  $($out -join ' ')"
 }
 Write-Output "`n== 1. BISECT (unmasked baseline, then masked) =="
-Write-Output ("unmasked              : " + (& $curl -sS -o NUL -w '%{http_code}' --max-time 20 $Url 2>&1))
+$ErrorActionPreference = 'Continue'
+$base = & $curl -sS -o NUL -w '%{http_code}' --max-time 20 $Url 2>&1
+$ErrorActionPreference = 'Stop'
+Write-Output ("unmasked              : " + $base)
 Write-Output ("masked, no extra SID  : " + (Masked @()))
 foreach ($c in $Candidates) { Write-Output ("masked + {0,-12}: {1}" -f $c, (Masked @($c))) }
 Write-Output ("masked + all          : " + (Masked $Candidates))
@@ -51,6 +59,8 @@ Write-Output "`n== 2. ACL SURVEY (default restricting SIDs vs. objects Schannel/
 $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 $res = @($id.User.Value, 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-11', 'S-1-5-32-544')
 foreach ($g in $id.Groups) { if ($g.Value -like 'S-1-5-5-*') { $res += $g.Value } }
+# WindowsIdentity.Groups omits the logon SID (#933); the launcher adds it, so count it here too.
+foreach ($g in (whoami /groups /fo csv | ConvertFrom-Csv)) { if ($g.SID -like 'S-1-5-5-*') { $res += $g.SID } }
 $targets = @(
   'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL',
   'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders',
