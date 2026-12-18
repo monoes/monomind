@@ -4,6 +4,25 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.31.2] — 2026-12-18
+
+### Fixed
+
+- `monomind monograph watch` no longer dies when `fs.watch` is denied (EMFILE or similar): it falls back to polling and says why (c8de74292; bug fixes #926 #927 #928 #931 #932 via 81a2fd887). `@monoes/monograph` is now 4.0.4 (717678712, 7cd19a06b).
+- Windows org runtime (orgrt): the mask passes the program argv as base64 so codex's `-` survives `-File` (692bc1cac), and the JSON argv array is unwrapped on Windows PowerShell 5.1 (f2b087784).
+
+### Added
+
+- orgrt: opt-in extra restricting SIDs and a probe for Schannel under the Windows mask (c441dfc31, merged with fe76fb897).
+- The agent-level graph eval runs the harder localisation set, reports gold-file recall and records the datasets checked (012565a2b, #892).
+
+### Changed
+
+- Dependency updates: the npm minor-and-patch group (27 updates, dd046f0c5), semver 7.8.6, css-what 8.1.0, protobufjs 8.8.1 (4ff0607ae, 918f2fa68, 73744e711).
+- `@monoes/monobrowse`, `@monoes/monodesign`, `@monoes/mcp` and `@monoes/memory` carry patch bumps with formatting-only type edits (6d3199b86); no behaviour change. The umbrella matches the CLI (44d8d821a).
+- Docs: the watch polling fallback, the org-runtime Windows mask and the eval report (60e82bbab, 787891e37).
+- Tests and CI: temp projects use the real temp path, the Seatbelt mask test is skipped where it cannot nest, a stale `shipped-hashes.json` fails the Tests run (352ad900a, 6a67430d9, 2582190f1, 746dcc478).
+
 ## [2.31.0] — 2026-12-17
 
 ### Fixed
