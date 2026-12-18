@@ -15,6 +15,7 @@ import { sectionsSurface } from './documents/surface.js';
 import { effectiveRole } from './effective-role-policy.js';
 import { roleExecMask } from './exec-deny.js';
 import { ensureHostIpcDirs } from './host-ipc-mask.js';
+import { resolveSessionMask } from './host-isolation.js';
 import type { StreamOptions } from './mailbox.js';
 import { ensureOperatorProtectedPaths } from './operator-protected-paths.js';
 import { buildOrgTools } from './org-tools.js';
@@ -256,43 +257,48 @@ export async function runOneSession(
       restrictions: gitEnforcement.claudeRestrictions,
       claudeRuntime: runner instanceof ClaudeAgentRunner && resolvedAccess.access !== 'full',
     });
-    const authorityMask =
-      resolvedAccess.access === 'full'
-        ? undefined
-        : roleExecMask({
+    // `run_config.host_isolation: "off"` (#934): no authority mask at all, on every platform
+    // (host-isolation.ts); a full-access role never had one.
+    const authorityMask = resolveSessionMask({
+      def: opts.def,
+      role,
+      fullAccess: resolvedAccess.access === 'full',
+      build: () =>
+        roleExecMask({
+          bus,
+          roleId: role.id,
+          denyExec: role.policy?.sandbox?.denyExec,
+          denyRead: role.policy?.sandbox?.denyRead,
+          bestEffortDenyRead: protection.bestEffortDenyRead,
+          bestEffortReadOnly: protection.bestEffortReadOnly,
+          bestEffortBinds: protection.bestEffortBinds,
+          homeWriteAllow: role.policy?.sandbox?.homeWriteAllow,
+          writableRoots: [
+            cwd,
+            opts.orgRoot,
+            tmpdir(),
+            process.env.TMPDIR,
+            ...(role.policy?.sandbox?.allowWrite ?? []),
+          ],
+          home: homedir(),
+          env: process.env,
+          authorityMask: roleAuthorityMask({
             bus,
             roleId: role.id,
-            denyExec: role.policy?.sandbox?.denyExec,
-            denyRead: role.policy?.sandbox?.denyRead,
-            bestEffortDenyRead: protection.bestEffortDenyRead,
-            bestEffortReadOnly: protection.bestEffortReadOnly,
-            bestEffortBinds: protection.bestEffortBinds,
-            homeWriteAllow: role.policy?.sandbox?.homeWriteAllow,
-            writableRoots: [
-              cwd,
-              opts.orgRoot,
-              tmpdir(),
-              process.env.TMPDIR,
-              ...(role.policy?.sandbox?.allowWrite ?? []),
-            ],
-            home: homedir(),
-            env: process.env,
-            authorityMask: roleAuthorityMask({
-              bus,
-              roleId: role.id,
-              inSdkSandbox: !!gitEnforcement.claudeRestrictions?.sandbox,
-              // A vercel role without builtin_tools runs in-process with no file or
-              // shell tool, so there is nothing to mask; with them its Bash runs
-              // inside this mask (vercel-builtin-tools.ts).
-              inProcess: isToollessInProcess(runtimeKey, role),
-              cwd,
-              orgRoot: opts.orgRoot,
-              fileWrite: role.policy?.fileWrite,
-              allowWrite: role.policy?.sandbox?.allowWrite,
-              tmpDir: opts.roleTmpdir,
-              gitPush: role.policy?.git === 'push',
-            }),
-          });
+            inSdkSandbox: !!gitEnforcement.claudeRestrictions?.sandbox,
+            // A vercel role without builtin_tools runs in-process with no file or
+            // shell tool, so there is nothing to mask; with them its Bash runs
+            // inside this mask (vercel-builtin-tools.ts).
+            inProcess: isToollessInProcess(runtimeKey, role),
+            cwd,
+            orgRoot: opts.orgRoot,
+            fileWrite: role.policy?.fileWrite,
+            allowWrite: role.policy?.sandbox?.allowWrite,
+            tmpDir: opts.roleTmpdir,
+            gitPush: role.policy?.git === 'push',
+          }),
+        }),
+    });
     // codex: policy.sandbox.allowWrite as extra roots of its own sandbox.
     // A 'push' role runs unsandboxed and a full-access session bypasses it.
     const writableRoots =

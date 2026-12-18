@@ -262,8 +262,12 @@ export const OrgDefSchema = z
          *  'best-effort' starts anyway, with those gaps as warnings: mail digests, the envelope
          *  key and native runner copies are then protected by file-tool rules alone. For hosts
          *  that cannot provide the mask (native Windows, a macOS shell already inside a sandbox).
-         *  Runtimes the copy inventory refuses stay refused. See documents/preflight.ts. */
-        host_isolation: z.enum(['strict', 'best-effort']).optional(),
+         *  Runtimes the copy inventory refuses stay refused. See documents/preflight.ts.
+         *  'off' (#934): this org's roles start WITHOUT the authority mask on every platform
+         *  (roles run with the user's full file access). Needed for codex on native Windows,
+         *  where Schannel refuses HTTPS under any restricted token. Only the mask is off: the
+         *  SDK sandbox and file-tool rules stay. See host-isolation.ts. */
+        host_isolation: z.enum(['strict', 'best-effort', 'off']).optional(),
       })
       .partial()
       .passthrough()

@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- orgrt: `run_config.host_isolation: "off"` starts an org's roles without the authority mask on every platform, as an explicit, signed and warned opt-out (#934). Needed for codex roles on native Windows, where Schannel refuses HTTPS under any restricted token. Default and `"strict"`/`"best-effort"` are unchanged; the SDK sandbox and file-tool rules stay on, and a start still needs `--allow-unconfined` for roles the SDK sandbox does not cover.
+
 ## [2.31.2] — 2026-12-18
 
 ### Fixed

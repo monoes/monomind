@@ -17,6 +17,10 @@
  * #768: `run_config.host_isolation: "best-effort"` is the operator's opt-in for a
  * host that cannot provide the mask or the sandbox. The mask and sandbox gaps
  * become warnings, as in eval mode; copy-inventory refusals stay refusals.
+ *
+ * #934: `"off"` starts the roles without the authority mask at all (host-isolation.ts):
+ * the mask gap is moot, so it never refuses for it, and one loud warning says what is
+ * unprotected. The SDK sandbox gap is still reported like in "best-effort".
  */
 import { authorityMaskAvailability } from '../authority-mask.js';
 import { sandboxAvailability } from '../role-sandbox-restrictions.js';
@@ -89,12 +93,16 @@ export function hostPreflight(
   given?: HostProbes,
   platform: NodeJS.Platform = process.platform,
 ): PreflightResult {
-  if (!sectionsSurface(def).enabled) return { ok: true, refusals: [], warnings: [] };
+  const isolation = (def.run_config as { host_isolation?: string } | undefined)?.host_isolation;
+  const off = isolation === 'off';
+  // "off" applies to any org (the mask wraps every role), so its warning does too.
+  if (!sectionsSurface(def).enabled)
+    return { ok: true, refusals: [], warnings: off ? [OFF_WARNING] : [] };
   const evalMode =
     (def.run_config as { experimental?: string } | undefined)?.experimental === 'eval';
   const gaps: string[] = [];
   const p = probes(given);
-  if (!p.mask.available)
+  if (!p.mask.available && !off)
     gaps.push(
       `the authority mask (${maskName(platform)}) is unavailable on this host (${p.mask.reason ?? 'unknown'}), so mail digests, the envelope key and native runner copies are protected by file-tool rules alone. ${maskFix(platform)}`,
     );
@@ -102,9 +110,9 @@ export function hostPreflight(
     gaps.push(
       `the SDK sandbox is unavailable on this host (${p.sandbox.reason ?? 'unknown'}), so shell commands run without the read and write denials`,
     );
-  const unbound = platform === 'darwin' && p.mask.available ? bindOnlyRuntimes(def) : [];
+  const unbound = platform === 'darwin' && p.mask.available && !off ? bindOnlyRuntimes(def) : [];
   const winNote =
-    platform === 'win32' && p.mask.available
+    platform === 'win32' && p.mask.available && !off
       ? [
           "on Windows the restricted-token mask protects the authority directories, the dashboard token and other roles' mail digests, but cannot give each role a private native runner copy directory (it has no bind mounts), and it does not stop a role from reaching a same-user process such as the daemon or a scheduled task",
         ]
@@ -114,8 +122,7 @@ export function hostPreflight(
         `on macOS the Seatbelt mask cannot give each role a private native runner copy directory for the ${unbound.join(', ')} runtime (it has no bind mounts and the CLI cannot be pointed at another directory), so those transcripts are shared between its roles`,
       ]
     : [];
-  const bestEffort =
-    (def.run_config as { host_isolation?: string } | undefined)?.host_isolation === 'best-effort';
+  const bestEffort = isolation === 'best-effort' || off;
   const inventory = copyInventoryFindings(def);
   const strictGaps = evalMode || bestEffort ? [] : gaps;
   const refusals = evalMode
@@ -124,14 +131,18 @@ export function hostPreflight(
   const hostWarnings = evalMode
     ? gaps
     : bestEffort
-      ? gaps.map((g) => `run_config.host_isolation is "best-effort": ${g}`)
+      ? gaps.map((g) => `run_config.host_isolation is "${isolation}": ${g}`)
       : [];
+  if (off) hostWarnings.unshift(OFF_WARNING);
   return {
     ok: refusals.length === 0,
     refusals,
     warnings: [...hostWarnings, ...macNote, ...winNote, ...inventory.warnings],
   };
 }
+
+const OFF_WARNING =
+  'run_config.host_isolation is "off": the authority mask is disabled, roles run with the user\'s full file access (authority dirs, dashboard token, other roles\' mail are not protected)';
 
 /** The last line of a refusal that includes a host gap: the opt-in that lets it start. */
 const OPT_IN_HINT =

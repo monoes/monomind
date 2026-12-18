@@ -87,6 +87,33 @@ describe('hostPreflight', () => {
     expect(r.refusals[0]).toMatch(/coder.*no-such-runtime/);
   });
 
+  it('with host_isolation "off" nothing is refused for a missing mask, and one loud warning is given (#934)', () => {
+    for (const platform of ['win32', 'darwin', 'linux'] as NodeJS.Platform[]) {
+      const d = prodDef();
+      d.run_config.host_isolation = 'off';
+      for (const mask of [NO('no mask here'), OK]) {
+        const r = hostPreflight(d, { mask, sandbox: OK }, platform);
+        expect(r, platform).toMatchObject({ ok: true, refusals: [] });
+        expect(r.warnings[0], platform).toBe(
+          'run_config.host_isolation is "off": the authority mask is disabled, roles run with the user\'s full file access (authority dirs, dashboard token, other roles\' mail are not protected)',
+        );
+        expect(r.warnings.join('\n'), platform).not.toMatch(/restricted-token mask|Seatbelt mask|no mask here/);
+      }
+    }
+  });
+
+  it('host_isolation "off" still refuses a runtime the copy inventory refuses, and warns for any org', () => {
+    const d = prodDef();
+    d.run_config.host_isolation = 'off';
+    d.roles.find((r: any) => r.id === 'coder').runtime = 'no-such-runtime';
+    expect(hostPreflight(d, { mask: OK, sandbox: OK }, 'linux').ok).toBe(false);
+    const l = legacy();
+    l.run_config = { host_isolation: 'off' };
+    const r = hostPreflight(l, { mask: NO('x'), sandbox: NO('y') });
+    expect(r).toMatchObject({ ok: true, refusals: [] });
+    expect(r.warnings).toHaveLength(1);
+  });
+
   it('host_isolation "strict" behaves like the default', () => {
     const d = prodDef();
     d.run_config.host_isolation = 'strict';

@@ -59,7 +59,11 @@ export function unconfinedRoles(
 ): Array<{ id: string; why: string }> {
   const def = obj(raw);
   const sdk = env.sdkSandbox ?? sandboxAvailability();
-  const mask = env.mask ?? authorityMaskAvailability();
+  // #934: with host_isolation "off" the mask is not applied, however available it is.
+  const off = obj(def.run_config).host_isolation === 'off';
+  const mask = off
+    ? { available: false, reason: 'run_config.host_isolation is "off"' }
+    : (env.mask ?? authorityMaskAvailability());
   const out: Array<{ id: string; why: string }> = [];
   for (const r of Array.isArray(def.roles) ? def.roles : []) {
     const role = obj(r);
@@ -186,7 +190,9 @@ export function describeOrgAuthority(raw: unknown): string[] {
     org.push(
       rc.host_isolation === 'best-effort'
         ? 'host_isolation: best-effort (a sections org starts without the authority mask or SDK sandbox when the host lacks them)'
-        : `host_isolation: ${String(rc.host_isolation)}`,
+        : rc.host_isolation === 'off'
+          ? "host_isolation: off (no authority mask: every role runs with the user's full file access; the authority dirs, the dashboard token and other roles' mail are not protected)"
+          : `host_isolation: ${String(rc.host_isolation)}`,
     );
   for (const k of ['federation', 'fence', 'loadouts'])
     if (def[k] !== undefined) org.push(`${k}: ${json(def[k])}`);

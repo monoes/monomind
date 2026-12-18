@@ -1023,6 +1023,19 @@ refused in a non-eval sections org. `agent scan` and `doctor -c agent-runtimes` 
   it where the mask cannot run (a macOS shell already inside a sandbox; native Windows where
   PowerShell cannot compile the launcher, see below); it is shown in the `org sign` review.
   Runtimes the copy inventory refuses stay refused (#768).
+  `run_config.host_isolation: "off"` (#934) goes further: **no authority mask at all**, on every
+  platform, even where it is available. Every role of the org then runs with the user's full file
+  access, so the authority directories, the dashboard token and other roles' mail digests are not
+  protected; only the mask is off, the SDK sandbox, file-tool rules and git guard stay. A role that
+  sets `policy.sandbox.denyExec`, `denyRead` or `homeWriteAllow` (only the mask can enforce them) is
+  refused. Because the roles then can read the operator key, `org run` / `org serve` also need the
+  existing `--allow-unconfined` opt-in (or `MONOMIND_ALLOW_UNCONFINED=1`) for any role the SDK sandbox
+  does not cover. Preflight never refuses for a mask gap and prints a loud warning; `org sign` shows
+  `host_isolation: off (no authority mask: ...)`, and the signature covers it like every
+  `run_config` field. Unset or `"strict"` keep today's behaviour. On native Windows this is
+  currently **required for codex roles**: Schannel returns `SEC_E_NO_CREDENTIALS` for any token
+  with restricting SIDs, so codex cannot do HTTPS under the mask (#934; #940 is the separate
+  logon-SID fix).
 - **R6 on native Windows (#852) — restricted token.** The mask is a PowerShell 5.1 launcher
   ([`authority-mask-win32.ts`](packages/@monomind/cli/src/orgrt/authority-mask-win32.ts)) that starts a
   role's whole process tree under `CreateRestrictedToken` of the daemon's token, in a kill-on-close

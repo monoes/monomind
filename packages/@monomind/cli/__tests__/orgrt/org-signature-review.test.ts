@@ -297,6 +297,11 @@ describe('5. the sign review', () => {
     expect(text).toMatch(/host_isolation: best-effort \(a sections org starts without the authority mask/);
   });
 
+  it('flags run_config.host_isolation "off" so the signer sees the mask is gone (#934)', () => {
+    const text = describeOrgAuthority(def({}, { run_config: { host_isolation: 'off' } })).join('\n');
+    expect(text).toMatch(/host_isolation: off \(no authority mask: /);
+  });
+
   it('names every role that runs unconfined', () => {
     const raw = def({ runtime: 'codex' }, { roles: [{ id: 'boss' }, { id: 'dev', runtime: 'codex' }, { id: 'full', policy: { access: 'full' } }, { id: 'pusher', policy: { git: 'push' } }] });
     const none = { available: false, reason: 'test' };
