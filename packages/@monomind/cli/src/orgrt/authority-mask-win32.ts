@@ -44,6 +44,8 @@
  * and of the mail root. Per-role private native copy directories cannot be
  * bound (no bind mounts): the other roles' directories are unreadable, and
  * Claude's own are shared (audited `native-copies-unprotected`).
+ * Known gap (#934): curl.exe / Schannel fails inside the mask (SEC_E_NO_CREDENTIALS)
+ * while node's TLS works; see EXTRA_SIDS_ENV for the opt-in workaround.
  * Where PowerShell cannot compile the launcher (Constrained Language Mode,
  * AppLocker, policy-forced execution policy) the probe says unavailable and the
  * org needs `run_config.host_isolation: "best-effort"`.
@@ -82,6 +84,45 @@ export interface WinAclRule {
 interface WinSpec {
   markers: string[];
   deny: WinAclRule[];
+  /** Operator opt-in restricting SIDs (#934), see EXTRA_SIDS_ENV. */
+  extraSids?: string[];
+}
+
+/**
+ * #934, OPT-IN LOOSENING. Extra restricting SIDs for the role's token, from this
+ * environment variable of the DAEMON (never of a role: a role's env is not read),
+ * comma, semicolon or space separated, e.g. `S-1-5-12`.
+ *
+ * Why: under the mask curl.exe (Schannel AcquireCredentialsHandle) fails with
+ * SEC_E_NO_CREDENTIALS while node's own TLS works. A restricted token is checked
+ * twice and the second check sees the restricting SIDs only, so a system object
+ * Schannel needs (a CNG/crypto registry key or file, an ALPC port) whose DACL
+ * grants access to none of Everyone, Users, Authenticated Users, the user, the
+ * logon session or Administrators is refused. Chromium's sandbox adds
+ * S-1-5-12 (RESTRICTED CODE) for this reason; that SID is the first candidate
+ * here, and is NOT on by default because it could not be verified without a
+ * Windows host. scripts/win-mask-schannel-probe.ps1 bisects the candidates.
+ *
+ * What it weakens: a restricting SID widens what the second check can grant to
+ * objects whose DACL names that SID. It never removes a marker: the deny entries
+ * for the markers still match, so the credential, authority and mail-root
+ * protections and the launcher's write protection are unchanged. The token still
+ * has no privileges. The SID is chosen by the operator and shows up nowhere in
+ * the org file, so a role cannot ask for it; a marker SID is refused.
+ */
+export const EXTRA_SIDS_ENV = 'MONOMIND_WIN_MASK_EXTRA_RESTRICTING_SIDS';
+
+/** Parse the operator's list; throws on anything that is not a plain SID or is a marker. */
+export function parseExtraSids(raw: string | undefined): string[] {
+  const out: string[] = [];
+  for (const sid of (raw ?? '').split(/[\s,;]+/).filter(Boolean)) {
+    if (!/^S-1-\d{1,10}(-\d{1,10}){1,14}$/.test(sid))
+      throw new Error(`${EXTRA_SIDS_ENV}: "${sid}" is not a SID (expected S-1-...)`);
+    if (sid.startsWith(`${MARKER_BASE}-`))
+      throw new Error(`${EXTRA_SIDS_ENV}: "${sid}" is a mask marker SID and cannot be listed`);
+    if (!out.includes(sid)) out.push(sid);
+  }
+  return out;
 }
 
 const NO_WRITE = 'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership';
@@ -128,6 +169,8 @@ export function winMaskArgs(ctx: {
   files: string[];
   /** Test seam: where the launcher lives. */
   launcherDir?: string;
+  /** The DAEMON's environment (default process.env), where EXTRA_SIDS_ENV is read. */
+  env?: NodeJS.ProcessEnv;
 }): string[] {
   const dir = ctx.launcherDir ?? join(ctx.home, '.monomind', 'win-launch');
   const launcher = ensureLauncher(dir);
@@ -136,7 +179,13 @@ export function winMaskArgs(ctx: {
     ...ctx.files.filter((f) => existsSync(f)).map((f) => denyAllRule(f, COMMON_MARKER)),
     denyWriteRule(dir, COMMON_MARKER),
   ];
-  return [WIN_MASK_FLAG, encode({ markers: [COMMON_MARKER], deny }), launcher];
+  const extraSids = parseExtraSids((ctx.env ?? process.env)[EXTRA_SIDS_ENV]);
+  const spec: WinSpec = {
+    markers: [COMMON_MARKER],
+    deny,
+    ...(extraSids.length ? { extraSids } : {}),
+  };
+  return [WIN_MASK_FLAG, encode(spec), launcher];
 }
 
 /** The mask with the role's own marker and `rules` (made with `roleMarker`) added. */
@@ -144,7 +193,7 @@ export function winMaskWith(mask: string[], roleId: string, rules: WinAclRule[])
   const spec = decode(mask[1]);
   const marker = roleMarker(roleId);
   const markers = spec.markers.includes(marker) ? spec.markers : [...spec.markers, marker];
-  return [WIN_MASK_FLAG, encode({ markers, deny: [...spec.deny, ...rules] }), mask[2]];
+  return [WIN_MASK_FLAG, encode({ ...spec, markers, deny: [...spec.deny, ...rules] }), mask[2]];
 }
 
 /** Absolute, so a `powershell.exe` placed on PATH or in the cwd is never run. */

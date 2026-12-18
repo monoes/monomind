@@ -79,6 +79,8 @@ foreach ($d in $spec.deny) {
 }
 $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 $sids = @($id.User.Value, 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-11') + @($spec.markers)
+# #934: operator opt-in extras (authority-mask-win32.ts, EXTRA_SIDS_ENV); the markers stay.
+if ($spec.extraSids) { $sids += @($spec.extraSids) }
 foreach ($g in $id.Groups) { if ($g.Value -like 'S-1-5-5-*' -or $g.Value -eq 'S-1-5-32-544') { $sids += $g.Value } }
 function Quote($a) {
   if ($a -ne '' -and $a -notmatch '[\s"]') { return $a }
