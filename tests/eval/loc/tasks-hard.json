@@ -181,10 +181,7 @@
         "body": "## Problem\nIn the monomind-dev run (2026-09-18, 3h37m), the goal said to keep going until every item was done, skipped or blocked. The boss called `org_complete` with outcome `partial` while about 93 approved, unbuilt items were in its ledger. There was no blocker: every role had used about 2% of its token budget, and there were no errors or pending human questions. The runtime only discourages this in the briefing and idle-nudge text (daemon.ts, around lines 1245 and 1405). It enforces nothing.\n\nThis is related to #152 (org_complete while workers are still producing output), but it's a different case: the workers were idle because the boss stopped dispatching.\n\n## Suggested fix\n- `run_config.completion: 'boss' | 'dag'`. With `'dag'`, `org_complete` with `partial`/`achieved` is refused while `org_tasks` has runnable or unblocked tasks. The tool result tells the boss to dispatch the next task or `org_task_block` it.\n- At minimum, require `partial` to name its blocker (budget, human, external, time) and refuse \"none\", so an early stop is a deliberate, recorded decision."
       },
       "prompt": "# org: the boss can end a run as 'partial' while the backlog is still full, and nothing stops it\n\n## Problem\nIn the monomind-dev run (2026-09-18, 3h37m), the goal said to keep going until every item was done, skipped or blocked. The boss called `org_complete` with outcome `partial` while about 93 approved, unbuilt items were in its ledger. There was no blocker: every role had used about 2% of its token budget, and there were no errors or pending human questions. The runtime only discourages this in the briefing and idle-nudge text ([file], around [line] and 1405). It enforces nothing.\n\nThis is related to #152 (org_complete while workers are still producing output), but it's a different case: the workers were idle because the boss stopped dispatching.\n\n## Suggested fix\n- `run_config.completion: 'boss' | 'dag'`. With `'dag'`, `org_complete` with `partial`/`achieved` is refused while `org_tasks` has runnable or unblocked tasks. The tool result tells the boss to dispatch the next task or `org_task_block` it.\n- At minimum, require `partial` to name its blocker (budget, human, external, time) and refuse \"none\", so an early stop is a deliberate, recorded decision.\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
-      "redacted": [
-        "daemon.ts",
-        "lines 1245"
-      ],
+      "redacted": ["daemon.ts", "lines 1245"],
       "leaks": {
         "files": [],
         "symbols": []
@@ -357,9 +354,7 @@
         "cleanup-plan.ts:202-209"
       ],
       "leaks": {
-        "files": [
-          "packages/@monomind/cli/src/commands/cleanup.ts"
-        ],
+        "files": ["packages/@monomind/cli/src/commands/cleanup.ts"],
         "symbols": []
       },
       "promptTitle": "# cleanup leaves 17 hook entries pointing at deleted helpers (every tool call then errors), plus MCP entries and 284 files\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
@@ -523,10 +518,7 @@
         "body": "## Problem\nThe init-generated CLAUDE.md carries sections that do not change model behaviour for the user's project (CLI command tables, Monoswarm rules, \"15-agent\" project config, curated agent list, \"5-10+ todos minimum\", DDD/TDD-London/event-sourcing mandates) and emits `npm run build/test/lint` even when package.json has no such scripts. Initialising a parent directory duplicates it (no ancestor check).\n\n## Fix\nTrim to project-true rules (~3.5 KB); emit build/test/lint lines only for scripts that exist; skip/merge when an ancestor directory already carries the managed block.\n\n## Acceptance\n- Tests: generated file under a size budget; no nonexistent scripts; ancestor block detected.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
       },
       "prompt": "# Generated CLAUDE.md is 10.7 KB (~2.7k tokens per request and per subagent), ~40% boilerplate, and lists npm scripts that do not exist\n\n## Problem\nThe init-generated CLAUDE.md carries sections that do not change model behaviour for the user's project (CLI command tables, Monoswarm rules, \"15-agent\" project config, curated agent list, \"5-10+ todos minimum\", [path] mandates) and emits `npm run [path]` even when package.json has no such scripts. Initialising a parent directory duplicates it (no ancestor check).\n\n## Fix\nTrim to project-true rules (~3.5 KB); emit [path] lines only for scripts that exist; skip/merge when an ancestor directory already carries the managed block.\n\n## Acceptance\n- Tests: generated file under a size budget; no nonexistent scripts; ancestor block detected.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
-      "redacted": [
-        "DDD/TDD-London/event-sourcing",
-        "build/test/lint"
-      ],
+      "redacted": ["DDD/TDD-London/event-sourcing", "build/test/lint"],
       "leaks": {
         "files": [],
         "symbols": []
@@ -578,9 +570,7 @@
       "prompt": "# monograph-freshen rebuilds the whole graph at every session start in non-git directories; GRAPH_REPORT.md written to repo root on every build\n\n## Problem\n- `commitsBehind()` returns null without a git HEAD and freshen only skips on `=== 0`, so non-git directories rebuild the full graph every session (a workspace parent reached 3.4 GB and was still building after 94 min).\n- Every build writes a 229 KB `GRAPH_REPORT.md` into the user's repo root and a churn cache in `.monograph/`.\n\n## Fix\nSkip freshen for non-git directories (print the manual command); rate-limit full builds; make GRAPH_REPORT.md opt-in or write it under `.monomind/`.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
       "redacted": [],
       "leaks": {
-        "files": [
-          "packages/@monomind/monograph/src/analysis/churn.ts"
-        ],
+        "files": ["packages/@monomind/monograph/src/analysis/churn.ts"],
         "symbols": []
       },
       "promptTitle": "# monograph-freshen rebuilds the whole graph at every session start in non-git directories; GRAPH_REPORT.md written to repo root on every build\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
@@ -702,9 +692,7 @@
       "prompt": "# doctor: \"routing accuracy 100%\" from 13 all-true records; embedded doctor in init contradicts itself\n\n## Problem\nDoctor's routing learning line reports 100% accuracy computed from 13 records all marked successful. Init's embedded doctor prints \"No .gitignore found\" and later \"All … gitignored\" in the same run.\n\n## Fix\nReport follow rate and sample size; warn when n is small; run doctor once after init writes (failures only).\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
       "redacted": [],
       "leaks": {
-        "files": [
-          "packages/@monomind/cli/src/commands/doctor.ts"
-        ],
+        "files": ["packages/@monomind/cli/src/commands/doctor.ts"],
         "symbols": []
       },
       "promptTitle": "# doctor: \"routing accuracy 100%\" from 13 all-true records; embedded doctor in init contradicts itself\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
@@ -746,10 +734,7 @@
         "body": "## Problem\n- The HNSW index is cached as JSON (`memory/src/sql-backend-ann.ts:27`): 522 MB, ~10 s load, 1.6 GB RSS at ~17k vectors.\n- `knowledge_search` takes 28–42 s; `initializeSchema` runs `enforceNamespaceKeyUnique`/`dedupeFTS5Rows` on every open (~20 s + 1.5 s measured).\n\n## Fix\nRun the dedupe migrations once (schema version flag); use a binary index format or brute force below ~100k vectors.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME)."
       },
       "prompt": "# memory/knowledge scale: 522 MB JSON HNSW cache (10 s load, 1.6 GB RSS), knowledge_search 28–42 s (schema dedupe on every open)\n\n## Problem\n- The HNSW index is cached as JSON (`[path]`): 522 MB, ~10 s load, 1.6 GB RSS at ~17k vectors.\n- `knowledge_search` takes 28–42 s; `[symbol]` runs `enforceNamespaceKeyUnique`/`dedupeFTS5Rows` on every open (~20 s + 1.5 s measured).\n\n## Fix\nRun the dedupe migrations once (schema version flag); use a binary index format or brute force below ~100k vectors.\n\n---\nFound in the 2026-09 end-user value review (measured on v2.18.4 with a fresh `monomind init` in a throwaway HOME).\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
-      "redacted": [
-        "memory/src/sql-backend-ann.ts:27",
-        "initializeSchema"
-      ],
+      "redacted": ["memory/src/sql-backend-ann.ts:27", "initializeSchema"],
       "leaks": {
         "files": [],
         "symbols": []
@@ -1005,10 +990,7 @@
         "body": "Found by code reading while fixing mesh test flakes (not reproduced). In mesh/client.ts, callWithHub retries after a timeout and `send` has no deduplication, so a slow hub could process both attempts and deliver the message twice. Reproduce with a delayed hub, then either make send idempotent (message id the hub remembers) or do not retry non-idempotent calls."
       },
       "prompt": "# Mesh: a retried send after a hub timeout can deliver a message twice\n\nFound by code reading while fixing mesh test flakes (not reproduced). In [path], [symbol] retries after a timeout and `send` has no deduplication, so a slow hub could process both attempts and deliver the message twice. Reproduce with a delayed hub, then either make send idempotent (message id the hub remembers) or do not retry non-idempotent calls.\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
-      "redacted": [
-        "mesh/client.ts",
-        "callWithHub"
-      ],
+      "redacted": ["mesh/client.ts", "callWithHub"],
       "leaks": {
         "files": [],
         "symbols": []
@@ -1168,9 +1150,7 @@
       ],
       "leaks": {
         "files": [],
-        "symbols": [
-          "dependents"
-        ]
+        "symbols": ["dependents"]
       },
       "promptTitle": "# monograph: ranked, tiered affected-test selection and an \"unedited dependents\" check after edits\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
     },
@@ -1247,9 +1227,7 @@
       ],
       "leaks": {
         "files": [],
-        "symbols": [
-          "search"
-        ]
+        "symbols": ["search"]
       },
       "promptTitle": "# memory: ordinary entries disappear from semantic search after 7 days\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first."
     },
@@ -1424,9 +1402,7 @@
         "body": "Part 2 of #883, split out when its first part (the call-support matrix in the monograph README and the \"0 callers does not mean unused\" notice in impact and context, dafc98f6a, released in 2.29.7) was closed.\n\nMost languages monograph parses still have no `CALLS` edges, or only regex-read ones:\n\n- Read with regexes, incomplete: Python (method and cross-file calls partly), Java (no bare same-file calls), Rust (no bare or cross-file calls), Go (none of the three shapes).\n- Not read at all: C, C++, C#, Ruby, Swift, PHP, Vue (calls inside `.vue` files), Kotlin, Dart, Scala, Lua, Zig, PowerShell, Elixir.\n\nGoal: read call sites from the tree-sitter grammars monograph already loads, starting with the most used languages (Python, Go, Java, Rust, C#, C/C++), resolve them through each language's imports where possible, and record each edge's `reason` as the TypeScript path does.\n\nAcceptance:\n- Each language moved to the syntax tree has its row in the README matrix updated, and `call-support-matrix.test.ts` checks the new cells.\n- The accuracy gate (#873) gets cases for the newly supported languages, with precision and recall reported per language.\n- Build time and database size for this repository stay within the gate's budgets.\n"
       },
       "prompt": "# monograph: read call sites from the syntax tree for the languages that have no or regex-only call edges\n\nPart 2 of #883, split out when its first part (the call-support matrix in the monograph README and the \"0 callers does not mean unused\" notice in impact and context, dafc98f6a, released in 2.29.7) was closed.\n\nMost languages monograph parses still have no `CALLS` edges, or only regex-read ones:\n\n- Read with regexes, incomplete: Python (method and cross-file calls partly), Java (no bare same-file calls), Rust (no bare or cross-file calls), Go (none of the three shapes).\n- Not read at all: C, C++, C#, Ruby, Swift, PHP, Vue (calls inside `.vue` files), Kotlin, Dart, Scala, Lua, Zig, PowerShell, Elixir.\n\nGoal: read call sites from the tree-sitter grammars monograph already loads, starting with the most used languages (Python, Go, Java, Rust, C#, C/C++), resolve them through each language's imports where possible, and record each edge's `reason` as the TypeScript path does.\n\nAcceptance:\n- Each language moved to the syntax tree has its row in the README matrix updated, and `[file]` checks the new cells.\n- The accuracy gate (#873) gets cases for the newly supported languages, with precision and recall reported per language.\n- Build time and database size for this repository stay within the gate's budgets.\n\n\n---\nYou are localising the code change that resolves the issue above, in the repository in your working directory.\nDo not modify any file. Investigate with the tools you have, then end your reply with exactly one line:\nANSWER: {\"files\": [\"<path>\", ...], \"functions\": [\"<path>::<name>\", ...]}\nfiles: up to 10 repository-relative source file paths that must change, most likely first.\nfunctions: up to 10 functions or methods that must change, most likely first.",
-      "redacted": [
-        "call-support-matrix.test.ts"
-      ],
+      "redacted": ["call-support-matrix.test.ts"],
       "leaks": {
         "files": [],
         "symbols": []

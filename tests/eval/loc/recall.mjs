@@ -15,7 +15,10 @@ const base = opt('--base', 'grep');
 const k = Number(opt('--k', 10));
 const raw = JSON.parse(readFileSync(resolve(HERE, opt('--tasks-file', 'tasks-hard.json')), 'utf8'));
 const gold = new Map((raw.tasks ?? raw).map((t) => [t.id, t.goldFiles]));
-const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const rows = readFileSync(ledger, 'utf8')
+  .trim()
+  .split('\n')
+  .map((l) => JSON.parse(l));
 
 /** task -> arm -> mean recall over reps. */
 const rec = new Map();
@@ -30,9 +33,11 @@ for (const r of rows) {
 }
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 let s = 12345;
-const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 const arms = [...new Set(rows.map((r) => r.arm))];
-console.log(`gold-file recall@${k}, mean over tasks; diff vs ${base} with bootstrap 95% CI over tasks`);
+console.log(
+  `gold-file recall@${k}, mean over tasks; diff vs ${base} with bootstrap 95% CI over tasks`,
+);
 console.log('| arm | n | recall | diff | CI |\n|---|---|---|---|---|');
 for (const arm of arms) {
   const ids = [...rec].filter(([, m]) => m.has(arm) && m.has(base)).map(([id]) => id);
@@ -43,5 +48,7 @@ for (const arm of arms) {
   for (let i = 0; i < 10000; i++) bs.push(mean(d.map(() => d[Math.floor(rnd() * d.length)])));
   bs.sort((x, y) => x - y);
   const f = (x) => x.toFixed(3);
-  console.log(`| ${arm} | ${ids.length} | ${f(mean(a))} | ${arm === base ? '-' : f(mean(d))} | ${arm === base ? '-' : `[${f(bs[250])}, ${f(bs[9749])}]`} |`);
+  console.log(
+    `| ${arm} | ${ids.length} | ${f(mean(a))} | ${arm === base ? '-' : f(mean(d))} | ${arm === base ? '-' : `[${f(bs[250])}, ${f(bs[9749])}]`} |`,
+  );
 }

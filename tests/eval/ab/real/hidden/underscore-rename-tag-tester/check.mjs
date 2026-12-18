@@ -37,7 +37,7 @@ test('importers use the new module', () => {
   const users = modules.filter((f) =>
     /from '\.\/_typeTester\.js'/.test(readFileSync(join('modules', f), 'utf8')),
   );
-  assert.ok(users.length >= 16, 'only ' + users.length + ' modules import it');
+  assert.ok(users.length >= 16, `only ${users.length} modules import it`);
   assert.ok(
     users.includes('isString.js') && users.includes('isDate.js') && users.includes('isMap.js'),
   );

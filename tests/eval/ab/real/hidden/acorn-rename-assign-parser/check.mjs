@@ -42,7 +42,7 @@ const astHash = (cs, ps) => {
 const srcText = () =>
   readdirSync('acorn/src')
     .filter((f) => f.endsWith('.js'))
-    .map((f) => readFileSync('acorn/src/' + f, 'utf8'))
+    .map((f) => readFileSync(`acorn/src/${f}`, 'utf8'))
     .join('\n');
 
 test('the method is renamed on the Parser prototype', () => {
@@ -66,7 +66,7 @@ test('every internal caller goes through the new name (plugin override sees them
     'a = b; f(c, d); [e, g] = h; x => y; for (var i = 0; i < 1; i++) {} export default 1;',
     moduleOpts,
   );
-  assert.ok(calls >= 10, 'override was called ' + calls + ' times');
+  assert.ok(calls >= 10, `override was called ${calls} times`);
 });
 
 test('parsing is unchanged', () => {

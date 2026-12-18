@@ -9,7 +9,7 @@ const toRegexRange = require('to-regex-range');
 const micromatch = require('micromatch');
 
 const matches = (source, from, to, extra = 30) => {
-  const re = new RegExp('^(?:' + source + ')$');
+  const re = new RegExp(`^(?:${source})$`);
   const wrong = [];
   for (let i = Math.max(0, from - 5); i <= to + extra; i++) {
     if (re.test(String(i)) !== (i >= from && i <= to)) wrong.push(i);

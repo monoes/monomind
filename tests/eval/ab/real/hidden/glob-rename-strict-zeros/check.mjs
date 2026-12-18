@@ -32,7 +32,7 @@ test('fill-range passes the option through to to-regex-range', () => {
 test('braces compiles padded ranges with the strict behaviour by default', () => {
   assert.deepEqual(braces('{01..03}', { toRegex: true }), ['(0[1-3])']);
   assert.deepEqual(braces('a{05..12}b', { toRegex: true }), ['a(0[5-9]|1[0-2])b']);
-  const re = new RegExp('^' + braces('{01..10}', { toRegex: true })[0] + '$');
+  const re = new RegExp(`^${braces('{01..10}', { toRegex: true })[0]}$`);
   assert.equal(re.test('05'), true);
   assert.equal(re.test('5'), false);
 });

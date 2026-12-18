@@ -42,7 +42,7 @@ const astHash = (cs, ps) => {
 const srcText = () =>
   readdirSync('acorn/src')
     .filter((f) => f.endsWith('.js'))
-    .map((f) => readFileSync('acorn/src/' + f, 'utf8'))
+    .map((f) => readFileSync(`acorn/src/${f}`, 'utf8'))
     .join('\n');
 
 const extra = [
@@ -78,7 +78,7 @@ test('parseIdent never receives a boolean any more', () => {
     assert.ok(args.length <= 1);
     assert.ok(
       args[0] === undefined || (typeof args[0] === 'object' && args[0] !== null),
-      'got ' + JSON.stringify(args),
+      `got ${JSON.stringify(args)}`,
     );
   }
   assert.ok(

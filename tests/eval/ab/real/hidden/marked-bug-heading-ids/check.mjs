@@ -11,7 +11,7 @@ test('repeated headings get unique ids', () => {
 test('a heading whose slug equals a generated suffix does not collide', () => {
   assert.deepEqual(ids('# Intro\n\n# Intro\n\n# Intro 1'), ['intro', 'intro-1', 'intro-1-1']);
   const all = ids('# a\n\n# a\n\n# a 1\n\n# a 1\n\n# a-1-1');
-  assert.equal(new Set(all).size, all.length, 'ids must be unique: ' + all.join(','));
+  assert.equal(new Set(all).size, all.length, `ids must be unique: ${all.join(',')}`);
 });
 
 test('Slugger directly: dry runs do not consume slugs', () => {

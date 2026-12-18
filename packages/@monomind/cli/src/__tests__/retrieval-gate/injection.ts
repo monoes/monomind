@@ -132,12 +132,10 @@ const HELPERS = path.resolve(
   '../../../../../../.claude/helpers',
 );
 
-interface FallbackSearch {
-  (
-    query: string,
-    opts: Record<string, unknown>,
-  ): Promise<Array<{ key: string; score: number; metadata?: { filePath?: string } }>>;
-}
+type FallbackSearch = (
+  query: string,
+  opts: Record<string, unknown>,
+) => Promise<Array<{ key: string; score: number; metadata?: { filePath?: string } }>>;
 
 export const fallbackSearchFn = (dir: string): FallbackSearch =>
   (

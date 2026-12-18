@@ -42,7 +42,7 @@ const astHash = (cs, ps) => {
 const srcText = () =>
   readdirSync('acorn/src')
     .filter((f) => f.endsWith('.js'))
-    .map((f) => readFileSync('acorn/src/' + f, 'utf8'))
+    .map((f) => readFileSync(`acorn/src/${f}`, 'utf8'))
     .join('\n');
 
 const depthOf = (code, max, extra = {}) =>
