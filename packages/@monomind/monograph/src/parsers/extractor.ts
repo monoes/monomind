@@ -229,11 +229,11 @@ export function extractSymbols(
   return { nodes, edges, parseErrors, module };
 }
 
-/** Python, Go, Java, Rust and C#: a record of the file's calls alone (#916). */
+/** Python, Go, Java, Rust, C# and C: a record of the file's calls alone (#916). */
 function callRecord(tree: Parser.Tree, language: string): ModuleRecord | undefined {
   const read = readTreeCalls(tree, language);
   if (!read) return undefined;
-  const { calls, owned, classes, namespaces, usings } = read;
+  const { calls, owned, classes, namespaces, usings, includes, functions } = read;
   return {
     specifiers: [],
     imports: [],
@@ -245,6 +245,8 @@ function callRecord(tree: Parser.Tree, language: string): ModuleRecord | undefin
     ...(owned.length > 0 ? { owned } : {}),
     ...(namespaces ? { namespaces } : {}),
     ...(usings ? { usings } : {}),
+    ...(includes ? { includes } : {}),
+    ...(functions ? { functions } : {}),
   };
 }
 

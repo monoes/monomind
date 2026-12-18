@@ -12,7 +12,6 @@ import { resolveNode } from './resolve-node.js';
 
 /** `getLanguageForExt` ids of the languages that can need the notice. */
 const LANGUAGE_NAMES: Record<string, string> = {
-  c: 'C',
   cpp: 'C++',
   ruby: 'Ruby',
   swift: 'Swift',

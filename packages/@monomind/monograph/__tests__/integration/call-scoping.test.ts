@@ -296,6 +296,61 @@ describe('C#', () => {
   });
 });
 
+describe('C', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    calls = await callsOf({
+      'lib/util.h': 'int shared(int);\nint twin(int);\nstatic inline int hdr_fn(int x) { return x; }\n',
+      'lib/util.c': [
+        '#include "util.h"',
+        'int shared(int x) { return x; }', // 2
+        'static int hidden(int x) { return x; }', // 3
+        'int use_hidden(int x) { return hidden(x); }',
+        'int twin(int x) { return x; }', // 5
+      ].join('\n'),
+      'lib/other.c': [
+        'static int hidden(int x) { return x + 1; }', // 1
+        'int other_hidden(int x) { return hidden(x); }',
+        'int twin(int x) { return x; }', // 3
+      ].join('\n'),
+      'lib/a.h': '#include "b.h"\n',
+      'lib/b.h': '#ifndef B_H\n#define B_H\nstatic inline int deep(void) { return 1; }\n#endif\n',
+      'app/main.c': [
+        '#include "../lib/util.h"',
+        'int viaHeader(void) { return shared(1) + hdr_fn(2); }',
+        'int noDeclaration(void) { return use_hidden(1); }',
+        'int notVisible(void) { return hidden(1); }',
+        'int viaParam(int (*shared)(int)) { return shared(1); }',
+        'int viaLocal(void) { int (*hdr_fn)(int) = 0; return hdr_fn(1); }',
+        'int viaTwo(void) { return twin(1); }',
+      ].join('\n'),
+      'app/deep.c': '#include "../lib/a.h"\nint viaDeep(void) { return deep(); }\n',
+      'app/own.c': '#include "../lib/util.h"\nstatic int shared(int x) { return x; }\nint viaOwn(void) { return shared(1); }\n',
+    });
+  });
+
+  it('reaches a function the included headers declare, wherever it is defined', () => {
+    expect(calls.get('viaHeader')).toEqual(['lib/util.c:shared@2', 'lib/util.h:hdr_fn@3']);
+  });
+  it('reaches a function of a header of a header', () => {
+    expect(calls.get('viaDeep')).toEqual(['lib/b.h:deep@3']);
+  });
+  it('keeps a static function to its file', () => {
+    expect(calls.get('use_hidden')).toEqual(['lib/util.c:hidden@3']);
+    expect(calls.get('other_hidden')).toEqual(['lib/other.c:hidden@1']);
+    expect(calls.get('notVisible')).toBeUndefined();
+    expect(calls.get('viaOwn')).toEqual(['app/own.c:shared@2']);
+  });
+  it('needs a declaration the file sees, and gives no edge for a name defined twice', () => {
+    expect(calls.get('noDeclaration')).toBeUndefined();
+    expect(calls.get('viaTwo')).toBeUndefined();
+  });
+  it('never takes a parameter or a variable for a function', () => {
+    expect(calls.get('viaParam')).toBeUndefined();
+    expect(calls.get('viaLocal')).toBeUndefined();
+  });
+});
+
 describe('Rust', () => {
   let calls: Map<string, string[]>;
   beforeAll(async () => {

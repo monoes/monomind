@@ -5,7 +5,7 @@
  * `bareTo_cs`), so no name-only match can cross languages.
  */
 
-import { csharp, go, java, rust } from './call-support-languages.js';
+import { c, cHeader, csharp, go, java, rust } from './call-support-languages.js';
 
 export type Shape = 'bare' | 'self' | 'across';
 
@@ -45,18 +45,6 @@ function script(x: string): Fixture {
       [`${d}/main.${x}`]:
         `import { acrossTo_${x} } from './lib.${x}';\n` +
         `export function acrossFrom_${x}() { acrossTo_${x}(); }\n`,
-    },
-  };
-}
-
-function cFamilyHeader(): Fixture {
-  return {
-    shapes: NO_SELF,
-    files: {
-      'ext_h/same.h':
-        'static void bareTo_h(void) {}\nstatic void bareFrom_h(void) { bareTo_h(); }\n',
-      'ext_h/lib.h': 'static void acrossTo_h(void) {}\n',
-      'ext_h/main.h': '#include "lib.h"\nstatic void acrossFrom_h(void) { acrossTo_h(); }\n',
     },
   };
 }
@@ -272,15 +260,8 @@ export const FIXTURES: Record<string, Fixture> = {
   java: java(),
   go: go(),
   rs: rust(),
-  c: {
-    shapes: NO_SELF,
-    files: {
-      'ext_c/same.c': 'void bareTo_c(void) {}\nvoid bareFrom_c(void) { bareTo_c(); }\n',
-      'ext_c/lib.c': 'void acrossTo_c(void) {}\n',
-      'ext_c/main.c': 'void acrossTo_c(void);\nvoid acrossFrom_c(void) { acrossTo_c(); }\n',
-    },
-  },
-  h: cFamilyHeader(),
+  c: c(),
+  h: cHeader(),
   cpp: cpp('cpp', 'hpp'),
   cc: cpp('cc', 'hpp'),
   cxx: cpp('cxx', 'hpp'),

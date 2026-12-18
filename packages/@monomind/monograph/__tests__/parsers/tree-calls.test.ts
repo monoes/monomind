@@ -1,5 +1,5 @@
 /**
- * Call sites of Python, Go, Java, Rust and C# read from the syntax tree (#916): what
+ * Call sites of Python, Go, Java, Rust, C# and C read from the syntax tree (#916): what
  * each call names, its receiver and the type the file gives it, whether a bare
  * name is a parameter or variable, and the lines of the function it is in.
  */
@@ -391,6 +391,55 @@ describe('C# call sites', () => {
       { name: 'System' },
       { name: 'App.Util', static: true },
       { name: 'App.Lib', alias: 'Lib' },
+    ]);
+  });
+});
+
+describe('C call sites', () => {
+  const source = [
+    '#include <stdio.h>', // 1
+    '#include "lib.h"', // 2
+    'static int helper(int x);', // 3
+    'int proto(void);', // 4
+    'static int helper(int x) { return x; }', // 5
+    'char *dup(const char *s, int (*cb)(int)) {', // 6
+    '  int (*fp)(int) = helper;', // 7
+    '  struct node n; struct node *p = &n;', // 8
+    '  helper(1);', // 9
+    '  cb(2);', // 10
+    '  fp(3);', // 11
+    '  p->fn(4);', // 12
+    '  (*cb)(5);', // 13
+    '  printf("helper(%d)", helper(6)); /* helper(7) */', // 14
+    '  for (int helper = 0; helper < 3; helper++) { proto(); }', // 15
+    '  return NULL;', // 16
+    '}', // 17
+    'void later(void) { proto(); }', // 18
+    '',
+  ].join('\n');
+
+  it('reads every bare call, and nothing in strings, comments or through a pointer', async () => {
+    const { calls } = await callsOf('src/dup.c', source);
+    expect(calls).toEqual([
+      { name: 'helper', in: 'dup', text: 'helper(' },
+      { name: 'cb', local: true, in: 'dup', text: 'cb(' },
+      { name: 'fp', local: true, in: 'dup', text: 'fp(' },
+      { name: 'printf', in: 'dup', text: 'printf(' },
+      { name: 'helper', in: 'dup', text: 'helper(' },
+      { name: 'proto', in: 'dup', text: 'proto(' },
+      { name: 'proto', in: 'later', text: 'proto(' },
+    ]);
+  });
+
+  it('records the includes and the functions of the file', async () => {
+    const { module } = await callsOf('src/dup.c', source);
+    expect(module?.includes).toEqual([{ path: 'stdio.h', system: true }, { path: 'lib.h' }]);
+    expect(module?.functions).toEqual([
+      { name: 'helper', line: 3, defined: false, internal: true },
+      { name: 'proto', line: 4, defined: false, internal: false },
+      { name: 'helper', line: 5, defined: true, internal: true },
+      { name: 'dup', line: 6, defined: true, internal: false },
+      { name: 'later', line: 18, defined: true, internal: false },
     ]);
   });
 });

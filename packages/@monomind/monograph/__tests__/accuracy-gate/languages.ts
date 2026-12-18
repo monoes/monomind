@@ -1,5 +1,5 @@
 /**
- * Call edges of Python, Go, Java, Rust and C# (#916), judged against the calls of
+ * Call edges of Python, Go, Java, Rust, C# and C (#916), judged against the calls of
  * the corpus under `langs/` listed here by hand: the type checker that judges
  * TypeScript reads none of them. Each corpus also holds calls that must yield no
  * edge (of a parameter or a closure, into the standard library, in a comment or
@@ -124,6 +124,25 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       // A variable of one loop says nothing about its namesake in the next.
       ['Plants/Shed.cs#Sift', 'Plants/Shed.cs#Shake@9'],
       ['Plants/Shed.cs#Sift', 'Plants/Shed.cs#Lift'],
+    ],
+  },
+  c: {
+    root: 'langs/c/src/',
+    calls: [
+      ['soil.c#moisten', 'soil.c#absorb'],
+      // Declared in soil.h, defined in soil.c.
+      ['rake.c#rake', 'soil.c#till'],
+      ['plants.c#sprout', 'plants.c#grow'],
+      ['plants.c#water', 'soil.c#moisten'],
+      ['plants.c#water', 'soil.h#level'],
+      // The static grow() of its own file, not plants.c's.
+      ['weed.c#weed', 'weed.c#grow'],
+      ['main.c#tend', 'plants.c#sprout'],
+      ['main.c#tend', 'soil.c#till'],
+      ['main.c#main', 'main.c#tend'],
+      ['main.c#main', 'plants.c#water'],
+      // A call through a function pointer: missed.
+      ['main.c#main', 'soil.c#moisten'],
     ],
   },
 };

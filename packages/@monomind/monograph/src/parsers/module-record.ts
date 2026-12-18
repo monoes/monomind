@@ -5,7 +5,7 @@
  */
 import type { Node, Tree } from 'web-tree-sitter';
 import { type CallRecord, type Declarations, readCalls } from './call-record.js';
-import type { Owned, Using } from './tree-call-walker.js';
+import type { CFunction, Include, Owned, Using } from './tree-call-walker.js';
 import type { TypeUse } from './type-uses.js';
 import type { ValueRecord } from './value-refs.js';
 
@@ -57,6 +57,10 @@ export interface ModuleRecord {
   namespaces?: Record<string, string[]>;
   /** C#: the `using` directives of the file (#916). */
   usings?: Using[];
+  /** C and C++: the `#include`s of the file (#916). */
+  includes?: Include[];
+  /** C and C++: the functions the file declares or defines (#916). */
+  functions?: CFunction[];
 }
 
 const named = (node: Node | null): Node[] =>

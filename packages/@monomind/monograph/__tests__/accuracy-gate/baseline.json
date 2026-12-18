@@ -70,5 +70,13 @@
   "calls.csharp.recall": {
     "found": 12,
     "total": 13
+  },
+  "calls.c.precision": {
+    "found": 10,
+    "total": 10
+  },
+  "calls.c.recall": {
+    "found": 10,
+    "total": 11
   }
 }

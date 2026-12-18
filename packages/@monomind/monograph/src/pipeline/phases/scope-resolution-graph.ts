@@ -2,7 +2,7 @@
 // Names read per file and per directory once per build (#916), so a call never
 // scans every file of its package.
 
-import type { Using } from '../../parsers/tree-call-walker.js';
+import type { CFunction, Using } from '../../parsers/tree-call-walker.js';
 import type { Members } from '../../parsers/type-record.js';
 import type { How, Resolution, SymbolIndex } from './scope-resolution-target.js';
 
@@ -35,6 +35,10 @@ export class Graph {
   private types?: Map<string, string[]>;
   private spaces?: Map<string, Map<string, string[]>>;
   private shared?: Using[];
+  private bases?: Map<string, string[]>;
+  private definitions?: Map<string, { file: string; fn: CFunction }[]>;
+  private readonly reached = new Map<string, Set<string>>();
+  private readonly direct = new Map<string, string[]>();
 
   constructor(readonly index: SymbolIndex) {}
 
@@ -179,6 +183,85 @@ export class Graph {
     const classes = this.index.records.get(file)?.declarations.classes ?? {};
     const key = Object.keys(classes).find((k) => k === name || k.endsWith(`.${name}`));
     return key ? classes[key] : undefined;
+  }
+  /** C and C++: the functions `file` declares or defines. */
+  functionsOf(file: string): CFunction[] {
+    return this.index.records.get(file)?.functions ?? [];
+  }
+
+  /** The symbols named `name` in `file` whose first line is `line`. */
+  idsAt(file: string, name: string, line: number): string[] {
+    return this.ids(file, name).filter((id) => this.startOf(file, id) === line);
+  }
+
+  /** C and C++: every definition of a function named `name`, read once over every record. */
+  definitionsOf(name: string): { file: string; fn: CFunction }[] {
+    if (!this.definitions) {
+      this.definitions = new Map();
+      for (const [file, record] of this.index.records) {
+        for (const fn of record.functions ?? []) {
+          if (!fn.defined) continue;
+          const found = this.definitions.get(fn.name);
+          if (found) found.push({ file, fn });
+          else this.definitions.set(fn.name, [{ file, fn }]);
+        }
+      }
+    }
+    return this.definitions.get(name) ?? [];
+  }
+
+  /** The file an `#include` of `file` names: beside it, else the one file whose path ends in it. */
+  private included(file: string, path: string): string | undefined {
+    const parts = parent(file) ? parent(file).split('/') : [];
+    for (const part of path.split('/')) {
+      if (part === '..') parts.pop();
+      else if (part !== '.') parts.push(part);
+    }
+    const beside = parts.join('/');
+    if (this.index.records.has(beside)) return beside;
+    if (!this.bases) {
+      this.bases = new Map();
+      for (const f of [...this.index.records.keys()].sort()) {
+        const base = f.slice(f.lastIndexOf('/') + 1);
+        const files = this.bases.get(base);
+        if (files) files.push(f);
+        else this.bases.set(base, [f]);
+      }
+    }
+    const tail = path.replace(/^(\.\.?\/)+/, '');
+    const found = (this.bases.get(tail.slice(tail.lastIndexOf('/') + 1)) ?? []).filter(
+      (f) => f === tail || f.endsWith(`/${tail}`),
+    );
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  /** C and C++: the files `file` includes by name, each file's `#include`s resolved once. */
+  private includesOf(file: string): string[] {
+    let files = this.direct.get(file);
+    if (!files) {
+      const paths = this.index.records.get(file)?.includes ?? [];
+      files = paths.flatMap(({ path }) => this.included(file, path) ?? []);
+      this.direct.set(file, files);
+    }
+    return files;
+  }
+
+  /** C and C++: the files `file` includes, directly or through other headers. */
+  includedFiles(file: string): Set<string> {
+    let reached = this.reached.get(file);
+    if (reached) return reached;
+    reached = new Set();
+    const pending = [file];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      for (const target of this.includesOf(next)) {
+        if (target !== file && !reached.has(target)) {
+          reached.add(target);
+          pending.push(target);
+        }
+      }
+    }
+    this.reached.set(file, reached);
+    return reached;
   }
 }
 

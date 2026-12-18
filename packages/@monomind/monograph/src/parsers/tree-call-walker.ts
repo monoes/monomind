@@ -46,6 +46,24 @@ export interface Using {
   global?: boolean;
 }
 
+/** A `#include` of a C or C++ file. */
+export interface Include {
+  path: string;
+  /** Written with angle brackets. */
+  system?: boolean;
+}
+
+/** A function a C or C++ file declares or defines, as the symbol the graph holds for it. */
+export interface CFunction {
+  name: string;
+  /** First line of the function symbol. */
+  line: number;
+  /** It has a body; a declaration alone is no callee. */
+  defined: boolean;
+  /** `static`: reached only from its own file. */
+  internal: boolean;
+}
+
 /** What a call names, before where it is. */
 export type Shape = Omit<CallRecord, 'at' | 'within' | 'local'>;
 
@@ -57,6 +75,10 @@ export interface TreeCalls {
   namespaces?: Record<string, string[]>;
   /** C#: the `using` directives of the file. */
   usings?: Using[];
+  /** C and C++: the `#include`s of the file. */
+  includes?: Include[];
+  /** C and C++: the functions the file declares or defines. */
+  functions?: CFunction[];
 }
 
 /** How far a receiver written as a chain is followed. */

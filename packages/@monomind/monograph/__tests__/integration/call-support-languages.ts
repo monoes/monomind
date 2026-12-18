@@ -1,5 +1,5 @@
 /**
- * The Go, Java, Rust and C# fixtures of the call support matrix (#916): the three
+ * The Go, Java, Rust, C# and C fixtures of the call support matrix (#916): the three
  * shapes, and further ways each language writes them, each a caller and callee
  * of names unique to it.
  */
@@ -206,6 +206,48 @@ export function csharp(): Fixture {
         way('a method on a variable assigned `new T()`', 'from_new_cs', 'to_new_cs'),
         way('a type named by a `using` alias', 'from_alias_cs', 'to_static_cs'),
       ],
+    },
+  };
+}
+
+/** C: a source file, and the header-only form of the same shapes. */
+export function c(): Fixture {
+  return {
+    shapes: ['bare', 'across'],
+    files: {
+      'ext_c/same.c': 'void bareTo_c(void) {}\nvoid bareFrom_c(void) { bareTo_c(); }\n',
+      'ext_c/lib.c': 'void acrossTo_c(void) {}\n',
+      'ext_c/main.c': 'void acrossTo_c(void);\nvoid acrossFrom_c(void) { acrossTo_c(); }\n',
+      'ext_c/api.h': 'void to_header_c(void);\n',
+      'ext_c/api.c': '#include "api.h"\nvoid to_header_c(void) {}\n',
+      'ext_c/use.c': '#include "api.h"\nvoid from_header_c(void) { to_header_c(); }\n',
+      'ext_c/inner.h': 'static inline void to_nested_c(void) {}\n',
+      'ext_c/outer.h': '#include "inner.h"\n',
+      'ext_c/nested.c': '#include "outer.h"\nvoid from_nested_c(void) { to_nested_c(); }\n',
+    },
+    also: {
+      across: [
+        way('a function a header declares, defined in another file', 'from_header_c', 'to_header_c'),
+        way('a function of a header included through another header', 'from_nested_c', 'to_nested_c'),
+      ],
+    },
+  };
+}
+
+export function cHeader(): Fixture {
+  return {
+    shapes: ['bare', 'across'],
+    files: {
+      'ext_h/same.h':
+        'static void bareTo_h(void) {}\nstatic void bareFrom_h(void) { bareTo_h(); }\n',
+      'ext_h/lib.h': 'static void acrossTo_h(void) {}\n',
+      'ext_h/main.h': '#include "lib.h"\nstatic void acrossFrom_h(void) { acrossTo_h(); }\n',
+      'ext_h/deep.h': 'static void to_deep_h(void) {}\n',
+      'ext_h/mid.h': '#include "deep.h"\n',
+      'ext_h/top.h': '#include "mid.h"\nstatic void from_deep_h(void) { to_deep_h(); }\n',
+    },
+    also: {
+      across: [way('a function of a header included through another header', 'from_deep_h', 'to_deep_h')],
     },
   };
 }
