@@ -16,7 +16,9 @@ import {
 import { WIN_LAUNCHER } from '../../src/orgrt/authority-mask-win32-launcher.js';
 import {
   COMMON_MARKER,
+  EXTRA_SIDS_ENV,
   isWinMask,
+  parseExtraSids,
   roleMarker,
   winMaskArgs,
   winMaskAvailability,
@@ -78,7 +80,19 @@ describe('the native Windows mask (any host)', () => {
     const [cmd, argv] = maskedCommand(mask, 'git', ['status', '-s']);
     expect(cmd).toMatch(/powershell\.exe$/i);
     expect(argv.slice(0, 5)).toEqual(['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
-    expect(argv.slice(5)).toEqual([mask[2], mask[1], 'git', 'status', '-s']);
+    expect(argv.slice(5, 7)).toEqual([mask[2], mask[1]]);
+    expect(argv).toHaveLength(8);
+    expect(JSON.parse(Buffer.from(argv[7], 'base64').toString('utf8'))).toEqual(['git', 'status', '-s']);
+  });
+
+  it('#933: no program argument reaches -File raw, so a lone "-" (codex stdin) cannot be read as a parameter name', () => {
+    const mask = maskFor(world());
+    const args = ['exec', '--json', '--', '-'];
+    const [, argv] = maskedCommand(mask, 'codex', args);
+    expect(argv).not.toContain('-');
+    expect(argv.slice(7).every((a) => /^[A-Za-z0-9+/=]+$/.test(a))).toBe(true);
+    expect(JSON.parse(Buffer.from(argv[7], 'base64').toString('utf8'))).toEqual(['codex', ...args]);
+    expect(WIN_LAUNCHER).toContain('FromBase64String($args[1])');
   });
 
   it('gives each role its own marker, never the common one', () => {
@@ -195,3 +209,44 @@ describe('host preflight on win32', () => {
     expect(r.refusals.join('\n')).toMatch(/host_isolation/);
   });
 });
+
+describe('#934: opt-in extra restricting SIDs (Schannel under the mask)', () => {
+  it('adds nothing by default: the spec has no extraSids', () => {
+    const home = scratch('w32-x0-');
+    expect(spec(winMaskArgs({ home, hidden: [], files: [], env: {} })).extraSids).toBeUndefined();
+  });
+
+  it('puts the SIDs of the operator env var in the spec, de-duplicated, markers kept', () => {
+    const home = scratch('w32-x1-');
+    const mask = winMaskArgs({
+      home,
+      hidden: [],
+      files: [],
+      env: { [EXTRA_SIDS_ENV]: 'S-1-5-12, S-1-5-12;S-1-15-2-1' },
+    });
+    expect(spec(mask).extraSids).toEqual(['S-1-5-12', 'S-1-15-2-1']);
+    expect(spec(mask).markers).toEqual([COMMON_MARKER]);
+  });
+
+  it('refuses a malformed SID instead of ignoring it', () => {
+    expect(() => parseExtraSids('S-1-5-12, nonsense')).toThrow(/nonsense/);
+    expect(() => parseExtraSids('S-1-5-12; $(calc)')).toThrow();
+  });
+
+  it('refuses the markers: they must stay a restriction, never be re-added as SIDs by hand', () => {
+    expect(() => parseExtraSids(COMMON_MARKER)).toThrow(/marker/);
+    expect(() => parseExtraSids(roleMarker('x'))).toThrow(/marker/);
+  });
+
+  it('does not read the variable from a role env (only the daemon env or the seam)', () => {
+    const w = world();
+    w.env[EXTRA_SIDS_ENV] = 'S-1-5-12';
+    expect(spec(maskFor(w)).extraSids).toBeUndefined();
+  });
+
+  it('the launcher appends spec.extraSids to the restricting SIDs and keeps the markers', () => {
+    expect(WIN_LAUNCHER).toContain('$spec.extraSids');
+    expect(WIN_LAUNCHER).toContain('@($spec.markers)');
+  });
+});
+

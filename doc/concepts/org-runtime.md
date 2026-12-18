@@ -1049,6 +1049,16 @@ refused in a non-eval sections org. `agent scan` and `doctor -c agent-runtimes` 
   `native-copies-unprotected`, and preflight warns); `denyExec` and `homeWriteAllow` refuse the
   role. Roles on the Claude runtime run in this mask, not the SDK sandbox (it does not exist on
   Windows). CI runs the real launcher on `windows-latest` (`sections-mask-win32` job).
+  **Known gap (#934, unverified fix):** `curl.exe` (Schannel `AcquireCredentialsHandle`) fails with
+  `SEC_E_NO_CREDENTIALS` inside the mask while node's TLS works, so a role whose runtime is a native
+  Schannel client (codex) cannot reach HTTPS. Likely cause: the second access check sees only the
+  restricting SIDs, and some object Schannel/CNG needs grants access to none of them. **Opt-in
+  workaround (a loosening):** set `MONOMIND_WIN_MASK_EXTRA_RESTRICTING_SIDS` (comma separated, e.g.
+  `S-1-5-12`, the RESTRICTED code SID Chromium's sandbox also adds) in the daemon's environment. The
+  SIDs are added to every role's restricting SIDs; objects whose ACL names them become reachable,
+  the markers and every deny entry above are unchanged, no privilege returns, and a marker SID or a
+  malformed value is refused. A role's own env is never read. Nothing is added by default;
+  `scripts/win-mask-schannel-probe.ps1` bisects the candidate SIDs and surveys the crypto objects' ACLs.
 - **R7 — adversarial probe suite:** a mutation check exercises the above under fault injection.
 
 **Scheduled sections orgs:** `org validate` no longer refuses `schedule` for a sections org (an
