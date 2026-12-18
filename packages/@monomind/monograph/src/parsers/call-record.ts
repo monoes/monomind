@@ -39,6 +39,8 @@ export interface CallRecord {
   type?: TypeRef;
   /** A bare call of a parameter or a variable that holds no declared function. */
   local?: boolean;
+  /** C#: the class around a call on a capitalized name the file does not declare (a type or an inherited member). */
+  owner?: string;
   /** Lines of the innermost function symbol around the call; absent at module level. */
   within?: [number, number];
 }

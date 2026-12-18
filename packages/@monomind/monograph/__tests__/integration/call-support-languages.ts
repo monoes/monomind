@@ -1,5 +1,5 @@
 /**
- * The Go, Java and Rust fixtures of the call support matrix (#916): the three
+ * The Go, Java, Rust and C# fixtures of the call support matrix (#916): the three
  * shapes, and further ways each language writes them, each a caller and callee
  * of names unique to it.
  */
@@ -142,6 +142,69 @@ export function rust(): Fixture {
         way('`use … as`', 'from_alias_rs', 'to_alias_rs'),
         way('`Type::f()` of an imported type', 'from_type_rs', 'to_type_rs'),
         way('a method on a parameter of a declared type', 'from_param_rs', 'to_param_rs'),
+      ],
+    },
+  };
+}
+
+export function csharp(): Fixture {
+  return {
+    shapes: ['bare', 'self', 'across'],
+    files: {
+      'ext_cs/Same.cs':
+        'class Box_cs {\n  static void bareTo_cs() {}\n  static void bareFrom_cs() { bareTo_cs(); }\n' +
+        '  void selfTo_cs() {}\n  void selfFrom_cs() { this.selfTo_cs(); }\n}\n',
+      'ext_cs/Lib.cs':
+        'namespace App { public class Lib_cs { public static void acrossTo_cs() {} } }\n',
+      'ext_cs/Main.cs':
+        'using App;\nclass Main_cs { void acrossFrom_cs() { Lib_cs.acrossTo_cs(); } }\n',
+      'ext_cs/Base_cs.cs':
+        'class Base_cs {\n  protected void to_inherit_cs() {}\n  protected void to_base_cs() {}\n}\n',
+      'ext_cs/Sub_cs.cs':
+        'class Sub_cs : Base_cs {\n  void from_inherit_cs() { to_inherit_cs(); }\n' +
+        '  void from_base_cs() { base.to_base_cs(); }\n}\n',
+      'ext_cs/Outer_cs.cs':
+        'class Outer_cs {\n  void to_outer_cs() {}\n' +
+        '  class Inner {\n    void from_outer_cs() { to_outer_cs(); }\n  }\n}\n',
+      'ext_cs/Local_cs.cs':
+        'class Local_cs {\n  void from_local_cs() {\n    void to_local_cs() { }\n    to_local_cs();\n  }\n}\n',
+      'ext_cs/Pen1_cs.cs':
+        'namespace App { partial class Pen_cs { void to_partial_cs() {} } }\n',
+      'ext_cs/Pen2_cs.cs':
+        'namespace App { partial class Pen_cs { void from_partial_cs() { to_partial_cs(); } } }\n',
+      'ext_cs/Svc_cs.cs':
+        'namespace App.Svcs {\n  public class Svc_cs {\n    public void to_field_cs() {}\n' +
+        '    public void to_param_cs() {}\n    public void to_new_cs() {}\n' +
+        '    public static void to_static_cs() {}\n  }\n}\n',
+      'ext_cs/Util_cs.cs':
+        'namespace App.Svcs { public static class Util_cs { public static void to_using_cs() {} } }\n',
+      'ext_cs/Typed_cs.cs':
+        'using App.Svcs;\nusing static App.Svcs.Util_cs;\nusing Alias = App.Svcs.Svc_cs;\n' +
+        'class Typed_cs {\n  private Svc_cs svc;\n  void from_field_cs() { svc.to_field_cs(); }\n' +
+        '  void from_param_cs(Svc_cs s) { s.to_param_cs(); }\n' +
+        '  void from_new_cs() { var s = new Svc_cs(); s.to_new_cs(); }\n' +
+        '  void from_static_cs() { to_using_cs(); }\n' +
+        '  void from_alias_cs() { Alias.to_static_cs(); }\n}\n',
+      'other_cs/Near_cs.cs':
+        'namespace App.Near { public class Near_cs { public static void to_ns_cs() {} } }\n',
+      'other_cs/Caller_cs.cs':
+        'namespace App.Near { class Caller_cs { void from_ns_cs() { Near_cs.to_ns_cs(); } } }\n',
+    },
+    also: {
+      bare: [
+        way('a method inherited from a class of another file', 'from_inherit_cs', 'to_inherit_cs'),
+        way('a method of the outer class, from a nested class', 'from_outer_cs', 'to_outer_cs'),
+        way('a `using static` type', 'from_static_cs', 'to_using_cs'),
+        way('a local function', 'from_local_cs', 'to_local_cs'),
+        way('a method of a `partial` class declared in another file', 'from_partial_cs', 'to_partial_cs'),
+      ],
+      self: [way('`base.M()`', 'from_base_cs', 'to_base_cs')],
+      across: [
+        way('a class of the same namespace, not imported', 'from_ns_cs', 'to_ns_cs'),
+        way('a method on a field of an imported class', 'from_field_cs', 'to_field_cs'),
+        way('a method on a parameter of an imported class', 'from_param_cs', 'to_param_cs'),
+        way('a method on a variable assigned `new T()`', 'from_new_cs', 'to_new_cs'),
+        way('a type named by a `using` alias', 'from_alias_cs', 'to_static_cs'),
       ],
     },
   };

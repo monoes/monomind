@@ -48,7 +48,7 @@ export interface SymbolIndex {
 /** How a call was resolved: what its edge records, and how far to trust it. */
 export type How =
   | 'same-file'
-  /** Go and Java: another file of the caller's package directory. */
+  /** Go, Java and C#: another file of the caller's package directory or namespace. */
   | 'same-package'
   | 'import'
   | 'this'

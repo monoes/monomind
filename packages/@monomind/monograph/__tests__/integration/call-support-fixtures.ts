@@ -5,7 +5,7 @@
  * `bareTo_cs`), so no name-only match can cross languages.
  */
 
-import { go, java, rust } from './call-support-languages.js';
+import { csharp, go, java, rust } from './call-support-languages.js';
 
 export type Shape = 'bare' | 'self' | 'across';
 
@@ -286,18 +286,7 @@ export const FIXTURES: Record<string, Fixture> = {
   cxx: cpp('cxx', 'hpp'),
   hpp: cppHeader('hpp'),
   hxx: cppHeader('hxx'),
-  cs: {
-    shapes: ALL,
-    files: {
-      'ext_cs/Same.cs':
-        'class Box_cs {\n  static void bareTo_cs() {}\n  static void bareFrom_cs() { bareTo_cs(); }\n' +
-        '  void selfTo_cs() {}\n  void selfFrom_cs() { this.selfTo_cs(); }\n}\n',
-      'ext_cs/Lib.cs':
-        'namespace App { public class Lib_cs { public static void acrossTo_cs() {} } }\n',
-      'ext_cs/Main.cs':
-        'using App;\nclass Main_cs { void acrossFrom_cs() { Lib_cs.acrossTo_cs(); } }\n',
-    },
-  },
+  cs: csharp(),
   rb: {
     shapes: ALL,
     files: {

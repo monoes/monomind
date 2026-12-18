@@ -38,6 +38,14 @@ export interface Scope {
   hidden?: boolean;
 }
 
+/** A `using` of a file: a namespace, a type of a `using static`, or an alias for either. */
+export interface Using {
+  name: string;
+  alias?: string;
+  static?: boolean;
+  global?: boolean;
+}
+
 /** What a call names, before where it is. */
 export type Shape = Omit<CallRecord, 'at' | 'within' | 'local'>;
 
@@ -45,6 +53,10 @@ export interface TreeCalls {
   calls: CallRecord[];
   owned: Owned[];
   classes: Declarations['classes'];
+  /** C#: the top-level types each namespace of the file declares. */
+  namespaces?: Record<string, string[]>;
+  /** C#: the `using` directives of the file. */
+  usings?: Using[];
 }
 
 /** How far a receiver written as a chain is followed. */

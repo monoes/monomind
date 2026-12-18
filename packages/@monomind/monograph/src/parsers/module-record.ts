@@ -5,7 +5,7 @@
  */
 import type { Node, Tree } from 'web-tree-sitter';
 import { type CallRecord, type Declarations, readCalls } from './call-record.js';
-import type { Owned } from './tree-call-walker.js';
+import type { Owned, Using } from './tree-call-walker.js';
 import type { TypeUse } from './type-uses.js';
 import type { ValueRecord } from './value-refs.js';
 
@@ -53,6 +53,10 @@ export interface ModuleRecord {
   types: TypeUse[];
   /** Go methods and Rust `impl` functions, with the type each belongs to (#916). */
   owned?: Owned[];
+  /** C#: the top-level types each namespace of the file declares (#916). */
+  namespaces?: Record<string, string[]>;
+  /** C#: the `using` directives of the file (#916). */
+  usings?: Using[];
 }
 
 const named = (node: Node | null): Node[] =>

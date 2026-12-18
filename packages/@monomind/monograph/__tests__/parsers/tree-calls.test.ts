@@ -1,5 +1,5 @@
 /**
- * Call sites of Python, Go, Java and Rust read from the syntax tree (#916): what
+ * Call sites of Python, Go, Java, Rust and C# read from the syntax tree (#916): what
  * each call names, its receiver and the type the file gives it, whether a bare
  * name is a parameter or variable, and the lines of the function it is in.
  */
@@ -309,5 +309,88 @@ describe('Rust call sites', () => {
     const { calls } = await callsOf('src/long.rs', literal + tokens);
     expect(named(calls, 'g')).toHaveLength(2);
     expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe('C# call sites', () => {
+  const source = [
+    'using System;', // 1
+    'using static App.Util;', // 2
+    'using Lib = App.Lib;', // 3
+    'namespace App.Core {', // 4
+    '  class Box : Base, IFoo {', // 5
+    '    private Svc svc;', // 6
+    '    public Svc Prop { get; set; }', // 7
+    '    void Run(Svc s, Action cb) {', // 8
+    '      Go();', // 9
+    '      this.Go();', // 10
+    '      base.Go();', // 11
+    '      s.Ping();', // 12
+    '      svc.Ping();', // 13
+    '      this.svc.Ping();', // 14
+    '      var x = new Svc();', // 15
+    '      x.Ping();', // 16
+    '      Lib.Make<int>(1);', // 17
+    '      a.b.C();', // 18
+    '      Make().Go();', // 19
+    '      cb();', // 20
+    '      Svc q = null;', // 21
+    '      q?.Ping();', // 22
+    '      int Local() => 1;', // 23
+    '      Local();', // 24
+    '      if (o is Dog d) d.Bark();', // 25
+    '      foreach (var v in items) v.Ping();', // 26
+    '      Console.WriteLine("Go()"); // Go()', // 27
+    '    }', // 28
+    '    class Inner { void Z() { Go(); } }', // 29
+    '  }', // 30
+    '}', // 31
+    '',
+  ].join('\n');
+
+  it('reads every call shape, with the class around it and the receiver type', async () => {
+    const { calls } = await callsOf('app/Box.cs', source);
+    const own = { name: 'Box' };
+    const svc = { name: 'Svc' };
+    expect(calls).toEqual([
+      { name: 'Go', type: own, in: 'Run', text: 'Go(' },
+      { name: 'Go', method: true, receiver: 'this', type: own, in: 'Run', text: 'this.Go(' },
+      { name: 'Go', method: true, receiver: 'base', type: own, in: 'Run', text: 'base.Go(' },
+      { name: 'Ping', method: true, receiver: 's', type: svc, in: 'Run', text: 's.Ping(' },
+      { name: 'Ping', method: true, receiver: 'svc', type: svc, in: 'Run', text: 'svc.Ping(' },
+      { name: 'Ping', method: true, receiver: '.', type: svc, in: 'Run', text: 'this.svc.Ping(' },
+      { name: 'Svc', isNew: true, in: 'Run', text: 'new Svc(' },
+      { name: 'Ping', method: true, receiver: 'x', type: svc, in: 'Run', text: 'x.Ping(' },
+      { name: 'Make', method: true, receiver: 'Lib', owner: 'Box', in: 'Run', text: 'Lib.Make<int>(' },
+      { name: 'C', method: true, receiver: '.', in: 'Run', text: 'a.b.C(' },
+      { name: 'Go', method: true, in: 'Run', text: 'Make(' },
+      { name: 'Make', type: own, in: 'Run', text: 'Make(' },
+      { name: 'cb', local: true, type: own, in: 'Run', text: 'cb(' },
+      { name: 'Ping', method: true, receiver: 'q', type: svc, in: 'Run', text: 'q?.Ping(' },
+      { name: 'Local', type: own, in: 'Run', text: 'Local(' },
+      { name: 'Bark', method: true, receiver: 'd', type: { name: 'Dog' }, in: 'Run', text: 'd.Bark(' },
+      { name: 'Ping', method: true, receiver: 'v', in: 'Run', text: 'v.Ping(' },
+      {
+        name: 'WriteLine',
+        method: true,
+        receiver: 'Console',
+        owner: 'Box',
+        in: 'Run',
+        text: 'Console.WriteLine(',
+      },
+      { name: 'Go', type: { name: 'Box.Inner' }, in: 'Z', text: 'Go(' },
+    ]);
+  });
+
+  it('records the base class, the namespaces and the usings of the file', async () => {
+    const { module } = await callsOf('app/Box.cs', source);
+    expect(module?.declarations.classes.Box?.extends).toBe('Base');
+    expect(module?.declarations.classes['Box.Inner']?.extends).toBeUndefined();
+    expect(module?.namespaces).toEqual({ 'App.Core': ['Box'] });
+    expect(module?.usings).toEqual([
+      { name: 'System' },
+      { name: 'App.Util', static: true },
+      { name: 'App.Lib', alias: 'Lib' },
+    ]);
   });
 });

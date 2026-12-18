@@ -1,7 +1,7 @@
 // ── Call site extraction by language ──────────────────────────────────────────
 // Every site comes from the syntax tree, read at parse time into the file's
-// record: JavaScript and TypeScript (`CallRecord`, #874), and Python, Go, Java
-// and Rust (#916).
+// record: JavaScript and TypeScript (`CallRecord`, #874), and Python, Go, Java,
+// Rust and C# (#916).
 
 import type { ModuleRecord } from '../../parsers/module-record.js';
 import type { TypeRef } from '../../parsers/type-record.js';
@@ -17,6 +17,8 @@ export interface CallSite {
   type?: TypeRef;
   /** A bare call of a parameter or a variable that holds no declared function. */
   local?: boolean;
+  /** C#: the class around a call on a capitalized name the file does not declare. */
+  owner?: string;
   /**
    * Lines of the function symbol the syntax tree puts the call in, null at module
    * level.
@@ -40,6 +42,7 @@ const PY_EXTS = new Set(['.py']);
 const GO_EXTS = new Set(['.go']);
 const JAVA_EXTS = new Set(['.java']);
 const RUST_EXTS = new Set(['.rs']);
+const CSHARP_EXTS = new Set(['.cs']);
 
 export function isSupportedExt(ext: string): boolean {
   return (
@@ -48,7 +51,8 @@ export function isSupportedExt(ext: string): boolean {
     PY_EXTS.has(ext) ||
     GO_EXTS.has(ext) ||
     JAVA_EXTS.has(ext) ||
-    RUST_EXTS.has(ext)
+    RUST_EXTS.has(ext) ||
+    CSHARP_EXTS.has(ext)
   );
 }
 
@@ -69,6 +73,7 @@ function recordedCallSites(
       methodName: call.name || undefined,
       type: call.type,
       local: call.local,
+      owner: call.owner,
       within: call.within ?? null,
     };
   });

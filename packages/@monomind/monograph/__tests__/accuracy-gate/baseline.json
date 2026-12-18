@@ -62,5 +62,13 @@
   "calls.rust.recall": {
     "found": 14,
     "total": 15
+  },
+  "calls.csharp.precision": {
+    "found": 12,
+    "total": 12
+  },
+  "calls.csharp.recall": {
+    "found": 12,
+    "total": 13
   }
 }

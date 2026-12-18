@@ -205,6 +205,97 @@ describe('Java', () => {
   });
 });
 
+describe('C#', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    const cls = (ns: string, name: string, method: string) =>
+      `namespace ${ns} { public class ${name} { public void ${method}() {} } }\n`;
+    calls = await callsOf({
+      'a/Cat.cs': cls('Zoo', 'Cat', 'Speak'), // 1
+      'a/Dog.cs': cls('Zoo', 'Dog', 'Speak'),
+      'b/Cat.cs': cls('Other', 'Cat', 'Purr'),
+      'a/Part1.cs': 'namespace Zoo { public partial class Pen { public void Open() {} } }\n',
+      'a/Part2.cs': 'namespace Zoo { public partial class Pen { public void Close() {} } }\n',
+      'a/Main.cs': [
+        'using Other;', // 1
+        'namespace Zoo {',
+        '  public class Main : Pen {',
+        '    Cat pet;',
+        '    void loops(Cat[] cats) {',
+        '      foreach (Cat p in cats) { p.Speak(); }',
+        '      foreach (Dog p in cats) { }',
+        '    }',
+        '    void pattern(object o) { if (o is Dog pet) { pet.Speak(); } }',
+        '    void after() { pet.Speak(); }',
+        '    void lambda(object o) { Action<Dog> f = pet => pet.Speak(); pet.Speak(); }',
+        '    void unknown(object o) { if (o is Mouse pet) { pet.Speak(); } }',
+        '    void sibling() { Cat c = new Cat(); c.Speak(); }',
+        '    void partial() { Open(); Close(); }',
+        '    void shadow() { var p = new Cat(); p.Speak(); var q = new Dog(); q.Speak(); }',
+        '  }',
+        '}',
+      ].join('\n'),
+      'a/Used.cs': [
+        'using Other;',
+        'class Used { void viaUsing(Cat c) { c.Purr(); c.Speak(); } }',
+      ].join('\n'),
+      'a/Request.cs': 'namespace Zoo { class Request { public static void Fetch() {} } }\n',
+      'a/Ctl.cs': [
+        'namespace Zoo {',
+        '  class Ctl : Controller { void viaBase() { Request.Fetch(); } }',
+        '  class Plain { void viaType() { Request.Fetch(); } }',
+        '  class Own { Mouse Request; void viaField() { Request.Fetch(); } }',
+        '}',
+      ].join('\n'),
+      'a/Local.cs': [
+        'namespace Zoo {',
+        '  class Local {',
+        '    void Run() {',
+        '      void Inner() { }',
+        '      Inner();',
+        '    }',
+        '    void Other() {',
+        '      void Inner() { }',
+        '    }',
+        '    void Third() {',
+        '      Inner();',
+        '    }',
+        '  }',
+        '}',
+      ].join('\n'),
+    });
+  });
+
+  it('keeps the variables of a block in the block', () => {
+    expect(calls.get('loops')).toEqual(['a/Cat.cs:Speak@1']);
+    expect(calls.get('after')).toEqual(['a/Cat.cs:Speak@1']);
+    expect(calls.get('lambda')).toEqual(['a/Cat.cs:Speak@1']);
+  });
+  it('types a pattern variable by its own declaration', () => {
+    expect(calls.get('pattern')).toEqual(['a/Dog.cs:Speak@1']);
+    expect(calls.get('unknown')).toBeUndefined();
+  });
+  it('takes a type of the same namespace before one a using imports', () => {
+    expect(calls.get('sibling')).toEqual(['a/Cat.cs:Speak@1']);
+    expect(calls.get('viaUsing')).toEqual(['b/Cat.cs:Purr@1']);
+  });
+  it('follows a base class split over several files', () => {
+    expect(calls.get('partial')).toEqual(['a/Part1.cs:Open@1', 'a/Part2.cs:Close@1']);
+  });
+  it('types a variable by the declaration before the call', () => {
+    expect(calls.get('shadow')).toEqual(['a/Cat.cs:Speak@1', 'a/Dog.cs:Speak@1']);
+  });
+  it('takes a capitalized name for a type unless a base or a field may hold it', () => {
+    expect(calls.get('viaType')).toEqual(['a/Request.cs:Fetch@1']);
+    expect(calls.get('viaBase')).toBeUndefined();
+    expect(calls.get('viaField')).toBeUndefined();
+  });
+  it('reaches a local function only from the method that declares it', () => {
+    expect(calls.get('Run')).toEqual(['a/Local.cs:Inner@4']);
+    expect(calls.get('Third')).toBeUndefined();
+  });
+});
+
 describe('Rust', () => {
   let calls: Map<string, string[]>;
   beforeAll(async () => {

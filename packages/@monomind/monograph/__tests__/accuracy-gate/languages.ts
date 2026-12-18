@@ -1,5 +1,5 @@
 /**
- * Call edges of Python, Go, Java and Rust (#916), judged against the calls of
+ * Call edges of Python, Go, Java, Rust and C# (#916), judged against the calls of
  * the corpus under `langs/` listed here by hand: the type checker that judges
  * TypeScript reads none of them. Each corpus also holds calls that must yield no
  * edge (of a parameter or a closure, into the standard library, in a comment or
@@ -104,6 +104,26 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       // A `let` that shadows says nothing about the calls before it.
       ['src/sieves.rs#sift', 'src/sieves.rs#shake@6'],
       ['src/sieves.rs#sift', 'src/sieves.rs#lift'],
+    ],
+  },
+  csharp: {
+    root: 'langs/csharp/Garden/',
+    calls: [
+      ['Soil/Bed.cs#Moisten', 'Soil/Bed.cs#Absorb'],
+      ['Soil/Rake.cs#Dig', 'Soil/Bed.cs#Till'],
+      ['Plants/Plant.cs#Sprout', 'Plants/Plant.cs#Grow'],
+      ['Plants/Tree.cs#Tree', 'Soil/Bed.cs#Bed'],
+      ['Plants/Tree.cs#Mature', 'Plants/Plant.cs#Sprout'],
+      ['Plants/Tree.cs#Mature', 'Plants/Plant.cs#Grow'],
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Moisten'],
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Bed'],
+      // A method on the result of `new`: missed.
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Drain'],
+      ['Plants/Tree.cs#Water', 'Soil/Rake.cs#Dig'],
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Till'],
+      // A variable of one loop says nothing about its namesake in the next.
+      ['Plants/Shed.cs#Sift', 'Plants/Shed.cs#Shake@9'],
+      ['Plants/Shed.cs#Sift', 'Plants/Shed.cs#Lift'],
     ],
   },
 };
