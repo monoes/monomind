@@ -88,7 +88,9 @@ function Quote($a) {
   $s = $s -replace '(\\+)$', '$1$1'
   return '"' + $s + '"'
 }
-$argv = @([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[1])) | ConvertFrom-Json)
+$argv = @(ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[1]))))
+# Windows PowerShell 5.1 hands a top-level JSON array back as ONE object, so unwrap it.
+if ($argv.Count -eq 1 -and $argv[0] -is [array]) { $argv = $argv[0] }
 $exe = [string]$argv[0]
 $found = Get-Command -Name $exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($found) { $exe = $found.Source }
