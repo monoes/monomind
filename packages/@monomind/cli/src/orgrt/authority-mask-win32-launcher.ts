@@ -2,7 +2,8 @@
 /**
  * The Windows PowerShell 5.1 launcher behind the native-Windows authority mask
  * (#852; authority-mask-win32.ts explains the design). Arguments: a base64 JSON
- * spec, then the program and its arguments. It
+ * spec, then a base64 JSON array of the program and its arguments (never raw
+ * argv: PowerShell -File rejects a lone `-`, #933). It
  *   1. applies the spec's ACL entries (explicit allow / deny entries for marker
  *      SIDs; they only ever match a restricted token that carries the marker),
  *   2. starts the program under a restricted copy of its own token (no
@@ -85,10 +86,11 @@ function Quote($a) {
   $s = $s -replace '(\\+)$', '$1$1'
   return '"' + $s + '"'
 }
-$exe = $args[1]
+$argv = @([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[1])) | ConvertFrom-Json)
+$exe = [string]$argv[0]
 $found = Get-Command -Name $exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($found) { $exe = $found.Source }
-$inner = (@($exe) + @($args | Select-Object -Skip 2) | ForEach-Object { Quote $_ }) -join ' '
+$inner = (@($exe) + @($argv | Select-Object -Skip 1) | ForEach-Object { Quote $_ }) -join ' '
 $line = if ($exe -match '\.(cmd|bat)$') { (Quote $env:ComSpec) + ' /d /s /c "' + $inner + '"' } else { $inner }
 exit ([MMWin]::Run($sids, $line, (Get-Location).Path))
 `;

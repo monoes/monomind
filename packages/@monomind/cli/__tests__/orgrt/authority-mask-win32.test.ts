@@ -78,7 +78,19 @@ describe('the native Windows mask (any host)', () => {
     const [cmd, argv] = maskedCommand(mask, 'git', ['status', '-s']);
     expect(cmd).toMatch(/powershell\.exe$/i);
     expect(argv.slice(0, 5)).toEqual(['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
-    expect(argv.slice(5)).toEqual([mask[2], mask[1], 'git', 'status', '-s']);
+    expect(argv.slice(5, 7)).toEqual([mask[2], mask[1]]);
+    expect(argv).toHaveLength(8);
+    expect(JSON.parse(Buffer.from(argv[7], 'base64').toString('utf8'))).toEqual(['git', 'status', '-s']);
+  });
+
+  it('#933: no program argument reaches -File raw, so a lone "-" (codex stdin) cannot be read as a parameter name', () => {
+    const mask = maskFor(world());
+    const args = ['exec', '--json', '--', '-'];
+    const [, argv] = maskedCommand(mask, 'codex', args);
+    expect(argv).not.toContain('-');
+    expect(argv.slice(7).every((a) => /^[A-Za-z0-9+/=]+$/.test(a))).toBe(true);
+    expect(JSON.parse(Buffer.from(argv[7], 'base64').toString('utf8'))).toEqual(['codex', ...args]);
+    expect(WIN_LAUNCHER).toContain('FromBase64String($args[1])');
   });
 
   it('gives each role its own marker, never the common one', () => {

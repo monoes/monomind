@@ -103,7 +103,8 @@ export const allowModifyRule = (path: string, sid: string): WinAclRule => ({
   allow: true,
 });
 
-const encode = (spec: WinSpec): string => Buffer.from(JSON.stringify(spec)).toString('base64');
+const encode = (spec: WinSpec | string[]): string =>
+  Buffer.from(JSON.stringify(spec)).toString('base64');
 const decode = (b64: string): WinSpec =>
   JSON.parse(Buffer.from(b64, 'base64').toString('utf8')) as WinSpec;
 
@@ -170,8 +171,9 @@ export function winMaskedCommand(mask: string[], bin: string, args: string[]): [
       '-File',
       mask[2],
       mask[1],
-      bin,
-      ...args,
+      // Base64, so no argument is ever read by -File as a parameter name: the lone
+      // `-` codex uses for "prompt on stdin" is a PSArgumentException there (#933).
+      encode([bin, ...args]),
     ],
   ];
 }
