@@ -1,6 +1,6 @@
 # Code graph agent eval: grep, graph tools, graph-first rule, hints (#892, #888)
 
-Date: 14 December 2026. Product code at `1920acc28` plus the #888 hint block (`5b3c2f245`). **No default was changed.** Spend: **USD 32.11** of a USD 50 cap, all on `claude-sonnet-5-5`.
+Date: 14 December 2026. Product code at `1920acc28` plus the #888 hint block (`5b3c2f245`). **No default was changed.** Spend: **USD 32.11** of a USD 50 cap for the 30-task runs, plus **USD 12.83** for the later 19-task harder set (total USD 44.94), all on `claude-sonnet-5-5`.
 
 ## Result
 
@@ -124,13 +124,41 @@ Graph tools called across both variants: `monograph_query` only (51 calls in gra
   The block's own queries take 6 to 68 ms in process. The highest was `openDb`, which has 127 callers. The p95 spikes with the block on came from those queries and machine load; p50 is unchanged.
 - **Reach:** the block reached the model in 25/30 (full) and 26/30 (title) hint-block trials.
 
+## Harder set (19 tasks, 4 to 8 gold files; run 18 December 2026)
+
+The limits below said the 30 tasks were easy. This run used `task-spec-hard.json` (19 issues with 4 to 8 gold files from this repository's history), the full-text variant, 1 rep, the same six arms and model, 114 trials, USD 12.83. Ledger: `tests/eval/loc/results/2026-12-hard-full.jsonl`. Snapshots were rebuilt (no later history) and `tasks-hard.json` regenerated with `prepare.mjs`. Six tasks still show a gold file stem in the prompt (`cleanup`, `doctor`, `churn`, `checkpoint`, `context`, `impact`) because the stem is also an ordinary word.
+
+**Acc@5 is useless here**: with 4 to 8 gold files, "all gold files in the top 5" is 1/19 in every arm (floor), and hit@5 is 95 to 100% in every arm (ceiling). So no McNemar test can differ (all p = 1.00). Gold-file recall in the top 10 (`recall.mjs`, new, free; bootstrap over tasks) is the usable measure:
+
+| Arm | recall@10 | diff vs grep [95% CI] | tokens mean | tokens diff vs grep [CI] | USD/trial | graph adoption |
+|---|---|---|---|---|---|---|
+| grep | 0.605 | - | 115k | - | 0.106 | 0/19 |
+| graph (22 tools at the time) | 0.604 | -0.001 [-0.031, 0.028] | 162k | +47k [25k, 73k] | 0.118 | 2/19 |
+| graph-first | 0.542 | -0.063 [-0.167, 0.017] | 162k | +48k [20k, 81k] | 0.114 | 15/19 |
+| graph-lean (6 tools) | 0.581 | -0.024 [-0.103, 0.059] | 167k | +52k [11k, 103k] | 0.118 | 2/19 |
+| hint-line | 0.600 | -0.005 [-0.066, 0.054] | 122k | +8k [-25k, 48k] | 0.113 | hint in most |
+| hint-block (#888) | 0.593 | -0.012 [-0.076, 0.063] | 103k | -11k [-38k, 14k] | 0.106 | block in most |
+
+Same pattern as the 30 easier tasks, with the same caveats:
+- Nothing beat grep on recall; no interval excludes 0. Graph-first is the only arm pointing clearly down (-0.06, CI barely spans 0), again at +48k tokens, which excludes 0.
+- Agents still did not choose the graph (2/19 with the default tools, 2/19 lean); with the mandate they did (15/19, `monograph_query` only, 17 calls), at higher token cost and no recall gain.
+- Both hint arms are no worse than grep on recall and tokens (CIs span 0), so this run does not change the recommendations above.
+- The graph/lean arms used about 50k more tokens than grep here, unlike the 30-task run where lean matched grep; with n=19 and one rep this is as likely to be run variance as a real difference.
+
+## Datasets checked (work item 1)
+
+- **Loc-Bench V1** (`czlll/Loc-Bench_V1`, 560 issues): Python repositories only, and the dataset card states no licence. It cannot test the TS/JS graph, so it was not used.
+- **SWE-Explore-Bench**: the code is MIT, but the dataset on Hugging Face is `cc-by-nc-nd-4.0` (non-commercial, no derivatives). It was not downloaded or redistributed. The line-budget recall idea is covered locally by `recall.mjs` on this repository's own closed issues.
+- **ContextBench** was not checked. The tasks in this report are this repository's own issues and commits (the fallback the issue allows).
+
 ## Limits
 
 - **Small n.** n=30 tasks with 1 rep, so an effect under about 15 points of Acc@5 cannot be resolved. The intervals above are the honest statement.
 - **One repository, one model.** All tasks come from this TypeScript monorepo, and all trials ran on one model (`claude-sonnet-5-5`) at medium effort.
-- **Easy tasks.** These issues are detailed and name behaviour, error strings and tools, so a median of 5 native tool calls (10th to 90th percentile: 2 to 10) found the file. This is the setting where #723 also saw no graph use. Harder tasks (cross-package impact, "who calls this") might differ and were not measured.
+- **Easy tasks (30-task set).** The 19-task harder set above is a first look only. These issues are detailed and name behaviour, error strings and tools, so a median of 5 native tool calls (10th to 90th percentile: 2 to 10) found the file. This is the setting where #723 also saw no graph use. Harder tasks (cross-package impact, "who calls this") might differ and were not measured.
 - **The graph built the function-level gold** (innermost nodes touched by the diff), so function scores partly depend on the graph being right.
-- **Not done:** offline Loc-Bench or ContextBench subsets and a read-only explorer agent recipe (#892 work items 1 and 4).
+- **Not done:** an offline public-dataset subset (see Datasets checked: none was usable) and the optional read-only explorer agent recipe (work item 4). Several seeds per task were also not run: every arm has 1 rep, so run-to-run variance is not measured.
+- **Auth.** The `claude` process runs with the real `HOME` (a throwaway `HOME` loses the login on this machine) and `CLAUDE_CONFIG_DIR` set to the session profile; the harness `real-home` mode. The MCP server and hooks use a throwaway `HOME`. Claude Code wrote backups under `~/.claude/backups` (seen in `stderrTail`); nothing else was touched.
 
 ## Spend
 
@@ -140,6 +168,7 @@ Graph tools called across both variants: `monograph_query` only (51 calls in gra
 | Pilot (3 tasks x 4 arms, full text; kept in the full ledger) | 12 | 0.89 |
 | Full text, remaining | 168 | 13.96 |
 | Title only | 180 | 17.26 |
-| **Total** | **361** | **32.11** |
+| Harder set, full text (19 tasks x 6 arms) | 114 | 12.83 |
+| **Total** | **475** | **44.94** |
 
 Trial directories, for cleaning the entries Claude Code adds to `~/.claude.json` and the empty directories it leaves under `~/.claude/projects` and `~/.claude/session-env`: `/private/var/tmp/mm-892/loc/trials/<task>-<arm>-1` for every task and arm in the ledgers, plus `/private/var/tmp/mm-892/loc/trials/probe`.
