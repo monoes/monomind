@@ -65,7 +65,10 @@ export function scanMarkers(token: string, plat: NodeJS.Platform = process.platf
   }
   // macOS/BSD: `ps -E` appends each own process's environment to its command.
   try {
-    const res = spawnSync('ps', ['-E', '-ww', '-axo', 'pid=,command='], { encoding: 'utf8' });
+    const res = spawnSync('ps', ['-E', '-ww', '-axo', 'pid=,command='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
     if (res.status !== 0 || !res.stdout) return scan;
     for (const line of res.stdout.split('\n')) {
       if (!line.includes(`${EXEC_TREE_ENV}=`)) continue;

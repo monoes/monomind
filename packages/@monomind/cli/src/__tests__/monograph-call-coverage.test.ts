@@ -18,7 +18,7 @@ vi.mock('../mcp-tools/monograph/semantic.js', () => ({
 }));
 
 const FILES: Record<string, string> = {
-  'src/native.c': 'void c_helper(void) {}\nvoid c_run(void) { c_helper(); }\n',
+  'src/native.rb': 'def rb_helper\nend\n\ndef rb_run\n  rb_helper()\nend\n',
   'src/web.ts': 'export function tsHelper() {}\nexport function tsRun() { tsHelper(); }\n',
 };
 
@@ -67,14 +67,14 @@ describe('monograph call coverage notice', () => {
 
   describe.each(['monograph_impact', 'monograph_context'])('%s', (tool) => {
     it('names the language whose calls are not extracted', async () => {
-      const text = await answer(tool, { name: 'c_helper' });
-      expect(text).toContain('c_helper');
-      expect(text).toContain('call edges are not extracted for C,');
+      const text = await answer(tool, { name: 'rb_helper' });
+      expect(text).toContain('rb_helper');
+      expect(text).toContain('call edges are not extracted for Ruby,');
     });
 
     it('says so for a query by node id alone', async () => {
-      const text = await answer(tool, { nodeId: await functionId('c_helper') });
-      expect(text).toContain('call edges are not extracted for C,');
+      const text = await answer(tool, { nodeId: await functionId('rb_helper') });
+      expect(text).toContain('call edges are not extracted for Ruby,');
     });
 
     it('says nothing for a language with call edges', async () => {
@@ -95,12 +95,12 @@ describe('monograph call coverage notice', () => {
   it('is on the tool list the server registers', async () => {
     const { monographTools } = await import('../mcp-tools/monograph-tools.js');
     const impact = monographTools.find((t) => t.name === 'monograph_impact')!;
-    const result = (await impact.handler({ name: 'c_helper' }, undefined)) as MCPToolResult;
-    expect(result.content[0]!.text).toContain('call edges are not extracted for C,');
+    const result = (await impact.handler({ name: 'rb_helper' }, undefined)) as MCPToolResult;
+    expect(result.content[0]!.text).toContain('call edges are not extracted for Ruby,');
   });
 
   it('adds nothing to the other tools', async () => {
-    const text = await answer('monograph_neighbors', { name: 'c_helper' });
+    const text = await answer('monograph_neighbors', { name: 'rb_helper' });
     expect(text).not.toMatch(ANY_NOTICE);
   });
 });

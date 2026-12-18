@@ -10,6 +10,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { isMonomindMcpServer, processCwd } from './mcp-pid-owner.js';
 import type { MCPServerOptions, McpRuntimeMeta } from './mcp-server-types.js';
+import { windowsProcess } from './shared/proc-info.js';
 import { monomindDir } from './utils/setup-dir.mjs';
 
 type PidOptions = Required<MCPServerOptions>;
@@ -204,13 +205,16 @@ export function isProcessRunning(pid: number): boolean {
   // an unrelated Node.js program that happened to get the same PID).
   // We require the command line to mention both "node"/"npx" AND "monomind"/"mcp".
   try {
-    const cmdline = execSync(
-      `cat /proc/${pid}/cmdline 2>/dev/null || ps -p ${pid} -o args= 2>/dev/null`,
-      {
-        encoding: 'utf8',
-        timeout: 1000,
-      },
-    ).trim();
+    const cmdline =
+      process.platform === 'win32'
+        ? windowsProcess(pid)?.commandLine
+        : execSync(`cat /proc/${pid}/cmdline 2>/dev/null || ps -p ${pid} -o args= 2>/dev/null`, {
+            encoding: 'utf8',
+            timeout: 1000,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }).trim();
+    // Windows could not disclose it: same fallback as any unreadable process.
+    if (cmdline === undefined) return true;
     const isMonomindMcp =
       (cmdline.includes('node') || cmdline.includes('npx')) &&
       (cmdline.includes('monomind') || cmdline.includes('mcp'));

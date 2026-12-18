@@ -11,10 +11,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { windowsProcess } from '../shared/proc-info.js';
 
 /** A token that names one process for its whole life and changes when the pid
  *  is reused: the kernel start time (Linux: /proc/<pid>/stat field 22 plus the
- *  boot id; elsewhere: `ps -o lstart=`). Undefined when it can't be read. */
+ *  boot id; Windows: CIM creation time; elsewhere: `ps -o lstart=`). Undefined when it can't be read. */
 export function processStartId(pid: number): string | undefined {
   if (!Number.isInteger(pid) || pid <= 0) return undefined;
   try {
@@ -34,6 +35,11 @@ export function processStartId(pid: number): string | undefined {
     }
   } catch {
     /* no procfs (macOS) or the process is gone */
+  }
+  if (process.platform === 'win32') {
+    // No ps on Windows: the CIM creation time is the same kind of identity.
+    const at = windowsProcess(pid)?.startedAt;
+    return at ? `win32:${at}` : undefined;
   }
   try {
     // lstart is printed in the caller's locale and time zone; pin both so a

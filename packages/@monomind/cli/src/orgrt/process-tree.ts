@@ -115,11 +115,16 @@ function readLinuxProcTable(): ProcEntry[] {
 
 /** Same {pid, ppid, pgrp} table via `ps` (macOS/BSD, and any POSIX platform
  *  without a readable /proc). */
-function readPsTable(): ProcEntry[] {
+function readPsTable(plat: NodeJS.Platform = process.platform): ProcEntry[] {
   const table: ProcEntry[] = [];
+  // No POSIX ps (and no process groups) on Windows; Git's MSYS ps rejects -o.
+  if (plat === 'win32') return table;
   let res: SpawnSyncReturns<string>;
   try {
-    res = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid='], { encoding: 'utf8' });
+    res = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
   } catch {
     return table;
   }
@@ -227,7 +232,7 @@ export function signalGroup(
 }
 
 function readTable(plat: NodeJS.Platform): ProcEntry[] {
-  return plat === 'linux' ? readLinuxProcTable() : readPsTable();
+  return plat === 'linux' ? readLinuxProcTable() : readPsTable(plat);
 }
 
 function groupByPgid(table: ProcEntry[]): Map<number, ProcEntry[]> {

@@ -38,6 +38,38 @@ export interface Scope {
   hidden?: boolean;
 }
 
+/** A `using` of a file: a namespace, a type of a `using static`, or an alias for either. */
+export interface Using {
+  name: string;
+  alias?: string;
+  static?: boolean;
+  global?: boolean;
+}
+
+/** A `#include` of a C or C++ file. */
+export interface Include {
+  path: string;
+  /** Written with angle brackets. */
+  system?: boolean;
+}
+
+/** A function a C or C++ file declares or defines, as the symbol the graph holds for it. */
+export interface CFunction {
+  name: string;
+  /** First line of the function symbol. */
+  line: number;
+  /** It has a body; a declaration alone is no callee. */
+  defined: boolean;
+  /** `static`, or in an anonymous namespace: reached only from its own file. */
+  internal: boolean;
+  /** C++: the class a method belongs to, or the scope its out-of-line definition names. */
+  type?: string;
+  /** C++: the namespaces around the definition, `a::b`. */
+  space?: string;
+  /** C++: the name a method is called by, where the symbol is `Type::name`. */
+  method?: string;
+}
+
 /** What a call names, before where it is. */
 export type Shape = Omit<CallRecord, 'at' | 'within' | 'local'>;
 
@@ -45,6 +77,14 @@ export interface TreeCalls {
   calls: CallRecord[];
   owned: Owned[];
   classes: Declarations['classes'];
+  /** C#: the top-level types each namespace of the file declares. */
+  namespaces?: Record<string, string[]>;
+  /** C#: the `using` directives of the file. */
+  usings?: Using[];
+  /** C and C++: the `#include`s of the file. */
+  includes?: Include[];
+  /** C and C++: the functions the file declares or defines. */
+  functions?: CFunction[];
 }
 
 /** How far a receiver written as a chain is followed. */

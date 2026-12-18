@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows org runtime (orgrt): the mask adds the logon SID (TokenLogonSid) to the restricting SIDs, so user32-using programs such as codex no longer exit 0xC0000142 (#933). The Schannel probe script no longer aborts on curl's stderr or picks two curl paths (#934).
+
 ### Added
 
 - orgrt: `run_config.host_isolation: "off"` starts an org's roles without the authority mask on every platform, as an explicit, signed and warned opt-out (#934). Needed for codex roles on native Windows, where Schannel refuses HTTPS under any restricted token. Default and `"strict"`/`"best-effort"` are unchanged; the SDK sandbox and file-tool rules stay on, and a start still needs `--allow-unconfined` for roles the SDK sandbox does not cover.
