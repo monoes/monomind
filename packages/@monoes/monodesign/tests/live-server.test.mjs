@@ -85,7 +85,7 @@ function startServer(_legacyPort, { cwd = REPO_ROOT, env = {} } = {}) {
 
 async function stopServer(port, token) {
   try {
-    await fetch(`http://localhost:${port}/stop?token=${token}`);
+    await fetch(`http://127.0.0.1:${port}/stop?token=${token}`);
   } catch { /* server already gone */ }
 }
 
@@ -126,10 +126,10 @@ async function killAndWait(proc, timeoutMs = 5000) {
 async function drainPolls(server) {
   let drained;
   do {
-    const r = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=1`);
+    const r = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=1`);
     drained = await r.json();
     if (drained.id) {
-      await fetch(`http://localhost:${server.port}/poll`, {
+      await fetch(`http://127.0.0.1:${server.port}/poll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: server.token, id: drained.id, type: 'done' }),
@@ -141,18 +141,29 @@ async function drainPolls(server) {
 async function waitForManualActivity(server, type, { timeoutMs = 1000 } = {}) {
   const startedAt = Date.now();
   let last;
+  let lastError;
   while (Date.now() - startedAt < timeoutMs) {
-    const res = await fetch(`http://localhost:${server.port}/status?token=${server.token}`);
+    let res;
+    try {
+      res = await fetch(`http://127.0.0.1:${server.port}/status?token=${server.token}`, { signal: AbortSignal.timeout(2000) });
+    } catch (err) {
+      // A single dropped/timed-out poll (seen on Windows runners while the
+      // server is busy applying the commit) is not a failure; the overall
+      // deadline still bounds the wait and the last error is reported.
+      lastError = err;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      continue;
+    }
     assert.equal(res.status, 200);
     last = await res.json();
     if (last.manualEdits?.lastActivity?.type === type) return last;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.fail(`timed out waiting for manual edit activity ${type}; last=${JSON.stringify(last?.manualEdits?.lastActivity || null)}`);
+  assert.fail(`timed out waiting for manual edit activity ${type}; last=${JSON.stringify(last?.manualEdits?.lastActivity || null)} lastError=${lastError?.cause?.code || lastError?.message || null}`);
 }
 
 async function stashManualEdit(server, entry) {
-  const res = await fetch(`http://localhost:${server.port}/manual-edit-stash`, {
+  const res = await fetch(`http://127.0.0.1:${server.port}/manual-edit-stash`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: server.token, ...entry }),
@@ -220,7 +231,7 @@ describe('live-server integration', () => {
   });
 
   it('/health returns correct status', async () => {
-    const res = await fetch(`http://localhost:${server.port}/health`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/health`);
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.status, 'ok');
@@ -237,7 +248,7 @@ describe('live-server integration', () => {
     const { LIVE_COMMANDS } = await import('../skill/scripts/live/vocabulary.mjs');
     const authQ = new URLSearchParams();
     authQ.set('token', server.token);
-    const body = await (await fetch(`http://localhost:${server.port}/live.js?${authQ}`)).text();
+    const body = await (await fetch(`http://127.0.0.1:${server.port}/live.js?${authQ}`)).text();
     assert.match(body, /window\.__MONODESIGN_VOCAB__\s*=/);
     const injected = JSON.parse(body.match(/window\.__MONODESIGN_VOCAB__\s*=\s*(\[.*?\]);/s)[1]);
     assert.deepEqual(injected, LIVE_COMMANDS);
@@ -245,7 +256,7 @@ describe('live-server integration', () => {
 
   it('/status returns durable recovery state', async () => {
     await drainPolls(server);
-    const eventRes = await fetch(`http://localhost:${server.port}/events`, {
+    const eventRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -260,7 +271,7 @@ describe('live-server integration', () => {
     });
     assert.equal(eventRes.status, 200);
 
-    const res = await fetch(`http://localhost:${server.port}/status?token=${server.token}`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/status?token=${server.token}`);
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.status, 'ok');
@@ -272,24 +283,24 @@ describe('live-server integration', () => {
 
   it('/status reports agentPolling from active poll leases', async () => {
     await drainPolls(server);
-    let res = await fetch(`http://localhost:${server.port}/status?token=${server.token}`);
+    let res = await fetch(`http://127.0.0.1:${server.port}/status?token=${server.token}`);
     let data = await res.json();
     assert.equal(data.agentPolling, false);
 
     const controller = new AbortController();
     const pollPromise = fetch(
-      `http://localhost:${server.port}/poll?token=${server.token}&timeout=5000`,
+      `http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=5000`,
       { signal: controller.signal },
     );
     await new Promise((resolve) => setTimeout(resolve, 80));
-    res = await fetch(`http://localhost:${server.port}/status?token=${server.token}`);
+    res = await fetch(`http://127.0.0.1:${server.port}/status?token=${server.token}`);
     data = await res.json();
     assert.equal(data.agentPolling, true);
 
     controller.abort();
     await pollPromise.catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 80));
-    res = await fetch(`http://localhost:${server.port}/status?token=${server.token}`);
+    res = await fetch(`http://127.0.0.1:${server.port}/status?token=${server.token}`);
     data = await res.json();
     assert.equal(data.agentPolling, false);
   });
@@ -297,7 +308,7 @@ describe('live-server integration', () => {
   it('/live.js serves script with token injected', async () => {
     const authQ = new URLSearchParams();
     authQ.set('token', server.token);
-    const res = await fetch(`http://localhost:${server.port}/live.js?${authQ}`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/live.js?${authQ}`);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'application/javascript');
     const text = await res.text();
@@ -341,7 +352,7 @@ describe('live-server integration', () => {
   });
 
   it('/live.js rejects requests with no credential — it hands out the shared secret every other route checks, so it must be gated too', async () => {
-    const res = await fetch(`http://localhost:${server.port}/live.js`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/live.js`);
     assert.equal(res.status, 401);
     const body = await res.text();
     assert.ok(!body.includes(server.token), 'unauthenticated response must not leak the credential');
@@ -364,7 +375,7 @@ colors: {}
       writeFileSync(sidecarPath, JSON.stringify({ version: 2, source: 'new-sidecar' }));
 
       designServer = await startServer(8520, { cwd: tmp });
-      const res = await fetch(`http://localhost:${designServer.port}/design-system.json?token=${designServer.token}`);
+      const res = await fetch(`http://127.0.0.1:${designServer.port}/design-system.json?token=${designServer.token}`);
       const data = await res.json();
 
       assert.equal(res.status, 200);
@@ -396,7 +407,7 @@ colors: {}
       writeFileSync(join(tmp, 'DESIGN.json'), JSON.stringify({ version: 2, source: 'legacy-sidecar' }));
 
       designServer = await startServer(8521, { cwd: tmp });
-      const res = await fetch(`http://localhost:${designServer.port}/design-system.json?token=${designServer.token}`);
+      const res = await fetch(`http://127.0.0.1:${designServer.port}/design-system.json?token=${designServer.token}`);
       const data = await res.json();
 
       assert.equal(res.status, 200);
@@ -414,7 +425,7 @@ colors: {}
   });
 
   it('/detect.js serves the detection overlay', async () => {
-    const res = await fetch(`http://localhost:${server.port}/detect.js`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/detect.js`);
     // May 404 if detect-antipatterns-browser.js hasn't been built
     assert.ok(res.status === 200 || res.status === 404);
   });
@@ -439,7 +450,7 @@ colors: {}
           }),
         },
       });
-      const stash = await fetch(`http://localhost:${commitServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${commitServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -453,7 +464,7 @@ colors: {}
       assert.equal(stash.status, 200);
       writeFileSync(sourcePath, '<h1 class="hero">Hello</h1>\n');
 
-      const commitPromise = fetch(`http://localhost:${commitServer.port}/manual-edit-commit?token=${commitServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${commitServer.port}/manual-edit-commit?token=${commitServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -471,7 +482,7 @@ colors: {}
       assert.equal(result.applied.length, 1);
       assert.match(readFileSync(sourcePath, 'utf-8'), /Hello/);
 
-      const status = await fetch(`http://localhost:${commitServer.port}/status?token=${commitServer.token}`);
+      const status = await fetch(`http://127.0.0.1:${commitServer.port}/status?token=${commitServer.token}`);
       assert.equal(status.status, 200);
       const statusBody = await status.json();
       assert.equal(statusBody.manualEdits.lastActivity.type, 'manual_edit_commit_done');
@@ -506,7 +517,7 @@ colors: {}
           }),
         },
       });
-      const stash = await fetch(`http://localhost:${asyncServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${asyncServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -520,7 +531,7 @@ colors: {}
       assert.equal(stash.status, 200);
       writeFileSync(sourcePath, '<h1 class="hero">Hello</h1>\n');
 
-      const commit = await fetch(`http://localhost:${asyncServer.port}/manual-edit-commit?token=${asyncServer.token}&pageUrl=%2F&async=1`, {
+      const commit = await fetch(`http://127.0.0.1:${asyncServer.port}/manual-edit-commit?token=${asyncServer.token}&pageUrl=%2F&async=1`, {
         method: 'POST',
       });
       assert.equal(commit.status, 202);
@@ -532,7 +543,7 @@ colors: {}
       assert.equal(done.manualEdits.lastActivity.appliedCount, 1);
       assert.equal(done.manualEdits.lastActivity.cleared, 1);
 
-      const stashAfter = await fetch(`http://localhost:${asyncServer.port}/manual-edit-stash?token=${asyncServer.token}&pageUrl=%2F`);
+      const stashAfter = await fetch(`http://127.0.0.1:${asyncServer.port}/manual-edit-stash?token=${asyncServer.token}&pageUrl=%2F`);
       assert.equal(stashAfter.status, 200);
       const stashBody = await stashAfter.json();
       assert.equal(stashBody.count, 0);
@@ -560,7 +571,7 @@ colors: {}
       });
 
       // Stash a single op.
-      const stash = await fetch(`http://localhost:${chatServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${chatServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -577,7 +588,7 @@ colors: {}
       // Fake agent: long-poll, write the file, ack with the result shape.
       const agentLoop = (async () => {
         // First poll picks up the manual_edit_apply event.
-        const pollRes = await fetch(`http://localhost:${chatServer.port}/poll?token=${chatServer.token}&timeout=10000&leaseMs=30000`);
+        const pollRes = await fetch(`http://127.0.0.1:${chatServer.port}/poll?token=${chatServer.token}&timeout=10000&leaseMs=30000`);
         const event = await pollRes.json();
         assert.equal(event.type, 'manual_edit_apply');
         assert.deepEqual(event.agentAction, {
@@ -597,14 +608,14 @@ colors: {}
         assert.equal(Array.isArray(evidence.candidates), true);
         assert.equal(event.batch.entries.length, 1);
         assert.equal(event.batch.entries[0].id, 'cafebabe');
-        const statusRes = await fetch(`http://localhost:${chatServer.port}/status?token=${chatServer.token}`);
+        const statusRes = await fetch(`http://127.0.0.1:${chatServer.port}/status?token=${chatServer.token}`);
         const status = await statusRes.json();
         const pendingManual = status.pendingEvents.find((item) => item.id === event.id);
         assert.equal(pendingManual.type, 'manual_edit_apply');
         assert.equal(pendingManual.evidencePath, event.evidencePath);
         assert.equal(pendingManual.agentAction.replyCommand, `live-poll.mjs --reply ${event.id} done --data '<json>'`);
         assert.deepEqual(pendingManual.manualApplySummary.files, ['src/page.html']);
-        const malformedAck = await fetch(`http://localhost:${chatServer.port}/poll`, {
+        const malformedAck = await fetch(`http://127.0.0.1:${chatServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -622,7 +633,7 @@ colors: {}
         // Apply the edit to source (simulating the agent's Edit tool).
         writeFileSync(sourcePath, '<h1 class="hero">Hello</h1>\n');
         // Ack with the structured result.
-        const ackRes = await fetch(`http://localhost:${chatServer.port}/poll`, {
+        const ackRes = await fetch(`http://127.0.0.1:${chatServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -642,7 +653,7 @@ colors: {}
       })();
 
       // Trigger Apply.
-      const commitPromise = fetch(`http://localhost:${chatServer.port}/manual-edit-commit?token=${chatServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${chatServer.port}/manual-edit-commit?token=${chatServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -715,11 +726,11 @@ colors: {}
         ],
       });
 
-      const commitPromise = fetch(`http://localhost:${candidateServer.port}/manual-edit-commit?token=${candidateServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${candidateServer.port}/manual-edit-commit?token=${candidateServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
-      const event = await fetch(`http://localhost:${candidateServer.port}/poll?token=${candidateServer.token}&timeout=10000&leaseMs=30000`)
+      const event = await fetch(`http://127.0.0.1:${candidateServer.port}/poll?token=${candidateServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
       assert.equal(event.type, 'manual_edit_apply');
       const evidencePath = event.evidencePath;
@@ -730,7 +741,7 @@ colors: {}
       assert.match(candidateJson, /objectKeyMatches/);
       assert.ok(JSON.stringify(event).length < 12000, 'chat Apply poll payload should stay compact with filtered candidates');
 
-      const ack = await fetch(`http://localhost:${candidateServer.port}/poll`, {
+      const ack = await fetch(`http://127.0.0.1:${candidateServer.port}/poll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -791,7 +802,7 @@ colors: {}
       });
 
       const agentLoop = (async () => {
-        const pollRes = await fetch(`http://localhost:${chatServer.port}/poll?token=${chatServer.token}&timeout=10000&leaseMs=30000`);
+        const pollRes = await fetch(`http://127.0.0.1:${chatServer.port}/poll?token=${chatServer.token}&timeout=10000&leaseMs=30000`);
         const event = await pollRes.json();
         assert.equal(event.type, 'manual_edit_apply');
         const evidencePath = event.evidencePath;
@@ -800,7 +811,7 @@ colors: {}
         writeFileSync(sourcePath, '<h1 class="hero">Hello</h1>\n');
 
         const rejectReply = async (data, expectedReason) => {
-          const badAck = await fetch(`http://localhost:${chatServer.port}/poll`, {
+          const badAck = await fetch(`http://127.0.0.1:${chatServer.port}/poll`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -819,7 +830,7 @@ colors: {}
           assert.equal(existsSync(evidencePath), true, 'invalid replies should keep evidence for retry');
           const buffer = JSON.parse(readFileSync(join(getLiveDir(tmp), 'pending-manual-edits.json'), 'utf-8'));
           assert.equal(buffer.entries.length, 1, 'invalid result must keep staged manual edits until a valid retry');
-          const statusRes = await fetch(`http://localhost:${chatServer.port}/status?token=${chatServer.token}`);
+          const statusRes = await fetch(`http://127.0.0.1:${chatServer.port}/status?token=${chatServer.token}`);
           const status = await statusRes.json();
           assert.equal(
             status.pendingEvents.some((item) => item.id === event.id && item.type === 'manual_edit_apply'),
@@ -837,7 +848,7 @@ colors: {}
         await rejectReply({ status: 'done', appliedEntryIds: ['not-this-event'], failed: [], files: [], notes: [] }, 'applied_entry_id_not_in_event');
         await rejectReply({ status: 'partial', appliedEntryIds: ['badc0de1'], failed: 'nope', files: [], notes: [] }, 'failed_must_be_array');
 
-        const ackRes = await fetch(`http://localhost:${chatServer.port}/poll`, {
+        const ackRes = await fetch(`http://127.0.0.1:${chatServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -857,7 +868,7 @@ colors: {}
         assert.equal(existsSync(evidencePath), false, 'valid retry should clean up evidence');
       })();
 
-      const commitPromise = fetch(`http://localhost:${chatServer.port}/manual-edit-commit?token=${chatServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${chatServer.port}/manual-edit-commit?token=${chatServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -915,7 +926,7 @@ colors: {}
       const agentLoop = (async () => {
         const expectedChunkSizes = [3, 3, 1];
         for (const [index, expectedSize] of expectedChunkSizes.entries()) {
-          const pollRes = await fetch(`http://localhost:${chunkServer.port}/poll?token=${chunkServer.token}&timeout=10000&leaseMs=30000`);
+          const pollRes = await fetch(`http://127.0.0.1:${chunkServer.port}/poll?token=${chunkServer.token}&timeout=10000&leaseMs=30000`);
           const event = await pollRes.json();
           assert.equal(event.type, 'manual_edit_apply');
           assert.equal(event.agentAction.required, 'apply_source_edits_then_reply');
@@ -940,7 +951,7 @@ colors: {}
           }
           writeFileSync(sourcePath, source);
 
-          const ack = await fetch(`http://localhost:${chunkServer.port}/poll`, {
+          const ack = await fetch(`http://127.0.0.1:${chunkServer.port}/poll`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -960,7 +971,7 @@ colors: {}
         }
       })();
 
-      const commitPromise = fetch(`http://localhost:${chunkServer.port}/manual-edit-commit?token=${chunkServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${chunkServer.port}/manual-edit-commit?token=${chunkServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -1038,7 +1049,7 @@ colors: {}
           { size: 3, ids: ['bb222222', 'cc333333'] },
         ];
         for (const [index, expectation] of expected.entries()) {
-          const event = await fetch(`http://localhost:${chunkServer.port}/poll?token=${chunkServer.token}&timeout=10000&leaseMs=30000`)
+          const event = await fetch(`http://127.0.0.1:${chunkServer.port}/poll?token=${chunkServer.token}&timeout=10000&leaseMs=30000`)
             .then((res) => res.json());
           assert.equal(event.type, 'manual_edit_apply');
           assert.equal(event.batch.count, expectation.size);
@@ -1057,7 +1068,7 @@ colors: {}
           }
           writeFileSync(sourcePath, source);
 
-          const ack = await fetch(`http://localhost:${chunkServer.port}/poll`, {
+          const ack = await fetch(`http://127.0.0.1:${chunkServer.port}/poll`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1077,7 +1088,7 @@ colors: {}
         }
       })();
 
-      const commitPromise = fetch(`http://localhost:${chunkServer.port}/manual-edit-commit?token=${chunkServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${chunkServer.port}/manual-edit-commit?token=${chunkServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -1129,7 +1140,7 @@ colors: {}
 
       const agentLoop = (async () => {
         for (const [index, expectedSize] of [3, 2].entries()) {
-          const event = await fetch(`http://localhost:${splitServer.port}/poll?token=${splitServer.token}&timeout=10000&leaseMs=30000`)
+          const event = await fetch(`http://127.0.0.1:${splitServer.port}/poll?token=${splitServer.token}&timeout=10000&leaseMs=30000`)
             .then((res) => res.json());
           assert.equal(event.type, 'manual_edit_apply');
           assert.equal(event.agentAction.required, 'apply_source_edits_then_reply');
@@ -1151,7 +1162,7 @@ colors: {}
           for (const op of event.batch.entries[0].ops) source = source.replace(op.originalText, op.newText);
           writeFileSync(sourcePath, source);
 
-          const ack = await fetch(`http://localhost:${splitServer.port}/poll`, {
+          const ack = await fetch(`http://127.0.0.1:${splitServer.port}/poll`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1171,7 +1182,7 @@ colors: {}
         }
       })();
 
-      const commitPromise = fetch(`http://localhost:${splitServer.port}/manual-edit-commit?token=${splitServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${splitServer.port}/manual-edit-commit?token=${splitServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -1224,14 +1235,14 @@ colors: {}
       });
 
       const agentLoop = (async () => {
-        const firstEvent = await fetch(`http://localhost:${failServer.port}/poll?token=${failServer.token}&timeout=10000&leaseMs=30000`)
+        const firstEvent = await fetch(`http://127.0.0.1:${failServer.port}/poll?token=${failServer.token}&timeout=10000&leaseMs=30000`)
           .then((res) => res.json());
         assert.equal(firstEvent.type, 'manual_edit_apply');
         assert.equal(firstEvent.chunk.index, 1);
         let source = readFileSync(sourcePath, 'utf-8');
         for (const op of firstEvent.batch.entries[0].ops) source = source.replace(op.originalText, op.newText);
         writeFileSync(sourcePath, source);
-        const firstAck = await fetch(`http://localhost:${failServer.port}/poll`, {
+        const firstAck = await fetch(`http://127.0.0.1:${failServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1249,11 +1260,11 @@ colors: {}
         });
         assert.equal(firstAck.status, 200);
 
-        const secondEvent = await fetch(`http://localhost:${failServer.port}/poll?token=${failServer.token}&timeout=10000&leaseMs=30000`)
+        const secondEvent = await fetch(`http://127.0.0.1:${failServer.port}/poll?token=${failServer.token}&timeout=10000&leaseMs=30000`)
           .then((res) => res.json());
         assert.equal(secondEvent.type, 'manual_edit_apply');
         assert.equal(secondEvent.chunk.index, 2);
-        const failedAck = await fetch(`http://localhost:${failServer.port}/poll`, {
+        const failedAck = await fetch(`http://127.0.0.1:${failServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1273,7 +1284,7 @@ colors: {}
         assert.equal(failedAck.status, 200);
       })();
 
-      const commitPromise = fetch(`http://localhost:${failServer.port}/manual-edit-commit?token=${failServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${failServer.port}/manual-edit-commit?token=${failServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -1289,7 +1300,7 @@ colors: {}
       assert.deepEqual(result.rolledBackFiles, ['src/page.html']);
       assert.equal(readFileSync(sourcePath, 'utf-8'), originalSource);
 
-      const nextEvent = await fetch(`http://localhost:${failServer.port}/poll?token=${failServer.token}&timeout=100&leaseMs=1`)
+      const nextEvent = await fetch(`http://127.0.0.1:${failServer.port}/poll?token=${failServer.token}&timeout=100&leaseMs=1`)
         .then((res) => res.json());
       assert.equal(nextEvent.type, 'timeout');
 
@@ -1321,7 +1332,7 @@ colors: {}
         },
       });
 
-      const stash = await fetch(`http://localhost:${timeoutServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${timeoutServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1334,9 +1345,9 @@ colors: {}
       });
       assert.equal(stash.status, 200);
 
-      const pollPromise = fetch(`http://localhost:${timeoutServer.port}/poll?token=${timeoutServer.token}&timeout=10000&leaseMs=30000`)
+      const pollPromise = fetch(`http://127.0.0.1:${timeoutServer.port}/poll?token=${timeoutServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
-      const commitPromise = fetch(`http://localhost:${timeoutServer.port}/manual-edit-commit?token=${timeoutServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${timeoutServer.port}/manual-edit-commit?token=${timeoutServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -1357,7 +1368,7 @@ colors: {}
       assert.equal(existsSync(join(getLiveDir(tmp), 'manual-edit-apply-transaction.json')), false);
 
       writeFileSync(sourcePath, '<h1 class="hero">Late write</h1>\n');
-      const lateAck = await fetch(`http://localhost:${timeoutServer.port}/poll`, {
+      const lateAck = await fetch(`http://127.0.0.1:${timeoutServer.port}/poll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1431,13 +1442,13 @@ colors: {}
       });
 
       const agentLoop = (async () => {
-        const event = await fetch(`http://localhost:${repairServer.port}/poll?token=${repairServer.token}&timeout=10000&leaseMs=30000`)
+        const event = await fetch(`http://127.0.0.1:${repairServer.port}/poll?token=${repairServer.token}&timeout=10000&leaseMs=30000`)
           .then((res) => res.json());
         assert.equal(event.type, 'manual_edit_apply');
         assert.equal(event.repair, undefined);
         writeFileSync(pagePath, '<h1>Hello</h1>\n');
         writeFileSync(dataPath, "export const counts = { 'Color': 0029 };\n");
-        const ack = await fetch(`http://localhost:${repairServer.port}/poll`, {
+        const ack = await fetch(`http://127.0.0.1:${repairServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1455,7 +1466,7 @@ colors: {}
         });
         assert.equal(ack.status, 200);
 
-        const repairEvent = await fetch(`http://localhost:${repairServer.port}/poll?token=${repairServer.token}&timeout=10000&leaseMs=30000`)
+        const repairEvent = await fetch(`http://127.0.0.1:${repairServer.port}/poll?token=${repairServer.token}&timeout=10000&leaseMs=30000`)
           .then((res) => res.json());
         assert.equal(repairEvent.type, 'manual_edit_apply');
         assert.equal(repairEvent.repair.attempt, 1);
@@ -1463,7 +1474,7 @@ colors: {}
         assert.equal(repairEvent.repair.reason, 'post_apply_validation_failed');
         assert.match(readFileSync(dataPath, 'utf-8'), /0029/);
         writeFileSync(dataPath, "export const counts = { 'Color': '0029' };\n");
-        const repairAck = await fetch(`http://localhost:${repairServer.port}/poll`, {
+        const repairAck = await fetch(`http://127.0.0.1:${repairServer.port}/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1482,7 +1493,7 @@ colors: {}
         assert.equal(repairAck.status, 200);
       })();
 
-      const commit = await fetch(`http://localhost:${repairServer.port}/manual-edit-commit?token=${repairServer.token}&pageUrl=%2F`, {
+      const commit = await fetch(`http://127.0.0.1:${repairServer.port}/manual-edit-commit?token=${repairServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
       await agentLoop;
@@ -1536,7 +1547,7 @@ colors: {}
 
       const agentLoop = (async () => {
         for (let index = 0; index < 4; index += 1) {
-          const event = await fetch(`http://localhost:${decisionServer.port}/poll?token=${decisionServer.token}&timeout=10000&leaseMs=30000`)
+          const event = await fetch(`http://127.0.0.1:${decisionServer.port}/poll?token=${decisionServer.token}&timeout=10000&leaseMs=30000`)
             .then((res) => res.json());
           assert.equal(event.type, 'manual_edit_apply');
           if (index === 0) {
@@ -1546,7 +1557,7 @@ colors: {}
             assert.equal(event.repair.maxAttempts, 3);
           }
           writeFileSync(dataPath, "export const counts = { 'Color': 0029 };\n");
-          const ack = await fetch(`http://localhost:${decisionServer.port}/poll`, {
+          const ack = await fetch(`http://127.0.0.1:${decisionServer.port}/poll`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1566,7 +1577,7 @@ colors: {}
         }
       })();
 
-      const commit = await fetch(`http://localhost:${decisionServer.port}/manual-edit-commit?token=${decisionServer.token}&pageUrl=%2F`, {
+      const commit = await fetch(`http://127.0.0.1:${decisionServer.port}/manual-edit-commit?token=${decisionServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
       await agentLoop;
@@ -1578,14 +1589,14 @@ colors: {}
       assert.equal(result.repair.attempts, 3);
       assert.equal(readFileSync(dataPath, 'utf-8'), "export const counts = { 'Color': 0029 };\n");
       assert.equal(existsSync(join(getLiveDir(tmp), 'manual-edit-apply-transaction.json')), true);
-      const decisionStatus = await fetch(`http://localhost:${decisionServer.port}/status?token=${decisionServer.token}`);
+      const decisionStatus = await fetch(`http://127.0.0.1:${decisionServer.port}/status?token=${decisionServer.token}`);
       assert.equal(decisionStatus.status, 200);
       const decisionStatusBody = await decisionStatus.json();
       assert.equal(decisionStatusBody.manualEdits.lastActivity.type, 'manual_edit_repair_needs_decision');
       const bufferBeforeRollback = JSON.parse(readFileSync(join(getLiveDir(tmp), 'pending-manual-edits.json'), 'utf-8'));
       assert.equal(bufferBeforeRollback.entries.length, 1);
 
-      const rollback = await fetch(`http://localhost:${decisionServer.port}/manual-edit-repair-decision?token=${decisionServer.token}&pageUrl=%2F`, {
+      const rollback = await fetch(`http://127.0.0.1:${decisionServer.port}/manual-edit-repair-decision?token=${decisionServer.token}&pageUrl=%2F`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: decisionServer.token, pageUrl: '/', action: 'rollback' }),
@@ -1598,7 +1609,7 @@ colors: {}
       const bufferAfterRollback = JSON.parse(readFileSync(join(getLiveDir(tmp), 'pending-manual-edits.json'), 'utf-8'));
       assert.equal(bufferAfterRollback.entries.length, 1);
 
-      const repairWithoutTransaction = await fetch(`http://localhost:${decisionServer.port}/manual-edit-commit?token=${decisionServer.token}&pageUrl=%2F&repair=1`, {
+      const repairWithoutTransaction = await fetch(`http://127.0.0.1:${decisionServer.port}/manual-edit-commit?token=${decisionServer.token}&pageUrl=%2F&repair=1`, {
         method: 'POST',
       });
       assert.equal(repairWithoutTransaction.status, 409);
@@ -1626,7 +1637,7 @@ colors: {}
         env: { MONODESIGN_LIVE_COPY_AGENT: 'chat' },
       });
 
-      const stash = await fetch(`http://localhost:${discardApplyServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${discardApplyServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1646,9 +1657,9 @@ colors: {}
       });
       assert.equal(stash.status, 200);
 
-      const pollPromise = fetch(`http://localhost:${discardApplyServer.port}/poll?token=${discardApplyServer.token}&timeout=10000&leaseMs=30000`)
+      const pollPromise = fetch(`http://127.0.0.1:${discardApplyServer.port}/poll?token=${discardApplyServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
-      const commitPromise = fetch(`http://localhost:${discardApplyServer.port}/manual-edit-commit?token=${discardApplyServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${discardApplyServer.port}/manual-edit-commit?token=${discardApplyServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
 
@@ -1659,7 +1670,7 @@ colors: {}
       assert.equal(existsSync(event.evidencePath), true);
       writeFileSync(sourcePath, '<h1 class="hero">Hello</h1>\n');
 
-      const discard = await fetch(`http://localhost:${discardApplyServer.port}/manual-edit-discard?token=${discardApplyServer.token}&pageUrl=%2F`, {
+      const discard = await fetch(`http://127.0.0.1:${discardApplyServer.port}/manual-edit-discard?token=${discardApplyServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
       assert.equal(discard.status, 200);
@@ -1680,12 +1691,12 @@ colors: {}
       assert.equal(commitBody.failed[0].reason, 'manual_edit_discarded');
       assert.equal(commitBody.totalCount, 0);
 
-      const nextPoll = await fetch(`http://localhost:${discardApplyServer.port}/poll?token=${discardApplyServer.token}&timeout=100&leaseMs=1`);
+      const nextPoll = await fetch(`http://127.0.0.1:${discardApplyServer.port}/poll?token=${discardApplyServer.token}&timeout=100&leaseMs=1`);
       const nextEvent = await nextPoll.json();
       assert.equal(nextEvent.type, 'timeout');
 
       writeFileSync(sourcePath, '<h1 class="hero">Late write</h1>\n');
-      const lateAck = await fetch(`http://localhost:${discardApplyServer.port}/poll`, {
+      const lateAck = await fetch(`http://127.0.0.1:${discardApplyServer.port}/poll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1750,11 +1761,11 @@ colors: {}
         });
       }
 
-      const commitPromise = fetch(`http://localhost:${abandonedServer.port}/manual-edit-commit?token=${abandonedServer.token}&pageUrl=%2F`, {
+      const commitPromise = fetch(`http://127.0.0.1:${abandonedServer.port}/manual-edit-commit?token=${abandonedServer.token}&pageUrl=%2F`, {
         method: 'POST',
       }).catch((err) => err);
 
-      const firstEvent = await fetch(`http://localhost:${abandonedServer.port}/poll?token=${abandonedServer.token}&timeout=10000&leaseMs=30000`)
+      const firstEvent = await fetch(`http://127.0.0.1:${abandonedServer.port}/poll?token=${abandonedServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
       assert.equal(firstEvent.type, 'manual_edit_apply');
       assert.equal(firstEvent.chunk.index, 1);
@@ -1766,7 +1777,7 @@ colors: {}
       writeFileSync(sourcePath, source);
       assert.match(readFileSync(sourcePath, 'utf-8'), /Edited 1/);
 
-      const firstAck = await fetch(`http://localhost:${abandonedServer.port}/poll`, {
+      const firstAck = await fetch(`http://127.0.0.1:${abandonedServer.port}/poll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1785,7 +1796,7 @@ colors: {}
       assert.equal(firstAck.status, 200);
       assert.equal(existsSync(firstEvent.evidencePath), false);
 
-      const secondEvent = await fetch(`http://localhost:${abandonedServer.port}/poll?token=${abandonedServer.token}&timeout=10000&leaseMs=30000`)
+      const secondEvent = await fetch(`http://127.0.0.1:${abandonedServer.port}/poll?token=${abandonedServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
       assert.equal(secondEvent.type, 'manual_edit_apply');
       assert.equal(secondEvent.chunk.index, 2);
@@ -1810,7 +1821,7 @@ colors: {}
       assert.equal(existsSync(join(getLiveDir(tmp), 'manual-edit-apply-transaction.json')), false);
       const buffer = JSON.parse(readFileSync(join(getLiveDir(tmp), 'pending-manual-edits.json'), 'utf-8'));
       assert.equal(buffer.entries.length, 4);
-      const status = await fetch(`http://localhost:${restarted.port}/status?token=${restarted.token}`);
+      const status = await fetch(`http://127.0.0.1:${restarted.port}/status?token=${restarted.token}`);
       assert.equal(status.status, 200);
       const statusBody = await status.json();
       assert.equal(statusBody.manualEdits.lastActivity.type, 'manual_edit_transaction_rolled_back');
@@ -1843,7 +1854,7 @@ colors: {}
         env: { MONODESIGN_LIVE_COPY_AGENT: 'chat' },
       });
 
-      const stashHome = await fetch(`http://localhost:${pageScopeServer.port}/manual-edit-stash`, {
+      const stashHome = await fetch(`http://127.0.0.1:${pageScopeServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1861,7 +1872,7 @@ colors: {}
         }),
       });
       assert.equal(stashHome.status, 200);
-      const stashDocs = await fetch(`http://localhost:${pageScopeServer.port}/manual-edit-stash`, {
+      const stashDocs = await fetch(`http://127.0.0.1:${pageScopeServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1880,9 +1891,9 @@ colors: {}
       });
       assert.equal(stashDocs.status, 200);
 
-      const homePollPromise = fetch(`http://localhost:${pageScopeServer.port}/poll?token=${pageScopeServer.token}&timeout=10000&leaseMs=30000`)
+      const homePollPromise = fetch(`http://127.0.0.1:${pageScopeServer.port}/poll?token=${pageScopeServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
-      const homeCommitPromise = fetch(`http://localhost:${pageScopeServer.port}/manual-edit-commit?token=${pageScopeServer.token}&pageUrl=%2F`, {
+      const homeCommitPromise = fetch(`http://127.0.0.1:${pageScopeServer.port}/manual-edit-commit?token=${pageScopeServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
       const homeEvent = await homePollPromise;
@@ -1890,9 +1901,9 @@ colors: {}
       assert.equal(homeEvent.pageUrl, '/');
       assert.equal(existsSync(homeEvent.evidencePath), true);
 
-      const docsPollPromise = fetch(`http://localhost:${pageScopeServer.port}/poll?token=${pageScopeServer.token}&timeout=10000&leaseMs=30000`)
+      const docsPollPromise = fetch(`http://127.0.0.1:${pageScopeServer.port}/poll?token=${pageScopeServer.token}&timeout=10000&leaseMs=30000`)
         .then((res) => res.json());
-      const docsCommitPromise = fetch(`http://localhost:${pageScopeServer.port}/manual-edit-commit?token=${pageScopeServer.token}&pageUrl=%2Fdocs`, {
+      const docsCommitPromise = fetch(`http://127.0.0.1:${pageScopeServer.port}/manual-edit-commit?token=${pageScopeServer.token}&pageUrl=%2Fdocs`, {
         method: 'POST',
       });
       const docsEvent = await docsPollPromise;
@@ -1900,7 +1911,7 @@ colors: {}
       assert.equal(docsEvent.pageUrl, '/docs');
       assert.equal(existsSync(docsEvent.evidencePath), true);
 
-      const discardHome = await fetch(`http://localhost:${pageScopeServer.port}/manual-edit-discard?token=${pageScopeServer.token}&pageUrl=%2F`, {
+      const discardHome = await fetch(`http://127.0.0.1:${pageScopeServer.port}/manual-edit-discard?token=${pageScopeServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
       assert.equal(discardHome.status, 200);
@@ -1916,7 +1927,7 @@ colors: {}
       assert.equal(homeCommitBody.failed[0].reason, 'manual_edit_discarded');
 
       writeFileSync(docsPath, '<h1>Docs Ready</h1>\n');
-      const docsAck = await fetch(`http://localhost:${pageScopeServer.port}/poll`, {
+      const docsAck = await fetch(`http://127.0.0.1:${pageScopeServer.port}/poll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1952,7 +1963,7 @@ colors: {}
   });
 
   it('/poll rejects unknown reply ids instead of silently acknowledging nothing', async () => {
-    const res = await fetch(`http://localhost:${server.port}/poll`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1973,7 +1984,7 @@ colors: {}
     let discardServer;
     try {
       discardServer = await startServer(8523, { cwd: tmp });
-      const stash = await fetch(`http://localhost:${discardServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${discardServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1986,7 +1997,7 @@ colors: {}
       });
       assert.equal(stash.status, 200);
 
-      const discard = await fetch(`http://localhost:${discardServer.port}/manual-edit-discard?token=${discardServer.token}&pageUrl=%2F`, {
+      const discard = await fetch(`http://127.0.0.1:${discardServer.port}/manual-edit-discard?token=${discardServer.token}&pageUrl=%2F`, {
         method: 'POST',
       });
       assert.equal(discard.status, 200);
@@ -2007,7 +2018,7 @@ colors: {}
   });
 
   it('/events rejects direct manual_edit_apply because copy edits use staged apply', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2025,7 +2036,7 @@ colors: {}
   });
 
   it('/manual-edit-stash rejects empty copy-edit text before it reaches the pending buffer', async () => {
-    const res = await fetch(`http://localhost:${server.port}/manual-edit-stash`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/manual-edit-stash`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2044,7 +2055,7 @@ colors: {}
   it('/manual-edit-stash rejects markup-looking copy before it reaches the pending buffer', async () => {
     const cases = ['<strong>B</strong>', '{label}', 'label}', '`label`'];
     for (const [i, newText] of cases.entries()) {
-      const res = await fetch(`http://localhost:${server.port}/manual-edit-stash`, {
+      const res = await fetch(`http://127.0.0.1:${server.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2071,7 +2082,7 @@ colors: {}
       mkdirSync(liveDir, { recursive: true });
       writeFileSync(bufferPath, '{ corrupt json');
 
-      const stash = await fetch(`http://localhost:${stashServer.port}/manual-edit-stash`, {
+      const stash = await fetch(`http://127.0.0.1:${stashServer.port}/manual-edit-stash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2096,24 +2107,24 @@ colors: {}
   });
 
   it('/poll returns timeout when no events queued', async () => {
-    const res = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=500`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=500`);
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.type, 'timeout');
   });
 
   it('/poll rejects invalid token', async () => {
-    const res = await fetch(`http://localhost:${server.port}/poll?token=wrong&timeout=100`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/poll?token=wrong&timeout=100`);
     assert.equal(res.status, 401);
   });
 
   it('/stop rejects invalid token', async () => {
-    const res = await fetch(`http://localhost:${server.port}/stop?token=wrong`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/stop?token=wrong`);
     assert.equal(res.status, 401);
   });
 
   it('POST /events rejects invalid token', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: 'wrong', type: 'exit' }),
@@ -2122,7 +2133,7 @@ colors: {}
   });
 
   it('POST /events validates event structure', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, type: 'generate' }), // missing required fields
@@ -2136,7 +2147,7 @@ colors: {}
   // Anything outside the strict generator pattern must be rejected before it
   // can leak into a downstream child_process or selector.
   it('POST /events rejects accept with shell metacharacters in id', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2152,7 +2163,7 @@ colors: {}
   });
 
   it('POST /events rejects accept with non-numeric variantId', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2168,7 +2179,7 @@ colors: {}
   });
 
   it('POST /events rejects discard with malformed id', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, type: 'discard', id: 'not a uuid' }),
@@ -2179,7 +2190,7 @@ colors: {}
   });
 
   it('POST /events accepts valid exit event', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, type: 'exit' }),
@@ -2194,14 +2205,14 @@ colors: {}
     await drainPolls(server);
 
     // Start a poll (will block until event arrives or timeout)
-    const pollPromise = fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=5000`)
+    const pollPromise = fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=5000`)
       .then(r => r.json());
 
     // Give the poll a moment to register
     await new Promise(r => setTimeout(r, 100));
 
     // Send a generate event (simulating browser)
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2222,7 +2233,7 @@ colors: {}
     assert.equal(event.action, 'bolder');
     assert.equal(event.count, 2);
 
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: 'test-e2e-1', type: 'done' }),
@@ -2234,7 +2245,7 @@ colors: {}
     const journalPath = join(getLiveSessionsDir(server.cwd), 'a1b2c3d6.jsonl');
     rmSync(journalPath, { force: true });
 
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2257,7 +2268,7 @@ colors: {}
     const journal = readFileSync(journalPath, 'utf-8');
     assert.match(journal, /"type":"generate"/);
 
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: 'a1b2c3d6', type: 'done' }),
@@ -2266,7 +2277,7 @@ colors: {}
 
   it('accepts checkpoint events without exposing them as agent poll work', async () => {
     await drainPolls(server);
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2283,7 +2294,7 @@ colors: {}
     });
     assert.equal(res.status, 200);
 
-    const polled = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=50`).then(r => r.json());
+    const polled = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=50`).then(r => r.json());
     assert.equal(
       polled.type,
       'timeout',
@@ -2301,7 +2312,7 @@ colors: {}
     let restarted;
     try {
       firstServer = await startServer(8519, { cwd: tmp });
-      const postRes = await fetch(`http://localhost:${firstServer.port}/events`, {
+      const postRes = await fetch(`http://127.0.0.1:${firstServer.port}/events`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2321,7 +2332,7 @@ colors: {}
       firstServer = null;
 
       restarted = await startServer(8519, { cwd: tmp });
-      const replayed = await fetch(`http://localhost:${restarted.port}/poll?token=${restarted.token}&timeout=250&leaseMs=50`).then(r => r.json());
+      const replayed = await fetch(`http://127.0.0.1:${restarted.port}/poll?token=${restarted.token}&timeout=250&leaseMs=50`).then(r => r.json());
 
       assert.equal(
         replayed.id,
@@ -2344,7 +2355,7 @@ colors: {}
 
   it('records explicit completion acknowledgements as completed durable sessions', async () => {
     await drainPolls(server);
-    await fetch(`http://localhost:${server.port}/events`, {
+    await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2357,9 +2368,9 @@ colors: {}
         element: { outerHTML: '<button>Done</button>' },
       }),
     });
-    const polled = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=50`).then(r => r.json());
+    const polled = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=50`).then(r => r.json());
     assert.equal(polled.id, 'a1b2c3d9');
-    const ack = await fetch(`http://localhost:${server.port}/poll`, {
+    const ack = await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: 'a1b2c3d9', type: 'complete' }),
@@ -2371,7 +2382,7 @@ colors: {}
 
   it('manual live-complete acknowledges the running helper queue before writing fallback journal state', async () => {
     await drainPolls(server);
-    await fetch(`http://localhost:${server.port}/events`, {
+    await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2384,14 +2395,14 @@ colors: {}
         element: { outerHTML: '<button>Manual</button>' },
       }),
     });
-    const polled = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=50`).then(r => r.json());
+    const polled = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=50`).then(r => r.json());
     assert.equal(polled.id, 'a1b2c3dc');
 
     const completed = JSON.parse(execFileSync(process.execPath, [COMPLETE_SCRIPT, '--id', 'a1b2c3dc'], { cwd: server.cwd, encoding: 'utf-8' }));
     assert.equal(completed.phase, 'completed');
 
     await new Promise(r => setTimeout(r, 75));
-    const stale = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=50`).then(r => r.json());
+    const stale = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=50`).then(r => r.json());
     assert.equal(
       stale.type,
       'timeout',
@@ -2402,7 +2413,7 @@ colors: {}
   it('does not drop polled events until the agent acknowledges them', async () => {
     await drainPolls(server);
 
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2416,33 +2427,33 @@ colors: {}
     });
     assert.equal(postRes.status, 200);
 
-    const first = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=100&leaseMs=50`).then(r => r.json());
+    const first = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=100&leaseMs=50`).then(r => r.json());
     assert.equal(first.id, 'a1b2c3da');
 
-    const leased = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=25&leaseMs=50`).then(r => r.json());
+    const leased = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=25&leaseMs=50`).then(r => r.json());
     assert.equal(leased.type, 'timeout', 'leased event should not be redelivered before lease expiry');
 
     await new Promise(r => setTimeout(r, 75));
-    const redelivered = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=100&leaseMs=50`).then(r => r.json());
+    const redelivered = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=100&leaseMs=50`).then(r => r.json());
     assert.equal(
       redelivered.id,
       'a1b2c3da',
       `event=live_poll.lease_redelivery actor=agent operation=poll_after_missed_ack risk=agent_missed_event_loses_live_state expected=same event redelivered after lease expiry actual=${redelivered.id} suggestion=inspect pending event lease bookkeeping`,
     );
 
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: 'a1b2c3da', type: 'done' }),
     });
-    const acked = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=50`).then(r => r.json());
+    const acked = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=50&leaseMs=50`).then(r => r.json());
     assert.equal(acked.type, 'timeout', 'acked event should be removed from the poll queue');
   });
 
   it('wakes a parked poll as soon as a missed-ack lease expires', async () => {
     await drainPolls(server);
 
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2456,11 +2467,11 @@ colors: {}
     });
     assert.equal(postRes.status, 200);
 
-    const first = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=100&leaseMs=60`).then(r => r.json());
+    const first = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=100&leaseMs=60`).then(r => r.json());
     assert.equal(first.id, 'a1b2c3db');
 
     const startedAt = Date.now();
-    const redelivered = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=500&leaseMs=60`).then(r => r.json());
+    const redelivered = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=500&leaseMs=60`).then(r => r.json());
     const elapsed = Date.now() - startedAt;
 
     assert.equal(
@@ -2473,7 +2484,7 @@ colors: {}
       `event=live_poll.lease_expiry_latency actor=agent operation=poll_before_lease_expiry risk=redelivery_waits_full_timeout expected=<250 actual=${elapsed}`,
     );
 
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: 'a1b2c3db', type: 'done' }),
@@ -2484,7 +2495,7 @@ colors: {}
     // Use raw HTTP to read SSE (no EventSource in Node.js)
     const controller = new AbortController();
     const sseRes = await fetch(
-      `http://localhost:${server.port}/events?token=${server.token}`,
+      `http://127.0.0.1:${server.port}/events?token=${server.token}`,
       { signal: controller.signal }
     );
     assert.equal(sseRes.status, 200);
@@ -2498,7 +2509,7 @@ colors: {}
     assert.ok(text1.includes('"connected"'));
 
     // Queue a browser event, then send the matching reply from the agent.
-    const queueRes = await fetch(`http://localhost:${server.port}/events`, {
+    const queueRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2513,7 +2524,7 @@ colors: {}
     });
     assert.equal(queueRes.status, 200);
 
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: '5ee7e575', type: 'done', file: 'x.html' }),
@@ -2529,25 +2540,25 @@ colors: {}
   });
 
   it('/source reads project files with valid token', async () => {
-    const res = await fetch(`http://localhost:${server.port}/source?token=${server.token}&path=package.json`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/source?token=${server.token}&path=package.json`);
     assert.equal(res.status, 200);
     const text = await res.text();
     assert.ok(text.includes('"monodesign"'));
   });
 
   it('/source rejects path traversal', async () => {
-    const res = await fetch(`http://localhost:${server.port}/source?token=${server.token}&path=../../../etc/passwd`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/source?token=${server.token}&path=../../../etc/passwd`);
     assert.equal(res.status, 400);
   });
 
   it('/source rejects invalid token', async () => {
-    const res = await fetch(`http://localhost:${server.port}/source?token=wrong&path=package.json`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/source?token=wrong&path=package.json`);
     assert.equal(res.status, 401);
   });
 
   it('/source returns 404 for missing files', async () => {
     try {
-      const res = await fetch(`http://localhost:${server.port}/source?token=${server.token}&path=nonexistent.xyz`);
+      const res = await fetch(`http://127.0.0.1:${server.port}/source?token=${server.token}&path=nonexistent.xyz`);
       assert.equal(res.status, 404);
     } catch {
       // Server may close socket on 404 for some Node versions
@@ -2568,7 +2579,7 @@ colors: {}
     authQ.set('token', server.token);
     try {
       symlinkSync(secretPath, linkPath);
-      const res = await fetch(`http://localhost:${server.port}/source?${authQ}&path=innocuous-link.html`);
+      const res = await fetch(`http://127.0.0.1:${server.port}/source?${authQ}&path=innocuous-link.html`);
       assert.equal(res.status, 403);
     } finally {
       rmSync(linkPath, { force: true });
@@ -2577,7 +2588,7 @@ colors: {}
   });
 
   it('/modern-screenshot.js serves the vendored UMD build', async () => {
-    const res = await fetch(`http://localhost:${server.port}/modern-screenshot.js`);
+    const res = await fetch(`http://127.0.0.1:${server.port}/modern-screenshot.js`);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'application/javascript');
     const text = await res.text();
@@ -2586,21 +2597,21 @@ colors: {}
   });
 
   it('POST /annotation rejects invalid token', async () => {
-    const res = await fetch(`http://localhost:${server.port}/annotation?token=wrong&eventId=abc`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/annotation?token=wrong&eventId=abc`, {
       method: 'POST', headers: { 'Content-Type': 'image/png' }, body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
     });
     assert.equal(res.status, 401);
   });
 
   it('POST /annotation rejects invalid eventId', async () => {
-    const res = await fetch(`http://localhost:${server.port}/annotation?token=${server.token}&eventId=has%20spaces`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/annotation?token=${server.token}&eventId=has%20spaces`, {
       method: 'POST', headers: { 'Content-Type': 'image/png' }, body: new Uint8Array([0x89]),
     });
     assert.equal(res.status, 400);
   });
 
   it('POST /annotation rejects non-PNG content-type', async () => {
-    const res = await fetch(`http://localhost:${server.port}/annotation?token=${server.token}&eventId=abc`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/annotation?token=${server.token}&eventId=abc`, {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Uint8Array([0x89]),
     });
     assert.equal(res.status, 415);
@@ -2613,7 +2624,7 @@ colors: {}
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
       0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
     ]);
-    const res = await fetch(`http://localhost:${server.port}/annotation?token=${server.token}&eventId=${eventId}`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/annotation?token=${server.token}&eventId=${eventId}`, {
       method: 'POST', headers: { 'Content-Type': 'image/png' }, body: png,
     });
     assert.equal(res.status, 200);
@@ -2625,7 +2636,7 @@ colors: {}
   });
 
   it('POST /events rejects steer with empty message', async () => {
-    const res = await fetch(`http://localhost:${server.port}/events`, {
+    const res = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2646,7 +2657,7 @@ colors: {}
 
     const controller = new AbortController();
     const sseRes = await fetch(
-      `http://localhost:${server.port}/events?token=${server.token}`,
+      `http://127.0.0.1:${server.port}/events?token=${server.token}`,
       { signal: controller.signal },
     );
     assert.equal(sseRes.status, 200);
@@ -2654,12 +2665,12 @@ colors: {}
     const decoder = new TextDecoder();
     await reader.read(); // connected
 
-    const pollPromise = fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=5000`)
+    const pollPromise = fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=5000`)
       .then(r => r.json());
 
     await new Promise(r => setTimeout(r, 100));
 
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2677,7 +2688,7 @@ colors: {}
     assert.equal(event.id, 'b2c3d4e5');
     assert.equal(event.message, 'Make the hero quieter');
 
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2700,11 +2711,11 @@ colors: {}
     // Drain any queued events from previous tests
     let drained;
     do {
-      const r = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=100`);
+      const r = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=100`);
       drained = await r.json();
     } while (drained.type !== 'timeout');
 
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         token: server.token, type: 'generate',
@@ -2717,7 +2728,7 @@ colors: {}
     });
     assert.equal(postRes.status, 200);
 
-    const pollRes = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=2000`);
+    const pollRes = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=2000`);
     const event = await pollRes.json();
     assert.equal(event.id, 'aa11bb22');
     assert.equal(event.screenshotPath, '/tmp/fake.png');
@@ -2726,7 +2737,7 @@ colors: {}
   });
 
   it('POST /events rejects generate with malformed annotation fields', async () => {
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         token: server.token, type: 'generate',
@@ -2742,7 +2753,7 @@ colors: {}
 
   it('POST /events accepts insert-mode generate with prompt only', async () => {
     await drainPolls(server);
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2761,11 +2772,11 @@ colors: {}
       }),
     });
     assert.equal(postRes.status, 200);
-    const polled = await fetch(`http://localhost:${server.port}/poll?token=${server.token}&timeout=2000`).then(r => r.json());
+    const polled = await fetch(`http://127.0.0.1:${server.port}/poll?token=${server.token}&timeout=2000`).then(r => r.json());
     assert.equal(polled.id, 'aa22bb33');
     assert.equal(polled.mode, 'insert');
     assert.equal(polled.freeformPrompt, 'Add testimonials');
-    await fetch(`http://localhost:${server.port}/poll`, {
+    await fetch(`http://127.0.0.1:${server.port}/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: server.token, id: 'aa22bb33', type: 'done' }),
@@ -2773,7 +2784,7 @@ colors: {}
   });
 
   it('POST /events rejects insert-mode generate without prompt or annotations', async () => {
-    const postRes = await fetch(`http://localhost:${server.port}/events`, {
+    const postRes = await fetch(`http://127.0.0.1:${server.port}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
