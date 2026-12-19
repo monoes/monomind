@@ -249,7 +249,9 @@ describe('_hintContextBlock on a high fan-in node (Refs #888)', () => {
     const t0 = Date.now();
     const block = _hintContextBlock(db, row);
     expect(block.length).toBeLessThanOrEqual(600);
-    expect(Date.now() - t0).toBeLessThan(500);
+    // An unbounded scan of 20000 callers takes many seconds; 2000ms keeps that
+    // guard while tolerating slow hosts (500ms flaked at 523-576ms on a slow disk).
+    expect(Date.now() - t0).toBeLessThan(2000);
   });
 
   it('keeps the tests and importers lines when names are very long', () => {
