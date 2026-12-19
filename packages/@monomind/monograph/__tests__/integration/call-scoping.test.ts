@@ -433,6 +433,31 @@ describe('C++', () => {
   });
 });
 
+describe('C++ in-class methods (#945)', () => {
+  it('links a method to a sibling of the class around it', async () => {
+    const calls = await callsOf({
+      'w.cpp': [
+        'class W {',
+        ' public:',
+        '  int val() { return 1; }', // 3
+        '  int go() { return val(); }',
+        '  int viaThis() { return this->val(); }',
+        '};',
+      ].join('\n'),
+    });
+    expect(calls.get('go')).toEqual(['w.cpp:val@3']);
+    expect(calls.get('viaThis')).toEqual(['w.cpp:val@3']);
+  });
+  it('prefers the class of the caller own file over a class of the same name elsewhere', async () => {
+    const calls = await callsOf({
+      'one/w.cpp': 'class W {\n public:\n  int val() { return 1; }\n  int go() { return val(); }\n};\n',
+      'two/w.cpp': 'class W {\n public:\n  int val() { return 2; }\n  int go2() { return val(); }\n};\n',
+    });
+    expect(calls.get('go')).toEqual(['one/w.cpp:val@3']);
+    expect(calls.get('go2')).toEqual(['two/w.cpp:val@3']);
+  });
+});
+
 describe('Rust', () => {
   let calls: Map<string, string[]>;
   beforeAll(async () => {

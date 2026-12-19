@@ -40,12 +40,18 @@ class CppCall {
     return entries.flatMap(({ file, fn }) => this.graph.idsAt(file, fn.name, fn.line));
   }
 
-  /** The method `name` of `type` or of its first base class, wherever it is defined. */
-  private chain(type: string, name = this.name, depth = 0): string[] {
-    const found = this.idsOf(this.graph.methodsOf(type, name));
+  /**
+   * The method `name` of `type` or of its first base class, wherever it is defined.
+   * `near` prefers the definitions in the caller's own file: a class of the same name
+   * elsewhere (another file, another translation unit) is not the class around the call.
+   */
+  private chain(type: string, near = false, name = this.name, depth = 0): string[] {
+    const all = this.graph.methodsOf(type, name);
+    const local = near ? all.filter(({ file }) => file === this.here) : [];
+    const found = this.idsOf(local.length > 0 ? local : all);
     if (found.length > 0 || depth >= MAX_BASES) return found;
     const base = this.graph.classesNamed(type).find((c) => c.extends)?.extends;
-    return base ? this.chain(last(base), name, depth + 1) : [];
+    return base ? this.chain(last(base), near, name, depth + 1) : [];
   }
 
   /** The type of a field of the class around an out-of-line definition. */
@@ -84,7 +90,7 @@ class CppCall {
   }
 
   private ofType(type: string, how: How): Resolution | null {
-    return pick(this.chain(type), how);
+    return pick(this.chain(type, how === 'this'), how);
   }
 
   /** The only evidence is the name: the same file. */
