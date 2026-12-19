@@ -2,11 +2,19 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
-## [Unreleased]
+## [2.32.0] — 2026-12-19
 
 ### Fixed
 
 - Windows org runtime (orgrt): the mask adds the logon SID (TokenLogonSid) to the restricting SIDs, so user32-using programs such as codex no longer exit 0xC0000142 (#933). The Schannel probe script no longer aborts on curl's stderr or picks two curl paths (#934).
+
+- Windows: the codex npm shim resolves to its native binary in orgrt (010c5a8da, #943); no POSIX `ps` is called on Windows, including the run-db pid check (9953dee35, 82cc37731, #941).
+
+### Changed
+
+- monograph reads C, C++ and C# calls from the syntax tree (2bb919577, 63fdb944f, 13f089fba, #916); `@monomind/monograph` is now 4.0.7, `@monomind/mcp` 2.24.11 and `@monoes/monodesign` 2.24.7.
+- Dependency bumps: helmet 9 (82418a8de), puppeteer 26 (0361d925d), tree-sitter-cli (fa1a962b1), the npm minor/patch group (d5f54e2b0) and the mcp and monodesign updates (efa3d67f2).
+- Docs cover C/C++/C# call extraction (17a8899e8).
 
 ### Added
 
