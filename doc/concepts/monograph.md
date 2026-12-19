@@ -20,6 +20,7 @@ Monograph uses Tree-sitter for deterministic, full-fidelity AST symbol extractio
 ### Supported Language Extensions (33 total)
 
 - **Tree-sitter AST Engine (25 extensions)**: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.py`, `.go`, `.rs`, `.java`, `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hxx`, `.cs`, `.rb`, `.swift`, `.php`, `.vue` (isolated `<script>` blocks), `.kt`, `.kts`, `.dart` ([`loader.ts → loadConfig`](packages/@monomind/monograph/src/parsers/loader.ts#loadConfig)).
+- **Call extraction for C, C++ and C# (#916)**: `.c`/`.h`, `.cpp`/`.cc`/`.cxx`/`.hpp`/`.hxx` and `.cs` files now yield call-site edges (not only symbols), resolved through per-language scope resolution ([`tree-calls-c.ts`](packages/@monomind/monograph/src/parsers/tree-calls-c.ts), [`tree-calls-cpp.ts`](packages/@monomind/monograph/src/parsers/tree-calls-cpp.ts), [`tree-calls-csharp.ts`](packages/@monomind/monograph/src/parsers/tree-calls-csharp.ts)), so `monograph_context` and `monograph_impact` show callers and blast radius for them.
 - **Regex Fallback Extractor (5 languages)**: Scala (`.scala`, `.sc`), Lua (`.lua`), Zig (`.zig`), PowerShell (`.ps1`, `.psm1`), Elixir (`.ex`, `.exs`) ([`language-parsers.ts → extractSymbolsForLanguage`](packages/@monomind/monograph/src/parsers/language-parsers.ts#extractSymbolsForLanguage)).
 
 ### Parser & Extraction Workflow
