@@ -2,6 +2,16 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [2.32.1] — 2026-12-20
+
+### Fixed
+
+- monograph: a bare or `this->` call inside a C++ class now resolves to the sibling method of the caller's own file when several files define a class of the same name, so the CALLS edge is no longer dropped as ambiguous (3a1a5f698, refs #945); `@monomind/monograph` is now 4.0.8.
+
+### Internal
+
+- monodesign live-server test hardening: the test polls over 127.0.0.1 and survives one dropped status fetch (6d430c617).
+
 ## [2.32.0] — 2026-12-19
 
 ### Fixed
