@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,11 +119,13 @@ function writeRepository(root: string): void {
 
 describe('monograph tool output budgets', () => {
   let root: string;
+  let realRoot: string;
   let tools: MCPTool[];
   const measured: Record<string, number> = {};
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'mg-budget-'));
+    realRoot = realpathSync(root);
     writeRepository(root);
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
     git('init', '-q', '-b', 'main');
@@ -172,8 +174,10 @@ describe('monograph tool output budgets', () => {
       // An answer that found nothing would pass any budget.
       expect(result.isError, text).not.toBe(true);
       if (!NAMES_NO_SYMBOL.has(name)) expect(text).toMatch(/record/i);
+      // Normalize the temp fixture path so budget checks do not vary by OS/TMPDIR length.
+      const normalized = text.replaceAll(realRoot, '/repo').replaceAll(root, '/repo');
       // About four characters make a token.
-      const tokens = Math.ceil(text.length / 4);
+      const tokens = Math.ceil(normalized.length / 4);
       measured[name] = tokens;
       if (UPDATE) return;
       expect(tokens).toBeLessThanOrEqual(MAX_TOKENS);
