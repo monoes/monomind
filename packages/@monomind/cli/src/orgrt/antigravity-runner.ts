@@ -41,9 +41,10 @@
  *   next prompt.
  *
  * Subprocess protocol (from https://antigravity.google/docs/cli/headless):
- *   - Invocation: `agy -p "<prompt>" --output-format stream-json
- *                  [--model X] [--dangerously-skip-permissions]
+ *   - Invocation: `agy --input-format stream-json --output-format stream-json
+ *                  [--model X] [--effort L] [--dangerously-skip-permissions]
  *                  [--continue | --conversation <id>]`
+ *   - Prompt written on stdin as one NDJSON line (`{"event":"user","message":{"role":"user","content":"..."}}`)
  *   - NDJSON on stdout, one event per line
  *   - Event types: `init`, `step_update` (multiple), `result`
  *   - step_update carries `step_type` ∈ {user_input, agent_response, tool,

@@ -1,10 +1,6 @@
 // packages/@monomind/cli/src/orgrt/antigravity-runner-stream.ts
-// Split out of antigravity-runner.ts (file-size sweep) — the `agy` subprocess
-// streaming cursor (computeSafeChunk), the per-turn stream reader
-// (streamTurn), and the turn-failure error builder (turnError). streamTurn
-// does not reference `this` — it was a private method purely for grouping,
-// so moving it to a standalone function changes nothing observable; the
-// class in antigravity-runner.ts now calls it as an imported function.
+// `agy` subprocess streaming cursor (computeSafeChunk), per-turn stream reader
+// (streamTurn), and turn-failure error builder (turnError).
 import { randomUUID } from 'node:crypto';
 import type { AgentRunArgs } from './agent-runner.js';
 import { killOnAbort } from './agent-runner.js';
@@ -118,15 +114,13 @@ export async function* streamTurn(
   args: AgentRunArgs,
   outcome: TurnOutcome,
 ): AsyncGenerator<AgyStreamEvent> {
-  // ARG ORDER (from agy headless docs):
-  //   agy -p "<prompt>" --output-format stream-json
+  // ARG ORDER (from agy headless docs; monoes/mono-agent-src#1961):
+  //   agy --input-format stream-json --output-format stream-json
   //       [--model X] [--effort L] [--dangerously-skip-permissions]
   //       [--continue | --conversation <id>]
-  // --dangerously-skip-permissions is passed at every access level: a
-  // headless agy has no one to answer a permission prompt, so this is also
-  // what full access (`--access full`) runs with. agy isolates none of the
-  // user's own config, so `--settings` needs nothing extra here.
-  const cliArgs: string[] = ['-p', prompt, '--output-format', 'stream-json'];
+  // Prompt is written as one NDJSON `user` event on stdin instead of `-p <prompt>`
+  // so prompts >128 KiB don't fail with E2BIG on Linux (MAX_ARG_STRLEN).
+  const cliArgs: string[] = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
   if (args.model) cliArgs.push('--model', args.model);
   if (args.effort) cliArgs.push('--effort', AGY_EFFORT[args.effort]);
   // #482 `--sandbox restricted` (any access mode): no skip, so agy's own
@@ -146,11 +140,17 @@ export async function* streamTurn(
       // o-18: ambient ANTHROPIC_* creds never belong to a non-Anthropic
       // vendor CLI; an explicit value in args.env still wins below.
       env: { ...omitAnthropicManagedKeys(process.env), ...args.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     },
     args,
   );
   const child = proc.child;
+  // Ignore stdin EPIPE if the child exits early or fails to spawn.
+  child.stdin?.on?.('error', () => {});
+  child.stdin?.write(
+    `${JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } })}\n`,
+  );
+  child.stdin?.end();
 
   let stderrTail = '';
   child.stderr?.on('data', (c: Buffer) => {

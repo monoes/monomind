@@ -84,6 +84,17 @@ describe('a runner given a reply with an unparseable fence', () => {
       JSON.stringify({ event: 'result', result: { conversation_id: CID, status: 'SUCCESS', usage: { input_tokens: 5, output_tokens: 2 } } }),
     ];
     const c = new EventEmitter() as any;
+    const stdin = new EventEmitter() as any;
+    let stdinData = '';
+    stdin.write = vi.fn((chunk: string | Buffer) => {
+      stdinData += chunk.toString();
+      return true;
+    });
+    stdin.end = vi.fn((chunk?: string | Buffer) => {
+      if (chunk !== undefined) stdinData += chunk.toString();
+    });
+    c.stdin = stdin;
+    c.getStdinData = () => stdinData;
     c.stdout = new EventEmitter();
     c.stdout[Symbol.asyncIterator] = async function* () {
       for (const l of lines) yield Buffer.from(`${l}\n`);
@@ -93,7 +104,7 @@ describe('a runner given a reply with an unparseable fence', () => {
     c.pid = undefined;
     c.exitCode = 0;
     setTimeout(() => c.emit('close', 0), 5);
-    return c as cp.ChildProcess;
+    return c as cp.ChildProcess & { getStdinData: () => string };
   };
 
   it('sends the error back in the next prompt instead of ending the turn, and keeps the note on the stream', async () => {
@@ -114,7 +125,8 @@ describe('a runner given a reply with an unparseable fence', () => {
     for await (const m of new AntigravityAgentRunner('/bin/agy').run(args)) out.push(m);
 
     expect(vi.mocked(cp.spawn)).toHaveBeenCalledTimes(2); // a second exec: the role was told
-    const second = (vi.mocked(cp.spawn).mock.calls[1][1] as string[]).join(' ');
+    const secondChild = vi.mocked(cp.spawn).mock.results[1]?.value as { getStdinData: () => string };
+    const second = JSON.parse(secondChild.getStdinData().trim()).message.content as string;
     expect(second).toMatch(/tool_result/);
     expect(second).toMatch(/could not be parsed/);
     const notes = out.filter((m) => m.type === 'assistant' && /ignored malformed tool_call fence/.test((m as { text?: string }).text ?? ''));
