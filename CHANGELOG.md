@@ -2,6 +2,17 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [2.33.0] — 2026-12-21
+
+### Added
+
+- `agent-exec` / `agent-serve`: direct-API Vercel provider selection, fast path, scan & error events, and warm Vercel SDK/client pooling with per-turn isolation (#929).
+
+### Fixed
+
+- Antigravity runner (`orgrt`): pass prompts to `agy` via `--input-format stream-json --output-format stream-json` on stdin instead of `-p <prompt>` on argv, avoiding Linux's 128 KiB `MAX_ARG_STRLEN` limit on large prompts (#946, monoes/mono-agent-src#1961).
+- Windows org runtime (`orgrt`): resolve runner binaries through `PATHEXT` and run Windows npm shims without a shell (498ab06e6, 210134f97).
+
 ## [2.32.1] — 2026-12-20
 
 ### Fixed
