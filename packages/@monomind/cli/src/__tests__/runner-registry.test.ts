@@ -468,4 +468,53 @@ describe('locateBinary', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  describe('win32 PATHEXT', () => {
+    const mk = (files: string[]) => {
+      const dir = mkdtempSync(join(tmpdir(), 'monomind-locate-win-'));
+      for (const f of files) {
+        writeFileSync(join(dir, f), '');
+        chmodSync(join(dir, f), 0o755);
+      }
+      return dir;
+    };
+    const env = (dir: string) => ({ PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' });
+
+    it('prefers .exe over .cmd over the extensionless npm shim', () => {
+      const dir = mk(['codex', 'codex.cmd', 'codex.exe']);
+      try {
+        expect(locateBinary('codex', env(dir), 'win32')).toBe(join(dir, 'codex.exe'));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('takes .cmd over the extensionless shim and finds claude.exe', () => {
+      const dir = mk(['codex', 'codex.cmd', 'claude.exe']);
+      try {
+        expect(locateBinary('codex', env(dir), 'win32')).toBe(join(dir, 'codex.cmd'));
+        expect(locateBinary('claude', env(dir), 'win32')).toBe(join(dir, 'claude.exe'));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('resolves an explicit override that has no extension', () => {
+      const dir = mk(['codex.exe']);
+      try {
+        expect(locateBinary(join(dir, 'codex'), {}, 'win32')).toBe(join(dir, 'codex.exe'));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('keeps POSIX behaviour: bare name only', () => {
+      const dir = mk(['codex.exe']);
+      try {
+        expect(locateBinary('codex', env(dir), 'linux')).toBeNull();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
 });
