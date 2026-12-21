@@ -173,6 +173,25 @@ export const VERCEL_PROVIDERS: Record<string, VercelProviderDef> = {
   },
 };
 
+const providerPackageCache = new Map<string, Promise<any>>();
+
+/** Load and cache a Vercel provider SDK package by npm specifier. */
+function loadProviderPackage(def: VercelProviderDef): Promise<any> {
+  const pkgSpec = def.package;
+  let pending = providerPackageCache.get(pkgSpec);
+  if (!pending) {
+    pending = import(/* @vite-ignore */ pkgSpec).catch(() => {
+      providerPackageCache.delete(pkgSpec);
+      throw new Error(
+        `VercelAgentRunner: vendor "${def.vendor}" requires the "${def.package}" package. ` +
+          `Install it: npm install ${def.package}`,
+      );
+    });
+    providerPackageCache.set(pkgSpec, pending);
+  }
+  return pending;
+}
+
 /** Resolve a provider instance via dynamic import. Throws clear error if
  *  the package is missing (optionalDependencies pattern — mirrors how
  *  opencode-runner and kimicode-runner handle missing SDK packages). */
@@ -184,16 +203,7 @@ export async function loadVercelProvider(
   // Hold the specifier in a variable so TypeScript types the result as `any`
   // and does NOT try to resolve (and fail on) the missing module at compile
   // time — same pattern as opencode-runner.ts for @opencode-ai/sdk.
-  const pkgSpec = def.package;
-  let mod: any;
-  try {
-    mod = await import(/* @vite-ignore */ pkgSpec);
-  } catch {
-    throw new Error(
-      `VercelAgentRunner: vendor "${def.vendor}" requires the "${def.package}" package. ` +
-        `Install it: npm install ${def.package}`,
-    );
-  }
+  const mod = await loadProviderPackage(def);
   const factory = mod[def.factory];
   if (!factory) throw new Error(`VercelAgentRunner: ${def.package} does not export ${def.factory}`);
 

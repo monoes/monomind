@@ -99,7 +99,7 @@ export async function runAgentExecOnce(
   }
 
   const hasCallerTools = (opts.toolSpecs?.length ?? 0) > 0;
-  const isPlainVercel = opts.runtime === 'vercel' && !hasCallerTools && !opts.stdioFrames;
+  const isPlainVercel = opts.runtime === 'vercel' && !hasCallerTools;
   const { access, abort: accessDenied } = resolveAccess({ ...opts, hasCallerTools }, emit); // #355
   if (accessDenied) return 2;
   // #929: a plain tool-less vercel turn has no native sandbox; skip sandbox
@@ -381,6 +381,9 @@ export async function runAgentExecOnce(
         ...(resolvedProvider.providerConfig
           ? { providerConfig: resolvedProvider.providerConfig }
           : {}),
+        ...(opts.vercelClientPool ? { clientPool: opts.vercelClientPool } : {}),
+        ...(opts.serveProfile ? { profile: opts.serveProfile } : {}),
+        ...(opts.serveConversation ? { conversation: opts.serveConversation } : {}),
         // Opts every runner that supports it (each subprocess runner's own
         // `streamPartials`/equivalent gate — claude, antigravity, qwen-rpc,
         // opencode, pi-rpc) into per-token/per-chunk incremental `assistant`
