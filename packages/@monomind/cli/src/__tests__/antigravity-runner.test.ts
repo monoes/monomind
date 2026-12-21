@@ -17,6 +17,7 @@
 
 import * as cp from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AntigravityAgentRunner, computeSafeChunk } from '../orgrt/antigravity-runner.js';
@@ -241,7 +242,7 @@ describe('AntigravityAgentRunner', () => {
         yield bigPrompt;
       })(),
       systemPrompt: '',
-      cwd: '/tmp',
+      cwd: tmpdir(),
       env: {},
       maxTurns: 5,
       resume: 'c-big',
@@ -289,7 +290,7 @@ describe('AntigravityAgentRunner', () => {
           yield 'hello';
         })(),
         systemPrompt: '',
-        cwd: '/tmp',
+        cwd: tmpdir(),
         env: {},
         maxTurns: 5,
       })) {
