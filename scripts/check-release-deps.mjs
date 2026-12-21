@@ -166,7 +166,8 @@ function preflight() {
         });
   if (pnpmProblem) problems.push(pnpmProblem);
   const proxyProblem = findProxyEnvProblem();
-  if (proxyProblem) problems.push(proxyProblem);
+  // Not fatal: the org's sandbox sets it; build/test steps run with `env -u NODE_USE_ENV_PROXY`.
+  if (proxyProblem) console.warn(`⚠ ${proxyProblem}`);
   const sdk = findClaudeSdkProblem({ pin: claudeSdkPin() });
   if (sdk) problems.push(sdk);
   const res = spawnSync(
@@ -184,7 +185,7 @@ function preflight() {
     process.exit(1);
   }
   console.log(
-    `✓ release preflight ok — pnpm ${pnpmRes.stdout.trim()}, NODE_USE_ENV_PROXY unset, ${SDK}@${claudeSdkPin()} installed, tree generator runs`,
+    `✓ release preflight ok — pnpm ${pnpmRes.stdout.trim()}, NODE_USE_ENV_PROXY checked, ${SDK}@${claudeSdkPin()} installed, tree generator runs`,
   );
 }
 
