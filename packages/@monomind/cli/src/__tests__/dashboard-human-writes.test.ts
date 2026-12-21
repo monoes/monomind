@@ -29,7 +29,7 @@ beforeEach(async () => {
   served = tmp('dash-hw-srv-');
   other = tmp('dash-hw-other-');
   mkdirSync(join(other, '.monomind', 'orgs'), { recursive: true });
-  memDir = join(homedir(), '.claude', 'projects', other.replace(/[\\/:]/g, '-'), 'memory');
+  memDir = join(homedir(), '.claude', 'projects', other.replace(/[^A-Za-z0-9]/g, '-'), 'memory');
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
