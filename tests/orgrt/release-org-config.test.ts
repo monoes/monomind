@@ -277,6 +277,16 @@ describe('release org config', () => {
       expect(preflight).toMatch(/never through `npx`/);
     });
 
+    it('PREFLIGHT and BUILD require pnpm >= 10 and unset NODE_USE_ENV_PROXY for build and test steps', () => {
+      expect(preflight).toMatch(/pnpm --version`\s*>=\s*10/);
+      expect(preflight).toContain('NODE_USE_ENV_PROXY');
+      expect(role('release-captain')).toMatch(/pnpm\s*>=\s*10/);
+      expect(role('release-captain')).toContain('NODE_USE_ENV_PROXY');
+      expect(role('builder')).toMatch(/pnpm\s*>=\s*10|pnpm --version`\s*>=\s*10/);
+      expect(role('builder')).toContain('NODE_USE_ENV_PROXY');
+      expect(skill('monomind-release-rules')).toContain('-u NODE_USE_ENV_PROXY');
+    });
+
     it('captain takes the release lock before PREFLIGHT and releases it in CLEAN UP', () => {
       const captain = role('release-captain');
       expect(captain.indexOf('RELEASE LOCK')).toBeGreaterThan(-1);
