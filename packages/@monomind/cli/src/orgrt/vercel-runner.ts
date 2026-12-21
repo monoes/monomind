@@ -89,12 +89,20 @@ export class VercelAgentRunner implements AgentRunner {
     const def = VERCEL_PROVIDERS[vendor];
     if (!def) throw new Error(`VercelAgentRunner: unknown vendor "${vendor}"`);
 
-    // Resolve API key from the named env var (inherited via process.env)
+    // Resolve API key from config or env (never from argv; explicit empty
+    // string in args.env clears an inherited value rather than leaking it).
     const envVarName = cfg?.apiKeyEnv ?? def.envVar;
-    const credential =
-      cfg?.apiKey ??
-      cfg?.authToken ??
-      (envVarName ? (args.env[envVarName] ?? process.env[envVarName]) : undefined);
+    const rawEnvVal = envVarName
+      ? envVarName in args.env
+        ? args.env[envVarName]
+        : process.env[envVarName]
+      : undefined;
+    const credential = (cfg?.apiKey || cfg?.authToken || rawEnvVal || '').trim() || undefined;
+    if (envVarName && !credential) {
+      throw new Error(
+        `VercelAgentRunner: missing API key for vendor "${vendor}": set ${envVarName} or run \`monomind providers configure -p ${vendor}\`.`,
+      );
+    }
     const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
 
     // Dynamic import — fails with clear error if package missing
@@ -237,21 +245,27 @@ export class VercelAgentRunner implements AgentRunner {
           }
         }
 
+        const hasTools = allTools.length > 0;
         const result = streamText({
           model,
-          system: args.systemPrompt,
+          ...(args.systemPrompt ? { system: args.systemPrompt } : {}),
           messages,
-          tools: buildTools(),
-          stopWhen: isStepCount(args.maxTurns),
-          // One long turn is never compacted (compaction runs between mailbox
-          // messages): once a step's input nears the window, older tool outputs
-          // in the turn are replaced by a note. Returned messages carry forward.
-          prepareStep: ({ steps, messages: sent }: { steps: any[]; messages: any[] }) => {
-            const input = steps.at(-1)?.usage?.inputTokens;
-            return typeof input === 'number' && input >= window * COMPACT_AT
-              ? { messages: pruneToolOutputs(sent) }
-              : undefined;
-          },
+          ...(hasTools
+            ? {
+                tools: buildTools(),
+                stopWhen: isStepCount(args.maxTurns),
+                // One long turn is never compacted (compaction runs between mailbox
+                // messages): once a step's input nears the window, older tool outputs
+                // in the turn are replaced by a note. Returned messages carry forward.
+                prepareStep: ({ steps, messages: sent }: { steps: any[]; messages: any[] }) => {
+                  const input = steps.at(-1)?.usage?.inputTokens;
+                  return typeof input === 'number' && input >= window * COMPACT_AT
+                    ? { messages: pruneToolOutputs(sent) }
+                    : undefined;
+                },
+              }
+            : {}),
+          ...(args.extras?.noSdkRetries === true ? { maxRetries: 0 } : {}),
           // Abort hook (see AgentRunArgs.signal): no subprocess here, but
           // the SDK cancels the in-flight HTTP stream and stops issuing
           // further tool steps.
@@ -432,11 +446,23 @@ function outputText(output: unknown): string {
 }
 
 /** The message of an ai-sdk stream 'error' part (an Error, an APICallError
- *  with a statusCode, or a bare value). */
+ *  with a statusCode, a RetryError wrapping lastError, or a bare value). */
 function describeStreamError(error: unknown): string {
   if (error instanceof Error) {
-    const status = (error as { statusCode?: unknown }).statusCode;
-    return typeof status === 'number' ? `${error.message} (HTTP ${status})` : error.message;
+    const e = error as {
+      statusCode?: unknown;
+      lastError?: { statusCode?: unknown; message?: string };
+      cause?: { statusCode?: unknown };
+    };
+    const status =
+      typeof e.statusCode === 'number'
+        ? e.statusCode
+        : typeof e.lastError?.statusCode === 'number'
+          ? e.lastError.statusCode
+          : typeof e.cause?.statusCode === 'number'
+            ? e.cause.statusCode
+            : undefined;
+    return status !== undefined ? `${error.message} (HTTP ${status})` : error.message;
   }
   return errorText(error);
 }

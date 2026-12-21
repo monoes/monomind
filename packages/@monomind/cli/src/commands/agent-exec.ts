@@ -310,10 +310,11 @@ export async function runExec(
 
   // The mesh name, the way to message others and any unread mail go in front of the prompt; the
   // child gets its identity in the environment so `monomind mesh send` acts as it. `agent test`
-  // (a fixed prompt) stays off the mesh.
+  // (a fixed prompt) and plain tool-less `vercel` turns (#929) stay off the mesh.
   const cwdFlag = ctx.flags.cwd ? resolve(String(ctx.flags.cwd)) : undefined;
+  const isPlainVercel = runtime === 'vercel' && toolsMode === 'none';
   const presence =
-    overrides.prompt === undefined && !mesh?.off
+    overrides.prompt === undefined && !mesh?.off && !isPlainVercel
       ? await joinMeshForRun(runtime, cwdFlag, mesh?.join)
       : undefined;
   const meshPrompt = presence
@@ -332,6 +333,10 @@ export async function runExec(
       ...(attach.paths.length ? { attachments: attach.paths } : {}),
       systemPrompt,
       model: ctx.flags.model ? String(ctx.flags.model) : undefined,
+      vendor: ctx.flags.vendor ? String(ctx.flags.vendor) : undefined,
+      provider: ctx.flags.provider ? String(ctx.flags.provider) : undefined,
+      baseUrl: ctx.flags['base-url'] ? String(ctx.flags['base-url']) : undefined,
+      apiKeyEnv: ctx.flags['api-key-env'] ? String(ctx.flags['api-key-env']) : undefined,
       effort: effortFlag as OrgEffortLevel | undefined,
       cwd: ctx.flags.cwd ? resolve(String(ctx.flags.cwd)) : undefined,
       resume: ctx.flags.resume ? String(ctx.flags.resume) : undefined,
@@ -409,6 +414,29 @@ export const execCommand: Command = {
       type: 'string',
     },
     { name: 'model', short: 'm', description: 'Model override', type: 'string' },
+    {
+      name: 'vendor',
+      description:
+        'Vercel SDK vendor slug (anthropic, openai, openai-compatible, glm, deepseek, …; --runtime vercel)',
+      type: 'string',
+    },
+    {
+      name: 'provider',
+      description:
+        'Named provider configured via `monomind providers configure` (--runtime vercel; key read from config or env)',
+      type: 'string',
+    },
+    {
+      name: 'base-url',
+      description: 'Custom API base URL (e.g. an OpenAI-compatible endpoint; --runtime vercel)',
+      type: 'string',
+    },
+    {
+      name: 'api-key-env',
+      description:
+        'Environment variable name holding the API key (--runtime vercel; never pass the key itself as a flag)',
+      type: 'string',
+    },
     {
       name: 'effort',
       description:
@@ -525,7 +553,7 @@ export const scanCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     applyClaudePathFlag(ctx.flags);
-    const result = await scanInstalled({ probe: Boolean(ctx.flags.probe) });
+    const result = await scanInstalled({ probe: Boolean(ctx.flags.probe), cwd: ctx.cwd });
     const agents = ctx.flags.installed ? result.agents.filter((a) => a.installed) : result.agents;
     const payload = { v: 1, agents };
 

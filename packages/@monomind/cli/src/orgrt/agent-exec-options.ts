@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { ExecErrorCode } from './agent-exec-errors.js';
 import type { AgentRunner } from './agent-runner.js';
 import type { OrgEffortLevel } from './cost-tier.js';
+import type { VercelRunnerArgs } from './vercel-runner.js';
 
 // ─── options & events ───────────────────────────────────────────────────────
 
@@ -35,6 +36,16 @@ export interface AgentExecOptions {
   sandboxFallback?: 'fail' | 'strictest' | 'run';
   systemPrompt?: string;
   model?: string;
+  /** #929: Vercel provider vendor slug (e.g. 'anthropic', 'openai', 'openai-compatible'). */
+  vendor?: string;
+  /** #929: Named provider from `monomind providers configure`. */
+  provider?: string;
+  /** #929: Custom API base URL (e.g. OpenAI-compatible endpoint). */
+  baseUrl?: string;
+  /** #929: Env var name holding the API key (never the key value itself). */
+  apiKeyEnv?: string;
+  /** #929: Pre-resolved provider config forwarded to VercelAgentRunner. */
+  providerConfig?: VercelRunnerArgs['providerConfig'];
   /** `--effort`: reasoning effort, mapped per runtime (AgentRunArgs.effort). */
   effort?: OrgEffortLevel;
   cwd?: string;

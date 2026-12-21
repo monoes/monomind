@@ -36,6 +36,7 @@ import {
   jsonSchemaToZodShape,
   type Terminal,
 } from './agent-exec-options.js';
+import { resolveExecProvider } from './agent-exec-provider.js';
 import { type AttemptContext, runWithRateLimitRetry } from './agent-exec-retry.js';
 import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-settings.js';
 import { mapStopReason } from './agent-exec-stop-reason.js';
@@ -98,10 +99,35 @@ export async function runAgentExecOnce(
   }
 
   const hasCallerTools = (opts.toolSpecs?.length ?? 0) > 0;
+  const isPlainVercel = opts.runtime === 'vercel' && !hasCallerTools && !opts.stdioFrames;
   const { access, abort: accessDenied } = resolveAccess({ ...opts, hasCallerTools }, emit); // #355
   if (accessDenied) return 2;
-  const sandbox = resolveExecSandbox({ ...opts, access }, emit); // #396
+  // #929: a plain tool-less vercel turn has no native sandbox; skip sandbox
+  // env/git-level work unless the caller explicitly passed --sandbox.
+  const sandbox =
+    isPlainVercel && !opts.sandbox
+      ? {
+          mode: undefined,
+          report: { native_sandbox: 'none' as const, approvals: 'n/a' as const },
+          notices: [] as Record<string, unknown>[],
+          abort: false,
+        }
+      : resolveExecSandbox({ ...opts, access }, emit); // #396
   if (sandbox.abort) return 2;
+  // #929: resolve vendor / named provider / baseUrl / model for vercel turns.
+  const resolvedProvider = resolveExecProvider(opts);
+  if ('error' in resolvedProvider) {
+    const exitCode = resolvedProvider.error.code === 'unsupported' ? 2 : 1;
+    emit({
+      v: 1,
+      type: 'error',
+      code: resolvedProvider.error.code,
+      fatal: true,
+      message: resolvedProvider.error.message,
+    });
+    emit({ v: 1, type: 'done', exit_code: exitCode });
+    return exitCode;
+  }
   // Tool specs (§4). The bridge itself is constructed below, after
   // terminate() exists (its cancel callback wires into termination).
   const toolSpecs = opts.toolSpecs ?? null;
@@ -118,9 +144,10 @@ export async function runAgentExecOnce(
   // Single-message prompt stream; rev 32: `--attach` files shaped per runtime.
   const turn = execPrompt(opts);
   // rev 34: a superseded `--model` runs on the newest of its family.
+  const requestedModel = resolvedProvider.model;
   const model =
-    opts.model &&
-    currentRunModel(opts.model, {
+    requestedModel &&
+    currentRunModel(requestedModel, {
       env: opts.env,
       settingSources: opts.settings,
       cwd: opts.cwd,
@@ -171,13 +198,15 @@ export async function runAgentExecOnce(
     settleTerminal = r;
   });
 
+  const startTime = performance.now();
+  let firstDeltaMs: number | undefined;
   const firstEmit = ctx.attempt === 1 ? safeEmit : () => {}; // rev 20: retries stay quiet
   const startEvent = {
     v: 1,
     type: 'start',
     runtime: opts.runtime,
     ...(model ? { model } : {}),
-    ...(model !== opts.model ? { requested_model: opts.model } : {}),
+    ...(model !== requestedModel ? { requested_model: requestedModel } : {}),
     cwd: opts.cwd ?? process.cwd(),
     ...(opts.resume ? { resume: opts.resume } : {}),
     pid: process.pid,
@@ -270,19 +299,23 @@ export async function runAgentExecOnce(
   // was given"), which silently broke tool use for those runtimes:
   // tool.handler (the stdio bridge that actually emits tool_call/tool_result
   // on the wire) was never reached, since canUseTool denies before it runs.
-  const allowedToolNames = execAllowedToolNames(opts.runtime, sandbox.mode, tools); // #482
-  const rawCanUseTool =
-    access === 'full'
-      ? null
-      : execCanUseTool(access, allowedToolNames, opts.allowBashPrefixes ?? []); // #388
-
   // #357: tool_activity events (see tool-activity.ts) — observability only.
+  // #929: plain tool-less vercel turns skip tool gating and activity wrappers.
   const fidelity = runnerSpec(opts.runtime)?.toolActivityFidelity;
   const synthSubagents = !NATIVE_SUBAGENT_RUNTIMES.has(opts.runtime); // #387 rev 24
   const toolActivity = new ToolActivityTracker(safeEmit, fidelity, synthSubagents);
-  const effectiveCanUseTool = rawCanUseTool
-    ? toolActivity.wrapCanUseTool(rawCanUseTool)
-    : fullAccessCanUseTool; // #355
+  const allowedToolNames = isPlainVercel
+    ? new Set<string>()
+    : execAllowedToolNames(opts.runtime, sandbox.mode, tools); // #482
+  const rawCanUseTool =
+    isPlainVercel || access === 'full'
+      ? null
+      : execCanUseTool(access, allowedToolNames, opts.allowBashPrefixes ?? []); // #388
+  const effectiveCanUseTool = isPlainVercel
+    ? undefined
+    : rawCanUseTool
+      ? toolActivity.wrapCanUseTool(rawCanUseTool)
+      : fullAccessCanUseTool; // #355
 
   // This session's own tool list has no way to reach the real
   // mastermind:createorg skill (no settingSources, no `skills` SDK option,
@@ -344,6 +377,10 @@ export async function runAgentExecOnce(
             ...(info.execTree !== undefined ? { exec_tree: info.execTree } : {}),
           });
         }, // #359
+        ...(resolvedProvider.vendor ? { vendor: resolvedProvider.vendor } : {}),
+        ...(resolvedProvider.providerConfig
+          ? { providerConfig: resolvedProvider.providerConfig }
+          : {}),
         // Opts every runner that supports it (each subprocess runner's own
         // `streamPartials`/equivalent gate — claude, antigravity, qwen-rpc,
         // opencode, pi-rpc) into per-token/per-chunk incremental `assistant`
@@ -355,8 +392,8 @@ export async function runAgentExecOnce(
         // built — see runner-registry.ts's streamsIncrementally per id)
         // ignore this unrecognized `extras` key (AgentRunArgs.extras's own
         // contract) and behave exactly as before.
-        extras: { includePartialMessages: true },
-      }) as AsyncGenerator<AgentMessage>;
+        extras: { includePartialMessages: true, noSdkRetries: true },
+      } as Parameters<typeof runner.run>[0]) as AsyncGenerator<AgentMessage>;
 
       for await (const m of stream) {
         if (state.terminal) break;
@@ -369,7 +406,12 @@ export async function runAgentExecOnce(
 
         if (m.type === 'assistant' && m.text) {
           const sub = m.parent_tool_use_id ? { parent_tool_use_id: m.parent_tool_use_id } : {};
-          if (!m.parent_tool_use_id) rawTexts.push(m.text); // #387: subagent text stays out
+          if (!m.parent_tool_use_id) {
+            if (firstDeltaMs === undefined) {
+              firstDeltaMs = Math.max(0, Math.round(performance.now() - startTime));
+            }
+            rawTexts.push(m.text); // #387: subagent text stays out
+          }
           safeEmit({ v: 1, type: 'assistant', text: m.text, ...sub });
         } else if (m.type === 'subagent') safeEmit({ v: 1, type: 'subagent', ...m.subagent });
         else if (m.type === 'result') {
@@ -517,7 +559,7 @@ export async function runAgentExecOnce(
       safeEmit({ v: 1, type: 'error', code, fatal: true, message });
       return finish(1);
     }
-    safeEmit({ v: 1, type: 'error', code: 'runner-error', fatal: false, message });
+    safeEmit({ v: 1, type: 'error', code, fatal: FATAL_CODES.has(code), message });
   }
   // §3.2: result.text is the aggregate final text. Runners rarely put text on
   // their own result message, so derive it from what was streamed: an
@@ -533,6 +575,7 @@ export async function runAgentExecOnce(
     is_error: isError,
     stop_reason: mapStopReason(lastResult.subtype, rawTexts, state.terminal),
     ...(resultText ? { text: resultText } : {}),
+    ...(firstDeltaMs !== undefined ? { first_delta_ms: firstDeltaMs } : {}),
     input_tokens: totals.in,
     output_tokens: totals.out,
     cost_usd: totals.usd,

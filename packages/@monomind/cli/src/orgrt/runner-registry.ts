@@ -12,6 +12,7 @@
 
 import * as fs from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { configuredVercelVendors, isVercelSdkAvailable } from './agent-exec-provider.js';
 import type { AgentRunner } from './agent-runner.js';
 import { type ClaudeCodeInfo, claudeCodeInfo } from './claude-sdk.js';
 import { type RuntimeKind, resolveRunner } from './daemon.js';
@@ -120,6 +121,9 @@ export interface ScanEntry {
   max_turns: boolean;
   reports_cost: boolean;
   init_target: RunnerFeatures['initTarget'];
+  /** #929: for `vercel`, vendor/provider names that have an API key configured
+   *  in env or project config (names only, never keys). */
+  configured_vendors?: string[];
 }
 
 import { type InstallRecipe, installRecipe } from './runner-install-recipe.js';
@@ -189,6 +193,8 @@ export interface ScanOptions {
    * install metadata has no version, not only the side-effect-free ones.
    */
   probe?: boolean;
+  /** Project directory for reading configured named providers (default process.cwd()). */
+  cwd?: string;
 }
 
 /**
@@ -206,6 +212,8 @@ export async function scanInstalled(opts: ScanOptions = {}): Promise<{
     RUNNER_SPECS.map(async (spec): Promise<ScanEntry> => {
       const bin = resolveBinary(spec, env);
       const binPath = bin ? locateBinary(bin, env) : null;
+      const isVercel = spec.id === 'vercel';
+      const installed = isVercel ? isVercelSdkAvailable() : binPath !== null;
       const detected =
         binPath === null
           ? null
@@ -221,7 +229,7 @@ export async function scanInstalled(opts: ScanOptions = {}): Promise<{
           ? { claude_code: await claudeCodeInfo(env) }
           : {}),
         id: spec.id,
-        installed: binPath !== null,
+        installed,
         execution_supported: supported,
         execution_unsupported_reason: unavailableReason ?? null,
         binary: binPath,
@@ -244,6 +252,7 @@ export async function scanInstalled(opts: ScanOptions = {}): Promise<{
         max_turns: supported && spec.maxTurns,
         reports_cost: supported && spec.reportsCost,
         init_target: spec.initTarget,
+        ...(isVercel ? { configured_vendors: configuredVercelVendors(env, opts.cwd) } : {}),
       };
     }),
   );
