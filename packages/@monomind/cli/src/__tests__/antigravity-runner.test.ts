@@ -17,6 +17,7 @@
 
 import * as cp from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AntigravityAgentRunner, computeSafeChunk } from '../orgrt/antigravity-runner.js';
@@ -117,8 +118,22 @@ vi.mock('node:child_process', () => ({
 }));
 
 /** Create a mock child process that emits the given NDJSON lines on stdout. */
-function makeMockChild(stdoutLines: string[], exitCode = 0): cp.ChildProcess {
+function makeMockChild(
+  stdoutLines: string[],
+  exitCode = 0,
+): cp.ChildProcess & { getStdinData: () => string } {
   const child = new EventEmitter() as any;
+  const stdin = new EventEmitter() as any;
+  let stdinData = '';
+  stdin.write = vi.fn((chunk: string | Buffer) => {
+    stdinData += chunk.toString();
+    return true;
+  });
+  stdin.end = vi.fn((chunk?: string | Buffer) => {
+    if (chunk !== undefined) stdinData += chunk.toString();
+  });
+  child.stdin = stdin;
+  child.getStdinData = () => stdinData;
   child.stdout = new EventEmitter();
   child.stdout[Symbol.asyncIterator] = async function* () {
     for (const line of stdoutLines) {
@@ -128,7 +143,7 @@ function makeMockChild(stdoutLines: string[], exitCode = 0): cp.ChildProcess {
   child.stderr = new EventEmitter();
   child.kill = vi.fn();
   setTimeout(() => child.emit('close', exitCode), 5);
-  return child as cp.ChildProcess;
+  return child as cp.ChildProcess & { getStdinData: () => string };
 }
 
 describe('AntigravityAgentRunner', () => {
@@ -139,24 +154,23 @@ describe('AntigravityAgentRunner', () => {
     vi.clearAllMocks();
   });
 
-  it('builds correct argv: agy -p <prompt> --output-format stream-json', async () => {
-    vi.mocked(cp.spawn).mockReturnValue(
-      makeMockChild([
-        JSON.stringify({
-          event: 'init',
+  it('builds correct argv: agy --input-format stream-json --output-format stream-json and sends prompt on stdin', async () => {
+    const child = makeMockChild([
+      JSON.stringify({
+        event: 'init',
+        conversation_id: 'c1',
+        init: { model: 'gemini-3.6-flash-high' },
+      }),
+      JSON.stringify({
+        event: 'result',
+        result: {
           conversation_id: 'c1',
-          init: { model: 'gemini-3.6-flash-high' },
-        }),
-        JSON.stringify({
-          event: 'result',
-          result: {
-            conversation_id: 'c1',
-            status: 'SUCCESS',
-            usage: { input_tokens: 10, output_tokens: 5 },
-          },
-        }),
-      ]),
-    );
+          status: 'SUCCESS',
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      }),
+    ]);
+    vi.mocked(cp.spawn).mockReturnValue(child);
 
     const gen = runner.run({
       tools: [],
@@ -176,12 +190,117 @@ describe('AntigravityAgentRunner', () => {
 
     const spawnArgs = vi.mocked(cp.spawn).mock.calls[0];
     expect(spawnArgs[0]).toBe('/usr/local/bin/agy');
-    expect(spawnArgs[1]).toContain('-p');
-    expect(spawnArgs[1]).toContain('--output-format');
-    expect(spawnArgs[1]).toContain('stream-json');
-    expect(spawnArgs[1]).toContain('--model');
-    expect(spawnArgs[1]).toContain('gemini-3.6-flash-high');
-    expect(spawnArgs[1]).toContain('--dangerously-skip-permissions');
+    expect(spawnArgs[1]).not.toContain('-p');
+    expect(spawnArgs[1]).toEqual(
+      expect.arrayContaining([
+        '--input-format',
+        'stream-json',
+        '--output-format',
+        'stream-json',
+        '--model',
+        'gemini-3.6-flash-high',
+        '--dangerously-skip-permissions',
+      ]),
+    );
+    expect((spawnArgs[2] as cp.SpawnOptions).stdio).toEqual(['pipe', 'pipe', 'pipe']);
+    const stdinPayload = child.getStdinData();
+    expect(stdinPayload.endsWith('\n')).toBe(true);
+    expect(JSON.parse(stdinPayload.trim())).toEqual({
+      event: 'user',
+      message: { role: 'user', content: 'You are a test agent\n\n---\n\nhello' },
+    });
+    expect(child.stdin?.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('#1961: passes >150 KiB prompts via stdin NDJSON without putting the prompt on argv', async () => {
+    const bigPrompt = 'a'.repeat(160_000);
+    const child = makeMockChild([
+      JSON.stringify({ event: 'init', conversation_id: 'c-big', init: {} }),
+      JSON.stringify({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'c-big',
+          step_type: 'agent_response',
+          state: 'DONE',
+          text_delta: 'ok',
+        },
+      }),
+      JSON.stringify({
+        event: 'result',
+        result: {
+          conversation_id: 'c-big',
+          status: 'SUCCESS',
+          usage: { input_tokens: 100, output_tokens: 5 },
+        },
+      }),
+    ]);
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    const gen = runner.run({
+      tools: [],
+      prompt: (async function* () {
+        yield bigPrompt;
+      })(),
+      systemPrompt: '',
+      cwd: tmpdir(),
+      env: {},
+      maxTurns: 5,
+      resume: 'c-big',
+    });
+
+    for await (const _m of gen) {
+      /* consume */
+    }
+
+    const argv = vi.mocked(cp.spawn).mock.calls[0][1] as string[];
+    expect(argv).not.toContain('-p');
+    expect(argv.join(' ')).not.toContain(bigPrompt.slice(0, 64));
+    expect(argv.reduce((sum, a) => sum + a.length, 0)).toBeLessThan(256);
+
+    const expectedLine = `${JSON.stringify({
+      event: 'user',
+      message: { role: 'user', content: bigPrompt },
+    })}\n`;
+    expect(child.getStdinData()).toBe(expectedLine);
+    expect(child.stdin?.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('swallows stdin EPIPE errors without crashing when child exits before reading stdin', async () => {
+    const child = makeMockChild(
+      [
+        JSON.stringify({
+          event: 'result',
+          result: { conversation_id: 'c1', status: 'ERROR', error: 'early exit' },
+        }),
+      ],
+      1,
+    );
+    (child.stdin as any).write = vi.fn(() => {
+      const epipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+      (child.stdin as EventEmitter).emit('error', epipe);
+      return false;
+    });
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    let caught: unknown;
+    try {
+      for await (const _m of runner.run({
+        tools: [],
+        prompt: (async function* () {
+          yield 'hello';
+        })(),
+        systemPrompt: '',
+        cwd: tmpdir(),
+        env: {},
+        maxTurns: 5,
+      })) {
+        /* consume */
+      }
+    } catch (err) {
+      caught = err;
+    }
+    // Fails cleanly with the runner's turnError, not an unhandled EPIPE crash.
+    expect(String(caught)).toContain('early exit');
   });
 
   it('captures conversation_id from init event', async () => {
@@ -658,8 +777,19 @@ describe('AntigravityAgentRunner streaming', () => {
   function makeDelayedMockChild(
     lines: Array<{ line: string; delayMs?: number }>,
     exitCode = 0,
-  ): cp.ChildProcess {
+  ): cp.ChildProcess & { getStdinData: () => string } {
     const child = new EventEmitter() as any;
+    const stdin = new EventEmitter() as any;
+    let stdinData = '';
+    stdin.write = vi.fn((chunk: string | Buffer) => {
+      stdinData += chunk.toString();
+      return true;
+    });
+    stdin.end = vi.fn((chunk?: string | Buffer) => {
+      if (chunk !== undefined) stdinData += chunk.toString();
+    });
+    child.stdin = stdin;
+    child.getStdinData = () => stdinData;
     child.stdout = new EventEmitter();
     child.stdout[Symbol.asyncIterator] = async function* () {
       for (const { line, delayMs = 0 } of lines) {
@@ -671,7 +801,7 @@ describe('AntigravityAgentRunner streaming', () => {
     child.kill = vi.fn();
     const total = lines.reduce((s, l) => s + (l.delayMs ?? 0), 0);
     setTimeout(() => child.emit('close', exitCode), total + 50);
-    return child as cp.ChildProcess;
+    return child as cp.ChildProcess & { getStdinData: () => string };
   }
 
   function makeRunArgs(overrides?: Record<string, unknown>) {
@@ -920,7 +1050,7 @@ describe('AntigravityAgentRunner streaming', () => {
     expect(argv0).not.toContain('--conversation');
     const argv1 = calls[1][1] as string[];
     expect(argv1[argv1.indexOf('--conversation') + 1]).toBe('conv-fence-1');
-    const prompt1 = argv1[argv1.indexOf('-p') + 1];
+    const prompt1 = JSON.parse(finalTurn.getStdinData().trim()).message.content as string;
     expect(prompt1).toContain('tool_result');
     expect(prompt1).toContain('echo:hi');
 

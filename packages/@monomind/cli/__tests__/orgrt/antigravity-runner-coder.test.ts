@@ -20,8 +20,19 @@ import {
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 
-function mockChild(lines: string[]): cp.ChildProcess {
+function mockChild(lines: string[]): cp.ChildProcess & { getStdinData: () => string } {
   const child = new EventEmitter() as any;
+  const stdin = new EventEmitter() as any;
+  let stdinData = '';
+  stdin.write = vi.fn((chunk: string | Buffer) => {
+    stdinData += chunk.toString();
+    return true;
+  });
+  stdin.end = vi.fn((chunk?: string | Buffer) => {
+    if (chunk !== undefined) stdinData += chunk.toString();
+  });
+  child.stdin = stdin;
+  child.getStdinData = () => stdinData;
   child.stdout = new EventEmitter();
   child.stdout[Symbol.asyncIterator] = async function* () {
     for (const line of lines) yield Buffer.from(`${line}\n`);
@@ -31,7 +42,7 @@ function mockChild(lines: string[]): cp.ChildProcess {
   child.pid = undefined;
   child.exitCode = 0;
   setTimeout(() => child.emit('close', 0), 5);
-  return child as cp.ChildProcess;
+  return child as cp.ChildProcess & { getStdinData: () => string };
 }
 
 const CID = 'c0ec97ea-ed0b-4b68-be12-f4a1e4d7f24d';
@@ -164,8 +175,8 @@ describe('#389 antigravity: full access + stdio caller tools', () => {
   beforeEach(() => vi.clearAllMocks());
 
   const promptAt = (i: number) => {
-    const argv = vi.mocked(cp.spawn).mock.calls[i][1] as string[];
-    return argv[argv.indexOf('-p') + 1];
+    const child = vi.mocked(cp.spawn).mock.results[i]?.value as { getStdinData: () => string };
+    return JSON.parse(child.getStdinData().trim()).message.content as string;
   };
 
   it('a full-access turn calls a stdio tool and gets the result back', async () => {
