@@ -6,6 +6,7 @@
  */
 
 import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -194,7 +195,7 @@ describe('measurePersistentServe (London-school mocks)', () => {
         baseUrl: 'http://127.0.0.1:9999/v1',
         model: 'mock-model',
         prompt: 'hi',
-        workCwd: '/tmp',
+        workCwd: tmpdir(),
         env: {},
         timeoutMs: 5000,
       },
@@ -247,7 +248,7 @@ describe('measurePersistentServe (London-school mocks)', () => {
         baseUrl: 'http://127.0.0.1:9999/v1',
         model: 'mock-model',
         prompt: 'hi',
-        workCwd: '/tmp',
+        workCwd: tmpdir(),
         env: mockEnv,
         turnEnv: mockEnv,
         timeoutMs: 5000,
