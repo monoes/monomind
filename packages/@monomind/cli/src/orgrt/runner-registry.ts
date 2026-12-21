@@ -11,7 +11,7 @@
  */
 
 import * as fs from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import type { AgentRunner } from './agent-runner.js';
 import { type ClaudeCodeInfo, claudeCodeInfo } from './claude-sdk.js';
 import { type RuntimeKind, resolveRunner } from './daemon.js';
@@ -133,27 +133,45 @@ export function resolveBinary(spec: RunnerSpec, env: NodeJS.ProcessEnv): string 
   return overridden?.trim() ? overridden : spec.binary;
 }
 
+/** Windows candidate names for `bin`: `.exe`/`.com` before `.cmd`/`.bat`; never the bare npm shim first. */
+function winCandidates(bin: string, env: NodeJS.ProcessEnv): string[] {
+  const exts = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
+    .split(';')
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e.startsWith('.'));
+  if (exts.some((e) => bin.toLowerCase().endsWith(e))) return [bin];
+  const rank = (e: string) => (e === '.exe' || e === '.com' ? 0 : 1);
+  return [...new Set(exts)].sort((x, y) => rank(x) - rank(y)).map((e) => bin + e);
+}
+
+function isExecutableFile(full: string): boolean {
+  try {
+    fs.accessSync(full, fs.constants.X_OK);
+    return fs.statSync(full).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** Absolute binary path if findable on PATH (or the override if it exists). */
-export function locateBinary(bin: string, env: NodeJS.ProcessEnv): string | null {
-  if (bin.includes('/')) {
+export function locateBinary(
+  bin: string,
+  env: NodeJS.ProcessEnv,
+  plat: NodeJS.Platform = process.platform,
+): string | null {
+  const win = plat === 'win32';
+  if (bin.includes('/') || (win && (isAbsolute(bin) || bin.includes('\\')))) {
     // Explicit path (env override or absolute) — must be an executable file
     // (X_OK alone passes for any enterable directory).
-    try {
-      fs.accessSync(bin, fs.constants.X_OK);
-      return fs.statSync(bin).isFile() ? bin : null;
-    } catch {
-      return null;
-    }
+    const names = win ? [...winCandidates(bin, env), bin] : [bin];
+    return names.find(isExecutableFile) ?? null;
   }
-  const pathDirs = (env.PATH ?? '').split(delimiter);
-  for (const dir of pathDirs) {
+  const names = win ? winCandidates(bin, env) : [bin];
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
     if (!dir) continue;
-    const full = join(dir, bin);
-    try {
-      fs.accessSync(full, fs.constants.X_OK);
-      if (fs.statSync(full).isFile()) return full;
-    } catch {
-      /* keep scanning */
+    for (const name of names) {
+      const full = join(dir, name);
+      if (isExecutableFile(full)) return full;
     }
   }
   return null;
