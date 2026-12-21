@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   claudeSdkPin,
   findClaudeSdkProblem,
+  findPnpmVersionProblem,
+  findProxyEnvProblem,
   findUnpublishedDeps,
   // @ts-expect-error plain .mjs script without types
 } from '../../scripts/check-release-deps.mjs';
@@ -116,5 +118,37 @@ describe('findClaudeSdkProblem (#789)', () => {
     expect(findClaudeSdkProblem({ pin: '0.3.319', env: { MONOMIND_HOME: mh } })).toMatch(
       /not installed/,
     );
+  });
+});
+
+describe('findPnpmVersionProblem', () => {
+  it('accepts pnpm major version 10 or newer', () => {
+    expect(findPnpmVersionProblem({ version: '10.0.0' })).toBeNull();
+    expect(findPnpmVersionProblem({ version: '10.34.10\n' })).toBeNull();
+    expect(findPnpmVersionProblem({ version: '11.2.0' })).toBeNull();
+  });
+
+  it('rejects pnpm major version below 10', () => {
+    const problem = findPnpmVersionProblem({ version: '9.15.4' });
+    expect(problem).toMatch(/9\.15\.4/);
+    expect(problem).toMatch(/pnpm\s*>=\s*10/i);
+  });
+
+  it('rejects missing or unparseable pnpm version output', () => {
+    expect(findPnpmVersionProblem({ version: '' })).toMatch(/pnpm/i);
+    expect(findPnpmVersionProblem({ version: null, error: 'ENOENT' })).toMatch(/ENOENT/);
+  });
+});
+
+describe('findProxyEnvProblem', () => {
+  it('passes when NODE_USE_ENV_PROXY is unset', () => {
+    expect(findProxyEnvProblem({ env: {} })).toBeNull();
+    expect(findProxyEnvProblem({ env: { NODE_USE_ENV_PROXY: '' } })).toBeNull();
+  });
+
+  it('flags when NODE_USE_ENV_PROXY is set and names the unset remedy', () => {
+    const problem = findProxyEnvProblem({ env: { NODE_USE_ENV_PROXY: '1' } });
+    expect(problem).toContain('NODE_USE_ENV_PROXY');
+    expect(problem).toContain('env -u NODE_USE_ENV_PROXY');
   });
 });
