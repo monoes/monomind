@@ -38,6 +38,7 @@ import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js'
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
 import { toolInputSchema } from './tool-fence.js';
 import { buildBuiltinTools, clipMiddle } from './vercel-builtin-tools.js';
+import { loadAiSdk, type VercelClientPool } from './vercel-client-pool.js';
 import {
   type CallUsage,
   COMPACT_AT,
@@ -71,6 +72,12 @@ export interface VercelRunnerArgs extends AgentRunArgs {
   contextWindow?: number;
   /** run_config.bash_timeout_ms. */
   bashTimeoutMs?: number;
+  /** #929 gap 2: optional client pool for persistent modes (`agent serve`). */
+  clientPool?: VercelClientPool;
+  /** #929 gap 2: caller profile scope for client pooling and session isolation. */
+  profile?: string;
+  /** #929 gap 2: caller conversation scope for session isolation. */
+  conversation?: string;
 }
 
 /** Longest tool result handed back to the model: the claude runtime spills
@@ -105,8 +112,14 @@ export class VercelAgentRunner implements AgentRunner {
     }
     const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
 
-    // Dynamic import — fails with clear error if package missing
-    const modelFactory = await loadVercelProvider(def, credential, baseUrl);
+    // Dynamic import / pooled client — fails with clear error if package missing
+    const modelFactory = args.clientPool
+      ? await args.clientPool.get(def, {
+          credential,
+          baseUrl,
+          profile: args.profile,
+        })
+      : await loadVercelProvider(def, credential, baseUrl);
     const modelId = args.model ?? def.defaultModel;
     if (!modelId) {
       throw new Error(
@@ -117,26 +130,20 @@ export class VercelAgentRunner implements AgentRunner {
     const model = modelFactory(modelId);
     const price = PRICED_VENDORS.has(vendor) && !cfg?.baseUrl ? getExactModelPrice(modelId) : null;
 
-    // Dynamic import of the Vercel AI SDK core. Specifier held in a variable
-    // so TypeScript types the result as `any` and does NOT try to resolve
-    // (and fail on) the missing module at compile time.
-    const aiSpec = 'ai';
-    let ai: any, streamText: any, tool: any, isStepCount: any;
-    try {
-      ai = await import(/* @vite-ignore */ aiSpec);
-      streamText = ai.streamText;
-      tool = ai.tool;
-      isStepCount = ai.isStepCount;
-    } catch {
-      throw new Error('VercelAgentRunner requires the "ai" package. Install it: npm install ai');
-    }
+    // Cached dynamic import of the Vercel AI SDK core.
+    const ai = args.clientPool ? await args.clientPool.loadAiSdk() : await loadAiSdk();
+    const { streamText, tool, isStepCount } = ai;
 
     // Session store for resume — org dir is set by session.ts via env
     // Sections orgs: the session store goes to the role's private directory, not the
     // org's shared sessions directory.
     const orgDir = args.env[RUNNER_DATA_DIR_ENV] ?? args.env.MONOMIND_ORG_DIR ?? args.cwd;
     const roleId = args.env.MONOMIND_ROLE_ID ?? 'default';
-    const store = new VercelSessionStore(orgDir, roleId, args.resume);
+    const scope =
+      args.profile || args.conversation
+        ? { profile: args.profile, conversation: args.conversation }
+        : undefined;
+    const store = new VercelSessionStore(orgDir, roleId, args.resume, scope);
     let messages: VercelMessage[] = await store.load();
 
     const builtins = args.builtinTools

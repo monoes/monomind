@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { ExecErrorCode } from './agent-exec-errors.js';
 import type { AgentRunner } from './agent-runner.js';
 import type { OrgEffortLevel } from './cost-tier.js';
+import type { VercelClientPool } from './vercel-client-pool.js';
 import type { VercelRunnerArgs } from './vercel-runner.js';
 
 // ─── options & events ───────────────────────────────────────────────────────
@@ -46,6 +47,12 @@ export interface AgentExecOptions {
   apiKeyEnv?: string;
   /** #929: Pre-resolved provider config forwarded to VercelAgentRunner. */
   providerConfig?: VercelRunnerArgs['providerConfig'];
+  /** #929 gap 2: persistent Vercel SDK client pool (`agent serve`). */
+  vercelClientPool?: VercelClientPool;
+  /** #929 gap 2: caller profile scope (`agent serve`). */
+  serveProfile?: string;
+  /** #929 gap 2: caller conversation scope (`agent serve`). */
+  serveConversation?: string;
   /** `--effort`: reasoning effort, mapped per runtime (AgentRunArgs.effort). */
   effort?: OrgEffortLevel;
   cwd?: string;
