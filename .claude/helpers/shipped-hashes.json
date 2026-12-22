@@ -110,7 +110,7 @@
   "utils/session-seen.cjs": "904d9485843bf5d1 95d7fbc70b6638f0",
   "utils/setup-dir.cjs": "025bd30c77015428",
   "utils/statusline-cache.cjs": "6bb1ca3f1fc9e40b",
-  "utils/statusline-stdin.cjs": "5ae24bfdc628cf3e",
+  "utils/statusline-stdin.cjs": "45c7b7a8866b5a13 5ae24bfdc628cf3e",
   "utils/system-pressure.cjs": "9bbf3239a11df949 ea97571a75bc0530",
   "utils/telemetry.cjs": "23bdc70ad9d7a0a7 9812187c87ee9dbd b1e75acd5574c1c3 de7a6b45fc2e90ad f08f05f7a65cf31e f5b6fa7fa0035c79",
   "utils/token-files.cjs": "0b2107957d9509cd 27f55002d448d148 903cd88eb8f408b9 bd7e7a0c731a7fa0 f5deb91052c3e4ad",

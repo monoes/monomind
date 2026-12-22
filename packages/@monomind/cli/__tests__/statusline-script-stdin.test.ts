@@ -70,4 +70,26 @@ describe.each(['static', 'generated'])('%s statusline: host stdin', (variant) =>
       expect(out).not.toContain('undefined');
     }
   });
+
+  it('strips control characters and falls back to model.id when display_name is blank', () => {
+    const input = JSON.stringify({
+      model: { id: 'claude-opus-9-9\x1b\n', display_name: ' \x1b\r\n ' },
+    });
+    const json = JSON.parse(run(input, '--json'));
+    expect(json.user.modelName).toBe('claude-opus-9-9');
+  });
+
+  it('ignores negative cost and out-of-range context percentages', () => {
+    for (const pct of [-5, 101, 250]) {
+      const input = JSON.stringify({
+        cost: { total_cost_usd: -1.5 },
+        context_window: { used_percentage: pct },
+      });
+      const json = JSON.parse(run(input, '--json'));
+      expect(json.sessionCostUsd).toBeNull();
+      const out = run(input, '--single-line');
+      expect(out).not.toContain('$-1');
+      expect(out).not.toContain(`ctx ${pct}%`);
+    }
+  });
 });

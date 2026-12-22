@@ -8,6 +8,13 @@ export const STATUSLINE_STDIN_SECTION = `// Claude Code pipes session JSON to th
 // context figures beat anything guessed from files.
 const NO_HOST = { model: null, costUsd: null, contextPct: null };
 
+function cleanModel(value) {
+  if (typeof value !== 'string') return null;
+  // Printed to a terminal: drop control characters.
+  const cleaned = value.replace(/[\\x00-\\x1f\\x7f-\\x9f]/g, '').trim();
+  return cleaned || null;
+}
+
 function parseHostInput(raw) {
   let data;
   try {
@@ -15,14 +22,13 @@ function parseHostInput(raw) {
   } catch {
     return NO_HOST;
   }
-  const model = data?.model?.display_name || data?.model?.id;
+  const model = cleanModel(data?.model?.display_name) || cleanModel(data?.model?.id);
   const cost = data?.cost?.total_cost_usd;
   const pct = data?.context_window?.used_percentage;
   return {
-    // Printed to a terminal: drop control characters.
-    model: typeof model === 'string' ? model.replace(/[\\x00-\\x1f\\x7f-\\x9f]/g, '') : null,
-    costUsd: Number.isFinite(cost) ? cost : null,
-    contextPct: Number.isFinite(pct) ? Math.round(pct) : null,
+    model,
+    costUsd: Number.isFinite(cost) && cost >= 0 ? cost : null,
+    contextPct: Number.isFinite(pct) && pct >= 0 && pct <= 100 ? Math.round(pct) : null,
   };
 }
 
