@@ -21,7 +21,6 @@
  */
 import {
   chmodSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -30,7 +29,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 
 export const AGY_HOME_ENV = 'MONOMIND_AGY_HOME';
 
@@ -94,9 +93,11 @@ export function resolveAgyHome(input: ResolveAgyHomeInput): string | undefined {
   return undefined;
 }
 
+// `.native` returns the on-disk spelling, so a differently-cased path on a
+// case-insensitive volume cannot slip past the comparisons below.
 function safeRealpath(p: string): string {
   try {
-    return realpathSync(p);
+    return realpathSync.native(p);
   } catch {
     return resolve(p);
   }
@@ -146,7 +147,7 @@ export function validateAgyHome(args: {
     throw new Error(`agy_home does not exist or is not a directory: "${expanded}"`);
   }
 
-  const realAgy = realpathSync(expanded);
+  const realAgy = realpathSync.native(expanded);
 
   if (realAgy === realUserHome) {
     throw new Error(
@@ -179,6 +180,33 @@ export function validateAgyHome(args: {
 }
 
 /**
+ * Refuse `dir` unless it is a real directory. The role can write its own HOME
+ * and this copy runs unmasked in the host, so a planted symlink would send the
+ * credentials (and an overwrite) anywhere the operator can write.
+ */
+function assertRoleDir(dir: string): void {
+  if (!lstatSync(dir).isDirectory()) {
+    throw new Error(
+      `agy_home: refusing to write through "${dir}" in the role HOME (not a directory)`,
+    );
+  }
+}
+
+/** Create (if needed) and check each directory from `roleHome` down to `rel`'s parent. */
+function ensureRoleParent(roleHome: string, rel: string): void {
+  let dir = roleHome;
+  for (const part of rel.split('/').slice(0, -1)) {
+    dir = join(dir, part);
+    try {
+      mkdirSync(dir, { mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    assertRoleDir(dir);
+  }
+}
+
+/**
  * Copy allowlisted `agy` token and minimal config files from a validated
  * dedicated `agy_home` into `roleHome` with mode `0600`.
  * Never symlinks, never copies the whole `.gemini` directory, never touches
@@ -199,6 +227,7 @@ export function stageAgyHomeAuth(args: StageAgyHomeArgs): StageAgyHomeResult {
   }
 
   mkdirSync(args.roleHome, { recursive: true, mode: 0o700 });
+  assertRoleDir(args.roleHome);
 
   const copied: string[] = [];
   const missing: string[] = [];
@@ -225,23 +254,23 @@ export function stageAgyHomeAuth(args: StageAgyHomeArgs): StageAgyHomeResult {
       throw new Error(`agy_home: refusing non-regular file "${rel}"`);
     }
 
-    const realSrc = realpathSync(src);
+    const realSrc = realpathSync.native(src);
     if (!isSameOrInside(realSrc, realAgy)) {
       throw new Error(`agy_home: refusing "${rel}" because its real path escapes agy_home`);
     }
 
+    ensureRoleParent(args.roleHome, rel);
     const dest = join(args.roleHome, rel);
-    mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
-    if (existsSync(dest)) {
-      try {
-        if (lstatSync(dest).isSymbolicLink()) unlinkSync(dest);
-      } catch {
-        /* ignore */
-      }
+    // Remove whatever is there (a symlink or hard link would be written through)
+    // and create the file anew: 'wx' refuses to follow one planted in between.
+    try {
+      unlinkSync(dest);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
 
     const contents = readFileSync(src);
-    writeFileSync(dest, contents, { mode: 0o600 });
+    writeFileSync(dest, contents, { mode: 0o600, flag: 'wx' });
     chmodSync(dest, 0o600);
     copied.push(rel);
   }

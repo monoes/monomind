@@ -7,9 +7,11 @@
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -326,6 +328,57 @@ describe('agy-home', () => {
         }),
       ).toThrow(/real HOME/i);
     });
+  });
+
+  // The role can write its own HOME, and the copy runs unmasked in the host.
+  describe('a role HOME the role has tampered with', () => {
+    const stage = () =>
+      stageAgyHomeAuth({ agyHome, roleHome, realHome: fakeRealHome, repoRoot: fakeRepo });
+    let outside: string;
+
+    beforeEach(() => {
+      outside = join(root, 'outside');
+      mkdirSync(outside, { recursive: true });
+      mkdirSync(join(agyHome, '.gemini/antigravity-cli'), { recursive: true });
+      writeFileSync(join(agyHome, AGY_OAUTH_TOKEN_FILE), 'tok');
+    });
+
+    it.each(['.gemini', '.gemini/antigravity-cli'])(
+      'never writes through a symlinked %s',
+      (rel) => {
+        mkdirSync(join(roleHome, rel, '..'), { recursive: true });
+        symlinkSync(outside, join(roleHome, rel));
+        expect(stage).toThrow(/role HOME/i);
+        expect(readdirSync(outside)).toEqual([]);
+      },
+    );
+
+    it('never writes through a symlinked role HOME', () => {
+      rmSync(roleHome, { recursive: true });
+      symlinkSync(outside, roleHome);
+      expect(stage).toThrow(/role HOME/i);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+
+    it.each(['symlink', 'hard link'])('replaces a %s at the token path', (kind) => {
+      const victim = join(outside, 'victim');
+      writeFileSync(victim, 'untouched');
+      const dest = join(roleHome, AGY_OAUTH_TOKEN_FILE);
+      mkdirSync(join(dest, '..'), { recursive: true });
+      (kind === 'symlink' ? symlinkSync : linkSync)(victim, dest);
+      stage();
+      expect(readFileSync(victim, 'utf8')).toBe('untouched');
+      expect(readFileSync(dest, 'utf8')).toBe('tok');
+    });
+  });
+
+  // macOS volumes are usually case-insensitive: another spelling is the same directory.
+  it('refuses the real HOME spelled in another case', () => {
+    const upper = join(root, 'REAL-HOME');
+    if (!existsSync(upper)) return; // case-sensitive filesystem
+    expect(() => stageAgyHomeAuth({ agyHome: upper, roleHome, realHome: fakeRealHome })).toThrow(
+      /real HOME/i,
+    );
   });
 
   describe('runtime-isolation antigravity note (Linux D-Bus mask claim)', () => {
