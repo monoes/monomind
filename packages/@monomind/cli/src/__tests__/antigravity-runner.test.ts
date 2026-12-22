@@ -21,6 +21,11 @@ import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AntigravityAgentRunner, computeSafeChunk } from '../orgrt/antigravity-runner.js';
+import {
+  KILL_GRACE_MS,
+  POST_RESULT_GRACE_MS,
+  POST_STEP_IDLE_MS,
+} from '../orgrt/antigravity-runner-stream.js';
 
 /**
  * computeSafeChunk is the fence-boundary-aware cursor behind incremental
@@ -1228,5 +1233,112 @@ describe('AntigravityAgentRunner subprocess kill ladder', () => {
     await vi.advanceTimersByTimeAsync(5000 + 10);
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
     await returned;
+  });
+
+  it('#948: fails early with a clear error when no result arrives after the last step finished and kills a SIGTERM-ignoring child', async () => {
+    vi.useFakeTimers();
+    const child = makeLiveMockChild(
+      (c, signal, endStdout) => {
+        if (signal === 'SIGKILL') {
+          c.signalCode = 'SIGKILL';
+          endStdout();
+          c.emit('close', null);
+        }
+      },
+      [
+        JSON.stringify({ event: 'init', conversation_id: 'c-idle', init: {} }),
+        JSON.stringify({
+          event: 'step_update',
+          step_update: {
+            conversation_id: 'c-idle',
+            step_index: 1,
+            step_type: 'agent_response',
+            state: 'DONE',
+            text_delta: 'partial answer',
+          },
+        }),
+      ],
+    );
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    const gen = runner.run(makeRunArgs())[Symbol.asyncIterator]();
+    await gen.next(); // liveness
+    const msg = await gen.next(); // assistant text from DONE step
+    expect(msg.value).toMatchObject({ type: 'assistant', text: 'partial answer' });
+
+    const pending = gen.next(); // waiting for result that never comes
+    pending.catch(() => {});
+
+    // Advance past POST_STEP_IDLE_MS -> SIGTERM
+    await vi.advanceTimersByTimeAsync(POST_STEP_IDLE_MS + 10);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(child.kill).not.toHaveBeenCalledWith('SIGKILL');
+
+    // Advance past KILL_GRACE_MS -> SIGKILL
+    await vi.advanceTimersByTimeAsync(KILL_GRACE_MS + 10);
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    await expect(pending).rejects.toThrow(/produced no result event.*after the last step finished/);
+  });
+
+  it('#948: result with status ERROR still fails even when the runner ends a stuck child itself', async () => {
+    vi.useFakeTimers();
+    const child = makeLiveMockChild(
+      (c, signal, endStdout) => {
+        if (signal === 'SIGKILL') {
+          c.signalCode = 'SIGKILL';
+          endStdout();
+          c.emit('close', null);
+        }
+      },
+      [
+        JSON.stringify({
+          event: 'result',
+          result: {
+            conversation_id: 'c-err',
+            status: 'ERROR',
+            error: 'provider failure',
+          },
+        }),
+      ],
+    );
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    const gen = runner.run(makeRunArgs())[Symbol.asyncIterator]();
+    await gen.next(); // liveness
+    const pending = gen.next();
+    pending.catch(() => {});
+
+    await vi.advanceTimersByTimeAsync(POST_RESULT_GRACE_MS + 10);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    await vi.advanceTimersByTimeAsync(KILL_GRACE_MS + 10);
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    await expect(pending).rejects.toThrow(/provider failure/);
+  });
+
+  it('#948: caller AbortSignal escalates SIGTERM -> SIGKILL when child ignores SIGTERM', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const child = makeLiveMockChild((c, signal, endStdout) => {
+      if (signal === 'SIGKILL') {
+        c.signalCode = 'SIGKILL';
+        endStdout();
+        c.emit('close', null);
+      }
+    });
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    const gen = runner.run({ ...makeRunArgs(), signal: ac.signal })[Symbol.asyncIterator]();
+    await gen.next(); // liveness
+    const pending = gen.next();
+    pending.catch(() => {});
+    await vi.advanceTimersByTimeAsync(10);
+
+    ac.abort();
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(child.kill).not.toHaveBeenCalledWith('SIGKILL');
+
+    await vi.advanceTimersByTimeAsync(KILL_GRACE_MS + 10);
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    await expect(pending).rejects.toThrow();
   });
 });

@@ -232,18 +232,29 @@ export async function runAgentExecOnce(
   // makes the runner kill its subprocess right now.
   const abort = new AbortController();
 
+  let cleanupGraceTimer: ReturnType<typeof setTimeout> | undefined;
   const terminate = (code: ExecErrorCode, exitCode: number) => {
     if (state.terminal) return;
     state.terminal = { code, exitCode };
     abort.abort();
-    // Ladder the runner's return() (its finally-blocks kill the child) with
-    // a grace bound — a wedged runner may not propagate until its own
-    // 2h/45s ladders fire, and the exec must not wait for that.
+    // Ladder the runner's return() (its finally-blocks SIGTERM→SIGKILL the
+    // child) with a grace bound — wait for the race before settling so
+    // SIGKILL actually reaches a SIGTERM-ignoring child before process.exit()
+    // (#948), while still bounding truly wedged runners to `grace`.
     if (stream && typeof stream.return === 'function') {
       void Promise.race([
         stream.return(undefined as never).catch(() => {}),
-        new Promise((r) => setTimeout(r, grace)),
-      ]);
+        new Promise<void>((r) => {
+          cleanupGraceTimer = setTimeout(r, grace);
+        }),
+      ]).finally(() => {
+        if (cleanupGraceTimer) {
+          clearTimeout(cleanupGraceTimer);
+          cleanupGraceTimer = undefined;
+        }
+        settleTerminal(state.terminal!);
+      });
+      return;
     }
     settleTerminal(state.terminal);
   };
@@ -481,6 +492,10 @@ export async function runAgentExecOnce(
     await Promise.race([consumer, terminalPromise]);
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (cleanupGraceTimer) {
+      clearTimeout(cleanupGraceTimer);
+      cleanupGraceTimer = undefined;
+    }
     bridge?.stop();
     statusHandler.dispose();
     process.removeListener('SIGINT', onSignal);
