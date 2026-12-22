@@ -66,6 +66,7 @@ import {
   freshIndexMessage,
   writeBuildInputs,
 } from './skip-fresh.js';
+import { syncBuildLocked } from './sync-build.js';
 import type { PipelineContext, PipelineOptions } from './types.js';
 import { DEFAULT_OPTIONS } from './types.js';
 
@@ -96,6 +97,12 @@ export interface BuildOptions extends Partial<PipelineOptions> {
    * `force` rebuilds regardless.
    */
   incremental?: boolean;
+  /**
+   * Bring a changed project up to date by re-reading only what changed, where
+   * that leaves what a full build would (default false). Unlike a full build it
+   * does not repair rows that no changed file accounts for.
+   */
+  sync?: boolean;
   /**
    * Where to write GRAPH_REPORT.md; a relative path resolves against the repo.
    * Defaults to $MONOGRAPH_REPORT_PATH, else `.monomind/GRAPH_REPORT.md` (#414 —
@@ -228,6 +235,11 @@ async function buildAsyncLocked(
     }
   } catch {
     /* non-fatal — cache pruning must never block a build */
+  }
+
+  if (options.sync && (options.incremental ?? true) && !options.force) {
+    const synced = await syncBuildLocked(repoPath, dbPath, fullOptions, options);
+    if (synced) return synced;
   }
 
   const db = openDb(dbPath);

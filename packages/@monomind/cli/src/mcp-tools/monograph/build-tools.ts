@@ -88,7 +88,7 @@ export const monographWatchTool: MCPTool = {
     // Serialized and retried on a held build lock, so a change batch is never
     // dropped (#338).
     const queue = createRebuildQueue({
-      build: () => buildInChild(repoPath),
+      build: () => buildInChild(repoPath, { sync: true }),
       onEvent: (e) => {
         if (e.kind === 'failed' && (process.env.DEBUG || process.env.MONOMIND_DEBUG))
           console.error('[monograph_watch] background rebuild failed:', e.error);

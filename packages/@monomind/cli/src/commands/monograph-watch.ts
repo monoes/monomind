@@ -64,7 +64,7 @@ export const watchCommand: Command = {
         build: async () => {
           if (onSigint) process.off('SIGINT', onSigint);
           try {
-            return await buildAsync(root, { llmMaxSections, onProgress: () => {} });
+            return await buildAsync(root, { sync: true, llmMaxSections, onProgress: () => {} });
           } finally {
             if (onSigint) process.on('SIGINT', onSigint);
           }

@@ -43,6 +43,7 @@ import { ormPhase } from './phases/orm.js';
 import { extractCsharpNamespaces } from './phases/parse.js';
 import { processesPhase } from './phases/processes.js';
 import { testsEdgesPhase } from './phases/tests-edges.js';
+import { optimizeAfterBuild } from './post-build-optimize.js';
 import { BUILD_MARKER_KEY, type BuildInputs } from './skip-fresh.js';
 import type { PipelineContext, PipelineOptions } from './types.js';
 
@@ -137,11 +138,11 @@ function checkPreconditions(
   if (fullOptions.force || fullOptions.llmMaxSections > 0) return false;
   if (readMeta(db, BUILD_MARKER_KEY) !== undefined) return false;
   if (!merkleHasTree(db)) return false;
-  // An index from before postings could be deleted: a full build remakes the table.
+  // No body index, or one from before postings could be deleted: a full build remakes it.
   const bodies = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'node_bodies_fts'").get() as
     | { sql: string }
     | undefined;
-  if (bodies && !bodies.sql.includes('contentless_delete')) return false;
+  if (!bodies?.sql.includes('contentless_delete')) return false;
 
   const manifest = readManifest(db);
   if (!manifest || manifest.extractor !== extractorFingerprint()) return false;
@@ -475,6 +476,7 @@ export async function syncIncrementalLocked(
 
       const after = countGraph(db);
       db.exec('COMMIT');
+      optimizeAfterBuild(db, newNodes.length);
 
       const elapsed = Date.now() - startedAt;
       options.onProgress?.({
