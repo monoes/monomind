@@ -24,6 +24,7 @@ import {
 import { ensureCoreLoaded, FULL_ROSTER, isCoreAdvertised } from './mcp-client-roster.js';
 import { MCPClientError, warnOnTypeMismatch } from './mcp-client-validation.js';
 import { resolveToolAnnotations, resolveToolTitle } from './mcp-tool-metadata.js';
+import { asFailure } from './mcp-tools/result-failure.js';
 import type { MCPTool } from './mcp-tools/types.js';
 import { recordUsage } from './services/usage-counters.js';
 
@@ -86,7 +87,7 @@ export async function callMCPTool<T = unknown>(
 
   try {
     const result = await tool.handler(input, context);
-    return result as T;
+    return asFailure(result) as T;
   } catch (error) {
     throw new MCPClientError(
       `Failed to execute MCP tool '${toolName}': ${error instanceof Error ? error.message : String(error)}`,

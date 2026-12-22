@@ -4,6 +4,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { REGISTERED_NOTE } from './agent-tools-lifecycle.js';
 import {
   type AgentRecord,
   loadAgentStore,
@@ -120,6 +121,7 @@ export const agentPoolTools: MCPTool[] = [
           newSize: currentSize + delta,
           added,
           removed,
+          ...(added.length > 0 ? { note: REGISTERED_NOTE } : {}),
         };
       }
 

@@ -326,15 +326,14 @@ export const notifyCommand: Command = {
       return { success: false, exitCode: 1 };
     }
 
-    // Console is the only delivery mechanism that exists. Accepting
-    // `--channel slack` and then printing to the console anyway would tell the
-    // user their message went somewhere it did not.
+    // Console is the only delivery mechanism that exists. The message is still
+    // printed for another channel, but the command fails: nothing was sent there.
     const channel = (ctx.flags.channel as string) || 'console';
     if (channel !== 'console') {
       output.writeln(
         output.warning(
-          `Channel "${channel}" is not implemented — delivering to console. ` +
-            `Only "console" is supported today.`,
+          `Channel "${channel}" is not implemented — nothing was sent there; ` +
+            `printing to the console only. Use --channel console.`,
         ),
       );
     }
@@ -361,6 +360,7 @@ export const notifyCommand: Command = {
       /* memory not available */
     }
 
-    return { success: true, data: { timestamp, level, message, channel: 'console' } };
+    const data = { timestamp, level, message, channel: 'console' };
+    return channel === 'console' ? { success: true, data } : { success: false, exitCode: 1, data };
   },
 };

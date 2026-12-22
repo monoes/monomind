@@ -124,49 +124,32 @@ export function listSessions(limit = 200): SessionRecord[] {
   return sessions;
 }
 
-// Load related stores for session data
+// Load related stores for session data. A store that exists but cannot be read
+// is listed in `errors`; a missing one is simply empty.
 export function loadRelatedStores(options: {
   includeMemory?: boolean;
   includeTasks?: boolean;
   includeAgents?: boolean;
 }) {
   const data: SessionRecord['data'] = {};
+  const errors: string[] = [];
+  const wanted = [
+    ['memory', options.includeMemory],
+    ['tasks', options.includeTasks],
+    ['agents', options.includeAgents],
+  ] as const;
 
-  if (options.includeMemory) {
+  for (const [kind, include] of wanted) {
+    if (!include) continue;
     try {
-      const memoryPath = join(getMonomindDataRoot(), 'memory', 'store.json');
-      if (existsSync(memoryPath) && statSync(memoryPath).size <= MAX_SESSION_BYTES) {
-        data.memory = JSON.parse(readFileSync(memoryPath, 'utf-8'));
-      }
+      const path = join(getMonomindDataRoot(), kind, 'store.json');
+      if (!existsSync(path)) continue;
+      if (statSync(path).size > MAX_SESSION_BYTES) throw new Error('file is over 50 MB');
+      data[kind] = JSON.parse(readFileSync(path, 'utf-8'));
     } catch (e) {
-      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-        console.error('[session-tools] failed to load memory store:', e);
+      errors.push(`${kind} store not saved: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  if (options.includeTasks) {
-    try {
-      const taskPath = join(getMonomindDataRoot(), 'tasks', 'store.json');
-      if (existsSync(taskPath) && statSync(taskPath).size <= MAX_SESSION_BYTES) {
-        data.tasks = JSON.parse(readFileSync(taskPath, 'utf-8'));
-      }
-    } catch (e) {
-      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-        console.error('[session-tools] failed to load task store:', e);
-    }
-  }
-
-  if (options.includeAgents) {
-    try {
-      const agentPath = join(getMonomindDataRoot(), 'agents', 'store.json');
-      if (existsSync(agentPath) && statSync(agentPath).size <= MAX_SESSION_BYTES) {
-        data.agents = JSON.parse(readFileSync(agentPath, 'utf-8'));
-      }
-    } catch (e) {
-      if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-        console.error('[session-tools] failed to load agent store:', e);
-    }
-  }
-
-  return data;
+  return { data, errors };
 }

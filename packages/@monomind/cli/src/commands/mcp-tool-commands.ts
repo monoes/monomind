@@ -6,6 +6,7 @@
  */
 
 import { callMCPTool, hasTool, listMCPTools } from '../mcp-client.js';
+import { isFailedResult } from '../mcp-tools/result-failure.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
@@ -240,8 +241,10 @@ export const execCommand: Command = {
       });
       const duration = performance.now() - startTime;
 
+      const failed = isFailedResult(result);
       output.writeln();
-      output.printSuccess(`Tool executed in ${duration.toFixed(2)}ms`);
+      if (failed) output.printError(`Tool reported a failure (${duration.toFixed(2)}ms)`);
+      else output.printSuccess(`Tool executed in ${duration.toFixed(2)}ms`);
 
       if (ctx.flags.format === 'json') {
         output.printJson({ tool, params, result, duration });
@@ -251,7 +254,8 @@ export const execCommand: Command = {
         output.printJson(result);
       }
 
-      return { success: true, data: { tool, params, result, duration } };
+      const data = { tool, params, result, duration };
+      return failed ? { success: false, exitCode: 1, data } : { success: true, data };
     } catch (error) {
       output.printError(`Tool execution failed: ${(error as Error).message}`);
       return { success: false, exitCode: 1 };

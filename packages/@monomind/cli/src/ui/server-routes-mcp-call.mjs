@@ -110,7 +110,7 @@ export async function handleMcpCallRoutes(req, res, url, corsOrigin, ctx) {
           const mcpCtx = { tool, input, args, db2, ok, err, d2, ftsSearch, countNodes, countEdges };
           const handled =
             (await handleMcpToolsPart1(mcpCtx)) || (await handleMcpToolsPart2(mcpCtx));
-          if (!handled) ok(`Tool "${tool}" not implemented in control panel`);
+          if (!handled) err(`Tool "${tool}" not implemented in control panel`);
         } finally {
           closeDb(db2);
         }

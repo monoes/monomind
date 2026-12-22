@@ -18,6 +18,7 @@ import {
   supportsElicitationForm,
 } from './mcp-elicitation.js';
 import { trackRequest } from './mcp-tools/request-tracker.js';
+import { isFailedResult } from './mcp-tools/result-failure.js';
 
 export {
   clearSessionElicitation,
@@ -400,8 +401,10 @@ export async function handleMCPMessage(
                 },
               )
             : await runTool();
-          // A handler that returns {isError: true} failed, even though it did not throw (#790).
-          trackRequest(toolName, !(result as { isError?: unknown } | null)?.isError);
+          // A handler that returns {isError: true} or {success: false, error}
+          // failed, even though it did not throw (#790).
+          const failed = isFailedResult(result);
+          trackRequest(toolName, !failed);
           // Handlers return MCPToolResult {content, isError, structuredContent?} — pass through directly.
           // Only wrap in a text envelope if the result is not already MCP-shaped.
           const isMcpResult =
@@ -428,6 +431,7 @@ export async function handleMCPMessage(
               : {
                   content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
                   ...structured,
+                  ...(failed ? { isError: true } : {}),
                 },
           };
         } catch (error) {

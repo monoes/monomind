@@ -4,6 +4,14 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- `github_pr_manage`, `github_issue_track` and `github_workflow` no longer report success when GitHub was not changed. With `gh` missing, failing or logged out they return `success: false` with the reason and a fix, and write nothing locally. Local records are shown only by the list actions, marked `NOT GITHUB DATA`. `owner`/`repo` are now passed to `gh`, and issue `body`/`assignees` are no longer dropped.
+- `github_metrics` and `github_repo_analyze` no longer report 0 branches, contributors and open issues/PRs that were never read.
+- A tool result carrying a top-level `error` and no `success` is now marked `success: false`, and failed results are flagged `isError` over MCP; `mcp exec` exits 1 for them.
+- `session_save` says that only the legacy `memory/store.json` is saved, not the SQLite memory, and fails when a store cannot be read. `agent_pool` scale says it starts no process; `hooks_session-restore` words its counts as live records.
+- `session restore` fails when memory entries were not written; `hooks notify --channel <other>` exits 1; the dashboard reports an unimplemented MCP tool as an error.
+
 ### Added
 
 - `agent models`: live host-side Claude model discovery may query a user-installed native `claude` binary under `$HOME` for operator-typed `monomind agent models --runtime claude` only (never in org daemons or role/agent contexts, preserving strict `claude-sdk` trust rules), and `~/.monomind/latest-models.json` now records per-runtime binary versions to invalidate automatically when a runtime CLI upgrades without letting an older bundled SDK overwrite a fresher host-discovered catalog (#950).
