@@ -21,7 +21,7 @@ const clampBudget = (v: unknown): number | undefined =>
 export const monographBriefTool: MCPTool = {
   name: 'monograph_brief',
   description:
-    'Task in plain words → best code entry points with signature, callers, callees and tests, covering docs, and the blast radius (risk, files, tests to run) of the best function or class. Use instead of chaining suggest, context and impact.',
+    'Task in plain words → best code entry points (signature, callers, callees, tests), covering docs, and blast radius (risk, files, tests to run) of the best function or class. Use instead of chaining suggest, context and impact.',
   inputSchema: {
     type: 'object',
     properties: {
