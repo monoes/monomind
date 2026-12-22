@@ -265,9 +265,13 @@ describe('#396 start event', () => {
         else
           expect(start, `${runtime} ${mode}`).toMatchObject({
             // #482: claude's allow-list is monomind's own; the CLIs with
-            // approval rules report them on.
+            // approval rules report them on (antigravity read-only denies all
+            // native tools via PreToolUse hook, so approvals are off).
             native_sandbox: runtime === 'claude' ? 'monomind' : mode,
-            approvals: APPROVALS_WHEN_NARROWED[runtime],
+            approvals:
+              runtime === 'antigravity' && mode === 'read-only'
+                ? 'off'
+                : APPROVALS_WHEN_NARROWED[runtime],
           });
         expect(start).toMatchObject({ sandbox_requested: mode, sandbox_applied: mode });
       }
@@ -308,6 +312,12 @@ describe('#396 start event', () => {
     expect(codexExecArgs({ ...(seen as AgentRunArgs), cwd: '/w' }, undefined)).toContain(
       'read-only',
     );
+  });
+
+  it('antigravity --access read reports read-only with approvals off', async () => {
+    const { code, start } = await turn('antigravity', { access: 'read' });
+    expect(code).toBe(0);
+    expect(start).toMatchObject({ access: 'read', native_sandbox: 'read-only', approvals: 'off' });
   });
 
   it('org git level below push (via --env) is reported without the flag and caps --sandbox full', async () => {
@@ -366,14 +376,22 @@ describe('#396 agent scan --json', () => {
     const reports = Object.fromEntries(agents.map((a) => [a.id, a.sandbox_mode_reports]));
     expect(reports.copilot.restricted).toEqual({ native_sandbox: 'restricted', approvals: 'on' });
     expect(reports.claude['read-only']).toEqual({ native_sandbox: 'monomind', approvals: 'n/a' });
+    expect(reports.antigravity['read-only']).toEqual({
+      native_sandbox: 'read-only',
+      approvals: 'off',
+    });
+    expect(reports.antigravity.restricted).toEqual({
+      native_sandbox: 'restricted',
+      approvals: 'on',
+    });
     const byId = Object.fromEntries(agents.map((a) => [a.id, a.sandbox_modes]));
     expect(byId.codex).toEqual(['read-only', 'workspace-write', 'full']);
     expect(byId.grok).toEqual(['read-only', 'workspace-write', 'full']);
     expect(byId.dsh).toEqual(['read-only', 'workspace-write', 'full']);
-    // #482
+    // #482 + monoes/mono-agent-src#1964
     expect(byId.claude).toEqual(['read-only', 'workspace-write', 'full']);
     expect(byId.copilot).toEqual(['read-only', 'restricted', 'workspace-write', 'full']);
-    expect(byId.antigravity).toEqual(['restricted', 'full']);
+    expect(byId.antigravity).toEqual(['read-only', 'restricted', 'full']);
     expect(byId.opencode).toEqual(['restricted', 'full']);
     expect(byId.pi).toEqual(['read-only', 'full']);
     expect(byId.qwen).toEqual(['full']);

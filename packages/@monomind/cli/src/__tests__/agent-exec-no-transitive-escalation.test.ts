@@ -152,7 +152,7 @@ describe('#360: no transitive escalation to --access full', () => {
     const { RUNNER_SPECS } = await import('../orgrt/runner-registry.js');
     const readRuntimes = RUNNER_SPECS.filter((s) => s.readAccess).map((s) => s.id);
     // Widening this set needs a verified read-only mode: see runner-access.ts.
-    expect(readRuntimes.sort()).toEqual(['claude', 'codex', 'pi', 'pi-rpc'].sort());
+    expect(readRuntimes.sort()).toEqual(['antigravity', 'claude', 'codex', 'pi', 'pi-rpc'].sort());
     const engine = readFileSync(join(SRC_ROOT, 'orgrt', 'agent-exec.ts'), 'utf8');
     // Only `access === 'full'` selects the allow-everything gate.
     expect(engine).toMatch(/access === 'full'\s*\?\s*null\s*:\s*execCanUseTool\(access,/);
