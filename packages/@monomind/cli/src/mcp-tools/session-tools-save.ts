@@ -15,6 +15,9 @@ import {
 } from './session-tools-store.js';
 import { getMonomindDataRoot, type MCPTool } from './types.js';
 
+const LEGACY_MEMORY_ONLY =
+  'Only the legacy memory/store.json is saved. The SQLite memory is NOT in this session; back it up with `monomind memory export`.';
+
 export const sessionSaveTools: MCPTool[] = [
   {
     name: 'session_save',
@@ -25,7 +28,10 @@ export const sessionSaveTools: MCPTool[] = [
       properties: {
         name: { type: 'string', description: 'Session name' },
         description: { type: 'string', description: 'Session description' },
-        includeMemory: { type: 'boolean', description: 'Include memory in session' },
+        includeMemory: {
+          type: 'boolean',
+          description: 'Include the legacy memory/store.json only, not the SQLite memory',
+        },
         includeTasks: { type: 'boolean', description: 'Include tasks in session' },
         includeAgents: { type: 'boolean', description: 'Include agents in session' },
       },
@@ -51,7 +57,7 @@ export const sessionSaveTools: MCPTool[] = [
           : rawSessionDesc;
 
       // Load related data based on options
-      const data = loadRelatedStores({
+      const { data, errors } = loadRelatedStores({
         includeMemory: input.includeMemory as boolean,
         includeTasks: input.includeTasks as boolean,
         includeAgents: input.includeAgents as boolean,
@@ -85,10 +91,12 @@ export const sessionSaveTools: MCPTool[] = [
       saveSession(session);
 
       return {
+        ...(errors.length > 0 ? { success: false, error: errors.join('; ') } : {}),
         sessionId,
         name: session.name,
         savedAt: session.savedAt,
         stats: session.stats,
+        ...(input.includeMemory ? { memoryNote: LEGACY_MEMORY_ONLY } : {}),
       };
     },
   },

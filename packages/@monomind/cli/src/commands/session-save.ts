@@ -89,6 +89,9 @@ export const saveCommand: Command = {
           memoryEntries: number;
           totalSize: number;
         };
+        success?: boolean;
+        error?: string;
+        memoryNote?: string;
       }>('session_save', {
         name: sessionName,
         description,
@@ -120,11 +123,16 @@ export const saveCommand: Command = {
       output.writeln();
       output.printSuccess(`Session saved: ${result.sessionId}`);
       output.printInfo(`Restore with: monomind session restore ${result.sessionId}`);
+      if (result.memoryNote) output.printWarning(result.memoryNote);
 
       if (ctx.flags.format === 'json') {
         output.printJson(result);
       }
 
+      if (result.success === false) {
+        output.printError(result.error ?? 'Some stores were not saved');
+        return { success: false, exitCode: 1, data: result };
+      }
       return { success: true, data: result };
     } catch (error) {
       spinner.fail('Failed to save session');

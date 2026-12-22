@@ -148,15 +148,15 @@ export const sessionRestoreCommand: Command = {
       output.writeln(output.dim(`New session ID: ${result.sessionId}`));
 
       output.writeln();
-      output.writeln(output.bold('Restored State'));
+      output.writeln(output.bold('Current State (nothing restored or started)'));
       output.printTable({
         columns: [
           { key: 'item', header: 'Item', width: 25 },
           { key: 'count', header: 'Count', width: 15, align: 'right' },
         ],
         data: [
-          { item: 'Tasks', count: result.restoredState.tasksRestored },
-          { item: 'Agents', count: result.restoredState.agentsRestored },
+          { item: 'Live task records', count: result.restoredState.tasksRestored },
+          { item: 'Live agent records', count: result.restoredState.agentsRestored },
           {
             item: 'Memory Bridge',
             count: result.restoredState.memoryBridgeInitialized ? 'ready' : 'unavailable',

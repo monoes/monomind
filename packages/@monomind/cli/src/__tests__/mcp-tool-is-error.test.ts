@@ -59,6 +59,13 @@ describe('stdio handler request tracking', () => {
     expect(getRequestCounts()).toMatchObject({ total: 1, success: 1, errors: 0 });
   });
 
+  it('flags a failed plain result as isError', async () => {
+    callMCPTool.mockResolvedValue({ success: false, error: 'Agent not found' });
+    const res = await call();
+    expect(res?.result).toMatchObject({ isError: true });
+    expect(getRequestCounts()).toMatchObject({ total: 1, success: 0, errors: 1 });
+  });
+
   it('returns a thrown tool error as an isError result, not a JSON-RPC error', async () => {
     callMCPTool.mockRejectedValue(
       new Error("MCP tool 'some_tool' missing required parameter: task"),

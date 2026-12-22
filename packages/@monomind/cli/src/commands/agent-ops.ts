@@ -159,6 +159,7 @@ export const poolCommand: Command = {
           newSize: number;
           added: string[];
           removed: string[];
+          note?: string;
         }>('agent_pool', { action: 'scale', targetSize: size });
 
         if (ctx.flags.format === 'json') {
@@ -178,6 +179,7 @@ export const poolCommand: Command = {
           ].join('\n'),
           'Agent Pool Scale',
         );
+        if (result.note) output.printInfo(result.note);
 
         return { success: true, data: result };
       }

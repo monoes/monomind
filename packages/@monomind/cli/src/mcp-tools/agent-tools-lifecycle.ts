@@ -14,7 +14,7 @@ import {
 } from './agent-tools-store.js';
 import type { MCPTool } from './types.js';
 
-const REGISTERED_NOTE =
+export const REGISTERED_NOTE =
   'Agent recorded in the agent store; no process was started. Run an agent turn with `monomind agent exec`.';
 
 export const agentLifecycleTools: MCPTool[] = [
