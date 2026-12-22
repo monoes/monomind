@@ -164,6 +164,7 @@ export function describeOrgAuthority(raw: unknown): string[] {
       'allowTools',
       'denyTools',
       'webAllow',
+      'network',
       'autoApproveTools',
       'approvalTools',
       'settings',

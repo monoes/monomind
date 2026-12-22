@@ -38,10 +38,17 @@ export {
   HandoffDecisionSchema,
   OrgHandoffSchema,
 } from './types-handoff.js';
-export type { FenceAllowlistRule, FenceConfig } from './types-policy.js';
+export type {
+  FenceAllowlistRule,
+  FenceConfig,
+  NetworkPolicy,
+  NetworkPolicyPreset,
+} from './types-policy.js';
 export {
   FenceAllowlistRuleSchema,
   FenceConfigSchema,
+  NetworkPolicyPresetSchema,
+  NetworkPolicySchema,
   ProviderSchema,
   RolePolicySchema,
 } from './types-policy.js';

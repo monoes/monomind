@@ -13,6 +13,7 @@ import { mailDirFor } from './documents/mail-isolation.js';
 import { sectionsRoleProtection } from './documents/role-protection.js';
 import { sectionsSurface } from './documents/surface.js';
 import { effectiveRole } from './effective-role-policy.js';
+import { type RoleEgressProxy, startRoleEgressProxy } from './egress-proxy.js';
 import { roleExecMask } from './exec-deny.js';
 import { ensureHostIpcDirs } from './host-ipc-mask.js';
 import { resolveSessionMask } from './host-isolation.js';
@@ -184,6 +185,7 @@ export async function runOneSession(
     runtime: runtimeKey,
     cwd: opts.orgRoot ?? opts.cwd,
   });
+  let egressProxy: RoleEgressProxy | undefined;
   try {
     // #258: policy.git enforced where git runs, not only by Bash text
     // classification — guard env for every runtime, OS sandbox + file-tool
@@ -215,6 +217,16 @@ export async function runOneSession(
       home: homedir(),
       env: process.env,
     });
+    egressProxy = await startRoleEgressProxy({
+      org,
+      role,
+      def: opts.def,
+      providerCfg: prov.cfg,
+      cwd,
+      orgRoot: opts.orgRoot,
+      bus,
+      fullAccess: resolvedAccess.access === 'full',
+    });
     const gitEnforcement =
       resolvedAccess.access === 'full'
         ? { env: {} as Record<string, string> }
@@ -226,6 +238,7 @@ export async function runOneSession(
             orgDir: opts.orgDir,
             denyReadDirs: protection.denyReadDirs,
             denyWriteDirs: protection.denyWriteDirs,
+            egressAllowDomains: egressProxy?.allowDomains,
             run: opts.run,
             bus,
             tmpDir: opts.roleTmpdir,
@@ -331,6 +344,7 @@ export async function runOneSession(
         resolvedAccess,
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
+        egressEnv: egressProxy?.env,
       }),
     );
 
@@ -636,6 +650,7 @@ export async function runOneSession(
     external?.removeEventListener('abort', onExternalAbort);
     unlinkCancelled();
     abort.abort();
+    await egressProxy?.close();
     providerSet?.close();
     await (await meshJoin)?.presence.leave();
     endFullAccessSession(fullAccessSession, {

@@ -203,6 +203,8 @@ export function buildClaudeRestrictions(
     denyReadDirs?: string[];
     /** Directories no role may write (GA row R4: the mail root). */
     denyWriteDirs?: string[];
+    /** Resolved `policy.network` allowDomains (used when `policy.sandbox.allowedDomains` is unset). */
+    egressAllowDomains?: string[];
     /** Linux: holds the sandbox's mount-point stubs for these writable roots
      *  (sandbox-stubs.ts) and returns the stub paths still not in place. */
     holdStubs?: (writableRoots: string[]) => string[];
@@ -338,7 +340,7 @@ export function buildClaudeRestrictions(
     autoAllowBashIfSandboxed: false,
     allowUnsandboxedCommands: false,
     network: {
-      allowedDomains: cfg?.allowedDomains ?? ['*'],
+      allowedDomains: cfg?.allowedDomains ?? ctx.egressAllowDomains ?? ['*'],
       deniedDomains: uniq(cfg?.deniedDomains ?? []),
       strictAllowlist: true,
       allowLocalBinding: true,
