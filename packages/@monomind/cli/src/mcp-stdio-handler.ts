@@ -5,7 +5,29 @@
  */
 
 import { readFileSync } from 'node:fs';
+import {
+  clearSessionElicitation,
+  elicitKnowledgeRemovePurge,
+  elicitOrgSetDiffApproval,
+  elicitPendingOrgQuestion,
+  hasSessionElicitation,
+  recordSessionElicitation,
+  requestFormElicitation,
+  resolveElicitationResponse,
+  type SendJsonRpcRequest,
+  supportsElicitationForm,
+} from './mcp-elicitation.js';
 import { trackRequest } from './mcp-tools/request-tracker.js';
+
+export {
+  clearSessionElicitation,
+  elicitKnowledgeRemovePurge,
+  elicitOrgSetDiffApproval,
+  elicitPendingOrgQuestion,
+  hasSessionElicitation,
+  supportsElicitationForm,
+};
+
 import {
   isToolInToolsets,
   listToolsForToolsets,
@@ -65,6 +87,10 @@ export interface MCPMessageOptions {
   readOnly?: boolean;
   /** Side effect of `initialize`; defaults to joining the mesh. */
   onInitialize?: (params: Record<string, unknown>) => void;
+  /** Outbound JSON-RPC request writer for server-initiated requests (e.g. `elicitation/create`). */
+  sendRequest?: SendJsonRpcRequest;
+  /** Timeout (ms) for interactive elicitation requests. */
+  elicitationTimeoutMs?: number;
 }
 
 /**
@@ -105,6 +131,16 @@ export async function handleMCPMessage(
     message.id === undefined ||
     (!message.method && ('result' in message || 'error' in message))
   ) {
+    if (
+      message.id !== undefined &&
+      !message.method &&
+      resolveElicitationResponse(
+        sessionId,
+        message as { id?: string | number; result?: unknown; error?: unknown },
+      )
+    ) {
+      return null;
+    }
     if (message.method === 'notifications/initialized') {
       console.error(
         `[${new Date().toISOString()}] INFO [monomind-mcp] (${sessionId}) Client initialized`,
@@ -148,6 +184,7 @@ export async function handleMCPMessage(
         };
 
       case 'initialize':
+        recordSessionElicitation(sessionId, params.capabilities);
         if (options.onInitialize) options.onInitialize(params);
         else
           void import('./mcp-tools/mesh-tools.js').then((m) =>
@@ -269,9 +306,86 @@ export async function handleMCPMessage(
           }
         }
 
+        const elicitCtx = {
+          sessionId,
+          sendRequest: options.sendRequest,
+          timeoutMs: options.elicitationTimeoutMs,
+        };
+
+        // Capability-gated Form Mode confirmation for destructive `knowledge_remove --purge`.
+        // (A global purge is refused by the tool itself: nothing to confirm.)
+        if (
+          toolName === 'knowledge_remove' &&
+          toolParams.purge === true &&
+          toolParams.global !== true
+        ) {
+          const pathArg = typeof toolParams.path === 'string' ? toolParams.path : '';
+          const scopeArg = typeof toolParams.scope === 'string' ? toolParams.scope : undefined;
+          const confirmation = await elicitKnowledgeRemovePurge(elicitCtx, {
+            path: pathArg,
+            scope: scopeArg,
+          });
+          if (confirmation.status === 'fallback') {
+            return {
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      success: false,
+                      requiresConfirmation: true,
+                      fallback: confirmation.cliCommand,
+                      message: confirmation.message,
+                    }),
+                  },
+                ],
+                isError: true,
+              },
+            };
+          }
+          if (confirmation.status !== 'confirmed') {
+            return {
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      success: false,
+                      cancelled: true,
+                      reason: `knowledge_remove --purge ${confirmation.status} by user`,
+                    }),
+                  },
+                ],
+                isError: false,
+              },
+            };
+          }
+        }
+
         try {
           const callMeta = (params as Record<string, unknown>)._meta;
-          const runTool = () => callMCPTool(toolName, toolParams, { sessionId });
+          const supportsElicitation = hasSessionElicitation(sessionId);
+          const runTool = () =>
+            callMCPTool(toolName, toolParams, {
+              sessionId,
+              supportsElicitation,
+              ...(supportsElicitation && options.sendRequest
+                ? {
+                    elicit: (p: {
+                      message: string;
+                      requestedSchema: {
+                        type: 'object';
+                        properties: Record<string, unknown>;
+                        required?: string[];
+                      };
+                    }) => requestFormElicitation(elicitCtx, p),
+                  }
+                : {}),
+            });
           const result = process.env.MONOMIND_OTLP_ENDPOINT
             ? await (await import('./telemetry/otel-hooks.js')).traceMcpToolCall(
                 toolName,

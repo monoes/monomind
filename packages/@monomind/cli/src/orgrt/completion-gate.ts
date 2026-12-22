@@ -444,3 +444,13 @@ export function checkTaskEvidence(f: TaskEvidenceFacts): string | null {
   }
   return null;
 }
+
+export {
+  DEFAULT_EVIDENCE_VERIFY_TIMEOUT_MS,
+  type EvidenceCommandRunner,
+  type EvidenceCommandRunResult,
+  type EvidenceVerifyResult,
+  type VerifiedCheckResult,
+  type VerifyEvidenceOptions,
+  verifyTaskEvidenceCommands,
+} from './completion-evidence-verify.js';

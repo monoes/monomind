@@ -4,7 +4,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { handleMCPMessage, packageVersion, sanitizeJsonRpcMessage } from './mcp-stdio-handler.js';
+import {
+  clearSessionElicitation,
+  handleMCPMessage,
+  packageVersion,
+  sanitizeJsonRpcMessage,
+} from './mcp-stdio-handler.js';
 
 /** The slice of MCPServerManager the stdio loop needs. */
 export interface StdioHost {
@@ -121,6 +126,9 @@ export async function runStdioServer(host: StdioHost): Promise<void> {
             tools: host.tools,
             toolsets: host.toolsets,
             readOnly: host.readOnly,
+            sendRequest: (req) => {
+              console.log(JSON.stringify(req));
+            },
           });
           if (response) {
             console.log(JSON.stringify(response));
@@ -147,6 +155,7 @@ export async function runStdioServer(host: StdioHost): Promise<void> {
   const shutdown = async (reason: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearSessionElicitation(sessionId);
     console.error(
       `[${new Date().toISOString()}] INFO [monomind-mcp] (${sessionId}) ${reason}, shutting down...`,
     );
