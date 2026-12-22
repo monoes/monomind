@@ -266,6 +266,13 @@ export const RUNTIME_ISOLATION: Record<RuntimeKind, RuntimeIsolation> = {
     verified: 'unverified',
     note: 'dsh is not installed on the host that wrote this table; generic private home (the runner writes its model patch under the host tmpdir, not the role one)',
   },
+  acp: {
+    strategy: 'private-home',
+    authFiles: [GIT_CONFIG],
+    nativeDirs: [],
+    verified: 'unverified',
+    note: 'generic ACP runner; command is configured per role via adapter_config.command',
+  },
 };
 
 /** An attached opencode server belongs to the operator and every role would share it. */

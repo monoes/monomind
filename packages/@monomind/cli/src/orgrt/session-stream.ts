@@ -3,6 +3,7 @@
 // the AgentRunner.run() arguments and the silent-first-pull guard.
 import { homedir } from 'node:os';
 import type { ResolvedAccess } from './access-grant.js';
+import { AcpAgentRunner } from './acp-runner.js';
 import { fullAccessCanUseTool } from './agent-exec-access.js';
 import type { AgentMessage, AgentRunner, OrgToolDef } from './agent-runner.js';
 import { ClaudeAgentRunner } from './agent-runner.js';
@@ -253,6 +254,8 @@ export function sessionRunArgs(
     ...(role.adapter_config?.context_window
       ? { contextWindow: role.adapter_config.context_window }
       : {}),
+    ...(role.adapter_config?.command ? { acpCommand: role.adapter_config.command } : {}),
+    ...(runner instanceof AcpAgentRunner ? { acpBus: opts.bus, acpRoleId: role.id } : {}),
     ...(opts.def?.run_config?.bash_timeout_ms
       ? { bashTimeoutMs: opts.def.run_config.bash_timeout_ms }
       : {}),

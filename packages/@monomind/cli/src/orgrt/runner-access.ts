@@ -63,6 +63,7 @@ export const RUNNER_ACCESS: Record<RuntimeKind, RunnerAccess> = {
   cline: NO_READ,
   aider: NO_READ,
   dsh: NO_READ,
+  acp: NO_READ,
 };
 
 /** The `--access` values a runtime accepts, as `agent scan --json` lists them. */

@@ -353,6 +353,7 @@ export const OrgDefSchema = z
         'aider',
         'dsh',
         'kilo',
+        'acp',
       ])
       .optional(),
   })
