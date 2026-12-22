@@ -8,7 +8,7 @@ import { callWithHub, MeshOfflineError, UNKNOWN_DELIVERY } from '../mesh/client.
 import { defaultAlias, joinWithFreeAlias } from '../mesh/default-alias.js';
 import { meshDir } from '../mesh/hub.js';
 import { projectIdFor } from '../mesh/project-id.js';
-import { MAX_BODY, MESSAGE_KINDS, WhoFilterSchema } from '../mesh/protocol.js';
+import { MAX_BODY, MESSAGE_KINDS, parseOrgMeshAddr, WhoFilterSchema } from '../mesh/protocol.js';
 import { claimSessionName, settleSessionName } from '../mesh/session-files.js';
 import { sessionPresence } from '../mesh/session-presence.js';
 import { getProjectCwd } from '../utils/paths.js';
@@ -197,8 +197,8 @@ const leaveTool: MCPTool = {
 const SendInput = z.object({
   to: z
     .string()
-    .regex(/^[A-Za-z0-9._/-]+$/)
-    .max(512),
+    .max(512)
+    .refine((s) => /^[A-Za-z0-9._/-]+$/.test(s) || parseOrgMeshAddr(s) !== null, 'invalid target'),
   body: z.string().min(1).max(MAX_BODY),
   kind: z.enum(MESSAGE_KINDS).default('say'),
   replyTo: z.number().int().positive().optional(),

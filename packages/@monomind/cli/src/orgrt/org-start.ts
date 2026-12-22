@@ -5,11 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { attachOrgToMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
+import { startCheckpoints } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -19,7 +21,6 @@ import { attachForwarder } from './forwarder.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
-import { startPeriodicCheckpoint } from './org-state-file.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
 import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
@@ -476,7 +477,7 @@ async function startOrgInner(
     });
   }
   daemon.persistState(name, 'running', run);
-  daemon.checkpointTimers.set(name, startPeriodicCheckpoint(daemon, name, running));
+  daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 
   idleWatchdog.startIdleWatchdog(daemon, name, running, bossRole, {
     lastActivity: () => lastActivity,
@@ -487,6 +488,7 @@ async function startOrgInner(
 
   await startSteps.startInboxAndDrain(daemon, name, running);
   startSteps.startDocumentNotices(daemon, name, running);
+  attachOrgToMesh(daemon, name, daemon.root);
 
   return running;
 }

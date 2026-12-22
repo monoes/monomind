@@ -9,7 +9,7 @@ import {
   type DaemonLockHandle,
 } from '../shared/daemon-lock.js';
 import { hashKey, issueKey, keysMatch } from './identity.js';
-import { buildAddr, type Request, RequestSchema } from './protocol.js';
+import { buildAddr, parseOrgMeshAddr, type Request, RequestSchema } from './protocol.js';
 import { DEFAULT_LIST_LIMIT, MeshStore, StoreError } from './store.js';
 
 const MAX_LINE_BYTES = 64 * 1024;
@@ -270,7 +270,17 @@ export class MeshHub {
         const to = project ? this.store.resolve(project, r.to) : undefined;
         if (!to) return { ok: false, error: 'unknown_recipient' };
         try {
-          const seq = this.store.addMessage(r.addr, to, r.kind, r.body, t, r.replyTo, r.msgId);
+          const toTarget = parseOrgMeshAddr(r.to) ? r.to : undefined;
+          const seq = this.store.addMessage(
+            r.addr,
+            to,
+            r.kind,
+            r.body,
+            t,
+            r.replyTo,
+            r.msgId,
+            toTarget,
+          );
           return { ok: true, seq, to };
         } catch (e) {
           if (e instanceof StoreError && e.code === 'INBOX_FULL') {
@@ -282,7 +292,10 @@ export class MeshHub {
       case 'inbox':
       case 'inbox.retry': {
         if (!this.authorized(r.addr, r.key)) return { ok: false, error: 'unauthorized' };
-        return { ok: true, ...this.store.takeInbox(r.addr, r.limit, r.peek, r.msgId, r.upTo) };
+        return {
+          ok: true,
+          ...this.store.takeInbox(r.addr, r.limit, r.peek, r.msgId, r.upTo, r.kind),
+        };
       }
       case 'who': {
         // One extra row tells the caller the list was cut off instead of looking complete.

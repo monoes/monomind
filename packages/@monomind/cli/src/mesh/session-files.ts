@@ -103,7 +103,7 @@ export function createSessionFiles(dir: string): SessionFiles {
   let written: string[] = [];
   const remove = () => {
     for (const f of written) {
-      for (const g of [f, f.replace(/\.json$/, '.shown')]) {
+      for (const g of [f, f.replace(/\.json$/, '.shown'), f.replace(/\.json$/, '.wakeup.json')]) {
         try {
           unlinkSync(g);
         } catch {
@@ -119,7 +119,7 @@ export function createSessionFiles(dir: string): SessionFiles {
         mkdirSync(sessions, { recursive: true, mode: 0o700 });
         // Files of sessions that died without saying goodbye.
         for (const f of readdirSync(sessions)) {
-          const pid = Number(f.replace(/\.(json|shown|name)$/, ''));
+          const pid = Number(f.replace(/\.(wakeup\.json|json|shown|name)$/, ''));
           if (Number.isInteger(pid) && !alive(pid)) unlinkSync(join(sessions, f));
         }
         written = []; // the same files are overwritten below; a `.shown` marker must survive

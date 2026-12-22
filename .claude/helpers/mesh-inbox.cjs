@@ -27,6 +27,46 @@ const HOSTS = {
 };
 const MAX_SHOWN = 10;
 const BODY_CHARS = 600;
+const DEFAULT_MAX_WAKES = 3;
+const DEFAULT_MAX_HOPS = 4;
+const OFF_VALUES = new Set(['0', 'false', 'off', 'no']);
+const ON_VALUES = new Set(['1', 'true', 'on', 'yes']);
+
+function isStopWakeupDisabled(env) {
+  if (OFF_VALUES.has(String(env.MONOMIND_MESH_STOP_WAKEUP || '').trim().toLowerCase())) return true;
+  const ci = String(env.CI || '').trim().toLowerCase();
+  if (ci !== '' && ci !== '0' && ci !== 'false') return true;
+  if (ON_VALUES.has(String(env.MONOMIND_HEADLESS || '').trim().toLowerCase())) return true;
+  return !!(env.MONOMIND_ORG_ROLE || env.MONOMIND_ORG_NAME || env.MONOMIND_SDK_AGENT ||
+    env.MONOMIND_AGENT_EXEC || /^sdk/i.test(env.CLAUDE_CODE_ENTRYPOINT || ''));
+}
+
+function posInt(v, fallback) {
+  const n = Number.parseInt(v || '', 10);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+function readWakeState(file) {
+  try {
+    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return {
+      consecutiveWakes: typeof s.consecutiveWakes === 'number' && s.consecutiveWakes >= 0 ? s.consecutiveWakes : 0,
+      threadWakes: s.threadWakes && typeof s.threadWakes === 'object' && !Array.isArray(s.threadWakes) ? s.threadWakes : {},
+    };
+  } catch (_) {
+    return { consecutiveWakes: 0, threadWakes: {} };
+  }
+}
+
+function writeWakeState(file, state) {
+  const tmp = file + '.' + process.pid + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (_) {
+    try { fs.unlinkSync(tmp); } catch (__) { /* never written */ }
+  }
+}
 
 function hostName() {
   const i = process.argv.indexOf('--host');
@@ -108,28 +148,68 @@ function identity(session) {
 }
 
 try {
+  const onStop = process.argv.includes('--on-stop');
   const host = hostName();
   // grok runs .claude/settings.json hooks too, but throws away what a prompt hook prints.
-  if (host === 'grok' && process.env.GROK_HOOK_EVENT && process.env.GROK_HOOK_EVENT !== 'pre_tool_use') process.exit(0);
+  if (!onStop && host === 'grok' && process.env.GROK_HOOK_EVENT && process.env.GROK_HOOK_EVENT !== 'pre_tool_use') process.exit(0);
   const session = findSession();
   if (!session) process.exit(0);
-  // Peek, print, then mark read: a reply too late to print leaves the messages unread for the
-  // next prompt. `upTo` spares what arrived meanwhile; a hub that predates it takes the oldest
-  // `limit`, which are the ones printed.
-  inbox(session, { limit: MAX_SHOWN, peek: true }, (r) => {
-    const out = [];
-    const shown = r && r.ok && Array.isArray(r.messages) ? r.messages : [];
-    if (r && r.ok) out.push(identity(session));
-    if (shown.length > 0) out.push(render(r));
-    const text = out.filter(Boolean).join('\n');
-    if (!text) process.exit(0);
-    process.stdout.on('error', () => process.exit(0));
-    process.stdout.write(HOSTS[host](text) + '\n', (err) => {
-      if (err || shown.length === 0) process.exit(0);
-      inbox(session, { limit: shown.length, upTo: shown[shown.length - 1].seq }, () => process.exit(0));
+  const wakeFile = session.file.replace(/\.json$/, '.wakeup.json');
+
+  if (onStop) {
+    if (isStopWakeupDisabled(process.env)) process.exit(0);
+    const maxWakes = posInt(process.env.MONOMIND_MESH_MAX_WAKES, DEFAULT_MAX_WAKES);
+    const maxHops = posInt(process.env.MONOMIND_MESH_MAX_HOPS, DEFAULT_MAX_HOPS);
+    const state = readWakeState(wakeFile);
+    if (state.consecutiveWakes >= maxWakes) process.exit(0);
+    inbox(session, { limit: MAX_SHOWN, peek: true, kind: 'ask' }, (r) => {
+      const asks = r && r.ok && Array.isArray(r.messages) ? r.messages : [];
+      // A hub too old to filter by kind would also mark the other mail read below: leave it all.
+      if (asks.some((m) => m.kind !== 'ask')) process.exit(0);
+      const eligible = asks.filter((m) => {
+        const hops = typeof m.hopCount === 'number' ? m.hopCount : 0;
+        const key = String(m.threadId || m.replyTo || m.seq);
+        return hops < maxHops && (state.threadWakes[key] || 0) < maxHops;
+      });
+      if (eligible.length === 0) process.exit(0);
+      const nextThreads = { ...state.threadWakes };
+      for (const m of eligible) {
+        const key = String(m.threadId || m.replyTo || m.seq);
+        nextThreads[key] = (nextThreads[key] || 0) + 1;
+      }
+      writeWakeState(wakeFile, { consecutiveWakes: state.consecutiveWakes + 1, threadWakes: nextThreads, lastWakeAt: Date.now() });
+      // Show every ask peeked: the hub marks them read oldest first, so skipping one would lose it.
+      const reason = render({ messages: asks, more: r.more });
+      const out = JSON.stringify({ decision: 'block', reason }) + '\n';
+      process.stdout.on('error', () => process.exit(0));
+      process.stdout.write(out, (err) => {
+        if (err) process.exit(0);
+        inbox(session, { limit: asks.length, upTo: asks[asks.length - 1].seq, kind: 'ask' }, () => process.exit(0));
+      });
     });
-  });
-  setTimeout(() => process.exit(0), 2000).unref();
+    setTimeout(() => process.exit(0), 2000).unref();
+  } else {
+    // Normal prompt boundary resets consecutive stop wakeups.
+    const st = readWakeState(wakeFile);
+    if (st.consecutiveWakes > 0) writeWakeState(wakeFile, { ...st, consecutiveWakes: 0 });
+    // Peek, print, then mark read: a reply too late to print leaves the messages unread for the
+    // next prompt. `upTo` spares what arrived meanwhile; a hub that predates it takes the oldest
+    // `limit`, which are the ones printed.
+    inbox(session, { limit: MAX_SHOWN, peek: true }, (r) => {
+      const out = [];
+      const shown = r && r.ok && Array.isArray(r.messages) ? r.messages : [];
+      if (r && r.ok) out.push(identity(session));
+      if (shown.length > 0) out.push(render(r));
+      const text = out.filter(Boolean).join('\n');
+      if (!text) process.exit(0);
+      process.stdout.on('error', () => process.exit(0));
+      process.stdout.write(HOSTS[host](text) + '\n', (err) => {
+        if (err || shown.length === 0) process.exit(0);
+        inbox(session, { limit: shown.length, upTo: shown[shown.length - 1].seq }, () => process.exit(0));
+      });
+    });
+    setTimeout(() => process.exit(0), 2000).unref();
+  }
 } catch (_) {
   process.exit(0);
 }

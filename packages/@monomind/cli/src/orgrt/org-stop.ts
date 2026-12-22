@@ -1,6 +1,7 @@
 // packages/@monomind/cli/src/orgrt/org-stop.ts
 // Extracted from daemon.ts — stopping an org run: stopOrg's join/remove
 // sequence and finishStop's teardown (checkpoint, drain, history, cleanup).
+import { detachOrgFromMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../shared/resource-governor.js';
 import { captureCheckpoint } from './checkpoint.js';
 import type { OrgDaemon } from './daemon.js';
@@ -76,6 +77,7 @@ async function finishStop(
   daemon.leadWatches.delete(name);
   daemon.checkpointTimers.get(name)?.();
   daemon.checkpointTimers.delete(name);
+  detachOrgFromMesh(daemon, name);
   const wd = daemon.watchdogs.get(name);
   if (wd) {
     clearInterval(wd);
