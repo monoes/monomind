@@ -250,7 +250,7 @@ describe('memory retrieval quality (Second Brain golden set)', () => {
 
   it('semantic tier: paraphrase queries recall the right note (requires local model)', async (ctx) => {
     if (!semanticAvailable) {
-      ctx.skip(); // model not available in this environment — do not fake a pass
+      ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
       return;
     }
     const hits = await paraphraseHits(FIXTURE_DIR);
@@ -264,7 +264,7 @@ describe('memory retrieval quality (Second Brain golden set)', () => {
 
   it('multi-chunk documents: a paraphrase targeting a deep section retrieves the right chunk', async (ctx) => {
     if (!semanticAvailable) {
-      ctx.skip();
+      ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
       return;
     }
     const { chunkDocument } = await import('@monoes/memory');
@@ -332,7 +332,7 @@ describe('memory retrieval quality (default 384d tier)', () => {
   it('paraphrase recall@3 holds what the default model measured (requires local model)', async (ctx) => {
     await useTier(undefined);
     if (!(await storeGolden(dir, FAST_EMBEDDING_MODEL))) {
-      ctx.skip();
+      ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
       return;
     }
     const hits = await paraphraseHits(dir);
