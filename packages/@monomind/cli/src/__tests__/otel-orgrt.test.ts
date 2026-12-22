@@ -1,0 +1,265 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { OrgBus } from '../orgrt/bus.js';
+import { attachOtelBusSubscriber } from '../orgrt/otel-bus.js';
+import {
+  childEnvWithTraceparent,
+  readEnvelopeTraceparent,
+  stampEnvelopeTraceparent,
+} from '../orgrt/otel-propagate.js';
+import { parseTraceparent } from '../telemetry/otel-context.js';
+import { OtlpSpanExporter } from '../telemetry/otel-exporter.js';
+
+interface OtlpSpanWire {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind: number;
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes?: Array<{ key: string; value: Record<string, unknown> }>;
+  status?: { code: number; message?: string };
+}
+
+function attrMap(
+  attrs: Array<{ key: string; value: Record<string, unknown> }> | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const a of attrs ?? []) {
+    if ('stringValue' in a.value) out[a.key] = a.value.stringValue;
+    else if ('intValue' in a.value) out[a.key] = Number(a.value.intValue);
+    else if ('doubleValue' in a.value) out[a.key] = a.value.doubleValue;
+    else if ('boolValue' in a.value) out[a.key] = a.value.boolValue;
+  }
+  return out;
+}
+
+describe('orgrt OTel bus subscriber and W3C traceparent propagation', () => {
+  let server: Server;
+  let baseUrl: string;
+  const receivedSpans: OtlpSpanWire[] = [];
+  const tempDirs: string[] = [];
+  const savedEnv = { ...process.env };
+
+  beforeAll(async () => {
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            resourceSpans?: Array<{
+              scopeSpans?: Array<{ spans?: OtlpSpanWire[] }>;
+            }>;
+          };
+          for (const rs of parsed.resourceSpans ?? []) {
+            for (const ss of rs.scopeSpans ?? []) {
+              for (const s of ss.spans ?? []) receivedSpans.push(s);
+            }
+          }
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  afterEach(() => {
+    receivedSpans.length = 0;
+    for (const d of tempDirs.splice(0)) {
+      rmSync(d, { recursive: true, force: true });
+    }
+    for (const k of Object.keys(process.env)) {
+      if (!(k in savedEnv)) delete process.env[k];
+    }
+    Object.assign(process.env, savedEnv);
+  });
+
+  function mkBusDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'otel-bus-'));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  it('has zero overhead on OrgBus when MONOMIND_OTLP_ENDPOINT is unset', async () => {
+    delete process.env.MONOMIND_OTLP_ENDPOINT;
+    const bus = new OrgBus('alpha', 'run-0', mkBusDir());
+    expect(bus.otel).toBeUndefined();
+    bus.emit({
+      type: 'usage',
+      from: 'boss',
+      data: { tokens: 100, tokens_in: 60, tokens_out: 40, cost_usd: 0.01 },
+    });
+    await bus.seal();
+    expect(receivedSpans.length).toBe(0);
+  });
+
+  it('automatically subscribes OrgBus when MONOMIND_OTLP_ENDPOINT is set and emits gen_ai.* spans', async () => {
+    process.env.MONOMIND_OTLP_ENDPOINT = baseUrl;
+    delete process.env.MONOMIND_OTEL_CAPTURE_CONTENT;
+
+    const bus = new OrgBus('alpha', 'run-1', mkBusDir());
+    expect(bus.otel).toBeDefined();
+
+    bus.emit({
+      type: 'usage',
+      from: 'coder',
+      data: {
+        tokens: 1500,
+        tokens_in: 1000,
+        tokens_out: 300,
+        cache_read: 150,
+        cache_creation: 50,
+        cost_usd: 0.0125,
+        model: 'claude-sonnet-4-6',
+      },
+    });
+
+    bus.emit({
+      type: 'tool',
+      from: 'coder',
+      tool: 'Bash',
+      decision: 'allow',
+      msg: 'SECRET_PROMPT_OR_CMD',
+      data: { call_id: 'call-1', input: { command: 'cat /etc/secret' } },
+    });
+
+    bus.emit({
+      type: 'tool_result',
+      from: 'coder',
+      tool: 'Bash',
+      data: {
+        call_id: 'call-1',
+        ok: true,
+        duration_ms: 42,
+        output: 'SECRET_FILE_BODY_OUTPUT',
+      },
+    });
+
+    const bossTp = bus.otel!.getRoleTraceparent('boss');
+    const stampedMsg = stampEnvelopeTraceparent('SECRET_HANDOFF_BODY', bossTp);
+    bus.emit({
+      type: 'message',
+      from: 'boss',
+      to: 'coder',
+      subject: 'implement otel',
+      msg: stampedMsg,
+    });
+
+    await bus.seal();
+
+    expect(receivedSpans.length).toBeGreaterThanOrEqual(3);
+
+    const usageSpan = receivedSpans.find(
+      (s) => attrMap(s.attributes)['gen_ai.operation.name'] === 'chat',
+    );
+    expect(usageSpan).toBeDefined();
+    const uAttrs = attrMap(usageSpan!.attributes);
+    expect(uAttrs['gen_ai.usage.input_tokens']).toBe(1000);
+    expect(uAttrs['gen_ai.usage.output_tokens']).toBe(300);
+    expect(uAttrs['gen_ai.usage.cache_read.input_tokens']).toBe(150);
+    expect(uAttrs['gen_ai.usage.cache_creation.input_tokens']).toBe(50);
+    expect(uAttrs['gen_ai.usage.total_tokens']).toBe(1500);
+    expect(uAttrs['gen_ai.usage.cost_usd']).toBe(0.0125);
+    expect(uAttrs['gen_ai.request.model']).toBe('claude-sonnet-4-6');
+    expect(uAttrs['gen_ai.agent.name']).toBe('coder');
+    expect(uAttrs['monomind.org']).toBe('alpha');
+    expect(uAttrs['monomind.run']).toBe('run-1');
+
+    const toolSpan = receivedSpans.find(
+      (s) => attrMap(s.attributes)['gen_ai.operation.name'] === 'execute_tool',
+    );
+    expect(toolSpan).toBeDefined();
+    const tAttrs = attrMap(toolSpan!.attributes);
+    expect(tAttrs['gen_ai.tool.name']).toBe('Bash');
+    expect(tAttrs['gen_ai.agent.name']).toBe('coder');
+    expect(toolSpan!.status?.code).toBe(1);
+
+    const msgSpan = receivedSpans.find(
+      (s) => attrMap(s.attributes)['gen_ai.operation.name'] === 'agent_message',
+    );
+    expect(msgSpan).toBeDefined();
+    expect(msgSpan!.traceId).toBe(usageSpan!.traceId);
+
+    // Privacy: no prompt or file bodies captured when MONOMIND_OTEL_CAPTURE_CONTENT is unset
+    const serialized = JSON.stringify(receivedSpans);
+    expect(serialized).not.toContain('SECRET_PROMPT_OR_CMD');
+    expect(serialized).not.toContain('SECRET_FILE_BODY_OUTPUT');
+    expect(serialized).not.toContain('SECRET_HANDOFF_BODY');
+    expect(serialized).not.toContain('/etc/secret');
+  });
+
+  it('captures message and tool content ONLY when MONOMIND_OTEL_CAPTURE_CONTENT=1', async () => {
+    delete process.env.MONOMIND_OTLP_ENDPOINT;
+    const bus = new OrgBus('alpha', 'run-cap', mkBusDir());
+    const exporter = new OtlpSpanExporter({ endpoint: baseUrl, flushIntervalMs: 0 });
+    const sub = attachOtelBusSubscriber(bus, {
+      exporter,
+      env: { MONOMIND_OTLP_ENDPOINT: baseUrl, MONOMIND_OTEL_CAPTURE_CONTENT: '1' },
+    });
+    expect(sub).not.toBeNull();
+
+    bus.emit({
+      type: 'tool_result',
+      from: 'coder',
+      tool: 'Read',
+      data: { call_id: 'c2', ok: true, duration_ms: 5, output: 'CAPTURED_TOOL_OUTPUT' },
+    });
+    bus.emit({
+      type: 'message',
+      from: 'boss',
+      to: 'coder',
+      subject: 'go',
+      msg: 'CAPTURED_MSG_BODY',
+    });
+
+    await sub!.settle();
+    sub!.unsubscribe();
+    await bus.seal();
+
+    const serialized = JSON.stringify(receivedSpans);
+    expect(serialized).toContain('CAPTURED_TOOL_OUTPUT');
+    expect(serialized).toContain('CAPTURED_MSG_BODY');
+  });
+
+  it('propagates W3C traceparent through org_send envelopes and agent exec child env', () => {
+    const parentTp = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+    const stamped = stampEnvelopeTraceparent('[trace chn_1 hop=1]\nhello', parentTp);
+    expect(readEnvelopeTraceparent(stamped)).toBe(parentTp);
+
+    // When unset, stampEnvelopeTraceparent is a no-op
+    expect(stampEnvelopeTraceparent('plain body', undefined)).toBe('plain body');
+
+    // agent exec child env: zero overhead / unchanged when neither TRACEPARENT nor endpoint is set
+    const untouched = childEnvWithTraceparent({ FOO: '1' }, {});
+    expect(untouched.TRACEPARENT).toBeUndefined();
+    expect(untouched.FOO).toBe('1');
+
+    // When parent TRACEPARENT is set, child gets a valid child span in the same traceId
+    const propagated = childEnvWithTraceparent(
+      { FOO: '1' },
+      { TRACEPARENT: parentTp, MONOMIND_OTLP_ENDPOINT: baseUrl },
+    );
+    const parsedChild = parseTraceparent(propagated.TRACEPARENT);
+    expect(parsedChild).not.toBeNull();
+    expect(parsedChild!.traceId).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
+    expect(parsedChild!.spanId).not.toBe('00f067aa0ba902b7');
+
+    // When endpoint is set without parent TRACEPARENT, mints a fresh traceparent for the child
+    const minted = childEnvWithTraceparent({}, { MONOMIND_OTLP_ENDPOINT: baseUrl });
+    expect(parseTraceparent(minted.TRACEPARENT)).not.toBeNull();
+  });
+});

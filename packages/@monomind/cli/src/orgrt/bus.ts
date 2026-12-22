@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { attachOtelBusSubscriber, type OtelBusHandle } from './otel-bus.js';
 import type { BusEvent } from './types.js';
 
 type Listener = (e: BusEvent) => void;
@@ -18,6 +19,7 @@ export class OrgBus {
   private dirReady = false;
   private sealed = false;
   readonly file: string;
+  readonly otel?: OtelBusHandle;
 
   constructor(
     readonly org: string,
@@ -25,6 +27,9 @@ export class OrgBus {
     readonly dir: string,
   ) {
     this.file = join(dir, 'bus.jsonl');
+    if (process.env.MONOMIND_OTLP_ENDPOINT) {
+      this.otel = attachOtelBusSubscriber(this) ?? undefined;
+    }
   }
 
   subscribe(fn: Listener): () => void {
@@ -118,6 +123,10 @@ export class OrgBus {
   async seal(): Promise<void> {
     await this.pending;
     this.sealed = true;
+    if (this.otel) {
+      await this.otel.settle();
+      this.otel.unsubscribe();
+    }
   }
 
   static readHistory(dir: string): BusEvent[] {
