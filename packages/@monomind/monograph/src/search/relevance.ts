@@ -17,6 +17,12 @@ import type { GraphSearchResult } from './hybrid-query.js';
 export const SEMANTIC_RELEVANT_SIMILARITY = 0.55;
 /** How many of the best hits are inspected. */
 const INSPECTED_HITS = 10;
+/**
+ * Maximum content words required to accept a long multi-clause task query.
+ * Calibrated on dev localisation tasks + off-topic queries: eliminates false
+ * abstention on multi-sentence prompts while keeping off-topic abstention unchanged.
+ */
+export const MAX_RELEVANT_WORDS = 4;
 
 export interface RelevanceVerdict {
   relevant: boolean;
@@ -93,7 +99,7 @@ export function assessRelevance(
   if (hits.slice(0, INSPECTED_HITS).some((h) => typed.has(h.name.toLowerCase()))) {
     return { relevant: true, bestCoverage: words.length, words: words.length };
   }
-  const need = Math.ceil(words.length / 2);
+  const need = Math.min(Math.ceil(words.length / 2), MAX_RELEVANT_WORDS);
   // A hit is on topic when it covers `need` words alone, or is named mostly in the query's
   // own words (`greet`, `helper`) — a long constant that merely contains "org" is not. The
   // task is answered when the on-topic hits together cover `need` of its words.

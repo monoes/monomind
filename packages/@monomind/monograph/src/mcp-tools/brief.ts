@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import type { Embedder } from '../embeddings/store.js';
 import { isTestPath } from '../health/hotspot-utils.js';
 import { searchGraphFused } from '../search/fused-search.js';
+import type { GraphSearchResult } from '../search/hybrid-query.js';
 import { assessRelevance } from '../search/relevance.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
@@ -96,6 +97,27 @@ function impactTarget(entryPoints: BriefSymbol[]): MonographNode | undefined {
 }
 
 /**
+ * Prefer one entry point per file so a file with many matching symbols does not
+ * crowd out other relevant files; append extra symbols from already-seen files
+ * only when fewer than `limit` distinct files matched.
+ */
+function dedupeByFile(hits: readonly GraphSearchResult[], limit: number): GraphSearchResult[] {
+  const seen = new Set<string>();
+  const firstPerFile: GraphSearchResult[] = [];
+  const overflow: GraphSearchResult[] = [];
+  for (const hit of hits) {
+    const key = hit.filePath || hit.id;
+    if (!seen.has(key)) {
+      seen.add(key);
+      firstPerFile.push(hit);
+    } else {
+      overflow.push(hit);
+    }
+  }
+  return [...firstPerFile, ...overflow].slice(0, limit);
+}
+
+/**
  * One call that answers "where do I start on this task": the best code entry
  * points with their callers, callees and tests, the docs that cover it, and the
  * blast radius of the best function or class among them — what an agent
@@ -116,7 +138,7 @@ export async function getMonographBrief(
   const candidates = found.filter((h) => !isDocumentFile(h.filePath ?? ''));
   // With embeddings the search order is kept: see `rankByCallers`.
   const ranked = embedder ? candidates : rankByCallers(db, task, candidates);
-  const rawCode = ranked.slice(0, nEntry);
+  const rawCode = dedupeByFile(ranked, nEntry);
   const docLimit = Math.max(nDocs * 5, MIN_CANDIDATES);
   const rawDocs = await searchGraphFused(db, task, { limit: docLimit, scope: 'docs', embedder });
   const code = assessRelevance(db, task, rawCode).relevant ? rawCode : [];
