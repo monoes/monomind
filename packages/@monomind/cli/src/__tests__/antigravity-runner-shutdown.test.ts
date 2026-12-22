@@ -7,7 +7,15 @@
  * - When the caller's timeout fires (`runAgentExec` `--timeout`), SIGKILL must
  *   reach a SIGTERM-ignoring `agy` child before `runAgentExec` returns.
  */
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -213,4 +221,87 @@ setInterval(() => {}, 60_000);
     expect(elapsedMs).toBeLessThan(6_000);
     expect(isAlive(pid)).toBe(false);
   }, 10_000);
+
+  // #949 confined read-only runs get a temp cwd holding the deny-all hook; it
+  // must go away on the #948 kill paths too, not only on a clean turn.
+  describe('confined workspace cleanup', () => {
+    /** A fake agy that records its cwd and whether the hook was there, then hangs. */
+    function hangingAgy(name: string): { bin: string; pidFile: string; seenFile: string } {
+      const seenFile = join(dir, `${name}.cwd.json`);
+      const fake = writeFakeAgy(
+        name,
+        `
+const { existsSync, renameSync } = await import('node:fs');
+const seen = { cwd: process.cwd(), hook: existsSync('.agents/hooks.json') };
+writeFileSync(${JSON.stringify(`${seenFile}.tmp`)}, JSON.stringify(seen));
+renameSync(${JSON.stringify(`${seenFile}.tmp`)}, ${JSON.stringify(seenFile)});
+setInterval(() => {}, 60_000);
+`,
+      );
+      return { ...fake, seenFile };
+    }
+
+    function start(bin: string, signal?: AbortSignal): AsyncIterator<AgentMessage> {
+      return new AntigravityAgentRunner(bin)
+        .run({
+          tools: [],
+          prompt: (async function* () {
+            yield 'hello';
+          })(),
+          systemPrompt: 'sys',
+          cwd: dir,
+          env: {},
+          maxTurns: 3,
+          sandbox: 'read-only',
+          signal,
+        })
+        [Symbol.asyncIterator]();
+    }
+
+    async function waitForFile(file: string): Promise<{ cwd: string; hook: boolean }> {
+      while (!existsSync(file)) await new Promise((r) => setTimeout(r, 20));
+      return JSON.parse(readFileSync(file, 'utf8'));
+    }
+
+    it('removes it after an abandoned stream has killed a SIGTERM-ignoring agy', async () => {
+      const { bin, pidFile, seenFile } = hangingAgy('fake-agy-abandoned.mjs');
+      const it = start(bin);
+      await it.next(); // spawn-time liveness ping
+      const seen = await waitForFile(seenFile);
+      expect(seen.hook).toBe(true);
+      expect(existsSync(seen.cwd)).toBe(true);
+      await it.return?.();
+      expect(isAlive(readPid(pidFile))).toBe(false);
+      expect(existsSync(seen.cwd)).toBe(false);
+    }, 20_000);
+
+    it('removes it when an abort kills a SIGTERM-ignoring agy', async () => {
+      const { bin, pidFile, seenFile } = hangingAgy('fake-agy-aborted.mjs');
+      const abort = new AbortController();
+      const it = start(bin, abort.signal);
+      await it.next();
+      const seen = await waitForFile(seenFile);
+      const drained = (async () => {
+        while (!(await it.next()).done);
+      })();
+      abort.abort();
+      await expect(drained).rejects.toThrow(/agy failed/);
+      expect(isAlive(readPid(pidFile))).toBe(false);
+      expect(existsSync(seen.cwd)).toBe(false);
+    }, 20_000);
+
+    it('fails closed: agy is never spawned when the workspace cannot be created', async () => {
+      const { bin, pidFile } = hangingAgy('fake-agy-unconfinable.mjs');
+      const saved = process.env.TMPDIR;
+      process.env.TMPDIR = join(dir, 'missing');
+      try {
+        await expect(start(bin).next()).rejects.toThrow(/AntigravityAgentRunner|ENOENT/);
+      } finally {
+        if (saved === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = saved;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      expect(existsSync(pidFile)).toBe(false);
+    }, 10_000);
+  });
 });

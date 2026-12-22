@@ -223,10 +223,10 @@ describe('#388 codex and pi map read to their own read-only mode', () => {
 });
 
 describe('#388 access_modes and unsupported runtimes', () => {
-  it('agent scan --json lists read only for claude, codex, pi, pi-rpc', async () => {
+  it('agent scan --json lists read only for antigravity, claude, codex, pi, pi-rpc', async () => {
     const { agents } = await scanInstalled({ skipVersionProbe: true, env: { PATH: '' } });
     const withRead = agents.filter((a) => a.access_modes.includes('read')).map((a) => a.id);
-    expect(withRead.sort()).toEqual(['claude', 'codex', 'pi', 'pi-rpc']);
+    expect(withRead.sort()).toEqual(['antigravity', 'claude', 'codex', 'pi', 'pi-rpc']);
     for (const a of agents) {
       if (!a.execution_supported) {
         expect(a.access_modes, a.id).toEqual([]);
@@ -237,6 +237,11 @@ describe('#388 access_modes and unsupported runtimes', () => {
     }
     expect(agents.find((a) => a.id === 'opencode')!.access_modes).toEqual(['scoped', 'full']);
     expect(agents.find((a) => a.id === 'claude')!.access_modes).toEqual(['scoped', 'read', 'full']);
+    expect(agents.find((a) => a.id === 'antigravity')!.access_modes).toEqual([
+      'scoped',
+      'read',
+      'full',
+    ]);
   });
 
   it.each(RUNNER_SPECS.filter((s) => !s.readAccess).map((s) => s.id))(

@@ -4,9 +4,10 @@
 // antigravity-runner-helpers.ts and are re-exported here for callers.
 import { randomUUID } from 'node:crypto';
 import type { AgentRunArgs } from './agent-runner.js';
+import { createConfinedAgyWorkspace, isConfinedAgyRun } from './antigravity-runner-confined.js';
 import {
-  AGY_EFFORT,
   buildAgyChildEnv,
+  buildAgyCliArgs,
   computeSafeChunk,
   KILL_GRACE_MS,
   POST_RESULT_GRACE_MS,
@@ -44,29 +45,35 @@ export async function* streamTurn(
   args: AgentRunArgs,
   outcome: TurnOutcome,
 ): AsyncGenerator<AgyStreamEvent> {
-  // ARG ORDER (from agy headless docs; monoes/mono-agent-src#1961):
-  //   agy --input-format stream-json --output-format stream-json
-  //       [--model X] [--effort L] [--dangerously-skip-permissions]
-  //       [--continue | --conversation <id>]
-  // Prompt is written as one NDJSON `user` event on stdin instead of `-p <prompt>`
-  // so prompts >128 KiB don't fail with E2BIG on Linux (MAX_ARG_STRLEN).
-  const cliArgs: string[] = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
-  if (args.model) cliArgs.push('--model', args.model);
-  if (args.effort) cliArgs.push('--effort', AGY_EFFORT[args.effort]);
-  // #482 `--sandbox restricted` (any access mode): no skip, so agy's own
-  // rules auto-deny what they would ask about (shell, file writes outside
-  // the temp dir — agy 1.2.13, checked live).
-  if (args.sandbox !== 'restricted') cliArgs.push('--dangerously-skip-permissions');
-  if (conversationId) {
-    cliArgs.push('--conversation', conversationId);
+  // mono-agent-src#1964: a confined run gets its own cwd, holding the deny-all
+  // hook, for exactly as long as this invocation. `yield*` forwards an
+  // abandoned stream's return(), so agy is closed before the dir is removed.
+  // A failure to create it throws: agy is never spawned unconfined.
+  const confined = isConfinedAgyRun(args) ? createConfinedAgyWorkspace() : undefined;
+  try {
+    const cwd = confined ? confined.dir : args.cwd;
+    yield* spawnTurn(bin, prompt, conversationId, args, outcome, cwd);
+  } finally {
+    confined?.cleanup();
   }
+}
+
+async function* spawnTurn(
+  bin: string,
+  prompt: string,
+  conversationId: string | undefined,
+  args: AgentRunArgs,
+  outcome: TurnOutcome,
+  cwd: string | undefined,
+): AsyncGenerator<AgyStreamEvent> {
+  const cliArgs = buildAgyCliArgs(args, conversationId);
 
   // Process-group leader under --access full, so cancel reaches the whole
   // tree and agent exec can report background_pids (process-group-spawn.ts).
   const proc = spawnRunnerProcess(
     ...maskedCommand(args.authorityMask, bin, cliArgs),
     {
-      cwd: args.cwd,
+      cwd,
       env: buildAgyChildEnv(process.env, args.env),
       stdio: ['pipe', 'pipe', 'pipe'],
     },
