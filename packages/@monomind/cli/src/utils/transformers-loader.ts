@@ -66,6 +66,11 @@ export function withoutRuntimeInstall<T>(fn: () => T): T {
   return setupScope.run(true, fn);
 }
 
+/** True while inside `withoutRuntimeInstall` (e.g. `monomind init` setup). */
+export function isInSetupScope(): boolean {
+  return setupScope.getStore() === true;
+}
+
 /** Where a runtime installed in the deps dir keeps model weights. */
 export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(monomindHome(env), 'models');

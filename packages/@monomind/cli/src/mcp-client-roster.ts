@@ -58,7 +58,9 @@ export const LEAN_ADVERTISED_TOOLS = new Set([
   'knowledge_search',
   'knowledge_ingest',
   'knowledge_remove',
-  // Memory Loop (GEMINI.md/AGENTS.md/Kimi), Stop-hook kg-distill request
+  // Memory Loop (GEMINI.md/AGENTS.md/Kimi), Stop-hook kg-distill request,
+  // and cross-host project core memory (.monomind/memory/core.md)
+  'memory_core_patch',
   'memory_kg_search',
   'memory_kg_ingest',
   'memory_feedback',
@@ -92,6 +94,7 @@ export const CORE_ADVERTISED_TOOLS = new Set([
   // memory: the Memory Loop in the generated GEMINI.md/AGENTS.md names these
   // tools directly (kg_stats for its glossary), and the Stop hook's session
   // distil request names kg_ingest.
+  'memory_core_patch',
   'memory_pattern-store',
   'memory_feedback',
   'memory_kg_ingest',

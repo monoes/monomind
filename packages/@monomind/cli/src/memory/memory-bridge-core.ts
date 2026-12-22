@@ -49,8 +49,43 @@ export function safeParseEmbedding(raw: string | null | undefined): number[] | n
 
 // ===== Constants =====
 
-export const BRIDGE_EMBEDDING_MODEL = 'Alibaba-NLP/gte-modernbert-base';
-export const BRIDGE_EMBEDDING_DIMS = 768;
+/** Default lightweight 384d quantized model shared with Monograph & semantic routing. */
+export const FAST_EMBEDDING_MODEL = 'Snowflake/snowflake-arctic-embed-xs';
+export const FAST_EMBEDDING_DIMS = 384;
+
+/** Opt-in high-accuracy 768d quantized tier (`MONOMIND_EMBEDDING_TIER=high`). */
+export const HIGH_EMBEDDING_MODEL = 'Alibaba-NLP/gte-modernbert-base';
+export const HIGH_EMBEDDING_DIMS = 768;
+
+export const BRIDGE_EMBEDDING_MODEL = FAST_EMBEDDING_MODEL;
+export const BRIDGE_EMBEDDING_DIMS = FAST_EMBEDDING_DIMS;
+
+export type EmbeddingTier = 'fast' | 'high';
+
+export interface BridgeEmbeddingSpec {
+  tier: EmbeddingTier;
+  id: string;
+  dims: number;
+  dtype: 'q8';
+}
+
+/** Resolve the active embedding tier: default `'fast'` (384d arctic-embed-xs),
+ *  opt-in `'high'` (768d gte-modernbert-base) via MONOMIND_EMBEDDING_TIER=high
+ *  or MONOMIND_EMBEDDING_MODEL=Alibaba-NLP/gte-modernbert-base. */
+export function resolveEmbeddingTier(env: NodeJS.ProcessEnv = process.env): EmbeddingTier {
+  const tier = env.MONOMIND_EMBEDDING_TIER?.trim().toLowerCase();
+  if (tier === 'high') return 'high';
+  if (env.MONOMIND_EMBEDDING_MODEL?.trim() === HIGH_EMBEDDING_MODEL) return 'high';
+  return 'fast';
+}
+
+export function activeBridgeEmbeddingSpec(
+  env: NodeJS.ProcessEnv = process.env,
+): BridgeEmbeddingSpec {
+  return resolveEmbeddingTier(env) === 'high'
+    ? { tier: 'high', id: HIGH_EMBEDDING_MODEL, dims: HIGH_EMBEDDING_DIMS, dtype: 'q8' }
+    : { tier: 'fast', id: FAST_EMBEDDING_MODEL, dims: FAST_EMBEDDING_DIMS, dtype: 'q8' };
+}
 export const BRIDGE_MAX_KEY_LEN = 4 * 1024;
 export const BRIDGE_MAX_VALUE_LEN = 16 * 1024;
 export const MAX_TAGS = 32;

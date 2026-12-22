@@ -8,8 +8,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspectStore, recoverySteps } from '../memory/memory-store-health.js';
 import {
+  activeMemoryEmbeddingModel,
   embeddingModelLoadError,
-  MEMORY_EMBEDDING_MODEL,
   missingEmbeddingFiles,
 } from '../utils/embedding-models.js';
 import { MEMORY_DB_CANDIDATE_PATHS } from '../utils/paths.js';
@@ -370,13 +370,14 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
       fix: 'run `monomind download-embeddings` once while online (installs @huggingface/transformers into ~/.monomind/deps and fetches the models)',
     };
   }
+  const model = activeMemoryEmbeddingModel();
   // The weights the bridge opens, not just the model's directory: an
   // interrupted download leaves a directory holding only config.json (#894).
-  const missing = missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheRoot);
+  const missing = missingEmbeddingFiles(model, cacheRoot);
   if (!missing.length) {
     // Files that are there can still be cut off: only loading them tells.
     const broken = await loadTransformers({ install: false })
-      .then((hf) => embeddingModelLoadError(hf, MEMORY_EMBEDDING_MODEL))
+      .then((hf) => embeddingModelLoadError(hf, model))
       .catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (broken) {
       return {

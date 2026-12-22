@@ -7,7 +7,7 @@
 
 import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
 import {
-  BRIDGE_EMBEDDING_MODEL,
+  activeBridgeEmbeddingSpec,
   BRIDGE_MAX_KEY_LEN,
   BRIDGE_MAX_VALUE_LEN,
   entryWeights,
@@ -137,11 +137,12 @@ export async function bridgeStoreEntry(options: {
     // Generate embedding
     let embedding: Float32Array | undefined;
     let embeddingInfo: { dimensions: number; model: string } | undefined;
+    const activeModel = activeBridgeEmbeddingSpec().id;
 
     if (options.generateEmbeddingFlag !== false && value.length > 0 && _embedder) {
       try {
         embedding = await _embedder(value);
-        embeddingInfo = { dimensions: embedding.length, model: BRIDGE_EMBEDDING_MODEL };
+        embeddingInfo = { dimensions: embedding.length, model: activeModel };
       } catch (e) {
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
           console.error(
@@ -170,7 +171,7 @@ export async function bridgeStoreEntry(options: {
     entry.id = id;
     if (embedding) {
       entry.embedding = embedding;
-      entry.embeddingModel = BRIDGE_EMBEDDING_MODEL;
+      entry.embeddingModel = activeModel;
     }
     if (existing) {
       // Carry the record's history forward. createdAt in particular anchors the
