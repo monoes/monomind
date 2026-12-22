@@ -15,6 +15,7 @@ import { STATUSLINE_DATA_SECTION } from './statusline-script-data.js';
 import { STATUSLINE_METRICS_SECTION } from './statusline-script-metrics.js';
 import { STATUSLINE_RENDER_SECTION } from './statusline-script-render.js';
 import { STATUSLINE_STATS_SECTION } from './statusline-script-stats.js';
+import { STATUSLINE_STDIN_SECTION } from './statusline-script-stdin.js';
 import type { InitOptions } from './types.js';
 
 /**
@@ -86,7 +87,7 @@ function cached(key, ttlMs, compute) {
   return v;
 }
 
-${STATUSLINE_DATA_SECTION}${STATUSLINE_METRICS_SECTION}${STATUSLINE_STATS_SECTION}${STATUSLINE_RENDER_SECTION}`;
+${STATUSLINE_STDIN_SECTION}${STATUSLINE_DATA_SECTION}${STATUSLINE_METRICS_SECTION}${STATUSLINE_STATS_SECTION}${STATUSLINE_RENDER_SECTION}`;
 }
 
 export function generateStatuslineHook(options: InitOptions): string {
