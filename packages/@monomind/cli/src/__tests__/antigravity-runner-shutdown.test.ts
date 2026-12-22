@@ -130,6 +130,57 @@ setInterval(() => {}, 60_000);
     expect(isAlive(pid)).toBe(false);
   }, 10_000);
 
+  async function runToEnd(bin: string): Promise<AgentMessage[]> {
+    const msgs: AgentMessage[] = [];
+    for await (const m of new AntigravityAgentRunner(bin).run({
+      tools: [],
+      prompt: (async function* () {
+        yield 'hello';
+      })(),
+      systemPrompt: 'sys',
+      cwd: dir,
+      env: {},
+      maxTurns: 3,
+    })) {
+      msgs.push(m);
+    }
+    return msgs;
+  }
+
+  const RESULT_LINE = `process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'done' } }) + '\\n');`;
+
+  it('keeps a SUCCESS answer when agy writes after the result and dies of the closed pipe', async () => {
+    const { bin, pidFile } = writeFakeAgy(
+      'fake-agy-late-write.mjs',
+      `
+${RESULT_LINE}
+setTimeout(() => process.stdout.write('shutting down\\n', () => process.exit(3)), 200);
+`,
+    );
+    const msgs = await runToEnd(bin);
+    expect(msgs.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
+    expect(isAlive(readPid(pidFile))).toBe(false);
+  }, 10_000);
+
+  it('does not wait on a grandchild that keeps the pipes open after agy exits', async () => {
+    const holderPid = join(dir, 'holder.pid');
+    const { bin } = writeFakeAgy(
+      'fake-agy-grandchild.mjs',
+      `
+const { spawn } = await import('node:child_process');
+const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+  stdio: ['ignore', 'inherit', 'inherit'],
+  detached: true,
+});
+writeFileSync(${JSON.stringify(holderPid)}, String(holder.pid));
+holder.unref();
+${RESULT_LINE}
+`,
+    );
+    const msgs = await runToEnd(bin);
+    expect(msgs.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
+  }, 10_000);
+
   it('delivers SIGKILL to a SIGTERM-ignoring child when the caller timeout fires in runAgentExec', async () => {
     const { bin, pidFile } = writeFakeAgy(
       'fake-agy-hang-no-result.mjs',

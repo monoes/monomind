@@ -205,6 +205,10 @@ export async function* streamTurn(
       } catch {
         /* already gone */
       }
+      // A grandchild can keep the pipes open past agy's death, and 'close'
+      // (awaited below) would then wait on it.
+      child.stdout?.destroy?.();
+      child.stderr?.destroy?.();
     }, graceMs);
     killTimer.unref?.();
   };
@@ -289,7 +293,7 @@ export async function* streamTurn(
   let sawStreamedText = false;
   let resultResponse: string | undefined;
   let sawResult = false;
-  let endedByRunner = false;
+  let stepsSettled = false; // the last step finished and none is running
   const activeSteps = new Set<number | string>();
 
   // Stream any NEWLY safe text since the last call, as its own event
@@ -370,7 +374,6 @@ export async function* streamTurn(
   // the new step's first delta — two).
   // init and other event kinds matter only for the conversation id.
   const handleEvent = (ev: AgyEvent): AgyStreamEvent[] => {
-    clearPostStepIdle();
     const cid = ev.conversation_id ?? ev.step_update?.conversation_id ?? ev.result?.conversation_id;
     if (cid) lastConversationId = cid;
 
@@ -381,11 +384,10 @@ export async function* streamTurn(
       const stepKey = step.step_index ?? step.step_type ?? 'step';
       if (step.state === 'ACTIVE') {
         activeSteps.add(stepKey);
+        stepsSettled = false;
       } else if (step.state === 'DONE') {
         activeSteps.delete(stepKey);
-        if (activeSteps.size === 0 && step.step_type !== 'user_input' && !sawResult) {
-          armPostStepIdle();
-        }
+        stepsSettled = activeSteps.size === 0 && step.step_type !== 'user_input';
       }
       if (step.step_type === 'agent_response') {
         if (
@@ -448,7 +450,6 @@ export async function* streamTurn(
       }
     } else if (ev.event === 'result' && ev.result) {
       sawResult = true;
-      clearPostStepIdle();
       const result = ev.result;
       if (result.status && result.status !== 'SUCCESS') {
         outcome.error = result.error ?? `status: ${result.status}`;
@@ -472,23 +473,30 @@ export async function* streamTurn(
     yield { kind: 'tool', toolName: 'turn started', conversationId };
 
     let buf = '';
-    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
-      buf += chunk.toString();
-      const parts = buf.split('\n');
-      buf = parts.pop() ?? '';
-      for (const line of parts) {
-        const trimmed = line.trim();
-        if (!trimmed?.startsWith('{')) continue;
-        let ev: AgyEvent;
-        try {
-          ev = JSON.parse(trimmed) as AgyEvent;
-        } catch {
-          continue;
+    try {
+      for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+        clearPostStepIdle();
+        buf += chunk.toString();
+        const parts = buf.split('\n');
+        buf = parts.pop() ?? '';
+        for (const line of parts) {
+          const trimmed = line.trim();
+          if (!trimmed?.startsWith('{')) continue;
+          let ev: AgyEvent;
+          try {
+            ev = JSON.parse(trimmed) as AgyEvent;
+          } catch {
+            continue;
+          }
+          for (const out of withUsage(ev)) yield out;
+          if (sawResult) break;
         }
-        for (const out of withUsage(ev)) yield out;
         if (sawResult) break;
+        // Armed only while waiting on agy, never while the consumer holds a yield.
+        if (stepsSettled) armPostStepIdle();
       }
-      if (sawResult) break;
+    } catch (err) {
+      if (!killStarted) throw err; // our own kill destroyed the pipe
     }
     if (!sawResult) {
       const tail = buf.trim();
@@ -520,7 +528,6 @@ export async function* streamTurn(
     // cleanly, then escalate SIGTERM → SIGKILL so a shutdown hang never loses
     // the finished answer or leaks a process.
     if (sawResult) {
-      child.stdout?.resume?.();
       if (!childClosed) {
         let graceTimer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
@@ -531,10 +538,7 @@ export async function* streamTurn(
           }),
         ]);
         if (graceTimer) clearTimeout(graceTimer);
-        if (!childClosed) {
-          endedByRunner = true;
-          killChild();
-        }
+        if (!childClosed) killChild();
       }
     }
   } finally {
@@ -542,19 +546,19 @@ export async function* streamTurn(
     clearPostStepIdle();
     unsubscribeAbort();
     proc.stop();
-    if (!childClosed && child.exitCode === null && child.signalCode === null) {
+    // Not `child.exitCode`: an exited child is not closed while pipes are held.
+    if (!childClosed) {
       killChild();
       await exitPromise.catch(() => {});
-    } else {
-      clearKillTimer();
     }
   }
 
   const exitCode = await exitPromise;
   clearKillTimer();
   outcome.conversationId = lastConversationId;
-  // #948: success comes from result.status, not the exit code of a child we ended.
-  outcome.exitCode = endedByRunner && !outcome.error ? 0 : exitCode;
+  // #948: success comes from result.status, not the exit code: we end a stuck
+  // child, and one still writing dies on the stdout we stopped reading.
+  outcome.exitCode = sawResult && !outcome.error ? 0 : exitCode;
   outcome.stderrTail = stderrTail;
   outcome.timedOut = timedOut;
   outcome.idleTimedOut = idleTimedOut;

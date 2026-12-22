@@ -1280,6 +1280,71 @@ describe('AntigravityAgentRunner subprocess kill ladder', () => {
     await expect(pending).rejects.toThrow(/produced no result event.*after the last step finished/);
   });
 
+  it('#948: the idle limit does not run while the consumer holds a message', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const child = makeLiveMockChild(
+      (c, _signal, endStdout) => {
+        c.signalCode = 'SIGTERM';
+        endStdout();
+        c.emit('close', null);
+      },
+      [
+        JSON.stringify({
+          event: 'step_update',
+          step_update: {
+            step_index: 1,
+            step_type: 'agent_response',
+            state: 'DONE',
+            text_delta: 'a',
+          },
+        }),
+      ],
+    );
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    const gen = runner.run({ ...makeRunArgs(), signal: ac.signal })[Symbol.asyncIterator]();
+    await gen.next(); // liveness
+    await gen.next(); // assistant text
+    await vi.advanceTimersByTimeAsync(POST_STEP_IDLE_MS + 10);
+    expect(child.kill).not.toHaveBeenCalled();
+    ac.abort();
+    await gen.return?.(undefined);
+  });
+
+  it('#948: an unrelated event after the last step does not disarm the idle limit', async () => {
+    vi.useFakeTimers();
+    const child = makeLiveMockChild(
+      (c, _signal, endStdout) => {
+        c.signalCode = 'SIGTERM';
+        endStdout();
+        c.emit('close', null);
+      },
+      [
+        JSON.stringify({
+          event: 'step_update',
+          step_update: {
+            step_index: 1,
+            step_type: 'agent_response',
+            state: 'DONE',
+            text_delta: 'a',
+          },
+        }),
+        JSON.stringify({ event: 'heartbeat' }),
+      ],
+    );
+    vi.mocked(cp.spawn).mockReturnValue(child);
+
+    const gen = runner.run(makeRunArgs())[Symbol.asyncIterator]();
+    await gen.next(); // liveness
+    await gen.next(); // assistant text
+    const pending = gen.next();
+    pending.catch(() => {});
+    await vi.advanceTimersByTimeAsync(POST_STEP_IDLE_MS + 10);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    await expect(pending).rejects.toThrow(/produced no result event/);
+  });
+
   it('#948: result with status ERROR still fails even when the runner ends a stuck child itself', async () => {
     vi.useFakeTimers();
     const child = makeLiveMockChild(
