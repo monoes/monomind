@@ -5,6 +5,7 @@
  * or reused, only added. Errors fail validate, warnings are reported. Inert like the rest of P4.1: P4.5 maps
  * these into the checklist, and only while `sectionsSurface(def).enabled`.
  */
+import { UNPRICED_RUNTIMES } from '../runner-specs.js';
 import {
   type BudgetDef,
   type BudgetRole,
@@ -53,7 +54,7 @@ export interface BudgetFindings {
 export const findingText = (f: BudgetFinding): string => `${f.path}: ${f.message} — ${f.remedy}`;
 
 /** Runners whose reports carry no USD cost (spec 6.9, A27), so a USD cap can never close them. */
-export const UNPRICED_RUNNERS: readonly string[] = ['codex', 'antigravity'];
+export const UNPRICED_RUNNERS: readonly string[] = UNPRICED_RUNTIMES;
 
 /** Settings of the budget machinery that stays deferred (Appendix D); configured, they fail validate. */
 export const DEFERRED_KEYS = [

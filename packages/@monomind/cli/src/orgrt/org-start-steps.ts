@@ -48,6 +48,7 @@ import { firstLookAudit, plantNotifier, plantWatchFor } from './planted-paths.js
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
 import { pushCredentialWarning } from './push-credentials.js';
 import * as questionOps from './questions.js';
+import { acquireReleaseLock, isReleaseLockEnabled } from './release-guard.js';
 import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
@@ -179,6 +180,15 @@ export async function prepareOrgStart(
     // invocations in the same second would share a run dir and its bus.jsonl)
     run = `run-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
   }
+  // Enforce clone-wide release lock before creating any run artifacts or roles.
+  if (isReleaseLockEnabled(name, def)) {
+    const lock = acquireReleaseLock(daemon.root, name, run);
+    if (!lock.ok) {
+      throw new Error(
+        `org ${name}: release lock is already held by ${lock.holder} — wait for it to finish or set MONOMIND_IGNORE_RELEASE_LOCK=1 to override`,
+      );
+    }
+  }
   const dir = join(projectOrgsDir(daemon.root), name, run);
   mkdirSync(dir, { recursive: true });
   // Role sessions run at the project root by default. They used to run in an
@@ -271,12 +281,13 @@ export async function prepareOrgStart(
     throw new Error(`org ${name}: ${skillErrors.join('; ')}`);
   }
   // Org sections spec 7.3: the same checklist `org validate` runs. Errors
-  // stop the start; advice is recorded on the bus below.
+  // stop the start; advice is printed to stderr and recorded on the bus below.
   const { checklistFindings } = await import('./validate-checklist.js');
   const checklist = checklistFindings(def);
   if (checklist.errors.length) {
     throw new Error(`org ${name}: ${checklist.errors.join('; ')}`);
   }
+  for (const w of checklist.warnings) console.warn(`[orgrt] org ${name}: ${w}`);
 
   // Validate per-role providers before spawning anything (fail-fast: a
   // missing env var discovered 10 minutes into a run wastes the entire run).

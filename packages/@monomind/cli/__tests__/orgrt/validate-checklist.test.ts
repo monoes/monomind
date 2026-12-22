@@ -121,10 +121,33 @@ describe('section 7.3 checklist findings', () => {
     it('is quiet once a priced role has budget_usd', () => {
       expect(checklistFindings(org({}, { budget_usd: 2 })).warnings.some((w) => w.includes('#4') && w.includes('USD ceiling'))).toBe(false);
     });
-    it('warns that budget_usd never closes a codex or antigravity role (they report no USD)', () => {
-      for (const runtime of ['codex', 'antigravity']) {
+    it('errors when budget_usd is set on an unpriced runtime without explicit budget_tokens', () => {
+      for (const runtime of [
+        'codex',
+        'antigravity',
+        'copilot',
+        'hermes',
+        'kimicode',
+        'qwen',
+        'qwen-rpc',
+        'crush',
+        'dsh',
+      ]) {
         const f = checklistFindings(org({}, { runtime, budget_usd: 2 }));
-        expect(f.warnings.some((w) => w.includes('#4') && w.includes('worker') && w.includes(runtime))).toBe(true);
+        expect(
+          f.errors.some((e) => e.includes('#4') && e.includes('worker') && e.includes(runtime)),
+        ).toBe(true);
+      }
+    });
+    it('warns (instead of erroring) when an unpriced role with budget_usd also sets explicit budget_tokens', () => {
+      for (const runtime of ['codex', 'antigravity', 'copilot']) {
+        const f = checklistFindings(org({}, { runtime, budget_usd: 2, budget_tokens: 500_000 }));
+        expect(
+          f.errors.some((e) => e.includes('#4') && e.includes('worker') && e.includes(runtime)),
+        ).toBe(false);
+        expect(
+          f.warnings.some((w) => w.includes('#4') && w.includes('worker') && w.includes(runtime)),
+        ).toBe(true);
       }
     });
     it('is quiet about budget_usd on a priced runtime', () => {

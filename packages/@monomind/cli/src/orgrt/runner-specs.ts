@@ -384,6 +384,20 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
   },
 ];
 
+/** Runtimes whose runners emit tokens only (never `cost_usd`), so a USD cap
+ *  (`budget_usd` / `policy.maxUsd`) can never close a role running on them. */
+export const UNPRICED_RUNTIMES: readonly RuntimeKind[] = [
+  'codex',
+  'antigravity',
+  'copilot',
+  'hermes',
+  'kimicode',
+  'qwen',
+  'qwen-rpc',
+  'crush',
+  'dsh',
+];
+
 /** Auto-resolve runtime from provider kind. Returns undefined for Claude default. */
 export function autoRuntimeFromProvider(kind?: ProviderKind): RuntimeKind | undefined {
   if (kind === 'vercel-api-key') return 'vercel';

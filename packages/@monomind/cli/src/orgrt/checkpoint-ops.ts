@@ -21,6 +21,7 @@ export async function replayFrom(
   daemon: OrgDaemon,
   name: string,
   run: string,
+  opts?: { overwriteCheckpoint?: boolean },
 ): Promise<RunningOrg | null> {
   // A replay run dir (`replay-…`) can itself be replayed, as before this guard existed.
   if (!RUN_ID_RE.test(run) && !/^replay-[A-Za-z0-9-]+$/.test(run))
@@ -101,7 +102,21 @@ export async function replayFrom(
     type: 'status',
     msg: `replay started from ${run} (${events.length} events replayed)`,
   });
-  daemon.persistState(name, 'running', replayRun);
+  // Preserve an existing resumable checkpoint in runtime.json unless the
+  // caller explicitly opted into overwriting it.
+  const rtPath = join(projectOrgsDir(daemon.root), name, 'runtime.json');
+  let hasCheckpoint = false;
+  if (!opts?.overwriteCheckpoint && existsSync(rtPath)) {
+    try {
+      const existing = JSON.parse(readFileSync(rtPath, 'utf8')) as { checkpoint?: unknown };
+      hasCheckpoint = existing?.checkpoint != null;
+    } catch {
+      /* unreadable runtime.json — safe to overwrite */
+    }
+  }
+  if (!hasCheckpoint) {
+    daemon.persistState(name, 'running', replayRun);
+  }
   return running;
 }
 
