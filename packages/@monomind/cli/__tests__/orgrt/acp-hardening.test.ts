@@ -1,10 +1,14 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { evaluateAcpPermission } from '../../src/orgrt/acp-permission.js';
 import { AcpJsonRpcDecoder, resolveAcpCommand } from '../../src/orgrt/acp-protocol.js';
 import { AcpAgentRunner } from '../../src/orgrt/acp-runner.js';
 import type { AcpRunArgs } from '../../src/orgrt/acp-types.js';
 import type { AgentMessage } from '../../src/orgrt/agent-runner.js';
-import type { BusEvent, OrgBus } from '../../src/orgrt/bus.js';
+import { type BusEvent, OrgBus } from '../../src/orgrt/bus.js';
+import { PolicyEngine } from '../../src/orgrt/policy.js';
 import { createFakeAcpAgent } from './acp-fake-agent.js';
 
 function makeArgs(overrides: Partial<AcpRunArgs> = {}): AcpRunArgs {
@@ -286,5 +290,47 @@ describe('AcpAgentRunner hardening', () => {
     });
     const msgs = await collect(new AcpAgentRunner({ spawnFn: fake.spawnFn }).run(makeArgs()));
     expect(msgs.filter((m) => m.type === 'assistant').map((m) => m.text)).toEqual(['Hello world']);
+  });
+
+  it('records each scoped permission decision once when PolicyEngine handles canUseTool', async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'acp-policy-once-'));
+    const bus = new OrgBus('test-org', 'run-1', dir);
+    const events: BusEvent[] = [];
+    bus.subscribe((e) => events.push(e));
+    try {
+      const policy = new PolicyEngine('dev', { denyTools: ['Bash'] }, bus, dir);
+      const fake = createFakeAcpAgent({
+        onPrompt: async ({ id, request, respond }) => {
+          await request('session/request_permission', {
+            toolCall: { toolCallId: 'c1', kind: 'read', rawInput: { file_path: join(dir, 'a.txt') } },
+            options,
+          });
+          await request('session/request_permission', {
+            toolCall: { toolCallId: 'c2', kind: 'execute', rawInput: { command: 'ls' } },
+            options,
+          });
+          respond(id, { stopReason: 'end_turn' });
+        },
+      });
+      await collect(
+        new AcpAgentRunner({ spawnFn: fake.spawnFn }).run(
+          makeArgs({
+            cwd: dir,
+            acpBus: bus,
+            acpRoleId: 'dev',
+            canUseTool: (tool, input, meta) => policy.decide(tool, input, meta?.toolUseId),
+          }),
+        ),
+      );
+      const toolEvents = events.filter((e) => e.type === 'tool');
+      expect(toolEvents).toHaveLength(2);
+      expect(toolEvents.map((e) => [e.tool, e.decision])).toEqual([
+        ['Read', 'allow'],
+        ['Bash', 'deny'],
+      ]);
+    } finally {
+      await bus.seal();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -199,13 +199,17 @@ Source: [org-start.ts → startOrg](packages/@monomind/cli/src/orgrt/org-start.t
    ```
    An org def may set a top-level `"runtime"` — one of `"claude"`, `"kimicode"`, `"opencode"`,
    `"vercel"`, `"codex"`, `"antigravity"`, `"grok"`, `"qwen"`, `"crush"`, `"copilot"`, `"pi"`,
-   `"pi-rpc"`, `"qwen-rpc"`, `"hermes"`, `"cline"`, `"aider"`, `"dsh"`, `"kilo"` (the `RuntimeKind` union in [`runner-resolve.ts`](packages/@monomind/cli/src/orgrt/runner-resolve.ts), dispatched by `resolveRunner()`) —
+   `"pi-rpc"`, `"qwen-rpc"`, `"hermes"`, `"cline"`, `"aider"`, `"dsh"`, `"kilo"`, `"acp"` (the `RuntimeKind` union in [`runner-resolve.ts`](packages/@monomind/cli/src/orgrt/runner-resolve.ts), dispatched by `resolveRunner()`) —
    to pin its own runtime regardless of the env var (`"claude"` forces the default
    Claude path even when `MONOMIND_RUNTIME` selects another runner). Each role may
    additionally set its own `runtime` field, which overrides the org-level value
    for that role's sessions only — enabling mixed-runtime orgs (e.g. a Claude
    coordinator with opencode workers). A role with `"runtime": "claude"` stays on
-   the Claude default even when the org or env selects another runtime.
+   the Claude default even when the org or env selects another runtime. For `"acp"`
+   (any Agent Client Protocol CLI configured via `adapter_config.command` or
+   `MONOMIND_ACP_COMMAND` / `ACP_CLI_BIN`), scoped tool gating only applies when
+   the ACP agent asks permission (`session/request_permission`); there is no
+   native sandbox around the ACP agent (only the org's authority mask, if enabled).
 8. Boss spawns immediately; all other roles are **lazy-spawned** on first `deliver()` message
    (atomic `spawning` guard prevents duplicate spawns).
 9. Starts **idle watchdog** (default 10 min; up to 3 nudges, then `stopOrg()`; disabled with `idle_minutes: 0`).
@@ -334,7 +338,7 @@ Any `context` key also changes three things for the whole org:
 | `type` | `'specialist'` | `'boss'` or `'specialist'` |
 | `reports_to` | `null` | `null` → boss |
 | `adapter_config.model` | runtime/vendor default | Model string passed to runner. When unset, `resolveModel()` in [`session.ts`](packages/@monomind/cli/src/orgrt/session.ts) picks the vendor default, then the runtime default — the newest Sonnet (`defaultClaudeModel()` in [`vercel-providers.ts`](packages/@monomind/cli/src/orgrt/vercel-providers.ts)) for the `claude` runtime and when no runtime is set (a `boss`, `planner` or root role gets the newest Opus there and on the `anthropic` vendor, unless its provider is a custom endpoint, Bedrock or Vertex), the newest Terra for `codex` and the newest Flash for `antigravity`. These are never older than the newest known model of their family: [`latest-models.ts`](packages/@monomind/cli/src/latest-models.ts) takes the newer of the runtime's own model list (cached in `~/.monomind/latest-models.json`, refreshed at org start at most once a day and by `monomind agent models`; `MONOMIND_MODEL_REFRESH=0` turns the refresh off) and a floor of the newest ids known at the release, because a runtime's list can lag a usable model. The built-in cost tiers (`standard`, `economy`, `budget`) resolve the same way. A pinned model older than the newest in its family runs on the newest instead ([`role-model.ts`](packages/@monomind/cli/src/orgrt/role-model.ts); a pin for a custom endpoint, Bedrock, Vertex or Foundry runs as written), and `org validate` warns about it. A role's reasoning effort comes from its cost tier; with none it runs at `medium` on the `claude` and `codex` runtimes (`defaultRoleEffort()` in [`cost-tier.ts`](packages/@monomind/cli/src/orgrt/cost-tier.ts)), so the default is Sonnet (Opus for a lead role) at medium on Claude and Terra at medium on Codex, and a role assigned the `exempt` tier gets no effort at all. `/mastermind:createorg` and `monomind org create` always write it explicitly (the latest model for the role's runtime) so a created org doesn't drift when the default changes |
-| `runtime` | _(unset)_ | Per-role runtime override: `'claude'` \| `'kimicode'` \| `'opencode'` \| `'vercel'` \| `'codex'` \| `'antigravity'` \| `'grok'` \| `'qwen'` \| `'crush'` \| `'copilot'` \| `'pi'` \| `'pi-rpc'` \| `'qwen-rpc'` \| `'hermes'` \| `'cline'` \| `'aider'` \| `'dsh'` \| `'kilo'`; beats the org-level `runtime` and `MONOMIND_RUNTIME` for this role's sessions |
+| `runtime` | _(unset)_ | Per-role runtime override: `'claude'` \| `'kimicode'` \| `'opencode'` \| `'vercel'` \| `'codex'` \| `'antigravity'` \| `'grok'` \| `'qwen'` \| `'crush'` \| `'copilot'` \| `'pi'` \| `'pi-rpc'` \| `'qwen-rpc'` \| `'hermes'` \| `'cline'` \| `'aider'` \| `'dsh'` \| `'kilo'` \| `'acp'`; beats the org-level `runtime` and `MONOMIND_RUNTIME` for this role's sessions |
 | `budget_tokens` | _(unset)_ | Per-role token budget override — replaces this role's even split of `run_config.budget_tokens`, so a token-hungry model (e.g. GLM via opencode) doesn't force an inflated org-wide budget. `policy.maxTokens`, when set, still wins. The coordinator is told once when the role passes 80% of its token cap |
 | `builtin_tools` | _(unset)_ | `vercel` runtime only: give the role `Read`, `Write`, `Edit` and `Bash`, checked by the policy engine, with `Bash` inside the authority mask (§2.4). Other runtimes ignore it |
 | `adapter_config.context_window` | `128000` | `vercel` runtime only: the model's context window in tokens; the saved conversation is compacted when a turn's input reaches 75% of it (§2.4) |

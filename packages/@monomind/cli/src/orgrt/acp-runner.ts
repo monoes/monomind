@@ -119,6 +119,8 @@ export class AcpAgentRunner implements AgentRunner {
     const bus = new AcpBusBridge(args.acpBus ?? this.opts.bus, roleId);
     // Asked for tool events: the org's ToolActivityTracker emits tool_activity.
     const bridgeTools = args.extras?.includeToolUseEvents !== true;
+    // Scoped org roles record tool decisions in PolicyEngine via canUseTool.
+    const bridgeApprovals = args.access === 'full' || !args.canUseTool;
 
     const conn = openAcpConnection({
       bin,
@@ -285,14 +287,16 @@ export class AcpAgentRunner implements AgentRunner {
                   if (!decision.allowed && decision.toolCallId) {
                     deniedToolIds.add(decision.toolCallId);
                   }
-                  bus.approval({
-                    tool: decision.toolName,
-                    allowed: decision.allowed,
-                    callId: decision.toolCallId,
-                    optionId: decision.optionId,
-                    optionKind: decision.optionKind,
-                    reason: decision.reason,
-                  });
+                  if (bridgeApprovals) {
+                    bus.approval({
+                      tool: decision.toolName,
+                      allowed: decision.allowed,
+                      callId: decision.toolCallId,
+                      optionId: decision.optionId,
+                      optionKind: decision.optionKind,
+                      reason: decision.reason,
+                    });
+                  }
                   conn.send({ id: m.id, result: { outcome: decision.outcome } });
                 } else {
                   conn.send({

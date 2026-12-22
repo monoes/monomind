@@ -225,14 +225,47 @@ describe('AcpAgentRunner — fake in-process ACP agent', () => {
       denied: true,
     });
 
+    // When canUseTool is provided in scoped mode, the caller's policy engine
+    // records 'tool' decisions; the ACP bridge does not emit a duplicate one.
+    const approvalBus = busEvents.filter(
+      (e) => e.type === 'tool' && e.data?.acp_permission === true,
+    );
+    expect(approvalBus).toHaveLength(0);
+    expect(canUseTool).toHaveBeenCalledTimes(2);
+    expect(busEvents.filter((e) => e.type === 'tool_activity').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('records ACP permission decisions on OrgBus when no policy canUseTool is attached', async () => {
+    const fake = createFakeAcpAgent({
+      onPrompt: async ({ id, sessionId, request, respond }) => {
+        await request('session/request_permission', {
+          sessionId,
+          toolCall: { toolCallId: 'c-read', kind: 'read', title: 'Read' },
+          options: [
+            { optionId: 'a1', kind: 'allow_once' },
+            { optionId: 'r1', kind: 'reject_once' },
+          ],
+        });
+        await request('session/request_permission', {
+          sessionId,
+          toolCall: { toolCallId: 'c-exec', kind: 'execute', title: 'Bash' },
+          options: [
+            { optionId: 'a2', kind: 'allow_once' },
+            { optionId: 'r2', kind: 'reject_once' },
+          ],
+        });
+        respond(id, { stopReason: 'end_turn' });
+      },
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn });
+    await collect(runner.run(makeArgs()));
+
     const approvalBus = busEvents.filter(
       (e) => e.type === 'tool' && e.data?.acp_permission === true,
     );
     expect(approvalBus).toHaveLength(2);
     expect(approvalBus[0].decision).toBe('allow');
     expect(approvalBus[1].decision).toBe('deny');
-    expect(approvalBus[1].reason).toContain('shell blocked');
-    expect(busEvents.filter((e) => e.type === 'tool_activity').length).toBeGreaterThanOrEqual(4);
   });
 
   it('resumes an existing session via session/load and ignores replayed history updates', async () => {
