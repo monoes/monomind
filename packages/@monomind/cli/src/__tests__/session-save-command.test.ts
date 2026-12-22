@@ -34,7 +34,9 @@ function run(extra: Record<string, unknown> = {}) {
 it('shows the agent and task counts', async () => {
   const { table, done } = run();
   await done;
-  const rows = (table.mock.calls[0]![0] as { data: { property: string; value: unknown }[] }).data;
+  const rows = (
+    table.mock.calls[0]![0] as unknown as { data: { property: string; value: unknown }[] }
+  ).data;
   expect(rows).toContainEqual({ property: 'Agents', value: 3 });
   expect(rows).toContainEqual({ property: 'Tasks', value: 5 });
 });

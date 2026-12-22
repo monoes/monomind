@@ -68,8 +68,6 @@ export const monographImpactTool: MCPTool = {
       allTests: { type: 'boolean', description: 'List all tests' },
       includeDistant: {
         type: 'boolean',
-        description:
-          'Include distant tests reached only by longer import chains or type references (default false)',
       },
       ...pageProperties,
     },
