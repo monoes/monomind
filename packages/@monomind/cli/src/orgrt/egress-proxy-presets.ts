@@ -102,7 +102,10 @@ export function gitForgePresetDomains(
 ): string[] {
   const out = [...EGRESS_PRESETS['git-forge']];
   if (cwd) {
-    const detected = hostFromGitRemote(readOrigin(cwd));
+    const origin = readOrigin(cwd);
+    let detected = hostFromGitRemote(origin);
+    // An ssh:// remote's port is not the forge's HTTPS port.
+    if (detected && !/^\s*https?:/i.test(origin ?? '')) detected = detected.replace(/:\d+$/, '');
     if (detected) out.push(detected);
   }
   return uniq(out);
@@ -232,6 +235,11 @@ export function domainMatchesPattern(pattern: string, rawHost: string, port?: nu
     return host.endsWith(`.${base}`);
   }
   return host === parsed.hostPattern;
+}
+
+/** The same patterns without ports, for the Claude SDK sandbox, which rejects them. */
+export function sandboxDomains(patterns: readonly string[]): string[] {
+  return uniq(patterns.map((p) => parseDomainPattern(p)?.hostPattern ?? ''));
 }
 
 export interface ResolvedEgressAllowlist {

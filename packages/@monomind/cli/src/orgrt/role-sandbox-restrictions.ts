@@ -15,6 +15,7 @@ import {
 } from './authority-mask.js';
 import { winMaskAvailability } from './authority-mask-win32.js';
 import { protectedClaudeBinary } from './claude-sdk.js';
+import { sandboxDomains } from './egress-proxy-presets.js';
 import {
   DAEMON_SOCKETS,
   dashboardCredentialPaths,
@@ -340,7 +341,9 @@ export function buildClaudeRestrictions(
     autoAllowBashIfSandboxed: false,
     allowUnsandboxedCommands: false,
     network: {
-      allowedDomains: cfg?.allowedDomains ?? ctx.egressAllowDomains ?? ['*'],
+      allowedDomains:
+        cfg?.allowedDomains ??
+        (ctx.egressAllowDomains ? sandboxDomains(ctx.egressAllowDomains) : ['*']),
       deniedDomains: uniq(cfg?.deniedDomains ?? []),
       strictAllowlist: true,
       allowLocalBinding: true,

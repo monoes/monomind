@@ -236,7 +236,8 @@ export async function runOneSession(
         });
       }
     }
-    egressProxy = await startRoleEgressProxy({
+    // Open egress (default): no await, no yield, as for deps above.
+    const starting = startRoleEgressProxy({
       org,
       role,
       def: opts.def,
@@ -246,6 +247,7 @@ export async function runOneSession(
       bus,
       fullAccess: resolvedAccess.access === 'full',
     });
+    if (starting) egressProxy = await starting;
     const gitEnforcement =
       resolvedAccess.access === 'full'
         ? { env: {} as Record<string, string> }
@@ -669,7 +671,7 @@ export async function runOneSession(
     external?.removeEventListener('abort', onExternalAbort);
     unlinkCancelled();
     abort.abort();
-    await egressProxy?.close();
+    if (egressProxy) await egressProxy.close();
     providerSet?.close();
     await (await meshJoin)?.presence.leave();
     endFullAccessSession(fullAccessSession, {

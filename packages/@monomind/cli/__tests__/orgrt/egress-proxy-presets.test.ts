@@ -141,6 +141,12 @@ describe('egress presets and allowlist resolution', () => {
     ).toContain('code.internal.test');
   });
 
+  it('does not carry an ssh remote port into the forge allowlist', () => {
+    const out = gitForgePresetDomains('/repo', () => 'ssh://git@git.corp.example:2222/org/p.git');
+    expect(out).toContain('git.corp.example');
+    expect(out).not.toContain('git.corp.example:2222');
+  });
+
   it('resolves provider preset domains per runtime, vendor and baseUrl', () => {
     const def = OrgDefSchema.parse(baseOrg());
     expect(providerPresetDomains(def.roles[0], def)).toContain('api.anthropic.com');

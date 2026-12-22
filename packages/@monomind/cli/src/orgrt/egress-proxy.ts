@@ -251,17 +251,27 @@ export class EgressProxyServer {
         path: pathWithQuery,
         method: clientReq.method,
         headers,
-        timeout: this.opts.connectTimeoutMs ?? 15_000,
+        // A fresh socket per request, so the connect timer below always sees 'connect'.
+        agent: false,
       },
       (upstreamRes) => {
         clientRes.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
         upstreamRes.pipe(clientRes);
+        // pipe() does not end the client when the upstream drops mid-body.
+        upstreamRes.on('error', () => clientRes.destroy());
       },
     );
 
-    upstreamReq.on('timeout', () => {
-      upstreamReq.destroy(new Error('upstream timeout'));
+    // Connect only: a slow or streaming response must not be cut off.
+    upstreamReq.once('socket', (sock) => {
+      const timer = setTimeout(
+        () => upstreamReq.destroy(new Error('upstream timeout')),
+        this.opts.connectTimeoutMs ?? 15_000,
+      );
+      sock.once('connect', () => clearTimeout(timer));
+      sock.once('close', () => clearTimeout(timer));
     });
+    clientRes.once('close', () => upstreamReq.destroy());
     upstreamReq.on('error', () => {
       try {
         if (!clientRes.headersSent) {
@@ -347,16 +357,14 @@ export class EgressProxyServer {
 
 const LOOPBACK_NO_PROXY = ['localhost', '127.0.0.1', '::1'];
 
-/** Environment variables injected into a role session when its egress proxy is active. */
+/** Environment variables injected into a role session when its egress proxy is active.
+ *  The host's NO_PROXY is replaced, not merged: its entries (or `*`) would
+ *  connect directly, past the allowlist. */
 export function egressProxyEnv(
   proxyUrl: string,
   parentEnv: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
 ): Record<string, string> {
-  const existing = (parentEnv.NO_PROXY ?? parentEnv.no_proxy ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const noProxy = [...new Set([...LOOPBACK_NO_PROXY, ...existing])].join(',');
+  const noProxy = LOOPBACK_NO_PROXY.join(',');
   return {
     HTTP_PROXY: proxyUrl,
     HTTPS_PROXY: proxyUrl,
@@ -377,8 +385,9 @@ export interface RoleEgressProxy {
 
 /** Start a host-side egress allowlist proxy for a role session when `policy.network`
  *  configures `allowDomains` or `presets` (and the role is not running with active
- *  `policy.access: 'full'`). Returns undefined when egress is open (default). */
-export async function startRoleEgressProxy(args: {
+ *  `policy.access: 'full'`). Returns undefined, not a promise, when egress is open
+ *  (default), so the caller adds no await to an unrestricted session. */
+export function startRoleEgressProxy(args: {
   org: string;
   role: OrgRole;
   def?: OrgDef;
@@ -388,18 +397,24 @@ export async function startRoleEgressProxy(args: {
   bus: OrgBus;
   fullAccess?: boolean;
   parentEnv?: NodeJS.ProcessEnv;
-}): Promise<RoleEgressProxy | undefined> {
+}): Promise<RoleEgressProxy> | undefined {
   if (args.fullAccess) return undefined;
   const resolved = resolveRoleEgressAllowlist(args.role, args.def, {
     resolvedProvider: args.providerCfg,
     cwd: args.orgRoot ?? args.cwd,
   });
   if (!resolved.enabled) return undefined;
+  return launchProxy(args, resolved.allowDomains);
+}
 
+async function launchProxy(
+  args: Parameters<typeof startRoleEgressProxy>[0],
+  allowDomains: string[],
+): Promise<RoleEgressProxy> {
   const proxy = new EgressProxyServer({
     org: args.org,
     role: args.role.id,
-    allowDomains: resolved.allowDomains,
+    allowDomains,
     bus: args.bus,
   });
   await proxy.start();
@@ -408,12 +423,12 @@ export async function startRoleEgressProxy(args: {
     type: 'audit',
     from: args.role.id,
     reason: 'egress-proxy-started',
-    msg: `egress allowlist proxy listening on ${url} (${resolved.allowDomains.length} allowed pattern(s))`,
-    data: { port: proxy.port(), allowDomains: resolved.allowDomains },
+    msg: `egress allowlist proxy listening on ${url} (${allowDomains.length} allowed pattern(s))`,
+    data: { port: proxy.port(), allowDomains },
   });
   return {
     proxy,
-    allowDomains: resolved.allowDomains,
+    allowDomains,
     env: egressProxyEnv(url, args.parentEnv ?? process.env),
     close: () => proxy.stop(),
   };
