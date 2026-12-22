@@ -144,19 +144,27 @@ describe('build-claude-plugin', () => {
     expect(existsSync(join(root, 'plugins/mastermind/commands/memory/README.md'))).toBe(false);
     expect(existsSync(join(root, 'plugins/mastermind/commands/memory/_shared.md'))).toBe(false);
 
-    // Core skills & agents included, non-core & deprecated excluded
+    // Core skills & agents included, non-core & deprecated excluded.
+    // Agent markdown files are flattened directly under agents/*.md so Claude Code's
+    // default plugin discovery (`claude plugin details`) picks them up without
+    // subdirectory prefixes.
     expect(existsSync(join(root, 'plugins/mastermind/skills/mastermind-plan/SKILL.md'))).toBe(true);
     expect(existsSync(join(root, 'plugins/mastermind/skills/mastermind-protocol/ref.md'))).toBe(
       true,
     );
     expect(existsSync(join(root, 'plugins/mastermind/skills/not-in-core/SKILL.md'))).toBe(false);
-    expect(existsSync(join(root, 'plugins/mastermind/agents/core/coder.md'))).toBe(true);
+    expect(existsSync(join(root, 'plugins/mastermind/agents/coder.md'))).toBe(true);
+    expect(existsSync(join(root, 'plugins/mastermind/agents/core/coder.md'))).toBe(false);
+    expect(existsSync(join(root, 'plugins/mastermind/agents/old.md'))).toBe(false);
     expect(existsSync(join(root, 'plugins/mastermind/agents/core/old.md'))).toBe(false);
+    expect(
+      existsSync(join(root, 'plugins/mastermind/agents/engineering-security-engineer.md')),
+    ).toBe(true);
     expect(
       existsSync(
         join(root, 'plugins/mastermind/agents/engineering/engineering-security-engineer.md'),
       ),
-    ).toBe(true);
+    ).toBe(false);
 
     // Shipped helpers included, git hooks excluded
     expect(existsSync(join(root, 'plugins/mastermind/helpers/hook-handler.cjs'))).toBe(true);
@@ -199,6 +207,33 @@ describe('build-claude-plugin', () => {
     const diff = diffPlugin({ outRoot: root, wanted });
     expect(diff.diverged).toEqual(['plugins/mastermind/commands/plan.md']);
     expect(diff.stale).toEqual(['plugins/mastermind/commands/extra.md']);
+  });
+
+  it('places every planned agent markdown file directly under plugins/mastermind/agents/', () => {
+    const agentMdPaths = [...planPlugin({ root: REPO_ROOT }).keys()].filter(
+      (p) => p.startsWith('plugins/mastermind/agents/') && p.endsWith('.md'),
+    );
+    expect(agentMdPaths.length).toBeGreaterThan(0);
+    for (const p of agentMdPaths) {
+      const rel = p.slice('plugins/mastermind/agents/'.length);
+      expect(rel).not.toContain('/');
+    }
+  });
+
+  it('rejects colliding agent markdown basenames when flattening', () => {
+    const root = makeFixture();
+    write(root, '.claude/agents/engineering/coder.md', '---\nname: dup-coder\n---\n');
+    write(
+      root,
+      'packages/@monomind/cli/src/init/packs.ts',
+      `export const CORE_PACK = {
+  name: 'core',
+  skills: ['mastermind-plan'],
+  commands: ['mastermind.md'],
+  agents: ['core', 'engineering/coder.md'],
+};\n`,
+    );
+    expect(() => planPlugin({ root })).toThrow(/duplicate agent filename/i);
   });
 
   it('committed plugins/ directory is up to date and reproducible', () => {

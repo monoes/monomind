@@ -132,6 +132,10 @@ export function mergeSettingsForUpgrade(
     report.push(
       `hooks: ${hookMerge.timeoutsFixed} monomind hook timeout(s) converted from milliseconds to seconds`,
     );
+  if (hookMerge.asyncUpdated.length > 0)
+    report.push(
+      `hooks: ${hookMerge.asyncUpdated.length} monomind side-effect hook(s) marked async`,
+    );
 
   // NOTE: TeammateIdle and TaskCompleted are NOT valid Claude Code hook events.
   // They cause warnings when present in settings.json hooks.
