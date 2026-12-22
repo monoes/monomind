@@ -8,6 +8,7 @@ import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { captureResourceTools } from './capture-resource-tools.js';
 import { checkIngestPath, checkRemovePath } from './knowledge-paths.js';
 import { refusedSearchArgs } from './knowledge-search-args.js';
+import { KNOWLEDGE_SEARCH_OUTPUT_SCHEMA } from './output-schemas.js';
 import type { MCPTool, MCPToolResult } from './types.js';
 
 const knowledgeIngest: MCPTool = {
@@ -139,6 +140,7 @@ const knowledgeSearch: MCPTool = {
     },
     required: ['query'],
   },
+  outputSchema: KNOWLEDGE_SEARCH_OUTPUT_SCHEMA,
   handler: async (input): Promise<MCPToolResult> => {
     const { searchKnowledge } = await import('../knowledge/document-pipeline.js');
     const { buildRetrievalReport, routeQuery, surfacesFor, SURFACE_IDS } = await import(
@@ -393,36 +395,39 @@ const knowledgeSearch: MCPTool = {
         .filter((failure) => failure !== null);
       const failed = storeErrors.length > 0 && fused.length === 0;
 
+      const payload = {
+        success: !failed,
+        ...(failed ? { error: storeErrors.join(' ') } : {}),
+        ...(storeErrors.length ? { storeErrors } : {}),
+        count: fused.length,
+        routing: {
+          surfaces,
+          store,
+          confident: route.confident,
+          codeQuery: route.codeQuery,
+        },
+        retrieval,
+        ...(graphSources ? { graphSources } : {}),
+        results: fused,
+        // Back-compat: excerpt-only view for existing consumers. Id/metadata
+        // projection only — `results` already carries the full chunk text, so
+        // repeating it here doubled the payload of every search response.
+        excerpts: [...chunkExcerpts, ...added].map((e) => ({
+          id: e.id || `${e.filePath}#${e.chunkIndex}`,
+          filePath: e.filePath,
+          chunkIndex: e.chunkIndex,
+          score: e.similarity,
+          global: e.scope === 'global',
+        })),
+      };
+
       return {
         ...(failed ? { isError: true } : {}),
+        ...(!failed ? { structuredContent: payload } : {}),
         content: [
           {
             type: 'text',
-            text: JSON.stringify({
-              success: !failed,
-              ...(failed ? { error: storeErrors.join(' ') } : {}),
-              ...(storeErrors.length ? { storeErrors } : {}),
-              count: fused.length,
-              routing: {
-                surfaces,
-                store,
-                confident: route.confident,
-                codeQuery: route.codeQuery,
-              },
-              retrieval,
-              ...(graphSources ? { graphSources } : {}),
-              results: fused,
-              // Back-compat: excerpt-only view for existing consumers. Id/metadata
-              // projection only — `results` already carries the full chunk text, so
-              // repeating it here doubled the payload of every search response.
-              excerpts: [...chunkExcerpts, ...added].map((e) => ({
-                id: e.id || `${e.filePath}#${e.chunkIndex}`,
-                filePath: e.filePath,
-                chunkIndex: e.chunkIndex,
-                score: e.similarity,
-                global: e.scope === 'global',
-              })),
-            }),
+            text: JSON.stringify(payload),
           },
         ],
       };

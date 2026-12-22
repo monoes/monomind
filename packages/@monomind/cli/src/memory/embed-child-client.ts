@@ -9,7 +9,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
+import { activeMemoryEmbeddingModel, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { transformersCacheDir } from '../utils/transformers-loader.js';
 import { EMBED_MARKER } from './embed-protocol.js';
 import type { Embedder } from './local-embedder.js';
@@ -46,7 +46,7 @@ export function setEmbedChildArgv(argv: string[] | null): void {
 export function embedChildAvailable(): boolean {
   if (argvOverride) return true;
   const cacheDir = transformersCacheDir();
-  return !!cacheDir && missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheDir).length === 0;
+  return !!cacheDir && missingEmbeddingFiles(activeMemoryEmbeddingModel(), cacheDir).length === 0;
 }
 
 /** `node embed-child.js`, or through tsx when running from source. */

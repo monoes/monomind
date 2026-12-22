@@ -20,6 +20,23 @@ const fail = (msg) => {
   process.exit(1);
 };
 
+const ignoreLock =
+  process.argv.includes('--ignore-lock') || process.env.MONOMIND_IGNORE_RELEASE_LOCK === '1';
+if (!ignoreLock) {
+  const lockCheck = spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts', 'release-lock.mjs'), 'status'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  const run = process.env.MONOMIND_ORG_RUN;
+  if (lockCheck.status === 3 && !(run && lockCheck.stdout.includes(`run ${run} `))) {
+    console.error(
+      `✗ release lock is active (${(lockCheck.stdout || lockCheck.stderr).trim()}) — wait for it to finish or pass --ignore-lock`,
+    );
+    process.exit(3);
+  }
+}
+
 const { version } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
 const tag = `v${version}`;
 

@@ -21,6 +21,22 @@ export interface MCPToolInputSchema {
   required?: string[];
 }
 
+export interface MCPToolOutputSchema {
+  type: 'object';
+  properties: Record<string, unknown>;
+  required?: string[];
+  anyOf?: Array<{ required: string[] }>;
+  additionalProperties?: boolean;
+}
+
+export interface MCPToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface MCPToolResult {
   content: Array<{
     type: 'text' | 'image' | 'resource';
@@ -28,13 +44,17 @@ export interface MCPToolResult {
     data?: string;
     mimeType?: string;
   }>;
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }
 
 export interface MCPTool {
   name: string;
+  title?: string;
   description: string;
   inputSchema: MCPToolInputSchema;
+  outputSchema?: MCPToolOutputSchema;
+  annotations?: MCPToolAnnotations;
   category?: string;
   tags?: string[];
   version?: string;

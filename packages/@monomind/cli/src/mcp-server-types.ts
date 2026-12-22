@@ -16,6 +16,8 @@ export interface MCPServerOptions {
   pidFile?: string;
   logFile?: string;
   tools?: string[] | 'all';
+  toolsets?: string[] | 'default';
+  readOnly?: boolean;
   daemonize?: boolean;
   timeout?: number;
 }
@@ -76,6 +78,8 @@ export const DEFAULT_OPTIONS: Required<MCPServerOptions> = {
   pidFile: path.join(getDefaultStateDir(), 'mcp.pid'),
   logFile: path.join(getDefaultStateDir(), 'mcp.log'),
   tools: 'all',
+  toolsets: 'default',
+  readOnly: false,
   daemonize: false,
   timeout: 30000,
 };

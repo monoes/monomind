@@ -653,6 +653,14 @@
         "reason": "org-stopped",
         "msg": "org stopped",
         "data": {
+          "openTasks": [
+            {
+              "assignee": "idle",
+              "id": "task-2",
+              "status": "ready",
+              "title": "held"
+            }
+          ],
           "runnableTasks": 1,
           "idleWatchdog": {
             "idle_minutes": 0,

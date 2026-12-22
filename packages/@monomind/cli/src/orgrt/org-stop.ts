@@ -7,7 +7,13 @@ import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
 import { stopEndpointRetries } from './endpoint-roles.js';
-import { clearIdleRecord, readIdleRecord } from './idle-deadline.js';
+import {
+  clearIdleRecord,
+  formatOpenTasksForStop,
+  openTasksOf,
+  readIdleRecord,
+} from './idle-deadline.js';
+import { releaseHeldReleaseLock, releaseReleaseLock } from './release-guard.js';
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
 import { releaseRunTmpdirs } from './role-tmpdir.js';
 import { sandboxStubs } from './sandbox-stubs.js';
@@ -44,6 +50,8 @@ export async function stopOrg(
   } finally {
     daemon.stopping.delete(name);
     daemon.releaseDaemonLock(name);
+    releaseHeldReleaseLock(daemon.root, name);
+    releaseReleaseLock(daemon.root, org.run);
   }
 }
 
@@ -202,17 +210,22 @@ async function finishStop(
   // may be rendered as a boss-attributed 'partial'/'achieved' at all: only
   // closedBy === 'org-complete' may be.
   const runnableTasks = org.taskDag?.pendingTaskCount() ?? 0;
+  const openTasks = openTasksOf(org.taskDag?.all() ?? []);
+  const openTasksInline = formatOpenTasksForStop(openTasks);
   // Rendered, not just recorded (#302 AC6, same reasoning as the
   // blockerSuffix above): `org logs` prints `msg` verbatim.
-  const stopSuffix =
-    closedBy && closedBy !== 'org-complete'
-      ? ` (${closedBy}${runnableTasks > 0 ? `, ${runnableTasks} task(s) left` : ''})`
-      : '';
+  const tasksDetail =
+    runnableTasks > 0
+      ? `, ${runnableTasks} task(s) left${openTasksInline ? `: ${openTasksInline}` : ''}`
+      : openTasksInline
+        ? `, open tasks: ${openTasksInline}`
+        : '';
+  const stopSuffix = closedBy && closedBy !== 'org-complete' ? ` (${closedBy}${tasksDetail})` : '';
   org.bus.emit({
     type: 'status',
     reason: 'org-stopped',
     msg: `org stopped${stopSuffix}`,
-    data: { closedBy, runnableTasks, idleWatchdog },
+    data: { closedBy, runnableTasks, openTasks, idleWatchdog },
   });
   await org.bus.flush();
   // Append this run's summary to <org>/history.jsonl — read back from the

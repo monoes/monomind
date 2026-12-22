@@ -80,14 +80,23 @@ vi.mock('../routing/reranker-download.js', () => ({
 import { downgradeFreshInstallWarnings } from '../commands/doctor-fresh-install.js';
 import { checkSecondBrainModel } from '../commands/doctor-memory-checks.js';
 import { downloadEmbeddingsCommand } from '../commands/download-embeddings.js';
-import { bridgeSearchEntries, bridgeStoreEntry, shutdownBridge } from '../memory/memory-bridge.js';
+import {
+  BRIDGE_EMBEDDING_MODEL,
+  bridgeSearchEntries,
+  bridgeStoreEntry,
+  shutdownBridge,
+} from '../memory/memory-bridge.js';
 import { isEmbeddingModelCached } from '../routing/model-download.js';
 import type { CommandContext } from '../types.js';
 
-const BRIDGE_MODEL = 'Alibaba-NLP/gte-modernbert-base';
+const BRIDGE_MODEL = BRIDGE_EMBEDDING_MODEL;
 const ROUTING_MODEL = 'Snowflake/snowflake-arctic-embed-xs';
 const ORIGINAL_CWD = process.cwd();
-const ENV = ['MONOMIND_GLOBAL_BRAIN_DIR', 'MONOMIND_NO_LOCAL_EMBEDDINGS'] as const;
+const ENV = [
+  'MONOMIND_GLOBAL_BRAIN_DIR',
+  'MONOMIND_NO_LOCAL_EMBEDDINGS',
+  'MONOMIND_NO_AUTO_INSTALL',
+] as const;
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
 let root = '';
 
@@ -106,6 +115,7 @@ beforeAll(() => {
     `${JSON.stringify({ filePath: 'a.md', contentHash: 'h', chunkCount: 1, indexedAt: '', scope: 'shared', size: 1 })}\n`,
   );
   process.env.MONOMIND_GLOBAL_BRAIN_DIR = join(root, 'global-brain');
+  process.env.MONOMIND_NO_AUTO_INSTALL = '1';
   delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
   process.chdir(root);
 });
@@ -185,10 +195,12 @@ describe('a config-only model cache (#894)', () => {
   });
 
   it('fetches only what is missing', async () => {
-    rmSync(join(runtime.cacheDir, ROUTING_MODEL, 'onnx'), { recursive: true });
+    rmSync(join(runtime.cacheDir, ROUTING_MODEL, WEIGHTS.fp32), { force: true });
     runtime.online = true;
     await downloadEmbeddings();
-    expect(runtime.calls.filter((c) => !c.localOnly).map((c) => c.model)).toEqual([ROUTING_MODEL]);
+    expect(runtime.calls.filter((c) => !c.localOnly).map((c) => [c.model, c.dtype])).toEqual([
+      [ROUTING_MODEL, 'fp32'],
+    ]);
   });
 
   it('makes doctor warn when local embeddings are switched off', async () => {

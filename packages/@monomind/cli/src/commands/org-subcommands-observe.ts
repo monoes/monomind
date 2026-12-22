@@ -188,7 +188,14 @@ export const flowSubcommand: Command = {
 export const replaySubcommand: Command = {
   name: 'replay',
   description:
-    'Copy a run\'s bus events into a new replay-* run for inspection. It runs nothing, every event gets the same timestamp, and it currently rewrites the org\'s runtime.json as running (use "org run --resume" to resume a run)',
+    'Copy a run\'s bus events into a new replay-* run for inspection. It runs nothing, every event gets the same timestamp, and it keeps an existing resume checkpoint in runtime.json (use "org run --resume" to resume a run)',
+  options: [
+    {
+      name: 'overwrite-checkpoint',
+      description: "Replace the org's runtime.json, discarding its resume checkpoint",
+      type: 'boolean',
+    },
+  ],
   examples: [
     {
       command: 'monomind org replay growth run-20250130120000-abc',

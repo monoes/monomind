@@ -7,10 +7,12 @@ import { startUnreadWatch } from './documents/unread-watch-run.js';
 import { hasActiveEndpointWait } from './endpoint-roles.js';
 import {
   advanceHold,
+  formatOpenTasksForNudge,
   type HoldTrack,
   hookedOnWork,
   type IdleHoldState,
   noProgressRoles,
+  openTasksOf,
   projectIdleNudge,
   projectIdleStop,
   type WaitHold,
@@ -19,6 +21,7 @@ import {
 import { startLeadWatch } from './lead-watch.js';
 import { taskTag } from './loadouts.js';
 import * as questionOps from './questions.js';
+import { startOriginDriftWatch } from './release-guard.js';
 import type { OrgRole } from './types.js';
 import { WriteLedger } from './write-ledger.js';
 
@@ -83,14 +86,15 @@ export function startIdleWatchdog(
   }
   const stopLeadWatch = startLeadWatch(daemon, name, running, roleActivity);
   const stopUnreadWatch = startUnreadWatch(daemon, name, running); // sections orgs only (P3.13)
-  const stopWatches =
-    stopLeadWatch && stopUnreadWatch
-      ? () => {
-          stopLeadWatch();
-          stopUnreadWatch();
-        }
-      : (stopLeadWatch ?? stopUnreadWatch);
-  if (stopWatches) daemon.leadWatches.set(name, stopWatches);
+  const stopOriginWatch = startOriginDriftWatch(daemon, name, running); // release orgs only
+  const activeWatches = [stopLeadWatch, stopUnreadWatch, stopOriginWatch].filter(
+    (fn): fn is () => void => typeof fn === 'function',
+  );
+  if (activeWatches.length > 0) {
+    daemon.leadWatches.set(name, () => {
+      for (const stop of activeWatches) stop();
+    });
+  }
   idleInputs.set(running, { bossRole, activity });
   startIdleTimer(daemon, name, running, bossRole, activity);
 }
@@ -319,18 +323,23 @@ function startIdleTimer(
         }
         nudges++;
         nudgedAt = Date.now();
+        const allTasks = running.taskDag?.all() ?? [];
+        const openTasks = openTasksOf(allTasks);
+        const taskList = formatOpenTasksForNudge(allTasks, roleActivity, nudgedAt);
         bus.emit({
           type: 'audit',
           from: bossRole.id,
           reason: 'idle-nudge',
           msg: `no org activity for ${Math.round(idleFor / 60_000)}m — nudging boss (${nudges}/${MAX_IDLE_NUDGES})`,
+          ...(openTasks.length > 0 ? { data: { openTasks } } : {}),
         });
         bossRt.mailbox.push(
           `[watchdog] No activity in org "${name}" for ${Math.round(idleFor / 60_000)} minute(s). ` +
             `Check org_tasks first, then pick ONE: (1) the org's full stated goal is achieved or clearly cannot be — call org_complete now (this ends the run for good, not just this batch); ` +
             `(2) someone has stalled or unstarted work — check on your team via org_send and reassign it; ` +
             `(3) the current task batch is done but the goal has more scope left — do NOT call org_complete for this case, instead dispatch the next batch of work with org_task/createTask so the org keeps making progress; ` +
-            `(4) a task is stuck 'running' only because it's genuinely waiting on a real-world time (a scheduled process, a deadline) and there is nothing else to dispatch right now — do NOT just leave it and re-confirm this every time you get nudged, call org_task_block(taskId, untilIso, reason) instead so this watchdog stops nudging you about it and auto-resumes the task when the time arrives.`,
+            `(4) a task is stuck 'running' only because it's genuinely waiting on a real-world time (a scheduled process, a deadline) and there is nothing else to dispatch right now — do NOT just leave it and re-confirm this every time you get nudged, call org_task_block(taskId, untilIso, reason) instead so this watchdog stops nudging you about it and auto-resumes the task when the time arrives.` +
+            taskList,
         );
       } else if (Date.now() - nudgedAt >= idleMs) {
         idleStop(

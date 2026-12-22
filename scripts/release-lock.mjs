@@ -162,7 +162,8 @@ function staleReason(info, lockDir, opts) {
     const rt = readJson(info.runtimeFile);
     if (rt && rt.run === info.run && rt.status !== 'running') return `its run ended: ${rt.status}`;
   }
-  if (info.heartbeat && endedInBus(info.heartbeat)) return 'its run ended: org-stopped';
+  if (info.heartbeat && endedInBus(info.heartbeat, Date.parse(info.startedAt)))
+    return 'its run ended: org-stopped';
   if (info.heartbeat) {
     const limit = Number(opts['heartbeat-minutes'] ?? 30);
     const m = mtimeMs(info.heartbeat);
@@ -178,15 +179,20 @@ function staleReason(info, lockDir, opts) {
 /**
  * True when the run's own bus log ends with an org-stopped event. runtime.json
  * is per org, so a later run replaces it and the holder's end state is lost;
- * the bus log is per run and says how that run ended.
+ * the bus log is per run and says how that run ended. An org-stopped older
+ * than `since` (the lock's start) is from before the run was resumed.
  */
-function endedInBus(file) {
+function endedInBus(file, since) {
   try {
     const tail = readFileSync(file, 'utf8').slice(-65536);
     return tail
       .split('\n')
       .reverse()
-      .some((l) => l.includes('"reason":"org-stopped"'));
+      .some((l) => {
+        if (!l.includes('"reason":"org-stopped"')) return false;
+        const ts = Number(/"ts":(\d+)/.exec(l)?.[1]);
+        return !(ts < since);
+      });
   } catch {
     return false;
   }

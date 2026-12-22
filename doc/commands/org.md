@@ -619,13 +619,12 @@ Copy a past run's `bus.jsonl` events into a new `replay-*` run directory for ins
 no agents, and every copied event gets the same timestamp (the moment of the replay), so the
 original timing is lost.
 
-It also currently overwrites the org's `.monomind/orgs/<name>/runtime.json`: the record says
-`running` for the replay run, with the replay command's own pid and an empty checkpoint. The
-previous run's resume checkpoint is lost, so `org run --resume` cannot pick that run up
-afterwards. Don't run `replay` on an org you still want to resume.
+If `.monomind/orgs/<name>/runtime.json` holds a resume checkpoint, `replay` leaves the file as it
+is, so `org run --resume` still works. With `--overwrite-checkpoint`, or when there is no
+checkpoint, the file records `running` for the replay run, with the replay command's own pid.
 
 ```bash
-monomind org replay <name> <run-id>
+monomind org replay <name> <run-id> [--overwrite-checkpoint]
 ```
 
 **Source:** [`commands/org-observe-checkpoint.ts → replayAction`](packages/@monomind/cli/src/commands/org-observe-checkpoint.ts#replayAction) (subcommand action) → [`orgrt/daemon.ts → replayFrom`](packages/@monomind/cli/src/orgrt/daemon.ts#replayFrom) (`replayFrom()`, now a 2-line delegate) → [`orgrt/checkpoint-ops.ts → replayFrom`](packages/@monomind/cli/src/orgrt/checkpoint-ops.ts#replayFrom)

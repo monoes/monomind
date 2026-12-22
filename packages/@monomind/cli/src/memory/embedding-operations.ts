@@ -8,11 +8,7 @@
 
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
-import {
-  BRIDGE_EMBEDDING_DIMS,
-  BRIDGE_EMBEDDING_MODEL,
-  localEmbeddingsDisabled,
-} from './memory-bridge.js';
+import { activeBridgeEmbeddingSpec, localEmbeddingsDisabled } from './memory-bridge.js';
 
 // ADR-053: Lazy import of memory bridge
 let _bridge: typeof import('./memory-bridge.js') | null | undefined;
@@ -96,8 +92,9 @@ export async function loadEmbeddingModel(options?: {
         await loadTransformers().catch(() => null);
 
     if (transformers) {
+      const spec = activeBridgeEmbeddingSpec();
       if (verbose) {
-        console.log('Loading ONNX embedding model (gte-modernbert-base)...');
+        console.log(`Loading ONNX embedding model (${spec.id})...`);
       }
 
       // Own try/catch: with local_files_only:true, pipeline() throws when the
@@ -113,8 +110,8 @@ export async function loadEmbeddingModel(options?: {
         // transformers v4 the default is fp32 (`onnx/model.onnx`), which the
         // provisioning step never fetches — leaving it unset made every load
         // here fail with local_files_only and silently drop to hash-fallback.
-        const embedder = await pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
-          dtype: 'q8',
+        const embedder = await pipeline('feature-extraction', spec.id, {
+          dtype: spec.dtype,
           local_files_only: true,
           ...onnxThreadOptions(),
         });
@@ -123,13 +120,13 @@ export async function loadEmbeddingModel(options?: {
           loaded: true,
           model: embedder,
           tokenizer: null,
-          dimensions: BRIDGE_EMBEDDING_DIMS,
+          dimensions: spec.dims,
         };
 
         return {
           success: true,
-          dimensions: BRIDGE_EMBEDDING_DIMS,
-          modelName: BRIDGE_EMBEDDING_MODEL,
+          dimensions: spec.dims,
+          modelName: spec.id,
           loadTime: Date.now() - startTime,
         };
       } catch (err) {

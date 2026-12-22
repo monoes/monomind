@@ -10,6 +10,7 @@ import {
   type BuildOptions,
   buildAsync,
   buildIncrementalAsync,
+  runGlobalPhasesAsync,
 } from '../../src/pipeline/orchestrator.js';
 import { watchAsync } from '../../src/watch/watcher.js';
 import { fileEventsArrive } from '../watch/fs-watch-probe.js';
@@ -131,6 +132,7 @@ describe('an incremental rebuild equals a clean build (#871)', () => {
       const kind = BUILDS[(step + seed * 2) % BUILDS.length];
       if (kind === 'watch') {
         await buildIncrementalAsync(repo, [join(repo, 'src/math.ts')], options);
+        await runGlobalPhasesAsync(repo, options);
       } else if (kind === 'interrupted') {
         const interrupt = buildAsync(repo, {
           ...options,
@@ -191,6 +193,7 @@ describe('an incremental rebuild equals a clean build (#871)', () => {
       } finally {
         await watcher.stop();
       }
+      await runGlobalPhasesAsync(repo);
       expect(snapshot(repo)).toEqual(await cleanSnapshot(repo));
     },
     90000,

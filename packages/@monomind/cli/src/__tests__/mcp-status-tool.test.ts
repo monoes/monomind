@@ -115,6 +115,7 @@ describe('mcp_status reports server state', () => {
         'mcp-tools/request-tracker',
         'mcp-tools/mcp-modern',
         'utils/input-guards',
+        'mcp-toolsets',
       ]) {
         mkdirSync(dirname(join(dir, 'dist/src', rel)), { recursive: true });
         writeFileSync(

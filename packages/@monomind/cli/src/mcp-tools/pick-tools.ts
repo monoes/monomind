@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { pickConfident, pickForTask, pickSummary } from '../routing/agent-pick.js';
+import { PICK_OUTPUT_SCHEMA } from './output-schemas.js';
 import type { MCPTool, MCPToolResult } from './types.js';
 
 const MAX_TASK_LEN = 16 * 1024;
@@ -47,6 +48,7 @@ export const pickTool: MCPTool = {
     },
     required: ['task'],
   },
+  outputSchema: PICK_OUTPUT_SCHEMA,
   handler: async (input) => {
     const parsed = PickInput.safeParse(input);
     if (!parsed.success) {

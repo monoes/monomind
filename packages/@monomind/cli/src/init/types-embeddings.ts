@@ -9,8 +9,8 @@
  * a test keeps them equal). Duplicated here, not imported, because many tests
  * mock memory-bridge and these values are read at module load.
  */
-export const DEFAULT_EMBEDDING_MODEL = 'Alibaba-NLP/gte-modernbert-base';
-export const DEFAULT_EMBEDDING_DIMS = 768;
+export const DEFAULT_EMBEDDING_MODEL = 'Snowflake/snowflake-arctic-embed-xs';
+export const DEFAULT_EMBEDDING_DIMS = 384;
 
 /**
  * Embeddings configuration
@@ -20,6 +20,7 @@ export interface EmbeddingsConfig {
   enabled: boolean;
   /** ONNX model ID — defaults to the model the memory bridge embeds with */
   model:
+    | 'Snowflake/snowflake-arctic-embed-xs'
     | 'Alibaba-NLP/gte-modernbert-base'
     | 'Xenova/all-MiniLM-L6-v2'
     | 'Xenova/all-mpnet-base-v2'

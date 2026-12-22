@@ -122,6 +122,7 @@ describe('runner registry', () => {
       'aider',
       'dsh',
       'kilo',
+      'acp',
     ]) {
       expect(isKnownRuntime(id), id).toBe(true);
     }
@@ -151,6 +152,7 @@ describe('runner registry', () => {
         'aider',
         'dsh',
         'kilo',
+        'acp',
       ].sort(),
     );
   });
@@ -216,6 +218,7 @@ describe('runner registry', () => {
       aider: 'full true true true true',
       dsh: 'full true true true false',
       kilo: 'full true false false true',
+      acp: 'full true false true false',
     });
   });
 

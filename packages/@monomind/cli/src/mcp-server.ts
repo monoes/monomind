@@ -326,6 +326,8 @@ export class MCPServerManager extends EventEmitter {
     this._stdioServerStarted = true;
     await runStdioServer({
       tools: this.options.tools,
+      toolsets: this.options.toolsets,
+      readOnly: this.options.readOnly,
       emit: (event) => this.emit(event),
       clearHealthCheck: () => {
         if (this.healthCheckInterval) {

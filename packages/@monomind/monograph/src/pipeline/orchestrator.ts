@@ -15,7 +15,13 @@ import {
 import { closeDb, openDb } from '../storage/db.js';
 import { MonographError, type PipelineProgress, type SuggestedQuestion } from '../types.js';
 import { acquireBuildLock, type BuildLockHolder, describeBuildLockHolder } from './build-lock.js';
+import {
+  persistBuildMerkle,
+  runGlobalPhasesLocked,
+  tryRunPendingGlobalPhases,
+} from './global-phases.js';
 import { resetGraph } from './graph-reset.js';
+import { syncIncrementalLocked } from './incremental-sync.js';
 import {
   readIndexScope,
   readToolAssets,
@@ -24,6 +30,7 @@ import {
   writeToolAssets,
 } from './index-scope.js';
 import { writeManifest } from './manifest.js';
+import { diffMerkleTree, type MerkleDiff, type MerkleWalkOptions } from './merkle.js';
 import { agentRegistryPhase } from './phases/agent-registry.js';
 import { bridgeResolverPhase } from './phases/bridge-resolver.js';
 import { communitiesPhase } from './phases/communities.js';
@@ -38,11 +45,11 @@ import { llmExtractPhase } from './phases/llm-extract.js';
 import { markdownPhase } from './phases/markdown.js';
 import { mroPhase } from './phases/mro.js';
 import { ormPhase } from './phases/orm.js';
-import { parsePhase } from './phases/parse.js';
+import { type ParseOutput, parsePhase } from './phases/parse.js';
 import { pdfParsePhase } from './phases/pdf-parse.js';
 import { processesPhase } from './phases/processes.js';
 import { routesPhase } from './phases/routes.js';
-import { scanPhase } from './phases/scan.js';
+import { type ScanOutput, scanPhase } from './phases/scan.js';
 import { clearWorkspacePackageMapCache, scopeResolutionPhase } from './phases/scope-resolution.js';
 import { structurePhase } from './phases/structure.js';
 import { suggestPhase } from './phases/suggest.js';
@@ -95,6 +102,11 @@ export interface BuildOptions extends Partial<PipelineOptions> {
    * pass `'GRAPH_REPORT.md'` for the pre-#414 repo-root location).
    */
   reportPath?: string;
+  /**
+   * When true (default on `buildIncrementalAsync`), defer global phases
+   * (community clustering, centrality, GRAPH_REPORT.md) to an idle step.
+   */
+  deferGlobalPhases?: boolean;
 }
 
 /**
@@ -139,10 +151,11 @@ function countGraph(db: ReturnType<typeof openDb>): { nodes: number; edges: numb
   return { nodes: count('nodes'), edges: count('edges') };
 }
 
-export async function buildAsync(
+function withBuildLock<T>(
   repoPath: string,
-  options: BuildOptions = {},
-): Promise<BuildResult> {
+  options: BuildOptions,
+  fn: (dbPath: string, fullOptions: PipelineOptions) => Promise<T>,
+): Promise<T | BuildResult> {
   requireDirectory(repoPath);
   const dbPath = resolve(join(monomindDir(repoPath), 'monograph.db'));
   const fullOptions: PipelineOptions = { ...DEFAULT_OPTIONS, ...options };
@@ -153,16 +166,28 @@ export async function buildAsync(
     const who = lock.holder ? ` ${describeBuildLockHolder(lock.holder)}` : '';
     const message = `Another build${who} is in progress — skipping`;
     options.onProgress?.({ phase: 'skip', message });
-    return { status: 'skipped', reason: 'locked', message, holder: lock.holder ?? undefined };
+    return Promise.resolve({
+      status: 'skipped',
+      reason: 'locked',
+      message,
+      holder: lock.holder ?? undefined,
+    });
   }
-  try {
-    return await buildAsyncLocked(repoPath, dbPath, fullOptions, options);
-  } catch (err) {
-    recordRefreshFailure(dbPath, err);
-    throw err;
-  } finally {
-    lock.release();
-  }
+  return fn(dbPath, fullOptions)
+    .catch((err) => {
+      recordRefreshFailure(dbPath, err);
+      throw err;
+    })
+    .finally(() => lock.release());
+}
+
+export async function buildAsync(
+  repoPath: string,
+  options: BuildOptions = {},
+): Promise<BuildResult> {
+  return withBuildLock(repoPath, options, (dbPath, fullOptions) =>
+    buildAsyncLocked(repoPath, dbPath, fullOptions, options),
+  );
 }
 
 async function buildAsyncLocked(
@@ -185,6 +210,8 @@ async function buildAsyncLocked(
       options.onProgress?.({ phase: 'skip', message });
       return { status: 'skipped', reason: 'fresh', message };
     }
+    const idleResult = await tryRunPendingGlobalPhases(repoPath, dbPath, fullOptions, options);
+    if (idleResult) return idleResult;
   }
 
   // Parse-cache eviction. The cache only ever grows via writes (parse.ts's
@@ -296,7 +323,8 @@ async function buildAsyncLocked(
     // unreadable sources) to the user. parsePhase already collects these into
     // its output's `parseErrors` array, but without this wiring the warnings
     // stay invisible — the build silently produces a partial graph.
-    const parseOut = outputs.get('parse') as { parseErrors?: string[] } | undefined;
+    const parseOut = outputs.get('parse') as ParseOutput | undefined;
+    const scanOut = outputs.get('scan') as ScanOutput | undefined;
     const parseErrors = parseOut?.parseErrors ?? [];
     if (parseErrors.length > 0) {
       const summary = `${parseErrors.length} parse warning(s): ${parseErrors.slice(0, 3).join('; ')}${parseErrors.length > 3 ? ` (+${parseErrors.length - 3} more)` : ''}`;
@@ -313,8 +341,6 @@ async function buildAsyncLocked(
     try {
       const churnResult = await analyzeChurn(ctx.repoPath, '6m');
       if (churnResult.files.length > 0) {
-        // Only consider files that exist as graph nodes for normalization —
-        // build artifacts and config files inflate the denominator otherwise
         const graphFiles = new Set(
           (
             db
@@ -323,24 +349,18 @@ async function buildAsyncLocked(
           ).map((r) => r.file_path),
         );
         const graphChurn = churnResult.files.filter((f) => graphFiles.has(f.path));
-        const maxWeighted = graphChurn.reduce(
-          (m, f) => (f.weightedCommits > m ? f.weightedCommits : m),
-          0,
-        );
+        const maxWeighted = graphChurn.reduce((m, f) => Math.max(m, f.weightedCommits), 0);
         if (maxWeighted > 0) {
-          const updateProps = db.prepare(`
-            UPDATE nodes SET properties = json_set(COALESCE(properties, '{}'), '$.churnScore', ?)
-            WHERE file_path = ? AND label = 'File'
-          `);
+          const updateProps = db.prepare(
+            "UPDATE nodes SET properties = json_set(COALESCE(properties, '{}'), '$.churnScore', ?) WHERE file_path = ? AND label = 'File'",
+          );
           db.transaction(() => {
-            for (const f of graphChurn) {
-              updateProps.run(f.weightedCommits / maxWeighted, f.path);
-            }
+            for (const f of graphChurn) updateProps.run(f.weightedCommits / maxWeighted, f.path);
           })();
         }
       }
     } catch {
-      // churn analysis is non-fatal (e.g. no git history)
+      /* non-fatal */
     }
 
     const endedAt = startedFrom && captureBuildWorktree(root, report);
@@ -373,6 +393,14 @@ async function buildAsyncLocked(
         (outputs.get('summaries') as { summarized?: number } | undefined)?.summarized ?? 0,
       parseErrors,
     });
+    persistBuildMerkle(
+      db,
+      root,
+      scanOut?.filePaths ?? [],
+      parseErrors,
+      parseOut?.moduleRecords,
+      buildStartedAt,
+    );
     const after = countGraph(db);
     db.exec('COMMIT');
 
@@ -411,35 +439,62 @@ async function buildAsyncLocked(
 }
 
 /**
- * Re-index after files changed on disk.
- *
- * This runs the FULL pipeline, with extraction-cache reuse so unchanged files
- * are not re-parsed. The previous partial implementation deleted the changed
- * files' edges, re-parsed only those files, and stopped — it never reran
- * relationship resolution (imports, cross-file calls, scope/bridge resolution)
- * or the derived analyses (communities, processes, god-nodes). A one-line edit
- * therefore dropped every CALLS/IMPORTS/REFERENCES edge incident to that file
- * and left derived analysis stale. The watcher's deferred full rebuild repaired
- * that eventually; direct callers silently kept the incomplete graph.
- *
- * A genuine incremental path is still worth having, but it has to track the
- * changed files' dependents, recompute their relationships, and invalidate the
- * affected derived analyses. Until such an implementation exists and is proven
- * equivalent to a clean build, correctness wins over speed.
+ * Discover dirty files against the persisted per-directory Merkle hash tree
+ * in `.monomind/monograph.db` without spawning `git status`.
+ */
+export function discoverDirtyFiles(repoPath: string, options: MerkleWalkOptions = {}): MerkleDiff {
+  requireDirectory(repoPath);
+  const root = resolve(repoPath);
+  const dbPath = resolve(join(monomindDir(root), 'monograph.db'));
+  const db = openDb(dbPath);
+  try {
+    return diffMerkleTree(db, root, options);
+  } finally {
+    closeDb(db);
+  }
+}
+
+/** Run deferred global phases (communities, centrality, GRAPH_REPORT.md) as an idle step. */
+export async function runGlobalPhasesAsync(
+  repoPath: string,
+  options: BuildOptions = {},
+): Promise<BuildResult> {
+  return withBuildLock(repoPath, options, (dbPath, fullOptions) =>
+    runGlobalPhasesLocked(repoPath, dbPath, fullOptions, options),
+  );
+}
+
+/**
+ * Incrementally sync the graph using the persisted Merkle tree for dirty-file
+ * discovery and re-parsing/re-linking only changed files plus their 1-hop
+ * reverse importers and callers in a single transaction, deferring global
+ * phases (communities, centrality, GRAPH_REPORT.md) to {@link runGlobalPhasesAsync}.
  */
 export async function buildIncrementalAsync(
   repoPath: string,
-  changedAbsPaths: string[],
+  changedAbsPaths?: string[],
   options: BuildOptions = {},
 ): Promise<BuildResult | null> {
-  if (changedAbsPaths.length === 0) return null;
-  // The caller saw files change: build, whatever the freshness check says.
-  const result = await buildAsync(repoPath, { ...options, incremental: false });
-  if (result.status === 'built') {
-    options.onProgress?.({
-      phase: 'incremental',
-      message: `Rebuilt after ${changedAbsPaths.length} changed file(s)`,
+  if (changedAbsPaths !== undefined && changedAbsPaths.length === 0) return null;
+  return withBuildLock(repoPath, options, async (dbPath, fullOptions) => {
+    const inc = await syncIncrementalLocked(
+      repoPath,
+      dbPath,
+      changedAbsPaths ?? [],
+      fullOptions,
+      options,
+    );
+    if (inc !== null) return inc;
+    const full = await buildAsyncLocked(repoPath, dbPath, fullOptions, {
+      ...options,
+      incremental: false,
     });
-  }
-  return result;
+    if (full.status === 'built') {
+      options.onProgress?.({
+        phase: 'incremental',
+        message: `Rebuilt after ${(changedAbsPaths ?? []).length} changed file(s)`,
+      });
+    }
+    return full;
+  });
 }
