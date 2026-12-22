@@ -13,6 +13,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ASYNC_HOOKS } from '../../packages/@monomind/cli/src/init/async-hooks.js';
+import { generateHooksConfig } from '../../packages/@monomind/cli/src/init/settings-generator-hooks.js';
+import { DEFAULT_INIT_OPTIONS } from '../../packages/@monomind/cli/src/init/types.js';
 import {
   checkPlugin,
   diffPlugin,
@@ -77,6 +80,8 @@ function makeFixture(): string {
   ],
 };\n`,
   );
+  const asyncHooks = 'packages/@monomind/cli/src/init/async-hooks.ts';
+  write(root, asyncHooks, readFileSync(join(REPO_ROOT, asyncHooks), 'utf8'));
   write(root, '.claude/skills/mastermind-plan/SKILL.md', '---\nname: mastermind-plan\n---\nPlan\n');
   write(
     root,
@@ -103,6 +108,22 @@ function makeFixture(): string {
   write(root, '.claude/helpers/pre-commit', '# git hook excluded\n');
   write(root, '.claude/helpers/post-commit', '# git hook excluded\n');
   return root;
+}
+
+type HookBlock = Record<string, { hooks: { command: string; async?: boolean }[] }[]>;
+
+/** `<event>:<subcommand or helper file>` of every async hook, once each. */
+function asyncIds(hooks: HookBlock): string[] {
+  const ids = Object.entries(hooks).flatMap(([event, groups]) =>
+    groups
+      .flatMap((g) => g.hooks)
+      .filter((h) => h.async === true)
+      .map((h) => {
+        const [, file, sub] = h.command.match(/([\w-]+\.cjs)"?'?\s*([\w-]*)/) ?? [];
+        return `${event}:${sub || file}`;
+      }),
+  );
+  return [...new Set(ids)].sort();
 }
 
 describe('build-claude-plugin', () => {
@@ -190,6 +211,15 @@ describe('build-claude-plugin', () => {
       'mcp',
       'start',
     ]);
+  });
+
+  it('marks async exactly the hooks init marks async, from one shared list', () => {
+    const root = makeFixture();
+    const planned = planPlugin({ root }).get('plugins/mastermind/hooks/hooks.json') as string;
+    const plugin = asyncIds(JSON.parse(planned).hooks);
+    const init = asyncIds(generateHooksConfig(DEFAULT_INIT_OPTIONS.hooks) as HookBlock);
+    expect(plugin).toEqual([...ASYNC_HOOKS].sort());
+    expect(plugin).toEqual(init);
   });
 
   it('detects drift when a generated file is modified or a stale file is added', () => {
