@@ -48,6 +48,13 @@ export interface AgentModel {
   effort_levels?: string[];
 }
 
+export interface FilteredModel {
+  id: string;
+  label: string;
+  reason: 'blocked' | 'superseded';
+  replaced_by?: string;
+}
+
 export interface ModelsResult {
   v: 1;
   runtime: string;
@@ -58,6 +65,8 @@ export interface ModelsResult {
   curated?: boolean;
   claude_code?: ClaudeCodeInfo;
   models: AgentModel[];
+  /** Models dropped by policy (`blocked`) or version superseding (`superseded`). Omitted when empty. */
+  filtered?: FilteredModel[];
   reason?: string;
   error?: { code: 'unknown-runtime' | 'missing-binary' | 'list-failed'; message: string };
 }
@@ -110,17 +119,34 @@ export function markAliases(models: AgentModel[]): AgentModel[] {
   });
 }
 
+function partitionCurrentModels(models: readonly AgentModel[]): {
+  models: AgentModel[];
+  superseded: FilteredModel[];
+} {
+  const also = catalogIds(models);
+  const superseded: FilteredModel[] = [];
+  const kept = models.flatMap(({ aliases, alias_of, ...m }) => {
+    const replacedBy = parseModelId(m.id) ? outdatedModelHint(m.id, { also }) : undefined;
+    if (replacedBy) {
+      superseded.push({
+        id: m.id,
+        label: m.label,
+        reason: 'superseded',
+        replaced_by: replacedBy,
+      });
+      return [];
+    }
+    const newer = m.resolved_id && outdatedModelHint(m.resolved_id, { also });
+    return [newer ? { ...m, resolved_id: newer } : m];
+  });
+  return { models: markAliases(kept), superseded };
+}
+
 /** #857: drops superseded ids, so no picker can offer one. An alias (`haiku`)
  *  that still resolves to one stays and resolves to the newest, which is what a
  *  turn on it runs (claude-alias-env.ts). */
 export function currentModels(models: readonly AgentModel[]): AgentModel[] {
-  const also = catalogIds(models);
-  const kept = models.flatMap(({ aliases, alias_of, ...m }) => {
-    if (parseModelId(m.id) && outdatedModelHint(m.id, { also })) return [];
-    const newer = m.resolved_id && outdatedModelHint(m.resolved_id, { also });
-    return [newer ? { ...m, resolved_id: newer } : m];
-  });
-  return markAliases(kept);
+  return partitionCurrentModels(models).models;
 }
 
 export function parseCodexModels(stdout: string): AgentModel[] {
@@ -242,23 +268,40 @@ type ListOpts = {
   timeoutMs?: number;
   runCli?: CliRunner;
   listClaude?: ClaudeLister;
+  includeSuperseded?: boolean;
 };
 
 /** A runtime's model list, minus the models that are never assigned or routed
- *  (Claude Fable, GPT Astra) and the superseded ones, so no caller is ever
- *  offered one as a choice. A Claude Code pointed at another endpoint lists that
- *  endpoint's ids, which are not ours to judge. */
+ *  (Claude Fable, GPT Astra) and the superseded ones (unless `includeSuperseded`
+ *  is set), so no caller is ever offered a blocked one as a choice. Dropped
+ *  entries are recorded in `filtered`. A Claude Code pointed at another
+ *  endpoint lists that endpoint's ids, which are not ours to judge. */
 export async function listRuntimeModels(
   runtime: string,
   opts: ListOpts = {},
 ): Promise<ModelsResult> {
   const result = await listAllRuntimeModels(runtime, opts);
-  const models = withoutBlockedModels(result.models);
+  const allowed = withoutBlockedModels(result.models);
+  const allowedSet = new Set(allowed);
+  const filtered: FilteredModel[] = [];
+  for (const m of result.models) {
+    if (!allowedSet.has(m)) {
+      filtered.push({ id: m.id, label: m.label, reason: 'blocked' });
+    }
+  }
   const env = opts.env ?? process.env;
   const thirdParty =
     runtime === 'claude' &&
     !isFirstPartyClaude({ ...env, ...claudeSettingsEnv([], process.cwd(), env) });
-  return { ...result, models: thirdParty ? models : currentModels(models) };
+  let models: AgentModel[];
+  if (thirdParty || opts.includeSuperseded) {
+    models = allowed;
+  } else {
+    const partitioned = partitionCurrentModels(allowed);
+    models = partitioned.models;
+    filtered.push(...partitioned.superseded);
+  }
+  return { ...result, models, ...(filtered.length ? { filtered } : {}) };
 }
 
 /** The ids `runtime`'s model list names, for latest-models.ts

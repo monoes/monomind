@@ -194,6 +194,111 @@ describe('listRuntimeModels', () => {
   });
 });
 
+describe('listRuntimeModels filtering transparency (#950)', () => {
+  it('omits filtered when no models are dropped', async () => {
+    const r = await listRuntimeModels('codex', {
+      env: { PATH: '', CODEX_CLI_BIN: process.execPath },
+      runCli: async () =>
+        JSON.stringify({
+          models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' }],
+        }),
+    });
+    expect(r.models).toEqual([{ id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' }]);
+    expect(r.filtered).toBeUndefined();
+    expect('filtered' in r).toBe(false);
+  });
+
+  it('records blocked models in filtered with reason "blocked"', async () => {
+    const r = await listRuntimeModels('claude', {
+      listClaude: async () => [
+        { value: 'claude-opus-5-6', displayName: 'Opus 5.6' },
+        { value: 'claude-fable-5-1', displayName: 'Fable 5.1' },
+      ],
+    });
+    expect(r.models.map((m) => m.id)).toEqual(['claude-opus-5-6']);
+    expect(r.filtered).toEqual([{ id: 'claude-fable-5-1', label: 'Fable 5.1', reason: 'blocked' }]);
+  });
+
+  it('records superseded models in filtered with reason "superseded" and replaced_by', async () => {
+    const r = await listRuntimeModels('codex', {
+      env: { PATH: '', CODEX_CLI_BIN: process.execPath },
+      runCli: async () =>
+        JSON.stringify({
+          models: [
+            { slug: 'gpt-6.1-sol', display_name: 'GPT-6.1-Sol', visibility: 'list' },
+            { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' },
+          ],
+        }),
+    });
+    expect(r.models.map((m) => m.id)).toEqual(['gpt-6.2-sol']);
+    expect(r.filtered).toEqual([
+      {
+        id: 'gpt-6.1-sol',
+        label: 'GPT-6.1-Sol',
+        reason: 'superseded',
+        replaced_by: 'gpt-6.2-sol',
+      },
+    ]);
+  });
+
+  it('records both blocked and superseded models when both are dropped', async () => {
+    const r = await listRuntimeModels('codex', {
+      env: { PATH: '', CODEX_CLI_BIN: process.execPath },
+      runCli: async () =>
+        JSON.stringify({
+          models: [
+            { slug: 'gpt-6-astra', display_name: 'GPT-6-Astra', visibility: 'list' },
+            { slug: 'gpt-6.1-sol', display_name: 'GPT-6.1-Sol', visibility: 'list' },
+            { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' },
+          ],
+        }),
+    });
+    expect(r.models.map((m) => m.id)).toEqual(['gpt-6.2-sol']);
+    expect(r.filtered).toEqual([
+      { id: 'gpt-6-astra', label: 'GPT-6-Astra', reason: 'blocked' },
+      {
+        id: 'gpt-6.1-sol',
+        label: 'GPT-6.1-Sol',
+        reason: 'superseded',
+        replaced_by: 'gpt-6.2-sol',
+      },
+    ]);
+  });
+
+  it('includeSuperseded keeps superseded versions while STILL blocking policy-blocked models', async () => {
+    const r = await listRuntimeModels('codex', {
+      env: { PATH: '', CODEX_CLI_BIN: process.execPath },
+      includeSuperseded: true,
+      runCli: async () =>
+        JSON.stringify({
+          models: [
+            { slug: 'gpt-6-astra', display_name: 'GPT-6-Astra', visibility: 'list' },
+            { slug: 'gpt-6.1-sol', display_name: 'GPT-6.1-Sol', visibility: 'list' },
+            { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' },
+          ],
+        }),
+    });
+    expect(r.models.map((m) => m.id)).toEqual(['gpt-6.1-sol', 'gpt-6.2-sol']);
+    expect(r.filtered).toEqual([{ id: 'gpt-6-astra', label: 'GPT-6-Astra', reason: 'blocked' }]);
+  });
+
+  it('includeSuperseded omits filtered when no blocked models remain', async () => {
+    const r = await listRuntimeModels('codex', {
+      env: { PATH: '', CODEX_CLI_BIN: process.execPath },
+      includeSuperseded: true,
+      runCli: async () =>
+        JSON.stringify({
+          models: [
+            { slug: 'gpt-6.1-sol', display_name: 'GPT-6.1-Sol', visibility: 'list' },
+            { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' },
+          ],
+        }),
+    });
+    expect(r.models.map((m) => m.id)).toEqual(['gpt-6.1-sol', 'gpt-6.2-sol']);
+    expect(r.filtered).toBeUndefined();
+  });
+});
+
 // Kilo's models command prints plain provider/model lines, regardless of its JSON run protocol.
 it('Kilo model listing honors the same override as discovery', async () => {
   let called: string[] = [];
