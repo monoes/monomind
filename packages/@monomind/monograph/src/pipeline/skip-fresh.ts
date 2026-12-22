@@ -9,6 +9,7 @@ import { extractorFingerprint } from '../cache/extractor-fingerprint.js';
 import { checkStaleness } from '../staleness/git-staleness.js';
 import { closeDb, openDb } from '../storage/db.js';
 import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
+import { hasPendingGlobalPhases } from './global-phases.js';
 import { readIndexScope, readToolAssets, scopeForOptions } from './index-scope.js';
 import { readManifest } from './manifest.js';
 import { readDefinitions } from './phases/agent-registry.js';
@@ -95,6 +96,7 @@ function matchesRequest(
   asked: FreshnessRequest,
 ): boolean {
   if (readMeta(db, BUILD_MARKER_KEY) !== undefined) return false;
+  if (hasPendingGlobalPhases(db)) return false;
   if (readManifest(db)?.extractor !== extractorFingerprint()) return false;
   // Coverage reports are usually ignored by git: new ones must still be read.
   const coverage = readMeta(db, 'test_coverage');

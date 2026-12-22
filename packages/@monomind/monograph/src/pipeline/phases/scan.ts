@@ -189,6 +189,31 @@ export function listDocumentFiles(repoPath: string, ignore: string[] = []): stri
     .map((f) => f.path);
 }
 
+/**
+ * The files a build indexes. The scan phase and the Merkle walk both read this:
+ * a second notion of which files count would make a sync differ from a build.
+ */
+export function listScanFiles(
+  repoPath: string,
+  ignore: string[] = [],
+  includeToolAssets = false,
+  codeOnly = false,
+): { files: RepoFile[]; sensitiveSkipped: number } {
+  const files: RepoFile[] = [];
+  let sensitiveSkipped = 0;
+  for (const file of walkRepo(repoPath, ignore, includeToolAssets)) {
+    const ext = extname(file.rel).toLowerCase();
+    if (BINARY_EXTENSIONS.has(ext)) continue;
+    if (isSensitiveFile(file.rel)) {
+      sensitiveSkipped++;
+      continue;
+    }
+    if (codeOnly && !isSupportedExtension(ext)) continue;
+    files.push(file);
+  }
+  return { files, sensitiveSkipped };
+}
+
 export interface ScanOutput {
   filePaths: string[];
   totalBytes: number;
@@ -200,23 +225,11 @@ export const scanPhase: PipelinePhase<ScanOutput> = {
   name: 'scan',
   deps: [],
   async execute(ctx) {
-    const filePaths: string[] = [];
-    let totalBytes = 0;
-    let sensitiveSkipped = 0;
-
     const { ignore, includeToolAssets, codeOnly } = ctx.options;
-    for (const file of walkRepo(ctx.repoPath, ignore, includeToolAssets)) {
-      const ext = extname(file.rel).toLowerCase();
-      if (BINARY_EXTENSIONS.has(ext)) continue;
-      if (isSensitiveFile(file.rel)) {
-        sensitiveSkipped++;
-        continue;
-      }
-      if (codeOnly && !isSupportedExtension(ext)) continue;
-
-      filePaths.push(file.path);
-      totalBytes += file.size;
-    }
+    const scanned = listScanFiles(ctx.repoPath, ignore, includeToolAssets, codeOnly);
+    const { sensitiveSkipped } = scanned;
+    const filePaths = scanned.files.map((f) => f.path);
+    const totalBytes = scanned.files.reduce((sum, f) => sum + f.size, 0);
 
     const assessment = assessCorpus({ fileCount: filePaths.length, totalBytes });
     const notes = assessment.level !== 'ok' ? [assessment.warning] : [];

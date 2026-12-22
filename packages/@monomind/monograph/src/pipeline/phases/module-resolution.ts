@@ -114,7 +114,7 @@ export interface FileImports {
 /** When a file is named several ways, the strongest names the edge. */
 const KIND_RANK: SpecifierKind[] = ['static', 'require', 'dynamic', 'mock'];
 
-function importsOfRecord(filePath: string, links: ModuleLinks): FileImports {
+export function importsOfRecord(filePath: string, links: ModuleLinks): FileImports {
   const imports: FileImports = { bindings: new Map(), modules: new Map() };
   const record = links.records.get(filePath);
   if (!record) return imports;
