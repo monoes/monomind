@@ -50,6 +50,8 @@ function getSystemMetrics() {
     subAgents = activityData.processes.estimated_agents;
   }
 
+  if (host.contextPct !== null) contextPct = host.contextPct;
+
   return { memoryMB, contextPct, intelligencePct, subAgents };
 }
 
