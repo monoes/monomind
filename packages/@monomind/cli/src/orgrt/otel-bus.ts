@@ -88,6 +88,7 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
     new OtlpSpanExporter({
       endpoint: env.MONOMIND_OTLP_ENDPOINT,
       headers: env.MONOMIND_OTLP_HEADERS,
+      env: opts?.env,
     });
   if (!exporter.enabled) return null;
 

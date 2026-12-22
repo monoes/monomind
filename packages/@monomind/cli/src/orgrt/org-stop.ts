@@ -14,7 +14,11 @@ import {
   openTasksOf,
   readIdleRecord,
 } from './idle-deadline.js';
-import { releaseHeldReleaseLock, releaseReleaseLock } from './release-guard.js';
+import {
+  cleanupReleaseWorktrees,
+  releaseHeldReleaseLock,
+  releaseReleaseLock,
+} from './release-guard.js';
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
 import { releaseRunTmpdirs } from './role-tmpdir.js';
 import { sandboxStubs } from './sandbox-stubs.js';
@@ -355,6 +359,9 @@ async function finishStop(
     // `gitdir` write. A mid-creation state cannot persist longer than
     // that, so an entry found in that state is dead metadata, not a live
     // worktree in progress.
+    if (closedBy === 'origin-drift') {
+      cleanupReleaseWorktrees(daemon.root, name);
+    }
     try {
       execFileSync('git', ['worktree', 'prune'], {
         cwd: daemon.root,
