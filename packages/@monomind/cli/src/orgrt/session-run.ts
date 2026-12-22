@@ -113,6 +113,7 @@ export async function runOneSession(
     vendor: role.provider?.vendor ?? prov.cfg?.vendor,
   });
   const model = sessionModel(bus, role, tier, prov, cwd);
+  bus.otel?.setRoleModel(role.id, model);
 
   bus.emit({ type: 'status', from: role.id, msg: 'session starting' });
 

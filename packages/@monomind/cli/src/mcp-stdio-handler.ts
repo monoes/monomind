@@ -270,7 +270,22 @@ export async function handleMCPMessage(
         }
 
         try {
-          const result = await callMCPTool(toolName, toolParams, { sessionId });
+          const callMeta = (params as Record<string, unknown>)._meta;
+          const runTool = () => callMCPTool(toolName, toolParams, { sessionId });
+          const result = process.env.MONOMIND_OTLP_ENDPOINT
+            ? await (await import('./telemetry/otel-hooks.js')).traceMcpToolCall(
+                toolName,
+                toolParams,
+                runTool,
+                {
+                  sessionId,
+                  meta:
+                    callMeta && typeof callMeta === 'object' && !Array.isArray(callMeta)
+                      ? (callMeta as Record<string, unknown>)
+                      : undefined,
+                },
+              )
+            : await runTool();
           // A handler that returns {isError: true} failed, even though it did not throw (#790).
           trackRequest(toolName, !(result as { isError?: unknown } | null)?.isError);
           // Handlers return MCPToolResult {content, isError, structuredContent?} — pass through directly.

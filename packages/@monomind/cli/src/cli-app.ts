@@ -351,7 +351,15 @@ export class CLI {
         }
 
         const startTime = Date.now();
-        const result = await targetCommand.action(ctx);
+        const runAction = () => targetCommand.action!(ctx);
+        const result =
+          resolvedPath[0] === 'hooks' && process.env.MONOMIND_OTLP_ENDPOINT
+            ? await (await import('./telemetry/otel-hooks.js')).traceHookExecution(
+                resolvedPath.slice(1).join('.') || 'hooks',
+                runAction,
+                { flags },
+              )
+            : await runAction();
 
         if (this.output.isVerbose()) {
           this.output.printDebug(`Completed in ${Date.now() - startTime}ms`);

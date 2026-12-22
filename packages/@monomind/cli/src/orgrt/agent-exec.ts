@@ -44,6 +44,7 @@ import type { AgentMessage, OrgToolDef } from './agent-runner.js';
 import { appendFullAccessAudit } from './full-access-audit.js';
 import { resultVisibility } from './model-visibility.js';
 import { loadCreateOrgSkillGuidance } from './org-design-skill.js';
+import { childEnvWithTraceparent } from './otel-propagate.js';
 import { currentRunModel } from './run-model.js';
 import { resolveExecRunner, runnerSpec } from './runner-registry.js';
 import { NATIVE_SUBAGENT_RUNTIMES, ToolActivityTracker } from './tool-activity.js';
@@ -354,7 +355,7 @@ export async function runAgentExecOnce(
         // #365: marks this child as an agent-turn process tree so `monomind
         // org role set-access ... full` (agent-context.ts) refuses to run
         // inside it even under --yes-i-understand.
-        env: { ...opts.env, MONOMIND_AGENT_EXEC: '1' },
+        env: { ...childEnvWithTraceparent(opts.env), MONOMIND_AGENT_EXEC: '1' },
         // o-18: this command has no --provider concept at all (no config
         // resolved, no resolveProviderEnv call anywhere in this file), so an
         // ambient/inherited ANTHROPIC_API_KEY is the only way to get
