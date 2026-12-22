@@ -110,6 +110,7 @@ const SAVED_ENV_KEYS = [
   'MONOMIND_ORG_ROLE',
   'CI',
   'GITHUB_ACTIONS',
+  'VITEST',
 ] as const;
 const savedEnv = Object.fromEntries(SAVED_ENV_KEYS.map((k) => [k, process.env[k]]));
 
@@ -199,6 +200,10 @@ describe('canAutoProvisionEmbeddingModel guards', () => {
     expect(canAutoProvisionEmbeddingModel({ env: { GITHUB_ACTIONS: 'true' }, tier: 'fast' })).toBe(
       false,
     );
+  });
+
+  it('blocks auto-provisioning under a test runner, so suites never fetch weights', () => {
+    expect(canAutoProvisionEmbeddingModel({ env: { VITEST: 'true' }, tier: 'fast' })).toBe(false);
   });
 
   it('blocks auto-provisioning in org runs', () => {

@@ -7,7 +7,7 @@
  * First-use provisioning (Opportunity 9): when the default lightweight 384d
  * quantized model (`Snowflake/snowflake-arctic-embed-xs`, q8) is not yet on
  * disk, it is fetched once on first use unless opted out via
- * `MONOMIND_NO_AUTO_INSTALL=1`, running in CI, running inside an org run,
+ * `MONOMIND_NO_AUTO_INSTALL=1`, running in CI or a test run, inside an org run,
  * inside setup (`withoutRuntimeInstall`), or within the failure cooldown.
  * The opt-in high-accuracy tier (`Alibaba-NLP/gte-modernbert-base`, 768d) is
  * never auto-provisioned implicitly. Any failure throws cleanly so callers
@@ -93,6 +93,8 @@ export function canAutoProvisionEmbeddingModel(
   if (autoInstallDisabled(env)) return false;
   if (env.MONOMIND_NO_LOCAL_EMBEDDINGS === '1') return false;
   if (isCIEnv(env)) return false;
+  // A test run must never fetch real weights (it inherits to spawned children).
+  if (env.VITEST) return false;
   if (isOrgRunEnv(env)) return false;
   if (opts.inSetupScope ?? isInSetupScope()) return false;
   return true;

@@ -52,7 +52,7 @@ The CLI registers and exports domain tool modules under `packages/@monomind/cli/
 
 ### Default Advertised Roster
 
-`tools/list` advertises a lean <!-- doc-count:mcp-tools-default -->15<!-- /doc-count:mcp-tools-default -->-tool roster by default ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts), `LEAN_ADVERTISED_TOOLS`), about 3k tokens of schema:
+`tools/list` advertises a lean <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default -->-tool roster by default ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts), `LEAN_ADVERTISED_TOOLS`), about 3k tokens of schema:
 
 - **Monograph:** `monograph_query`, `monograph_brief`, `monograph_impact`, `monograph_context`
 - **Picking and discovery:** `pick`, `monomind_tool_search`
@@ -66,8 +66,8 @@ Switches, all read when the server starts:
 
 | Variable | Effect |
 |---|---|
-| `MONOMIND_MCP_PROFILE=core` | The <!-- doc-count:mcp-tools-core -->22<!-- /doc-count:mcp-tools-core --> tools advertised before #892: the lean tools above plus `monograph_build`, `monograph_suggest`, `monograph_neighbors`, `monograph_detect_changes`, `org_skill_show`, `knowledge_search`, `knowledge_ingest`, `knowledge_remove`, `monodesign_detect`, `monodesign_fix`, `monodesign_palette`, `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search`, `memory_kg_stats`. Use it to get the earlier default back, with `monodesign_*`, `memory_kg_stats` and the four graph tools too. |
-| `MONOMIND_MCP_FULL=1` or `MONOMIND_MCP_PROFILE=full` | The whole registry (<!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> tools, about 100 KB). `MONOMIND_MCP_FULL=1` wins over `MONOMIND_MCP_PROFILE`. |
+| `MONOMIND_MCP_PROFILE=core` | The <!-- doc-count:mcp-tools-core -->23<!-- /doc-count:mcp-tools-core --> tools advertised before #892: the lean tools above plus `monograph_build`, `monograph_suggest`, `monograph_neighbors`, `monograph_detect_changes`, `org_skill_show`, `knowledge_search`, `knowledge_ingest`, `knowledge_remove`, `monodesign_detect`, `monodesign_fix`, `monodesign_palette`, `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search`, `memory_kg_stats`. Use it to get the earlier default back, with `monodesign_*`, `memory_kg_stats` and the four graph tools too. |
+| `MONOMIND_MCP_FULL=1` or `MONOMIND_MCP_PROFILE=full` | The whole registry (<!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> tools, about 100 KB). `MONOMIND_MCP_FULL=1` wins over `MONOMIND_MCP_PROFILE`. |
 | `MONOGRAPH_MCP_ADVANCED=1` | Every `monograph_*` tool beside the active roster. |
 | `MONOMIND_MCP_PROFILE=lean` | The default; an unrecognised value also gives the default. |
 
@@ -77,9 +77,9 @@ Every advertised tool's schema is sent to the model at the start of each session
 
 | Profile | Tools advertised | Approximate cost | How to select |
 |---|---|---|---|
-| Lean (default) | <!-- doc-count:mcp-tools-default -->15<!-- /doc-count:mcp-tools-default --> | about 3k tokens; code-graph navigation, `pick`, `monomind_tool_search` and the tools the shipped instructions call | nothing to set |
-| Core | <!-- doc-count:mcp-tools-core -->22<!-- /doc-count:mcp-tools-core --> | about 4k tokens | `MONOMIND_MCP_PROFILE=core` |
-| Full | <!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> | about 26k tokens | `MONOMIND_MCP_FULL=1` |
+| Lean (default) | <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default --> | about 3k tokens; code-graph navigation, `pick`, `monomind_tool_search` and the tools the shipped instructions call | nothing to set |
+| Core | <!-- doc-count:mcp-tools-core -->23<!-- /doc-count:mcp-tools-core --> | about 4k tokens | `MONOMIND_MCP_PROFILE=core` |
+| Full | <!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> | about 26k tokens | `MONOMIND_MCP_FULL=1` |
 
 `monomind init` keeps the default profile. To pick another, add the variable to the server entry's `env` in `.mcp.json`:
 
