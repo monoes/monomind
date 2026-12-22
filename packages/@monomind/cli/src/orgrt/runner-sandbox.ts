@@ -61,6 +61,12 @@
  *              with no reply: `restricted`. Its `--sandbox`
  *              switch failed here ("connecting to sandbox server") and the
  *              model retried with the sandbox bypassed, so it is not used.
+ *              monoes/mono-agent-src#1964, agy 1.6.2, live: `read-only` (and
+ *              `--access read`) spawns agy with `--disable-slash-commands`
+ *              and no `--dangerously-skip-permissions` in an isolated temp
+ *              cwd containing `.agents/hooks.json` with a deny-all
+ *              `PreToolUse` hook (`matcher: "*"`), hard-blocking every
+ *              native tool call while still returning a clean text answer.
  *   opencode — #482, opencode 1.18.32, live: OPENCODE_PERMISSION set to
  *              `ask` for edit/bash/task/external_directory, every ask
  *              rejected: `restricted` (not read-only: an agent's own
@@ -102,6 +108,7 @@ export const SANDBOX_FALLBACKS: readonly SandboxFallback[] = ['fail', 'strictest
 const FS: readonly SandboxMode[] = ['read-only', 'workspace-write', 'full'];
 const FULL: readonly SandboxMode[] = ['full'];
 const RESTRICTED: readonly SandboxMode[] = ['restricted', 'full'];
+const READ_RESTRICTED: readonly SandboxMode[] = ['read-only', 'restricted', 'full'];
 const READ_ONLY: readonly SandboxMode[] = ['read-only', 'full'];
 
 /** The `--sandbox` values each runtime accepts (`agent scan --json` sandbox_modes). */
@@ -113,7 +120,7 @@ export const RUNNER_SANDBOX_MODES: Record<RuntimeKind, readonly SandboxMode[]> =
   dsh: FS,
   opencode: RESTRICTED,
   vercel: FULL,
-  antigravity: RESTRICTED,
+  antigravity: READ_RESTRICTED,
   kimicode: FULL,
   qwen: FULL,
   'qwen-rpc': FULL,
@@ -265,10 +272,18 @@ export function sandboxReport(
       };
     }
     case 'copilot':
-    case 'antigravity':
-      // #482: no --allow-all-tools / --dangerously-skip-permissions; copilot
-      // adds deny (and for workspace-write, allow) rules — copilot-runner-stream.ts.
+      // #482: no --allow-all-tools; copilot adds deny (and for
+      // workspace-write, allow) rules — copilot-runner-stream.ts.
       if (narrowed) return { native_sandbox: narrowed, approvals: 'on' };
+      return { native_sandbox: 'none', approvals: 'off' };
+    case 'antigravity':
+      // monoes/mono-agent-src#1964: read-only / --access read spawns agy in
+      // an isolated temp cwd with a deny-all PreToolUse hook (zero native
+      // tools, no approval prompts); restricted omits
+      // --dangerously-skip-permissions.
+      if (narrowed === 'read-only' || access === 'read')
+        return { native_sandbox: 'read-only', approvals: 'off' };
+      if (narrowed === 'restricted') return { native_sandbox: 'restricted', approvals: 'on' };
       return { native_sandbox: 'none', approvals: 'off' };
     case 'pi':
     case 'pi-rpc':

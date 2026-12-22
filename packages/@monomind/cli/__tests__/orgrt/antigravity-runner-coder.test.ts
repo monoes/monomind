@@ -6,6 +6,9 @@
  */
 import * as cp from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentMessage, AgentRunArgs } from '../../src/orgrt/agent-runner.js';
 import { AntigravityAgentRunner } from '../../src/orgrt/antigravity-runner.js';
@@ -156,11 +159,70 @@ describe('AntigravityAgentRunner coder mode', () => {
       await collect(extra);
       return vi.mocked(cp.spawn).mock.calls.at(-1)?.[1] as string[];
     };
-    expect(await argvFor({ sandbox: 'restricted' })).not.toContain('--dangerously-skip-permissions');
+    const restrictedArgv = await argvFor({ sandbox: 'restricted' });
+    expect(restrictedArgv).not.toContain('--dangerously-skip-permissions');
+    expect(restrictedArgv).not.toContain('--disable-slash-commands');
+    expect((vi.mocked(cp.spawn).mock.calls.at(-1)?.[2] as cp.SpawnOptions).cwd).toBe('/w');
     expect(await argvFor({ access: 'full', sandbox: 'restricted' })).not.toContain(
       '--dangerously-skip-permissions',
     );
     expect(await argvFor({ sandbox: 'full' })).toEqual(await argvFor({}));
+  });
+
+  it.each([
+    { label: 'sandbox: read-only', extra: { sandbox: 'read-only' as const } },
+    { label: 'access: read', extra: { access: 'read' as const } },
+  ])(
+    'monoes/mono-agent-src#1964 confined mode ($label): isolated cwd with deny-all PreToolUse hook, --disable-slash-commands, no skip flag, cleaned up after turn',
+    async ({ extra }) => {
+      let seenCwd: string | undefined;
+      let seenHooksRaw: string | undefined;
+      vi.mocked(cp.spawn).mockImplementation((_cmd, _argv, opts) => {
+        const cwd = String((opts as cp.SpawnOptions)?.cwd ?? '');
+        seenCwd = cwd;
+        seenHooksRaw = readFileSync(join(cwd, '.agents', 'hooks.json'), 'utf8');
+        return mockChild(LIVE);
+      });
+
+      await collect(extra);
+
+      const [, argv] = vi.mocked(cp.spawn).mock.calls[0] as [string, string[], cp.SpawnOptions];
+      expect(argv).not.toContain('--dangerously-skip-permissions');
+      expect(argv).toContain('--disable-slash-commands');
+
+      expect(seenCwd).toBeDefined();
+      expect(seenCwd).not.toBe('/w');
+      expect(seenCwd?.startsWith(tmpdir())).toBe(true);
+      const hooks = JSON.parse(seenHooksRaw ?? '{}');
+      const preToolUse = hooks['monomind-deny-all']?.PreToolUse;
+      expect(preToolUse).toHaveLength(1);
+      expect(preToolUse[0].matcher).toBe('*');
+      expect(preToolUse[0].hooks[0].type).toBe('command');
+      expect(preToolUse[0].hooks[0].command).toContain("decision:'deny'");
+      expect(preToolUse[0].hooks[0].command).toContain(JSON.stringify(process.execPath));
+
+      // Isolated temp dir is removed once the turn completes.
+      expect(existsSync(seenCwd!)).toBe(false);
+    },
+  );
+
+  it('monoes/mono-agent-src#1964 confined mode cleans up isolated temp dir even when agy fails', async () => {
+    let seenCwd: string | undefined;
+    vi.mocked(cp.spawn).mockImplementation((_cmd, _argv, opts) => {
+      seenCwd = String((opts as cp.SpawnOptions)?.cwd ?? '');
+      expect(existsSync(join(seenCwd, '.agents', 'hooks.json'))).toBe(true);
+      const errChild = mockChild([
+        JSON.stringify({
+          event: 'result',
+          result: { conversation_id: CID, status: 'ERROR', error: 'boom' },
+        }),
+      ]);
+      return errChild;
+    });
+
+    await expect(collect({ sandbox: 'read-only' })).rejects.toThrow(/boom/);
+    expect(seenCwd).toBeDefined();
+    expect(existsSync(seenCwd!)).toBe(false);
   });
 });
 

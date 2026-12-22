@@ -66,8 +66,9 @@
  * modules import them from here.
  */
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
-import { streamTurn, turnError } from './antigravity-runner-stream.js';
+import { streamTurn, TURN_TIMEOUT_MS } from './antigravity-runner-stream.js';
 import type { TurnOutcome } from './antigravity-runner-types.js';
+import { classifyStderr } from './kimicode-runner.js';
 import { realBinary } from './launcher-binary.js';
 import {
   addUsage,
@@ -242,4 +243,33 @@ export class AntigravityAgentRunner implements AgentRunner {
       throw err;
     }
   }
+}
+
+/** Build the actionable error for a failed agy turn. */
+function turnError(outcome: TurnOutcome, round: number, _bin: string): Error {
+  if (outcome.timedOut) {
+    return new Error(
+      `AntigravityAgentRunner: agy turn (tool round ${round}) exceeded the ${Math.round(TURN_TIMEOUT_MS / 60000)}min ` +
+        `turn timeout and was killed.${outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''}`,
+    );
+  }
+  // Fatal provider errors (auth/permission/quota — classified from the result
+  // envelope's error string AND stderr): report what actually happened, and
+  // tag the error so the daemon does NOT restart into the same guaranteed
+  // failure (a restart on quota exhaustion can only hang or fail again).
+  const cls = classifyStderr(`${outcome.error ?? ''}\n${outcome.stderrTail}`);
+  if (cls.fatal) {
+    const err = new Error(
+      `AntigravityAgentRunner: FATAL provider error (${cls.label}) on turn ${round} — not retrying.` +
+        (outcome.error ? ` error: ${outcome.error}` : '') +
+        (outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''),
+    );
+    (err as Error & { fatal?: boolean }).fatal = true;
+    return err;
+  }
+  return new Error(
+    `AntigravityAgentRunner: agy failed (exit ${outcome.exitCode})` +
+      (outcome.error ? `: ${outcome.error}` : '') +
+      (outcome.stderrTail ? `\nstderr: ${outcome.stderrTail.slice(-500)}` : ''),
+  );
 }
