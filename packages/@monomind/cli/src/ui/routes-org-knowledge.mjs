@@ -282,12 +282,12 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           const floor = Number(payload.relevanceFloor);
           const floors = Number.isFinite(floor)
             ? { semantic: floor, keyword: floor }
-            : fusion.INJECTION_FLOORS;
+            : fusion.injectionFloorsFor();
           // Opt-in: one floor on the fused score in place of the two above
-          // (`true` is the calibrated one).
+          // (`true` is the calibrated one for the active embedding tier).
           const fused =
             payload.fusedFloor === true
-              ? fusion.FUSED_INJECTION_FLOOR
+              ? fusion.fusedInjectionFloorFor()
               : typeof payload.fusedFloor === 'number' && payload.fusedFloor > 0
                 ? payload.fusedFloor
                 : undefined;

@@ -53,6 +53,8 @@ export {
   bridgeAddToHNSW,
   bridgeCountEntries,
   bridgeDeleteEntry,
+  bridgeEmbedDocument,
+  bridgeEmbedQuery,
   bridgeForceBuildHNSW,
   bridgeGenerateEmbedding,
   bridgeGetBackendStats,

@@ -5,7 +5,14 @@ import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
 import { sourceRootOf } from './index-location.js';
 import { getDbPath, text } from './shared.js';
-import { dependentLines, runLines, testLine, tierCounts, tierLines } from './test-lines.js';
+import {
+  dependentLines,
+  omittedDistantLines,
+  runLines,
+  testLine,
+  tierCounts,
+  tierLines,
+} from './test-lines.js';
 
 /** Entries of each list on one page. */
 const PAGE = { files: 30, symbols: 40, callers: 20, tests: 20, processes: 10 };
@@ -92,6 +99,9 @@ function renderChanges(
   const listed = r.rankedTests.slice(offset, offset + testRows).map((t) => t.filePath);
   if (listed.length > 0) lines.push(...runLines(run(listed)));
   if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
+  lines.push(
+    ...omittedDistantLines(r.omittedDistantTests ?? 0, 'pass includeDistant=true to include'),
+  );
   lines.push(...dependentLines(r.uneditedDependents, offset));
   section('Affected processes', r.affectedProcesses, PAGE.processes, (p) => p.name);
   return lines.join('\n');
@@ -108,6 +118,11 @@ export const monographDetectChangesTool: MCPTool = {
       includeTests: { type: 'boolean', description: 'Include changed tests (default true)' },
       offset: { type: 'number', description: 'Skip this many entries per list' },
       allTests: { type: 'boolean', description: 'List all tests' },
+      includeDistant: {
+        type: 'boolean',
+        description:
+          'Include distant tests reached only by longer import chains or type references (default false)',
+      },
     },
   },
   handler: async (input) => {
@@ -121,6 +136,7 @@ export const monographDetectChangesTool: MCPTool = {
         {
           baseBranch: (input.baseBranch as string | undefined) || undefined,
           includeTests: input.includeTests as boolean | undefined,
+          includeDistant: input.includeDistant === true,
         },
         source,
       );

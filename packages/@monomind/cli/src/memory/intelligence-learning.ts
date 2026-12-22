@@ -160,7 +160,7 @@ export async function findSimilarPatterns(
     let queryEmbedding: number[] | null = null;
     try {
       const bridge = await import('./memory-bridge.js');
-      const bridgeResult = await bridge.bridgeGenerateEmbedding(query);
+      const bridgeResult = await bridge.bridgeEmbedQuery(query);
       if (bridgeResult) {
         queryEmbedding = bridgeResult.embedding;
       }
@@ -169,7 +169,7 @@ export async function findSimilarPatterns(
     }
     if (!queryEmbedding) {
       const { generateEmbedding } = await import('./memory-initializer.js');
-      const queryResult = await generateEmbedding(query);
+      const queryResult = await generateEmbedding(query, { kind: 'query' });
       queryEmbedding = queryResult.embedding;
     }
 

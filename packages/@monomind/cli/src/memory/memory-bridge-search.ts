@@ -11,6 +11,7 @@ import {
   _embedder,
   _reranker,
   _rerankerPromise,
+  embedQuery,
   getBackend,
   loadReranker,
   noteStoreError,
@@ -23,6 +24,7 @@ import {
   entryWeights,
   getAutomemConfig,
   logBridgeError,
+  resolveEmbeddingTier,
 } from './memory-bridge-core.js';
 import {
   fuseHits,
@@ -133,7 +135,8 @@ export async function bridgeSearchEntries(options: {
 
     // Both methods fetch more than the page, so fusion has candidates to rank.
     const pool = Math.max(limit * 3, 30);
-    const floors = searchFloors(namespace, options.threshold);
+    const activeTier = _embedder?.tier ?? resolveEmbeddingTier();
+    const floors = searchFloors(namespace, options.threshold, activeTier);
     // Applied inside the store query: filtering a fetched page afterwards left
     // nothing once old versions outnumbered it.
     const liveDocHashes =
@@ -166,7 +169,8 @@ export async function bridgeSearchEntries(options: {
 
     if (_embedder && queryStr.length > 0) {
       try {
-        const queryEmbedding = await _embedder(queryStr);
+        const queryEmbedding = await embedQuery(queryStr);
+        if (!queryEmbedding) throw new Error('embedder unavailable');
         const searchResults = await backend.search(queryEmbedding, {
           ...deadline,
           k: pool,
@@ -222,7 +226,7 @@ export async function bridgeSearchEntries(options: {
           alsoScore: vectorHits.map((h) => h.id),
           ...deadline,
         });
-    let hits = fuseHits(vectorHits, keyword, floors, capResultContent);
+    let hits = fuseHits(vectorHits, keyword, floors, capResultContent, activeTier);
 
     // The search as a whole is semantic while any hit came from the vector path.
     const fromVectors = hits.some((h) => h.method !== 'keyword');

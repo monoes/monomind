@@ -6,6 +6,12 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- Memory & knowledge search (384d `fast` tier): apply Snowflake Arctic's asymmetric query prefix in `embedQuery` across all query paths (memory search, knowledge search, KG seeds, prompt-hook Second Brain, dashboard search, embeddings tools) while keeping stored document embeddings unprefixed and separating query/document cache keys; the 768d `high` tier remains byte-identical.
+- Memory & knowledge search: calibrate dense/BM25 fusion weight (`0.8`) and injection/abstention floors per embedding tier for the 384d `fast` tier while keeping the 768d `high` tier values unchanged.
+- Knowledge eval (`model-presence`): check and provision the active embedding tier (`activeBridgeEmbeddingSpec`) instead of hardcoding `Alibaba-NLP/gte-modernbert-base`.
+- Monograph (`brief` / `assessRelevance`): cap the multi-word relevance requirement at 4 content words to stop false abstentions on long task prompts while preserving off-topic abstention, and deduplicate `brief` entry points per file before taking multiple symbols from the same file.
+- Monograph (`affected-tests`): omit `distant` tier tests by default in `rankAffectedTests`/`selectAffectedTests`, `monograph_impact`, `monograph_detect_changes`, and `monograph_brief`, reporting the omitted count with `includeDistant=true` to opt in.
+- Monograph (C call resolution): exclude C++ files (`.cpp`/`.cc`/`.cxx`/`.hpp`/`.hxx`), class methods, and namespaced functions from C external-linkage resolution so C calls no longer produce ambiguous cross-language `name-only` edges.
 - `github_pr_manage`, `github_issue_track` and `github_workflow` no longer report success when GitHub was not changed. With `gh` missing, failing or logged out they return `success: false` with the reason and a fix, and write nothing locally. Local records are shown only by the list actions, marked `NOT GITHUB DATA`. `owner`/`repo` are now passed to `gh`, and issue `body`/`assignees` are no longer dropped.
 - `github_metrics` and `github_repo_analyze` no longer report 0 branches, contributors and open issues/PRs that were never read.
 - A tool result carrying a top-level `error` and no `success` is now marked `success: false`, and failed results are flagged `isError` over MCP; `mcp exec` exits 1 for them.

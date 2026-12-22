@@ -26,6 +26,7 @@
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
+import { activeBridgeEmbeddingSpec } from '../../memory/memory-bridge-core.js';
 import { loadTransformers, modelCacheDir } from '../../utils/transformers-loader.js';
 
 export interface ModelPresence {
@@ -41,7 +42,6 @@ export interface ModelPresence {
     | 'not provisioned';
 }
 
-const MODEL_ID = 'Alibaba-NLP/gte-modernbert-base';
 const WEIGHT_CANDIDATES = ['onnx/model_quantized.onnx', 'onnx/model_q8.onnx', 'onnx/model.onnx'];
 
 /**
@@ -87,17 +87,21 @@ function transformersCacheDirs(searchRoots: string[]): string[] {
   return [...new Set(dirs)];
 }
 
-export function checkModelPresence(searchRoots: string[] = [process.cwd()]): ModelPresence {
+export function checkModelPresence(
+  searchRoots: string[] = [process.cwd()],
+  env: NodeJS.ProcessEnv = process.env,
+): ModelPresence {
+  const modelId = activeBridgeEmbeddingSpec(env).id;
   const searched: string[] = [];
   for (const dir of transformersCacheDirs(searchRoots)) {
     for (const rel of WEIGHT_CANDIDATES) {
-      const p = path.join(dir, MODEL_ID, rel);
+      const p = path.join(dir, modelId, rel);
       searched.push(p);
       try {
         const st = fs.statSync(p);
         if (st.isFile() && st.size > 1_000_000) {
           return {
-            model: MODEL_ID,
+            model: modelId,
             present: true,
             resolvedPath: p,
             searched,
@@ -111,7 +115,7 @@ export function checkModelPresence(searchRoots: string[] = [process.cwd()]): Mod
     }
   }
   return {
-    model: MODEL_ID,
+    model: modelId,
     present: false,
     resolvedPath: null,
     searched,
@@ -121,11 +125,14 @@ export function checkModelPresence(searchRoots: string[] = [process.cwd()]): Mod
 }
 
 /** Throws unless the weights are already on disk. Never fetches. */
-export function assertModelProvisioned(searchRoots: string[] = [process.cwd()]): ModelPresence {
-  const p = checkModelPresence(searchRoots);
+export function assertModelProvisioned(
+  searchRoots: string[] = [process.cwd()],
+  env: NodeJS.ProcessEnv = process.env,
+): ModelPresence {
+  const p = checkModelPresence(searchRoots, env);
   if (!p.present) {
     throw new Error(
-      `[doc eval] EMBEDDING MODEL NOT PROVISIONED: ${MODEL_ID} was not found on disk.\n` +
+      `[doc eval] EMBEDDING MODEL NOT PROVISIONED: ${p.model} was not found on disk.\n` +
         `  The eval will not download it. A harness that silently fetches a model mid-run both\n` +
         `  violates the zero-network-at-query-time condition and makes the run non-reproducible.\n` +
         `  Provision it as an explicit, non-query-time step, then re-run.\n` +
@@ -144,16 +151,23 @@ export function assertModelProvisioned(searchRoots: string[] = [process.cwd()]):
  * whole point: it makes "clean checkout" and "zero network at query time"
  * jointly satisfiable, which they are not when the first query downloads 90MB.
  */
-export async function provisionModel(log: (m: string) => void): Promise<ModelPresence> {
-  const already = checkModelPresence([process.cwd()]);
+export async function provisionModel(
+  log: (m: string) => void,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ModelPresence> {
+  const spec = activeBridgeEmbeddingSpec(env);
+  const already = checkModelPresence([process.cwd()], env);
   if (already.present) {
     log(`already provisioned: ${(already.bytes / 1e6).toFixed(0)}MB at ${already.resolvedPath}`);
   } else {
-    log(`fetching ${MODEL_ID} — this is the provisioning step and it REQUIRES network access.`);
+    log(`fetching ${spec.id} — this is the provisioning step and it REQUIRES network access.`);
     log('It is deliberately separate from measurement; `doc eval` itself never fetches.');
     const t = await loadTransformers({ retry: true });
-    await (t as any).pipeline('feature-extraction', MODEL_ID, { revision: 'main', dtype: 'q8' });
-    const after = checkModelPresence([process.cwd()]);
+    await (t as any).pipeline('feature-extraction', spec.id, {
+      revision: 'main',
+      dtype: spec.dtype,
+    });
+    const after = checkModelPresence([process.cwd()], env);
     if (!after.present)
       throw new Error('[doc eval] provisioning ran but the weights are still not on disk.');
     log(`provisioned: ${(after.bytes / 1e6).toFixed(0)}MB at ${after.resolvedPath}`);
@@ -162,7 +176,7 @@ export async function provisionModel(log: (m: string) => void): Promise<ModelPre
   // plus its classifier head — the upstream ONNX alone cannot produce scores.
   await provisionReranker(log);
   await provisionRerankerHead(log);
-  return checkModelPresence([process.cwd()]);
+  return checkModelPresence([process.cwd()], env);
 }
 
 const RERANKER_MODEL_ID = 'cross-encoder/ettin-reranker-32m-v1';

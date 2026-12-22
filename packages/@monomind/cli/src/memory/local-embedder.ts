@@ -28,7 +28,46 @@ import {
 } from '../utils/transformers-loader.js';
 import { type EmbeddingTier, resolveEmbeddingTier } from './memory-bridge-core.js';
 
-export type Embedder = (text: string) => Promise<Float32Array>;
+/** Documented asymmetric query prefix for Snowflake/snowflake-arctic-embed-xs
+ *  (matches packages/@monomind/monograph/src/embeddings/transformers-embedder.ts). */
+export const ARCTIC_QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
+
+export type EmbedKind = 'document' | 'query';
+
+export type Embedder = ((text: string, kind?: EmbedKind) => Promise<Float32Array>) & {
+  embedQuery(text: string): Promise<Float32Array>;
+  embedDocument(text: string): Promise<Float32Array>;
+  tier?: EmbeddingTier;
+};
+
+/** Format input text for the active embedding tier: queries on the 384d
+ *  arctic-embed-xs tier receive Snowflake's retrieval prefix; stored documents
+ *  stay unprefixed (no re-index needed), and the 768d high tier stays byte-identical. */
+export function formatEmbeddingInput(
+  text: string,
+  kind: EmbedKind = 'document',
+  tier: EmbeddingTier = resolveEmbeddingTier(),
+): string {
+  if (kind === 'query' && tier === 'fast') return `${ARCTIC_QUERY_PREFIX}${text}`;
+  return text;
+}
+
+/** Wrap a raw single-text embedder with explicit document vs query helpers. */
+export function createEmbedder(
+  raw: (text: string) => Promise<Float32Array>,
+  tier: EmbeddingTier,
+): Embedder {
+  const embedDocument = (text: string): Promise<Float32Array> =>
+    raw(formatEmbeddingInput(text, 'document', tier));
+  const embedQuery = (text: string): Promise<Float32Array> =>
+    raw(formatEmbeddingInput(text, 'query', tier));
+  const fn = ((text: string, kind: EmbedKind = 'document') =>
+    kind === 'query' ? embedQuery(text) : embedDocument(text)) as Embedder;
+  fn.embedDocument = embedDocument;
+  fn.embedQuery = embedQuery;
+  fn.tier = tier;
+  return fn;
+}
 
 const PROVISION_COOLDOWN_MS = 60 * 60 * 1000;
 const CI_ENV_VARS = [
@@ -154,8 +193,8 @@ export async function loadLocalEmbedder(options?: LoadTransformersOptions): Prom
     throw err;
   }
 
-  return async (text: string) => {
-    const output = await extractor(text, { pooling: 'cls', normalize: true });
+  return createEmbedder(async (input: string) => {
+    const output = await extractor(input, { pooling: 'cls', normalize: true });
     return new Float32Array(output.data);
-  };
+  }, tier);
 }

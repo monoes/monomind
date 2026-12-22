@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
 import { parseFile } from '../parsers/loader.js';
-import { type RankedTest, rankAffectedTests } from '../test-impact/select.js';
+import { type RankedTest, selectAffectedTests } from '../test-impact/select.js';
 import {
   type SignatureChange,
   signatureChanges,
@@ -60,6 +60,8 @@ export interface MonographDetectChangesResult {
   affectedTests: string[];
   /** The same tests, each with how it reaches the change (its tier). */
   rankedTests: RankedTest[];
+  /** Distant tests excluded because `includeDistant` was not set. */
+  omittedDistantTests: number;
   /** What depends on a changed or removed signature and was not edited. */
   uneditedDependents: UneditedDependents[];
   affectedProcesses: Array<{ id: string; name: string }>;
@@ -265,7 +267,7 @@ function processesOf(db: Database.Database, ids: string[]): Array<{ id: string; 
  */
 export async function detectMonographChanges(
   db: Database.Database,
-  input: { baseBranch?: string; includeTests?: boolean },
+  input: { baseBranch?: string; includeTests?: boolean; includeDistant?: boolean },
   repoPath: string,
 ): Promise<MonographDetectChangesResult> {
   const result: MonographDetectChangesResult = {
@@ -278,6 +280,7 @@ export async function detectMonographChanges(
     affectedCallers: [],
     affectedTests: [],
     rankedTests: [],
+    omittedDistantTests: 0,
     uneditedDependents: [],
     affectedProcesses: [],
     baseBranch: input.baseBranch ?? '',
@@ -319,13 +322,16 @@ export async function detectMonographChanges(
 
     const ids = result.affectedSymbols.flatMap((s) => (s.id ? [s.id] : []));
     result.affectedCallers = callersOf(db, result.affectedSymbols);
-    result.rankedTests = rankAffectedTests(db, {
+    const selectedTests = selectAffectedTests(db, {
       targets: ids,
       files,
       changedFiles: files.filter((f) => readWorktreeFile(repoPath, f) !== null),
       root: repoPath,
+      includeDistant: input.includeDistant,
     });
-    result.affectedTests = result.rankedTests.map((t) => t.filePath);
+    result.rankedTests = selectedTests.tests;
+    result.affectedTests = selectedTests.tests.map((t) => t.filePath);
+    result.omittedDistantTests = selectedTests.omittedDistant;
     result.uneditedDependents = uneditedDependents(db, repoPath, signatures, {
       symbols: new Set(ids),
       files: new Set(files),
