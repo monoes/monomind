@@ -2,6 +2,16 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [2.33.1] — 2026-12-22
+
+### Added
+
+- Antigravity runner (`orgrt`): confined `read-only` sandbox mode and `read` access via an isolated temporary workspace with `--disable-slash-commands`, no `--dangerously-skip-permissions`, and a cross-platform `PreToolUse` `"matcher": "*"` deny-all hook blocking all native tools (#949, monoes/mono-agent-src#1964).
+
+### Internal
+
+- Bench tests: use `tmpdir()` instead of hardcoded `/tmp` literals (a737ae845).
+
 ## [2.33.0] — 2026-12-21
 
 ### Added
