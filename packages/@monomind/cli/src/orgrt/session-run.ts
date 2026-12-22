@@ -156,6 +156,18 @@ export async function runOneSession(
   // Per-call context logging (context-log.ts): one record per model call.
   const sessionStartedAt = Date.now();
   let contextCalls = 0;
+  // Turn duration tracking for usage events' traceDurationMs (OTel chat spans).
+  const turnStarts: number[] = [];
+  let turnFallbackStart: number | undefined;
+  let lastTurnEndAt: number | undefined;
+  const takeTurnDuration = (explicit?: number): number => {
+    const now = Date.now();
+    const started = Math.max(lastTurnEndAt ?? 0, turnStarts.shift() ?? turnFallbackStart ?? now);
+    turnFallbackStart = undefined;
+    lastTurnEndAt = now;
+    if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit >= 0) return explicit;
+    return Math.max(0, now - started);
+  };
   // Abort hook for the runner (AgentRunArgs.signal): the silent-stream
   // abort below used to call iterator.return() only, which queues behind a
   // subprocess runner blocked in `for await (child.stdout)` — the child was
@@ -349,6 +361,7 @@ export async function runOneSession(
             env: process.env,
           })
         : undefined;
+    turnFallbackStart = Date.now();
     const stream = runner.run(
       sessionRunArgs(opts, {
         meshNote: (await meshJoin)?.note,
@@ -367,6 +380,7 @@ export async function runOneSession(
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
         egressEnv: egressProxy?.env,
+        onPromptYield: () => turnStarts.push(Date.now()),
       }),
     );
 
@@ -380,6 +394,7 @@ export async function runOneSession(
         );
       }
       if (cancelled?.aborted) throw cancelled.reason;
+      if (m.type !== 'result' && turnFallbackStart === undefined) turnFallbackStart = Date.now();
       mailbox.observeTurn(m.type); // the prompt stream outlives a live turn (#331)
       // #365: feeds ONLY 'tool_use'/'tool_result' — a no-op for every other
       // message type and, when this session isn't running with active full
@@ -536,7 +551,14 @@ export async function runOneSession(
         // ORG-7: accumulate real USD cost so policy.overBudgetUsd (role.budget_usd) is enforceable.
         if (typeof costDelta === 'number' && Number.isFinite(costDelta))
           policy.addUsageUsd(costDelta);
-        emitUsage(bus, role.id, messageTokens, costDelta, m.subtype);
+        emitUsage(
+          bus,
+          role.id,
+          messageTokens,
+          costDelta,
+          m.subtype,
+          takeTurnDuration(m.duration_ms),
+        );
         if (
           m.subtype &&
           m.subtype !== 'success' &&
@@ -628,7 +650,7 @@ export async function runOneSession(
     // The turn in flight never got its 'result', so its metered turns (already
     // in policy) have no usage event yet. Cost is only on 'result': unknown.
     if (totalTokens(messageTurnTokens) > 0)
-      emitUsage(bus, role.id, messageTurnTokens, undefined, 'aborted');
+      emitUsage(bus, role.id, messageTurnTokens, undefined, 'aborted', takeTurnDuration());
     // Ending the process was the point; sandbox-fault.ts already audited it.
     if (err instanceof ProcessFaultError) throw err;
     if (cancelled?.aborted) throw cancelled.reason;

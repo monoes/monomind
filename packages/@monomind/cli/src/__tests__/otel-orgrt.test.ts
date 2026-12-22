@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { OrgBus } from '../orgrt/bus.js';
+import { Mailbox } from '../orgrt/mailbox.js';
 import { attachOtelBusSubscriber } from '../orgrt/otel-bus.js';
 import {
   childEnvWithTraceparent,
   readEnvelopeTraceparent,
   stampEnvelopeTraceparent,
 } from '../orgrt/otel-propagate.js';
+import { PolicyEngine } from '../orgrt/policy.js';
+import { runOneSession } from '../orgrt/session-run.js';
 import { parseTraceparent } from '../telemetry/otel-context.js';
 import { OtlpSpanExporter } from '../telemetry/otel-exporter.js';
 
@@ -348,5 +351,77 @@ describe('orgrt OTel bus subscriber and W3C traceparent propagation', () => {
     await sub.settle();
     const chat = receivedSpans.find((s) => s.name === 'chat some-model')!;
     expect(attrMap(chat.attributes)['gen_ai.request.model']).toBe('some-model');
+  });
+
+  it('sets traceDurationMs on usage events so chat spans have non-zero duration', async () => {
+    const { bus, sub } = exported();
+    const dir = mkBusDir();
+    const mailbox = new Mailbox();
+    const usageEvents: Array<{ traceDurationMs?: number }> = [];
+    bus.subscribe((e) => {
+      if (e.type === 'usage') usageEvents.push({ traceDurationMs: e.traceDurationMs });
+    });
+
+    mailbox.push('first task');
+    const runner = {
+      async *run(args: { prompt: AsyncIterable<unknown> }) {
+        let turn = 0;
+        for await (const _ of args.prompt) {
+          turn++;
+          await new Promise((r) => setTimeout(r, 30));
+          yield {
+            type: 'assistant' as const,
+            text: `reply ${turn}`,
+            input_tokens: 10,
+            output_tokens: 5,
+          };
+          yield {
+            type: 'result' as const,
+            subtype: 'success',
+            input_tokens: 10,
+            output_tokens: 5,
+            cost_usd: 0.001,
+          };
+          if (turn === 1) {
+            // Simulate an idle pause before the second mailbox message arrives.
+            setTimeout(() => {
+              mailbox.push('second task');
+              mailbox.close();
+            }, 120);
+          }
+        }
+      },
+    };
+
+    const role = { id: 'coder', title: 'Coder', type: 'worker' as const, reports_to: 'boss' };
+    await runOneSession({
+      org: 'alpha',
+      role,
+      bus,
+      policy: new PolicyEngine('coder', {}, bus, dir),
+      mailbox,
+      cwd: dir,
+      deliver: async () => 'ok',
+      runner,
+    } as any);
+
+    await sub.settle();
+    sub.unsubscribe();
+    await bus.seal();
+
+    expect(usageEvents.length).toBe(2);
+    expect(usageEvents[0].traceDurationMs).toBeGreaterThanOrEqual(20);
+    expect(usageEvents[1].traceDurationMs).toBeGreaterThanOrEqual(20);
+    // Turn 2's duration must not include the 120ms idle wait before message 2 arrived
+    expect(usageEvents[1].traceDurationMs!).toBeLessThan(110);
+
+    const chats = receivedSpans.filter(
+      (s) => attrMap(s.attributes)['gen_ai.operation.name'] === 'chat',
+    );
+    expect(chats.length).toBe(2);
+    for (const chat of chats) {
+      const durNs = BigInt(chat.endTimeUnixNano) - BigInt(chat.startTimeUnixNano);
+      expect(durNs).toBeGreaterThanOrEqual(20_000_000n);
+    }
   });
 });

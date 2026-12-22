@@ -2,7 +2,7 @@
 // Enforceable release lock (compatible with scripts/release-lock.mjs) and
 // mid-run origin drift detection (new v* tags or moved origin/main) for
 // release orgs.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -13,14 +13,34 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
+import {
+  cleanupReleaseWorktrees,
+  detectOriginDrift,
+  emitOriginDriftComplete,
+  type OriginDrift,
+  type OriginSnapshot,
+  parseLsRemoteOutput,
+  type ReleaseWorktreeCleanup,
+  snapshotOriginState,
+} from './release-guard-cleanup.js';
 import { type OrgDef, projectOrgsDir } from './types.js';
+
+export {
+  cleanupReleaseWorktrees,
+  detectOriginDrift,
+  type OriginDrift,
+  type OriginSnapshot,
+  parseLsRemoteOutput,
+  type ReleaseWorktreeCleanup,
+  snapshotOriginState,
+};
 
 const CREATING_MS = 60_000;
 const MAX_AGE_MS = 12 * 3600_000;
@@ -46,22 +66,15 @@ export interface ReleaseLockResult {
   holder?: string;
 }
 
-export interface OriginSnapshot {
-  mainSha: string | null;
-  versionTags: Set<string>;
-}
-
-export interface OriginDrift {
-  kind: 'new-tag' | 'main-moved';
-  newTags?: string[];
-  fromSha?: string;
-  toSha?: string;
-  message: string;
+interface HeldReleaseLock {
+  run: string;
+  lockRoot?: string;
+  onRollback?: () => void;
 }
 
 /** Tracks runs whose release lock was acquired by this process so `org-start`
  *  error teardown and `org-stop` always release it cleanly. */
-const heldRuns = new Map<string, string>();
+const heldRuns = new Map<string, HeldReleaseLock>();
 const heldKey = (root: string, name: string): string => `${root}\0${name}`;
 
 export function isReleaseLockEnabled(name: string, def: OrgDef): boolean {
@@ -222,13 +235,22 @@ export function acquireReleaseLock(
   repoRoot: string,
   orgName: string,
   run: string,
-  opts?: { lockRoot?: string; pid?: number },
+  opts?: {
+    lockRoot?: string;
+    pid?: number;
+    /** Runs after the lock dir is claimed and before info.json is published
+     *  (used on resume to flip runtime.json out of 'stopped' with zero window). */
+    beforePublish?: () => void;
+    /** Runs if startOrg fails before the org registers (restores pre-resume runtime.json). */
+    onRollback?: () => void;
+  },
 ): ReleaseLockResult {
   if (process.env.MONOMIND_IGNORE_RELEASE_LOCK === '1') return { ok: true };
   const lock = resolveLockPath(repoRoot, opts?.lockRoot);
   if (!lock) return { ok: true }; // not a git repo
   const pid = opts?.pid ?? process.pid;
   const orgDir = join(projectOrgsDir(repoRoot), orgName);
+  const heartbeat = join(orgDir, run, 'bus.jsonl');
   const info: LockInfo = {
     run,
     pid,
@@ -238,36 +260,58 @@ export function acquireReleaseLock(
     bootId: bootId(),
     pidNamespace: pidAlive(pid) ? pidNamespace() : undefined,
     runtimeFile: join(orgDir, 'runtime.json'),
-    heartbeat: join(orgDir, run, 'bus.jsonl'),
+    heartbeat,
   };
 
+  // Touch the heartbeat file and run beforePublish BEFORE info.json is visible:
+  // release-lock.mjs reads a missing/stale heartbeat or 'stopped' runtime.json
+  // as a dead run, so both must be fresh before another process can see info.json.
+  const prepareFiles = (): void => {
+    mkdirSync(join(orgDir, run), { recursive: true });
+    appendFileSync(heartbeat, '');
+    const now = new Date();
+    utimesSync(heartbeat, now, now);
+    opts?.beforePublish?.();
+  };
   const writeInfo = (): void => {
     const tmp = join(lock.dir, `info.json.${process.pid}.tmp`);
     writeFileSync(tmp, `${JSON.stringify(info, null, 2)}\n`);
     renameSync(tmp, join(lock.dir, 'info.json'));
   };
-  // release-lock.mjs reads a missing heartbeat file as a dead run, so the run's
-  // bus.jsonl must exist before its first event.
   const held = (): ReleaseLockResult => {
-    mkdirSync(join(orgDir, run), { recursive: true });
-    appendFileSync(join(orgDir, run, 'bus.jsonl'), '');
-    heldRuns.set(heldKey(repoRoot, orgName), run);
+    heldRuns.set(heldKey(repoRoot, orgName), {
+      run,
+      lockRoot: opts?.lockRoot,
+      onRollback: opts?.onRollback,
+    });
     return { ok: true, lockDir: lock.dir };
   };
 
   mkdirSync(lock.root, { recursive: true });
   for (let attempt = 0; attempt < 3; attempt++) {
+    let created = false;
     try {
       mkdirSync(lock.dir);
-      writeInfo();
-      return held();
+      created = true;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }
+    if (created) {
+      try {
+        prepareFiles();
+        writeInfo();
+      } catch (err) {
+        rmSync(lock.dir, { recursive: true, force: true });
+        throw err;
+      }
+      return held();
+    }
     const existing = readJson<LockInfo>(join(lock.dir, 'info.json'));
     if (existing?.run === run) {
-      // A resumed run has a new process: the old pid would read as a dead holder.
-      if (existing.pid !== pid) writeInfo();
+      prepareFiles();
+      // A resumed run has a new process/timestamp: refresh info.json so the old
+      // pid or older startedAt cannot read as a dead/ended holder.
+      if (existing.pid !== pid || opts?.beforePublish) writeInfo();
       return held();
     }
     if (!staleReason(existing, lock.dir)) {
@@ -301,77 +345,26 @@ export function releaseReleaseLock(
   }
 }
 
-/** Releases any release lock acquired by this process for `(repoRoot, orgName)`. */
-export function releaseHeldReleaseLock(repoRoot: string, orgName: string): void {
+/** Releases any release lock acquired by this process for `(repoRoot, orgName)`.
+ *  When `opts.rollback` is set (failed start before org registration), restores
+ *  any pre-resume runtime.json before dropping the lock. */
+export function releaseHeldReleaseLock(
+  repoRoot: string,
+  orgName: string,
+  opts?: { rollback?: boolean },
+): void {
   const key = heldKey(repoRoot, orgName);
-  const run = heldRuns.get(key);
-  if (!run) return;
+  const entry = heldRuns.get(key);
+  if (!entry) return;
   heldRuns.delete(key);
-  releaseReleaseLock(repoRoot, run);
-}
-
-/** Parses `git ls-remote origin refs/heads/main refs/tags/v*` output. */
-export function parseLsRemoteOutput(stdout: string): OriginSnapshot {
-  let mainSha: string | null = null;
-  const versionTags = new Set<string>();
-  for (const raw of stdout.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const [sha, ref] = line.split(/\s+/);
-    if (!sha || !ref) continue;
-    if (ref === 'refs/heads/main') {
-      mainSha = sha;
-    } else if (ref.startsWith('refs/tags/v')) {
-      const tag = ref.slice('refs/tags/'.length).replace(/\^\{\}$/, '');
-      versionTags.add(tag);
+  if (opts?.rollback) {
+    try {
+      entry.onRollback?.();
+    } catch {
+      /* best-effort rollback */
     }
   }
-  return { mainSha, versionTags };
-}
-
-/** Queries `origin` for `refs/heads/main` and `refs/tags/v*` in one bounded
- *  call. Async: the daemon must keep serving its sessions meanwhile. */
-export async function snapshotOriginState(repoRoot: string): Promise<OriginSnapshot | null> {
-  try {
-    const { stdout } = await promisify(execFile)(
-      'git',
-      ['ls-remote', 'origin', 'refs/heads/main', 'refs/tags/v*'],
-      {
-        cwd: repoRoot,
-        encoding: 'utf8',
-        timeout: GIT_TIMEOUT_MS,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-      },
-    );
-    return parseLsRemoteOutput(stdout);
-  } catch {
-    return null;
-  }
-}
-
-/** Compares two origin snapshots; returns a drift description if a new `v*` tag
- *  appeared or `origin/main` moved. */
-export function detectOriginDrift(
-  baseline: OriginSnapshot,
-  current: OriginSnapshot,
-): OriginDrift | null {
-  const newTags = [...current.versionTags].filter((t) => !baseline.versionTags.has(t)).sort();
-  if (newTags.length > 0) {
-    return {
-      kind: 'new-tag',
-      newTags,
-      message: `origin gained new release tag(s) mid-run: ${newTags.join(', ')}`,
-    };
-  }
-  if (baseline.mainSha && current.mainSha && baseline.mainSha !== current.mainSha) {
-    return {
-      kind: 'main-moved',
-      fromSha: baseline.mainSha,
-      toSha: current.mainSha,
-      message: `origin/main moved mid-run from ${baseline.mainSha.slice(0, 7)} to ${current.mainSha.slice(0, 7)}`,
-    };
-  }
-  return null;
+  releaseReleaseLock(repoRoot, entry.run, { lockRoot: entry.lockRoot });
 }
 
 /** Periodically checks `origin` during a release org run. If a new `v*` tag
@@ -383,6 +376,7 @@ export function startOriginDriftWatch(
   running: RunningOrg,
   opts?: {
     intervalMs?: number;
+    lockRoot?: string;
     probe?: () => OriginSnapshot | null | Promise<OriginSnapshot | null>;
   },
 ): (() => void) | undefined {
@@ -422,14 +416,16 @@ export function startOriginDriftWatch(
 
     stopped = true;
     clearInterval(timer);
+    const cleanup = cleanupReleaseWorktrees(daemon.root, name);
     const msg = `stopping release org "${name}": ${drift.message} — aborting to avoid colliding with a concurrent release`;
     console.error(`[orgrt] ${msg}`);
     running.bus.emit({
       type: 'audit',
       reason: 'origin-drift',
       msg,
-      data: { drift },
+      data: { drift, cleanup },
     });
+    emitOriginDriftComplete(running.bus, drift, cleanup);
     daemon
       .stopOrg(name, { closedBy: 'origin-drift' })
       .catch((err) =>
@@ -437,7 +433,11 @@ export function startOriginDriftWatch(
           `org ${name}: origin-drift stop failed:`,
           err instanceof Error ? err.message : err,
         ),
-      );
+      )
+      .finally(() => {
+        releaseHeldReleaseLock(daemon.root, name);
+        releaseReleaseLock(daemon.root, running.run, { lockRoot: opts?.lockRoot });
+      });
   };
   const timer = setInterval(() => void check(), intervalMs);
   (timer as { unref?: () => void }).unref?.();

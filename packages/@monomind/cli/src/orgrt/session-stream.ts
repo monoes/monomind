@@ -69,6 +69,8 @@ export function sessionRunArgs(
     writableRoots?: string[];
     /** Host-side egress allowlist proxy env (HTTP_PROXY/HTTPS_PROXY/NO_PROXY) when policy.network is set. */
     egressEnv?: Record<string, string>;
+    /** Called whenever the mailbox yields a user prompt message (for chat span duration). */
+    onPromptYield?: () => void;
   },
 ): Parameters<AgentRunner['run']>[0] {
   const { org, role, policy, mailbox, cwd } = opts;
@@ -100,38 +102,45 @@ export function sessionRunArgs(
     prompt: ((): AsyncIterable<unknown> => {
       const raw = streamOpts ? mailbox.stream('', streamOpts) : mailbox.stream();
       const surface = contextSurface(opts.def);
-      if (!surface.enabled) return raw;
-      return mapStream(raw, (m, index) => {
-        const original = messageText(m);
-        opts.sessionCap?.admit(original);
-        if (index > 0 || resume !== undefined) return m;
-        // A fresh session's first message: the rotation digest (when one is owed),
-        // then the role's notes, then the packet; together within the limit on a
-        // first message's variable parts.
-        let text = original;
-        const parts: string[] = [];
-        const rotation = opts.sessionCap?.rotation(
-          Math.max(0, Math.min(MAX_DIGEST_CHARS, MAX_PACKET_CHARS - original.length - 2)),
-        );
-        if (rotation?.digest) parts.push(rotation.digest);
-        let notes: { entries: number; omitted: number; block: string } | undefined;
-        if (surface.notes && opts.orgDir) {
-          const used = parts.reduce((n, p) => n + p.length + 2, 0);
-          const room = Math.min(NOTES_BUDGET, MAX_PACKET_CHARS - original.length - 2 - used);
-          const sel = selectNotes(readNotes(opts.orgDir, role.id), room);
-          if (sel.block) parts.push(sel.block);
-          notes = { entries: sel.included.length, omitted: sel.omitted, block: sel.block };
-        }
-        if (parts.length) text = `${parts.join('\n\n')}\n\n${original}`;
-        recordGeneration(opts.bus.dir, {
-          role: role.id,
-          task_key: opts.contextKey ?? '_role',
-          first: text,
-          notes,
-          ...(rotation?.digest ? { rotation } : {}),
-        });
-        if (rotation) opts.sessionCap?.rotationApplied();
-        return text === original ? m : withMessageText(m, text);
+      const shaped = !surface.enabled
+        ? raw
+        : mapStream(raw, (m, index) => {
+            const original = messageText(m);
+            opts.sessionCap?.admit(original);
+            if (index > 0 || resume !== undefined) return m;
+            // A fresh session's first message: the rotation digest (when one is owed),
+            // then the role's notes, then the packet; together within the limit on a
+            // first message's variable parts.
+            let text = original;
+            const parts: string[] = [];
+            const rotation = opts.sessionCap?.rotation(
+              Math.max(0, Math.min(MAX_DIGEST_CHARS, MAX_PACKET_CHARS - original.length - 2)),
+            );
+            if (rotation?.digest) parts.push(rotation.digest);
+            let notes: { entries: number; omitted: number; block: string } | undefined;
+            if (surface.notes && opts.orgDir) {
+              const used = parts.reduce((n, p) => n + p.length + 2, 0);
+              const room = Math.min(NOTES_BUDGET, MAX_PACKET_CHARS - original.length - 2 - used);
+              const sel = selectNotes(readNotes(opts.orgDir, role.id), room);
+              if (sel.block) parts.push(sel.block);
+              notes = { entries: sel.included.length, omitted: sel.omitted, block: sel.block };
+            }
+            if (parts.length) text = `${parts.join('\n\n')}\n\n${original}`;
+            recordGeneration(opts.bus.dir, {
+              role: role.id,
+              task_key: opts.contextKey ?? '_role',
+              first: text,
+              notes,
+              ...(rotation?.digest ? { rotation } : {}),
+            });
+            if (rotation) opts.sessionCap?.rotationApplied();
+            return text === original ? m : withMessageText(m, text);
+          });
+      if (!s.onPromptYield) return shaped;
+      const notify = s.onPromptYield;
+      return mapStream(shaped, (m) => {
+        notify();
+        return m;
       });
     })() as never,
     systemPrompt: [

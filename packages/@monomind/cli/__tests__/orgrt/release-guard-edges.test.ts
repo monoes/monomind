@@ -2,10 +2,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,18 +15,20 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrgBus } from '../../src/orgrt/bus.js';
+import { CHECKPOINT_VERSION, generateChecksum } from '../../src/orgrt/checkpoint.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import type { RunningOrg } from '../../src/orgrt/daemon-types.js';
+import { UNPRICED_RUNNERS } from '../../src/orgrt/documents/section-budget-findings.js';
 import {
   acquireReleaseLock,
   releaseReleaseLock,
   snapshotOriginState,
   startOriginDriftWatch,
 } from '../../src/orgrt/release-guard.js';
-import { UNPRICED_RUNNERS } from '../../src/orgrt/documents/section-budget-findings.js';
+import { summarizeRun } from '../../src/orgrt/reporting.js';
 import { UNPRICED_RUNTIMES } from '../../src/orgrt/runner-specs.js';
 import type { TaskDag } from '../../src/orgrt/task-dag.js';
-import { OrgDefSchema } from '../../src/orgrt/types.js';
+import { type BusEvent, OrgDefSchema } from '../../src/orgrt/types.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const temps: string[] = [];
@@ -139,9 +143,186 @@ describe('release lock edges', () => {
     expect(tag({ MONOMIND_ORG_RUN: 'run-A' }).stderr).not.toContain('release lock is active');
     releaseReleaseLock(repo, 'run-A', { lockRoot });
   });
+
+  it('refuses a fresh start BEFORE clearing pending approvals and questions', async () => {
+    const { repo, lockRoot } = makeRepo();
+    vi.stubEnv('MONOMIND_RELEASE_LOCK_ROOT', lockRoot);
+    const orgDir = join(repo, '.monomind', 'orgs', 'release');
+    mkdirSync(orgDir, { recursive: true });
+    writeFileSync(
+      join(repo, '.monomind', 'orgs', 'release.json'),
+      JSON.stringify({
+        name: 'release',
+        goal: 'g',
+        roles: [{ id: 'boss', title: 'Boss', type: 'boss', reports_to: null }],
+      }),
+    );
+    const approvalsPath = join(orgDir, 'approvals.json');
+    const questionsPath = join(orgDir, 'questions.json');
+    writeFileSync(
+      approvalsPath,
+      JSON.stringify({
+        approvals: [{ id: 'a1', role: 'boss', action: 'Bash', detail: 'npm publish', approved: null }],
+      }),
+    );
+    writeFileSync(
+      questionsPath,
+      JSON.stringify({
+        questions: [{ questionId: 'q1', role: 'boss', question: 'ship?', answer: null, blocking: true }],
+      }),
+    );
+
+    acquireReleaseLock(repo, 'release', 'run-live');
+    const daemon = new OrgDaemon(repo, { forward: false });
+    await expect(daemon.startOrg('release')).rejects.toThrow(/release lock is already held/);
+
+    expect(JSON.parse(readFileSync(approvalsPath, 'utf8')).approvals).toHaveLength(1);
+    expect(JSON.parse(readFileSync(questionsPath, 'utf8')).questions).toHaveLength(1);
+    releaseReleaseLock(repo, 'run-live');
+  });
+
+  it('flips runtime.json out of stopped before publishing the lock on resume (and restores on failed start)', async () => {
+    const { repo, lockRoot } = makeRepo();
+    vi.stubEnv('MONOMIND_RELEASE_LOCK_ROOT', lockRoot);
+    const runId = 'run-20261222000000-prev';
+    const orgDir = join(repo, '.monomind', 'orgs', 'release');
+    const runDir = join(orgDir, runId);
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(
+      join(repo, '.monomind', 'orgs', 'release.json'),
+      JSON.stringify({
+        name: 'release',
+        goal: 'g',
+        roles: [{ id: 'boss', title: 'Boss', type: 'boss', reports_to: null }],
+      }),
+    );
+    const busPath = join(runDir, 'bus.jsonl');
+    writeFileSync(
+      busPath,
+      `${JSON.stringify({ ts: Date.now() - 3_600_000, type: 'status', reason: 'org-stopped' })}\n`,
+    );
+    const oldTime = new Date(Date.now() - 3_600_000);
+    utimesSync(busPath, oldTime, oldTime);
+
+    const baseCp = {
+      version: CHECKPOINT_VERSION,
+      orgName: 'release',
+      runId,
+      timestamp: Date.now(),
+      status: 'stopped' as const,
+      roleState: {},
+      tasks: [],
+    };
+    const rtPath = join(orgDir, 'runtime.json');
+    writeFileSync(
+      rtPath,
+      JSON.stringify({
+        status: 'stopped',
+        run: runId,
+        pid: 999_999_999,
+        updated: new Date(Date.now() - 3_600_000).toISOString(),
+        closedBy: 'idle-stop',
+        checkpoint: { ...baseCp, checksum: generateChecksum(baseCp) },
+      }),
+    );
+
+    const daemon = new OrgDaemon(repo, { forward: false });
+    let observedStatus: string | undefined;
+    let contenderOk: boolean | undefined;
+    let scriptStatus: number | undefined;
+    vi.spyOn(daemon, 'workspaceSetting').mockImplementation(() => {
+      observedStatus = JSON.parse(readFileSync(rtPath, 'utf8')).status;
+      contenderOk = acquireReleaseLock(repo, 'release', 'run-contender').ok;
+      scriptStatus = status(repo, lockRoot).status ?? undefined;
+      throw new Error('simulated failure after lock acquire');
+    });
+
+    await expect(daemon.startOrg('release', undefined, { resume: true })).rejects.toThrow(
+      /simulated failure after lock acquire/,
+    );
+
+    expect(observedStatus).toBe('running');
+    expect(contenderOk).toBe(false);
+    expect(scriptStatus).toBe(3);
+
+    // Failed start must release the lock and restore runtime.json so --resume stays usable
+    expect(status(repo, lockRoot).status).toBe(0);
+    const afterFail = JSON.parse(readFileSync(rtPath, 'utf8'));
+    expect(afterFail.status).toBe('stopped');
+    expect(afterFail.checkpoint?.runId).toBe(runId);
+  });
 });
 
 describe('origin drift watch edges', () => {
+  it('runs CLEAN UP (removes/lists release worktrees, releases lock) and emits org_complete partial/external on origin drift', async () => {
+    const { dir, repo, lockRoot } = makeRepo();
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+        { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
+
+    const srcWt = join(repo, '.monomind', 'orgs', 'release', 'work', 'src');
+    const docsWt = join(repo, '.monomind', 'orgs', 'release', 'work', 'docs');
+    const siblingWt = join(dir, 'user-worktree');
+    mkdirSync(join(repo, '.monomind', 'orgs', 'release', 'work'), { recursive: true });
+    git(repo, 'worktree', 'add', '-q', '-b', 'release/2.34.0', srcWt, 'HEAD');
+    git(repo, 'worktree', 'add', '-q', '-b', 'release/2.34.0-docs', docsWt, 'HEAD');
+    git(repo, 'worktree', 'lock', '--reason', 'busy', docsWt);
+    git(repo, 'worktree', 'add', '-q', '-b', 'user-branch', siblingWt, 'HEAD');
+
+    const runId = 'run-drift-cleanup';
+    expect(acquireReleaseLock(repo, 'release', runId, { lockRoot }).ok).toBe(true);
+    expect(status(repo, lockRoot).status).toBe(3);
+
+    const bus = new OrgBus('release', runId, join(repo, '.monomind', 'orgs', 'release', runId));
+    const events: BusEvent[] = [];
+    bus.subscribe((e) => events.push(e));
+    const def = OrgDefSchema.parse({
+      name: 'release',
+      goal: 'release',
+      roles: [{ id: 'release-captain', title: 'Captain', type: 'boss', reports_to: null }],
+    });
+    const stopOrg = vi.fn().mockResolvedValue(undefined);
+    let call = 0;
+    const stop = startOriginDriftWatch(
+      { root: repo, stopOrg } as unknown as OrgDaemon,
+      'release',
+      { def, run: runId, bus, bossRoleId: 'release-captain' } as unknown as RunningOrg,
+      {
+        intervalMs: 15,
+        lockRoot,
+        probe: () => ({
+          mainSha: '1111111111111111111111111111111111111111',
+          versionTags: call++ === 0 ? new Set(['v2.32.0']) : new Set(['v2.32.0', 'v2.33.0']),
+        }),
+      },
+    );
+
+    await new Promise((r) => setTimeout(r, 120));
+    stop?.();
+    await bus.seal();
+
+    // Removable release worktree removed; locked release worktree listed; sibling untouched
+    expect(existsSync(srcWt)).toBe(false);
+    expect(existsSync(docsWt)).toBe(true);
+    expect(existsSync(siblingWt)).toBe(true);
+
+    // Release lock was released
+    expect(status(repo, lockRoot).status).toBe(0);
+
+    // org_complete semantics recorded with outcome=partial, blocker=external, naming the tag & worktrees
+    const summary = summarizeRun(events);
+    expect(summary.outcome?.status).toBe('partial');
+    expect(summary.blocker).toBe('external');
+    expect(summary.blockerDetail).toContain('v2.33.0');
+    expect(summary.outcome?.summary).toContain('v2.33.0');
+    expect(summary.outcome?.summary).toContain('src');
+    expect(summary.outcome?.summary).toContain('docs');
+    expect(stopOrg).toHaveBeenCalledWith('release', { closedBy: 'origin-drift' });
+  });
   it('snapshotOriginState does not block the daemon (returns a promise)', async () => {
     const { repo } = makeRepo();
     const p = snapshotOriginState(repo);
