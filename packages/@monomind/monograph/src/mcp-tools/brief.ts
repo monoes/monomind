@@ -37,6 +37,8 @@ export interface MonographBrief {
     affectedFiles: string[];
     affectedTests: string[];
     rankedTests: RankedTest[];
+    /** Distant tests excluded by default from `rankedTests` and `affectedTests`. */
+    omittedDistantTests: number;
     /** Callers may be missing: see `MonographImpactResult.possiblyIncomplete`. */
     possiblyIncomplete: boolean;
     /** See `MonographImpactResult.overrides`. */
@@ -157,6 +159,7 @@ export async function getMonographBrief(
       affectedFiles: result.affectedFiles,
       affectedTests: result.affectedTests,
       rankedTests: result.rankedTests,
+      omittedDistantTests: result.omittedDistantTests,
       possiblyIncomplete: result.possiblyIncomplete,
       overrides: result.overrides,
     };

@@ -215,7 +215,12 @@ export {
   type PropertyDef,
 } from './storage/node-store.js';
 export { type TestCommands, testCommands } from './test-impact/command.js';
-export type { RankedTest, TestTier } from './test-impact/select.js';
+export {
+  type AffectedTestsSelection,
+  type RankedTest,
+  selectAffectedTests,
+  type TestTier,
+} from './test-impact/select.js';
 export type { Dependent, UneditedDependents } from './test-impact/unedited-dependents.js';
 export {
   type AnnotatedFinding,
