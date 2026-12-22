@@ -165,7 +165,7 @@ describe('release org config', () => {
 
     it('every role keeps its explicit, current Sonnet pin', () => {
       for (const r of def.roles) {
-        expect(r.adapter_config?.model, r.id).toBe('claude-sonnet-5-5');
+        expect(r.adapter_config?.model, r.id).toBe('claude-sonnet-5-6');
         expect(JSON.stringify(r)).not.toMatch(/fable|astra/i);
       }
     });

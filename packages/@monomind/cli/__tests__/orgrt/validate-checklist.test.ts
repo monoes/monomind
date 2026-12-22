@@ -6,6 +6,7 @@
 // (11-13, 15-18) activate when sections ship, and deferred features fail
 // with "not yet supported" instead of being silently ignored.
 import { describe, expect, it } from 'vitest';
+import { latestModel } from '../../src/latest-models.js';
 import { checklistFindings } from '../../src/orgrt/validate-checklist.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 
@@ -13,8 +14,8 @@ const org = (over: Record<string, unknown> = {}, role: Record<string, unknown> =
   OrgDefSchema.parse({
     name: 'x',
     roles: [
-      { id: 'boss', title: 'Boss', type: 'boss', responsibilities: ['Write self-contained task briefs.'], adapter_config: { model: 'claude-opus-5-5' } },
-      { id: 'worker', title: 'Worker', reports_to: 'boss', responsibilities: ['Do the work.'], adapter_config: { model: 'claude-sonnet-5-5' }, ...role },
+      { id: 'boss', title: 'Boss', type: 'boss', responsibilities: ['Write self-contained task briefs.'], adapter_config: { model: latestModel('claude', 'opus') } },
+      { id: 'worker', title: 'Worker', reports_to: 'boss', responsibilities: ['Do the work.'], adapter_config: { model: latestModel('claude', 'sonnet') }, ...role },
     ],
     run_config: { max_concurrent_agents: 4, ...((over.run_config as object) ?? {}) },
     autonomy: { level: 'full' },

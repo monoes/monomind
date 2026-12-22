@@ -92,9 +92,10 @@ describe('runAgentTest: turn setup', () => {
 
   it('passes --model through and echoes it', async () => {
     const runner = mockRunner(okTurn('ok'));
-    const r = await run('claude', runner, { model: 'claude-sonnet-5-5' });
-    expect(runner.calls[0].model).toBe('claude-sonnet-5-5');
-    expect(r.model).toBe('claude-sonnet-5-5');
+    const current = latestModel('claude', 'sonnet');
+    const r = await run('claude', runner, { model: current });
+    expect(runner.calls[0].model).toBe(current);
+    expect(r.model).toBe(current);
   });
 
   it('tests a superseded --model as the newest of its family, and echoes what was given', async () => {

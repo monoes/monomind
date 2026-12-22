@@ -2,6 +2,17 @@
 
 All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
+## [Unreleased]
+
+### Added
+
+- `agent models`: live host-side Claude model discovery may query a user-installed native `claude` binary under `$HOME` for operator-typed `monomind agent models --runtime claude` only (never in org daemons or role/agent contexts, preserving strict `claude-sdk` trust rules), and `~/.monomind/latest-models.json` now records per-runtime binary versions to invalidate automatically when a runtime CLI upgrades without letting an older bundled SDK overwrite a fresher host-discovered catalog (#950).
+- `agent models`: add `--include-superseded` flag and additive `filtered` JSON field (`id`, `label`, `reason`: `"blocked" | "superseded"`, `replaced_by`) plus a human-readable hidden-model summary note; policy-blocked models (`fable`, `astra`) remain hidden even with `--include-superseded` (#950, Agent Exec Protocol rev 37).
+
+### Changed
+
+- `latest-models`: raise `LATEST_FLOOR.claude` to `claude-opus-5-6` and `claude-sonnet-5-6`, and align shipped `release` org pins (#950).
+
 ## [2.33.1] — 2026-12-22
 
 ### Added

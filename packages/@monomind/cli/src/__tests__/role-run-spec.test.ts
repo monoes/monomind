@@ -40,9 +40,9 @@ describe('roleRunSpec', () => {
       model: latestModel('claude', 'opus'),
       effort: 'high',
     });
-    const pinned = org({ default: 'economy' }, { adapter_config: { model: 'claude-opus-5-5' } });
+    const pinned = org({ default: 'economy' }, { adapter_config: { model: 'claude-opus-5-6' } });
     expect(roleRunSpec(pinned, pinned.roles[0])).toMatchObject({
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       effort: 'medium',
     });
   });

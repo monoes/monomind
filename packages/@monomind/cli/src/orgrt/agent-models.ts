@@ -16,7 +16,13 @@
  */
 
 import { spawn } from 'node:child_process';
-import { catalogIds, outdatedModelHint, parseModelId } from '../latest-models.js';
+import { realpathSync, statSync } from 'node:fs';
+import {
+  catalogIds,
+  type ModelRuntime,
+  outdatedModelHint,
+  parseModelId,
+} from '../latest-models.js';
 import { withoutBlockedModels } from '../shared/model-guard.js';
 import { claudeSettingsEnv, isFirstPartyClaude } from './claude-endpoint.js';
 import {
@@ -26,7 +32,9 @@ import {
   loadClaudeSdk,
 } from './claude-sdk.js';
 import { DSH_MODELS } from './dsh-runner-models.js';
+import { roleContextMarker } from './org-signature.js';
 import { locateBinary, resolveBinary, runnerSpec } from './runner-registry.js';
+import { versionFromInstall } from './version-probe.js';
 
 export interface AgentModel {
   /** What to pass as the runtime's model option. */
@@ -48,6 +56,13 @@ export interface AgentModel {
   effort_levels?: string[];
 }
 
+export interface FilteredModel {
+  id: string;
+  label: string;
+  reason: 'blocked' | 'superseded';
+  replaced_by?: string;
+}
+
 export interface ModelsResult {
   v: 1;
   runtime: string;
@@ -58,6 +73,8 @@ export interface ModelsResult {
   curated?: boolean;
   claude_code?: ClaudeCodeInfo;
   models: AgentModel[];
+  /** Models dropped by policy (`blocked`) or version superseding (`superseded`). Omitted when empty. */
+  filtered?: FilteredModel[];
   reason?: string;
   error?: { code: 'unknown-runtime' | 'missing-binary' | 'list-failed'; message: string };
 }
@@ -110,17 +127,34 @@ export function markAliases(models: AgentModel[]): AgentModel[] {
   });
 }
 
+function partitionCurrentModels(models: readonly AgentModel[]): {
+  models: AgentModel[];
+  superseded: FilteredModel[];
+} {
+  const also = catalogIds(models);
+  const superseded: FilteredModel[] = [];
+  const kept = models.flatMap(({ aliases, alias_of, ...m }) => {
+    const replacedBy = parseModelId(m.id) ? outdatedModelHint(m.id, { also }) : undefined;
+    if (replacedBy) {
+      superseded.push({
+        id: m.id,
+        label: m.label,
+        reason: 'superseded',
+        replaced_by: replacedBy,
+      });
+      return [];
+    }
+    const newer = m.resolved_id && outdatedModelHint(m.resolved_id, { also });
+    return [newer ? { ...m, resolved_id: newer } : m];
+  });
+  return { models: markAliases(kept), superseded };
+}
+
 /** #857: drops superseded ids, so no picker can offer one. An alias (`haiku`)
  *  that still resolves to one stays and resolves to the newest, which is what a
  *  turn on it runs (claude-alias-env.ts). */
 export function currentModels(models: readonly AgentModel[]): AgentModel[] {
-  const also = catalogIds(models);
-  const kept = models.flatMap(({ aliases, alias_of, ...m }) => {
-    if (parseModelId(m.id) && outdatedModelHint(m.id, { also })) return [];
-    const newer = m.resolved_id && outdatedModelHint(m.resolved_id, { also });
-    return [newer ? { ...m, resolved_id: newer } : m];
-  });
-  return markAliases(kept);
+  return partitionCurrentModels(models).models;
 }
 
 export function parseCodexModels(stdout: string): AgentModel[] {
@@ -203,9 +237,14 @@ const runCli: CliRunner = (bin, args, timeoutMs) =>
 const listClaudeViaSdk = async (
   timeoutMs: number,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<SdkModelInfo[]> => {
+  allowUserInstall = false,
+): Promise<{ models: SdkModelInfo[]; claude_code?: ClaudeCodeInfo }> => {
   // Installed on first use (#428); a failure lands in listRuntimeModels' catch.
-  const { query } = await loadClaudeSdk(defaultClaudeProbe(env));
+  // #950: opt-in only (host `monomind agent models` CLI); never inside any role/agent context.
+  const userInstall = allowUserInstall && !roleContextMarker(env);
+  const { query, claude_code } = await loadClaudeSdk(defaultClaudeProbe(env), {
+    allowUserInstall: userInstall,
+  });
   const abortController = new AbortController();
   async function* never(): AsyncGenerator<never> {
     await new Promise<void>((resolve) =>
@@ -215,7 +254,7 @@ const listClaudeViaSdk = async (
   const q = query({ prompt: never(), options: { settingSources: [], abortController } });
   let timer: NodeJS.Timeout | undefined;
   try {
-    return (await Promise.race([
+    const models = (await Promise.race([
       q.supportedModels(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
@@ -224,6 +263,7 @@ const listClaudeViaSdk = async (
         );
       }),
     ])) as SdkModelInfo[];
+    return { models, claude_code };
   } finally {
     clearTimeout(timer);
     await q.interrupt().catch(() => {});
@@ -236,29 +276,82 @@ type ListOpts = {
   timeoutMs?: number;
   runCli?: CliRunner;
   listClaude?: ClaudeLister;
+  includeSuperseded?: boolean;
+  /** Opt in to host-side user-installed Claude Code discovery (#950). Ignored
+   *  when any role/agent context marker is set; defaults to false so org daemons
+   *  never execute a role-writable binary under $HOME. */
+  allowUserInstall?: boolean;
 };
 
 /** A runtime's model list, minus the models that are never assigned or routed
- *  (Claude Fable, GPT Astra) and the superseded ones, so no caller is ever
- *  offered one as a choice. A Claude Code pointed at another endpoint lists that
- *  endpoint's ids, which are not ours to judge. */
+ *  (Claude Fable, GPT Astra) and the superseded ones (unless `includeSuperseded`
+ *  is set), so no caller is ever offered a blocked one as a choice. Dropped
+ *  entries are recorded in `filtered`. A Claude Code pointed at another
+ *  endpoint lists that endpoint's ids, which are not ours to judge. */
 export async function listRuntimeModels(
   runtime: string,
   opts: ListOpts = {},
 ): Promise<ModelsResult> {
   const result = await listAllRuntimeModels(runtime, opts);
-  const models = withoutBlockedModels(result.models);
+  const allowed = withoutBlockedModels(result.models);
+  const allowedSet = new Set(allowed);
+  const filtered: FilteredModel[] = [];
+  for (const m of result.models) {
+    if (!allowedSet.has(m)) {
+      filtered.push({ id: m.id, label: m.label, reason: 'blocked' });
+    }
+  }
   const env = opts.env ?? process.env;
   const thirdParty =
     runtime === 'claude' &&
     !isFirstPartyClaude({ ...env, ...claudeSettingsEnv([], process.cwd(), env) });
-  return { ...result, models: thirdParty ? models : currentModels(models) };
+  let models: AgentModel[];
+  if (thirdParty || opts.includeSuperseded) {
+    models = allowed;
+  } else {
+    const partitioned = partitionCurrentModels(allowed);
+    models = partitioned.models;
+    filtered.push(...partitioned.superseded);
+  }
+  return { ...result, models, ...(filtered.length ? { filtered } : {}) };
 }
 
 /** The ids `runtime`'s model list names, for latest-models.ts
- *  refreshLatestModels (its `list`): each entry's id and resolved id. */
+ *  refreshLatestModels (its `list`): each entry's id and resolved id.
+ *  Runs with `allowUserInstall: false` (default) so org daemons never trust
+ *  role-writable `$HOME` binaries. */
 export async function runtimeModelIds(runtime: string, timeoutMs = 8000): Promise<string[]> {
   return catalogIds((await listRuntimeModels(runtime, { timeoutMs })).models);
+}
+
+/** Fast, side-effect-free version/fingerprint of an installed runtime binary
+ *  for `latest-models.json` upgrade invalidation (#950). Never spawns
+ *  untrusted binaries: Claude honors the trust rules (defaulting to strict
+ *  `allowUserInstall: false` for org daemons), and other runtimes read install
+ *  metadata or fall back to `(size, mtime)` on the resolved binary. */
+export async function runtimeBinaryVersion(
+  runtime: ModelRuntime,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { allowUserInstall?: boolean } = {},
+): Promise<string | undefined> {
+  if (runtime === 'claude') {
+    const allowUserInstall = Boolean(opts.allowUserInstall) && !roleContextMarker(env);
+    return (await claudeCodeInfo(env, { allowUserInstall })).version;
+  }
+  const spec = runnerSpec(runtime);
+  if (!spec) return undefined;
+  const bin = resolveBinary(spec, env);
+  const binPath = bin ? locateBinary(bin, env) : null;
+  if (!binPath) return undefined;
+  const fromInstall = versionFromInstall(binPath, env);
+  if (fromInstall?.version) return fromInstall.version;
+  try {
+    const real = realpathSync(binPath);
+    const st = statSync(real);
+    return `bin:${st.size}:${Math.trunc(st.mtimeMs)}`;
+  } catch {
+    return undefined;
+  }
 }
 
 async function listAllRuntimeModels(runtime: string, opts: ListOpts): Promise<ModelsResult> {
@@ -287,17 +380,26 @@ async function listAllRuntimeModels(runtime: string, opts: ListOpts): Promise<Mo
 
   try {
     if (runtime === 'claude') {
-      const list = await (opts.listClaude
-        ? opts.listClaude(timeoutMs)
-        : listClaudeViaSdk(timeoutMs, env));
+      const allowUserInstall = Boolean(opts.allowUserInstall) && !roleContextMarker(env);
+      if (opts.listClaude) {
+        const list = await opts.listClaude(timeoutMs);
+        return {
+          ...base,
+          supported: true,
+          models: parseClaudeModels(list),
+          claude_code: await claudeCodeInfo(env, { allowUserInstall }),
+        };
+      }
+      const { models: list, claude_code } = await listClaudeViaSdk(
+        timeoutMs,
+        env,
+        allowUserInstall,
+      );
       return {
         ...base,
         supported: true,
         models: parseClaudeModels(list),
-        claude_code: opts.listClaude
-          ? await claudeCodeInfo(env)
-          : ((await loadClaudeSdk(defaultClaudeProbe(env))).claude_code ??
-            (await claudeCodeInfo(env))),
+        claude_code: claude_code ?? (await claudeCodeInfo(env, { allowUserInstall })),
       };
     }
     const bin = resolveBinary(spec, env);
