@@ -21,6 +21,7 @@ export interface HookEntry {
   type?: string;
   command?: string;
   timeout?: number;
+  async?: boolean;
   [key: string]: unknown;
 }
 
@@ -110,6 +111,8 @@ export interface HookMergeResult {
   timeoutsFixed: number;
   /** `Event: id` of every command replaced by the reference's (see LEGACY_GUARDS). */
   refreshed: string[];
+  /** `Event: id` of every existing monomind-owned side-effect hook marked `async: true`. */
+  asyncUpdated: string[];
 }
 
 /**
@@ -123,11 +126,12 @@ const LEGACY_GUARDS: Record<string, string> = {
 };
 
 /**
- * Add every monomind hook in `reference` that `existing` lacks and convert
- * monomind-owned millisecond timeouts to seconds. A missing hook joins the
- * existing group with the same matcher, else a new group is appended. User
- * hooks are left as they are; nothing is removed; running it twice changes
- * nothing the second time.
+ * Add every monomind hook in `reference` that `existing` lacks, convert
+ * monomind-owned millisecond timeouts to seconds, and mark existing
+ * monomind-owned side-effect hooks `async: true` when `reference` sets it
+ * for that event. A missing hook joins the existing group with the same
+ * matcher, else a new group is appended. User hooks are left as they are;
+ * nothing is removed; running it twice changes nothing the second time.
  */
 export function mergeMonomindHooks(
   existing: HooksByEvent,
@@ -136,6 +140,7 @@ export function mergeMonomindHooks(
   const hooks: HooksByEvent = JSON.parse(JSON.stringify(existing ?? {}));
   let timeoutsFixed = 0;
   const refreshed: string[] = [];
+  const asyncUpdated: string[] = [];
   for (const groups of Object.values(hooks)) {
     if (!Array.isArray(groups)) continue;
     for (const group of groups) {
@@ -154,9 +159,23 @@ export function mergeMonomindHooks(
 
   for (const [event, groups] of Object.entries(hooks)) {
     if (!Array.isArray(groups)) continue;
+    const asyncIds = new Set<string>();
+    for (const refGroup of reference[event] ?? []) {
+      for (const refEntry of refGroup.hooks ?? []) {
+        if (refEntry.async === true) {
+          const refId = monomindHookId(refEntry.command);
+          if (refId) asyncIds.add(refId);
+        }
+      }
+    }
     for (const entry of groups.flatMap((g) => g?.hooks ?? [])) {
       const id = monomindHookId(entry?.command);
-      const legacy = id && LEGACY_GUARDS[id];
+      if (!id) continue;
+      if (asyncIds.has(id) && entry.async === undefined) {
+        entry.async = true;
+        asyncUpdated.push(`${event}: ${id}`);
+      }
+      const legacy = LEGACY_GUARDS[id];
       if (!legacy || !String(entry.command).includes(legacy)) continue;
       const current = (reference[event] ?? [])
         .flatMap((g) => g.hooks ?? [])
@@ -188,7 +207,7 @@ export function mergeMonomindHooks(
       for (const e of missing) added.push(`${event}: ${monomindHookId(e.command)}`);
     }
   }
-  return { hooks, added, timeoutsFixed, refreshed };
+  return { hooks, added, timeoutsFixed, refreshed, asyncUpdated };
 }
 
 /**
