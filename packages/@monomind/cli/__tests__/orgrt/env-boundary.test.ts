@@ -103,12 +103,7 @@ async function waitForDump(timeoutMs = 30_000): Promise<Record<string, string>> 
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (existsSync(dumpFile)) {
-      await new Promise((r) => setTimeout(r, 50));
-      try {
-        return JSON.parse(readFileSync(dumpFile, 'utf8'));
-      } catch {
-        /* partial write race — retry */
-      }
+      return JSON.parse(readFileSync(dumpFile, 'utf8'));
     }
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -150,7 +145,7 @@ async function captureChildEnv(runner: AgentRunner, env: Record<string, string>)
     return await waitForDump();
   } finally {
     controller.abort();
-    await Promise.race([pump, new Promise((r) => setTimeout(r, 200))]);
+    await Promise.race([pump, new Promise((r) => setTimeout(r, 2000))]);
   }
 }
 
@@ -200,9 +195,16 @@ const VENDOR_RUNNERS: RunnerCase[] = [
   { name: 'crush', make: () => new CrushAgentRunner({ crushBin: STUB }) },
   // cline and aider keep state under HOME before spawning; point it at a
   // writable dir so the fake-HOME case below still reaches the spawn.
+  // Stub `history` so cline-runner-stream does not spawn a second STUB after
+  // the turn exits and overwrite dumpFile mid-read.
   {
     name: 'cline',
-    make: () => new ClineAgentRunner(STUB, { ...defaultClineHost, scopedDir: () => RUNNER_STATE }),
+    make: () =>
+      new ClineAgentRunner(STUB, {
+        ...defaultClineHost,
+        scopedDir: () => RUNNER_STATE,
+        history: async () => [],
+      }),
   },
   // python: null forces the plain-CLI path, so the stub is what spawns.
   {

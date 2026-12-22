@@ -124,7 +124,7 @@ export async function* streamJsonTurn(
   outcome.usage ??= lastUsage;
   if (!outcome.errorMessage && exitCode !== 0)
     outcome.errorMessage = stderrErrorMessage(outcome.stderrTail);
-  if (!drained) return;
+  if (!drained || args.signal?.aborted) return;
 
   const rows = await host.history(setup.bin, setup.env, 20);
   const row = matchHistoryRow(rows, {
