@@ -4,6 +4,7 @@
 
 import http from 'node:http';
 import https from 'node:https';
+import { isIP } from 'node:net';
 import tls from 'node:tls';
 
 export type OtelAttributeValue =
@@ -168,7 +169,7 @@ export function resolveProxyUrl(target: URL, env: NodeJS.ProcessEnv = process.en
         }
       }
       if (port && port !== targetPort) continue;
-      const suffix = host.startsWith('.') ? host.slice(1) : host;
+      const suffix = host.replace(/^\*?\./, '');
       if (!suffix) continue;
       if (targetHost === suffix || targetHost.endsWith(`.${suffix}`)) return null;
     }
@@ -179,7 +180,9 @@ export function resolveProxyUrl(target: URL, env: NodeJS.ProcessEnv = process.en
       : target.protocol === 'http:'
         ? env.HTTP_PROXY?.trim() || env.http_proxy?.trim() || ''
         : '';
-  return raw || null;
+  if (!raw) return null;
+  // `host:port` without a scheme means an HTTP proxy, as in curl.
+  return raw.includes('://') ? raw : `http://${raw}`;
 }
 
 function proxyAuthHeader(proxy: URL): Record<string, string> {
@@ -222,6 +225,7 @@ async function postOtlpJson(
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new Error(`timeout after ${timeoutMs}ms`)), timeoutMs);
   (timer as { unref?: () => void }).unref?.();
+  let tunnel: import('node:net').Socket | undefined;
 
   const runDirect = (
     reqMod: typeof http | typeof https,
@@ -273,7 +277,7 @@ async function postOtlpJson(
 
     // HTTPS target over HTTP/HTTPS proxy: establish CONNECT tunnel, then TLS + POST.
     const targetHost = target.hostname.replace(/^\[|\]$/g, '');
-    const authority = `${targetHost}:${defaultPort(target)}`;
+    const authority = `${target.hostname}:${defaultPort(target)}`;
     const tunnelSocket = await new Promise<import('node:net').Socket>((resolve, reject) => {
       const conn = proxyMod.request({
         method: 'CONNECT',
@@ -294,6 +298,7 @@ async function postOtlpJson(
       conn.on('error', reject);
       conn.end();
     });
+    tunnel = tunnelSocket;
 
     return await runDirect(https, {
       method: 'POST',
@@ -301,11 +306,18 @@ async function postOtlpJson(
       port: defaultPort(target),
       path: `${target.pathname}${target.search}`,
       headers: baseHeaders,
-      agent: false,
-      createConnection: () => tls.connect({ socket: tunnelSocket, servername: targetHost }),
+      // No `agent` here: any agent, `agent: false` included, ignores createConnection
+      // and dials the target directly.
+      createConnection: () =>
+        tls.connect({
+          socket: tunnelSocket,
+          host: targetHost,
+          servername: isIP(targetHost) ? '' : targetHost,
+        }),
     });
   } finally {
     clearTimeout(timer);
+    tunnel?.destroy();
   }
 }
 

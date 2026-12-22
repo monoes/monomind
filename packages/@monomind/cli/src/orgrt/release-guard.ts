@@ -301,7 +301,11 @@ export function acquireReleaseLock(
         prepareFiles();
         writeInfo();
       } catch (err) {
-        rmSync(lock.dir, { recursive: true, force: true });
+        try {
+          opts?.onRollback?.();
+        } finally {
+          rmSync(lock.dir, { recursive: true, force: true });
+        }
         throw err;
       }
       return held();

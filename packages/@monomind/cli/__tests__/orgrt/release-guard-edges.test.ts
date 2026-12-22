@@ -251,6 +251,23 @@ describe('release lock edges', () => {
     expect(afterFail.status).toBe('stopped');
     expect(afterFail.checkpoint?.runId).toBe(runId);
   });
+
+  it('rolls back when publishing the lock fails after beforePublish ran', () => {
+    const { repo, lockRoot } = makeRepo();
+    const calls: string[] = [];
+    expect(() =>
+      acquireReleaseLock(repo, 'release', 'run-A', {
+        lockRoot,
+        beforePublish: () => {
+          calls.push('publish');
+          throw new Error('disk full');
+        },
+        onRollback: () => calls.push('rollback'),
+      }),
+    ).toThrow(/disk full/);
+    expect(calls).toEqual(['publish', 'rollback']);
+    expect(status(repo, lockRoot).status).toBe(0);
+  });
 });
 
 describe('origin drift watch edges', () => {

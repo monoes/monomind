@@ -424,4 +424,53 @@ describe('orgrt OTel bus subscriber and W3C traceparent propagation', () => {
       expect(durNs).toBeGreaterThanOrEqual(20_000_000n);
     }
   });
+
+  it('does not count idle time after a prompt the runner pulled mid-turn', async () => {
+    const { bus, sub } = exported();
+    const dir = mkBusDir();
+    const mailbox = new Mailbox();
+    const durations: number[] = [];
+    bus.subscribe((e) => {
+      if (e.type === 'usage') durations.push(e.traceDurationMs ?? -1);
+    });
+
+    mailbox.push('first task');
+    mailbox.push('folded into the first turn');
+    const result = { type: 'result' as const, subtype: 'success', input_tokens: 1 };
+    const runner = {
+      async *run(args: { prompt: AsyncIterable<unknown> }) {
+        // Like the Claude SDK: both queued messages are pulled for one turn.
+        const prompts = args.prompt[Symbol.asyncIterator]();
+        await prompts.next();
+        await prompts.next();
+        yield result;
+        setTimeout(() => {
+          mailbox.push('later task');
+          mailbox.close();
+        }, 150);
+        await prompts.next();
+        await new Promise((r) => setTimeout(r, 30));
+        yield result;
+      },
+    };
+
+    await runOneSession({
+      org: 'alpha',
+      role: { id: 'coder', title: 'Coder', type: 'worker' as const, reports_to: 'boss' },
+      bus,
+      policy: new PolicyEngine('coder', {}, bus, dir),
+      mailbox,
+      cwd: dir,
+      deliver: async () => 'ok',
+      runner,
+    } as any);
+
+    await sub.settle();
+    sub.unsubscribe();
+    await bus.seal();
+
+    expect(durations.length).toBe(2);
+    expect(durations[1]).toBeGreaterThanOrEqual(20);
+    expect(durations[1]).toBeLessThan(120);
+  });
 });

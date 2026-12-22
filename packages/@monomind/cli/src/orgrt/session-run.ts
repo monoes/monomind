@@ -157,12 +157,20 @@ export async function runOneSession(
   const sessionStartedAt = Date.now();
   let contextCalls = 0;
   // Turn duration tracking for usage events' traceDurationMs (OTel chat spans).
-  const turnStarts: number[] = [];
+  // Only the first prompt since the last result starts a turn: the SDK pulls queued
+  // messages mid-turn, and may fold them into it or run them as the next turn.
+  let promptStart: number | undefined;
+  let prompts = 0;
+  let queuedPrompt = false;
   let turnFallbackStart: number | undefined;
   let lastTurnEndAt: number | undefined;
   const takeTurnDuration = (explicit?: number): number => {
     const now = Date.now();
-    const started = Math.max(lastTurnEndAt ?? 0, turnStarts.shift() ?? turnFallbackStart ?? now);
+    const started =
+      promptStart ?? (queuedPrompt ? lastTurnEndAt : undefined) ?? turnFallbackStart ?? now;
+    queuedPrompt = prompts > 1;
+    prompts = 0;
+    promptStart = undefined;
     turnFallbackStart = undefined;
     lastTurnEndAt = now;
     if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit >= 0) return explicit;
@@ -380,7 +388,10 @@ export async function runOneSession(
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
         egressEnv: egressProxy?.env,
-        onPromptYield: () => turnStarts.push(Date.now()),
+        onPromptYield: () => {
+          prompts++;
+          promptStart ??= Date.now();
+        },
       }),
     );
 
