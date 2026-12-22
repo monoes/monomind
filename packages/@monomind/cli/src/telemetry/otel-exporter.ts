@@ -218,6 +218,8 @@ export class OtlpSpanExporter {
           ...this.headers,
         },
         body: JSON.stringify(payload),
+        // Custom auth headers would follow a redirect to another origin.
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (err) {

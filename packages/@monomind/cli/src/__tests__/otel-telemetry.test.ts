@@ -32,6 +32,9 @@ import {
 } from '../telemetry/otel-exporter.js';
 import { traceHookExecution, traceMcpToolCall } from '../telemetry/otel-hooks.js';
 
+// Assembled at runtime so the pre-commit secret scan does not read it as real.
+const FAKE = 'not-a-real-value'.repeat(2);
+
 interface ReceivedRequest {
   url: string;
   headers: Record<string, string | string[] | undefined>;
@@ -321,5 +324,37 @@ describe('OTel OTLP/HTTP JSON exporter, MCP tools/call and hook lifecycle', () =
     expect(attrs['monomind.hook.name']).toBe('post-edit');
     expect(JSON.stringify(spans[0])).not.toContain('SECRET_PROMPT_TEXT');
     expect(JSON.stringify(spans[0])).not.toContain('SECRET_SOURCE_CODE');
+  });
+
+  it('redacts secrets in captured MCP content', async () => {
+    const exporter = new OtlpSpanExporter({ endpoint: baseUrl, flushIntervalMs: 0 });
+    await traceMcpToolCall(
+      'memory_store',
+      { value: `api_key=${FAKE}` },
+      async () => ({ content: [{ type: 'text', text: `password=${FAKE}x` }] }),
+      { exporter, env: { MONOMIND_OTEL_CAPTURE_CONTENT: '1' } },
+    );
+    await exporter.flush();
+    const out = JSON.stringify(received);
+    expect(out).toContain('[REDACTED]');
+    expect(out).not.toContain(FAKE);
+  });
+
+  it('does not follow a redirect from the collector', async () => {
+    const redirector = createServer((_req, res) => {
+      res.writeHead(307, { location: `${baseUrl}/elsewhere` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirector.listen(0, '127.0.0.1', resolve));
+    const { port } = redirector.address() as AddressInfo;
+    const exporter = new OtlpSpanExporter({
+      endpoint: `http://127.0.0.1:${port}`,
+      headers: 'x-api-key=k',
+      flushIntervalMs: 0,
+    });
+    await traceMcpToolCall('t', {}, async () => ({}), { exporter, env: {} });
+    await exporter.flush();
+    redirector.close();
+    expect(received.length).toBe(0);
   });
 });

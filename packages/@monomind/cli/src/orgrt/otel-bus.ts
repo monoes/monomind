@@ -18,18 +18,21 @@ import {
   toOtlpAttributes,
 } from '../telemetry/otel-exporter.js';
 import type { OrgBus } from './bus.js';
+import { redactSecrets } from './policy-secrets.js';
 import type { BusEvent } from './types.js';
 
 const MAX_CAPTURED_CHARS = 4_096;
 
-function truncate(text: string): string {
+/** Redact, then bound: every captured body goes through here. */
+function clip(raw: string): string {
+  const text = redactSecrets(raw);
   return text.length > MAX_CAPTURED_CHARS ? `${text.slice(0, MAX_CAPTURED_CHARS)}…` : text;
 }
 
 function safeJson(val: unknown): string | undefined {
   try {
     const s = typeof val === 'string' ? val : JSON.stringify(val);
-    return s ? truncate(s) : undefined;
+    return s ? clip(s) : undefined;
   } catch {
     return undefined;
   }
@@ -46,6 +49,8 @@ export interface OtelBusHandle {
   readonly traceContext: TraceContext;
   /** Get the current W3C traceparent for a role (for stamping outbound org_send envelopes). */
   getRoleTraceparent(role: string): string;
+  /** Name the model a role's session runs on (usage events don't carry it). */
+  setRoleModel(role: string, model: string | undefined): void;
   /** Record a W3C traceparent extracted from an inbound org_send envelope for a role. */
   recordEnvelopeTraceparent(role: string, body: string): void;
   /** Flush queued spans to the OTLP receiver. */
@@ -91,7 +96,30 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
   const rootCtx = createChildContext(parent);
   const roleTraces = new Map<string, TraceContext>();
   const pendingTools = new Map<string, PendingToolSpan>();
-  const roleModels = opts?.roleModels ?? {};
+  const roleModels: Record<string, string> = { ...opts?.roleModels };
+  const startedMs = Date.now();
+  let rootRecorded = false;
+
+  // Every other span descends from this one, so it has to be exported too.
+  const recordRoot = (): void => {
+    if (rootRecorded) return;
+    rootRecorded = true;
+    exporter.record({
+      traceId: rootCtx.traceId,
+      spanId: rootCtx.spanId,
+      ...(rootCtx.parentSpanId ? { parentSpanId: rootCtx.parentSpanId } : {}),
+      name: `org.run ${bus.org}`,
+      kind: 1,
+      startTimeUnixNano: msToUnixNano(startedMs),
+      endTimeUnixNano: msToUnixNano(Date.now()),
+      attributes: toOtlpAttributes({
+        'monomind.org': bus.org,
+        'monomind.run': bus.run,
+        'gen_ai.operation.name': 'invoke_workflow',
+      }),
+      status: { code: 1 },
+    });
+  };
 
   const getRoleCtx = (role?: string): TraceContext => {
     if (role) {
@@ -179,12 +207,12 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
         'gen_ai.tool.name': toolName,
         ...(callId ? { 'gen_ai.tool.call.id': callId } : {}),
         ...(e.decision ? { 'monomind.tool.decision': e.decision } : {}),
-        ...(e.reason ? { 'monomind.tool.reason': e.reason } : {}),
+        ...(capture && e.reason ? { 'monomind.tool.reason': clip(e.reason) } : {}),
         ...(capture && d.input !== undefined
           ? { 'gen_ai.tool.call.arguments': safeJson(d.input) }
           : {}),
       }),
-      status: e.decision === 'deny' ? { code: 2, message: e.reason ?? 'denied' } : { code: 1 },
+      status: e.decision === 'deny' ? { code: 2, message: 'denied' } : { code: 1 },
     });
   };
 
@@ -227,7 +255,7 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
           ? { 'gen_ai.tool.call.arguments': safeJson(pending.input) }
           : {}),
         ...(capture && typeof d.output === 'string'
-          ? { 'gen_ai.tool.call.result': truncate(d.output) }
+          ? { 'gen_ai.tool.call.result': clip(d.output) }
           : {}),
       }),
       status: ok ? { code: 1 } : { code: 2, message: 'tool failed' },
@@ -240,7 +268,8 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
     const child = createChildContext(parentCtx);
 
     if (e.to) {
-      roleTraces.set(e.to, {
+      // Cross-org recipients are `org:role`; role traces are keyed by role.
+      roleTraces.set(e.to.startsWith(`${e.org}:`) ? e.to.slice(e.org.length + 1) : e.to, {
         traceId: child.traceId,
         spanId: child.spanId,
         traceFlags: child.traceFlags,
@@ -259,8 +288,8 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
         ...baseAttrs(e),
         'gen_ai.operation.name': 'agent_message',
         ...(e.to ? { 'monomind.message.to': e.to } : {}),
-        ...(e.subject ? { 'monomind.message.subject': e.subject } : {}),
-        ...(capture && e.msg ? { 'gen_ai.input.messages': truncate(e.msg) } : {}),
+        ...(capture && e.subject ? { 'monomind.message.subject': clip(e.subject) } : {}),
+        ...(capture && e.msg ? { 'gen_ai.input.messages': clip(e.msg) } : {}),
       }),
       status: { code: 1 },
     });
@@ -280,7 +309,7 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
         ...baseAttrs(e),
         'monomind.event.type': e.type,
         ...(e.reason ? { 'monomind.event.reason': e.reason } : {}),
-        ...(capture && e.msg ? { 'monomind.event.message': truncate(e.msg) } : {}),
+        ...(capture && e.msg ? { 'monomind.event.message': clip(e.msg) } : {}),
       }),
       status: { code: 1 },
     });
@@ -317,22 +346,40 @@ export function attachOtelBusSubscriber(bus: OrgBus, opts?: OtelBusOptions): Ote
 
   return {
     traceContext: rootCtx,
-    getRoleTraceparent(role: string): string {
-      const ctx = getRoleCtx(role);
-      const child = createChildContext(ctx);
-      roleTraces.set(role, {
-        traceId: child.traceId,
-        spanId: child.spanId,
-        traceFlags: child.traceFlags,
-      });
-      return formatTraceparent(child);
+    // The role's last exported span: a fresh span id here would parent to nothing.
+    getRoleTraceparent: (role: string): string => formatTraceparent(getRoleCtx(role)),
+    setRoleModel(role: string, model: string | undefined): void {
+      if (model) roleModels[role] = model;
     },
     recordEnvelopeTraceparent(role: string, body: string): void {
       const parsed = extractTraceparentFromEnvelope(body);
-      if (parsed) roleTraces.set(role, parsed);
+      // Within one trace the 'message' event already set a closer parent.
+      if (parsed && parsed.traceId !== getRoleCtx(role).traceId) roleTraces.set(role, parsed);
     },
     flush: () => exporter.flush(),
     async settle(timeoutMs = 3_000): Promise<void> {
+      // Calls that never reported a result would otherwise vanish.
+      for (const [callId, p] of pendingTools) {
+        exporter.record({
+          traceId: p.traceId,
+          spanId: p.spanId,
+          ...(p.parentSpanId ? { parentSpanId: p.parentSpanId } : {}),
+          name: `execute_tool ${p.tool}`,
+          kind: 1,
+          startTimeUnixNano: msToUnixNano(p.startMs),
+          endTimeUnixNano: msToUnixNano(p.startMs),
+          attributes: toOtlpAttributes({
+            'monomind.org': bus.org,
+            'monomind.run': bus.run,
+            'gen_ai.agent.name': p.from,
+            'gen_ai.operation.name': 'execute_tool',
+            'gen_ai.tool.name': p.tool,
+            'gen_ai.tool.call.id': callId,
+          }),
+        });
+      }
+      pendingTools.clear();
+      recordRoot();
       const work = ownsExporter ? exporter.shutdown() : exporter.flush();
       await Promise.race([
         work,

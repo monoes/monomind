@@ -2,6 +2,7 @@
 // OpenTelemetry GenAI tracing wrappers for MCP tools/call and CLI hook lifecycle.
 // Zero overhead when MONOMIND_OTLP_ENDPOINT is unset.
 
+import { redactSecrets } from '../orgrt/policy-secrets.js';
 import {
   createChildContext,
   extractTraceparentFromMcpMeta,
@@ -20,8 +21,9 @@ const MAX_CAPTURED_CHARS = 4_096;
 
 function safeSerialize(value: unknown): string | undefined {
   try {
-    const raw = typeof value === 'string' ? value : JSON.stringify(value);
-    if (!raw) return undefined;
+    const json = typeof value === 'string' ? value : JSON.stringify(value);
+    if (!json) return undefined;
+    const raw = redactSecrets(json); // before truncating, so a cut-off token can't leak
     return raw.length > MAX_CAPTURED_CHARS ? `${raw.slice(0, MAX_CAPTURED_CHARS)}…` : raw;
   } catch {
     return undefined;
@@ -107,7 +109,7 @@ export async function traceMcpToolCall<T>(
         ...(opts?.sessionId ? { 'mcp.session.id': opts.sessionId } : {}),
         ...(capture ? { 'gen_ai.tool.call.arguments': safeSerialize(toolParams) } : {}),
       }),
-      status: { code: 2, message: capture ? message : 'tool execution failed' },
+      status: { code: 2, message: capture ? redactSecrets(message) : 'tool execution failed' },
     });
     throw err;
   }
@@ -199,7 +201,7 @@ export async function traceHookExecution<T>(
         'gen_ai.system': 'monomind.hooks',
         'monomind.hook.name': hookName,
       }),
-      status: { code: 2, message: capture ? message : 'hook execution failed' },
+      status: { code: 2, message: capture ? redactSecrets(message) : 'hook execution failed' },
     });
     await finish();
     throw err;

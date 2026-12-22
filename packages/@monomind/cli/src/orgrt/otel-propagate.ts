@@ -31,20 +31,15 @@ export function readEnvelopeTraceparent(body: string | undefined): string | unde
 
 /**
  * Build a child process environment with W3C TRACEPARENT propagated for `agent exec`.
- * - If neither `TRACEPARENT` nor `MONOMIND_OTLP_ENDPOINT` is active, returns `env` unchanged.
- * - If an active parent `TRACEPARENT` exists (in `env` or `parentEnv`), creates a child span
- *   context in the same traceId so the child process renders under the parent trace.
- * - If `MONOMIND_OTLP_ENDPOINT` is set without a parent `TRACEPARENT`, mints a fresh traceparent.
+ * With MONOMIND_OTLP_ENDPOINT unset, returns `env` unchanged. Otherwise forwards the
+ * parent TRACEPARENT (agent exec records no span of its own), or mints one so the
+ * child's spans share a trace.
  */
 export function childEnvWithTraceparent(
   env: Record<string, string | undefined> | NodeJS.ProcessEnv | undefined,
   parentEnv: NodeJS.ProcessEnv = process.env,
 ): Record<string, string | undefined> {
+  if (!isOtelEnabled(env) && !isOtelEnabled(parentEnv)) return env ? { ...env } : {};
   const existing = readTraceparentFromEnv(env) ?? readTraceparentFromEnv(parentEnv);
-  const otelActive = isOtelEnabled(env) || isOtelEnabled(parentEnv);
-  if (!existing && !otelActive) {
-    return env ? { ...env } : {};
-  }
-  const child = createChildContext(existing);
-  return injectTraceparentEnv(env, child);
+  return injectTraceparentEnv(env, existing ?? createChildContext());
 }
