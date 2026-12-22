@@ -59,7 +59,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" post-graph-tool",
-            "timeout": 2
+            "timeout": 2,
+            "async": true
           }
         ]
       }
@@ -75,7 +76,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/monolean-tracker.cjs\"",
-            "timeout": 3
+            "timeout": 3,
+            "async": true
           },
           {
             "type": "command",
@@ -106,7 +108,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/control-start.cjs\"",
-            "timeout": 5
+            "timeout": 5,
+            "async": true
           },
           {
             "type": "command",
@@ -138,7 +141,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" session-end",
-            "timeout": 5
+            "timeout": 5,
+            "async": true
           }
         ]
       },
@@ -152,7 +156,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" session-end",
-            "timeout": 6
+            "timeout": 6,
+            "async": true
           }
         ]
       }
@@ -163,7 +168,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/handlers/capture-handler.cjs\" subagent-start",
-            "timeout": 5
+            "timeout": 5,
+            "async": true
           },
           {
             "type": "command",
@@ -179,12 +185,14 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" post-task",
-            "timeout": 5
+            "timeout": 5,
+            "async": true
           },
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/handlers/capture-handler.cjs\" subagent-stop",
-            "timeout": 10
+            "timeout": 10,
+            "async": true
           }
         ]
       }
