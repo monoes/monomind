@@ -1,10 +1,11 @@
-import type {
-  AgentInfo,
-  HelloFields,
-  MeshMessage,
-  MessageKind,
-  Presence,
-  WhoFilter,
+import {
+  type AgentInfo,
+  type HelloFields,
+  type MeshMessage,
+  type MessageKind,
+  type Presence,
+  parseOrgMeshAddr,
+  type WhoFilter,
 } from './protocol.js';
 
 /** Live registrations one process may hold, and across the whole host. */
@@ -93,7 +94,10 @@ CREATE TABLE IF NOT EXISTS messages (
   ts INTEGER NOT NULL,
   read INTEGER NOT NULL DEFAULT 0,
   msg_id TEXT,
-  read_id TEXT
+  read_id TEXT,
+  to_target TEXT,
+  thread_root INTEGER,
+  hop_count INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS messages_inbox ON messages(to_addr, read, seq);
 PRAGMA user_version = 1;
@@ -134,13 +138,16 @@ export class MeshStore {
     db.exec(SCHEMA);
     // Databases made before these columns existed.
     for (const column of [
-      'agents ADD COLUMN key_hash',
-      'agents ADD COLUMN nonce_hash',
-      'messages ADD COLUMN msg_id',
-      'messages ADD COLUMN read_id',
+      'agents ADD COLUMN key_hash TEXT',
+      'agents ADD COLUMN nonce_hash TEXT',
+      'messages ADD COLUMN msg_id TEXT',
+      'messages ADD COLUMN read_id TEXT',
+      'messages ADD COLUMN to_target TEXT',
+      'messages ADD COLUMN thread_root INTEGER',
+      'messages ADD COLUMN hop_count INTEGER NOT NULL DEFAULT 0',
     ]) {
       try {
-        db.exec(`ALTER TABLE ${column} TEXT`);
+        db.exec(`ALTER TABLE ${column}`);
       } catch {
         /* the column already exists */
       }
@@ -296,8 +303,23 @@ export class MeshStore {
     return (this.db.prepare(sql).all(...args, limit) as Row[]).map(toInfo);
   }
 
-  /** The live address `to` names: a full address, or an alias in `project`. */
+  /** The live address `to` names: a full address, an alias in `project`, or `org:<name>/<role>`. */
   resolve(project: string, to: string): string | undefined {
+    const orgTarget = parseOrgMeshAddr(to);
+    if (orgTarget) {
+      const orgTag = `org:${orgTarget.org}`;
+      const roleTag = `org:${orgTarget.org}/${orgTarget.role}`;
+      const row = this.db
+        .prepare(
+          `SELECT addr FROM agents
+           WHERE status != 'gone'
+             AND EXISTS (SELECT 1 FROM json_each(tags) WHERE value IN (?, ?))
+           ORDER BY (project = ?) DESC, joined_at DESC
+           LIMIT 1`,
+        )
+        .get(roleTag, orgTag, project) as { addr: string } | undefined;
+      return row?.addr;
+    }
     const row = (
       to.includes('/')
         ? this.db.prepare(`SELECT addr FROM agents WHERE addr = ? AND status != 'gone'`).get(to)
@@ -336,6 +358,7 @@ export class MeshStore {
     now: number,
     replyTo?: number,
     msgId?: string,
+    toTarget?: string,
   ): number {
     const unread = this.db
       .prepare(`SELECT COUNT(*) AS n FROM messages WHERE to_addr = ? AND read = 0`)
@@ -343,12 +366,37 @@ export class MeshStore {
     if (unread.n >= MAX_UNREAD_PER_AGENT) {
       throw new StoreError('INBOX_FULL', 'recipient has too many unread messages');
     }
+    let threadRoot: number | null = null;
+    let hopCount = 0;
+    if (replyTo !== undefined) {
+      const parent = this.db
+        .prepare(`SELECT seq, thread_root, hop_count FROM messages WHERE seq = ?`)
+        .get(replyTo) as { seq: number; thread_root: number | null; hop_count: number } | undefined;
+      if (parent) {
+        threadRoot = parent.thread_root ?? parent.seq;
+        hopCount = (parent.hop_count ?? 0) + 1;
+      } else {
+        threadRoot = replyTo;
+        hopCount = 1;
+      }
+    }
     this.db
       .prepare(
-        `INSERT INTO messages (from_addr, to_addr, kind, body, reply_to, ts, msg_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (from_addr, to_addr, kind, body, reply_to, ts, msg_id, to_target, thread_root, hop_count)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(from, to, kind, body, replyTo ?? null, now, msgId ?? null);
+      .run(
+        from,
+        to,
+        kind,
+        body,
+        replyTo ?? null,
+        now,
+        msgId ?? null,
+        toTarget ?? null,
+        threadRoot,
+        hopCount,
+      );
     const r = this.db.prepare(`SELECT last_insert_rowid() AS seq`).get() as { seq: number };
     return r.seq;
   }
@@ -364,11 +412,15 @@ export class MeshStore {
     peek: boolean,
     readId?: string,
     upTo = Number.MAX_SAFE_INTEGER,
+    kind?: MessageKind,
   ): { messages: MeshMessage[]; more: number } {
+    const kindSql = kind ? ' AND m.kind = ?' : '';
+    const kindArgs = kind ? [kind] : [];
     const select = (where: string, ...args: unknown[]) =>
       this.db
         .prepare(
-          `SELECT m.seq, m.from_addr, m.kind, m.body, m.reply_to, m.ts, a.alias AS from_alias
+          `SELECT m.seq, m.from_addr, m.kind, m.body, m.reply_to, m.ts, m.to_target,
+                  m.thread_root, m.hop_count, a.alias AS from_alias
            FROM messages m LEFT JOIN agents a ON a.addr = m.from_addr
            WHERE m.to_addr = ? AND ${where} ORDER BY m.seq LIMIT ?`,
         )
@@ -379,13 +431,23 @@ export class MeshStore {
         body: string;
         reply_to: number | null;
         ts: number;
+        to_target: string | null;
+        thread_root: number | null;
+        hop_count: number | null;
         from_alias: string | null;
       }>;
-    const taken = readId && !peek ? select('m.read_id = ?', readId, limit) : [];
-    const rows = taken.length > 0 ? taken : select('m.read = 0 AND m.seq <= ?', upTo, limit + 1);
+    const taken =
+      readId && !peek ? select(`m.read_id = ?${kindSql}`, readId, ...kindArgs, limit) : [];
+    const rows =
+      taken.length > 0
+        ? taken
+        : select(`m.read = 0 AND m.seq <= ?${kindSql}`, upTo, ...kindArgs, limit + 1);
     const page = rows.slice(0, limit);
     // 1 when unread messages remain beyond this page.
-    const more = taken.length > 0 ? select('m.read = 0', 1).length : rows.length - page.length;
+    const more =
+      taken.length > 0
+        ? select(`m.read = 0${kindSql}`, ...kindArgs, 1).length
+        : rows.length - page.length;
     if (taken.length === 0 && !peek && page.length > 0) {
       const mark = this.db.prepare(`UPDATE messages SET read = 1, read_id = ? WHERE seq = ?`);
       for (const m of page) mark.run(readId ?? null, m.seq);
@@ -399,6 +461,9 @@ export class MeshStore {
         body: m.body,
         ...(m.reply_to ? { replyTo: m.reply_to } : {}),
         ts: m.ts,
+        ...(m.to_target ? { toTarget: m.to_target } : {}),
+        threadId: m.thread_root ?? m.seq,
+        hopCount: m.hop_count ?? 0,
       })),
       more,
     };

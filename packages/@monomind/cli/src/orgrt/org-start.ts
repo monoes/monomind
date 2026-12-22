@@ -5,11 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { attachOrgToMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
+import { startTransitionCheckpoint } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -476,7 +478,12 @@ async function startOrgInner(
     });
   }
   daemon.persistState(name, 'running', run);
-  daemon.checkpointTimers.set(name, startPeriodicCheckpoint(daemon, name, running));
+  const cancelPeriodic = startPeriodicCheckpoint(daemon, name, running);
+  const cancelTransition = startTransitionCheckpoint(daemon, name, running);
+  daemon.checkpointTimers.set(name, () => {
+    cancelPeriodic();
+    cancelTransition();
+  });
 
   idleWatchdog.startIdleWatchdog(daemon, name, running, bossRole, {
     lastActivity: () => lastActivity,
@@ -487,6 +494,7 @@ async function startOrgInner(
 
   await startSteps.startInboxAndDrain(daemon, name, running);
   startSteps.startDocumentNotices(daemon, name, running);
+  attachOrgToMesh(daemon, name, daemon.root);
 
   return running;
 }
