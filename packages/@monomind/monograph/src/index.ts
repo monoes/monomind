@@ -146,9 +146,6 @@ export {
   type BuildOptions,
   type BuildResult,
   buildAsync,
-  buildIncrementalAsync,
-  discoverDirtyFiles,
-  runGlobalPhasesAsync,
 } from './pipeline/orchestrator.js';
 export { missingSourceWarnings } from './pipeline/parse-warnings.js';
 export { listDocumentFiles } from './pipeline/phases/scan.js';
