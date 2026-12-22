@@ -13,14 +13,19 @@
  * Exits 0 immediately after writing. No stdout/stderr protocol is emulated
  * — tests read the dumped file, not the runner's parsed message stream.
  */
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 
 const out = process.env.O18_DUMP_ENV_OUT;
 if (!out) {
   console.error('O18_DUMP_ENV_OUT not set — this stub only works under the o-18 test harness');
   process.exit(1);
 }
-writeFileSync(out, JSON.stringify(process.env), 'utf8');
-// The argv it was started with, beside the env dump (the sections isolation tests read it).
-writeFileSync(`${out}.argv`, JSON.stringify(process.argv.slice(2)), 'utf8');
+// Write .argv first and publish both atomically via rename so a concurrent
+// reader never observes a truncated file, and once `out` exists both are ready.
+const argvTmp = `${out}.argv.${process.pid}.tmp`;
+writeFileSync(argvTmp, JSON.stringify(process.argv.slice(2)), 'utf8');
+renameSync(argvTmp, `${out}.argv`);
+const envTmp = `${out}.${process.pid}.tmp`;
+writeFileSync(envTmp, JSON.stringify(process.env), 'utf8');
+renameSync(envTmp, out);
 process.exit(0);

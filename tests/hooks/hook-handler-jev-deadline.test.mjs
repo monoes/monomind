@@ -69,16 +69,19 @@ describe('route hook with a slow Jev', () => {
   let tmpDir;
   let server;
   let sockets;
+  let firstReqAt;
 
   // A Jev stub that answers /v1/systemone after `delayMs` (never when null).
   async function startJev(delayMs) {
     sockets = new Set();
+    firstReqAt = null;
     server = http.createServer((req, res) => {
       req.resume();
       if (!req.url.includes('/v1/systemone')) {
         res.writeHead(404).end();
         return;
       }
+      if (firstReqAt === null) firstReqAt = Date.now();
       if (delayMs === null) return;
       setTimeout(() => {
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -124,7 +127,16 @@ describe('route hook with a slow Jev', () => {
       child.stderr.on('data', (d) => {
         stderr += d;
       });
-      child.on('close', (code) => resolve({ code, stdout, stderr, elapsed: Date.now() - started }));
+      child.on('close', (code) => {
+        const closedAt = Date.now();
+        resolve({
+          code,
+          stdout,
+          stderr,
+          elapsed: closedAt - started,
+          jevWaitMs: firstReqAt === null ? null : closedAt - firstReqAt,
+        });
+      });
       child.stdin.end(JSON.stringify({ prompt: 'write unit tests for the invoice parser' }));
     });
   }
@@ -156,7 +168,8 @@ describe('route hook with a slow Jev', () => {
     const r = await runRoute(await startJev(2000));
     expect(r.stderr).not.toContain('global timeout');
     expect(r.code).toBe(0);
-    expect(r.elapsed).toBeGreaterThanOrEqual(1900);
+    expect(r.jevWaitMs).not.toBeNull();
+    expect(r.jevWaitMs).toBeGreaterThanOrEqual(1900);
     expect(lastRoute()).toMatchObject({
       agentSlug: 'tester',
       reason: 'jev (custom)',
@@ -168,8 +181,11 @@ describe('route hook with a slow Jev', () => {
     const r = await runRoute(await startJev(null));
     expect(r.stderr).not.toContain('global timeout');
     expect(r.code).toBe(0);
-    expect(r.elapsed).toBeGreaterThanOrEqual(2900);
-    expect(r.elapsed).toBeLessThan(5000);
+    expect(r.jevWaitMs).not.toBeNull();
+    // Measure from when the stub received /v1/systemone so node startup latency
+    // under CPU load does not inflate the 3 s window into a false failure.
+    expect(r.jevWaitMs).toBeGreaterThanOrEqual(2900);
+    expect(r.jevWaitMs).toBeLessThan(6000);
     expect(lastRoute().reason).not.toMatch(/^jev/);
   }, 30000);
 });

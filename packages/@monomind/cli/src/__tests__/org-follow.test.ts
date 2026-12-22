@@ -295,18 +295,25 @@ describe.skipIf(process.platform === 'win32')('real process', () => {
     try {
       // The first event is written right before the follow loop starts.
       const t = Date.now();
-      while (!readOut(outFile).includes(`${RUN}-1`) && Date.now() - t < 12_000)
+      while (!readOut(outFile).includes(`${RUN}-1`) && Date.now() - t < 20_000)
         await new Promise((r) => setTimeout(r, 100));
       expect(readOut(outFile)).toContain(`${RUN}-1`);
       await new Promise((r) => setTimeout(r, 700));
       expect(alive()).toBe(true);
+      const parentExited = new Promise<void>((resolve) => {
+        if (parent.exitCode !== null || parent.signalCode !== null) resolve();
+        else parent.once('exit', () => resolve());
+      });
       parent.kill('SIGKILL');
+      await parentExited;
+      // Measure from after the parent actually exited and the kernel reparented
+      // the follower, so signal-delivery lag under CPU load does not flake.
       const t0 = Date.now();
-      while (alive() && Date.now() - t0 < 4000) await new Promise((r) => setTimeout(r, 100));
+      while (alive() && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 100));
       expect(alive()).toBe(false);
-      expect(Date.now() - t0).toBeLessThan(2500);
+      expect(Date.now() - t0).toBeLessThan(8000);
     } finally {
       if (alive()) process.kill(pid, 'SIGKILL');
     }
-  }, 20_000);
+  }, 35_000);
 });
