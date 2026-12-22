@@ -61,9 +61,10 @@ export function fusionProfileFor(tier: EmbeddingTier = resolveEmbeddingTier()): 
   return FUSION_PROFILES[tier];
 }
 
-export function injectionFloorsFor(
-  tier: EmbeddingTier = resolveEmbeddingTier(),
-): { semantic: number; keyword: number } {
+export function injectionFloorsFor(tier: EmbeddingTier = resolveEmbeddingTier()): {
+  semantic: number;
+  keyword: number;
+} {
   return FUSION_PROFILES[tier].injectionFloors;
 }
 

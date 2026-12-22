@@ -67,8 +67,12 @@ describe('per-tier fusion weights and floors', () => {
     expect(fusedScore({ coverage: 1 }, 'high')).toBeLessThan(fusedInjectionFloorFor('high'));
 
     // semantic floor: 0.77 clears fast (0.76) but not high (0.79)
-    expect(injectionEvidence({ cosine: 0.77, coverage: 0.1 }, undefined, undefined, 'fast').clears).toBe(true);
-    expect(injectionEvidence({ cosine: 0.77, coverage: 0.1 }, undefined, undefined, 'high').clears).toBe(false);
+    expect(
+      injectionEvidence({ cosine: 0.77, coverage: 0.1 }, undefined, undefined, 'fast').clears,
+    ).toBe(true);
+    expect(
+      injectionEvidence({ cosine: 0.77, coverage: 0.1 }, undefined, undefined, 'high').clears,
+    ).toBe(false);
   });
 
   it('ranks fuseHits according to tier denseWeight', () => {

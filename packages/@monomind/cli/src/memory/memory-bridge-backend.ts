@@ -349,10 +349,7 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
           optimize: true,
           defaultNamespace: 'default',
           embeddingGenerator: _embedder
-            ? (text: string) =>
-                _embedder!.embedDocument
-                  ? _embedder!.embedDocument(text)
-                  : _embedder!(text, 'document')
+            ? (text: string) => _embedder!.embedDocument(text)
             : undefined,
           // R3: when the MCP server and a CLI hook subprocess hit the same
           // memory.db at the same time, SQLite returns SQLITE_BUSY and the

@@ -40,7 +40,9 @@ describe('injectionEvidence with a fused floor', () => {
   });
 
   it('keeps the cosine and coverage floors when no fused floor is given', () => {
-    expect(injectionEvidence({ cosine: 0.8, coverage: 0.1 }, undefined, undefined, 'high')).toMatchObject({
+    expect(
+      injectionEvidence({ cosine: 0.8, coverage: 0.1 }, undefined, undefined, 'high'),
+    ).toMatchObject({
       relevanceBy: 'cosine',
       clears: true,
     });

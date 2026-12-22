@@ -5,7 +5,15 @@
  * byte-identical.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -69,6 +77,7 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
   }),
 }));
 
+import { generateEmbedding } from '../memory/embedding-operations.js';
 import {
   ARCTIC_QUERY_PREFIX,
   formatEmbeddingInput,
@@ -81,7 +90,6 @@ import {
   bridgeStoreEntry,
   shutdownBridge,
 } from '../memory/memory-bridge.js';
-import { generateEmbedding } from '../memory/embedding-operations.js';
 import { tempStoreDir } from './temp-store.js';
 
 const SAVED_TIER = process.env.MONOMIND_EMBEDDING_TIER;
@@ -162,9 +170,7 @@ describe('asymmetric embedQuery vs embedDocument (384d default tier)', () => {
     expect(stored?.success).toBe(true);
 
     // Every stored document text passed to the model is unprefixed.
-    expect(state.inputs).toEqual([
-      { model: 'Snowflake/snowflake-arctic-embed-xs', text: docText },
-    ]);
+    expect(state.inputs).toEqual([{ model: 'Snowflake/snowflake-arctic-embed-xs', text: docText }]);
 
     state.inputs.length = 0;
     await bridgeSearchEntries({
