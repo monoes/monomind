@@ -84,8 +84,8 @@ export const saveCommand: Command = {
           tasks: boolean;
         };
         stats: {
-          agentCount: number;
-          taskCount: number;
+          agents: number;
+          tasks: number;
           memoryEntries: number;
           totalSize: number;
         };
@@ -100,7 +100,8 @@ export const saveCommand: Command = {
         includeTasks: ctx.flags['include-tasks'] !== false,
       });
 
-      spinner.succeed('Session saved');
+      if (result.success === false) spinner.fail('Session only partly saved');
+      else spinner.succeed('Session saved');
       output.writeln();
 
       output.printTable({
@@ -113,8 +114,8 @@ export const saveCommand: Command = {
           { property: 'Name', value: result.name },
           { property: 'Description', value: result.description || '-' },
           { property: 'Saved At', value: new Date(result.savedAt).toLocaleString() },
-          { property: 'Agents', value: result.stats.agentCount },
-          { property: 'Tasks', value: result.stats.taskCount },
+          { property: 'Agents', value: result.stats.agents },
+          { property: 'Tasks', value: result.stats.tasks },
           { property: 'Memory Entries', value: result.stats.memoryEntries },
           { property: 'Total Size', value: formatSize(result.stats.totalSize) },
         ],
