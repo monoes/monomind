@@ -1,4 +1,4 @@
-# Agent Exec Protocol — v1 (rev 36)
+# Agent Exec Protocol — v1 (rev 37)
 
 - **Status**: Implemented (Phase 0 of the mono-agent delegation plan — see
   `mono-agent:docs/plans/local-agent-monomind-delegation.md`)
@@ -6,6 +6,17 @@
   the Coder mode threat model, the `--access full` guardrails (root refusal, no transitive
   escalation, env hygiene, audit log), what callers own, and residual risks (issue #360).
 - **Revision history**:
+  - rev 37 (2026-12-22): **model-listing transparency, `--include-superseded`, and host-side Claude
+    discovery** (issue #950) — no new capability (additive; detect `filtered` by presence).
+    `monomind agent models --runtime <id> [--include-superseded] [--json]` (§12) gains an optional
+    top-level `filtered` array (`{id, label, reason: "blocked"|"superseded", replaced_by?}`,
+    omitted when empty) listing models dropped by policy (`fable`/`astra`) or version superseding,
+    and `--include-superseded` to keep older superseded versions in `models` (policy-blocked models
+    remain hidden). Operator-typed `agent models --runtime claude` on the host (never inside an org
+    daemon or any role/agent context) may query a user-installed native `claude` binary under
+    `$HOME` so newly released models appear without weakening org-role trust. `~/.monomind/latest-models.json`
+    records per-runtime binary versions and invalidates automatically when an installed runtime
+    binary upgrades.
   - rev 36 (2026-11-29): **a longer, settable claude start-up watchdog** (issue #867) — no new
     capability. `--startup-timeout` (§3.1) now defaults to `120s` (was `30s`): a user's
     SessionStart hooks and MCP servers can take longer than 30s on a loaded machine. The
@@ -1422,19 +1433,22 @@ claude --settings <setup>/.claude/settings.json --mcp-config <setup>/.mcp.json -
 
 ## 12. `monomind agent models --json` (capability `agent-models`, rev 14)
 
-`monomind agent models --runtime <id> --json` prints the models the runtime itself offers, so a
-caller does not keep a hand-written list that goes stale (issue #369). It spawns the runtime but
-never sends a prompt, so it costs no model call; it is separate from `agent scan` (§6), which
-stays read-only.
+`monomind agent models --runtime <id> [--include-superseded] [--json]` prints the models the
+runtime itself offers, so a caller does not keep a hand-written list that goes stale (issue #369).
+It spawns the runtime but never sends a prompt, so it costs no model call; it is separate from
+`agent scan` (§6), which stays read-only.
 
 ```json
 {"v":1,"runtime":"claude","supported":true,"models":[
-  {"id":"default","resolved_id":"claude-opus-5-5","label":"Default (recommended)",
-   "description":"Opus 5.5 · Best for everyday, complex tasks","default":true,
+  {"id":"default","resolved_id":"claude-opus-5-6","label":"Default (recommended)",
+   "description":"Opus 5.6 · Best for everyday, complex tasks","default":true,
    "aliases":["default","opus"],"effort_levels":["low","medium","high","xhigh","max"]},
-  {"id":"sonnet","resolved_id":"claude-sonnet-5-5","label":"Sonnet","effort_levels":["low","medium","high"]},
-  {"id":"opus","resolved_id":"claude-opus-5-5","label":"Opus","alias_of":"default",
+  {"id":"sonnet","resolved_id":"claude-sonnet-5-6","label":"Sonnet","effort_levels":["low","medium","high"]},
+  {"id":"opus","resolved_id":"claude-opus-5-6","label":"Opus","alias_of":"default",
    "effort_levels":["low","medium","high","xhigh","max"]}
+],"filtered":[
+  {"id":"claude-fable-5-1","label":"Fable 5.1","reason":"blocked"},
+  {"id":"claude-opus-5-5","label":"Opus 5.5","reason":"superseded","replaced_by":"claude-opus-5-6"}
 ]}
 ```
 
@@ -1447,22 +1461,34 @@ stays read-only.
 | `label`, `description` | Display text from the runtime |
 | `default` | `true` on the runtime's own default choice (claude's `default` entry) |
 | `effort_levels` | Supported reasoning-effort values, when the runtime reports them |
+| `filtered` | **rev 37** (issue #950; additive, omitted when empty). Top-level array of models dropped from `models`: `{id, label, reason, replaced_by?}` where `reason` is `"blocked"` (policy-blocked model such as Claude Fable or GPT Astra) or `"superseded"` (older family version, with `replaced_by` naming the newer model id) |
 
 Sources: `claude` — the Agent SDK's `query().supportedModels()`, the list Claude Code's `/model`
-picker shows for the signed-in account (it varies by account and plan); `codex` —
-`codex debug models`, only entries with `visibility: "list"`; `antigravity` — `agy models`;
-`opencode` — `opencode models`. **rev 20**: `dsh` has no listing command either, so the result is
-the runner's own curated list (`orgrt/dsh-runner-models.ts`) with `"curated": true` — DeepSeek's
-own routes plus free OpenRouter/NVIDIA models, each with `effort_levels`, `free` and `key_env`
-(the variable its key comes from); any other `<route>/<model>` still works as free text. Every
-other runtime has no listing command:
+picker shows for the signed-in account (it varies by account and plan). **rev 37** (issue #950):
+when invoked on the host as operator-typed `monomind agent models --runtime claude` (never inside
+an org daemon or any role/agent context — `MONOMIND_ORG_ROLE`, `MONOMIND_SDK_AGENT`,
+`MONOMIND_AGENT_EXEC`, `MONOMIND_CLINE_TURN`, `MONOMIND_AIDER`), Claude listing may query a
+user-installed native `claude` binary under `$HOME` (owned by this user or root, no
+group/other-writable ancestors, not under `cwd` or temp dirs) so newly released models appear
+before the pinned SDK updates; org roles and org daemons keep the strict system-or-explicit trust
+rules ([`doc/concepts/org-runtime.md`](concepts/org-runtime.md#21-claudeagentrunner-default)).
+Other sources: `codex` — `codex debug models`, only entries with `visibility: "list"`;
+`antigravity` — `agy models`; `opencode` — `opencode models`. **rev 20**: `dsh` has no listing
+command either, so the result is the runner's own curated list (`orgrt/dsh-runner-models.ts`) with
+`"curated": true` — DeepSeek's own routes plus free OpenRouter/NVIDIA models, each with
+`effort_levels`, `free` and `key_env` (the variable its key comes from); any other `<route>/<model>`
+still works as free text. Every other runtime has no listing command:
 `"supported": false, "models": []`, exit 0 — pass a model id its CLI accepts.
 
 **rev 34** (capability `agent-current-models`): superseded models are left out — an entry whose
 `id` is an older model of a family than another known one (this list included). An alias entry
 that resolves to a superseded model stays, with `resolved_id` set to the newest of the family,
 which is what a turn on it runs. A claude list from a custom endpoint, Bedrock, Vertex or
-Foundry is not filtered.
+Foundry is not filtered. **rev 37** (issue #950): `--include-superseded` keeps older superseded
+versions in `models` (and omits them from `filtered`); policy-blocked models (`fable`, `astra`)
+remain hidden in `filtered` even with `--include-superseded`. In human-readable table output, a
+note summarizes any hidden models and mentions `--include-superseded` when superseded versions were
+hidden.
 
 Errors keep the same shape with `models: []` and an `error: {code, message}`: `unknown-runtime`
 (exit 2), `missing-binary` or `list-failed` (the command failed or timed out after 30s; exit 1).
