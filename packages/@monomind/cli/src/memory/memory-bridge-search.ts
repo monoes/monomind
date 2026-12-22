@@ -11,6 +11,7 @@ import {
   _embedder,
   _reranker,
   _rerankerPromise,
+  embedQuery,
   getBackend,
   loadReranker,
   noteStoreError,
@@ -166,7 +167,8 @@ export async function bridgeSearchEntries(options: {
 
     if (_embedder && queryStr.length > 0) {
       try {
-        const queryEmbedding = await _embedder(queryStr);
+        const queryEmbedding = await embedQuery(queryStr);
+        if (!queryEmbedding) throw new Error('embedder unavailable');
         const searchResults = await backend.search(queryEmbedding, {
           ...deadline,
           k: pool,

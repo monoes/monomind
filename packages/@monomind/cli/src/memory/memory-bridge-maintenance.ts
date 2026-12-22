@@ -6,7 +6,7 @@
  */
 
 import type { EmbeddingCoverage, KeyGroup, OrphanRows, UnembeddedEntry } from '@monoes/memory';
-import { _embedder, flushBackend, getBackend } from './memory-bridge-backend.js';
+import { _embedder, embedDocument, flushBackend, getBackend } from './memory-bridge-backend.js';
 import { activeBridgeEmbeddingSpec, logBridgeError } from './memory-bridge-core.js';
 
 /** Rows made durable per step, so an interrupted backfill keeps what it did. */
@@ -112,7 +112,8 @@ export async function bridgeBackfillEmbeddings(options: {
     for (const entry of batch) {
       afterId = entry.id;
       try {
-        const vector = await embed(entry.content);
+        const vector = await embedDocument(entry.content);
+        if (!vector) throw new Error('embedder unavailable');
         // False when the entry changed meanwhile: its writer embeds it.
         if (
           await backend.setEmbedding(

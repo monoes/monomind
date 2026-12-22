@@ -8,6 +8,7 @@
 
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
+import { type EmbedKind, formatEmbeddingInput } from './local-embedder.js';
 import { activeBridgeEmbeddingSpec, localEmbeddingsDisabled } from './memory-bridge.js';
 
 // ADR-053: Lazy import of memory bridge
@@ -166,11 +167,15 @@ export async function loadEmbeddingModel(options?: {
  * Generate real embedding for text
  * Uses ONNX model if available, falls back to deterministic hash
  */
-export async function generateEmbedding(text: string): Promise<{
+export async function generateEmbedding(
+  text: string,
+  options?: { kind?: EmbedKind },
+): Promise<{
   embedding: number[];
   dimensions: number;
   model: string;
 }> {
+  const kind: EmbedKind = options?.kind ?? 'document';
   // Cap input text — caller may pass arbitrarily large content. Without this
   // cap, the hash-fallback below burns O(text.length × dimension) sin() calls
   // per call, and ONNX tokenization can saturate memory on multi-MB inputs.
@@ -180,7 +185,7 @@ export async function generateEmbedding(text: string): Promise<{
   // ADR-053: Try SQLite-backed memory bridge first
   const bridge = await getBridge();
   if (bridge) {
-    const bridgeResult = await bridge.bridgeGenerateEmbedding(text);
+    const bridgeResult = await bridge.bridgeGenerateEmbedding(text, undefined, kind);
     if (bridgeResult) return bridgeResult;
   }
 
@@ -198,7 +203,8 @@ export async function generateEmbedding(text: string): Promise<{
   // Use ONNX model if available
   if (state?.model && typeof (state.model as any) === 'function') {
     try {
-      const output = await (state.model as any)(text, { pooling: 'cls', normalize: true });
+      const inputText = formatEmbeddingInput(text, kind);
+      const output = await (state.model as any)(inputText, { pooling: 'cls', normalize: true });
       // Handle both @xenova/transformers (output.data) and monovector (plain array) formats
       const embedding = output?.data
         ? Array.from(output.data as Float32Array)

@@ -3,9 +3,14 @@
  * Extracted from embeddings-tools.ts.
  */
 
+import type { EmbedKind } from '../memory/local-embedder.js';
+
 // Real ONNX embedding generation via memory-initializer
 let realEmbeddingFn:
-  | ((text: string) => Promise<{ embedding: number[]; dimensions: number; model: string }>)
+  | ((
+      text: string,
+      options?: { kind?: EmbedKind },
+    ) => Promise<{ embedding: number[]; dimensions: number; model: string }>)
   | null = null;
 
 async function getRealEmbeddingFunction() {
@@ -21,12 +26,16 @@ async function getRealEmbeddingFunction() {
 }
 
 // Generate real ONNX embedding (falls back to deterministic hash if ONNX unavailable)
-export async function generateRealEmbedding(text: string, dimension: number): Promise<number[]> {
+export async function generateRealEmbedding(
+  text: string,
+  dimension: number,
+  kind: EmbedKind = 'document',
+): Promise<number[]> {
   const realFn = await getRealEmbeddingFunction();
 
   if (realFn) {
     try {
-      const result = await realFn(text);
+      const result = await realFn(text, { kind });
       return result.embedding;
     } catch {
       // Fall through to fallback
