@@ -178,19 +178,18 @@ export const memoryPatternSearch: MCPTool = {
 export const memoryFeedback: MCPTool = {
   name: 'memory_feedback',
   description:
-    'Rate memory entries used in an answer (pass entryIds from a prior search). Updates feedback_weight; idempotent per taskId.',
+    'Rate memory entries used in an answer (entryIds from a search). Idempotent per taskId.',
   inputSchema: {
     type: 'object',
     properties: {
       taskId: {
         type: 'string',
-        description:
-          'Task identifier (also the idempotency key — the same taskId never double-applies)',
+        description: 'Task id; the same one never applies twice',
       },
       entryIds: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Memory entry IDs (from search results) that were used for this task',
+        description: 'Entry ids from a search that the task used',
       },
       success: { type: 'boolean', description: 'Whether task succeeded' },
       quality: {
