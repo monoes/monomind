@@ -83,6 +83,8 @@ export interface TurnOutcome {
   exitCode: number;
   stderrTail: string;
   timedOut: boolean;
+  /** #948: no result and no events arrived after the last step finished. */
+  idleTimedOut?: boolean;
   /** Total input, cached part included (#550). */
   inputTokens: number;
   outputTokens: number;
