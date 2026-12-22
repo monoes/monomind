@@ -15,6 +15,7 @@ import { DEFAULT_INIT_OPTIONS, executeInit } from '../init/index.js';
 import { reportProjectMemory } from '../init/init-memory.js';
 import { runDoctorFix } from '../init/init-post-steps.js';
 import { listingBudgetWarning } from '../init/listing-size.js';
+import { pluginInstallCommands } from '../init/plugin-install.js';
 import { formatIndexSummary } from '../init/project-indexes.js';
 import { resolveInitOptions } from '../init/resolve-options.js';
 import {
@@ -503,7 +504,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       options.targetDir,
       result,
       options.installClaudeCode !== false,
-      options.selectedPlatforms?.includes('claude') ?? true,
+      !options.asPlugin && (options.selectedPlatforms?.includes('claude') ?? true),
       options.ifMissing,
       false,
       alreadySetUp,
@@ -529,8 +530,17 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     output.writeln(output.bold('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
     output.writeln(output.bold('  Next steps'));
     output.writeln('');
-    output.writeln('  1. Register the MCP server with Claude Code:');
-    output.writeln(`     ${output.highlight(mcpAddHint(options.mcp.pin))}`);
+    if (options.asPlugin) {
+      output.writeln(
+        '  1. Install the Monomind Claude Code plugin (skills, agents, hooks, MCP server):',
+      );
+      for (const cmd of pluginInstallCommands()) {
+        output.writeln(`     ${output.highlight(cmd)}`);
+      }
+    } else {
+      output.writeln('  1. Register the MCP server with Claude Code:');
+      output.writeln(`     ${output.highlight(mcpAddHint(options.mcp.pin))}`);
+    }
     output.writeln('');
     output.writeln(`  2. Verify the install worked:`);
     output.writeln(`     ${output.highlight('monomind mcp verify')}`);

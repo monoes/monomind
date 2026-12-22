@@ -88,9 +88,15 @@ module.exports = {
       }
     } catch (e) { log('[WARN] Session restore failed: ' + e.message); }
 
+    // Run from the Claude Code plugin in a project without copied helpers
+    // (`init --as-plugin`): the plugin is the install, so nothing below may
+    // copy helpers or a skill registry into the project's .claude/.
+    var _isPluginOnly = fs.existsSync(path.join(helpersDir, '..', '.claude-plugin', 'plugin.json')) &&
+      !fs.existsSync(path.join(claudeDir(CWD), 'helpers', 'hook-handler.cjs'));
+
     // Keep skill-registry.json (the skill catalog routing and Jev read) in
     // step with .claude/skills: rebuilt when missing or older than any skill.
-    try { require('./pick-core.cjs').ensureSkillRegistryFresh(CWD); } catch (e) { /* non-fatal */ }
+    try { if (!_isPluginOnly) require('./pick-core.cjs').ensureSkillRegistryFresh(CWD); } catch (e) { /* non-fatal */ }
     // Same for .monomind/registry.json (the agent catalog): rebuilt when an
     // agent in .claude/agents or ~/.claude/agents is newer.
     try { require('./pick-core.cjs').ensureAgentRegistryFresh(CWD); } catch (e) { /* non-fatal */ }
@@ -145,7 +151,7 @@ module.exports = {
       })();
       // With `init --setup-dir` (#868) the helpers are outside the project and are
       // refreshed by running that command again; the heal would write them into it.
-      if (!_isDevRepo && !isSetupProject(CWD)) {
+      if (!_isDevRepo && !_isPluginOnly && !isSetupProject(CWD)) {
         function _findBundledHelpers() {
           var helperPaths = [
             path.join(helpersDir),

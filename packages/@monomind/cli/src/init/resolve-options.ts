@@ -300,6 +300,23 @@ export function resolveInitOptions(
     options.components.monograph = false;
   }
 
+  // `--as-plugin`: skip copying the large `.claude/` asset trees; skills,
+  // commands, agents, hooks and MCP are supplied by the Claude Code plugin.
+  if (ctx.flags['as-plugin'] === true || ctx.flags.asPlugin === true) {
+    if (!selectedTargets.has('claude')) {
+      return { ok: false, message: '--as-plugin needs the Claude Code target' };
+    }
+    options.asPlugin = true;
+    options.components.skills = false;
+    options.components.commands = false;
+    options.components.agents = false;
+    options.components.helpers = false;
+    options.components.settings = false;
+    options.components.statusline = false;
+    // Antigravity has no plugin: it still needs the MCP config written.
+    options.components.mcp = selectedTargets.has('antigravity');
+  }
+
   return {
     ok: true,
     options,

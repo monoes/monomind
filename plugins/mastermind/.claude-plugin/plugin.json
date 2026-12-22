@@ -1,0 +1,23 @@
+{
+  "name": "mastermind",
+  "version": "2.33.0",
+  "description": "Monomind Mastermind workflows, core agents, hooks, and MCP server (codebase knowledge graph, persistent memory, multi-agent coordination).",
+  "author": {
+    "name": "nokhodian",
+    "email": "nokhodian@gmail.com",
+    "url": "https://github.com/nokhodian"
+  },
+  "homepage": "https://github.com/monoes/monomind#readme",
+  "repository": "https://github.com/monoes/monomind",
+  "license": "Apache-2.0",
+  "keywords": [
+    "monomind",
+    "mastermind",
+    "mcp",
+    "knowledge-graph",
+    "memory",
+    "agents",
+    "workflows"
+  ],
+  "mcpServers": "./.mcp.json"
+}

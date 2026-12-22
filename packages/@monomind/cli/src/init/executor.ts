@@ -300,6 +300,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
     // adapter registry is additionally invoked for each explicit platform so
     // all new surfaces share the same evidence-gated lifecycle contract.
     for (const platform of options.selectedPlatforms ?? []) {
+      if (options.asPlugin && platform === 'claude') continue;
       // Where init wrote its full block (CLAUDE.md), the adapter adds no second one.
       const owned = claimInstructionFile(targetDir, platform, options, guard.backupDir, result);
       const protectedPaths = guard.keptPaths();
@@ -393,7 +394,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         targetDir,
         result,
         options.installClaudeCode !== false,
-        options.selectedPlatforms?.includes('claude') ?? true,
+        !options.asPlugin && (options.selectedPlatforms?.includes('claude') ?? true),
         options.ifMissing,
         options.headless,
         alreadySetUp,
@@ -426,6 +427,7 @@ async function createDirectories(
     // #372: .gemini/ and .agents/ only for the platforms that read them.
     ...DIRECTORIES.claude.filter(
       (d) =>
+        (!options.asPlugin || !d.startsWith('.claude')) &&
         (wantsGeminiDirs(options) || !d.startsWith('.gemini')) &&
         (wantsAgentsDirs(options) || !d.startsWith('.agents')),
     ),
