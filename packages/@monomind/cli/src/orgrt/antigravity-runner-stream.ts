@@ -19,7 +19,7 @@ export const POST_RESULT_GRACE_MS = 2_000;
 /** #948: grace between SIGTERM and SIGKILL (shorter than agent-exec's 5s grace). */
 export const KILL_GRACE_MS = 2_000;
 /** #948: fail early if no `result` and no events arrive after the last step finished. */
-export const POST_STEP_IDLE_MS = 120_000;
+export const POST_STEP_IDLE_MS = 300_000;
 
 /** `agy --effort` accepts low|medium|high|max (agy --help): 'off' has no
  *  agy equivalent below low, and 'xhigh' rounds down rather than jumping to
