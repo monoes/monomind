@@ -468,8 +468,12 @@ export class OrgDaemon {
   }
 
   // checkpoint-ops.ts
-  async replayFrom(name: string, run: string): Promise<RunningOrg | null> {
-    return checkpointOps.replayFrom(this, name, run);
+  async replayFrom(
+    name: string,
+    run: string,
+    opts?: { overwriteCheckpoint?: boolean },
+  ): Promise<RunningOrg | null> {
+    return checkpointOps.replayFrom(this, name, run, opts);
   }
   async resumeOrg(name: string): Promise<RunningOrg | null> {
     return checkpointOps.resumeOrg(this, name);

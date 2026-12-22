@@ -43,7 +43,10 @@ export const replayAction = async (ctx: CommandContext, name: string): Promise<C
   const { OrgDaemon } = await import('../orgrt/daemon.js');
   const daemon = new OrgDaemon(ctx.cwd, { forward: false });
 
-  const resumed = await daemon.replayFrom(name, run);
+  const overwriteCheckpoint = Boolean(
+    ctx.flags['overwrite-checkpoint'] || ctx.flags.overwriteCheckpoint,
+  );
+  const resumed = await daemon.replayFrom(name, run, { overwriteCheckpoint });
   if (!resumed) {
     return {
       success: false,
