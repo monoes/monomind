@@ -23,6 +23,7 @@ import {
 } from './mcp-client-registry.js';
 import { ensureCoreLoaded, FULL_ROSTER, isCoreAdvertised } from './mcp-client-roster.js';
 import { MCPClientError, warnOnTypeMismatch } from './mcp-client-validation.js';
+import { resolveToolAnnotations, resolveToolTitle } from './mcp-tool-metadata.js';
 import type { MCPTool } from './mcp-tools/types.js';
 import { recordUsage } from './services/usage-counters.js';
 
@@ -107,8 +108,11 @@ export async function getToolMetadata(
   if (!tool) return undefined;
   return {
     name: tool.name,
+    title: resolveToolTitle(tool),
     description: tool.description,
     inputSchema: tool.inputSchema,
+    ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+    annotations: resolveToolAnnotations(tool),
     category: tool.category,
     tags: tool.tags,
     version: tool.version,
@@ -139,8 +143,11 @@ export async function listMCPTools(
 
   return filtered.map((tool) => ({
     name: tool.name,
+    title: resolveToolTitle(tool),
     description: tool.description,
     inputSchema: tool.inputSchema,
+    ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+    annotations: resolveToolAnnotations(tool),
     category: tool.category,
     tags: tool.tags,
     version: tool.version,

@@ -6,6 +6,12 @@
 
 import { readFileSync } from 'node:fs';
 import { trackRequest } from './mcp-tools/request-tracker.js';
+import {
+  isToolInToolsets,
+  listToolsForToolsets,
+  resolveEnvReadOnly,
+  resolveEnvToolsets,
+} from './mcp-toolsets.js';
 
 let pkgVersion: string | undefined;
 /** This package's version, from its package.json (from src/ and dist/src/ alike). */
@@ -53,6 +59,10 @@ export interface MCPMessageOptions {
   version?: string;
   /** `mcp start --tools`: the only tools listed and callable; 'all' or absent for no limit. */
   tools?: string[] | 'all';
+  /** `mcp start --toolsets`: composable toolset filter (e.g. ['graph', 'memory', 'knowledge']). */
+  toolsets?: string[] | 'default';
+  /** `mcp start --read-only`: expose only read-only tools and reject mutating calls. */
+  readOnly?: boolean;
   /** Side effect of `initialize`; defaults to joining the mesh. */
   onInitialize?: (params: Record<string, unknown>) => void;
 }
@@ -83,6 +93,12 @@ export async function handleMCPMessage(
   };
   const version = options.version ?? packageVersion();
   const allowed = Array.isArray(options.tools) ? options.tools : undefined;
+  const activeToolsets = Array.isArray(options.toolsets)
+    ? options.toolsets
+    : options.toolsets === 'default'
+      ? resolveEnvToolsets()
+      : resolveEnvToolsets();
+  const readOnly = options.readOnly ?? resolveEnvReadOnly();
   const client = await import('./mcp-client.js');
   const { listMCPTools, callMCPTool, hasTool } = client;
 
@@ -128,7 +144,7 @@ export async function handleMCPMessage(
           result: buildDiscoverResult(
             { name: 'monomind', version },
             {
-              tools: { listChanged: true },
+              tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
             },
           ),
@@ -147,7 +163,7 @@ export async function handleMCPMessage(
             protocolVersion: negotiateProtocolVersion(params.protocolVersion),
             serverInfo: { name: 'monomind', version },
             capabilities: {
-              tools: { listChanged: true },
+              tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
             },
           },
@@ -155,11 +171,16 @@ export async function handleMCPMessage(
 
       case 'tools/list': {
         // An allowlist names tools outright, so non-core ones are listed too.
-        const tools = allowed
+        let tools = allowed
           ? (await Promise.all(allowed.map((name) => client.getToolMetadata(name)))).filter(
               (t): t is NonNullable<typeof t> => !!t && !client.isToolDisabled(t.name),
             )
-          : await listMCPTools();
+          : activeToolsets
+            ? await listToolsForToolsets(activeToolsets)
+            : await listMCPTools();
+        if (readOnly) {
+          tools = tools.filter((t) => t.annotations?.readOnlyHint === true);
+        }
         return {
           jsonrpc: '2.0',
           id: message.id,
@@ -167,8 +188,11 @@ export async function handleMCPMessage(
             resultType: 'complete',
             tools: tools.map((tool) => ({
               name: tool.name,
+              ...(tool.title ? { title: tool.title } : {}),
               description: tool.description,
               inputSchema: tool.inputSchema,
+              ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+              ...(tool.annotations ? { annotations: tool.annotations } : {}),
             })),
           }),
         };
@@ -214,7 +238,11 @@ export async function handleMCPMessage(
           }
         }
 
-        if ((allowed && !allowed.includes(toolName)) || !(await hasTool(toolName))) {
+        if (
+          (allowed && !allowed.includes(toolName)) ||
+          (activeToolsets && !isToolInToolsets(toolName, activeToolsets)) ||
+          !(await hasTool(toolName))
+        ) {
           return {
             jsonrpc: '2.0',
             id: message.id,
@@ -222,23 +250,56 @@ export async function handleMCPMessage(
           };
         }
 
+        const getMeta = async () =>
+          'getToolMetadata' in client && typeof client.getToolMetadata === 'function'
+            ? await client.getToolMetadata(toolName)
+            : undefined;
+        let toolMeta: Awaited<ReturnType<typeof getMeta>>;
+        if (readOnly) {
+          toolMeta = await getMeta();
+          if (toolMeta?.annotations?.readOnlyHint !== true) {
+            return {
+              jsonrpc: '2.0',
+              id: message.id,
+              error: {
+                code: -32601,
+                message: `Tool '${toolName}' is not available in read-only mode`,
+              },
+            };
+          }
+        }
+
         try {
           const result = await callMCPTool(toolName, toolParams, { sessionId });
           // A handler that returns {isError: true} failed, even though it did not throw (#790).
           trackRequest(toolName, !(result as { isError?: unknown } | null)?.isError);
-          // Handlers return MCPToolResult {content, isError} — pass through directly.
+          // Handlers return MCPToolResult {content, isError, structuredContent?} — pass through directly.
           // Only wrap in a text envelope if the result is not already MCP-shaped.
           const isMcpResult =
             result !== null &&
             typeof result === 'object' &&
             'content' in (result as object) &&
             Array.isArray((result as any).content);
+          if (!isMcpResult && !toolMeta) {
+            toolMeta = await getMeta();
+          }
+          const structured =
+            !isMcpResult &&
+            toolMeta?.outputSchema &&
+            result !== null &&
+            typeof result === 'object' &&
+            !Array.isArray(result)
+              ? { structuredContent: result as Record<string, unknown> }
+              : {};
           return {
             jsonrpc: '2.0',
             id: message.id,
             result: isMcpResult
               ? result
-              : { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
+              : {
+                  content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+                  ...structured,
+                },
           };
         } catch (error) {
           trackRequest(toolName, false);
