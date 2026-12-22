@@ -10,6 +10,7 @@ const recordCatalogMock = vi.fn();
 vi.mock('../orgrt/agent-models.js', () => ({
   listRuntimeModels: (...args: [string, { includeSuperseded?: boolean }?]) =>
     listRuntimeModelsMock(...args),
+  runtimeBinaryVersion: async () => undefined,
 }));
 
 vi.mock('../latest-models.js', async (importOriginal) => {

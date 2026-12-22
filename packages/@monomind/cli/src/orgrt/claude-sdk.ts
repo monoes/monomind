@@ -65,6 +65,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { type EnsureOptions, ensureOptionalDependency } from '../utils/optional-deps.js';
 import {
   badExplicitBinary,
+  badUserInstalledBinary,
   compatibleClaudeVersion,
   looksLikeClaude,
   notSystemInstalled,
@@ -72,6 +73,7 @@ import {
 } from './claude-sdk-checks.js';
 import { withPinnedExecutable } from './claude-sdk-pin.js';
 import { selectClaudePath } from './claude-selection.js';
+import { roleContextMarker } from './org-signature.js';
 
 export {
   compatibleClaudeVersion,
@@ -113,6 +115,10 @@ export interface InstalledClaude {
   claude_code: ClaudeCodeInfo;
   /** Real path of the binary to use; undefined means the SDK's own. */
   path?: string;
+  /** True only when `path` was accepted solely via `allowUserInstall` (host-side
+   *  model listing, not explicit and not a system install). Org roles will not
+   *  use this binary, so the SDK's bundled binary must not be omitted. */
+  userInstall?: boolean;
   /** Binaries found but not used, with the reason. */
   skipped: string[];
 }
@@ -154,7 +160,8 @@ export function claudeCandidates(
   return [...new Set(paths)].map((path) => ({ path, explicit: false }));
 }
 
-type Checked = { real: string; version: string } | { why: string; missing?: boolean };
+type Checked =
+  { real: string; version: string; userInstall?: boolean } | { why: string; missing?: boolean };
 
 async function checkCandidate(
   c: Candidate,
@@ -169,6 +176,7 @@ async function checkCandidate(
     return { why: 'it does not exist', missing: true };
   }
   let version: string | undefined;
+  let userInstall = false;
   try {
     if (!probe.stat(real).isFile()) return { why: `${real} is not a file` };
     if (!looksLikeClaude(real))
@@ -189,8 +197,12 @@ async function checkCandidate(
             'file tools keep it read-only for roles.',
         );
     } else if (allowUserInstall) {
-      const bad = badExplicitBinary(real, probe);
-      if (bad) return { why: bad };
+      const notSystem = notSystemInstalled(real, probe);
+      if (notSystem) {
+        const bad = badUserInstalledBinary(real, probe);
+        if (bad) return { why: bad };
+        userInstall = true;
+      }
     } else {
       const bad = notSystemInstalled(real, probe);
       if (bad) return { why: bad };
@@ -208,7 +220,7 @@ async function checkCandidate(
   } catch (e) {
     return { why: `checking ${real} failed: ${(e as Error).message}` };
   }
-  return { real, version: version! };
+  return { real, version: version!, ...(userInstall ? { userInstall: true } : {}) };
 }
 
 /** Finds the Claude Code to use (see the file header). */
@@ -216,6 +228,8 @@ export async function findInstalledClaude(
   probe: ClaudeProbe,
   { allowUserInstall = false }: { allowUserInstall?: boolean } = {},
 ): Promise<InstalledClaude> {
+  // Defense-in-depth: never trust user-installed binaries inside any role/agent context.
+  const userInstallAllowed = allowUserInstall && !roleContextMarker(probe.env);
   const skipped: string[] = [];
   const claude_code: ClaudeCodeInfo = {
     used: 'bundled',
@@ -223,10 +237,11 @@ export async function findInstalledClaude(
     skipped: [],
   };
   for (const c of claudeCandidates(probe.env, probe.home, probe.platform)) {
-    const r = await checkCandidate(c, probe, allowUserInstall);
+    const r = await checkCandidate(c, probe, userInstallAllowed);
     if ('real' in r)
       return {
         path: r.real,
+        ...(r.userInstall ? { userInstall: true } : {}),
         skipped,
         claude_code: { ...claude_code, used: r.real, version: r.version },
       };
@@ -340,8 +355,14 @@ export const defaultClaudeProbe = (env: NodeJS.ProcessEnv = process.env): Claude
 };
 
 /** How to load the SDK given what `findInstalledClaude` found. */
-export function sdkLoadOptions(found: Pick<InstalledClaude, 'path' | 'skipped'>): EnsureOptions {
-  if (found.path) return { withoutSdkBinary: true };
+export function sdkLoadOptions(
+  found: Pick<InstalledClaude, 'path' | 'skipped' | 'userInstall'>,
+): EnsureOptions {
+  // Only omit the SDK's bundled binary when the installed binary is usable by
+  // normal execution (explicit or system-installed); a host-only `userInstall`
+  // must not leave ~/.monomind/deps without the bundled binary org roles need.
+  if (found.path && !found.userInstall) return { withoutSdkBinary: true };
+  if (found.path) return {};
   if (!found.skipped.length) return {};
   return {
     note:
@@ -360,8 +381,7 @@ export type ClaudeSdk = Pick<
   claude_code?: ClaudeCodeInfo;
 };
 
-let claudeSdk: Promise<ClaudeSdk> | undefined;
-let claudeSdkSelection: string | undefined;
+const claudeSdkCache = new Map<string, Promise<ClaudeSdk>>();
 
 /** `query` with `pathToClaudeCodeExecutable` always set to `executable`.
  *  The SDK was installed without its own binary, so there is nothing to
@@ -373,7 +393,7 @@ export function queryWithExecutable(
 ): ClaudeSdk['query'] {
   return ((params: Parameters<ClaudeSdk['query']>[0]) => {
     if (!existsSync(executable)) {
-      claudeSdk = undefined;
+      claudeSdkCache.clear();
       throw new Error(
         `The installed Claude Code this process chose, ${executable}, no longer exists ` +
           '(an update may have removed that version). The next session looks for Claude Code ' +
@@ -389,10 +409,11 @@ export function queryWithExecutable(
 
 /** The Claude Agent SDK, installed into ~/.monomind/deps on first use
  *  (#428; not a dependency of the published package), running the installed
- *  Claude Code if there is a usable one (#522). Loaded once per process; a
- *  failure is not cached, so a later session retries. `probe` is for tests;
- *  `requested` marks the operator's own `monomind deps install` (#559); `intoCache` makes that install
- *  write the deps cache even when a copy of the pin resolves from the checkout. */
+ *  Claude Code if there is a usable one (#522). Loaded once per process per
+ *  selection mode; a failure is not cached, so a later session retries. `probe`
+ *  is for tests; `requested` marks the operator's own `monomind deps install`
+ *  (#559); `intoCache` makes that install write the deps cache even when a copy
+ *  of the pin resolves from the checkout. */
 export const loadClaudeSdk = (
   probe?: ClaudeProbe,
   {
@@ -402,14 +423,13 @@ export const loadClaudeSdk = (
   }: { requested?: boolean; intoCache?: boolean; allowUserInstall?: boolean } = {},
 ): Promise<ClaudeSdk> => {
   const actual = probe ?? defaultClaudeProbe();
+  const userInstallAllowed = allowUserInstall && !roleContextMarker(actual.env);
   const selected = selectClaudePath(actual.env, actual.home);
-  const selection = JSON.stringify(selected ?? [null, allowUserInstall]);
-  if (selection !== claudeSdkSelection) {
-    claudeSdk = undefined;
-    claudeSdkSelection = selection;
-  }
-  return (claudeSdk ??= (async () => {
-    const found = await findInstalledClaude(actual, { allowUserInstall });
+  const selection = JSON.stringify(selected ?? [null, userInstallAllowed]);
+  const cached = claudeSdkCache.get(selection);
+  if (cached) return cached;
+  const pending = (async () => {
+    const found = await findInstalledClaude(actual, { allowUserInstall: userInstallAllowed });
     const sdk = await ensureOptionalDependency<ClaudeSdk>(SDK, {
       ...sdkLoadOptions(found),
       ...(requested ? { requested } : {}),
@@ -432,9 +452,11 @@ export const loadClaudeSdk = (
       claude_code: found.claude_code,
     };
   })().catch((err) => {
-    claudeSdk = undefined;
+    if (claudeSdkCache.get(selection) === pending) claudeSdkCache.delete(selection);
     throw err;
-  }));
+  });
+  claudeSdkCache.set(selection, pending);
+  return pending;
 };
 
 /** Runtime selection only; does not install or load the SDK. */

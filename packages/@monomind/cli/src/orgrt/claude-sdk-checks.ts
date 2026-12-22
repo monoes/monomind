@@ -66,8 +66,8 @@ export function notSystemInstalled(real: string, probe: ClaudeTrustProbe): strin
   }
 }
 
-/** Why an operator-chosen or host-side user-installed binary is refused, or
- *  undefined. On Windows there is no uid, and the ACLs are not checked. */
+/** Why an operator-chosen binary is refused, or undefined. On Windows there
+ *  is no uid, and the ACLs are not checked. */
 export function badExplicitBinary(real: string, probe: ClaudeTrustProbe): string | undefined {
   const st = probe.stat(real);
   if (probe.uid !== undefined && st.uid !== probe.uid && st.uid !== 0)
@@ -75,4 +75,31 @@ export function badExplicitBinary(real: string, probe: ClaudeTrustProbe): string
   if (probe.platform !== 'win32' && groupOrOtherWritable(st))
     return `${real} is writable by group or others`;
   return undefined;
+}
+
+/** Why an automatically discovered user-installed binary (host-side model
+ *  listing only) is refused, or undefined. Stricter than `badExplicitBinary`:
+ *  refuses unknown uid / root, refuses binaries inside temp dirs or cwd (even
+ *  when cwd is under $HOME), and checks every ancestor directory up to `/`. */
+export function badUserInstalledBinary(
+  real: string,
+  probe: ClaudeTrustProbe & { home: string; realpath?: (p: string) => string },
+): string | undefined {
+  if (probe.uid === undefined) return 'file ownership cannot be checked on this platform';
+  if (probe.uid === 0) return 'running as root: automatic binary discovery is disabled';
+  let realHome = probe.home;
+  try {
+    if (probe.realpath) realHome = probe.realpath(probe.home);
+  } catch {
+    /* fall back to probe.home */
+  }
+  const untrustedRoot = probe.roleWritableRoots.find((r) => r !== realHome && within(real, r));
+  if (untrustedRoot) return `${real} is under ${untrustedRoot}, which is not trusted for discovery`;
+  for (let cur = real; ; cur = dirname(cur)) {
+    const st = probe.stat(cur);
+    if (st.uid !== probe.uid && st.uid !== 0)
+      return `${cur} is owned by uid ${st.uid}, not by this user or root`;
+    if (groupOrOtherWritable(st)) return `${cur} is writable by group or others`;
+    if (dirname(cur) === cur) return undefined;
+  }
 }

@@ -5,12 +5,14 @@
 import type { Stats } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CLAUDE_PATH_ENV,
   type ClaudeProbe,
   findInstalledClaude,
   SDK_BUNDLED_CLAUDE_VERSION,
+  sdkLoadOptions,
 } from '../orgrt/claude-sdk.js';
 
-const HOME = '/home/op';
+const HOME = '/home/user';
 const ME = 1000;
 const NATIVE_NEW = `${HOME}/.local/share/claude/versions/2.1.355`;
 
@@ -118,5 +120,111 @@ describe('findInstalledClaude allowUserInstall (#950)', () => {
       expect(found.path).toBeUndefined();
       expect(found.skipped[0]).toMatch(pattern);
     }
+  });
+
+  it('refuses $HOME installs under any ROLE_CONTEXT_MARKERS even if allowUserInstall is true', async () => {
+    for (const marker of [
+      'MONOMIND_ORG_ROLE',
+      'MONOMIND_SDK_AGENT',
+      'MONOMIND_AGENT_EXEC',
+      'MONOMIND_CLINE_TURN',
+      'MONOMIND_AIDER',
+    ]) {
+      const { probe, version } = fakeProbe(
+        {
+          [`${HOME}/.local/bin/claude`]: { uid: ME, mode: 0o777, to: NATIVE_NEW },
+          [NATIVE_NEW]: userBin('2.1.355'),
+        },
+        { [marker]: '1' },
+      );
+      const found = await findInstalledClaude(probe, { allowUserInstall: true });
+      expect(found.path, marker).toBeUndefined();
+      expect(found.claude_code.used, marker).toBe('bundled');
+      expect(version, marker).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses binaries in cwd, temp dirs, writable parent dirs, or when running as root/Windows', async () => {
+    const repoBin = `${HOME}/untrusted-repo/claude`;
+    const { probe: cwdProbe, version: cwdVer } = fakeProbe(
+      { [repoBin]: userBin('2.1.355') },
+      { PATH: `${HOME}/untrusted-repo` },
+    );
+    cwdProbe.roleWritableRoots = [HOME, '/tmp', `${HOME}/untrusted-repo`];
+    const cwdFound = await findInstalledClaude(cwdProbe, { allowUserInstall: true });
+    expect(cwdFound.path).toBeUndefined();
+    expect(cwdVer).not.toHaveBeenCalled();
+
+    const { probe: tmpProbe, version: tmpVer } = fakeProbe(
+      { '/tmp/evil/claude': userBin('2.1.355') },
+      { PATH: '/tmp/evil' },
+    );
+    const tmpFound = await findInstalledClaude(tmpProbe, { allowUserInstall: true });
+    expect(tmpFound.path).toBeUndefined();
+    expect(tmpVer).not.toHaveBeenCalled();
+
+    const { probe: parentProbe, version: parentVer } = fakeProbe(
+      {
+        [`${HOME}/shared`]: { uid: ME, mode: 0o775 },
+        [`${HOME}/shared/claude`]: userBin('2.1.355'),
+      },
+      { PATH: `${HOME}/shared` },
+    );
+    const parentFound = await findInstalledClaude(parentProbe, { allowUserInstall: true });
+    expect(parentFound.path).toBeUndefined();
+    expect(parentFound.skipped[0]).toMatch(/writable by group or others/);
+    expect(parentVer).not.toHaveBeenCalled();
+
+    const { probe: otherParentProbe, version: otherParentVer } = fakeProbe(
+      {
+        '/opt/other': { uid: 4242, mode: 0o755 },
+        '/opt/other/claude': userBin('2.1.355'),
+      },
+      { PATH: '/opt/other' },
+    );
+    const otherParentFound = await findInstalledClaude(otherParentProbe, {
+      allowUserInstall: true,
+    });
+    expect(otherParentFound.path).toBeUndefined();
+    expect(otherParentFound.skipped[0]).toMatch(/owned by uid 4242/);
+    expect(otherParentVer).not.toHaveBeenCalled();
+
+    const { probe: rootProbe, version: rootVer } = fakeProbe({
+      [`${HOME}/.local/bin/claude`]: { uid: 0, mode: 0o755, file: true, version: '2.1.355' },
+    });
+    rootProbe.uid = 0;
+    expect((await findInstalledClaude(rootProbe, { allowUserInstall: true })).path).toBeUndefined();
+    expect(rootVer).not.toHaveBeenCalled();
+
+    const { probe: winProbe, version: winVer } = fakeProbe({
+      [`${HOME}/.local/bin/claude`]: userBin('2.1.355'),
+    });
+    winProbe.uid = undefined;
+    expect((await findInstalledClaude(winProbe, { allowUserInstall: true })).path).toBeUndefined();
+    expect(winVer).not.toHaveBeenCalled();
+  });
+
+  it('honors explicit bundled override even when allowUserInstall is true', async () => {
+    const { probe, version } = fakeProbe(
+      {
+        [`${HOME}/.local/bin/claude`]: { uid: ME, mode: 0o777, to: NATIVE_NEW },
+        [NATIVE_NEW]: userBin('2.1.355'),
+      },
+      { [CLAUDE_PATH_ENV]: 'bundled' },
+    );
+    const found = await findInstalledClaude(probe, { allowUserInstall: true });
+    expect(found.path).toBeUndefined();
+    expect(found.claude_code.used).toBe('bundled');
+    expect(version).not.toHaveBeenCalled();
+  });
+
+  it('marks user-only installs so sdkLoadOptions does not omit the bundled binary needed by org roles', async () => {
+    const { probe } = fakeProbe({
+      [`${HOME}/.local/bin/claude`]: { uid: ME, mode: 0o777, to: NATIVE_NEW },
+      [NATIVE_NEW]: userBin('2.1.355'),
+    });
+    const found = await findInstalledClaude(probe, { allowUserInstall: true });
+    expect(found.path).toBe(NATIVE_NEW);
+    expect(sdkLoadOptions(found)).toEqual({});
   });
 });

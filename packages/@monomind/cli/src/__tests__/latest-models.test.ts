@@ -258,6 +258,46 @@ describe('refreshLatestModels', () => {
     });
     expect(JSON.parse(readFileSync(file, 'utf8'))._versions?.claude).toBe('2.1.332');
   });
+
+  it('does not overwrite a fresher host-discovered catalog with an older bundled SDK version', async () => {
+    recordCatalog('claude', ['claude-opus-5-7', 'claude-sonnet-5-7'], {
+      file,
+      version: '2.1.355',
+    });
+    await refreshLatestModels({
+      file,
+      now: () => 1000,
+      list: async (r) => (r === 'codex' ? ['gpt-5.6-terra'] : []),
+      version: async (r) => (r === 'claude' ? '2.1.355' : r === 'codex' ? '0.9.0' : undefined),
+    });
+
+    // Within maxAgeMs: older bundled SDK (2.1.332) must NOT trigger a downgrade refresh.
+    const listedWithinTtl: string[] = [];
+    await refreshLatestModels({
+      file,
+      now: () => 2000,
+      maxAgeMs: 5000,
+      version: async (r) => (r === 'claude' ? '2.1.332' : r === 'codex' ? '0.9.0' : undefined),
+      list: async (r) => {
+        listedWithinTtl.push(r);
+        return ['claude-opus-5-5'];
+      },
+    });
+    expect(listedWithinTtl).toEqual([]);
+    expect(readCatalog(file).claude).toEqual(['claude-opus-5-7', 'claude-sonnet-5-7']);
+    expect(JSON.parse(readFileSync(file, 'utf8'))._versions?.claude).toBe('2.1.355');
+
+    // Past maxAgeMs: even on a TTL refresh, an older bundled SDK must NOT overwrite a newer version's catalog.
+    await refreshLatestModels({
+      file,
+      now: () => 10_000,
+      maxAgeMs: 5000,
+      version: async (r) => (r === 'claude' ? '2.1.332' : r === 'codex' ? '0.9.0' : undefined),
+      list: async (r) => (r === 'claude' ? ['claude-opus-5-5'] : ['gpt-5.6-terra']),
+    });
+    expect(readCatalog(file).claude).toEqual(['claude-opus-5-7', 'claude-sonnet-5-7']);
+    expect(JSON.parse(readFileSync(file, 'utf8'))._versions?.claude).toBe('2.1.355');
+  });
 });
 
 describe('recordCatalog', () => {

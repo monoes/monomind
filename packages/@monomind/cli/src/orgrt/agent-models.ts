@@ -16,7 +16,13 @@
  */
 
 import { spawn } from 'node:child_process';
-import { catalogIds, outdatedModelHint, parseModelId } from '../latest-models.js';
+import { realpathSync, statSync } from 'node:fs';
+import {
+  catalogIds,
+  type ModelRuntime,
+  outdatedModelHint,
+  parseModelId,
+} from '../latest-models.js';
 import { withoutBlockedModels } from '../shared/model-guard.js';
 import { claudeSettingsEnv, isFirstPartyClaude } from './claude-endpoint.js';
 import {
@@ -26,7 +32,9 @@ import {
   loadClaudeSdk,
 } from './claude-sdk.js';
 import { DSH_MODELS } from './dsh-runner-models.js';
+import { roleContextMarker } from './org-signature.js';
 import { locateBinary, resolveBinary, runnerSpec } from './runner-registry.js';
+import { versionFromInstall } from './version-probe.js';
 
 export interface AgentModel {
   /** What to pass as the runtime's model option. */
@@ -229,13 +237,13 @@ const runCli: CliRunner = (bin, args, timeoutMs) =>
 const listClaudeViaSdk = async (
   timeoutMs: number,
   env: NodeJS.ProcessEnv = process.env,
+  allowUserInstall = false,
 ): Promise<{ models: SdkModelInfo[]; claude_code?: ClaudeCodeInfo }> => {
   // Installed on first use (#428); a failure lands in listRuntimeModels' catch.
-  // #950: on the host (outside an org role), allow the user's auto-updated
-  // Claude Code install so read-only model discovery sees newly released models.
-  const allowUserInstall = !env.MONOMIND_ORG_ROLE;
+  // #950: opt-in only (host `monomind agent models` CLI); never inside any role/agent context.
+  const userInstall = allowUserInstall && !roleContextMarker(env);
   const { query, claude_code } = await loadClaudeSdk(defaultClaudeProbe(env), {
-    allowUserInstall,
+    allowUserInstall: userInstall,
   });
   const abortController = new AbortController();
   async function* never(): AsyncGenerator<never> {
@@ -269,6 +277,10 @@ type ListOpts = {
   runCli?: CliRunner;
   listClaude?: ClaudeLister;
   includeSuperseded?: boolean;
+  /** Opt in to host-side user-installed Claude Code discovery (#950). Ignored
+   *  when any role/agent context marker is set; defaults to false so org daemons
+   *  never execute a role-writable binary under $HOME. */
+  allowUserInstall?: boolean;
 };
 
 /** A runtime's model list, minus the models that are never assigned or routed
@@ -305,9 +317,41 @@ export async function listRuntimeModels(
 }
 
 /** The ids `runtime`'s model list names, for latest-models.ts
- *  refreshLatestModels (its `list`): each entry's id and resolved id. */
+ *  refreshLatestModels (its `list`): each entry's id and resolved id.
+ *  Runs with `allowUserInstall: false` (default) so org daemons never trust
+ *  role-writable `$HOME` binaries. */
 export async function runtimeModelIds(runtime: string, timeoutMs = 8000): Promise<string[]> {
   return catalogIds((await listRuntimeModels(runtime, { timeoutMs })).models);
+}
+
+/** Fast, side-effect-free version/fingerprint of an installed runtime binary
+ *  for `latest-models.json` upgrade invalidation (#950). Never spawns
+ *  untrusted binaries: Claude honors the trust rules (defaulting to strict
+ *  `allowUserInstall: false` for org daemons), and other runtimes read install
+ *  metadata or fall back to `(size, mtime)` on the resolved binary. */
+export async function runtimeBinaryVersion(
+  runtime: ModelRuntime,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { allowUserInstall?: boolean } = {},
+): Promise<string | undefined> {
+  if (runtime === 'claude') {
+    const allowUserInstall = Boolean(opts.allowUserInstall) && !roleContextMarker(env);
+    return (await claudeCodeInfo(env, { allowUserInstall })).version;
+  }
+  const spec = runnerSpec(runtime);
+  if (!spec) return undefined;
+  const bin = resolveBinary(spec, env);
+  const binPath = bin ? locateBinary(bin, env) : null;
+  if (!binPath) return undefined;
+  const fromInstall = versionFromInstall(binPath, env);
+  if (fromInstall?.version) return fromInstall.version;
+  try {
+    const real = realpathSync(binPath);
+    const st = statSync(real);
+    return `bin:${st.size}:${Math.trunc(st.mtimeMs)}`;
+  } catch {
+    return undefined;
+  }
 }
 
 async function listAllRuntimeModels(runtime: string, opts: ListOpts): Promise<ModelsResult> {
@@ -336,7 +380,7 @@ async function listAllRuntimeModels(runtime: string, opts: ListOpts): Promise<Mo
 
   try {
     if (runtime === 'claude') {
-      const allowUserInstall = !env.MONOMIND_ORG_ROLE;
+      const allowUserInstall = Boolean(opts.allowUserInstall) && !roleContextMarker(env);
       if (opts.listClaude) {
         const list = await opts.listClaude(timeoutMs);
         return {
@@ -346,7 +390,11 @@ async function listAllRuntimeModels(runtime: string, opts: ListOpts): Promise<Mo
           claude_code: await claudeCodeInfo(env, { allowUserInstall }),
         };
       }
-      const { models: list, claude_code } = await listClaudeViaSdk(timeoutMs, env);
+      const { models: list, claude_code } = await listClaudeViaSdk(
+        timeoutMs,
+        env,
+        allowUserInstall,
+      );
       return {
         ...base,
         supported: true,

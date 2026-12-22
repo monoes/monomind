@@ -6,7 +6,11 @@ import { applyClaudePathFlag, claudePathOption } from '../orgrt/claude-selection
  */
 
 import { catalogIds, recordCatalog } from '../latest-models.js';
-import { type FilteredModel, listRuntimeModels } from '../orgrt/agent-models.js';
+import {
+  type FilteredModel,
+  listRuntimeModels,
+  runtimeBinaryVersion,
+} from '../orgrt/agent-models.js';
 import { reportClaudeSkip } from '../orgrt/claude-sdk.js';
 import { resolveRuntimeAlias } from '../orgrt/runner-registry.js';
 import { output } from '../output.js';
@@ -61,15 +65,19 @@ export const modelsCommand: Command = {
     const includeSuperseded = Boolean(
       ctx.flags['include-superseded'] ?? ctx.flags.includeSuperseded,
     );
-    const result = await listRuntimeModels(runtime, { includeSuperseded });
+    const result = await listRuntimeModels(runtime, {
+      includeSuperseded,
+      ...(runtime === 'claude' ? { allowUserInstall: true } : {}),
+    });
     if (
       !result.error &&
       (runtime === 'claude' || runtime === 'codex' || runtime === 'antigravity')
     ) {
       try {
-        recordCatalog(runtime, catalogIds(result.models), {
-          version: result.claude_code?.version,
-        }); // feeds the newest-model defaults
+        const version =
+          result.claude_code?.version ??
+          (await runtimeBinaryVersion(runtime).catch(() => undefined));
+        recordCatalog(runtime, catalogIds(result.models), { version }); // feeds the newest-model defaults
       } catch {
         /* the cache only speeds up newer defaults; a listing never fails on it */
       }

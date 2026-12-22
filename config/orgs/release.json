@@ -67,7 +67,7 @@
         "verification-before-completion"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 25,
       "policy": {
@@ -116,7 +116,7 @@
         "systematic-debugging"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 12,
       "policy": {
@@ -165,7 +165,7 @@
         "evidence-collector"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 10,
       "policy": {
@@ -215,7 +215,7 @@
         "api-tester"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 15,
       "policy": {
@@ -264,7 +264,7 @@
         "evidence-collector"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 15,
       "policy": {
@@ -316,7 +316,7 @@
         "test-driven-development"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 25,
       "policy": {
@@ -368,7 +368,7 @@
         "test-driven-development"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 15,
       "policy": {
@@ -421,7 +421,7 @@
         "avoid-ai-writing"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 10,
       "policy": {
@@ -470,7 +470,7 @@
         "release-publish"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 15,
       "policy": {
@@ -523,7 +523,7 @@
         "verification-before-completion"
       ],
       "adapter_config": {
-        "model": "claude-sonnet-5-5"
+        "model": "claude-sonnet-5-6"
       },
       "budget_usd": 25,
       "policy": {

@@ -222,12 +222,31 @@ export function currentModel(model: string, opts: { file?: string } = {}): strin
   return isBlockedModel(model) ? model : (outdatedModelHint(model, opts) ?? model);
 }
 
+const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)$/;
+
+/** True when both strings are `x.y.z` semvers and `a` is strictly older than `b`.
+ *  Prevents a daemon running an older bundled SDK from overwriting a fresher
+ *  catalog discovered on the host by a newer user-installed CLI. */
+function semverOlder(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  const ma = SEMVER_RE.exec(a);
+  const mb = SEMVER_RE.exec(b);
+  if (!ma || !mb) return false;
+  for (let i = 1; i <= 3; i++) {
+    const na = Number(ma[i]);
+    const nb = Number(mb[i]);
+    if (na !== nb) return na < nb;
+  }
+  return false;
+}
+
 /** Re-reads each runtime's model list (`list`) into the cache. A runtime whose
  *  listing fails keeps its old entry. Skipped while the cache is younger than
  *  `maxAgeMs`, unless `version` reports a different installed CLI version for
- *  a runtime than `_versions[runtime]`, in which case that runtime is refreshed.
- *  The real listers live with the runtimes (orgrt/agent-models.ts
- *  runtimeModelIds), which pass them in, so this module never imports orgrt. */
+ *  a runtime than `_versions[runtime]` (and not an older semver), in which case
+ *  that runtime is refreshed. The real listers live with the runtimes
+ *  (orgrt/agent-models.ts runtimeModelIds), which pass them in, so this module
+ *  never imports orgrt. */
 export async function refreshLatestModels(opts: {
   file?: string;
   now?: () => number;
@@ -255,9 +274,12 @@ export async function refreshLatestModels(opts: {
       }),
     );
   }
+  const isDowngrade = (r: ModelRuntime) => semverOlder(detected[r], prevVersions[r]);
   const toRefresh = fresh
-    ? RUNTIMES.filter((r) => detected[r] !== undefined && detected[r] !== prevVersions[r])
-    : RUNTIMES;
+    ? RUNTIMES.filter(
+        (r) => detected[r] !== undefined && detected[r] !== prevVersions[r] && !isDowngrade(r),
+      )
+    : RUNTIMES.filter((r) => !isDowngrade(r));
   if (!toRefresh.length) return;
   const { list } = opts;
   const next: Catalog = readCatalog(file);
