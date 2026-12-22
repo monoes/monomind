@@ -32,31 +32,30 @@ function resolveMode(params: Record<string, unknown>): PatchMode | null {
 export const memoryCorePatch: MCPTool = {
   name: 'memory_core_patch',
   description:
-    'Atomically read or edit the portable cross-host project core-memory block (.monomind/memory/core.md, strictly capped at 2 KB / 2048 bytes, injected at SessionStart). Modes: read, patch (old_text -> new_text), replace, append, clear.',
+    'Read or edit the cross-host project core memory (.monomind/memory/core.md, max 2 KB, injected at SessionStart).',
   inputSchema: {
     type: 'object',
     properties: {
       mode: {
         type: 'string',
         enum: ['read', 'patch', 'replace', 'append', 'clear'],
-        description:
-          'Operation mode (defaults to patch when old_text is set, replace when content is set, else read)',
+        description: 'Default: patch with old_text, replace with content, else read',
       },
       content: {
         type: 'string',
-        description: 'Full content (for replace) or text to add (for append)',
+        description: 'Text for replace or append',
       },
       old_text: {
         type: 'string',
-        description: 'Exact unique text to replace (for patch mode)',
+        description: 'Exact unique text to patch',
       },
       new_text: {
         type: 'string',
-        description: 'Replacement text (for patch mode; may be empty to delete old_text)',
+        description: 'Its replacement; empty deletes',
       },
       expected_hash: {
         type: 'string',
-        description: 'Optional hash from a prior read/patch for optimistic concurrency control',
+        description: 'Hash from a prior call, to detect concurrent edits',
       },
     },
   },
