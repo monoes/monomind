@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import { monomindDir } from '../utils/setup-dir.mjs';
 
 export interface HookRun {
-  event: 'SessionStart' | 'UserPromptSubmit';
+  event: 'SessionStart' | 'UserPromptSubmit' | 'PreToolUse';
   name: string;
   /** Chars that reach the model. */
   text: string;
@@ -35,6 +35,10 @@ const COPIED = [
   '.monomind/config.yaml',
   '.monomind/capabilities.json',
   '.monomind/registry.json',
+  '.monomind/agent-runtimes.json',
+  '.monomind/budget.json',
+  '.monomind/metrics/token-summary.json',
+  '.monomind/memory/core.md',
   '.monomind/helpers-version.json',
   '.monomind/knowledge',
 ];
@@ -89,6 +93,16 @@ export function runContextHooks(projectDir: string): HookRun[] {
     // Fresh markers, so rate-limited background jobs are not even due.
     const state = monomindDir(copy);
     fs.mkdirSync(state, { recursive: true });
+    // Symlink monograph.db read-only instead of copying a multi-hundred-MB SQLite DB
+    // so SessionStart/route/PreToolUse hooks see the real graph.
+    const srcGraph = path.join(monomindDir(projectDir), 'monograph.db');
+    if (fs.existsSync(srcGraph)) {
+      try {
+        fs.symlinkSync(srcGraph, path.join(state, 'monograph.db'));
+      } catch {
+        /* non-fatal */
+      }
+    }
     for (const marker of ['agent-runtimes-scan.json', 'helpers-heal-check.json']) {
       fs.writeFileSync(path.join(state, marker), JSON.stringify({ ts: Date.now() }));
     }
@@ -119,17 +133,28 @@ export function runContextHooks(projectDir: string): HookRun[] {
       MONOMIND_CONTROL_NO_SPAWN: '1',
     };
     const runs: HookRun[] = [];
-    for (const event of ['SessionStart', 'UserPromptSubmit'] as const) {
-      const input = JSON.stringify({
-        hook_event_name: event,
-        source: 'startup',
-        session_id: 'context-report',
-        cwd: copy,
-        prompt: 'Fix the failing login test',
-      });
+    for (const event of ['SessionStart', 'UserPromptSubmit', 'PreToolUse'] as const) {
+      const input = JSON.stringify(
+        event === 'PreToolUse'
+          ? {
+              hook_event_name: event,
+              session_id: 'context-report',
+              cwd: copy,
+              tool_name: 'Grep',
+              tool_input: { pattern: 'handleMCPMessage' },
+            }
+          : {
+              hook_event_name: event,
+              source: 'startup',
+              session_id: 'context-report',
+              cwd: copy,
+              prompt: 'Fix the failing login test',
+            },
+      );
       for (const group of settings.hooks?.[event] ?? []) {
         if (event === 'SessionStart' && group.matcher && !/startup|\*/.test(group.matcher))
           continue;
+        if (event === 'PreToolUse' && group.matcher && !/Grep|\*/.test(group.matcher)) continue;
         for (const hook of group.hooks ?? []) {
           if (typeof hook.command !== 'string') continue;
           const result = spawnSync(hook.command, {

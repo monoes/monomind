@@ -2,18 +2,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildCleanupPlan } from '../commands/cleanup-plan.js';
 import { generateCodexAgentsMd } from '../init/codex-generator.js';
 import { generateKimiAgentsMd } from '../init/kimi-generator.js';
 import { generateAgentsMd } from '../init/opencode-generator.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
-import { writeAgentsMd } from '../init/write-agents.js';
+import { executeUpgrade } from '../init/upgrade.js';
+import { generateSharedAgentsMd, writeAgentsMd } from '../init/write-agents.js';
 import { writeCodexFiles } from '../init/write-codex.js';
 import { writeKimiFiles } from '../init/write-kimicode.js';
 import { writeOpencodeFiles } from '../init/write-opencode.js';
 
 // The title line generateAgentsMd() stamps on monomind's own body — counting
 // it is how these tests check there is exactly one copy in the file.
-const GENERATED_TITLE = '# AGENTS.md — Monomind on opencode';
+const GENERATED_TITLE = '# AGENTS.md — Monomind';
 
 function freshResult(): InitResult {
   return {
@@ -188,11 +190,6 @@ describe('AGENTS.md has one owner (writeAgentsMd)', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  const TITLES = [
-    '# AGENTS.md — Monomind on Codex',
-    '# AGENTS.md — Monomind on opencode',
-    '# AGENTS.md — Monomind on Kimi Code',
-  ];
   const count = (text: string, needle: string) => text.split(needle).length - 1;
 
   function allThree(force: boolean) {
@@ -217,16 +214,16 @@ describe('AGENTS.md has one owner (writeAgentsMd)', () => {
     expect(existsSync(agentsMdPath)).toBe(false);
   });
 
-  it('writes one block per selected runtime, in a fixed order', () => {
+  it('writes ONE shared agents-md block even when all three runtimes are selected', () => {
     const result = freshResult();
     writeAgentsMd(projectDir, allThree(false), result);
 
     const text = readFileSync(agentsMdPath, 'utf-8');
-    for (const title of TITLES) expect(count(text, title)).toBe(1);
-    const markers = ['agents-md:codex', 'agents-md', 'agents-md:kimi'];
-    for (const marker of markers) expect(count(text, `<!-- monomind-block:${marker} -->`)).toBe(1);
-    const positions = markers.map((marker) => text.indexOf(`<!-- monomind-block:${marker} -->`));
-    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(count(text, '<!-- monomind-block:agents-md -->')).toBe(1);
+    expect(count(text, '<!-- /monomind-block:agents-md -->')).toBe(1);
+    expect(text).not.toContain('<!-- monomind-block:agents-md:codex -->');
+    expect(text).not.toContain('<!-- monomind-block:agents-md:kimi -->');
+    expect(text).toContain('# AGENTS.md — Monomind');
     expect(result.created.files).toEqual(['AGENTS.md']);
   });
 
@@ -241,24 +238,177 @@ describe('AGENTS.md has one owner (writeAgentsMd)', () => {
     expect(result.skipped).toContain('AGENTS.md');
   });
 
-  it('heals a file an older skip-if-exists writer left unmarked, one copy per runtime', () => {
+  it('heals a file an older skip-if-exists writer left unmarked into one shared block', () => {
     // Codex won the race in an older release: its body, unwrapped.
     writeFileSync(agentsMdPath, `# Project\n\nOur notes.\n\n${generateCodexAgentsMd()}`);
     writeAgentsMd(projectDir, allThree(true), freshResult());
     const healed = readFileSync(agentsMdPath, 'utf-8');
-    for (const title of TITLES) expect(count(healed, title)).toBe(1);
+    expect(count(healed, '<!-- monomind-block:agents-md -->')).toBe(1);
+    expect(healed).not.toContain('# AGENTS.md — Monomind on Codex');
     expect(healed.startsWith('# Project\n\nOur notes.')).toBe(true);
 
-    // Kimi won it instead: same blocks, same order, whatever wrote first.
+    // Kimi won it instead: same single block, whatever wrote first.
     writeFileSync(agentsMdPath, `# Project\n\nOur notes.\n\n${generateKimiAgentsMd()}`);
     writeAgentsMd(projectDir, allThree(true), freshResult());
     const other = readFileSync(agentsMdPath, 'utf-8');
-    for (const title of TITLES) expect(count(other, title)).toBe(1);
+    expect(count(other, '<!-- monomind-block:agents-md -->')).toBe(1);
+    expect(other).not.toContain('# AGENTS.md — Monomind on Kimi Code');
     expect(other.replace(/\n+/g, '\n')).toBe(healed.replace(/\n+/g, '\n'));
+  });
+
+  it('init upgrade migrates legacy multi-block AGENTS.md to one shared block without touching user text', async () => {
+    const legacy = [
+      '# User Header',
+      '',
+      'Keep this top note verbatim.',
+      '',
+      '<!-- monomind-block:agents-md:codex -->',
+      generateCodexAgentsMd().trimEnd(),
+      '<!-- /monomind-block:agents-md:codex -->',
+      '',
+      '## Middle User Section',
+      'Keep this middle note verbatim.',
+      '',
+      '<!-- monomind-block:agents-md -->',
+      generateAgentsMd().trimEnd(),
+      '<!-- /monomind-block:agents-md -->',
+      '',
+      '<!-- monomind-block:agents-md:kimi -->',
+      generateKimiAgentsMd().trimEnd(),
+      '<!-- /monomind-block:agents-md:kimi -->',
+      '',
+      '## Bottom User Section',
+      'Keep this bottom note verbatim.',
+      '',
+    ].join('\n');
+    writeFileSync(agentsMdPath, legacy);
+
+    const up = await executeUpgrade(projectDir, false);
+    expect(up.success).toBe(true);
+    expect(up.updated).toContain('AGENTS.md');
+
+    const migrated = readFileSync(agentsMdPath, 'utf-8');
+    expect(count(migrated, '<!-- monomind-block:agents-md -->')).toBe(1);
+    expect(migrated).not.toContain('<!-- monomind-block:agents-md:codex -->');
+    expect(migrated).not.toContain('<!-- monomind-block:agents-md:kimi -->');
+    expect(migrated).toContain('# User Header');
+    expect(migrated).toContain('Keep this top note verbatim.');
+    expect(migrated).toContain('## Middle User Section');
+    expect(migrated).toContain('Keep this middle note verbatim.');
+    expect(migrated).toContain('## Bottom User Section');
+    expect(migrated).toContain('Keep this bottom note verbatim.');
+    expect(migrated).toContain(generateSharedAgentsMd().split('\n')[0]!);
+  });
+
+  it('cleanup plan finds and strips both unified and legacy multi-block AGENTS.md', () => {
+    // Unified block mixed with user text -> strip
+    writeAgentsMd(projectDir, allThree(false), freshResult());
+    const unified = readFileSync(agentsMdPath, 'utf-8');
+    writeFileSync(agentsMdPath, `# My Repo\n\nCustom rules.\n\n${unified}`);
+    const plan1 = buildCleanupPlan(projectDir, { keepConfig: false, purgeData: false });
+    expect(plan1.ok).toBe(true);
+    if (plan1.ok) {
+      const entry = plan1.entries.find((e) => e.path === 'AGENTS.md');
+      expect(entry?.action).toBe('strip');
+      expect(entry?.content).toContain('# My Repo');
+      expect(entry?.content).not.toContain('monomind-block');
+    }
+
+    // Unified block alone -> remove
+    writeFileSync(agentsMdPath, unified);
+    const plan2 = buildCleanupPlan(projectDir, { keepConfig: false, purgeData: false });
+    expect(plan2.ok).toBe(true);
+    if (plan2.ok) {
+      const entry = plan2.entries.find((e) => e.path === 'AGENTS.md');
+      expect(entry?.action).toBe('remove');
+    }
   });
 
   it('writes nothing when no AGENTS.md runtime is selected', () => {
     writeAgentsMd(projectDir, { ...DEFAULT_INIT_OPTIONS, targetDir: projectDir }, freshResult());
     expect(existsSync(agentsMdPath)).toBe(false);
+  });
+
+  it('preserves user text byte-for-byte (incl. CRLF and triple blank lines in code blocks) when stripping legacy blocks', async () => {
+    const topUser = '# User Header\r\n\r\n```txt\r\nline1\r\n\r\n\r\nline2\r\n```\r\n\r\n';
+    const midUser = '\r\n\r\n## Middle\r\n\r\n\r\nkeep triple blank lines\r\n';
+    const botUser = '\r\n## Footer\r\n\r\n\r\nend.\r\n';
+    const legacy =
+      topUser +
+      `<!-- monomind-block:agents-md:codex -->\r\n${generateCodexAgentsMd().trimEnd().replace(/\n/g, '\r\n')}\r\n<!-- /monomind-block:agents-md:codex -->\r\n` +
+      midUser +
+      `<!-- monomind-block:agents-md -->\r\n${generateAgentsMd().trimEnd().replace(/\n/g, '\r\n')}\r\n<!-- /monomind-block:agents-md -->\r\n` +
+      `<!-- monomind-block:agents-md:kimi -->\r\n${generateKimiAgentsMd().trimEnd().replace(/\n/g, '\r\n')}\r\n<!-- /monomind-block:agents-md:kimi -->\r\n` +
+      botUser;
+    writeFileSync(agentsMdPath, legacy);
+
+    const up = await executeUpgrade(projectDir, false);
+    expect(up.success).toBe(true);
+    const after = readFileSync(agentsMdPath, 'utf-8');
+    expect(after).toContain('```txt\r\nline1\r\n\r\n\r\nline2\r\n```');
+    expect(after).toContain('## Middle\r\n\r\n\r\nkeep triple blank lines\r\n');
+    expect(after).toContain('## Footer\r\n\r\n\r\nend.\r\n');
+    expect(after).not.toContain('monomind-block:agents-md:codex');
+    expect(after).not.toContain('monomind-block:agents-md:kimi');
+  });
+
+  it('never silently drops a user-edited legacy agents-md:codex or agents-md:kimi block on upgrade', async () => {
+    const { createHash } = await import('node:crypto');
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+    const origCodex = generateCodexAgentsMd().trimEnd();
+    const editedCodex = `${origCodex}\n\n## My Custom Codex Rule\nNever touch prod.\n`;
+    mkdirSync(join(projectDir, '.monomind'), { recursive: true });
+    writeFileSync(
+      join(projectDir, '.monomind', 'init-manifest.json'),
+      JSON.stringify({
+        version: 1,
+        files: {},
+        blocks: { 'AGENTS.md#agents-md:codex': sha(origCodex) },
+      }),
+    );
+    writeFileSync(
+      agentsMdPath,
+      [
+        '<!-- monomind-block:agents-md:codex -->',
+        editedCodex,
+        '<!-- /monomind-block:agents-md:codex -->',
+        '',
+        '<!-- monomind-block:agents-md -->',
+        generateAgentsMd().trimEnd(),
+        '<!-- /monomind-block:agents-md -->',
+        '',
+      ].join('\n'),
+    );
+
+    const up = await executeUpgrade(projectDir, false);
+    expect(up.success).toBe(true);
+    const after = readFileSync(agentsMdPath, 'utf-8');
+    expect(after).toContain('## My Custom Codex Rule');
+    expect(after).toContain('Never touch prod.');
+    expect(up.warnings?.some((w) => w.includes('agents-md:codex'))).toBe(true);
+  });
+
+  it('leaves AGENTS.md untouched and reports a warning when markers are unclosed or duplicated', async () => {
+    // 1. Unclosed marker
+    const unclosed = '# User\n\n<!-- monomind-block:agents-md:codex -->\n# broken\n';
+    writeFileSync(agentsMdPath, unclosed);
+    const r1 = await executeUpgrade(projectDir, false);
+    expect(readFileSync(agentsMdPath, 'utf-8')).toBe(unclosed);
+    expect(r1.warnings?.some((w) => /unclosed|malformed/i.test(w))).toBe(true);
+
+    // 2. Duplicated marker
+    const dup = [
+      '<!-- monomind-block:agents-md -->',
+      'a',
+      '<!-- /monomind-block:agents-md -->',
+      '<!-- monomind-block:agents-md -->',
+      'b',
+      '<!-- /monomind-block:agents-md -->',
+      '',
+    ].join('\n');
+    writeFileSync(agentsMdPath, dup);
+    const r2 = await executeUpgrade(projectDir, false);
+    expect(readFileSync(agentsMdPath, 'utf-8')).toBe(dup);
+    expect(r2.warnings?.some((w) => /duplicat/i.test(w))).toBe(true);
   });
 });

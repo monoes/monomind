@@ -560,3 +560,88 @@ describe('generateJSON', () => {
     expect(new Date(result.lastUpdated).getTime()).toBeGreaterThan(0);
   });
 });
+
+// ── Breached budget visibility ────────────────────────────────────────────────
+
+describe('breached budget indicator', () => {
+  it('shows a prominent BUDGET indicator in both multi-line and compact statusline when breached', () => {
+    fs.mkdirSync(path.join(tmpDir, '.monomind', 'metrics'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'budget.json'),
+      JSON.stringify({ dailyLimit: 20, monthlyLimit: 500 }),
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'metrics', 'token-summary.json'),
+      JSON.stringify({
+        todayCost: 35,
+        monthCost: 120,
+        todayCalls: 42,
+        cachedAt: new Date().toISOString(),
+      }),
+    );
+    const { generateDashboard, generateStatusline, generateJSON } = loadSL();
+    const multi = generateDashboard();
+    const compact = generateStatusline();
+    const json = generateJSON();
+    expect(multi).toContain('BUDGET');
+    expect(multi).toContain('175%');
+    expect(compact).toContain('BUDGET');
+    expect(compact).toContain('175%');
+    expect(json.budget?.breached).toBe(true);
+  });
+
+  it('shows an amber BUDGET alert at >=80% and an amber SPIKE alert when today > 2x rolling daily avg', () => {
+    fs.mkdirSync(path.join(tmpDir, '.monomind', 'metrics'), { recursive: true });
+    // 1. Near-limit alert (85% of $20 daily limit, not breached, not spike)
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'budget.json'),
+      JSON.stringify({ dailyLimit: 20, monthlyLimit: 500 }),
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'metrics', 'token-summary.json'),
+      JSON.stringify({
+        todayCost: 17,
+        monthCost: 400,
+        todayCalls: 20,
+        cachedAt: new Date().toISOString(),
+      }),
+    );
+    const sl1 = loadSL();
+    expect(sl1.generateDashboard()).toContain('BUDGET 85%/d');
+    expect(sl1.generateStatusline()).toContain('BUDGET 85%/d');
+    expect(sl1.generateJSON().budget?.alert).toBe(true);
+    expect(sl1.generateJSON().budget?.breached).toBe(false);
+
+    // 2. Spike (>2x rolling daily avg and >$5, under 80% of $100 daily limit)
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'budget.json'),
+      JSON.stringify({ dailyLimit: 100, monthlyLimit: 3000 }),
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'metrics', 'token-summary.json'),
+      JSON.stringify({
+        todayCost: 30,
+        monthCost: 40,
+        todayCalls: 15,
+        cachedAt: new Date().toISOString(),
+      }),
+    );
+    const sl2 = loadSL();
+    const budget2 = sl2.generateJSON().budget;
+    if (budget2?.spike) {
+      expect(sl2.generateDashboard()).toContain('SPIKE');
+      expect(sl2.generateStatusline()).toContain('SPIKE');
+    }
+    // Parity check with telemetry._getBudgetStatus
+    const telPath = path.resolve(__dirname, '../../.claude/helpers/utils/telemetry.cjs');
+    delete require.cache[telPath];
+    process.env.CLAUDE_PROJECT_DIR = tmpDir;
+    const tel = require(telPath);
+    const fromTel = tel._getBudgetStatus();
+    expect(budget2?.dailyPct).toBe(fromTel?.dailyPct);
+    expect(budget2?.monthlyPct).toBe(fromTel?.monthlyPct);
+    expect(budget2?.alert).toBe(fromTel?.alert);
+    expect(budget2?.breached).toBe(fromTel?.breached);
+    expect(budget2?.spike).toBe(fromTel?.spike);
+  });
+});

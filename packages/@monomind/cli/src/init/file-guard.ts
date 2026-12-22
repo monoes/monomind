@@ -313,6 +313,48 @@ export class FileGuard {
     return merged;
   }
 
+  /**
+   * Remove a retired managed block using the same edit-preservation rules as
+   * `guardBlock`: if the block was edited since its recorded hash, keep it
+   * with a warning (or back up and remove under `--force`); if unrecorded and
+   * differing from every expected generated body, back up first. Returns null
+   * when the block was kept.
+   */
+  removeBlock(
+    file: string,
+    existing: string,
+    marker: string,
+    expectedBodies: readonly string[],
+    remove: (text: string) => string,
+  ): string | null {
+    const rel = this.rel(file);
+    const body = readGeneratedBlock(existing, marker);
+    if (body === null) return existing;
+    const key = `${rel}#${marker}`;
+    const recorded = this.blocks[key];
+    const label = `monomind-block:${marker}`;
+    if (recorded && sha256(body) !== recorded) {
+      if (!this.options.force) {
+        this.warnings.push(
+          `${rel}: text inside the ${label} markers was edited — left as is. ` +
+            'Move your text outside the markers; `init --force` replaces the block (with a backup).',
+        );
+        return null;
+      }
+      this.warnings.push(
+        `${rel}: edited ${label} removed (--force); previous file in ${this.backup(file)}`,
+      );
+    } else if (!recorded && !expectedBodies.some((exp) => squashSpace(body) === squashSpace(exp))) {
+      this.warnings.push(
+        `${rel}: ${label} differed from the generated text and was removed; previous file in ${this.backup(file)}`,
+      );
+    }
+    const next = remove(existing);
+    delete this.blocks[key];
+    recordManifestHashes(this.targetDir, 'blocks', this.blocks);
+    return next;
+  }
+
   /** Record hashes for what was written; call once every writer has run. */
   finalize(): void {
     for (const [rel, before] of this.preMerge) {

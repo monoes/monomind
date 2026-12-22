@@ -256,8 +256,8 @@ function mcpEnv(
 
 async function mcpSize(env: Record<string, unknown> | undefined): Promise<SourceSize> {
   if (!env) return sizeOf([], 'monomind MCP server not configured');
-  const items = (await getAllMCPTools())
-    .filter((t) => isAdvertisedUnder(t.name, env))
+  const advertised = (await getAllMCPTools()).filter((t) => isAdvertisedUnder(t.name, env));
+  const items = advertised
     .map((t) => ({
       name: t.name,
       tokens: estimateTokens(
@@ -265,7 +265,25 @@ async function mcpSize(env: Record<string, unknown> | undefined): Promise<Source
       ),
     }))
     .sort((a, b) => b.tokens - a.tokens);
-  return sizeOf(items, 'upper bound: a host that defers MCP tools loads only their names');
+  const wireTokens = advertised.reduce(
+    (sum, t) =>
+      sum +
+      estimateTokens(
+        JSON.stringify({
+          name: t.name,
+          ...(t.title ? { title: t.title } : {}),
+          description: t.description,
+          inputSchema: t.inputSchema,
+          ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
+          ...(t.annotations ? { annotations: t.annotations } : {}),
+        }),
+      ),
+    0,
+  );
+  return sizeOf(
+    items,
+    `upper bound (~${wireTokens} wire tok incl. outputSchema/annotations): a host that defers MCP tools loads only their names`,
+  );
 }
 
 /** Lines of hook output that carry recalled memory rather than instructions. */
@@ -289,13 +307,17 @@ function hookSizes(runs: HookRun[]): { hookText: SourceSize; memory: SourceSize 
   for (const run of runs) {
     const parts = splitMemory(run.text);
     const perPrompt = run.event === 'UserPromptSubmit';
+    const perTool = run.event === 'PreToolUse';
     for (const [text, items] of [
       [parts.other, hook],
       [parts.memory, memory],
     ] as const) {
       const tokens = estimateTokens(text);
       if (tokens === 0) continue;
-      items.push({ name: `${run.event}: ${run.name}`, tokens: perPrompt ? 0 : tokens });
+      items.push({
+        name: `${run.event}: ${run.name}${perTool ? ' (per tool hit)' : ''}`,
+        tokens: perPrompt || perTool ? 0 : tokens,
+      });
       if (!perPrompt) continue;
       if (items === hook) hookPerPrompt += tokens;
       else memoryPerPrompt += tokens;
