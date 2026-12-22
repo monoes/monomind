@@ -6,6 +6,7 @@
 // `.monomind/orgs/<name>/schedule-audit.jsonl` (and on the run's own bus, when one is live).
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkBudgetWindow, readOrgBudgetWindow } from './budget-window.js';
 import type { OrgDaemon } from './daemon.js';
 import { parseSchedule } from './scheduler.js';
 import { projectOrgsDir } from './types.js';
@@ -58,6 +59,20 @@ export async function runScheduledIteration(
       `a run of "${name}" is already live — this tick yields`,
     );
     return;
+  }
+  // Rolling time-window USD cap (`run_config.budget_window`) enforced before each scheduled tick.
+  const budgetWindow = readOrgBudgetWindow(daemon.root, name);
+  if (budgetWindow) {
+    const check = checkBudgetWindow(daemon.root, name, budgetWindow);
+    if (!check.allowed) {
+      auditScheduledTick(
+        daemon,
+        name,
+        'scheduled-start-refused',
+        check.reason ?? `budget_window exceeded for "${name}"`,
+      );
+      return;
+    }
   }
   let startedHere = false;
   try {

@@ -74,6 +74,14 @@ export const OrgDefSchema = z
          *  enforcement, so switching it can never change what is reported.
          *  Prefer `budget_usd`, which needs no basis. */
         budget_tokens_basis: z.enum(['uncached', 'billable']).optional(),
+        /** Rolling time-window USD cap enforced before each scheduled org tick. */
+        budget_window: z
+          .object({
+            usd: z.number().positive(),
+            per: z.enum(['day', 'week', 'month']),
+          })
+          .strict()
+          .optional(),
         memory_namespace: z.string().optional(),
         max_turns_per_message: z.number().int().positive().default(DEFAULT_MAX_TURNS_PER_MESSAGE),
         /** #326: how many tool_call → tool_result rounds a fence-protocol
@@ -133,6 +141,10 @@ export const OrgDefSchema = z
          *  succeeded, which is the point, but must not happen on upgrade.
          *  See completion-gate.ts's `checkTaskEvidence`. */
         completion_evidence: z.boolean().optional(),
+        /** Opt-in daemon-side verification of completion evidence: re-runs
+         *  declared evidence commands in the role's sandboxed worktree and
+         *  compares exit codes against the role's claimed exitCode. */
+        completion_evidence_verify: z.boolean().optional(),
         /** ADR-O001 D4 ("bound retries (3) and escalate"): how many times one
          *  task may fail the `completion_evidence` gate before the runtime
          *  stops handing it back to its assignee and escalates it to the boss

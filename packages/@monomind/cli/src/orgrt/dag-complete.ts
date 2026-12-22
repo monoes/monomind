@@ -8,6 +8,7 @@ import {
   expectSuffix,
   type LocalHead,
   type TaskEvidence,
+  verifyTaskEvidenceCommands,
 } from './completion-gate.js';
 import type { OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './dag-dispatch.js';
@@ -173,10 +174,15 @@ export function dagCompleteTask(
   // fabricated exit code (ADR-O001, "What this does NOT apply to").
   const deliberative =
     running.def.roles.find((r) => r.id === task?.assignee)?.deliberative === true;
-  if (task && running.def.run_config.completion_evidence && !deliberative) {
+  if (
+    task &&
+    (running.def.run_config.completion_evidence ||
+      running.def.run_config.completion_evidence_verify) &&
+    !deliberative
+  ) {
     const workspace = running.workdir ?? daemon.root;
     const pinned = resolveEvidenceWorktree(evidence, workspace);
-    const refusal = checkTaskEvidence({
+    let refusal = checkTaskEvidence({
       required: true,
       evidence: pinned,
       headSha: currentHeadSha(workspace),
@@ -188,6 +194,15 @@ export function dagCompleteTask(
       assignee: task.assignee,
       result,
     });
+    if (!refusal && running.def.run_config.completion_evidence_verify === true && pinned) {
+      const roleWorktree =
+        running.agents.get(role)?.worktreePath ??
+        pinned.worktree ??
+        running.worktreePath ??
+        workspace;
+      const verified = verifyTaskEvidenceCommands(pinned, roleWorktree);
+      if (!verified.ok) refusal = verified.refusal;
+    }
     if (refusal) {
       // ADR-O001 D4: the correction loop is bounded. Only the assignee's own
       // failures count — a refusal aimed at a role that is not the assignee
