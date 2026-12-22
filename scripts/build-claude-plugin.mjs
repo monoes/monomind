@@ -11,7 +11,7 @@
  *   plugins/mastermind/helpers/...
  *   plugins/mastermind/skills/...
  *   plugins/mastermind/commands/...   (`mastermind/*.md` flattened to `*.md` so `/mastermind:*` names stay intact)
- *   plugins/mastermind/agents/...
+ *   plugins/mastermind/agents/*.md    (flattened so Claude Code's default plugin discovery finds them)
  *
  * Usage:
  *   node scripts/build-claude-plugin.mjs          write plugins/
@@ -26,12 +26,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -177,6 +178,8 @@ function buildHooksJson() {
   const standalone = (file) => `node "\${CLAUDE_PLUGIN_ROOT}/helpers/${file}"`;
   const capture = (sub) =>
     `node "\${CLAUDE_PLUGIN_ROOT}/helpers/handlers/capture-handler.cjs" ${sub}`;
+  const cmd = (command, timeout) =>
+    timeout === undefined ? { type: 'command', command } : { type: 'command', command, timeout };
   const kgGuard =
     'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
     '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
@@ -184,94 +187,50 @@ function buildHooksJson() {
   return {
     hooks: {
       PreToolUse: [
-        { matcher: 'Bash', hooks: [{ type: 'command', command: handler('pre-bash'), timeout: 5 }] },
-        {
-          matcher: 'Write|Edit|MultiEdit|NotebookEdit',
-          hooks: [{ type: 'command', command: handler('pre-write'), timeout: 5 }],
-        },
-        {
-          matcher: 'Task|Agent',
-          hooks: [{ type: 'command', command: handler('pre-agent'), timeout: 3 }],
-        },
-        {
-          matcher: 'Grep|Glob',
-          hooks: [{ type: 'command', command: handler('pre-search'), timeout: 4 }],
-        },
+        { matcher: 'Bash', hooks: [cmd(handler('pre-bash'), 5)] },
+        { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [cmd(handler('pre-write'), 5)] },
+        { matcher: 'Task|Agent', hooks: [cmd(handler('pre-agent'), 3)] },
+        { matcher: 'Grep|Glob', hooks: [cmd(handler('pre-search'), 4)] },
       ],
       PostToolUse: [
-        {
-          matcher: 'Write|Edit|MultiEdit',
-          hooks: [{ type: 'command', command: handler('post-edit'), timeout: 10 }],
-        },
-        {
-          matcher: 'mcp__monomind__monograph_.*',
-          hooks: [{ type: 'command', command: handler('post-graph-tool'), timeout: 2 }],
-        },
+        { matcher: 'Write|Edit|MultiEdit', hooks: [cmd(handler('post-edit'), 10)] },
+        { matcher: 'mcp__monomind__monograph_.*', hooks: [cmd(handler('post-graph-tool'), 2)] },
       ],
       UserPromptSubmit: [
         {
           hooks: [
-            { type: 'command', command: handler('route'), timeout: 12 },
-            { type: 'command', command: standalone('monolean-tracker.cjs'), timeout: 3 },
-            { type: 'command', command: standalone('mesh-inbox.cjs'), timeout: 3 },
+            cmd(handler('route'), 12),
+            cmd(standalone('monolean-tracker.cjs'), 3),
+            cmd(standalone('mesh-inbox.cjs'), 3),
           ],
         },
       ],
       SessionStart: [
         {
           hooks: [
-            { type: 'command', command: handler('session-restore'), timeout: 15 },
-            { type: 'command', command: standalone('mesh-title.cjs'), timeout: 3 },
-            { type: 'command', command: standalone('monograph-freshen.cjs'), timeout: 5 },
-            { type: 'command', command: standalone('control-start.cjs'), timeout: 5 },
-            { type: 'command', command: standalone('monolean-activate.cjs'), timeout: 5 },
+            cmd(handler('session-restore'), 15),
+            cmd(standalone('mesh-title.cjs'), 3),
+            cmd(standalone('monograph-freshen.cjs'), 5),
+            cmd(standalone('control-start.cjs'), 5),
+            cmd(standalone('monolean-activate.cjs'), 5),
           ],
         },
       ],
-      SessionEnd: [{ hooks: [{ type: 'command', command: handler('session-end'), timeout: 10 }] }],
+      SessionEnd: [{ hooks: [cmd(handler('session-end'), 10)] }],
       PreCompact: [
         {
           matcher: 'manual',
-          hooks: [
-            { type: 'command', command: handler('compact-manual') },
-            { type: 'command', command: handler('session-end'), timeout: 5 },
-          ],
+          hooks: [cmd(handler('compact-manual')), cmd(handler('session-end'), 5)],
         },
-        {
-          matcher: 'auto',
-          hooks: [
-            { type: 'command', command: handler('compact-auto') },
-            { type: 'command', command: handler('session-end'), timeout: 6 },
-          ],
-        },
+        { matcher: 'auto', hooks: [cmd(handler('compact-auto')), cmd(handler('session-end'), 6)] },
       ],
       SubagentStart: [
         {
-          hooks: [
-            { type: 'command', command: capture('subagent-start'), timeout: 5 },
-            { type: 'command', command: standalone('monolean-propagate.cjs'), timeout: 3 },
-          ],
+          hooks: [cmd(capture('subagent-start'), 5), cmd(standalone('monolean-propagate.cjs'), 3)],
         },
       ],
-      SubagentStop: [
-        {
-          hooks: [
-            { type: 'command', command: handler('post-task'), timeout: 5 },
-            { type: 'command', command: capture('subagent-stop'), timeout: 10 },
-          ],
-        },
-      ],
-      Stop: [
-        {
-          hooks: [
-            {
-              type: 'command',
-              command: `sh -c '${kgGuard} exec ${handler('kg-distill')}'`,
-              timeout: 5,
-            },
-          ],
-        },
-      ],
+      SubagentStop: [{ hooks: [cmd(handler('post-task'), 5), cmd(capture('subagent-stop'), 10)] }],
+      Stop: [{ hooks: [cmd(`sh -c '${kgGuard} exec ${handler('kg-distill')}'`, 5)] }],
     },
   };
 }
@@ -384,10 +343,17 @@ export function planPlugin({ root = REPO_ROOT, strict = false } = {}) {
       const full = join(claudeBase, rel);
       if (isDeprecatedAgent(full)) continue;
       if (core.agents.some((entry) => matchesEntry(sub, entry))) {
-        const entry = full.endsWith('.md')
+        const isMd = full.endsWith('.md');
+        // Flatten agent `.md` files directly under `agents/*.md` so Claude Code's
+        // default plugin discovery (`claude plugin details`) picks them up.
+        const dest = isMd ? `${PLUGIN_DIR}/agents/${basename(sub)}` : `${PLUGIN_DIR}/agents/${sub}`;
+        if (isMd && wanted.has(dest)) {
+          throw new Error(`Duplicate agent filename when flattening: ${dest} (from ${rel})`);
+        }
+        const entry = isMd
           ? sanitizeAgentDocPlaceholders(readFileSync(full, 'utf8'))
           : { file: full };
-        wanted.set(`${PLUGIN_DIR}/agents/${sub}`, entry);
+        wanted.set(dest, entry);
       }
     } else if (rel.startsWith('helpers/')) {
       const sub = rel.slice('helpers/'.length);
@@ -421,7 +387,22 @@ export function writePlugin({ outRoot = REPO_ROOT, wanted }) {
     written.push(target);
   }
   const removed = staleFiles(outRoot, wanted);
-  for (const target of removed) rmSync(join(outRoot, target), { force: true });
+  const pluginRoot = join(outRoot, PLUGIN_DIR);
+  for (const target of removed) {
+    const abs = join(outRoot, target);
+    rmSync(abs, { force: true });
+    for (
+      let dir = dirname(abs);
+      dir !== pluginRoot && dir.startsWith(pluginRoot);
+      dir = dirname(dir)
+    ) {
+      try {
+        rmdirSync(dir);
+      } catch {
+        break;
+      }
+    }
+  }
   return { written, removed };
 }
 
