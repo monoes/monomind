@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { startCommand } from '../commands/mcp-lifecycle.js';
 import { handleMCPMessage } from '../mcp-stdio-handler.js';
+import { parseToolsets } from '../mcp-toolsets.js';
 
 describe('MCP composable --toolsets and --read-only', () => {
   it('declares --toolsets and --read-only options on `mcp start`', () => {
@@ -105,5 +106,34 @@ describe('MCP composable --toolsets and --read-only', () => {
     );
     expect(res?.error).toBeDefined();
     expect(res?.error?.message).toMatch(/read-only/i);
+  });
+
+  it('honours MONOMIND_MCP_READ_ONLY when the server passes readOnly: false', async () => {
+    vi.stubEnv('MONOMIND_MCP_READ_ONLY', '1');
+    try {
+      const res = await handleMCPMessage({ jsonrpc: '2.0', id: 7, method: 'tools/list' }, 's', {
+        readOnly: false,
+        onInitialize: () => {},
+      });
+      const names = (res?.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+      expect(names).toContain('monograph_brief');
+      expect(names).not.toContain('knowledge_remove');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reports Object.prototype member names as unknown toolsets', () => {
+    expect(parseToolsets('constructor,toString').unknown).toEqual(['constructor', 'tostring']);
+  });
+
+  it('lists only the --tools entries that are also in --toolsets', async () => {
+    const res = await handleMCPMessage({ jsonrpc: '2.0', id: 8, method: 'tools/list' }, 's', {
+      tools: ['pick', 'monograph_brief'],
+      toolsets: ['graph'],
+      onInitialize: () => {},
+    });
+    const names = (res?.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(names).toEqual(['monograph_brief']);
   });
 });

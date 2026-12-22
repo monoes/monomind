@@ -11,6 +11,7 @@ import type { MCPToolOutputSchema } from './types.js';
 export const MONOGRAPH_BRIEF_OUTPUT_SCHEMA: MCPToolOutputSchema = {
   type: 'object',
   properties: {
+    message: { type: 'string' },
     task: { type: 'string' },
     relevant: { type: 'boolean' },
     entryPoints: {
@@ -66,12 +67,13 @@ export const MONOGRAPH_BRIEF_OUTPUT_SCHEMA: MCPToolOutputSchema = {
       required: ['name', 'riskLevel', 'riskScore', 'affectedFiles', 'rankedTests'],
     },
   },
-  required: ['task', 'relevant', 'entryPoints', 'docs'],
+  anyOf: [{ required: ['task', 'relevant', 'entryPoints', 'docs'] }, { required: ['message'] }],
 };
 
 export const MONOGRAPH_IMPACT_OUTPUT_SCHEMA: MCPToolOutputSchema = {
   type: 'object',
   properties: {
+    message: { type: 'string' },
     symbol: {
       type: 'object',
       properties: {
@@ -117,15 +119,20 @@ export const MONOGRAPH_IMPACT_OUTPUT_SCHEMA: MCPToolOutputSchema = {
     },
     overrides: { type: 'array', items: { type: 'string' } },
   },
-  required: [
-    'symbol',
-    'riskLevel',
-    'riskScore',
-    'possiblyIncomplete',
-    'affectedFiles',
-    'callerCount',
-    'callers',
-    'rankedTests',
+  anyOf: [
+    {
+      required: [
+        'symbol',
+        'riskLevel',
+        'riskScore',
+        'possiblyIncomplete',
+        'affectedFiles',
+        'callerCount',
+        'callers',
+        'rankedTests',
+      ],
+    },
+    { required: ['message'] },
   ],
 };
 

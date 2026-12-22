@@ -5,7 +5,7 @@ import type {
   TestCommands,
 } from '@monoes/monograph';
 import { MONOGRAPH_IMPACT_OUTPUT_SCHEMA } from '../output-schemas.js';
-import { getProjectCwd, type MCPTool } from '../types.js';
+import { getProjectCwd, type MCPTool, type MCPToolResult } from '../types.js';
 import {
   ambiguityResult,
   declaredAt,
@@ -24,8 +24,11 @@ import {
   rowsFor,
   symbolLine,
 } from './listing.js';
-import { getDbPath, text } from './shared.js';
+import { getDbPath, messageResult, text } from './shared.js';
 import { runLines, testLine, tierCounts, tierLines, tierOf } from './test-lines.js';
+
+/** The shared "no one symbol" answers, with the structuredContent this tool promises. */
+const withMessage = (r: MCPToolResult) => messageResult(r.content[0]?.text ?? '');
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
@@ -93,11 +96,14 @@ export const monographImpactTool: MCPTool = {
         nodeId: input.nodeId as string | undefined,
         depth,
       });
-      if (result.ambiguous) return ambiguityResult(impactName, result.candidates ?? []);
+      if (result.ambiguous)
+        return withMessage(ambiguityResult(impactName, result.candidates ?? []));
       const root = result.node;
       if (!root) {
         const nodeId = input.nodeId;
-        return await notFoundResult(db, { name: impactName, filePath: impactPath, nodeId });
+        return withMessage(
+          await notFoundResult(db, { name: impactName, filePath: impactPath, nodeId }),
+        );
       }
 
       // Depth lives on the transitiveCallers grouping, not on the nodes — pair

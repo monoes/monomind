@@ -26,6 +26,7 @@ interface JsonSchema {
   items?: JsonSchema;
   enum?: unknown[];
   additionalProperties?: boolean;
+  anyOf?: JsonSchema[];
 }
 
 /** Validate a runtime value against a subset of JSON Schema Draft 2020-12. */
@@ -37,6 +38,16 @@ function validateAgainstSchema(value: unknown, schema: JsonSchema, path = '$'): 
       `${path}: expected one of ${JSON.stringify(schema.enum)}, got ${JSON.stringify(value)}`,
     );
     return errors;
+  }
+
+  if (schema.anyOf && !schema.anyOf.some((s) => !validateAgainstSchema(value, s, path).length)) {
+    errors.push(`${path}: matches no anyOf branch`);
+  }
+
+  if (!schema.type) {
+    for (const req of schema.required ?? []) {
+      if (!(req in (value as object))) errors.push(`${path}.${req}: missing required property`);
+    }
   }
 
   if (schema.type) {
@@ -187,6 +198,18 @@ describe('MCP outputSchema & structuredContent contract', () => {
     const result = await callTool('monograph_impact', { name: 'chargeInvoice' });
     expect(result.isError).not.toBe(true);
     expect(result.content[0]?.text?.length).toBeGreaterThan(0);
+    expect(result.structuredContent).toBeDefined();
+    expect(validateAgainstSchema(result.structuredContent, schema)).toEqual([]);
+  });
+
+  it.each([
+    ['an unknown symbol', 'monograph_impact', { name: 'noSuchSymbolAnywhere' }],
+    ['a blank task', 'monograph_brief', { task: '   ' }],
+  ])('keeps the contract for %s', async (_label, name, args) => {
+    const schema = (await listedTool(name))?.outputSchema as JsonSchema;
+    const result = await callTool(name, args);
+    // A tool with an outputSchema must send structuredContent unless isError.
+    if (result.isError) return;
     expect(result.structuredContent).toBeDefined();
     expect(validateAgainstSchema(result.structuredContent, schema)).toEqual([]);
   });

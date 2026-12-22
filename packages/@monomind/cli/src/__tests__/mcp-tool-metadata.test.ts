@@ -68,6 +68,28 @@ describe('MCP tool metadata (title & annotations)', () => {
     }
   });
 
+  it('does not mark tools that write files or state as read-only', async () => {
+    const writers = [
+      'claims_status',
+      'monograph_report',
+      'monograph_visualize',
+      'browser_screenshot',
+      'browser_profile',
+      'browser_network',
+      'browser_console',
+      'mesh_inbox',
+      'performance_benchmark',
+      'performance_report',
+      'github_repo_analyze',
+    ];
+    const marked: string[] = [];
+    const { resolveToolAnnotations } = await import('../mcp-tool-metadata.js');
+    for (const name of writers) {
+      if (resolveToolAnnotations({ name }).readOnlyHint) marked.push(name);
+    }
+    expect(marked).toEqual([]);
+  });
+
   it('marks external/network tools with openWorldHint: true', async () => {
     for (const name of ['github_pr_manage', 'browser_open', 'terminal_execute']) {
       const meta = await getToolMetadata(name);

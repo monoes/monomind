@@ -93,12 +93,9 @@ export async function handleMCPMessage(
   };
   const version = options.version ?? packageVersion();
   const allowed = Array.isArray(options.tools) ? options.tools : undefined;
-  const activeToolsets = Array.isArray(options.toolsets)
-    ? options.toolsets
-    : options.toolsets === 'default'
-      ? resolveEnvToolsets()
-      : resolveEnvToolsets();
-  const readOnly = options.readOnly ?? resolveEnvReadOnly();
+  const activeToolsets = Array.isArray(options.toolsets) ? options.toolsets : resolveEnvToolsets();
+  // `||`: the server manager's default `false` must not override the env switch.
+  const readOnly = options.readOnly || resolveEnvReadOnly();
   const client = await import('./mcp-client.js');
   const { listMCPTools, callMCPTool, hasTool } = client;
 
@@ -173,7 +170,10 @@ export async function handleMCPMessage(
         // An allowlist names tools outright, so non-core ones are listed too.
         let tools = allowed
           ? (await Promise.all(allowed.map((name) => client.getToolMetadata(name)))).filter(
-              (t): t is NonNullable<typeof t> => !!t && !client.isToolDisabled(t.name),
+              (t): t is NonNullable<typeof t> =>
+                !!t &&
+                !client.isToolDisabled(t.name) &&
+                (!activeToolsets || isToolInToolsets(t.name, activeToolsets)),
             )
           : activeToolsets
             ? await listToolsForToolsets(activeToolsets)

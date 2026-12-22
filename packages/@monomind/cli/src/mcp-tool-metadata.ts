@@ -124,6 +124,18 @@ const EXPLICIT_ANNOTATIONS: Record<string, Partial<ResolvedToolAnnotations>> = {
     idempotentHint: true,
     openWorldHint: false,
   },
+  // Read-sounding names that write files or state, so --read-only must block them
+  claims_status: { readOnlyHint: false },
+  monograph_report: { readOnlyHint: false },
+  monograph_visualize: { readOnlyHint: false },
+  browser_screenshot: { readOnlyHint: false },
+  browser_profile: { readOnlyHint: false },
+  browser_network: { readOnlyHint: false },
+  browser_console: { readOnlyHint: false },
+  mesh_inbox: { readOnlyHint: false },
+  performance_benchmark: { readOnlyHint: false },
+  performance_report: { readOnlyHint: false },
+  github_repo_analyze: { readOnlyHint: false },
   // Destructive tools
   knowledge_remove: {
     readOnlyHint: false,

@@ -10,7 +10,7 @@ import { fitToBudget } from './brief-budget.js';
 import { briefParts } from './brief-render.js';
 import { sourceRootOf } from './index-location.js';
 import { semanticEmbedder } from './semantic.js';
-import { _isValidDb, getDbPath, noIndexResult, text } from './shared.js';
+import { _isValidDb, getDbPath, messageResult, noIndexResult, text } from './shared.js';
 import { tierOf } from './test-lines.js';
 
 const MAX_TASK_LEN = 16 * 1024;
@@ -37,7 +37,7 @@ export const monographBriefTool: MCPTool = {
     const dbPath = getDbPath();
     if (!_isValidDb(dbPath)) return noIndexResult();
     const raw = typeof input.task === 'string' ? input.task.trim() : '';
-    if (!raw) return text('monograph_brief needs a task description.');
+    if (!raw) return messageResult('monograph_brief needs a task description.');
     const task = raw.slice(0, MAX_TASK_LEN);
     const clamp = (v: unknown, dflt: number) =>
       typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 10) : dflt;

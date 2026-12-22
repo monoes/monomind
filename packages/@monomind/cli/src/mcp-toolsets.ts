@@ -56,9 +56,9 @@ export function parseToolsets(raw: string | string[] | undefined): ParsedToolset
   const unknown: string[] = [];
 
   for (const name of items) {
-    if (name in TOOLSET_ALIASES) {
+    if (Object.hasOwn(TOOLSET_ALIASES, name)) {
       for (const cat of TOOLSET_ALIASES[name]) categories.add(cat);
-    } else if (name in CATEGORY_LOADERS) {
+    } else if (Object.hasOwn(CATEGORY_LOADERS, name)) {
       categories.add(name);
     } else {
       unknown.push(name);

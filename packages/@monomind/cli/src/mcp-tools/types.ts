@@ -25,6 +25,7 @@ export interface MCPToolOutputSchema {
   type: 'object';
   properties: Record<string, unknown>;
   required?: string[];
+  anyOf?: Array<{ required: string[] }>;
   additionalProperties?: boolean;
 }
 

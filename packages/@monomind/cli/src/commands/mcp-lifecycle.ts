@@ -106,11 +106,10 @@ export const startCommand: Command = {
             .split(',')
             .map((t) => t.trim())
             .filter(Boolean);
-    const rawToolsets = ctx.flags.toolsets as string | undefined;
+    const rawToolsets = ctx.flags.toolsets;
+    // A valueless or empty --toolsets is an error below, not "no restriction".
     const parsedToolsets =
-      typeof rawToolsets === 'string' && rawToolsets.trim()
-        ? parseToolsets(rawToolsets.slice(0, 500))
-        : undefined;
+      rawToolsets === undefined ? undefined : parseToolsets(String(rawToolsets).slice(0, 500));
     const readOnly = Boolean(ctx.flags['read-only'] ?? ctx.flags.readOnly ?? false);
     const daemon = (ctx.flags.daemon as boolean) ?? false;
     const force = (ctx.flags.force as boolean) ?? false;

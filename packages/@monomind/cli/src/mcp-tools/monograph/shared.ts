@@ -34,6 +34,11 @@ export function text(t: string) {
   return { content: [{ type: 'text' as const, text: t }] };
 }
 
+/** A non-data answer of a tool with an outputSchema, which needs structuredContent too. */
+export function messageResult(t: string) {
+  return { ...text(t), structuredContent: { message: t } };
+}
+
 /** The explicit answer when there is no index to read. `note` is appended as is. */
 export function noIndexResult(repoPath = getProjectCwd(), note = '') {
   return {
