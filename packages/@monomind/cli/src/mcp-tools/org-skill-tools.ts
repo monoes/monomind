@@ -22,9 +22,8 @@ const OrgSkillShowInput = z.object({
 export const orgSkillShowTool: MCPTool = {
   name: 'org_skill_show',
   description:
-    'Read one Org-library skill by name — the `invoke` of an Org skill that `pick` suggests ' +
-    '(`source: "org"`). Returns name, description, tags, tools, origin, the markdown body to ' +
-    'follow, and `files` (extra reference .md files). Read-only and local.',
+    'Read an Org-library skill by the `invoke` that `pick` suggests (`source: "org"`): ' +
+    'metadata, the markdown body to follow, and extra reference `files`. Read-only.',
   category: 'org',
   inputSchema: {
     type: 'object',
