@@ -16,6 +16,7 @@ import {
   hasPendingGlobalPhases,
   runGlobalPhasesOnOpenDb,
 } from './global-phases.js';
+import { stripUntracedImporters } from './incremental-affected.js';
 import { findAffectedFiles, relinkFilesInTx } from './incremental-relink.js';
 import {
   DOC_EXTENSIONS,
@@ -54,8 +55,11 @@ export {
 /** When this many files change at once, fall back to a full clean build. */
 export const FULL_REBUILD_THRESHOLD = 25;
 
-/** Added or deleted, these are relinked file by file; other languages' are not. */
-const RELINKS_ADDED = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts']);
+/**
+ * The sources a sync is shown to leave as a full build does. A change to any
+ * other language's takes a full build.
+ */
+const SYNCS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts']);
 
 const CONFIG_BASENAMES = new Set([
   'go.mod',
@@ -133,6 +137,11 @@ function checkPreconditions(
   if (fullOptions.force || fullOptions.llmMaxSections > 0) return false;
   if (readMeta(db, BUILD_MARKER_KEY) !== undefined) return false;
   if (!merkleHasTree(db)) return false;
+  // An index from before postings could be deleted: a full build remakes the table.
+  const bodies = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'node_bodies_fts'").get() as
+    | { sql: string }
+    | undefined;
+  if (bodies && !bodies.sql.includes('contentless_delete')) return false;
 
   const manifest = readManifest(db);
   if (!manifest || manifest.extractor !== extractorFingerprint()) return false;
@@ -224,17 +233,11 @@ export async function syncIncrementalLocked(
     }
 
     const allChanged = [...diff.added, ...diff.modified, ...diff.deleted];
-    // Only TS/JS records its unresolved imports: elsewhere an added or deleted
-    // file can change what any unchanged file resolves to.
-    const reresolves = [...diff.added, ...diff.deleted].some((rel) => {
+    const unsynced = allChanged.some((rel) => {
       const ext = extname(rel).toLowerCase();
-      return isSupportedExtension(ext) && !RELINKS_ADDED.has(ext);
+      return isSupportedExtension(ext) && !SYNCS.has(ext);
     });
-    if (
-      reresolves ||
-      allChanged.some(isConfigFile) ||
-      allChanged.length >= FULL_REBUILD_THRESHOLD
-    ) {
+    if (unsynced || allChanged.some(isConfigFile) || allChanged.length >= FULL_REBUILD_THRESHOLD) {
       return null;
     }
 
@@ -395,6 +398,9 @@ export async function syncIncrementalLocked(
         ]);
         await ormPhase.execute(ctx, ormDeps);
       }
+
+      // A deleted file is not re-linked, so nothing else would drop its entries.
+      stripUntracedImporters(db, new Set(diff.deleted));
 
       const codeRelinkFiles = new Set<string>(
         [...relinkFiles].filter((rel) => !DOC_EXTENSIONS.has(extname(rel).toLowerCase())),

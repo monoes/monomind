@@ -55,7 +55,7 @@ export function bodySearch(
     JOIN nodes n ON n.id = b.node_id
     WHERE node_bodies_fts MATCH ? AND node_bodies_fts.rank MATCH 'bm25(${WEIGHTS.join(', ')})'
       AND ${NOT_ANONYMOUS_CLOSURE_SQL}${lc.sql}
-    ORDER BY node_bodies_fts.rank`;
+    ORDER BY node_bodies_fts.rank, n.id`;
   const found = new Map<string, FtsResult>();
   try {
     const rows = db.prepare(sql).iterate(match, ...lc.params);

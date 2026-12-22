@@ -113,7 +113,7 @@ export function hybridSearch(
       likeSql += lc.sql;
       likeParams.push(...lc.params);
     }
-    likeSql += ' LIMIT ?';
+    likeSql += ' ORDER BY n.id LIMIT ?';
     likeParams.push(limit * 2);
 
     const likeRows = db.prepare(likeSql).all(...(likeParams as [string, ...unknown[]])) as Record<

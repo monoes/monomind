@@ -85,6 +85,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS node_bodies_fts USING fts5(
   summary,
   body,
   content='',
+  contentless_delete=1,
   tokenize='porter unicode61'
 )`;
 

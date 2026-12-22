@@ -41,15 +41,27 @@ function hasBodyTables(db: MonographDb): boolean {
   return row.n === 2;
 }
 
+/** Removes a node's body chunks, postings first: the map is how they are found. */
+function bodyDeleter(db: MonographDb): (nodeId: string) => void {
+  const postings = db.prepare(
+    'DELETE FROM node_bodies_fts WHERE rowid IN (SELECT rowid FROM node_bodies WHERE node_id = ?)',
+  );
+  const map = db.prepare('DELETE FROM node_bodies WHERE node_id = ?');
+  return (nodeId) => {
+    postings.run(nodeId);
+    map.run(nodeId);
+  };
+}
+
 /** Delete summary & body-index rows for a set of node IDs. */
 export function deleteSummariesForNodeIds(db: MonographDb, nodeIds: string[]): void {
   if (nodeIds.length === 0) return;
   const delSummary = db.prepare('DELETE FROM node_summaries_fts WHERE node_id = ?');
   const bodiesExist = hasBodyTables(db);
-  const delBody = bodiesExist ? db.prepare('DELETE FROM node_bodies WHERE node_id = ?') : null;
+  const delBody = bodiesExist ? bodyDeleter(db) : null;
   for (const id of nodeIds) {
     delSummary.run(id);
-    delBody?.run(id);
+    delBody?.(id);
   }
 }
 
@@ -79,7 +91,7 @@ export function updateSummariesForFiles(
     };
     nextBodyRowid = Math.max(maxDoc.m, maxMap.m) + 1;
   }
-  const delBody = bodiesExist ? db.prepare('DELETE FROM node_bodies WHERE node_id = ?') : null;
+  const delBody = bodiesExist ? bodyDeleter(db) : null;
   const insBodyRow = bodiesExist
     ? db.prepare('INSERT INTO node_bodies (rowid, node_id) VALUES (?, ?)')
     : null;
@@ -137,7 +149,7 @@ export function updateSummariesForFiles(
 
     const inFile: Array<SummaryRow & { summary: string }> = [];
     for (const r of rows) {
-      delBody?.run(r.id);
+      delBody?.(r.id);
       const isDoc = r.label === 'Document' || /\.(md|mdx)$/i.test(r.file_path);
       const summary = summarize(r.id, () => {
         const comment = isDoc
