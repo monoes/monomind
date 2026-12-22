@@ -1,11 +1,11 @@
 /**
- * Isolated worker thread for `monomind_query_script`.
+ * Disposable child process for `monomind_query_script`.
  *
- * Executes one untrusted JS snippet inside a fresh V8 isolate (`Worker`) and a
- * hardened `node:vm` context with:
+ * Executes one untrusted JS snippet inside its own process and a hardened `node:vm` context with:
  * - Null-prototype global object (no host prototypes, no require/process/fs/fetch)
  * - `codeGeneration: { strings: false, wasm: false }` (blocks eval / Function / WASM)
  * - Dynamic `import()` disabled unconditionally
+ * - No ArrayBuffer/WebAssembly (off-heap memory escapes the heap cap)
  * - Strict VM-realm helper wrappers exchanging JSON strings only (no host objects
  *   or host Errors ever cross into the VM realm)
  * - Read-only SQLite connections closed in `finally`
@@ -13,12 +13,12 @@
  */
 
 import vm from 'node:vm';
-import { parentPort, workerData } from 'node:worker_threads';
 import { ReadOnlyQueryHost } from './query-script-helpers.js';
 import type { QueryScriptWorkerData, QueryScriptWorkerResult } from './query-script-types.js';
 
-// Never let anything in the worker touch the MCP stdio protocol stream.
-process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+// Node would inspect an unhandled reason, running script-defined inspect hooks.
+process.on('unhandledRejection', () => {});
+process.on('disconnect', () => process.exit(0));
 
 const BOOTSTRAP_SOURCE = `
 'use strict';
@@ -29,8 +29,23 @@ const BOOTSTRAP_SOURCE = `
   const _freeze = Object.freeze;
   const _define = Object.defineProperty;
 
+  const offHeap = [
+    'ArrayBuffer', 'SharedArrayBuffer', 'DataView', 'WebAssembly', 'Atomics',
+    'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array',
+    'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array', 'Float64Array',
+    'BigInt64Array', 'BigUint64Array',
+  ];
+  for (const name of offHeap) delete globalThis[name];
+
   const callHost = (op, args) => {
-    const raw = hostCall(op, _stringify(args));
+    const encodedArgs = _stringify(args);
+    let raw;
+    try {
+      raw = hostCall(op, encodedArgs);
+    } catch {
+      // A stack overflow on entry throws a host-realm error: never pass it on.
+      throw new _Error('Helper call failed');
+    }
     const parsed = _parse(raw);
     if (!parsed || parsed.ok !== true) {
       throw new _Error(String((parsed && parsed.error) || 'Helper call failed'));
@@ -77,13 +92,42 @@ const BOOTSTRAP_SOURCE = `
 `;
 
 function rejectDynamicImport(): never {
-  throw new Error('Dynamic import is disabled in monomind_query_script sandbox');
+  // A primitive, so no host-realm object reaches the script.
+  throw 'Dynamic import is disabled in monomind_query_script sandbox';
 }
 
-async function run(): Promise<void> {
-  const data = workerData as QueryScriptWorkerData;
+/**
+ * `node:vm` alone is not a security boundary: Node can throw host-realm errors
+ * into the context (stack overflow, dynamic import), and `.constructor` on one
+ * leads to the host `Function`. This process is disposable, so cut that path
+ * and freeze the prototypes a leaked object could pollute. The global
+ * `Function` stays: better-sqlite3 builds row factories with it.
+ */
+function lockHostRealm(): void {
+  const functionProtos = [
+    Function.prototype,
+    Object.getPrototypeOf(async () => {}),
+    Object.getPrototypeOf(function* () {}),
+    Object.getPrototypeOf(async function* () {}),
+  ];
+  for (const proto of functionProtos) {
+    Object.defineProperty(proto, 'constructor', {
+      value: undefined,
+      writable: false,
+      configurable: false,
+    });
+  }
+  // The constructors too: a writable host `Error.prepareStackTrace` hands out
+  // the functions on the stack.
+  for (const ctor of [Object, Function, Array, Promise, Error, RangeError, TypeError]) {
+    Object.freeze(ctor.prototype);
+    Object.freeze(ctor);
+  }
+}
+
+async function run(data: QueryScriptWorkerData): Promise<void> {
   const post = (result: QueryScriptWorkerResult) => {
-    parentPort?.postMessage(result);
+    process.send?.(result);
   };
 
   let host: ReadOnlyQueryHost | null = null;
@@ -111,7 +155,7 @@ async function run(): Promise<void> {
 
     // Signal readiness to parent so the CPU/wall timeout measures script execution,
     // not worker/loader startup overhead.
-    parentPort?.postMessage({ ready: true });
+    process.send?.({ ready: true });
     const deadlineMs = Date.now() + data.timeoutMs;
     host = new ReadOnlyQueryHost({
       monographDbPath: data.monographDbPath,
@@ -185,4 +229,7 @@ async function run(): Promise<void> {
   }
 }
 
-void run();
+process.once('message', (data) => {
+  lockHostRealm();
+  void run(data as QueryScriptWorkerData);
+});

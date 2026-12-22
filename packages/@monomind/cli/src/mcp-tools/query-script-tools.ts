@@ -1,19 +1,19 @@
 /**
  * Opt-in read-only MCP tool `monomind_query_script` (Opportunity 7).
  *
- * Runs a short agent-authored JS snippet inside a fresh isolated worker thread
- * (no fs/network access, empty env, 2 s CPU/wall cap, 4 KB output cap) with
- * typed read-only helpers over Monograph, Second Brain, and Memory KG.
+ * Runs a short agent-authored JS snippet inside a fresh disposable child
+ * process (no fs/network access, empty env, 2 s CPU/wall cap, 4 KB output cap)
+ * with typed read-only helpers over Monograph, Second Brain, and Memory KG.
  *
  * Off by default: requires `MONOMIND_MCP_QUERY_SCRIPT=1` or
  * `MONOMIND_MCP_TOOLSETS=query-script` (or `codemode`).
  */
 
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { Worker } from 'node:worker_threads';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   getGlobalBrainDir,
   getDbPath as getMemoryStoreDir,
@@ -71,22 +71,38 @@ function resolveDefaultPaths(cwd: string): {
   return { monographDbPath, memoryDbPath, globalBrainDbPath };
 }
 
-function workerEntryConfig(): { entry: URL; execArgv: string[]; env: Record<string, string> } {
+/**
+ * A child rather than a worker thread: a V8 fatal error or memory blow-up then
+ * kills only the child, not the MCP server.
+ */
+const CHILD_FLAGS = [
+  '--experimental-vm-modules',
+  '--no-warnings',
+  '--max-old-space-size=64',
+  '--max-semi-space-size=8',
+];
+
+/** Error text is script-controlled, so it is capped like the output. */
+const MAX_ERROR_CHARS = 1_000;
+
+function childConfig(): { args: string[]; env: Record<string, string> } {
   const fromSource = import.meta.url.endsWith('.ts');
-  const entry = new URL(`./query-script-worker.${fromSource ? 'ts' : 'js'}`, import.meta.url);
+  const entry = fileURLToPath(
+    new URL(`./query-script-worker.${fromSource ? 'ts' : 'js'}`, import.meta.url),
+  );
   if (!fromSource) {
-    return { entry, execArgv: [], env: {} };
+    return { args: [...CHILD_FLAGS, entry], env: {} };
   }
   const tsx = pathToFileURL(
     join(createRequire(import.meta.url).resolve('tsx/package.json'), '..', 'dist/loader.mjs'),
   ).href;
   const env: Record<string, string> = {};
   if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
-  return { entry, execArgv: ['--import', tsx], env };
+  return { args: [...CHILD_FLAGS, '--import', tsx, entry], env };
 }
 
 /**
- * Execute `code` in a fresh isolated worker thread with read-only SQLite
+ * Execute `code` in a fresh child process with read-only SQLite
  * helpers and hard CPU, memory, and output caps.
  */
 export async function runQueryScript(
@@ -140,7 +156,7 @@ export async function runQueryScript(
     maxHelperCalls: MAX_HELPER_CALLS,
   };
 
-  const { entry, execArgv, env } = workerEntryConfig();
+  const { args, env } = childConfig();
 
   return await new Promise<QueryScriptResult>((resolve) => {
     let settled = false;
@@ -150,37 +166,32 @@ export async function runQueryScript(
       settled = true;
       clearTimeout(startupTimer);
       if (execTimer) clearTimeout(execTimer);
-      resolve(result);
+      child.kill('SIGKILL');
+      resolve(result.error ? { ...result, error: result.error.slice(0, MAX_ERROR_CHARS) } : result);
     };
 
-    const worker = new Worker(entry, {
-      workerData,
+    // stdio is discarded so nothing in the child can touch the MCP protocol stream.
+    const child = spawn(process.execPath, args, {
       env,
-      execArgv,
-      resourceLimits: {
-        maxOldGenerationSizeMb: 64,
-        maxYoungGenerationSizeMb: 16,
-        codeRangeSizeMb: 16,
-      },
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
 
-    // Safety cap if the worker hangs during module load.
+    // Safety cap if the child hangs during module load.
     const startupTimer = setTimeout(() => {
-      void worker.terminate();
       finish({
         ok: false,
         durationMs: Date.now() - startedAt,
-        error: 'Query script worker failed to start within startup timeout',
+        error: 'Query script process failed to start within startup timeout',
       });
     }, 10_000);
 
-    worker.on('message', (msg: QueryScriptWorkerMessage) => {
+    child.on('message', (raw) => {
+      const msg = raw as QueryScriptWorkerMessage;
       if (msg && 'ready' in msg && msg.ready) {
         clearTimeout(startupTimer);
-        // Hard isolate termination on CPU/wall timeout (also stops async microtask
+        // Hard process kill on CPU/wall timeout (also stops async microtask
         // loops and unresolved promises that vm.Script's sync timeout cannot break).
         execTimer = setTimeout(() => {
-          void worker.terminate();
           finish({
             ok: false,
             durationMs: Date.now() - startedAt,
@@ -191,7 +202,6 @@ export async function runQueryScript(
       }
 
       const reply = msg as Exclude<QueryScriptWorkerMessage, { ready: true }>;
-      void worker.terminate();
       const durationMs = Date.now() - startedAt;
       if (!reply?.ok) {
         finish({
@@ -233,21 +243,20 @@ export async function runQueryScript(
       }
     });
 
-    worker.once('error', (err: unknown) => {
-      void worker.terminate();
+    child.on('error', (err) => {
+      finish({ ok: false, durationMs: Date.now() - startedAt, error: err.message });
+    });
+
+    child.once('exit', (exitCode, signal) => {
       finish({
         ok: false,
         durationMs: Date.now() - startedAt,
-        error: err instanceof Error ? err.message : String(err || 'Worker execution error'),
+        error: `Query script process exited unexpectedly (${signal ?? `code ${exitCode}`}): out of memory or fatal script error`,
       });
     });
 
-    worker.once('exit', (exitCode) => {
-      finish({
-        ok: false,
-        durationMs: Date.now() - startedAt,
-        error: `Query script worker exited unexpectedly (code ${exitCode})`,
-      });
+    child.send(workerData, (err) => {
+      if (err) finish({ ok: false, durationMs: Date.now() - startedAt, error: err.message });
     });
   });
 }
@@ -255,6 +264,7 @@ export async function runQueryScript(
 export const monomindQueryScriptTool: MCPTool = {
   name: QUERY_SCRIPT_TOOL_NAME,
   category: 'monomind',
+  annotations: { readOnlyHint: true, openWorldHint: false },
   tags: ['query', 'script', 'codemode', 'monograph', 'knowledge', 'kg'],
   description:
     'Opt-in read-only sandboxed JS query composer (no fs/network, 2s CPU cap, 4 KB output cap). ' +

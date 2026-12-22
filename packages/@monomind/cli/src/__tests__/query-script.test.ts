@@ -313,6 +313,30 @@ describe('monomind_query_script opt-in gating', () => {
     const { listMCPTools: list2 } = await import('../mcp-client.js');
     expect((await list2()).map((t) => t.name)).toContain('monomind_query_script');
   });
+
+  it('is not registered at all when not opted in, even for the full profile', async () => {
+    vi.stubEnv('MONOMIND_MCP_QUERY_SCRIPT', '');
+    vi.stubEnv('MONOMIND_MCP_TOOLSETS', '');
+    vi.resetModules();
+    const { monomindTools } = await import('../mcp-tools/monomind-tools.js');
+    expect(monomindTools.map((t) => t.name)).not.toContain('monomind_query_script');
+  });
+
+  it.each(['query-script', 'codemode', 'graph,query-script'])(
+    'MONOMIND_MCP_TOOLSETS=%s exposes the tool to the server toolset filter',
+    async (value) => {
+      vi.stubEnv('MONOMIND_MCP_TOOLSETS', value);
+      vi.resetModules();
+      const sets = await import('../mcp-toolsets.js');
+      const toolsets = sets.resolveEnvToolsets() ?? [];
+      expect(sets.parseToolsets(toolsets).unknown).toEqual([]);
+      expect(sets.isToolInToolsets('monomind_query_script', toolsets)).toBe(true);
+      expect(sets.isToolInToolsets('monomind_tool_search', toolsets)).toBe(false);
+      const listed = await sets.listToolsForToolsets(toolsets);
+      const tool = listed.find((t) => t.name === 'monomind_query_script');
+      expect(tool?.annotations?.readOnlyHint).toBe(true);
+    },
+  );
 });
 
 describe('monomind_query_script helpers & read-only guarantees', () => {

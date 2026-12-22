@@ -19,10 +19,12 @@
  */
 
 import { monomindQueryScriptTool } from './query-script-tools.js';
+import { isQueryScriptEnabled } from './query-script-types.js';
 import type { MCPTool } from './types.js';
 
 export const monomindTools: MCPTool[] = [
-  monomindQueryScriptTool,
+  // Opt-in only: unregistered (not just hidden) when off.
+  ...(isQueryScriptEnabled() ? [monomindQueryScriptTool] : []),
   {
     name: 'monomind_tool_search',
     description:

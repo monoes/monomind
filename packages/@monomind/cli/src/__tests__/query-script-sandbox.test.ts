@@ -162,4 +162,55 @@ describe('monomind_query_script sandbox escape attempts fail closed', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/script|size|length|exceeds/i);
   });
+
+  // Leaked host-realm errors expose the host `Function`; each script reports
+  // LEAKED only if that Function can still compile code.
+  const PWN = `try { return e.constructor.constructor('return "LEAK" + "ED"')(); } catch { return 'blocked'; }`;
+
+  it('blocks host-Function leakage through a rejected dynamic import', async () => {
+    const res = await runQueryScript(
+      `try { await import('node:fs'); } catch (e) { ${PWN} } return 'no error';`,
+      opts(),
+    );
+    expect(res.data ?? res.error).not.toBe('LEAKED');
+  });
+
+  it('blocks host-Function leakage through a stack-overflowing helper call', async () => {
+    const res = await runQueryScript(
+      `let got = 'none';
+       const dive = () => {
+         try { dive(); } catch {}
+         if (got === 'LEAKED') return;
+         try { searchKg('x'); } catch (e) {
+           try { got = e.constructor.constructor('return "LEAK" + "ED"')(); } catch {}
+         }
+       };
+       dive();
+       return got;`,
+      { monographDbPath: monographDb, memoryDbPath: null, globalBrainDbPath: null },
+    );
+    expect(res.data ?? res.error).not.toBe('LEAKED');
+  });
+
+  it('cannot allocate off-heap memory outside the heap cap', async () => {
+    const res = await runQueryScript(
+      `return ['ArrayBuffer', 'SharedArrayBuffer', 'Uint8Array', 'Float64Array', 'DataView', 'WebAssembly']
+         .filter((n) => typeof globalThis[n] !== 'undefined');`,
+      opts(),
+    );
+    expect(res.data, res.error).toEqual([]);
+  });
+
+  it('contains a V8 fatal error without taking down the server process', async () => {
+    const res = await runQueryScript("return 'x'.repeat(5e8).split('');", {
+      monographDbPath: monographDb,
+    });
+    expect(res.ok).toBe(false);
+  });
+
+  it('caps the size of thrown error messages', async () => {
+    const res = await runQueryScript("throw new Error('x'.repeat(100000));", opts());
+    expect(res.ok).toBe(false);
+    expect(Buffer.byteLength(res.error ?? '', 'utf8')).toBeLessThanOrEqual(4096);
+  });
 });
