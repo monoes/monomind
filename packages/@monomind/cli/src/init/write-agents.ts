@@ -107,11 +107,7 @@ const LEGACY_AGENTS_BLOCKS = [
 
 const ALL_AGENTS_MARKERS = ['agents-md', 'agents-md:codex', 'agents-md:kimi'] as const;
 
-const LEGACY_GENERATORS = [
-  generateCodexAgentsMd,
-  generateAgentsMd,
-  generateKimiAgentsMd,
-] as const;
+const LEGACY_GENERATORS = [generateCodexAgentsMd, generateAgentsMd, generateKimiAgentsMd] as const;
 
 function escapeRe(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -134,7 +130,11 @@ function stripTaggedBlock(text: string, marker: string): string {
   let end = start + match[0].length;
   // Consume at most one extra blank line immediately adjoining the removed block
   // (preferring the separator before it, or a single leading newline when at start).
-  if (start >= 2 && text.slice(start - 2, start) === '\r\n' && text.slice(start - 4, start - 2) === '\r\n') {
+  if (
+    start >= 2 &&
+    text.slice(start - 2, start) === '\r\n' &&
+    text.slice(start - 4, start - 2) === '\r\n'
+  ) {
     start -= 2;
   } else if (start >= 1 && text[start - 1] === '\n' && text[start - 2] === '\n') {
     start -= 1;
@@ -153,8 +153,12 @@ function stripTaggedBlock(text: string, marker: string): string {
 function validateAgentsMarkers(text: string): string | null {
   for (const marker of ALL_AGENTS_MARKERS) {
     const escaped = escapeRe(marker);
-    const opens = [...text.matchAll(new RegExp(`^<!-- monomind-block:${escaped} -->(?:\\r?\\n|$)`, 'gm'))];
-    const closes = [...text.matchAll(new RegExp(`^<!-- /monomind-block:${escaped} -->(?:\\r?\\n|$)`, 'gm'))];
+    const opens = [
+      ...text.matchAll(new RegExp(`^<!-- monomind-block:${escaped} -->(?:\\r?\\n|$)`, 'gm')),
+    ];
+    const closes = [
+      ...text.matchAll(new RegExp(`^<!-- /monomind-block:${escaped} -->(?:\\r?\\n|$)`, 'gm')),
+    ];
     if (opens.length !== closes.length) {
       return `AGENTS.md: unclosed or unmatched monomind-block:${marker} marker — left untouched.`;
     }
@@ -171,7 +175,8 @@ function validateAgentsMarkers(text: string): string | null {
 function hasLegacyOrManagedAgentsBlock(text: string): boolean {
   if (validateAgentsMarkers(text) !== null) return true;
   if (readGeneratedBlock(text, 'agents-md') !== null) return true;
-  if (LEGACY_AGENTS_BLOCKS.some(({ marker }) => readGeneratedBlock(text, marker) !== null)) return true;
+  if (LEGACY_AGENTS_BLOCKS.some(({ marker }) => readGeneratedBlock(text, marker) !== null))
+    return true;
   return LEGACY_GENERATORS.some((gen) => dropLegacyUnmarked(text, gen()) !== text);
 }
 
@@ -196,7 +201,9 @@ function collapseAgentsMdContent(
   }
   // Collapse legacy per-platform blocks (`agents-md:codex`, `agents-md:kimi`)
   // through the guard so user edits inside a legacy block are never silently dropped.
-  const hadCodexOrKimi = LEGACY_AGENTS_BLOCKS.some(({ marker }) => readGeneratedBlock(content, marker) !== null);
+  const hadCodexOrKimi = LEGACY_AGENTS_BLOCKS.some(
+    ({ marker }) => readGeneratedBlock(content, marker) !== null,
+  );
   for (const { marker, generate } of LEGACY_AGENTS_BLOCKS) {
     const removed = guard.removeBlock(
       file,

@@ -38,7 +38,10 @@ describe('context report blind-spot fixes', () => {
   it('runContextHooks copies .monomind/agent-runtimes.json and measures PreToolUse hooks', () => {
     writeFileSync(
       join(dir, '.monomind', 'agent-runtimes.json'),
-      JSON.stringify({ v: 1, agents: [{ id: 'codex', installed: true, execution_supported: true }] }),
+      JSON.stringify({
+        v: 1,
+        agents: [{ id: 'codex', installed: true, execution_supported: true }],
+      }),
     );
     writeFileSync(
       join(dir, '.claude', 'settings.json'),
@@ -50,7 +53,7 @@ describe('context report blind-spot fixes', () => {
                 {
                   type: 'command',
                   command:
-                    'node -e "const fs=require(\'fs\'); console.log(fs.existsSync(\'.monomind/agent-runtimes.json\') ? \'HAS_RT\' : \'NO_RT\')"',
+                    "node -e \"const fs=require('fs'); console.log(fs.existsSync('.monomind/agent-runtimes.json') ? 'HAS_RT' : 'NO_RT')\"",
                 },
               ],
             },
@@ -62,7 +65,7 @@ describe('context report blind-spot fixes', () => {
                 {
                   type: 'command',
                   command:
-                    'node -e "console.log(JSON.stringify({hookSpecificOutput:{hookEventName:\'PreToolUse\',additionalContext:\'[MONOGRAPH_HINT] foo\'}}))"',
+                    "node -e \"console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:'[MONOGRAPH_HINT] foo'}}))\"",
                 },
               ],
             },

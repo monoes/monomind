@@ -29,7 +29,10 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(fixtureDir, 'index.ts'), 'export function handleMCPMessage() {}\n');
   execFileSync('git', ['add', 'index.ts'], { cwd: fixtureDir });
   execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: fixtureDir });
-  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fixtureDir, encoding: 'utf8' }).trim();
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: fixtureDir,
+    encoding: 'utf8',
+  }).trim();
 
   // Point .claude/helpers at the repo helpers (simulating an up-to-date initialized project)
   fs.mkdirSync(path.join(fixtureDir, '.claude'), { recursive: true });
@@ -48,7 +51,9 @@ beforeAll(async () => {
   fs.mkdirSync(path.join(fixtureDir, '.monomind', 'metrics'), { recursive: true });
   fs.writeFileSync(
     path.join(fixtureDir, '.monomind', 'registry.json'),
-    JSON.stringify({ agents: [{ name: 'coder', description: 'Writes code', triggers: ['fix', 'bug'] }] }),
+    JSON.stringify({
+      agents: [{ name: 'coder', description: 'Writes code', triggers: ['fix', 'bug'] }],
+    }),
   );
   fs.writeFileSync(
     path.join(fixtureDir, '.monomind', 'budget.json'),
@@ -56,7 +61,12 @@ beforeAll(async () => {
   );
   fs.writeFileSync(
     path.join(fixtureDir, '.monomind', 'metrics', 'token-summary.json'),
-    JSON.stringify({ todayCost: 135.73, todayCalls: 978, monthCost: 344.9, cachedAt: new Date().toISOString() }),
+    JSON.stringify({
+      todayCost: 135.73,
+      todayCalls: 978,
+      monthCost: 344.9,
+      cachedAt: new Date().toISOString(),
+    }),
   );
   fs.writeFileSync(
     path.join(fixtureDir, '.monomind', 'agent-runtimes.json'),

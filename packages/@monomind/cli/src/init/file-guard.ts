@@ -344,10 +344,7 @@ export class FileGuard {
       this.warnings.push(
         `${rel}: edited ${label} removed (--force); previous file in ${this.backup(file)}`,
       );
-    } else if (
-      !recorded &&
-      !expectedBodies.some((exp) => squashSpace(body) === squashSpace(exp))
-    ) {
+    } else if (!recorded && !expectedBodies.some((exp) => squashSpace(body) === squashSpace(exp))) {
       this.warnings.push(
         `${rel}: ${label} differed from the generated text and was removed; previous file in ${this.backup(file)}`,
       );

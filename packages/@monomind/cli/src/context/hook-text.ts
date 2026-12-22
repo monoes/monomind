@@ -154,8 +154,7 @@ export function runContextHooks(projectDir: string): HookRun[] {
       for (const group of settings.hooks?.[event] ?? []) {
         if (event === 'SessionStart' && group.matcher && !/startup|\*/.test(group.matcher))
           continue;
-        if (event === 'PreToolUse' && group.matcher && !/Grep|\*/.test(group.matcher))
-          continue;
+        if (event === 'PreToolUse' && group.matcher && !/Grep|\*/.test(group.matcher)) continue;
         for (const hook of group.hooks ?? []) {
           if (typeof hook.command !== 'string') continue;
           const result = spawnSync(hook.command, {

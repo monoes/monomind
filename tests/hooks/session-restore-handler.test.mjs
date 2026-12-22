@@ -144,7 +144,9 @@ describe('session-restore-handler', () => {
     expect(sameLines.join('\n')).not.toContain('Always run pnpm test before committing.');
 
     // 3. On source: compact -> always restored even when CLAUDE.md matches
-    const compactLines = await runCapture(makeHCtx({ CWD: tmpDir, hookInput: { source: 'compact' } }));
+    const compactLines = await runCapture(
+      makeHCtx({ CWD: tmpDir, hookInput: { source: 'compact' } }),
+    );
     expect(compactLines.join('\n')).toContain('Always run pnpm test before committing.');
   });
 
