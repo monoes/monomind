@@ -364,28 +364,14 @@ module.exports = {
       }
     } catch (e) { /* non-fatal — hooks workers unavailable */ }
 
-    // AgentKnowledgeBase — preload shared knowledge context on session restore.
+    // AgentKnowledgeBase — auto-index project sources on session restore.
+    // (The read-only KnowledgeRetriever preload was removed: its return value was
+    // unused and had no side effects, saving ~55ms per session start.)
     try {
       var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');
       var indexed = _autoIndexKnowledge(knowledgeDir);
       if (indexed > 0) {
         log('[KNOWLEDGE_INDEXED] ' + indexed + ' chunks written from project sources');
-      }
-
-      var kSearchFn = _buildKnowledgeSearchFn(knowledgeDir);
-      var sessionCtx = (hookInput && (hookInput.sessionId || hookInput.session_id))
-        ? 'session context: ' + (hookInput.sessionId || hookInput.session_id)
-        : 'project context general';
-
-      var memoryMod = null;
-      try { memoryMod = await import('@monoes/memory'); } catch (e) {}
-
-      if (memoryMod && memoryMod.KnowledgeStore && memoryMod.KnowledgeRetriever) {
-        var kStore = new memoryMod.KnowledgeStore(knowledgeDir);
-        var kRetriever = new memoryMod.KnowledgeRetriever(kSearchFn, kStore);
-        await kRetriever.retrieveForTask('shared', sessionCtx, 5);
-      } else {
-        await kSearchFn(sessionCtx, { namespace: 'knowledge:shared', limit: 5, minScore: 0.3 });
       }
     } catch (e) { /* non-fatal */ }
 

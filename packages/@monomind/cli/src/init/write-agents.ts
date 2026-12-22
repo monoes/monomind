@@ -100,7 +100,12 @@ export function generateSharedAgentsMd(pin?: string): string {
   ].join('\n');
 }
 
-const LEGACY_AGENTS_MARKERS = ['agents-md:codex', 'agents-md:kimi'] as const;
+const LEGACY_AGENTS_BLOCKS = [
+  { marker: 'agents-md:codex', generate: generateCodexAgentsMd },
+  { marker: 'agents-md:kimi', generate: generateKimiAgentsMd },
+] as const;
+
+const ALL_AGENTS_MARKERS = ['agents-md', 'agents-md:codex', 'agents-md:kimi'] as const;
 
 const LEGACY_GENERATORS = [
   generateCodexAgentsMd,
@@ -108,18 +113,65 @@ const LEGACY_GENERATORS = [
   generateKimiAgentsMd,
 ] as const;
 
+function escapeRe(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Remove ONE matched `<!-- monomind-block:<marker> -->` block and at most one
+ * immediately adjoining line break — never touching blank lines or line endings
+ * anywhere else in the file.
+ */
 function stripTaggedBlock(text: string, marker: string): string {
-  const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRe(marker);
   const re = new RegExp(
-    `(?:\\r?\\n)?^<!-- monomind-block:${escaped} -->\\r?\\n[\\s\\S]*?^<!-- /monomind-block:${escaped} -->\\r?\\n?`,
-    'gm',
+    `^<!-- monomind-block:${escaped} -->\\r?\\n[\\s\\S]*?^<!-- /monomind-block:${escaped} -->(?:\\r?\\n)?`,
+    'm',
   );
-  return text.replace(re, '\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+  const match = re.exec(text);
+  if (!match) return text;
+  let start = match.index;
+  let end = start + match[0].length;
+  // Consume at most one extra blank line immediately adjoining the removed block
+  // (preferring the separator before it, or a single leading newline when at start).
+  if (start >= 2 && text.slice(start - 2, start) === '\r\n' && text.slice(start - 4, start - 2) === '\r\n') {
+    start -= 2;
+  } else if (start >= 1 && text[start - 1] === '\n' && text[start - 2] === '\n') {
+    start -= 1;
+  } else if (start === 0) {
+    if (text.slice(end, end + 2) === '\r\n') end += 2;
+    else if (text[end] === '\n') end += 1;
+  }
+  return text.slice(0, start) + text.slice(end);
+}
+
+/**
+ * Validate that every AGENTS.md monomind-block marker is balanced (open/close
+ * counts equal, close never precedes open) and appears at most once. Returns a
+ * warning message when malformed or duplicated, or null when valid.
+ */
+function validateAgentsMarkers(text: string): string | null {
+  for (const marker of ALL_AGENTS_MARKERS) {
+    const escaped = escapeRe(marker);
+    const opens = [...text.matchAll(new RegExp(`^<!-- monomind-block:${escaped} -->(?:\\r?\\n|$)`, 'gm'))];
+    const closes = [...text.matchAll(new RegExp(`^<!-- /monomind-block:${escaped} -->(?:\\r?\\n|$)`, 'gm'))];
+    if (opens.length !== closes.length) {
+      return `AGENTS.md: unclosed or unmatched monomind-block:${marker} marker — left untouched.`;
+    }
+    if (opens.length > 1) {
+      return `AGENTS.md: duplicated monomind-block:${marker} marker — left untouched.`;
+    }
+    if (opens.length === 1 && closes[0]!.index! < opens[0]!.index!) {
+      return `AGENTS.md: malformed monomind-block:${marker} marker order — left untouched.`;
+    }
+  }
+  return null;
 }
 
 function hasLegacyOrManagedAgentsBlock(text: string): boolean {
+  if (validateAgentsMarkers(text) !== null) return true;
   if (readGeneratedBlock(text, 'agents-md') !== null) return true;
-  if (LEGACY_AGENTS_MARKERS.some((m) => readGeneratedBlock(text, m) !== null)) return true;
+  if (LEGACY_AGENTS_BLOCKS.some(({ marker }) => readGeneratedBlock(text, marker) !== null)) return true;
   return LEGACY_GENERATORS.some((gen) => dropLegacyUnmarked(text, gen()) !== text);
 }
 
@@ -130,19 +182,32 @@ function collapseAgentsMdContent(
   options: InitOptions,
   result: InitResult,
 ): string {
+  const guard = guardFor(targetDir, options, result);
+  const markerProblem = validateAgentsMarkers(original);
+  if (markerProblem) {
+    guard.warnings.push(markerProblem);
+    return original;
+  }
+
   let content = original;
   // Drop unmarked bodies older releases wrote first.
   for (const gen of LEGACY_GENERATORS) {
     content = dropLegacyUnmarked(content, gen());
   }
   // Collapse legacy per-platform blocks (`agents-md:codex`, `agents-md:kimi`)
-  // into the single shared `agents-md` block without touching user prose.
-  const hadCodexOrKimi = LEGACY_AGENTS_MARKERS.some((m) => readGeneratedBlock(content, m) !== null);
-  for (const marker of LEGACY_AGENTS_MARKERS) {
-    content = stripTaggedBlock(content, marker);
+  // through the guard so user edits inside a legacy block are never silently dropped.
+  const hadCodexOrKimi = LEGACY_AGENTS_BLOCKS.some(({ marker }) => readGeneratedBlock(content, marker) !== null);
+  for (const { marker, generate } of LEGACY_AGENTS_BLOCKS) {
+    const removed = guard.removeBlock(
+      file,
+      content,
+      marker,
+      [generate(), generate(options.mcp?.pin)],
+      (t) => stripTaggedBlock(t, marker),
+    );
+    if (removed !== null) content = removed;
   }
   if (hadCodexOrKimi && content.trim() === '') content = '';
-  const guard = guardFor(targetDir, options, result);
   const generated = generateSharedAgentsMd(options.mcp?.pin);
   return guard.mergeBlock(file, content, 'agents-md', generated) ?? content;
 }

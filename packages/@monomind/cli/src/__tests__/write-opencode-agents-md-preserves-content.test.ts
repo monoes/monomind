@@ -328,4 +328,87 @@ describe('AGENTS.md has one owner (writeAgentsMd)', () => {
     writeAgentsMd(projectDir, { ...DEFAULT_INIT_OPTIONS, targetDir: projectDir }, freshResult());
     expect(existsSync(agentsMdPath)).toBe(false);
   });
+
+  it('preserves user text byte-for-byte (incl. CRLF and triple blank lines in code blocks) when stripping legacy blocks', async () => {
+    const topUser = '# User Header\r\n\r\n```txt\r\nline1\r\n\r\n\r\nline2\r\n```\r\n\r\n';
+    const midUser = '\r\n\r\n## Middle\r\n\r\n\r\nkeep triple blank lines\r\n';
+    const botUser = '\r\n## Footer\r\n\r\n\r\nend.\r\n';
+    const legacy =
+      topUser +
+      `<!-- monomind-block:agents-md:codex -->\r\n${generateCodexAgentsMd().trimEnd().replace(/\n/g, '\r\n')}\r\n<!-- /monomind-block:agents-md:codex -->\r\n` +
+      midUser +
+      `<!-- monomind-block:agents-md -->\r\n${generateAgentsMd().trimEnd().replace(/\n/g, '\r\n')}\r\n<!-- /monomind-block:agents-md -->\r\n` +
+      `<!-- monomind-block:agents-md:kimi -->\r\n${generateKimiAgentsMd().trimEnd().replace(/\n/g, '\r\n')}\r\n<!-- /monomind-block:agents-md:kimi -->\r\n` +
+      botUser;
+    writeFileSync(agentsMdPath, legacy);
+
+    const up = await executeUpgrade(projectDir, false);
+    expect(up.success).toBe(true);
+    const after = readFileSync(agentsMdPath, 'utf-8');
+    expect(after).toContain('```txt\r\nline1\r\n\r\n\r\nline2\r\n```');
+    expect(after).toContain('## Middle\r\n\r\n\r\nkeep triple blank lines\r\n');
+    expect(after).toContain('## Footer\r\n\r\n\r\nend.\r\n');
+    expect(after).not.toContain('monomind-block:agents-md:codex');
+    expect(after).not.toContain('monomind-block:agents-md:kimi');
+  });
+
+  it('never silently drops a user-edited legacy agents-md:codex or agents-md:kimi block on upgrade', async () => {
+    const { createHash } = await import('node:crypto');
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+    const origCodex = generateCodexAgentsMd().trimEnd();
+    const editedCodex = `${origCodex}\n\n## My Custom Codex Rule\nNever touch prod.\n`;
+    mkdirSync(join(projectDir, '.monomind'), { recursive: true });
+    writeFileSync(
+      join(projectDir, '.monomind', 'init-manifest.json'),
+      JSON.stringify({
+        version: 1,
+        files: {},
+        blocks: { 'AGENTS.md#agents-md:codex': sha(origCodex) },
+      }),
+    );
+    writeFileSync(
+      agentsMdPath,
+      [
+        '<!-- monomind-block:agents-md:codex -->',
+        editedCodex,
+        '<!-- /monomind-block:agents-md:codex -->',
+        '',
+        '<!-- monomind-block:agents-md -->',
+        generateAgentsMd().trimEnd(),
+        '<!-- /monomind-block:agents-md -->',
+        '',
+      ].join('\n'),
+    );
+
+    const up = await executeUpgrade(projectDir, false);
+    expect(up.success).toBe(true);
+    const after = readFileSync(agentsMdPath, 'utf-8');
+    expect(after).toContain('## My Custom Codex Rule');
+    expect(after).toContain('Never touch prod.');
+    expect(up.warnings?.some((w) => w.includes('agents-md:codex'))).toBe(true);
+  });
+
+  it('leaves AGENTS.md untouched and reports a warning when markers are unclosed or duplicated', async () => {
+    // 1. Unclosed marker
+    const unclosed = '# User\n\n<!-- monomind-block:agents-md:codex -->\n# broken\n';
+    writeFileSync(agentsMdPath, unclosed);
+    const r1 = await executeUpgrade(projectDir, false);
+    expect(readFileSync(agentsMdPath, 'utf-8')).toBe(unclosed);
+    expect(r1.warnings?.some((w) => /unclosed|malformed/i.test(w))).toBe(true);
+
+    // 2. Duplicated marker
+    const dup = [
+      '<!-- monomind-block:agents-md -->',
+      'a',
+      '<!-- /monomind-block:agents-md -->',
+      '<!-- monomind-block:agents-md -->',
+      'b',
+      '<!-- /monomind-block:agents-md -->',
+      '',
+    ].join('\n');
+    writeFileSync(agentsMdPath, dup);
+    const r2 = await executeUpgrade(projectDir, false);
+    expect(readFileSync(agentsMdPath, 'utf-8')).toBe(dup);
+    expect(r2.warnings?.some((w) => /duplicat/i.test(w))).toBe(true);
+  });
 });

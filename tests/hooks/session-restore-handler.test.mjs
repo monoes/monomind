@@ -345,14 +345,18 @@ describe('session-restore-handler', () => {
     expect(lines.find((l) => l.includes('[KNOWLEDGE_INDEXED]'))).toBeUndefined();
   });
 
-  it('does not log [KNOWLEDGE_PRELOADED] noise when search fn returns results', async () => {
-    const mockResult = [{ key: 'c1', value: 'some text', score: 0.8, metadata: {} }];
+  it('does not invoke the unused KnowledgeRetriever preload search on session-restore', async () => {
+    let called = 0;
     const hCtx = makeHCtx({
       CWD: tmpDir,
-      _buildKnowledgeSearchFn: () => async () => mockResult,
+      _buildKnowledgeSearchFn: () => async () => {
+        called++;
+        return [{ key: 'c1', value: 'some text', score: 0.8, metadata: {} }];
+      },
     });
     const lines = await runCapture(hCtx);
     expect(lines.find((l) => l.includes('[KNOWLEDGE_PRELOADED]'))).toBeUndefined();
+    expect(called).toBe(0);
   });
 
   it('handles session module that throws without crashing handler', async () => {
