@@ -15,11 +15,11 @@
 
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { rerankerDisabled } from '../memory/memory-bridge.js';
+import { type EmbeddingTier, rerankerDisabled } from '../memory/memory-bridge.js';
 import { missingRerankerFiles, RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import {
-  EMBEDDING_MODELS,
   embeddingModelLoadError,
+  embeddingModelsForTier,
   missingEmbeddingFiles,
 } from '../utils/embedding-models.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
@@ -27,8 +27,8 @@ import { loadTransformers, transformersCacheDir } from '../utils/transformers-lo
 /** Progress of a file is reported each time it advances by this much. */
 const PROGRESS_STEP = 25;
 
-/** Approximate download size of both models, used only for prompt/UX copy. */
-export const EMBEDDING_MODELS_SIZE_LABEL = '~240 MB';
+/** Approximate download size of default models, used only for prompt/UX copy. */
+export const EMBEDDING_MODELS_SIZE_LABEL = '~110 MB';
 
 /**
  * Locate the cache directory `@huggingface/transformers` writes model weights
@@ -40,17 +40,17 @@ export function findTransformersCacheDir(): string | null {
   return transformersCacheDir();
 }
 
-/** True when the weights of every embedding model are already on disk. */
-export function isEmbeddingModelCached(): boolean {
+/** True when the weights of every embedding model for `tier` are already on disk. */
+export function isEmbeddingModelCached(tier?: EmbeddingTier): boolean {
   const cache = findTransformersCacheDir();
-  return EMBEDDING_MODELS.every((m) => missingEmbeddingFiles(m, cache).length === 0);
+  return embeddingModelsForTier(tier).every((m) => missingEmbeddingFiles(m, cache).length === 0);
 }
 
 /** What a setup run that downloads nothing says about what is missing. */
 export function notDownloadedNotice(): string {
   const cache = findTransformersCacheDir();
   const missing = cache ? [] : ['the embedding runtime (@huggingface/transformers, about 500 MB)'];
-  for (const model of EMBEDDING_MODELS) {
+  for (const model of embeddingModelsForTier()) {
     if (missingEmbeddingFiles(model, cache).length)
       missing.push(`the model for ${model.use} (${model.id})`);
   }
@@ -134,6 +134,7 @@ export function progressReporter(onProgress?: (line: string) => void) {
  */
 export async function downloadEmbeddingModels(
   onProgress?: (line: string) => void,
+  options?: { tier?: EmbeddingTier },
 ): Promise<{ fetched: string[] }> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let hf: any;
@@ -147,7 +148,7 @@ export async function downloadEmbeddingModels(
 
   const cacheDir: string | null = hf.env?.cacheDir ?? findTransformersCacheDir();
   const fetched: string[] = [];
-  for (const model of EMBEDDING_MODELS) {
+  for (const model of embeddingModelsForTier(options?.tier)) {
     let aside: ReturnType<typeof setAside> | undefined;
     if (cacheDir && missingEmbeddingFiles(model, cacheDir).length === 0) {
       const broken = await embeddingModelLoadError(hf, model);

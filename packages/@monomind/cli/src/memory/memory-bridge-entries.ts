@@ -5,11 +5,7 @@
  */
 
 import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
-import {
-  BRIDGE_EMBEDDING_DIMS,
-  BRIDGE_EMBEDDING_MODEL,
-  logBridgeError,
-} from './memory-bridge-core.js';
+import { activeBridgeEmbeddingSpec, logBridgeError } from './memory-bridge-core.js';
 
 export async function bridgeListEntries(options: {
   namespace?: string;
@@ -208,7 +204,11 @@ export async function bridgeGenerateEmbedding(
 
   try {
     const emb = await _embedder(text);
-    return { embedding: Array.from(emb), dimensions: emb.length, model: BRIDGE_EMBEDDING_MODEL };
+    return {
+      embedding: Array.from(emb),
+      dimensions: emb.length,
+      model: activeBridgeEmbeddingSpec().id,
+    };
   } catch (e) {
     logBridgeError('bridgeEmbedText', e);
     return null;
@@ -232,7 +232,7 @@ export async function bridgeLoadEmbeddingModel(dbPath?: string): Promise<{
     return {
       success: true,
       dimensions: test.length,
-      modelName: BRIDGE_EMBEDDING_MODEL,
+      modelName: activeBridgeEmbeddingSpec().id,
       loadTime: Date.now() - startTime,
     };
   } catch (e) {
@@ -318,7 +318,7 @@ export async function bridgeForceBuildHNSW(dbPath?: string): Promise<{
   const backend = await getBackend(dbPath);
   if (!backend || typeof backend.forceBuildAnnIndex !== 'function') return null;
   try {
-    return await backend.forceBuildAnnIndex(BRIDGE_EMBEDDING_DIMS);
+    return await backend.forceBuildAnnIndex(activeBridgeEmbeddingSpec().dims);
   } catch (e) {
     logBridgeError('bridgeForceBuildHNSW', e);
     return null;

@@ -25,7 +25,7 @@ export const ingestCommand: Command = {
     {
       name: 'embedder',
       description:
-        'Deprecated, has no effect: the knowledge base always embeds with Alibaba-NLP/gte-modernbert-base (768d), so every stored and searched vector shares one model. "minilm" (the legacy default) means that same model; any other value is ignored with a warning',
+        'Deprecated, has no effect: the knowledge base always embeds with the memory bridge\'s model, so every stored and searched vector shares one model. "minilm" (the legacy default) means that same model; any other value is ignored with a warning',
       type: 'string',
     },
   ],
@@ -51,11 +51,11 @@ export const ingestCommand: Command = {
     // --embedder is kept only so existing scripts don't break. Chunks are stored
     // through the memory bridge, which always embeds with its own model; an
     // override here never reached it (it only swapped embedding-operations'
-    // model), and a different-dimension model could not share the 768d store.
+    // model), and a different-dimension model could not share the store.
     const embedder = ctx.flags.embedder as string | undefined;
     if (embedder && embedder !== 'minilm') {
       output.printWarning(
-        `--embedder ${embedder} is ignored: documents are always embedded with Alibaba-NLP/gte-modernbert-base (768d).`,
+        `--embedder ${embedder} is ignored: documents are always embedded with the memory model (see MONOMIND_EMBEDDING_TIER).`,
       );
     }
 

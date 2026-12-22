@@ -16,6 +16,7 @@
  * @module v1/cli/mcp-tools/memory-tools
  */
 
+import { memoryCorePatch } from './memory-core-block-tools.js';
 import {
   memoryControllers,
   memoryFeedback,
@@ -54,6 +55,7 @@ export {
   memoryConsolidate,
   memoryContextSynthesize,
   memoryControllers,
+  memoryCorePatch,
   memoryFeedback,
   memoryHealth,
   memoryHierarchicalRecall,
@@ -76,6 +78,7 @@ export {
 export const memoryTools: MCPTool[] = [
   memoryHealth,
   memoryControllers,
+  memoryCorePatch,
   memoryPatternStore,
   memoryPatternSearch,
   memoryFeedback,

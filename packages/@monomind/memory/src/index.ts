@@ -71,6 +71,21 @@ import { SQLiteBackend } from './sqlite-backend.js';
 export { CacheManager } from './cache-manager.js';
 // ===== Graph Checkpointing =====
 export { MonoswarmCheckpointer } from './checkpointer.js';
+export type {
+  CoreMemoryInjection,
+  CoreMemoryPatch,
+  CoreMemoryPatchResult,
+  CoreMemoryState,
+} from './core-memory.js';
+// ===== Portable Project Core Memory Block =====
+export {
+  CORE_MEMORY_MAX_BYTES,
+  coreMemoryPath,
+  formatCoreMemoryForInjection,
+  patchCoreMemory,
+  readCoreMemory,
+  truncateUtf8Bytes,
+} from './core-memory.js';
 export type { HNSWSerialized } from './hnsw-index.js';
 export { HNSWIndex } from './hnsw-index.js';
 export type {

@@ -21,6 +21,7 @@ const DEFAULT_ROSTER = [
   'knowledge_ingest',
   'knowledge_remove',
   'knowledge_search',
+  'memory_core_patch',
   'memory_feedback',
   'memory_kg_ingest',
   'memory_kg_search',

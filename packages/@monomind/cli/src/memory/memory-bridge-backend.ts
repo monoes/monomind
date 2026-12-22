@@ -12,7 +12,7 @@ import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
 import { childEmbedder, embedChildAvailable, shutdownEmbedChild } from './embed-child-client.js';
 import { loadLocalEmbedder } from './local-embedder.js';
-import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
+import { activeBridgeEmbeddingSpec, logBridgeError } from './memory-bridge-core.js';
 import { getDbPath, getGlobalBrainDir, projectStore } from './memory-bridge-paths.js';
 import { isDamageError, storeFailureMessage } from './memory-store-health.js';
 import { rerankerModelsDir, resolveRerankerSource } from './reranker-head.js';
@@ -236,11 +236,12 @@ async function loadEmbedder(): Promise<void> {
 export async function downloadEmbeddingModel(): Promise<void> {
   if (localEmbeddingsDisabled())
     throw new Error('local embeddings are disabled (MONOMIND_NO_LOCAL_EMBEDDINGS=1)');
+  const spec = activeBridgeEmbeddingSpec();
   // An explicit request: it may download a runtime an upgrade left stale.
   const hf = await loadTransformers({ retry: true });
-  await (hf as any).pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
+  await (hf as any).pipeline('feature-extraction', spec.id, {
     revision: 'main',
-    dtype: 'q8',
+    dtype: spec.dtype,
   });
 }
 

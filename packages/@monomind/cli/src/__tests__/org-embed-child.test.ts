@@ -161,7 +161,7 @@ describe('org memory is embedded without ONNX in the daemon', () => {
         (v) => `vector:${v.length}`,
         (e: Error) => e.message,
       );
-      expect(outcome).toMatch(/^(vector:768|embedding child: .+)$/);
+      expect(outcome).toMatch(/^(vector:384|embedding child: .+)$/);
     } finally {
       setEmbedChildArgv([FAKE_CHILD]);
     }
