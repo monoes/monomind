@@ -22,8 +22,8 @@ export interface RepoInfo {
     commits: number;
     branches: number;
     contributors: number;
-    openIssues: number;
-    openPRs: number;
+    openIssues: number | null;
+    openPRs: number | null;
   };
 }
 
@@ -89,43 +89,94 @@ export function run(cmd: string, cwd?: string): string | null {
   }
 }
 
-/** Run a command with user-provided args as separate array elements (no shell injection) */
-export function runSafe(cmd: string, args: string[], cwd?: string): string | null {
-  try {
-    return execFileSync(cmd, args, {
-      encoding: 'utf-8',
-      timeout: 15000,
-      cwd: cwd || getProjectCwd(),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
-  } catch {
-    return null;
-  }
+/** Why a `gh` call did not do what was asked, and what to run about it. */
+export interface GhFailure {
+  ok: false;
+  reason: string;
+  fix: string;
+  /** True when gh was killed mid-call, so GitHub may or may not have changed. */
+  outcomeUnknown: boolean;
+}
+type GhResult = { ok: true; stdout: string } | GhFailure;
+
+const INSTALL_FIX = 'Install the GitHub CLI (https://cli.github.com), then run `gh auth login`.';
+const AUTH_ERROR = /gh auth login|not logged in|authentication|bad credentials|HTTP 401|GH_TOKEN/i;
+
+/** The command line to show a person: quoted, with long values elided. */
+function commandLine(args: string[]): string {
+  const shown = args.map((a, i) => {
+    if (args[i - 1] === '--body') return '"..."';
+    return /^[\w./:=,@-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`;
+  });
+  return `gh ${shown.join(' ')}`;
 }
 
-/** Result of a gh CLI invocation that preserves whether it actually ran and failed. */
-type GhResult = { ok: true; stdout: string } | { ok: false; error: string };
-
-/** Run a `gh` command and preserve the real failure reason instead of collapsing to null. */
-export function runSafeResult(cmd: string, args: string[], cwd?: string): GhResult {
+/** Run `gh` with args as separate elements (no shell), keeping why it failed. */
+export function gh(args: string[]): GhResult {
   try {
-    const stdout = execFileSync(cmd, args, {
+    const stdout = execFileSync('gh', args, {
       encoding: 'utf-8',
       timeout: 15000,
-      cwd: cwd || getProjectCwd(),
+      cwd: getProjectCwd(),
       stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
-    return { ok: true, stdout };
+    });
+    return { ok: true, stdout: String(stdout).trim() };
   } catch (err) {
-    const e = err as { stderr?: string | Buffer; message?: string };
-    const stderr = e.stderr ? String(e.stderr).trim() : '';
-    return { ok: false, error: stderr || e.message || 'gh command failed' };
+    const e = err as { code?: string; stderr?: string | Buffer; message?: string };
+    if (e.code === 'ENOENT') {
+      return {
+        ok: false,
+        reason: 'the gh CLI is not installed',
+        fix: INSTALL_FIX,
+        outcomeUnknown: false,
+      };
+    }
+    const reason = (e.stderr ? String(e.stderr).trim() : '') || e.message || 'gh command failed';
+    const outcomeUnknown = e.code === 'ETIMEDOUT';
+    const fix = AUTH_ERROR.test(reason)
+      ? 'Run `gh auth login`, then retry.'
+      : `Run it yourself to see the full error: ${commandLine(args)}`;
+    return { ok: false, reason, fix, outcomeUnknown };
   }
 }
 
-/** Check if gh CLI is available */
-export function hasGhCli(): boolean {
-  return run('gh --version') !== null;
+/** A mutation that did not (or may not) happen. Nothing is recorded locally. */
+export function notChanged(action: string, failure: GhFailure, check: string) {
+  if (failure.outcomeUnknown) {
+    return {
+      success: false,
+      changed: 'unknown',
+      action,
+      error: `gh did not finish, so GitHub may or may not have changed: ${failure.reason}`,
+      fix: `Check before retrying: ${check}`,
+    };
+  }
+  return {
+    success: false,
+    changed: false,
+    action,
+    error: `GitHub was not changed: ${failure.reason}`,
+    fix: failure.fix,
+  };
+}
+
+/** An argument rejected before gh ran. */
+export function invalid(action: string, error: string) {
+  return { success: false, changed: false, action, error, fix: 'Correct the input and retry.' };
+}
+
+/**
+ * `--repo owner/name` for the repository the caller named; empty for the
+ * project's own. Returns an error string rather than guessing the other half.
+ */
+export function repoArgs(input: Record<string, unknown>): string[] | string {
+  const { owner, repo } = input;
+  if (!owner && !repo) return [];
+  const part = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
+  if (typeof owner !== 'string' || typeof repo !== 'string' || !part.test(owner + repo)) {
+    return 'owner and repo must be given together, as plain GitHub names.';
+  }
+  return ['--repo', `${owner}/${repo}`];
 }
 
 /**

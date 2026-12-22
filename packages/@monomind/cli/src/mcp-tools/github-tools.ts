@@ -2,7 +2,8 @@
  * GitHub MCP Tools for CLI
  *
  * Real GitHub integration via `gh` CLI and `git` commands.
- * Falls back to local state management when CLI tools are unavailable.
+ * Mutations fail when `gh` cannot make them; only reads may fall back to local
+ * data, and they say so.
  */
 
 import { githubIssueTrackTool, githubPrManageTool } from './github-tools-pr.js';

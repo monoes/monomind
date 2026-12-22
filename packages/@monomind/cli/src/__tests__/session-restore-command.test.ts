@@ -88,4 +88,19 @@ describe('session restore command', () => {
     expect(byName.Agents.status).toContain('Skipped');
     expect(byName.Tasks.status).toContain('Skipped');
   });
+
+  it('exits non-zero when part of the session was not restored', async () => {
+    callMCPTool.mockResolvedValue({
+      sessionId: 'sess-1',
+      restored: true,
+      success: false,
+      error: '1 of 1 memory entries were not written: disk full',
+      components: { memory: false, agents: true, tasks: true },
+      stats: { tasks: 1, agents: 1, memoryEntries: 1, totalSize: 10 },
+    });
+    const result = await restoreCommand.action!(ctx());
+    expect(result).toMatchObject({ success: false, exitCode: 1 });
+    expect(succeed).not.toHaveBeenCalled();
+    expect(errors.join('\n')).toContain('disk full');
+  });
 });

@@ -143,6 +143,9 @@ export const sessionSaveTools: MCPTool[] = [
           agents: input.restoreAgents !== false && !!session.data?.agents,
           tasks: input.restoreTasks !== false && !!session.data?.tasks,
         };
+        // Memory entries the live store did not take.
+        let attempted = 0;
+        const failures: string[] = [];
         // Restore data to respective stores (legacy JSON for backward compat)
         if (components.memory && session.data?.memory) {
           const memoryDir = join(getMonomindDataRoot(), 'memory');
@@ -180,11 +183,19 @@ export const sessionSaveTools: MCPTool[] = [
                 const rawNs = entry.namespace || 'restored';
                 const namespace =
                   rawNs.length > MAX_RESTORE_NS ? rawNs.slice(0, MAX_RESTORE_NS) : rawNs;
-                await storeEntry({ key, value, namespace, upsert: true });
+                attempted++;
+                try {
+                  const stored = await storeEntry({ key, value, namespace, upsert: true });
+                  if (stored?.success === false) failures.push(stored.error ?? 'write refused');
+                } catch (e) {
+                  failures.push(e instanceof Error ? e.message : String(e));
+                }
               }
             }
-          } catch {
-            // Legacy JSON restore is the fallback -- sql.js import may not be available
+          } catch (e) {
+            // The store itself would not load, so no entry reached it.
+            attempted = attempted || 1;
+            failures.push(e instanceof Error ? e.message : String(e));
           }
         }
         if (components.tasks && session.data?.tasks) {
@@ -208,7 +219,15 @@ export const sessionSaveTools: MCPTool[] = [
           }
         }
 
+        if (failures.length > 0) components.memory = false;
+
         return {
+          ...(failures.length > 0
+            ? {
+                success: false,
+                error: `${failures.length} of ${attempted} memory entries were not written to the memory store: ${failures[0]}`,
+              }
+            : {}),
           sessionId: session.sessionId,
           name: session.name,
           restored: true,
