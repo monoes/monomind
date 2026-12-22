@@ -14,6 +14,12 @@ import {
   type TaskEvidence,
   verifyTaskEvidenceCommands,
 } from '../../src/orgrt/completion-gate.js';
+import { authorityMaskAvailability } from '../../src/orgrt/authority-mask.js';
+import {
+  outsideRedirect,
+  scrubbedEnv,
+} from '../../src/orgrt/completion-evidence-verify.js';
+import { roleVerifyOptions } from '../../src/orgrt/completion-evidence-role.js';
 import { dagCompleteTask } from '../../src/orgrt/dag-complete.js';
 import { TaskDag } from '../../src/orgrt/task-dag.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
@@ -105,6 +111,77 @@ describe('verifyTaskEvidenceCommands', () => {
   });
 });
 
+describe('evidence re-run containment', () => {
+  const checks = (command: string): TaskEvidence => ({
+    headSha: 'abcdef1',
+    checks: [{ command, exitCode: 0, output: '' }],
+  });
+
+  it('fails closed, running nothing, when there is no authority mask', () => {
+    const res = verifyTaskEvidenceCommands(checks('true'), tmpdir());
+    expect(res.ok).toBe(false);
+    expect(res.refusal).toContain('no authority mask');
+    expect(res.results).toHaveLength(0);
+  });
+
+  it('scrubs daemon secrets, tokens and operator keys from the environment', () => {
+    const env = scrubbedEnv({
+      PATH: '/usr/bin',
+      HOME: '/h',
+      LC_ALL: 'C',
+      GH_TOKEN: 'x',
+      NPM_TOKEN: 'x',
+      ANTHROPIC_API_KEY: 'x',
+      MONOMIND_ORGRT_OPERATOR_DIR: '/op',
+      SSH_AUTH_SOCK: '/s',
+    });
+    expect(env).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/h',
+      LC_ALL: 'C',
+      GH_CONFIG_DIR: '/dev/null',
+      NPM_CONFIG_USERCONFIG: '/dev/null',
+    });
+  });
+
+  it('finds redirections that leave the worktree', () => {
+    const wt = '/w/tree';
+    for (const c of [
+      'echo a > /etc/x',
+      'echo a >> ../x',
+      'echo a 2>~/x',
+      'echo a > "$HOME/x"',
+      'cat < /etc/passwd',
+      'echo a &> /x',
+      'echo a >| /x',
+    ])
+      expect(outsideRedirect(c, wt), c).toBeDefined();
+    for (const c of [
+      'echo a > out.txt',
+      'npm test > /dev/null 2>&1',
+      "grep '> /etc' f",
+      'echo "a > /x"',
+      'echo a > /w/tree/log',
+    ])
+      expect(outsideRedirect(c, wt), c).toBeUndefined();
+  });
+
+  it('refuses a redirect outside the worktree without running the command', () => {
+    const runner = vi.fn<EvidenceCommandRunner>(() => ({ exitCode: 0, output: '' }));
+    const res = verifyTaskEvidenceCommands(checks('echo a > /etc/x'), tmpdir(), { runner });
+    expect(res.ok).toBe(false);
+    expect(res.refusal).toContain('outside the role worktree');
+    expect(runner).not.toHaveBeenCalled();
+  });
+
+  it('redacts secrets in the output it quotes back', () => {
+    const res = verifyTaskEvidenceCommands(checks('x'), tmpdir(), {
+      runner: () => ({ exitCode: 1, output: `saw ${'ghp_'}${'a'.repeat(26)}` }),
+    });
+    expect(res.refusal).not.toContain('ghp_abc');
+  });
+});
+
 describe('dagCompleteTask integration with completion_evidence_verify', () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -124,7 +201,9 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     return { repo, head };
   }
 
-  function makeDaemon(repo: string, verify: boolean) {
+  const masked = authorityMaskAvailability().available;
+
+  function makeDaemon(repo: string, verify: boolean, extra: Record<string, unknown> = {}) {
     const taskDag = new TaskDag();
     const task = taskDag.add('ship feature', 'dev');
     taskDag.markRunning(task.id);
@@ -139,6 +218,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
         run_config: {
           completion_evidence: true,
           completion_evidence_verify: verify,
+          ...extra,
         },
       }),
       bossRoleId: 'boss',
@@ -146,8 +226,8 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
       taskDag,
       bus: { emit: (e: unknown) => events.push(e) },
       agents: new Map([
-        ['boss', { mailbox: { send: vi.fn() } }],
-        ['dev', { worktreePath: repo, mailbox: { send: vi.fn() } }],
+        ['boss', { mailbox: { send: vi.fn(), push: vi.fn() } }],
+        ['dev', { worktreePath: repo, mailbox: { send: vi.fn(), push: vi.fn() } }],
       ]),
     };
     const daemon = {
@@ -157,7 +237,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     return { daemon: daemon as never, task, events };
   }
 
-  it('refuses fabricated exitCode 0 when completion_evidence_verify is true', () => {
+  it.skipIf(!masked)('refuses fabricated exitCode 0 when completion_evidence_verify is true', () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true);
 
@@ -171,7 +251,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     expect(out.requeued).toBe(task.id);
   });
 
-  it('accepts truthful exitCode 0 when daemon re-run confirms it in the role worktree', () => {
+  it.skipIf(!masked)('accepts truthful exitCode 0 when daemon re-run confirms it in the role worktree', () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true);
 
@@ -195,5 +275,53 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
       }),
     );
     expect(out.done).toBe(task.id);
+  });
+
+  it.skipIf(!masked)('times out for real, even with a child still running', () => {
+    const { repo } = makeGitRepo();
+    const { daemon } = makeDaemon(repo, true);
+    const running = (daemon as unknown as { orgs: Map<string, never> }).orgs.get('demo') as never;
+    const options = roleVerifyOptions({
+      running,
+      org: 'demo',
+      root: repo,
+      roleId: 'dev',
+      cwd: repo,
+    });
+    const started = Date.now();
+    const res = verifyTaskEvidenceCommands(
+      { headSha: 'abcdef1', checks: [{ command: 'sleep 20; true', exitCode: 0, output: '' }] },
+      repo,
+      { ...options, timeoutMs: 1_000 },
+    );
+    expect(res.results[0]?.timedOut).toBe(true);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  const close = (command: string, extra?: Record<string, unknown>) => {
+    const { repo, head } = makeGitRepo();
+    const { daemon, task } = makeDaemon(repo, true, extra);
+    return JSON.parse(
+      dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
+        headSha: head,
+        checks: [{ command, exitCode: 0, output: '' }],
+      }),
+    );
+  };
+
+  it('fails closed when the org switched the mask off', () => {
+    const out = close('true', { host_isolation: 'off' });
+    expect(out.error).toContain('no authority mask');
+  });
+
+  it.skipIf(!masked)('does not hand daemon tokens to the re-run command', () => {
+    vi.stubEnv('GH_TOKEN', 'fake-token');
+    vi.stubEnv('SOME_API_KEY', 'fake-key');
+    try {
+      const out = close('test -z "$GH_TOKEN$SOME_API_KEY"');
+      expect(out.done).toBeDefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

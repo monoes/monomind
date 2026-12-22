@@ -109,6 +109,7 @@ function handleMessage(message) {
   return handleMCPMessage(sanitizeJsonRpcMessage(message), sessionId, {
     version: VERSION,
     onInitialize: setProjectRootFromInitialize,
+    sendRequest: (req) => console.log(JSON.stringify(req)),
   });
 }
 

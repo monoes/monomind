@@ -263,6 +263,7 @@ if (isPlainVersionInvocation) {
     return handleMCPMessage(sanitizeJsonRpcMessage(message), sessionId, {
       version: VERSION,
       onInitialize: () => {},
+      sendRequest: (req) => writeLine(JSON.stringify(req)),
     });
   }
 } else {

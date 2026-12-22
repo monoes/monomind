@@ -212,6 +212,35 @@ describe('MCP Elicitation: knowledge_remove --purge via handleMCPMessage', () =>
     expect(body.fallback).toContain('--purge');
   });
 
+  it('leaves a global purge to the tool, which refuses it (CLI-only)', async () => {
+    const sendRequest = vi.fn();
+    await handleMCPMessage(
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'knowledge_remove',
+          arguments: { path: 'n.md', purge: true, global: true },
+        },
+      },
+      's-purge-fallback',
+      { sendRequest },
+    );
+    expect(sendRequest).not.toHaveBeenCalled();
+    expect(callMCPToolMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('quotes the suggested command so a path cannot run in the shell', async () => {
+    const fb = await elicitKnowledgeRemovePurge(
+      { sessionId: 's-purge-fallback' },
+      { path: "a $(id) `x` 'q'.md", scope: '; rm x' },
+    );
+    expect(fb.status === 'fallback' && fb.cliCommand).toBe(
+      `monomind doc remove 'a $(id) \`x\` '\\''q'\\''.md' --scope '; rm x' --purge`,
+    );
+  });
+
   it('does not elicit for non-purge knowledge_remove', async () => {
     const sid = 's-purge-fallback';
     await handleMCPMessage(
@@ -347,6 +376,36 @@ describe('MCP Elicitation: org questions and signed org set diffs', () => {
     }
   });
 
+  it('says how many diff lines the approval form leaves out', async () => {
+    await handleMCPMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { capabilities: { elicitation: {} } },
+      },
+      's-org-cap',
+      { onInitialize: () => {} },
+    );
+    let shown = '';
+    await elicitOrgSetDiffApproval(
+      {
+        sessionId: 's-org-cap',
+        sendRequest: (req) => {
+          shown = String(req.params.message);
+          queueMicrotask(() => {
+            void handleMCPMessage(
+              { jsonrpc: '2.0', id: req.id, result: { action: 'cancel' } },
+              's-org-cap',
+            );
+          });
+        },
+      },
+      { org: 'dev-team', diffLines: Array.from({ length: 25 }, (_, i) => `+ line ${i}`) },
+    );
+    expect(shown).toContain('5 more line(s) not shown');
+  });
+
   it('supports direct elicitKnowledgeRemovePurge fallback formatting', async () => {
     const fb = await elicitKnowledgeRemovePurge(
       { sessionId: 's-org-nocap' },
@@ -354,7 +413,7 @@ describe('MCP Elicitation: org questions and signed org set diffs', () => {
     );
     expect(fb.status).toBe('fallback');
     if (fb.status === 'fallback') {
-      expect(fb.cliCommand).toContain('monomind doc remove "doc.md" --scope team --purge');
+      expect(fb.cliCommand).toContain('monomind doc remove doc.md --scope team --purge');
     }
   });
 });

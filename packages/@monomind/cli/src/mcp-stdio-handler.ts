@@ -313,13 +313,17 @@ export async function handleMCPMessage(
         };
 
         // Capability-gated Form Mode confirmation for destructive `knowledge_remove --purge`.
-        if (toolName === 'knowledge_remove' && toolParams.purge === true) {
+        // (A global purge is refused by the tool itself: nothing to confirm.)
+        if (
+          toolName === 'knowledge_remove' &&
+          toolParams.purge === true &&
+          toolParams.global !== true
+        ) {
           const pathArg = typeof toolParams.path === 'string' ? toolParams.path : '';
           const scopeArg = typeof toolParams.scope === 'string' ? toolParams.scope : undefined;
           const confirmation = await elicitKnowledgeRemovePurge(elicitCtx, {
             path: pathArg,
             scope: scopeArg,
-            global: toolParams.global === true,
           });
           if (confirmation.status === 'fallback') {
             return {

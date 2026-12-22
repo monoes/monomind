@@ -87,6 +87,14 @@ describe('checkBudgetWindow', () => {
     expect(res.spentUsd).toBeCloseTo(7.5, 5);
   });
 
+  it('counts a resumed run once: its latest summary holds the whole cost', () => {
+    writeHistory('alpha', [
+      { run: 'r1', endedAt: NOW - 2 * HOUR, totalCostUsd: 4 },
+      { run: 'r1', endedAt: NOW - 1 * HOUR, totalCostUsd: 6 },
+    ] as never);
+    expect(checkBudgetWindow(cwd, 'alpha', { usd: 10, per: 'day' }, NOW).spentUsd).toBe(6);
+  });
+
   it('refuses when rolling window spend meets or exceeds usd cap', () => {
     writeHistory('alpha', [
       { endedAt: NOW - 5 * DAY, totalCostUsd: 12 },

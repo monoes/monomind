@@ -112,6 +112,7 @@ describe('mcp_status reports server state', () => {
         join(dir, 'dist/src/mcp-stdio-handler.ts'),
       );
       for (const rel of [
+        'mcp-elicitation',
         'mcp-tools/request-tracker',
         'mcp-tools/mcp-modern',
         'utils/input-guards',

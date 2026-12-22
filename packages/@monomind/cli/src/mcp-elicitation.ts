@@ -231,6 +231,9 @@ export async function elicitPendingOrgQuestion(
   return { status: res.action === 'decline' ? 'declined' : 'cancelled' };
 }
 
+/** The suggested command is pasted into a shell; its values come from a model. */
+const shellArg = (s: string) => (/^[\w./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
 export type KnowledgeRemovePurgeResult =
   | { status: 'confirmed' }
   | { status: 'declined' | 'cancelled' }
@@ -240,10 +243,13 @@ export async function elicitKnowledgeRemovePurge(
   ctx: ElicitationSessionContext,
   input: { path: string; scope?: string; global?: boolean },
 ): Promise<KnowledgeRemovePurgeResult> {
-  const flags = [input.global ? '--global' : input.scope ? `--scope ${input.scope}` : '', '--purge']
+  const flags = [
+    input.global ? '--global' : input.scope ? `--scope ${shellArg(input.scope)}` : '',
+    '--purge',
+  ]
     .filter(Boolean)
     .join(' ');
-  const cliCommand = `monomind doc remove ${JSON.stringify(input.path)} ${flags}`;
+  const cliCommand = `monomind doc remove ${shellArg(input.path)} ${flags}`;
   if (!canElicit(ctx)) {
     return {
       status: 'fallback',
@@ -292,8 +298,10 @@ export async function elicitOrgSetDiffApproval(
       message: `Client does not advertise capabilities.elicitation. Review and approve the signed org diff via CLI: ${cliCommand}`,
     };
   }
+  const hidden = input.diffLines.length - 20;
   const diffPreview =
-    input.diffLines.length > 0 ? input.diffLines.slice(0, 20).join('\n') : '(no diff lines)';
+    (input.diffLines.slice(0, 20).join('\n') || '(no diff lines)') +
+    (hidden > 0 ? `\n… ${hidden} more line(s) not shown` : '');
   const res = await requestFormElicitation(ctx, {
     message: `Approve and sign org "${input.org}" config diff?\n${diffPreview}`,
     requestedSchema: {

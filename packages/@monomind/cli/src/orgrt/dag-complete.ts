@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { roleVerifyOptions } from './completion-evidence-role.js';
 import {
   checkTaskEvidence,
   declaresExpectExit,
@@ -195,12 +196,14 @@ export function dagCompleteTask(
       result,
     });
     if (!refusal && running.def.run_config.completion_evidence_verify === true && pinned) {
-      const roleWorktree =
-        running.agents.get(role)?.worktreePath ??
+      // The declared worktree first: it is the one the sha was checked against.
+      const cwd =
         pinned.worktree ??
+        running.agents.get(role)?.worktreePath ??
         running.worktreePath ??
         workspace;
-      const verified = verifyTaskEvidenceCommands(pinned, roleWorktree);
+      const options = roleVerifyOptions({ running, org, root: daemon.root, roleId: role, cwd });
+      const verified = verifyTaskEvidenceCommands(pinned, cwd, options);
       if (!verified.ok) refusal = verified.refusal;
     }
     if (refusal) {

@@ -142,8 +142,11 @@ export const OrgDefSchema = z
          *  See completion-gate.ts's `checkTaskEvidence`. */
         completion_evidence: z.boolean().optional(),
         /** Opt-in daemon-side verification of completion evidence: re-runs
-         *  declared evidence commands in the role's sandboxed worktree and
-         *  compares exit codes against the role's claimed exitCode. */
+         *  declared evidence commands in the role's worktree and compares exit
+         *  codes against the role's claimed exitCode. They run behind the
+         *  role's authority mask (refused without one), with the git guard
+         *  and a scrubbed env. NOT parity with the Claude SDK sandbox: network
+         *  and writes outside the mask's protected paths stay possible. */
         completion_evidence_verify: z.boolean().optional(),
         /** ADR-O001 D4 ("bound retries (3) and escalate"): how many times one
          *  task may fail the `completion_evidence` gate before the runtime

@@ -52,8 +52,10 @@ export function checkBudgetWindow(
   const cutoff = nowMs - windowMs;
   const history = readHistory(cwd, org);
 
+  // A resumed run appends its summary again, holding the whole run's cost.
+  const runs = new Map(history.map((run, i) => [run.run ?? i, run]));
   let spentUsd = 0;
-  for (const run of history) {
+  for (const run of runs.values()) {
     const ts = run.endedAt ?? run.startedAt;
     if (ts === null || ts === undefined || ts < cutoff) continue;
     if (typeof run.totalCostUsd === 'number' && Number.isFinite(run.totalCostUsd)) {
