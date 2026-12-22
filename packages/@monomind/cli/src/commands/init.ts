@@ -80,6 +80,13 @@ export const initCommand: Command = asSetup({
       default: false,
     },
     {
+      name: 'as-plugin',
+      description:
+        'Skip copying the large .claude/ trees (skills, commands, agents, helpers, settings, .mcp.json) and print Claude Code plugin install commands instead',
+      type: 'boolean',
+      default: false,
+    },
+    {
       name: 'only-claude',
       description: 'Only create .claude/ directory (skip runtime)',
       type: 'boolean',

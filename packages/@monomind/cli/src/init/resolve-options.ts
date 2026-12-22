@@ -300,6 +300,19 @@ export function resolveInitOptions(
     options.components.monograph = false;
   }
 
+  // `--as-plugin`: skip copying the large `.claude/` asset trees; skills,
+  // commands, agents, hooks and MCP are supplied by the Claude Code plugin.
+  if (ctx.flags['as-plugin'] === true || ctx.flags.asPlugin === true) {
+    options.asPlugin = true;
+    options.components.skills = false;
+    options.components.commands = false;
+    options.components.agents = false;
+    options.components.helpers = false;
+    options.components.settings = false;
+    options.components.statusline = false;
+    options.components.mcp = false;
+  }
+
   return {
     ok: true,
     options,
