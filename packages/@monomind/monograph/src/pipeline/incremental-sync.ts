@@ -36,6 +36,8 @@ import {
 import type { BuildOptions, BuildResult } from './orchestrator.js';
 import { BUILTIN_BRIDGE_ADAPTERS } from './phases/bridge-adapters/registry.js';
 import { bridgeResolverPhase } from './phases/bridge-resolver.js';
+import { coverageEdgesPhase } from './phases/coverage-edges.js';
+import { ALLOWED_RELATIONS } from './phases/llm-extract.js';
 import { ormPhase } from './phases/orm.js';
 import { extractCsharpNamespaces } from './phases/parse.js';
 import { processesPhase } from './phases/processes.js';
@@ -52,7 +54,15 @@ export {
 /** When this many files change at once, fall back to a full clean build. */
 export const FULL_REBUILD_THRESHOLD = 25;
 
+/** Added or deleted, these are relinked file by file; other languages' are not. */
+const RELINKS_ADDED = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts']);
+
 const CONFIG_BASENAMES = new Set([
+  'go.mod',
+  'go.work',
+  'Cargo.toml',
+  'jsconfig.json',
+  'pnpm-workspace.yaml',
   'package.json',
   'tsconfig.json',
   '.gitignore',
@@ -157,6 +167,21 @@ function checkPreconditions(
   return true;
 }
 
+/** LLM-inferred relations survive a full build; the doc refresh here would drop them. */
+function hasInferredConceptEdges(db: MonographDb): boolean {
+  const relations = [...ALLOWED_RELATIONS];
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM edges e
+         JOIN nodes s ON s.id = e.source_id AND s.label = 'Concept'
+         JOIN nodes t ON t.id = e.target_id AND t.label = 'Concept'
+         WHERE e.relation IN (${relations.map(() => '?').join(',')})`,
+      )
+      .get(...relations),
+  );
+}
+
 /**
  * Attempt a fast Merkle-driven incremental sync inside a single SQLite transaction.
  * Returns `null` when preconditions are not met (caller should fall back to full build).
@@ -199,9 +224,22 @@ export async function syncIncrementalLocked(
     }
 
     const allChanged = [...diff.added, ...diff.modified, ...diff.deleted];
-    if (allChanged.some(isConfigFile) || allChanged.length >= FULL_REBUILD_THRESHOLD) {
+    // Only TS/JS records its unresolved imports: elsewhere an added or deleted
+    // file can change what any unchanged file resolves to.
+    const reresolves = [...diff.added, ...diff.deleted].some((rel) => {
+      const ext = extname(rel).toLowerCase();
+      return isSupportedExtension(ext) && !RELINKS_ADDED.has(ext);
+    });
+    if (
+      reresolves ||
+      allChanged.some(isConfigFile) ||
+      allChanged.length >= FULL_REBUILD_THRESHOLD
+    ) {
       return null;
     }
+
+    const docsChanged = allChanged.some((rel) => DOC_EXTENSIONS.has(extname(rel).toLowerCase()));
+    if (docsChanged && !fullOptions.codeOnly && hasInferredConceptEdges(db)) return null;
 
     const before = countGraph(db);
     const currentFiles = new Set<string>(diff.tree.files.keys());
@@ -373,16 +411,13 @@ export async function syncIncrementalLocked(
         cache,
       });
 
-      const docFilesChanged = allChanged.some((rel) =>
-        DOC_EXTENSIONS.has(extname(rel).toLowerCase()),
-      );
       const codeFilesChanged = allChanged.some(
         (rel) => !DOC_EXTENSIONS.has(extname(rel).toLowerCase()),
       );
       const refreshedDocFiles = await refreshDocsIncremental(
         ctx,
         currentFiles,
-        docFilesChanged,
+        docsChanged,
         codeFilesChanged,
       );
 
@@ -397,6 +432,7 @@ export async function syncIncrementalLocked(
       }
 
       await testsEdgesPhase.execute(ctx, new Map());
+      await coverageEdgesPhase.execute(ctx, new Map());
       await processesPhase.execute(ctx, new Map());
 
       const filesToSummarize = new Set<string>([

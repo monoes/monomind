@@ -1,12 +1,9 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { extname, join, relative, sep } from 'node:path';
-import micromatch from 'micromatch';
-import { isSupportedExtension } from '../parsers/loader.js';
-import { isSensitiveFile } from '../security/sensitive-files.js';
+import { lstatSync, readFileSync } from 'node:fs';
+import { relative, sep } from 'node:path';
 import type { MonographDb } from '../storage/db.js';
 import { merkleHasTree, readMerkleRootHash, readStoredMerkleTree } from './merkle-store.js';
-import { DEFAULT_IGNORE, GENERATED_PATTERNS } from './scan-excludes.js';
+import { listScanFiles } from './phases/scan.js';
 
 export {
   applyMerkleDiff,
@@ -21,31 +18,6 @@ export {
   setMerkleParseErrors,
   setMerkleUnresolvedSpecs,
 } from './merkle-store.js';
-
-const BINARY_EXTENSIONS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.svg',
-  '.ico',
-  '.woff',
-  '.woff2',
-  '.ttf',
-  '.eot',
-  '.mp3',
-  '.mp4',
-  '.zip',
-  '.gz',
-  '.tar',
-  '.pdf',
-  '.exe',
-  '.dll',
-  '.so',
-  '.dylib',
-  '.class',
-  '.jar',
-]);
 
 export interface MerkleFileEntry {
   path: string;
@@ -111,89 +83,6 @@ function hashFileContent(absPath: string): string | null {
   }
 }
 
-// ── .gitignore / .monographignore matching (no git subprocess) ───────────────
-
-interface IgnoreRule {
-  baseDir: string;
-  pattern: string;
-  dirOnly: boolean;
-  negated: boolean;
-  anchored: boolean;
-}
-
-function parseGitignoreFile(filePath: string, baseDir: string): IgnoreRule[] {
-  if (!existsSync(filePath)) return [];
-  let raw: string;
-  try {
-    raw = readFileSync(filePath, 'utf8');
-  } catch {
-    return [];
-  }
-  const rules: IgnoreRule[] = [];
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    let body = line;
-    const negated = body.startsWith('!');
-    if (negated) body = body.slice(1);
-    const dirOnly = body.endsWith('/');
-    if (dirOnly) body = body.slice(0, -1);
-    const leadingSlash = body.startsWith('/');
-    if (leadingSlash) body = body.slice(1);
-    if (!body) continue;
-    const anchored = leadingSlash || body.includes('/');
-    rules.push({ baseDir, pattern: body, dirOnly, negated, anchored });
-  }
-  return rules;
-}
-
-function matchesGitignoreRule(rel: string, isDir: boolean, rule: IgnoreRule): boolean {
-  const sub = rule.baseDir
-    ? rel.startsWith(`${rule.baseDir}/`)
-      ? rel.slice(rule.baseDir.length + 1)
-      : null
-    : rel;
-  if (sub === null) return false;
-  if (rule.dirOnly && !isDir) {
-    const glob = rule.anchored
-      ? `${rule.pattern}/**`
-      : `{${rule.pattern}/**,**/${rule.pattern}/**}`;
-    return micromatch.isMatch(sub, glob, { dot: true });
-  }
-  const glob = rule.anchored ? rule.pattern : `{${rule.pattern},**/${rule.pattern}}`;
-  return micromatch.isMatch(sub, glob, { dot: true });
-}
-
-function isGitignored(rel: string, isDir: boolean, rules: IgnoreRule[]): boolean {
-  let ignored = false;
-  for (const rule of rules) {
-    if (matchesGitignoreRule(rel, isDir, rule)) ignored = !rule.negated;
-  }
-  return ignored;
-}
-
-function readMonographIgnore(repoPath: string): {
-  ignorePatterns: string[];
-  negationPatterns: string[];
-} {
-  const ignorePatterns: string[] = [];
-  const negationPatterns: string[] = [];
-  const ignoreFilePath = join(repoPath, '.monographignore');
-  if (!existsSync(ignoreFilePath)) return { ignorePatterns, negationPatterns };
-  try {
-    const raw = readFileSync(ignoreFilePath, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      if (trimmed.startsWith('!')) negationPatterns.push(trimmed.slice(1));
-      else ignorePatterns.push(trimmed);
-    }
-  } catch {
-    /* unreadable ignore file */
-  }
-  return { ignorePatterns, negationPatterns };
-}
-
 // ── Tree construction ────────────────────────────────────────────────────────
 
 function finalizeTree(files: Map<string, MerkleFileEntry>): MerkleTree {
@@ -252,8 +141,9 @@ function finalizeTree(files: Map<string, MerkleFileEntry>): MerkleTree {
 }
 
 /**
- * Walk `repoPath` directly without spawning `git status` and build a per-directory
- * Merkle tree. Unchanged files matching stored mtime+size reuse their stored hash.
+ * Hash the files a build would index into a per-directory Merkle tree, without
+ * spawning `git status`. Unchanged files matching stored mtime+size reuse their
+ * stored hash.
  */
 export function buildMerkleTree(
   repoPath: string,
@@ -261,84 +151,13 @@ export function buildMerkleTree(
   stored?: MerkleTree | null,
 ): MerkleTree {
   const { codeOnly = false, ignore = [], includeToolAssets = false, forceHashPaths } = options;
-  const ignoreDirs = new Set([...DEFAULT_IGNORE, ...ignore]);
-  if (includeToolAssets) ignoreDirs.delete('.pi');
-
-  const { ignorePatterns, negationPatterns } = readMonographIgnore(repoPath);
-  const dirIgnoreGlobs = ignorePatterns.map((p) => (p.endsWith('/') ? `${p}**` : p));
-  const isRescued = (rel: string) =>
-    negationPatterns.length > 0 && micromatch.isMatch(rel, negationPatterns, { dot: true });
-
-  const files = new Map<string, MerkleFileEntry>();
-  const rootRules = parseGitignoreFile(join(repoPath, '.gitignore'), '');
-
-  function walk(dir: string, relDir: string, rules: IgnoreRule[]): void {
-    let dirents: import('node:fs').Dirent[];
-    try {
-      dirents = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    const activeRules =
-      relDir === '' ? rules : [...rules, ...parseGitignoreFile(join(dir, '.gitignore'), relDir)];
-
-    for (const dirent of dirents) {
-      const entry = dirent.name;
-      if (ignoreDirs.has(entry) || entry.startsWith('._') || dirent.isSymbolicLink()) continue;
-
-      const fullPath = join(dir, entry);
-      let stat: ReturnType<typeof lstatSync>;
-      try {
-        stat = lstatSync(fullPath);
-      } catch {
-        continue;
-      }
-
-      const rel = relDir ? `${relDir}/${entry}` : entry;
-      if (stat.isDirectory()) {
-        if (isGitignored(rel, true, activeRules) && negationPatterns.length === 0) continue;
-        walk(fullPath, rel, activeRules);
-        continue;
-      }
-
-      if (isGitignored(rel, false, activeRules) && !isRescued(rel)) continue;
-
-      if (ignorePatterns.length > 0) {
-        const isIgnored =
-          micromatch.isMatch(rel, ignorePatterns, { dot: true }) ||
-          micromatch.isMatch(rel, dirIgnoreGlobs, { dot: true });
-        if (isIgnored && !isRescued(rel)) continue;
-      }
-
-      if (GENERATED_PATTERNS.some((r) => r.test(entry))) continue;
-
-      const ext = extname(rel).toLowerCase();
-      if (BINARY_EXTENSIONS.has(ext) || isSensitiveFile(rel)) continue;
-      if (codeOnly && !isSupportedExtension(ext)) continue;
-
-      const prev = stored?.files.get(rel);
-      const canReuse =
-        prev !== undefined &&
-        prev.mtimeMs === stat.mtimeMs &&
-        prev.size === stat.size &&
-        !forceHashPaths?.has(rel);
-
-      const hash = canReuse ? prev.hash : hashFileContent(fullPath);
-      if (hash === null) continue;
-
-      files.set(rel, {
-        path: rel,
-        parentDir: relDir,
-        hash,
-        mtimeMs: stat.mtimeMs,
-        size: stat.size,
-      });
-    }
-  }
-
-  walk(repoPath, '', rootRules);
-  return finalizeTree(files);
+  const { files } = listScanFiles(repoPath, ignore, includeToolAssets, codeOnly);
+  return buildMerkleTreeFromFiles(
+    repoPath,
+    files.map((f) => f.path),
+    stored,
+    { forceHashPaths },
+  );
 }
 
 /**
@@ -349,7 +168,13 @@ export function buildMerkleTreeFromFiles(
   repoPath: string,
   absFilePaths: string[],
   stored?: MerkleTree | null,
+  options: {
+    forceHashPaths?: ReadonlySet<string>;
+    /** A file written after this time gets no hash, so the next diff reports it. */
+    changedSince?: number;
+  } = {},
 ): MerkleTree {
+  const { forceHashPaths, changedSince = Number.POSITIVE_INFINITY } = options;
   const files = new Map<string, MerkleFileEntry>();
   for (const absPath of absFilePaths) {
     let stat: ReturnType<typeof lstatSync>;
@@ -360,16 +185,19 @@ export function buildMerkleTreeFromFiles(
     }
     const rel = relative(repoPath, absPath).split(sep).join('/');
     const prev = stored?.files.get(rel);
-    const hash =
-      prev && prev.mtimeMs === stat.mtimeMs && prev.size === stat.size
-        ? prev.hash
-        : hashFileContent(absPath);
+    const canReuse =
+      prev !== undefined &&
+      prev.mtimeMs === stat.mtimeMs &&
+      prev.size === stat.size &&
+      !forceHashPaths?.has(rel);
+    const late = stat.mtimeMs > changedSince;
+    const hash = late ? '' : canReuse ? prev.hash : hashFileContent(absPath);
     if (hash === null) continue;
     files.set(rel, {
       path: rel,
       parentDir: parentOf(rel),
       hash,
-      mtimeMs: stat.mtimeMs,
+      mtimeMs: late ? -1 : stat.mtimeMs,
       size: stat.size,
     });
   }

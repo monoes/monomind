@@ -17,6 +17,19 @@ const SAME_PKG_EXTS = new Set([
   '.hh',
 ]);
 
+const JS_EXT = /\.(d\.)?[mc]?[tj]sx?$/;
+
+/** Existing modules an added one competes with: `m.ts`, `m.js` and `m/index.*`. */
+function shadowedBy(added: string[], currentFiles: ReadonlySet<string>): string[] {
+  const moduleOf = (rel: string) => rel.replace(JS_EXT, '').replace(/\/index$/, '');
+  const taken = new Set(added.filter((rel) => JS_EXT.test(rel)).map(moduleOf));
+  if (taken.size === 0) return [];
+  const addedSet = new Set(added);
+  return [...currentFiles].filter(
+    (rel) => !addedSet.has(rel) && JS_EXT.test(rel) && taken.has(moduleOf(rel)),
+  );
+}
+
 /**
  * Compute the 1-hop reverse importers & callers of `changedFiles` BEFORE any
  * rows are deleted from SQLite. Also follows transitive `RE_EXPORTS` barrels,
@@ -62,8 +75,9 @@ export function findAffectedFiles(
     if (!changedFiles.has(rel) && currentFiles.has(rel)) reverseDependents.add(rel);
   };
 
-  // Seed: direct 1-hop reverse importers & callers of changed files.
-  const initialTargets = [...modified, ...deleted];
+  // Seed: direct 1-hop reverse importers & callers of changed files, and of the
+  // files an added one may now be resolved instead of.
+  const initialTargets = [...modified, ...deleted, ...shadowedBy(added, currentFiles)];
   const barrels = new Set<string>();
   for (const row of queryReverse(initialTargets)) {
     addDependent(row.file_path);

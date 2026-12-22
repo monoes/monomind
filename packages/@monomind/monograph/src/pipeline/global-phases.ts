@@ -25,10 +25,12 @@ import {
 } from './merkle.js';
 import type { BuildOptions, BuildResult } from './orchestrator.js';
 import { communitiesPhase } from './phases/communities.js';
+import { coverageEdgesPhase } from './phases/coverage-edges.js';
 import { godNodesPhase } from './phases/god-nodes.js';
 import { buildWorkspacePackageMap, resolveModuleSpecifier } from './phases/module-resolution.js';
 import { suggestPhase } from './phases/suggest.js';
 import { surprisesPhase } from './phases/surprises.js';
+import { testsEdgesPhase } from './phases/tests-edges.js';
 import { captureBuildInputs, writeBuildInputs } from './skip-fresh.js';
 import type { PipelineContext, PipelineOptions } from './types.js';
 
@@ -97,6 +99,10 @@ export async function runGlobalPhasesOnOpenDb(
   let questions: SuggestedQuestion[] = [];
   db.exec('BEGIN IMMEDIATE');
   try {
+    // A report written since the sync is read here: this step records its fingerprint.
+    await testsEdgesPhase.execute(ctx, new Map());
+    await coverageEdgesPhase.execute(ctx, new Map());
+
     options.onProgress?.({ phase: 'communities' });
     const commOut = await communitiesPhase.execute(ctx, new Map());
 
@@ -201,9 +207,10 @@ export function persistBuildMerkle(
   root: string,
   filePaths: string[],
   parseErrors: string[],
-  moduleRecords?: Map<string, ModuleRecord>,
+  moduleRecords: Map<string, ModuleRecord> | undefined,
+  buildStartedAt: number,
 ): void {
-  const tree = buildMerkleTreeFromFiles(root, filePaths);
+  const tree = buildMerkleTreeFromFiles(root, filePaths, null, { changedSince: buildStartedAt });
   saveMerkleTree(db, tree);
 
   if (parseErrors.length > 0) {
@@ -280,7 +287,7 @@ export async function tryRunPendingGlobalPhases(
   const root = resolve(repoPath);
   const db = openDb(dbPath);
   try {
-    if (!hasPendingGlobalPhases(db)) return null;
+    if (!hasPendingGlobalPhases(db) || fullOptions.llmMaxSections > 0) return null;
     const storedScope = readIndexScope(db);
     if (options.codeOnly !== undefined && scopeForOptions(options.codeOnly) !== storedScope) {
       return null;

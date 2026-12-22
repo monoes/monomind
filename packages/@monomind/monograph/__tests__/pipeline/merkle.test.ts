@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -133,6 +134,7 @@ describe('per-directory Merkle hash tree', () => {
   });
 
   it('respects .gitignore, .monographignore, sensitive patterns, and codeOnly', () => {
+    execFileSync('git', ['init', '-q', repo]);
     write('.gitignore', 'ignored-dir/\n*.log\n');
     write('ignored-dir/skip.ts', 'export const x = 1;\n');
     write('debug.log', 'log line\n');

@@ -393,7 +393,14 @@ async function buildAsyncLocked(
         (outputs.get('summaries') as { summarized?: number } | undefined)?.summarized ?? 0,
       parseErrors,
     });
-    persistBuildMerkle(db, root, scanOut?.filePaths ?? [], parseErrors, parseOut?.moduleRecords);
+    persistBuildMerkle(
+      db,
+      root,
+      scanOut?.filePaths ?? [],
+      parseErrors,
+      parseOut?.moduleRecords,
+      buildStartedAt,
+    );
     const after = countGraph(db);
     db.exec('COMMIT');
 
