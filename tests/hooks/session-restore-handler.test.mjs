@@ -119,20 +119,39 @@ describe('session-restore-handler', () => {
     expect(restoreCalled).toBe(true);
   });
 
-  it('surfaces [REGISTRY] count when registry.json has agents', async () => {
+  it('does not log [REGISTRY] noise even when registry.json has agents', async () => {
     const regPath = path.join(tmpDir, '.monomind', 'registry.json');
     fs.writeFileSync(regPath, JSON.stringify({ agents: ['a', 'b', 'c'] }));
     const hCtx = makeHCtx({ CWD: tmpDir });
     const lines = await runCapture(hCtx);
-    const regLine = lines.find((l) => l.includes('[REGISTRY]'));
-    expect(regLine).toBeTruthy();
-    expect(regLine).toContain('3');
+    expect(lines.find((l) => l.includes('[REGISTRY]'))).toBeUndefined();
   });
 
-  it('does not log [REGISTRY] when registry.json is absent', async () => {
-    const hCtx = makeHCtx({ CWD: tmpDir });
+  it('skips [SHARED_INSTRUCTIONS] when CLAUDE.md already contains the same text, but keeps it when different or on compact', async () => {
+    fs.mkdirSync(path.join(tmpDir, '.agents'), { recursive: true });
+    const sharedText = '## Shared Rules\nAlways run pnpm test before committing.\n';
+    fs.writeFileSync(path.join(tmpDir, '.agents', 'shared_instructions.md'), sharedText);
+
+    // 1. Different CLAUDE.md -> shared instructions ARE injected
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), '# Project\nUnrelated rules.\n');
+    const diffLines = await runCapture(makeHCtx({ CWD: tmpDir }));
+    expect(diffLines.join('\n')).toContain('Always run pnpm test before committing.');
+
+    // 2. CLAUDE.md contains the same text -> skipped at startup
+    fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), `# Project\n\n${sharedText}`);
+    const sameLines = await runCapture(makeHCtx({ CWD: tmpDir, hookInput: { source: 'startup' } }));
+    expect(sameLines.join('\n')).not.toContain('[SHARED_INSTRUCTIONS]');
+    expect(sameLines.join('\n')).not.toContain('Always run pnpm test before committing.');
+
+    // 3. On source: compact -> always restored even when CLAUDE.md matches
+    const compactLines = await runCapture(makeHCtx({ CWD: tmpDir, hookInput: { source: 'compact' } }));
+    expect(compactLines.join('\n')).toContain('Always run pnpm test before committing.');
+  });
+
+  it('drops [INFO] hooks-workers banner from session-restore stdout', async () => {
+    const hCtx = makeHCtx({ CWD: tmpDir, _ensureHooksModule: async () => ({}) });
     const lines = await runCapture(hCtx);
-    expect(lines.find((l) => l.includes('[REGISTRY]'))).toBeUndefined();
+    expect(lines.find((l) => l.includes('[INFO] @monoes/hooks'))).toBeUndefined();
   });
 
   it('surfaces [AGENT_RUNTIMES] with installed, exec-supported runtimes from the scan cache', async () => {
@@ -326,16 +345,14 @@ describe('session-restore-handler', () => {
     expect(lines.find((l) => l.includes('[KNOWLEDGE_INDEXED]'))).toBeUndefined();
   });
 
-  it('logs [KNOWLEDGE_PRELOADED] when search fn returns results', async () => {
+  it('does not log [KNOWLEDGE_PRELOADED] noise when search fn returns results', async () => {
     const mockResult = [{ key: 'c1', value: 'some text', score: 0.8, metadata: {} }];
     const hCtx = makeHCtx({
       CWD: tmpDir,
       _buildKnowledgeSearchFn: () => async () => mockResult,
     });
     const lines = await runCapture(hCtx);
-    const kLine = lines.find((l) => l.includes('[KNOWLEDGE_PRELOADED]'));
-    expect(kLine).toBeTruthy();
-    expect(kLine).toContain('1');
+    expect(lines.find((l) => l.includes('[KNOWLEDGE_PRELOADED]'))).toBeUndefined();
   });
 
   it('handles session module that throws without crashing handler', async () => {
@@ -821,5 +838,62 @@ describe('session-restore token summary (#403)', () => {
       fs.readFileSync(path.join(cwd, '.monomind', 'metrics', 'token-summary.json'), 'utf-8'),
     );
     expect(written).toMatchObject(totals);
+  });
+
+  it('injectGodNodesContext drops [MONOGRAPH_ACTIVE] and live node/edge counts, keeping stale-graph warning', async () => {
+    const { openDb } = await import('../../packages/@monomind/monograph/dist/src/index.js');
+    const { execFileSync } = require('node:child_process');
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-graph-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: repo });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo });
+      fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+      execFileSync('git', ['add', 'a.ts'], { cwd: repo });
+      execFileSync('git', ['commit', '-q', '-m', 'c1'], { cwd: repo });
+      const c1 = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+      fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 2;\n');
+      execFileSync('git', ['add', 'a.ts'], { cwd: repo });
+      execFileSync('git', ['commit', '-q', '-m', 'c2'], { cwd: repo });
+
+      fs.mkdirSync(path.join(repo, 'node_modules', '@monoes'), { recursive: true });
+      fs.symlinkSync(
+        path.resolve(__dirname, '../../packages/@monomind/monograph'),
+        path.join(repo, 'node_modules', '@monoes', 'monograph'),
+      );
+      fs.mkdirSync(path.join(repo, '.monomind'), { recursive: true });
+      const db = openDb(path.join(repo, '.monomind', 'monograph.db'));
+      db.exec(`
+        INSERT INTO nodes (id, name, label, file_path) VALUES ('n1', 'runAction', 'Function', 'a.ts');
+        INSERT INTO nodes (id, name, label, file_path) VALUES ('n2', 'helper', 'Function', 'a.ts');
+        INSERT INTO edges (id, source_id, target_id, relation) VALUES ('e1', 'n1', 'n2', 'CALLS');
+        INSERT OR REPLACE INTO index_meta (key, value) VALUES ('last_commit_hash', '${c1}');
+      `);
+      db.close();
+
+      const prevProjDir = process.env.CLAUDE_PROJECT_DIR;
+      process.env.CLAUDE_PROJECT_DIR = repo;
+      const monoPath = path.resolve(__dirname, '../../.claude/helpers/utils/monograph.cjs');
+      delete require.cache[monoPath];
+      const { injectGodNodesContext } = require(monoPath);
+      const lines = [];
+      const orig = console.log;
+      console.log = (...a) => lines.push(a.join(' '));
+      try {
+        injectGodNodesContext(repo);
+      } finally {
+        console.log = orig;
+        if (prevProjDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+        else process.env.CLAUDE_PROJECT_DIR = prevProjDir;
+        delete require.cache[monoPath];
+      }
+      const out = lines.join('\n');
+      expect(out).not.toContain('[MONOGRAPH_ACTIVE]');
+      expect(out).not.toContain('[MONOGRAPH_CONTEXT]');
+      expect(out).not.toContain('nodes ·');
+      expect(out).toContain('behind');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

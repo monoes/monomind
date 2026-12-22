@@ -1156,6 +1156,35 @@ function getTokenCostSummary() {
   return { todayCost, monthCost, todayCalls, isFresh };
 }
 
+// Budget breach check — read-only comparison of token-summary.json against
+// .monomind/budget.json so breached budgets stay visible to the user in the
+// statusline after moving [BUDGET_BREACHED] out of model context.
+function getBudgetStatus() {
+  const summary = getTokenCostSummary();
+  if (!summary) return null;
+  const b = readJSON(path.join(monomindDir(CWD), 'budget.json'));
+  const dailyLimit = (b && b.dailyLimit) || 50;
+  const monthlyLimit = (b && b.monthlyLimit) || 1500;
+  const dailyPct = Math.round((summary.todayCost / dailyLimit) * 100);
+  const monthlyPct = Math.round((summary.monthCost / monthlyLimit) * 100);
+  const breached = dailyPct >= 100 || monthlyPct >= 100;
+  return {
+    todayCost: summary.todayCost,
+    monthCost: summary.monthCost,
+    dailyLimit,
+    monthlyLimit,
+    dailyPct,
+    monthlyPct,
+    breached,
+  };
+}
+
+function fmtBudgetBreach(budget) {
+  if (!budget || !budget.breached) return '';
+  const pct = budget.dailyPct >= 100 ? `${budget.dailyPct}%/d` : `${budget.monthlyPct}%/mo`;
+  return `${x.coral}${x.bold}⚠ BUDGET ${pct}${x.reset}`;
+}
+
 // Format a dollar amount compactly: $0.0023, $1.23, $228.87
 function fmtCost(n) {
   if (n >= 100)  return '$' + n.toFixed(0);
@@ -1260,6 +1289,8 @@ function generateStatusline() {
       parts.push(`${x.slate}${fmtCost(tokenCost.monthCost)} mo${x.reset}`);
     }
   }
+  const budgetBadge = fmtBudgetBreach(getBudgetStatus());
+  if (budgetBadge) parts.push(budgetBadge);
 
   return parts.join(`  ${DIV}  `);
 }
@@ -1418,6 +1449,8 @@ function generateDashboard() {
       contextLine += ` ${DIV} ${x.slate}${fmtCost(tokenCost.monthCost)}mo${x.reset}`;
     }
   }
+  const budgetBadge = fmtBudgetBreach(getBudgetStatus());
+  if (budgetBadge) contextLine += ` ${DIV} ${budgetBadge}`;
   lines.push(contextLine);
 
   // ── Row 3: Docs / knowledge ──────────────────────────────────
@@ -1487,6 +1520,7 @@ function generateJSON() {
     tests:      getTestStats(),
     git:        { modified: git.modified, untracked: git.untracked, staged: git.staged, ahead: git.ahead, behind: git.behind },
     tokenCost:  getTokenCostSummary(),
+    budget:     getBudgetStatus(),
     sessionCostUsd: host.costUsd,
     activeOrgs: getActiveOrgs(),
     lastUpdated: new Date().toISOString(),
@@ -1512,7 +1546,7 @@ if (require.main !== module) {
     getSecurityStatus, getMonoswarmStatus, getADRStatus,
     getHooksStatus, getActiveAgent, getLanceDBStats,
     getLearningStats, getTestStats, getIntegrationStatus,
-    getActiveOrgs,
+    getActiveOrgs, getBudgetStatus,
     generateJSON, generateDashboard, generateStatusline,
   };
 }

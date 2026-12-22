@@ -560,3 +560,33 @@ describe('generateJSON', () => {
     expect(new Date(result.lastUpdated).getTime()).toBeGreaterThan(0);
   });
 });
+
+// ── Breached budget visibility ────────────────────────────────────────────────
+
+describe('breached budget indicator', () => {
+  it('shows a prominent BUDGET indicator in both multi-line and compact statusline when breached', () => {
+    fs.mkdirSync(path.join(tmpDir, '.monomind', 'metrics'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'budget.json'),
+      JSON.stringify({ dailyLimit: 20, monthlyLimit: 500 }),
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'metrics', 'token-summary.json'),
+      JSON.stringify({
+        todayCost: 35,
+        monthCost: 120,
+        todayCalls: 42,
+        cachedAt: new Date().toISOString(),
+      }),
+    );
+    const { generateDashboard, generateStatusline, generateJSON } = loadSL();
+    const multi = generateDashboard();
+    const compact = generateStatusline();
+    const json = generateJSON();
+    expect(multi).toContain('BUDGET');
+    expect(multi).toContain('175%');
+    expect(compact).toContain('BUDGET');
+    expect(compact).toContain('175%');
+    expect(json.budget?.breached).toBe(true);
+  });
+});

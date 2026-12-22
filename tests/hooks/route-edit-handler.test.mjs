@@ -168,7 +168,12 @@ describe('route-handler', () => {
     expect(lines.join('\n')).not.toContain('monomind | Primary Recommendation');
   });
 
-  it('logs [BUDGET_BREACHED] when budget is breached', async () => {
+  it('keeps [BUDGET_BREACHED] and [COST] out of model context (surfaced in statusline instead)', async () => {
+    fs.mkdirSync(path.join(tmpDir, '.monomind', 'metrics'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, '.monomind', 'metrics', 'token-summary.json'),
+      JSON.stringify({ todayCost: 120, todayCalls: 500, monthCost: 300 }),
+    );
     const hCtx = makeHCtx({
       CWD: tmpDir,
       router: {
@@ -195,7 +200,44 @@ describe('route-handler', () => {
       }),
     });
     const lines = await capture(() => loadRoute().handle(hCtx));
-    expect(lines.join('\n')).toContain('[BUDGET_BREACHED]');
+    const joined = lines.join('\n');
+    expect(joined).not.toContain('[BUDGET_BREACHED]');
+    expect(joined).not.toContain('[COST]');
+  });
+
+  it('gates [MONOGRAPH] Top files behind MONOMIND_ROUTE_GRAPH=1 (default off)', async () => {
+    const mockDb = { prepare: () => ({ get: () => ({ c: 500 }) }) };
+    const makeGraphCtx = () =>
+      makeHCtx({
+        CWD: tmpDir,
+        router: {
+          routeTask: () => ({
+            agent: 'coder',
+            confidence: 0.9,
+            reason: 'kw',
+            skillMatches: [],
+            specificAgents: [],
+            extrasMatches: [],
+          }),
+        },
+        _openMonographDb: () => mockDb,
+        _isGraphFresh: () => true,
+        getMonographSuggestions: () => [
+          { name: 'handleMCPMessage', label: 'Function', file: 'src/mcp.ts', startLine: 10 },
+        ],
+      });
+
+    delete process.env.MONOMIND_ROUTE_GRAPH;
+    const offLines = await capture(() => loadRoute().handle(makeGraphCtx()));
+    expect(offLines.join('\n')).not.toContain('[MONOGRAPH]');
+
+    process.env.MONOMIND_ROUTE_GRAPH = '1';
+    try {
+      const onLines = await capture(() => loadRoute().handle(makeGraphCtx()));
+      expect(onLines.join('\n')).toContain('[MONOGRAPH] 500 nodes. Top files: handleMCPMessage');
+    } finally {
+      delete process.env.MONOMIND_ROUTE_GRAPH;
+    }
   });
 
   it('logs [ROUTING_MODE] when swarm-config.json is present', async () => {

@@ -32,6 +32,7 @@ import {
   syncHelperTree,
   type UpgradeResult,
 } from './upgrade-steps.js';
+import { upgradeAgentsMd } from './write-agents.js';
 import { writeCapabilitiesDoc } from './write-capabilities.js';
 import { keepUnmergedSettings, readSettingsObject, SETTINGS_TOO_LARGE } from './write-settings.js';
 
@@ -216,6 +217,12 @@ export async function executeUpgrade(
       result.created.push('.monomind/CAPABILITIES.md');
     } else if (fs.readFileSync(capabilitiesPath, 'utf-8') !== capabilitiesBefore) {
       result.updated.push('.monomind/CAPABILITIES.md');
+    }
+
+    // 1.5b. Migrate legacy multi-block AGENTS.md (agents-md:codex / agents-md /
+    // agents-md:kimi) into one shared block without touching user text.
+    if (upgradeAgentsMd(targetDir, upgradeOptions, docsResult)) {
+      result.updated.push('AGENTS.md');
     }
 
     // 1.6. Collapse the one-block-per-platform copies an older install left in

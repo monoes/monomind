@@ -558,18 +558,12 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           } else if (sbCorpus === 'second-brain' || sbServerAnswered) {
             advisoryLog('[SECOND BRAIN] no match for this prompt (searched the Second Brain document store'
               + (sbWhy ? '; keyword: ' + sbWhy : '') + ')');
-          } else if (sbUnproven) {
-            advisoryLog('[SECOND BRAIN] skipped: no verified dashboard for this project, so the prompt was not sent (start or restart `monomind ui` here; only project instructions were searched)');
-          } else {
-            advisoryLog('[SECOND BRAIN] skipped: document store unreachable (server down or warming; only project instructions were searched)');
           }
+          // Skip notices (unverified dashboard / unreachable store / no store /
+          // low-content prompt) are recorded in telemetry JSONL above and never
+          // printed to stdout — they carry no actionable signal for the model.
         }
-      } else if (!_HOOK_QUIET && noticeOncePerSession(CWD, hookInput.session_id || hookInput.sessionId, 'sb-no-store')) {
-        advisoryLog('[SECOND BRAIN] skipped: no knowledge store in this project (shown once per session)');
       }
-    } else if (sbPrompt.charAt(0) !== '/'
-        && !_HOOK_QUIET && noticeOncePerSession(CWD, hookInput.session_id || hookInput.sessionId, 'sb-low-content')) {
-      advisoryLog('[SECOND BRAIN] skipped: low-content prompt (shown once per session)');
     }
   } catch (e) { /* non-fatal — knowledge injection must never block a prompt */ }
 }
@@ -776,20 +770,9 @@ module.exports = {
       // Record any decision markers in this prompt (auto-ADR pipeline).
       try { hCtx._recordDecisionMarkers(prompt); } catch (e) {}
 
-      // Cost budget — emit amber/red banner when approaching limit.
-      try {
-        var budget = hCtx._getBudgetStatus();
-        if (budget && budget.alert) {
-          var tunedNote = budget.autoTuned ? ' (auto-tuned)' : '';
-          if (budget.spike && !budget.breached) {
-            advisoryLog('[BUDGET_SPIKE] Today $' + budget.todayCost.toFixed(2) + ' is >2x your rolling daily avg. Unusual spend — review .monomind/metrics/token-summary.json.');
-          } else if (budget.breached) {
-            advisoryLog('[BUDGET_BREACHED] Daily $' + budget.todayCost.toFixed(2) + '/$' + budget.dailyLimit + ' (' + budget.dailyPct + '%) · Monthly $' + budget.monthCost.toFixed(2) + '/$' + budget.monthlyLimit + ' (' + budget.monthlyPct + '%)' + tunedNote + '. Switch to Haiku with /model haiku or edit .monomind/budget.json.');
-          } else {
-            advisoryLog('[BUDGET_ALERT] Daily ' + budget.dailyPct + '% of $' + budget.dailyLimit + ' · Monthly ' + budget.monthlyPct + '% of $' + budget.monthlyLimit + tunedNote + '.');
-          }
-        }
-      } catch (e) {}
+      // Cost/budget status is surfaced to the user in statusline.cjs rather than
+      // injected into model context on every prompt (still trigger auto-tune if needed).
+      try { hCtx._getBudgetStatus(); } catch (e) {}
 
       // ── Surface daemon metrics warnings (hook latency, token spikes) ──
       try {
@@ -820,14 +803,7 @@ module.exports = {
             advisoryLog('[PERF] Hook latency avg ' + Math.round(latencyData.avgMs) + 'ms (target <500ms). Slowest: ' + (latencyData.slowest || 'unknown'));
           }
         }
-        // Token usage check — surface only when spend is high
-        var tokenFile = path.join(metricsDir, 'token-summary.json');
-        if (fs.existsSync(tokenFile) && fs.statSync(tokenFile).size < 32768) {
-          var tokenData = JSON.parse(fs.readFileSync(tokenFile, 'utf-8'));
-          if (tokenData && tokenData.todayCost > 50) {
-            advisoryLog('[COST] Today: $' + (tokenData.todayCost || 0).toFixed(2) + ' (' + (tokenData.todayCalls || 0) + ' calls)');
-          }
-        }
+        // Token spend is shown in statusline.cjs, not injected into model context.
         // Security audit findings
         var secAuditFile = path.join(metricsDir, 'security-audit.json');
         if (fs.existsSync(secAuditFile) && fs.statSync(secAuditFile).size < 32768) {
@@ -979,10 +955,9 @@ module.exports = {
         }
       } catch (e) { /* non-fatal */ }
 
-      // Inject monograph hint for complex tasks.
-      // Source of truth is .monomind/monograph.db (SQLite). Legacy stats.json
-      // is no longer written by the build, so it is checked only as a fallback.
-      try {
+      // Inject monograph top-files hint only when opted in (MONOMIND_ROUTE_GRAPH=1).
+      // Off by default: avoids per-prompt token cost and DB work when unused.
+      if (String(process.env.MONOMIND_ROUTE_GRAPH || '') === '1') try {
         var legacyStats = path.join(monomindDir(CWD), 'graph', 'stats.json');
         var nodeCount = 0;
         try {
