@@ -87,7 +87,7 @@ export async function startOrg(
     // holds until `finally`), so anything in the map is ours to tear down.
     if (!daemon.orgs.has(name)) {
       daemon.releaseDaemonLock(name);
-      releaseHeldReleaseLock(daemon.root, name);
+      releaseHeldReleaseLock(daemon.root, name, { rollback: true });
     }
     if (daemon.orgs.has(name)) {
       // #302: tag the real cause so a run's history/report can never read
@@ -162,8 +162,9 @@ async function startOrgInner(
     // tool call's receipt reaches the boss and its final turn text still
     // lands on the bus before mailboxes close; stopOrg is reentrant-safe
     // against a concurrent manual stop.
-    if (e.type === 'status' && e.reason === 'org-complete') {
+    if (e.type === 'status' && e.reason === 'org-complete' && e.from !== 'release-guard') {
       const t = setTimeout(() => {
+        if (daemon.orgs.get(name) !== running) return;
         // #206: closedBy: 'org-complete' is the ONLY signal `org run`
         // trusts to mean "the run ended cleanly, exit 0" — every other
         // stop path (idle watchdog, boss-restart-exhausted, manual stop)

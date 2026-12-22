@@ -357,4 +357,134 @@ describe('OTel OTLP/HTTP JSON exporter, MCP tools/call and hook lifecycle', () =
     redirector.close();
     expect(received.length).toBe(0);
   });
+
+  it('honours HTTP_PROXY and NO_PROXY when exporting OTLP batches', async () => {
+    const proxiedUrls: string[] = [];
+    const proxy = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        proxiedUrls.push(req.url ?? '');
+        const raw = Buffer.concat(chunks).toString('utf8');
+        received.push({
+          url: req.url ?? '',
+          headers: req.headers,
+          body: raw ? (JSON.parse(raw) as ReceivedRequest['body']) : {},
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    try {
+      const viaProxy = new OtlpSpanExporter({
+        endpoint: 'http://collector.invalid:4318',
+        headers: 'x-test=via-proxy',
+        flushIntervalMs: 0,
+        env: { HTTP_PROXY: proxyUrl },
+      });
+      await traceMcpToolCall('proxied', {}, async () => ({}), { exporter: viaProxy, env: {} });
+      await viaProxy.flush();
+      expect(proxiedUrls).toEqual(['http://collector.invalid:4318/v1/traces']);
+      expect(received[0]?.headers['x-test']).toBe('via-proxy');
+
+      proxiedUrls.length = 0;
+      received.length = 0;
+      const direct = new OtlpSpanExporter({
+        endpoint: baseUrl,
+        flushIntervalMs: 0,
+        env: { HTTP_PROXY: proxyUrl, NO_PROXY: 'example.com, 127.0.0.1' },
+      });
+      await traceMcpToolCall('direct', {}, async () => ({}), { exporter: direct, env: {} });
+      await direct.flush();
+      expect(proxiedUrls).toEqual([]);
+      expect(received[0]?.url).toBe('/v1/traces');
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+
+  it('honours HTTPS_PROXY via CONNECT tunnel and respects NO_PROXY', async () => {
+    const connects: string[] = [];
+    const proxy = createServer((_req, res) => {
+      res.writeHead(405);
+      res.end();
+    });
+    proxy.on('connect', (req, socket) => {
+      connects.push(req.url ?? '');
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    try {
+      const viaProxy = new OtlpSpanExporter({
+        endpoint: 'https://collector.invalid:4318',
+        flushIntervalMs: 0,
+        timeoutMs: 1_000,
+        env: { HTTPS_PROXY: proxyUrl },
+      });
+      await traceMcpToolCall('https-proxied', {}, async () => ({}), {
+        exporter: viaProxy,
+        env: {},
+      });
+      await viaProxy.flush();
+      expect(connects).toEqual(['collector.invalid:4318']);
+
+      connects.length = 0;
+      const bypassed = new OtlpSpanExporter({
+        endpoint: 'https://sub.collector.invalid:4318',
+        flushIntervalMs: 0,
+        timeoutMs: 500,
+        env: { HTTPS_PROXY: proxyUrl, NO_PROXY: '.collector.invalid' },
+      });
+      await traceMcpToolCall('https-bypass', {}, async () => ({}), { exporter: bypassed, env: {} });
+      await bypassed.flush();
+      expect(connects).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+
+  it('logs a non-2xx collector reply only at debug level', async () => {
+    const failing = createServer((_req, res) => {
+      res.writeHead(503, { 'content-type': 'text/plain' });
+      res.end('collector overloaded');
+    });
+    await new Promise<void>((resolve) => failing.listen(0, '127.0.0.1', resolve));
+    const failUrl = `http://127.0.0.1:${(failing.address() as AddressInfo).port}`;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      delete process.env.DEBUG;
+      delete process.env.MONOMIND_DEBUG;
+      const silent = new OtlpSpanExporter({ endpoint: failUrl, flushIntervalMs: 0, env: {} });
+      await traceMcpToolCall('fail-silent', {}, async () => ({}), { exporter: silent, env: {} });
+      await silent.flush();
+      expect(errSpy).not.toHaveBeenCalled();
+
+      const noisy = new OtlpSpanExporter({
+        endpoint: failUrl,
+        flushIntervalMs: 0,
+        env: { MONOMIND_DEBUG: '1' },
+      });
+      await traceMcpToolCall('fail-debug', {}, async () => ({}), { exporter: noisy, env: {} });
+      await noisy.flush();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0].join(' ')).toContain('[monomind-otel]');
+      expect(errSpy.mock.calls[0].join(' ')).toContain('503');
+
+      errSpy.mockClear();
+      const ok = new OtlpSpanExporter({
+        endpoint: baseUrl,
+        flushIntervalMs: 0,
+        env: { MONOMIND_DEBUG: '1' },
+      });
+      await traceMcpToolCall('ok-debug', {}, async () => ({}), { exporter: ok, env: {} });
+      await ok.flush();
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+      await new Promise<void>((resolve) => failing.close(() => resolve()));
+    }
+  });
 });

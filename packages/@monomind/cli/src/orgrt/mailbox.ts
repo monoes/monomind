@@ -28,6 +28,8 @@ export interface StreamOptions {
   stopBefore?: (next: string) => boolean;
   /** End the stream after this long with an empty queue. */
   idleExitMs?: number;
+  /** Called just before each message is handed to the runner. */
+  onYield?: () => void;
 }
 
 /**
@@ -227,6 +229,7 @@ export class Mailbox {
         this.turnLive = true;
         if (!content.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal++;
         this.inFlight = content;
+        opts.onYield?.();
         yield {
           type: 'user',
           message: { role: 'user', content },

@@ -69,6 +69,8 @@ export function sessionRunArgs(
     writableRoots?: string[];
     /** Host-side egress allowlist proxy env (HTTP_PROXY/HTTPS_PROXY/NO_PROXY) when policy.network is set. */
     egressEnv?: Record<string, string>;
+    /** Called whenever the mailbox yields a user prompt message (for chat span duration). */
+    onPromptYield?: () => void;
   },
 ): Parameters<AgentRunner['run']>[0] {
   const { org, role, policy, mailbox, cwd } = opts;
@@ -98,7 +100,8 @@ export function sessionRunArgs(
     // (packet.ts) and, with notes: true, starts it with the role's notes
     // (notes.ts); a resumed session is left alone.
     prompt: ((): AsyncIterable<unknown> => {
-      const raw = streamOpts ? mailbox.stream('', streamOpts) : mailbox.stream();
+      // onYield lives in the mailbox: another stream wrapper here would delay every prompt.
+      const raw = mailbox.stream('', { ...streamOpts, onYield: s.onPromptYield });
       const surface = contextSurface(opts.def);
       if (!surface.enabled) return raw;
       return mapStream(raw, (m, index) => {
