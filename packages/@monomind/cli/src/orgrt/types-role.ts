@@ -115,6 +115,9 @@ export const RoleSchema = z
          *  conversation is compacted when a turn's input reaches 75% of it.
          *  Default 128000 (vercel-history.ts). */
         context_window: z.number().int().positive().optional(),
+        /** acp runtime: stdio command to launch any Agent Client Protocol agent
+         *  (e.g. `["gemini", "--experimental-acp"]` or `"my-acp-agent --stdio"`). */
+        command: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
       })
       .partial()
       .optional(),
@@ -158,6 +161,7 @@ export const RoleSchema = z
         'aider',
         'dsh',
         'kilo',
+        'acp',
       ])
       .optional(),
     /** vercel runtime only: give the role Read, Write, Edit and Bash

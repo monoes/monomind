@@ -128,4 +128,5 @@ export const RUNNER_FEATURES: Record<RuntimeKind, RunnerFeatures> = {
   dsh: { resume: true, effort: true, maxTurns: true, reportsCost: false, initTarget: 'agents' },
   // hermes reports no cost (result.cost_usd is null).
   hermes: { resume: false, effort: false, maxTurns: false, reportsCost: false, initTarget: null },
+  acp: { resume: true, effort: false, maxTurns: true, reportsCost: false, initTarget: 'agents' },
 };

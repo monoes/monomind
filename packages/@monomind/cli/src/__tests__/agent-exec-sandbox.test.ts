@@ -196,6 +196,7 @@ const DEFAULTS: Record<string, [string, string]> = {
   pi: ['none', 'off'],
   'pi-rpc': ['none', 'off'],
   aider: ['none', 'off'],
+  acp: ['none', 'on'],
 };
 
 const APPROVALS_WHEN_NARROWED: Record<string, string> = {

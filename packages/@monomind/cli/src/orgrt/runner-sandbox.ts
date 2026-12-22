@@ -124,6 +124,7 @@ export const RUNNER_SANDBOX_MODES: Record<RuntimeKind, readonly SandboxMode[]> =
   hermes: FULL,
   cline: FULL,
   aider: FULL,
+  acp: FULL,
 };
 
 /** The accepted modes; claude with `--access full` has only `full` (the
@@ -281,6 +282,9 @@ export function sandboxReport(
       return { native_sandbox: 'none', approvals: access === 'full' ? 'off' : 'on' };
     case 'cline':
       // Scoped: the CLI's own permission rules, and what asks is refused.
+      return { native_sandbox: 'none', approvals: access === 'full' ? 'off' : 'on' };
+    case 'acp':
+      // ACP session/request_permission is gated by canUseTool when scoped, auto-approved on full.
       return { native_sandbox: 'none', approvals: access === 'full' ? 'off' : 'on' };
     case 'hermes':
       // No --yolo: hermes's dangerous-command approval stays on.
