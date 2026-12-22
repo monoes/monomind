@@ -201,8 +201,10 @@ function emitEvent(event) {
 }
 
 // One wait for all of a hook run's events together, inside the shortest timeout
-// this handler is wired with (2 s).
-const DASHBOARD_WAIT_MS = 1000;
+// this handler is wired with (2 s). Test-only env override; production keeps 1000 ms.
+const _rawCaptureWait = Number(process.env.MONOMIND_CAPTURE_WAIT_MS);
+const DASHBOARD_WAIT_MS =
+  Number.isInteger(_rawCaptureWait) && _rawCaptureWait > 0 ? Math.min(_rawCaptureWait, 15000) : 1000;
 let dashboard = null;
 
 /** True once the project's dashboard has the event. It is sent only to a server
