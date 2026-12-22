@@ -304,6 +304,13 @@ describe('scanInstalled (§6)', () => {
       installed: true,
       binary: binPath,
     });
+
+    // The runner launches MONOMIND_ACP_COMMAND over ACP_CLI_BIN; scan agrees.
+    const both = await scanInstalled({
+      env: { PATH: '/nonexistent', ACP_CLI_BIN: '/nonexistent/x', MONOMIND_ACP_COMMAND: binPath },
+      skipVersionProbe: true,
+    });
+    expect(both.agents.find((a) => a.id === 'acp')).toMatchObject({ binary: binPath });
   }, 10_000);
 
   it('a hung --version probe is bounded by the timeout', async () => {

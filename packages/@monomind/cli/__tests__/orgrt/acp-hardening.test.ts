@@ -333,4 +333,25 @@ describe('AcpAgentRunner hardening', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('records a deny when the policy allows but the agent offers no allow_once', async () => {
+    const events: BusEvent[] = [];
+    const bus = { emit: (e: BusEvent) => events.push(e) } as unknown as OrgBus;
+    const fake = createFakeAcpAgent({
+      onPrompt: async ({ id, request, respond }) => {
+        await request('session/request_permission', {
+          toolCall: { toolCallId: 'c1', kind: 'read' },
+          options: [{ optionId: 'aa', kind: 'allow_always' }],
+        });
+        respond(id, { stopReason: 'end_turn' });
+      },
+    });
+    await collect(
+      new AcpAgentRunner({ spawnFn: fake.spawnFn }).run(
+        makeArgs({ acpBus: bus, canUseTool: async () => ({ behavior: 'allow' }) }),
+      ),
+    );
+    const recorded = events.filter((e) => e.type === 'tool');
+    expect(recorded.map((e) => e.decision)).toEqual(['deny']);
+  });
 });

@@ -133,13 +133,13 @@ export { type InstallRecipe, installRecipe };
 
 /** Resolve a binary honoring the runner's `<X>_CLI_BIN` override. */
 export function resolveBinary(spec: RunnerSpec, env: NodeJS.ProcessEnv): string | null {
-  const overridden = spec.binEnv ? env[spec.binEnv]?.trim() : undefined;
-  if (overridden) return overridden;
+  // Same precedence as resolveAcpCommand: the command beats ACP_CLI_BIN.
   if (spec.id === 'acp') {
     const cmd = env.MONOMIND_ACP_COMMAND?.trim();
     if (cmd) return splitCommandString(cmd)[0] ?? null;
   }
-  return spec.binary;
+  const overridden = spec.binEnv ? env[spec.binEnv]?.trim() : undefined;
+  return overridden || spec.binary;
 }
 
 /** Windows candidate names for `bin`: `.exe`/`.com` before `.cmd`/`.bat`; never the bare npm shim first. */

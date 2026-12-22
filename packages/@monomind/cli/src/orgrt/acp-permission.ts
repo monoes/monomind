@@ -69,6 +69,8 @@ export interface EvaluatedAcpPermission {
   optionId?: string;
   optionKind?: string;
   reason?: string;
+  /** Allowed by access/policy, but refused here: no usable option was offered. */
+  overridden?: boolean;
 }
 
 /** Decide an ACP `session/request_permission` request via `access` / `canUseTool`. */
@@ -114,6 +116,8 @@ export async function evaluateAcpPermission(
     : pickOption(options, 'reject_once', 'reject_always');
 
   const finalAllowed = allowed && chosen !== undefined;
+  const overridden = allowed && !finalAllowed;
+  if (overridden) reason = 'the ACP agent offered no usable allow option';
   return {
     allowed: finalAllowed,
     outcome: chosen ? { outcome: 'selected', optionId: chosen.optionId } : { outcome: 'cancelled' },
@@ -122,5 +126,6 @@ export async function evaluateAcpPermission(
     optionId: chosen?.optionId,
     optionKind: chosen?.kind,
     ...(reason ? { reason } : {}),
+    ...(overridden ? { overridden } : {}),
   };
 }

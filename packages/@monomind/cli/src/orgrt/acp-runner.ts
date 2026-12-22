@@ -287,7 +287,7 @@ export class AcpAgentRunner implements AgentRunner {
                   if (!decision.allowed && decision.toolCallId) {
                     deniedToolIds.add(decision.toolCallId);
                   }
-                  if (bridgeApprovals) {
+                  if (bridgeApprovals || decision.overridden) {
                     bus.approval({
                       tool: decision.toolName,
                       allowed: decision.allowed,
