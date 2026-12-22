@@ -3,6 +3,7 @@
  * Split out of settings-generator.ts (file-size sweep). Pure move.
  */
 
+import { markAsyncHooks } from './async-hooks.js';
 import type { HooksConfig, InitOptions } from './types.js';
 
 /**
@@ -88,13 +89,6 @@ export function generateStatusLineConfig(_options: InitOptions): object {
  * All hooks invoke scripts directly via `node <script> <subcommand>`,
  * working identically on Windows, macOS, and Linux.
  */
-/**
- * `async: true` (Claude Code only) goes on hooks that neither gate nor hand
- * output to the model. Claude Code does not enforce `timeout` on them (the
- * scripts have their own deadlines) and cancels any still running at teardown,
- * so SessionEnd stays synchronous.
- */
-
 /** Claude Code reads hook `timeout` in seconds; HooksConfig.timeout is milliseconds. */
 function seconds(ms: number): number {
   return Math.max(1, Math.ceil(ms / 1000));
@@ -185,7 +179,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
           {
             type: 'command',
             command: hookHandlerCmd('post-graph-tool'),
-            async: true,
             timeout: 2,
           },
         ],
@@ -208,7 +201,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
           {
             type: 'command',
             command: standaloneHelperCmd('monolean-tracker.cjs'),
-            async: true,
             timeout: 3,
           },
           {
@@ -247,7 +239,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
     sessionStartHooks.push({
       type: 'command',
       command: standaloneHelperCmd('control-start.cjs'),
-      async: true,
       timeout: 5,
     });
 
@@ -288,7 +279,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
           {
             type: 'command',
             command: hookHandlerCmd('session-end'),
-            async: true,
             timeout: 5,
           },
         ],
@@ -303,7 +293,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
           {
             type: 'command',
             command: hookHandlerCmd('session-end'),
-            async: true,
             timeout: 6,
           },
         ],
@@ -318,7 +307,6 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
         {
           type: 'command',
           command: captureHandlerCmd('subagent-start'),
-          async: true,
           timeout: 5,
         },
         {
@@ -338,13 +326,11 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
         {
           type: 'command',
           command: hookHandlerCmd('post-task'),
-          async: true,
           timeout: 5,
         },
         {
           type: 'command',
           command: captureHandlerCmd('subagent-stop'),
-          async: true,
           timeout: 10,
         },
       ],
@@ -364,5 +350,8 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
   // Claude Code's settings.json validator (rejected as "Invalid key in record").
   // Agent Teams coordination lives in monomind.agentTeams.hooks instead.
 
+  // `async: true` (Claude Code only). Claude Code does not enforce `timeout` on
+  // these; the scripts have their own deadlines.
+  markAsyncHooks(hooks);
   return hooks;
 }
