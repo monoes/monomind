@@ -7,6 +7,7 @@
  * generation stops being reproducible.
  */
 
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -115,18 +116,19 @@ describe('build-claude-plugin', () => {
     );
     expect(pluginJson.name).toBe('mastermind');
     expect(pluginJson.version).toBe('2.33.0');
-    expect(pluginJson.hooks).toBe('./hooks/hooks.json');
+    // hooks/hooks.json is loaded automatically; naming it again loads it twice
+    expect(pluginJson.hooks).toBeUndefined();
     expect(pluginJson.mcpServers).toBe('./.mcp.json');
 
     const marketplaceJson = JSON.parse(
-      readFileSync(join(root, 'plugins/.claude-plugin/marketplace.json'), 'utf8'),
+      readFileSync(join(root, '.claude-plugin/marketplace.json'), 'utf8'),
     );
     expect(marketplaceJson.name).toBe('monomind');
     expect(marketplaceJson.plugins).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           name: 'mastermind',
-          source: './mastermind',
+          source: './plugins/mastermind',
           version: '2.33.0',
         }),
       ]),
@@ -204,4 +206,47 @@ describe('build-claude-plugin', () => {
     expect(result.reproducible).toBe(true);
     expect(result.diff).toEqual({ missing: [], diverged: [], stale: [] });
   });
+
+  it('leaves files it does not own under plugins/ alone', () => {
+    const root = makeFixture();
+    const wanted = planPlugin({ root });
+    write(root, 'plugins/other-plugin/keep.md', 'hand written\n');
+    expect(writePlugin({ outRoot: root, wanted }).removed).toEqual([]);
+    expect(diffPlugin({ outRoot: root, wanted }).stale).toEqual([]);
+    expect(existsSync(join(root, 'plugins/other-plugin/keep.md'))).toBe(true);
+  });
+
+  it('generates no file that .gitignore would keep out of the repository', () => {
+    const files = [...planPlugin({ root: REPO_ROOT }).keys()];
+    const res = spawnSync('git', ['check-ignore', '--no-index', '--stdin'], {
+      cwd: REPO_ROOT,
+      input: files.join('\n'),
+      encoding: 'utf8',
+    });
+    expect(res.stdout.trim()).toBe('');
+  });
+
+  it('session start from the plugin copies no helpers into the project', () => {
+    const base = mkdtempSync(join(tmpdir(), 'plugin-session-'));
+    created.push(base);
+    const project = join(base, 'project');
+    mkdirSync(project);
+    execFileSync('git', ['init', '-q'], { cwd: project });
+    const plugin = join(REPO_ROOT, 'plugins/mastermind');
+    spawnSync(process.execPath, [join(plugin, 'helpers/hook-handler.cjs'), 'session-restore'], {
+      cwd: project,
+      input: JSON.stringify({ session_id: 'plugin-test', cwd: project }),
+      env: {
+        PATH: process.env.PATH,
+        HOME: base,
+        CLAUDE_PROJECT_DIR: project,
+        CLAUDE_PLUGIN_ROOT: plugin,
+        MONOMIND_NO_UPDATE_CHECK: '1',
+        MONOMIND_GRAPH_AUTOBUILD: '0',
+      },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(existsSync(join(project, '.claude'))).toBe(false);
+  }, 40000);
 });

@@ -12,7 +12,7 @@
   "plugins": [
     {
       "name": "mastermind",
-      "source": "./mastermind",
+      "source": "./plugins/mastermind",
       "description": "Monomind Mastermind workflows, core agents, hooks, and MCP server (codebase knowledge graph, persistent memory, multi-agent coordination).",
       "version": "2.33.0",
       "author": {

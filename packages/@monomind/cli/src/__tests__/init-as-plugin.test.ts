@@ -120,4 +120,25 @@ describe('monomind init --as-plugin', () => {
       expect(printed).toContain(cmd);
     }
   });
+
+  it('rejects --as-plugin when Claude Code is not a selected target', () => {
+    const dir = makeTempDir('init-as-plugin-codex-');
+    const resolved = resolveInitOptions(makeCtx(dir, { 'as-plugin': true, target: 'codex' }), dir);
+    expect(resolved.ok).toBe(false);
+  });
+
+  it('keeps the MCP config antigravity needs when it is selected too', () => {
+    const dir = makeTempDir('init-as-plugin-agy-');
+    const resolved = resolveInitOptions(
+      makeCtx(dir, { 'as-plugin': true, platforms: 'claude,antigravity' }),
+      dir,
+    );
+    expect(resolved.ok && resolved.options.components.mcp).toBe(true);
+  });
+
+  it('installs from the GitHub repository, so relative plugin paths resolve', () => {
+    expect(pluginInstallCommands()[0]).toBe(
+      'claude plugin marketplace add monoes/monomind --sparse .claude-plugin plugins',
+    );
+  });
 });

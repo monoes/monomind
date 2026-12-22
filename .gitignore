@@ -199,6 +199,7 @@ yarn-error.log*
 # monomind generated files
 .claude/settings.local.json
 .mcp.json
+!plugins/mastermind/.mcp.json
 monomind.config.json
 .swarm/
 .hive-mind/

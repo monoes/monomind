@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 /**
- * Generate the Claude-format `mastermind` plugin and marketplace under `plugins/`.
+ * Generate the Claude-format `mastermind` plugin under `plugins/` and its marketplace.
  *
  * Layout (per https://code.claude.com/docs/en/plugins-reference):
- *   plugins/.claude-plugin/marketplace.json
+ *   .claude-plugin/marketplace.json   (repo root: `marketplace add owner/repo` reads it there)
  *   plugins/mastermind/.claude-plugin/plugin.json
  *   plugins/mastermind/.mcp.json
  *   plugins/mastermind/hooks/hooks.json
@@ -38,7 +38,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN_NAME = 'mastermind';
 const MARKETPLACE_NAME = 'monomind';
 const PLUGIN_DIR = `plugins/${PLUGIN_NAME}`;
-const MARKETPLACE_JSON = 'plugins/.claude-plugin/marketplace.json';
+const MARKETPLACE_JSON = '.claude-plugin/marketplace.json';
 const PACKS_TS = 'packages/@monomind/cli/src/init/packs.ts';
 const MCP_SCOPED_PACKAGE = '@monoes/monomindcli';
 
@@ -286,7 +286,7 @@ function formatJson(obj) {
 }
 
 /**
- * Plan every file under `plugins/` as a Map of repo-relative path -> `{ file }` or string.
+ * Plan every generated file as a Map of repo-relative path -> `{ file }` or string.
  */
 export function planPlugin({ root = REPO_ROOT, strict = false } = {}) {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -313,12 +313,12 @@ export function planPlugin({ root = REPO_ROOT, strict = false } = {}) {
       repository,
       license,
       keywords: PLUGIN_KEYWORDS,
-      hooks: './hooks/hooks.json',
+      // hooks/hooks.json is loaded automatically; naming it here loads it twice.
       mcpServers: './.mcp.json',
     }),
   );
 
-  // 2. Marketplace catalog (plugins/.claude-plugin/marketplace.json)
+  // 2. Marketplace catalog
   wanted.set(
     MARKETPLACE_JSON,
     formatJson({
@@ -331,7 +331,7 @@ export function planPlugin({ root = REPO_ROOT, strict = false } = {}) {
       plugins: [
         {
           name: PLUGIN_NAME,
-          source: `./${PLUGIN_NAME}`,
+          source: `./${PLUGIN_DIR}`,
           description: PLUGIN_DESCRIPTION,
           version,
           author,
@@ -403,10 +403,9 @@ const readBytes = (src) =>
   typeof src === 'object' && src.file ? readFileSync(src.file) : Buffer.from(src, 'utf8');
 
 function staleFiles(outRoot, wanted) {
-  const pluginsRoot = join(outRoot, 'plugins');
-  if (!existsSync(pluginsRoot)) return [];
-  return collectFiles(pluginsRoot)
-    .map((rel) => `plugins/${rel}`)
+  // Only the generated plugin is owned; anything else under plugins/ is left alone.
+  return collectFiles(join(outRoot, PLUGIN_DIR))
+    .map((rel) => `${PLUGIN_DIR}/${rel}`)
     .filter((target) => !wanted.has(target))
     .sort();
 }
@@ -456,7 +455,7 @@ export function checkPlugin({ root = REPO_ROOT, strict = false } = {}) {
   try {
     writePlugin({ outRoot: a, wanted });
     writePlugin({ outRoot: b, wanted });
-    const reproducible = treeDigest(join(a, 'plugins')) === treeDigest(join(b, 'plugins'));
+    const reproducible = treeDigest(a) === treeDigest(b);
     const diff = diffPlugin({ outRoot: root, wanted });
     return { reproducible, diff, totalFiles: wanted.size };
   } finally {
