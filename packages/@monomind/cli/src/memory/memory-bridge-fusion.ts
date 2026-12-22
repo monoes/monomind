@@ -12,19 +12,66 @@
  * The constants are calibrated for gte-modernbert-base on the gate's dev split.
  */
 
-import { DEFAULT_SEARCH_THRESHOLD } from './memory-bridge-core.js';
+import {
+  DEFAULT_SEARCH_THRESHOLD,
+  type EmbeddingTier,
+  resolveEmbeddingTier,
+} from './memory-bridge-core.js';
 import type { KeywordMatches } from './memory-bridge-keyword.js';
 
-/** Weight of the vector score in the rank score; keyword coverage has the rest. */
-const DENSE_WEIGHT = 0.6;
-/** Vector score assumed for a hit the vector path did not return: about what
- *  the model gives a weakly related text. */
-const UNSCORED_DENSE = 0.5;
-/** Cosine at which a document chunk counts as relevant although the query's
- *  words do not support it. The model scores unrelated English text up to
- *  about 0.52. */
-const UNSUPPORTED_DOCUMENT_FLOOR = 0.55;
-/** Query coverage that supports a document chunk under that cosine. */
+export interface FusionProfile {
+  /** Weight of the vector score in the rank score; keyword coverage has the rest. */
+  denseWeight: number;
+  /** Vector score assumed for a hit the vector path did not return. */
+  unscoredDense: number;
+  /** Cosine at which a document chunk counts as relevant without word support. */
+  unsupportedDocumentFloor: number;
+  /** Per-prompt injection floors (#900) for cosine vs keyword-only hits. */
+  injectionFloors: { semantic: number; keyword: number };
+  /** Opt-in fused-score prompt injection floor (#900). */
+  fusedInjectionFloor: number;
+}
+
+/**
+ * Per-tier fusion weights and floors, each calibrated on dev splits only:
+ * - `fast` (`Snowflake/snowflake-arctic-embed-xs` 384d + query prefix):
+ *   denseWeight 0.8 selected on the 300-doc golden dev split (n=188);
+ *   floors calibrated on #893/#900 dev negatives (n=23: max off-topic 0.499,
+ *   max near-miss cosine 0.752 -> 0.76, max fused@0.8 0.696 -> 0.70).
+ * - `high` (`Alibaba-NLP/gte-modernbert-base` 768d): unchanged (#895, #900).
+ */
+export const FUSION_PROFILES: Record<EmbeddingTier, FusionProfile> = {
+  fast: {
+    denseWeight: 0.8,
+    unscoredDense: 0.45,
+    unsupportedDocumentFloor: 0.55,
+    injectionFloors: { semantic: 0.76, keyword: 0.81 },
+    fusedInjectionFloor: 0.7,
+  },
+  high: {
+    denseWeight: 0.6,
+    unscoredDense: 0.5,
+    unsupportedDocumentFloor: 0.55,
+    injectionFloors: { semantic: 0.79, keyword: 0.81 },
+    fusedInjectionFloor: 0.74,
+  },
+};
+
+export function fusionProfileFor(tier: EmbeddingTier = resolveEmbeddingTier()): FusionProfile {
+  return FUSION_PROFILES[tier];
+}
+
+export function injectionFloorsFor(
+  tier: EmbeddingTier = resolveEmbeddingTier(),
+): { semantic: number; keyword: number } {
+  return FUSION_PROFILES[tier].injectionFloors;
+}
+
+export function fusedInjectionFloorFor(tier: EmbeddingTier = resolveEmbeddingTier()): number {
+  return FUSION_PROFILES[tier].fusedInjectionFloor;
+}
+
+/** Query coverage that supports a document chunk under the unsupported floor. */
 const WORD_SUPPORT_COVERAGE = 0.2;
 
 export interface SearchFloors {
@@ -38,14 +85,19 @@ export interface SearchFloors {
 
 /** A caller's threshold applies to both methods; without one each has its own
  *  default, and documents must be supported by words or be clearly similar. */
-export function searchFloors(namespace?: string, threshold?: number): SearchFloors {
+export function searchFloors(
+  namespace?: string,
+  threshold?: number,
+  tier: EmbeddingTier = resolveEmbeddingTier(),
+): SearchFloors {
   if (threshold !== undefined)
     return { semantic: threshold, keyword: threshold, unsupported: threshold };
+  const profile = fusionProfileFor(tier);
   return {
     semantic: DEFAULT_SEARCH_THRESHOLD,
     keyword: DEFAULT_SEARCH_THRESHOLD,
     unsupported: namespace?.startsWith('knowledge:')
-      ? UNSUPPORTED_DOCUMENT_FLOOR
+      ? profile.unsupportedDocumentFloor
       : DEFAULT_SEARCH_THRESHOLD,
   };
 }
@@ -79,46 +131,34 @@ export type VectorHit = Omit<SearchHit, 'method' | 'rankScore' | 'cosine' | 'cov
   cosine: number;
 };
 
-const rank = (dense: number, covered: number): number =>
-  DENSE_WEIGHT * dense + (1 - DENSE_WEIGHT) * covered;
+const rank = (dense: number, covered: number, profile: FusionProfile): number =>
+  profile.denseWeight * dense + (1 - profile.denseWeight) * covered;
 
 /**
- * Floors for putting a hit in a prompt (#900), on the evidence the hit was
- * found by: the unblended cosine of a hit the vector path returned (usage
- * feedback cannot raise it), or the query coverage of a hit found by its words
- * alone. Coverage is absolute, so the best hit of a weak search stays low.
- *
- * Both are calibrated on the retrieval gate's dev split (#893 corpus plus its
- * near misses): the lowest value no dev question without an answer reached,
- * cosine with gte-modernbert-base and coverage without a model. The model
- * scores near misses as high as answers, so few vector hits clear 0.79; see
- * doc/reports/knowledge-injection-floor-2026-12-09.md.
+ * Legacy/high-tier injection floors (`gte-modernbert-base`). Callers choosing
+ * per active tier should use {@link injectionFloorsFor}.
  */
-export const INJECTION_FLOORS = { semantic: 0.79, keyword: 0.81 };
+export const INJECTION_FLOORS = FUSION_PROFILES.high.injectionFloors;
 
 /**
  * The fused score of a hit as the rank formula gives it, with the unblended
  * cosine (usage feedback cannot raise it, as with the floors above) and the
  * query coverage; a hit the vector path did not return has the assumed vector
- * score.
+ * score for the tier.
  */
-export function fusedScore(hit: { cosine?: number; coverage: number }): number {
-  return rank(hit.cosine ?? UNSCORED_DENSE, hit.coverage);
+export function fusedScore(
+  hit: { cosine?: number; coverage: number },
+  tier: EmbeddingTier = resolveEmbeddingTier(),
+): number {
+  const profile = fusionProfileFor(tier);
+  return rank(hit.cosine ?? profile.unscoredDense, hit.coverage, profile);
 }
 
 /**
- * Floor of the opt-in fused-score gate (#900): a hit is put in a prompt only
- * when its fused score reaches it, whatever found the hit. Calibrated the way
- * the floors above are, on the retrieval gate's dev split with
- * gte-modernbert-base: the lowest value, rounded up to 0.01, that no dev
- * question without an answer reached (the best one, a near miss, scored
- * 0.7395). `scripts/calibrate-injection-gate.mjs` reproduces it and the
- * precision, recall and abstention it gives.
- *
- * A hit found by words alone scores at most 0.3 + 0.4 x coverage, under the
- * floor: it never clears.
+ * Legacy/high-tier fused-score injection floor (`gte-modernbert-base`). Callers
+ * choosing per active tier should use {@link fusedInjectionFloorFor}.
  */
-export const FUSED_INJECTION_FLOOR = 0.74;
+export const FUSED_INJECTION_FLOOR = FUSION_PROFILES.high.fusedInjectionFloor;
 
 export interface InjectionEvidence {
   /** The value the floor applies to. */
@@ -130,16 +170,26 @@ export interface InjectionEvidence {
 /** `fused` (a floor on the fused score) replaces the two floors. */
 export function injectionEvidence(
   hit: { cosine?: number; coverage: number },
-  floors: { semantic: number; keyword: number } = INJECTION_FLOORS,
+  floors?: { semantic: number; keyword: number },
   fused?: number,
+  tier: EmbeddingTier = resolveEmbeddingTier(),
 ): InjectionEvidence {
+  const effectiveFloors = floors ?? injectionFloorsFor(tier);
   if (fused !== undefined) {
-    const relevance = fusedScore(hit);
+    const relevance = fusedScore(hit, tier);
     return { relevance, relevanceBy: 'fused', clears: relevance >= fused };
   }
   return hit.cosine !== undefined
-    ? { relevance: hit.cosine, relevanceBy: 'cosine', clears: hit.cosine >= floors.semantic }
-    : { relevance: hit.coverage, relevanceBy: 'coverage', clears: hit.coverage >= floors.keyword };
+    ? {
+        relevance: hit.cosine,
+        relevanceBy: 'cosine',
+        clears: hit.cosine >= effectiveFloors.semantic,
+      }
+    : {
+        relevance: hit.coverage,
+        relevanceBy: 'coverage',
+        clears: hit.coverage >= effectiveFloors.keyword,
+      };
 }
 
 /** Gate both result sets by their own floor and merge them, best first. Ties
@@ -149,7 +199,9 @@ export function fuseHits(
   keyword: KeywordMatches | null,
   floors: SearchFloors,
   cap: (content: string) => string,
+  tier: EmbeddingTier = resolveEmbeddingTier(),
 ): SearchHit[] {
+  const profile = fusionProfileFor(tier);
   const covered = (id: string): number => keyword?.coverage(id) ?? 0;
   const matches = (id: string): boolean => covered(id) > 0 && covered(id) >= floors.keyword;
 
@@ -159,7 +211,7 @@ export function fuseHits(
       ...hit,
       coverage: covered(hit.id),
       method: matches(hit.id) ? 'hybrid' : 'semantic',
-      rankScore: rank(hit.score, covered(hit.id)),
+      rankScore: rank(hit.score, covered(hit.id), profile),
     }));
 
   const seen = new Set(hits.map((h) => h.id));
@@ -178,7 +230,7 @@ export function fuseHits(
       tags: c.tags,
       method: 'keyword',
       coverage: score,
-      rankScore: rank(UNSCORED_DENSE, score),
+      rankScore: rank(profile.unscoredDense, score, profile),
       _lastUsed: c.lastUsed,
     });
   }
