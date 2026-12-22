@@ -24,6 +24,10 @@ export interface McpDaemonOptions {
   port: number;
   /** Comma-separated tool list, or 'all'. */
   tools: string;
+  /** Comma-separated toolsets, when set. */
+  toolsets?: string;
+  /** Restrict server to read-only tools. */
+  readOnly?: boolean;
   /** CLI entrypoint to re-exec. Defaults to the running one. */
   cliEntry?: string;
 }
@@ -82,6 +86,12 @@ export async function launchMcpDaemon(options: McpDaemonOptions): Promise<McpDae
   ];
   if (options.tools && options.tools !== 'all') {
     args.push('--tools', options.tools);
+  }
+  if (options.toolsets) {
+    args.push('--toolsets', options.toolsets);
+  }
+  if (options.readOnly) {
+    args.push('--read-only');
   }
 
   try {

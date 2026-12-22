@@ -75,8 +75,24 @@ export async function startHttpTransport(
   // Without this the server only exposes its 4 built-in tools.
   try {
     const { getAllMCPTools } = await import('./mcp-client.js');
+    const { resolveToolAnnotations, resolveToolTitle } = await import('./mcp-tool-metadata.js');
+    const { isToolInToolsets, resolveEnvReadOnly, resolveEnvToolsets } = await import(
+      './mcp-toolsets.js'
+    );
     const allowed = Array.isArray(options.tools) ? options.tools : undefined;
-    const tools = (await getAllMCPTools()).filter((t) => !allowed || allowed.includes(t.name));
+    const activeToolsets = Array.isArray(options.toolsets)
+      ? options.toolsets
+      : resolveEnvToolsets();
+    const readOnly = options.readOnly || resolveEnvReadOnly();
+    const tools = (await getAllMCPTools())
+      .filter((t) => !allowed || allowed.includes(t.name))
+      .filter((t) => !activeToolsets || isToolInToolsets(t.name, activeToolsets))
+      .filter((t) => !readOnly || resolveToolAnnotations(t).readOnlyHint === true)
+      .map((t) => ({
+        ...t,
+        title: resolveToolTitle(t),
+        annotations: resolveToolAnnotations(t),
+      }));
     const registered = mcpServer.registerTools(
       tools as Parameters<typeof mcpServer.registerTools>[0],
     );

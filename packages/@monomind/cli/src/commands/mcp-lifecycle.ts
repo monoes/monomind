@@ -9,6 +9,7 @@ import { hasTool, listMCPTools } from '../mcp-client.js';
 import { isMonomindMcpServer } from '../mcp-pid-owner.js';
 import { getMCPServerStatus, getServerManager, type MCPServerOptions } from '../mcp-server.js';
 import { isProjectRecord } from '../mcp-server-process.js';
+import { KNOWN_TOOLSETS, listToolsForToolsets, parseToolsets } from '../mcp-toolsets.js';
 import { output } from '../output.js';
 import { confirm } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -53,6 +54,18 @@ export const startCommand: Command = {
       default: 'all',
     },
     {
+      name: 'toolsets',
+      description:
+        'Composable toolsets to expose (comma-separated: graph,memory,knowledge,orgs,mesh,pick,design,browser,github,security,all)',
+      type: 'string',
+    },
+    {
+      name: 'read-only',
+      description: 'Expose only read-only tools and block mutating tool calls',
+      type: 'boolean',
+      default: false,
+    },
+    {
       name: 'daemon',
       short: 'd',
       description: 'Run as background daemon',
@@ -93,11 +106,29 @@ export const startCommand: Command = {
             .split(',')
             .map((t) => t.trim())
             .filter(Boolean);
+    const rawToolsets = ctx.flags.toolsets;
+    // A valueless or empty --toolsets is an error below, not "no restriction".
+    const parsedToolsets =
+      rawToolsets === undefined ? undefined : parseToolsets(String(rawToolsets).slice(0, 500));
+    const readOnly = Boolean(ctx.flags['read-only'] ?? ctx.flags.readOnly ?? false);
     const daemon = (ctx.flags.daemon as boolean) ?? false;
     const force = (ctx.flags.force as boolean) ?? false;
 
     // On stdio, stdout is the JSON-RPC stream: human output goes to stderr.
     if (transport === 'stdio') output.setOutputStream(process.stderr);
+
+    if (
+      parsedToolsets &&
+      (parsedToolsets.toolsets.length === 0 || parsedToolsets.unknown.length > 0)
+    ) {
+      output.printError(
+        parsedToolsets.unknown.length > 0
+          ? `Unknown toolset${parsedToolsets.unknown.length > 1 ? 's' : ''} in --toolsets: ${parsedToolsets.unknown.join(', ')}`
+          : '--toolsets needs comma-separated toolset names',
+      );
+      output.writeln(output.dim(`Available toolsets: ${KNOWN_TOOLSETS.join(', ')}`));
+      return { success: false, exitCode: 1 };
+    }
 
     if (toolList) {
       const unknown: string[] = [];
@@ -167,7 +198,14 @@ export const startCommand: Command = {
     if (daemon) {
       try {
         const { launchMcpDaemon } = await import('./mcp-daemon.js');
-        const handle = await launchMcpDaemon({ transport, host, port, tools });
+        const handle = await launchMcpDaemon({
+          transport,
+          host,
+          port,
+          tools,
+          toolsets: parsedToolsets?.toolsets.join(','),
+          readOnly,
+        });
 
         output.writeln();
         output.printTable({
@@ -207,6 +245,8 @@ export const startCommand: Command = {
       host,
       port,
       tools: toolList ?? 'all',
+      toolsets: parsedToolsets?.toolsets ?? 'default',
+      readOnly,
       daemonize: daemon,
     };
 
@@ -235,11 +275,13 @@ export const startCommand: Command = {
 
       let toolsValue: string;
       if (!toolList) {
-        // Report the real count of tools that will actually be advertised,
-        // rather than a hardcoded figure — this varies with MONOMIND_MCP_FULL
-        // and any disabled-tools config.
-        const registeredTools = await listMCPTools();
-        const enabledCount = registeredTools.filter((t) => t.enabled).length;
+        const registeredTools = parsedToolsets?.toolsets
+          ? await listToolsForToolsets(parsedToolsets.toolsets)
+          : await listMCPTools();
+        const filtered = readOnly
+          ? registeredTools.filter((t) => t.annotations?.readOnlyHint === true)
+          : registeredTools;
+        const enabledCount = filtered.filter((t) => t.enabled).length;
         toolsValue = `${enabledCount} enabled`;
       } else {
         toolsValue = `${toolList.length} enabled`;

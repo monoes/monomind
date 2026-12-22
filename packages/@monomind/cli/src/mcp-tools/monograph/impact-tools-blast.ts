@@ -4,7 +4,8 @@ import type {
   SymbolRef,
   TestCommands,
 } from '@monoes/monograph';
-import { getProjectCwd, type MCPTool } from '../types.js';
+import { MONOGRAPH_IMPACT_OUTPUT_SCHEMA } from '../output-schemas.js';
+import { getProjectCwd, type MCPTool, type MCPToolResult } from '../types.js';
 import {
   ambiguityResult,
   declaredAt,
@@ -23,8 +24,11 @@ import {
   rowsFor,
   symbolLine,
 } from './listing.js';
-import { getDbPath, text } from './shared.js';
-import { runLines, testLine, tierCounts, tierLines } from './test-lines.js';
+import { getDbPath, messageResult, text } from './shared.js';
+import { runLines, testLine, tierCounts, tierLines, tierOf } from './test-lines.js';
+
+/** The shared "no one symbol" answers, with the structuredContent this tool promises. */
+const withMessage = (r: MCPToolResult) => messageResult(r.content[0]?.text ?? '');
 
 // ── monograph_impact ──────────────────────────────────────────────────────────
 
@@ -59,6 +63,7 @@ export const monographImpactTool: MCPTool = {
     },
     required: ['name'],
   },
+  outputSchema: MONOGRAPH_IMPACT_OUTPUT_SCHEMA,
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographImpact, placeRank, productionFirst, symbolRefs, testCommands } =
@@ -91,11 +96,14 @@ export const monographImpactTool: MCPTool = {
         nodeId: input.nodeId as string | undefined,
         depth,
       });
-      if (result.ambiguous) return ambiguityResult(impactName, result.candidates ?? []);
+      if (result.ambiguous)
+        return withMessage(ambiguityResult(impactName, result.candidates ?? []));
       const root = result.node;
       if (!root) {
         const nodeId = input.nodeId;
-        return await notFoundResult(db, { name: impactName, filePath: impactPath, nodeId });
+        return withMessage(
+          await notFoundResult(db, { name: impactName, filePath: impactPath, nodeId }),
+        );
       }
 
       // Depth lives on the transitiveCallers grouping, not on the nodes — pair
@@ -130,7 +138,38 @@ export const monographImpactTool: MCPTool = {
       const page = pageArgs(input);
       const run = (files: string[]) => testCommands(source, files);
       // One block of prose: a JSON copy of the same result doubled the output.
-      return text(fitted((scale) => renderImpact(result, root, callers, ref, run, page, scale)));
+      const structuredContent: Record<string, unknown> = {
+        symbol: {
+          id: root.id,
+          name: root.name,
+          label: root.label,
+          ...(typeof root.filePath === 'string' ? { filePath: root.filePath } : {}),
+          ...(typeof root.startLine === 'number' ? { startLine: root.startLine } : {}),
+        },
+        riskLevel: result.riskLevel,
+        riskScore: result.riskScore,
+        possiblyIncomplete: Boolean(result.possiblyIncomplete),
+        affectedFiles: result.affectedFiles,
+        callerCount: callers.length,
+        callers: callers.slice(0, CALLER_ROWS).map((c) => ({
+          id: c.node.id,
+          name: c.node.name,
+          label: c.node.label,
+          ...(typeof c.node.filePath === 'string' ? { filePath: c.node.filePath } : {}),
+          ...(typeof c.node.startLine === 'number' ? { startLine: c.node.startLine } : {}),
+          depth: c.depth,
+          ...(typeof c.via === 'string' ? { via: c.via } : {}),
+        })),
+        rankedTests: result.rankedTests.slice(0, TEST_ROWS).map((t) => ({
+          filePath: t.filePath,
+          tier: tierOf(t),
+        })),
+        ...(result.overrides?.length ? { overrides: result.overrides } : {}),
+      };
+      return {
+        ...text(fitted((scale) => renderImpact(result, root, callers, ref, run, page, scale))),
+        structuredContent,
+      };
     } finally {
       closeDb(db);
     }

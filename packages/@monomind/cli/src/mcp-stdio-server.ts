@@ -10,6 +10,10 @@ import { handleMCPMessage, packageVersion, sanitizeJsonRpcMessage } from './mcp-
 export interface StdioHost {
   /** `mcp start --tools`: the only tools exposed. */
   tools?: string[] | 'all';
+  /** `mcp start --toolsets`: composable toolset filter. */
+  toolsets?: string[] | 'default';
+  /** `mcp start --read-only`: expose only read-only tools. */
+  readOnly?: boolean;
   emit(event: string): unknown;
   clearHealthCheck(): void;
   removePidFile(): Promise<void>;
@@ -115,6 +119,8 @@ export async function runStdioServer(host: StdioHost): Promise<void> {
           const response = await handleMCPMessage(message, sessionId, {
             version: VERSION,
             tools: host.tools,
+            toolsets: host.toolsets,
+            readOnly: host.readOnly,
           });
           if (response) {
             console.log(JSON.stringify(response));
