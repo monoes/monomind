@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { resolveOrgDefBlueprints } from '../catalog/blueprints.js';
 import { fullAccessTaintFindings } from '../orgrt/access-taint.js';
 import { accessValidationFindings } from '../orgrt/access-validate.js';
+import { egressPolicyFindings } from '../orgrt/egress-proxy-presets.js';
 import { checkOrgStructure } from '../orgrt/migrate.js';
 import { gitEnforcementFindings } from '../orgrt/role-sandbox.js';
 import { resolveModel } from '../orgrt/session.js';
@@ -92,6 +93,10 @@ export const validateAction = async (ctx: CommandContext): Promise<CommandResult
       const gitFindings = gitEnforcementFindings(def);
       errors.push(...gitFindings.errors);
       warnings.push(...gitFindings.warnings);
+      // Opportunity 4: warn on open-egress roles while default stays open
+      const egressFindings = egressPolicyFindings(def);
+      errors.push(...egressFindings.errors);
+      warnings.push(...egressFindings.warnings);
       // #492: directory scope entries, checked as the daemon will see them —
       // after {{org_root}}/{{home}} expansion.
       const { scopeEntryFindings } = await import('../orgrt/policy-scopes.js');

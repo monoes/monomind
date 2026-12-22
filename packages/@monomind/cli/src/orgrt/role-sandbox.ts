@@ -157,6 +157,8 @@ export function resolveRoleGitEnforcement(args: {
   denyReadDirs?: string[];
   /** Directories the role may not write (see buildClaudeRestrictions). */
   denyWriteDirs?: string[];
+  /** Resolved `policy.network` allowDomains (when configured) for SDK sandbox alignment. */
+  egressAllowDomains?: string[];
   /** See buildClaudeRestrictions: called only when the sandbox is built. */
   holdStubs?: (writableRoots: string[]) => string[];
   /** The session's own TMPDIR (see buildClaudeRestrictions). */
@@ -283,6 +285,7 @@ export function resolveRoleGitEnforcement(args: {
         holdStubs: args.holdStubs,
         denyReadDirs: args.denyReadDirs,
         denyWriteDirs: args.denyWriteDirs,
+        egressAllowDomains: args.egressAllowDomains,
         roleTmpdir: args.tmpDir,
         platform: args.platform,
       },

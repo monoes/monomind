@@ -67,6 +67,8 @@ export function sessionRunArgs(
     meshNote?: string;
     /** codex only: filtered policy.sandbox.allowWrite (codex-write-roots.ts). */
     writableRoots?: string[];
+    /** Host-side egress allowlist proxy env (HTTP_PROXY/HTTPS_PROXY/NO_PROXY) when policy.network is set. */
+    egressEnv?: Record<string, string>;
   },
 ): Parameters<AgentRunner['run']>[0] {
   const { org, role, policy, mailbox, cwd } = opts;
@@ -86,6 +88,7 @@ export function sessionRunArgs(
     runtimeEnv,
     meshNote,
     writableRoots,
+    egressEnv,
   } = s;
   const fullAccess = resolvedAccess?.access === 'full';
   return {
@@ -166,6 +169,7 @@ export function sessionRunArgs(
       // model instead of erroring on an Anthropic-only default.
       ...(prov.cfg?.authToken ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}),
       ...gitEnforcement.env,
+      ...egressEnv,
       ...(gitEnforcement.claudeRestrictions?.sandbox ? CLAUDE_SANDBOX_CWD_ENV : {}),
       // No MONOMIND_HOOK_QUIET / MONOMIND_GRAPH_GATE / MONOMIND_SDK_AGENT
       // here (#249): every CLI hands this env to its shell tool, so they
