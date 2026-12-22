@@ -440,6 +440,33 @@ module.exports = {
       } catch (e2) { /* non-fatal */ }
     }
 
+    // Portable cross-host core memory block (.monomind/memory/core.md, strictly capped at 2048 B).
+    // Not gated by QUIET: this is the shared cross-host project memory injected at SessionStart.
+    try {
+      var CORE_MEM_MAX_BYTES = 2048;
+      var coreMemPath = path.join(monomindDir(CWD), 'memory', 'core.md');
+      if (fs.existsSync(coreMemPath) && !fs.lstatSync(coreMemPath).isSymbolicLink()) {
+        var coreBuf = fs.readFileSync(coreMemPath);
+        if (coreBuf.length > 0) {
+          var coreTruncated = coreBuf.length > CORE_MEM_MAX_BYTES;
+          var coreSlice = coreBuf;
+          if (coreTruncated) {
+            var end = CORE_MEM_MAX_BYTES;
+            while (end > 0 && (coreBuf[end] & 0xc0) === 0x80) end--;
+            coreSlice = coreBuf.subarray(0, end);
+            console.warn('[CORE_MEMORY_OVERLIMIT] .monomind/memory/core.md is ' + coreBuf.length +
+              ' bytes (cap ' + CORE_MEM_MAX_BYTES + ' B) — truncating. Edit via memory_core_patch.');
+          }
+          var coreText = coreSlice.toString('utf8');
+          if (coreText.trim().length > 0) {
+            console.log('[CORE_MEMORY] Cross-host project memory (.monomind/memory/core.md, ' +
+              coreSlice.length + '/' + CORE_MEM_MAX_BYTES + ' B — edit via memory_core_patch):\n' +
+              coreText + (coreTruncated ? '\n… [truncated to 2048 bytes]' : ''));
+          }
+        }
+      }
+    } catch (e) { /* non-fatal */ }
+
     // Periodic Update Check (once per day).
     try {
       var updateCheckFile = path.join(monomindDir(CWD), 'last-update-check.json');
