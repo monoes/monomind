@@ -1,9 +1,11 @@
 // packages/@monomind/cli/src/orgrt/antigravity-runner-helpers.ts
 // Split out of antigravity-runner-stream.ts — fence-boundary-aware streaming
 // cursor (computeSafeChunk), turn-failure error builder (turnError), and
-// shared timeout constants.
+// the agy command line, and shared timeout constants.
 
+import type { AgentRunArgs } from './agent-runner.js';
 import { AGY_HOME_ENV } from './agy-home.js';
+import { isConfinedAgyRun } from './antigravity-runner-confined.js';
 import type { TurnOutcome } from './antigravity-runner-types.js';
 import type { OrgEffortLevel } from './cost-tier.js';
 import { classifyStderr } from './kimicode-runner.js';
@@ -28,6 +30,32 @@ export const AGY_EFFORT: Record<OrgEffortLevel, string> = {
   xhigh: 'high',
   max: 'max',
 };
+
+/**
+ * ARG ORDER (from agy headless docs; monoes/mono-agent-src#1961):
+ *   agy --input-format stream-json --output-format stream-json
+ *       [--model X] [--effort L] [--dangerously-skip-permissions]
+ *       [--continue | --conversation <id>]
+ * The prompt is written as one NDJSON `user` event on stdin instead of
+ * `-p <prompt>`, so prompts >128 KiB don't fail with E2BIG on Linux
+ * (MAX_ARG_STRLEN).
+ */
+export function buildAgyCliArgs(args: AgentRunArgs, conversationId: string | undefined): string[] {
+  const cliArgs: string[] = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
+  if (args.model) cliArgs.push('--model', args.model);
+  if (args.effort) cliArgs.push('--effort', AGY_EFFORT[args.effort]);
+  // #482 `--sandbox restricted` (any access mode): no skip, so agy's own
+  // rules auto-deny what they would ask about.
+  // mono-agent-src#1964 confined: no skip either, and no slash commands
+  // (streamTurn also gives it a temp cwd with a deny-all PreToolUse hook).
+  if (isConfinedAgyRun(args)) {
+    cliArgs.push('--disable-slash-commands');
+  } else if (args.sandbox !== 'restricted') {
+    cliArgs.push('--dangerously-skip-permissions');
+  }
+  if (conversationId) cliArgs.push('--conversation', conversationId);
+  return cliArgs;
+}
 
 /** Build the child process env for `agy`: strip ambient ANTHROPIC_* keys
  *  (o-18) and never expose MONOMIND_AGY_HOME (host credential source path). */

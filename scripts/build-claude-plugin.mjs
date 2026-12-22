@@ -41,6 +41,7 @@ const MARKETPLACE_NAME = 'monomind';
 const PLUGIN_DIR = `plugins/${PLUGIN_NAME}`;
 const MARKETPLACE_JSON = '.claude-plugin/marketplace.json';
 const PACKS_TS = 'packages/@monomind/cli/src/init/packs.ts';
+const ASYNC_HOOKS_TS = 'packages/@monomind/cli/src/init/async-hooks.ts';
 const MCP_SCOPED_PACKAGE = '@monoes/monomindcli';
 
 const PLUGIN_DESCRIPTION =
@@ -149,6 +150,24 @@ function parseCorePack(root) {
   };
 }
 
+/** `init`'s list of async hooks, read from its source like CORE_PACK. */
+function parseAsyncHooks(root) {
+  const src = readFileSync(join(root, ASYNC_HOOKS_TS), 'utf8');
+  const body = src.match(/export const ASYNC_HOOKS[^=]*= \[([^\]]*)\]/)?.[1];
+  if (!body) throw new Error(`ASYNC_HOOKS not found in ${ASYNC_HOOKS_TS}`);
+  return [...body.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+/** Same matching as markAsyncHooks in ASYNC_HOOKS_TS. */
+function markAsyncHooks(hooks, list) {
+  for (const [event, groups] of Object.entries(hooks)) {
+    for (const hook of groups.flatMap((g) => g.hooks)) {
+      const [, file, sub] = hook.command.match(/([\w-]+\.cjs)"?'?\s*([\w-]*)/) ?? [];
+      if (list.includes(`${event}:${sub || file}`)) hook.async = true;
+    }
+  }
+}
+
 function isCommandDoc(rel) {
   const segs = rel.split('/');
   const base = segs[segs.length - 1];
@@ -173,7 +192,7 @@ function matchesEntry(rel, entry) {
   return rel === entry || rel.startsWith(`${entry}/`);
 }
 
-function buildHooksJson() {
+function buildHooksJson(asyncHooks) {
   const handler = (sub) => `node "\${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs" ${sub}`;
   const standalone = (file) => `node "\${CLAUDE_PLUGIN_ROOT}/helpers/${file}"`;
   const capture = (sub) =>
@@ -184,7 +203,7 @@ function buildHooksJson() {
     'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
     '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
 
-  return {
+  const config = {
     hooks: {
       PreToolUse: [
         { matcher: 'Bash', hooks: [cmd(handler('pre-bash'), 5)] },
@@ -233,6 +252,8 @@ function buildHooksJson() {
       Stop: [{ hooks: [cmd(`sh -c '${kgGuard} exec ${handler('kg-distill')}'`, 5)] }],
     },
   };
+  markAsyncHooks(config.hooks, asyncHooks);
+  return config;
 }
 
 function normalizeRepoUrl(repo) {
@@ -318,7 +339,7 @@ export function planPlugin({ root = REPO_ROOT, strict = false } = {}) {
   );
 
   // 4. Hooks config (hooks/hooks.json)
-  wanted.set(`${PLUGIN_DIR}/hooks/hooks.json`, formatJson(buildHooksJson()));
+  wanted.set(`${PLUGIN_DIR}/hooks/hooks.json`, formatJson(buildHooksJson(parseAsyncHooks(root))));
 
   // 5. Skills, commands, agents (core pack) + shipped helpers
   for (const rel of files) {
