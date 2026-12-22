@@ -1,25 +1,18 @@
 // packages/@monomind/cli/src/orgrt/acp-protocol.ts
 /**
  * Pure Agent Client Protocol (ACP) JSON-RPC 2.0 codec, command resolution,
- * tool-call normalization, usage extraction, and permission evaluation.
+ * tool-call normalization, and usage extraction.
  */
 
-import type {
-  AcpPermissionOption,
-  AcpPermissionOutcome,
-  AcpPermissionRequest,
-  AcpRunArgs,
-  AcpToolCallPayload,
-  AcpUsageDelta,
-  JsonRpcMessage,
-} from './acp-types.js';
-import type { AgentMessage, AgentRunArgs } from './agent-runner-types.js';
+import { StringDecoder } from 'node:string_decoder';
+import type { AcpRunArgs, AcpToolCallPayload, AcpUsageDelta, JsonRpcMessage } from './acp-types.js';
+import type { AgentMessage } from './agent-runner-types.js';
 import { canonicalTool } from './kimicode-runner-tools.js';
 import { type ToolKind, toolKind } from './tool-kind.js';
 
 type Raw = Record<string, unknown>;
 
-function asRecord(v: unknown): Raw {
+export function asRecord(v: unknown): Raw {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {};
 }
 
@@ -30,9 +23,10 @@ function finiteNum(v: unknown): number | undefined {
 /** Line-buffered JSON-RPC 2.0 NDJSON decoder over stdout chunks. */
 export class AcpJsonRpcDecoder {
   private buf = '';
+  private readonly utf8 = new StringDecoder('utf8');
 
-  feed(chunk: string): JsonRpcMessage[] {
-    this.buf += chunk;
+  feed(chunk: string | Buffer): JsonRpcMessage[] {
+    this.buf += typeof chunk === 'string' ? chunk : this.utf8.write(chunk);
     const lines = this.buf.split('\n');
     this.buf = lines.pop() ?? '';
     return this.parseLines(lines);
@@ -79,6 +73,8 @@ function splitCommandString(input: string): string[] {
   let escape = false;
   for (const ch of input.trim()) {
     if (escape) {
+      // A backslash only escapes quotes and spaces, so Windows paths survive.
+      if (!/[\s"']/.test(ch)) current += '\\';
       current += ch;
       escape = false;
       continue;
@@ -244,6 +240,15 @@ export function extractAcpToolOutput(
 export class AcpToolTracker {
   private open = new Map<string, { name: string; kind: ToolKind; startedAt: number }>();
   private closed = new Set<string>();
+  private seen = new Map<string, AcpToolCallPayload>();
+
+  /** Fold a partial ToolCallUpdate over what this call said before. */
+  merge(tc: Partial<AcpToolCallPayload> & { toolCallId: string }): AcpToolCallPayload {
+    const given = Object.entries(tc).filter(([, v]) => v !== undefined && v !== null);
+    const all = { ...this.seen.get(tc.toolCallId), ...Object.fromEntries(given) };
+    this.seen.set(tc.toolCallId, all as AcpToolCallPayload);
+    return all as AcpToolCallPayload;
+  }
 
   start(tc: AcpToolCallPayload, sessionId?: string): AgentMessage | null {
     const id = tc.toolCallId;
@@ -360,81 +365,4 @@ export function mapAcpStopReason(stopReason: unknown): { subtype: string; isErro
     default:
       return { subtype: s || 'success', isError: false };
   }
-}
-
-const READ_ONLY_ACP_KINDS = new Set(['read', 'search', 'think']);
-
-function pickOption(
-  options: AcpPermissionOption[],
-  ...kinds: string[]
-): AcpPermissionOption | undefined {
-  for (const kind of kinds) {
-    const found = options.find((o) => o.kind === kind);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-export interface EvaluatedAcpPermission {
-  allowed: boolean;
-  outcome: AcpPermissionOutcome;
-  toolName: string;
-  toolCallId?: string;
-  optionId?: string;
-  optionKind?: string;
-  reason?: string;
-}
-
-/** Decide an ACP `session/request_permission` request via `access` / `canUseTool`. */
-export async function evaluateAcpPermission(
-  params: AcpPermissionRequest | Record<string, unknown> | undefined,
-  args: Pick<AgentRunArgs, 'access' | 'canUseTool'>,
-): Promise<EvaluatedAcpPermission> {
-  const req = (params ?? {}) as AcpPermissionRequest;
-  const options = Array.isArray(req.options) ? req.options : [];
-  const tc = req.toolCall;
-  const toolName = acpToolLabel(tc);
-  const toolCallId = typeof tc?.toolCallId === 'string' ? tc.toolCallId : undefined;
-  const rawInput = asRecord(tc?.rawInput);
-
-  let allowed = false;
-  let reason: string | undefined;
-  let preferAlways = false;
-
-  if (args.access === 'full') {
-    allowed = true;
-    preferAlways = true;
-  } else if (args.canUseTool) {
-    const decision = await args.canUseTool(toolName, rawInput, { toolUseId: toolCallId });
-    if (decision === true) {
-      allowed = true;
-    } else if (decision && typeof decision === 'object' && 'behavior' in decision) {
-      const d = decision as { behavior: string; message?: string };
-      allowed = d.behavior === 'allow';
-      if (!allowed) reason = d.message ?? 'denied by policy';
-    } else {
-      allowed = false;
-      reason = 'denied by policy';
-    }
-  } else {
-    allowed = typeof tc?.kind === 'string' && READ_ONLY_ACP_KINDS.has(tc.kind);
-    if (!allowed) reason = `scoped ACP mode denied "${toolName}"`;
-  }
-
-  const chosen = allowed
-    ? preferAlways
-      ? pickOption(options, 'allow_always', 'allow_once')
-      : pickOption(options, 'allow_once', 'allow_always')
-    : pickOption(options, 'reject_once', 'reject_always');
-
-  const finalAllowed = allowed && chosen !== undefined;
-  return {
-    allowed: finalAllowed,
-    outcome: chosen ? { outcome: 'selected', optionId: chosen.optionId } : { outcome: 'cancelled' },
-    toolName,
-    toolCallId,
-    optionId: chosen?.optionId,
-    optionKind: chosen?.kind,
-    ...(reason ? { reason } : {}),
-  };
 }

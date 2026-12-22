@@ -9,12 +9,12 @@ import {
   AcpJsonRpcDecoder,
   AcpToolTracker,
   encodeJsonRpc,
-  evaluateAcpPermission,
   mapAcpKindToToolKind,
   mapAcpStopReason,
   parseAcpUsage,
   resolveAcpCommand,
 } from '../../src/orgrt/acp-protocol.js';
+import { evaluateAcpPermission } from '../../src/orgrt/acp-permission.js';
 
 function baseArgs(overrides: Partial<AgentRunArgs> = {}): AgentRunArgs {
   return {

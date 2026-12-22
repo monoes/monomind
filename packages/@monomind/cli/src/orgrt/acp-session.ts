@@ -110,7 +110,7 @@ export function openAcpConnection(params: {
 
   proc.stdout.on('data', (chunk: Buffer) => {
     lastStdoutAt = Date.now();
-    for (const msg of decoder.feed(chunk.toString())) push({ kind: 'rpc', msg });
+    for (const msg of decoder.feed(chunk)) push({ kind: 'rpc', msg });
   });
   proc.on('close', (code) => {
     for (const msg of decoder.flush()) push({ kind: 'rpc', msg });
@@ -257,6 +257,7 @@ export function openAcpConnection(params: {
     },
     setTurnInFlight(active: boolean) {
       turnInFlight = active;
+      if (active) lastStdoutAt = Date.now(); // idle time between prompts is not silence
     },
     setFenceToolInFlight(active: boolean) {
       fenceToolInFlight = active;
@@ -275,8 +276,9 @@ export function openAcpConnection(params: {
         } catch {
           /* best-effort */
         }
-        if (!exited) killProcess();
       }
+      // Also after a stdin error, which closes the transport but not the child.
+      if (!exited && !killTimer) killProcess();
       if (killTimer && exited) clearTimeout(killTimer);
       proc.stop?.();
     },

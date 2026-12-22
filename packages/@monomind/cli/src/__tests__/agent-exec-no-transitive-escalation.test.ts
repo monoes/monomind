@@ -144,6 +144,7 @@ describe('#360: no transitive escalation to --access full', () => {
         'cline',
         'aider',
         'dsh',
+        'acp',
       ].sort(),
     );
   });

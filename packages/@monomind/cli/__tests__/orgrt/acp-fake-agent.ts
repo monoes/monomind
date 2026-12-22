@@ -18,6 +18,8 @@ export type FakeRpcMsg = {
 export interface FakeAcpAgentBehavior {
   sessionId?: string;
   loadSession?: boolean;
+  /** Replaces the advertised agentCapabilities wholesale. */
+  agentCapabilities?: Record<string, unknown>;
   replayOnLoad?: Record<string, unknown>[];
   onPrompt?: (ctx: {
     id: number | string;
@@ -79,7 +81,7 @@ export function createFakeAcpAgent(behavior: FakeAcpAgentBehavior = {}) {
     if (msg.method === 'initialize' && msg.id !== undefined) {
       respond(msg.id, {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: behavior.loadSession ?? true },
+        agentCapabilities: behavior.agentCapabilities ?? { loadSession: behavior.loadSession ?? true },
         agentInfo: { name: 'fake-acp', version: '0.1.0' },
       });
       return;

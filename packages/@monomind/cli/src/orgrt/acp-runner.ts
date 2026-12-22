@@ -14,9 +14,9 @@
  */
 
 import { AcpBusBridge } from './acp-bus.js';
+import { evaluateAcpPermission } from './acp-permission.js';
 import {
   AcpToolTracker,
-  evaluateAcpPermission,
   mapAcpStopReason,
   parseAcpUsage,
   resolveAcpCommand,
@@ -71,7 +71,7 @@ function extractPromptText(raw: unknown): string {
 }
 
 function addUsage(
-  acc: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number },
+  acc: { input: number; output: number; cacheRead: number; cacheWrite: number },
   delta: AcpUsageDelta | undefined,
 ): void {
   if (!delta) return;
@@ -79,9 +79,6 @@ function addUsage(
   acc.output += delta.output_tokens ?? 0;
   acc.cacheRead += delta.cache_read_input_tokens ?? 0;
   acc.cacheWrite += delta.cache_creation_input_tokens ?? 0;
-  if (delta.cost_usd !== undefined) {
-    acc.cost = (acc.cost ?? 0) + delta.cost_usd;
-  }
 }
 
 function emitToolActivity(bus: AcpBusBridge, msg: AgentMessage, sessionId: string): void {
@@ -120,6 +117,8 @@ export class AcpAgentRunner implements AgentRunner {
     const streamPartials = args.extras?.includePartialMessages === true;
     const roleId = args.acpRoleId ?? this.opts.roleId ?? args.env.MONOMIND_ORG_ROLE ?? 'acp';
     const bus = new AcpBusBridge(args.acpBus ?? this.opts.bus, roleId);
+    // Asked for tool events: the org's ToolActivityTracker emits tool_activity.
+    const bridgeTools = args.extras?.includeToolUseEvents !== true;
 
     const conn = openAcpConnection({
       bin,
@@ -155,7 +154,7 @@ export class AcpAgentRunner implements AgentRunner {
       // 2. Open or resume ACP session
       let sessionId: string;
       let resumed = false;
-      if (args.resume && agentCaps.loadSession !== false) {
+      if (args.resume && agentCaps.loadSession === true) {
         const loadId = conn.sendRequest('session/load', {
           sessionId: args.resume,
           cwd: args.cwd,
@@ -180,6 +179,10 @@ export class AcpAgentRunner implements AgentRunner {
 
       // 3. Drive each mailbox prompt turn
       let isFirstPrompt = !resumed;
+      // cost_usd is the run's running total (cumulative-meter.ts). usage_update
+      // cost is already cumulative; a prompt response's cost is that turn's.
+      let sessionCost: number | undefined;
+      let turnCosts: number | undefined;
       for await (const rawPrompt of args.prompt) {
         const userText = extractPromptText(rawPrompt);
         const prefix = isFirstPrompt
@@ -193,7 +196,6 @@ export class AcpAgentRunner implements AgentRunner {
           output: 0,
           cacheRead: 0,
           cacheWrite: 0,
-          cost: undefined as number | undefined,
         };
         let lastStopReason: unknown = 'end_turn';
         let round = 0;
@@ -256,20 +258,30 @@ export class AcpAgentRunner implements AgentRunner {
               // Server -> Client request
               if (m.method !== undefined && m.id !== undefined) {
                 if (m.method === 'session/request_permission') {
-                  const tc = m.params?.toolCall as Partial<AcpToolCallPayload> | undefined;
-                  if (typeof tc?.toolCallId === 'string' && !toolTracker.hasOpen(tc.toolCallId)) {
-                    countStep();
-                    for (const msg of flushProse()) yield msg;
-                    const startMsg = toolTracker.start(
-                      { ...tc, toolCallId: tc.toolCallId },
-                      sessionId,
-                    );
-                    if (startMsg) {
-                      emitToolActivity(bus, startMsg, sessionId);
-                      yield startMsg;
+                  let tc = m.params?.toolCall as Partial<AcpToolCallPayload> | undefined;
+                  if (typeof tc?.toolCallId === 'string') {
+                    tc = toolTracker.merge({ ...tc, toolCallId: tc.toolCallId });
+                    if (!toolTracker.hasOpen(tc.toolCallId as string)) {
+                      countStep();
+                      for (const msg of flushProse()) yield msg;
+                      const startMsg = toolTracker.start(tc as AcpToolCallPayload, sessionId);
+                      if (startMsg) {
+                        if (bridgeTools) emitToolActivity(bus, startMsg, sessionId);
+                        yield startMsg;
+                      }
                     }
                   }
-                  const decision = await evaluateAcpPermission(m.params, args);
+                  if (maxTurnsHit) {
+                    // ACP: after session/cancel, pending requests get 'cancelled'.
+                    conn.send({ id: m.id, result: { outcome: { outcome: 'cancelled' } } });
+                    continue;
+                  }
+                  // A policy decision may wait on a human: that is not agent silence.
+                  conn.setFenceToolInFlight(true);
+                  const decision = await evaluateAcpPermission(
+                    { ...m.params, toolCall: tc },
+                    args,
+                  ).finally(() => conn.setFenceToolInFlight(false));
                   if (!decision.allowed && decision.toolCallId) {
                     deniedToolIds.add(decision.toolCallId);
                   }
@@ -313,43 +325,36 @@ export class AcpAgentRunner implements AgentRunner {
                   }
                 } else if (kind === 'agent_thought_chunk') {
                   countStep();
-                } else if (kind === 'tool_call' && typeof u.toolCallId === 'string') {
-                  countStep();
-                  for (const msg of flushProse()) yield msg;
+                } else if (
+                  (kind === 'tool_call' || kind === 'tool_call_update') &&
+                  typeof u.toolCallId === 'string'
+                ) {
+                  const tc = toolTracker.merge(u as unknown as AcpToolCallPayload);
+                  const done = ['completed', 'failed', 'cancelled'].includes(tc.status ?? '');
                   conn.sampleNow();
-                  const startMsg = toolTracker.start(u as unknown as AcpToolCallPayload, sessionId);
-                  if (startMsg) {
-                    emitToolActivity(bus, startMsg, sessionId);
-                    yield startMsg;
+                  const msgs: AgentMessage[] = [];
+                  if (done) {
+                    // end() also synthesizes the start of a call never announced.
+                    const denied = deniedToolIds.has(tc.toolCallId);
+                    msgs.push(...toolTracker.end(tc, sessionId, denied));
+                  } else {
+                    const startMsg = toolTracker.start(tc, sessionId);
+                    if (startMsg) msgs.push(startMsg);
                   }
-                } else if (kind === 'tool_call_update' && typeof u.toolCallId === 'string') {
-                  const status = u.status;
-                  if (status === 'completed' || status === 'failed' || status === 'cancelled') {
-                    phase = 'tools';
-                    conn.sampleNow();
-                    const endMsgs = toolTracker.end(
-                      u as unknown as AcpToolCallPayload,
-                      sessionId,
-                      deniedToolIds.has(u.toolCallId),
-                    );
-                    for (const msg of endMsgs) {
-                      emitToolActivity(bus, msg, sessionId);
-                      yield msg;
-                    }
-                  } else if (!toolTracker.hasOpen(u.toolCallId)) {
-                    countStep();
+                  // A progress-only update yields nothing and must not split the prose.
+                  if (msgs.length > 0) {
+                    if (msgs.some((msg) => msg.type === 'tool_use')) countStep();
+                    if (done) phase = 'tools';
                     for (const msg of flushProse()) yield msg;
-                    const startMsg = toolTracker.start(
-                      u as unknown as AcpToolCallPayload,
-                      sessionId,
-                    );
-                    if (startMsg) {
-                      emitToolActivity(bus, startMsg, sessionId);
-                      yield startMsg;
-                    }
+                  }
+                  for (const msg of msgs) {
+                    if (bridgeTools) emitToolActivity(bus, msg, sessionId);
+                    yield msg;
                   }
                 } else if (kind === 'usage_update') {
-                  addUsage(totals, parseAcpUsage(u));
+                  const usage = parseAcpUsage(u);
+                  addUsage(totals, usage);
+                  sessionCost = usage?.cost_usd ?? sessionCost;
                 } else if (kind === 'plan') {
                   bus.update('plan', { sessionId, entries: u.entries });
                 } else if (kind === 'current_mode_update') {
@@ -369,7 +374,9 @@ export class AcpAgentRunner implements AgentRunner {
                   );
                 }
                 lastStopReason = maxTurnsHit ? 'max_turn_requests' : m.result?.stopReason;
-                addUsage(totals, parseAcpUsage(m.result?.usage ?? m.result));
+                const usage = parseAcpUsage(m.result?.usage ?? m.result);
+                addUsage(totals, usage);
+                if (usage?.cost_usd !== undefined) turnCosts = (turnCosts ?? 0) + usage.cost_usd;
                 bus.turn('end', {
                   sessionId,
                   round,
@@ -407,6 +414,7 @@ export class AcpAgentRunner implements AgentRunner {
         }
 
         const { subtype, isError } = mapAcpStopReason(lastStopReason);
+        const cost = sessionCost ?? turnCosts;
         yield {
           type: 'result',
           session_id: sessionId,
@@ -416,7 +424,7 @@ export class AcpAgentRunner implements AgentRunner {
           output_tokens: totals.output,
           ...(totals.cacheRead > 0 ? { cache_read_input_tokens: totals.cacheRead } : {}),
           ...(totals.cacheWrite > 0 ? { cache_creation_input_tokens: totals.cacheWrite } : {}),
-          ...(totals.cost !== undefined ? { cost_usd: totals.cost } : {}),
+          ...(cost !== undefined ? { cost_usd: cost } : {}),
         };
       }
     } finally {
