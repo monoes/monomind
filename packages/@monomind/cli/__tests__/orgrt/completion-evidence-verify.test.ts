@@ -60,14 +60,14 @@ describe('verifyTaskEvidenceCommands', () => {
       ],
     };
 
-    const res = verifyTaskEvidenceCommands(evidence, '/tmp/role-wt', { runner });
+    const res = verifyTaskEvidenceCommands(evidence, '/fake/role-wt', { runner });
     expect(res.ok).toBe(true);
     expect(res.refusal).toBeNull();
     expect(runner).toHaveBeenCalledTimes(2);
     expect(runner).toHaveBeenNthCalledWith(
       1,
       'test -f ok.txt',
-      expect.objectContaining({ cwd: '/tmp/role-wt' }),
+      expect.objectContaining({ cwd: '/fake/role-wt' }),
     );
   });
 
@@ -82,7 +82,7 @@ describe('verifyTaskEvidenceCommands', () => {
       checks: [{ command: 'npm run check-one', exitCode: 0, output: 'all good' }],
     };
 
-    const res = verifyTaskEvidenceCommands(evidence, '/tmp/role-wt', { runner });
+    const res = verifyTaskEvidenceCommands(evidence, '/fake/role-wt', { runner });
     expect(res.ok).toBe(false);
     expect(res.refusal).toContain('completion_evidence_verify');
     expect(res.refusal).toContain('claimed exit 0');
@@ -102,7 +102,7 @@ describe('verifyTaskEvidenceCommands', () => {
       checks: [{ command: 'sleep 99', exitCode: 0, output: '' }],
     };
 
-    const res = verifyTaskEvidenceCommands(evidence, '/tmp/role-wt', {
+    const res = verifyTaskEvidenceCommands(evidence, '/fake/role-wt', {
       runner,
       timeoutMs: 250,
     });
@@ -237,6 +237,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     return { daemon: daemon as never, task, events };
   }
 
+  // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
   it.skipIf(!masked)('refuses fabricated exitCode 0 when completion_evidence_verify is true', () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true);
@@ -251,6 +252,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     expect(out.requeued).toBe(task.id);
   });
 
+  // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
   it.skipIf(!masked)('accepts truthful exitCode 0 when daemon re-run confirms it in the role worktree', () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true);
@@ -277,6 +279,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     expect(out.done).toBe(task.id);
   });
 
+  // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
   it.skipIf(!masked)('times out for real, even with a child still running', () => {
     const { repo } = makeGitRepo();
     const { daemon } = makeDaemon(repo, true);
@@ -314,6 +317,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     expect(out.error).toContain('no authority mask');
   });
 
+  // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
   it.skipIf(!masked)('does not hand daemon tokens to the re-run command', () => {
     vi.stubEnv('GH_TOKEN', 'fake-token');
     vi.stubEnv('SOME_API_KEY', 'fake-key');
