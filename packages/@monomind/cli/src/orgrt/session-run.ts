@@ -4,6 +4,7 @@
 import { homedir, tmpdir } from 'node:os';
 import type { AgentRunner } from './agent-runner.js';
 import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
+import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
 import { appendContextCall } from './context-log.js';
@@ -217,6 +218,24 @@ export async function runOneSession(
       home: homedir(),
       env: process.env,
     });
+    if (runtimeKey === 'antigravity' && protection.runtimeEnv.HOME) {
+      const agyHome = resolveAgyHome({ role, def: opts.def, env: process.env });
+      if (agyHome) {
+        const staged = stageAgyHomeAuth({
+          agyHome,
+          roleHome: protection.runtimeEnv.HOME,
+          realHome: homedir(),
+          repoRoot: opts.orgRoot,
+          cwd,
+        });
+        bus.emit({
+          type: 'audit',
+          from: role.id,
+          msg: formatAgyHomeAudit(staged),
+          data: { agyHome: staged.agyHome, copied: staged.copied, missing: staged.missing },
+        });
+      }
+    }
     egressProxy = await startRoleEgressProxy({
       org,
       role,
