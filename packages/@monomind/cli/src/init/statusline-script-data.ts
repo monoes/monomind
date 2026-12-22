@@ -227,6 +227,8 @@ function getModelFromSessionJSONL() {
 
 // Detect model name from Claude config (pure file reads, no exec)
 function getModelName() {
+  if (host.model) return host.model;
+
   // PRIMARY: scan the live session JSONL — reflects /model overrides in real time
   const sessionModel = getModelFromSessionJSONL();
   if (sessionModel) return modelLabel(sessionModel);
