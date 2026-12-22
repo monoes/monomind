@@ -14,7 +14,7 @@ import type { MCPTool, MCPToolResult } from './types.js';
 const knowledgeIngest: MCPTool = {
   name: 'knowledge_ingest',
   description:
-    'Ingest documents into the Second Brain knowledge base. Accepts a file or directory path. Extracts text, chunks, embeds, and stores in SQLite for semantic search.',
+    'Ingest a file or directory into the Second Brain knowledge base for semantic search.',
   category: 'knowledge',
   tags: ['documents', 'ingest', 'second-brain'],
   inputSchema: {
@@ -113,7 +113,7 @@ const knowledgeIngest: MCPTool = {
 const knowledgeSearch: MCPTool = {
   name: 'knowledge_search',
   description:
-    'Search the Second Brain: document excerpts, plus memory knowledge-graph facts, rules and pattern memories when the query routes to them, fused by reciprocal rank. Not the Monograph code graph (what calls X: monograph_impact). Reports the surfaces searched or failed and each retrieval method. Rate excerpt ids with memory_feedback.',
+    'Search the Second Brain: document excerpts, plus memory facts, rules and patterns when the query routes to them, rank-fused. Not the code graph (what calls X: monograph_impact). Reports surfaces and retrieval methods. Rate excerpt ids with memory_feedback.',
   category: 'knowledge',
   tags: ['documents', 'search', 'second-brain', 'rag'],
   inputSchema: {
@@ -130,8 +130,7 @@ const knowledgeSearch: MCPTool = {
       },
       store: {
         type: 'string',
-        description:
-          "'project', 'global' (personal cross-project brain) or 'all' (default; project wins ties)",
+        description: "'project', 'global' (cross-project) or 'all' (default; project wins ties)",
       },
       includeSuperseded: {
         type: 'boolean',
@@ -451,12 +450,12 @@ const knowledgeRemove: MCPTool = {
     properties: {
       path: {
         type: 'string',
-        description: 'Path of the indexed document, as reported by knowledge_search / doc list',
+        description: 'Indexed document path, as knowledge_search reports it',
       },
       scope: { type: 'string', description: 'Knowledge scope (default: shared)' },
       global: {
         type: 'boolean',
-        description: 'Remove from the personal cross-project global brain instead of this project',
+        description: 'Remove from the global brain, not this project',
       },
       purge: {
         type: 'boolean',

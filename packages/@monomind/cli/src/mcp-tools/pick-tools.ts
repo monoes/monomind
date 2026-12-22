@@ -24,11 +24,9 @@ const PickInput = z.object({
 export const pickTool: MCPTool = {
   name: 'pick',
   description:
-    'Pick the best agents and skills for a task — the same ranking as `monomind pick` (Jev ' +
-    'decision model when configured, keyword fallback). Every agent entry has `name`, the ' +
-    'spawnable Task subagent_type; skills carry `invoke` (Org skills: org_skill_show). ' +
-    "`summary` names only confident top picks (the prompt hook's [PICK] bar); " +
-    '`confident: false` means nothing fits well enough to act on.',
+    'Pick the best agents and skills for a task, as `monomind pick` does. Agents have `name` ' +
+    '(spawnable Task subagent_type); skills have `invoke` (Org skills: org_skill_show). ' +
+    '`summary` names only confident picks; `confident: false` means nothing fits.',
   category: 'pick',
   inputSchema: {
     type: 'object',

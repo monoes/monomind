@@ -414,7 +414,7 @@ async function orgGraph(value: unknown): Promise<OrgGraph | { error: string } | 
 export const memoryKgSearch: MCPTool = {
   name: 'memory_kg_search',
   description:
-    'Search remembered facts (memory KG, not the Monograph graph): seed entities (semantic or keyword; `method` says which) expanded to ranked triplets. Triplet `method`: `asserted`, or `heuristic` (inferred, lower trust); absent on old edges. `conflict`: unsettled contradiction. Rate seed ids via memory_feedback.',
+    'Search remembered facts (memory KG, not Monograph): seed entities (`method`: semantic or keyword) expanded to ranked triplets. Triplet `method`: `asserted` or `heuristic` (lower trust). `conflict`: unsettled contradiction. Rate seed ids via memory_feedback.',
   inputSchema: {
     type: 'object',
     properties: {
