@@ -183,7 +183,7 @@ export class AntigravityAgentRunner implements AgentRunner {
           if (budgetStop) break;
           if (outcome.conversationId) conversationId = outcome.conversationId;
 
-          if (outcome.exitCode !== 0 || outcome.error) {
+          if (outcome.exitCode !== 0 || outcome.error || outcome.idleTimedOut) {
             throw turnError(outcome, round, bin);
           }
           // #550: whatever the exec's result counts beyond its steps.
