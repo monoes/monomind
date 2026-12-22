@@ -104,7 +104,7 @@ export const RUNTIME_ISOLATION: Record<RuntimeKind, RuntimeIsolation> = {
       'files under .gemini/antigravity-cli and .gemini/config; nothing else under HOME or the cwd',
     ),
     verified: V('agy 1.2.14'),
-    note: 'login lives in the desktop keyring over D-Bus (no credential file): the session bus variable is inherited, so no staging is needed or possible; without it agy reports "authentication failed"',
+    note: 'agy stores its OAuth token in ~/.gemini/antigravity-cli/antigravity-oauth-token-unified (plus config under ~/.gemini), which a private HOME hides; on Linux the bubblewrap authority mask also intentionally blocks D-Bus (DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR in host-ipc-mask.ts), so desktop keyring auth cannot work inside a masked role. Configure a dedicated agy_home (adapter_config.agy_home, run_config.agy_home, or MONOMIND_AGY_HOME) to copy token files (mode 0600) into the role HOME at role start (orgrt/agy-home.ts)',
   },
   opencode: {
     strategy: 'private-home',

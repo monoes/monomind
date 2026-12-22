@@ -268,6 +268,12 @@ export const OrgDefSchema = z
          *  where Schannel refuses HTTPS under any restricted token. Only the mask is off: the
          *  SDK sandbox and file-tool rules stay. See host-isolation.ts. */
         host_isolation: z.enum(['strict', 'best-effort', 'off']).optional(),
+        /** antigravity runtime: org-wide dedicated agy home directory whose
+         *  OAuth token and minimal config files are copied (mode 0600) into
+         *  each antigravity role's private HOME at role start (orgrt/agy-home.ts).
+         *  Must not be the real HOME or inside the repository. Overridden by
+         *  role adapter_config.agy_home; fallback is MONOMIND_AGY_HOME. */
+        agy_home: z.string().optional(),
       })
       .partial()
       .passthrough()
