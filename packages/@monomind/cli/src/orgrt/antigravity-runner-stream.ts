@@ -3,7 +3,6 @@
 // (streamTurn), and turn-failure error builder (turnError).
 import { randomUUID } from 'node:crypto';
 import type { AgentRunArgs } from './agent-runner.js';
-import { killOnAbort } from './agent-runner.js';
 import type { AgyEvent, AgyStreamEvent, TurnOutcome } from './antigravity-runner-types.js';
 import { maskedCommand } from './authority-mask.js';
 import type { OrgEffortLevel } from './cost-tier.js';
@@ -15,6 +14,12 @@ import { stepMeter } from './runner-usage.js';
 import { TOOL_CALL_RE } from './tool-fence.js';
 
 const TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours, matching kimi/codex runners
+/** #948: grace after `result` event for agy to exit cleanly before SIGTERM. */
+export const POST_RESULT_GRACE_MS = 2_000;
+/** #948: grace between SIGTERM and SIGKILL (shorter than agent-exec's 5s grace). */
+export const KILL_GRACE_MS = 2_000;
+/** #948: fail early if no `result` and no events arrive after the last step finished. */
+export const POST_STEP_IDLE_MS = 300_000;
 
 /** `agy --effort` accepts low|medium|high|max (agy --help): 'off' has no
  *  agy equivalent below low, and 'xhigh' rounds down rather than jumping to
@@ -157,39 +162,92 @@ export async function* streamTurn(
     stderrTail = (stderrTail + c.toString()).slice(-4000);
   });
 
-  // SIGTERM→SIGKILL escalation, shared by the turn timeout, the abort
-  // signal, and the abandoned-stream path in `finally` — a CLI that
-  // ignores SIGTERM must not leak a zombie per turn.
-  const KILL_GRACE_MS = 5000;
+  // Attach the exit promise BEFORE consuming stdout: on a spawn failure
+  // (ENOENT, bad binary) the 'error' event fires almost immediately.
+  let childClosed = false;
+  let killStarted = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
-  const killChild = (): void => {
-    proc.target.kill('SIGTERM');
-    killTimer = setTimeout(() => proc.target.kill('SIGKILL'), KILL_GRACE_MS);
+  const clearKillTimer = (): void => {
+    if (killTimer) {
+      clearTimeout(killTimer);
+      killTimer = undefined;
+    }
+  };
+  const exitPromise = new Promise<number>((res, rej) => {
+    child.on('error', (err) => {
+      childClosed = true;
+      clearKillTimer();
+      rej(err);
+    });
+    child.on('close', (code) => {
+      childClosed = true;
+      clearKillTimer();
+      res(code ?? 1);
+    });
+  });
+  exitPromise.catch(() => {});
+
+  // SIGTERM→SIGKILL escalation shared by turn timeout, post-step idle timeout,
+  // abort signal, post-result shutdown, and abandoned-stream cleanup (#948).
+  const killChild = (graceMs = KILL_GRACE_MS): void => {
+    if (killStarted || childClosed) return;
+    killStarted = true;
+    try {
+      proc.target.kill('SIGTERM');
+    } catch {
+      /* already gone */
+    }
+    killTimer = setTimeout(() => {
+      killTimer = undefined;
+      if (childClosed) return;
+      try {
+        proc.target.kill('SIGKILL');
+      } catch {
+        /* already gone */
+      }
+      // A grandchild can keep the pipes open past agy's death, and 'close'
+      // (awaited below) would then wait on it.
+      child.stdout?.destroy?.();
+      child.stderr?.destroy?.();
+    }, graceMs);
     killTimer.unref?.();
   };
 
-  // Arm the turn timeout BEFORE consuming stdout — a hung CLI must be
-  // killed while we're still reading, not after it finishes.
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
-  // Abort hook (see AgentRunArgs.signal): kill the child so the stdout
-  // loop below unblocks instead of orphaning it on iterator.return().
-  const unsubscribeAbort = killOnAbort(args.signal, proc.target, KILL_GRACE_MS);
 
-  // Attach the exit promise BEFORE consuming stdout: on a spawn failure
-  // (ENOENT, bad binary) the 'error' event fires almost immediately —
-  // if no listener is attached yet it escapes as an unhandled 'error'
-  // event and crashes the process instead of reaching our catch block.
-  const exitPromise = new Promise<number>((res, rej) => {
-    child.on('error', rej);
-    child.on('close', (code) => res(code ?? 1));
-  });
-  // Prevent an unhandled-rejection crash if the stdout loop below throws
-  // before we await exitPromise (the await still sees the rejection).
-  exitPromise.catch(() => {});
+  let idleTimedOut = false;
+  let postStepIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearPostStepIdle = (): void => {
+    if (postStepIdleTimer) {
+      clearTimeout(postStepIdleTimer);
+      postStepIdleTimer = undefined;
+    }
+  };
+  const armPostStepIdle = (): void => {
+    clearPostStepIdle();
+    postStepIdleTimer = setTimeout(() => {
+      postStepIdleTimer = undefined;
+      idleTimedOut = true;
+      killChild();
+    }, POST_STEP_IDLE_MS);
+    postStepIdleTimer.unref?.();
+  };
+
+  const onAbort = (): void => {
+    killChild();
+  };
+  if (args.signal?.aborted) {
+    onAbort();
+  } else {
+    args.signal?.addEventListener('abort', onAbort, { once: true });
+  }
+  const unsubscribeAbort = (): void => {
+    args.signal?.removeEventListener('abort', onAbort);
+  };
 
   // Incremental text streaming is opt-in via extras, not unconditional:
   // this runner has two independent consumers, exactly like
@@ -234,6 +292,9 @@ export async function* streamTurn(
   let visibleSoFar = '';
   let sawStreamedText = false;
   let resultResponse: string | undefined;
+  let sawResult = false;
+  let stepsSettled = false; // the last step finished and none is running
+  const activeSteps = new Set<number | string>();
 
   // Stream any NEWLY safe text since the last call, as its own event
   // (rawText intentionally omitted — this must never feed rawTexts,
@@ -320,6 +381,14 @@ export async function* streamTurn(
 
     if (ev.event === 'step_update' && ev.step_update) {
       const step = ev.step_update;
+      const stepKey = step.step_index ?? step.step_type ?? 'step';
+      if (step.state === 'ACTIVE') {
+        activeSteps.add(stepKey);
+        stepsSettled = false;
+      } else if (step.state === 'DONE') {
+        activeSteps.delete(stepKey);
+        stepsSettled = activeSteps.size === 0 && step.step_type !== 'user_input';
+      }
       if (step.step_type === 'agent_response') {
         if (
           pendingStepIndex !== undefined &&
@@ -380,6 +449,7 @@ export async function* streamTurn(
         return events;
       }
     } else if (ev.event === 'result' && ev.result) {
+      sawResult = true;
       const result = ev.result;
       if (result.status && result.status !== 'SUCCESS') {
         outcome.error = result.error ?? `status: ${result.status}`;
@@ -403,28 +473,39 @@ export async function* streamTurn(
     yield { kind: 'tool', toolName: 'turn started', conversationId };
 
     let buf = '';
-    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
-      buf += chunk.toString();
-      const parts = buf.split('\n');
-      buf = parts.pop() ?? '';
-      for (const line of parts) {
-        const trimmed = line.trim();
-        if (!trimmed?.startsWith('{')) continue;
-        let ev: AgyEvent;
-        try {
-          ev = JSON.parse(trimmed) as AgyEvent;
-        } catch {
-          continue;
+    try {
+      for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+        clearPostStepIdle();
+        buf += chunk.toString();
+        const parts = buf.split('\n');
+        buf = parts.pop() ?? '';
+        for (const line of parts) {
+          const trimmed = line.trim();
+          if (!trimmed?.startsWith('{')) continue;
+          let ev: AgyEvent;
+          try {
+            ev = JSON.parse(trimmed) as AgyEvent;
+          } catch {
+            continue;
+          }
+          for (const out of withUsage(ev)) yield out;
+          if (sawResult) break;
         }
-        for (const out of withUsage(ev)) yield out;
+        if (sawResult) break;
+        // Armed only while waiting on agy, never while the consumer holds a yield.
+        if (stepsSettled) armPostStepIdle();
       }
+    } catch (err) {
+      if (!killStarted) throw err; // our own kill destroyed the pipe
     }
-    const tail = buf.trim();
-    if (tail?.startsWith('{')) {
-      try {
-        for (const out of withUsage(JSON.parse(tail) as AgyEvent)) yield out;
-      } catch {
-        /* not JSON, skip */
+    if (!sawResult) {
+      const tail = buf.trim();
+      if (tail?.startsWith('{')) {
+        try {
+          for (const out of withUsage(JSON.parse(tail) as AgyEvent)) yield out;
+        } catch {
+          /* not JSON, skip */
+        }
       }
     }
 
@@ -442,30 +523,45 @@ export async function* streamTurn(
         conversationId: lastConversationId,
       };
     }
+
+    // #948: one prompt means one turn — after `result`, give agy ~2 s to exit
+    // cleanly, then escalate SIGTERM → SIGKILL so a shutdown hang never loses
+    // the finished answer or leaks a process.
+    if (sawResult) {
+      if (!childClosed) {
+        let graceTimer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          exitPromise.catch(() => {}),
+          new Promise<void>((r) => {
+            graceTimer = setTimeout(r, POST_RESULT_GRACE_MS);
+            graceTimer.unref?.();
+          }),
+        ]);
+        if (graceTimer) clearTimeout(graceTimer);
+        if (!childClosed) killChild();
+      }
+    }
   } finally {
     clearTimeout(timer);
+    clearPostStepIdle();
     unsubscribeAbort();
     proc.stop();
-    if (child.exitCode === null && child.signalCode === null) {
-      // NOT confirmed dead. Either the consumer abandoned this stream
-      // mid-turn (session.ts's silent abort calls iterator.return(), the
-      // mailbox closes, or an error is thrown downstream) — kill it, WITH
-      // the SIGKILL escalation — or a SIGTERM from the timeout/abort is
-      // still inside its grace period: leave that escalation armed, since
-      // clearing it here would orphan a CLI that ignores SIGTERM and then
-      // wait on `exitPromise` forever (same fix as codex/kimi/pi-rpc).
-      if (!child.killed) killChild();
-    } else if (killTimer) {
-      clearTimeout(killTimer);
+    // Not `child.exitCode`: an exited child is not closed while pipes are held.
+    if (!childClosed) {
+      killChild();
+      await exitPromise.catch(() => {});
     }
   }
 
   const exitCode = await exitPromise;
-  if (killTimer) clearTimeout(killTimer);
+  clearKillTimer();
   outcome.conversationId = lastConversationId;
-  outcome.exitCode = exitCode;
+  // #948: success comes from result.status, not the exit code: we end a stuck
+  // child, and one still writing dies on the stdout we stopped reading.
+  outcome.exitCode = sawResult && !outcome.error ? 0 : exitCode;
   outcome.stderrTail = stderrTail;
   outcome.timedOut = timedOut;
+  outcome.idleTimedOut = idleTimedOut;
 }
 
 /** Build the actionable error for a failed agy turn. */
@@ -474,6 +570,13 @@ export function turnError(outcome: TurnOutcome, round: number, _bin: string): Er
     return new Error(
       `AntigravityAgentRunner: agy turn (tool round ${round}) exceeded the ${Math.round(TURN_TIMEOUT_MS / 60000)}min ` +
         `turn timeout and was killed.${outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''}`,
+    );
+  }
+  if (outcome.idleTimedOut) {
+    return new Error(
+      `AntigravityAgentRunner: agy turn (tool round ${round}) produced no result event for ` +
+        `${Math.round(POST_STEP_IDLE_MS / 1000)}s after the last step finished and was killed.` +
+        `${outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''}`,
     );
   }
   // Fatal provider errors (auth/permission/quota — classified from the result
