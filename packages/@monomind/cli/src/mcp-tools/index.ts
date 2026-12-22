@@ -35,6 +35,11 @@ export { monomindTools } from './monomind-tools.js';
 export { performanceTools } from './performance-tools.js';
 export { pickTools } from './pick-tools.js';
 export { platformsTools } from './platforms-tools.js';
+export {
+  isQueryScriptEnabled,
+  monomindQueryScriptTool,
+  runQueryScript,
+} from './query-script-tools.js';
 export { handleResourceMethod, listResources, readResource } from './resource-router.js';
 export { securityTools } from './security-tools.js';
 export { sessionTools } from './session-tools.js';

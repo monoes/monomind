@@ -18,9 +18,11 @@
  * on both directions.
  */
 
+import { monomindQueryScriptTool } from './query-script-tools.js';
 import type { MCPTool } from './types.js';
 
 export const monomindTools: MCPTool[] = [
+  monomindQueryScriptTool,
   {
     name: 'monomind_tool_search',
     description:

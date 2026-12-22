@@ -1,0 +1,18 @@
+{
+  "_comment": "Arms for comparing opt-in monomind_query_script (Opportunity 7) against plain grep and the default lean graph roster on tests/eval/loc/tasks-hard.json. Use with run.mjs --arms-file arms-query-script.json --tasks-file tasks-hard.json --arms grep,query-script (dry-run by default).",
+  "arms": {
+    "grep": {},
+    "graph-lean": {
+      "graph": true,
+      "mcpEnv": { "MONOMIND_MCP_PROFILE": "lean" }
+    },
+    "query-script": {
+      "graph": true,
+      "mcpEnv": {
+        "MONOMIND_MCP_PROFILE": "lean",
+        "MONOMIND_MCP_QUERY_SCRIPT": "1"
+      },
+      "system": "You also have `mcp__monomind__monomind_query_script` (opt-in read-only sandboxed JS composer, 2s CPU cap, 4 KB output cap). When exploring multi-hop call chains, affected files, or tests across modules, you may combine `monograph.search`, `monograph.callers`, `monograph.callees`, `monograph.tests`, `monograph.impact`, `secondBrain.searchDocs`, and `kg.search` in one script and `return` a compact summary."
+    }
+  }
+}
