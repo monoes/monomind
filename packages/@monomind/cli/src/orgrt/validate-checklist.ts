@@ -195,7 +195,7 @@ export function checklistFindings(def: OrgDef): ChecklistFindings {
   for (const r of unpriced) {
     if (r.budget_usd !== undefined || r.policy?.maxUsd !== undefined) {
       const rt = runtimeOf(def, r);
-      if (r.budget_tokens === undefined) {
+      if (r.budget_tokens === undefined && r.policy?.maxTokens === undefined) {
         errors.push(
           `#4 role "${r.id}": budget_usd never closes a ${rt} role (it reports no USD) and no explicit budget_tokens is set — set budget_tokens on the role or switch to a priced runtime`,
         );

@@ -150,6 +150,12 @@ describe('section 7.3 checklist findings', () => {
         ).toBe(true);
       }
     });
+    it('accepts policy.maxTokens as the explicit token cap of an unpriced role', () => {
+      const f = checklistFindings(
+        org({}, { runtime: 'codex', budget_usd: 2, policy: { maxTokens: 500_000 } }),
+      );
+      expect(f.errors.some((e) => e.includes('#4') && e.includes('worker'))).toBe(false);
+    });
     it('is quiet about budget_usd on a priced runtime', () => {
       expect(checklistFindings(org({}, { budget_usd: 2 })).warnings.some((w) => w.includes('never closes'))).toBe(false);
     });

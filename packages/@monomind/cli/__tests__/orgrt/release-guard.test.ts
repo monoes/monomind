@@ -106,9 +106,9 @@ describe('Finding 2: enforceable release lock and mid-run origin drift detection
     expect(mainDrift?.message).toContain('ddddddd');
   });
 
-  it('snapshotOriginState detects a new tag pushed by another session to origin', () => {
+  it('snapshotOriginState detects a new tag pushed by another session to origin', async () => {
     const { peer, local } = makeGitRepoWithOrigin();
-    const before = snapshotOriginState(local);
+    const before = await snapshotOriginState(local);
     expect(before).not.toBeNull();
     expect(before?.versionTags.has('v2.32.0')).toBe(true);
     expect(before?.versionTags.has('v2.33.0')).toBe(false);
@@ -118,7 +118,7 @@ describe('Finding 2: enforceable release lock and mid-run origin drift detection
     git(peer, 'tag', 'v2.33.0');
     git(peer, 'push', '-q', 'origin', 'main', 'v2.33.0');
 
-    const after = snapshotOriginState(local);
+    const after = await snapshotOriginState(local);
     expect(after).not.toBeNull();
     const drift = detectOriginDrift(before as OriginSnapshot, after as OriginSnapshot);
     expect(drift?.kind).toBe('new-tag');

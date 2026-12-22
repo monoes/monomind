@@ -2,9 +2,10 @@
 // Enforceable release lock (compatible with scripts/release-lock.mjs) and
 // mid-run origin drift detection (new v* tags or moved origin/main) for
 // release orgs.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  appendFileSync,
   mkdirSync,
   readFileSync,
   readlinkSync,
@@ -16,6 +17,7 @@ import {
 } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { type OrgDef, projectOrgsDir } from './types.js';
@@ -118,13 +120,19 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-function endedInBus(file: string): boolean {
+/** An org-stopped event older than `since` belongs to the run's life before it
+ *  was resumed, so it says nothing about the current holder. */
+function endedInBus(file: string, since: number): boolean {
   try {
     const tail = readFileSync(file, 'utf8').slice(-65536);
     return tail
       .split('\n')
       .reverse()
-      .some((l) => l.includes('"reason":"org-stopped"'));
+      .some((l) => {
+        if (!l.includes('"reason":"org-stopped"')) return false;
+        const ts = Number(/"ts":(\d+)/.exec(l)?.[1]);
+        return !(ts < since);
+      });
   } catch {
     return false;
   }
@@ -169,7 +177,8 @@ function staleReason(info: LockInfo | undefined, lockDir: string): string | unde
     const rt = readJson<{ run?: string; status?: string }>(info.runtimeFile);
     if (rt && rt.run === info.run && rt.status !== 'running') return `its run ended: ${rt.status}`;
   }
-  if (info.heartbeat && endedInBus(info.heartbeat)) return 'its run ended: org-stopped';
+  if (info.heartbeat && endedInBus(info.heartbeat, Date.parse(info.startedAt)))
+    return 'its run ended: org-stopped';
   if (info.heartbeat) {
     const m = mtimeMs(info.heartbeat);
     if (m !== undefined && now - m >= HEARTBEAT_MS) {
@@ -232,22 +241,34 @@ export function acquireReleaseLock(
     heartbeat: join(orgDir, run, 'bus.jsonl'),
   };
 
+  const writeInfo = (): void => {
+    const tmp = join(lock.dir, `info.json.${process.pid}.tmp`);
+    writeFileSync(tmp, `${JSON.stringify(info, null, 2)}\n`);
+    renameSync(tmp, join(lock.dir, 'info.json'));
+  };
+  // release-lock.mjs reads a missing heartbeat file as a dead run, so the run's
+  // bus.jsonl must exist before its first event.
+  const held = (): ReleaseLockResult => {
+    mkdirSync(join(orgDir, run), { recursive: true });
+    appendFileSync(join(orgDir, run, 'bus.jsonl'), '');
+    heldRuns.set(heldKey(repoRoot, orgName), run);
+    return { ok: true, lockDir: lock.dir };
+  };
+
   mkdirSync(lock.root, { recursive: true });
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       mkdirSync(lock.dir);
-      const tmp = join(lock.dir, `info.json.${process.pid}.tmp`);
-      writeFileSync(tmp, `${JSON.stringify(info, null, 2)}\n`);
-      renameSync(tmp, join(lock.dir, 'info.json'));
-      heldRuns.set(heldKey(repoRoot, orgName), run);
-      return { ok: true, lockDir: lock.dir };
+      writeInfo();
+      return held();
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }
     const existing = readJson<LockInfo>(join(lock.dir, 'info.json'));
     if (existing?.run === run) {
-      heldRuns.set(heldKey(repoRoot, orgName), run);
-      return { ok: true, lockDir: lock.dir };
+      // A resumed run has a new process: the old pid would read as a dead holder.
+      if (existing.pid !== pid) writeInfo();
+      return held();
     }
     if (!staleReason(existing, lock.dir)) {
       return {
@@ -308,16 +329,21 @@ export function parseLsRemoteOutput(stdout: string): OriginSnapshot {
   return { mainSha, versionTags };
 }
 
-/** Queries `origin` for `refs/heads/main` and `refs/tags/v*` in one bounded call. */
-export function snapshotOriginState(repoRoot: string): OriginSnapshot | null {
+/** Queries `origin` for `refs/heads/main` and `refs/tags/v*` in one bounded
+ *  call. Async: the daemon must keep serving its sessions meanwhile. */
+export async function snapshotOriginState(repoRoot: string): Promise<OriginSnapshot | null> {
   try {
-    const out = execFileSync('git', ['ls-remote', 'origin', 'refs/heads/main', 'refs/tags/v*'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      timeout: GIT_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return parseLsRemoteOutput(out);
+    const { stdout } = await promisify(execFile)(
+      'git',
+      ['ls-remote', 'origin', 'refs/heads/main', 'refs/tags/v*'],
+      {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        timeout: GIT_TIMEOUT_MS,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      },
+    );
+    return parseLsRemoteOutput(stdout);
   } catch {
     return null;
   }
@@ -355,7 +381,10 @@ export function startOriginDriftWatch(
   daemon: OrgDaemon,
   name: string,
   running: RunningOrg,
-  opts?: { intervalMs?: number; probe?: () => OriginSnapshot | null },
+  opts?: {
+    intervalMs?: number;
+    probe?: () => OriginSnapshot | null | Promise<OriginSnapshot | null>;
+  },
 ): (() => void) | undefined {
   if (!isOriginWatchEnabled(name, running.def)) return undefined;
   const probe = opts?.probe ?? (() => snapshotOriginState(daemon.root));
@@ -366,19 +395,24 @@ export function startOriginDriftWatch(
       ? rc.origin_watch_interval_ms
       : DEFAULT_ORIGIN_WATCH_MS);
 
-  let baseline = probe();
+  let baseline: OriginSnapshot | null = null;
   let stopped = false;
+  let busy = false;
 
-  const timer = setInterval(() => {
-    if (stopped) return;
-    // Once this org's own PUBLISH task starts or finishes, origin changes are ours.
-    const publishing = (running.taskDag?.all() ?? []).some(
-      (t) => /\bPUBLISH\b/i.test(t.title) && (t.status === 'running' || t.status === 'done'),
+  // Once this org's own PUBLISH task has started, origin changes are ours, also
+  // when it then failed or blocked after pushing.
+  const publishing = (): boolean =>
+    (running.taskDag?.all() ?? []).some(
+      (t) => /\bPUBLISH\b/i.test(t.title) && !['pending', 'ready', 'cancelled'].includes(t.status),
     );
-    if (publishing) return;
 
-    const current = probe();
-    if (!current) return;
+  const check = async (): Promise<void> => {
+    if (stopped || busy || publishing()) return;
+    busy = true;
+    const current = await probe();
+    busy = false;
+    // Re-checked: the run may have stopped or begun publishing during the probe.
+    if (stopped || publishing() || !current) return;
     if (!baseline) {
       baseline = current;
       return;
@@ -404,8 +438,10 @@ export function startOriginDriftWatch(
           err instanceof Error ? err.message : err,
         ),
       );
-  }, intervalMs);
+  };
+  const timer = setInterval(() => void check(), intervalMs);
   (timer as { unref?: () => void }).unref?.();
+  void check(); // baseline
 
   return () => {
     stopped = true;

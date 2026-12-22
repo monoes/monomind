@@ -39,6 +39,7 @@ export function checkStaleBase(root: string, threshold: number): StaleBaseResult
         cwd: root,
         timeout: GIT_TIMEOUT_MS,
         stdio: 'ignore',
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
       });
       fetched = true;
     } catch {

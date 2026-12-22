@@ -28,7 +28,8 @@ if (!ignoreLock) {
     [join(repoRoot, 'scripts', 'release-lock.mjs'), 'status'],
     { cwd: repoRoot, encoding: 'utf8' },
   );
-  if (lockCheck.status === 3) {
+  const run = process.env.MONOMIND_ORG_RUN;
+  if (lockCheck.status === 3 && !(run && lockCheck.stdout.includes(`run ${run} `))) {
     console.error(
       `✗ release lock is active (${(lockCheck.stdout || lockCheck.stderr).trim()}) — wait for it to finish or pass --ignore-lock`,
     );
