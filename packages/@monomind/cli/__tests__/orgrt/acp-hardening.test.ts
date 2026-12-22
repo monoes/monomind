@@ -18,7 +18,7 @@ function makeArgs(overrides: Partial<AcpRunArgs> = {}): AcpRunArgs {
       yield 'hi';
     })(),
     systemPrompt: '',
-    cwd: '/tmp/acp-test',
+    cwd: '/fake/acp-test',
     env: {},
     maxTurns: 10,
     acpCommand: ['fake-acp'],

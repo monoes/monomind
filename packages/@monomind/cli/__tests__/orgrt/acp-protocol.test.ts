@@ -23,7 +23,7 @@ function baseArgs(overrides: Partial<AgentRunArgs> = {}): AgentRunArgs {
       yield 'hi';
     })(),
     systemPrompt: '',
-    cwd: '/tmp/acp-test',
+    cwd: '/fake/acp-test',
     env: {},
     maxTurns: 10,
     ...overrides,
