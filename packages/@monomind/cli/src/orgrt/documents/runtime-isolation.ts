@@ -325,11 +325,40 @@ function stagedPath(iso: RuntimeIsolation, dir: string, authFile: string): strin
     : join(dir, authFile);
 }
 
+/** Refuse `p` unless it is a real directory (not a symlink or file). */
+function assertPrivateDir(p: string): void {
+  if (!lstatSync(p).isDirectory()) {
+    throw new Error(
+      `stageAuthFiles: refusing to traverse "${p}" in the role private directory (not a real directory)`,
+    );
+  }
+}
+
+/** Create (if missing) and lstat-verify each directory component under `root`. */
+function ensurePrivateSubdir(root: string, relDir: string): void {
+  let cur = root;
+  for (const part of relDir.split(/[\\/]/)) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      throw new Error(
+        `stageAuthFiles: refusing escaping path "${relDir}" in the role private directory`,
+      );
+    }
+    cur = join(cur, part);
+    try {
+      mkdirSync(cur, { mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    assertPrivateDir(cur);
+  }
+}
+
 /**
  * Creates the private directory (0700) and symlinks each existing auth file of the
  * real home into it. Reads the real home only; an existing entry in the private
- * directory is replaced only when it is a symlink that points elsewhere. Returns the
- * links in place.
+ * directory is replaced only when it is a symlink that points elsewhere. Refuses
+ * symlinked directories anywhere along the destination path. Returns the links in place.
  */
 export function stageAuthFiles(
   iso: RuntimeIsolation | undefined,
@@ -338,15 +367,16 @@ export function stageAuthFiles(
 ): string[] {
   if (!iso || !usesPrivateDir(iso)) return [];
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  assertPrivateDir(dir);
   if (iso.strategy === 'private-home')
     for (const sub of ['.config', '.local/share', '.local/state', '.cache'])
-      mkdirSync(join(dir, sub), { recursive: true });
+      ensurePrivateSubdir(dir, sub);
   const staged: string[] = [];
   for (const file of iso.authFiles) {
     const target = join(realHome, file);
     if (!existsSync(target)) continue;
     const link = stagedPath(iso, dir, file);
-    mkdirSync(dirname(link), { recursive: true });
+    ensurePrivateSubdir(dir, relative(dir, dirname(link)));
     if (!linkIsCurrent(link, target)) {
       try {
         if (lstatSync(link).isSymbolicLink()) unlinkSync(link);

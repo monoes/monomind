@@ -66,7 +66,7 @@ export function encodeJsonRpc(payload: Omit<JsonRpcMessage, 'jsonrpc'>): string 
 }
 
 /** Split a command string respecting single/double quotes without a shell. */
-function splitCommandString(input: string): string[] {
+export function splitCommandString(input: string): string[] {
   const parts: string[] = [];
   let current = '';
   let quote: '"' | "'" | null = null;

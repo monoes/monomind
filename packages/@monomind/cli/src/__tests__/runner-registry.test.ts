@@ -218,7 +218,7 @@ describe('runner registry', () => {
       aider: 'full true true true true',
       dsh: 'full true true true false',
       kilo: 'full true false false true',
-      acp: 'full true false true false',
+      acp: 'full true false true true',
     });
   });
 
@@ -271,6 +271,46 @@ describe('scanInstalled (§6)', () => {
     const codex = result.agents.find((a) => a.id === 'codex')!;
     expect(codex.installed).toBe(true);
     expect(codex.version).toBe('codex 1.2.3');
+  }, 10_000);
+
+  it('reports acp as installed when ACP_CLI_BIN or MONOMIND_ACP_COMMAND is configured', async () => {
+    const { binDir } = stubBin('my-acp', 'echo "my-acp 0.4.2"');
+    const binPath = join(binDir, 'my-acp');
+
+    const unset = await scanInstalled({ env: { PATH: '/nonexistent' }, skipVersionProbe: true });
+    expect(unset.agents.find((a) => a.id === 'acp')).toMatchObject({
+      installed: false,
+      binary: null,
+      reports_cost: true,
+    });
+
+    const viaBin = await scanInstalled({
+      env: { PATH: '/nonexistent', ACP_CLI_BIN: binPath },
+      probe: true,
+      versionTimeoutMs: 8000,
+    });
+    expect(viaBin.agents.find((a) => a.id === 'acp')).toMatchObject({
+      installed: true,
+      binary: binPath,
+      version: 'my-acp 0.4.2',
+      reports_cost: true,
+    });
+
+    const viaCmd = await scanInstalled({
+      env: { PATH: '/nonexistent', MONOMIND_ACP_COMMAND: `${binPath} --experimental-acp` },
+      skipVersionProbe: true,
+    });
+    expect(viaCmd.agents.find((a) => a.id === 'acp')).toMatchObject({
+      installed: true,
+      binary: binPath,
+    });
+
+    // The runner launches MONOMIND_ACP_COMMAND over ACP_CLI_BIN; scan agrees.
+    const both = await scanInstalled({
+      env: { PATH: '/nonexistent', ACP_CLI_BIN: '/nonexistent/x', MONOMIND_ACP_COMMAND: binPath },
+      skipVersionProbe: true,
+    });
+    expect(both.agents.find((a) => a.id === 'acp')).toMatchObject({ binary: binPath });
   }, 10_000);
 
   it('a hung --version probe is bounded by the timeout', async () => {
