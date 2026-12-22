@@ -203,9 +203,14 @@ const runCli: CliRunner = (bin, args, timeoutMs) =>
 const listClaudeViaSdk = async (
   timeoutMs: number,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<SdkModelInfo[]> => {
+): Promise<{ models: SdkModelInfo[]; claude_code?: ClaudeCodeInfo }> => {
   // Installed on first use (#428); a failure lands in listRuntimeModels' catch.
-  const { query } = await loadClaudeSdk(defaultClaudeProbe(env));
+  // #950: on the host (outside an org role), allow the user's auto-updated
+  // Claude Code install so read-only model discovery sees newly released models.
+  const allowUserInstall = !env.MONOMIND_ORG_ROLE;
+  const { query, claude_code } = await loadClaudeSdk(defaultClaudeProbe(env), {
+    allowUserInstall,
+  });
   const abortController = new AbortController();
   async function* never(): AsyncGenerator<never> {
     await new Promise<void>((resolve) =>
@@ -215,7 +220,7 @@ const listClaudeViaSdk = async (
   const q = query({ prompt: never(), options: { settingSources: [], abortController } });
   let timer: NodeJS.Timeout | undefined;
   try {
-    return (await Promise.race([
+    const models = (await Promise.race([
       q.supportedModels(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
@@ -224,6 +229,7 @@ const listClaudeViaSdk = async (
         );
       }),
     ])) as SdkModelInfo[];
+    return { models, claude_code };
   } finally {
     clearTimeout(timer);
     await q.interrupt().catch(() => {});
@@ -287,17 +293,22 @@ async function listAllRuntimeModels(runtime: string, opts: ListOpts): Promise<Mo
 
   try {
     if (runtime === 'claude') {
-      const list = await (opts.listClaude
-        ? opts.listClaude(timeoutMs)
-        : listClaudeViaSdk(timeoutMs, env));
+      const allowUserInstall = !env.MONOMIND_ORG_ROLE;
+      if (opts.listClaude) {
+        const list = await opts.listClaude(timeoutMs);
+        return {
+          ...base,
+          supported: true,
+          models: parseClaudeModels(list),
+          claude_code: await claudeCodeInfo(env, { allowUserInstall }),
+        };
+      }
+      const { models: list, claude_code } = await listClaudeViaSdk(timeoutMs, env);
       return {
         ...base,
         supported: true,
         models: parseClaudeModels(list),
-        claude_code: opts.listClaude
-          ? await claudeCodeInfo(env)
-          : ((await loadClaudeSdk(defaultClaudeProbe(env))).claude_code ??
-            (await claudeCodeInfo(env))),
+        claude_code: claude_code ?? (await claudeCodeInfo(env, { allowUserInstall })),
       };
     }
     const bin = resolveBinary(spec, env);

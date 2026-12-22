@@ -11,6 +11,7 @@ import {
   outdatedModelHint,
   parseModelId,
   readCatalog,
+  recordCatalog,
   refreshLatestModels,
 } from '../latest-models.js';
 import { isBlockedModel } from '../model-guard.js';
@@ -105,9 +106,9 @@ describe('latestModel', () => {
   it('takes a newer catalog entry over the floor', () => {
     writeFileSync(
       file,
-      JSON.stringify({ claude: ['claude-sonnet-5-6'], codex: ['gpt-5.7-terra'] }),
+      JSON.stringify({ claude: ['claude-sonnet-5-7'], codex: ['gpt-5.7-terra'] }),
     );
-    expect(latestModel('claude', 'sonnet', { file })).toBe('claude-sonnet-5-6');
+    expect(latestModel('claude', 'sonnet', { file })).toBe('claude-sonnet-5-7');
     expect(latestModel('codex', 'terra', { file })).toBe('gpt-5.7-terra');
   });
 
@@ -126,8 +127,8 @@ describe('latestModel', () => {
 
   it('the floor holds the newest known models, and only Fable is blocked', () => {
     expect(LATEST_FLOOR.claude).toEqual({
-      opus: 'claude-opus-5-5',
-      sonnet: 'claude-sonnet-5-5',
+      opus: 'claude-opus-5-6',
+      sonnet: 'claude-sonnet-5-6',
       haiku: 'claude-haiku-5-5',
       fable: 'claude-fable-5-1',
     });
@@ -190,19 +191,107 @@ describe('refreshLatestModels', () => {
     expect(called).toBe(false);
     expect(readFileSync(file, 'utf8')).toBe(before);
   });
+
+  it('refreshes only runtimes whose CLI version changed even when younger than maxAgeMs', async () => {
+    await refreshLatestModels({
+      file,
+      now: () => 1000,
+      list: async (r) =>
+        r === 'claude' ? ['claude-sonnet-5-5'] : r === 'codex' ? ['gpt-5.6-terra'] : [],
+      version: async (r) => (r === 'claude' ? '2.1.332' : r === 'codex' ? '0.9.0' : undefined),
+    });
+    expect(JSON.parse(readFileSync(file, 'utf8'))._versions).toEqual({
+      claude: '2.1.332',
+      codex: '0.9.0',
+    });
+
+    const refreshed: string[] = [];
+    await refreshLatestModels({
+      file,
+      now: () => 2000,
+      maxAgeMs: 5000,
+      version: async (r) => (r === 'claude' ? '2.1.355' : r === 'codex' ? '0.9.0' : undefined),
+      list: async (r) => {
+        refreshed.push(r);
+        return ['claude-opus-5-6', 'claude-sonnet-5-6'];
+      },
+    });
+    expect(refreshed).toEqual(['claude']);
+    expect(readCatalog(file).claude).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6']);
+    expect(readCatalog(file).codex).toEqual(['gpt-5.6-terra']);
+    expect(JSON.parse(readFileSync(file, 'utf8'))._versions).toEqual({
+      claude: '2.1.355',
+      codex: '0.9.0',
+    });
+
+    // Matching versions within maxAgeMs do not refresh again.
+    let calledAgain = false;
+    await refreshLatestModels({
+      file,
+      now: () => 3000,
+      maxAgeMs: 5000,
+      version: async (r) => (r === 'claude' ? '2.1.355' : r === 'codex' ? '0.9.0' : undefined),
+      list: async () => {
+        calledAgain = true;
+        return [];
+      },
+    });
+    expect(calledAgain).toBe(false);
+  });
+
+  it('keeps old version when version-triggered listing fails so a later run retries', async () => {
+    recordCatalog('claude', ['claude-sonnet-5-5'], { file, version: '2.1.332' });
+    await refreshLatestModels({
+      file,
+      now: () => 1000,
+      list: async () => ['claude-sonnet-5-5'],
+      version: async (r) => (r === 'claude' ? '2.1.332' : undefined),
+    });
+    await refreshLatestModels({
+      file,
+      now: () => 2000,
+      maxAgeMs: 5000,
+      version: async (r) => (r === 'claude' ? '2.1.355' : undefined),
+      list: async () => {
+        throw new Error('offline');
+      },
+    });
+    expect(JSON.parse(readFileSync(file, 'utf8'))._versions?.claude).toBe('2.1.332');
+  });
+});
+
+describe('recordCatalog', () => {
+  it('persists _versions per runtime and preserves other runtimes', () => {
+    recordCatalog('claude', ['claude-opus-5-6', 'claude-fable-5-1'], { file, version: '2.1.355' });
+    recordCatalog('codex', ['gpt-5.6-terra'], { file, version: '0.9.1' });
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    expect(raw.claude).toEqual(['claude-opus-5-6']);
+    expect(raw.codex).toEqual(['gpt-5.6-terra']);
+    expect(raw._versions).toEqual({ claude: '2.1.355', codex: '0.9.1' });
+
+    // Recording without version preserves existing _versions.
+    recordCatalog('claude', ['claude-opus-5-6', 'claude-sonnet-5-6'], { file });
+    expect(JSON.parse(readFileSync(file, 'utf8'))._versions).toEqual({
+      claude: '2.1.355',
+      codex: '0.9.1',
+    });
+  });
 });
 
 describe('outdatedModelHint', () => {
   it('names the newer model when a pin is older than the newest in its family', () => {
-    expect(outdatedModelHint('claude-sonnet-5', { file })).toBe('claude-sonnet-5-5');
+    expect(outdatedModelHint('claude-sonnet-5', { file })).toBe('claude-sonnet-5-6');
+    expect(outdatedModelHint('claude-sonnet-5-5', { file })).toBe('claude-sonnet-5-6');
     expect(outdatedModelHint('claude-haiku-4-5-20251001', { file })).toBe('claude-haiku-5-5');
-    expect(outdatedModelHint('claude-opus-4-8', { file })).toBe('claude-opus-5-5');
+    expect(outdatedModelHint('claude-opus-4-8', { file })).toBe('claude-opus-5-6');
+    expect(outdatedModelHint('claude-opus-5-5', { file })).toBe('claude-opus-5-6');
     expect(outdatedModelHint('gemini-3.6-flash-high', { file })).toBe('gemini-3.8-flash-high');
   });
 
   it('says nothing for a current pin or a name it cannot judge', () => {
     for (const id of [
-      'claude-opus-5-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'gpt-5.6-terra',
       'gemini-3.8-flash-high',
       'opus',

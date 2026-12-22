@@ -63,7 +63,7 @@ describe('unexpected_models (#857 §5)', () => {
     expect(unexpected(['claude-sonnet-5-5', 'claude-sonnet-5'], 'claude-sonnet-5-5')).toEqual([
       'claude-sonnet-5',
     ]);
-    expect(unexpected(['claude-opus-5-5', 'claude-opus-4-8'], 'opus')).toEqual(['claude-opus-4-8']);
+    expect(unexpected(['claude-opus-5-6', 'claude-opus-4-8'], 'opus')).toEqual(['claude-opus-4-8']);
     // The model asked for stays expected, old as it may be (a third-party endpoint).
     expect(
       unexpected(['claude-sonnet-4-6-20260101'], 'claude-sonnet-4-6'),
@@ -73,13 +73,13 @@ describe('unexpected_models (#857 §5)', () => {
   it('leaves out the helper the turn was configured with, and reports any other model', () => {
     expect(
       unexpected(
-        ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-        'claude-opus-5-5',
-        'claude-sonnet-5-5',
+        ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
+        'claude-opus-5-6',
+        'claude-sonnet-5-6',
       ),
     ).toBeUndefined();
-    expect(unexpected(['claude-sonnet-5-5', 'claude-opus-5-5'], 'claude-sonnet-5-5')).toEqual([
-      'claude-opus-5-5',
+    expect(unexpected(['claude-sonnet-5-6', 'claude-opus-5-6'], 'claude-sonnet-5-6')).toEqual([
+      'claude-opus-5-6',
     ]);
   });
 });

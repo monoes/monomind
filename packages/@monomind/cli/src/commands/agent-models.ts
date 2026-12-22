@@ -40,7 +40,9 @@ export const modelsCommand: Command = {
       (runtime === 'claude' || runtime === 'codex' || runtime === 'antigravity')
     ) {
       try {
-        recordCatalog(runtime, catalogIds(result.models)); // feeds the newest-model defaults
+        recordCatalog(runtime, catalogIds(result.models), {
+          version: result.claude_code?.version,
+        }); // feeds the newest-model defaults
       } catch {
         /* the cache only speeds up newer defaults; a listing never fails on it */
       }

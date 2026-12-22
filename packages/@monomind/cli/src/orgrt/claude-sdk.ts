@@ -61,15 +61,26 @@ import {
   statSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { type EnsureOptions, ensureOptionalDependency } from '../utils/optional-deps.js';
+import {
+  badExplicitBinary,
+  compatibleClaudeVersion,
+  looksLikeClaude,
+  notSystemInstalled,
+  SDK_BUNDLED_CLAUDE_VERSION,
+} from './claude-sdk-checks.js';
 import { withPinnedExecutable } from './claude-sdk-pin.js';
 import { selectClaudePath } from './claude-selection.js';
 
+export {
+  compatibleClaudeVersion,
+  looksLikeClaude,
+  notSystemInstalled,
+  SDK_BUNDLED_CLAUDE_VERSION,
+} from './claude-sdk-checks.js';
+
 export const CLAUDE_PATH_ENV = 'MONOMIND_CLAUDE_PATH';
-/** The Claude Code version bundled with the pinned SDK (its manifest.json);
- *  claude-sdk.test.ts checks it against the installed SDK. */
-export const SDK_BUNDLED_CLAUDE_VERSION = '2.1.332';
 const SDK = '@anthropic-ai/claude-agent-sdk';
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -143,66 +154,13 @@ export function claudeCandidates(
   return [...new Set(paths)].map((path) => ({ path, explicit: false }));
 }
 
-const VERSION_LINE = /^(\d+)\.(\d+)\.(\d+) \(Claude Code\)/;
-
-/** Whether `claude --version` output names a Claude Code the pinned SDK can
- *  drive: same major as the bundled one, and that version or newer. */
-export function compatibleClaudeVersion(output: string): { ok: boolean; version?: string } {
-  const m = VERSION_LINE.exec(output.trim());
-  if (!m) return { ok: false };
-  const have = m.slice(1, 4).map(Number);
-  const need = SDK_BUNDLED_CLAUDE_VERSION.split('.').map(Number);
-  const version = have.join('.');
-  if (have[0] !== need[0]) return { ok: false, version };
-  for (let i = 1; i < 3; i++) if (have[i] !== need[i]) return { ok: have[i] > need[i], version };
-  return { ok: true, version };
-}
-
-/** A Claude Code file name: `claude`, `claude.exe`, or the native
- *  installer's `versions/<x.y.z>`. */
-export function looksLikeClaude(real: string): boolean {
-  const name = basename(real);
-  if (name === 'claude' || name === 'claude.exe') return true;
-  return basename(dirname(real)) === 'versions' && /^\d+\.\d+\.\d+$/.test(name);
-}
-
-const groupOrOtherWritable = (st: Stats): boolean => (Number(st.mode) & 0o022) !== 0;
-
-const within = (p: string, root: string): boolean => {
-  const rel = relative(root, p);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-};
-
-/** Why the binary at `real` is not a system install, or undefined. */
-export function notSystemInstalled(real: string, probe: ClaudeProbe): string | undefined {
-  if (probe.uid === undefined) return 'file ownership cannot be checked on this platform';
-  if (probe.uid === 0)
-    return 'running as root: ownership cannot separate a system install from a role-writable one';
-  const root = probe.roleWritableRoots.find((r) => within(real, r));
-  if (root) return `${real} is under ${root}, which org roles can write`;
-  for (let cur = real; ; cur = dirname(cur)) {
-    const st = probe.stat(cur);
-    if (st.uid !== 0)
-      return `${cur} is owned by uid ${st.uid}, not root, so org roles may write it`;
-    if (groupOrOtherWritable(st)) return `${cur} is writable by group or others`;
-    if (dirname(cur) === cur) return undefined;
-  }
-}
-
-/** Why an operator-chosen binary is refused, or undefined. On Windows there
- *  is no uid, and the ACLs are not checked. */
-function badExplicitBinary(real: string, probe: ClaudeProbe): string | undefined {
-  const st = probe.stat(real);
-  if (probe.uid !== undefined && st.uid !== probe.uid && st.uid !== 0)
-    return `${real} is owned by uid ${st.uid}, not by this user or root`;
-  if (probe.platform !== 'win32' && groupOrOtherWritable(st))
-    return `${real} is writable by group or others`;
-  return undefined;
-}
-
 type Checked = { real: string; version: string } | { why: string; missing?: boolean };
 
-async function checkCandidate(c: Candidate, probe: ClaudeProbe): Promise<Checked> {
+async function checkCandidate(
+  c: Candidate,
+  probe: ClaudeProbe,
+  allowUserInstall = false,
+): Promise<Checked> {
   if (!isAbsolute(c.path)) return { why: 'it is not an absolute path' };
   let real: string;
   try {
@@ -230,6 +188,9 @@ async function checkCandidate(c: Candidate, probe: ClaudeProbe): Promise<Checked
             'replace it where they are not sandboxed; the Claude sandbox, the bwrap mask and the ' +
             'file tools keep it read-only for roles.',
         );
+    } else if (allowUserInstall) {
+      const bad = badExplicitBinary(real, probe);
+      if (bad) return { why: bad };
     } else {
       const bad = notSystemInstalled(real, probe);
       if (bad) return { why: bad };
@@ -251,7 +212,10 @@ async function checkCandidate(c: Candidate, probe: ClaudeProbe): Promise<Checked
 }
 
 /** Finds the Claude Code to use (see the file header). */
-export async function findInstalledClaude(probe: ClaudeProbe): Promise<InstalledClaude> {
+export async function findInstalledClaude(
+  probe: ClaudeProbe,
+  { allowUserInstall = false }: { allowUserInstall?: boolean } = {},
+): Promise<InstalledClaude> {
   const skipped: string[] = [];
   const claude_code: ClaudeCodeInfo = {
     used: 'bundled',
@@ -259,7 +223,7 @@ export async function findInstalledClaude(probe: ClaudeProbe): Promise<Installed
     skipped: [],
   };
   for (const c of claudeCandidates(probe.env, probe.home, probe.platform)) {
-    const r = await checkCandidate(c, probe);
+    const r = await checkCandidate(c, probe, allowUserInstall);
     if ('real' in r)
       return {
         path: r.real,
@@ -431,16 +395,21 @@ export function queryWithExecutable(
  *  write the deps cache even when a copy of the pin resolves from the checkout. */
 export const loadClaudeSdk = (
   probe?: ClaudeProbe,
-  { requested = false, intoCache = false }: { requested?: boolean; intoCache?: boolean } = {},
+  {
+    requested = false,
+    intoCache = false,
+    allowUserInstall = false,
+  }: { requested?: boolean; intoCache?: boolean; allowUserInstall?: boolean } = {},
 ): Promise<ClaudeSdk> => {
   const actual = probe ?? defaultClaudeProbe();
-  const selection = JSON.stringify(selectClaudePath(actual.env, actual.home));
+  const selected = selectClaudePath(actual.env, actual.home);
+  const selection = JSON.stringify(selected ?? [null, allowUserInstall]);
   if (selection !== claudeSdkSelection) {
     claudeSdk = undefined;
     claudeSdkSelection = selection;
   }
   return (claudeSdk ??= (async () => {
-    const found = await findInstalledClaude(actual);
+    const found = await findInstalledClaude(actual, { allowUserInstall });
     const sdk = await ensureOptionalDependency<ClaudeSdk>(SDK, {
       ...sdkLoadOptions(found),
       ...(requested ? { requested } : {}),
@@ -471,8 +440,9 @@ export const loadClaudeSdk = (
 /** Runtime selection only; does not install or load the SDK. */
 export async function claudeCodeInfo(
   env: NodeJS.ProcessEnv = process.env,
+  opts: { allowUserInstall?: boolean } = {},
 ): Promise<ClaudeCodeInfo> {
-  return (await findInstalledClaude(defaultClaudeProbe(env))).claude_code;
+  return (await findInstalledClaude(defaultClaudeProbe(env), opts)).claude_code;
 }
 
 let skipNotePrinted = false;
