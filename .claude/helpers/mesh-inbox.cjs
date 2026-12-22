@@ -59,11 +59,13 @@ function readWakeState(file) {
 }
 
 function writeWakeState(file, state) {
+  const tmp = file + '.' + process.pid + '.tmp';
   try {
-    const tmp = file + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
     fs.renameSync(tmp, file);
-  } catch (_) { /* best effort */ }
+  } catch (_) {
+    try { fs.unlinkSync(tmp); } catch (__) { /* never written */ }
+  }
 }
 
 function hostName() {
@@ -161,7 +163,9 @@ try {
     const state = readWakeState(wakeFile);
     if (state.consecutiveWakes >= maxWakes) process.exit(0);
     inbox(session, { limit: MAX_SHOWN, peek: true, kind: 'ask' }, (r) => {
-      const asks = r && r.ok && Array.isArray(r.messages) ? r.messages.filter((m) => m.kind === 'ask') : [];
+      const asks = r && r.ok && Array.isArray(r.messages) ? r.messages : [];
+      // A hub too old to filter by kind would also mark the other mail read below: leave it all.
+      if (asks.some((m) => m.kind !== 'ask')) process.exit(0);
       const eligible = asks.filter((m) => {
         const hops = typeof m.hopCount === 'number' ? m.hopCount : 0;
         const key = String(m.threadId || m.replyTo || m.seq);
@@ -174,12 +178,13 @@ try {
         nextThreads[key] = (nextThreads[key] || 0) + 1;
       }
       writeWakeState(wakeFile, { consecutiveWakes: state.consecutiveWakes + 1, threadWakes: nextThreads, lastWakeAt: Date.now() });
-      const reason = render({ messages: eligible, more: r.more });
+      // Show every ask peeked: the hub marks them read oldest first, so skipping one would lose it.
+      const reason = render({ messages: asks, more: r.more });
       const out = JSON.stringify({ decision: 'block', reason }) + '\n';
       process.stdout.on('error', () => process.exit(0));
       process.stdout.write(out, (err) => {
         if (err) process.exit(0);
-        inbox(session, { limit: eligible.length, upTo: eligible[eligible.length - 1].seq, kind: 'ask' }, () => process.exit(0));
+        inbox(session, { limit: asks.length, upTo: asks[asks.length - 1].seq, kind: 'ask' }, () => process.exit(0));
       });
     });
     setTimeout(() => process.exit(0), 2000).unref();

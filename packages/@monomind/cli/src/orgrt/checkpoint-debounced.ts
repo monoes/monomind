@@ -4,7 +4,7 @@
 
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
-import { persistState } from './org-state-file.js';
+import { persistState, startPeriodicCheckpoint } from './org-state-file.js';
 
 /** Coalescing window for TaskDag transition checkpoints. */
 export const CHECKPOINT_DEBOUNCE_MS = 500;
@@ -32,8 +32,8 @@ export function startTransitionCheckpoint(
   let cancelled = false;
 
   const schedule = (): void => {
-    if (cancelled) return;
-    if (timer) clearTimeout(timer);
+    // A pending write picks up later transitions; restarting it would let a busy DAG starve it.
+    if (cancelled || timer) return;
     timer = setTimeout(() => {
       timer = undefined;
       if (cancelled) return;
@@ -61,5 +61,15 @@ export function startTransitionCheckpoint(
       clearTimeout(timer);
       timer = undefined;
     }
+  };
+}
+
+/** Both checkpoint writers of a run (periodic and per transition), with one canceller. */
+export function startCheckpoints(daemon: OrgDaemon, name: string, running: RunningOrg): () => void {
+  const cancelPeriodic = startPeriodicCheckpoint(daemon, name, running);
+  const cancelTransition = startTransitionCheckpoint(daemon, name, running);
+  return () => {
+    cancelPeriodic();
+    cancelTransition();
   };
 }

@@ -11,7 +11,7 @@ import { monomindDir } from '../utils/setup-dir.mjs';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
-import { startTransitionCheckpoint } from './checkpoint-debounced.js';
+import { startCheckpoints } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -21,7 +21,6 @@ import { attachForwarder } from './forwarder.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
-import { startPeriodicCheckpoint } from './org-state-file.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
 import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
@@ -478,12 +477,7 @@ async function startOrgInner(
     });
   }
   daemon.persistState(name, 'running', run);
-  const cancelPeriodic = startPeriodicCheckpoint(daemon, name, running);
-  const cancelTransition = startTransitionCheckpoint(daemon, name, running);
-  daemon.checkpointTimers.set(name, () => {
-    cancelPeriodic();
-    cancelTransition();
-  });
+  daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 
   idleWatchdog.startIdleWatchdog(daemon, name, running, bossRole, {
     lastActivity: () => lastActivity,

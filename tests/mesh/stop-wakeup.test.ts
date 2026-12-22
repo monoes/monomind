@@ -1,17 +1,11 @@
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { meshCall } from '../../packages/@monomind/cli/src/mesh/client.js';
 import { MeshHub } from '../../packages/@monomind/cli/src/mesh/hub.js';
-import {
-  DEFAULT_MAX_CONSECUTIVE_WAKES,
-  DEFAULT_MAX_THREAD_HOPS,
-  evaluateStopWakeup,
-  isStopWakeupDisabled,
-  resetConsecutiveWakes,
-} from '../../packages/@monomind/cli/src/mesh/stop-wakeup.js';
 
 const HOOK = join(__dirname, '../../.claude/helpers/mesh-inbox.cjs');
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -64,155 +58,89 @@ const runHook = (dir: string, args: string[] = [], env: Record<string, string | 
     );
   });
 
-describe('isStopWakeupDisabled', () => {
-  it('disables under CI, headless, unattended org/SDK runs, or explicit opt-out', () => {
-    expect(isStopWakeupDisabled({})).toBe(false);
-    expect(isStopWakeupDisabled({ CI: 'false' })).toBe(false);
-    expect(isStopWakeupDisabled({ CI: '0' })).toBe(false);
-    expect(isStopWakeupDisabled({ CI: 'true' })).toBe(true);
-    expect(isStopWakeupDisabled({ CI: '1' })).toBe(true);
-    expect(isStopWakeupDisabled({ MONOMIND_HEADLESS: '1' })).toBe(true);
-    expect(isStopWakeupDisabled({ MONOMIND_ORG_ROLE: 'lead' })).toBe(true);
-    expect(isStopWakeupDisabled({ MONOMIND_SDK_AGENT: '1' })).toBe(true);
-    expect(isStopWakeupDisabled({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' })).toBe(true);
-    expect(isStopWakeupDisabled({ MONOMIND_MESH_STOP_WAKEUP: '0' })).toBe(true);
-    expect(isStopWakeupDisabled({ MONOMIND_MESH_STOP_WAKEUP: 'off' })).toBe(true);
-  });
-});
+type Session = Awaited<ReturnType<typeof setup>>;
 
-describe('evaluateStopWakeup', () => {
-  it('wakes only on ask messages, leaving say/reply unread, and respects consecutive wake cap + reset', async () => {
-    const { dir, a, b, sessionFile } = await setup();
-    const stateFile = sessionFile.replace(/\.json$/, '.wakeup.json');
-    const call = (req: Record<string, unknown>) => meshCall(req, { dir });
+const send = (s: Session, id: string, kind: string, body: string, extra = {}) =>
+  meshCall(
+    { op: 'send', id, addr: s.a.addr, key: s.a.key, to: 'beta', kind, body, ...extra },
+    { dir: s.dir },
+  );
 
-    // Send a say message — should NOT wake
-    await call({
-      op: 'send',
-      id: 's0',
-      addr: a.addr,
-      key: a.key,
-      to: 'beta',
-      kind: 'say',
-      body: 'just fyi',
-    });
-    const noWake = await evaluateStopWakeup({
-      auth: { addr: String(b.addr), key: String(b.key) },
-      stateFile,
-      call,
-      env: {},
-    });
-    expect(noWake).toBeNull();
-
-    // Send 4 ask messages across consecutive wakeups; cap is DEFAULT_MAX_CONSECUTIVE_WAKES (3)
-    expect(DEFAULT_MAX_CONSECUTIVE_WAKES).toBe(3);
-    for (let i = 1; i <= 4; i++) {
-      await call({
-        op: 'send',
-        id: `ask-${i}`,
-        addr: a.addr,
-        key: a.key,
-        to: 'beta',
-        kind: 'ask',
-        body: `question ${i}`,
-      });
-      const res = await evaluateStopWakeup({
-        auth: { addr: String(b.addr), key: String(b.key) },
-        stateFile,
-        call,
-        env: {},
-      });
-      if (i <= 3) {
-        expect(res).not.toBeNull();
-        expect(res?.decision).toBe('block');
-        expect(res?.reason).toContain(`question ${i}`);
-      } else {
-        // 4th consecutive wakeup is suppressed by the cap
-        expect(res).toBeNull();
-      }
+describe('mesh-inbox.cjs --on-stop limits', () => {
+  it('stays silent under CI, headless, unattended org/SDK runs and opt-out', async () => {
+    const s = await setup();
+    await send(s, 'd1', 'ask', 'anyone there?');
+    for (const env of [
+      { CI: '1' },
+      { MONOMIND_ORG_ROLE: 'lead' },
+      { MONOMIND_SDK_AGENT: '1' },
+      { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' },
+      { MONOMIND_MESH_STOP_WAKEUP: 'off' },
+    ]) {
+      expect((await runHook(s.dir, ['--on-stop'], env)).stdout).toBe('');
     }
-
-    // Resetting on a normal user prompt re-enables wakeups
-    resetConsecutiveWakes(stateFile);
-    const afterReset = await evaluateStopWakeup({
-      auth: { addr: String(b.addr), key: String(b.key) },
-      stateFile,
-      call,
-      env: {},
-    });
-    expect(afterReset?.decision).toBe('block');
-    expect(afterReset?.reason).toContain('question 4');
-
-    // The original `say` message was never consumed by ask-only stop wakeups!
-    const rest = await call({ op: 'inbox', id: 'rest', addr: b.addr, key: b.key });
-    expect((rest.messages as Array<{ body: string }>).map((m) => m.body)).toEqual(['just fyi']);
+    expect((await runHook(s.dir, ['--on-stop'], { CI: 'false' })).stdout).toContain(
+      'anyone there?',
+    );
   });
 
-  it('enforces per-thread hop limit to prevent ping-pong loops', async () => {
-    const { dir, a, b, sessionFile } = await setup();
-    const stateFile = sessionFile.replace(/\.json$/, '.wakeup.json');
-    const call = (req: Record<string, unknown>) => meshCall(req, { dir });
+  it('caps consecutive wakeups at 3 until a user prompt resets the count', async () => {
+    const s = await setup();
+    for (let i = 1; i <= 4; i++) {
+      await send(s, `ask-${i}`, 'ask', `question ${i}`);
+      const out = (await runHook(s.dir, ['--on-stop'])).stdout;
+      if (i <= 3) expect(out).toContain(`question ${i}`);
+      else expect(out).toBe('');
+    }
+    expect((await runHook(s.dir)).stdout).toContain('question 4');
+    await send(s, 'ask-5', 'ask', 'question 5');
+    expect((await runHook(s.dir, ['--on-stop'])).stdout).toContain('question 5');
+  });
 
-    expect(DEFAULT_MAX_THREAD_HOPS).toBe(4);
-    // Build a replyTo chain of depth 4 (hops 0, 1, 2, 3, 4)
-    const m0 = await call({
-      op: 'send',
-      id: 'h0',
-      addr: a.addr,
-      key: a.key,
-      to: 'beta',
-      kind: 'say',
-      body: 'hop 0',
-    });
-    const m1 = await call({
-      op: 'send',
-      id: 'h1',
-      addr: b.addr,
-      key: b.key,
-      to: 'alpha',
-      kind: 'say',
-      body: 'hop 1',
-      replyTo: m0.seq,
-    });
-    const m2 = await call({
-      op: 'send',
-      id: 'h2',
-      addr: a.addr,
-      key: a.key,
-      to: 'beta',
-      kind: 'say',
-      body: 'hop 2',
-      replyTo: m1.seq,
-    });
-    const m3 = await call({
-      op: 'send',
-      id: 'h3',
-      addr: b.addr,
-      key: b.key,
-      to: 'alpha',
-      kind: 'say',
-      body: 'hop 3',
-      replyTo: m2.seq,
-    });
-    // hop 4 — at/beyond DEFAULT_MAX_THREAD_HOPS (4) -> must NOT wake!
-    await call({
-      op: 'send',
-      id: 'h4',
-      addr: a.addr,
-      key: a.key,
-      to: 'beta',
-      kind: 'ask',
-      body: 'hop 4 ping-pong',
-      replyTo: m3.seq,
-    });
+  it('does not wake for a thread at the hop limit', async () => {
+    const s = await setup();
+    const env = { MONOMIND_MESH_MAX_HOPS: '1' };
+    const root = await send(s, 'r', 'say', 'root');
+    await send(s, 'p', 'ask', 'ping-pong', { replyTo: root.seq });
+    expect((await runHook(s.dir, ['--on-stop'], env)).stdout).toBe('');
+  });
 
-    const blocked = await evaluateStopWakeup({
-      auth: { addr: String(b.addr), key: String(b.key) },
-      stateFile,
-      call,
-      env: {},
-    });
-    expect(blocked).toBeNull();
+  it('never marks an ask read without showing it', async () => {
+    const s = await setup();
+    const env = { MONOMIND_MESH_MAX_HOPS: '1' };
+    const root = await send(s, 'r', 'say', 'root');
+    await send(s, 'p', 'ask', 'deep ask', { replyTo: root.seq });
+    await send(s, 'f', 'ask', 'fresh ask');
+    const { reason } = JSON.parse((await runHook(s.dir, ['--on-stop'], env)).stdout);
+    expect(reason).toContain('fresh ask');
+    expect(reason).toContain('deep ask');
+    const rest = await meshCall(
+      { op: 'inbox', id: 'rest', addr: s.b.addr, key: s.b.key },
+      { dir: s.dir },
+    );
+    expect((rest.messages as Array<{ body: string }>).map((m) => m.body)).toEqual(['root']);
+  });
+
+  it('leaves mail alone on a hub too old to filter by kind', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mesh-old-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(join(dir, 'sessions'));
+    writeFileSync(join(dir, 'sessions', `${process.pid}.json`), '{"addr":"h/p/s","key":"k"}');
+    const requests: Array<{ peek?: boolean }> = [];
+    const old = createServer((sock) =>
+      sock.on('data', (d) => {
+        requests.push(JSON.parse(String(d)));
+        const messages = [
+          { seq: 1, from: 'x', kind: 'say', body: 'fyi' },
+          { seq: 2, from: 'x', kind: 'ask', body: 'q' },
+        ];
+        sock.write(`${JSON.stringify({ ok: true, messages, more: 0 })}\n`);
+      }),
+    );
+    await new Promise<void>((r) => old.listen(join(dir, 'hub.sock'), r));
+    cleanups.push(() => void old.close());
+    expect((await runHook(dir, ['--on-stop'])).stdout).toBe('');
+    expect(requests.filter((r) => !r.peek)).toEqual([]);
   });
 });
 

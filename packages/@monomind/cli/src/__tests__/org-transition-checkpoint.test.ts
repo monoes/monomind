@@ -104,15 +104,12 @@ describe('startTransitionCheckpoint', () => {
     const { dag, daemon, running, write, cancel } = setup();
 
     const t1 = dag.add('task one', 'dev');
-    vi.advanceTimersByTime(300);
-    expect(write).not.toHaveBeenCalled();
-
+    vi.advanceTimersByTime(200);
     dag.markRunning(t1.id);
-    vi.advanceTimersByTime(300);
-    expect(write).not.toHaveBeenCalled();
-
+    vi.advanceTimersByTime(200);
     dag.complete(t1.id, 'ok');
-    vi.advanceTimersByTime(499);
+    // Later transitions join the pending write; they must not push it back.
+    vi.advanceTimersByTime(99);
     expect(write).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1);
