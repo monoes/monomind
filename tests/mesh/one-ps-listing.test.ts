@@ -1,6 +1,8 @@
 /**
- * Where there is no /proc (macOS), the mesh hooks read the process table with
+ * Where there is no /proc (macOS), mesh-inbox reads the process table with
  * `ps`: one listing for the whole ancestor walk, not a `ps` per step.
+ * mesh-title keeps its small per-process calls: a listing with `args` costs
+ * several times their CPU.
  */
 
 import { execFile } from 'node:child_process';
@@ -30,20 +32,19 @@ cp.execFileSync = function (cmd, args) {
   if (!process.env.FAKE_PS_TABLE) throw new Error('ps: not found');
   const rows = JSON.parse(process.env.FAKE_PS_TABLE);
   if (args.includes('-A')) {
-    const full = args.join(' ').includes('args');
-    return rows.map(([pid, ppid, line]) => ' ' + pid + '  ' + ppid + (full ? ' ' + line : '')).join('\\n') + '\\n';
+    return rows.map(([pid, ppid]) => ' ' + pid + '  ' + ppid).join('\\n') + '\\n';
   }
   const row = rows.find(([pid]) => String(pid) === args[args.length - 1]);
   if (!row) throw new Error('no such process');
-  return args.includes('args=') ? row[2] + '\\n' : ' ' + row[1] + '\\n';
+  return ' ' + row[1] + '\\n';
 };
 `;
 
-/** This test is the hook's parent: a shell under npx under the host. */
+/** This test is the hook's parent, two steps below the host. */
 const TABLE = JSON.stringify([
-  [process.pid, 999001, '/bin/sh -c mesh-hook'],
-  [999001, 999002, 'npm exec monomind'],
-  [999002, 1, '/usr/local/bin/claude --resume'],
+  [process.pid, 999001],
+  [999001, 999002],
+  [999002, 1],
 ]);
 
 function scratch() {
@@ -53,7 +54,7 @@ function scratch() {
   return dir;
 }
 
-function runHook(hook: string, dir: string, table: string, input = '') {
+function runHook(hook: string, dir: string, table: string) {
   const log = join(dir, 'ps.log');
   const env = { ...process.env, MONOMIND_MESH_DIR: dir, FAKE_PS_LOG: log, FAKE_PS_TABLE: table };
   return new Promise<{ stdout: string; calls: string[] }>((resolve) => {
@@ -67,7 +68,7 @@ function runHook(hook: string, dir: string, table: string, input = '') {
           calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [],
         }),
     );
-    child.stdin?.end(input);
+    child.stdin?.end();
   });
 }
 
@@ -99,20 +100,10 @@ describe('the mesh hooks without /proc', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('mesh-title names the host past the wrappers from one listing', async () => {
+  it('mesh-inbox stays quiet where there is no ps', async () => {
     const dir = scratch();
-    const { stdout, calls } = await runHook('mesh-title.cjs', dir, TABLE, '{"cwd":"/w/p1"}');
+    const { stdout } = await runHook('mesh-inbox.cjs', dir, '');
 
-    expect(stdout).toContain('sessionTitle');
-    expect(existsSync(join(dir, 'sessions', '999002.name'))).toBe(true);
-    expect(calls).toHaveLength(1);
-  });
-
-  it('mesh-title still titles the session where there is no ps', async () => {
-    const dir = scratch();
-    const { stdout } = await runHook('mesh-title.cjs', dir, '', '{"cwd":"/w/p1"}');
-
-    expect(stdout).toContain('sessionTitle');
-    expect(existsSync(join(dir, 'sessions', `${process.pid}.name`))).toBe(true);
+    expect(stdout).toBe('');
   });
 });
