@@ -77,14 +77,24 @@ function hostName() {
   return 'claude';
 }
 
+// Where there is no /proc: one `ps` listing answers every step of the walk.
+let psRows;
+function psParents() {
+  if (psRows) return psRows;
+  psRows = new Map();
+  try {
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 1000, maxBuffer: 1 << 24 });
+    for (const m of out.matchAll(/^\s*(\d+)\s+(\d+)/gm)) psRows.set(Number(m[1]), Number(m[2]));
+  } catch (_) { /* no ps (Windows): the walk ends here */ }
+  return psRows;
+}
+
 function parentOf(pid) {
   try {
     const stat = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
     return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) || 0;
   } catch (_) {
-    try {
-      return Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 500 }).trim()) || 0;
-    } catch (__) { return 0; }
+    return psParents().get(pid) || 0;
   }
 }
 
