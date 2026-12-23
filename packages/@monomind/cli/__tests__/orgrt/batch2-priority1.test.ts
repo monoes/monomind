@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { ORG_DIR } from '../../src/orgrt/types.js';
-import type { BusEvent } from '../../src/orgrt/types.js';
 
 function fixture(root: string, name: string): void {
   mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
@@ -261,45 +260,6 @@ describe('Batch 2 Priority 1 - Tool audit filter (CLI flag)', () => {
 
     await d.stopAll();
   }, 10_000);
-});
-
-// Feature 4: Flow visualization/Mermaid
-describe('Batch 2 Priority 1 - Flow visualization/Mermaid', () => {
-  it('generates Mermaid flowchart from events', async () => {
-    const { generateMermaidFlow } = await import('../../src/orgrt/visualization.js');
-
-    const events: BusEvent[] = [
-      {
-        id: '1', ts: Date.now(), org: 'test', run: 'run-1',
-        type: 'message', from: 'boss', to: 'worker', subject: 'task', msg: 'do work',
-      },
-      {
-        id: '2', ts: Date.now(), org: 'test', run: 'run-1',
-        type: 'tool', from: 'worker', tool: 'Write', decision: 'allow',
-      },
-    ];
-
-    const mermaid = generateMermaidFlow(events);
-    expect(mermaid).toContain('graph TD');
-    expect(mermaid).toContain('boss');
-    expect(mermaid).toContain('worker');
-  });
-
-  it('generates Mermaid sequence diagram from events', async () => {
-    const { generateMermaidSequence } = await import('../../src/orgrt/visualization.js');
-
-    const events: BusEvent[] = [
-      {
-        id: '1', ts: Date.now(), org: 'test', run: 'run-1',
-        type: 'message', from: 'boss', to: 'worker', subject: 'task', msg: 'do work',
-      },
-    ];
-
-    const mermaid = generateMermaidSequence(events);
-    expect(mermaid).toContain('sequenceDiagram');
-    expect(mermaid).toContain('participant boss');
-    expect(mermaid).toContain('participant worker');
-  });
 });
 
 // Feature 7: Test-loop scenario scripting

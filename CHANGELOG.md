@@ -41,6 +41,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Removed
 
 - Removed the seven bookkeeping-only `org-admin` skills deprecated in 2.29.3 (surface reduction C1): `mastermind-access`, `mastermind-environments`, `mastermind-invite-landing`, `mastermind-invites`, `mastermind-join-queue`, `mastermind-plugin-manager`, and `mastermind-secrets`. `init` and `init upgrade` retire unmodified copies from existing projects and keep edited copies with a warning. `monomind doctor -c deprecated` stays active.
+- Removed unreachable internal CLI modules and their tests: `platform-adapters/discovery.ts`, `platform-adapters/verification-ledger.ts`, `sync/checker.ts`, `utils/parse-jsonl.ts`, `commands/doctor-groups.ts`, `commands/org-visualize.ts`, and `orgrt/visualization.ts`.
 
 ## [2.33.1] — 2026-12-22
 
