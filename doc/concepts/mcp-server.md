@@ -70,6 +70,11 @@ Switches, all read when the server starts:
 | `MONOMIND_MCP_FULL=1` or `MONOMIND_MCP_PROFILE=full` | The whole registry (<!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> tools, about 100 KB). `MONOMIND_MCP_FULL=1` wins over `MONOMIND_MCP_PROFILE`. |
 | `MONOGRAPH_MCP_ADVANCED=1` | Every `monograph_*` tool beside the active roster. |
 | `MONOMIND_MCP_PROFILE=lean` | The default; an unrecognised value also gives the default. |
+| `MONOMIND_MCP_TOOLSETS=<list>` | Composable toolsets to advertise (comma-separated: `graph,memory,knowledge,orgs,mesh,pick,design,browser,github,security,all`, plus `query-script`/`codemode`); also available as `--toolsets <list>` on `monomind mcp start`. |
+| `MONOMIND_MCP_READ_ONLY=1` | Advertises only read-only tools (`annotations.readOnlyHint === true`) and blocks mutating `tools/call` requests; also available as `--read-only` on `monomind mcp start`. |
+| `MONOMIND_MCP_QUERY_SCRIPT=1` | Registers the opt-in read-only `monomind_query_script` tool (also enabled by including `query-script` or `codemode` in `MONOMIND_MCP_TOOLSETS`), which runs a short JS query snippet in a disposable child process (no fs/network access, empty env, 2 s timeout, 4 KB output cap) with typed read-only helpers over Monograph, Second Brain, and Memory KG. |
+
+Tools carry MCP annotations (`readOnlyHint`, etc.), key graph and query tools declare `outputSchema` and return `structuredContent` alongside text, and interactive confirmation prompts use capability-gated MCP elicitation when the connected client advertises support.
 
 ### Token cost by profile
 

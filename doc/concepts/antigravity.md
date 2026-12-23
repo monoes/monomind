@@ -40,7 +40,7 @@ Autonomous orgs (`monomind org run`) execute roles through the Claude Agent SDK 
 { "provider": { "kind": "vercel-api-key", "vendor": "google", "apiKeyEnv": "GEMINI_API_KEY" } }
 ```
 
-`provider.kind: "gemini"` is deprecated: it only sets `GEMINI_API_KEY` for the session, no runtime reads it, and the role still runs on Claude (`org run` prints a warning at start). Credentials are never stored in org JSON, only env var names. See [org-runtime](./org-runtime.md).
+`provider.kind: "gemini"` is deprecated: it only sets `GEMINI_API_KEY` for the session, no runtime reads it, and the role still runs on Claude (`org run` prints a warning at start). Credentials are never stored in org JSON, only env var names. For isolated `antigravity` roles in sections orgs (which run with a private `HOME`), set `adapter_config.agy_home`, `run_config.agy_home`, or `MONOMIND_AGY_HOME` to a dedicated agy home directory (outside `$HOME` and the repo) so only the allowlisted OAuth token and minimal settings files are copied (mode `0600`, never symlinked) into the role's private `HOME`. See [org-runtime](./org-runtime.md).
 
 ---
 

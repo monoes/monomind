@@ -150,6 +150,7 @@ const DOC_FILES = [
   'doc/llms.txt',
   'doc/publishing.md',
   'doc/concepts/memory.md',
+  'doc/concepts/monograph.md',
   'doc/concepts/mcp-server.md',
   'doc/concepts/opencode.md',
   'doc/concepts/antigravity.md',

@@ -306,6 +306,7 @@ alongside the shared `'worktree'` mode ([`org-stop.ts → finishStop`](packages/
 | `context` | _(unset)_ | Opt-in context surface: `{ require_brief?, notes?, session_cap?: { tasks?, tokens? } }`. See [Context surface](#context-surface-run_configcontext) |
 | `notify_task_creator` | `false` | When a task completes, send the role that created it a `[task:<id>] DONE` message with the result and evidence summary. Without it a completion is only a bus event |
 | `stale_base_threshold` | `0` (disabled) | Warn when the working tree is more than N commits behind its tracking branch ([`types.ts → stale_base_threshold`](packages/@monomind/cli/src/orgrt/types.ts#stale_base_threshold), checked at start in [`org-start.ts → startOrgInner`](packages/@monomind/cli/src/orgrt/org-start.ts#startOrgInner) — best-effort, skips silently if git or an upstream tracking branch is unavailable) |
+| `agy_home` | _(unset)_ | Antigravity runtime only: dedicated agy home directory whose OAuth token and minimal config files are copied (mode `0600`, never symlinked) into each `antigravity` role's private HOME at role start ([`agy-home.ts`](packages/@monomind/cli/src/orgrt/agy-home.ts)). Must not be the real `$HOME`, `~/.gemini`, or inside the repository. Overridden by role `adapter_config.agy_home`; fallback is `MONOMIND_AGY_HOME` |
 
 ### Context surface (`run_config.context`)
 
@@ -363,6 +364,7 @@ Any `context` key also changes three things for the whole org:
 | `fileWrite` | `['**']` | Paths or globs allowed for writes — relative (resolved against the org workdir) or absolute (an explicit, author-written grant; see the file-tool roots note below). An entry with no glob characters (`*`, `?`, `[`, `{`), such as `/srv/growth/site` or `reports`, grants that path **and everything beneath it** (`…/site-old` is not inside `…/site`); an entry with glob characters matches only what the glob says (`src/*.ts` does not reach `src/deep/a.ts`). A directory entry's real path is fixed when the role starts ([`policy-scopes.ts`](packages/@monomind/cli/src/orgrt/policy-scopes.ts)): an entry that is a symlink, or is `/`, a drive root, `$HOME` or an ancestor of `$HOME`, grants nothing (`org validate` reports it as an error; write an explicit glob such as `/home/me/**` if you really mean it), and one that later stops resolving to that path (swapped for or created as a symlink) refuses every file-tool call under that scope. |
 | `fileRead` | `['**']` | Paths or globs allowed for reads — same directory/glob and absolute/relative rules as `fileWrite` |
 | `webAllow` | _(unset)_ | Domain allowlist for WebFetch/WebSearch: exact host, suffix match, `*.example.com`, or `*` for any host; `[]` = no web |
+| `network` | _(unset)_ | Signed outbound network egress allowlist (`{ allowDomains?: string[], presets?: ('provider' \| 'npm' \| 'pypi' \| 'git-forge')[] }`) enforced by the host-side HTTP/CONNECT proxy ([`egress-proxy.ts`](packages/@monomind/cli/src/orgrt/egress-proxy.ts), [`egress-proxy-presets.ts`](packages/@monomind/cli/src/orgrt/egress-proxy-presets.ts)). Covered by the org signature. `allowDomains: []` denies all outbound hosts; absent keeps open egress (`org validate` warns on open-egress roles) |
 | `maxTokens` | _(unset)_ | Per-role token budget override |
 | `maxUsd` | _(unset)_ | Per-role USD spend cap — `PolicyEngine.decide()` denies once accumulated cost meets or exceeds it, the same way `maxTokens` works |
 | `autoApproveTools` | _(unset)_ | Tool/action names this role may use **without** pausing for human approval, even when on the built-in sensitive list (`Bash`, `WebFetch`, `WebSearch`, `org_complete`). Still subject to `allowTools`/`denyTools` |
@@ -1140,6 +1142,15 @@ The org-level decision role that would replace the global provider in `pickTaskR
 - `flush()` awaits all pending disk writes.
 - 13 event types: `message | xorg | tool | tool_result | asset | chat | status | audit | usage | question | gate | trace | tool_activity`
 - `OrgBus.readHistory()` (static) — reads bus.jsonl from disk for replay.
+
+### OpenTelemetry GenAI tracing (`otel-bus.ts`)
+
+- Opt-in OTLP tracing subscriber for `OrgBus`, MCP, and hooks ([`otel-bus.ts`](packages/@monomind/cli/src/orgrt/otel-bus.ts)); zero overhead when `MONOMIND_OTLP_ENDPOINT` is unset.
+- Optional env vars: `MONOMIND_OTLP_HEADERS` (auth headers), `MONOMIND_OTEL_CAPTURE_CONTENT=1` (opt-in redacted content capture, clipped to 4 KB), and `OTEL_SERVICE_NAME`. Propagates W3C `traceparent` across `org_send` envelopes and tunnels HTTPS OTLP export through the egress proxy when active.
+
+### Org mailbox bridge & Stop-hook wakeup
+
+- Org roles are reachable over the host mesh via the org mailbox bridge, and interactive Claude Code sessions check pending mesh mail on Stop hooks unless `MONOMIND_MESH_STOP_WAKEUP=0` (or `CI` is set). TaskDag checkpoints are debounced for lower I/O overhead ([`checkpoint-debounced.ts`](packages/@monomind/cli/src/orgrt/checkpoint-debounced.ts)).
 
 ### Dashboard forwarder (`forwarder.ts`, `dashboard-health.ts`)
 
