@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "Official Monomind plugin marketplace for Claude Code.",
-    "version": "2.33.1"
+    "version": "2.33.2"
   },
   "plugins": [
     {
       "name": "mastermind",
       "source": "./plugins/mastermind",
       "description": "Monomind Mastermind workflows, core agents, hooks, and MCP server (codebase knowledge graph, persistent memory, multi-agent coordination).",
-      "version": "2.33.1",
+      "version": "2.33.2",
       "author": {
         "name": "nokhodian",
         "email": "nokhodian@gmail.com",
