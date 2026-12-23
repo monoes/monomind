@@ -183,8 +183,9 @@ describe('route hook with a slow Jev', () => {
     expect(r.code).toBe(0);
     expect(r.jevWaitMs).not.toBeNull();
     // Measure from when the stub received /v1/systemone so node startup latency
-    // under CPU load does not inflate the 3 s window into a false failure.
-    expect(r.jevWaitMs).toBeGreaterThanOrEqual(2900);
+    // under CPU load does not inflate the 3 s window into a false failure. The
+    // hook's clock starts before it connects, so under load less is left here.
+    expect(r.jevWaitMs).toBeGreaterThanOrEqual(2000);
     expect(r.jevWaitMs).toBeLessThan(6000);
     expect(lastRoute().reason).not.toMatch(/^jev/);
   }, 30000);

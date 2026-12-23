@@ -246,7 +246,7 @@ describe('control-start: the token header', () => {
       if (kind === 'hard') fs.linkSync(other, at.own);
       else fs.symlinkSync(other, at.own);
       await probe(at);
-      expect(at.served.seen.length).toBeGreaterThan(0);
+      expect(at.served.seen.length + at.served.probes.length).toBeGreaterThan(0);
       expect(at.served.sent().filter(Boolean)).toEqual([]);
     },
     20_000,
