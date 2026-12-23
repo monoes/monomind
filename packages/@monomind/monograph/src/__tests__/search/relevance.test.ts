@@ -67,4 +67,23 @@ describe('test demotion and the relevance floor', () => {
     expect(assessRelevance(db, 'searchIndx', hits).relevant).toBe(true);
     expect(assessRelevance(db, 'anything at all', []).relevant).toBe(false);
   });
+
+  it('caps the word requirement on long on-topic task prompts instead of falsely abstaining', async () => {
+    const q =
+      'investigate why search index helper sample fails during background migration telemetry cleanup across shards';
+    const hits = await searchGraphFused(db, q, { limit: 10, scope: 'code' });
+    expect(assessRelevance(db, q, hits).relevant).toBe(true);
+  });
+
+  it('still abstains on long off-topic prompts after capping need', async () => {
+    const offTopic = [
+      'bake a sourdough bread recipe with starter hydration and oven temperature',
+      'loyalty points expiry scheduler for frequent flyer miles and hotel stays',
+      'how to prune blueberry bushes in late winter for acidic garden soil',
+    ];
+    for (const q of offTopic) {
+      const hits = await searchGraphFused(db, q, { limit: 10, scope: 'code' });
+      expect(assessRelevance(db, q, hits).relevant).toBe(false);
+    }
+  });
 });

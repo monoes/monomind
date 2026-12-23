@@ -115,6 +115,7 @@ describe('mcp_status reports server state', () => {
         'mcp-elicitation',
         'mcp-tools/request-tracker',
         'mcp-tools/mcp-modern',
+        'mcp-tools/result-failure',
         'utils/input-guards',
         'mcp-toolsets',
       ]) {

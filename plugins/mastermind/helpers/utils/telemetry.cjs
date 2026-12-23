@@ -57,58 +57,74 @@ function _recordToolCall(signature) {
   } catch (e) { return 0; }
 }
 
+// Pure, read-only budget evaluation shared by `_getBudgetStatus()` and `statusline.cjs`
+// so alert (≥80%), spike (>2x rolling daily avg & >$5), and breach (≥100%) stay in lockstep.
+function evaluateBudgetStatus(summary, budgetCfg, now) {
+  if (!summary) return null;
+  var todayCost = summary.todayCost || (summary.today && summary.today.cost) || 0;
+  var monthCost = summary.monthCost || (summary.month && summary.month.cost) || 0;
+  var d = now || new Date();
+  var daysIntoMonth = d.getUTCDate();
+  var dailyAvg = daysIntoMonth >= 1 ? monthCost / daysIntoMonth : 0;
+
+  var dailyLimit = budgetCfg && budgetCfg.dailyLimit;
+  var monthlyLimit = budgetCfg && budgetCfg.monthlyLimit;
+  var autoTuned = false;
+  if (!dailyLimit || !monthlyLimit) {
+    if (dailyAvg > 5 && daysIntoMonth >= 7) {
+      dailyLimit = Math.max(dailyLimit || 0, Math.ceil(dailyAvg * 1.5));
+      monthlyLimit = Math.max(monthlyLimit || 0, Math.ceil(dailyAvg * 1.5 * 30));
+      autoTuned = true;
+    } else {
+      dailyLimit = dailyLimit || 50;
+      monthlyLimit = monthlyLimit || 1500;
+    }
+  }
+
+  var dailyPct = Math.round((todayCost / dailyLimit) * 100);
+  var monthlyPct = Math.round((monthCost / monthlyLimit) * 100);
+  var spike = dailyAvg > 0 && todayCost > dailyAvg * 2.0 && todayCost > 5;
+
+  return {
+    todayCost: todayCost,
+    monthCost: monthCost,
+    dailyLimit: dailyLimit,
+    monthlyLimit: monthlyLimit,
+    dailyPct: dailyPct,
+    monthlyPct: monthlyPct,
+    autoTuned: autoTuned,
+    spike: spike,
+    alert: dailyPct >= 80 || monthlyPct >= 80 || spike,
+    breached: dailyPct >= 100 || monthlyPct >= 100,
+    dailyAvg: dailyAvg,
+  };
+}
+
 function _getBudgetStatus() {
   try {
     var budgetFile = path.join(monomindDir(CWD), 'budget.json');
     var summaryFile = path.join(monomindDir(CWD), 'metrics', 'token-summary.json');
     if (!fs.existsSync(summaryFile)) return null;
     var summary = JSON.parse(fs.readFileSync(summaryFile, 'utf-8'));
-    var todayCost = summary.todayCost || (summary.today && summary.today.cost) || 0;
-    var monthCost = summary.monthCost || (summary.month && summary.month.cost) || 0;
-
-    var dailyLimit, monthlyLimit, autoTuned = false;
+    var budgetCfg = null;
     if (fs.existsSync(budgetFile)) {
+      try { budgetCfg = JSON.parse(fs.readFileSync(budgetFile, 'utf-8')); } catch (_) {}
+    }
+    var now = new Date();
+    var status = evaluateBudgetStatus(summary, budgetCfg, now);
+    if (!status) return null;
+    if (status.autoTuned) {
       try {
-        var b = JSON.parse(fs.readFileSync(budgetFile, 'utf-8'));
-        dailyLimit = b.dailyLimit;
-        monthlyLimit = b.monthlyLimit;
+        // P2-21: atomic write — see _recordRecentEdit above for rationale.
+        atomicWriteFileSync(budgetFile, JSON.stringify({
+          dailyLimit: status.dailyLimit, monthlyLimit: status.monthlyLimit,
+          autoTuned: true, tunedAt: now.toISOString(),
+          basis: 'rolling avg $' + status.dailyAvg.toFixed(2) + '/day × 1.5',
+          note: 'Edit these values to set a hard ceiling. Delete the file to re-tune.',
+        }, null, 2));
       } catch (_) {}
     }
-
-    if (!dailyLimit || !monthlyLimit) {
-      var now = new Date();
-      var daysIntoMonth = now.getUTCDate();
-      var dailyAvg = daysIntoMonth >= 1 ? monthCost / daysIntoMonth : 0;
-      if (dailyAvg > 5 && daysIntoMonth >= 7) {
-        dailyLimit  = Math.max(dailyLimit  || 0, Math.ceil(dailyAvg * 1.5));
-        monthlyLimit = Math.max(monthlyLimit || 0, Math.ceil(dailyAvg * 1.5 * 30));
-        autoTuned = true;
-        try {
-          // P2-21: atomic write — see _recordRecentEdit above for rationale.
-          atomicWriteFileSync(budgetFile, JSON.stringify({
-            dailyLimit: dailyLimit, monthlyLimit: monthlyLimit,
-            autoTuned: true, tunedAt: now.toISOString(),
-            basis: 'rolling avg $' + dailyAvg.toFixed(2) + '/day × 1.5',
-            note: 'Edit these values to set a hard ceiling. Delete the file to re-tune.',
-          }, null, 2));
-        } catch (_) {}
-      } else {
-        dailyLimit = dailyLimit || 50;
-        monthlyLimit = monthlyLimit || 1500;
-      }
-    }
-
-    var dailyPct = Math.round((todayCost / dailyLimit) * 100);
-    var monthlyPct = Math.round((monthCost / monthlyLimit) * 100);
-    var rollingDaily = (new Date()).getUTCDate() >= 1 ? monthCost / (new Date()).getUTCDate() : 0;
-    var spike = rollingDaily > 0 && todayCost > rollingDaily * 2.0 && todayCost > 5;
-
-    return {
-      todayCost, monthCost, dailyLimit, monthlyLimit,
-      dailyPct, monthlyPct, autoTuned, spike,
-      alert: dailyPct >= 80 || monthlyPct >= 80 || spike,
-      breached: dailyPct >= 100 || monthlyPct >= 100,
-    };
+    return status;
   } catch (e) { return null; }
 }
 
@@ -158,6 +174,7 @@ module.exports = {
   _getRecentEdits,
   _recordToolCall,
   _getBudgetStatus,
+  evaluateBudgetStatus,
   _recordHookLatency,
   _recordDecisionMarkers,
 };

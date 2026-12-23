@@ -117,6 +117,7 @@ export async function replayFrom(
   if (!hasCheckpoint) {
     daemon.persistState(name, 'running', replayRun);
   }
+  await bus.flush();
   return running;
 }
 

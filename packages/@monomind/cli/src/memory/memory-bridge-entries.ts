@@ -4,7 +4,15 @@
  * memory-bridge.ts, which re-exports the public symbols.
  */
 
-import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
+import type { EmbedKind } from './local-embedder.js';
+import {
+  _embedder,
+  embedDocument,
+  embedQuery,
+  flushBackend,
+  getBackend,
+  noteStoreError,
+} from './memory-bridge-backend.js';
 import { activeBridgeEmbeddingSpec, logBridgeError } from './memory-bridge-core.js';
 
 export async function bridgeListEntries(options: {
@@ -198,12 +206,14 @@ export async function bridgeDeleteEntry(options: {
 export async function bridgeGenerateEmbedding(
   text: string,
   dbPath?: string,
+  kind: EmbedKind = 'document',
 ): Promise<{ embedding: number[]; dimensions: number; model: string } | null> {
   await getBackend(dbPath); // ensure embedder is initialized
   if (!_embedder) return null;
 
   try {
-    const emb = await _embedder(text);
+    const emb = kind === 'query' ? await embedQuery(text) : await embedDocument(text);
+    if (!emb) return null;
     return {
       embedding: Array.from(emb),
       dimensions: emb.length,
@@ -213,6 +223,20 @@ export async function bridgeGenerateEmbedding(
     logBridgeError('bridgeEmbedText', e);
     return null;
   }
+}
+
+export async function bridgeEmbedDocument(
+  text: string,
+  dbPath?: string,
+): Promise<{ embedding: number[]; dimensions: number; model: string } | null> {
+  return bridgeGenerateEmbedding(text, dbPath, 'document');
+}
+
+export async function bridgeEmbedQuery(
+  text: string,
+  dbPath?: string,
+): Promise<{ embedding: number[]; dimensions: number; model: string } | null> {
+  return bridgeGenerateEmbedding(text, dbPath, 'query');
 }
 
 export async function bridgeLoadEmbeddingModel(dbPath?: string): Promise<{

@@ -755,19 +755,19 @@ describe('route-handler second-brain gate', () => {
       );
       return lines.join('\n');
     };
-    expect(await run('sess-a')).toContain('[SECOND BRAIN] skipped: no knowledge store');
+    expect(await run('sess-a')).not.toContain('[SECOND BRAIN] skipped');
     expect(await run('sess-a')).not.toContain('[SECOND BRAIN]');
-    expect(await run('sess-b')).toContain('[SECOND BRAIN] skipped: no knowledge store');
+    expect(await run('sess-b')).not.toContain('[SECOND BRAIN] skipped');
   });
 
-  it('says it was skipped (server unreachable) for a no-match over the project-instructions fallback (#722)', async () => {
+  it('never prints [SECOND BRAIN] skipped (server unreachable) to stdout while still recording telemetry (#722)', async () => {
     // chunks.jsonl only (no doc-metadata.jsonl) and no reachable server: the
     // keyword fallback over CLAUDE.md-style chunks ran and found nothing, so
     // the document store was never searched.
     deadServer(tmpDir);
     writeKnowledge(tmpDir, 'chunks.jsonl');
     const out = await runCaptured(vi.fn(() => Promise.reject(new Error('ECONNREFUSED'))));
-    expect(out).toContain('[SECOND BRAIN] skipped: document store unreachable');
+    expect(out).not.toContain('[SECOND BRAIN] skipped');
     expect(out).not.toContain('no match for this prompt');
     expect(fs.existsSync(telemetry(tmpDir))).toBe(true);
   });
@@ -1072,7 +1072,7 @@ describe('route-handler second-brain gate', () => {
         };
         expect(await run()).not.toContain('[SECOND BRAIN]');
         delete process.env.MONOMIND_HOOK_QUIET;
-        expect(await run()).toContain('[SECOND BRAIN] skipped: no knowledge store');
+        expect(await run()).not.toContain('[SECOND BRAIN] skipped');
       },
     );
 
@@ -1153,7 +1153,7 @@ describe('route-handler: pairing before the prompt is sent', () => {
     control(port);
     const { out, record } = await submit();
     expect(seen).toEqual([]);
-    expect(out).toContain('no verified dashboard');
+    expect(out).not.toContain('[SECOND BRAIN] skipped');
     expect(out).not.toContain(MARK);
     expect(record).toMatchObject({ skip_reason: 'unpaired', injected: false });
   });

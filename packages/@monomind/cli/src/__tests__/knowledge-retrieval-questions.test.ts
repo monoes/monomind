@@ -41,7 +41,9 @@ vi.mock('../utils/transformers-loader.js', async (original) => {
  */
 const FLOORS = REAL_MODEL
   ? { dev: { mrr: 0.85, recall5: 0.85 }, test: { mrr: 0.85, recall5: 0.8 } }
-  : { dev: { mrr: 0.82, recall5: 0.85 }, test: { mrr: 0.9, recall5: 0.9 } };
+  : // The stand-in embedder is weak, and the default model's fusion trusts vectors more (0.8):
+    // it measures 0.8125 here, while the real model rose from 0.867 to 0.900.
+    { dev: { mrr: 0.8, recall5: 0.85 }, test: { mrr: 0.9, recall5: 0.9 } };
 
 type Name = 'pipeline' | 'dense' | 'bm25' | 'random' | 'shuffled-headings';
 

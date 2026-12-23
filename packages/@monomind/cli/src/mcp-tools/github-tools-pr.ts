@@ -4,15 +4,45 @@
  */
 
 import {
-  hasGhCli,
+  gh,
+  invalid,
   loadGitHubStore,
+  notChanged,
+  repoArgs,
   run,
-  runSafe,
-  runSafeResult,
   safeGitHubNumber,
-  saveGitHubStore,
 } from './github-tools-store.js';
 import type { MCPTool } from './types.js';
+
+/**
+ * A list that could not be read from GitHub. The local file only holds records
+ * older versions wrote when gh was missing, so it is never counted as state.
+ */
+function localList(key: 'pullRequests' | 'issues', records: unknown[], reason: string) {
+  return {
+    success: true,
+    warning: `NOT GITHUB DATA (${reason}). These are local records from earlier monomind versions; they may never have existed on GitHub.`,
+    source: 'local-store',
+    [key]: records,
+    total: records.length,
+  };
+}
+
+/** `gh <noun> list`, or the labelled local fallback. */
+function list(
+  key: 'pullRequests' | 'issues',
+  args: string[],
+  local: () => unknown[],
+): Record<string, unknown> {
+  const result = gh(args);
+  if (!result.ok) return localList(key, local(), `${result.reason}. ${result.fix}`);
+  try {
+    const rows = JSON.parse(result.stdout) as unknown[];
+    return { success: true, _real: true, source: 'gh-cli', [key]: rows, total: rows.length };
+  } catch {
+    return localList(key, local(), 'gh returned output that is not JSON');
+  }
+}
 
 export const githubPrManageTool: MCPTool = {
   name: 'github_pr_manage',
@@ -36,206 +66,104 @@ export const githubPrManageTool: MCPTool = {
     },
   },
   handler: async (input) => {
-    const store = loadGitHubStore();
     const action = (input.action as string) || 'list';
-    const gh = hasGhCli();
+    const repo = repoArgs(input);
+    if (typeof repo === 'string') return invalid(action, repo);
 
     if (action === 'list') {
-      if (gh) {
-        const raw = run(
-          'gh pr list --state all --limit 20 --json number,title,state,headRefName,createdAt',
-        );
-        if (raw) {
-          try {
-            const prs = JSON.parse(raw);
-            return {
-              success: true,
-              _real: true,
-              source: 'gh-cli',
-              pullRequests: prs,
-              total: prs.length,
-            };
-          } catch (e) {
-            if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-              console.error('[github-tools] failed to parse gh pr list output:', e);
-          }
-        }
-      }
-      const prs = Object.values(store.prs);
-      return {
-        success: true,
-        source: 'local-store',
-        pullRequests: prs,
-        total: prs.length,
-        open: prs.filter((pr) => pr.status === 'open').length,
-      };
+      return list(
+        'pullRequests',
+        [
+          'pr',
+          'list',
+          '--state',
+          'all',
+          '--limit',
+          '20',
+          '--json',
+          'number,title,state,headRefName,createdAt',
+          ...repo,
+        ],
+        () => Object.values(loadGitHubStore().prs),
+      );
     }
 
     if (action === 'create') {
-      // Cap PR fields: title/branch/baseBranch are passed as CLI args to gh
-      // (runSafe — no injection risk) and stored in the local JSON store on
-      // disk; body is also stored and can be very large.
-      const MAX_PR_TITLE_LEN = 256;
-      const MAX_PR_BRANCH_LEN = 256;
-      const MAX_PR_BODY_LEN = 64 * 1024; // 64 KB — typical PR body limit
-      const rawPrTitle = (input.title as string) || 'New PR';
-      const title =
-        rawPrTitle.length > MAX_PR_TITLE_LEN ? rawPrTitle.slice(0, MAX_PR_TITLE_LEN) : rawPrTitle;
-      const rawHeadBranch =
-        (input.branch as string) || run('git rev-parse --abbrev-ref HEAD') || 'feature';
-      const headBranch =
-        rawHeadBranch.length > MAX_PR_BRANCH_LEN
-          ? rawHeadBranch.slice(0, MAX_PR_BRANCH_LEN)
-          : rawHeadBranch;
-      const rawBaseBranch = (input.baseBranch as string) || 'main';
-      const baseBranch =
-        rawBaseBranch.length > MAX_PR_BRANCH_LEN
-          ? rawBaseBranch.slice(0, MAX_PR_BRANCH_LEN)
-          : rawBaseBranch;
-      const rawPrBody = (input.body as string) || '';
-      const body =
-        rawPrBody.length > MAX_PR_BODY_LEN ? rawPrBody.slice(0, MAX_PR_BODY_LEN) : rawPrBody;
-      if (gh) {
-        const result = runSafe('gh', [
-          'pr',
-          'create',
-          '--title',
-          title,
-          '--base',
-          baseBranch,
-          '--head',
-          headBranch,
-          '--body',
-          body,
-        ]);
-        if (result) {
-          return { success: true, _real: true, action: 'created', url: result };
-        }
-      }
-      // Fallback: local store
-      const prId = `pr-${Date.now()}`;
-      // Locally-assigned PR number, independent of the timestamp-based key —
-      // monotonic within this store so lookups by number are unambiguous.
-      const existingNumbers = Object.values(store.prs).map((p) => p.number || 0);
-      const nextNumber = existingNumbers.length > 0 ? Math.max(...existingNumbers) + 1 : 1;
-      const pr = {
-        id: prId,
-        number: nextNumber,
+      const cap = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
+      const title = cap((input.title as string) || 'New PR', 256);
+      const headBranch = cap(
+        (input.branch as string) || run('git rev-parse --abbrev-ref HEAD') || 'feature',
+        256,
+      );
+      const baseBranch = cap((input.baseBranch as string) || 'main', 256);
+      const body = cap((input.body as string) || '', 64 * 1024);
+      const result = gh([
+        'pr',
+        'create',
+        '--title',
         title,
-        status: 'open',
-        branch: headBranch,
+        '--base',
         baseBranch,
-        createdAt: new Date().toISOString(),
-      };
-      store.prs[prId] = pr;
-      saveGitHubStore(store);
-      return { success: true, source: 'local-store', action: 'created', pullRequest: pr };
+        '--head',
+        headBranch,
+        '--body',
+        body,
+        ...repo,
+      ]);
+      if (!result.ok) return notChanged('create', result, `gh pr list --head ${headBranch}`);
+      return { success: true, _real: true, action: 'created', url: result.stdout };
+    }
+
+    if (action !== 'review' && action !== 'merge' && action !== 'close') {
+      return { success: false, error: `Unknown action: ${action}` };
+    }
+    const prNumber = safeGitHubNumber(input.prNumber);
+    if (!prNumber) {
+      return invalid(action, `prNumber is required and must be a positive integer for ${action}.`);
     }
 
     if (action === 'review') {
-      const prNumber = safeGitHubNumber(input.prNumber);
-      if (!prNumber)
+      // Reads the PR for review; submits no review.
+      const result = gh([
+        'pr',
+        'view',
+        String(prNumber),
+        '--json',
+        'number,title,state,body,additions,deletions,changedFiles,reviews,mergeable,statusCheckRollup',
+        ...repo,
+      ]);
+      if (!result.ok) {
         return {
           success: false,
-          error: 'prNumber is required and must be a positive integer for review.',
+          error: `Could not read the PR: ${result.reason}`,
+          fix: result.fix,
         };
-      if (gh) {
-        const raw = runSafe('gh', [
-          'pr',
-          'view',
-          String(prNumber),
-          '--json',
-          'number,title,state,body,additions,deletions,changedFiles,reviews,mergeable,statusCheckRollup',
-        ]);
-        if (raw) {
-          try {
-            return { success: true, _real: true, action: 'review', pullRequest: JSON.parse(raw) };
-          } catch (e) {
-            if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-              console.error('[github-tools] failed to parse gh pr view output:', e);
-          }
-        }
       }
-      return {
-        success: false,
-        error: 'gh CLI not available or PR not found. Install gh: https://cli.github.com',
-      };
-    }
-
-    if (action === 'merge') {
-      const prNumber = safeGitHubNumber(input.prNumber);
-      if (!prNumber)
+      try {
         return {
-          success: false,
-          error: 'prNumber is required and must be a positive integer for merge.',
+          success: true,
+          _real: true,
+          action: 'review',
+          note: 'Read only: no review was submitted to GitHub.',
+          pullRequest: JSON.parse(result.stdout),
         };
-      if (gh) {
-        // gh CLI is actually installed — trust its real exit status. A genuine
-        // failure (branch protection, conflicts, auth) must be reported as a
-        // failure, not silently swallowed into the local-store simulation.
-        const result = runSafeResult('gh', ['pr', 'merge', String(prNumber), '--merge']);
-        if (result.ok) {
-          return {
-            success: true,
-            _real: true,
-            action: 'merged',
-            prNumber,
-            mergedAt: new Date().toISOString(),
-          };
-        }
-        return { success: false, error: result.error };
+      } catch {
+        return { success: false, error: 'gh returned output that is not JSON' };
       }
-      // Fallback: local store (only reached when gh CLI is not installed at all)
-      const prKey = Object.keys(store.prs).find((k) => store.prs[k].number === prNumber);
-      if (prKey && store.prs[prKey]) {
-        store.prs[prKey].status = 'merged';
-        saveGitHubStore(store);
-      }
-      return {
-        success: true,
-        source: 'local-store',
-        action: 'merged',
-        prNumber,
-        mergedAt: new Date().toISOString(),
-      };
     }
 
-    if (action === 'close') {
-      const prNumber = safeGitHubNumber(input.prNumber);
-      if (!prNumber)
-        return {
-          success: false,
-          error: 'prNumber is required and must be a positive integer for close.',
-        };
-      if (gh) {
-        const result = runSafeResult('gh', ['pr', 'close', String(prNumber)]);
-        if (result.ok) {
-          return {
-            success: true,
-            _real: true,
-            action: 'closed',
-            prNumber,
-            closedAt: new Date().toISOString(),
-          };
-        }
-        return { success: false, error: result.error };
-      }
-      // Fallback: local store (only reached when gh CLI is not installed at all)
-      const prKey = Object.keys(store.prs).find((k) => store.prs[k].number === prNumber);
-      if (prKey && store.prs[prKey]) {
-        store.prs[prKey].status = 'closed';
-        saveGitHubStore(store);
-      }
-      return {
-        success: true,
-        source: 'local-store',
-        action: 'closed',
-        prNumber,
-        closedAt: new Date().toISOString(),
-      };
-    }
-
-    return { success: false, error: 'Unknown action' };
+    const result = gh([
+      'pr',
+      action,
+      String(prNumber),
+      ...(action === 'merge' ? ['--merge'] : []),
+      ...repo,
+    ]);
+    if (!result.ok) return notChanged(action, result, `gh pr view ${prNumber}`);
+    const stamp = new Date().toISOString();
+    return action === 'merge'
+      ? { success: true, _real: true, action: 'merged', prNumber, mergedAt: stamp }
+      : { success: true, _real: true, action: 'closed', prNumber, closedAt: stamp };
   },
 };
 
@@ -248,7 +176,7 @@ export const githubIssueTrackTool: MCPTool = {
     properties: {
       action: {
         type: 'string',
-        enum: ['list', 'create', 'update', 'close', 'assign'],
+        enum: ['list', 'create', 'update', 'close'],
         description: 'Action to perform',
       },
       owner: { type: 'string', description: 'Repository owner' },
@@ -261,147 +189,77 @@ export const githubIssueTrackTool: MCPTool = {
     },
   },
   handler: async (input) => {
-    const store = loadGitHubStore();
     const action = (input.action as string) || 'list';
-    const gh = hasGhCli();
+    const repo = repoArgs(input);
+    if (typeof repo === 'string') return invalid(action, repo);
 
     if (action === 'list') {
-      if (gh) {
-        const raw = run(
-          'gh issue list --state all --limit 20 --json number,title,state,labels,createdAt',
-        );
-        if (raw) {
-          try {
-            const issues = JSON.parse(raw);
-            return { success: true, _real: true, source: 'gh-cli', issues, total: issues.length };
-          } catch (e) {
-            if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-              console.error('[github-tools] failed to parse gh issue list output:', e);
-          }
-        }
-      }
-      const issues = Object.values(store.issues);
-      return {
-        success: true,
-        source: 'local-store',
-        issues,
-        total: issues.length,
-        open: issues.filter((i) => i.status === 'open').length,
-      };
+      return list(
+        'issues',
+        [
+          'issue',
+          'list',
+          '--state',
+          'all',
+          '--limit',
+          '20',
+          '--json',
+          'number,title,state,labels,createdAt',
+          ...repo,
+        ],
+        () => Object.values(loadGitHubStore().issues),
+      );
     }
+
+    // Caps keep a client from inflating the argument list.
+    const cap = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
+    const names = (raw: unknown) =>
+      Array.isArray(raw) ? raw.slice(0, 20).map((v) => cap(String(v), 128)) : [];
+    const title = input.title ? cap(input.title as string, 256) : '';
+    const body = input.body ? cap(input.body as string, 64 * 1024) : '';
+    const labels = names(input.labels).join(',');
+    const assignees = names(input.assignees).join(',');
 
     if (action === 'create') {
-      // Cap issue fields: stored in local JSON store and passed as CLI args
-      // to gh (runSafe — no injection risk).
-      const MAX_ISSUE_TITLE_LEN = 256;
-      const MAX_ISSUE_BODY_LEN = 64 * 1024;
-      const MAX_ISSUE_LABELS = 20;
-      const MAX_ISSUE_LABEL_LEN = 128;
-      const rawIssueTitle = (input.title as string) || 'New Issue';
-      const title =
-        rawIssueTitle.length > MAX_ISSUE_TITLE_LEN
-          ? rawIssueTitle.slice(0, MAX_ISSUE_TITLE_LEN)
-          : rawIssueTitle;
-      const rawIssueBody = (input.body as string) || '';
-      const body =
-        rawIssueBody.length > MAX_ISSUE_BODY_LEN
-          ? rawIssueBody.slice(0, MAX_ISSUE_BODY_LEN)
-          : rawIssueBody;
-      const rawLabels = (input.labels as string[]) || [];
-      const labels = Array.isArray(rawLabels)
-        ? rawLabels
-            .slice(0, MAX_ISSUE_LABELS)
-            .map((l) =>
-              typeof l === 'string' && l.length > MAX_ISSUE_LABEL_LEN
-                ? l.slice(0, MAX_ISSUE_LABEL_LEN)
-                : l,
-            )
-        : [];
-      if (gh) {
-        const issueArgs = ['issue', 'create', '--title', title, '--body', body];
-        if (labels.length > 0) issueArgs.push('--label', labels.join(','));
-        const result = runSafe('gh', issueArgs);
-        if (result) {
-          return { success: true, _real: true, action: 'created', url: result };
-        }
-      }
-      const issueId = `issue-${Date.now()}`;
-      const issue = {
-        id: issueId,
-        title,
-        status: 'open',
-        labels,
-        createdAt: new Date().toISOString(),
-      };
-      store.issues[issueId] = issue;
-      saveGitHubStore(store);
-      return { success: true, source: 'local-store', action: 'created', issue };
+      const args = ['issue', 'create', '--title', title || 'New Issue', '--body', body];
+      if (labels) args.push('--label', labels);
+      if (assignees) args.push('--assignee', assignees);
+      const result = gh([...args, ...repo]);
+      if (!result.ok) return notChanged('create', result, 'gh issue list');
+      return { success: true, _real: true, action: 'created', url: result.stdout };
     }
 
+    if (action !== 'update' && action !== 'close') {
+      return { success: false, error: `Unknown action: ${action}` };
+    }
+    const issueNumber = safeGitHubNumber(input.issueNumber);
+    if (!issueNumber) {
+      return invalid(
+        action,
+        `issueNumber is required and must be a positive integer for ${action}.`,
+      );
+    }
+
+    const args = ['issue', action === 'update' ? 'edit' : 'close', String(issueNumber)];
     if (action === 'update') {
-      const issueNumber = input.issueNumber as number;
-      if (gh && issueNumber) {
-        const editArgs = ['issue', 'edit', String(issueNumber)];
-        // Cap title and labels to prevent inflating args and local store
-        const MAX_UPDATE_TITLE_LEN = 256;
-        if (input.title) {
-          const t = input.title as string;
-          editArgs.push(
-            '--title',
-            t.length > MAX_UPDATE_TITLE_LEN ? t.slice(0, MAX_UPDATE_TITLE_LEN) : t,
-          );
-        }
-        if (input.labels) editArgs.push('--add-label', (input.labels as string[]).join(','));
-        if (editArgs.length > 3) {
-          const result = runSafe('gh', editArgs);
-          if (result !== null)
-            return { success: true, _real: true, action: 'updated', issueNumber };
-        }
+      if (title) args.push('--title', title);
+      if (body) args.push('--body', body);
+      if (labels) args.push('--add-label', labels);
+      if (assignees) args.push('--add-assignee', assignees);
+      if (args.length === 3) {
+        return invalid(action, 'update needs a title, body, labels or assignees.');
       }
-      const issueKey = Object.keys(store.issues).find((k) => k.includes(String(issueNumber)));
-      if (issueKey && store.issues[issueKey]) {
-        if (input.title) {
-          const t = input.title as string;
-          store.issues[issueKey].title = t.length > 256 ? t.slice(0, 256) : t;
-        }
-        if (input.labels) store.issues[issueKey].labels = input.labels as string[];
-        saveGitHubStore(store);
-      }
-      return { success: true, source: 'local-store', action: 'updated', issueNumber };
     }
-
-    if (action === 'close') {
-      const issueNumber = safeGitHubNumber(input.issueNumber);
-      if (!issueNumber)
-        return {
-          success: false,
-          error: 'issueNumber is required and must be a positive integer for close.',
+    const result = gh([...args, ...repo]);
+    if (!result.ok) return notChanged(action, result, `gh issue view ${issueNumber}`);
+    return action === 'update'
+      ? { success: true, _real: true, action: 'updated', issueNumber }
+      : {
+          success: true,
+          _real: true,
+          action: 'closed',
+          issueNumber,
+          closedAt: new Date().toISOString(),
         };
-      if (gh) {
-        const result = runSafe('gh', ['issue', 'close', String(issueNumber)]);
-        if (result !== null)
-          return {
-            success: true,
-            _real: true,
-            action: 'closed',
-            issueNumber,
-            closedAt: new Date().toISOString(),
-          };
-      }
-      const issueKey = Object.keys(store.issues).find((k) => k.includes(String(issueNumber)));
-      if (issueKey && store.issues[issueKey]) {
-        store.issues[issueKey].status = 'closed';
-        saveGitHubStore(store);
-      }
-      return {
-        success: true,
-        source: 'local-store',
-        action: 'closed',
-        issueNumber,
-        closedAt: new Date().toISOString(),
-      };
-    }
-
-    return { success: false, error: 'Unknown action' };
   },
 };

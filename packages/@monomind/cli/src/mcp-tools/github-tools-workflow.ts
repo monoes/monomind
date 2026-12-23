@@ -3,8 +3,25 @@
  * Extracted from github-tools.ts.
  */
 
-import { hasGhCli, run, runSafe } from './github-tools-store.js';
+import { gh, invalid, notChanged, repoArgs } from './github-tools-store.js';
 import type { MCPTool } from './types.js';
+
+/** Run a `gh ... --json` read, or say why there is nothing to show. */
+function read(key: string, args: string[]) {
+  const result = gh(args);
+  if (!result.ok) {
+    return {
+      success: false,
+      error: `Could not read from GitHub: ${result.reason}`,
+      fix: result.fix,
+    };
+  }
+  try {
+    return { success: true, _real: true, [key]: JSON.parse(result.stdout) };
+  } catch {
+    return { success: false, error: 'gh returned output that is not JSON' };
+  }
+}
 
 export const githubWorkflowTool: MCPTool = {
   name: 'github_workflow',
@@ -26,85 +43,44 @@ export const githubWorkflowTool: MCPTool = {
   },
   handler: async (input) => {
     const action = (input.action as string) || 'list';
-    const gh = hasGhCli();
-
-    if (!gh) {
-      return { success: false, error: 'gh CLI not available. Install: https://cli.github.com' };
-    }
+    const repo = repoArgs(input);
+    if (typeof repo === 'string') return invalid(action, repo);
+    const workflowId = input.workflowId as string | undefined;
 
     if (action === 'list') {
-      const raw = run(
-        'gh run list --limit 10 --json databaseId,displayTitle,status,conclusion,headBranch,createdAt',
-      );
-      if (raw) {
-        try {
-          return { success: true, _real: true, runs: JSON.parse(raw) };
-        } catch (e) {
-          if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-            console.error('[github-tools] failed to parse gh run list output:', e);
-        }
-      }
-      const workflows = run('gh workflow list --json id,name,state');
-      if (workflows) {
-        try {
-          return { success: true, _real: true, workflows: JSON.parse(workflows) };
-        } catch (e) {
-          if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-            console.error('[github-tools] failed to parse gh workflow list output:', e);
-        }
-      }
+      return read('runs', [
+        'run',
+        'list',
+        '--limit',
+        '10',
+        '--json',
+        'databaseId,displayTitle,status,conclusion,headBranch,createdAt',
+        ...repo,
+      ]);
     }
 
     if (action === 'status') {
-      const workflowId = input.workflowId as string;
       if (workflowId) {
-        const raw = runSafe('gh', [
-          'run',
-          'view',
-          workflowId,
-          '--json',
-          'databaseId,displayTitle,status,conclusion,jobs',
-        ]);
-        if (raw) {
-          try {
-            return { success: true, _real: true, run: JSON.parse(raw) };
-          } catch (e) {
-            if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-              console.error('[github-tools] failed to parse gh run view output:', e);
-          }
-        }
+        const fields = 'databaseId,displayTitle,status,conclusion,jobs';
+        return read('run', ['run', 'view', workflowId, '--json', fields, ...repo]);
       }
-      // List recent runs as fallback
-      const recent = run('gh run list --limit 5 --json databaseId,displayTitle,status,conclusion');
-      if (recent) {
-        try {
-          return { success: true, _real: true, recentRuns: JSON.parse(recent) };
-        } catch (e) {
-          if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-            console.error('[github-tools] failed to parse gh run list (recent) output:', e);
-        }
-      }
+      const fields = 'databaseId,displayTitle,status,conclusion';
+      return read('recentRuns', ['run', 'list', '--limit', '5', '--json', fields, ...repo]);
     }
 
     if (action === 'trigger') {
-      const workflowId = input.workflowId as string;
+      if (!workflowId) return invalid(action, 'workflowId is required to trigger a workflow.');
       const ref = (input.ref as string) || 'main';
-      if (workflowId) {
-        const result = runSafe('gh', ['workflow', 'run', workflowId, '--ref', ref]);
-        if (result !== null)
-          return { success: true, _real: true, action: 'triggered', workflowId, ref };
-      }
-      return { success: false, error: 'workflowId is required to trigger a workflow.' };
+      const result = gh(['workflow', 'run', workflowId, '--ref', ref, ...repo]);
+      if (!result.ok) return notChanged(action, result, `gh run list --workflow ${workflowId}`);
+      return { success: true, _real: true, action: 'triggered', workflowId, ref };
     }
 
     if (action === 'cancel') {
-      const workflowId = input.workflowId as string;
-      if (workflowId) {
-        const result = runSafe('gh', ['run', 'cancel', workflowId]);
-        if (result !== null)
-          return { success: true, _real: true, action: 'cancelled', runId: workflowId };
-      }
-      return { success: false, error: 'workflowId (run ID) is required to cancel.' };
+      if (!workflowId) return invalid(action, 'workflowId (run ID) is required to cancel.');
+      const result = gh(['run', 'cancel', workflowId, ...repo]);
+      if (!result.ok) return notChanged(action, result, `gh run view ${workflowId}`);
+      return { success: true, _real: true, action: 'cancelled', runId: workflowId };
     }
 
     return { success: false, error: `Unknown action: ${action}` };

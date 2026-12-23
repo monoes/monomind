@@ -3,14 +3,11 @@
  * Extracted from github-tools.ts.
  */
 
-import {
-  hasGhCli,
-  loadGitHubStore,
-  type RepoInfo,
-  run,
-  saveGitHubStore,
-} from './github-tools-store.js';
+import { gh, loadGitHubStore, type RepoInfo, run, saveGitHubStore } from './github-tools-store.js';
 import { getProjectCwd, type MCPTool } from './types.js';
+
+/** `wc -l` without a shell: the git helpers run no pipes. */
+const countLines = (out: string | null) => (out ?? '').split('\n').filter(Boolean).length;
 
 export const githubRepoAnalyzeTool: MCPTool = {
   name: 'github_repo_analyze',
@@ -32,8 +29,8 @@ export const githubRepoAnalyzeTool: MCPTool = {
 
     // Try real git analysis first
     const commitCount = run('git rev-list --count HEAD', cwd);
-    const branchCount = run('git branch -a --no-color | wc -l', cwd);
-    const contributors = run('git shortlog -sn --no-merges HEAD | wc -l', cwd);
+    const branchCount = countLines(run('git branch -a --no-color', cwd));
+    const contributors = countLines(run('git shortlog -sn --no-merges HEAD', cwd));
     const currentBranch = run('git rev-parse --abbrev-ref HEAD', cwd);
     const remoteUrl = run('git remote get-url origin', cwd);
 
@@ -58,21 +55,27 @@ export const githubRepoAnalyzeTool: MCPTool = {
         lastAnalyzed: new Date().toISOString(),
         metrics: {
           commits: parseInt(commitCount, 10) || 0,
-          branches: parseInt(branchCount || '0', 10) || 0,
-          contributors: parseInt(contributors || '0', 10) || 0,
-          openIssues: 0,
-          openPRs: 0,
+          branches: branchCount,
+          contributors,
+          openIssues: null,
+          openPRs: null,
         },
       };
 
-      // Try gh CLI for issue/PR counts
-      if (hasGhCli()) {
-        const issueCount = run(
-          `gh issue list --state open --limit 1000 --json number --jq 'length'`,
-        );
-        const prCount = run(`gh pr list --state open --limit 1000 --json number --jq 'length'`);
-        if (issueCount !== null) repoInfo.metrics!.openIssues = parseInt(issueCount, 10) || 0;
-        if (prCount !== null) repoInfo.metrics!.openPRs = parseInt(prCount, 10) || 0;
+      // Open counts come from GitHub only: unread stays null, never zero.
+      let warning: string | undefined;
+      for (const [noun, key] of [
+        ['issue', 'openIssues'],
+        ['pr', 'openPRs'],
+      ] as const) {
+        const args = [noun, 'list', '--state', 'open', '--limit', '1000', '--json', 'number'];
+        const result = gh([...args, '--jq', 'length']);
+        const count = result.ok ? parseInt(result.stdout, 10) : Number.NaN;
+        if (Number.isFinite(count)) repoInfo.metrics![key] = count;
+        else {
+          const why = result.ok ? 'unexpected gh output' : `${result.reason}. ${result.fix}`;
+          warning = `Open issue/PR counts were not read from GitHub: ${why}`;
+        }
       }
 
       store.repos[repoKey] = repoInfo;
@@ -81,6 +84,7 @@ export const githubRepoAnalyzeTool: MCPTool = {
       return {
         success: true,
         _real: true,
+        ...(warning ? { warning } : {}),
         repository: repoKey,
         branch: repoInfo.branch,
         metrics: repoInfo.metrics,
@@ -127,6 +131,9 @@ export const githubMetricsTool: MCPTool = {
     const result: Record<string, unknown> = { _real: true, timeRange: `${days}d`, since };
 
     const wantAll = metric === 'all';
+    if (metric === 'traffic') {
+      return { success: false, error: 'Traffic metrics are not implemented.' };
+    }
 
     if (wantAll || metric === 'commits') {
       const total = run(`git rev-list --count HEAD`, cwd);
@@ -155,32 +162,39 @@ export const githubMetricsTool: MCPTool = {
     }
 
     if (wantAll || metric === 'releases') {
-      if (hasGhCli()) {
-        const raw = run('gh release list --limit 10 --json tagName,name,publishedAt,isPrerelease');
-        if (raw) {
-          try {
-            result.releases = JSON.parse(raw);
-          } catch (e) {
-            if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-              console.error('[github-tools] failed to parse gh release list output:', e);
-          }
+      const read = gh([
+        'release',
+        'list',
+        '--limit',
+        '10',
+        '--json',
+        'tagName,name,publishedAt,isPrerelease',
+      ]);
+      let why = read.ok ? 'gh returned output that is not JSON' : `${read.reason}. ${read.fix}`;
+      if (read.ok) {
+        try {
+          result.releases = JSON.parse(read.stdout);
+          why = '';
+        } catch {
+          // Reported through `why` below.
         }
       }
-      if (!result.releases) {
-        const tags = run('git tag --sort=-creatordate | head -10', cwd);
-        result.releases = tags
-          ? tags
-              .split('\n')
-              .filter(Boolean)
-              .map((t) => ({ tagName: t }))
-          : [];
+      if (why) {
+        const tags = run('git tag --sort=-creatordate', cwd);
+        result.releases = (tags ?? '')
+          .split('\n')
+          .filter(Boolean)
+          .slice(0, 10)
+          .map((t) => ({ tagName: t }));
+        result.releasesSource = 'local-git-tags';
+        result.warning = `Releases are local git tags, not GitHub releases: ${why}`;
       }
     }
 
     // Always include branch info
-    const branchCount = run('git branch -a --no-color | wc -l', cwd);
+    const branchCount = countLines(run('git branch -a --no-color', cwd));
     const currentBranch = run('git rev-parse --abbrev-ref HEAD', cwd);
-    result.branches = { total: parseInt(branchCount || '0', 10), current: currentBranch };
+    result.branches = { total: branchCount, current: currentBranch };
 
     return { success: true, ...result };
   },

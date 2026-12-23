@@ -85,8 +85,8 @@ export function newestModel(
 /** The newest ids known at this release. Raise these when a family ships. */
 export const LATEST_FLOOR: Record<ModelRuntime, Record<string, string>> = {
   claude: {
-    opus: 'claude-opus-5-5',
-    sonnet: 'claude-sonnet-5-5',
+    opus: 'claude-opus-5-6',
+    sonnet: 'claude-sonnet-5-6',
     haiku: 'claude-haiku-5-5',
     // Only to judge a pin the user made: latestModel never returns it (blocked).
     fable: 'claude-fable-5-1',
@@ -102,6 +102,7 @@ export const LATEST_FLOOR: Record<ModelRuntime, Record<string, string>> = {
 export const DEFAULT_CLAUDE_MODEL = LATEST_FLOOR.claude.sonnet;
 
 type Catalog = Partial<Record<ModelRuntime, string[]>>;
+type CatalogVersions = Partial<Record<ModelRuntime, string>>;
 const RUNTIMES: ModelRuntime[] = ['claude', 'codex', 'antigravity'];
 
 export const catalogFile = (): string => join(homedir(), '.monomind', 'latest-models.json');
@@ -115,6 +116,17 @@ function readRaw(file: string): Record<string, unknown> {
   }
 }
 
+function readVersions(file: string): CatalogVersions {
+  const raw = readRaw(file)._versions;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: CatalogVersions = {};
+  for (const r of RUNTIMES) {
+    const v = (raw as Record<string, unknown>)[r];
+    if (typeof v === 'string' && v) out[r] = v;
+  }
+  return out;
+}
+
 /** The cached catalog; empty when the file is missing or unreadable. */
 export function readCatalog(file: string = catalogFile()): Catalog {
   const raw = readRaw(file);
@@ -126,13 +138,27 @@ export function readCatalog(file: string = catalogFile()): Catalog {
   return out;
 }
 
-function writeCatalog(file: string, catalog: Catalog, updatedAt?: number): void {
+function writeCatalog(
+  file: string,
+  catalog: Catalog,
+  updatedAt?: number,
+  versions?: CatalogVersions,
+): void {
   mkdirSync(dirname(file), { recursive: true });
   const stamp = updatedAt ?? readRaw(file)._updatedAt;
+  const vers = versions ?? readVersions(file);
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(
     tmp,
-    JSON.stringify({ ...catalog, ...(stamp === undefined ? {} : { _updatedAt: stamp }) }, null, 2),
+    JSON.stringify(
+      {
+        ...catalog,
+        ...(Object.keys(vers).length ? { _versions: vers } : {}),
+        ...(stamp === undefined ? {} : { _updatedAt: stamp }),
+      },
+      null,
+      2,
+    ),
   );
   renameSync(tmp, file);
 }
@@ -142,12 +168,13 @@ function writeCatalog(file: string, catalog: Catalog, updatedAt?: number): void 
 export function recordCatalog(
   runtime: ModelRuntime,
   ids: readonly string[],
-  opts: { file?: string } = {},
+  opts: { file?: string; version?: string } = {},
 ): void {
   const file = opts.file ?? catalogFile();
   const clean = ids.filter((id) => !isBlockedModel(id));
   if (!clean.length) return;
-  writeCatalog(file, { ...readCatalog(file), [runtime]: clean });
+  const versions = opts.version ? { ...readVersions(file), [runtime]: opts.version } : undefined;
+  writeCatalog(file, { ...readCatalog(file), [runtime]: clean }, undefined, versions);
 }
 
 /** The newest model of `family` for `runtime`: the live catalog or the floor,
@@ -195,34 +222,82 @@ export function currentModel(model: string, opts: { file?: string } = {}): strin
   return isBlockedModel(model) ? model : (outdatedModelHint(model, opts) ?? model);
 }
 
+const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)$/;
+
+/** True when both strings are `x.y.z` semvers and `a` is strictly older than `b`.
+ *  Prevents a daemon running an older bundled SDK from overwriting a fresher
+ *  catalog discovered on the host by a newer user-installed CLI. */
+function semverOlder(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  const ma = SEMVER_RE.exec(a);
+  const mb = SEMVER_RE.exec(b);
+  if (!ma || !mb) return false;
+  for (let i = 1; i <= 3; i++) {
+    const na = Number(ma[i]);
+    const nb = Number(mb[i]);
+    if (na !== nb) return na < nb;
+  }
+  return false;
+}
+
 /** Re-reads each runtime's model list (`list`) into the cache. A runtime whose
  *  listing fails keeps its old entry. Skipped while the cache is younger than
- *  `maxAgeMs`. The real listers live with the runtimes (orgrt/agent-models.ts
- *  runtimeModelIds), which pass them in, so this module never imports orgrt. */
+ *  `maxAgeMs`, unless `version` reports a different installed CLI version for
+ *  a runtime than `_versions[runtime]` (and not an older semver), in which case
+ *  that runtime is refreshed. The real listers live with the runtimes
+ *  (orgrt/agent-models.ts runtimeModelIds), which pass them in, so this module
+ *  never imports orgrt. */
 export async function refreshLatestModels(opts: {
   file?: string;
   now?: () => number;
   maxAgeMs?: number;
   list: (runtime: ModelRuntime) => Promise<string[]>;
+  version?: (runtime: ModelRuntime) => Promise<string | undefined>;
 }): Promise<void> {
   const file = opts.file ?? catalogFile();
   const now = (opts.now ?? Date.now)();
   const updatedAt = Number(readRaw(file)._updatedAt);
-  if (opts.maxAgeMs !== undefined && Number.isFinite(updatedAt) && now - updatedAt < opts.maxAgeMs)
-    return;
+  const fresh =
+    opts.maxAgeMs !== undefined && Number.isFinite(updatedAt) && now - updatedAt < opts.maxAgeMs;
+  const prevVersions = readVersions(file);
+  const detected: CatalogVersions = {};
+  if (opts.version) {
+    const versionFn = opts.version;
+    await Promise.all(
+      RUNTIMES.map(async (runtime) => {
+        try {
+          const v = await versionFn(runtime);
+          if (v) detected[runtime] = v;
+        } catch {
+          /* ignore version probe failures */
+        }
+      }),
+    );
+  }
+  const isDowngrade = (r: ModelRuntime) => semverOlder(detected[r], prevVersions[r]);
+  const toRefresh = fresh
+    ? RUNTIMES.filter(
+        (r) => detected[r] !== undefined && detected[r] !== prevVersions[r] && !isDowngrade(r),
+      )
+    : RUNTIMES.filter((r) => !isDowngrade(r));
+  if (!toRefresh.length) return;
   const { list } = opts;
   const next: Catalog = readCatalog(file);
+  const nextVersions: CatalogVersions = { ...prevVersions };
   await Promise.all(
-    RUNTIMES.map(async (runtime) => {
+    toRefresh.map(async (runtime) => {
       try {
         const ids = (await list(runtime)).filter((id) => !isBlockedModel(id));
-        if (ids.length) next[runtime] = ids;
+        if (ids.length) {
+          next[runtime] = ids;
+          if (detected[runtime]) nextVersions[runtime] = detected[runtime];
+        }
       } catch {
-        /* keep the old entry */
+        /* keep the old entry and version */
       }
     }),
   );
-  writeCatalog(file, next, now);
+  writeCatalog(file, next, fresh ? updatedAt : now, nextVersions);
 }
 
 /** The ids a runtime's model list names: each entry's id and resolved id. */

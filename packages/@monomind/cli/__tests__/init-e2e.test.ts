@@ -201,7 +201,7 @@ describe('Init Command E2E (real fs)', () => {
     // Native Codex hooks are on by default whenever the Codex target is selected
     // (2ece01c94 "fix(codex): enforce graph-first navigation") — no longer opt-in.
     expect(fs.readFileSync(path.join(tmpDir, '.codex', 'config.toml'), 'utf8')).toContain('[[hooks.PreToolUse]]');
-    expect(fs.readFileSync(path.join(tmpDir, 'AGENTS.md'), 'utf8')).toContain('Monomind on Codex');
+    expect(fs.readFileSync(path.join(tmpDir, 'AGENTS.md'), 'utf8')).toContain('AGENTS.md — Monomind');
     expect(fs.existsSync(path.join(tmpDir, '.mcp.json'))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, 'opencode.json'))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, '.kimi-code'))).toBe(false);

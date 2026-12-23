@@ -5,7 +5,13 @@
  * Split out of memory-bridge.ts, which re-exports the public symbols.
  */
 
-import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
+import {
+  _embedder,
+  embedDocument,
+  flushBackend,
+  getBackend,
+  noteStoreError,
+} from './memory-bridge-backend.js';
 import {
   activeBridgeEmbeddingSpec,
   BRIDGE_MAX_KEY_LEN,
@@ -141,8 +147,11 @@ export async function bridgeStoreEntry(options: {
 
     if (options.generateEmbeddingFlag !== false && value.length > 0 && _embedder) {
       try {
-        embedding = await _embedder(value);
-        embeddingInfo = { dimensions: embedding.length, model: activeModel };
+        const vec = await embedDocument(value);
+        if (vec) {
+          embedding = vec;
+          embeddingInfo = { dimensions: embedding.length, model: activeModel };
+        }
       } catch (e) {
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
           console.error(

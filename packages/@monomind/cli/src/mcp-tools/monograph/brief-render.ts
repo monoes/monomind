@@ -65,6 +65,13 @@ function impactParts(impact: Impact, commandsFor: (files: string[]) => string[])
       ? `  tests to run (${total}: ${tierCounts(impact.rankedTests)}): ${listed}${rest}`
       : '  tests to run: none found by static analysis',
   );
+  const omittedDistant = impact.omittedDistantTests ?? 0;
+  if (omittedDistant > 0) {
+    const noun = omittedDistant === 1 ? 'distant test' : 'distant tests';
+    lines.push(
+      `  omitted: ${omittedDistant} ${noun} (monograph_impact name=${impact.name} includeDistant=true)`,
+    );
+  }
   const radius: Part = { lines, rank: 2 };
   if (total === 0) return [radius];
   const commands = commandsFor(shown.map((t) => t.filePath)).map((c) => `  run: ${c}`);

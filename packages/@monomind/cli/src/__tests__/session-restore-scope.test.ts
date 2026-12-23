@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../memory/memory-initializer.js', () => ({ storeEntry: vi.fn(async () => ({})) }));
 
 import { sessionSaveTools } from '../mcp-tools/session-tools-save.js';
+import { storeEntry } from '../memory/memory-initializer.js';
 
 const tool = (name: string) => {
   const t = sessionSaveTools.find((x) => x.name === name);
@@ -84,5 +85,27 @@ describe('session_restore component flags', () => {
     expect(Object.keys(readStore('tasks').tasks)).toEqual(['t1']);
     expect(Object.keys(readStore('agents').agents)).toEqual(['g1']);
     expect(Object.keys(readStore('memory').entries)).toEqual(['a']);
+  });
+
+  it.each([
+    ['is refused', async () => ({ success: false, id: '', error: 'disk full' })],
+    [
+      'throws',
+      async () => {
+        throw new Error('disk full');
+      },
+    ],
+  ])('does not report memory restored when the write %s', async (_, impl) => {
+    const sessionId = await saveThenChange();
+    vi.mocked(storeEntry).mockImplementationOnce(impl as never);
+    const result = (await tool('session_restore').handler({ sessionId })) as {
+      success: boolean;
+      error: string;
+      components: { memory: boolean; tasks: boolean };
+    };
+    expect(result.success).toBe(false);
+    expect(result.components).toMatchObject({ memory: false, tasks: true });
+    expect(result.error).toContain('1 of 1 memory entries');
+    expect(result.error).toContain('disk full');
   });
 });

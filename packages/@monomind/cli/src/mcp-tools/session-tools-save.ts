@@ -15,6 +15,9 @@ import {
 } from './session-tools-store.js';
 import { getMonomindDataRoot, type MCPTool } from './types.js';
 
+const LEGACY_MEMORY_ONLY =
+  'Only the legacy memory/store.json is saved. The SQLite memory is NOT in this session; back it up with `monomind memory export`.';
+
 export const sessionSaveTools: MCPTool[] = [
   {
     name: 'session_save',
@@ -25,7 +28,10 @@ export const sessionSaveTools: MCPTool[] = [
       properties: {
         name: { type: 'string', description: 'Session name' },
         description: { type: 'string', description: 'Session description' },
-        includeMemory: { type: 'boolean', description: 'Include memory in session' },
+        includeMemory: {
+          type: 'boolean',
+          description: 'Include the legacy memory/store.json only, not the SQLite memory',
+        },
         includeTasks: { type: 'boolean', description: 'Include tasks in session' },
         includeAgents: { type: 'boolean', description: 'Include agents in session' },
       },
@@ -51,7 +57,7 @@ export const sessionSaveTools: MCPTool[] = [
           : rawSessionDesc;
 
       // Load related data based on options
-      const data = loadRelatedStores({
+      const { data, errors } = loadRelatedStores({
         includeMemory: input.includeMemory as boolean,
         includeTasks: input.includeTasks as boolean,
         includeAgents: input.includeAgents as boolean,
@@ -85,10 +91,12 @@ export const sessionSaveTools: MCPTool[] = [
       saveSession(session);
 
       return {
+        ...(errors.length > 0 ? { success: false, error: errors.join('; ') } : {}),
         sessionId,
         name: session.name,
         savedAt: session.savedAt,
         stats: session.stats,
+        ...(input.includeMemory ? { memoryNote: LEGACY_MEMORY_ONLY } : {}),
       };
     },
   },
@@ -143,6 +151,9 @@ export const sessionSaveTools: MCPTool[] = [
           agents: input.restoreAgents !== false && !!session.data?.agents,
           tasks: input.restoreTasks !== false && !!session.data?.tasks,
         };
+        // Memory entries the live store did not take.
+        let attempted = 0;
+        const failures: string[] = [];
         // Restore data to respective stores (legacy JSON for backward compat)
         if (components.memory && session.data?.memory) {
           const memoryDir = join(getMonomindDataRoot(), 'memory');
@@ -180,11 +191,19 @@ export const sessionSaveTools: MCPTool[] = [
                 const rawNs = entry.namespace || 'restored';
                 const namespace =
                   rawNs.length > MAX_RESTORE_NS ? rawNs.slice(0, MAX_RESTORE_NS) : rawNs;
-                await storeEntry({ key, value, namespace, upsert: true });
+                attempted++;
+                try {
+                  const stored = await storeEntry({ key, value, namespace, upsert: true });
+                  if (stored?.success === false) failures.push(stored.error ?? 'write refused');
+                } catch (e) {
+                  failures.push(e instanceof Error ? e.message : String(e));
+                }
               }
             }
-          } catch {
-            // Legacy JSON restore is the fallback -- sql.js import may not be available
+          } catch (e) {
+            // The store itself would not load, so no entry reached it.
+            attempted = attempted || 1;
+            failures.push(e instanceof Error ? e.message : String(e));
           }
         }
         if (components.tasks && session.data?.tasks) {
@@ -208,7 +227,15 @@ export const sessionSaveTools: MCPTool[] = [
           }
         }
 
+        if (failures.length > 0) components.memory = false;
+
         return {
+          ...(failures.length > 0
+            ? {
+                success: false,
+                error: `${failures.length} of ${attempted} memory entries were not written to the memory store: ${failures[0]}`,
+              }
+            : {}),
           sessionId: session.sessionId,
           name: session.name,
           restored: true,

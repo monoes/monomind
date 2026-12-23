@@ -171,8 +171,9 @@ const BOUNDS: Record<Path, { right: number; nearMiss: number }> = {
   fallback: { right: 7, nearMiss: 1 },
 };
 
-/** What the calibrated fused floor (0.74) reached with the real model: 6 of 30, no near miss. */
-const REAL_FUSED_BOUND = { right: 6, nearMiss: 0 };
+/** What the default model's fused floor (0.70, calibrated on the dev split) reached
+ *  with the real model: 7 of 30, and one near miss of 26. */
+const REAL_FUSED_BOUND = { right: 6, nearMiss: 1 };
 
 describe('prompt injection gate', () => {
   for (const path of PATHS) {

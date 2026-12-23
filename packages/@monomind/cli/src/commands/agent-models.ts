@@ -6,11 +6,34 @@ import { applyClaudePathFlag, claudePathOption } from '../orgrt/claude-selection
  */
 
 import { catalogIds, recordCatalog } from '../latest-models.js';
-import { listRuntimeModels } from '../orgrt/agent-models.js';
+import {
+  type FilteredModel,
+  listRuntimeModels,
+  runtimeBinaryVersion,
+} from '../orgrt/agent-models.js';
 import { reportClaudeSkip } from '../orgrt/claude-sdk.js';
 import { resolveRuntimeAlias } from '../orgrt/runner-registry.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+
+function formatFilteredNote(filtered: readonly FilteredModel[]): string {
+  const blocked = filtered.filter((m) => m.reason === 'blocked');
+  const superseded = filtered.filter((m) => m.reason === 'superseded');
+  const reasons: string[] = [];
+  if (blocked.length) {
+    reasons.push(
+      `${blocked.length} blocked by model policy: ${blocked.map((m) => m.id).join(', ')}`,
+    );
+  }
+  if (superseded.length) {
+    reasons.push(
+      `${superseded.length} superseded by newer ${superseded.length === 1 ? 'version' : 'versions'}`,
+    );
+  }
+  const noun = filtered.length === 1 ? 'model' : 'models';
+  const hint = superseded.length ? ' Run with --include-superseded to show superseded models.' : '';
+  return `Note: ${filtered.length} ${noun} hidden (${reasons.join('; ')}).${hint}`;
+}
 
 export const modelsCommand: Command = {
   name: 'models',
@@ -18,6 +41,11 @@ export const modelsCommand: Command = {
   options: [
     claudePathOption,
     { name: 'runtime', description: 'Runtime id (see agent scan)', type: 'string' },
+    {
+      name: 'include-superseded',
+      description: 'Include older superseded model versions (blocked models remain hidden)',
+      type: 'boolean',
+    },
     { name: 'json', description: 'Emit the protocol JSON shape (§12)', type: 'boolean' },
   ],
   examples: [
@@ -34,13 +62,22 @@ export const modelsCommand: Command = {
       output.printError('--runtime <id> is required (see agent scan)');
       return { success: false, exitCode: 2 };
     }
-    const result = await listRuntimeModels(runtime);
+    const includeSuperseded = Boolean(
+      ctx.flags['include-superseded'] ?? ctx.flags.includeSuperseded,
+    );
+    const result = await listRuntimeModels(runtime, {
+      includeSuperseded,
+      ...(runtime === 'claude' ? { allowUserInstall: true } : {}),
+    });
     if (
       !result.error &&
       (runtime === 'claude' || runtime === 'codex' || runtime === 'antigravity')
     ) {
       try {
-        recordCatalog(runtime, catalogIds(result.models)); // feeds the newest-model defaults
+        const version =
+          result.claude_code?.version ??
+          (await runtimeBinaryVersion(runtime).catch(() => undefined));
+        recordCatalog(runtime, catalogIds(result.models), { version }); // feeds the newest-model defaults
       } catch {
         /* the cache only speeds up newer defaults; a listing never fails on it */
       }
@@ -79,6 +116,9 @@ export const modelsCommand: Command = {
         effort: m.effort_levels?.join(',') ?? '—',
       })),
     });
+    if (result.filtered?.length) {
+      output.writeln(formatFilteredNote(result.filtered));
+    }
     return { success: true, data: result };
   },
 };

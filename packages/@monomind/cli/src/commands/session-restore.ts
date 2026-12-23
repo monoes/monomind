@@ -99,6 +99,7 @@ export const restoreCommand: Command = {
       const result = await callMCPTool<{
         sessionId: string;
         restored: boolean;
+        success?: boolean;
         error?: string;
         restoredAt?: string;
         components?: { memory: boolean; agents: boolean; tasks: boolean };
@@ -116,6 +117,11 @@ export const restoreCommand: Command = {
         return { success: false, exitCode: 1 };
       }
       const { components, stats } = result;
+      if (result.success === false) {
+        spinner.fail('Session only partly restored');
+        output.printError(result.error ?? 'Some components were not restored');
+        return { success: false, exitCode: 1, data: result };
+      }
 
       spinner.succeed('Session restored');
       output.writeln();

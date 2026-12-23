@@ -288,7 +288,6 @@ module.exports = {
       var hooksModule = hCtx._ensureHooksModule ? await hCtx._ensureHooksModule() : await import('@monoes/hooks');
       if (hooksModule) {
         hCtx._hooksModule = hooksModule;
-        log('[INFO] @monoes/hooks workers initialized');
 
         // Gate enforcement lives entirely in gates-handler.cjs (its own regex
         // table, run on every PreToolUse). The @monomind/guidance package that
@@ -365,34 +364,14 @@ module.exports = {
       }
     } catch (e) { /* non-fatal — hooks workers unavailable */ }
 
-    // AgentKnowledgeBase — preload shared knowledge context on session restore.
+    // AgentKnowledgeBase — auto-index project sources on session restore.
+    // (The read-only KnowledgeRetriever preload was removed: its return value was
+    // unused and had no side effects, saving ~55ms per session start.)
     try {
       var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');
       var indexed = _autoIndexKnowledge(knowledgeDir);
       if (indexed > 0) {
         log('[KNOWLEDGE_INDEXED] ' + indexed + ' chunks written from project sources');
-      }
-
-      var kSearchFn = _buildKnowledgeSearchFn(knowledgeDir);
-      var sessionCtx = (hookInput && (hookInput.sessionId || hookInput.session_id))
-        ? 'session context: ' + (hookInput.sessionId || hookInput.session_id)
-        : 'project context general';
-
-      var memoryMod = null;
-      try { memoryMod = await import('@monoes/memory'); } catch (e) {}
-
-      if (memoryMod && memoryMod.KnowledgeStore && memoryMod.KnowledgeRetriever) {
-        var kStore = new memoryMod.KnowledgeStore(knowledgeDir);
-        var kRetriever = new memoryMod.KnowledgeRetriever(kSearchFn, kStore);
-        var kResult = await kRetriever.retrieveForTask('shared', sessionCtx, 5);
-        if (kResult.excerpts.length > 0) {
-          if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') log('[KNOWLEDGE_PRELOADED] ' + kResult.excerpts.length + ' excerpts (KnowledgeRetriever)');
-        }
-      } else {
-        var directResults = await kSearchFn(sessionCtx, { namespace: 'knowledge:shared', limit: 5, minScore: 0.3 });
-        if (directResults.length > 0) {
-          if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') log('[KNOWLEDGE_PRELOADED] ' + directResults.length + ' excerpts (direct keyword search)');
-        }
       }
     } catch (e) { /* non-fatal */ }
 
@@ -405,6 +384,9 @@ module.exports = {
     injectGodNodesContext(CWD);
 
     // SharedInstructions — auto-load .agents/shared_instructions.md (hard limit: 1500 chars).
+    // Skip at normal startup ONLY when a host-loaded instruction file (CLAUDE.md /
+    // .claude/CLAUDE.md) already contains the same text or @-imports it. Always
+    // restore after compaction (source === 'compact').
     var SI_CHAR_LIMIT = 1500;
     var applySharedInstrLimit = function(content, source) {
       if (content.length > SI_CHAR_LIMIT) {
@@ -414,12 +396,34 @@ module.exports = {
       }
       return content;
     };
+    var normalizeInstr = function(text) {
+      return String(text || '')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/\r\n/g, '\n')
+        .replace(/\s+/g, ' ')
+        .trim();
+    };
+    var isAlreadyInHostInstructions = function(sharedText) {
+      if (hookInput && hookInput.source === 'compact') return false;
+      var needle = normalizeInstr(sharedText);
+      if (!needle) return true;
+      var hostFiles = [path.join(CWD, 'CLAUDE.md'), path.join(claudeDir(CWD), 'CLAUDE.md')];
+      for (var hi = 0; hi < hostFiles.length; hi++) {
+        try {
+          if (!fs.existsSync(hostFiles[hi])) continue;
+          var raw = fs.readFileSync(hostFiles[hi], 'utf-8');
+          if (/@(?:\.\/)?\.agents\/shared_instructions\.md\b/.test(raw)) return true;
+          if (normalizeInstr(raw).indexOf(needle) !== -1) return true;
+        } catch (_) {}
+      }
+      return false;
+    };
     try {
       var siMod = await import('file://' + path.join(CWD, 'packages/@monomind/cli/dist/src/agents/shared-instructions-loader.js'));
       var loader = siMod.sharedInstructionsLoader || (siMod.SharedInstructionsLoader ? new siMod.SharedInstructionsLoader() : null);
       if (loader) {
         var sharedInstr = loader.getSharedInstructions(CWD);
-        if (sharedInstr) {
+        if (sharedInstr && !isAlreadyInHostInstructions(sharedInstr)) {
           var sharedInstrSafe = applySharedInstrLimit(sharedInstr, '.agents/shared_instructions.md');
           log('[SHARED_INSTRUCTIONS] Loaded ' + sharedInstrSafe.length + ' chars from .agents/shared_instructions.md');
           // Content injection — NOT gated by QUIET. This is the only path for
@@ -432,10 +436,12 @@ module.exports = {
         var siPath = path.join(CWD, '.agents', 'shared_instructions.md');
         if (fs.existsSync(siPath)) {
           var siContent = fs.readFileSync(siPath, 'utf-8');
-          var siContentSafe = applySharedInstrLimit(siContent, siPath);
-          log('[SHARED_INSTRUCTIONS] Loaded ' + siContentSafe.length + ' chars from .agents/shared_instructions.md');
-          // Content injection — NOT gated by QUIET (see above).
-          console.log(siContentSafe);
+          if (!isAlreadyInHostInstructions(siContent)) {
+            var siContentSafe = applySharedInstrLimit(siContent, siPath);
+            log('[SHARED_INSTRUCTIONS] Loaded ' + siContentSafe.length + ' chars from .agents/shared_instructions.md');
+            // Content injection — NOT gated by QUIET (see above).
+            console.log(siContentSafe);
+          }
         }
       } catch (e2) { /* non-fatal */ }
     }
@@ -543,18 +549,7 @@ module.exports = {
       } catch (_) { /* ignore cache write failure */ }
     } catch (e) { /* non-fatal — token tracker not available */ }
 
-    // Registry Surfacing (SR-001) — show agent count.
-    try {
-      var regPath = path.join(monomindDir(CWD), 'registry.json');
-      var MAX_REG = 512 * 1024; // 512 KiB
-      if (fs.existsSync(regPath) && (function() { try { return fs.statSync(regPath).size <= MAX_REG; } catch(_) { return false; } }())) {
-        var reg = JSON.parse(fs.readFileSync(regPath, 'utf-8'));
-        var agentCount = (reg.agents || []).length;
-        if (agentCount > 0) {
-          log('[REGISTRY] ' + agentCount + ' agents available in registry');
-        }
-      }
-    } catch (e) { /* non-fatal */ }
+    // Registry count ([REGISTRY]) dropped — pure noise for the model.
 
     // Agent runtimes — one line naming the coding-agent CLIs installed here
     // (from `monomind agent scan --json`, cached a day in

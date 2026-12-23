@@ -103,6 +103,7 @@ export async function prepareOrgStart(
     await refreshLatestModels({
       maxAgeMs: 24 * 60 * 60 * 1000,
       list: async (runtime) => (await import('./agent-models.js')).runtimeModelIds(runtime),
+      version: async (runtime) => (await import('./agent-models.js')).runtimeBinaryVersion(runtime),
     }).catch(() => {});
   const defPath = join(projectOrgsDir(daemon.root), `${name}.json`);
   const rawDef: unknown = JSON.parse(readFileSync(defPath, 'utf8'));

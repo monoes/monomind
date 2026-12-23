@@ -106,11 +106,11 @@ describe('claudeAliasEnv', () => {
     const own = {
       [KEY('opus')]: 'claude-opus-6',
       [KEY('sonnet')]: 'my-gateway-sonnet',
-      [KEY('haiku')]: 'claude-sonnet-5-5',
+      [KEY('haiku')]: 'claude-sonnet-5-6',
     };
     const r = claudeAliasEnv(own, {});
     expect(r.env).toEqual({});
-    expect(r.helperModel).toBe('claude-sonnet-5-5');
+    expect(r.helperModel).toBe('claude-sonnet-5-6');
   });
 
   it('replaces a superseded operator value, outranking the settings file that set it', () => {

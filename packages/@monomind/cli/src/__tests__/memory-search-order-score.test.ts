@@ -3,7 +3,7 @@
 // shown score stood above one with a higher score.
 //
 // Real backend, fake embedder: text containing "partial" is a weaker semantic
-// match (cosine 0.6) than anything else (cosine 1).
+// match (cosine 0.9) than anything else (cosine 1).
 
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +19,7 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
   ...(await orig<typeof import('../utils/transformers-loader.js')>()),
   loadTransformers: async () => ({
     pipeline: async () => async (text: string) => ({
-      data: text.includes('partial') ? [0.6, 0.8] : [1, 0],
+      data: text.includes('partial') ? [0.9, Math.sqrt(0.19)] : [1, 0],
     }),
   }),
 }));

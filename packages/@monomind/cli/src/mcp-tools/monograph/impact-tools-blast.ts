@@ -25,7 +25,14 @@ import {
   symbolLine,
 } from './listing.js';
 import { getDbPath, messageResult, text } from './shared.js';
-import { runLines, testLine, tierCounts, tierLines, tierOf } from './test-lines.js';
+import {
+  omittedDistantLines,
+  runLines,
+  testLine,
+  tierCounts,
+  tierLines,
+  tierOf,
+} from './test-lines.js';
 
 /** The shared "no one symbol" answers, with the structuredContent this tool promises. */
 const withMessage = (r: MCPToolResult) => messageResult(r.content[0]?.text ?? '');
@@ -59,6 +66,9 @@ export const monographImpactTool: MCPTool = {
       depth: { type: 'number', description: 'Max BFS depth (default 3, max 6)' },
       category: { type: 'string', enum: ['callers', 'tests', 'importers', 'types', 'documents'] },
       allTests: { type: 'boolean', description: 'List all tests' },
+      includeDistant: {
+        type: 'boolean',
+      },
       ...pageProperties,
     },
     required: ['name'],
@@ -95,6 +105,7 @@ export const monographImpactTool: MCPTool = {
         filePath: impactPath,
         nodeId: input.nodeId as string | undefined,
         depth,
+        includeDistant: input.includeDistant === true,
       });
       if (result.ambiguous)
         return withMessage(ambiguityResult(impactName, result.candidates ?? []));
@@ -269,13 +280,22 @@ function renderImpact(
   }
   const tests = result.rankedTests.filter((t) => matchesPath(page, t.filePath));
   if (wanted('tests')) {
+    const distantNote = omittedDistantLines(
+      result.omittedDistantTests ?? 0,
+      'pass includeDistant=true to include',
+    );
     if (tests.length > 0) {
       const { shown, more } = paged('tests', tests, TEST_ROWS, '', tierCounts);
       lines.push(`Tests to run (${tests.length}, closest first):`, ...shown.map(testLine), ...more);
-      lines.push(...tierLines(tests), ...runLines(run(shown.map((t) => t.filePath))), '');
+      lines.push(
+        ...tierLines(tests),
+        ...distantNote,
+        ...runLines(run(shown.map((t) => t.filePath))),
+        '',
+      );
     }
     if (result.rankedTests.length === 0) {
-      lines.push('Tests to run: none found by static analysis.', '');
+      lines.push('Tests to run: none found by static analysis.', ...distantNote, '');
     }
   }
 

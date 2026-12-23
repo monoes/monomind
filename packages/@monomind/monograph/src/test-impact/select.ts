@@ -50,6 +50,14 @@ export interface TestSelectionInput {
   root?: string;
   /** Keep only the closest this many tests; omitted, every affected test is returned. */
   limit?: number;
+  /** Include distant tests (longer import chains or type references). Default false. */
+  includeDistant?: boolean;
+}
+
+export interface AffectedTestsSelection {
+  tests: RankedTest[];
+  /** Count of distant tests excluded because `includeDistant` was not set. */
+  omittedDistant: number;
 }
 
 const CALLER_RELATIONS = "('CALLS','REFERENCES','EXTENDS','IMPLEMENTS')";
@@ -232,9 +240,13 @@ function nameAffinity(test: string, files: string[]): number {
 /**
  * The tests a change should run, ranked: by tier, then fresh coverage before
  * stale, a name matching a changed file, fewer hops, more ways of reaching the
- * change, and the more focused test (fewer imports).
+ * change, and the more focused test (fewer imports). Distant tests are excluded
+ * unless `includeDistant` is true, with their count reported in `omittedDistant`.
  */
-export function rankAffectedTests(db: Database.Database, input: TestSelectionInput): RankedTest[] {
+export function selectAffectedTests(
+  db: Database.Database,
+  input: TestSelectionInput,
+): AffectedTestsSelection {
   const depth = Math.min(input.depth ?? 3, 6);
   const classify = testClassifier(db, input.root);
   const selection = new Selection();
@@ -261,7 +273,7 @@ export function rankAffectedTests(db: Database.Database, input: TestSelectionInp
     `SELECT COUNT(*) AS n FROM nodes s JOIN edges e ON e.source_id = s.id AND +e.relation = 'IMPORTS'
      WHERE s.label = 'File' AND s.file_path = ?`,
   );
-  return [...selection.found.values()]
+  const ranked = [...selection.found.values()]
     .map((test) => ({
       test,
       affinity: nameAffinity(test.filePath, input.files),
@@ -277,6 +289,23 @@ export function rankAffectedTests(db: Database.Database, input: TestSelectionInp
         a.fanOut - b.fanOut ||
         (a.test.filePath < b.test.filePath ? -1 : 1),
     )
-    .slice(0, input.limit)
     .map(({ test: { evidence: _evidence, ...test } }) => test);
+
+  if (input.includeDistant) {
+    return { tests: ranked.slice(0, input.limit), omittedDistant: 0 };
+  }
+  const kept = ranked.filter((t) => t.tier !== 'distant');
+  return {
+    tests: kept.slice(0, input.limit),
+    omittedDistant: ranked.length - kept.length,
+  };
+}
+
+/**
+ * The tests a change should run, ranked (excluding distant tests unless
+ * `includeDistant` is true). Use {@link selectAffectedTests} to also get the
+ * omitted distant test count.
+ */
+export function rankAffectedTests(db: Database.Database, input: TestSelectionInput): RankedTest[] {
+  return selectAffectedTests(db, input).tests;
 }

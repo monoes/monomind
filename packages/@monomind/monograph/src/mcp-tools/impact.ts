@@ -3,7 +3,7 @@ import { TYPE_REASON } from '../pipeline/phases/type-edges.js';
 import { VALUE_REASON } from '../pipeline/phases/value-references.js';
 import { resolvedEdgeSql } from '../storage/edge-store.js';
 import { getNodesByIds, rowToNode } from '../storage/node-store.js';
-import { type RankedTest, rankAffectedTests } from '../test-impact/select.js';
+import { type RankedTest, selectAffectedTests } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
 import { dispatchOf } from './dispatch-callers.js';
 import { isDocumentFile } from './doc-rank.js';
@@ -26,6 +26,7 @@ export interface ImpactOptions {
   minConfidenceScore?: number;
   relationTypes?: string[];
   maxDepth?: number;
+  includeDistant?: boolean;
 }
 
 // ── Output type ────────────────────────────────────────────────────────────────
@@ -63,6 +64,8 @@ export interface MonographImpactResult {
   affectedTests: string[];
   /** The same tests, each with how it reaches the node (its tier). */
   rankedTests: RankedTest[];
+  /** Distant tests excluded because `includeDistant` was not set. */
+  omittedDistantTests: number;
   /** The base members the node overrides or implements, as `Type.method`. */
   overrides: string[];
   /**
@@ -98,6 +101,7 @@ const nothingReached = (): Omit<MonographImpactResult, 'node'> => ({
   affectedFiles: [],
   affectedTests: [],
   rankedTests: [],
+  omittedDistantTests: 0,
   overrides: [],
   possiblyIncomplete: false,
   untracedImporters: [],
@@ -293,7 +297,13 @@ export function directDependentsOf(db: Database.Database, nodeId: string): Monog
  */
 export function getMonographImpact(
   db: Database.Database,
-  input: { name: string; filePath?: string; nodeId?: string; depth?: number },
+  input: {
+    name: string;
+    filePath?: string;
+    nodeId?: string;
+    depth?: number;
+    includeDistant?: boolean;
+  },
 ): MonographImpactResult {
   const maxDepth = Math.min(input.depth ?? 3, 6);
 
@@ -313,7 +323,13 @@ export function getMonographImpact(
   const node = rowToNode(nodeRow);
   const nodeId = node.id;
 
-  const result = extractCallerResult(db, nodeId, reachCallers(nodeId, db, maxDepth), maxDepth);
+  const result = extractCallerResult(
+    db,
+    nodeId,
+    reachCallers(nodeId, db, maxDepth),
+    maxDepth,
+    input.includeDistant,
+  );
   return { node, ...result, ambiguous: false, candidates: [] };
 }
 
@@ -324,6 +340,7 @@ function extractCallerResult(
   startNodeId: string,
   { visited, typeOnly }: ReturnType<typeof reachCallers>,
   maxDepth: number,
+  includeDistant = false,
 ): Omit<MonographImpactResult, 'node'> {
   const directCallerIds: string[] = [];
   const directKinds: Record<string, DirectKind> = {};
@@ -361,10 +378,11 @@ function extractCallerResult(
   const own = db.prepare('SELECT file_path FROM nodes WHERE id = ?').get(startNodeId) as
     | { file_path: string | null }
     | undefined;
-  const rankedTests = rankAffectedTests(db, {
+  const { tests: rankedTests, omittedDistant: omittedDistantTests } = selectAffectedTests(db, {
     targets: [startNodeId],
     files: own?.file_path ? [own.file_path] : [],
     depth: maxDepth,
+    includeDistant,
   });
 
   const totalCallerCount = visited.size - 1; // exclude start node
@@ -386,6 +404,7 @@ function extractCallerResult(
     affectedFiles,
     affectedTests: rankedTests.map((t) => t.filePath),
     rankedTests,
+    omittedDistantTests,
     overrides,
     possiblyIncomplete: untracedImporters.length > 0 || overrides.length > 0,
     untracedImporters,
@@ -454,5 +473,5 @@ export async function monographImpact(
 
   const node = rowToNode(nodeRow);
   const reached = reachCallers(nodeId, db, maxDepth, options);
-  return { node, ...extractCallerResult(db, nodeId, reached, maxDepth) };
+  return { node, ...extractCallerResult(db, nodeId, reached, maxDepth, options.includeDistant) };
 }
