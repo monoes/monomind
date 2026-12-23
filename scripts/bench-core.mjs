@@ -14,6 +14,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
@@ -58,8 +60,25 @@ const git = (...a) =>
 git('init', '-q');
 git('add', '-A');
 git('commit', '-qm', 'fixture');
+// The hooks must load the graph package of the CLI under test, not whatever an
+// npx cache or a global install on this machine holds.
+env.npm_config_cache = join(root, 'npm-cache');
+env.npm_config_prefix = join(root, 'npm-prefix');
+mkdirSync(join(proj, 'node_modules', '@monoes'), { recursive: true });
+symlinkSync(
+  realpathSync(join(CLI, '../../node_modules/@monoes/monograph')),
+  join(proj, 'node_modules', '@monoes', 'monograph'),
+);
+appendFileSync(join(proj, '.git', 'info', 'exclude'), 'node_modules\n');
 process.stderr.write(`bench: ${root}\n`);
 execFileSync('node', [CLI, 'init', '--yes'], { cwd: proj, env, stdio: 'ignore' });
+// SessionStart would run `npx monomind@latest doctor --fix` in the background and
+// swap the helpers under test for the released ones: mark it as just done.
+mkdirSync(join(proj, '.monomind'), { recursive: true });
+writeFileSync(
+  join(proj, '.monomind', 'helpers-heal-check.json'),
+  JSON.stringify({ ts: Date.now() }),
+);
 // Small knowledge base, so `doc search` has something to rank.
 mkdirSync(join(proj, 'notes'));
 for (let i = 0; i < 20; i++) {
