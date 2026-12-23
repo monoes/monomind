@@ -16,14 +16,24 @@ const { execFileSync } = require('child_process');
 const dir = process.env.MONOMIND_MESH_DIR || path.join(os.homedir(), '.monomind', 'mesh');
 const NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
+// Where there is no /proc: one `ps` listing answers every step of the walk.
+let psRows;
+function psTable() {
+  if (psRows) return psRows;
+  psRows = new Map();
+  try {
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 1000, maxBuffer: 1 << 25 });
+    for (const m of out.matchAll(/^\s*(\d+)\s+(\d+)[ \t]*(.*)$/gm)) psRows.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] });
+  } catch (_) { /* no ps (Windows): the walk ends here */ }
+  return psRows;
+}
+
 function parentOf(pid) {
   try {
     const stat = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
     return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) || 0;
   } catch (_) {
-    try {
-      return Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 500 }).trim()) || 0;
-    } catch (__) { return 0; }
+    return psTable().get(pid)?.ppid || 0;
   }
 }
 
@@ -36,9 +46,7 @@ function commandOf(pid) {
   try {
     return fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').replace(/\0/g, ' ');
   } catch (_) {
-    try {
-      return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 500 });
-    } catch (__) { return ''; }
+    return psTable().get(pid)?.args || '';
   }
 }
 
