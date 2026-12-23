@@ -81,6 +81,7 @@
     "!dist/**/._*",
     "!.claude/agents/generated/**",
     "!.claude/agents/reengineer-squad/**",
+    "!.claude/skills/monodesign/**",
     "scripts",
     "org-skills",
     "README.md"

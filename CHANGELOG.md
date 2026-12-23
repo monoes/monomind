@@ -33,6 +33,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- The CLI package no longer carries a second copy of the monodesign skill; `init`, `packs add` and `init upgrade` compile it from the `@monoes/monodesign` dependency (same files in the project, about 0.75 MB smaller download).
 - Monograph: build, watch and the automatic rebuild re-read only changed files where the result matches a full build (TS/JS and document edits); embedding catch-up runs in its own process, so graph queries no longer wait for it.
 - Hooks: less CPU per prompt, search and session start, and shorter injected text. The top-files hint is now opt-in (`MONOMIND_ROUTE_GRAPH=1`), side-effect hooks run async, and the shared `AGENTS.md` block is smaller.
 - Memory: the 384d `fast` embedding tier is the default on first use.
