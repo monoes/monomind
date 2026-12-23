@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "--package=@monoes/monomindcli@2.33.2",
+        "--package=@monoes/monomindcli@2.33.3",
         "monomind",
         "mcp",
         "start"

@@ -4,7 +4,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-## [2.33.2] — 2026-12-23
+## [2.33.3] — 2026-12-23
+
+**2.33.2 was never published to npm** (its Release workflow failed on one stale test, `privacy-claims.test.ts`). Upgrading from 2.33.1, this release includes everything listed for 2.33.2, repeated below.
 
 ### Behaviour changes
 
@@ -48,6 +50,14 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Hooks: less CPU per prompt, search and session start, and shorter injected text. The top-files hint is now opt-in (`MONOMIND_ROUTE_GRAPH=1`), side-effect hooks run async, and the shared `AGENTS.md` block is smaller (8c143cba5, bdf537f4c, 37e3d2200).
 - Memory: the 384d `fast` embedding tier is the default on first use (15ae0fb8c; Snowflake arctic-embed-xs, `MONOMIND_EMBEDDING_TIER=high` selects the 768d tier).
 - `latest-models`: raise `LATEST_FLOOR.claude` to `claude-opus-5-6` and `claude-sonnet-5-6`, and align shipped `release` org pins (#950).
+
+### Release fix
+
+- `privacy-claims.test.ts` now expects the current default embedding model in the README, so the Release workflow can publish (8bb155777).
+
+## [2.33.2] — 2026-12-23
+
+Tagged but never published to npm; its changes ship in 2.33.3 (above).
 
 ## [2.33.1] — 2026-12-22
 
