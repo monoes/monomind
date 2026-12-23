@@ -4,20 +4,27 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-### Changed
-
-- The CLI package no longer carries a second copy of the monodesign skill; `init`, `packs add` and `init upgrade` compile it from the `@monoes/monodesign` dependency (same files in the project, about 0.75 MB smaller download).
+## [2.34.0] — 2026-12-23
 
 ### Removed
 
-- Removed the seven bookkeeping-only `org-admin` skills deprecated in 2.29.3 (surface reduction C1): `mastermind-access`, `mastermind-environments`, `mastermind-invite-landing`, `mastermind-invites`, `mastermind-join-queue`, `mastermind-plugin-manager`, and `mastermind-secrets`. `init` and `init upgrade` retire unmodified copies from existing projects and keep edited copies with a warning. `monomind doctor -c deprecated` stays active.
-- Removed unreachable internal CLI modules and their tests: `platform-adapters/discovery.ts`, `platform-adapters/verification-ledger.ts`, `sync/checker.ts`, `utils/parse-jsonl.ts`, `commands/doctor-groups.ts`, `commands/org-visualize.ts`, and `orgrt/visualization.ts`.
+- Removed the seven bookkeeping-only `org-admin` skills deprecated in 2.29.3 (surface reduction C1): `mastermind-access`, `mastermind-environments`, `mastermind-invite-landing`, `mastermind-invites`, `mastermind-join-queue`, `mastermind-plugin-manager`, and `mastermind-secrets`. `init` and `init upgrade` retire unmodified copies from existing projects and keep edited copies with a warning. `monomind doctor -c deprecated` stays active. (4046b02c1, 43175fd76)
+
+### Changed
+
+- The CLI package no longer carries a second copy of the monodesign skill; `init`, `packs add` and `init upgrade` compile it from the `@monoes/monodesign` dependency (same files in the project, about 0.75 MB smaller download). (a1c944143; `@monoes/monodesign` 2.24.8)
 
 ### Deprecated
 
-- **MCP tool families** (notices only; nothing removed yet, surface reduction item 6): `claims_*` (no replacement; for org tasks use `monomind org tasks`), `browser_*` (use the `monomind browse` CLI), `terminal_*` (no replacement; use your host agent's native shell tool), `guidance_*` (use `pick` and `monomind_tool_search`), `config_*` (use the `monomind config` CLI), `quality_prioritize_gaps` (no replacement — `quality_detect_secrets` is **not** deprecated), `github_*` (use the `gh` CLI), and `performance_*` (no replacement). Their descriptions now start with `Deprecated:` and calling one logs a one-line warning to `stderr` once per process without altering JSON or MCP `stdout` or the default `tools/list` byte budget.
-- **Swarm-pack slash commands** (34 commands across `coordination`, `automation`, `stream-chain`, `agents`, `hooks`, `analysis`, `monitoring`, `optimization`, `workflows`, and `truth`): descriptions now start with `Deprecated:` naming what to use instead (or stating there is no replacement), and `monomind doctor -c deprecated` warns when deprecated skills or commands are installed.
-- **`agentic-jujutsu` skill**: deprecated with no replacement (`agentic-jujutsu` is a separate third-party npm package; run `npx agentic-jujutsu` directly). Detected by `monomind doctor -c deprecated`.
+- **MCP tool families** (notices only; nothing removed yet, surface reduction item 6): `claims_*` (no replacement; for org tasks use `monomind org tasks`), `browser_*` (use the `monomind browse` CLI), `terminal_*` (no replacement; use your host agent's native shell tool), `guidance_*` (use `pick` and `monomind_tool_search`), `config_*` (use the `monomind config` CLI), `quality_prioritize_gaps` (no replacement — `quality_detect_secrets` is **not** deprecated), `github_*` (use the `gh` CLI), and `performance_*` (no replacement). Their descriptions now start with `Deprecated:` and calling one logs a one-line warning to `stderr` once per process without altering JSON or MCP `stdout` or the default `tools/list` byte budget. (3cd1dd09c)
+- **Swarm-pack slash commands** (34 commands across `coordination`, `automation`, `stream-chain`, `agents`, `hooks`, `analysis`, `monitoring`, `optimization`, `workflows`, and `truth`): descriptions now start with `Deprecated:` naming what to use instead (or stating there is no replacement), and `monomind doctor -c deprecated` warns when deprecated skills or commands are installed. (3cd1dd09c)
+- **`agentic-jujutsu` skill**: deprecated with no replacement (`agentic-jujutsu` is a separate third-party npm package; run `npx agentic-jujutsu` directly). Detected by `monomind doctor -c deprecated`. (3cd1dd09c)
+
+### Internal
+
+- Removed unreachable internal CLI modules and their tests: `platform-adapters/discovery.ts`, `platform-adapters/verification-ledger.ts`, `sync/checker.ts`, `utils/parse-jsonl.ts`, `commands/doctor-groups.ts`, `commands/org-visualize.ts`, and `orgrt/visualization.ts`. (1004f31f4)
+- CI: the default embedding model is part of the model cache key (e0ba8a5dc).
+- Docs and site updated for the deprecations (bd8c652c3).
 
 ## [2.33.3] — 2026-12-23
 
