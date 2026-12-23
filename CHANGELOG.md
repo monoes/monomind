@@ -6,6 +6,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- Session-start helper self-heal: runs the monomind version that wrote the project's helpers instead of `monomind@latest`, and does nothing when no exact version is recorded.
+- Antigravity runner: a finished turn is kept when `agy` hangs at shutdown (#948).
+- Org runtime: a clone-wide release lock, a clean stop when `origin/main` or a `v*` tag moves mid-run, `budget_usd` on an unpriced runtime now needs `budget_tokens`, and org replay keeps existing checkpoints unless `--overwrite-checkpoint` is passed.
 - Memory & knowledge search (384d `fast` tier): apply Snowflake Arctic's asymmetric query prefix in `embedQuery` across all query paths (memory search, knowledge search, KG seeds, prompt-hook Second Brain, dashboard search, embeddings tools) while keeping stored document embeddings unprefixed and separating query/document cache keys; the 768d `high` tier remains byte-identical.
 - Memory & knowledge search: calibrate dense/BM25 fusion weight (`0.8`) and injection/abstention floors per embedding tier for the 384d `fast` tier while keeping the 768d `high` tier values unchanged.
 - Knowledge eval (`model-presence`): check and provision the active embedding tier (`activeBridgeEmbeddingSpec`) instead of hardcoding `Alibaba-NLP/gte-modernbert-base`.
@@ -20,11 +23,19 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
+- Org runtime: `acp` runtime for any Agent Client Protocol agent (`adapter_config.command`); signed `policy.network.allowDomains` with a loopback egress proxy; `run_config.budget_window`; opt-in `run_config.completion_evidence_verify`; a dedicated agy login via `agy_home`; a bridge between org roles and mesh messages.
+- MCP: tool annotations, `outputSchema`/`structuredContent` on four tools, `--toolsets` and `--read-only`, form elicitation where the host supports it, and an opt-in sandboxed `monomind_query_script` tool.
+- `monomind init --as-plugin` and a Claude Code plugin marketplace entry.
+- Memory: a portable core-memory note (`.monomind/memory/core.md`, 2 KB at most) injected at session start and edited with `memory_core_patch`.
+- Opt-in OpenTelemetry tracing (`MONOMIND_OTLP_ENDPOINT`); prompt, file and tool contents are left out unless `MONOMIND_OTEL_CAPTURE_CONTENT=1`.
 - `agent models`: live host-side Claude model discovery may query a user-installed native `claude` binary under `$HOME` for operator-typed `monomind agent models --runtime claude` only (never in org daemons or role/agent contexts, preserving strict `claude-sdk` trust rules), and `~/.monomind/latest-models.json` now records per-runtime binary versions to invalidate automatically when a runtime CLI upgrades without letting an older bundled SDK overwrite a fresher host-discovered catalog (#950).
 - `agent models`: add `--include-superseded` flag and additive `filtered` JSON field (`id`, `label`, `reason`: `"blocked" | "superseded"`, `replaced_by`) plus a human-readable hidden-model summary note; policy-blocked models (`fable`, `astra`) remain hidden even with `--include-superseded` (#950, Agent Exec Protocol rev 37).
 
 ### Changed
 
+- Monograph: build, watch and the automatic rebuild re-read only changed files where the result matches a full build (TS/JS and document edits); embedding catch-up runs in its own process, so graph queries no longer wait for it.
+- Hooks: less CPU per prompt, search and session start, and shorter injected text. The top-files hint is now opt-in (`MONOMIND_ROUTE_GRAPH=1`), side-effect hooks run async, and the shared `AGENTS.md` block is smaller.
+- Memory: the 384d `fast` embedding tier is the default on first use.
 - `latest-models`: raise `LATEST_FLOOR.claude` to `claude-opus-5-6` and `claude-sonnet-5-6`, and align shipped `release` org pins (#950).
 
 ## [2.33.1] — 2026-12-22

@@ -207,16 +207,15 @@ module.exports = {
           } catch (_) {}
         }
 
-        // Fallback for pure `npx monomind@latest ...` usage — the local scan above
-        // only finds a bundled copy via node_modules or a global npm install, but a
-        // per-invocation `npx` run leaves no reliably-discoverable copy there (each
-        // invocation caches under a hashed, non-predictable ~/.npm/_npx/<hash>/ dir
-        // that this process has no correct way to pick the newest of without risking
-        // healing "backward" to some older cached version). `npx monomind@latest`
-        // itself already resolves this correctly (it always fetches/uses latest),
-        // and `doctor --fix` reuses the exact same bundled-package resolution that
-        // `init upgrade` uses — so shell out to it instead of re-solving the same
-        // problem here. Rate-limited to once per 6h (mirrors the metrics-worker
+        // Fallback for pure `npx monomind@<version> ...` usage — the local scan above
+        // only finds a bundled copy via node_modules or a global npm install, while
+        // an `npx` run caches under a hashed, non-predictable ~/.npm/_npx/<hash>/
+        // dir. So let npx resolve it: `doctor --fix` reuses the exact same
+        // bundled-package resolution that `init upgrade` uses. It runs the release
+        // that wrote these helpers (.monomind/helpers-version.json), never `latest`:
+        // opening a session must not install a release the user did not choose.
+        // With no exact version recorded it does nothing; `init upgrade` or
+        // `doctor --fix` records one. Rate-limited to once per 6h (mirrors the metrics-worker
         // staleness gate below) and fully non-blocking: spawned detached+unref with
         // stdio ignored, session start never waits on it, and a fresh session or
         // hook a few seconds later just picks up whatever it left behind.
@@ -225,7 +224,11 @@ module.exports = {
           var _lastHealCheck = 0;
           try { _lastHealCheck = JSON.parse(fs.readFileSync(_healCheckPath, 'utf-8')).ts || 0; } catch (_) {}
           var HEAL_CHECK_STALE_MS = 6 * 60 * 60 * 1000; // 6 hours
-          if (Date.now() - _lastHealCheck > HEAL_CHECK_STALE_MS) {
+          var _healVersion = '';
+          try { _healVersion = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'helpers-version.json'), 'utf-8')).version; } catch (_) {}
+          // Strict: on Windows this reaches a shell.
+          var _healPinned = typeof _healVersion === 'string' && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(_healVersion);
+          if (_healPinned && Date.now() - _lastHealCheck > HEAL_CHECK_STALE_MS) {
             // Write the rate-limit marker BEFORE spawning, and only spawn if the
             // write actually succeeded (fail closed) — otherwise a persistently
             // unwritable marker (disk quota, permissions) would make this branch
@@ -241,7 +244,7 @@ module.exports = {
               var _spawn = require('child_process').spawn;
               // shell:true is required on Windows to invoke npx.cmd via spawn()
               // without an explicit .cmd extension; harmless on macOS/Linux.
-              var _child = _spawn('npx', ['-y', 'monomind@latest', 'doctor', '--fix', '--component', 'helpers'], {
+              var _child = _spawn('npx', ['-y', 'monomind@' + _healVersion, 'doctor', '--fix', '--component', 'helpers'], {
                 cwd: CWD,
                 detached: true,
                 stdio: 'ignore',

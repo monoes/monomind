@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -726,6 +726,52 @@ describe('session-restore stale helper refresh (#911)', () => {
       expect(recordedFiles()[`.claude/helpers/${rel}`], rel).toBe(sha256(bundled(rel)));
     }
     expect(JSON.parse(fs.readFileSync(manifestPath(), 'utf-8')).skills).toEqual(['kept-field']);
+  });
+
+  // skip-reason: the fake npx is a shell script, which Windows cannot run
+  describe.skipIf(process.platform === 'win32')('background doctor --fix', () => {
+    const stamp = (version) =>
+      fs.writeFileSync(
+        path.join(tmp, '.monomind', 'helpers-version.json'),
+        JSON.stringify({ version }),
+      );
+    const marker = () => path.join(tmp, '.monomind', 'helpers-heal-check.json');
+
+    // A fake npx, alone on PATH, that records its arguments.
+    async function healArgs() {
+      const bin = path.join(tmp, 'bin');
+      const out = path.join(tmp, 'npx-args');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "$*" > '${out}'\n`, {
+        mode: 0o755,
+      });
+      fs.rmSync(marker());
+      // No bundled copy: a pure npx project, where nothing else sets the stamp.
+      fs.rmSync(path.join(tmp, 'node_modules'), { recursive: true });
+      const savedPath = process.env.PATH;
+      process.env.PATH = bin;
+      try {
+        await restore();
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      if (!fs.existsSync(marker())) return null; // written before any spawn
+      await vi.waitFor(() => expect(fs.readFileSync(out, 'utf-8')).toMatch(/\n$/), 10_000);
+      return fs.readFileSync(out, 'utf-8').trim();
+    }
+
+    it('runs the version that wrote the helpers, never latest', async () => {
+      stamp('2.31.4');
+      expect(await healArgs()).toBe('-y monomind@2.31.4 doctor --fix --component helpers');
+    });
+
+    it.each([undefined, 'latest', '2.31.4 & calc'])(
+      'does not run for a recorded version of %s',
+      async (version) => {
+        if (version) stamp(version);
+        expect(await healArgs()).toBeNull();
+      },
+    );
   });
 
   it('leaves an unreadable init manifest untouched', async () => {
