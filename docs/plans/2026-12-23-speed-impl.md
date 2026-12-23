@@ -61,9 +61,51 @@ MRR, recall, precision and tokens (MEASURED). The eval does not call monograph_b
 - Embedding child checked by hand with the real model: nice 10, vectors increase, gone after the
   server exits. Its extra memory (a second copy of the model) was not measured.
 
+## Items 3 and 5 (added after the first report)
+
+CPU ms, median of 9, `scripts/bench-core.mjs` (monograph/src fixture), before = main 2879568bf:
+
+| Hook | CPU before | CPU after | wall before | wall after | other |
+|---|---|---|---|---|---|
+| PreToolUse.Grep (pre-search) | 181 | 84 | | | modules 267 -> 28 |
+| UserPromptSubmit route | 235 | 135 | | | modules 287 -> 48 |
+| SessionStart session-restore | 296 | 204 | | | modules 357 -> 118 |
+| mesh-inbox | 50 | 55 | 109 | 83 | `ps` spawns 6 -> 1 |
+| mesh-title (final) | 48 | unchanged | 78 | unchanged | reverted to main |
+
+- Item 3: hooks load `storage/db.js` (also exported as `@monoes/monograph/db`), with a fallback to the
+  full entry for older installs. It exports openDb/closeDb only: pre-search's staleness check is the
+  helper's own `git rev-list` and never used monograph. Test: `tests/hooks/pre-search-modules.test.mjs`
+  (cap 40).
+- enableCompileCache NOT added: with NODE_COMPILE_CACHE, pre-search CPU was 53.0 -> 52.3 ms and pre-bash
+  52.0 -> 50.6 ms (31 runs each, no gain).
+- Item 5, mesh-inbox: one listing where there is no /proc. CPU is about level, wall is lower.
+- Item 5, mesh-title: NOT shipped. On this machine (about 580 processes) a `ps -p` costs about 2 ms of
+  CPU, a pid/ppid listing 16 ms, a listing with args 29 ms. One listing took mesh-title from 48 to 73 ms
+  CPU and from 78 to 97 ms wall, so the change was reverted.
+- Monograph is 4.0.12.
+
+## Found while measuring
+
+- `bench-core.mjs` was not measuring the build under test for hooks. The fixture resolved a published
+  monograph from the npx cache, and SessionStart started `npx -y monomind@latest doctor --fix
+  --component helpers` detached (`session-restore-handler.cjs:244`), which replaced the helpers. Fixed in
+  the bench. Hook numbers in the earlier research report may be affected (GUESS).
+- The same self-heal replaced helpers written by this newer, unreleased build with released ones.
+  Worth a look: it runs whatever the npm registry calls latest. Not changed here.
+- Mistake: one smoke run of `mesh-title.cjs` used the real HOME. It wrote
+  `~/.monomind/mesh/sessions/59630.name` (this session's host) and may have swept files of dead sessions,
+  as the hook does at every session start. Nothing was removed by me afterwards.
+
+## Checks after items 3 and 5
+
+- `pnpm run test:all:run -- --maxWorkers=4` with both items in: 19417 passed, 241 skipped.
+- After the mesh-title revert: tests/mesh, tests/repo, tests/hooks 1958 passed, 1 skipped.
+- lint, typecheck, the CI check scripts, sync-claude-trees, doc counts, plugin, package bumps and helper
+  hashes: pass.
+
 ## Not done
-- Item 3 (narrow export for pre-search, enableCompileCache in hook-handler): not started.
-- Item 5 (one `ps` listing in the mesh hooks): not started.
-- Item 4 (lazy imports in agent exec): not started.
+
+- Item 4 (lazy imports in agent exec): skipped as instructed.
 - Full `--force` build time with the new tie-break ordering: not measured.
 - The getHashes deadlock did not show up again.
