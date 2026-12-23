@@ -39,7 +39,7 @@ This skill is invoked directly via `/mastermind-routine-detail`.
 | `none` | No signature verification |
 | `bearer` | Authorization: Bearer <token> header |
 | `hmac_sha256` | X-Hub-Signature-256 header (HMAC-SHA256 of body) |
-| `github_hmac` | GitHub-style HMAC — identical to hmac_sha256 + secret stored in mastermind:secrets |
+| `github_hmac` | GitHub-style HMAC — identical to `hmac_sha256` |
 
 ## Concurrency Policies
 
