@@ -11,6 +11,7 @@ import { copyDirRecursive } from './fs-helpers.js';
 import { installedPacks } from './pack-install.js';
 import { CORE_PACK, OPTIONAL_PACKS, packEntries } from './packs.js';
 import { findSourceDir } from './shared.js';
+import { skillSourceRoot } from './skill-source.js';
 import { executeUpgrade } from './upgrade.js';
 import { refreshInstalledAssets } from './upgrade-assets.js';
 import { indexProject, type UpgradeResult } from './upgrade-steps.js';
@@ -84,7 +85,7 @@ export async function executeUpgradeWithMissing(
         console.log(`[DEBUG] Checking ${allSkills.length} skills from the installed packs`);
       }
       for (const skillName of allSkills) {
-        const sourcePath = path.join(sourceSkillsDir, skillName);
+        const sourcePath = path.join(skillSourceRoot(sourceSkillsDir, skillName), skillName);
         const targetPath = path.join(skillsDir, skillName);
         const sourceExists = fs.existsSync(sourcePath);
         const targetExists = fs.existsSync(targetPath);
@@ -112,7 +113,7 @@ export async function executeUpgradeWithMissing(
         for (const mirrorDir of mirrorDirs) {
           fs.mkdirSync(mirrorDir, { recursive: true });
           for (const skillName of result.addedSkills) {
-            const sourcePath = path.join(sourceSkillsDir, skillName);
+            const sourcePath = path.join(skillSourceRoot(sourceSkillsDir, skillName), skillName);
             if (fs.existsSync(sourcePath)) {
               copyDirRecursive(sourcePath, path.join(mirrorDir, skillName));
             }

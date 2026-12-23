@@ -17,6 +17,7 @@ import { previouslyGenerated, recordGenerated, retireGeneratedEntry } from './in
 import { packEntries, selectedPacks, topLevel } from './packs.js';
 import { wantsAgentsDirs, wantsGeminiDirs } from './platform-dirs.js';
 import { findSourceDir } from './shared.js';
+import { skillSourceRoot } from './skill-source.js';
 import type { InitOptions, InitResult } from './types.js';
 
 /**
@@ -90,7 +91,7 @@ export async function copySkills(
   const guard = guardFor(targetDir, options, result);
   const writtenSkills: string[] = [];
   for (const skillName of knownSkills) {
-    const sourcePath = path.join(sourceSkillsDir, skillName);
+    const sourcePath = path.join(skillSourceRoot(sourceSkillsDir, skillName), skillName);
     const targetPath = path.join(targetSkillsDir, skillName);
 
     if (fs.existsSync(sourcePath)) {
@@ -132,7 +133,7 @@ export async function copySkills(
   for (const mirrorDir of mirrorDirs) {
     fs.mkdirSync(mirrorDir, { recursive: true });
     for (const skillName of writtenSkills) {
-      const sourcePath = path.join(sourceSkillsDir, skillName);
+      const sourcePath = path.join(skillSourceRoot(sourceSkillsDir, skillName), skillName);
       if (fs.existsSync(sourcePath)) {
         guard.copyDir(sourcePath, path.join(mirrorDir, skillName));
       }

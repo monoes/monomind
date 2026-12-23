@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import { parseFrontmatter } from '../orgrt/skill-library.js';
 import { isCommandDoc, isDeprecatedAgent } from './asset-maps.js';
 import type { AssetPack } from './packs.js';
+import { skillSourceRoot } from './skill-source.js';
 
 /** The skill + command listing budget: ~1% of a 200k-token context, in chars. */
 export const LISTING_BUDGET_CHARS = 8000;
@@ -125,7 +126,10 @@ export function packListingEntries(claudeDir: string, pack: AssetPack): ListingE
     if (!fs.statSync(abs).isDirectory()) return [rel];
     return listMd(abs).map((f) => path.join(rel, f));
   };
-  for (const s of pack.skills) add('skill', path.join(claudeDir, 'skills', s, 'SKILL.md'), s);
+  const skillsDir = path.join(claudeDir, 'skills');
+  for (const s of pack.skills) {
+    add('skill', path.join(skillSourceRoot(skillsDir, s), s, 'SKILL.md'), s);
+  }
   const commandsDir = path.join(claudeDir, 'commands');
   for (const rel of pack.commands.flatMap((c) => files(commandsDir, c))) {
     if (isCommandDoc(rel)) continue;

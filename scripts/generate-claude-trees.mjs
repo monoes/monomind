@@ -324,7 +324,13 @@ export async function loadKimiConverter(root = REPO_ROOT) {
  * first so every derived tree sees the same content on a clean checkout.
  */
 const MONODESIGN = 'packages/@monoes/monodesign';
-const MONODESIGN_INPUTS = ['skill', 'cli/engine', 'cli/lib', 'scripts/sync-skill.mjs'];
+const MONODESIGN_INPUTS = [
+  'skill',
+  'cli/engine',
+  'cli/lib',
+  'cli/compile-skill.mjs',
+  'scripts/sync-skill.mjs',
+];
 const MONODESIGN_OUTPUTS = [
   '.claude/skills/monodesign/SKILL.md',
   `${PKG_TREE}/skills/monodesign/SKILL.md`,
