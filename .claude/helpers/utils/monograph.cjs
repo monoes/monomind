@@ -27,10 +27,14 @@ process.emitWarning = function (warning) {
 // file* directly works via Node's require(esm) support. The entry comes from
 // monograph-resolve.cjs, the one resolution every hook uses: project install,
 // global npm root, then the copy bundled with the CLI in the npx cache (#328).
+// The hooks only open the database, so they load storage/db.js (openDb,
+// closeDb) and not the whole package; an older install without it gets the entry.
 function _requireMonograph() {
   try {
     var hit = require('./monograph-resolve.cjs').resolveMonographEntry(CWD);
-    return hit ? require(hit.entry) : null;
+    if (!hit) return null;
+    var narrow = path.join(path.dirname(hit.entry), 'storage', 'db.js');
+    return require(fs.existsSync(narrow) ? narrow : hit.entry);
   } catch (e) { return null; }
 }
 
