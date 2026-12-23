@@ -77,6 +77,8 @@ monomind init --project ./some/other/dir --if-missing --json --yes --no-watch --
 
 Full contract: `doc/agent-exec-protocol.md` §11 (capability `init-json`).
 
+**Claude Code plugin mode (`--as-plugin`).** If you prefer not to copy the `.claude/` trees (skills, commands, agents, helpers, settings, `.mcp.json`) into your repository, run `monomind init --as-plugin`. It skips those files and prints the Claude Code plugin install commands for the shipped `plugins/mastermind/` plugin pack.
+
 **Claude Code Agent Teams are opt-in.** `init` and `init upgrade` do not write `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` or the `monomind.agentTeams` settings block, because nothing in Monomind reads them and teammate messages add background token use. Pass `monomind init --agent-teams` if you want them. `monomind doctor` reports a leftover flag or block, and `monomind init upgrade --settings` removes the ones an earlier `init` wrote.
 
 **Optional — power-user setup:**

@@ -491,7 +491,7 @@ describe('privacy-claims (i-078)', () => {
     it('README.md says notes are indexed locally and that injected excerpts reach the model provider', () => {
       const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8');
       expect(readme).toContain(
-        "Indexing and search run on your machine: a local embedding model (`Alibaba-NLP/gte-modernbert-base`, 768-dim, via transformers.js) and a local SQLite vector store. **Your notes are indexed and stored locally** — but the excerpts search returns are injected into your AI tool's prompts, and go to its model provider with the rest of the prompt.",
+        "Indexing and search run on your machine: a local embedding model (`Snowflake/snowflake-arctic-embed-xs`, 384-dim, via transformers.js; `MONOMIND_EMBEDDING_TIER=high` selects `Alibaba-NLP/gte-modernbert-base`, 768-dim) and a local SQLite vector store. **Your notes are indexed and stored locally** — but the excerpts search returns are injected into your AI tool's prompts, and go to its model provider with the rest of the prompt.",
       );
       expect(readme).toContain(
         "That download is the only outbound request the Second Brain's indexing and search make — your documents and queries are processed locally.",

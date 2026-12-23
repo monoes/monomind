@@ -4,40 +4,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-### Fixed
-
-- Session-start helper self-heal: runs the monomind version that wrote the project's helpers instead of `monomind@latest`, and does nothing when no exact version is recorded.
-- Antigravity runner: a finished turn is kept when `agy` hangs at shutdown (#948).
-- Org runtime: a clone-wide release lock, a clean stop when `origin/main` or a `v*` tag moves mid-run, `budget_usd` on an unpriced runtime now needs `budget_tokens`, and org replay keeps existing checkpoints unless `--overwrite-checkpoint` is passed.
-- Memory & knowledge search (384d `fast` tier): apply Snowflake Arctic's asymmetric query prefix in `embedQuery` across all query paths (memory search, knowledge search, KG seeds, prompt-hook Second Brain, dashboard search, embeddings tools) while keeping stored document embeddings unprefixed and separating query/document cache keys; the 768d `high` tier remains byte-identical.
-- Memory & knowledge search: calibrate dense/BM25 fusion weight (`0.8`) and injection/abstention floors per embedding tier for the 384d `fast` tier while keeping the 768d `high` tier values unchanged.
-- Knowledge eval (`model-presence`): check and provision the active embedding tier (`activeBridgeEmbeddingSpec`) instead of hardcoding `Alibaba-NLP/gte-modernbert-base`.
-- Monograph (`brief` / `assessRelevance`): cap the multi-word relevance requirement at 4 content words to stop false abstentions on long task prompts while preserving off-topic abstention, and deduplicate `brief` entry points per file before taking multiple symbols from the same file.
-- Monograph (`affected-tests`): omit `distant` tier tests by default in `rankAffectedTests`/`selectAffectedTests`, `monograph_impact`, `monograph_detect_changes`, and `monograph_brief`, reporting the omitted count with `includeDistant=true` to opt in.
-- Monograph (C call resolution): exclude C++ files (`.cpp`/`.cc`/`.cxx`/`.hpp`/`.hxx`), class methods, and namespaced functions from C external-linkage resolution so C calls no longer produce ambiguous cross-language `name-only` edges.
-- `github_pr_manage`, `github_issue_track` and `github_workflow` no longer report success when GitHub was not changed. With `gh` missing, failing or logged out they return `success: false` with the reason and a fix, and write nothing locally. Local records are shown only by the list actions, marked `NOT GITHUB DATA`. `owner`/`repo` are now passed to `gh`, and issue `body`/`assignees` are no longer dropped.
-- `github_metrics` and `github_repo_analyze` no longer report 0 branches, contributors and open issues/PRs that were never read.
-- A tool result carrying a top-level `error` and no `success` is now marked `success: false`, and failed results are flagged `isError` over MCP; `mcp exec` exits 1 for them.
-- `session_save` says that only the legacy `memory/store.json` is saved, not the SQLite memory, and fails when a store cannot be read. `agent_pool` scale says it starts no process; `hooks_session-restore` words its counts as live records.
-- `session restore` fails when memory entries were not written; `hooks notify --channel <other>` exits 1; the dashboard reports an unimplemented MCP tool as an error.
-
-### Added
-
-- Org runtime: `acp` runtime for any Agent Client Protocol agent (`adapter_config.command`); signed `policy.network.allowDomains` with a loopback egress proxy; `run_config.budget_window`; opt-in `run_config.completion_evidence_verify`; a dedicated agy login via `agy_home`; a bridge between org roles and mesh messages.
-- MCP: tool annotations, `outputSchema`/`structuredContent` on four tools, `--toolsets` and `--read-only`, form elicitation where the host supports it, and an opt-in sandboxed `monomind_query_script` tool.
-- `monomind init --as-plugin` and a Claude Code plugin marketplace entry.
-- Memory: a portable core-memory note (`.monomind/memory/core.md`, 2 KB at most) injected at session start and edited with `memory_core_patch`.
-- Opt-in OpenTelemetry tracing (`MONOMIND_OTLP_ENDPOINT`); prompt, file and tool contents are left out unless `MONOMIND_OTEL_CAPTURE_CONTENT=1`.
-- `agent models`: live host-side Claude model discovery may query a user-installed native `claude` binary under `$HOME` for operator-typed `monomind agent models --runtime claude` only (never in org daemons or role/agent contexts, preserving strict `claude-sdk` trust rules), and `~/.monomind/latest-models.json` now records per-runtime binary versions to invalidate automatically when a runtime CLI upgrades without letting an older bundled SDK overwrite a fresher host-discovered catalog (#950).
-- `agent models`: add `--include-superseded` flag and additive `filtered` JSON field (`id`, `label`, `reason`: `"blocked" | "superseded"`, `replaced_by`) plus a human-readable hidden-model summary note; policy-blocked models (`fable`, `astra`) remain hidden even with `--include-superseded` (#950, Agent Exec Protocol rev 37).
-
 ### Changed
 
 - The CLI package no longer carries a second copy of the monodesign skill; `init`, `packs add` and `init upgrade` compile it from the `@monoes/monodesign` dependency (same files in the project, about 0.75 MB smaller download).
-- Monograph: build, watch and the automatic rebuild re-read only changed files where the result matches a full build (TS/JS and document edits); embedding catch-up runs in its own process, so graph queries no longer wait for it.
-- Hooks: less CPU per prompt, search and session start, and shorter injected text. The top-files hint is now opt-in (`MONOMIND_ROUTE_GRAPH=1`), side-effect hooks run async, and the shared `AGENTS.md` block is smaller.
-- Memory: the 384d `fast` embedding tier is the default on first use.
-- `latest-models`: raise `LATEST_FLOOR.claude` to `claude-opus-5-6` and `claude-sonnet-5-6`, and align shipped `release` org pins (#950).
 
 ### Removed
 
@@ -49,6 +18,61 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **MCP tool families** (notices only; nothing removed yet, surface reduction item 6): `claims_*` (no replacement; for org tasks use `monomind org tasks`), `browser_*` (use the `monomind browse` CLI), `terminal_*` (no replacement; use your host agent's native shell tool), `guidance_*` (use `pick` and `monomind_tool_search`), `config_*` (use the `monomind config` CLI), `quality_prioritize_gaps` (no replacement — `quality_detect_secrets` is **not** deprecated), `github_*` (use the `gh` CLI), and `performance_*` (no replacement). Their descriptions now start with `Deprecated:` and calling one logs a one-line warning to `stderr` once per process without altering JSON or MCP `stdout` or the default `tools/list` byte budget.
 - **Swarm-pack slash commands** (34 commands across `coordination`, `automation`, `stream-chain`, `agents`, `hooks`, `analysis`, `monitoring`, `optimization`, `workflows`, and `truth`): descriptions now start with `Deprecated:` naming what to use instead (or stating there is no replacement), and `monomind doctor -c deprecated` warns when deprecated skills or commands are installed.
 - **`agentic-jujutsu` skill**: deprecated with no replacement (`agentic-jujutsu` is a separate third-party npm package; run `npx agentic-jujutsu` directly). Detected by `monomind doctor -c deprecated`.
+
+## [2.33.3] — 2026-12-23
+
+**2.33.2 was never published to npm** (its Release workflow failed on one stale test, `privacy-claims.test.ts`). Upgrading from 2.33.1, this release includes everything listed for 2.33.2, repeated below.
+
+### Behaviour changes
+
+- `github_pr_manage`, `github_issue_track` and `github_workflow` now return `success: false` when GitHub was not changed (7fcf6398e); log in with `gh auth login`.
+- A `budget_usd` cap on an unpriced runtime now needs `budget_tokens`; org replay keeps existing checkpoints unless `--overwrite-checkpoint` is passed (87d9c27ae).
+- `distant` tier tests are omitted from affected-test results by default; pass `includeDistant=true` to include them.
+- The prompt hook's top-files hint is now opt-in with `MONOMIND_ROUTE_GRAPH=1`.
+
+### Fixed
+
+- Session-start helper self-heal: runs the monomind version that wrote the project's helpers instead of `monomind@latest`, and does nothing when no exact version is recorded (fa25c5e8e).
+- Antigravity runner: a finished turn is kept when `agy` hangs at shutdown (#948) (1493beed0, 59e8120b0, ddec26517).
+- Org runtime: a clone-wide release lock, a clean stop when `origin/main` or a `v*` tag moves mid-run, `budget_usd` on an unpriced runtime now needs `budget_tokens`, and org replay keeps existing checkpoints unless `--overwrite-checkpoint` is passed (87d9c27ae, 5b4187fa8).
+- Memory & knowledge search (384d `fast` tier): apply Snowflake Arctic's asymmetric query prefix in `embedQuery` across all query paths (memory search, knowledge search, KG seeds, prompt-hook Second Brain, dashboard search, embeddings tools) while keeping stored document embeddings unprefixed and separating query/document cache keys; the 768d `high` tier remains byte-identical (de6b7066f).
+- Memory & knowledge search: calibrate dense/BM25 fusion weight (`0.8`) and injection/abstention floors per embedding tier for the 384d `fast` tier while keeping the 768d `high` tier values unchanged (fb1de5152).
+- Knowledge eval (`model-presence`): check and provision the active embedding tier (`activeBridgeEmbeddingSpec`) instead of hardcoding `Alibaba-NLP/gte-modernbert-base` (d6d30a96f).
+- Monograph (`brief` / `assessRelevance`): cap the multi-word relevance requirement at 4 content words to stop false abstentions on long task prompts while preserving off-topic abstention, and deduplicate `brief` entry points per file before taking multiple symbols from the same file (b5024ca02).
+- Monograph (`affected-tests`): omit `distant` tier tests by default in `rankAffectedTests`/`selectAffectedTests`, `monograph_impact`, `monograph_detect_changes`, and `monograph_brief`, reporting the omitted count with `includeDistant=true` to opt in.
+- Monograph (C call resolution): exclude C++ files (`.cpp`/`.cc`/`.cxx`/`.hpp`/`.hxx`), class methods, and namespaced functions from C external-linkage resolution so C calls no longer produce ambiguous cross-language `name-only` edges (f80879608).
+- `github_pr_manage`, `github_issue_track` and `github_workflow` no longer report success when GitHub was not changed. With `gh` missing, failing or logged out they return `success: false` with the reason and a fix, and write nothing locally. Local records are shown only by the list actions, marked `NOT GITHUB DATA`. `owner`/`repo` are now passed to `gh`, and issue `body`/`assignees` are no longer dropped.
+- `github_metrics` and `github_repo_analyze` no longer report 0 branches, contributors and open issues/PRs that were never read.
+- A tool result carrying a top-level `error` and no `success` is now marked `success: false`, and failed results are flagged `isError` over MCP; `mcp exec` exits 1 for them.
+- `session_save` says that only the legacy `memory/store.json` is saved, not the SQLite memory, and fails when a store cannot be read. `agent_pool` scale says it starts no process; `hooks_session-restore` words its counts as live records.
+- `session restore` fails when memory entries were not written; `hooks notify --channel <other>` exits 1; the dashboard reports an unimplemented MCP tool as an error.
+
+### Added
+
+- Statusline: reads the host's JSON on stdin, with the model fallback and numeric bounds validated (37e3d2200, 4850ab3d3).
+- Monograph: Merkle-tree incremental sync with deferred global phases (f5e06bfb4, 38f1cdb6a, e70fec940).
+- Org runtime: `acp` runtime for any Agent Client Protocol agent (`adapter_config.command`); signed `policy.network.allowDomains` with a loopback egress proxy; `run_config.budget_window`; opt-in `run_config.completion_evidence_verify`; a dedicated agy login via `agy_home`; a bridge between org roles and mesh messages (4db676db7, 169b49fe8, c45c6ed28, 448d646cf, c9f9218c2).
+- MCP: tool annotations, `outputSchema`/`structuredContent` on four tools, `--toolsets` and `--read-only`, form elicitation where the host supports it, and an opt-in sandboxed `monomind_query_script` tool (33c37e30b, c45c6ed28, 9c7ea5a45, c8bf83a1c).
+- `monomind init --as-plugin` and a Claude Code plugin marketplace entry (945bb724d, b795c1438).
+- Memory: a portable core-memory note (`.monomind/memory/core.md`, 2 KB at most) injected at session start and edited with `memory_core_patch` (15ae0fb8c).
+- Opt-in OpenTelemetry tracing (`MONOMIND_OTLP_ENDPOINT`); prompt, file and tool contents are left out unless `MONOMIND_OTEL_CAPTURE_CONTENT=1` (47fdb0b4f).
+- `agent models`: live host-side Claude model discovery may query a user-installed native `claude` binary under `$HOME` for operator-typed `monomind agent models --runtime claude` only (never in org daemons or role/agent contexts, preserving strict `claude-sdk` trust rules), and `~/.monomind/latest-models.json` now records per-runtime binary versions to invalidate automatically when a runtime CLI upgrades without letting an older bundled SDK overwrite a fresher host-discovered catalog (#950).
+- `agent models`: add `--include-superseded` flag and additive `filtered` JSON field (`id`, `label`, `reason`: `"blocked" | "superseded"`, `replaced_by`) plus a human-readable hidden-model summary note; policy-blocked models (`fable`, `astra`) remain hidden even with `--include-superseded` (#950, Agent Exec Protocol rev 37).
+
+### Changed
+
+- Monograph: build, watch and the automatic rebuild re-read only changed files where the result matches a full build (TS/JS and document edits); embedding catch-up runs in its own process, so graph queries no longer wait for it (e70fec940, d1377dc1a).
+- Hooks: less CPU per prompt, search and session start, and shorter injected text. The top-files hint is now opt-in (`MONOMIND_ROUTE_GRAPH=1`), side-effect hooks run async, and the shared `AGENTS.md` block is smaller (8c143cba5, bdf537f4c, 37e3d2200).
+- Memory: the 384d `fast` embedding tier is the default on first use (15ae0fb8c; Snowflake arctic-embed-xs, `MONOMIND_EMBEDDING_TIER=high` selects the 768d tier).
+- `latest-models`: raise `LATEST_FLOOR.claude` to `claude-opus-5-6` and `claude-sonnet-5-6`, and align shipped `release` org pins (#950).
+
+### Release fix
+
+- `privacy-claims.test.ts` now expects the current default embedding model in the README, so the Release workflow can publish (8bb155777).
+
+## [2.33.2] — 2026-12-23
+
+Tagged but never published to npm; its changes ship in 2.33.3 (above).
 
 ## [2.33.1] — 2026-12-22
 

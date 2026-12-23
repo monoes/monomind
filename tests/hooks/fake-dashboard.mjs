@@ -46,6 +46,15 @@ export const IMPOSTORS = [
   ],
 ];
 
+/** A bare health check, as another process on this host sends to a port that was
+ *  a dashboard's before the system reused it. It carries nothing to protect, so
+ *  `listen` keeps it in `probes`, apart from `seen` and `sockets`. */
+const isStrayProbe = (r) =>
+  r.method === 'GET' &&
+  r.url === '/api/status' &&
+  // No length or encoding header either, so there is no body.
+  Object.keys(r.headers).every((h) => h === 'host' || h === 'connection');
+
 const open = [];
 
 /** Close every listener this file started. */
@@ -73,8 +82,13 @@ export async function listen({
   port = 0,
 } = {}) {
   const seen = [];
+  const probes = [];
   const sockets = new Set();
   const server = http.createServer((req, res) => {
+    if (isStrayProbe(req)) {
+      probes.push(req.url);
+      return reply(req, res, '');
+    }
     sockets.add(req.socket);
     let body = '';
     req.on('data', (c) => {
@@ -105,7 +119,7 @@ export async function listen({
   });
   open.push(server);
   const at = server.address().port;
-  return { server, seen, sockets, port: at, url: `http://127.0.0.1:${at}` };
+  return { server, seen, probes, sockets, port: at, url: `http://127.0.0.1:${at}` };
 }
 
 /** The user's own dashboard, holding the project's token. */
@@ -114,19 +128,10 @@ export const genuine = (options) => listen(options);
 /** A listener failing the check the way `IMPOSTORS` entry `how` says. */
 export const impostor = (how, options) => listen({ ...options, proves: how });
 
-/** A bare health check, as another process on this host sends to a port that was
- *  a dashboard's before the system reused it. It carries nothing to protect. */
-const isStrayProbe = (r) =>
-  r.method === 'GET' &&
-  r.url === '/api/status' &&
-  !r.body &&
-  Object.keys(r.headers).every((h) => h === 'host' || h === 'connection');
-
 /** The requests that are more than a bare challenge. */
 export const beyondChallenges = (seen) =>
   seen.filter(
     (r) =>
-      !isStrayProbe(r) &&
       !(
         r.method === 'GET' &&
         /^\/api\/identity(\?challenge=[0-9a-f]{64})?$/.test(r.url) &&
