@@ -147,7 +147,7 @@ Claude Code lists every installed skill and command with its description, and on
 | Pack | What it adds |
 |---|---|
 | `orgs` | Agent orgs: create, run, stop and inspect them; org tasks, goals and routines |
-| `org-admin` | Org admin bookkeeping: access, invites, plugins, adapters, secrets, backups |
+| `org-admin` | Org admin: plugins, adapters, env, backups, export/import, workspaces |
 | `swarm` | Hooks and workflow commands; consensus and optimization agents |
 | `github` | GitHub commands and agents: repo architecture, multi-repo sync, project boards, Actions |
 | `testing` | QA agents: API, accessibility, evidence collection, test analysis |

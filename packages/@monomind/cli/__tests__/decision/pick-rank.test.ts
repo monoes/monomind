@@ -49,7 +49,7 @@ const AGENT_CASES: Array<[string, string[], string[]?]> = [
 const SKILL_CASES: Array<[string, string[], string[]?]> = [
   ['Build a responsive React settings page', ['react-patterns', 'responsive-design']],
   ['Debug a failing test and find the root cause', ['mastermind:debug', 'systematic-debugging']],
-  ['Write landing page copy for the homepage', ['copywriting', 'page-cro'], ['mastermind-invite-landing']],
+  ['Write landing page copy for the homepage', ['copywriting', 'page-cro']],
   ['Find the performance bottleneck', ['analysis:performance-bottlenecks', 'analysis:bottleneck-detect']],
   ['Tune PostgreSQL query indexes', ['postgres-patterns']],
   ['Coordinate multi-agent work with a monoswarm', ['monoswarm']],

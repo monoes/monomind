@@ -7,8 +7,8 @@ import { checkDeprecatedSkills, findDeprecatedSkills } from '../commands/doctor-
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 
-/** The 7 org-admin skills deprecated by surface-reduction item C1. */
-const C1_SKILLS = [
+/** The 7 bookkeeping-only org-admin skills removed after C1 deprecation. */
+const REMOVED_C1_SKILLS = [
   'mastermind-access',
   'mastermind-environments',
   'mastermind-invite-landing',
@@ -57,9 +57,13 @@ describe('doctor: deprecated skills', () => {
     expect(r.fix).toBeTruthy();
   });
 
-  it('the shipped C1 skills carry the Deprecated: prefix, and nothing else does', () => {
+  it('the removed C1 skills are no longer shipped, and no remaining shipped skill carries Deprecated:', () => {
     const skillsDir = join(REPO_ROOT, '.claude', 'skills');
-    const deprecated = readdirSync(skillsDir).filter((d) => {
+    const shipped = new Set(readdirSync(skillsDir));
+    for (const removed of REMOVED_C1_SKILLS) {
+      expect(shipped.has(removed), `${removed} should be removed`).toBe(false);
+    }
+    const deprecated = [...shipped].filter((d) => {
       try {
         return /^description:\s*"Deprecated:/m.test(
           readFileSync(join(skillsDir, d, 'SKILL.md'), 'utf8'),
@@ -68,7 +72,6 @@ describe('doctor: deprecated skills', () => {
         return false;
       }
     });
-    expect(deprecated.sort()).toEqual(C1_SKILLS);
-    expect(findDeprecatedSkills(REPO_ROOT)).toEqual(expect.arrayContaining(C1_SKILLS));
+    expect(deprecated.sort()).toEqual([]);
   });
 });

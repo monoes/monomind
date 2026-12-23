@@ -38,6 +38,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Memory: the 384d `fast` embedding tier is the default on first use.
 - `latest-models`: raise `LATEST_FLOOR.claude` to `claude-opus-5-6` and `claude-sonnet-5-6`, and align shipped `release` org pins (#950).
 
+### Removed
+
+- Removed the seven bookkeeping-only `org-admin` skills deprecated in 2.29.3 (surface reduction C1): `mastermind-access`, `mastermind-environments`, `mastermind-invite-landing`, `mastermind-invites`, `mastermind-join-queue`, `mastermind-plugin-manager`, and `mastermind-secrets`. `init` and `init upgrade` retire unmodified copies from existing projects and keep edited copies with a warning. `monomind doctor -c deprecated` stays active.
+
 ## [2.33.1] — 2026-12-22
 
 ### Added

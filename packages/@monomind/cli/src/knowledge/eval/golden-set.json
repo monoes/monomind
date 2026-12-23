@@ -222,15 +222,6 @@
     "tags": ["org"]
   },
   {
-    "id": "skill-invites",
-    "query": "handing out joining tokens and clearing the queue of people and bots asking to be let in",
-    "relevant": [
-      ".claude/skills/mastermind-invites/SKILL.md",
-      ".claude/skills/mastermind-join-queue/SKILL.md"
-    ],
-    "tags": ["org"]
-  },
-  {
     "id": "skill-memory-para",
     "query": "filing durable company knowledge under projects areas resources and archives",
     "relevant": [".claude/skills/mastermind-memory/SKILL.md"],
@@ -264,18 +255,6 @@
       ".claude/skills/mastermind-adapters/SKILL.md",
       ".claude/skills/mastermind-adapter-manager/SKILL.md"
     ],
-    "tags": ["org"]
-  },
-  {
-    "id": "skill-environments",
-    "query": "choosing whether the work runs on this machine over ssh or inside a sandbox",
-    "relevant": [".claude/skills/mastermind-environments/SKILL.md"],
-    "tags": ["org"]
-  },
-  {
-    "id": "skill-secrets",
-    "query": "where credentials for a company are kept and how they are handed to workers",
-    "relevant": [".claude/skills/mastermind-secrets/SKILL.md"],
     "tags": ["org"]
   },
   {
@@ -762,12 +741,6 @@
     "id": "b1-author-capability",
     "query": "write a new capability document for the assistant and confirm it actually fires before shipping it",
     "relevant": [".claude/commands/mastermind/skill-builder.md"],
-    "tags": ["b1"]
-  },
-  {
-    "id": "b1-who-can-do-what",
-    "query": "control which people are allowed to create workers or wave newcomers into a company",
-    "relevant": [".claude/skills/mastermind-access/SKILL.md"],
     "tags": ["b1"]
   },
   {
@@ -1377,12 +1350,6 @@
     "tags": ["b3"]
   },
   {
-    "id": "b3-redeem-join-link",
-    "query": "someone sent me a share link to join their company how do i redeem it either as a person or by attaching a bot",
-    "relevant": [".claude/skills/mastermind-invite-landing/SKILL.md"],
-    "tags": ["b3"]
-  },
-  {
     "id": "b3-list-all-companies",
     "query": "show every company i have set up in one table with whether each is halted or ticking",
     "relevant": [".claude/skills/mastermind-orgs/SKILL.md"],
@@ -1980,12 +1947,6 @@
     "id": "b5-ticket-board-ops",
     "query": "file a new ticket on the team board and search the whole board by who owns it or what state it is in",
     "relevant": [".claude/skills/mastermind-issues/SKILL.md"],
-    "tags": ["b5"]
-  },
-  {
-    "id": "b5-extension-install-lifecycle",
-    "query": "pull an add on down from the package registry and later tear it out with a double confirmation step",
-    "relevant": [".claude/skills/mastermind-plugin-manager/SKILL.md"],
     "tags": ["b5"]
   },
   {
@@ -3052,12 +3013,6 @@
     "tags": ["b7"]
   },
   {
-    "id": "b7-perm-levels",
-    "query": "who can view or modify resources and permission levels",
-    "relevant": [".claude/skills/mastermind-access/SKILL.md"],
-    "tags": ["b7"]
-  },
-  {
     "id": "b7-event-timeline",
     "query": "see a timeline of recent actions and events in the system",
     "relevant": [".claude/skills/mastermind-activity/SKILL.md"],
@@ -3151,12 +3106,6 @@
     "id": "b7-runtime-vars",
     "query": "view and change runtime variables like paths and feature flags",
     "relevant": [".claude/skills/mastermind-env/SKILL.md"],
-    "tags": ["b7"]
-  },
-  {
-    "id": "b7-deploy-targets",
-    "query": "switch between staging production and local deployment targets",
-    "relevant": [".claude/skills/mastermind-environments/SKILL.md"],
     "tags": ["b7"]
   },
   {
@@ -3736,12 +3685,6 @@
     "tags": ["c3-lo"]
   },
   {
-    "id": "c3lo-api-key-vault",
-    "query": "storing and rotating credentials that workers need without exposing them in logs",
-    "relevant": [".claude/skills/mastermind-secrets/SKILL.md"],
-    "tags": ["c3-lo"]
-  },
-  {
     "id": "c3lo-pause-runaway-work",
     "query": "stopping a chain of tasks that is spinning out of control without killing everything else",
     "relevant": [".claude/skills/mastermind-tree-control/SKILL.md"],
@@ -3775,30 +3718,6 @@
     "id": "c3lo-cron-recurring-tasks",
     "query": "scheduling work to happen automatically on a repeating timetable",
     "relevant": [".claude/skills/mastermind-routines/SKILL.md"],
-    "tags": ["c3-lo"]
-  },
-  {
-    "id": "c3lo-execution-targets",
-    "query": "choosing whether work runs on this machine, a remote server via SSH, or a sandbox",
-    "relevant": [".claude/skills/mastermind-environments/SKILL.md"],
-    "tags": ["c3-lo"]
-  },
-  {
-    "id": "c3lo-install-extensions",
-    "query": "adding third-party add-ons from npm and toggling them on or off",
-    "relevant": [".claude/skills/mastermind-plugin-manager/SKILL.md"],
-    "tags": ["c3-lo"]
-  },
-  {
-    "id": "c3lo-invitation-approval-flow",
-    "query": "sending someone a link to join a group and approving or rejecting their request",
-    "relevant": [".claude/skills/mastermind-invites/SKILL.md"],
-    "tags": ["c3-lo"]
-  },
-  {
-    "id": "c3lo-pending-membership",
-    "query": "reviewing who has asked to join and accepting or turning them away",
-    "relevant": [".claude/skills/mastermind-join-queue/SKILL.md"],
     "tags": ["c3-lo"]
   },
   {
@@ -3982,18 +3901,6 @@
     "tags": ["c3-lo2"]
   },
   {
-    "id": "c3lo2-welcome-mat",
-    "query": "what happens when someone clicks an invitation link to join a team as either a person or a bot",
-    "relevant": [".claude/skills/mastermind-invite-landing/SKILL.md"],
-    "tags": ["c3-lo2"]
-  },
-  {
-    "id": "c3lo2-golden-ticket",
-    "query": "how do I create and revoke access tokens that let new members join my group",
-    "relevant": [".claude/skills/mastermind-invites/SKILL.md"],
-    "tags": ["c3-lo2"]
-  },
-  {
     "id": "c3lo2-magnifying-glass-ticket",
     "query": "how do I see the full history and conversation around one specific work item including who touched it",
     "relevant": [".claude/skills/mastermind-issue-detail/SKILL.md"],
@@ -4003,12 +3910,6 @@
     "id": "c3lo2-bug-board",
     "query": "how do I list all open work items filtered by who is responsible and how urgent they are",
     "relevant": [".claude/skills/mastermind-issues/SKILL.md"],
-    "tags": ["c3-lo2"]
-  },
-  {
-    "id": "c3lo2-velvet-rope",
-    "query": "where do I approve or deny people and bots waiting to be let into the group",
-    "relevant": [".claude/skills/mastermind-join-queue/SKILL.md"],
     "tags": ["c3-lo2"]
   },
   {
@@ -4075,12 +3976,6 @@
     "id": "c3lo2-battle-plan",
     "query": "how do I write a thorough step-by-step implementation document with exact file paths and no placeholders",
     "relevant": [".claude/skills/mastermind-plan/SKILL.md"],
-    "tags": ["c3-lo2"]
-  },
-  {
-    "id": "c3lo2-app-store",
-    "query": "how do I add or remove third-party extensions and check if newer versions are available",
-    "relevant": [".claude/skills/mastermind-plugin-manager/SKILL.md"],
     "tags": ["c3-lo2"]
   },
   {
@@ -4159,12 +4054,6 @@
     "id": "c3lo2-needle-in-haystack",
     "query": "how do I find a specific item across all teams when I only remember part of its name",
     "relevant": [".claude/skills/mastermind-search/SKILL.md"],
-    "tags": ["c3-lo2"]
-  },
-  {
-    "id": "c3lo2-vault-keeper",
-    "query": "how do I safely store and rotate API credentials that my AI workers need without exposing them",
-    "relevant": [".claude/skills/mastermind-secrets/SKILL.md"],
     "tags": ["c3-lo2"]
   },
   {
