@@ -114,10 +114,19 @@ export const genuine = (options) => listen(options);
 /** A listener failing the check the way `IMPOSTORS` entry `how` says. */
 export const impostor = (how, options) => listen({ ...options, proves: how });
 
+/** A bare health check, as another process on this host sends to a port that was
+ *  a dashboard's before the system reused it. It carries nothing to protect. */
+const isStrayProbe = (r) =>
+  r.method === 'GET' &&
+  r.url === '/api/status' &&
+  !r.body &&
+  Object.keys(r.headers).every((h) => h === 'host' || h === 'connection');
+
 /** The requests that are more than a bare challenge. */
 export const beyondChallenges = (seen) =>
   seen.filter(
     (r) =>
+      !isStrayProbe(r) &&
       !(
         r.method === 'GET' &&
         /^\/api\/identity(\?challenge=[0-9a-f]{64})?$/.test(r.url) &&
