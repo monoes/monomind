@@ -7,6 +7,7 @@
 
 import type { Embedder, EmbeddingStatus } from '@monoes/monograph';
 import { loadTransformers } from '../../utils/transformers-loader.js';
+import { runEmbedJob } from './embed-job.js';
 
 let embedderPromise: Promise<Embedder | null> | null = null;
 
@@ -33,28 +34,33 @@ const kickedOff = new Set<string>();
  */
 const vectorsSeen = new Map<string, string>();
 
+/** Embeds whatever summaries in the index at `dbPath` lack a current vector. */
+export async function embedIndex(dbPath: string): Promise<void> {
+  const embedder = await getEmbedder();
+  if (!embedder) return;
+  const { openDb, closeDb, embedPending } = await import('@monoes/monograph');
+  const db = openDb(dbPath, { fileMustExist: true });
+  try {
+    // A build in another process holds the write lock for its whole run: give
+    // up at once rather than wait inside SQLite (#880). A later query retries.
+    db.pragma('busy_timeout = 0');
+    await embedPending(db, embedder, { maxMs: MAX_EMBED_MS });
+  } finally {
+    closeDb(db);
+  }
+}
+
 /**
- * Fire-and-forget: embed whatever summaries lack a current vector. Runs in
- * this (long-lived) process behind a guard so repeated tool calls and builds
- * don't stack jobs; resumable, so an interrupted run loses at most one batch.
+ * Fire-and-forget: run {@link embedIndex} in a process of its own, behind a
+ * guard so repeated tool calls and builds don't stack jobs; resumable, so an
+ * interrupted run loses at most one batch.
  */
 export function triggerBackgroundEmbed(dbPath: string): boolean {
   if (embedInFlight || process.env.MONOGRAPH_EMBED === '0') return false;
   embedInFlight = true;
-  void (async () => {
-    const embedder = await getEmbedder();
-    if (!embedder) return;
-    const { openDb, closeDb, embedPending } = await import('@monoes/monograph');
-    const db = openDb(dbPath, { fileMustExist: true });
-    try {
-      // A build in another process holds the write lock for its whole run, and
-      // waiting for it inside SQLite would stall the server (#880).
-      db.pragma('busy_timeout = 0');
-      await embedPending(db, embedder, { maxMs: MAX_EMBED_MS });
-    } finally {
-      closeDb(db);
-    }
-  })()
+  // Loaded here for query vectors anyway; with no model there is no job to run.
+  void getEmbedder()
+    .then((embedder) => (embedder ? runEmbedJob(dbPath) : undefined))
     .catch((e) => {
       // Locked out by a build: let a later query start the job again.
       if (/SQLITE_BUSY|database is locked/i.test(String(e))) {

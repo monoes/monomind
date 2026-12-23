@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   createTransformersEmbedder: vi.fn(),
 }));
 
+vi.mock('../mcp-tools/monograph/embed-job.js', () => ({ runEmbedJob: async () => {} }));
 vi.mock('@monoes/monograph', () => ({
   embeddingStatus: mocks.embeddingStatus,
   createTransformersEmbedder: mocks.createTransformersEmbedder,

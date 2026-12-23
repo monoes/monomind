@@ -79,6 +79,11 @@ export function guardIndexTool(tool: MCPTool): MCPTool {
       if (!location && existsSync(getDbPath(repo)) && !REPORTS_MISSING.has(tool.name)) {
         return noIndexResult(repo);
       }
+      // The note does not depend on the answer: check while the tool reads.
+      const freshness =
+        location && !REPORTS_FRESHNESS.has(tool.name)
+          ? freshnessLine(repo, location, input?.checkStaleness !== false)
+          : null;
       let result: unknown;
       try {
         result = await tool.handler(input, context);
@@ -89,10 +94,8 @@ export function guardIndexTool(tool: MCPTool): MCPTool {
       if (!location) return result;
       const notes: string[] = [];
       if (location.shared) notes.push(await sharedIndexNotice(repo, location));
-      if (!REPORTS_FRESHNESS.has(tool.name)) {
-        const line = await freshnessLine(repo, location, input?.checkStaleness !== false);
-        if (line) notes.push(line);
-      }
+      const line = await freshness;
+      if (line) notes.push(line);
       return notes.length > 0 ? withNotice(result, notes.join('\n')) : result;
     },
   };
