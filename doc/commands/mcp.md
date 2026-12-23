@@ -49,7 +49,9 @@ When starting or interfacing with MCP, three distinct entry points are utilized:
 
 ---
 
-## Guidance Tools (`guidance_*`)
+## Guidance Tools (`guidance_*`, deprecated)
+
+> **Deprecated:** The `guidance_*` MCP tools are deprecated and scheduled for removal in a future release. Use `pick` and `monomind_tool_search` instead.
 
 The `mcp` subsystem registers guidance tools in [`src/mcp-tools/guidance-tools.ts`](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts):
 

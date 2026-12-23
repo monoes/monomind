@@ -892,10 +892,10 @@ monomind doc import ./their-knowledge -s shared
       <div class="cmd-item" data-search="mastermind content blog threads docs newsletters copywriting"><div class="cmd-name">/mastermind:content</div><div class="cmd-desc">Blog posts, threads, docs, newsletters</div></div>
       <div class="cmd-item" data-search="mastermind sales outreach proposals pipeline management strategy"><div class="cmd-name">/mastermind:sales</div><div class="cmd-desc">Sales strategy, outreach, and pipeline management</div></div>
       <!-- workflows / analysis / optimization: -->
-      <div class="cmd-item" data-search="workflows development plan implement test review task agents dev team org"><div class="cmd-name">/workflows:development</div><div class="cmd-desc">Development workflow: plan, implement, test, review</div></div>
-      <div class="cmd-item" data-search="workflows research parallel researcher agents findings memory"><div class="cmd-name">/workflows:research</div><div class="cmd-desc">Research workflow with parallel researcher agents</div></div>
-      <div class="cmd-item" data-search="analysis bottleneck detect performance components"><div class="cmd-name">/analysis:bottleneck-detect</div><div class="cmd-desc">Detect performance bottlenecks in system components</div></div>
-      <div class="cmd-item" data-search="optimization performance optimize memory latency throughput"><div class="cmd-name">/optimization:performance-optimize</div><div class="cmd-desc">System-level performance analysis and optimization recommendations</div></div>
+      <div class="cmd-item" data-search="workflows development plan implement test review task agents dev team org deprecated"><div class="cmd-name">/workflows:development</div><div class="cmd-desc">Deprecated (use <code>/mastermind:do</code> or <code>monomind org</code>): development workflow — plan, implement, test, review</div></div>
+      <div class="cmd-item" data-search="workflows research parallel researcher agents findings memory deprecated"><div class="cmd-name">/workflows:research</div><div class="cmd-desc">Deprecated (use <code>/mastermind:do</code> or <code>monomind org</code>): research workflow with parallel researcher agents</div></div>
+      <div class="cmd-item" data-search="analysis bottleneck detect performance components deprecated"><div class="cmd-name">/analysis:bottleneck-detect</div><div class="cmd-desc">Deprecated (no replacement; for token usage use <code>monomind tokens</code>): detect performance bottlenecks</div></div>
+      <div class="cmd-item" data-search="optimization performance optimize memory latency throughput deprecated"><div class="cmd-name">/optimization:performance-optimize</div><div class="cmd-desc">Deprecated (no replacement): system-level performance analysis and optimization recommendations</div></div>
       <!-- github: -->
       <div class="cmd-item" data-search="github pr pull request manager lifecycle swarm"><div class="cmd-name">/github:pr-manager</div><div class="cmd-desc">Full PR lifecycle with swarm coordination</div></div>
       <div class="cmd-item" data-search="github issue tracker milestone creation progress"><div class="cmd-name">/github:issue-tracker</div><div class="cmd-desc">Issue creation and progress tracking</div></div>
@@ -912,8 +912,8 @@ monomind doc import ./their-knowledge -s shared
       <div class="cmd-item" data-search="monograph search query find nodes edges bm25 semantic hybrid"><div class="cmd-name">/monograph:monograph-search</div><div class="cmd-desc">BM25, semantic, hybrid graph search</div></div>
       <div class="cmd-item" data-search="monograph watch incremental rebuild changes file"><div class="cmd-name">/monograph:monograph-watch</div><div class="cmd-desc">Incremental rebuild on file changes</div></div>
       <!-- hooks: / memory: -->
-      <div class="cmd-item" data-search="hooks setup configure settings json claude code"><div class="cmd-name">/hooks:setup</div><div class="cmd-desc">Configure hooks in settings.json</div></div>
-      <div class="cmd-item" data-search="hooks overview system wire claude code how"><div class="cmd-name">/hooks:overview</div><div class="cmd-desc">How hooks wire into Claude Code</div></div>
+      <div class="cmd-item" data-search="hooks setup configure settings json claude code deprecated"><div class="cmd-name">/hooks:setup</div><div class="cmd-desc">Deprecated (use <code>hooks-automation</code> skill or <code>monomind init hooks</code>): configure hooks in settings.json</div></div>
+      <div class="cmd-item" data-search="hooks overview system wire claude code how deprecated"><div class="cmd-name">/hooks:overview</div><div class="cmd-desc">Deprecated (use <code>hooks-automation</code> skill or <code>monomind hooks</code>): how hooks wire into Claude Code</div></div>
       <div class="cmd-item" data-search="memory readme reference cli subcommands mcp"><div class="cmd-name">/memory:README</div><div class="cmd-desc">Full memory CLI reference</div></div>
     </div>
   </div>
@@ -1281,7 +1281,7 @@ Session N: empty round (zero findings AND zero actions)
         </tbody>
       </table>
     </div>
-    <p class="reveal" style="font-size:13px;color:var(--text2);margin-top:1rem;margin-bottom:4px;"><strong>Routing tab:</strong> Routing data is collected automatically whenever Claude Code routes a task to an agent. No setup required. Use <code>/hooks:overview</code> to understand the routing hook.</p>
+    <p class="reveal" style="font-size:13px;color:var(--text2);margin-top:1rem;margin-bottom:4px;"><strong>Routing tab:</strong> Routing data is collected automatically whenever Claude Code routes a task to an agent. No setup required. See <code>doc/concepts/hooks.md</code> or <code>monomind hooks --help</code> to understand the routing hook.</p>
     <p class="reveal" style="font-size:13px;color:var(--text2);margin-bottom:8px;margin-top:1rem"><strong>ADRs tab:</strong> ADRs are created via the slash command or discovered automatically from existing ADR files:</p>
     <div class="code-block reveal"><span class="cmd">/mastermind:adr</span>    <span class="comment"># draft an ADR from accumulated decision markers in the codebase</span></div>
     <p class="reveal" style="font-size:13px;color:var(--text2);margin-bottom:8px;margin-top:1rem"><strong>Chunks tab:</strong> Chunks are written at session start. Start a new Claude Code session in the project to index them. The tab's "⊕ Build Docs" button does not write chunks: it adds documentation nodes to the Monograph graph (see the Wiki tab).</p>
@@ -1622,7 +1622,7 @@ You are an API contract reviewer. ...</div>
       <div class="card"><div class="card-title">One index</div><div class="card-desc">Registry agents plus every platform, user and Org skill, loaded by the same code for the hooks and the CLI.</div></div>
       <div class="card"><div class="card-title">Decision model or keywords</div><div class="card-desc">A configured Jev decision model chooses from a 30-candidate shortlist (acted on at 0.6, shown down to 0.25). Otherwise a BM25-style keyword ranker with stemming decides. Off by default; <a href="https://github.com/monoes/monomind/blob/main/doc/privacy.md" target="_blank" rel="noopener" style="color:var(--accent)">what it sends</a>.</div></div>
       <div class="card"><div class="card-title">The [PICK] line</div><div class="card-desc">For each prompt the hook prints <code>[PICK] agent: … · skill: …</code> into Claude's context when one candidate clearly leads. Trivial and system prompts are skipped.</div></div>
-      <div class="card"><div class="card-title">Same answer everywhere</div><div class="card-desc"><code>monomind pick</code>, the <code>pick</code> MCP tool, <code>hooks_route</code>, <code>route task</code>, <code>guidance_recommend</code>, the mastermind workflows and org auto-assignment all ask the same picker.</div></div>
+      <div class="card"><div class="card-title">Same answer everywhere</div><div class="card-desc"><code>monomind pick</code>, the <code>pick</code> MCP tool, <code>hooks_route</code>, <code>route task</code>, <code>guidance_recommend</code> (deprecated), the mastermind workflows and org auto-assignment all ask the same picker.</div></div>
       <div class="card"><div class="card-title">Outcome-weighted picks</div><div class="card-desc">Whether spawned subagents followed the pick and succeeded is logged, and breaks near-ties between keyword picks within ±15 %.</div></div>
     </div>
   </div>

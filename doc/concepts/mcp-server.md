@@ -106,7 +106,9 @@ With the Claude Code CLI, `claude mcp add monomind -e MONOMIND_MCP_PROFILE=core 
 
 ---
 
-## Guidance Tools (`guidance_*`)
+## Guidance Tools (`guidance_*`, deprecated)
+
+> **Deprecated:** The `guidance_*` MCP tools are deprecated and scheduled for removal in a future release. Use `pick` and `monomind_tool_search` instead.
 
 The guidance suite ([src/mcp-tools/guidance-tools.ts](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts)) equips AI assistants with capability discovery and workflow recommendations:
 
