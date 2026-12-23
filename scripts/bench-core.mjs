@@ -6,9 +6,15 @@
 // cpuMs is user+sys of the process and the children it waits for (bash `times`);
 // detached children (graph rebuild, dashboard, embed catch-up) are not counted.
 // Needs bash, sh, git, perl, Node >= 22.15, and a built CLI. macOS and Linux.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
-  appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync,
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
 } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -29,8 +35,12 @@ const FIXTURE = resolve(arg('fixture', join(repo, 'packages/@monomind/monograph/
 const root = mkdtempSync(join(tmpdir(), 'mm-bench-'));
 const env = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR ?? tmpdir(), LANG: 'C.UTF-8' };
 for (const [k, v] of Object.entries({
-  HOME: 'home', XDG_DATA_HOME: 'home/data', XDG_STATE_HOME: 'home/state',
-  XDG_CONFIG_HOME: 'home/config', XDG_CACHE_HOME: 'home/cache', XDG_RUNTIME_DIR: 'home/run',
+  HOME: 'home',
+  XDG_DATA_HOME: 'home/data',
+  XDG_STATE_HOME: 'home/state',
+  XDG_CONFIG_HOME: 'home/config',
+  XDG_CACHE_HOME: 'home/cache',
+  XDG_RUNTIME_DIR: 'home/run',
 })) {
   env[k] = join(root, v);
   mkdirSync(env[k], { recursive: true, mode: 0o700 });
@@ -39,7 +49,12 @@ for (const [k, v] of Object.entries({
 Object.assign(env, { MONOMIND_NO_UPDATE_CHECK: '1', MONOMIND_DASHBOARD: '0', CI: '' });
 const proj = join(root, 'proj');
 cpSync(FIXTURE, join(proj, 'src'), { recursive: true });
-const git = (...a) => execFileSync('git', ['-c', 'user.email=b@b', '-c', 'user.name=b', ...a], { cwd: proj, env, stdio: 'ignore' });
+const git = (...a) =>
+  execFileSync('git', ['-c', 'user.email=b@b', '-c', 'user.name=b', ...a], {
+    cwd: proj,
+    env,
+    stdio: 'ignore',
+  });
 git('init', '-q');
 git('add', '-A');
 git('commit', '-qm', 'fixture');
@@ -48,13 +63,20 @@ execFileSync('node', [CLI, 'init', '--yes'], { cwd: proj, env, stdio: 'ignore' }
 // Small knowledge base, so `doc search` has something to rank.
 mkdirSync(join(proj, 'notes'));
 for (let i = 0; i < 20; i++) {
-  writeFileSync(join(proj, 'notes', `n${i}.md`), `# Note ${i}\n\nThe build lock and incremental graph build, case ${i}.\n`);
+  writeFileSync(
+    join(proj, 'notes', `n${i}.md`),
+    `# Note ${i}\n\nThe build lock and incremental graph build, case ${i}.\n`,
+  );
 }
 execFileSync('node', [CLI, 'doc', 'ingest', 'notes'], { cwd: proj, env, stdio: 'ignore' });
 // `init` leaves a graph build / embedding catch-up running; wait until it is gone.
 function settle() {
   for (let i = 0; i < 180; i++) {
-    try { execFileSync('pgrep', ['-f', root], { stdio: 'ignore' }); } catch { return; }
+    try {
+      execFileSync('pgrep', ['-f', root], { stdio: 'ignore' });
+    } catch {
+      return;
+    }
     execFileSync('sleep', ['1']);
   }
   process.stderr.write('bench: background processes of the fixture are still running\n');
@@ -63,7 +85,9 @@ settle();
 
 // --- counting preload: one JSON line per node process ------------------------
 const preload = join(root, 'count.cjs');
-writeFileSync(preload, `
+writeFileSync(
+  preload,
+  `
 const fs = require('fs'), cp = require('child_process'), mod = require('module');
 const write = fs.appendFileSync, out = process.env.BENCH_COUNT;
 const n = { modules: 0, spawns: 0, files: new Set() };
@@ -79,7 +103,8 @@ for (const k of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFile
 mod.syncBuiltinESMExports();
 process.on('exit', () => { try { write(out, JSON.stringify({ argv: process.argv.slice(1, 4),
   modules: n.modules, files: n.files.size, spawns: n.spawns }) + '\\n'); } catch {} });
-`);
+`,
+);
 let countSeq = 0;
 function countEnv() {
   const file = join(root, `count-${countSeq++}.jsonl`);
@@ -87,9 +112,17 @@ function countEnv() {
   return { file, env: { ...env, BENCH_COUNT: file, NODE_OPTIONS: `--require=${preload}` } };
 }
 function readCounts(file) {
-  const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const lines = readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
   const sum = (k) => lines.reduce((s, l) => s + l[k], 0);
-  return { nodeProcesses: lines.length, modules: sum('modules'), files: sum('files'), spawns: sum('spawns') };
+  return {
+    nodeProcesses: lines.length,
+    modules: sum('modules'),
+    files: sum('files'),
+    spawns: sum('spawns'),
+  };
 }
 
 // --- running one command ------------------------------------------------------
@@ -97,16 +130,23 @@ const ms = () => Number(process.hrtime.bigint()) / 1e6;
 const parseTimes = (text) => {
   // second line of `times` = children: "0m0.123s 0m0.045s"
   const line = text.trim().split('\n').pop() ?? '';
-  return [...line.matchAll(/(\d+)m([\d.]+)s/g)].reduce((s, m) => s + (Number(m[1]) * 60 + Number(m[2])) * 1000, 0);
+  return [...line.matchAll(/(\d+)m([\d.]+)s/g)].reduce(
+    (s, m) => s + (Number(m[1]) * 60 + Number(m[2])) * 1000,
+    0,
+  );
 };
 function start(cmd, args, e, stdout = 'ignore') {
   const child = spawn('bash', ['-c', '"$@" 3>&-; s=$?; times >&3; exit $s', '_', cmd, ...args], {
-    cwd: proj, env: e, stdio: ['pipe', stdout, 'ignore', 'pipe'],
+    cwd: proj,
+    env: e,
+    stdio: ['pipe', stdout, 'ignore', 'pipe'],
   });
   let times = '';
   child.stdio[3].on('data', (d) => (times += d));
   child.stdin.on('error', () => {});
-  const done = new Promise((res) => child.on('close', (code) => res({ code, cpu: parseTimes(times) })));
+  const done = new Promise((res) =>
+    child.on('close', (code) => res({ code, cpu: parseTimes(times) })),
+  );
   return { child, done };
 }
 async function once({ cmd, args, stdin = '', e = env }) {
@@ -122,7 +162,9 @@ const median = (a) => {
 };
 const round = (x) => Math.round(x * 10) / 10;
 const stats = (walls, cpus) => ({
-  runs: walls.length, wallMedianMs: round(median(walls)), wallMinMs: round(Math.min(...walls)),
+  runs: walls.length,
+  wallMedianMs: round(median(walls)),
+  wallMinMs: round(Math.min(...walls)),
   ...(cpus ? { cpuMedianMs: round(median(cpus)), cpuMinMs: round(Math.min(...cpus)) } : {}),
 });
 
@@ -166,8 +208,16 @@ const events = [
   ['UserPromptSubmit', '', { prompt: 'where is the incremental graph build triggered?' }],
   ['PreToolUse', 'Bash', { tool_name: 'Bash', tool_input: { command: 'ls src' } }],
   ['PreToolUse', 'Grep', { tool_name: 'Grep', tool_input: { pattern: 'buildAsync' } }],
-  ['PreToolUse', 'Edit', { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'a', new_string: 'b' } }],
-  ['PostToolUse', 'Edit', { tool_name: 'Edit', tool_input: { file_path: file }, tool_response: {} }],
+  [
+    'PreToolUse',
+    'Edit',
+    { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'a', new_string: 'b' } },
+  ],
+  [
+    'PostToolUse',
+    'Edit',
+    { tool_name: 'Edit', tool_input: { file_path: file }, tool_response: {} },
+  ],
   ['Stop', '', { stop_hook_active: false }],
 ];
 env.CLAUDE_PROJECT_DIR = proj;
@@ -179,8 +229,15 @@ for (const [event, tool, payload] of events) {
     .filter((h) => !h.async); // async hooks do not make the user wait
   const name = `hook.${event}${tool ? `.${tool}` : ''}`;
   const specs = hooks.map((h) => ({
-    label: h.command.match(/helpers\/([\w/.-]+)"?'?\s*([\w-]*)/)?.slice(1).join(' ').replace(/['"]/g, '').trim(),
-    cmd: 'bash', args: ['-c', h.command], stdin,
+    label: h.command
+      .match(/helpers\/([\w/.-]+)"?'?\s*([\w-]*)/)
+      ?.slice(1)
+      .join(' ')
+      .replace(/['"]/g, '')
+      .trim(),
+    cmd: 'bash',
+    args: ['-c', h.command],
+    stdin,
   }));
   if (!wanted(name)) continue;
   for (const s of specs) await bench(`${name}[${s.label}]`, s);
@@ -199,7 +256,8 @@ for (const [event, tool, payload] of events) {
 delete env.CLAUDE_PROJECT_DIR;
 
 // --- MCP server: start to tools/list, then tool calls -------------------------
-const rpc = (id, method, params = {}) => JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
+const rpc = (id, method, params = {}) =>
+  `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
 async function mcpSession(e, use) {
   const t0 = ms();
   const { child, done } = start('node', [CLI, 'mcp', 'start'], e, 'pipe');
@@ -214,17 +272,27 @@ async function mcpSession(e, use) {
       try {
         const m = JSON.parse(line);
         if (!m.method) waiting.get(m.id)?.(m);
-      } catch { /* not a protocol line */ }
+      } catch {
+        /* not a protocol line */
+      }
     }
   });
   let id = 0;
-  const call = (method, params) => new Promise((res, rej) => {
-    const mine = ++id;
-    const timer = setTimeout(() => rej(new Error(`mcp ${method} timed out`)), 120000);
-    waiting.set(mine, (m) => { clearTimeout(timer); res(m); });
-    child.stdin.write(rpc(mine, method, params));
+  const call = (method, params) =>
+    new Promise((res, rej) => {
+      const mine = ++id;
+      const timer = setTimeout(() => rej(new Error(`mcp ${method} timed out`)), 120000);
+      waiting.set(mine, (m) => {
+        clearTimeout(timer);
+        res(m);
+      });
+      child.stdin.write(rpc(mine, method, params));
+    });
+  await call('initialize', {
+    protocolVersion: '2025-06-18',
+    capabilities: {},
+    clientInfo: { name: 'bench', version: '1' },
   });
-  await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'bench', version: '1' } });
   const list = await call('tools/list');
   const ready = ms() - t0;
   const extra = await use?.(call);
@@ -239,7 +307,12 @@ if (wanted('mcp.toolsList')) {
   const c = countEnv();
   await mcpSession(c.env);
   results['mcp.toolsList'] = {
-    ...stats(runs.map((r) => r.ready), runs.map((r) => r.cpu)), tools: runs[0].tools, counts: readCounts(c.file),
+    ...stats(
+      runs.map((r) => r.ready),
+      runs.map((r) => r.cpu),
+    ),
+    tools: runs[0].tools,
+    counts: readCounts(c.file),
   };
 }
 if (wanted('mcp.calls')) {
@@ -280,8 +353,15 @@ if (wanted('agentExec.beforeProvider')) {
   process.stderr.write('bench: agentExec.beforeProvider\n');
   const stamp = join(root, 'fake.t');
   const fake = join(root, 'fake-codex.sh');
-  writeFileSync(fake, `#!/bin/sh\nperl -MTime::HiRes=time -e 'printf "%.3f", time*1000' > '${stamp}'\necho '{}'\n`, { mode: 0o755 });
-  const spec = { ...cli('agent', 'exec', '--runtime', 'codex', '--prompt', 'hi'), e: { ...env, CODEX_CLI_BIN: fake } };
+  writeFileSync(
+    fake,
+    `#!/bin/sh\nperl -MTime::HiRes=time -e 'printf "%.3f", time*1000' > '${stamp}'\necho '{}'\n`,
+    { mode: 0o755 },
+  );
+  const spec = {
+    ...cli('agent', 'exec', '--runtime', 'codex', '--prompt', 'hi'),
+    e: { ...env, CODEX_CLI_BIN: fake },
+  };
   const before = [];
   const cpus = [];
   for (let i = 0; i < RUNS; i++) {
@@ -305,8 +385,18 @@ if (FULL) {
   await bench('doctor', cli('doctor'), { runs });
 }
 
-console.log(JSON.stringify({
-  cli: CLI, node: process.version, platform: `${process.platform}-${process.arch}`,
-  loadavg: loadavg().map(round), fixtureProject: proj, results,
-}, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      cli: CLI,
+      node: process.version,
+      platform: `${process.platform}-${process.arch}`,
+      loadavg: loadavg().map(round),
+      fixtureProject: proj,
+      results,
+    },
+    null,
+    2,
+  ),
+);
 if (!existsSync(proj)) process.exitCode = 1;
