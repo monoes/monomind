@@ -1,9 +1,11 @@
 ---
 name: monitoring:agent-metrics
-description: Show agent performance metrics — tasks completed, success rate, and memory vectors by agent type.
+description: "Deprecated: use monomind status or monomind agent list instead. Show agent performance metrics — tasks completed, success rate, and memory vectors by agent type."
 ---
 
 # agent metrics
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind status` or `monomind agent list` instead.
 
 Show agent performance metrics — tasks completed, success rate, and memory vectors by agent type.
 

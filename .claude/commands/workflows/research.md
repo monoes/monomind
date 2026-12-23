@@ -1,9 +1,11 @@
 ---
 name: workflows:research
-description: Research workflow pattern — parallel researcher agents via the Task tool with findings kept in memory, or a research-pod org via npx monomind org
+description: "Deprecated: use /mastermind:do or the monomind org CLI instead. Research workflow pattern — parallel researcher agents via the Task tool with findings kept in memory, or a research-pod org via."
 ---
 
 # Research Workflow Coordination
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:do` or the `monomind org` CLI instead.
 
 Coordinate multi-agent research. The CLI has no `workflow` command; run the stages with the Task tool, or as a `research-pod` org.
 

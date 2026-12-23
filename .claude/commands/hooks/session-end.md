@@ -1,9 +1,11 @@
 ---
 name: hooks:session-end
-description: End the current session and persist state for later restoration.
+description: "Deprecated: use the hooks-automation skill or monomind hooks / monomind init hooks CLI instead. End the current session and persist state for later restoration."
 ---
 
 # hooks session-end
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
 
 End the current session and persist state for later restoration.
 

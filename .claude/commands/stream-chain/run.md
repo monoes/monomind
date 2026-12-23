@@ -1,9 +1,11 @@
 ---
 name: stream-chain:run
-description: Execute custom stream chains where you define the prompt sequence. Each step receives the full output of the previous step as context.
+description: "Deprecated: use /mastermind:plan and /mastermind:execute, or monomind org run instead. Execute custom stream chains where you define the prompt sequence. Each step receives the full output of."
 ---
 
 # Stream-Chain Run Mode
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:plan` and `/mastermind:execute`, or `monomind org run` instead.
 
 Execute custom multi-step workflows with your own prompt sequence. Each step's full output becomes context for the next.
 

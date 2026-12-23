@@ -1,9 +1,11 @@
 ---
 name: monitoring:agents
-description: Show detailed agent status — ID, type, current task, uptime, and success rate for all running agents.
+description: "Deprecated: use monomind status or monomind agent list instead. Show detailed agent status — ID, type, current task, uptime, and success rate for all running agents."
 ---
 
 # status agents
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind status` or `monomind agent list` instead.
 
 Show detailed agent status — ID, type, current task, uptime, and success rate for all running agents.
 

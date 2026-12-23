@@ -43,6 +43,12 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Removed the seven bookkeeping-only `org-admin` skills deprecated in 2.29.3 (surface reduction C1): `mastermind-access`, `mastermind-environments`, `mastermind-invite-landing`, `mastermind-invites`, `mastermind-join-queue`, `mastermind-plugin-manager`, and `mastermind-secrets`. `init` and `init upgrade` retire unmodified copies from existing projects and keep edited copies with a warning. `monomind doctor -c deprecated` stays active.
 - Removed unreachable internal CLI modules and their tests: `platform-adapters/discovery.ts`, `platform-adapters/verification-ledger.ts`, `sync/checker.ts`, `utils/parse-jsonl.ts`, `commands/doctor-groups.ts`, `commands/org-visualize.ts`, and `orgrt/visualization.ts`.
 
+### Deprecated
+
+- **MCP tool families** (notices only; nothing removed yet, surface reduction item 6): `claims_*` (no replacement; for org tasks use `monomind org tasks`), `browser_*` (use the `monomind browse` CLI), `terminal_*` (no replacement; use your host agent's native shell tool), `guidance_*` (use `pick` and `monomind_tool_search`), `config_*` (use the `monomind config` CLI), `quality_prioritize_gaps` (no replacement — `quality_detect_secrets` is **not** deprecated), `github_*` (use the `gh` CLI), and `performance_*` (no replacement). Their descriptions now start with `Deprecated:` and calling one logs a one-line warning to `stderr` once per process without altering JSON or MCP `stdout` or the default `tools/list` byte budget.
+- **Swarm-pack slash commands** (34 commands across `coordination`, `automation`, `stream-chain`, `agents`, `hooks`, `analysis`, `monitoring`, `optimization`, `workflows`, and `truth`): descriptions now start with `Deprecated:` naming what to use instead (or stating there is no replacement), and `monomind doctor -c deprecated` warns when deprecated skills or commands are installed.
+- **`agentic-jujutsu` skill**: deprecated with no replacement (`agentic-jujutsu` is a separate third-party npm package; run `npx agentic-jujutsu` directly). Detected by `monomind doctor -c deprecated`.
+
 ## [2.33.1] — 2026-12-22
 
 ### Added

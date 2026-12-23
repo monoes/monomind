@@ -1,9 +1,11 @@
 ---
 name: workflows:workflow-execute
-description: Run multi-agent workflows — in the conversation with Task-tool agents, or as a persistent org with npx monomind org run
+description: "Deprecated: use /mastermind:do or the monomind org CLI instead. Run multi-agent workflows — in the conversation with Task-tool agents, or as a persistent org with npx monomind org run"
 ---
 
 # Workflow Execute
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:do` or the `monomind org` CLI instead.
 
 Run a multi-stage, multi-agent workflow. The CLI has no `workflow` command; use one of the two real paths below.
 

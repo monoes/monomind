@@ -1,9 +1,11 @@
 ---
 name: analysis:performance-bottlenecks
-description: Identify and resolve performance bottlenecks in your development workflow.
+description: "Deprecated: no replacement (for token usage use monomind tokens). Identify and resolve performance bottlenecks in your development workflow."
 ---
 
 # Performance Bottleneck Analysis
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. There is no direct replacement (for token usage use `monomind tokens`).
 
 ## Purpose
 Identify and resolve performance bottlenecks in your development workflow.

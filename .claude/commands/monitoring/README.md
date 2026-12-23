@@ -4,6 +4,8 @@ name: monitoring:README
 
 # Monitoring Commands
 
+> **Deprecated:** The slash commands in this directory are deprecated and will be removed in a future release. Use `monomind status` or `monomind agent list` instead.
+
 Commands for monitoring Monomind system health — agents, tasks, memory, and performance metrics.
 
 ## Available Commands

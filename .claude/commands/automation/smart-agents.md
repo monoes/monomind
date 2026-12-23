@@ -1,9 +1,11 @@
 ---
 name: automation:smart-agents
-description: Automatically spawn the right agents at the right time without manual intervention.
+description: "Deprecated: use monomind pick, /mastermind:do, or monomind org run instead. Automatically spawn the right agents at the right time without manual intervention."
 ---
 
 # Smart Agent Auto-Spawning
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
 
 ## Purpose
 Automatically spawn the right agents at the right time without manual intervention.

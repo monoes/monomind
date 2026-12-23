@@ -1,9 +1,11 @@
 ---
 name: stream-chain:pipeline
-description: Execute predefined stream-chain pipelines for common development workflows — analysis, refactor, test, optimize. Each step feeds full context into the next.
+description: "Deprecated: use /mastermind:plan and /mastermind:execute, or monomind org run instead. Execute predefined stream-chain pipelines for common development workflows — analysis, refactor, test."
 ---
 
 # Stream-Chain Pipeline Mode
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:plan` and `/mastermind:execute`, or `monomind org run` instead.
 
 Execute predefined multi-step workflows where each step's output flows into the next as context.
 

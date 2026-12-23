@@ -1,9 +1,11 @@
 ---
 name: workflows:workflow-export
-description: Inspect and export workflows — list org configs, export an org's flow as a Mermaid diagram, summarize runs, and print portable Mastermind procedures
+description: "Deprecated: use /mastermind:do or the monomind org CLI instead. Inspect and export workflows — list org configs, export an org's flow as a Mermaid diagram, summarize runs, and print portable."
 ---
 
 # Workflow Export
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:do` or the `monomind org` CLI instead.
 
 Inspect and export workflows. The CLI has no `workflow` command; the real equivalents operate on org configs (`.monomind/orgs/<name>.json`) and Mastermind procedures.
 

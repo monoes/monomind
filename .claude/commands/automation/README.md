@@ -4,6 +4,8 @@ name: automation:readme
 
 # Automation Commands
 
+> **Deprecated:** The slash commands in this directory are deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
+
 Commands and guidance for agent automation, self-healing, and session management in Monomind.
 
 ## Commands (invoke as slash commands)

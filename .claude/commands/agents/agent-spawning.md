@@ -1,9 +1,11 @@
 ---
 name: agents:agent-spawning
-description: Guide to spawning agents with Claude Code's Task tool.
+description: "Deprecated: use monomind pick or monomind agent list instead. Guide to spawning agents with Claude Code's Task tool."
 ---
 
 # agent-spawning
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick` or `monomind agent list` instead.
 
 Guide to spawning agents with Claude Code's Task tool.
 

@@ -1,10 +1,11 @@
 ---
 name: agentic-jujutsu
-description: |
-  Self-learning version control for AI agents with ReasoningBank intelligence and multi-agent coordination. Wraps the separate `agentic-jujutsu` npm package.
+description: "Deprecated: no replacement; install the third-party agentic-jujutsu npm package directly. Self-learning version control skill wrapping agentic-jujutsu."
 ---
 
 # Agentic Jujutsu - AI Agent Version Control
+
+> **Deprecated:** This skill will be removed in a future release. There is no monomind replacement; `agentic-jujutsu` is a separate third-party npm package that monomind does not depend on. Install or run `npx agentic-jujutsu` directly if you use it.
 
 > Self-learning version control designed for multiple AI agents working simultaneously without conflicts.
 

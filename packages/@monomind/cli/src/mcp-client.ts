@@ -23,6 +23,7 @@ import {
 } from './mcp-client-registry.js';
 import { ensureCoreLoaded, FULL_ROSTER, isCoreAdvertised } from './mcp-client-roster.js';
 import { MCPClientError, warnOnTypeMismatch } from './mcp-client-validation.js';
+import { warnDeprecatedMcpToolOnce } from './mcp-deprecations.js';
 import { resolveToolAnnotations, resolveToolTitle } from './mcp-tool-metadata.js';
 import { asFailure } from './mcp-tools/result-failure.js';
 import type { MCPTool } from './mcp-tools/types.js';
@@ -55,6 +56,8 @@ export async function callMCPTool<T = unknown>(
       toolName,
     );
   }
+
+  warnDeprecatedMcpToolOnce(toolName);
 
   // Opt-in, local-only usage counter (off by default). Only calls that came
   // through an MCP server (or `mcp exec`) carry a sessionId; in-process calls

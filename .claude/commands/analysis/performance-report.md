@@ -1,9 +1,11 @@
 ---
 name: analysis:performance-report
-description: Generate performance metrics reports for swarm operations and system components.
+description: "Deprecated: no replacement (for token usage use monomind tokens). Generate performance metrics reports for swarm operations and system components."
 ---
 
 # performance-report
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. There is no direct replacement (for token usage use `monomind tokens`).
 
 Generate performance metrics reports for swarm operations and system components.
 

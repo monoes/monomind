@@ -1,9 +1,11 @@
 ---
 name: automation:session-memory
-description: Maintain context and learnings across Claude Code sessions for continuous improvement.
+description: "Deprecated: use monomind pick, /mastermind:do, or monomind org run instead. Maintain context and learnings across Claude Code sessions for continuous improvement."
 ---
 
 # Cross-Session Memory
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
 
 ## Purpose
 Maintain context and learnings across Claude Code sessions for continuous improvement.

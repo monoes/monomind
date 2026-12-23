@@ -180,7 +180,7 @@ export const OPTIONAL_PACKS: readonly AssetPack[] = [
   },
   {
     name: 'swarm',
-    description: 'Multi-agent: coordination, hooks and workflow commands; consensus agents',
+    description: 'Multi-agent: consensus agents (swarm-pack slash commands are deprecated)',
     skills: [],
     commands: [
       'coordination',
@@ -276,7 +276,8 @@ export const OPTIONAL_PACKS: readonly AssetPack[] = [
   },
   {
     name: 'extras',
-    description: 'Pair programming, monograph, monolean audits, skill builders, jj',
+    description:
+      'Pair programming, monograph, monolean audits, skill builders (agentic-jujutsu deprecated)',
     skills: [
       'pair-programming',
       'skill-builder',

@@ -1,9 +1,11 @@
 ---
 name: automation:workflow-select
-description: Pick a predefined multi-agent workflow for a common task.
+description: "Deprecated: use monomind pick, /mastermind:do, or monomind org run instead. Pick a predefined multi-agent workflow for a common task."
 ---
 
 # workflow-select
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
 
 Pick a predefined multi-agent workflow for a common task. The CLI has no `workflow` command; predefined workflows are org starter templates, run with `monomind org`.
 

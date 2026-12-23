@@ -1,9 +1,11 @@
 ---
 name: hooks:setup
-description: Set up Monomind hooks — generate the .claude/settings.json hook configuration and verify it.
+description: "Deprecated: use the hooks-automation skill or monomind hooks / monomind init hooks CLI instead. Set up Monomind hooks — generate the .claude/settings.json hook configuration and verify it."
 ---
 
 # Setting Up Monomind Hooks
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
 
 ## Quick Start
 

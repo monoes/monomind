@@ -148,12 +148,12 @@ Claude Code lists every installed skill and command with its description, and on
 |---|---|
 | `orgs` | Agent orgs: create, run, stop and inspect them; org tasks, goals and routines |
 | `org-admin` | Org admin: plugins, adapters, env, backups, export/import, workspaces |
-| `swarm` | Hooks and workflow commands; consensus and optimization agents |
+| `swarm` | Consensus and optimization agents (the pack's legacy slash commands are deprecated) |
 | `github` | GitHub commands and agents: repo architecture, multi-repo sync, project boards, Actions |
 | `testing` | QA agents: API, accessibility, evidence collection, test analysis |
 | `specialists` | Specialist agents: data, SRE, mobile, embedded, Solidity, WeChat, Feishu, MCP |
 | `business` | Marketing, sales, finance, content and ops workflows; marketing agents |
-| `extras` | Pair programming, monograph commands, monolean audits, skill builders, jj |
+| `extras` | Pair programming, monograph commands, monolean audits, skill builders (`agentic-jujutsu` deprecated) |
 
 ```bash
 monomind packs list                    # every pack, installed or not, and its listing size

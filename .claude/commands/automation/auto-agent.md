@@ -1,9 +1,11 @@
 ---
 name: automation:auto-agent
-description: Automatically spawn agents based on task requirements.
+description: "Deprecated: use monomind pick, /mastermind:do, or monomind org run instead. Automatically spawn agents based on task requirements."
 ---
 
 # auto-agent
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
 
 Automatically spawn agents based on task requirements.
 

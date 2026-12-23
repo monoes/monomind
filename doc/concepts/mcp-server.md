@@ -40,7 +40,7 @@ The CLI registers and exports domain tool modules under `packages/@monomind/cli/
 
 | Category | Source File | Tools Included |
 |---|---|---|
-| **Guidance** | [`guidance-tools.ts`](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts) | `guidance_capabilities`, `guidance_recommend`, `guidance_discover`, `guidance_workflow`, `guidance_quickref` |
+| **Guidance** *(deprecated)* | [`guidance-tools.ts`](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts) | `guidance_capabilities`, `guidance_recommend`, `guidance_discover`, `guidance_workflow`, `guidance_quickref` — deprecated; use `pick` and `monomind_tool_search` instead |
 | **Monograph** | [`mcp-tools/monograph/`](packages/@monomind/cli/src/mcp-tools/monograph/) (`monograph-tools.ts` is now a re-export shim, not the source) | `monograph_query`, `monograph_brief`, `monograph_impact`, `monograph_context` (advertised by default), `monograph_build`, `monograph_suggest`, `monograph_neighbors`, and 40 more — see [Monograph concept doc](../concepts/monograph.md) for the full 20-default/27-advanced-gated breakdown |
 | **Memory** | [`memory-tools.ts`](packages/@monomind/cli/src/mcp-tools/memory-tools.ts) | `memory_pattern-search` (not advertised by default), `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search` |
 | **Second Brain** | [`knowledge-tools.ts`](packages/@monomind/cli/src/mcp-tools/knowledge-tools.ts) | `knowledge_ingest`, `knowledge_search`, `knowledge_remove` |
@@ -48,7 +48,9 @@ The CLI registers and exports domain tool modules under `packages/@monomind/cli/
 | **Org skills** | [`org-skill-tools.ts`](packages/@monomind/cli/src/mcp-tools/org-skill-tools.ts) | `org_skill_show` — read one Org-library skill, the `invoke` of every `source: "org"` skill `pick` returns (`mcp__monomind__org_skill_show {"name":"<name>"}`); input `{ name }` (a skill name, `^[a-z0-9][a-z0-9-]{0,63}$`), returns `{ name, description, tags, tools, origin, body, files }` or `{ error }`. Local and read-only; a catalog skill is served only while its entry is active for `org` and its package verifies. Not advertised by default: it is in the `MONOMIND_MCP_PROFILE=core` roster, and `monomind mcp exec -t org_skill_show` runs it otherwise |
 | **Monomind Tool Index** | [`monomind-tools.ts`](packages/@monomind/cli/src/mcp-tools/monomind-tools.ts) | `monomind_tool_search` |
 | **Tasks & System** | [`task-tools.ts`](packages/@monomind/cli/src/mcp-tools/task-tools.ts), [`system-tools.ts`](packages/@monomind/cli/src/mcp-tools/system-tools.ts) | `task_create`, `task_status`, `system_status` |
-| **Browser & Terminal** | [`browser-tools.ts`](packages/@monomind/cli/src/mcp-tools/browser-tools.ts), [`terminal-tools.ts`](packages/@monomind/cli/src/mcp-tools/terminal-tools.ts) | `browser_open`, `browser_snapshot`, `browser_click`, `browser_fill`, terminal execution |
+| **Browser & Terminal** *(deprecated)* | [`browser-tools.ts`](packages/@monomind/cli/src/mcp-tools/browser-tools.ts), [`terminal-tools.ts`](packages/@monomind/cli/src/mcp-tools/terminal-tools.ts) | `browser_open`, `browser_snapshot`, `browser_click`, `browser_fill`, terminal execution — deprecated; use `monomind browse` CLI for browser automation and the host agent's native shell tool for terminal commands |
+
+> **Deprecated MCP tool families** ([`mcp-deprecations.ts`](packages/@monomind/cli/src/mcp-deprecations.ts)): the `claims_*`, `browser_*`, `terminal_*`, `guidance_*`, `config_*`, `quality_prioritize_gaps`, `github_*`, and `performance_*` MCP tools are deprecated and scheduled for removal in a future release. Their descriptions carry a `Deprecated:` notice naming what to use instead (or stating there is no replacement), and invoking one logs a one-line warning on `stderr` once per process without altering JSON or MCP `stdout`. `quality_detect_secrets` is **not** deprecated.
 
 ### Default Advertised Roster
 

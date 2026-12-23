@@ -1,9 +1,11 @@
 ---
 name: hooks:pre-edit
-description: Get context and agent suggestions before editing a file.
+description: "Deprecated: use the hooks-automation skill or monomind hooks / monomind init hooks CLI instead. Get context and agent suggestions before editing a file."
 ---
 
 # hooks pre-edit
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
 
 Get context and agent suggestions before editing a file.
 

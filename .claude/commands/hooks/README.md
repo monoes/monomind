@@ -4,6 +4,8 @@ name: hooks:README
 
 # Hooks Commands
 
+> **Deprecated:** The slash commands in this directory are deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
+
 Lifecycle hooks that log edits, outcomes and trajectories to local pattern files and pick agents. No model is trained. Invoked as `npx monomind hooks <subcommand>`.
 
 ## Commands (invoke as slash commands)
