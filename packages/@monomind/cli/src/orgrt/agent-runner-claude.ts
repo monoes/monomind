@@ -9,6 +9,7 @@ import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner-typ
 import { killOnAbort } from './agent-runner-types.js';
 import { maskedCommand } from './authority-mask.js';
 import { claudeAliasEnv } from './claude-alias-env.js';
+import { denyTransport } from './claude-deny-settings.js';
 import { claudeSettingsEnv } from './claude-endpoint.js';
 import { contextWindowOf, resumeAccounting, sumModelUsage } from './claude-model-usage.js';
 import { type ClaudeSdk, loadClaudeSdk } from './claude-sdk.js';
@@ -199,6 +200,8 @@ export class ClaudeAgentRunner implements AgentRunner {
     const inlineEnv = { ...alias.settings, ...pin?.settings.env };
     // #857, #860: read before the query: this process appends its own record.
     const resumed = resumeAccounting(args.resume, turnEnv);
+    // Windows: a long deny list does not fit on a command line.
+    const deny = denyTransport(args.claudeRestrictions?.disallowedTools, inlineEnv);
 
     const stream = queryFn({
       prompt: args.prompt,
@@ -242,7 +245,7 @@ export class ClaudeAgentRunner implements AgentRunner {
         // (HOME/USER/PATH included, the keychain fix above) still merges
         // exactly as before.
         env: { ...turnEnv, ...alias.env },
-        ...(Object.keys(inlineEnv).length ? { settings: { env: inlineEnv } } : {}),
+        ...(deny.settings ? { settings: deny.settings } : {}),
         // Without these, the SDK falls back to its interactive-CLI default of
         // auto-discovering the invoking user's ~/.claude/settings.json and any
         // project-level .claude/settings.json under cwd — pulling in that
@@ -300,9 +303,7 @@ export class ClaudeAgentRunner implements AgentRunner {
             : undefined,
         abortController,
         ...(args.claudeRestrictions?.sandbox ? { sandbox: args.claudeRestrictions.sandbox } : {}),
-        ...(args.claudeRestrictions?.disallowedTools?.length
-          ? { disallowedTools: args.claudeRestrictions.disallowedTools }
-          : {}),
+        ...(deny.disallowedTools?.length ? { disallowedTools: deny.disallowedTools } : {}),
         // #359: full access always installs the group-leader spawn (with or
         // without an authorityMask — `fullAccessClaudeSpawn` treats an empty
         // mask as a no-op, see maskedCommand); scoped mode keeps today's
@@ -572,6 +573,7 @@ export class ClaudeAgentRunner implements AgentRunner {
         // carry no signal session.ts acts on.
       }
     } finally {
+      deny.dispose();
       if (graceTimer) clearTimeout(graceTimer);
       unsubscribe();
       unsubscribeGroup();

@@ -184,8 +184,15 @@ function maskTarget(p: string): string {
     return parent;
   }
 }
-/** Permission-rule form of an absolute path (`//abs/path`). */
-const rule = (tool: string, abs: string) => `${tool}(/${abs})`;
+/** Permission-rule form of an absolute path (`//abs/path`). Claude Code matches
+ *  a Windows path only as `//c/dir`: a rule written `/C:\\dir` (or `/C:/dir`) is
+ *  accepted and silently never enforced. */
+export const claudePathRule = (tool: string, abs: string) => {
+  const drive = /^([A-Za-z]):[\\/]/.exec(abs);
+  const p = drive ? `/${drive[1].toLowerCase()}${abs.slice(2).replace(/\\/g, '/')}` : abs;
+  return `${tool}(/${p})`;
+};
+const rule = claudePathRule;
 
 export function buildClaudeRestrictions(
   guard: GitGuard,
