@@ -16,11 +16,17 @@ import {
   detectMonoesTokenLeak,
   formatMonoesLeakWarning,
 } from '../mcp/monoes-mcp-entry.mjs';
+import { isLocalhostUrl, isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { connectionRecord } from './project-fs.mjs';
 
 const MONOES_BASE_URL = process.env.MONOMIND_MONOES_URL || 'https://monoes.me';
 const MONOES_SCOPE = 'community:read community:write offline_access';
+
+function _monoesBlockedOffline(projectDir) {
+  if (isLocalhostUrl(MONOES_BASE_URL)) return false;
+  return isOffline() || (!!projectDir && isOffline({ cwd: projectDir }));
+}
 
 // state -> { codeVerifier, createdAt } — short-lived, in-memory only. The
 // user completes the browser redirect within a few minutes of clicking
@@ -166,12 +172,13 @@ function _json(res, corsOrigin, status, body) {
  * refreshing via the refresh_token grant if the current one is expired or
  * about to expire. Returns null (and deletes the connection) if refresh
  * itself fails, treating that identically to "never connected". */
-export async function getValidMonoesToken(monomindHome) {
+export async function getValidMonoesToken(monomindHome, projectDir) {
   const conn = readMonoesConnection(monomindHome);
   if (!conn?.accessToken) return null;
 
   const expiresSoon = !conn.expiresAt || conn.expiresAt - Date.now() < 60_000;
   if (!expiresSoon) return conn.accessToken;
+  if (_monoesBlockedOffline(projectDir)) return null;
   if (!conn.refreshToken) {
     _deleteMonoesConnection(monomindHome);
     return null;
@@ -210,6 +217,10 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
 
   // --------------------------------------------------- POST /api/monoes/connect
   if (req.method === 'POST' && url === '/api/monoes/connect') {
+    if (_monoesBlockedOffline(projectDir)) {
+      _json(res, corsOrigin, 503, { error: offlineErrorMessage('connect to monoes.me') });
+      return true;
+    }
     try {
       _pruneExpiredStates();
       const clientId = await _getOrRegisterClientId(MONOMIND_HOME, redirectUri);
@@ -248,6 +259,10 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
       closeTab(
         'Connection failed — the request was invalid or expired. You can close this tab and try again.',
       );
+      return true;
+    }
+    if (_monoesBlockedOffline(projectDir)) {
+      closeTab(offlineErrorMessage('complete monoes.me connection'));
       return true;
     }
     _pendingStates.delete(state);
@@ -315,11 +330,15 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
   // leaked the token is warned forever but never migrated.
   if (req.method === 'GET' && url === '/api/monoes/status') {
     const beforeConn = readMonoesConnection(MONOMIND_HOME);
+    const offlineBlocked = _monoesBlockedOffline(projectDir);
     const validToken = /* value */ beforeConn?.accessToken
-      ? await getValidMonoesToken(MONOMIND_HOME)
+      ? await getValidMonoesToken(MONOMIND_HOME, projectDir)
       : null;
     const afterConn = readMonoesConnection(MONOMIND_HOME);
     const isConnected = !!validToken;
+    // Never rewrite .mcp.json just because an expired token could not be
+    // refreshed while offline (the stored connection is still on disk).
+    const unrefreshedOffline = offlineBlocked && !validToken && Boolean(afterConn?.accessToken);
 
     const resolvedProjectDir = path.resolve(projectDir || process.cwd());
     let entry;
@@ -370,7 +389,7 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
       leakWarning = formatMonoesLeakWarning(await detectMonoesTokenLeak(resolvedProjectDir));
     }
 
-    if (isConnected !== hasEntry || (hasEntry && !isConformingEntry)) {
+    if (!unrefreshedOffline && (isConnected !== hasEntry || (hasEntry && !isConformingEntry))) {
       _syncMonoesMcpEntry(resolvedProjectDir, isConnected);
     }
 
@@ -396,6 +415,10 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
   // .monomind/orgs/<name>.json file GET /api/orgs/:name already serves —
   // no new read path) and forwards it to monoes.me's real upload endpoint.
   if (req.method === 'POST' && url === '/api/monoes/upload-org') {
+    if (_monoesBlockedOffline(projectDir)) {
+      _json(res, corsOrigin, 503, { error: offlineErrorMessage('upload org to monoes.me') });
+      return true;
+    }
     let body = '';
     req.on('data', (c) => {
       body += c;
@@ -409,7 +432,7 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
           return;
         }
 
-        const token = await getValidMonoesToken(MONOMIND_HOME);
+        const token = await getValidMonoesToken(MONOMIND_HOME, projectDir);
         if (!token) {
           _json(res, corsOrigin, 401, { error: 'not_connected' });
           return;

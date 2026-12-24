@@ -49,7 +49,11 @@ export async function bridgeEmbeddingCoverage(options: {
   dbPath?: string;
 }): Promise<EmbeddingCoverage> {
   const backend = await requireBackend(options.dbPath);
-  return backend.embeddingCoverage(options.namespace, options.liveDocHashes);
+  return backend.embeddingCoverage(
+    options.namespace,
+    options.liveDocHashes,
+    activeBridgeEmbeddingSpec().id,
+  );
 }
 
 export interface BackfillResult {
@@ -65,7 +69,12 @@ export interface BackfillResult {
 
 async function countUnembedded(
   backend: Awaited<ReturnType<typeof getBackend>>,
-  query: { namespace: string; keyPrefix?: string; liveDocHashes?: readonly string[] },
+  query: {
+    namespace: string;
+    keyPrefix?: string;
+    liveDocHashes?: readonly string[];
+    model?: string;
+  },
 ): Promise<number> {
   let count = 0;
   let afterId: string | undefined;
@@ -81,7 +90,8 @@ async function countUnembedded(
   }
 }
 
-/** Embed every entry of a namespace that has no vector. Idempotent: a second
+/** Embed every entry of a namespace that has no vector, or one of another
+ *  model than the active one. Idempotent: a second
  *  run finds only what the first one could not do. */
 export async function bridgeBackfillEmbeddings(options: {
   namespace: string;
@@ -91,7 +101,8 @@ export async function bridgeBackfillEmbeddings(options: {
   /** Count what is still unembedded afterwards (a scan: for a narrow `keyPrefix`). */
   countRemaining?: boolean;
 }): Promise<BackfillResult> {
-  const { dbPath, countRemaining, ...query } = options;
+  const { dbPath, countRemaining, ...entries } = options;
+  const query = { ...entries, model: activeBridgeEmbeddingSpec().id };
   const backend = await requireBackend(dbPath);
   const embed = _embedder;
   const result: BackfillResult = { available: !!embed, embedded: 0, failed: 0 };

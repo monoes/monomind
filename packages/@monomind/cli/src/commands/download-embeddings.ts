@@ -4,12 +4,17 @@
  * pre-seed).
  */
 
-import { type EmbeddingTier, rerankerDisabled } from '../memory/memory-bridge.js';
+import {
+  type EmbeddingTier,
+  rerankerDisabled,
+  resolveEmbeddingTier,
+} from '../memory/memory-bridge.js';
 import { missingRerankerFiles, RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
 import {
   downloadEmbeddingModels,
   EMBEDDING_MODELS_SIZE_LABEL,
+  FAST_EMBEDDING_MODELS_SIZE_LABEL,
   isEmbeddingModelCached,
 } from '../routing/model-download.js';
 import { downloadReranker, type RerankerDownload } from '../routing/reranker-download.js';
@@ -22,7 +27,7 @@ const downloadEmbeddingsAction = async (ctx: CommandContext): Promise<CommandRes
   const wanted = [
     isEmbeddingModelCached(tier)
       ? ''
-      : `the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})`,
+      : `the local embedding models (${(tier ?? resolveEmbeddingTier()) === 'fast' ? FAST_EMBEDDING_MODELS_SIZE_LABEL : EMBEDDING_MODELS_SIZE_LABEL})`,
     rerankerDisabled() || !missingRerankerFiles().length
       ? ''
       : `the search reranker (${RERANKER_SIZE_LABEL})`,
@@ -75,7 +80,7 @@ export const downloadEmbeddingsCommand: Command = {
     {
       name: 'tier',
       description:
-        'Embedding tier: fast (default 384d arctic-embed-xs) or high (768d gte-modernbert-base)',
+        'Embedding tier: high (default, 768d gte-modernbert-base) or fast (384d arctic-embed-xs)',
       type: 'string',
     },
   ],
@@ -85,8 +90,8 @@ export const downloadEmbeddingsCommand: Command = {
       description: 'Fetch and cache the default search, routing and reranking models',
     },
     {
-      command: 'monomind download-embeddings --tier high',
-      description: 'Fetch the opt-in high-accuracy 768d model (Alibaba-NLP/gte-modernbert-base)',
+      command: 'monomind download-embeddings --tier fast',
+      description: 'Fetch the smaller 384d model used with MONOMIND_EMBEDDING_TIER=fast',
     },
   ],
   action: downloadEmbeddingsAction,

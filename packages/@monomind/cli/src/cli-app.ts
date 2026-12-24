@@ -22,7 +22,13 @@ import { type CommandParser, commandParser } from './parser.js';
 import { recordUsage } from './services/usage-counters.js';
 import { suggestCommand } from './suggest.js';
 import type { Command, CommandContext, CommandOption } from './types.js';
-import { refreshUpdateCacheInBackground } from './update/index.js';
+import {
+  isOffline,
+  OFFLINE_ENV,
+  OFFLINE_NOTICE,
+  offlineErrorMessage,
+  setCliConfigPath,
+} from './utils/offline.mjs';
 
 // Read version from package.json at runtime
 function getPackageVersion(): string {
@@ -109,6 +115,10 @@ export class CLI {
    * Run the CLI with given arguments
    */
   async run(args: string[] = process.argv.slice(2)): Promise<void> {
+    let prevCliConfigPath: string | undefined;
+    let cliConfigApplied = false;
+    let prevOfflineEnv: string | undefined;
+    let setOfflineEnv = false;
     try {
       // Two-phase parse: peek at the first non-flag token and, if it names a
       // real command, lazy-load and register ONLY that command's full tree
@@ -135,13 +145,6 @@ export class CLI {
       if (flags.version || flags.V) {
         const json = Boolean(flags.json) || flags.format === 'json';
         printVersionInfo(this.name, this.version, this.output, json);
-        // The startup update check below is never reached from here, so a
-        // stale cache would keep the tagline silent forever. Refresh it in a
-        // detached child — after the line is written, so output is unchanged.
-        // Same opt-outs as the startup check (--no-update, and the env gates
-        // inside reserveCheck); skipped for the JSON handshake, which has no
-        // tagline.
-        if (!json && flags.update !== false) refreshUpdateCacheInBackground();
         return;
       }
 
@@ -166,28 +169,6 @@ export class CLI {
         this.output.printDebug(`CWD: ${process.cwd()}`);
       }
 
-      // Run startup update check (non-blocking, silent on skip).
-      // `update` is now a properly-declared global boolean option (default
-      // true) — `--no-update` negates it via the parser's standard boolean
-      // negation path rather than relying on the generic --no-X fallback
-      // (which checked the flag name against the GLOBAL pool of every
-      // command's boolean options, so an unrelated command declaring its
-      // own `update` boolean flag could hijack `--no-update`'s meaning).
-      // `doctor --read-only` / `--offline` (issue #335) must not write the
-      // update-check state or touch the network, nor refresh the registry.
-      const doctorMode = commandPath[0] === 'doctor' ? resolveDoctorMode(flags) : null;
-      const quietDoctor = Boolean(doctorMode?.readOnly || doctorMode?.offline);
-      // A read-only probe (`agent scan`) changes nothing: no update check
-      // (it writes ~/.monomind/update-state.json after a network call) and,
-      // below, no subsystem init (it writes .monomind/registry.json). Callers
-      // such as mono-agent run it on a timer to show installed runtimes.
-      const probe = isReadOnlyProbe([...commandPath, ...positional], flags);
-      if (flags.update !== false && commandPath[0] !== 'update' && !quietDoctor && !probe) {
-        checkForUpdatesOnStartup(this.name, this.output).catch(() => {
-          /* silent */
-        });
-      }
-
       // Handle lazy-loaded commands that weren't recognized by the parser
       // If commandPath is empty but positional has a command name, check if it's lazy-loadable
       if (commandPath.length === 0 && positional.length > 0 && !positional[0].startsWith('-')) {
@@ -199,7 +180,9 @@ export class CLI {
         }
       }
 
-      // No command - show help or suggest correction
+      // No command - show help or suggest correction. Runs BEFORE any startup
+      // update check or subsystem init so `--help` / `-h` / `<cmd> --help`
+      // never writes files or makes network requests.
       if (commandPath.length === 0 || flags.help || flags.h) {
         if (commandPath.length > 0) {
           // Show help for the fully-resolved (sub)command — walking the same
@@ -239,6 +222,48 @@ export class CLI {
         const { message } = suggestCommand(commandName, availableCommands);
         this.output.writeln(this.output.dim(`  ${message}`));
         process.exit(1);
+      }
+
+      const explicitConfig =
+        typeof flags.config === 'string' && flags.config.trim() ? flags.config.trim() : undefined;
+      if (explicitConfig) {
+        prevCliConfigPath = setCliConfigPath(explicitConfig);
+        cliConfigApplied = true;
+      }
+
+      const offline = isOffline({ configPath: explicitConfig });
+      // The memory and monograph packages and child processes do not see --config:
+      // hand them its answer, in either direction, through the variable.
+      const configDecides = offline !== isOffline({ configPath: '' });
+      if (explicitConfig && (offline || configDecides)) {
+        prevOfflineEnv = process.env[OFFLINE_ENV];
+        process.env[OFFLINE_ENV] = offline ? '1' : '0';
+        setOfflineEnv = true;
+      }
+      const jsonOutput = Boolean(flags.json) || flags.format === 'json';
+      if (offline && !jsonOutput && !flags.quiet && !flags.Q) {
+        process.stderr.write(`${OFFLINE_NOTICE}\n`);
+      }
+
+      // Run startup update check (non-blocking, silent on skip).
+      // `doctor --read-only` / `--offline` (issue #335) must not write the
+      // update-check state or touch the network, nor refresh the registry.
+      const doctorMode = commandPath[0] === 'doctor' ? resolveDoctorMode(flags) : null;
+      const quietDoctor = Boolean(doctorMode?.readOnly || doctorMode?.offline);
+      // A read-only probe (`agent scan`) changes nothing: no update check
+      // (it writes ~/.monomind/update-state.json after a network call) and,
+      // below, no subsystem init (it writes .monomind/registry.json).
+      const probe = isReadOnlyProbe([...commandPath, ...positional], flags);
+      if (
+        !offline &&
+        flags.update !== false &&
+        commandPath[0] !== 'update' &&
+        !quietDoctor &&
+        !probe
+      ) {
+        checkForUpdatesOnStartup(this.name, this.output).catch(() => {
+          /* silent */
+        });
       }
 
       // Initialize optional subsystems (non-blocking — never delay CLI
@@ -341,6 +366,10 @@ export class CLI {
 
       // Execute command
       if (targetCommand.action) {
+        if (offline && resolvedPath[0] === 'download-embeddings') {
+          this.output.printError(offlineErrorMessage('download embedding models'));
+          process.exit(1);
+        }
         // Opt-in, local-only usage counter (off by default). Fire-and-forget:
         // it never throws and is not awaited. Read-only runs write nothing.
         if (!doctorMode?.readOnly && !probe) {
@@ -389,6 +418,12 @@ export class CLI {
         throw error; // Re-throw so tests can capture the exit code
       }
       handleCliError(error as Error, this.output);
+    } finally {
+      if (cliConfigApplied) setCliConfigPath(prevCliConfigPath);
+      if (setOfflineEnv) {
+        if (prevOfflineEnv === undefined) delete process.env[OFFLINE_ENV];
+        else process.env[OFFLINE_ENV] = prevOfflineEnv;
+      }
     }
   }
 }

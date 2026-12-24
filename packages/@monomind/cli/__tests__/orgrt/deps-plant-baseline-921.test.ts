@@ -37,7 +37,7 @@ function setup() {
   const deps = join(home, '.monomind', 'deps');
   /** What the host's SDK install leaves behind. */
   const hostInstall = () => {
-    const pkg = join(deps, '@anthropic-ai+claude-agent-sdk@0.3.332', 'node_modules');
+    const pkg = join(deps, '@anthropic-ai+claude-agent-sdk@0.0.0', 'node_modules');
     mkdirSync(pkg, { recursive: true });
     writeFileSync(join(pkg, 'sdk.mjs'), 'export {};\n');
   };
@@ -54,7 +54,7 @@ describe("#921: monomind's own deps folder is not taken for a plant", () => {
     await end();
     warn.mockRestore();
     expect(s.quarantined()).toEqual([]);
-    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(true);
+    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.0.0'))).toBe(true);
     expect(readBaseline(s.root, s.operatorDir).has(s.deps)).toBe(false);
   });
 
@@ -68,7 +68,7 @@ describe("#921: monomind's own deps folder is not taken for a plant", () => {
     await end();
     warn.mockRestore();
     expect(s.quarantined()).toEqual([]);
-    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(true);
+    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.0.0'))).toBe(true);
   });
 
   it('another protected path a role creates is still quarantined', async () => {
@@ -83,7 +83,7 @@ describe("#921: monomind's own deps folder is not taken for a plant", () => {
     const found = (event?.data as { findings: Array<{ path: string }> } | undefined)?.findings;
     expect(found?.map((f) => f.path)).toEqual([join(s.home, '.gitconfig')]);
     expect(existsSync(join(s.home, '.gitconfig'))).toBe(false);
-    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(true);
+    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.0.0'))).toBe(true);
   });
 
   it('an older baseline entry stays when deps already holds files the host did not just create', async () => {
@@ -94,7 +94,7 @@ describe("#921: monomind's own deps folder is not taken for a plant", () => {
     await s.start();
     warn.mockRestore();
     expect(s.quarantined()).toHaveLength(1);
-    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(false);
+    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.0.0'))).toBe(false);
   });
 
   it('the operator can approve such a deps folder once, and it then stays', async () => {
@@ -108,6 +108,6 @@ describe("#921: monomind's own deps folder is not taken for a plant", () => {
     const end = await s.start();
     await end();
     expect(s.quarantined()).toEqual([]);
-    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.3.332'))).toBe(true);
+    expect(existsSync(join(s.deps, '@anthropic-ai+claude-agent-sdk@0.0.0'))).toBe(true);
   });
 });

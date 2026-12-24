@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { readStoredScope, walkDocs } from './monograph-shared.js';
 import { printStats } from './monograph-stats.js';
 
@@ -43,6 +44,11 @@ export const wikiCommand: Command = {
     const root = resolve((ctx.flags.path as string | undefined) ?? process.cwd());
     const force = ctx.flags.force === true;
     const llmFlag = ctx.flags.llm === true;
+    if (llmFlag && isOffline()) {
+      const message = offlineErrorMessage('run monograph wiki --llm');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const llmSections = parseInt((ctx.flags['llm-sections'] as string) || '100', 10);
     const { isClaudeCodeAvailable } = await import('../routing/llm-caller.js');
     const claudeAvailable = isClaudeCodeAvailable();

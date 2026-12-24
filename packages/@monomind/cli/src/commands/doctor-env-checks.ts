@@ -19,6 +19,7 @@ import {
   usageCountersEnabled,
   usageCountersPath,
 } from '../services/usage-counters.js';
+import { isOffline } from '../utils/offline.mjs';
 import { describeStaleRuntime, staleRuntime } from '../utils/stale-runtimes.js';
 
 export const MAX_DOCTOR_PKG_BYTES = 1024 * 1024; // 1 MB
@@ -251,6 +252,14 @@ export async function checkBuildTools(cwd: string = process.cwd()): Promise<Heal
 export async function checkVersionFreshness(
   opts: { readOnly?: boolean } = {},
 ): Promise<HealthCheck> {
+  if (isOffline()) {
+    return {
+      name: 'Version Freshness',
+      status: 'skipped',
+      skippedReason: 'offline',
+      message: 'Skipped (offline mode): asks the npm registry',
+    };
+  }
   try {
     let currentVersion = '0.0.0';
     try {

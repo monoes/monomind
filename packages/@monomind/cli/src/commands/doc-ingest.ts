@@ -3,6 +3,7 @@ import { unembeddedWarning } from '../knowledge/search-method.js';
 import { getProjectRoot } from '../memory/memory-bridge.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { createIngestProgress } from './doc-ingest-progress.js';
 import { reportSweep } from './doc-ingest-report.js';
 
 export const ingestCommand: Command = {
@@ -26,6 +27,12 @@ export const ingestCommand: Command = {
       name: 'embedder',
       description:
         'Deprecated, has no effect: the knowledge base always embeds with the memory bridge\'s model, so every stored and searched vector shares one model. "minilm" (the legacy default) means that same model; any other value is ignored with a warning',
+      type: 'string',
+    },
+    {
+      name: 'threads',
+      description:
+        'CPU threads per embedding (sets MONOMIND_ONNX_THREADS; default: up to 4, 0 leaves it to ONNX Runtime). Lower it to leave the machine free during a long run',
       type: 'string',
     },
   ],
@@ -57,6 +64,15 @@ export const ingestCommand: Command = {
       output.printWarning(
         `--embedder ${embedder} is ignored: documents are always embedded with the memory model (see MONOMIND_EMBEDDING_TIER).`,
       );
+    }
+
+    if (ctx.flags.threads !== undefined) {
+      const threads = String(ctx.flags.threads).trim();
+      if (!/^\d+$/.test(threads)) {
+        output.printError(`--threads takes a whole number, got "${threads}"`);
+        return { success: false, exitCode: 1 };
+      }
+      process.env.MONOMIND_ONNX_THREADS = threads;
     }
 
     // Several paths run one after another in this process — the session-start
@@ -148,13 +164,21 @@ async function ingestTarget(ctx: CommandContext, target: string): Promise<Comman
     }
 
     if (stat.isDirectory()) {
-      const result = await ingestDirectory(resolved, scope, {
-        rootDir: getProjectRoot(ctx.cwd || process.cwd()),
-        automatic,
-        onProgress: (file, done, total) => {
-          spinner.setText(`[${done + 1}/${total}] ${path.basename(file)}`);
-        },
-      });
+      spinner.stop();
+      const quiet = output.isQuiet() || ctx.flags.json === true || ctx.flags.format === 'json';
+      const progress = quiet ? undefined : createIngestProgress();
+      let result: Awaited<ReturnType<typeof ingestDirectory>>;
+      try {
+        result = await ingestDirectory(resolved, scope, {
+          rootDir: getProjectRoot(ctx.cwd || process.cwd()),
+          automatic,
+          onFiles: progress?.onFiles,
+          onProgress: progress?.onProgress,
+          onChunk: progress?.onChunk,
+        });
+      } finally {
+        progress?.done();
+      }
       spinner.result(
         `Indexed ${result.totalChunks} chunks from ${result.filesProcessed} files (${result.filesSkipped} skipped)`,
       );

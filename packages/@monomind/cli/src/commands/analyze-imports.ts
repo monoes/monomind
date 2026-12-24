@@ -8,6 +8,7 @@ import * as fs from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { isOffline } from '../utils/offline.mjs';
 import {
   FILE_SCAN_CAP,
   fallbackAnalyze,
@@ -340,47 +341,53 @@ export const depsCommand: Command = {
         output.writeln(output.bold('Security Audit'));
         output.writeln(output.dim('-'.repeat(60)));
 
-        try {
-          const auditRaw = execSync('npm audit --json 2>/dev/null', {
-            encoding: 'utf-8',
-            maxBuffer: 10 * 1024 * 1024,
-          });
-          const audit = JSON.parse(auditRaw);
-          const vulns = audit.metadata?.vulnerabilities || audit.vulnerabilities || {};
-          const info = vulns.info || 0;
-          const low = vulns.low || 0;
-          const moderate = vulns.moderate || 0;
-          const high = vulns.high || 0;
-          const critical = vulns.critical || 0;
-          const totalVulns = info + low + moderate + high + critical;
-
-          if (totalVulns === 0) {
-            output.printSuccess('No known vulnerabilities found');
-          } else {
-            output.printTable({
-              columns: [
-                { key: 'severity', header: 'Severity', width: 12 },
-                { key: 'count', header: 'Count', width: 8, align: 'right' as const },
-              ],
-              data: [
-                ...(critical > 0 ? [{ severity: 'Critical', count: critical }] : []),
-                ...(high > 0 ? [{ severity: 'High', count: high }] : []),
-                ...(moderate > 0 ? [{ severity: 'Moderate', count: moderate }] : []),
-                ...(low > 0 ? [{ severity: 'Low', count: low }] : []),
-                ...(info > 0 ? [{ severity: 'Info', count: info }] : []),
-                { severity: 'Total', count: totalVulns },
-              ],
-            });
-            if (critical > 0 || high > 0) {
-              output.printWarning(
-                `${critical + high} high/critical vulnerabilities found. Run 'npm audit' for details.`,
-              );
-            }
-          }
-        } catch {
+        if (isOffline()) {
           output.printWarning(
-            'npm audit failed. Ensure npm is available and node_modules is installed.',
+            'Skipped npm audit in offline mode (MONOMIND_OFFLINE is set or "offline": true in config).',
           );
+        } else {
+          try {
+            const auditRaw = execSync('npm audit --json 2>/dev/null', {
+              encoding: 'utf-8',
+              maxBuffer: 10 * 1024 * 1024,
+            });
+            const audit = JSON.parse(auditRaw);
+            const vulns = audit.metadata?.vulnerabilities || audit.vulnerabilities || {};
+            const info = vulns.info || 0;
+            const low = vulns.low || 0;
+            const moderate = vulns.moderate || 0;
+            const high = vulns.high || 0;
+            const critical = vulns.critical || 0;
+            const totalVulns = info + low + moderate + high + critical;
+
+            if (totalVulns === 0) {
+              output.printSuccess('No known vulnerabilities found');
+            } else {
+              output.printTable({
+                columns: [
+                  { key: 'severity', header: 'Severity', width: 12 },
+                  { key: 'count', header: 'Count', width: 8, align: 'right' as const },
+                ],
+                data: [
+                  ...(critical > 0 ? [{ severity: 'Critical', count: critical }] : []),
+                  ...(high > 0 ? [{ severity: 'High', count: high }] : []),
+                  ...(moderate > 0 ? [{ severity: 'Moderate', count: moderate }] : []),
+                  ...(low > 0 ? [{ severity: 'Low', count: low }] : []),
+                  ...(info > 0 ? [{ severity: 'Info', count: info }] : []),
+                  { severity: 'Total', count: totalVulns },
+                ],
+              });
+              if (critical > 0 || high > 0) {
+                output.printWarning(
+                  `${critical + high} high/critical vulnerabilities found. Run 'npm audit' for details.`,
+                );
+              }
+            }
+          } catch {
+            output.printWarning(
+              'npm audit failed. Ensure npm is available and node_modules is installed.',
+            );
+          }
         }
       }
 

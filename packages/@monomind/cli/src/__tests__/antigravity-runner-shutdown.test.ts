@@ -170,6 +170,17 @@ setTimeout(() => process.stdout.write('shutting down\\n', () => process.exit(3))
     expect(isAlive(readPid(pidFile))).toBe(false);
   }, 10_000);
 
+  it('fails the turn when agy exits 0 without a result: the text is cut off (#952)', async () => {
+    const { bin } = writeFakeAgy(
+      'fake-agy-no-result.mjs',
+      `
+const step_update = { step_index: 1, step_type: 'agent_response', state: 'ACTIVE', text_delta: 'half' };
+process.stdout.write(JSON.stringify({ event: 'step_update', step_update }) + '\\n');
+`,
+    );
+    await expect(runToEnd(bin)).rejects.toThrow(/without a result/);
+  }, 10_000);
+
   it('does not wait on a grandchild that keeps the pipes open after agy exits', async () => {
     const holderPid = join(dir, 'holder.pid');
     const { bin } = writeFakeAgy(

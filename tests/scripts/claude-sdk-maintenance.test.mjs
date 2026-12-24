@@ -105,7 +105,7 @@ describe('verified SDK refresh', () => {
           `export const OPTIONAL_DEPENDENCY_LOCKS = { '${name}': { old: true }, 'other': { keep: true } };\nexport const OPTIONAL_DEPENDENCY_CODE_PINS = { '${name}': { old: true } };`,
         );
         writeFileSync(
-          join(cli, 'src/orgrt/claude-sdk.ts'),
+          join(cli, 'src/orgrt/claude-sdk-checks.ts'),
           "export const SDK_BUNDLED_CLAUDE_VERSION = '2.1.226';\n// unrelated change stays",
         );
         writeFileSync(
@@ -131,7 +131,7 @@ describe('verified SDK refresh', () => {
         const manifest = JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8'));
         expect(manifest.devDependencies[name]).toBe('0.3.289');
         expect(manifest.peerDependencies[name]).toBe('0.3.289');
-        expect(readFileSync(join(cli, 'src/orgrt/claude-sdk.ts'), 'utf8')).toContain(
+        expect(readFileSync(join(cli, 'src/orgrt/claude-sdk-checks.ts'), 'utf8')).toContain(
           "'2.1.289';\n// unrelated change stays",
         );
         const locks = readFileSync(join(cli, 'src/utils/optional-deps-locks.ts'), 'utf8');

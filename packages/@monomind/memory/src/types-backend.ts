@@ -148,7 +148,10 @@ export interface KeyGroup {
 /** How many entries of a namespace have a vector. */
 export interface EmbeddingCoverage {
   total: number;
+  /** Entries with a vector search can use. */
   embedded: number;
+  /** Entries whose vector came from another model than the one asked about. */
+  otherModel: number;
 }
 
 export interface UnembeddedQuery {
@@ -158,6 +161,8 @@ export interface UnembeddedQuery {
   afterId?: string;
   keyPrefix?: string;
   liveDocHashes?: readonly string[];
+  /** The model in use: a vector recorded as another model's counts as missing. */
+  model?: string;
 }
 
 export interface UnembeddedEntry {

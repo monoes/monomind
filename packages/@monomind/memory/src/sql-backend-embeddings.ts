@@ -13,7 +13,7 @@
 import { liveDocHashesParam, liveDocSql } from './doc-version-filter.js';
 import { keyPrefixParams, keyPrefixSql } from './key-prefix.js';
 import type { SqlBackend } from './sql-backend.js';
-import type { SqlParam } from './sql-driver.js';
+import type { SqlDriver, SqlParam } from './sql-driver.js';
 import type { EmbeddingCoverage, UnembeddedEntry, UnembeddedQuery } from './types.js';
 
 /** Live entries of one namespace that have text to embed. */
@@ -34,15 +34,26 @@ function candidates(namespace: string, liveDocHashes?: readonly string[], keyPre
 
 const JOIN = 'FROM memory_entries e LEFT JOIN memory_embeddings emb ON emb.entry_id = e.id';
 const HAS_VECTOR = 'length(emb.embedding) > 0';
+/** Vectors of two models cannot be compared. One of unknown model is kept. */
+const OTHER_MODEL = `(${HAS_VECTOR} AND emb.model IS NOT NULL AND emb.model <> ?)`;
+
+const embeddingColumns = (driver: SqlDriver): Set<string> =>
+  new Set(driver.all('PRAGMA table_info(memory_embeddings)').map((c) => String(c.name)));
+
+/** SQL for "its vector came from another model"; a store without the column
+ *  cannot tell, and reading must not add it. */
+function otherModel(driver: SqlDriver, model?: string): { sql: string; params: SqlParam[] } {
+  return model && embeddingColumns(driver).has('model')
+    ? { sql: OTHER_MODEL, params: [model] }
+    : { sql: '0', params: [] };
+}
 
 export const sqlBackendEmbeddingMethods = {
   /** Must run outside a transaction: a rollback would take the columns with it. */
   ensureEmbeddingInfoColumns(this: SqlBackend): void {
     if (this._embeddingInfoColumns) return;
     const d = this.driver!;
-    const existing = new Set(
-      d.all('PRAGMA table_info(memory_embeddings)').map((c) => String(c.name)),
-    );
+    const existing = embeddingColumns(d);
     for (const [name, type] of [
       ['model', 'TEXT'],
       ['dimensions', 'INTEGER'],
@@ -75,26 +86,35 @@ export const sqlBackendEmbeddingMethods = {
     this: SqlBackend,
     namespace: string,
     liveDocHashes?: readonly string[],
+    model?: string,
   ): Promise<EmbeddingCoverage> {
     this.ensureInitialized();
     const { where, params } = candidates(namespace, liveDocHashes);
+    const other = otherModel(this.driver!, model);
     const row = this.driver!.get(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(${HAS_VECTOR}), 0) AS embedded ${JOIN}
+      `SELECT COUNT(*) AS total, COALESCE(SUM(${HAS_VECTOR}), 0) AS vectors,
+              COALESCE(SUM(${other.sql}), 0) AS other ${JOIN}
         WHERE ${where}`,
-      params,
+      [...other.params, ...params],
     );
-    return { total: Number(row?.total ?? 0), embedded: Number(row?.embedded ?? 0) };
+    const stale = Number(row?.other ?? 0);
+    return {
+      total: Number(row?.total ?? 0),
+      embedded: Number(row?.vectors ?? 0) - stale,
+      otherModel: stale,
+    };
   },
 
-  /** Entries with no vector, ordered by id; pass the last id back as `afterId`. */
+  /** Entries with no vector (of `model`), ordered by id; pass the last id back as `afterId`. */
   async listUnembedded(this: SqlBackend, query: UnembeddedQuery): Promise<UnembeddedEntry[]> {
     this.ensureInitialized();
     const { where, params } = candidates(query.namespace, query.liveDocHashes, query.keyPrefix);
+    const other = otherModel(this.driver!, query.model);
     return this.driver!.all(
       `SELECT e.id, e.key, e.content, e.updated_at ${JOIN}
-        WHERE ${where} AND NOT COALESCE(${HAS_VECTOR}, 0) AND e.id > ?
+        WHERE ${where} AND (NOT COALESCE(${HAS_VECTOR}, 0) OR ${other.sql}) AND e.id > ?
         ORDER BY e.id LIMIT ?`,
-      [...params, query.afterId ?? '', query.limit],
+      [...params, ...other.params, query.afterId ?? '', query.limit],
     ).map((r) => ({
       id: String(r.id),
       key: String(r.key),

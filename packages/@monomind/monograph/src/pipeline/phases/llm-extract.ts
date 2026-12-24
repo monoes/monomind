@@ -1,3 +1,4 @@
+import { isOffline, offlineErrorMessage } from '../../offline.js';
 import { insertEdges } from '../../storage/edge-store.js';
 import { insertNodes } from '../../storage/node-store.js';
 import type { EdgeRelation, MonographEdge, MonographNode } from '../../types.js';
@@ -62,6 +63,10 @@ export const llmExtractPhase: PipelinePhase<LlmExtractOutput> = {
 
     if (maxSections <= 0 || ctx.options.codeOnly) {
       return { triplesExtracted: 0, sectionsProcessed: 0 };
+    }
+
+    if (isOffline()) {
+      throw new Error(offlineErrorMessage('run LLM extraction'));
     }
 
     const { isClaudeCliAvailable } = await import('../../claude-cli.js');

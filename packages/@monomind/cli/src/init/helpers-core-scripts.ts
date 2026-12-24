@@ -17,16 +17,20 @@ set -e
 
 echo "🔍 Running Monomind pre-commit checks..."
 
-# Get staged files
-STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
+# Skip npx validation in offline mode (checks MONOMIND_OFFLINE env only)
+_MONOMIND_OFFLINE_LC=$(printf '%s' "\${MONOMIND_OFFLINE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+if [ "$_MONOMIND_OFFLINE_LC" != "1" ] && [ "$_MONOMIND_OFFLINE_LC" != "true" ]; then
+  # Get staged files
+  STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
 
-# Run validation for each staged file
-for FILE in $STAGED_FILES; do
-  if [[ "$FILE" =~ \\.(ts|js|tsx|jsx)$ ]]; then
-    echo "  Validating: $FILE"
-    npx @monomind/cli hooks pre-edit --file "$FILE" --validate-syntax 2>/dev/null || true
-  fi
-done
+  # Run validation for each staged file
+  for FILE in $STAGED_FILES; do
+    if [[ "$FILE" =~ \\.(ts|js|tsx|jsx)$ ]]; then
+      echo "  Validating: $FILE"
+      npx @monomind/cli hooks pre-edit --file "$FILE" --validate-syntax 2>/dev/null || true
+    fi
+  done
+fi
 
 # Run tests if available
 if [ -f "package.json" ] && grep -q '"test"' package.json; then
@@ -52,11 +56,15 @@ COMMIT_MSG=$(git log -1 --pretty=%B)
 
 echo "📊 Recording commit metrics..."
 
-# Notify monomind of commit
-${npx} hooks notify \\
-  --message "Commit: $COMMIT_MSG" \\
-  --level info \\
-  --metadata '{"hash": "'$COMMIT_HASH'"}' 2>/dev/null || true
+# Skip npx notification in offline mode (checks MONOMIND_OFFLINE env only)
+_MONOMIND_OFFLINE_LC=$(printf '%s' "\${MONOMIND_OFFLINE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+if [ "$_MONOMIND_OFFLINE_LC" != "1" ] && [ "$_MONOMIND_OFFLINE_LC" != "true" ]; then
+  # Notify monomind of commit
+  ${npx} hooks notify \\
+    --message "Commit: $COMMIT_MSG" \\
+    --level info \\
+    --metadata '{"hash": "'$COMMIT_HASH'"}' 2>/dev/null || true
+fi
 
 echo "✅ Commit recorded"
 `;

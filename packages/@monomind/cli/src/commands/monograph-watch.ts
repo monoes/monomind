@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 
 // ── watch subcommand ──────────────────────────────────────────────────────────
 
@@ -32,6 +33,11 @@ export const watchCommand: Command = {
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const root = resolve((ctx.flags.path as string | undefined) ?? process.cwd());
     const llmFlag = ctx.flags.llm === true;
+    if (llmFlag && isOffline()) {
+      const message = offlineErrorMessage('run monograph watch --llm');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const { isClaudeCodeAvailable } = await import('../routing/llm-caller.js');
     const llmMaxSections = llmFlag && isClaudeCodeAvailable() ? 50 : 0;
 

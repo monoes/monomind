@@ -33,6 +33,14 @@ describe('the Claude SDK refresh workflow', () => {
     expect(npm11).toBeGreaterThan(-1);
     expect(npm11).toBeLessThan(compute.indexOf('claude-sdk-maintenance.mjs --update'));
   });
+  it('names the file that holds the bundled version, in the script and in both jobs', () => {
+    const file = 'src/orgrt/claude-sdk-checks.ts';
+    const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+    expect(read(`packages/@monomind/cli/${file}`)).toMatch(/SDK_BUNDLED_CLAUDE_VERSION = '[^']+'/);
+    expect(read('scripts/claude-sdk-maintenance.mjs')).toContain(file);
+    expect(job('compute')).toContain(file);
+    expect(job('open-pr')).toContain(file);
+  });
   it('opens the pull request from a separate job that runs no command at all', () => {
     const open = job('open-pr');
     expect(open).toMatch(/needs: compute/);

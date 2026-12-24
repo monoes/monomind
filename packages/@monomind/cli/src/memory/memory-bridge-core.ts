@@ -49,16 +49,17 @@ export function safeParseEmbedding(raw: string | null | undefined): number[] | n
 
 // ===== Constants =====
 
-/** Default lightweight 384d quantized model shared with Monograph & semantic routing. */
+/** Smaller 384d quantized model, also Monograph's and semantic routing's
+ *  (`MONOMIND_EMBEDDING_TIER=fast`). English only in practice. */
 export const FAST_EMBEDDING_MODEL = 'Snowflake/snowflake-arctic-embed-xs';
 export const FAST_EMBEDDING_DIMS = 384;
 
-/** Opt-in high-accuracy 768d quantized tier (`MONOMIND_EMBEDDING_TIER=high`). */
+/** Default 768d quantized model: more accurate, above all across languages. */
 export const HIGH_EMBEDDING_MODEL = 'Alibaba-NLP/gte-modernbert-base';
 export const HIGH_EMBEDDING_DIMS = 768;
 
-export const BRIDGE_EMBEDDING_MODEL = FAST_EMBEDDING_MODEL;
-export const BRIDGE_EMBEDDING_DIMS = FAST_EMBEDDING_DIMS;
+export const BRIDGE_EMBEDDING_MODEL = HIGH_EMBEDDING_MODEL;
+export const BRIDGE_EMBEDDING_DIMS = HIGH_EMBEDDING_DIMS;
 
 export type EmbeddingTier = 'fast' | 'high';
 
@@ -69,14 +70,13 @@ export interface BridgeEmbeddingSpec {
   dtype: 'q8';
 }
 
-/** Resolve the active embedding tier: default `'fast'` (384d arctic-embed-xs),
- *  opt-in `'high'` (768d gte-modernbert-base) via MONOMIND_EMBEDDING_TIER=high
- *  or MONOMIND_EMBEDDING_MODEL=Alibaba-NLP/gte-modernbert-base. */
+/** Resolve the active embedding tier: default `'high'` (768d gte-modernbert-base),
+ *  opt-in `'fast'` (384d arctic-embed-xs) via MONOMIND_EMBEDDING_TIER=fast
+ *  or MONOMIND_EMBEDDING_MODEL=Snowflake/snowflake-arctic-embed-xs. */
 export function resolveEmbeddingTier(env: NodeJS.ProcessEnv = process.env): EmbeddingTier {
   const tier = env.MONOMIND_EMBEDDING_TIER?.trim().toLowerCase();
-  if (tier === 'high') return 'high';
-  if (env.MONOMIND_EMBEDDING_MODEL?.trim() === HIGH_EMBEDDING_MODEL) return 'high';
-  return 'fast';
+  if (tier === 'high' || tier === 'fast') return tier;
+  return env.MONOMIND_EMBEDDING_MODEL?.trim() === FAST_EMBEDDING_MODEL ? 'fast' : 'high';
 }
 
 export function activeBridgeEmbeddingSpec(

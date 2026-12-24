@@ -205,12 +205,19 @@ for (const d of DRIVERS) {
 
       initializeSchema(driver);
 
-      // Opening adds the change counter that held searches read (#899), only.
+      // Opening adds the change counter that held searches read (#899), and
+      // redefines the full-text insert trigger with the table it reads, only.
+      const upkeep = (row: unknown) => {
+        const { name, tbl_name } = row as { name: string; tbl_name: string };
+        return tbl_name === 'memory_fts_replacing' || /^memory_entries_fts_(ai|bi)$/.test(name);
+      };
+      before.schema = before.schema.filter((row) => !upkeep(row));
       const after = snapshot(driver);
       expect(after.rows.memory_generation).toEqual([{ id: 1, n: 0 }]);
       delete after.rows.memory_generation;
+      delete after.rows.memory_fts_replacing;
       after.schema = after.schema.filter(
-        (s) => !String((s as { name: string }).name).startsWith('memory_generation'),
+        (s) => !upkeep(s) && !String((s as { name: string }).name).startsWith('memory_generation'),
       );
       expect(after).toEqual(before);
       expect(before.rows.memory_entries).toHaveLength(3);

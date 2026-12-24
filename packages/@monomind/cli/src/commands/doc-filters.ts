@@ -7,6 +7,7 @@
  * @module v1/cli/commands/doc-filters
  */
 
+import { hasDocumentFilter } from '../knowledge/document-filter.js';
 import type { LibraryFilter } from '../knowledge/library.js';
 import type { CommandContext, CommandOption } from '../types.js';
 
@@ -15,6 +16,11 @@ import type { CommandContext, CommandOption } from '../types.js';
  * is the shorthand people type anyway; all three land as a list here.
  */
 export const FILTER_OPTIONS: CommandOption[] = [
+  {
+    name: 'path',
+    description: 'Filter by path prefix (repeatable; whole segments)',
+    type: 'array',
+  },
   {
     name: 'site',
     description: 'Filter by site — a bare domain covers its subdomains',
@@ -46,20 +52,34 @@ export const FILTER_OPTIONS: CommandOption[] = [
 ];
 
 export function flagList(value: unknown): string[] | undefined {
-  const raw = Array.isArray(value) ? value : value === undefined ? [] : [value];
-  const items = raw
+  if (value === undefined) return undefined;
+  const raw = Array.isArray(value) ? value : [value];
+  return raw
     .flatMap((v) => String(v).split(','))
     .map((v) => v.trim())
     .filter(Boolean);
-  return items.length ? items : undefined;
+}
+
+/** Paths may legitimately contain commas, so repeated `--path` values are never
+ *  comma-split. An explicit empty value yields `[]` (fail closed). */
+export function pathFlagList(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  const raw = Array.isArray(value) ? value : [value];
+  return raw.map((v) => (typeof v === 'string' ? v : '')).filter((v) => v.trim().length > 0);
 }
 
 export function libraryFilterFromFlags(ctx: CommandContext): LibraryFilter {
+  const pathList = pathFlagList(ctx.flags.path);
+  const site = flagList(ctx.flags.site);
+  const tag = flagList(ctx.flags.tag);
+  const collection = flagList(ctx.flags.collection);
+  const source = flagList(ctx.flags.source);
   return {
-    ...(flagList(ctx.flags.site) ? { site: flagList(ctx.flags.site) } : {}),
-    ...(flagList(ctx.flags.tag) ? { tag: flagList(ctx.flags.tag) } : {}),
-    ...(flagList(ctx.flags.collection) ? { collection: flagList(ctx.flags.collection) } : {}),
-    ...(flagList(ctx.flags.source) ? { source: flagList(ctx.flags.source) } : {}),
+    ...(pathList !== undefined ? { path: pathList } : {}),
+    ...(site !== undefined ? { site } : {}),
+    ...(tag !== undefined ? { tag } : {}),
+    ...(collection !== undefined ? { collection } : {}),
+    ...(source !== undefined ? { source } : {}),
     ...(ctx.flags.since ? { since: String(ctx.flags.since) } : {}),
     ...(ctx.flags.until ? { until: String(ctx.flags.until) } : {}),
     ...(ctx.flags.captured === true ? { capturedOnly: true } : {}),
@@ -67,4 +87,4 @@ export function libraryFilterFromFlags(ctx: CommandContext): LibraryFilter {
   };
 }
 
-export const hasFilter = (f: LibraryFilter): boolean => Object.keys(f).length > 0;
+export const hasFilter = (f: LibraryFilter): boolean => hasDocumentFilter(f);

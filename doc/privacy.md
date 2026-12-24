@@ -53,24 +53,101 @@ non-request (an XML namespace, a `$schema` string) as one, will not be
 caught here — only that the host itself was not silently omitted. Read the
 test, not just this page, if you need the full reasoning.
 
+## Offline mode
+
+Set `MONOMIND_OFFLINE=1` (or `MONOMIND_OFFLINE=true`), or add `"offline": true`
+to your project config (`monomind.config.json`, `.monomind/config.json`, or a
+file passed via `--config <file>`) or user config (`~/.monomind/config.json`,
+or `$MONOMIND_HOME/config.json`), to stop monomind from making outbound network
+requests of its own. Set `MONOMIND_OFFLINE=0` (or `false`) to override
+`"offline": true` in a config file for a single command.
+
+When offline mode is active, normal CLI commands print one line on stderr:
+
+```
+offline mode: monomind makes no network requests of its own
+```
+
+This notice is suppressed for `--json` / `--format json`, `--quiet`, `--version`,
+`--help`, and MCP stdio mode (stdout in MCP stdio mode always carries only
+JSON-RPC).
+
+**What offline mode covers:**
+
+- Startup update checks, automatic updates, and rollbacks (`monomind update`).
+- `doctor` npm registry and GitHub release freshness checks (same as
+  `doctor --offline`; `doctor --install` is refused).
+- `security cve` NVD/OSV lookups (cached entries still display), plus `npm audit`
+  in `security cve --list`, `security scan`, and `analyze deps --security`.
+- Crash report uploads (crashes are still saved locally under
+  `~/.monomind/pending-reports/`).
+- First-use installs of heavy dependencies (`@huggingface/transformers`,
+  `@anthropic-ai/claude-agent-sdk`, `@puppeteer/browsers` and Chrome,
+  `monofence-ai`) and remote embedding model downloads across memory, semantic
+  routing, and Monograph (`allowRemoteModels = false`; already-cached models
+  still load).
+- Explicit download commands (`monomind download-embeddings`,
+  `monomind deps install`, `monomind init --with-embeddings`,
+  `monomind doc eval --provision-model`, `monomind update`): each fails with an
+  error naming `MONOMIND_OFFLINE`.
+- Session-start helper self-heal (`npx -y monomind@<version> doctor --fix`),
+  the session-start periodic `npm view` update check, and the `control-start.cjs`
+  `npx` dashboard autostart fallback (an installed monomind is still used;
+  otherwise autostart is skipped).
+- Git hooks `.claude/helpers/pre-commit` and `.claude/helpers/post-commit` skip
+  their `npx` calls when `MONOMIND_OFFLINE=1`/`true` is set in the environment
+  (these shell hooks do not read `"offline": true` from config files).
+- OpenTelemetry OTLP span export (`MONOMIND_OTLP_ENDPOINT`) to non-localhost
+  collectors.
+- Org runtime background `git fetch` during stale-base checks (`orgrt/stale-base.ts`).
+- Hosted Jev (`api.typesafe.ai`) and any remote `MONOMIND_JEV_URL` or remote
+  named provider in `decision-providers.json`.
+- `monoes.me` dashboard OAuth connect, org upload, token refresh (without
+  rewriting `.mcp.json` when a token cannot be refreshed offline), and the
+  `monoes` MCP proxy.
+- `sql.js` WASM remote fallback to `sql.js.org` (local bundled WASM still loads).
+- `monograph wiki --llm`, `monograph build --llm`, `monograph watch --llm`,
+  wiki LLM providers (except localhost Ollama), and `understand-analyze.mjs`
+  Anthropic API calls.
+
+**Localhost destinations stay allowed** (`localhost`, `*.localhost`,
+`127.0.0.0/8`, `::1`), so local OpenJev/Ollama/dashboard/OTLP servers keep
+working offline.
+
+**What offline mode does not cover:** traffic that needs the network by nature,
+uses a remote target you explicitly supply, or happens outside monomind's own
+process:
+
+- `npx monomind@latest` itself (npm/npx resolves packages before monomind
+  starts).
+- Your browser loading `<script>`/`<link>` assets from CDNs when you open the
+  dashboard (`monomind ui`) or HTML graph visualizations.
+- The AI runtimes themselves (Claude Code, Codex, OpenCode, Kimi Code,
+  Antigravity) and their model providers.
+- Org roles configured to run against an external AI provider, webhook endpoint
+  roles (`endpoint.url`), and SSH remote org roles (`remote-hosts.json`).
+- `monomind browse <url>`, `security redteam --target <url>`, `gh` GitHub MCP
+  tools, org skill and catalog imports from a remote git repository, and MCP
+  sampling configured with your own API key.
+
 ## The table
 
 | Trigger | Destination | When | Opt-out |
 |---|---|---|---|
-| Startup update check (notify only: nothing is installed unless you run `monomind update` or opt in to auto-update) | `registry.npmjs.org` | Every command, rate-limited to once per 24h | `--no-update`, `MONOMIND_AUTO_UPDATE=false`, or any CI environment (`CI=true`/`CONTINUOUS_INTEGRATION=true`) |
-| `npx monomind@latest` launch | `registry.npmjs.org` — made by npx, not by monomind | Every launch through `npx monomind@latest` (a hook, MCP server entry or shell command written that way), because npx re-resolves the `latest` tag each time and downloads the package when its cached copy is older | Install it (`npm i -g monomind`) and run `monomind`, or pin an exact version (`npx monomind@<version>`) |
-| Helper self-heal at session start | `registry.npmjs.org` — made by npx | At most once every 6 hours per project (outside the monomind source repo), the SessionStart hook runs `npx -y monomind@<version> doctor --fix --component helpers` in the background, detached and with its output discarded. `<version>` is the release that wrote the project's helpers (`.monomind/helpers-version.json`), never `latest`; with none recorded it does not run | None short of removing the SessionStart hook from `.claude/settings.json` |
-| `doctor` version freshness | `npm view monomind version` (→ npm registry) | Every `monomind doctor` run | `doctor --component <name>` limits the run to one non-network check, or skip `doctor` |
-| `doctor` companion-tool freshness | `api.github.com/repos/monoes/mono-agent/releases/latest` | Only when you run `monomind doctor -c monoes-tools`, on macOS, with the separate `monoagentcli` tool installed | Don't run that component |
-| `security cve` lookup | `services.nvd.nist.gov` **first**, falling back to `api.osv.dev` only if NVD fails | Only when you run `monomind security cve` | Don't run that command |
-| Crash report | `api.github.com/repos/<repo>/issues` | **Only after you explicitly consent** — a non-interactive crash (CI, agents, most real runs) never asks and only saves the report locally until you've answered | Decline the one-time prompt, or set `MONOMIND_CRASH_REPORTING=off` up front |
-| monoes.me connect | `https://monoes.me` | Only when you explicitly connect a community account via `monomind ui` → Connect (nothing is sent before you do) — and once connected, this is an **ongoing channel, not a one-shot handshake**: every MCP message for that session is forwarded to `monoes.me/api/mcp`, and org definitions are uploaded on publish | Never connect, or Disconnect in `monomind ui` |
-| Embedding/reranker model download | HuggingFace CDN (`huggingface.co`), via the `@huggingface/transformers` package or a direct fetch of the reranker classifier head | The document embedding model only when you run `monomind download-embeddings`, `monomind init --with-embeddings` or `monomind doc eval --provision-model`, or answer yes at `init`'s interactive prompt (ingest and search never download it); the routing model on `monomind download-embeddings` or a yes at that prompt; the search reranker only on `monomind download-embeddings`, `monomind init --with-embeddings` or `monomind doc eval --provision-model` (search never downloads it) | Don't run those commands, or stay offline — search uses keyword matching |
-| Heavy dependencies installed on first use | Your npm registry (`registry.npmjs.org` by default), and `storage.googleapis.com/chrome-for-testing-public` for Chrome | The first command that embeds text (`memory store`/`search`, `doc ingest`, `monomind download-embeddings`) installs `@huggingface/transformers` and onnxruntime (about 500 MB); a failed attempt is not retried for an hour. `monomind init` and its subcommands install it only with `--with-embeddings` or a yes at the model download prompt; otherwise the documents they index get no vectors, and they say so. The first Claude org role, `agent exec --runtime claude` or `agent models --runtime claude` installs `@anthropic-ai/claude-agent-sdk` (about 300 MB with its Claude binary, about 4 MB without it when a usable Claude Code is installed; see [An installed Claude Code](#an-installed-claude-code)). The first `monomind browse` command, or `design detect` of a URL, on a machine with **no** Chrome, Chromium or Edge installs `@puppeteer/browsers` (about 2 MB) and downloads Chrome (about 400 MB). Each happens once, into `~/.monomind/deps` (`$MONOMIND_HOME/deps`), with a notice on stderr; see [Install-time downloads](#install-time-downloads) | `MONOMIND_NO_AUTO_INSTALL=1`: nothing is installed, and the error prints the command that does the same install by hand |
-| sql.js WASM binary | `sql.js.org` | Only if the memory backend falls back to the sql.js driver **and** the WASM file bundled with the package can't be resolved locally | Ensure the bundled WASM resolves (the normal case); there is no separate flag |
-| Dashboard / Monograph HTML graph visualization | `fonts.googleapis.com`, `unpkg.com` (vis-network **and** the React/Babel UMD builds), `cdnjs.cloudflare.com` (sigma.js, graphology), `cdn.jsdelivr.net` (gsap, used by the dashboard's own pages and by the graphology/sigma fallback build) | Opening the dashboard via `monomind ui`, or a graph view via the `monograph_visualize`/`monograph_serve` MCP tools — these hosts are contacted by **your browser**, loading `<script>`/`<link>` tags monomind's server put in the page it served you | Don't open the dashboard or a graph view; there is no bundled-assets flag yet |
-| `/mastermind:understand` semantic analysis | `api.anthropic.com` (`packages/@monomind/cli/scripts/understand-analyze.mjs`) | Only when the script is run directly with `ANTHROPIC_API_KEY` set and without `--no-llm` — the documented `/mastermind:understand` slash command always invokes it with `--no-llm` itself, so the *documented* path never calls out | Pass `--no-llm` yourself if invoking the script directly, or don't set `ANTHROPIC_API_KEY` in that shell |
-| Jev decision model (agent/skill picking) | The host in `MONOMIND_JEV_URL` (self-hosted OpenJev or any compatible server), `api.typesafe.ai` when **both** `TYPESAFE_API_KEY` and `MONOMIND_JEV_HOSTED=1` are set, and the `baseUrl` of each named provider you add with `monomind decision providers configure` (stored in `.monomind/decision-providers.json` or `~/.monomind/decision-providers.json`; the file holds the name of an environment variable for the key, never the key). Provider kinds: `systemone`, and `openai` (an OpenAI-compatible chat-completions server: it receives the same text and candidates, one request per question, and your key goes only to that provider's own host), and `anthropic` (the Messages API, `api.anthropic.com` or the `baseUrl` you set: the same content, repeated for each of `samples` requests per question; never used by the prompt hook), and `hf-zeroshot` (a Hugging Face zero-shot classification endpoint at the `baseUrl` you set: the same text, with the candidate descriptions as labels). Every kind receives the same request content described here, and the catalog gate `--target jev` applies to all of them | Only when configured that way. Credential-shaped text is masked first. Then: **every prompt you type** (the UserPromptSubmit hook picks an agent and skill), each `monomind route semantic` / `agent --task` / `pick` / `org skills search` call, and in running orgs each task title (skill suggestion) and each `org_task` with `assignee: "auto"`. With the text go the candidates it chooses between (a keyword-ranked shortlist of up to 30 agents and 30 skills per request): agent names and descriptions (your project's `.claude/agents` and your user agents in `~/.claude/agents`), org role titles and responsibilities, and the names and descriptions of skills from your project (`.claude/skills`, `.claude/commands`), your user skills in `~/.claude/skills`, and the Org skill library. Each description is cut to 160 characters; skill bodies and agent prompts are never sent. Catalog skills (`monomind catalog`) are included only while this project's catalog state lists them active with `--target jev` and their stored package still verifies; with no readable catalog state, none are sent. `monomind doctor -c jev` sends one fixed probe sentence; the full `doctor` run sends nothing. | Unset `MONOMIND_JEV_URL` / `MONOMIND_JEV_HOSTED`, run `monomind decision providers remove`, or set `MONOMIND_JEV=off` (turns off every provider) |
+| Startup update check (notify only: nothing is installed unless you run `monomind update` or opt in to auto-update) | `registry.npmjs.org` | Every normal command, rate-limited to once per 24h. Never runs on `monomind --version`, `-V`, `--help`, `-h`, or `<command> --help` (those write no files and make no requests; `--version` only reads an existing cached state for its tagline) | `MONOMIND_OFFLINE=1` / `"offline": true`, `--no-update`, `MONOMIND_AUTO_UPDATE=false`, or any CI environment (`CI=true`/`CONTINUOUS_INTEGRATION=true`) |
+| `npx monomind@latest` launch | `registry.npmjs.org` — made by npx, not by monomind | Every launch through `npx monomind@latest` (a hook, MCP server entry or shell command written that way), because npx re-resolves the `latest` tag each time and downloads the package when its cached copy is older | Install it (`npm i -g monomind`) and run `monomind`, or pin an exact version (`npx monomind@<version>`). Not covered by `MONOMIND_OFFLINE` |
+| Helper self-heal at session start | `registry.npmjs.org` — made by npx | At most once every 6 hours per project (outside the monomind source repo), the SessionStart hook runs `npx -y monomind@<version> doctor --fix --component helpers` in the background, detached and with its output discarded. `<version>` is the release that wrote the project's helpers (`.monomind/helpers-version.json`), never `latest`; with none recorded it does not run | `MONOMIND_OFFLINE=1` / `"offline": true`, or remove the SessionStart hook from `.claude/settings.json` |
+| `doctor` version freshness | `npm view monomind version` (→ npm registry) | Every `monomind doctor` run | `MONOMIND_OFFLINE=1` / `"offline": true`, `doctor --offline`, `doctor --component <name>`, or skip `doctor` |
+| `doctor` companion-tool freshness | `api.github.com/repos/monoes/mono-agent/releases/latest` | Only when you run `monomind doctor -c monoes-tools`, on macOS, with the separate `monoagentcli` tool installed | `MONOMIND_OFFLINE=1` / `"offline": true`, `doctor --offline`, or don't run that component |
+| `security cve` lookup | `services.nvd.nist.gov` **first**, falling back to `api.osv.dev` only if NVD fails | Only when you run `monomind security cve` | `MONOMIND_OFFLINE=1` / `"offline": true`, or don't run that command |
+| Crash report | `api.github.com/repos/<repo>/issues` | **Only after you explicitly consent** — a non-interactive crash (CI, agents, most real runs) never asks and only saves the report locally until you've answered | `MONOMIND_OFFLINE=1` / `"offline": true` (still saves locally), decline the one-time prompt, or set `MONOMIND_CRASH_REPORTING=off` up front |
+| monoes.me connect | `https://monoes.me` | Only when you explicitly connect a community account via `monomind ui` → Connect (nothing is sent before you do) — and once connected, this is an **ongoing channel, not a one-shot handshake**: every MCP message for that session is forwarded to `monoes.me/api/mcp`, and org definitions are uploaded on publish | `MONOMIND_OFFLINE=1` / `"offline": true`, never connect, or Disconnect in `monomind ui` |
+| Embedding/reranker model download | HuggingFace CDN (`huggingface.co`), via the `@huggingface/transformers` package or a direct fetch of the reranker classifier head | The document embedding model (about 154 MB) once, the first time something is embedded or searched (`memory store`/`search`, `doc ingest`; never during setup, in CI or in an org run), or when you run `monomind download-embeddings`, `monomind init --with-embeddings` or `monomind doc eval --provision-model`, or answer yes at `init`'s interactive prompt; the routing model on `monomind download-embeddings` or a yes at that prompt; the search reranker only on `monomind download-embeddings`, `monomind init --with-embeddings` or `monomind doc eval --provision-model` (search never downloads it) | `MONOMIND_OFFLINE=1` / `"offline": true`, or `MONOMIND_NO_AUTO_INSTALL=1` for the first-use download only; or don't run the other commands — search uses keyword matching |
+| Heavy dependencies installed on first use | Your npm registry (`registry.npmjs.org` by default), and `storage.googleapis.com/chrome-for-testing-public` for Chrome | The first command that embeds text (`memory store`/`search`, `doc ingest`, `monomind download-embeddings`) installs `@huggingface/transformers` and onnxruntime (about 500 MB); a failed attempt is not retried for an hour. `monomind init` and its subcommands install it only with `--with-embeddings` or a yes at the model download prompt; otherwise the documents they index get no vectors, and they say so. The first Claude org role, `agent exec --runtime claude` or `agent models --runtime claude` installs `@anthropic-ai/claude-agent-sdk` (about 300 MB with its Claude binary, about 4 MB without it when a usable Claude Code is installed; see [An installed Claude Code](#an-installed-claude-code)). The first `monomind browse` command, or `design detect` of a URL, on a machine with **no** Chrome, Chromium or Edge installs `@puppeteer/browsers` (about 2 MB) and downloads Chrome (about 400 MB). Each happens once, into `~/.monomind/deps` (`$MONOMIND_HOME/deps`), with a notice on stderr; see [Install-time downloads](#install-time-downloads) | `MONOMIND_OFFLINE=1` / `"offline": true` (also blocks `monomind deps install`), or `MONOMIND_NO_AUTO_INSTALL=1`: nothing is installed automatically, and the error prints the command that does the same install by hand |
+| sql.js WASM binary | `sql.js.org` | Only if the memory backend falls back to the sql.js driver **and** the WASM file bundled with the package can't be resolved locally | `MONOMIND_OFFLINE=1` / `"offline": true`, or ensure the bundled WASM resolves (the normal case) |
+| Dashboard / Monograph HTML graph visualization | `fonts.googleapis.com`, `unpkg.com` (vis-network **and** the React/Babel UMD builds), `cdnjs.cloudflare.com` (sigma.js, graphology), `cdn.jsdelivr.net` (gsap, used by the dashboard's own pages and by the graphology/sigma fallback build) | Opening the dashboard via `monomind ui`, or a graph view via the `monograph_visualize`/`monograph_serve` MCP tools — these hosts are contacted by **your browser**, loading `<script>`/`<link>` tags monomind's server put in the page it served you | Don't open the dashboard or a graph view; there is no bundled-assets flag yet. Not covered by `MONOMIND_OFFLINE` |
+| `/mastermind:understand` semantic analysis | `api.anthropic.com` (`packages/@monomind/cli/scripts/understand-analyze.mjs`) | Only when the script is run directly with `ANTHROPIC_API_KEY` set and without `--no-llm` — the documented `/mastermind:understand` slash command always invokes it with `--no-llm` itself, so the *documented* path never calls out | `MONOMIND_OFFLINE=1` / `"offline": true`, pass `--no-llm` yourself if invoking the script directly, or don't set `ANTHROPIC_API_KEY` in that shell |
+| Jev decision model (agent/skill picking) | The host in `MONOMIND_JEV_URL` (self-hosted OpenJev or any compatible server), `api.typesafe.ai` when **both** `TYPESAFE_API_KEY` and `MONOMIND_JEV_HOSTED=1` are set, and the `baseUrl` of each named provider you add with `monomind decision providers configure` (stored in `.monomind/decision-providers.json` or `~/.monomind/decision-providers.json`; the file holds the name of an environment variable for the key, never the key). Provider kinds: `systemone`, and `openai` (an OpenAI-compatible chat-completions server: it receives the same text and candidates, one request per question, and your key goes only to that provider's own host), and `anthropic` (the Messages API, `api.anthropic.com` or the `baseUrl` you set: the same content, repeated for each of `samples` requests per question; never used by the prompt hook), and `hf-zeroshot` (a Hugging Face zero-shot classification endpoint at the `baseUrl` you set: the same text, with the candidate descriptions as labels). Every kind receives the same request content described here, and the catalog gate `--target jev` applies to all of them | Only when configured that way. Credential-shaped text is masked first. Then: **every prompt you type** (the UserPromptSubmit hook picks an agent and skill), each `monomind route semantic` / `agent --task` / `pick` / `org skills search` call, and in running orgs each task title (skill suggestion) and each `org_task` with `assignee: "auto"`. With the text go the candidates it chooses between (a keyword-ranked shortlist of up to 30 agents and 30 skills per request): agent names and descriptions (your project's `.claude/agents` and your user agents in `~/.claude/agents`), org role titles and responsibilities, and the names and descriptions of skills from your project (`.claude/skills`, `.claude/commands`), your user skills in `~/.claude/skills`, and the Org skill library. Each description is cut to 160 characters; skill bodies and agent prompts are never sent. Catalog skills (`monomind catalog`) are included only while this project's catalog state lists them active with `--target jev` and their stored package still verifies; with no readable catalog state, none are sent. `monomind doctor -c jev` sends one fixed probe sentence; the full `doctor` run sends nothing. | `MONOMIND_OFFLINE=1` / `"offline": true` (skips remote providers; localhost stays allowed), unset `MONOMIND_JEV_URL` / `MONOMIND_JEV_HOSTED`, run `monomind decision providers remove`, or set `MONOMIND_JEV=off` (turns off every provider) |
 
 ## Verdicts on hosts found during the audit that aren't in the table
 

@@ -15,6 +15,7 @@ import {
   rollbackUpdate,
 } from '../update/executor.js';
 import { clearCache } from '../update/rate-limiter.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 
 // Helper functions
 function formatUpdateType(type: string): string {
@@ -67,6 +68,11 @@ const checkCommand: Command = {
     { name: 'json', description: 'Output as JSON', type: 'boolean' },
   ],
   async action(ctx: CommandContext): Promise<CommandResult> {
+    if (isOffline()) {
+      const message = offlineErrorMessage('check for updates');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const { flags } = ctx;
 
     if (flags.force) {
@@ -147,6 +153,11 @@ const allCommand: Command = {
     { name: 'include-major', description: 'Include major version updates', type: 'boolean' },
   ],
   async action(ctx: CommandContext): Promise<CommandResult> {
+    if (isOffline()) {
+      const message = offlineErrorMessage('update packages');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const { flags } = ctx;
     process.env.MONOMIND_FORCE_UPDATE = 'true';
 
@@ -303,6 +314,11 @@ const rollbackCommand: Command = {
     { name: 'package', short: 'p', description: 'Specific package to rollback', type: 'string' },
   ],
   async action(ctx: CommandContext): Promise<CommandResult> {
+    if (isOffline()) {
+      const message = offlineErrorMessage('roll back updates');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const { flags } = ctx;
     // Cap packageName to 200 chars — npm package names are at most 214 chars
     // (npm spec), but a malicious value could otherwise flow into rollbackUpdate

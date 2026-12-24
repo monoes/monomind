@@ -404,6 +404,12 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       DEFAULT_INIT_OPTIONS.embeddings.model) as string;
 
     if (withEmbeddings) {
+      const { isOffline, offlineErrorMessage } = await import('../utils/offline.mjs');
+      if (isOffline()) {
+        const message = offlineErrorMessage('download embedding models (--with-embeddings)');
+        output.printError(message);
+        return { success: false, exitCode: 1, message };
+      }
       output.writeln();
       output.printInfo('Initializing ONNX embedding subsystem...');
 
@@ -427,11 +433,12 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     // a fresh install they are absent and both fall back to keyword mode.
     // Downloading must be OPT-IN: ask interactively, default No, and never
     // download from a non-TTY/CI run.
+    const { isOffline } = await import('../utils/offline.mjs');
     const embeddingDecision = embeddingDownloadDecision({
       cached: isEmbeddingModelCached(),
       stdinTTY: process.stdin.isTTY === true,
       stdoutTTY: process.stdout.isTTY === true,
-      ci: !!process.env.CI,
+      ci: !!process.env.CI || isOffline(),
     });
 
     if (embeddingDecision === 'non-interactive') {

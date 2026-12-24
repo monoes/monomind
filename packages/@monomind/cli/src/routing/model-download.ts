@@ -22,13 +22,16 @@ import {
   embeddingModelsForTier,
   missingEmbeddingFiles,
 } from '../utils/embedding-models.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 
 /** Progress of a file is reported each time it advances by this much. */
 const PROGRESS_STEP = 25;
 
-/** Approximate download size of default models, used only for prompt/UX copy. */
-export const EMBEDDING_MODELS_SIZE_LABEL = '~110 MB';
+/** Approximate download size of the default models, used only for prompt/UX copy. */
+export const EMBEDDING_MODELS_SIZE_LABEL = '~245 MB';
+/** The same for `--tier fast`. */
+export const FAST_EMBEDDING_MODELS_SIZE_LABEL = '~110 MB';
 
 /**
  * Locate the cache directory `@huggingface/transformers` writes model weights
@@ -136,6 +139,9 @@ export async function downloadEmbeddingModels(
   onProgress?: (line: string) => void,
   options?: { tier?: EmbeddingTier },
 ): Promise<{ fetched: string[] }> {
+  if (isOffline()) {
+    throw new Error(offlineErrorMessage('download embedding models'));
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let hf: any;
   try {

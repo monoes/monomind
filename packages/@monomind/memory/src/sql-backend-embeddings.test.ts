@@ -79,7 +79,11 @@ for (const { name, create } of BACKENDS) {
       driver().exec(
         "INSERT OR REPLACE INTO memory_embeddings (entry_id, embedding) VALUES ('b', x'0000803f')",
       );
-      expect(await backend.embeddingCoverage('ns')).toEqual({ total: 2, embedded: 2 });
+      expect(await backend.embeddingCoverage('ns')).toEqual({
+        total: 2,
+        embedded: 2,
+        otherModel: 0,
+      });
     });
 
     it('counts coverage, ignoring superseded document chunks', async () => {
@@ -89,6 +93,7 @@ for (const { name, create } of BACKENDS) {
       expect(await backend.embeddingCoverage('knowledge:s', ['live'])).toEqual({
         total: 2,
         embedded: 1,
+        otherModel: 0,
       });
       const missing = await backend.listUnembedded({
         namespace: 'knowledge:s',
@@ -110,7 +115,11 @@ for (const { name, create } of BACKENDS) {
       expect(
         await backend.setEmbedding(a.id, new Float32Array([0, 1]), 'model-b', a.updatedAt),
       ).toBe(true);
-      expect(await backend.embeddingCoverage('ns')).toEqual({ total: 4, embedded: 2 });
+      expect(await backend.embeddingCoverage('ns')).toEqual({
+        total: 4,
+        embedded: 2,
+        otherModel: 0,
+      });
       expect(vectors()[0]).toEqual({ entry_id: 'a', model: 'model-b', dimensions: 2 });
     });
 
@@ -121,7 +130,11 @@ for (const { name, create } of BACKENDS) {
       const vector = new Float32Array([1]);
       expect(await backend.setEmbedding('a', vector, 'm', row.updatedAt)).toBe(false);
       expect(await backend.setEmbedding('missing', vector, 'm', row.updatedAt)).toBe(false);
-      expect(await backend.embeddingCoverage('ns')).toEqual({ total: 1, embedded: 0 });
+      expect(await backend.embeddingCoverage('ns')).toEqual({
+        total: 1,
+        embedded: 0,
+        otherModel: 0,
+      });
     });
   });
 }

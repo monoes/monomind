@@ -11,6 +11,7 @@ import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { writeJsonFileAtomic } from '../utils/json-file.js';
 import { npmInvocation } from '../utils/npm-command.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { monomindDir } from '../utils/setup-dir.mjs';
 
 // ─── CVE helpers ─────────────────────────────────────────────────────────────
@@ -36,6 +37,9 @@ function saveCveCache(cveId: string, cacheDir: string, data: unknown): void {
 }
 
 function httpsGet(url: string, timeoutMs = 10_000): Promise<string> {
+  if (isOffline()) {
+    return Promise.reject(new Error(offlineErrorMessage('look up CVE data')));
+  }
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -141,6 +145,11 @@ async function runCve(ctx: CommandContext): Promise<CommandResult> {
     let source = 'cache';
 
     if (!cveData) {
+      if (isOffline()) {
+        const message = offlineErrorMessage(`look up ${cveId}`);
+        output.printError(message);
+        return { success: false, exitCode: 1, message };
+      }
       const spinner = output.createSpinner({
         text: `Fetching ${cveId} from NVD...`,
         spinner: 'dots',
@@ -260,6 +269,11 @@ async function runCve(ctx: CommandContext): Promise<CommandResult> {
 
   // ── --list ─────────────────────────────────────────────────────────────
   if (doList) {
+    if (isOffline()) {
+      const message = offlineErrorMessage('run npm audit');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const spinner = output.createSpinner({ text: 'Running npm audit...', spinner: 'dots' });
     spinner.start();
 

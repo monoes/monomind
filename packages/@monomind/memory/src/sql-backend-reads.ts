@@ -104,7 +104,7 @@ export const sqlBackendReadMethods = {
       params.push(`${query.keyPrefix}%`);
     }
     if (query.liveDocHashes) {
-      sql += ` AND ${liveDocSql('key')}`;
+      sql += ` AND ${liveDocSql('key', query.strictDocHashes)}`;
       params.push(liveDocHashesParam(query.liveDocHashes));
     }
     if (query.memoryType) {
@@ -211,7 +211,8 @@ export const sqlBackendReadMethods = {
     this.ensureInitialized();
     const ns = options.filters?.namespace;
     const liveHashes = options.filters?.liveDocHashes;
-    const isLive = liveDocKeyFilter(liveHashes);
+    const strictDocHashes = options.filters?.strictDocHashes;
+    const isLive = liveDocKeyFilter(liveHashes, strictDocHashes);
 
     const ann = await this.getAnnIndex(embedding.length).catch(() => null);
     if (ann) {
@@ -258,7 +259,7 @@ export const sqlBackendReadMethods = {
     scoreVectorRows(
       this,
       this.driver!,
-      { embedding, namespace: ns, liveDocHashes: liveHashes },
+      { embedding, namespace: ns, liveDocHashes: liveHashes, strictDocHashes },
       budget,
       (id, similarity) => {
         if (options.threshold !== undefined && similarity < options.threshold) return;
@@ -299,6 +300,7 @@ export const sqlBackendReadMethods = {
       namespace?: string;
       limit?: number;
       liveDocHashes?: readonly string[];
+      strictDocHashes?: boolean;
       /** Match any token from the start, ranked by BM25, for a caller that
        *  scores coverage itself. */
       anyTerm?: boolean;
@@ -336,6 +338,7 @@ export const sqlBackendReadMethods = {
     const ns = options.namespace;
 
     const live = options.liveDocHashes;
+    const strict = options.strictDocHashes === true;
     const filters: SqlParam[] = [
       Date.now(),
       ...(ns ? [ns] : []),
@@ -350,7 +353,7 @@ export const sqlBackendReadMethods = {
           WHERE memory_entries_fts MATCH ?
             AND (e.expires_at IS NULL OR e.expires_at = 0 OR e.expires_at > ?)
             ${ns ? 'AND e.namespace = ?' : ''}
-            ${live ? `AND ${liveDocSql('e.key')}` : ''}
+            ${live ? `AND ${liveDocSql('e.key', strict)}` : ''}
           ORDER BY rank
           LIMIT ?`,
         [match, ...filters, limit],

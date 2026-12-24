@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { isOffline } from '../utils/offline.mjs';
 import { findCodePatternsInDir } from './security-scan-code-patterns.js';
 import { exportHealthSarif, findingsToSarif } from './security-scan-sarif.js';
 import {
@@ -108,6 +109,8 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     rawSeverity: 'critical' | 'high' | 'medium' | 'low';
   }> = [];
   const coverage = createScanCoverage();
+  const offline = isOffline() || isOffline({ cwd: resolve(target) });
+  let depsAuditSkippedOffline = false;
   let criticalCount = 0,
     highCount = 0,
     mediumCount = 0,
@@ -119,74 +122,78 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     const { execSync } = await import('node:child_process');
 
     if (scanType === 'all' || scanType === 'deps') {
-      spinner.setText('Checking dependencies with npm audit...');
-      try {
-        const packageJsonPath = path.resolve(target, 'package.json');
-        if (fs.existsSync(packageJsonPath)) {
-          let auditResult: string;
-          try {
-            auditResult = execSync('npm audit --json', {
-              cwd: path.resolve(target),
-              encoding: 'utf-8',
-              maxBuffer: 10 * 1024 * 1024,
-              stdio: ['pipe', 'pipe', 'pipe'],
-              timeout: 30_000,
-            });
-          } catch (auditErr: any) {
-            auditResult = auditErr.stdout || '{}';
-          }
-
-          try {
-            const audit = JSON.parse(auditResult);
-            if (audit.vulnerabilities) {
-              for (const [pkg, vuln] of Object.entries(
-                audit.vulnerabilities as Record<
-                  string,
-                  { severity: string; via: Array<string | { title?: string; url?: string }> }
-                >,
-              )) {
-                const sev = vuln.severity || 'low';
-                const firstVia = Array.isArray(vuln.via) ? vuln.via[0] : undefined;
-                const title =
-                  firstVia && typeof firstVia === 'object' && firstVia.title
-                    ? firstVia.title
-                    : 'Vulnerability';
-                if (sev === 'critical') criticalCount++;
-                else if (sev === 'high') highCount++;
-                else if (sev === 'moderate' || sev === 'medium') mediumCount++;
-                else lowCount++;
-
-                findings.push({
-                  severity:
-                    sev === 'critical'
-                      ? output.error('CRITICAL')
-                      : sev === 'high'
-                        ? output.warning('HIGH')
-                        : sev === 'moderate' || sev === 'medium'
-                          ? output.warning('MEDIUM')
-                          : output.info('LOW'),
-                  type: 'Dependency CVE',
-                  location: `package.json:${pkg}`,
-                  description: title.substring(0, 35),
-                  rawSeverity:
-                    sev === 'critical'
-                      ? 'critical'
-                      : sev === 'high'
-                        ? 'high'
-                        : sev === 'moderate' || sev === 'medium'
-                          ? 'medium'
-                          : 'low',
-                });
-              }
+      if (offline) {
+        depsAuditSkippedOffline = true;
+      } else {
+        spinner.setText('Checking dependencies with npm audit...');
+        try {
+          const packageJsonPath = path.resolve(target, 'package.json');
+          if (fs.existsSync(packageJsonPath)) {
+            let auditResult: string;
+            try {
+              auditResult = execSync('npm audit --json', {
+                cwd: path.resolve(target),
+                encoding: 'utf-8',
+                maxBuffer: 10 * 1024 * 1024,
+                stdio: ['pipe', 'pipe', 'pipe'],
+                timeout: 30_000,
+              });
+            } catch (auditErr: any) {
+              auditResult = auditErr.stdout || '{}';
             }
-          } catch (e) {
-            /* JSON parse failed */ if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-              console.error('[security-scan] failed to parse npm audit output:', e);
+
+            try {
+              const audit = JSON.parse(auditResult);
+              if (audit.vulnerabilities) {
+                for (const [pkg, vuln] of Object.entries(
+                  audit.vulnerabilities as Record<
+                    string,
+                    { severity: string; via: Array<string | { title?: string; url?: string }> }
+                  >,
+                )) {
+                  const sev = vuln.severity || 'low';
+                  const firstVia = Array.isArray(vuln.via) ? vuln.via[0] : undefined;
+                  const title =
+                    firstVia && typeof firstVia === 'object' && firstVia.title
+                      ? firstVia.title
+                      : 'Vulnerability';
+                  if (sev === 'critical') criticalCount++;
+                  else if (sev === 'high') highCount++;
+                  else if (sev === 'moderate' || sev === 'medium') mediumCount++;
+                  else lowCount++;
+
+                  findings.push({
+                    severity:
+                      sev === 'critical'
+                        ? output.error('CRITICAL')
+                        : sev === 'high'
+                          ? output.warning('HIGH')
+                          : sev === 'moderate' || sev === 'medium'
+                            ? output.warning('MEDIUM')
+                            : output.info('LOW'),
+                    type: 'Dependency CVE',
+                    location: `package.json:${pkg}`,
+                    description: title.substring(0, 35),
+                    rawSeverity:
+                      sev === 'critical'
+                        ? 'critical'
+                        : sev === 'high'
+                          ? 'high'
+                          : sev === 'moderate' || sev === 'medium'
+                            ? 'medium'
+                            : 'low',
+                  });
+                }
+              }
+            } catch (e) {
+              /* JSON parse failed */ if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+                console.error('[security-scan] failed to parse npm audit output:', e);
+            }
           }
+        } catch (e) {
+          /* npm audit failed */ if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+            console.error('[security-scan] dependency check failed:', e);
         }
-      } catch (e) {
-        /* npm audit failed */ if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
-          console.error('[security-scan] dependency check failed:', e);
       }
     }
 
@@ -216,6 +223,7 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     }
 
     const gaps = describeScanGaps(coverage);
+    if (depsAuditSkippedOffline) gaps.push('dependencies: npm audit skipped in offline mode');
     if (gaps.length > 0) {
       spinner.stop(output.warning('Scan finished with INCOMPLETE coverage'));
     } else {
@@ -276,6 +284,12 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     }
 
     if (outputFormat === 'text') {
+      if (depsAuditSkippedOffline) {
+        output.writeln();
+        output.printWarning(
+          'Skipped npm audit dependency check in offline mode (MONOMIND_OFFLINE is set or "offline": true in config).',
+        );
+      }
       if (gaps.length > 0) {
         output.writeln();
         output.writeln(output.warning('Incomplete coverage:'));
@@ -310,25 +324,31 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
         return { success: false };
       }
       output.writeln();
-      const fixSpinner = output.createSpinner({
-        text: 'Attempting to fix vulnerabilities...',
-        spinner: 'dots',
-      });
-      fixSpinner.start();
-      try {
-        execSync('npm audit fix', {
-          cwd: resolvedTarget,
-          encoding: 'utf-8',
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
-        fixSpinner.succeed('completed (verify with a re-scan)');
-      } catch (fixErr) {
-        // npm audit fix exits non-zero when it can't resolve everything
-        // automatically — surface that instead of reporting success.
-        const status = (fixErr as { status?: number })?.status;
-        fixSpinner.fail(
-          `npm audit fix exited with ${status ?? 'an error'} — some fixes could not be applied automatically (verify with a re-scan)`,
+      if (offline) {
+        output.printWarning(
+          'Skipped npm audit fix in offline mode (MONOMIND_OFFLINE is set or "offline": true in config).',
         );
+      } else {
+        const fixSpinner = output.createSpinner({
+          text: 'Attempting to fix vulnerabilities...',
+          spinner: 'dots',
+        });
+        fixSpinner.start();
+        try {
+          execSync('npm audit fix', {
+            cwd: resolvedTarget,
+            encoding: 'utf-8',
+            stdio: ['pipe', 'pipe', 'pipe'],
+          });
+          fixSpinner.succeed('completed (verify with a re-scan)');
+        } catch (fixErr) {
+          // npm audit fix exits non-zero when it can't resolve everything
+          // automatically — surface that instead of reporting success.
+          const status = (fixErr as { status?: number })?.status;
+          fixSpinner.fail(
+            `npm audit fix exited with ${status ?? 'an error'} — some fixes could not be applied automatically (verify with a re-scan)`,
+          );
+        }
       }
     }
 

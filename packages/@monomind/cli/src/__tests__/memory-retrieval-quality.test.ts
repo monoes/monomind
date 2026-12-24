@@ -330,7 +330,7 @@ describe('memory retrieval quality (default 384d tier)', () => {
   });
 
   it('paraphrase recall@3 holds what the default model measured (requires local model)', async (ctx) => {
-    await useTier(undefined);
+    await useTier('fast');
     if (!(await storeGolden(dir, FAST_EMBEDDING_MODEL))) {
       ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
       return;

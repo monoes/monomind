@@ -6,6 +6,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isOffline } from '../utils/offline.mjs';
 
 export interface RateLimitState {
   lastCheck: string;
@@ -107,6 +108,11 @@ export function shouldCheckForUpdates(intervalHours: number = DEFAULT_INTERVAL_H
   allowed: boolean;
   reason?: string;
 } {
+  // Skip in offline mode
+  if (isOffline()) {
+    return { allowed: false, reason: 'Offline mode (MONOMIND_OFFLINE)' };
+  }
+
   // Skip in CI environments
   if (process.env.CI === 'true' || process.env.CONTINUOUS_INTEGRATION === 'true') {
     return { allowed: false, reason: 'CI environment detected' };
@@ -164,7 +170,10 @@ export function reserveCheck(intervalHours: number = DEFAULT_INTERVAL_HOURS): {
   allowed: boolean;
   reason?: string;
 } {
-  // Fast-path: environment gates that don't need file I/O
+  // Fast-path: environment/config gates that don't need state-file writes
+  if (isOffline()) {
+    return { allowed: false, reason: 'Offline mode (MONOMIND_OFFLINE)' };
+  }
   if (process.env.CI === 'true' || process.env.CONTINUOUS_INTEGRATION === 'true') {
     return { allowed: false, reason: 'CI environment detected' };
   }

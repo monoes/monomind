@@ -38,37 +38,37 @@ afterEach(() => {
 });
 
 describe('model-presence checks the active embedding tier', () => {
-  it('checks the default 384d arctic-embed-xs model when no tier override is set', () => {
+  it('checks the default gte-modernbert-base model when no tier override is set', () => {
     delete process.env.MONOMIND_EMBEDDING_TIER;
     delete process.env.MONOMIND_EMBEDDING_MODEL;
-    const cache = makeCacheWith(FAST_EMBEDDING_MODEL);
+    const cache = makeCacheWith(HIGH_EMBEDDING_MODEL);
     process.env.TRANSFORMERS_CACHE = cache;
     delete process.env.MONOMIND_MODEL_CACHE;
 
     const p = checkModelPresence([]);
-    expect(p.model).toBe(FAST_EMBEDDING_MODEL);
+    expect(p.model).toBe(HIGH_EMBEDDING_MODEL);
     expect(p.present).toBe(true);
-    expect(p.resolvedPath).toContain(FAST_EMBEDDING_MODEL);
+    expect(p.resolvedPath).toContain(HIGH_EMBEDDING_MODEL);
     expect(() => assertModelProvisioned([])).not.toThrow();
   });
 
-  it('checks gte-modernbert-base when MONOMIND_EMBEDDING_TIER=high', () => {
-    process.env.MONOMIND_EMBEDDING_TIER = 'high';
-    const cache = makeCacheWith(FAST_EMBEDDING_MODEL);
+  it('checks arctic-embed-xs when MONOMIND_EMBEDDING_TIER=fast', () => {
+    process.env.MONOMIND_EMBEDDING_TIER = 'fast';
+    const cache = makeCacheWith(HIGH_EMBEDDING_MODEL);
     process.env.TRANSFORMERS_CACHE = cache;
     delete process.env.MONOMIND_MODEL_CACHE;
 
-    // Only fast weights are cached, so high tier must report absent and throw.
+    // Only high weights are cached, so the fast tier must report absent and throw.
     const missing = checkModelPresence([]);
-    expect(missing.model).toBe(HIGH_EMBEDDING_MODEL);
+    expect(missing.model).toBe(FAST_EMBEDDING_MODEL);
     expect(missing.present).toBe(false);
-    expect(() => assertModelProvisioned([])).toThrow(new RegExp(HIGH_EMBEDDING_MODEL));
+    expect(() => assertModelProvisioned([])).toThrow(new RegExp(FAST_EMBEDDING_MODEL));
 
-    // Once high weights are present, it succeeds.
-    const highCache = makeCacheWith(HIGH_EMBEDDING_MODEL);
-    process.env.TRANSFORMERS_CACHE = highCache;
+    // Once fast weights are present, it succeeds.
+    const fastCache = makeCacheWith(FAST_EMBEDDING_MODEL);
+    process.env.TRANSFORMERS_CACHE = fastCache;
     const present = checkModelPresence([]);
-    expect(present.model).toBe(HIGH_EMBEDDING_MODEL);
+    expect(present.model).toBe(FAST_EMBEDDING_MODEL);
     expect(present.present).toBe(true);
   });
 });

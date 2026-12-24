@@ -72,4 +72,34 @@ describe('createTransformersEmbedder never downloads on its own', () => {
     expect(await createTransformersEmbedder(fakeHf(pipeline))).toBeNull();
     expect(pipeline).not.toHaveBeenCalled();
   });
+
+  it('never downloads when MONOMIND_OFFLINE=1 even with MONOGRAPH_ALLOW_DOWNLOAD=1', async () => {
+    process.env.MONOMIND_OFFLINE = '1';
+    process.env.MONOGRAPH_ALLOW_DOWNLOAD = '1';
+    const envObj: { cacheDir?: string; allowRemoteModels?: boolean } = {
+      cacheDir,
+      allowRemoteModels: true,
+    };
+    const pipeline = vi.fn();
+    expect(await createTransformersEmbedder(async () => ({ env: envObj, pipeline }))).toBeNull();
+    expect(envObj.allowRemoteModels).toBe(false);
+    expect(pipeline).not.toHaveBeenCalled();
+  });
+
+  it('loads a cached model when MONOMIND_OFFLINE=1 with allowRemoteModels=false and local_files_only=true', async () => {
+    cacheModel();
+    process.env.MONOMIND_OFFLINE = '1';
+    const envObj: { cacheDir?: string; allowRemoteModels?: boolean } = {
+      cacheDir,
+      allowRemoteModels: true,
+    };
+    const pipeline = vi.fn(async () => async () => ({ data: new Float32Array(384) }));
+    const embedder = await createTransformersEmbedder(async () => ({ env: envObj, pipeline }));
+    expect(embedder?.model).toBe(EMBEDDING_MODEL);
+    expect(envObj.allowRemoteModels).toBe(false);
+    expect(pipeline).toHaveBeenCalledWith('feature-extraction', EMBEDDING_MODEL, {
+      dtype: 'fp32',
+      local_files_only: true,
+    });
+  });
 });

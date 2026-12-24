@@ -4,13 +4,12 @@
  * bridge and by the embedding child (#897). Once it has run, the process is
  * subject to docs/adrs/ADR-R001-onnxruntime-process-teardown.md.
  *
- * First-use provisioning (Opportunity 9): when the default lightweight 384d
- * quantized model (`Snowflake/snowflake-arctic-embed-xs`, q8) is not yet on
- * disk, it is fetched once on first use unless opted out via
+ * First-use provisioning (Opportunity 9): when the active tier's model (by
+ * default `Alibaba-NLP/gte-modernbert-base`, q8, 768d) is not yet on disk, it
+ * is fetched once on first use unless opted out via
  * `MONOMIND_NO_AUTO_INSTALL=1`, running in CI or a test run, inside an org run,
  * inside setup (`withoutRuntimeInstall`), or within the failure cooldown.
- * The opt-in high-accuracy tier (`Alibaba-NLP/gte-modernbert-base`, 768d) is
- * never auto-provisioned implicitly. Any failure throws cleanly so callers
+ * Any failure throws cleanly so callers
  * fail soft to FTS5 / keyword search.
  *
  * Split out of memory-bridge-backend.ts.
@@ -122,13 +121,11 @@ export function resetAutoProvisionCooldown(env: NodeJS.ProcessEnv = process.env)
   }
 }
 
-/** Pure policy decision: may we auto-provision the missing default model now? */
+/** Pure policy decision: may we auto-provision the missing model now? */
 export function canAutoProvisionEmbeddingModel(
-  opts: { env?: NodeJS.ProcessEnv; tier?: EmbeddingTier; inSetupScope?: boolean } = {},
+  opts: { env?: NodeJS.ProcessEnv; inSetupScope?: boolean } = {},
 ): boolean {
   const env = opts.env ?? process.env;
-  const tier = opts.tier ?? resolveEmbeddingTier(env);
-  if (tier !== 'fast') return false;
   if (autoInstallDisabled(env)) return false;
   if (env.MONOMIND_NO_LOCAL_EMBEDDINGS === '1') return false;
   if (isCIEnv(env)) return false;
@@ -140,14 +137,13 @@ export function canAutoProvisionEmbeddingModel(
 }
 
 /** Load the active memory/document embedding model from cache, or provision the
- *  default 384d q8 model on first use when allowed. Throws when unavailable so
+ *  it on first use when allowed. Throws when unavailable so
  *  callers fail soft to FTS5 / keyword search. */
 export async function loadLocalEmbedder(options?: LoadTransformersOptions): Promise<Embedder> {
   const env = options?.ensure?.env ?? process.env;
   const tier = resolveEmbeddingTier(env);
   const model = activeMemoryEmbeddingModel(env);
-  const allowAutoProvision =
-    options?.install !== false && canAutoProvisionEmbeddingModel({ env, tier });
+  const allowAutoProvision = options?.install !== false && canAutoProvisionEmbeddingModel({ env });
 
   const hf = await loadTransformers(allowAutoProvision ? options : { ...options, install: false });
   const cacheDir = (hf as any).env?.cacheDir;
@@ -157,11 +153,9 @@ export async function loadLocalEmbedder(options?: LoadTransformersOptions): Prom
     const missing = missingEmbeddingFiles(model, cacheDir);
     if (missing.length) {
       if (!allowAutoProvision) {
-        const hint =
-          tier === 'high'
-            ? 'run `monomind download-embeddings --tier high`'
-            : 'run `monomind download-embeddings`';
-        throw new Error(`model not on disk (missing ${missing.join(', ')}) — ${hint}`);
+        throw new Error(
+          `model not on disk (missing ${missing.join(', ')}) — run \`monomind download-embeddings\``,
+        );
       }
       if (inProvisionCooldown(env)) {
         throw new Error(
@@ -170,7 +164,7 @@ export async function loadLocalEmbedder(options?: LoadTransformersOptions): Prom
       }
       localOnly = false;
       console.error(
-        `[monomind] Provisioning default embedding model (${model.id}, ${model.dtype}) into ${cacheDir}. ` +
+        `[monomind] Provisioning embedding model (${model.id}, ${model.dtype}) into ${cacheDir}. ` +
           'Set MONOMIND_NO_AUTO_INSTALL=1 to disable.',
       );
     }

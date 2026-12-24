@@ -14,7 +14,7 @@ import { numberValue } from './number-option.js';
 
 export const listDocCommand: Command = {
   name: 'list',
-  description: 'Browse indexed documents and captures (filter by site, tag, date, source)',
+  description: 'Browse indexed documents and captures (filter by path, site, tag, date, source)',
   aliases: ['library'],
   options: [
     { name: 'scope', short: 's', description: 'Knowledge scope', type: 'string' },
@@ -55,7 +55,7 @@ export const listDocCommand: Command = {
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { getKnowledgeRoot, listDocuments } = await import('../knowledge/document-pipeline.js');
-    const { libraryFacets, listLibrary } = await import('../knowledge/library.js');
+    const { filterDocuments, libraryFacets, listLibrary } = await import('../knowledge/library.js');
     const isGlobal = ctx.flags.global === true;
     const scope = isGlobal ? 'global' : ctx.flags.scope ? String(ctx.flags.scope) : undefined;
     // The scope decides the store: `--scope profile:<id>` reads that profile's
@@ -63,9 +63,15 @@ export const listDocCommand: Command = {
     // listed nothing and looked like an empty library.
     const docs = listDocuments(getKnowledgeRoot(scope ?? 'shared', getProjectRoot()), scope);
     const filter = libraryFilterFromFlags(ctx);
+    const filtered = hasFilter(filter);
+    const now = Date.now();
+    const visibleDocs = filtered
+      ? filterDocuments(docs, filter, now, { rootDir: getProjectRoot() })
+      : docs;
 
-    const rows = listLibrary(docs, {
-      ...filter,
+    const rows = listLibrary(visibleDocs, {
+      now,
+      rootDir: getProjectRoot(),
       sort: String(ctx.flags.sort || 'captured') as LibrarySort,
       order: ctx.flags.asc === true ? 'asc' : 'desc',
       ...(ctx.flags.limit ? { limit: Number(ctx.flags.limit) } : {}),
@@ -74,7 +80,7 @@ export const listDocCommand: Command = {
     if (ctx.flags.json === true) {
       output.writeln(
         JSON.stringify(
-          ctx.flags.facets === true ? { rows, facets: libraryFacets(docs) } : rows,
+          ctx.flags.facets === true ? { rows, facets: libraryFacets(visibleDocs) } : rows,
           null,
           2,
         ),
@@ -85,7 +91,7 @@ export const listDocCommand: Command = {
     if (!rows.length) {
       output.writeln(
         output.dim(
-          docs.length
+          filtered
             ? 'No documents match those filters.'
             : 'No documents indexed. Run: monomind doc ingest <path>',
         ),
@@ -93,7 +99,8 @@ export const listDocCommand: Command = {
       return { success: true, data: [] };
     }
 
-    const qualifier = hasFilter(filter) ? ` of ${docs.length}` : '';
+    const qualifier =
+      filtered && rows.length < visibleDocs.length ? ` of ${visibleDocs.length}` : '';
     output.writeln(output.bold(`${rows.length}${qualifier} documents:`));
     output.writeln();
 
@@ -116,7 +123,7 @@ export const listDocCommand: Command = {
     }
 
     if (ctx.flags.facets === true) {
-      const facets = libraryFacets(docs);
+      const facets = libraryFacets(visibleDocs);
       output.writeln();
       for (const [name, values] of Object.entries(facets)) {
         if (!values.length) continue;

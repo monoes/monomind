@@ -86,6 +86,7 @@ const candidate = (e: any): KeywordCandidate => ({
 interface Scope {
   namespace?: string;
   liveDocHashes?: string[];
+  strictDocHashes?: boolean;
 }
 
 /** When to stop (epoch ms), and what to call when that left work undone. */

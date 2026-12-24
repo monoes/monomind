@@ -289,8 +289,13 @@ export function createFTS5Index(driver: SqlDriver, repair = true): boolean {
  * forever because the table (not the trigger body) is what `createFTS5Index`
  * checks for existence.
  *
- * `memory_entries_fts_ai` deletes any pre-existing row for `NEW.id` before
- * inserting — not just an insert. `SqlBackend.store()`'s plain upsert writes
+ * `memory_entries_fts_ai` deletes any pre-existing row for a replaced
+ * `NEW.id` before inserting — not just an insert. `entry_id` is UNINDEXED, so
+ * a search by it reads the whole table: `memory_entries_fts_bi` notes the ids
+ * that are being replaced, and only those pay for it (a new entry would
+ * otherwise cost more the larger the store grew). The CROSS JOIN keeps the
+ * marker table outermost, so without a marker the full-text table is never
+ * opened; a plain `AND EXISTS(...)` guard does not stop a virtual table scan. `SqlBackend.store()`'s plain upsert writes
  * via `INSERT OR REPLACE`, whose internal conflict-resolution delete does
  * NOT reliably fire `memory_entries_fts_ad`'s `AFTER DELETE` trigger (an
  * `INSERT OR REPLACE` never really is an UPDATE statement, and empirically —
@@ -307,12 +312,25 @@ export function createFTS5Index(driver: SqlDriver, repair = true): boolean {
  * to make self-healing rather than trying to fix the DELETE side. */
 function ensureFTS5Triggers(driver: SqlDriver): void {
   driver.exec(`
+    CREATE TABLE IF NOT EXISTS memory_fts_replacing (entry_id TEXT PRIMARY KEY);
+
     DROP TRIGGER IF EXISTS memory_entries_fts_ai;
     CREATE TRIGGER memory_entries_fts_ai
     AFTER INSERT ON memory_entries BEGIN
-      DELETE FROM memory_entries_fts WHERE entry_id = NEW.id;
+      DELETE FROM memory_entries_fts WHERE rowid IN (
+        SELECT f.rowid FROM memory_fts_replacing r
+          CROSS JOIN memory_entries_fts f ON f.entry_id = r.entry_id
+          WHERE r.entry_id = NEW.id);
+      DELETE FROM memory_fts_replacing WHERE entry_id = NEW.id;
       INSERT INTO memory_entries_fts(entry_id, key, content)
         VALUES (NEW.id, NEW.key, NEW.content);
+    END;
+
+    DROP TRIGGER IF EXISTS memory_entries_fts_bi;
+    CREATE TRIGGER memory_entries_fts_bi
+    BEFORE INSERT ON memory_entries
+    WHEN EXISTS (SELECT 1 FROM memory_entries WHERE id = NEW.id) BEGIN
+      INSERT OR IGNORE INTO memory_fts_replacing (entry_id) VALUES (NEW.id);
     END;
 
     DROP TRIGGER IF EXISTS memory_entries_fts_ad;

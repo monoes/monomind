@@ -38,7 +38,7 @@ export interface FusionProfile {
  *   denseWeight 0.8 selected on the 300-doc golden dev split (n=188);
  *   floors calibrated on #893/#900 dev negatives (n=23: max off-topic 0.499,
  *   max near-miss cosine 0.752 -> 0.76, max fused@0.8 0.696 -> 0.70).
- * - `high` (`Alibaba-NLP/gte-modernbert-base` 768d): unchanged (#895, #900).
+ * - `high` (`Alibaba-NLP/gte-modernbert-base` 768d), the default: unchanged (#895, #900).
  */
 export const FUSION_PROFILES: Record<EmbeddingTier, FusionProfile> = {
   fast: {
@@ -136,7 +136,7 @@ const rank = (dense: number, covered: number, profile: FusionProfile): number =>
   profile.denseWeight * dense + (1 - profile.denseWeight) * covered;
 
 /**
- * Legacy/high-tier injection floors (`gte-modernbert-base`). Callers choosing
+ * Default-tier injection floors (`gte-modernbert-base`). Callers choosing
  * per active tier should use {@link injectionFloorsFor}.
  */
 export const INJECTION_FLOORS = FUSION_PROFILES.high.injectionFloors;
@@ -156,7 +156,7 @@ export function fusedScore(
 }
 
 /**
- * Legacy/high-tier fused-score injection floor (`gte-modernbert-base`). Callers
+ * Default-tier fused-score injection floor (`gte-modernbert-base`). Callers
  * choosing per active tier should use {@link fusedInjectionFloorFor}.
  */
 export const FUSED_INJECTION_FLOOR = FUSION_PROFILES.high.fusedInjectionFloor;
