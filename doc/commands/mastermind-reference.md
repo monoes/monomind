@@ -289,7 +289,7 @@ The Second Brain is Monomind's document knowledge base. During `monomind init`, 
 
 | Command | Description |
 |---|---|
-| `doc ingest <path>` | Index a file or directory into the knowledge base |
+| `doc ingest <path>` | Index a file or directory into the knowledge base (folder runs show progress on stderr; `--threads <n>` sets ONNX embedding threads, default `MONOMIND_ONNX_THREADS`) |
 | `doc search -q "query"` | Search over indexed documents (`--limit`, `--scope`, `--min-score`, `--path`, `--tag`, and library facets; filters are caller-enforced — Monomind has no user accounts, so an untrusted caller must not choose its own filter) |
 | `doc list` | List indexed documents with chunk counts and sizes (`--path`, `--tag`, `--site`, `--since`, `--until`, `--source`, `--collection`, `--text`) |
 | `doc export -o <dir>` | Export as OKF bundle (Markdown + YAML frontmatter) |

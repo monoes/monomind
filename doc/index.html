@@ -598,9 +598,9 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
     <table class="doc-table">
       <thead><tr><th>Command</th><th>Description</th></tr></thead>
       <tbody>
-        <tr><td class="mono">doc ingest &lt;path&gt;</td><td>Index documents from a file or directory into the knowledge base</td></tr>
-        <tr><td class="mono">doc search -q "query"</td><td>Search over indexed documents (supports <code>--limit</code>, <code>--scope</code>, <code>--min-score</code>)</td></tr>
-        <tr><td class="mono">doc list</td><td>List all indexed documents with chunk counts and sizes</td></tr>
+        <tr><td class="mono">doc ingest &lt;path&gt;</td><td>Index documents from a file or directory into the knowledge base (folder runs show progress; supports <code>--threads</code>)</td></tr>
+        <tr><td class="mono">doc search -q "query"</td><td>Search over indexed documents (supports <code>--limit</code>, <code>--scope</code>, <code>--min-score</code>, <code>--path</code>, <code>--tag</code>)</td></tr>
+        <tr><td class="mono">doc list</td><td>List all indexed documents with chunk counts and sizes (supports <code>--path</code>, <code>--tag</code>)</td></tr>
         <tr><td class="mono">doc export</td><td>Export knowledge base as OKF bundle (Markdown + YAML frontmatter)</td></tr>
       </tbody>
     </table>
@@ -801,9 +801,9 @@ monomind doc import ./their-knowledge -s shared
       <div class="cmd-item" data-search="performance metrics export time series"><div class="cmd-name">performance metrics</div><div class="cmd-desc">View and export performance metrics</div></div>
       <div class="cmd-item" data-search="doctor health check diagnose fix repair"><div class="cmd-name">doctor</div><div class="cmd-desc">System diagnostics — all components</div></div>
       <div class="cmd-item" data-search="doctor fix auto repair node db workers"><div class="cmd-name">doctor --fix</div><div class="cmd-desc">Apply local fixes (helper files, monoes tool shims, .gitignore entries) and print fix commands for the rest</div></div>
-      <div class="cmd-item" data-search="doc ingest index documents pdf docx knowledge second brain"><div class="cmd-name">doc ingest &lt;path&gt;</div><div class="cmd-desc">Index documents into the Second Brain knowledge base</div></div>
-      <div class="cmd-item" data-search="doc search query knowledge second brain"><div class="cmd-name">doc search -q "query"</div><div class="cmd-desc">Search over indexed documents</div></div>
-      <div class="cmd-item" data-search="doc list indexed documents knowledge chunks"><div class="cmd-name">doc list</div><div class="cmd-desc">List all indexed documents with chunk counts</div></div>
+      <div class="cmd-item" data-search="doc ingest index documents pdf docx knowledge second brain threads progress"><div class="cmd-name">doc ingest &lt;path&gt;</div><div class="cmd-desc">Index documents into the Second Brain knowledge base</div></div>
+      <div class="cmd-item" data-search="doc search query knowledge second brain path tag filter"><div class="cmd-name">doc search -q "query"</div><div class="cmd-desc">Search over indexed documents</div></div>
+      <div class="cmd-item" data-search="doc list indexed documents knowledge chunks path tag filter"><div class="cmd-name">doc list</div><div class="cmd-desc">List all indexed documents with chunk counts</div></div>
       <div class="cmd-item" data-search="doc export okf knowledge bundle markdown portable"><div class="cmd-name">doc export</div><div class="cmd-desc">Export knowledge base as OKF bundle</div></div>
       <div class="cmd-item" data-search="monograph build graph code knowledge"><div class="cmd-name">monograph build</div><div class="cmd-desc">Build the code knowledge graph</div></div>
       <div class="cmd-item" data-search="monograph search query find bm25 semantic"><div class="cmd-name">monograph search</div><div class="cmd-desc">BM25, semantic, hybrid search across graph</div></div>
