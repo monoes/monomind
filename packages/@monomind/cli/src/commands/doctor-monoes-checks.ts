@@ -11,6 +11,7 @@ import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { output } from '../output.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import type { HealthCheck } from './doctor-env-checks.js';
 import { runCommand } from './doctor-env-checks.js';
 
@@ -157,41 +158,43 @@ async function findMonoesIssues(): Promise<MonoesIssue[]> {
   // 4. mono-agent (monoagentcli) — distributed as a raw GitHub release binary, not
   //    through Homebrew, so it never gets picked up by `brew upgrade`. Check it
   //    against the latest GitHub release directly.
-  try {
-    if (await commandExists('monoagentcli')) {
-      const versionOut = await runCommand('monoagentcli version');
-      const m = versionOut.match(/v?(\d+\.\d+\.\d+)/);
-      if (m) {
-        const current = m[1];
-        try {
-          const releaseJson = await runCommand(
-            'curl -fsSL https://api.github.com/repos/monoes/mono-agent/releases/latest',
-            8000,
-          );
-          const latestTag = (JSON.parse(releaseJson).tag_name || '').replace(/^v/, '');
-          if (latestTag && latestTag !== current) {
-            issues.push({
-              message: `monoagentcli is v${current}, latest release is v${latestTag}`,
-              // Runs in a subshell: stages the download in a private mktemp dir,
-              // checks it against the release's SHA256SUMS, installs it, and the
-              // EXIT trap removes the temp dir on success or failure.
-              fixCommand:
-                '( set -eo pipefail; T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT; ' +
-                'A=$(uname -m); if [ "$A" = "x86_64" ]; then A=amd64; fi; F="monoagentcli-darwin-$A"; ' +
-                'U="https://github.com/monoes/mono-agent/releases/latest/download"; ' +
-                'curl -fsSL --max-time 30 "$U/$F" -o "$T/$F"; ' +
-                'curl -fsSL --max-time 30 "$U/SHA256SUMS" -o "$T/SHA256SUMS"; ' +
-                '(cd "$T" && grep -E "^[0-9a-f]{64}  $F\\$" SHA256SUMS | shasum -a 256 -c -); ' +
-                'sudo install -m 0755 "$T/$F" /usr/local/bin/monoagentcli )',
-            });
+  if (!isOffline()) {
+    try {
+      if (await commandExists('monoagentcli')) {
+        const versionOut = await runCommand('monoagentcli version');
+        const m = versionOut.match(/v?(\d+\.\d+\.\d+)/);
+        if (m) {
+          const current = m[1];
+          try {
+            const releaseJson = await runCommand(
+              'curl -fsSL https://api.github.com/repos/monoes/mono-agent/releases/latest',
+              8000,
+            );
+            const latestTag = (JSON.parse(releaseJson).tag_name || '').replace(/^v/, '');
+            if (latestTag && latestTag !== current) {
+              issues.push({
+                message: `monoagentcli is v${current}, latest release is v${latestTag}`,
+                // Runs in a subshell: stages the download in a private mktemp dir,
+                // checks it against the release's SHA256SUMS, installs it, and the
+                // EXIT trap removes the temp dir on success or failure.
+                fixCommand:
+                  '( set -eo pipefail; T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT; ' +
+                  'A=$(uname -m); if [ "$A" = "x86_64" ]; then A=amd64; fi; F="monoagentcli-darwin-$A"; ' +
+                  'U="https://github.com/monoes/mono-agent/releases/latest/download"; ' +
+                  'curl -fsSL --max-time 30 "$U/$F" -o "$T/$F"; ' +
+                  'curl -fsSL --max-time 30 "$U/SHA256SUMS" -o "$T/SHA256SUMS"; ' +
+                  '(cd "$T" && grep -E "^[0-9a-f]{64}  $F\\$" SHA256SUMS | shasum -a 256 -c -); ' +
+                  'sudo install -m 0755 "$T/$F" /usr/local/bin/monoagentcli )',
+              });
+            }
+          } catch {
+            // GitHub API unreachable/rate-limited — skip version-freshness sub-check
           }
-        } catch {
-          // GitHub API unreachable/rate-limited — skip version-freshness sub-check
         }
       }
+    } catch {
+      // skip
     }
-  } catch {
-    // skip
   }
 
   return issues;
@@ -378,6 +381,10 @@ export async function checkMonoesTokenExposure(): Promise<HealthCheck> {
 
 /** true: all fixes applied, false: one failed, null: nothing to fix */
 export async function fixMonoesTools(): Promise<boolean | null> {
+  if (isOffline()) {
+    output.printError(offlineErrorMessage('install or fix monoes tools'));
+    return false;
+  }
   output.writeln();
   output.writeln(output.bold('Applying monoes tools fixes...'));
 

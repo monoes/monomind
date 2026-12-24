@@ -1,3 +1,4 @@
+import { isOffline, offlineErrorMessage } from '../offline.js';
 import type { MonographDb } from '../storage/db.js';
 import { buildWikiPrompt } from './prompt-builder.js';
 import { callLLM, type LLMConfig } from './providers.js';
@@ -156,6 +157,9 @@ export async function generateWikiPage(
     const result = await callLLM(prompt, options.llmConfig);
     content = result.text;
   } else {
+    if (isOffline()) {
+      throw new Error(offlineErrorMessage('generate wiki pages with Claude'));
+    }
     const { claudeCliCall, isClaudeCliAvailable } = await import('../claude-cli.js');
     if (!isClaudeCliAvailable()) {
       // Spell out that no API key is wanted — users hitting this reasonably

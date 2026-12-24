@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { npmInvocation } from '../utils/npm-command.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import type { UpdateCheckResult } from './checker.js';
 import { type ValidationResult, validateUpdate } from './validator.js';
 
@@ -147,6 +148,16 @@ export async function executeUpdate(
     };
   }
 
+  if (isOffline()) {
+    return {
+      success: false,
+      package: update.package,
+      version: update.latestVersion,
+      error: offlineErrorMessage('install updates'),
+      validation,
+    };
+  }
+
   try {
     // Execute npm install — use execFile to avoid shell injection
     const pkg = update.package;
@@ -234,6 +245,10 @@ export async function executeMultipleUpdates(
 export async function rollbackUpdate(
   packageName?: string,
 ): Promise<{ success: boolean; message: string }> {
+  if (isOffline()) {
+    return { success: false, message: offlineErrorMessage('roll back updates') };
+  }
+
   const history = loadHistory();
 
   if (history.length === 0) {

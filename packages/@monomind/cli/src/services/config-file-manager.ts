@@ -131,6 +131,7 @@ const KNOWN_SECTIONS = new Set([
   'hooks',
   'neural',
   'providers',
+  'offline',
 ]);
 
 export class ConfigFileManager {

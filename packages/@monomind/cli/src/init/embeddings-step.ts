@@ -11,6 +11,7 @@
 import { RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
 import type { RerankerDownload } from '../routing/reranker-download.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { DEFAULT_EMBEDDING_MODEL } from './types.js';
 
 export interface EmbeddingsStepDeps {
@@ -68,6 +69,11 @@ export async function runEmbeddingsStep(
         `    Memory and document search always embed with ${DEFAULT_EMBEDDING_MODEL}; ${model} is recorded for the embeddings_* tools only.`,
       ),
     );
+  }
+
+  if (isOffline()) {
+    output.writeln(output.warning(`  ${offlineErrorMessage('download embedding models')}`));
+    return { configured, modelReady: false, rerankerReady: false };
   }
 
   output.writeln(

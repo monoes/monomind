@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { getValidMonoesToken } from '../ui/routes-monoes.mjs';
+import { isLocalhostUrl, isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { monomindDir } from '../utils/setup-dir.mjs';
 
 const AUTH_TIMEOUT_MS = 2000;
@@ -148,6 +149,16 @@ async function forwardMessage(
   const rawId = (message as { id?: unknown } | null | undefined)?.id;
   const isNotification = rawId === undefined;
   const id = rawId ?? null;
+  if (isOffline() && !isLocalhostUrl(monoesUrl)) {
+    if (isNotification) return [];
+    return [
+      {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32001, message: offlineErrorMessage('forward MCP request to monoes.me') },
+      },
+    ];
+  }
   const auth = await resolveAuthHeader(monomindHome, { getToken });
   if (!auth.ok) {
     if (isNotification) return [];
@@ -229,6 +240,12 @@ export async function runMonoesProxy(options: RunProxyOptions = {}): Promise<voi
   const monoesBaseUrl = process.env.MONOMIND_MONOES_URL || 'https://monoes.me';
   const monoesUrl = options.monoesUrl ?? `${monoesBaseUrl}/api/mcp`;
   const requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+
+  if (isOffline() && !isLocalhostUrl(monoesUrl)) {
+    stderr.write(`${offlineErrorMessage('connect monoes MCP proxy')}\n`);
+    exit(1);
+    return;
+  }
 
   // Fail fast: resolve auth ONCE before ever starting the stdio loop, so a
   // corrupted/revoked/offline connection gets an immediate, bounded, named

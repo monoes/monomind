@@ -17,9 +17,18 @@ import { assertSourceBuildFresh } from './source-build.js';
 // most of the V8 parse/compile cost. Best-effort: an unsupported Node or an
 // unwritable cache dir must never stop the CLI from starting.
 // `doctor` promises not to change any file (its read-only mode is tested down
-// to the temp dir), and the cache directory is a write, so it stays off there.
+// to the temp dir), and `--version`/`-V`/`--help`/`-h` must write no files
+// either, so the cache stays off for all of them.
+const cliArgs = process.argv.slice(2);
+const isSideEffectFreeInvocation =
+  cliArgs.length === 0 ||
+  cliArgs[0] === 'doctor' ||
+  cliArgs.includes('--version') ||
+  cliArgs.includes('-V') ||
+  cliArgs.includes('--help') ||
+  cliArgs.includes('-h');
 try {
-  if (typeof enableCompileCache === 'function' && process.argv[2] !== 'doctor') {
+  if (typeof enableCompileCache === 'function' && !isSideEffectFreeInvocation) {
     enableCompileCache();
   }
 } catch {
@@ -43,7 +52,6 @@ try {
 // nothing for `mcp start --help` and starting a real server instead
 // (release 2.11.1 QA repro). The full CLI's `mcp start` command (mcp.ts)
 // is the only implementation of any of those flags.
-const cliArgs = process.argv.slice(2);
 const isBareMCPInvocation =
   cliArgs.length === 1 ? cliArgs[0] === 'mcp' : cliArgs.length === 2 && cliArgs[0] === 'mcp' && cliArgs[1] === 'start';
 const allowAutoDetect = process.env.MONOMIND_MCP_AUTODETECT === '1';
@@ -52,8 +60,8 @@ const isMCPMode = !process.stdin.isTTY && (isBareMCPInvocation || (allowAutoDete
 // `monomind --version` / `-V` (and nothing else) needs neither the command
 // registry nor the parser: read package.json, print, and leave without loading
 // the CLI. Keeps the same output as printVersionInfo (version + cached update
-// tagline) and the same background cache refresh. Any other argument (--json,
-// --no-update, ...) takes the full path below.
+// tagline) and writes no files / makes no network requests. Any other argument
+// (--json, --no-update, ...) takes the full path below.
 const isPlainVersionInvocation =
   cliArgs.length === 1 && (cliArgs[0] === '--version' || cliArgs[0] === '-V');
 
@@ -65,11 +73,8 @@ if (isPlainVersionInvocation) {
   const { readFileSync } = await import('node:fs');
   const pkgUrl = new URL('../package.json', import.meta.url);
   const version = JSON.parse(readFileSync(pkgUrl, 'utf-8')).version;
-  const { getUpdateTagline, refreshUpdateCacheInBackground } = await import(
-    '../dist/src/update/index.js'
-  );
+  const { getUpdateTagline } = await import('../dist/src/update/index.js');
   process.stdout.write(`monomind v${version}${getUpdateTagline(version)}\n`);
-  refreshUpdateCacheInBackground();
 } else if (isMCPMode) {
   // Run MCP server mode
   const { handleMCPMessage, sanitizeJsonRpcMessage } = await import('../dist/src/mcp-stdio-handler.js');

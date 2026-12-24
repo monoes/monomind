@@ -1,3 +1,5 @@
+import { isLocalhostUrl, isOffline, offlineErrorMessage } from '../offline.js';
+
 export type LLMProvider = 'anthropic' | 'openai' | 'ollama';
 
 export interface LLMConfig {
@@ -52,6 +54,7 @@ async function callAnthropic(
   _config: LLMConfig,
   _signal: AbortSignal,
 ): Promise<LLMResponse> {
+  if (isOffline()) throw new Error(offlineErrorMessage('call Anthropic LLM for wiki'));
   // Route through Claude Code CLI — reuses host auth, no API key needed.
   const { claudeCliCall } = await import('../claude-cli.js');
   const text = await claudeCliCall(prompt);
@@ -63,6 +66,7 @@ async function callOpenAI(
   config: LLMConfig,
   signal: AbortSignal,
 ): Promise<LLMResponse> {
+  if (isOffline()) throw new Error(offlineErrorMessage('call OpenAI LLM for wiki'));
   const apiKey = config.apiKey ?? process.env.OPENAI_API_KEY;
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -109,6 +113,9 @@ async function callOllama(
   signal: AbortSignal,
 ): Promise<LLMResponse> {
   const baseUrl = config.baseUrl ?? 'http://localhost:11434';
+  if (isOffline() && !isLocalhostUrl(baseUrl)) {
+    throw new Error(offlineErrorMessage(`call remote Ollama endpoint ${baseUrl}`));
+  }
   const response = await fetch(`${baseUrl}/api/generate`, {
     method: 'POST',
     signal,

@@ -13,6 +13,7 @@
  */
 import { execSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { isOffline } from '../utils/offline.mjs';
 
 /** Default model for routing fallback — Haiku is fast and cheap for slug classification. */
 const DEFAULT_ROUTING_MODEL = 'haiku';
@@ -77,7 +78,7 @@ export interface ClaudeLLMCallerOptions {
 export function createClaudeLLMCaller(
   options: ClaudeLLMCallerOptions = {},
 ): ((prompt: string) => Promise<string>) | null {
-  if (!isClaudeCodeAvailable()) return null;
+  if (isOffline() || !isClaudeCodeAvailable()) return null;
 
   // Runtime enum guard — TypeScript union is compile-time only; JS callers
   // could otherwise inject an arbitrary string into the --model flag.

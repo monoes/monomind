@@ -10,6 +10,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { isOffline, OFFLINE_ENV } from '../utils/offline.mjs';
 import {
   assertTrustedTree,
   autoInstallDisabled,
@@ -87,8 +88,11 @@ export async function ensureManagedChrome(opts: ManagedChromeOptions = {}): Prom
   }
 
   if (autoInstallDisabled(env)) {
+    const why = isOffline({ env })
+      ? `offline mode is on (${OFFLINE_ENV} is set or "offline": true in config)`
+      : `${NO_AUTO_INSTALL_ENV} is set`;
     throw new OptionalDependencyError(
-      `No Chrome, Chromium or Edge is installed, and ${NO_AUTO_INSTALL_ENV} is set, so monomind ` +
+      `No Chrome, Chromium or Edge is installed, and ${why}, so monomind ` +
         'will not download one. Install a browser, or fetch the Chrome monomind uses with:\n' +
         `  ${manualChromeCommand(env)}`,
     );

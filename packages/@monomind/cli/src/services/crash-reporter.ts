@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { isOffline, OFFLINE_ENV } from '../utils/offline.mjs';
 import { redact } from '../utils/redaction.js';
 import {
   ensureStateDir,
@@ -308,6 +309,26 @@ export async function reportCrash(input: CrashReportInput): Promise<CrashReportR
       return {
         status: 'disabled',
         message: 'Crash reporting is disabled (monomind crash-reporting enable to turn back on).',
+      };
+    }
+
+    if (isOffline()) {
+      const ledger = loadLedger();
+      const existingLocal = ledger.localOnly[signature];
+      if (existingLocal && Date.now() - existingLocal.reportedAt <= DEDUP_WINDOW_MS) {
+        return {
+          status: 'saved-locally',
+          path: existingLocal.path,
+          message: `Offline mode (${OFFLINE_ENV}): crash report already saved locally (no upload): ${existingLocal.path}`,
+        };
+      }
+      const path = saveLocally(input.repo, title, body);
+      ledger.localOnly[signature] = { path, reportedAt: Date.now() };
+      saveLedger(ledger);
+      return {
+        status: 'saved-locally',
+        path,
+        message: `Offline mode (${OFFLINE_ENV}): crash report saved locally (no upload): ${path}`,
       };
     }
 
