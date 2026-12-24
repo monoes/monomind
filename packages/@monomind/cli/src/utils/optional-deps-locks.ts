@@ -22,28 +22,28 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
       '': {
         name: 'monomind-optional-dependency',
         dependencies: {
-          '@anthropic-ai/claude-agent-sdk': '0.3.332',
+          '@anthropic-ai/claude-agent-sdk': '0.3.358',
         },
       },
       'node_modules/@anthropic-ai/claude-agent-sdk': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.358.tgz',
         integrity:
-          'sha512-N0ejnrTLMNJYXkvhdmLEy8QSfjym2ljJCkUBCrLKesYNGgqooi8zHDHawNsi+An6zav/ImPnpi27sbRsRjfcOw==',
+          'sha512-rvQrBEsWvsh0fBhu0v9gUTtub2UPiw6cJxkrclM8MZrSc9Xzh+7yd9aI1+330vPDDdxZpk65GYoGyCnWIMnKJQ==',
         license: 'SEE LICENSE IN README.md',
         engines: {
           node: '>=18.14.0',
         },
         optionalDependencies: {
-          '@anthropic-ai/claude-agent-sdk-darwin-arm64': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-darwin-x64': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-linux-arm64': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-linux-x64': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-linux-x64-musl': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-win32-arm64': '0.3.332',
-          '@anthropic-ai/claude-agent-sdk-win32-x64': '0.3.332',
+          '@anthropic-ai/claude-agent-sdk-darwin-arm64': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-darwin-x64': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-linux-arm64': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-linux-x64': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-linux-x64-musl': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-win32-arm64': '0.3.358',
+          '@anthropic-ai/claude-agent-sdk-win32-x64': '0.3.358',
         },
         peerDependencies: {
           '@anthropic-ai/sdk': '>=0.93.0',
@@ -52,33 +52,33 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.358.tgz',
         integrity:
-          'sha512-EFqYJyg1zpgQM3NxfOsOLCi2ktm8uYwgSR1DP9D6Z/InlQ0KSBbWAXL/s11itvLTAj6Pn15VeFtNJS7Ehw4xpg==',
+          'sha512-JotRkabD+AyB/ZzADR04TVPAj03CNllYsBbtYiGaPXOHEsY2w/3PVGeeuIaTu14/FPSUwk/ZnqMleAxKaotJ7Q==',
         cpu: ['arm64'],
         license: 'SEE LICENSE IN LICENSE.md',
         optional: true,
         os: ['darwin'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-darwin-x64': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.358.tgz',
         integrity:
-          'sha512-vHanIaflUZ5OGgkefYjLjUBfQfiduETCqFlnpvh3DjelEdpphDkBvVmYnPLgH1Lx/eAQBLbIwR8z0qry30u8Dw==',
+          'sha512-JL6Bu3evsZkuwRsW8B7wLTwZ9Qr2jFcdIqNeT1SDavEIc2Da03N8h9FXgo9Z4igahTg5P90REJ1jjCYbCE5Hew==',
         cpu: ['x64'],
         license: 'SEE LICENSE IN LICENSE.md',
         optional: true,
         os: ['darwin'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.358.tgz',
         integrity:
-          'sha512-sFApHjuWc+1+1cPoEvC9OpSKv+1LxWQJisjgGK2zIVXE+tBGYSodbsVvhLfLHFKc3pWEnqm90QqUqEQ+v+5vWA==',
+          'sha512-QsDHgSqk7X3BJf5Vuk3qsPPb1LrvL2U3efaSw3fhiFeIB+XZLW+UbVLf3Yn1NiYLw9IAKuDnAtAKi0VjtBqb/g==',
         cpu: ['arm64'],
         libc: ['glibc'],
         license: 'SEE LICENSE IN LICENSE.md',
@@ -86,11 +86,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         os: ['linux'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64-musl': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.358.tgz',
         integrity:
-          'sha512-dlt1/pFZ4PNTsmSa/cS3m/DD4D17c5S7LEtlD0I8Ue4jbTIdYaNZOIUOYulhy9iD4Eoa47rWfP9L8MkmCrCMUg==',
+          'sha512-XuB+eR3DJ521nu+QRzWJ1QRys+TAw2GSUJdiWSBTj5ZuaVGKieMKGkIY3GANNMZkXC/LVyRG4Evib7SZ7KeZ0w==',
         cpu: ['arm64'],
         libc: ['musl'],
         license: 'SEE LICENSE IN LICENSE.md',
@@ -98,11 +98,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         os: ['linux'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-linux-x64': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.358.tgz',
         integrity:
-          'sha512-jcy9+qHfZp8chlyAzugVCDSVoMv3lNIrDxuWo8ukM2SkZWJn0pr4K8sXhJIKbUIvbGrZhZeY5E68zPHNfpv6Sw==',
+          'sha512-bZfCx2UTYBeCTNt/gPRSK+GnlHvqzbtgl0JYMsrWOh5cV71doO4Gg/cC4Qzf3cv+Jzj7Hjg5H4IG/3juMfnGXA==',
         cpu: ['x64'],
         libc: ['glibc'],
         license: 'SEE LICENSE IN LICENSE.md',
@@ -110,11 +110,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         os: ['linux'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.358.tgz',
         integrity:
-          'sha512-weDfrdbgQVDuIKjk4kMoQA2x+/FPCpWno/5a9tDKeYg+jbqjIhlpvfvniteEjViL7GVf/U3SfTrjHljylsvSSg==',
+          'sha512-MCNxyiDsqBmsnR3eiM214BrS86P/KbKmCwKYSrok4pIIKuOJNY7ATSrcXqYDsH1ZWZZsi+bOGPPRCX/XV+wXSw==',
         cpu: ['x64'],
         libc: ['musl'],
         license: 'SEE LICENSE IN LICENSE.md',
@@ -122,22 +122,22 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         os: ['linux'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-win32-arm64': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.358.tgz',
         integrity:
-          'sha512-FWzNarl2AiOzNlF6FQZRFMN1t75elEdDsgVfrB+yIlMZeoMZG9OhFv38oWfgcVbZe4Hv+sR0VEQ5aYRtFDh0AQ==',
+          'sha512-NjBNMjFXdYxfZtuGYUjXtfhHPSl1JdEseScc0irSUEVz7gjFXGHAO/1ISdE4V8IU9ZL+9U1v0R67ydaydA3fZw==',
         cpu: ['arm64'],
         license: 'SEE LICENSE IN LICENSE.md',
         optional: true,
         os: ['win32'],
       },
       'node_modules/@anthropic-ai/claude-agent-sdk-win32-x64': {
-        version: '0.3.332',
+        version: '0.3.358',
         resolved:
-          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.332.tgz',
+          'https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.358.tgz',
         integrity:
-          'sha512-UgAe9yBXZJU3km8SY2/jRetE16HpPtWhEcfmQscS4PQFwqGvKHbpUjIZ6J917gAKA8jpJ2PRtDNpDHvCcgrOqg==',
+          'sha512-IXK+3dLxMf/0QEeUo6G8C/It/QGZaaobxDOsBXQkE5xJ3L/e2ZwGPnjDtF4Sow9keeev/kuwEoFsGox7NfZtrw==',
         cpu: ['x64'],
         license: 'SEE LICENSE IN LICENSE.md',
         optional: true,
@@ -153,17 +153,17 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
       '': {
         name: 'monomind-optional-dependency',
         dependencies: {
-          '@puppeteer/browsers': '3.3.0',
+          '@puppeteer/browsers': '3.3.3',
         },
       },
       'node_modules/@puppeteer/browsers': {
-        version: '3.3.0',
-        resolved: 'https://registry.npmjs.org/@puppeteer/browsers/-/browsers-3.3.0.tgz',
+        version: '3.3.3',
+        resolved: 'https://registry.npmjs.org/@puppeteer/browsers/-/browsers-3.3.3.tgz',
         integrity:
-          'sha512-ZiOVHQ5KmsinwZJMwRc/a3xsGHbi9dRuAyf2gq4i9J5vRaI4r7SSIaJUniF1JVClG+qNoVdtBBWfL08N9Oib6g==',
+          'sha512-Spnk3z9f0kdpv2MDtrYKLBgfiOHZS8VpoSPUMRtvNSByTR6cwZqNoQkHebwKTfFiKhzYrFJs4TvEnegFjGAf2g==',
         license: 'Apache-2.0',
         dependencies: {
-          'modern-tar': '^0.8.6',
+          'modern-tar': '^0.8.7',
           yargs: '^18.0.0',
         },
         bin: {
@@ -375,10 +375,10 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/yargs': {
-        version: '18.2.0',
-        resolved: 'https://registry.npmjs.org/yargs/-/yargs-18.2.0.tgz',
+        version: '18.2.1',
+        resolved: 'https://registry.npmjs.org/yargs/-/yargs-18.2.1.tgz',
         integrity:
-          'sha512-9OpKOLeaoNFecEp7P6iYbzze/5CqWoH7N3SMs/6y1XF4nMvFMspEGZzJ6uFi9MmQwXhyzqYoSEKO3tvA3Z/o2w==',
+          'sha512-0jkW1G4tKoGBS83KX29iv8yjnnfWi2mpl/llURSvX+ldzzowcb7yfhGNWtoInymcYjRSqh1n/ZfcuJZoc/fZfQ==',
         license: 'MIT',
         dependencies: {
           cliui: '^9.0.1',
@@ -393,10 +393,10 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/yargs-parser': {
-        version: '22.0.0',
-        resolved: 'https://registry.npmjs.org/yargs-parser/-/yargs-parser-22.0.0.tgz',
+        version: '22.0.1',
+        resolved: 'https://registry.npmjs.org/yargs-parser/-/yargs-parser-22.0.1.tgz',
         integrity:
-          'sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==',
+          'sha512-gkUDz4TQOR0uDZku22nSnyeaCEpfoKlTKLGH1T5dpNU25rDX185GjC0y2xupfLAX0V+cxwjAoqREmh9XWqv5vQ==',
         license: 'ISC',
         engines: {
           node: '^20.19.0 || ^22.12.0 || >=23',
@@ -1455,43 +1455,43 @@ export interface CodePins {
  */
 export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = {
   '@anthropic-ai/claude-agent-sdk': {
-    version: '0.3.332',
+    version: '0.3.358',
     entry: {
       file: 'sdk.mjs',
-      sha256: '85ec12e4c475c08740ec15ab1bb1e9076291a6671aea51fc151019a66f7e17c0',
+      sha256: '2ae20325f105ad00ddf77c17b51af57fcdcff5ebac2f736945bdc94173d90896',
     },
     binaries: {
       '@anthropic-ai/claude-agent-sdk-darwin-arm64': {
         file: 'claude',
-        sha256: '5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f',
+        sha256: '82c0947e258f28cc8531d6d37fb367f06f2731c9bc06368a54038250c34b8d89',
       },
       '@anthropic-ai/claude-agent-sdk-darwin-x64': {
         file: 'claude',
-        sha256: '3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa',
+        sha256: 'eecc86ad5372e942031159798bd6a37d2652a57fc750fabde95469ee72310870',
       },
       '@anthropic-ai/claude-agent-sdk-linux-arm64': {
         file: 'claude',
-        sha256: '50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0',
+        sha256: '8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401',
       },
       '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': {
         file: 'claude',
-        sha256: '122dd3751257a9e769d8c08b19d16e45f3e86c43a09e18d7182fc01c81143246',
+        sha256: 'a2230d0f55f27861ab333ed08f6ca78b995e67e7834e4de0f19c07c3f909ae96',
       },
       '@anthropic-ai/claude-agent-sdk-linux-x64': {
         file: 'claude',
-        sha256: 'a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026',
+        sha256: 'b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5',
       },
       '@anthropic-ai/claude-agent-sdk-linux-x64-musl': {
         file: 'claude',
-        sha256: '81f466623d672aed9504ad29b8bb2f240b24f3cc05c255054649250720a1900f',
+        sha256: 'ef4c574a90b1cfe128cd39f4a607567fad10312e130db64057e9a60ed3c4c3ac',
       },
       '@anthropic-ai/claude-agent-sdk-win32-arm64': {
         file: 'claude.exe',
-        sha256: '3e5f5a60279364592f2be7b35a7812f8474e5c8ac809203ceb0a4b12bcd02f32',
+        sha256: 'bc9602da2682680a21fdd6452c4abf99551d1cb2b119401a739c87b6fb370c1e',
       },
       '@anthropic-ai/claude-agent-sdk-win32-x64': {
         file: 'claude.exe',
-        sha256: 'e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320',
+        sha256: '3aa9da6362ba934b2fd096415918aab8281aa8c9d0fd03341477de9fbfaf5454',
       },
     },
   },

@@ -13,6 +13,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Changed
 
 - Memory and document search use the larger `Alibaba-NLP/gte-modernbert-base` model (768 dimensions) by default again. 2.33.2 to 2.34.0 defaulted to a smaller one that finds noticeably less when the question and the document are in different languages. The model (about 154 MB) downloads once on first use; `MONOMIND_EMBEDDING_TIER=fast` keeps the smaller, faster one. **If you added memories or documents with 2.33.2 to 2.34.0, run `monomind memory backfill` once**: it now also embeds again whatever another model embedded, and until then those entries match by keyword only. `monomind doctor -c embeddings` and search results say when that is needed.
+- The Claude Agent SDK is 0.3.358 (Claude Code 2.1.358) and `@puppeteer/browsers` 3.3.3. An installed Claude Code older than 2.1.358 is no longer used for org roles; monomind then downloads the bundled one.
 
 ### Fixed
 
