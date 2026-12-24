@@ -57,15 +57,20 @@ export interface LoadTransformersOptions {
 }
 
 const loaded: { value?: Promise<Transformers> } = {};
-const originalAllowRemote = new WeakMap<object, unknown>();
+/** Kept on the shared `env` object while offline: monograph's embedder applies the
+ *  same rule to it, and must restore the same value (transformers-embedder.ts). */
+const REMOTE_BEFORE_OFFLINE = Symbol.for('monomind.allowRemoteModels.beforeOffline');
 
 function applyOfflinePolicy(hf: Transformers, env: NodeJS.ProcessEnv): Transformers {
   const hfEnv = hf?.env;
   if (hfEnv && typeof hfEnv === 'object') {
-    if (!originalAllowRemote.has(hfEnv)) {
-      originalAllowRemote.set(hfEnv, hfEnv.allowRemoteModels);
+    if (isOffline({ env })) {
+      if (!(REMOTE_BEFORE_OFFLINE in hfEnv)) hfEnv[REMOTE_BEFORE_OFFLINE] = hfEnv.allowRemoteModels;
+      hfEnv.allowRemoteModels = false;
+    } else if (REMOTE_BEFORE_OFFLINE in hfEnv) {
+      hfEnv.allowRemoteModels = hfEnv[REMOTE_BEFORE_OFFLINE];
+      delete hfEnv[REMOTE_BEFORE_OFFLINE];
     }
-    hfEnv.allowRemoteModels = isOffline({ env }) ? false : originalAllowRemote.get(hfEnv);
   }
   return hf;
 }

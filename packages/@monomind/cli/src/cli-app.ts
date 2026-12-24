@@ -117,6 +117,7 @@ export class CLI {
   async run(args: string[] = process.argv.slice(2)): Promise<void> {
     let prevCliConfigPath: string | undefined;
     let cliConfigApplied = false;
+    let prevOfflineEnv: string | undefined;
     let setOfflineEnv = false;
     try {
       // Two-phase parse: peek at the first non-flag token and, if it names a
@@ -231,8 +232,12 @@ export class CLI {
       }
 
       const offline = isOffline({ configPath: explicitConfig });
-      if (offline && explicitConfig && process.env[OFFLINE_ENV] === undefined) {
-        process.env[OFFLINE_ENV] = '1';
+      // The memory and monograph packages and child processes do not see --config:
+      // hand them its answer, in either direction, through the variable.
+      const configDecides = offline !== isOffline({ configPath: '' });
+      if (explicitConfig && (offline || configDecides)) {
+        prevOfflineEnv = process.env[OFFLINE_ENV];
+        process.env[OFFLINE_ENV] = offline ? '1' : '0';
         setOfflineEnv = true;
       }
       const jsonOutput = Boolean(flags.json) || flags.format === 'json';
@@ -415,7 +420,10 @@ export class CLI {
       handleCliError(error as Error, this.output);
     } finally {
       if (cliConfigApplied) setCliConfigPath(prevCliConfigPath);
-      if (setOfflineEnv) delete process.env[OFFLINE_ENV];
+      if (setOfflineEnv) {
+        if (prevOfflineEnv === undefined) delete process.env[OFFLINE_ENV];
+        else process.env[OFFLINE_ENV] = prevOfflineEnv;
+      }
     }
   }
 }

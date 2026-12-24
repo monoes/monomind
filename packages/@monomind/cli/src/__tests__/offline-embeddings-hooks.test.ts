@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createTransformersEmbedder } from '@monoes/monograph';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generatePostCommitHook, generatePreCommitHook } from '../init/helpers-core-scripts.js';
 import { installNetworkGuard, type NetworkGuard } from '../knowledge/eval/network-guard.js';
@@ -87,6 +88,16 @@ describe('offline guards: embeddings & transformers-loader (items 1, 6, 10)', ()
     expect(guard.attempts).toEqual([]);
   });
 
+  it('is online again after monograph used the same runtime while offline', async () => {
+    const { env } = await loadTransformers({ install: false });
+    const embedder = () => createTransformersEmbedder(async () => ({ env, pipeline: vi.fn() }));
+    await embedder();
+    delete process.env.MONOMIND_OFFLINE;
+    await loadTransformers({ install: false });
+    await embedder();
+    expect(env.allowRemoteModels).not.toBe(false);
+  });
+
   it('still allows cached models to load via pipeline when offline', async () => {
     const fakeHome = makeTempDir('cached-hf-home');
     const fakeEnv: NodeJS.ProcessEnv = { MONOMIND_OFFLINE: '1', MONOMIND_HOME: fakeHome };
@@ -95,7 +106,7 @@ describe('offline guards: embeddings & transformers-loader (items 1, 6, 10)', ()
     const pkgDir = join(dependencyDir(name, fakeEnv), 'node_modules', name);
     mkdirSync(pkgDir, { recursive: true });
     const entrySrc = [
-      'export const env = { cacheDir: "/tmp/cached", allowRemoteModels: true };',
+      'export const env = { cacheDir: "cached-models", allowRemoteModels: true };',
       'export async function pipeline(task, model, opts) {',
       '  if (env.allowRemoteModels !== false) throw new Error("expected allowRemoteModels=false");',
       '  return async () => ({ data: new Float32Array(384), task, model, opts });',
@@ -222,7 +233,7 @@ describe('offline guards: control-start.cjs (item 2)', () => {
 });
 
 describe('offline guards: git hooks pre-commit and post-commit (item 3)', () => {
-  it.each(['1', 'true'])(
+  it.each(['1', 'true', ' 1 '])(
     'skips npx in shipped and generated pre-commit/post-commit hooks when MONOMIND_OFFLINE=%s',
     (offlineVal) => {
       const binDir = makeTempDir('hook-bin');

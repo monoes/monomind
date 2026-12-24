@@ -11,7 +11,8 @@ const DIM = 384;
 const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
 
 type Pipeline = (input: string | string[], opts: Record<string, unknown>) => Promise<any>;
-const originalAllowRemote = new WeakMap<object, unknown>();
+/** Shared with the CLI's transformers-loader.ts, which sets the same `env` object. */
+const REMOTE_BEFORE_OFFLINE: unique symbol = Symbol.for('monomind.allowRemoteModels.beforeOffline');
 
 /** Whether the model can load from transformers.js' cache directory without a download. */
 export function isModelCached(cacheDir: string | undefined): boolean {
@@ -36,13 +37,21 @@ export async function createTransformersEmbedder(
   try {
     const hf = (await load()) as {
       pipeline: (task: string, model: string, opts: object) => Promise<Pipeline>;
-      env?: { cacheDir?: string; allowRemoteModels?: unknown };
+      env?: {
+        cacheDir?: string;
+        allowRemoteModels?: unknown;
+        [REMOTE_BEFORE_OFFLINE]?: unknown;
+      };
     };
     if (hf.env && typeof hf.env === 'object') {
-      if (!originalAllowRemote.has(hf.env)) {
-        originalAllowRemote.set(hf.env, hf.env.allowRemoteModels);
+      if (offline) {
+        if (!(REMOTE_BEFORE_OFFLINE in hf.env))
+          hf.env[REMOTE_BEFORE_OFFLINE] = hf.env.allowRemoteModels;
+        hf.env.allowRemoteModels = false;
+      } else if (REMOTE_BEFORE_OFFLINE in hf.env) {
+        hf.env.allowRemoteModels = hf.env[REMOTE_BEFORE_OFFLINE];
+        delete hf.env[REMOTE_BEFORE_OFFLINE];
       }
-      hf.env.allowRemoteModels = offline ? false : originalAllowRemote.get(hf.env);
     }
     if (
       (offline || process.env.MONOGRAPH_ALLOW_DOWNLOAD !== '1') &&

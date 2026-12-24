@@ -109,6 +109,7 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     rawSeverity: 'critical' | 'high' | 'medium' | 'low';
   }> = [];
   const coverage = createScanCoverage();
+  const offline = isOffline() || isOffline({ cwd: resolve(target) });
   let depsAuditSkippedOffline = false;
   let criticalCount = 0,
     highCount = 0,
@@ -121,7 +122,7 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     const { execSync } = await import('node:child_process');
 
     if (scanType === 'all' || scanType === 'deps') {
-      if (isOffline()) {
+      if (offline) {
         depsAuditSkippedOffline = true;
       } else {
         spinner.setText('Checking dependencies with npm audit...');
@@ -222,6 +223,7 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
     }
 
     const gaps = describeScanGaps(coverage);
+    if (depsAuditSkippedOffline) gaps.push('dependencies: npm audit skipped in offline mode');
     if (gaps.length > 0) {
       spinner.stop(output.warning('Scan finished with INCOMPLETE coverage'));
     } else {
@@ -253,7 +255,6 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
           complete: gaps.length === 0,
           gaps,
         },
-        ...(depsAuditSkippedOffline ? { skipped: ['npm audit skipped in offline mode'] } : {}),
       };
       output.printDocument(jsonPayload);
     } else if (outputFormat === 'sarif') {
@@ -323,7 +324,7 @@ async function runScan(ctx: CommandContext): Promise<CommandResult> {
         return { success: false };
       }
       output.writeln();
-      if (isOffline()) {
+      if (offline) {
         output.printWarning(
           'Skipped npm audit fix in offline mode (MONOMIND_OFFLINE is set or "offline": true in config).',
         );

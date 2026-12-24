@@ -132,57 +132,63 @@ describe('offline guards: GET /api/monoes/status preserves .mcp.json (item 5)', 
     else process.env.MONOMIND_OFFLINE = savedOffline;
   });
 
-  it('does not rewrite .mcp.json when an expired token cannot be refreshed offline', async () => {
-    process.env.MONOMIND_OFFLINE = '1';
-    const guard = installNetworkGuard();
-    try {
-      const mHome = makeTempDir('monoes-home');
-      const pDir = makeTempDir('monoes-proj');
-      mkdirSync(join(mHome, '.monomind'), { recursive: true });
-      writeFileSync(
-        join(mHome, '.monomind', 'monoes-connection.json'),
-        JSON.stringify({
-          accessToken: /* value */ 'expired-fixture',
-          refreshToken: /* value */ 'refresh-fixture',
-          clientId: 'cid-1',
-          expiresAt: Date.now() - 60_000,
-          connectedUsername: 'alice',
-        }),
-      );
-      const originalMcp = JSON.stringify(
-        {
-          mcpServers: {
-            monomind: { command: 'monomind', args: ['mcp', 'start'] },
-            monoes: { command: 'npx', args: ['-y', 'monomind@latest', 'mcp', 'monoes-proxy'] },
+  it.each(['variable', 'project config'])(
+    'does not rewrite .mcp.json when an expired token cannot be refreshed offline (%s)',
+    async (by) => {
+      if (by === 'variable') process.env.MONOMIND_OFFLINE = '1';
+      else delete process.env.MONOMIND_OFFLINE;
+      const guard = installNetworkGuard();
+      try {
+        const mHome = makeTempDir('monoes-home');
+        const pDir = makeTempDir('monoes-proj');
+        if (by === 'project config')
+          writeFileSync(join(pDir, 'monomind.config.json'), JSON.stringify({ offline: true }));
+        mkdirSync(join(mHome, '.monomind'), { recursive: true });
+        writeFileSync(
+          join(mHome, '.monomind', 'monoes-connection.json'),
+          JSON.stringify({
+            accessToken: /* value */ 'expired-fixture',
+            refreshToken: /* value */ 'refresh-fixture',
+            clientId: 'cid-1',
+            expiresAt: Date.now() - 60_000,
+            connectedUsername: 'alice',
+          }),
+        );
+        const originalMcp = JSON.stringify(
+          {
+            mcpServers: {
+              monomind: { command: 'monomind', args: ['mcp', 'start'] },
+              monoes: { command: 'npx', args: ['-y', 'monomind@latest', 'mcp', 'monoes-proxy'] },
+            },
           },
-        },
-        null,
-        2,
-      );
-      const mcpPath = join(pDir, '.mcp.json');
-      writeFileSync(mcpPath, originalMcp);
+          null,
+          2,
+        );
+        const mcpPath = join(pDir, '.mcp.json');
+        writeFileSync(mcpPath, originalMcp);
 
-      let status = 0;
-      await handleMonoesRoutes(
-        { method: 'GET', url: '/api/monoes/status' },
-        {
-          writeHead(code: number) {
-            status = code;
+        let status = 0;
+        await handleMonoesRoutes(
+          { method: 'GET', url: '/api/monoes/status' },
+          {
+            writeHead(code: number) {
+              status = code;
+            },
+            end() {},
           },
-          end() {},
-        },
-        '/api/monoes/status',
-        null,
-        { MONOMIND_HOME: mHome, dashboardPort: 4242, projectDir: pDir },
-      );
+          '/api/monoes/status',
+          null,
+          { MONOMIND_HOME: mHome, dashboardPort: 4242, projectDir: pDir },
+        );
 
-      expect(status).toBe(200);
-      expect(readFileSync(mcpPath, 'utf-8')).toBe(originalMcp);
-      expect(guard.attempts).toEqual([]);
-    } finally {
-      guard.release();
-    }
-  });
+        expect(status).toBe(200);
+        expect(readFileSync(mcpPath, 'utf-8')).toBe(originalMcp);
+        expect(guard.attempts).toEqual([]);
+      } finally {
+        guard.release();
+      }
+    },
+  );
 });
 
 describe('offline guards: npm audit skipped in security scan and analyze deps (item 7)', () => {
@@ -234,6 +240,8 @@ describe('offline guards: npm audit skipped in security scan and analyze deps (i
     const logged = existsSync(logFile) ? readFileSync(logFile, 'utf-8') : '';
     expect(logged).toBe('');
     expect(chunks.join('')).toMatch(/npm audit.*offline|offline.*npm audit/i);
+    expect(chunks.join('')).toMatch(/coverage was INCOMPLETE/);
+    expect(chunks.join('')).not.toMatch(/No security issues found!/);
   });
 
   it('skips npm audit in analyze deps --security and says so when offline', async () => {
@@ -378,4 +386,39 @@ describe('offline guards: --config <file> with {"offline": true} (item 9)', () =
     expect(errChunks.join('')).toMatch(/MONOMIND_OFFLINE/);
     expect(isOffline({ env: {}, cwd, home })).toBe(false);
   });
+
+  it.each([
+    [true, '1'],
+    [false, '0'],
+  ])(
+    'hands the --config answer (offline: %s) to other packages, then puts the variable back',
+    async (offline, seen) => {
+      process.env.MONOMIND_OFFLINE = '';
+      const cwd = makeTempDir('cfg-hand-over');
+      writeFileSync(join(cwd, 'monomind.config.json'), JSON.stringify({ offline: true }));
+      const cfgFile = join(cwd, 'custom.json');
+      writeFileSync(cfgFile, JSON.stringify({ offline }));
+      const during: (string | undefined)[] = [];
+      const note = () => {
+        during.push(process.env.MONOMIND_OFFLINE);
+        return true;
+      };
+      vi.spyOn(process.stdout, 'write').mockImplementation(note);
+      vi.spyOn(process.stderr, 'write').mockImplementation(note);
+      vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new Error(`process.exit:${code ?? 0}`);
+      }) as never);
+      const origCwd = process.cwd();
+      process.chdir(cwd);
+      try {
+        await new CLI({ interactive: false })
+          .run(['--config', cfgFile, 'doctor', '-c', 'node'])
+          .catch(() => {});
+      } finally {
+        process.chdir(origCwd);
+      }
+      expect(during).toContain(seen);
+      expect(process.env.MONOMIND_OFFLINE).toBe('');
+    },
+  );
 });

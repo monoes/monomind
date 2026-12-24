@@ -18,7 +18,7 @@ set -e
 echo "🔍 Running Monomind pre-commit checks..."
 
 # Skip npx validation in offline mode (checks MONOMIND_OFFLINE env only)
-_MONOMIND_OFFLINE_LC=$(printf '%s' "\${MONOMIND_OFFLINE:-}" | tr '[:upper:]' '[:lower:]')
+_MONOMIND_OFFLINE_LC=$(printf '%s' "\${MONOMIND_OFFLINE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
 if [ "$_MONOMIND_OFFLINE_LC" != "1" ] && [ "$_MONOMIND_OFFLINE_LC" != "true" ]; then
   # Get staged files
   STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
@@ -57,7 +57,7 @@ COMMIT_MSG=$(git log -1 --pretty=%B)
 echo "📊 Recording commit metrics..."
 
 # Skip npx notification in offline mode (checks MONOMIND_OFFLINE env only)
-_MONOMIND_OFFLINE_LC=$(printf '%s' "\${MONOMIND_OFFLINE:-}" | tr '[:upper:]' '[:lower:]')
+_MONOMIND_OFFLINE_LC=$(printf '%s' "\${MONOMIND_OFFLINE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
 if [ "$_MONOMIND_OFFLINE_LC" != "1" ] && [ "$_MONOMIND_OFFLINE_LC" != "true" ]; then
   # Notify monomind of commit
   ${npx} hooks notify \\
