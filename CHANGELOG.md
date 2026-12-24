@@ -4,25 +4,31 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-### Added
-
-- Query-time metadata filters for document search: `knowledge_search` now accepts `paths` (path-prefix allow-list) and `tags` (capture-tag allow-list), and `monomind doc search` / `monomind doc list` add repeatable `--path <prefix>`. Filters fail closed inside candidate selection (vector, keyword, and `includeSuperseded`), cite only allowed paths for duplicate content, and suppress non-document surfaces (`kg`, `rules`, `memory`) when active.
-- Offline mode (`MONOMIND_OFFLINE=1` / `"true"`, or `"offline": true` in project or user config): stops monomind from making outbound network requests of its own (update checks/updates, `doctor` freshness checks, `security cve`, crash uploads — still saved locally, first-use and explicit dependency/model downloads, session-start helper self-heal, remote Jev decision providers, `monoes.me`, `sql.js` WASM CDN fallback, and `monograph --llm`) while keeping localhost destinations allowed; prints one notice line on stderr for normal commands.
-- `monomind doc ingest` on a folder shows progress on stderr (files, chunks, chunks per second, time left), and `--threads <n>` sets how many CPU threads each embedding uses (`MONOMIND_ONNX_THREADS`).
+## [2.35.0] — 2026-12-24
 
 ### Changed
 
-- Memory and document search use the larger `Alibaba-NLP/gte-modernbert-base` model (768 dimensions) by default again. 2.33.2 to 2.34.0 defaulted to a smaller one that finds noticeably less when the question and the document are in different languages. The model (about 154 MB) downloads once on first use; `MONOMIND_EMBEDDING_TIER=fast` keeps the smaller, faster one. **If you added memories or documents with 2.33.2 to 2.34.0, run `monomind memory backfill` once**: it now also embeds again whatever another model embedded, and until then those entries match by keyword only. `monomind doctor -c embeddings` and search results say when that is needed.
-- The Claude Agent SDK is 0.3.358 (Claude Code 2.1.358) and `@puppeteer/browsers` 3.3.3. An installed Claude Code older than 2.1.358 is no longer used for org roles; monomind then downloads the bundled one.
+- Memory and document search use the larger `Alibaba-NLP/gte-modernbert-base` model (768 dimensions) by default again. 2.33.2 to 2.34.0 defaulted to a smaller one that finds noticeably less when the question and the document are in different languages. The model (about 154 MB) downloads once on first use; `MONOMIND_EMBEDDING_TIER=fast` keeps the smaller, faster one. **If you added memories or documents with 2.33.2 to 2.34.0, run `monomind memory backfill` once**: it now also embeds again whatever another model embedded, and until then those entries match by keyword only. `monomind doctor -c embeddings` and search results say when that is needed. (617f6423b, 5a70626f4)
+- The Claude Agent SDK is 0.3.358 (Claude Code 2.1.358) and `@puppeteer/browsers` 3.3.3. An installed Claude Code older than 2.1.358 is no longer used for org roles; monomind then downloads the bundled one. (00f964d06, c076ca645, 86b92b444)
+- `hono` is 4.13.28, which includes the security advisory fix from 4.13.26 (feaa1b0c1).
+- `@monoes/memory` 2.24.25 and `@monoes/monograph` 4.0.15 ship with this release and the CLI requires them (98865d064, 39228af32).
+- The documentation and website are updated for these changes (f80389f02).
+
+### Added
+
+- Query-time metadata filters for document search: `knowledge_search` now accepts `paths` (path-prefix allow-list) and `tags` (capture-tag allow-list), and `monomind doc search` / `monomind doc list` add repeatable `--path <prefix>`. Filters fail closed inside candidate selection (vector, keyword, and `includeSuperseded`), cite only allowed paths for duplicate content, and suppress non-document surfaces (`kg`, `rules`, `memory`) when active. (468ad8995, 830041193)
+- Offline mode (`MONOMIND_OFFLINE=1` / `"true"`, or `"offline": true` in project or user config): stops monomind from making outbound network requests of its own (update checks/updates, `doctor` freshness checks, `security cve`, crash uploads — still saved locally, first-use and explicit dependency/model downloads, session-start helper self-heal, remote Jev decision providers, `monoes.me`, `sql.js` WASM CDN fallback, and `monograph --llm`) while keeping localhost destinations allowed; prints one notice line on stderr for normal commands. (6d33d67ee, 9e1c6fed1, 1c795c743)
+- `monomind doc ingest` on a folder shows progress on stderr (files, chunks, chunks per second, time left), and `--threads <n>` sets how many CPU threads each embedding uses (`MONOMIND_ONNX_THREADS`). (7c563821a)
 
 ### Fixed
 
-- `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.
-- `init upgrade` no longer empties the old Codex block in `AGENTS.md` and then reports it as edited. Text a user added inside that block is kept; it could be lost before. Blocks an earlier upgrade emptied are removed.
-- `init upgrade --add-missing` recognises the skill, agent and command files of every version published on npm, so it updates unedited old copies (mostly the monodesign skill) instead of leaving `.monomind-new` files beside them.
-- An Antigravity (`agy`) turn that exits cleanly before sending its result now fails instead of returning the cut-off text as the answer (#952).
-- `monomind --version`, `-V`, `--help`, `-h`, and `<command> --help` no longer write any files or trigger background update checks (reading an existing cached state for the `--version` tagline remains read-only).
-- Indexing no longer gets slower as the store grows: every new entry searched the whole keyword index first. On a synthetic store of 33,000 chunks the store side of `doc ingest` went from about 7 minutes to under 20 seconds. A file's chunks are now written in one transaction. Embedding speed is unchanged.
+- `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are. (ff074c437)
+- `init upgrade` no longer empties the old Codex block in `AGENTS.md` and then reports it as edited. Text a user added inside that block is kept; it could be lost before. Blocks an earlier upgrade emptied are removed. (ff074c437)
+- `init upgrade --add-missing` recognises the skill, agent and command files of every version published on npm, so it updates unedited old copies (mostly the monodesign skill) instead of leaving `.monomind-new` files beside them. (ff074c437)
+- An Antigravity (`agy`) turn that exits cleanly before sending its result now fails instead of returning the cut-off text as the answer (#952). (e8b454353)
+- `monomind --version`, `-V`, `--help`, `-h`, and `<command> --help` no longer write any files or trigger background update checks (reading an existing cached state for the `--version` tagline remains read-only). (6d33d67ee)
+- Indexing no longer gets slower as the store grows: every new entry searched the whole keyword index first. On a synthetic store of 33,000 chunks the store side of `doc ingest` went from about 7 minutes to under 20 seconds. A file's chunks are now written in one transaction. Embedding speed is unchanged. (7c563821a)
+- On Windows, Claude org roles with many protected paths no longer fail to start with `spawn ENAMETOOLONG`, and their path deny rules are now enforced; before, they never matched (72e80d3b3, 5c6502979).
 
 ## [2.34.0] — 2026-12-23
 
