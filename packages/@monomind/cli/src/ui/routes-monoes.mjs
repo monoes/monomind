@@ -329,11 +329,15 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
   // leaked the token is warned forever but never migrated.
   if (req.method === 'GET' && url === '/api/monoes/status') {
     const beforeConn = readMonoesConnection(MONOMIND_HOME);
+    const offlineBlocked = _monoesBlockedOffline();
     const validToken = /* value */ beforeConn?.accessToken
       ? await getValidMonoesToken(MONOMIND_HOME)
       : null;
     const afterConn = readMonoesConnection(MONOMIND_HOME);
     const isConnected = !!validToken;
+    // Never rewrite .mcp.json just because an expired token could not be
+    // refreshed while offline (the stored connection is still on disk).
+    const unrefreshedOffline = offlineBlocked && !validToken && Boolean(afterConn?.accessToken);
 
     const resolvedProjectDir = path.resolve(projectDir || process.cwd());
     let entry;
@@ -384,7 +388,7 @@ export async function handleMonoesRoutes(req, res, url, corsOrigin, ctx) {
       leakWarning = formatMonoesLeakWarning(await detectMonoesTokenLeak(resolvedProjectDir));
     }
 
-    if (isConnected !== hasEntry || (hasEntry && !isConformingEntry)) {
+    if (!unrefreshedOffline && (isConnected !== hasEntry || (hasEntry && !isConformingEntry))) {
       _syncMonoesMcpEntry(resolvedProjectDir, isConnected);
     }
 

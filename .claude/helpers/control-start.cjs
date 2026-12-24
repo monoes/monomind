@@ -16,6 +16,7 @@
 // SDK-spawned org agents skip control-server startup — they don't need the dashboard
 if (String(process.env.MONOMIND_SDK_AGENT || '') === '1') process.exit(0);
 const { monomindDir } = require('./utils/setup-dir.cjs');
+const { isOffline } = require('./utils/offline.cjs');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -115,7 +116,8 @@ function findCliPath() {
     }
   }
 
-  // Try npx monomind as last resort
+  // Try npx monomind as last resort (never in offline mode)
+  if (isOffline({ cwd: CWD })) return null;
   const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   return { cmd: npxCmd, args: ['monomind@latest'], usePort: false };
 }
@@ -480,7 +482,15 @@ async function main() {
     process.exit(0);
   }
 
-  const { cmd, args, usePort } = findCliPath();
+  const cli = findCliPath();
+  if (!cli) {
+    if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') {
+      process.stdout.write('[control] skipping autostart in offline mode (no installed monomind found)\n');
+    }
+    releaseSpawnLock();
+    process.exit(0);
+  }
+  const { cmd, args, usePort } = cli;
   // server.mjs accepts port as second positional arg; CLI uses 'ui --no-open --port N'
   const allArgs = usePort
     ? [...args, String(DEFAULT_PORT)]

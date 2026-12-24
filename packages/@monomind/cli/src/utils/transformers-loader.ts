@@ -28,6 +28,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { isOffline } from './offline.mjs';
 import {
   autoInstallDisabled,
   depsRoot,
@@ -56,6 +57,18 @@ export interface LoadTransformersOptions {
 }
 
 const loaded: { value?: Promise<Transformers> } = {};
+const originalAllowRemote = new WeakMap<object, unknown>();
+
+function applyOfflinePolicy(hf: Transformers, env: NodeJS.ProcessEnv): Transformers {
+  const hfEnv = hf?.env;
+  if (hfEnv && typeof hfEnv === 'object') {
+    if (!originalAllowRemote.has(hfEnv)) {
+      originalAllowRemote.set(hfEnv, hfEnv.allowRemoteModels);
+    }
+    hfEnv.allowRemoteModels = isOffline({ env }) ? false : originalAllowRemote.get(hfEnv);
+  }
+  return hf;
+}
 
 /** Set while setup runs: see `withoutRuntimeInstall`. */
 const setupScope = new AsyncLocalStorage<true>();
@@ -151,13 +164,14 @@ async function load(
 
 /** The loaded `@huggingface/transformers` module; rejects when unavailable. */
 export function loadTransformers(opts: LoadTransformersOptions = {}): Promise<Transformers> {
+  const env = opts.ensure?.env ?? process.env;
   const retry = opts.retry === true;
   const install = opts.install !== false && (retry || !setupScope.getStore());
   const p = (loaded.value ??= load(install, retry, opts.ensure ?? {}));
   p.catch(() => {
     if (loaded.value === p) loaded.value = undefined;
   });
-  return p;
+  return p.then((hf) => applyOfflinePolicy(hf, env));
 }
 
 /** Forgets the memoized module (tests). */

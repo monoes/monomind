@@ -2,6 +2,7 @@
 // Stale-base drift detection for org runs: fetches the upstream remote (bounded,
 // best-effort) and checks how many commits HEAD is behind @{upstream}.
 import { execFileSync } from 'node:child_process';
+import { isOffline } from '../utils/offline.mjs';
 
 export interface StaleBaseResult {
   behind: number;
@@ -33,7 +34,7 @@ export function checkStaleBase(root: string, threshold: number): StaleBaseResult
   let fetched = false;
   const slash = upstream.indexOf('/');
   const remote = slash > 0 ? upstream.slice(0, slash) : '';
-  if (remote) {
+  if (remote && !isOffline({ cwd: root })) {
     try {
       execFileSync('git', ['fetch', '--quiet', remote], {
         cwd: root,

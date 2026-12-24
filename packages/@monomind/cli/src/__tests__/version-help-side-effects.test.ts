@@ -19,6 +19,42 @@ const { version } = JSON.parse(readFileSync(join(CLI_ROOT, 'package.json'), 'utf
 const scratch = mkdtempSync(join(tmpdir(), 'monomind-side-effects-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
+const netGuardPreload = join(scratch, 'net-guard-preload.mjs');
+writeFileSync(
+  netGuardPreload,
+  [
+    "import fs from 'node:fs';",
+    "import http from 'node:http';",
+    "import https from 'node:https';",
+    "import net from 'node:net';",
+    "import tls from 'node:tls';",
+    'const logFile = process.env.MONOMIND_TEST_NET_LOG;',
+    'function block(api, target) {',
+    '  if (logFile) fs.appendFileSync(logFile, `${api}:${target}\\n`);',
+    '  throw new Error(`Unexpected outbound request during --version/--help: ${api} ${target}`);',
+    '}',
+    'globalThis.fetch = function(input) {',
+    "  const url = typeof input === 'string' ? input : input?.url || String(input);",
+    "  block('fetch', url);",
+    '};',
+    "for (const [name, mod] of [['http', http], ['https', https]]) {",
+    "  for (const fn of ['request', 'get']) {",
+    '    mod[fn] = function(a) {',
+    "      const target = typeof a === 'string' ? a : (a?.href || `${a?.hostname || a?.host || ''}:${a?.port || ''}`);",
+    '      block(`${name}.${fn}`, target);',
+    '    };',
+    '  }',
+    '}',
+    'net.connect = function(opts) {',
+    "  block('net.connect', typeof opts === 'object' ? `${opts?.host || ''}:${opts?.port || ''}` : String(opts));",
+    '};',
+    'tls.connect = function(opts) {',
+    "  block('tls.connect', typeof opts === 'object' ? `${opts?.host || opts?.servername || ''}:${opts?.port || ''}` : String(opts));",
+    '};',
+  ].join('\n'),
+  'utf-8',
+);
+
 function listTree(dir: string, prefix = ''): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -33,6 +69,7 @@ function runIsolated(args: string[], setupHome?: (home: string) => void) {
   const base = mkdtempSync(join(scratch, 'case-'));
   const home = join(base, 'home');
   const cwd = join(base, 'cwd');
+  const netLog = join(base, 'net.log');
   mkdirSync(home, { recursive: true });
   mkdirSync(cwd, { recursive: true });
   if (setupHome) setupHome(home);
@@ -54,17 +91,26 @@ function runIsolated(args: string[], setupHome?: (home: string) => void) {
   env.XDG_DATA_HOME = join(home, '.local', 'share');
   env.XDG_STATE_HOME = join(home, '.local', 'state');
   env.XDG_CACHE_HOME = join(home, '.cache');
+  env.MONOMIND_TEST_NET_LOG = netLog;
 
-  const stdout = execFileSync(process.execPath, [CLI_BIN, ...args], {
+  const stdout = execFileSync(process.execPath, ['--import', netGuardPreload, CLI_BIN, ...args], {
     cwd,
     encoding: 'utf-8',
     env,
   });
 
+  let networkAttempts: string[] = [];
+  try {
+    networkAttempts = readFileSync(netLog, 'utf-8').trim().split('\n').filter(Boolean);
+  } catch {
+    // no network log written -> zero attempts
+  }
+
   return {
     stdout,
     homeEntries: listTree(home),
     cwdEntries: listTree(cwd),
+    networkAttempts,
   };
 }
 
@@ -77,11 +123,22 @@ describe('--version and --help are free of file and network side effects', () =>
     ['-h'],
     ['doctor', '--help'],
     ['memory', '--help'],
-  ])('monomind %s creates no files in HOME or cwd', (...args) => {
-    const { stdout, homeEntries, cwdEntries } = runIsolated(args);
+  ])('monomind %s creates no files in HOME or cwd and makes no outbound requests', (...args) => {
+    const { stdout, homeEntries, cwdEntries, networkAttempts } = runIsolated(args);
     expect(stdout.length).toBeGreaterThan(0);
     expect(homeEntries).toEqual([]);
     expect(cwdEntries).toEqual([]);
+    expect(networkAttempts).toEqual([]);
+  });
+
+  it('the network preload guard fails if a process attempts an outbound request', () => {
+    expect(() =>
+      execFileSync(
+        process.execPath,
+        ['--import', netGuardPreload, '-e', "fetch('https://registry.npmjs.org/monomind')"],
+        { encoding: 'utf-8', stdio: 'pipe' },
+      ),
+    ).toThrow(/Unexpected outbound request/);
   });
 
   it('--version still reads an existing cached update tagline without modifying it', () => {
@@ -92,7 +149,7 @@ describe('--version and --help are free of file and network side effects', () =>
       packageVersions: { '@monoes/monomindcli': '99.0.0' },
     });
     let statePath = '';
-    const { stdout, homeEntries } = runIsolated(['--version'], (home) => {
+    const { stdout, homeEntries, networkAttempts } = runIsolated(['--version'], (home) => {
       mkdirSync(join(home, '.monomind'), { recursive: true });
       statePath = join(home, '.monomind', 'update-state.json');
       writeFileSync(statePath, stateContent, 'utf-8');
@@ -101,5 +158,6 @@ describe('--version and --help are free of file and network side effects', () =>
     expect(stdout).toBe(`monomind v${version}  ↑ v99.0.0 available\n`);
     expect(homeEntries.sort()).toEqual(['.monomind', '.monomind/update-state.json']);
     expect(readFileSync(statePath, 'utf-8')).toBe(stateContent);
+    expect(networkAttempts).toEqual([]);
   });
 });
