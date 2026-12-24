@@ -27,8 +27,10 @@ import { loadTransformers, transformersCacheDir } from '../utils/transformers-lo
 /** Progress of a file is reported each time it advances by this much. */
 const PROGRESS_STEP = 25;
 
-/** Approximate download size of default models, used only for prompt/UX copy. */
-export const EMBEDDING_MODELS_SIZE_LABEL = '~110 MB';
+/** Approximate download size of the default models, used only for prompt/UX copy. */
+export const EMBEDDING_MODELS_SIZE_LABEL = '~245 MB';
+/** The same for `--tier fast`. */
+export const FAST_EMBEDDING_MODELS_SIZE_LABEL = '~110 MB';
 
 /**
  * Locate the cache directory `@huggingface/transformers` writes model weights

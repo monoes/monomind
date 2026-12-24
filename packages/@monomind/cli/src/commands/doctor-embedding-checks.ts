@@ -62,7 +62,7 @@ export async function checkEmbeddingCoverage(): Promise<HealthCheck> {
     return {
       name,
       status: 'warn',
-      message: `${message} — entries without a vector match by keyword only`,
+      message: `${message} — entries without a vector from the current model match by keyword only`,
       fix: 'monomind memory backfill (needs the model from `monomind download-embeddings`)',
     };
   } catch (err) {

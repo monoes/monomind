@@ -298,8 +298,9 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
   async embeddingCoverage(
     namespace: string,
     liveDocHashes?: readonly string[],
+    model?: string,
   ): Promise<EmbeddingCoverage> {
-    return sqlBackendEmbeddingMethods.embeddingCoverage.call(this, namespace, liveDocHashes);
+    return sqlBackendEmbeddingMethods.embeddingCoverage.call(this, namespace, liveDocHashes, model);
   }
 
   async listUnembedded(query: UnembeddedQuery): Promise<UnembeddedEntry[]> {

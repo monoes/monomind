@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Changed
+
+- Memory and document search use the larger `Alibaba-NLP/gte-modernbert-base` model (768 dimensions) by default again. 2.33.2 to 2.34.0 defaulted to a smaller one that finds noticeably less when the question and the document are in different languages. The model (about 154 MB) downloads once on first use; `MONOMIND_EMBEDDING_TIER=fast` keeps the smaller, faster one. **If you added memories or documents with 2.33.2 to 2.34.0, run `monomind memory backfill` once**: it now also embeds again whatever another model embedded, and until then those entries match by keyword only. `monomind doctor -c embeddings` and search results say when that is needed.
+
 ### Fixed
 
 - `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.

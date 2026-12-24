@@ -19,6 +19,7 @@ import {
   rerankResults,
 } from './memory-bridge-backend.js';
 import {
+  activeBridgeEmbeddingSpec,
   blendScore,
   capResultContent,
   entryWeights,
@@ -37,6 +38,24 @@ import {
 import { keywordMatches } from './memory-bridge-keyword.js';
 import { GLOBAL_BRAIN, getGlobalBrainDir, getProjectRoot } from './memory-bridge-paths.js';
 import { distinctBy } from './text-tokens.js';
+
+/** Whether entries here still carry vectors of a model no longer in use, which
+ *  no query can match until `memory backfill` embeds them again. */
+async function hasOtherModelVectors(
+  // biome-ignore lint/suspicious/noExplicitAny: backend shape is dynamic
+  backend: any,
+  namespace?: string,
+  liveDocHashes?: string[],
+): Promise<boolean> {
+  if (!namespace) return false;
+  const model = activeBridgeEmbeddingSpec().id;
+  try {
+    return (await backend.embeddingCoverage(namespace, liveDocHashes, model)).otherModel > 0;
+  } catch (e) {
+    logBridgeError('hasOtherModelVectors', e); /* only the reason is less exact */
+    return false;
+  }
+}
 
 export async function bridgeSearchEntries(options: {
   query: string;
@@ -81,6 +100,7 @@ export async function bridgeSearchEntries(options: {
     | 'no-embedding-model'
     | 'empty-query'
     | 'embedding-failed'
+    | 'other-model-vectors'
     | 'no-semantic-matches';
   /** Why no embedding model could be used, and what to run about it. */
   fallbackDetail?: string;
@@ -152,6 +172,7 @@ export async function bridgeSearchEntries(options: {
       | 'no-embedding-model'
       | 'empty-query'
       | 'embedding-failed'
+      | 'other-model-vectors'
       | 'no-semantic-matches'
       | undefined = !_embedder
       ? 'no-embedding-model'
@@ -235,7 +256,14 @@ export async function bridgeSearchEntries(options: {
       : semanticAttempted
         ? 'keyword-fallback'
         : 'keyword';
-    if (!fromVectors && semanticAttempted) fallbackReason ??= 'no-semantic-matches';
+    if (!fromVectors && semanticAttempted)
+      fallbackReason ??= (await hasOtherModelVectors(
+        backend,
+        namespace,
+        liveDocHashes.liveDocHashes,
+      ))
+        ? 'other-model-vectors'
+        : 'no-semantic-matches';
 
     // Age hides a result only where its namespace opted into a hard cut (#898).
     const { staleDays, decayHalfLifeDays } = getAutomemConfig();

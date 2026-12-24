@@ -30,9 +30,14 @@ vi.mock('../utils/transformers-loader.js', async (orig) => ({
 import { checkEmbeddingCoverage } from '../commands/doctor-embedding-checks.js';
 import { memoryCommand } from '../commands/memory.js';
 import { ingestDocument } from '../knowledge/document-pipeline.js';
-import { bridgeStoreEntry, GLOBAL_BRAIN, shutdownBridge } from '../memory/memory-bridge.js';
+import {
+  bridgeSearchEntries,
+  bridgeStoreEntry,
+  GLOBAL_BRAIN,
+  shutdownBridge,
+} from '../memory/memory-bridge.js';
 import { getBackend } from '../memory/memory-bridge-backend.js';
-import { BRIDGE_EMBEDDING_MODEL } from '../memory/memory-bridge-core.js';
+import { BRIDGE_EMBEDDING_MODEL, FAST_EMBEDDING_MODEL } from '../memory/memory-bridge-core.js';
 import { orgMemoryDbPath } from '../orgrt/org-memory.js';
 import type { CommandContext, CommandResult } from '../types.js';
 
@@ -169,6 +174,30 @@ describe('vectors for entries stored without one', () => {
     const second = await memory('backfill');
     expect(second.success).toBe(true);
     expect(backfilled(second).find((s) => s.store === 'project')?.embedded).toBe(1);
+  });
+
+  it('embeds entries again whose vectors came from another model', async () => {
+    await model(true);
+    const backend = await getBackend();
+    const query = { query: 'zebra crossing', namespace: 'patterns', threshold: 0.3 };
+    const driver = (backend as unknown as { driver: { run(sql: string, p: unknown[]): void } })
+      .driver;
+    const where = "entry_id IN (SELECT id FROM memory_entries WHERE namespace = 'patterns')";
+    // What the 384d default of 2.33.2 to 2.34.0 left behind.
+    driver.run(
+      `UPDATE memory_embeddings SET model = ?, embedding = zeroblob(1536), dimensions = 384 WHERE ${where}`,
+      [FAST_EMBEDDING_MODEL],
+    );
+    expect(await bridgeSearchEntries(query)).toMatchObject({
+      searchMethod: 'keyword-fallback',
+      fallbackReason: 'other-model-vectors',
+    });
+    expect((await checkEmbeddingCoverage()).status).toBe('warn');
+
+    await model(true);
+    const again = await memory('backfill');
+    expect(backfilled(again).find((s) => s.store === 'project')?.embedded).toBe(2);
+    expect(await bridgeSearchEntries(query)).toMatchObject({ searchMethod: 'semantic' });
   });
 
   it('leaves every entry of the embedding namespaces with a described vector', async () => {

@@ -151,95 +151,81 @@ afterEach(async () => {
   await shutdownBridge();
 });
 
-describe('default 384d quantized embedding model and tier resolution', () => {
-  it('defaults to Snowflake/snowflake-arctic-embed-xs (384d, q8)', () => {
-    expect(BRIDGE_EMBEDDING_MODEL).toBe('Snowflake/snowflake-arctic-embed-xs');
-    expect(BRIDGE_EMBEDDING_DIMS).toBe(384);
+describe('default 768d quantized embedding model and tier resolution', () => {
+  it('defaults to Alibaba-NLP/gte-modernbert-base (768d, q8)', () => {
+    expect(BRIDGE_EMBEDDING_MODEL).toBe(HIGH_EMBEDDING_MODEL);
+    expect(BRIDGE_EMBEDDING_DIMS).toBe(HIGH_EMBEDDING_DIMS);
     expect(FAST_EMBEDDING_MODEL).toBe('Snowflake/snowflake-arctic-embed-xs');
     expect(FAST_EMBEDDING_DIMS).toBe(384);
     expect(MEMORY_EMBEDDING_MODEL).toMatchObject({
-      id: 'Snowflake/snowflake-arctic-embed-xs',
+      id: 'Alibaba-NLP/gte-modernbert-base',
       dtype: 'q8',
     });
   });
 
-  it('keeps Alibaba-NLP/gte-modernbert-base (768d, q8) as opt-in high-accuracy tier', () => {
+  it('keeps Snowflake/snowflake-arctic-embed-xs (384d, q8) as the opt-in fast tier', () => {
     expect(HIGH_EMBEDDING_MODEL).toBe('Alibaba-NLP/gte-modernbert-base');
     expect(HIGH_EMBEDDING_DIMS).toBe(768);
-    expect(resolveEmbeddingTier({})).toBe('fast');
-    expect(resolveEmbeddingTier({ MONOMIND_EMBEDDING_TIER: 'high' })).toBe('high');
+    expect(resolveEmbeddingTier({})).toBe('high');
+    expect(resolveEmbeddingTier({ MONOMIND_EMBEDDING_TIER: 'fast' })).toBe('fast');
     expect(
-      resolveEmbeddingTier({ MONOMIND_EMBEDDING_MODEL: 'Alibaba-NLP/gte-modernbert-base' }),
-    ).toBe('high');
-    expect(activeBridgeEmbeddingSpec({ MONOMIND_EMBEDDING_TIER: 'high' })).toEqual({
-      tier: 'high',
-      id: 'Alibaba-NLP/gte-modernbert-base',
-      dims: 768,
+      resolveEmbeddingTier({ MONOMIND_EMBEDDING_MODEL: 'Snowflake/snowflake-arctic-embed-xs' }),
+    ).toBe('fast');
+    expect(activeBridgeEmbeddingSpec({ MONOMIND_EMBEDDING_TIER: 'fast' })).toEqual({
+      tier: 'fast',
+      id: 'Snowflake/snowflake-arctic-embed-xs',
+      dims: 384,
       dtype: 'q8',
     });
-    expect(activeMemoryEmbeddingModel({ MONOMIND_EMBEDDING_TIER: 'high' })).toMatchObject({
-      id: 'Alibaba-NLP/gte-modernbert-base',
+    expect(activeMemoryEmbeddingModel({ MONOMIND_EMBEDDING_TIER: 'fast' })).toMatchObject({
+      id: 'Snowflake/snowflake-arctic-embed-xs',
       dtype: 'q8',
     });
   });
 });
 
 describe('canAutoProvisionEmbeddingModel guards', () => {
-  it('allows auto-provisioning for default fast tier in normal interactive/local env', () => {
-    expect(canAutoProvisionEmbeddingModel({ env: {}, tier: 'fast' })).toBe(true);
+  it('allows auto-provisioning in a normal interactive/local env', () => {
+    expect(canAutoProvisionEmbeddingModel({ env: {} })).toBe(true);
   });
 
   it('blocks auto-provisioning when MONOMIND_NO_AUTO_INSTALL=1', () => {
-    expect(
-      canAutoProvisionEmbeddingModel({ env: { MONOMIND_NO_AUTO_INSTALL: '1' }, tier: 'fast' }),
-    ).toBe(false);
+    expect(canAutoProvisionEmbeddingModel({ env: { MONOMIND_NO_AUTO_INSTALL: '1' } })).toBe(false);
   });
 
   it('blocks auto-provisioning in CI environments', () => {
-    expect(canAutoProvisionEmbeddingModel({ env: { CI: 'true' }, tier: 'fast' })).toBe(false);
-    expect(canAutoProvisionEmbeddingModel({ env: { GITHUB_ACTIONS: 'true' }, tier: 'fast' })).toBe(
-      false,
-    );
+    expect(canAutoProvisionEmbeddingModel({ env: { CI: 'true' } })).toBe(false);
+    expect(canAutoProvisionEmbeddingModel({ env: { GITHUB_ACTIONS: 'true' } })).toBe(false);
   });
 
   it('blocks auto-provisioning under a test runner, so suites never fetch weights', () => {
-    expect(canAutoProvisionEmbeddingModel({ env: { VITEST: 'true' }, tier: 'fast' })).toBe(false);
+    expect(canAutoProvisionEmbeddingModel({ env: { VITEST: 'true' } })).toBe(false);
   });
 
   it('blocks auto-provisioning in org runs', () => {
-    expect(canAutoProvisionEmbeddingModel({ env: { MONOMIND_ORG_RUN: '1' }, tier: 'fast' })).toBe(
-      false,
-    );
-    expect(
-      canAutoProvisionEmbeddingModel({ env: { MONOMIND_ORG_ROLE: 'coder' }, tier: 'fast' }),
-    ).toBe(false);
-  });
-
-  it('never auto-provisions the opt-in high-accuracy tier', () => {
-    expect(canAutoProvisionEmbeddingModel({ env: {}, tier: 'high' })).toBe(false);
+    expect(canAutoProvisionEmbeddingModel({ env: { MONOMIND_ORG_RUN: '1' } })).toBe(false);
+    expect(canAutoProvisionEmbeddingModel({ env: { MONOMIND_ORG_ROLE: 'coder' } })).toBe(false);
   });
 });
 
 describe('first-use provisioning behavior', () => {
-  it('auto-provisions the 384d q8 model on first use and enables semantic search', async () => {
+  it('auto-provisions the default 768d q8 model on first use and enables semantic search', async () => {
     const dbDir = join(root, 'db-auto');
     const stored = await bridgeStoreEntry({
       key: 'k1',
-      value: 'Monomind uses SQLite with local 384d embeddings by default',
+      value: 'Monomind uses SQLite with local 768d embeddings by default',
       namespace: 'default',
       dbPath: dbDir,
     });
     expect(stored?.success).toBe(true);
     expect(stored?.embedding).toEqual({
-      dimensions: 384,
-      model: 'Snowflake/snowflake-arctic-embed-xs',
+      dimensions: 768,
+      model: HIGH_EMBEDDING_MODEL,
     });
-    expect(runtime.calls).toEqual([
-      { model: 'Snowflake/snowflake-arctic-embed-xs', dtype: 'q8', localOnly: false },
-    ]);
+    expect(runtime.calls).toEqual([{ model: HIGH_EMBEDDING_MODEL, dtype: 'q8', localOnly: false }]);
 
     const searched = await bridgeSearchEntries({
-      query: 'local 384d embeddings',
+      query: 'local 768d embeddings',
       namespace: 'default',
       dbPath: dbDir,
     });
@@ -303,12 +289,12 @@ describe('first-use provisioning behavior', () => {
     expect(runtime.calls).toEqual([]);
   });
 
-  it('does not auto-provision high tier when missing, but loads it offline if cached', async () => {
-    process.env.MONOMIND_EMBEDDING_TIER = 'high';
+  it('loads the model offline when it is cached', async () => {
+    process.env.MONOMIND_NO_AUTO_INSTALL = '1';
     await expect(loadLocalEmbedder()).rejects.toThrow(/not on disk/);
     expect(runtime.calls).toEqual([]);
 
-    // Populate high-tier cache manually
+    // Populate the cache by hand
     for (const rel of [
       'config.json',
       'tokenizer.json',
@@ -325,6 +311,12 @@ describe('first-use provisioning behavior', () => {
     const vec = await embed('hello world');
     expect(vec.length).toBe(768);
     expect(runtime.calls).toEqual([{ model: HIGH_EMBEDDING_MODEL, dtype: 'q8', localOnly: true }]);
+  });
+
+  it('auto-provisions the fast tier when it is chosen', async () => {
+    process.env.MONOMIND_EMBEDDING_TIER = 'fast';
+    expect((await (await loadLocalEmbedder())('hello')).length).toBe(FAST_EMBEDDING_DIMS);
+    expect(runtime.calls).toEqual([{ model: FAST_EMBEDDING_MODEL, dtype: 'q8', localOnly: false }]);
   });
 
   it('downloadEmbeddingModels({ tier: "high" }) explicitly fetches gte-modernbert-base', async () => {

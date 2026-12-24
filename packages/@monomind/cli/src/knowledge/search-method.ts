@@ -18,6 +18,8 @@ export interface SearchMethodReport {
 /** Reasons in the order a user can do something about them. */
 const REASONS: Record<string, string> = {
   'no-embedding-model': 'embedding model unavailable — run `monomind download-embeddings`',
+  'other-model-vectors':
+    'entries were embedded with another model — run `monomind memory backfill`',
   'embedding-failed': 'embedding generation failed',
   'empty-query': 'empty query',
   'no-semantic-matches': 'nothing above the similarity threshold',
@@ -60,6 +62,8 @@ export function memorySearchFallbackText(report: SearchMethodReport): string | u
     'no-embedding-model': 'embedding model unavailable',
     'empty-query': 'query was empty, so no vector could be built',
     'embedding-failed': 'embedding generation failed',
+    'other-model-vectors':
+      'entries were embedded with another model — run `monomind memory backfill`',
     'no-semantic-matches': 'vector search returned no matches',
   };
   const { fallbackReason: reason, fallbackDetail } = report;

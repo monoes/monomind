@@ -140,7 +140,7 @@ export const HELP_SUMMARIES: Record<
     {
       name: 'download-embeddings',
       description:
-        'Download the local embedding models (~110 MB) and search reranker (~132 MB), opt-in',
+        'Download the local embedding models (~245 MB) and search reranker (~132 MB), opt-in',
     },
   ],
 };

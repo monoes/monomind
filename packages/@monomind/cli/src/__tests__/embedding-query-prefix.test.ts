@@ -103,7 +103,7 @@ describe('asymmetric embedQuery vs embedDocument (384d default tier)', () => {
   beforeEach(async () => {
     await shutdownBridge();
     state.inputs.length = 0;
-    delete process.env.MONOMIND_EMBEDDING_TIER;
+    process.env.MONOMIND_EMBEDDING_TIER = 'fast';
     delete process.env.MONOMIND_EMBEDDING_MODEL;
     delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
     if (!cacheRoot) {

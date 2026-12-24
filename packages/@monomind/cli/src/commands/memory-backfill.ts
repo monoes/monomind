@@ -7,7 +7,8 @@ import type { Command, CommandContext, CommandResult } from '../types.js';
 
 export const backfillCommand: Command = {
   name: 'backfill',
-  description: 'Embed entries stored without a vector (project, global, profile and org stores)',
+  description:
+    'Embed entries stored without a vector, or with one from another model (project, global, profile and org stores)',
   options: [
     {
       name: 'store',

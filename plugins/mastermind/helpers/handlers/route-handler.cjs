@@ -209,6 +209,8 @@ function sbLog(msg) {
 // fixed texts are printed, never a string from the response.
 var SB_FALLBACK_REASONS = {
   'no-embedding-model': 'no embedding model, run `monomind download-embeddings`',
+  'other-model-vectors':
+    'entries were embedded with another model, run `monomind memory backfill`',
   'embedding-failed': 'embedding generation failed',
   'empty-query': 'empty query',
   'no-semantic-matches': 'nothing above the similarity threshold',

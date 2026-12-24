@@ -9,7 +9,7 @@ import { type ModelDtype, missingModelFiles } from '@monoes/monograph/model-weig
 import {
   BRIDGE_EMBEDDING_MODEL,
   type EmbeddingTier,
-  HIGH_EMBEDDING_MODEL,
+  FAST_EMBEDDING_MODEL,
   resolveEmbeddingTier,
 } from '../memory/memory-bridge-core.js';
 import { onnxThreadOptions } from './onnx-threads.js';
@@ -23,18 +23,18 @@ export interface EmbeddingModelSpec {
   use: string;
 }
 
-/** Default lightweight 384d quantized model for memory and document search. */
+/** Default model for memory and document search. */
 export const MEMORY_EMBEDDING_MODEL: EmbeddingModelSpec = {
   id: BRIDGE_EMBEDDING_MODEL,
   dtype: 'q8',
   use: 'memory and document search',
 };
 
-/** Opt-in high-accuracy 768d tier (`MONOMIND_EMBEDDING_TIER=high`). */
-export const HIGH_ACCURACY_MEMORY_EMBEDDING_MODEL: EmbeddingModelSpec = {
-  id: HIGH_EMBEDDING_MODEL,
+/** Smaller opt-in model (`MONOMIND_EMBEDDING_TIER=fast`). */
+export const FAST_MEMORY_EMBEDDING_MODEL: EmbeddingModelSpec = {
+  id: FAST_EMBEDDING_MODEL,
   dtype: 'q8',
-  use: 'memory and document search (high-accuracy tier)',
+  use: 'memory and document search (fast tier)',
 };
 
 /** Kept in step with `routing/embedder.ts` and @monoes/monograph's embedder. */
@@ -50,8 +50,8 @@ export const EMBEDDING_MODELS = [MEMORY_EMBEDDING_MODEL, ROUTING_EMBEDDING_MODEL
 export function activeMemoryEmbeddingModel(
   env: NodeJS.ProcessEnv = process.env,
 ): EmbeddingModelSpec {
-  return resolveEmbeddingTier(env) === 'high'
-    ? HIGH_ACCURACY_MEMORY_EMBEDDING_MODEL
+  return resolveEmbeddingTier(env) === 'fast'
+    ? FAST_MEMORY_EMBEDDING_MODEL
     : MEMORY_EMBEDDING_MODEL;
 }
 
@@ -59,8 +59,8 @@ export function activeMemoryEmbeddingModel(
 export function embeddingModelsForTier(
   tier: EmbeddingTier = resolveEmbeddingTier(),
 ): EmbeddingModelSpec[] {
-  return tier === 'high'
-    ? [HIGH_ACCURACY_MEMORY_EMBEDDING_MODEL, ROUTING_EMBEDDING_MODEL]
+  return tier === 'fast'
+    ? [FAST_MEMORY_EMBEDDING_MODEL, ROUTING_EMBEDDING_MODEL]
     : EMBEDDING_MODELS;
 }
 

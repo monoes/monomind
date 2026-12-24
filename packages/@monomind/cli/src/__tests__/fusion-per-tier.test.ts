@@ -45,14 +45,14 @@ describe('per-tier fusion weights and floors', () => {
 
   it('resolves the active tier from env when omitted', () => {
     delete process.env.MONOMIND_EMBEDDING_TIER;
-    expect(fusionProfileFor().denseWeight).toBe(0.8);
-    expect(injectionFloorsFor()).toEqual({ semantic: 0.76, keyword: 0.81 });
-    expect(fusedInjectionFloorFor()).toBe(0.7);
-
-    process.env.MONOMIND_EMBEDDING_TIER = 'high';
     expect(fusionProfileFor().denseWeight).toBe(0.6);
     expect(injectionFloorsFor()).toEqual({ semantic: 0.79, keyword: 0.81 });
     expect(fusedInjectionFloorFor()).toBe(0.74);
+
+    process.env.MONOMIND_EMBEDDING_TIER = 'fast';
+    expect(fusionProfileFor().denseWeight).toBe(0.8);
+    expect(injectionFloorsFor()).toEqual({ semantic: 0.76, keyword: 0.81 });
+    expect(fusedInjectionFloorFor()).toBe(0.7);
   });
 
   it('computes fusedScore and injectionEvidence using the tier weights and floors', () => {
