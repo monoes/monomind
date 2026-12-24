@@ -4,7 +4,7 @@
  * pre-seed).
  */
 
-import { rerankerDisabled } from '../memory/memory-bridge.js';
+import { type EmbeddingTier, rerankerDisabled } from '../memory/memory-bridge.js';
 import { missingRerankerFiles, RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
 import {
@@ -15,9 +15,14 @@ import {
 import { downloadReranker, type RerankerDownload } from '../routing/reranker-download.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
-const downloadEmbeddingsAction = async (_ctx: CommandContext): Promise<CommandResult> => {
+const downloadEmbeddingsAction = async (ctx: CommandContext): Promise<CommandResult> => {
+  const rawTier = typeof ctx?.flags?.tier === 'string' ? ctx.flags.tier.toLowerCase() : undefined;
+  const tier: EmbeddingTier | undefined =
+    rawTier === 'high' || rawTier === 'fast' ? rawTier : undefined;
   const wanted = [
-    isEmbeddingModelCached() ? '' : `the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})`,
+    isEmbeddingModelCached(tier)
+      ? ''
+      : `the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL})`,
     rerankerDisabled() || !missingRerankerFiles().length
       ? ''
       : `the search reranker (${RERANKER_SIZE_LABEL})`,
@@ -31,7 +36,7 @@ const downloadEmbeddingsAction = async (_ctx: CommandContext): Promise<CommandRe
 
   let fetched: string[];
   try {
-    ({ fetched } = await downloadEmbeddingModels(progress));
+    ({ fetched } = await downloadEmbeddingModels(progress, tier ? { tier } : undefined));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     output.printError(`Embedding model download failed: ${message}`);
@@ -66,11 +71,22 @@ const downloadEmbeddingsAction = async (_ctx: CommandContext): Promise<CommandRe
 export const downloadEmbeddingsCommand: Command = {
   name: 'download-embeddings',
   description: `Download the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL}) and search reranker (${RERANKER_SIZE_LABEL}), opt-in`,
-  options: [],
+  options: [
+    {
+      name: 'tier',
+      description:
+        'Embedding tier: fast (default 384d arctic-embed-xs) or high (768d gte-modernbert-base)',
+      type: 'string',
+    },
+  ],
   examples: [
     {
       command: 'monomind download-embeddings',
-      description: 'Fetch and cache the search, routing and reranking models',
+      description: 'Fetch and cache the default search, routing and reranking models',
+    },
+    {
+      command: 'monomind download-embeddings --tier high',
+      description: 'Fetch the opt-in high-accuracy 768d model (Alibaba-NLP/gte-modernbert-base)',
     },
   ],
   action: downloadEmbeddingsAction,

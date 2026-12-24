@@ -331,7 +331,7 @@ describe('resolveModel (vendor/runtime defaults)', () => {
   });
 
   it('the anthropic vendor default is the same single Claude default (#252)', () => {
-    expect(DEFAULT_CLAUDE_MODEL).toBe('claude-sonnet-5-5');
+    expect(DEFAULT_CLAUDE_MODEL).toBe('claude-sonnet-5-6');
     expect(resolveModel({ adapter_config: {} } as any, 'vercel', 'anthropic')).toBe(
       DEFAULT_CLAUDE_MODEL,
     );

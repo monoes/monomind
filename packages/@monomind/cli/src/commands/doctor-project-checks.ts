@@ -12,6 +12,11 @@ import { configManager } from '../services/config-file-manager.js';
 import { CONFIG_JSON_CANDIDATE_PATHS, CONFIG_YAML_CANDIDATE_PATHS } from '../utils/paths.js';
 import { type HealthCheck, MAX_DOCTOR_CONFIG_BYTES } from './doctor-env-checks.js';
 
+export {
+  checkDeprecatedSkills,
+  findDeprecatedCommands,
+  findDeprecatedSkills,
+} from './doctor-deprecated-checks.js';
 export { checkGitignoreCoverage, fixGitignoreCoverage } from './doctor-gitignore-checks.js';
 export { checkGuidanceGates, checkHelpersFresh, fixStaleHelpers } from './doctor-helpers-checks.js';
 export {
@@ -404,52 +409,6 @@ export function fixAppleDoubleSidecars(cwd: string): number {
     }
   }
   return removed;
-}
-
-/** Skill trees `init` writes into a project. */
-const PROJECT_SKILL_TREES = [
-  '.claude/skills',
-  '.agents/skills',
-  '.gemini/skills',
-  '.kimi-code/skills',
-];
-
-/** Names of installed skills whose frontmatter description starts with
- *  "Deprecated:" — the marker a skill carries for one release before removal. */
-export function findDeprecatedSkills(cwd: string): string[] {
-  const names = new Set<string>();
-  for (const tree of PROJECT_SKILL_TREES) {
-    let dirs: string[];
-    try {
-      dirs = readdirSync(join(cwd, tree));
-    } catch {
-      continue;
-    }
-    for (const dir of dirs) {
-      let text: string;
-      try {
-        text = readFileSync(join(cwd, tree, dir, 'SKILL.md'), 'utf8');
-      } catch {
-        continue;
-      }
-      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
-      if (/^description:\s*["']?Deprecated:/m.test(fm)) names.add(dir);
-    }
-  }
-  return [...names].sort();
-}
-
-export async function checkDeprecatedSkills(cwd = process.cwd()): Promise<HealthCheck> {
-  const name = 'Deprecated Skills';
-  const found = findDeprecatedSkills(cwd);
-  if (found.length === 0)
-    return { name, status: 'pass', message: 'No deprecated skills installed' };
-  return {
-    name,
-    status: 'warn',
-    message: `${found.length} deprecated skill(s) installed, removed in the next release: ${found.join(', ')}`,
-    fix: `Stop relying on them and delete their directories from ${PROJECT_SKILL_TREES.join(', ')}`,
-  };
 }
 
 /** The session-start hook prints .agents/shared_instructions.md and cuts it

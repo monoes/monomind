@@ -20,6 +20,12 @@ vi.mock('@monoes/monograph', async (importOriginal) => ({
   }),
 }));
 
+// The job's own process cannot see this test's model: run its body here.
+vi.mock('../mcp-tools/monograph/embed-job.js', async () => ({
+  runEmbedJob: async (dbPath: string) =>
+    (await import('../mcp-tools/monograph/semantic.js')).embedIndex(dbPath),
+}));
+
 let repo: string;
 let dbPath: string;
 

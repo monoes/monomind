@@ -1,9 +1,11 @@
 ---
 name: workflows:README
-description: Workflow skills index — run multi-agent workflows with the Task tool in Claude Code, or as a persistent org with monomind org; there is no workflow CLI command
+description: "Deprecated: use /mastermind:do or the monomind org CLI instead. Workflow skills index — run multi-agent workflows with the Task tool in Claude Code, or as a persistent org with monomind org."
 ---
 
 # Workflows Skills
+
+> **Deprecated:** The slash commands in this directory are deprecated and will be removed in a future release. Use `/mastermind:do` or the `monomind org` CLI instead.
 
 Skills for running multi-stage, multi-agent workflows in Monomind.
 

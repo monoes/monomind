@@ -19,6 +19,7 @@ const VOLATILE_KEYS = new Set([
   'finishedAt',
   'lastActivity',
   'at',
+  'traceDurationMs',
 ]);
 
 const RUN_ID = /run-\d{14}-[a-z0-9]{4}/g;

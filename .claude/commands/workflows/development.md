@@ -1,9 +1,11 @@
 ---
 name: workflows:development
-description: Development workflow pattern — plan, implement, test, and review with Task-tool agents in Claude Code, or as a dev-team org via npx monomind org
+description: "Deprecated: use /mastermind:do or the monomind org CLI instead. Development workflow pattern — plan, implement, test, and review with Task-tool agents in Claude Code, or as a dev-team org via."
 ---
 
 # Development Workflow Coordination
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:do` or the `monomind org` CLI instead.
 
 Structure multi-agent development work. The CLI has no `workflow` command; run the stages with the Task tool, or as a `dev-team` org.
 

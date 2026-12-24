@@ -213,7 +213,7 @@ export function generateHookHandler(): string {
     '      var isCode = /\\.(ts|js|tsx|jsx|py|go|rs|java|c|cpp|h|cs|rb|php|swift|kt|scala)$/.test(editedFile);',
     "      var dbFile = require('path').join(process.cwd(), '.monomind', 'monograph.db');",
     "      if (isCode && require('fs').existsSync(dbFile)) {",
-    "        var s = `import { buildAsync } from '@monoes/monograph'; buildAsync(${JSON.stringify(process.cwd())}).catch(()=>{});`;",
+    "        var s = `import { buildAsync } from '@monoes/monograph'; buildAsync(${JSON.stringify(process.cwd())},{sync:true}).catch(()=>{});`;",
     "        require('child_process').spawn(process.execPath, ['--input-type=module', '--eval', s], {",
     "          detached: true, stdio: 'ignore'",
     '        }).unref();',

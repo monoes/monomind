@@ -112,9 +112,12 @@ describe('mcp_status reports server state', () => {
         join(dir, 'dist/src/mcp-stdio-handler.ts'),
       );
       for (const rel of [
+        'mcp-elicitation',
         'mcp-tools/request-tracker',
         'mcp-tools/mcp-modern',
+        'mcp-tools/result-failure',
         'utils/input-guards',
+        'mcp-toolsets',
       ]) {
         mkdirSync(dirname(join(dir, 'dist/src', rel)), { recursive: true });
         writeFileSync(

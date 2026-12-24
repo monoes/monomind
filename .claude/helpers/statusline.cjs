@@ -22,6 +22,11 @@ const { execSync, spawnSync } = require('child_process');
 const os = require('os');
 const { claudeProjectDir, cleanEntries } = require('./utils/fs-helpers.cjs');
 const { createSegmentCache } = require('./utils/statusline-cache.cjs');
+const { NO_HOST, readHostInput } = require('./utils/statusline-stdin.cjs');
+const { evaluateBudgetStatus } = require('./utils/telemetry.cjs');
+
+// Model, session cost and context % as the host CLI reports them on stdin.
+let host = NO_HOST;
 
 // Configuration
 const CONFIG = {
@@ -269,6 +274,8 @@ function getModelFromSessionJSONL() {
 
 // Detect model name from Claude config (pure file reads, no exec)
 function getModelName() {
+  if (host.model) return host.model;
+
   // PRIMARY: scan the live session JSONL — reflects /model overrides in real time
   const sessionModel = getModelFromSessionJSONL();
   if (sessionModel) return modelLabel(sessionModel);
@@ -501,6 +508,8 @@ function getSystemMetrics() {
   if (activityData?.processes?.estimated_agents) {
     subAgents = activityData.processes.estimated_agents;
   }
+
+  if (host.contextPct !== null) contextPct = host.contextPct;
 
   return { memoryMB, contextPct, intelligencePct, subAgents };
 }
@@ -1148,12 +1157,47 @@ function getTokenCostSummary() {
   return { todayCost, monthCost, todayCalls, isFresh };
 }
 
+// Budget check — shares `evaluateBudgetStatus` with `utils/telemetry.cjs`
+// so breached (≥100%), near-limit alert (≥80%), and spike (>2x rolling daily avg)
+// stay visible to the user in the statusline with identical rules.
+function getBudgetStatus() {
+  const summary = getTokenCostSummary();
+  if (!summary) return null;
+  const b = readJSON(path.join(monomindDir(CWD), 'budget.json'));
+  return evaluateBudgetStatus(summary, b);
+}
+
+function fmtBudgetBreach(budget) {
+  if (!budget || !budget.alert) return '';
+  if (budget.breached) {
+    const pct = budget.dailyPct >= 100 ? `${budget.dailyPct}%/d` : `${budget.monthlyPct}%/mo`;
+    return `${x.coral}${x.bold}⚠ BUDGET ${pct}${x.reset}`;
+  }
+  if (budget.spike) {
+    return `${x.gold}${x.bold}⚠ SPIKE ${fmtCost(budget.todayCost)}${x.reset}`;
+  }
+  const pct = budget.dailyPct >= 80 ? `${budget.dailyPct}%/d` : `${budget.monthlyPct}%/mo`;
+  return `${x.gold}⚠ BUDGET ${pct}${x.reset}`;
+}
+
 // Format a dollar amount compactly: $0.0023, $1.23, $228.87
 function fmtCost(n) {
   if (n >= 100)  return '$' + n.toFixed(0);
   if (n >= 1)    return '$' + n.toFixed(2);
   if (n >= 0.01) return '$' + n.toFixed(3);
   return '$' + n.toFixed(4);
+}
+
+// The host's figures as statusline segments; empty without host input.
+function hostSegments() {
+  const out = [];
+  if (host.model) out.push(`${x.violet}${host.model}${x.reset}`);
+  if (host.contextPct !== null) {
+    const col = host.contextPct >= 80 ? x.coral : host.contextPct >= 60 ? x.gold : x.mint;
+    out.push(`${col}ctx ${host.contextPct}%${x.reset}`);
+  }
+  if (host.costUsd !== null) out.push(`${x.mint}${fmtCost(host.costUsd)} session${x.reset}`);
+  return out;
 }
 
 // ── Single-line statusline (compact) ─────────────────────────────
@@ -1179,6 +1223,8 @@ function generateStatusline() {
     if (git.behind   > 0) b += ` ${x.coral}↓${git.behind}${x.reset}`;
     parts.push(b);
   }
+
+  parts.push(...hostSegments());
 
   // Active agent
   const activeAgent = getActiveAgent();
@@ -1227,8 +1273,9 @@ function generateStatusline() {
     parts.push(`${x.mint}⚡ ${hooks.enabled}h${x.reset}`);
   }
 
-  // Token cost — today's spend across all projects (from cached summary)
-  const tokenCost = getTokenCostSummary();
+  // Token cost — today's spend across all projects (from cached summary).
+  // The host's session cost, when given, replaces it.
+  const tokenCost = host.costUsd === null ? getTokenCostSummary() : null;
   if (tokenCost) {
     if (tokenCost.isFresh && tokenCost.todayCost > 0) {
       const col = tokenCost.todayCost > 50 ? x.coral : tokenCost.todayCost > 10 ? x.gold : x.mint;
@@ -1237,6 +1284,8 @@ function generateStatusline() {
       parts.push(`${x.slate}${fmtCost(tokenCost.monthCost)} mo${x.reset}`);
     }
   }
+  const budgetBadge = fmtBudgetBreach(getBudgetStatus());
+  if (budgetBadge) parts.push(budgetBadge);
 
   return parts.join(`  ${DIV}  `);
 }
@@ -1309,6 +1358,7 @@ function generateDashboard() {
     if (git.behind   > 0) hdr += ` ${x.coral}↓${git.behind}${x.reset}`;
   }
 
+  for (const seg of hostSegments()) hdr += ` ${DIV} ${seg}`;
   if (session.duration) hdr += ` ${x.dim}⏱${session.duration}${x.reset}`;
 
   lines.push(hdr);
@@ -1384,13 +1434,18 @@ function generateDashboard() {
   }
   const tokenCost = getTokenCostSummary();
   if (tokenCost) {
-    if (tokenCost.isFresh && tokenCost.todayCost > 0) {
+    if (host.costUsd !== null) {
+      // The header carries the session cost; keep only the monthly total here.
+      if (tokenCost.monthCost > 0) contextLine += ` ${DIV} ${x.slate}${fmtCost(tokenCost.monthCost)}mo${x.reset}`;
+    } else if (tokenCost.isFresh && tokenCost.todayCost > 0) {
       const col = tokenCost.todayCost > 50 ? x.coral : tokenCost.todayCost > 10 ? x.gold : x.mint;
       contextLine += ` ${DIV} ${col}${fmtCost(tokenCost.todayCost)}${x.reset}${x.dim}·${fmtCost(tokenCost.monthCost)}mo${x.reset}`;
     } else if (tokenCost.monthCost > 0) {
       contextLine += ` ${DIV} ${x.slate}${fmtCost(tokenCost.monthCost)}mo${x.reset}`;
     }
   }
+  const budgetBadge = fmtBudgetBreach(getBudgetStatus());
+  if (budgetBadge) contextLine += ` ${DIV} ${budgetBadge}`;
   lines.push(contextLine);
 
   // ── Row 3: Docs / knowledge ──────────────────────────────────
@@ -1460,6 +1515,8 @@ function generateJSON() {
     tests:      getTestStats(),
     git:        { modified: git.modified, untracked: git.untracked, staged: git.staged, ahead: git.ahead, behind: git.behind },
     tokenCost:  getTokenCostSummary(),
+    budget:     getBudgetStatus(),
+    sessionCostUsd: host.costUsd,
     activeOrgs: getActiveOrgs(),
     lastUpdated: new Date().toISOString(),
   };
@@ -1484,37 +1541,46 @@ if (require.main !== module) {
     getSecurityStatus, getMonoswarmStatus, getADRStatus,
     getHooksStatus, getActiveAgent, getLanceDBStats,
     getLearningStats, getTestStats, getIntegrationStatus,
-    getActiveOrgs,
+    getActiveOrgs, getBudgetStatus,
     generateJSON, generateDashboard, generateStatusline,
   };
 }
 
 // ─── Main ───────────────────────────────────────────────────────
-if (require.main === module && process.argv.includes('--json')) {
-  console.log(JSON.stringify(generateJSON(), null, 2));
-} else if (require.main === module && process.argv.includes('--compact')) {
-  console.log(JSON.stringify(generateJSON()));
-} else if (require.main === module && process.argv.includes('--single-line')) {
-  console.log(generateStatusline());
-} else if (require.main === module && process.argv.includes('--toggle')) {
-  // Toggle mode and print the new view
-  const current = readMode();
-  const next = current === 'compact' ? 'full' : 'compact';
-  try {
-    fs.mkdirSync(path.dirname(MODE_FILE), { recursive: true });
-    fs.writeFileSync(MODE_FILE, next, 'utf-8');
-  } catch { /* ignore */ }
-  if (next === 'compact') {
+function main() {
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify(generateJSON(), null, 2));
+  } else if (process.argv.includes('--compact')) {
+    console.log(JSON.stringify(generateJSON()));
+  } else if (process.argv.includes('--single-line')) {
     console.log(generateStatusline());
+  } else if (process.argv.includes('--toggle')) {
+    // Toggle mode and print the new view
+    const current = readMode();
+    const next = current === 'compact' ? 'full' : 'compact';
+    try {
+      fs.mkdirSync(path.dirname(MODE_FILE), { recursive: true });
+      fs.writeFileSync(MODE_FILE, next, 'utf-8');
+    } catch { /* ignore */ }
+    if (next === 'compact') {
+      console.log(generateStatusline());
+    } else {
+      console.log(generateDashboard());
+    }
   } else {
-    console.log(generateDashboard());
+    // Default: respect mode state file
+    const mode = readMode();
+    if (mode === 'compact') {
+      console.log(generateStatusline());
+    } else {
+      console.log(generateDashboard());
+    }
   }
-} else if (require.main === module) {
-  // Default: respect mode state file
-  const mode = readMode();
-  if (mode === 'compact') {
-    console.log(generateStatusline());
-  } else {
-    console.log(generateDashboard());
-  }
+}
+
+if (require.main === module) {
+  readHostInput((input) => {
+    host = input;
+    main();
+  });
 }

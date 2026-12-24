@@ -205,6 +205,259 @@ describe('Java', () => {
   });
 });
 
+describe('C#', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    const cls = (ns: string, name: string, method: string) =>
+      `namespace ${ns} { public class ${name} { public void ${method}() {} } }\n`;
+    calls = await callsOf({
+      'a/Cat.cs': cls('Zoo', 'Cat', 'Speak'), // 1
+      'a/Dog.cs': cls('Zoo', 'Dog', 'Speak'),
+      'b/Cat.cs': cls('Other', 'Cat', 'Purr'),
+      'a/Part1.cs': 'namespace Zoo { public partial class Pen { public void Open() {} } }\n',
+      'a/Part2.cs': 'namespace Zoo { public partial class Pen { public void Close() {} } }\n',
+      'a/Main.cs': [
+        'using Other;', // 1
+        'namespace Zoo {',
+        '  public class Main : Pen {',
+        '    Cat pet;',
+        '    void loops(Cat[] cats) {',
+        '      foreach (Cat p in cats) { p.Speak(); }',
+        '      foreach (Dog p in cats) { }',
+        '    }',
+        '    void pattern(object o) { if (o is Dog pet) { pet.Speak(); } }',
+        '    void after() { pet.Speak(); }',
+        '    void lambda(object o) { Action<Dog> f = pet => pet.Speak(); pet.Speak(); }',
+        '    void unknown(object o) { if (o is Mouse pet) { pet.Speak(); } }',
+        '    void sibling() { Cat c = new Cat(); c.Speak(); }',
+        '    void partial() { Open(); Close(); }',
+        '    void shadow() { var p = new Cat(); p.Speak(); var q = new Dog(); q.Speak(); }',
+        '  }',
+        '}',
+      ].join('\n'),
+      'a/Used.cs': [
+        'using Other;',
+        'class Used { void viaUsing(Cat c) { c.Purr(); c.Speak(); } }',
+      ].join('\n'),
+      'a/Request.cs': 'namespace Zoo { class Request { public static void Fetch() {} } }\n',
+      'a/Ctl.cs': [
+        'namespace Zoo {',
+        '  class Ctl : Controller { void viaBase() { Request.Fetch(); } }',
+        '  class Plain { void viaType() { Request.Fetch(); } }',
+        '  class Own { Mouse Request; void viaField() { Request.Fetch(); } }',
+        '}',
+      ].join('\n'),
+      'a/Local.cs': [
+        'namespace Zoo {',
+        '  class Local {',
+        '    void Run() {',
+        '      void Inner() { }',
+        '      Inner();',
+        '    }',
+        '    void Other() {',
+        '      void Inner() { }',
+        '    }',
+        '    void Third() {',
+        '      Inner();',
+        '    }',
+        '  }',
+        '}',
+      ].join('\n'),
+    });
+  });
+
+  it('keeps the variables of a block in the block', () => {
+    expect(calls.get('loops')).toEqual(['a/Cat.cs:Speak@1']);
+    expect(calls.get('after')).toEqual(['a/Cat.cs:Speak@1']);
+    expect(calls.get('lambda')).toEqual(['a/Cat.cs:Speak@1']);
+  });
+  it('types a pattern variable by its own declaration', () => {
+    expect(calls.get('pattern')).toEqual(['a/Dog.cs:Speak@1']);
+    expect(calls.get('unknown')).toBeUndefined();
+  });
+  it('takes a type of the same namespace before one a using imports', () => {
+    expect(calls.get('sibling')).toEqual(['a/Cat.cs:Speak@1']);
+    expect(calls.get('viaUsing')).toEqual(['b/Cat.cs:Purr@1']);
+  });
+  it('follows a base class split over several files', () => {
+    expect(calls.get('partial')).toEqual(['a/Part1.cs:Open@1', 'a/Part2.cs:Close@1']);
+  });
+  it('types a variable by the declaration before the call', () => {
+    expect(calls.get('shadow')).toEqual(['a/Cat.cs:Speak@1', 'a/Dog.cs:Speak@1']);
+  });
+  it('takes a capitalized name for a type unless a base or a field may hold it', () => {
+    expect(calls.get('viaType')).toEqual(['a/Request.cs:Fetch@1']);
+    expect(calls.get('viaBase')).toBeUndefined();
+    expect(calls.get('viaField')).toBeUndefined();
+  });
+  it('reaches a local function only from the method that declares it', () => {
+    expect(calls.get('Run')).toEqual(['a/Local.cs:Inner@4']);
+    expect(calls.get('Third')).toBeUndefined();
+  });
+});
+
+describe('C', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    calls = await callsOf({
+      'lib/util.h': 'int shared(int);\nint twin(int);\nstatic inline int hdr_fn(int x) { return x; }\n',
+      'lib/util.c': [
+        '#include "util.h"',
+        'int shared(int x) { return x; }', // 2
+        'static int hidden(int x) { return x; }', // 3
+        'int use_hidden(int x) { return hidden(x); }',
+        'int twin(int x) { return x; }', // 5
+      ].join('\n'),
+      'lib/other.c': [
+        'static int hidden(int x) { return x + 1; }', // 1
+        'int other_hidden(int x) { return hidden(x); }',
+        'int twin(int x) { return x; }', // 3
+      ].join('\n'),
+      'lib/a.h': '#include "b.h"\n',
+      'lib/b.h': '#ifndef B_H\n#define B_H\nstatic inline int deep(void) { return 1; }\n#endif\n',
+      'app/main.c': [
+        '#include "../lib/util.h"',
+        'int viaHeader(void) { return shared(1) + hdr_fn(2); }',
+        'int noDeclaration(void) { return use_hidden(1); }',
+        'int notVisible(void) { return hidden(1); }',
+        'int viaParam(int (*shared)(int)) { return shared(1); }',
+        'int viaLocal(void) { int (*hdr_fn)(int) = 0; return hdr_fn(1); }',
+        'int viaTwo(void) { return twin(1); }',
+      ].join('\n'),
+      'app/deep.c': '#include "../lib/a.h"\nint viaDeep(void) { return deep(); }\n',
+      'app/own.c': '#include "../lib/util.h"\nstatic int shared(int x) { return x; }\nint viaOwn(void) { return shared(1); }\n',
+    });
+  });
+
+  it('reaches a function the included headers declare, wherever it is defined', () => {
+    expect(calls.get('viaHeader')).toEqual(['lib/util.c:shared@2', 'lib/util.h:hdr_fn@3']);
+  });
+  it('reaches a function of a header of a header', () => {
+    expect(calls.get('viaDeep')).toEqual(['lib/b.h:deep@3']);
+  });
+  it('keeps a static function to its file', () => {
+    expect(calls.get('use_hidden')).toEqual(['lib/util.c:hidden@3']);
+    expect(calls.get('other_hidden')).toEqual(['lib/other.c:hidden@1']);
+    expect(calls.get('notVisible')).toBeUndefined();
+    expect(calls.get('viaOwn')).toEqual(['app/own.c:shared@2']);
+  });
+  it('needs a declaration the file sees, and gives no edge for a name defined twice', () => {
+    expect(calls.get('noDeclaration')).toBeUndefined();
+    expect(calls.get('viaTwo')).toBeUndefined();
+  });
+  it('never takes a parameter or a variable for a function', () => {
+    expect(calls.get('viaParam')).toBeUndefined();
+    expect(calls.get('viaLocal')).toBeUndefined();
+  });
+});
+
+describe('C++', () => {
+  let calls: Map<string, string[]>;
+  beforeAll(async () => {
+    calls = await callsOf({
+      'inc/shape.hpp': [
+        'class Shape {',
+        ' public:',
+        '  int area();',
+        '  virtual int sides() { return 0; }', // 4
+        '  static int count();',
+        '};',
+        'class Square : public Shape { public: int side(); };',
+      ].join('\n'),
+      'inc/holder.hpp': '#include "shape.hpp"\nclass Holder {\n  Shape s;\n public:\n  int run();\n};\n',
+      'inc/over.hpp': 'struct Over { int add(int); int add(double); };\n',
+      'inc/util.hpp': 'namespace util { int helper(int); }\n',
+      'src/shape.cpp': [
+        '#include "../inc/shape.hpp"',
+        'int Shape::area() { return sides(); }', // 2
+        'int Shape::count() { return 0; }', // 3
+        'int Square::side() { return area(); }', // 4
+      ].join('\n'),
+      'src/holder.cpp': '#include "../inc/holder.hpp"\nint Holder::run() { return s.area(); }\n',
+      'src/over.cpp': [
+        '#include "../inc/over.hpp"',
+        'int Over::add(int x) { return x; }',
+        'int Over::add(double x) { return 1; }',
+        'int callOver(Over& o) { return o.add(1); }',
+      ].join('\n'),
+      'src/util.cpp': [
+        '#include "../inc/util.hpp"',
+        'namespace util {',
+        'int helper(int x) { return x; }', // 3
+        'int inner() { return helper(1); }',
+        '}',
+      ].join('\n'),
+      'src/main.cpp': [
+        '#include "../inc/shape.hpp"',
+        '#include "../inc/util.hpp"',
+        'int viaObj(Square s) { return s.area(); }',
+        'int viaPtr(Shape* p) { return p->sides(); }',
+        'int viaStatic() { return Shape::count(); }',
+        'int viaAuto() { auto s = new Square(); return s->side(); }',
+        'int viaOther(Other o) { return o.area(); }',
+        'int viaInt(int x) { return x.area(); }',
+        'int shadow() { Square a; { Shape a; a.sides(); } return a.side(); }',
+        'int outer() { return util::helper(2); }',
+        'int viaNs() { return other::helper(3); }',
+        'int viaLocal(void (*helper)(int)) { helper(1); return 0; }',
+      ].join('\n'),
+    });
+  });
+
+  it('follows a method to the class, its bases and the file that defines it', () => {
+    expect(calls.get('Shape::area')).toEqual(['inc/shape.hpp:sides@4']);
+    expect(calls.get('Square::side')).toEqual(['src/shape.cpp:Shape::area@2']);
+    expect(calls.get('viaObj')).toEqual(['src/shape.cpp:Shape::area@2']);
+    expect(calls.get('viaPtr')).toEqual(['inc/shape.hpp:sides@4']);
+    expect(calls.get('viaStatic')).toEqual(['src/shape.cpp:Shape::count@3']);
+    expect(calls.get('viaAuto')).toEqual(['src/shape.cpp:Square::side@4']);
+  });
+  it('types a field of the class an out-of-line definition belongs to', () => {
+    expect(calls.get('Holder::run')).toEqual(['src/shape.cpp:Shape::area@2']);
+  });
+  it('gives nothing for a type outside the repository or a value of no class', () => {
+    expect(calls.get('viaOther')).toBeUndefined();
+    expect(calls.get('viaInt')).toBeUndefined();
+  });
+  it('types a variable by the declaration before the call, in its block', () => {
+    expect(calls.get('shadow')).toEqual(['inc/shape.hpp:sides@4', 'src/shape.cpp:Square::side@4']);
+  });
+  it('gives nothing for an overloaded name', () => {
+    expect(calls.get('callOver')).toBeUndefined();
+  });
+  it('follows a namespace qualifier to the functions of that namespace', () => {
+    expect(calls.get('inner')).toEqual(['src/util.cpp:helper@3']);
+    expect(calls.get('outer')).toEqual(['src/util.cpp:helper@3']);
+    expect(calls.get('viaNs')).toBeUndefined();
+    expect(calls.get('viaLocal')).toBeUndefined();
+  });
+});
+
+describe('C++ in-class methods (#945)', () => {
+  it('links a method to a sibling of the class around it', async () => {
+    const calls = await callsOf({
+      'w.cpp': [
+        'class W {',
+        ' public:',
+        '  int val() { return 1; }', // 3
+        '  int go() { return val(); }',
+        '  int viaThis() { return this->val(); }',
+        '};',
+      ].join('\n'),
+    });
+    expect(calls.get('go')).toEqual(['w.cpp:val@3']);
+    expect(calls.get('viaThis')).toEqual(['w.cpp:val@3']);
+  });
+  it('prefers the class of the caller own file over a class of the same name elsewhere', async () => {
+    const calls = await callsOf({
+      'one/w.cpp': 'class W {\n public:\n  int val() { return 1; }\n  int go() { return val(); }\n};\n',
+      'two/w.cpp': 'class W {\n public:\n  int val() { return 2; }\n  int go2() { return val(); }\n};\n',
+    });
+    expect(calls.get('go')).toEqual(['one/w.cpp:val@3']);
+    expect(calls.get('go2')).toEqual(['two/w.cpp:val@3']);
+  });
+});
+
 describe('Rust', () => {
   let calls: Map<string, string[]>;
   beforeAll(async () => {

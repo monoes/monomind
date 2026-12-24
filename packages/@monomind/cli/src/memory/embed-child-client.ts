@@ -9,10 +9,10 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { MEMORY_EMBEDDING_MODEL, missingEmbeddingFiles } from '../utils/embedding-models.js';
+import { activeMemoryEmbeddingModel, missingEmbeddingFiles } from '../utils/embedding-models.js';
 import { transformersCacheDir } from '../utils/transformers-loader.js';
 import { EMBED_MARKER } from './embed-protocol.js';
-import type { Embedder } from './local-embedder.js';
+import type { Embedder, EmbedKind } from './local-embedder.js';
 
 /** The first request includes the model load. */
 const FIRST_TIMEOUT_MS = 90_000;
@@ -46,7 +46,7 @@ export function setEmbedChildArgv(argv: string[] | null): void {
 export function embedChildAvailable(): boolean {
   if (argvOverride) return true;
   const cacheDir = transformersCacheDir();
-  return !!cacheDir && missingEmbeddingFiles(MEMORY_EMBEDDING_MODEL, cacheDir).length === 0;
+  return !!cacheDir && missingEmbeddingFiles(activeMemoryEmbeddingModel(), cacheDir).length === 0;
 }
 
 /** `node embed-child.js`, or through tsx when running from source. */
@@ -131,8 +131,8 @@ function start(): ChildProcess {
   return started;
 }
 
-export const childEmbedder: Embedder = (text) =>
-  new Promise((resolve, reject) => {
+function requestChildEmbed(text: string, kind: EmbedKind = 'document'): Promise<Float32Array> {
+  return new Promise((resolve, reject) => {
     if (failures >= MAX_CONSECUTIVE_FAILURES && Date.now() - lastFailure < RETRY_AFTER_MS) {
       reject(new Error('embedding child: failed repeatedly, not retrying for a while'));
       return;
@@ -154,8 +154,18 @@ export const childEmbedder: Embedder = (text) =>
       answered ? TIMEOUT_MS : FIRST_TIMEOUT_MS,
     );
     pending.set(id, { resolve, reject, timer });
-    running.stdin?.write(`${JSON.stringify({ id, text })}\n`);
+    const payload = kind === 'query' ? { id, text, kind } : { id, text };
+    running.stdin?.write(`${JSON.stringify(payload)}\n`);
   });
+}
+
+export const childEmbedder: Embedder = Object.assign(
+  (text: string, kind: EmbedKind = 'document') => requestChildEmbed(text, kind),
+  {
+    embedDocument: (text: string) => requestChildEmbed(text, 'document'),
+    embedQuery: (text: string) => requestChildEmbed(text, 'query'),
+  },
+);
 
 /** Stop the child, if one runs. */
 export function shutdownEmbedChild(): void {

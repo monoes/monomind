@@ -5,7 +5,36 @@
  */
 
 import { readFileSync } from 'node:fs';
+import {
+  clearSessionElicitation,
+  elicitKnowledgeRemovePurge,
+  elicitOrgSetDiffApproval,
+  elicitPendingOrgQuestion,
+  hasSessionElicitation,
+  recordSessionElicitation,
+  requestFormElicitation,
+  resolveElicitationResponse,
+  type SendJsonRpcRequest,
+  supportsElicitationForm,
+} from './mcp-elicitation.js';
 import { trackRequest } from './mcp-tools/request-tracker.js';
+import { isFailedResult } from './mcp-tools/result-failure.js';
+
+export {
+  clearSessionElicitation,
+  elicitKnowledgeRemovePurge,
+  elicitOrgSetDiffApproval,
+  elicitPendingOrgQuestion,
+  hasSessionElicitation,
+  supportsElicitationForm,
+};
+
+import {
+  isToolInToolsets,
+  listToolsForToolsets,
+  resolveEnvReadOnly,
+  resolveEnvToolsets,
+} from './mcp-toolsets.js';
 
 let pkgVersion: string | undefined;
 /** This package's version, from its package.json (from src/ and dist/src/ alike). */
@@ -53,8 +82,16 @@ export interface MCPMessageOptions {
   version?: string;
   /** `mcp start --tools`: the only tools listed and callable; 'all' or absent for no limit. */
   tools?: string[] | 'all';
+  /** `mcp start --toolsets`: composable toolset filter (e.g. ['graph', 'memory', 'knowledge']). */
+  toolsets?: string[] | 'default';
+  /** `mcp start --read-only`: expose only read-only tools and reject mutating calls. */
+  readOnly?: boolean;
   /** Side effect of `initialize`; defaults to joining the mesh. */
   onInitialize?: (params: Record<string, unknown>) => void;
+  /** Outbound JSON-RPC request writer for server-initiated requests (e.g. `elicitation/create`). */
+  sendRequest?: SendJsonRpcRequest;
+  /** Timeout (ms) for interactive elicitation requests. */
+  elicitationTimeoutMs?: number;
 }
 
 /**
@@ -83,6 +120,9 @@ export async function handleMCPMessage(
   };
   const version = options.version ?? packageVersion();
   const allowed = Array.isArray(options.tools) ? options.tools : undefined;
+  const activeToolsets = Array.isArray(options.toolsets) ? options.toolsets : resolveEnvToolsets();
+  // `||`: the server manager's default `false` must not override the env switch.
+  const readOnly = options.readOnly || resolveEnvReadOnly();
   const client = await import('./mcp-client.js');
   const { listMCPTools, callMCPTool, hasTool } = client;
 
@@ -92,6 +132,16 @@ export async function handleMCPMessage(
     message.id === undefined ||
     (!message.method && ('result' in message || 'error' in message))
   ) {
+    if (
+      message.id !== undefined &&
+      !message.method &&
+      resolveElicitationResponse(
+        sessionId,
+        message as { id?: string | number; result?: unknown; error?: unknown },
+      )
+    ) {
+      return null;
+    }
     if (message.method === 'notifications/initialized') {
       console.error(
         `[${new Date().toISOString()}] INFO [monomind-mcp] (${sessionId}) Client initialized`,
@@ -128,13 +178,14 @@ export async function handleMCPMessage(
           result: buildDiscoverResult(
             { name: 'monomind', version },
             {
-              tools: { listChanged: true },
+              tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
             },
           ),
         };
 
       case 'initialize':
+        recordSessionElicitation(sessionId, params.capabilities);
         if (options.onInitialize) options.onInitialize(params);
         else
           void import('./mcp-tools/mesh-tools.js').then((m) =>
@@ -147,7 +198,7 @@ export async function handleMCPMessage(
             protocolVersion: negotiateProtocolVersion(params.protocolVersion),
             serverInfo: { name: 'monomind', version },
             capabilities: {
-              tools: { listChanged: true },
+              tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
             },
           },
@@ -155,11 +206,19 @@ export async function handleMCPMessage(
 
       case 'tools/list': {
         // An allowlist names tools outright, so non-core ones are listed too.
-        const tools = allowed
+        let tools = allowed
           ? (await Promise.all(allowed.map((name) => client.getToolMetadata(name)))).filter(
-              (t): t is NonNullable<typeof t> => !!t && !client.isToolDisabled(t.name),
+              (t): t is NonNullable<typeof t> =>
+                !!t &&
+                !client.isToolDisabled(t.name) &&
+                (!activeToolsets || isToolInToolsets(t.name, activeToolsets)),
             )
-          : await listMCPTools();
+          : activeToolsets
+            ? await listToolsForToolsets(activeToolsets)
+            : await listMCPTools();
+        if (readOnly) {
+          tools = tools.filter((t) => t.annotations?.readOnlyHint === true);
+        }
         return {
           jsonrpc: '2.0',
           id: message.id,
@@ -167,8 +226,11 @@ export async function handleMCPMessage(
             resultType: 'complete',
             tools: tools.map((tool) => ({
               name: tool.name,
+              ...(tool.title ? { title: tool.title } : {}),
               description: tool.description,
               inputSchema: tool.inputSchema,
+              ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+              ...(tool.annotations ? { annotations: tool.annotations } : {}),
             })),
           }),
         };
@@ -214,7 +276,11 @@ export async function handleMCPMessage(
           }
         }
 
-        if ((allowed && !allowed.includes(toolName)) || !(await hasTool(toolName))) {
+        if (
+          (allowed && !allowed.includes(toolName)) ||
+          (activeToolsets && !isToolInToolsets(toolName, activeToolsets)) ||
+          !(await hasTool(toolName))
+        ) {
           return {
             jsonrpc: '2.0',
             id: message.id,
@@ -222,23 +288,151 @@ export async function handleMCPMessage(
           };
         }
 
+        const getMeta = async () =>
+          'getToolMetadata' in client && typeof client.getToolMetadata === 'function'
+            ? await client.getToolMetadata(toolName)
+            : undefined;
+        let toolMeta: Awaited<ReturnType<typeof getMeta>>;
+        if (readOnly) {
+          toolMeta = await getMeta();
+          if (toolMeta?.annotations?.readOnlyHint !== true) {
+            return {
+              jsonrpc: '2.0',
+              id: message.id,
+              error: {
+                code: -32601,
+                message: `Tool '${toolName}' is not available in read-only mode`,
+              },
+            };
+          }
+        }
+
+        const elicitCtx = {
+          sessionId,
+          sendRequest: options.sendRequest,
+          timeoutMs: options.elicitationTimeoutMs,
+        };
+
+        // Capability-gated Form Mode confirmation for destructive `knowledge_remove --purge`.
+        // (A global purge is refused by the tool itself: nothing to confirm.)
+        if (
+          toolName === 'knowledge_remove' &&
+          toolParams.purge === true &&
+          toolParams.global !== true
+        ) {
+          const pathArg = typeof toolParams.path === 'string' ? toolParams.path : '';
+          const scopeArg = typeof toolParams.scope === 'string' ? toolParams.scope : undefined;
+          const confirmation = await elicitKnowledgeRemovePurge(elicitCtx, {
+            path: pathArg,
+            scope: scopeArg,
+          });
+          if (confirmation.status === 'fallback') {
+            return {
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      success: false,
+                      requiresConfirmation: true,
+                      fallback: confirmation.cliCommand,
+                      message: confirmation.message,
+                    }),
+                  },
+                ],
+                isError: true,
+              },
+            };
+          }
+          if (confirmation.status !== 'confirmed') {
+            return {
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      success: false,
+                      cancelled: true,
+                      reason: `knowledge_remove --purge ${confirmation.status} by user`,
+                    }),
+                  },
+                ],
+                isError: false,
+              },
+            };
+          }
+        }
+
         try {
-          const result = await callMCPTool(toolName, toolParams, { sessionId });
-          // A handler that returns {isError: true} failed, even though it did not throw (#790).
-          trackRequest(toolName, !(result as { isError?: unknown } | null)?.isError);
-          // Handlers return MCPToolResult {content, isError} — pass through directly.
+          const callMeta = (params as Record<string, unknown>)._meta;
+          const supportsElicitation = hasSessionElicitation(sessionId);
+          const runTool = () =>
+            callMCPTool(toolName, toolParams, {
+              sessionId,
+              supportsElicitation,
+              ...(supportsElicitation && options.sendRequest
+                ? {
+                    elicit: (p: {
+                      message: string;
+                      requestedSchema: {
+                        type: 'object';
+                        properties: Record<string, unknown>;
+                        required?: string[];
+                      };
+                    }) => requestFormElicitation(elicitCtx, p),
+                  }
+                : {}),
+            });
+          const result = process.env.MONOMIND_OTLP_ENDPOINT
+            ? await (await import('./telemetry/otel-hooks.js')).traceMcpToolCall(
+                toolName,
+                toolParams,
+                runTool,
+                {
+                  sessionId,
+                  meta:
+                    callMeta && typeof callMeta === 'object' && !Array.isArray(callMeta)
+                      ? (callMeta as Record<string, unknown>)
+                      : undefined,
+                },
+              )
+            : await runTool();
+          // A handler that returns {isError: true} or {success: false, error}
+          // failed, even though it did not throw (#790).
+          const failed = isFailedResult(result);
+          trackRequest(toolName, !failed);
+          // Handlers return MCPToolResult {content, isError, structuredContent?} — pass through directly.
           // Only wrap in a text envelope if the result is not already MCP-shaped.
           const isMcpResult =
             result !== null &&
             typeof result === 'object' &&
             'content' in (result as object) &&
             Array.isArray((result as any).content);
+          if (!isMcpResult && !toolMeta) {
+            toolMeta = await getMeta();
+          }
+          const structured =
+            !isMcpResult &&
+            toolMeta?.outputSchema &&
+            result !== null &&
+            typeof result === 'object' &&
+            !Array.isArray(result)
+              ? { structuredContent: result as Record<string, unknown> }
+              : {};
           return {
             jsonrpc: '2.0',
             id: message.id,
             result: isMcpResult
               ? result
-              : { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
+              : {
+                  content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+                  ...structured,
+                  ...(failed ? { isError: true } : {}),
+                },
           };
         } catch (error) {
           trackRequest(toolName, false);

@@ -27,10 +27,14 @@ process.emitWarning = function (warning) {
 // file* directly works via Node's require(esm) support. The entry comes from
 // monograph-resolve.cjs, the one resolution every hook uses: project install,
 // global npm root, then the copy bundled with the CLI in the npx cache (#328).
+// The hooks only open the database, so they load storage/db.js (openDb,
+// closeDb) and not the whole package; an older install without it gets the entry.
 function _requireMonograph() {
   try {
     var hit = require('./monograph-resolve.cjs').resolveMonographEntry(CWD);
-    return hit ? require(hit.entry) : null;
+    if (!hit) return null;
+    var narrow = path.join(path.dirname(hit.entry), 'storage', 'db.js');
+    return require(fs.existsSync(narrow) ? narrow : hit.entry);
   } catch (e) { return null; }
 }
 
@@ -655,14 +659,14 @@ function injectGodNodesContext(CWD) {
         }
       } catch (_) {}
 
+      // Live node/edge counts and [MONOGRAPH_ACTIVE] grep mandate are dropped
+      // to keep session-start prefixes stable and lean; keep only the actionable
+      // stale-graph warning when HEAD is ahead of the indexed commit.
+      if (staleIndicator) {
+        console.log('[MONOGRAPH_WARN]' + staleIndicator);
+      }
+
       if (godNodes.length > 0) {
-        var godStr = godNodes.slice(0, 8).map(function(n) {
-          return n.name + ' (' + n.label + ', ' + n.deg + ' links)';
-        }).join(', ');
-        if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') {
-          console.log('[MONOGRAPH_CONTEXT] ' + nodeCount + ' nodes · ' + edgeCount + ' edges. Key nodes: ' + godStr + staleIndicator);
-          console.log('[MONOGRAPH_ACTIVE] Indexed knowledge graph available — prefer monograph_query over grep/find for symbol and definition lookups.');
-        }
 
         // Write god nodes into knowledge/chunks.jsonl so semantic search finds them.
         var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');

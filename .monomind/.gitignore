@@ -39,3 +39,5 @@
 !org-skills/
 !org-skills/*/
 !org-skills/*/*.md
+# live monomind dashboard credential (i-052) — grants cross-project file reads and agent execution; rewritten on every dashboard restart, so an already-tracked path re-commits a fresh live token on every restart
+dashboard-token

@@ -68,4 +68,54 @@ describe('getMonographBrief', () => {
     const brief = await getMonographBrief(db, 'charge a customer card for an invoice');
     expect(brief.relevant).toBe(true);
   });
+
+  it('does not falsely abstain on long multi-clause on-topic tasks, while abstaining on long off-topic prompts', async () => {
+    const onTopic = await getMonographBrief(
+      db,
+      'fix billing charge invoice customer card flow when background telemetry webhook timeout triggers unexpected retry across shards',
+    );
+    expect(onTopic.relevant).toBe(true);
+    expect(onTopic.entryPoints.map((e) => e.node.name)).toContain('chargeInvoice');
+
+    const offTopic = await getMonographBrief(
+      db,
+      'bake a sourdough bread recipe with starter hydration and oven temperature',
+    );
+    expect(offTopic.relevant).toBe(false);
+    expect(offTopic.entryPoints).toEqual([]);
+    expect(offTopic.impact).toBeNull();
+  });
+
+  it('deduplicates entry points per file before taking multiple symbols from the same file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'brief-dedupe-'));
+    let localDb: Database.Database | undefined;
+    try {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(
+        join(dir, 'src', 'crowded.ts'),
+        [
+          '/** Synchronize ledger entries for invoice ledger sync. */',
+          'export function ledgerSyncA() { return 1; }',
+          '/** Synchronize ledger entries for invoice ledger sync. */',
+          'export function ledgerSyncB() { return 2; }',
+          '/** Synchronize ledger entries for invoice ledger sync. */',
+          'export function ledgerSyncC() { return 3; }',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'src', 'other.ts'),
+        '/** Secondary helper for ledger entries. */\nexport function syncSecondaryLedger() { return 4; }\n',
+      );
+      await buildAsync(dir, { codeOnly: true });
+      localDb = new Database(join(dir, '.monomind', 'monograph.db'), { readonly: true });
+      const brief = await getMonographBrief(localDb, 'ledger sync', { entryPoints: 2 });
+      const files = brief.entryPoints.map((e) => e.node.filePath);
+      expect(new Set(files).size).toBe(2);
+      expect(files).toContain('src/crowded.ts');
+      expect(files).toContain('src/other.ts');
+    } finally {
+      localDb?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

@@ -1,9 +1,11 @@
 ---
 name: monitoring:status
-description: Show system status — agents, tasks, memory, and MCP server.
+description: "Deprecated: use monomind status or monomind agent list instead. Show system status — agents, tasks, memory, and MCP server."
 ---
 
 # status
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind status` or `monomind agent list` instead.
 
 Show system status — agents, tasks, memory, and MCP server. The primary monitoring command.
 

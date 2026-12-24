@@ -171,6 +171,7 @@ export async function pushMessage(
 
 /** M1: remember the chain trace of the latest traced message a role got. */
 function recordTrace(org: RunningOrg, toRole: string, body: string): void {
+  org.bus.otel?.recordEnvelopeTraceparent(toRole, body);
   const trace = parseTraceLine(body);
   if (!trace) return;
   if (!org.traces) org.traces = new Map();

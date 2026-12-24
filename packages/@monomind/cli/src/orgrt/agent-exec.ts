@@ -36,6 +36,7 @@ import {
   jsonSchemaToZodShape,
   type Terminal,
 } from './agent-exec-options.js';
+import { resolveExecProvider } from './agent-exec-provider.js';
 import { type AttemptContext, runWithRateLimitRetry } from './agent-exec-retry.js';
 import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-settings.js';
 import { mapStopReason } from './agent-exec-stop-reason.js';
@@ -43,6 +44,7 @@ import type { AgentMessage, OrgToolDef } from './agent-runner.js';
 import { appendFullAccessAudit } from './full-access-audit.js';
 import { resultVisibility } from './model-visibility.js';
 import { loadCreateOrgSkillGuidance } from './org-design-skill.js';
+import { childEnvWithTraceparent } from './otel-propagate.js';
 import { currentRunModel } from './run-model.js';
 import { resolveExecRunner, runnerSpec } from './runner-registry.js';
 import { NATIVE_SUBAGENT_RUNTIMES, ToolActivityTracker } from './tool-activity.js';
@@ -98,10 +100,35 @@ export async function runAgentExecOnce(
   }
 
   const hasCallerTools = (opts.toolSpecs?.length ?? 0) > 0;
+  const isPlainVercel = opts.runtime === 'vercel' && !hasCallerTools;
   const { access, abort: accessDenied } = resolveAccess({ ...opts, hasCallerTools }, emit); // #355
   if (accessDenied) return 2;
-  const sandbox = resolveExecSandbox({ ...opts, access }, emit); // #396
+  // #929: a plain tool-less vercel turn has no native sandbox; skip sandbox
+  // env/git-level work unless the caller explicitly passed --sandbox.
+  const sandbox =
+    isPlainVercel && !opts.sandbox
+      ? {
+          mode: undefined,
+          report: { native_sandbox: 'none' as const, approvals: 'n/a' as const },
+          notices: [] as Record<string, unknown>[],
+          abort: false,
+        }
+      : resolveExecSandbox({ ...opts, access }, emit); // #396
   if (sandbox.abort) return 2;
+  // #929: resolve vendor / named provider / baseUrl / model for vercel turns.
+  const resolvedProvider = resolveExecProvider(opts);
+  if ('error' in resolvedProvider) {
+    const exitCode = resolvedProvider.error.code === 'unsupported' ? 2 : 1;
+    emit({
+      v: 1,
+      type: 'error',
+      code: resolvedProvider.error.code,
+      fatal: true,
+      message: resolvedProvider.error.message,
+    });
+    emit({ v: 1, type: 'done', exit_code: exitCode });
+    return exitCode;
+  }
   // Tool specs (§4). The bridge itself is constructed below, after
   // terminate() exists (its cancel callback wires into termination).
   const toolSpecs = opts.toolSpecs ?? null;
@@ -118,9 +145,10 @@ export async function runAgentExecOnce(
   // Single-message prompt stream; rev 32: `--attach` files shaped per runtime.
   const turn = execPrompt(opts);
   // rev 34: a superseded `--model` runs on the newest of its family.
+  const requestedModel = resolvedProvider.model;
   const model =
-    opts.model &&
-    currentRunModel(opts.model, {
+    requestedModel &&
+    currentRunModel(requestedModel, {
       env: opts.env,
       settingSources: opts.settings,
       cwd: opts.cwd,
@@ -171,13 +199,15 @@ export async function runAgentExecOnce(
     settleTerminal = r;
   });
 
+  const startTime = performance.now();
+  let firstDeltaMs: number | undefined;
   const firstEmit = ctx.attempt === 1 ? safeEmit : () => {}; // rev 20: retries stay quiet
   const startEvent = {
     v: 1,
     type: 'start',
     runtime: opts.runtime,
     ...(model ? { model } : {}),
-    ...(model !== opts.model ? { requested_model: opts.model } : {}),
+    ...(model !== requestedModel ? { requested_model: requestedModel } : {}),
     cwd: opts.cwd ?? process.cwd(),
     ...(opts.resume ? { resume: opts.resume } : {}),
     pid: process.pid,
@@ -203,18 +233,29 @@ export async function runAgentExecOnce(
   // makes the runner kill its subprocess right now.
   const abort = new AbortController();
 
+  let cleanupGraceTimer: ReturnType<typeof setTimeout> | undefined;
   const terminate = (code: ExecErrorCode, exitCode: number) => {
     if (state.terminal) return;
     state.terminal = { code, exitCode };
     abort.abort();
-    // Ladder the runner's return() (its finally-blocks kill the child) with
-    // a grace bound — a wedged runner may not propagate until its own
-    // 2h/45s ladders fire, and the exec must not wait for that.
+    // Ladder the runner's return() (its finally-blocks SIGTERM→SIGKILL the
+    // child) with a grace bound — wait for the race before settling so
+    // SIGKILL actually reaches a SIGTERM-ignoring child before process.exit()
+    // (#948), while still bounding truly wedged runners to `grace`.
     if (stream && typeof stream.return === 'function') {
       void Promise.race([
         stream.return(undefined as never).catch(() => {}),
-        new Promise((r) => setTimeout(r, grace)),
-      ]);
+        new Promise<void>((r) => {
+          cleanupGraceTimer = setTimeout(r, grace);
+        }),
+      ]).finally(() => {
+        if (cleanupGraceTimer) {
+          clearTimeout(cleanupGraceTimer);
+          cleanupGraceTimer = undefined;
+        }
+        settleTerminal(state.terminal!);
+      });
+      return;
     }
     settleTerminal(state.terminal);
   };
@@ -270,19 +311,23 @@ export async function runAgentExecOnce(
   // was given"), which silently broke tool use for those runtimes:
   // tool.handler (the stdio bridge that actually emits tool_call/tool_result
   // on the wire) was never reached, since canUseTool denies before it runs.
-  const allowedToolNames = execAllowedToolNames(opts.runtime, sandbox.mode, tools); // #482
-  const rawCanUseTool =
-    access === 'full'
-      ? null
-      : execCanUseTool(access, allowedToolNames, opts.allowBashPrefixes ?? []); // #388
-
   // #357: tool_activity events (see tool-activity.ts) — observability only.
+  // #929: plain tool-less vercel turns skip tool gating and activity wrappers.
   const fidelity = runnerSpec(opts.runtime)?.toolActivityFidelity;
   const synthSubagents = !NATIVE_SUBAGENT_RUNTIMES.has(opts.runtime); // #387 rev 24
   const toolActivity = new ToolActivityTracker(safeEmit, fidelity, synthSubagents);
-  const effectiveCanUseTool = rawCanUseTool
-    ? toolActivity.wrapCanUseTool(rawCanUseTool)
-    : fullAccessCanUseTool; // #355
+  const allowedToolNames = isPlainVercel
+    ? new Set<string>()
+    : execAllowedToolNames(opts.runtime, sandbox.mode, tools); // #482
+  const rawCanUseTool =
+    isPlainVercel || access === 'full'
+      ? null
+      : execCanUseTool(access, allowedToolNames, opts.allowBashPrefixes ?? []); // #388
+  const effectiveCanUseTool = isPlainVercel
+    ? undefined
+    : rawCanUseTool
+      ? toolActivity.wrapCanUseTool(rawCanUseTool)
+      : fullAccessCanUseTool; // #355
 
   // This session's own tool list has no way to reach the real
   // mastermind:createorg skill (no settingSources, no `skills` SDK option,
@@ -310,7 +355,7 @@ export async function runAgentExecOnce(
         // #365: marks this child as an agent-turn process tree so `monomind
         // org role set-access ... full` (agent-context.ts) refuses to run
         // inside it even under --yes-i-understand.
-        env: { ...opts.env, MONOMIND_AGENT_EXEC: '1' },
+        env: { ...childEnvWithTraceparent(opts.env), MONOMIND_AGENT_EXEC: '1' },
         // o-18: this command has no --provider concept at all (no config
         // resolved, no resolveProviderEnv call anywhere in this file), so an
         // ambient/inherited ANTHROPIC_API_KEY is the only way to get
@@ -344,6 +389,13 @@ export async function runAgentExecOnce(
             ...(info.execTree !== undefined ? { exec_tree: info.execTree } : {}),
           });
         }, // #359
+        ...(resolvedProvider.vendor ? { vendor: resolvedProvider.vendor } : {}),
+        ...(resolvedProvider.providerConfig
+          ? { providerConfig: resolvedProvider.providerConfig }
+          : {}),
+        ...(opts.vercelClientPool ? { clientPool: opts.vercelClientPool } : {}),
+        ...(opts.serveProfile ? { profile: opts.serveProfile } : {}),
+        ...(opts.serveConversation ? { conversation: opts.serveConversation } : {}),
         // Opts every runner that supports it (each subprocess runner's own
         // `streamPartials`/equivalent gate — claude, antigravity, qwen-rpc,
         // opencode, pi-rpc) into per-token/per-chunk incremental `assistant`
@@ -355,8 +407,8 @@ export async function runAgentExecOnce(
         // built — see runner-registry.ts's streamsIncrementally per id)
         // ignore this unrecognized `extras` key (AgentRunArgs.extras's own
         // contract) and behave exactly as before.
-        extras: { includePartialMessages: true },
-      }) as AsyncGenerator<AgentMessage>;
+        extras: { includePartialMessages: true, noSdkRetries: true },
+      } as Parameters<typeof runner.run>[0]) as AsyncGenerator<AgentMessage>;
 
       for await (const m of stream) {
         if (state.terminal) break;
@@ -369,7 +421,12 @@ export async function runAgentExecOnce(
 
         if (m.type === 'assistant' && m.text) {
           const sub = m.parent_tool_use_id ? { parent_tool_use_id: m.parent_tool_use_id } : {};
-          if (!m.parent_tool_use_id) rawTexts.push(m.text); // #387: subagent text stays out
+          if (!m.parent_tool_use_id) {
+            if (firstDeltaMs === undefined) {
+              firstDeltaMs = Math.max(0, Math.round(performance.now() - startTime));
+            }
+            rawTexts.push(m.text); // #387: subagent text stays out
+          }
           safeEmit({ v: 1, type: 'assistant', text: m.text, ...sub });
         } else if (m.type === 'subagent') safeEmit({ v: 1, type: 'subagent', ...m.subagent });
         else if (m.type === 'result') {
@@ -436,6 +493,10 @@ export async function runAgentExecOnce(
     await Promise.race([consumer, terminalPromise]);
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (cleanupGraceTimer) {
+      clearTimeout(cleanupGraceTimer);
+      cleanupGraceTimer = undefined;
+    }
     bridge?.stop();
     statusHandler.dispose();
     process.removeListener('SIGINT', onSignal);
@@ -517,7 +578,7 @@ export async function runAgentExecOnce(
       safeEmit({ v: 1, type: 'error', code, fatal: true, message });
       return finish(1);
     }
-    safeEmit({ v: 1, type: 'error', code: 'runner-error', fatal: false, message });
+    safeEmit({ v: 1, type: 'error', code, fatal: FATAL_CODES.has(code), message });
   }
   // §3.2: result.text is the aggregate final text. Runners rarely put text on
   // their own result message, so derive it from what was streamed: an
@@ -533,6 +594,7 @@ export async function runAgentExecOnce(
     is_error: isError,
     stop_reason: mapStopReason(lastResult.subtype, rawTexts, state.terminal),
     ...(resultText ? { text: resultText } : {}),
+    ...(firstDeltaMs !== undefined ? { first_delta_ms: firstDeltaMs } : {}),
     input_tokens: totals.in,
     output_tokens: totals.out,
     cost_usd: totals.usd,

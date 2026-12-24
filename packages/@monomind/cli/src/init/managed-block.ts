@@ -79,7 +79,7 @@ function buildBlock(marker: string, generated: string): string {
 function currentBlockPattern(marker: string): RegExp {
   const escaped = escapeForBlockMarker(marker);
   return new RegExp(
-    `^<!-- ${MARKER_PREFIX}:${escaped} -->\\n[\\s\\S]*?^<!-- /${MARKER_PREFIX}:${escaped} -->\\n?`,
+    `^<!-- ${MARKER_PREFIX}:${escaped} -->\\r?\\n[\\s\\S]*?^<!-- /${MARKER_PREFIX}:${escaped} -->(?:\\r?\\n)?`,
     'm',
   );
 }

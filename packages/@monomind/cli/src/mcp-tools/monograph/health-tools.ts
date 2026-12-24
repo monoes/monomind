@@ -33,7 +33,13 @@ export const monographStatsTool: MCPTool = {
         value: string;
       }[];
       // `manifest` is rendered below; the others are records the build keeps for itself.
-      const internal = new Set(['manifest', 'build_worktree', 'build_inputs']);
+      const internal = new Set([
+        'manifest',
+        'build_worktree',
+        'build_inputs',
+        'merkle_root_hash',
+        'global_phases_pending',
+      ]);
       const metaStr = meta
         .filter((m) => !internal.has(m.key))
         .map((m) => `  ${m.key}: ${m.value.length > 200 ? `${m.value.slice(0, 200)}…` : m.value}`)

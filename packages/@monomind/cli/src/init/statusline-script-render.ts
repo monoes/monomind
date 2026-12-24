@@ -4,7 +4,18 @@
  * Spliced verbatim into generateStatuslineScript() output.
  */
 
-export const STATUSLINE_RENDER_SECTION = `// ── Single-line statusline (compact) ─────────────────────────────
+export const STATUSLINE_RENDER_SECTION = `// The host's context % and session cost; empty without host input.
+function hostSegments() {
+  const out = [];
+  if (host.contextPct !== null) {
+    const col = host.contextPct >= 80 ? x.coral : host.contextPct >= 60 ? x.gold : x.mint;
+    out.push(\`\${col}ctx \${host.contextPct}%\${x.reset}\`);
+  }
+  if (host.costUsd !== null) out.push(\`\${x.mint}$\${host.costUsd.toFixed(2)} session\${x.reset}\`);
+  return out;
+}
+
+// ── Single-line statusline (compact) ─────────────────────────────
 function generateStatusline() {
   const git       = getGitInfo();
   const monoswarm     = getMonoswarmStatus();
@@ -30,6 +41,7 @@ function generateStatusline() {
 
   // Model
   parts.push(\`\${x.violet}\${getModelName()}\${x.reset}\`);
+  parts.push(...hostSegments());
 
   // Active agent
   const activeAgent = getActiveAgent();
@@ -161,6 +173,7 @@ function generateDashboard() {
   }
 
   hdr += \`  \${DIV}  🤖 \${x.violet}\${x.bold}\${modelName}\${x.reset}\`;
+  for (const seg of hostSegments()) hdr += \`  \${DIV}  \${seg}\`;
   if (session.duration) hdr += \`  \${x.dim}⏱ \${session.duration}\${x.reset}\`;
 
   lines.push(hdr);
@@ -302,6 +315,7 @@ function generateJSON() {
     tests:      getTestStats(),
     git:        { modified: git.modified, untracked: git.untracked, staged: git.staged, ahead: git.ahead, behind: git.behind },
     daemonAlerts: getDaemonAlerts(),
+    sessionCostUsd: host.costUsd,
     lastUpdated: new Date().toISOString(),
   };
 }
@@ -320,29 +334,36 @@ function readMode() {
 }
 
 // ─── Main ───────────────────────────────────────────────────────
-if (process.argv.includes('--json')) {
-  console.log(JSON.stringify(generateJSON(), null, 2));
-} else if (process.argv.includes('--compact')) {
-  console.log(JSON.stringify(generateJSON()));
-} else if (process.argv.includes('--single-line')) {
-  console.log(generateStatusline());
-} else if (process.argv.includes('--toggle')) {
-  // Toggle mode and print the new view
-  const current = readMode();
-  const next = current === 'compact' ? 'full' : 'compact';
-  try {
-    fs.mkdirSync(path.dirname(MODE_FILE), { recursive: true });
-    fs.writeFileSync(MODE_FILE, next, 'utf-8');
-  } catch (err) { if (process.env.MONOMIND_DEBUG) console.error('[statusline]', err); /* ignore */ }
-  if (next === 'compact') {
+function main() {
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify(generateJSON(), null, 2));
+  } else if (process.argv.includes('--compact')) {
+    console.log(JSON.stringify(generateJSON()));
+  } else if (process.argv.includes('--single-line')) {
     console.log(generateStatusline());
+  } else if (process.argv.includes('--toggle')) {
+    // Toggle mode and print the new view
+    const current = readMode();
+    const next = current === 'compact' ? 'full' : 'compact';
+    try {
+      fs.mkdirSync(path.dirname(MODE_FILE), { recursive: true });
+      fs.writeFileSync(MODE_FILE, next, 'utf-8');
+    } catch (err) { if (process.env.MONOMIND_DEBUG) console.error('[statusline]', err); /* ignore */ }
+    if (next === 'compact') {
+      console.log(generateStatusline());
+    } else {
+      console.log(generateDashboard());
+    }
   } else {
-    console.log(generateDashboard());
+    // Default: respect mode state file. Spawning segments come from the
+    // per-project segment cache (see cached()), so this stays cheap.
+    const mode = readMode();
+    console.log(mode === 'compact' ? generateStatusline() : generateDashboard());
   }
-} else {
-  // Default: respect mode state file. Spawning segments come from the
-  // per-project segment cache (see cached()), so this stays cheap.
-  const mode = readMode();
-  console.log(mode === 'compact' ? generateStatusline() : generateDashboard());
 }
+
+readHostInput((input) => {
+  host = input;
+  main();
+});
 `;

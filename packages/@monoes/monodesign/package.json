@@ -1,6 +1,6 @@
 {
   "name": "@monoes/monodesign",
-  "version": "2.24.6",
+  "version": "2.24.8",
   "description": "Frontend design intelligence for AI agents — design tokens, antipattern detection, and the monodesign skill",
   "repository": {
     "type": "git",
@@ -12,6 +12,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
+    "./compile-skill": "./cli/compile-skill.mjs",
     "./tokens": "./src/tokens.css",
     "./engine": "./cli/engine/detect-antipatterns.mjs",
     "./engine/browser": "./cli/engine/detect-antipatterns-browser.js"

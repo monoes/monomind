@@ -11,8 +11,8 @@ import * as path from 'node:path';
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
 import { childEmbedder, embedChildAvailable, shutdownEmbedChild } from './embed-child-client.js';
-import { loadLocalEmbedder } from './local-embedder.js';
-import { BRIDGE_EMBEDDING_MODEL, logBridgeError } from './memory-bridge-core.js';
+import { type Embedder, loadLocalEmbedder } from './local-embedder.js';
+import { activeBridgeEmbeddingSpec, logBridgeError } from './memory-bridge-core.js';
 import { getDbPath, getGlobalBrainDir, projectStore } from './memory-bridge-paths.js';
 import { isDamageError, storeFailureMessage } from './memory-store-health.js';
 import { rerankerModelsDir, resolveRerankerSource } from './reranker-head.js';
@@ -35,8 +35,21 @@ interface BackendSlot {
 }
 const backendSlots = new Map<string, BackendSlot>();
 const MAX_BACKEND_SLOTS = 5;
-export let _embedder: ((text: string) => Promise<Float32Array>) | null = null;
+export let _embedder: Embedder | null = null;
 let _embedderPromise: Promise<void> | null = null;
+
+/** Embed a stored document/passage (unprefixed on every tier; no re-index needed). */
+export async function embedDocument(text: string): Promise<Float32Array | null> {
+  if (!_embedder) return null;
+  return _embedder.embedDocument ? _embedder.embedDocument(text) : _embedder(text, 'document');
+}
+
+/** Embed a search query (applies Snowflake's query prefix on the 384d fast tier;
+ *  byte-identical to document embedding on the 768d high tier). */
+export async function embedQuery(text: string): Promise<Float32Array | null> {
+  if (!_embedder) return null;
+  return _embedder.embedQuery ? _embedder.embedQuery(text) : _embedder(text, 'query');
+}
 const MAX_INIT_ATTEMPTS = 3;
 
 /** Stores that are there but cannot be used, by directory. A caller that gets
@@ -236,11 +249,12 @@ async function loadEmbedder(): Promise<void> {
 export async function downloadEmbeddingModel(): Promise<void> {
   if (localEmbeddingsDisabled())
     throw new Error('local embeddings are disabled (MONOMIND_NO_LOCAL_EMBEDDINGS=1)');
+  const spec = activeBridgeEmbeddingSpec();
   // An explicit request: it may download a runtime an upgrade left stale.
   const hf = await loadTransformers({ retry: true });
-  await (hf as any).pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
+  await (hf as any).pipeline('feature-extraction', spec.id, {
     revision: 'main',
-    dtype: 'q8',
+    dtype: spec.dtype,
   });
 }
 
@@ -334,7 +348,9 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
           walMode: true,
           optimize: true,
           defaultNamespace: 'default',
-          embeddingGenerator: _embedder ?? undefined,
+          embeddingGenerator: _embedder
+            ? (text: string) => _embedder!.embedDocument(text)
+            : undefined,
           // R3: when the MCP server and a CLI hook subprocess hit the same
           // memory.db at the same time, SQLite returns SQLITE_BUSY and the
           // bridge silently no-ops. busy_timeout tells SQLite to wait up to

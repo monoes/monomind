@@ -1,4 +1,4 @@
-# Agent Exec Protocol — v1 (rev 36)
+# Agent Exec Protocol — v1 (rev 37)
 
 - **Status**: Implemented (Phase 0 of the mono-agent delegation plan — see
   `mono-agent:docs/plans/local-agent-monomind-delegation.md`)
@@ -6,6 +6,17 @@
   the Coder mode threat model, the `--access full` guardrails (root refusal, no transitive
   escalation, env hygiene, audit log), what callers own, and residual risks (issue #360).
 - **Revision history**:
+  - rev 37 (2026-12-22): **model-listing transparency, `--include-superseded`, and host-side Claude
+    discovery** (issue #950) — no new capability (additive; detect `filtered` by presence).
+    `monomind agent models --runtime <id> [--include-superseded] [--json]` (§12) gains an optional
+    top-level `filtered` array (`{id, label, reason: "blocked"|"superseded", replaced_by?}`,
+    omitted when empty) listing models dropped by policy (`fable`/`astra`) or version superseding,
+    and `--include-superseded` to keep older superseded versions in `models` (policy-blocked models
+    remain hidden). Operator-typed `agent models --runtime claude` on the host (never inside an org
+    daemon or any role/agent context) may query a user-installed native `claude` binary under
+    `$HOME` so newly released models appear without weakening org-role trust. `~/.monomind/latest-models.json`
+    records per-runtime binary versions and invalidates automatically when an installed runtime
+    binary upgrades.
   - rev 36 (2026-11-29): **a longer, settable claude start-up watchdog** (issue #867) — no new
     capability. `--startup-timeout` (§3.1) now defaults to `120s` (was `30s`): a user's
     SessionStart hooks and MCP servers can take longer than 30s on a loaded machine. The
@@ -652,7 +663,7 @@ progress go to stderr. A caller must be able to `JSON.parse` every stdout line.
 
 | Flag | Req | Meaning |
 |---|---|---|
-| `--runtime <id>` | ✓ | Runner id: `claude, codex, kimicode, opencode, antigravity, grok, qwen, qwen-rpc, crush, copilot, pi, pi-rpc, vercel, hermes, cline, aider, dsh, kilo` (the ids `agent scan --json` lists; the set grows with monomind releases). **rev 31**: also accepts the runtime's CLI binary name when it differs from the id and is unambiguous (`agy` → `antigravity`, `kimi` → `kimicode`); a binary shared by more than one id (`qwen`, `pi`) is not resolved |
+| `--runtime <id>` | ✓ | Runner id: `claude, codex, kimicode, opencode, antigravity, grok, qwen, qwen-rpc, crush, copilot, pi, pi-rpc, vercel, hermes, cline, aider, dsh, kilo, acp` (the ids `agent scan --json` lists; the set grows with monomind releases; `acp` speaks the Agent Client Protocol over JSON-RPC stdio using `ACP_CLI_BIN` / `MONOMIND_ACP_COMMAND` or org `adapter_config.command`). **rev 31**: also accepts the runtime's CLI binary name when it differs from the id and is unambiguous (`agy` → `antigravity`, `kimi` → `kimicode`); a binary shared by more than one id (`qwen`, `pi`) is not resolved |
 | `--prompt <text>` | ✓* | Prompt text (or `--prompt-file`) |
 | `--prompt-file <path>` | ✓* | Prompt from file (large prompts; avoids argv limits) |
 | `--system-file <path>` | | System prompt file (prepended first turn only, runner-dependent — same semantics as orgrt) |
@@ -697,7 +708,7 @@ done`. On failure: `start → … → error → done`.
 | `assistant` | `v, text` | Incremental assistant text (may be multi-line; callers append) |
 | `tool_call` | `v, id, name, args` | Only with `--tools stdio` — caller must execute and reply (§4) |
 | `tool_result` | `v, id, ok, result` | Echo of the applied result (post `canUseTool` gating) |
-| `tool_activity` | `v, id, phase ("start"\|"end"), name, kind?, input?, parent_tool_use_id?, ok?, output?, output_truncated?, denied?, cancelled?, duration_ms?, exit_code?` | **rev 12** (#357, capability `agent-exec-tool-activity`). NATIVE tool calls only (Bash, Edit, Write, Read, …) — a bridged `--tools stdio` call keeps its `tool_call`/`tool_result` frames instead. `id` is the SDK's own tool_use id (or a locally-minted one for a start-only runtime, see below), correlating a `"start"` with its `"end"`. `"start"`: `input` is the tool's raw input as the model sent it (`Edit`/`MultiEdit` carry `old_string`/`new_string`, `Write` carries `file_path`/`content`); `parent_tool_use_id` is non-null when the call was made inside a `Task`/`Agent` subagent's own turn, for nesting. `"end"`: `ok` (bool), `output` (the tool_result content flattened to text), `duration_ms`; a call denied under scoped mode's default-deny `canUseTool` ends with `ok:false, denied:true` instead of running; a turn cut short by `--timeout` or a `cancel` frame closes every still-open id with `ok:false, cancelled:true` before `done`. Every `input`/`output` string field is capped at 16 KiB with a sibling `<field>_truncated:true` when cut, and the whole event stays well under 64 KiB regardless of how many fields a call's own input has. **rev 19**: every `"start"` carries `kind` — `shell\|edit\|write\|read\|search\|web\|mcp\|task\|todo\|patch\|other` — from the runner when it knows it, else from the tool name (`orgrt/tool-kind.ts`: Claude's `Bash`→shell, `Edit`/`MultiEdit`/`NotebookEdit`→edit, `Write`→write, `Read`→read, `Glob`/`Grep`→search, `WebFetch`/`WebSearch`→web, `mcp__*`→mcp, `Task`/`Agent`→task, `TodoWrite`→todo, plus vendor names such as `exec_command`/`command_execution`→shell, `apply_patch`/`file_change`→patch, `read_file`→read, `mcp_tool_call`→mcp). `name` stays the runtime's own. Claude keeps its native `input`; other runtimes' runners translate theirs to canonical keys per kind — shell `{command, description?, cwd?}`, edit `{file_path, old_string, new_string}`, write `{file_path, content}`, read `{file_path}`, search `{pattern, path?}`, patch `{files:[{file_path, action:"add"\|"update"\|"delete", diff?}]}`, mcp `{server, tool, arguments}`, web `{url?, query?}`, other: raw. An `"end"` carries `exit_code` when the runtime reported one (shell calls). Fidelity varies by runtime (§9, `agent scan --json`'s `tool_activity_fidelity`): `"full"` (claude, codex, opencode, antigravity, kimicode, grok, qwen, copilot, pi, pi-rpc, cline, aider, dsh, kilo) is a real id with a matched end; a runtime whose runner only yields a lightweight `{type:'tool_use', text: toolName}` liveness signal (no id) maps it to a `"start"`-only event with no matching `"end"` (`input: null`, `parent_tool_use_id: null`); a runtime with no tool signal at all emits none |
+| `tool_activity` | `v, id, phase ("start"\|"end"), name, kind?, input?, parent_tool_use_id?, ok?, output?, output_truncated?, denied?, cancelled?, duration_ms?, exit_code?` | **rev 12** (#357, capability `agent-exec-tool-activity`). NATIVE tool calls only (Bash, Edit, Write, Read, …) — a bridged `--tools stdio` call keeps its `tool_call`/`tool_result` frames instead. `id` is the SDK's own tool_use id (or a locally-minted one for a start-only runtime, see below), correlating a `"start"` with its `"end"`. `"start"`: `input` is the tool's raw input as the model sent it (`Edit`/`MultiEdit` carry `old_string`/`new_string`, `Write` carries `file_path`/`content`); `parent_tool_use_id` is non-null when the call was made inside a `Task`/`Agent` subagent's own turn, for nesting. `"end"`: `ok` (bool), `output` (the tool_result content flattened to text), `duration_ms`; a call denied under scoped mode's default-deny `canUseTool` ends with `ok:false, denied:true` instead of running; a turn cut short by `--timeout` or a `cancel` frame closes every still-open id with `ok:false, cancelled:true` before `done`. Every `input`/`output` string field is capped at 16 KiB with a sibling `<field>_truncated:true` when cut, and the whole event stays well under 64 KiB regardless of how many fields a call's own input has. **rev 19**: every `"start"` carries `kind` — `shell\|edit\|write\|read\|search\|web\|mcp\|task\|todo\|patch\|other` — from the runner when it knows it, else from the tool name (`orgrt/tool-kind.ts`: Claude's `Bash`→shell, `Edit`/`MultiEdit`/`NotebookEdit`→edit, `Write`→write, `Read`→read, `Glob`/`Grep`→search, `WebFetch`/`WebSearch`→web, `mcp__*`→mcp, `Task`/`Agent`→task, `TodoWrite`→todo, plus vendor names such as `exec_command`/`command_execution`→shell, `apply_patch`/`file_change`→patch, `read_file`→read, `mcp_tool_call`→mcp). `name` stays the runtime's own. Claude keeps its native `input`; other runtimes' runners translate theirs to canonical keys per kind — shell `{command, description?, cwd?}`, edit `{file_path, old_string, new_string}`, write `{file_path, content}`, read `{file_path}`, search `{pattern, path?}`, patch `{files:[{file_path, action:"add"\|"update"\|"delete", diff?}]}`, mcp `{server, tool, arguments}`, web `{url?, query?}`, other: raw. An `"end"` carries `exit_code` when the runtime reported one (shell calls). Fidelity varies by runtime (§9, `agent scan --json`'s `tool_activity_fidelity`): `"full"` (claude, codex, opencode, antigravity, kimicode, grok, qwen, copilot, pi, pi-rpc, cline, aider, dsh, kilo, acp) is a real id with a matched end; a runtime whose runner only yields a lightweight `{type:'tool_use', text: toolName}` liveness signal (no id) maps it to a `"start"`-only event with no matching `"end"` (`input: null`, `parent_tool_use_id: null`); a runtime with no tool signal at all emits none |
 | `usage` | `v, input_tokens, output_tokens, cost_usd` | Per-round delta (cumulative→delta conversion handled inside monomind). **rev 28** (capability `agent-exec-cost-null`): `cost_usd` is `null` when the runtime reported no cost for the round — unknown, not `$0`. **rev 35** (capability `agent-exec-turn-cost`): it is this turn's spend only, also on a resumed session (rev 28–34, Claude: the first round of a resumed session carried the earlier turns' cost); `null` too when a resumed Claude session's earlier share cannot be read (rev 35 entry) |
 | `result` | `v, subtype ("success"\|"error"), is_error, text, stop_reason, input_tokens, output_tokens, cost_usd` | Aggregate final result; **rev 28**: `cost_usd` is the sum of the rounds' reported costs, or `null` when no round reported one (see `reports_cost`, §6); **rev 35** (capability `agent-exec-turn-cost`): this turn only, also on a resumed session (as `model_usage`), and summed over rate-limited attempts that were retried; **rev 7**: `text` is the complete final assistant text — the joined `assistant` texts for a `streams_incrementally` runtime, the last `assistant` message otherwise (omitted only if the turn produced none); `stop_reason`: `end_turn` \| `max_turns` \| `tool_round_cap` \| `cancelled` \| `timeout`. **rev 4**: `tool_round_cap` is detected best-effort — it matches the runner's tool-round-cap assistant note; a fence runner that stops without the note yields `end_turn`. **rev 30**, Claude runtime, optional: `model_usage` (tokens per model actually served, child agents included: `{<model>: {input, output, cache_read, cache_creation, context_window?}}`; **rev 34**: this turn only, also on a resumed session, and `context_window` is the model's window when the runtime reports it), `effort` (coder mode), `peak_context_tokens`, `context_warning` (**rev 34**: `true` when the peak exceeds 80% of the serving model's context window; absent when the window is unknown; rev 30–33: above 200K), `unexpected_models` (served models other than the one run; **rev 34**: the current helper model is left out, a superseded one is not), `agent_launches` (`{total, review}`, coder mode). Coder mode caps delegation: `MONOMIND_CODER_MAX_AGENTS` (default 40) and `MONOMIND_CODER_MAX_REVIEW_AGENTS` (default 12) refuse further `Agent` launches; `0` lifts a cap. |
 | `error` | `v, code, message, fatal (bool)` | Codes in §3.4. `fatal:true` = auth/quota class — callers must not retry. **rev 36**: also the start-up watchdog's `runner-error` (`--startup-timeout`, §3.1): retrying under the same limit is likely to fail again |
@@ -1422,19 +1433,22 @@ claude --settings <setup>/.claude/settings.json --mcp-config <setup>/.mcp.json -
 
 ## 12. `monomind agent models --json` (capability `agent-models`, rev 14)
 
-`monomind agent models --runtime <id> --json` prints the models the runtime itself offers, so a
-caller does not keep a hand-written list that goes stale (issue #369). It spawns the runtime but
-never sends a prompt, so it costs no model call; it is separate from `agent scan` (§6), which
-stays read-only.
+`monomind agent models --runtime <id> [--include-superseded] [--json]` prints the models the
+runtime itself offers, so a caller does not keep a hand-written list that goes stale (issue #369).
+It spawns the runtime but never sends a prompt, so it costs no model call; it is separate from
+`agent scan` (§6), which stays read-only.
 
 ```json
 {"v":1,"runtime":"claude","supported":true,"models":[
-  {"id":"default","resolved_id":"claude-opus-5-5","label":"Default (recommended)",
-   "description":"Opus 5.5 · Best for everyday, complex tasks","default":true,
+  {"id":"default","resolved_id":"claude-opus-5-6","label":"Default (recommended)",
+   "description":"Opus 5.6 · Best for everyday, complex tasks","default":true,
    "aliases":["default","opus"],"effort_levels":["low","medium","high","xhigh","max"]},
-  {"id":"sonnet","resolved_id":"claude-sonnet-5-5","label":"Sonnet","effort_levels":["low","medium","high"]},
-  {"id":"opus","resolved_id":"claude-opus-5-5","label":"Opus","alias_of":"default",
+  {"id":"sonnet","resolved_id":"claude-sonnet-5-6","label":"Sonnet","effort_levels":["low","medium","high"]},
+  {"id":"opus","resolved_id":"claude-opus-5-6","label":"Opus","alias_of":"default",
    "effort_levels":["low","medium","high","xhigh","max"]}
+],"filtered":[
+  {"id":"claude-fable-5-1","label":"Fable 5.1","reason":"blocked"},
+  {"id":"claude-opus-5-5","label":"Opus 5.5","reason":"superseded","replaced_by":"claude-opus-5-6"}
 ]}
 ```
 
@@ -1447,22 +1461,34 @@ stays read-only.
 | `label`, `description` | Display text from the runtime |
 | `default` | `true` on the runtime's own default choice (claude's `default` entry) |
 | `effort_levels` | Supported reasoning-effort values, when the runtime reports them |
+| `filtered` | **rev 37** (issue #950; additive, omitted when empty). Top-level array of models dropped from `models`: `{id, label, reason, replaced_by?}` where `reason` is `"blocked"` (policy-blocked model such as Claude Fable or GPT Astra) or `"superseded"` (older family version, with `replaced_by` naming the newer model id) |
 
 Sources: `claude` — the Agent SDK's `query().supportedModels()`, the list Claude Code's `/model`
-picker shows for the signed-in account (it varies by account and plan); `codex` —
-`codex debug models`, only entries with `visibility: "list"`; `antigravity` — `agy models`;
-`opencode` — `opencode models`. **rev 20**: `dsh` has no listing command either, so the result is
-the runner's own curated list (`orgrt/dsh-runner-models.ts`) with `"curated": true` — DeepSeek's
-own routes plus free OpenRouter/NVIDIA models, each with `effort_levels`, `free` and `key_env`
-(the variable its key comes from); any other `<route>/<model>` still works as free text. Every
-other runtime has no listing command:
+picker shows for the signed-in account (it varies by account and plan). **rev 37** (issue #950):
+when invoked on the host as operator-typed `monomind agent models --runtime claude` (never inside
+an org daemon or any role/agent context — `MONOMIND_ORG_ROLE`, `MONOMIND_SDK_AGENT`,
+`MONOMIND_AGENT_EXEC`, `MONOMIND_CLINE_TURN`, `MONOMIND_AIDER`), Claude listing may query a
+user-installed native `claude` binary under `$HOME` (owned by this user or root, no
+group/other-writable ancestors, not under `cwd` or temp dirs) so newly released models appear
+before the pinned SDK updates; org roles and org daemons keep the strict system-or-explicit trust
+rules ([`doc/concepts/org-runtime.md`](concepts/org-runtime.md#21-claudeagentrunner-default)).
+Other sources: `codex` — `codex debug models`, only entries with `visibility: "list"`;
+`antigravity` — `agy models`; `opencode` — `opencode models`. **rev 20**: `dsh` has no listing
+command either, so the result is the runner's own curated list (`orgrt/dsh-runner-models.ts`) with
+`"curated": true` — DeepSeek's own routes plus free OpenRouter/NVIDIA models, each with
+`effort_levels`, `free` and `key_env` (the variable its key comes from); any other `<route>/<model>`
+still works as free text. Every other runtime has no listing command:
 `"supported": false, "models": []`, exit 0 — pass a model id its CLI accepts.
 
 **rev 34** (capability `agent-current-models`): superseded models are left out — an entry whose
 `id` is an older model of a family than another known one (this list included). An alias entry
 that resolves to a superseded model stays, with `resolved_id` set to the newest of the family,
 which is what a turn on it runs. A claude list from a custom endpoint, Bedrock, Vertex or
-Foundry is not filtered.
+Foundry is not filtered. **rev 37** (issue #950): `--include-superseded` keeps older superseded
+versions in `models` (and omits them from `filtered`); policy-blocked models (`fable`, `astra`)
+remain hidden in `filtered` even with `--include-superseded`. In human-readable table output, a
+note summarizes any hidden models and mentions `--include-superseded` when superseded versions were
+hidden.
 
 Errors keep the same shape with `models: []` and an `error: {code, message}`: `unknown-runtime`
 (exit 2), `missing-binary` or `list-failed` (the command failed or timed out after 30s; exit 1).

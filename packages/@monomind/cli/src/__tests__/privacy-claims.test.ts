@@ -406,6 +406,8 @@ describe('privacy-claims (i-078)', () => {
       'cdnjs.cloudflare.com', // dashboard / Monograph HTML CDN row
       'cdn.jsdelivr.net', // dashboard / Monograph HTML CDN row (this revision's finding 1)
       'api.typesafe.ai', // Jev decision model (hosted) — opt-in via TYPESAFE_API_KEY + MONOMIND_JEV_HOSTED=1
+      // Not a request: the ACP spec URL in comments and the `acp` runtime's install hint.
+      'agentclientprotocol.com',
       // doc/privacy.md dead-code verdicts.
       'api.anthropic.com', // sampling.ts verdict (dead) AND understand-analyze.mjs (LIVE row)
       'api.openai.com', // wiki/providers.ts verdict
@@ -489,7 +491,7 @@ describe('privacy-claims (i-078)', () => {
     it('README.md says notes are indexed locally and that injected excerpts reach the model provider', () => {
       const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8');
       expect(readme).toContain(
-        "Indexing and search run on your machine: a local embedding model (`Alibaba-NLP/gte-modernbert-base`, 768-dim, via transformers.js) and a local SQLite vector store. **Your notes are indexed and stored locally** — but the excerpts search returns are injected into your AI tool's prompts, and go to its model provider with the rest of the prompt.",
+        "Indexing and search run on your machine: a local embedding model (`Snowflake/snowflake-arctic-embed-xs`, 384-dim, via transformers.js; `MONOMIND_EMBEDDING_TIER=high` selects `Alibaba-NLP/gte-modernbert-base`, 768-dim) and a local SQLite vector store. **Your notes are indexed and stored locally** — but the excerpts search returns are injected into your AI tool's prompts, and go to its model provider with the rest of the prompt.",
       );
       expect(readme).toContain(
         "That download is the only outbound request the Second Brain's indexing and search make — your documents and queries are processed locally.",

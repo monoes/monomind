@@ -13,6 +13,10 @@
  *               with "Read-only file system").
  *   pi/pi-rpc — `--tools read,grep,find,ls`, the read-only mode `pi --help`
  *               documents (pi 0.87).
+ *   antigravity — monoes/mono-agent-src#1964 (agy 1.6.2, live): spawns agy
+ *               in an isolated temp cwd with a deny-all `.agents/hooks.json`
+ *               `PreToolUse` hook (`matcher: "*"`) and
+ *               `--disable-slash-commands`, blocking all native tools.
  * Every other runtime answers `--access read` with `unsupported`. Not
  * opencode: its permission config decodes built-in keys (read, edit, bash,
  * …) ahead of a `"*"` key and rules are last-match-wins (checked in the
@@ -52,7 +56,7 @@ export const RUNNER_ACCESS: Record<RuntimeKind, RunnerAccess> = {
   'pi-rpc': READ,
   opencode: NO_READ,
   vercel: NO_READ,
-  antigravity: NO_READ,
+  antigravity: READ,
   kimicode: NO_READ,
   grok: NO_READ,
   qwen: NO_READ,
@@ -63,6 +67,7 @@ export const RUNNER_ACCESS: Record<RuntimeKind, RunnerAccess> = {
   cline: NO_READ,
   aider: NO_READ,
   dsh: NO_READ,
+  acp: NO_READ,
 };
 
 /** The `--access` values a runtime accepts, as `agent scan --json` lists them. */

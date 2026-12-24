@@ -88,9 +88,15 @@ module.exports = {
       }
     } catch (e) { log('[WARN] Session restore failed: ' + e.message); }
 
+    // Run from the Claude Code plugin in a project without copied helpers
+    // (`init --as-plugin`): the plugin is the install, so nothing below may
+    // copy helpers or a skill registry into the project's .claude/.
+    var _isPluginOnly = fs.existsSync(path.join(helpersDir, '..', '.claude-plugin', 'plugin.json')) &&
+      !fs.existsSync(path.join(claudeDir(CWD), 'helpers', 'hook-handler.cjs'));
+
     // Keep skill-registry.json (the skill catalog routing and Jev read) in
     // step with .claude/skills: rebuilt when missing or older than any skill.
-    try { require('./pick-core.cjs').ensureSkillRegistryFresh(CWD); } catch (e) { /* non-fatal */ }
+    try { if (!_isPluginOnly) require('./pick-core.cjs').ensureSkillRegistryFresh(CWD); } catch (e) { /* non-fatal */ }
     // Same for .monomind/registry.json (the agent catalog): rebuilt when an
     // agent in .claude/agents or ~/.claude/agents is newer.
     try { require('./pick-core.cjs').ensureAgentRegistryFresh(CWD); } catch (e) { /* non-fatal */ }
@@ -145,7 +151,7 @@ module.exports = {
       })();
       // With `init --setup-dir` (#868) the helpers are outside the project and are
       // refreshed by running that command again; the heal would write them into it.
-      if (!_isDevRepo && !isSetupProject(CWD)) {
+      if (!_isDevRepo && !_isPluginOnly && !isSetupProject(CWD)) {
         function _findBundledHelpers() {
           var helperPaths = [
             path.join(helpersDir),
@@ -201,16 +207,15 @@ module.exports = {
           } catch (_) {}
         }
 
-        // Fallback for pure `npx monomind@latest ...` usage — the local scan above
-        // only finds a bundled copy via node_modules or a global npm install, but a
-        // per-invocation `npx` run leaves no reliably-discoverable copy there (each
-        // invocation caches under a hashed, non-predictable ~/.npm/_npx/<hash>/ dir
-        // that this process has no correct way to pick the newest of without risking
-        // healing "backward" to some older cached version). `npx monomind@latest`
-        // itself already resolves this correctly (it always fetches/uses latest),
-        // and `doctor --fix` reuses the exact same bundled-package resolution that
-        // `init upgrade` uses — so shell out to it instead of re-solving the same
-        // problem here. Rate-limited to once per 6h (mirrors the metrics-worker
+        // Fallback for pure `npx monomind@<version> ...` usage — the local scan above
+        // only finds a bundled copy via node_modules or a global npm install, while
+        // an `npx` run caches under a hashed, non-predictable ~/.npm/_npx/<hash>/
+        // dir. So let npx resolve it: `doctor --fix` reuses the exact same
+        // bundled-package resolution that `init upgrade` uses. It runs the release
+        // that wrote these helpers (.monomind/helpers-version.json), never `latest`:
+        // opening a session must not install a release the user did not choose.
+        // With no exact version recorded it does nothing; `init upgrade` or
+        // `doctor --fix` records one. Rate-limited to once per 6h (mirrors the metrics-worker
         // staleness gate below) and fully non-blocking: spawned detached+unref with
         // stdio ignored, session start never waits on it, and a fresh session or
         // hook a few seconds later just picks up whatever it left behind.
@@ -219,7 +224,11 @@ module.exports = {
           var _lastHealCheck = 0;
           try { _lastHealCheck = JSON.parse(fs.readFileSync(_healCheckPath, 'utf-8')).ts || 0; } catch (_) {}
           var HEAL_CHECK_STALE_MS = 6 * 60 * 60 * 1000; // 6 hours
-          if (Date.now() - _lastHealCheck > HEAL_CHECK_STALE_MS) {
+          var _healVersion = '';
+          try { _healVersion = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'helpers-version.json'), 'utf-8')).version; } catch (_) {}
+          // Strict: on Windows this reaches a shell.
+          var _healPinned = typeof _healVersion === 'string' && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(_healVersion);
+          if (_healPinned && Date.now() - _lastHealCheck > HEAL_CHECK_STALE_MS) {
             // Write the rate-limit marker BEFORE spawning, and only spawn if the
             // write actually succeeded (fail closed) — otherwise a persistently
             // unwritable marker (disk quota, permissions) would make this branch
@@ -235,7 +244,7 @@ module.exports = {
               var _spawn = require('child_process').spawn;
               // shell:true is required on Windows to invoke npx.cmd via spawn()
               // without an explicit .cmd extension; harmless on macOS/Linux.
-              var _child = _spawn('npx', ['-y', 'monomind@latest', 'doctor', '--fix', '--component', 'helpers'], {
+              var _child = _spawn('npx', ['-y', 'monomind@' + _healVersion, 'doctor', '--fix', '--component', 'helpers'], {
                 cwd: CWD,
                 detached: true,
                 stdio: 'ignore',
@@ -282,7 +291,6 @@ module.exports = {
       var hooksModule = hCtx._ensureHooksModule ? await hCtx._ensureHooksModule() : await import('@monoes/hooks');
       if (hooksModule) {
         hCtx._hooksModule = hooksModule;
-        log('[INFO] @monoes/hooks workers initialized');
 
         // Gate enforcement lives entirely in gates-handler.cjs (its own regex
         // table, run on every PreToolUse). The @monomind/guidance package that
@@ -359,34 +367,14 @@ module.exports = {
       }
     } catch (e) { /* non-fatal — hooks workers unavailable */ }
 
-    // AgentKnowledgeBase — preload shared knowledge context on session restore.
+    // AgentKnowledgeBase — auto-index project sources on session restore.
+    // (The read-only KnowledgeRetriever preload was removed: its return value was
+    // unused and had no side effects, saving ~55ms per session start.)
     try {
       var knowledgeDir = path.join(monomindDir(CWD), 'knowledge');
       var indexed = _autoIndexKnowledge(knowledgeDir);
       if (indexed > 0) {
         log('[KNOWLEDGE_INDEXED] ' + indexed + ' chunks written from project sources');
-      }
-
-      var kSearchFn = _buildKnowledgeSearchFn(knowledgeDir);
-      var sessionCtx = (hookInput && (hookInput.sessionId || hookInput.session_id))
-        ? 'session context: ' + (hookInput.sessionId || hookInput.session_id)
-        : 'project context general';
-
-      var memoryMod = null;
-      try { memoryMod = await import('@monoes/memory'); } catch (e) {}
-
-      if (memoryMod && memoryMod.KnowledgeStore && memoryMod.KnowledgeRetriever) {
-        var kStore = new memoryMod.KnowledgeStore(knowledgeDir);
-        var kRetriever = new memoryMod.KnowledgeRetriever(kSearchFn, kStore);
-        var kResult = await kRetriever.retrieveForTask('shared', sessionCtx, 5);
-        if (kResult.excerpts.length > 0) {
-          if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') log('[KNOWLEDGE_PRELOADED] ' + kResult.excerpts.length + ' excerpts (KnowledgeRetriever)');
-        }
-      } else {
-        var directResults = await kSearchFn(sessionCtx, { namespace: 'knowledge:shared', limit: 5, minScore: 0.3 });
-        if (directResults.length > 0) {
-          if (String(process.env.MONOMIND_HOOK_QUIET || '') !== '1') log('[KNOWLEDGE_PRELOADED] ' + directResults.length + ' excerpts (direct keyword search)');
-        }
       }
     } catch (e) { /* non-fatal */ }
 
@@ -399,6 +387,9 @@ module.exports = {
     injectGodNodesContext(CWD);
 
     // SharedInstructions — auto-load .agents/shared_instructions.md (hard limit: 1500 chars).
+    // Skip at normal startup ONLY when a host-loaded instruction file (CLAUDE.md /
+    // .claude/CLAUDE.md) already contains the same text or @-imports it. Always
+    // restore after compaction (source === 'compact').
     var SI_CHAR_LIMIT = 1500;
     var applySharedInstrLimit = function(content, source) {
       if (content.length > SI_CHAR_LIMIT) {
@@ -408,12 +399,34 @@ module.exports = {
       }
       return content;
     };
+    var normalizeInstr = function(text) {
+      return String(text || '')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/\r\n/g, '\n')
+        .replace(/\s+/g, ' ')
+        .trim();
+    };
+    var isAlreadyInHostInstructions = function(sharedText) {
+      if (hookInput && hookInput.source === 'compact') return false;
+      var needle = normalizeInstr(sharedText);
+      if (!needle) return true;
+      var hostFiles = [path.join(CWD, 'CLAUDE.md'), path.join(claudeDir(CWD), 'CLAUDE.md')];
+      for (var hi = 0; hi < hostFiles.length; hi++) {
+        try {
+          if (!fs.existsSync(hostFiles[hi])) continue;
+          var raw = fs.readFileSync(hostFiles[hi], 'utf-8');
+          if (/@(?:\.\/)?\.agents\/shared_instructions\.md\b/.test(raw)) return true;
+          if (normalizeInstr(raw).indexOf(needle) !== -1) return true;
+        } catch (_) {}
+      }
+      return false;
+    };
     try {
       var siMod = await import('file://' + path.join(CWD, 'packages/@monomind/cli/dist/src/agents/shared-instructions-loader.js'));
       var loader = siMod.sharedInstructionsLoader || (siMod.SharedInstructionsLoader ? new siMod.SharedInstructionsLoader() : null);
       if (loader) {
         var sharedInstr = loader.getSharedInstructions(CWD);
-        if (sharedInstr) {
+        if (sharedInstr && !isAlreadyInHostInstructions(sharedInstr)) {
           var sharedInstrSafe = applySharedInstrLimit(sharedInstr, '.agents/shared_instructions.md');
           log('[SHARED_INSTRUCTIONS] Loaded ' + sharedInstrSafe.length + ' chars from .agents/shared_instructions.md');
           // Content injection — NOT gated by QUIET. This is the only path for
@@ -426,13 +439,42 @@ module.exports = {
         var siPath = path.join(CWD, '.agents', 'shared_instructions.md');
         if (fs.existsSync(siPath)) {
           var siContent = fs.readFileSync(siPath, 'utf-8');
-          var siContentSafe = applySharedInstrLimit(siContent, siPath);
-          log('[SHARED_INSTRUCTIONS] Loaded ' + siContentSafe.length + ' chars from .agents/shared_instructions.md');
-          // Content injection — NOT gated by QUIET (see above).
-          console.log(siContentSafe);
+          if (!isAlreadyInHostInstructions(siContent)) {
+            var siContentSafe = applySharedInstrLimit(siContent, siPath);
+            log('[SHARED_INSTRUCTIONS] Loaded ' + siContentSafe.length + ' chars from .agents/shared_instructions.md');
+            // Content injection — NOT gated by QUIET (see above).
+            console.log(siContentSafe);
+          }
         }
       } catch (e2) { /* non-fatal */ }
     }
+
+    // Portable cross-host core memory block (.monomind/memory/core.md, strictly capped at 2048 B).
+    // Not gated by QUIET: this is the shared cross-host project memory injected at SessionStart.
+    try {
+      var CORE_MEM_MAX_BYTES = 2048;
+      var coreMemPath = path.join(monomindDir(CWD), 'memory', 'core.md');
+      if (fs.existsSync(coreMemPath) && !fs.lstatSync(coreMemPath).isSymbolicLink()) {
+        var coreBuf = fs.readFileSync(coreMemPath);
+        if (coreBuf.length > 0) {
+          var coreTruncated = coreBuf.length > CORE_MEM_MAX_BYTES;
+          var coreSlice = coreBuf;
+          if (coreTruncated) {
+            var end = CORE_MEM_MAX_BYTES;
+            while (end > 0 && (coreBuf[end] & 0xc0) === 0x80) end--;
+            coreSlice = coreBuf.subarray(0, end);
+            console.warn('[CORE_MEMORY_OVERLIMIT] .monomind/memory/core.md is ' + coreBuf.length +
+              ' bytes (cap ' + CORE_MEM_MAX_BYTES + ' B) — truncating. Edit via memory_core_patch.');
+          }
+          var coreText = coreSlice.toString('utf8');
+          if (coreText.trim().length > 0) {
+            console.log('[CORE_MEMORY] Cross-host project memory (.monomind/memory/core.md, ' +
+              coreSlice.length + '/' + CORE_MEM_MAX_BYTES + ' B — edit via memory_core_patch):\n' +
+              coreText + (coreTruncated ? '\n… [truncated to 2048 bytes]' : ''));
+          }
+        }
+      }
+    } catch (e) { /* non-fatal */ }
 
     // Periodic Update Check (once per day).
     try {
@@ -510,18 +552,7 @@ module.exports = {
       } catch (_) { /* ignore cache write failure */ }
     } catch (e) { /* non-fatal — token tracker not available */ }
 
-    // Registry Surfacing (SR-001) — show agent count.
-    try {
-      var regPath = path.join(monomindDir(CWD), 'registry.json');
-      var MAX_REG = 512 * 1024; // 512 KiB
-      if (fs.existsSync(regPath) && (function() { try { return fs.statSync(regPath).size <= MAX_REG; } catch(_) { return false; } }())) {
-        var reg = JSON.parse(fs.readFileSync(regPath, 'utf-8'));
-        var agentCount = (reg.agents || []).length;
-        if (agentCount > 0) {
-          log('[REGISTRY] ' + agentCount + ' agents available in registry');
-        }
-      }
-    } catch (e) { /* non-fatal */ }
+    // Registry count ([REGISTRY]) dropped — pure noise for the model.
 
     // Agent runtimes — one line naming the coding-agent CLIs installed here
     // (from `monomind agent scan --json`, cached a day in

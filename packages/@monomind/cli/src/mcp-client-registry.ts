@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { decorateDeprecatedDescription } from './mcp-deprecations.js';
 import type { MCPTool } from './mcp-tools/types.js';
 import { monomindDir } from './utils/setup-dir.mjs';
 
@@ -19,7 +20,11 @@ export function registerTools(tools: MCPTool[], options: { override?: boolean } 
     if (TOOL_REGISTRY.has(tool.name) && !options.override) {
       throw new Error(`Tool name collision: ${tool.name} already registered`);
     }
-    TOOL_REGISTRY.set(tool.name, tool);
+    const description = decorateDeprecatedDescription(tool.name, tool.description);
+    TOOL_REGISTRY.set(
+      tool.name,
+      description === tool.description ? tool : { ...tool, description },
+    );
   }
 }
 

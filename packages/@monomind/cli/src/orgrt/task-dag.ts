@@ -5,9 +5,21 @@
 import type { TaskEvidence } from './completion-gate.js';
 import type { TaskReferences } from './packet.js';
 import { capText, EVIDENCE_OUTPUT_CAP } from './review-packet.js';
-import type { OrgTask, OrgTaskStatus, SplitChild } from './task-dag-types.js';
+import type {
+  OrgTask,
+  OrgTaskStatus,
+  SplitChild,
+  TaskDagListener,
+  TaskDagTransitionEvent,
+} from './task-dag-types.js';
 
-export type { OrgTask, OrgTaskStatus, SplitChild } from './task-dag-types.js';
+export type {
+  OrgTask,
+  OrgTaskStatus,
+  SplitChild,
+  TaskDagListener,
+  TaskDagTransitionEvent,
+} from './task-dag-types.js';
 export { MAX_TASK_BRIEF } from './task-dag-types.js';
 
 const TERMINAL = new Set<OrgTaskStatus>(['done', 'failed', 'split', 'merged', 'cancelled']);
@@ -22,6 +34,26 @@ export function isTerminalStatus(status: OrgTaskStatus): boolean {
 export class TaskDag {
   private tasks = new Map<string, OrgTask>();
   private counter = 0;
+  private listeners = new Set<TaskDagListener>();
+
+  onTransition(fn: TaskDagListener): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private notify(op: TaskDagTransitionEvent['op'], taskId?: string): void {
+    if (this.listeners.size === 0) return;
+    const evt: TaskDagTransitionEvent = taskId ? { op, taskId } : { op };
+    for (const fn of this.listeners) {
+      try {
+        fn(evt);
+      } catch {
+        /* listener errors must not break DAG mutations */
+      }
+    }
+  }
 
   add(
     title: string,
@@ -60,6 +92,7 @@ export class TaskDag {
     ) {
       task.status = 'ready';
     }
+    this.notify('add', id);
     return task;
   }
 
@@ -83,7 +116,9 @@ export class TaskDag {
     // so a task that failed the gate twice and then passed is not left one
     // failure away from escalation forever.
     t.evidenceFailures = undefined;
-    return this.promoteReady();
+    const promoted = this.promoteReady();
+    this.notify('complete', id);
+    return promoted;
   }
 
   /** ADR-O001 D4: record one failed completion-evidence check against a task
@@ -117,6 +152,7 @@ export class TaskDag {
     t.status = 'failed';
     t.result = reason;
     t.completedAt = Date.now();
+    this.notify('fail', id);
   }
 
   markRunning(id: string): void {
@@ -124,6 +160,7 @@ export class TaskDag {
     if (t && t.status === 'ready') {
       t.status = 'running';
       t.startedAt = Date.now();
+      this.notify('markRunning', id);
     }
   }
 
@@ -136,6 +173,7 @@ export class TaskDag {
     if (t && t.status === 'running') {
       t.status = 'ready';
       t.startedAt = undefined;
+      this.notify('requeue', id);
     }
   }
 
@@ -156,6 +194,7 @@ export class TaskDag {
     t.blockedReason = reason;
     t.recheckEveryMs = recheckEveryMs;
     t.recheckAt = recheckEveryMs === undefined ? undefined : now + recheckEveryMs;
+    this.notify('block', id);
     return t;
   }
 
@@ -174,6 +213,7 @@ export class TaskDag {
     t.startedAt = undefined;
     t.blockedReason = reason;
     t.heldForAssignee = true;
+    this.notify('holdForAssignee', id);
     return t;
   }
 
@@ -185,6 +225,7 @@ export class TaskDag {
     t.status = 'ready';
     t.blockedReason = undefined;
     t.heldForAssignee = undefined;
+    this.notify('releaseAssigneeHold', id);
     return true;
   }
 
@@ -203,6 +244,7 @@ export class TaskDag {
         unblocked.push(t);
       }
     }
+    if (unblocked.length > 0) this.notify('unblockExpired', unblocked[0].id);
     return unblocked;
   }
 
@@ -294,6 +336,7 @@ export class TaskDag {
       throw new Error(`splitting "${parentId}" would create a cycle`);
     }
 
+    this.notify('split', parentId);
     return created;
   }
 
@@ -358,6 +401,7 @@ export class TaskDag {
       target.status = 'ready';
     }
     this.promoteReady();
+    this.notify('merge', targetId);
 
     return target;
   }
@@ -369,7 +413,9 @@ export class TaskDag {
     t.status = 'cancelled';
     t.result = reason;
     t.completedAt = Date.now();
-    return this.promoteReady();
+    const promoted = this.promoteReady();
+    this.notify('cancel', id);
+    return promoted;
   }
 
   ready(): OrgTask[] {

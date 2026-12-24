@@ -150,12 +150,14 @@ export function writeTypeEdges(
   links: ModuleLinks,
   fileIds: Map<string, string>,
   importsOf: (fileId: string) => FileImports,
+  onlyFiles?: ReadonlySet<string>,
 ): void {
   const symbols = new Symbols(db);
   const heritage = new Map<string, [string, string, Relation]>();
   const references = new Map<string, [string, string]>();
 
   for (const [file, record] of links.records) {
+    if (onlyFiles && !onlyFiles.has(file)) continue;
     const fileNodeId = fileIds.get(file);
     if (!fileNodeId) continue;
     const imports = importsOf(fileNodeId);

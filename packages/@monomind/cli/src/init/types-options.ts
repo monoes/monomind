@@ -49,6 +49,10 @@ export interface InitOptions {
   /** `--agent-teams` (#655): write Claude Code's experimental Agent Teams env flag and
    *  the `monomind.agentTeams` settings block. Off by default. */
   agentTeams?: boolean;
+  /** `--as-plugin`: skip copying the large `.claude/` asset trees (skills,
+   *  commands, agents, helpers, settings, statusline, `.mcp.json`) because
+   *  they are provided by the Claude Code `mastermind` plugin. */
+  asPlugin?: boolean;
   /** Run in interactive mode */
   interactive: boolean;
   /** Components to initialize */

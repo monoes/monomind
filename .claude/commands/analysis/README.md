@@ -4,6 +4,8 @@ name: analysis:readme
 
 # Analysis Commands
 
+> **Deprecated:** The slash commands in this directory are deprecated and will be removed in a future release. There is no direct replacement (for token usage use `monomind tokens`).
+
 Commands and guidance for performance analysis and token optimization in Monomind.
 
 ## Commands (invoke as slash commands)

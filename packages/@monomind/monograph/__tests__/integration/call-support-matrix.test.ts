@@ -157,9 +157,9 @@ describe('call edge support matrix', () => {
   });
 
   it('answers for a file, a name and a path', () => {
-    const notice = /call edges are not extracted for C#/;
-    expect(getCallCoverageNotice(db, { name: 'bareTo_cs' })).toMatch(notice);
-    expect(getCallCoverageNotice(db, { name: 'Same.cs', filePath: 'ext_cs/Same.cs' })).toMatch(
+    const notice = /call edges are not extracted for Ruby/;
+    expect(getCallCoverageNotice(db, { name: 'bareTo_rb' })).toMatch(notice);
+    expect(getCallCoverageNotice(db, { name: 'same.rb', filePath: 'ext_rb/same.rb' })).toMatch(
       notice,
     );
   });

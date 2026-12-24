@@ -10,7 +10,7 @@
 
 import { createInterface } from 'node:readline';
 import { EMBED_MARKER } from './embed-protocol.js';
-import { type Embedder, loadLocalEmbedder } from './local-embedder.js';
+import { type Embedder, type EmbedKind, loadLocalEmbedder } from './local-embedder.js';
 
 // stdout carries the protocol only.
 console.log = console.info = console.warn = (...args: unknown[]) => console.error(...args);
@@ -18,12 +18,17 @@ console.log = console.info = console.warn = (...args: unknown[]) => console.erro
 let embedder: Promise<Embedder> | undefined;
 
 async function answer(line: string): Promise<void> {
-  const { id, text } = JSON.parse(line) as { id: number; text: string };
+  const { id, text, kind } = JSON.parse(line) as {
+    id: number;
+    text: string;
+    kind?: EmbedKind;
+  };
   let reply: { id: number; vector?: string; error?: string };
   try {
     // A failed load is kept: the parent restarts the process to try again.
     embedder ??= loadLocalEmbedder({ install: false });
-    const vector = await (await embedder)(text);
+    const fn = await embedder;
+    const vector = kind === 'query' ? await fn.embedQuery(text) : await fn.embedDocument(text);
     reply = {
       id,
       vector: Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength).toString('base64'),

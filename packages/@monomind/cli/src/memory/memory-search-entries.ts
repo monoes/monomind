@@ -109,7 +109,7 @@ export async function searchEntries(options: {
       };
     }
 
-    const queryEmb = await generateEmbedding(query);
+    const queryEmb = await generateEmbedding(query, { kind: 'query' });
     const queryEmbedding = queryEmb.embedding;
 
     // generateEmbedding() never fails — when no ONNX model can be loaded it

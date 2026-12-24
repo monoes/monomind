@@ -4,6 +4,7 @@
 import { homedir, tmpdir } from 'node:os';
 import type { AgentRunner } from './agent-runner.js';
 import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
+import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
 import { appendContextCall } from './context-log.js';
@@ -13,6 +14,7 @@ import { mailDirFor } from './documents/mail-isolation.js';
 import { sectionsRoleProtection } from './documents/role-protection.js';
 import { sectionsSurface } from './documents/surface.js';
 import { effectiveRole } from './effective-role-policy.js';
+import { type RoleEgressProxy, startRoleEgressProxy } from './egress-proxy.js';
 import { roleExecMask } from './exec-deny.js';
 import { ensureHostIpcDirs } from './host-ipc-mask.js';
 import { resolveSessionMask } from './host-isolation.js';
@@ -112,6 +114,7 @@ export async function runOneSession(
     vendor: role.provider?.vendor ?? prov.cfg?.vendor,
   });
   const model = sessionModel(bus, role, tier, prov, cwd);
+  bus.otel?.setRoleModel(role.id, model);
 
   bus.emit({ type: 'status', from: role.id, msg: 'session starting' });
 
@@ -153,6 +156,26 @@ export async function runOneSession(
   // Per-call context logging (context-log.ts): one record per model call.
   const sessionStartedAt = Date.now();
   let contextCalls = 0;
+  // Turn duration tracking for usage events' traceDurationMs (OTel chat spans).
+  // Only the first prompt since the last result starts a turn: the SDK pulls queued
+  // messages mid-turn, and may fold them into it or run them as the next turn.
+  let promptStart: number | undefined;
+  let prompts = 0;
+  let queuedPrompt = false;
+  let turnFallbackStart: number | undefined;
+  let lastTurnEndAt: number | undefined;
+  const takeTurnDuration = (explicit?: number): number => {
+    const now = Date.now();
+    const started =
+      promptStart ?? (queuedPrompt ? lastTurnEndAt : undefined) ?? turnFallbackStart ?? now;
+    queuedPrompt = prompts > 1;
+    prompts = 0;
+    promptStart = undefined;
+    turnFallbackStart = undefined;
+    lastTurnEndAt = now;
+    if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit >= 0) return explicit;
+    return Math.max(0, now - started);
+  };
   // Abort hook for the runner (AgentRunArgs.signal): the silent-stream
   // abort below used to call iterator.return() only, which queues behind a
   // subprocess runner blocked in `for await (child.stdout)` — the child was
@@ -184,6 +207,7 @@ export async function runOneSession(
     runtime: runtimeKey,
     cwd: opts.orgRoot ?? opts.cwd,
   });
+  let egressProxy: RoleEgressProxy | undefined;
   try {
     // #258: policy.git enforced where git runs, not only by Bash text
     // classification — guard env for every runtime, OS sandbox + file-tool
@@ -215,6 +239,36 @@ export async function runOneSession(
       home: homedir(),
       env: process.env,
     });
+    if (runtimeKey === 'antigravity' && protection.runtimeEnv.HOME) {
+      const agyHome = resolveAgyHome({ role, def: opts.def, env: process.env });
+      if (agyHome) {
+        const staged = stageAgyHomeAuth({
+          agyHome,
+          roleHome: protection.runtimeEnv.HOME,
+          realHome: homedir(),
+          repoRoot: opts.orgRoot,
+          cwd,
+        });
+        bus.emit({
+          type: 'audit',
+          from: role.id,
+          msg: formatAgyHomeAudit(staged),
+          data: { agyHome: staged.agyHome, copied: staged.copied, missing: staged.missing },
+        });
+      }
+    }
+    // Open egress (default): no await, no yield, as for deps above.
+    const starting = startRoleEgressProxy({
+      org,
+      role,
+      def: opts.def,
+      providerCfg: prov.cfg,
+      cwd,
+      orgRoot: opts.orgRoot,
+      bus,
+      fullAccess: resolvedAccess.access === 'full',
+    });
+    if (starting) egressProxy = await starting;
     const gitEnforcement =
       resolvedAccess.access === 'full'
         ? { env: {} as Record<string, string> }
@@ -226,6 +280,7 @@ export async function runOneSession(
             orgDir: opts.orgDir,
             denyReadDirs: protection.denyReadDirs,
             denyWriteDirs: protection.denyWriteDirs,
+            egressAllowDomains: egressProxy?.allowDomains,
             run: opts.run,
             bus,
             tmpDir: opts.roleTmpdir,
@@ -314,6 +369,7 @@ export async function runOneSession(
             env: process.env,
           })
         : undefined;
+    turnFallbackStart = Date.now();
     const stream = runner.run(
       sessionRunArgs(opts, {
         meshNote: (await meshJoin)?.note,
@@ -331,6 +387,11 @@ export async function runOneSession(
         resolvedAccess,
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
+        egressEnv: egressProxy?.env,
+        onPromptYield: () => {
+          prompts++;
+          promptStart ??= Date.now();
+        },
       }),
     );
 
@@ -344,6 +405,7 @@ export async function runOneSession(
         );
       }
       if (cancelled?.aborted) throw cancelled.reason;
+      if (m.type !== 'result' && turnFallbackStart === undefined) turnFallbackStart = Date.now();
       mailbox.observeTurn(m.type); // the prompt stream outlives a live turn (#331)
       // #365: feeds ONLY 'tool_use'/'tool_result' — a no-op for every other
       // message type and, when this session isn't running with active full
@@ -500,7 +562,14 @@ export async function runOneSession(
         // ORG-7: accumulate real USD cost so policy.overBudgetUsd (role.budget_usd) is enforceable.
         if (typeof costDelta === 'number' && Number.isFinite(costDelta))
           policy.addUsageUsd(costDelta);
-        emitUsage(bus, role.id, messageTokens, costDelta, m.subtype);
+        emitUsage(
+          bus,
+          role.id,
+          messageTokens,
+          costDelta,
+          m.subtype,
+          takeTurnDuration(m.duration_ms),
+        );
         if (
           m.subtype &&
           m.subtype !== 'success' &&
@@ -592,7 +661,7 @@ export async function runOneSession(
     // The turn in flight never got its 'result', so its metered turns (already
     // in policy) have no usage event yet. Cost is only on 'result': unknown.
     if (totalTokens(messageTurnTokens) > 0)
-      emitUsage(bus, role.id, messageTurnTokens, undefined, 'aborted');
+      emitUsage(bus, role.id, messageTurnTokens, undefined, 'aborted', takeTurnDuration());
     // Ending the process was the point; sandbox-fault.ts already audited it.
     if (err instanceof ProcessFaultError) throw err;
     if (cancelled?.aborted) throw cancelled.reason;
@@ -636,6 +705,7 @@ export async function runOneSession(
     external?.removeEventListener('abort', onExternalAbort);
     unlinkCancelled();
     abort.abort();
+    if (egressProxy) await egressProxy.close();
     providerSet?.close();
     await (await meshJoin)?.presence.leave();
     endFullAccessSession(fullAccessSession, {

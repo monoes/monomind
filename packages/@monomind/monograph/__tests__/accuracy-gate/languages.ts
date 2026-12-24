@@ -1,5 +1,5 @@
 /**
- * Call edges of Python, Go, Java and Rust (#916), judged against the calls of
+ * Call edges of Python, Go, Java, Rust, C#, C and C++ (#916), judged against the calls of
  * the corpus under `langs/` listed here by hand: the type checker that judges
  * TypeScript reads none of them. Each corpus also holds calls that must yield no
  * edge (of a parameter or a closure, into the standard library, in a comment or
@@ -104,6 +104,67 @@ export const LANGUAGES: Record<string, LanguageCorpus> = {
       // A `let` that shadows says nothing about the calls before it.
       ['src/sieves.rs#sift', 'src/sieves.rs#shake@6'],
       ['src/sieves.rs#sift', 'src/sieves.rs#lift'],
+    ],
+  },
+  csharp: {
+    root: 'langs/csharp/Garden/',
+    calls: [
+      ['Soil/Bed.cs#Moisten', 'Soil/Bed.cs#Absorb'],
+      ['Soil/Rake.cs#Dig', 'Soil/Bed.cs#Till'],
+      ['Plants/Plant.cs#Sprout', 'Plants/Plant.cs#Grow'],
+      ['Plants/Tree.cs#Tree', 'Soil/Bed.cs#Bed'],
+      ['Plants/Tree.cs#Mature', 'Plants/Plant.cs#Sprout'],
+      ['Plants/Tree.cs#Mature', 'Plants/Plant.cs#Grow'],
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Moisten'],
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Bed'],
+      // A method on the result of `new`: missed.
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Drain'],
+      ['Plants/Tree.cs#Water', 'Soil/Rake.cs#Dig'],
+      ['Plants/Tree.cs#Water', 'Soil/Bed.cs#Till'],
+      // A variable of one loop says nothing about its namesake in the next.
+      ['Plants/Shed.cs#Sift', 'Plants/Shed.cs#Shake@9'],
+      ['Plants/Shed.cs#Sift', 'Plants/Shed.cs#Lift'],
+    ],
+  },
+  c: {
+    root: 'langs/c/src/',
+    calls: [
+      ['soil.c#moisten', 'soil.c#absorb'],
+      // Declared in soil.h, defined in soil.c.
+      ['rake.c#rake', 'soil.c#till'],
+      ['plants.c#sprout', 'plants.c#grow'],
+      ['plants.c#water', 'soil.c#moisten'],
+      ['plants.c#water', 'soil.h#level'],
+      // The static grow() of its own file, not plants.c's.
+      ['weed.c#weed', 'weed.c#grow'],
+      ['main.c#tend', 'plants.c#sprout'],
+      ['main.c#tend', 'soil.c#till'],
+      ['main.c#main', 'main.c#tend'],
+      ['main.c#main', 'plants.c#water'],
+      // A call through a function pointer: missed.
+      ['main.c#main', 'soil.c#moisten'],
+    ],
+  },
+  cpp: {
+    root: 'langs/cpp/',
+    calls: [
+      ['src/soil.cpp#Bed::moisten', 'src/soil.cpp#Bed::absorb'],
+      ['src/soil.cpp#rake', 'src/soil.cpp#Bed::till'],
+      ['include/plant.hpp#sprout', 'include/plant.hpp#grow'],
+      ['src/plant.cpp#Tree::mature', 'include/plant.hpp#sprout'],
+      ['src/plant.cpp#Tree::mature', 'include/plant.hpp#grow'],
+      ['src/plant.cpp#Tree::water', 'src/soil.cpp#Bed::moisten'],
+      ['src/plant.cpp#Tree::water', 'include/soil.hpp#Bed'],
+      // A method on the result of a call: missed.
+      ['src/plant.cpp#Tree::water', 'include/soil.hpp#drain'],
+      ['src/plant.cpp#Tree::water', 'src/soil.cpp#rake'],
+      ['src/plant.cpp#Tree::water', 'src/soil.cpp#Bed::till'],
+      // A variable of one loop says nothing about its namesake in the next.
+      ['src/shed.cpp#sift', 'src/shed.cpp#shake@4'],
+      ['src/shed.cpp#sift', 'src/shed.cpp#lift'],
+      ['src/main.cpp#tend', 'src/plant.cpp#Tree::mature'],
+      ['src/main.cpp#tend', 'src/plant.cpp#Tree::water'],
+      ['src/main.cpp#main', 'src/main.cpp#tend'],
     ],
   },
 };

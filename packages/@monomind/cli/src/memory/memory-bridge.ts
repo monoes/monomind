@@ -37,14 +37,24 @@ export {
   shutdownBridge,
 } from './memory-bridge-backend.js';
 export {
+  activeBridgeEmbeddingSpec,
   BRIDGE_EMBEDDING_DIMS,
   BRIDGE_EMBEDDING_MODEL,
+  type BridgeEmbeddingSpec,
+  type EmbeddingTier,
+  FAST_EMBEDDING_DIMS,
+  FAST_EMBEDDING_MODEL,
+  HIGH_EMBEDDING_DIMS,
+  HIGH_EMBEDDING_MODEL,
+  resolveEmbeddingTier,
   safeParseEmbedding,
 } from './memory-bridge-core.js';
 export {
   bridgeAddToHNSW,
   bridgeCountEntries,
   bridgeDeleteEntry,
+  bridgeEmbedDocument,
+  bridgeEmbedQuery,
   bridgeForceBuildHNSW,
   bridgeGenerateEmbedding,
   bridgeGetBackendStats,

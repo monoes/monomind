@@ -1,9 +1,11 @@
 ---
 name: analysis:bottleneck-detect
-description: Detect performance bottlenecks in system components and swarm operations.
+description: "Deprecated: no replacement (for token usage use monomind tokens). Detect performance bottlenecks in system components and swarm operations."
 ---
 
 # bottleneck-detect
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. There is no direct replacement (for token usage use `monomind tokens`).
 
 Detect performance bottlenecks in system components and swarm operations.
 

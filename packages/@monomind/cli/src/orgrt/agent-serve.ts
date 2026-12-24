@@ -18,6 +18,7 @@ import type { AgentExecOptions } from './agent-exec-options.js';
 import type { AgentRunner } from './agent-runner-types.js';
 import { type WarmPool, type WarmTurn, warmKey } from './agent-serve-warm.js';
 import { resolveExecRunner } from './runner-registry.js';
+import { VercelClientPool } from './vercel-client-pool.js';
 
 type Frame = Record<string, unknown>;
 
@@ -26,6 +27,8 @@ export interface ServeOptions {
   write: (frame: Frame) => void;
   version: string;
   pool: WarmPool;
+  /** #929 gap 2: cached Vercel SDK modules & provider clients (isolated by key/profile). */
+  vercelClients?: VercelClientPool;
   maxConcurrent: number;
   /** Test seam: the runner for a runtime (default: the real one). */
   runner?: (runtime: string) => Promise<AgentRunner | null>;
@@ -88,6 +91,7 @@ export async function runAgentServe(opts: ServeOptions): Promise<number> {
   let exitCode = 0;
   const turns = new Map<string, Running>();
   const resolveRunner = opts.runner ?? resolveExecRunner;
+  const vercelClients = opts.vercelClients ?? new VercelClientPool();
 
   const reject = (turn: string, code: string, message: string, exitCode: number): void => {
     opts.write({ v: 1, type: 'error', code, fatal: true, message, turn });
@@ -145,6 +149,15 @@ export async function runAgentServe(opts: ServeOptions): Promise<number> {
           prepare: (built: AgentExecOptions) => {
             const full: AgentExecOptions = { ...built, env: { ...built.env, ...env } };
             if (!runner) return { env: full.env };
+            if (full.runtime === 'vercel') {
+              return {
+                env: full.env,
+                runnerOverride: runner,
+                vercelClientPool: vercelClients,
+                serveProfile: running.profile || undefined,
+                serveConversation: running.conversation || undefined,
+              };
+            }
             // Only claude can keep its CLI, and only for a named conversation.
             if (full.runtime !== 'claude' || !running.conversation)
               return { env: full.env, runnerOverride: runner };
@@ -221,6 +234,7 @@ export async function runAgentServe(opts: ServeOptions): Promise<number> {
         t.closed = true;
       }
       opts.pool.close(filter);
+      if (filter.conversation === undefined) vercelClients.close(filter.profile);
       return;
     }
     if (!id) {
@@ -302,6 +316,7 @@ export async function runAgentServe(opts: ServeOptions): Promise<number> {
     }),
   ]);
   clearTimeout(timer);
+  vercelClients.clear();
   await opts.pool.shutdown();
   return exitCode;
 }

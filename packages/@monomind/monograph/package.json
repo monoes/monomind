@@ -1,6 +1,6 @@
 {
   "name": "@monoes/monograph",
-  "version": "4.0.4",
+  "version": "4.0.13",
   "type": "module",
   "description": "Code intelligence engine for monomind — tree-sitter WASM grammars + SQLite knowledge graph, no native builds",
   "license": "Apache-2.0",
@@ -15,6 +15,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
+    },
+    "./db": {
+      "types": "./dist/src/storage/db.d.ts",
+      "import": "./dist/src/storage/db.js"
     },
     "./export": {
       "types": "./dist/src/export/index.d.ts",

@@ -1,0 +1,43 @@
+#!/bin/sh
+# Enforce the clone-wide release lock when pushing release tags (refs/tags/v*)
+# or refs/heads/main. Bypass with MONOMIND_IGNORE_RELEASE_LOCK=1.
+set -e
+
+if [ "${MONOMIND_IGNORE_RELEASE_LOCK:-}" = "1" ]; then
+  exit 0
+fi
+
+PROTECTED=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/tags/v*|refs/heads/main)
+      PROTECTED=1
+      ;;
+  esac
+done
+
+if [ "$PROTECTED" -eq 0 ]; then
+  exit 0
+fi
+
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+LOCK_SCRIPT="$REPO_ROOT/scripts/release-lock.mjs"
+if [ ! -f "$LOCK_SCRIPT" ]; then
+  exit 0
+fi
+
+set +e
+STATUS_OUT=$(node "$LOCK_SCRIPT" status 2>&1)
+STATUS_CODE=$?
+set -e
+
+if [ "$STATUS_CODE" -eq 3 ]; then
+  if [ -n "${MONOMIND_ORG_RUN:-}" ] && printf '%s' "$STATUS_OUT" | grep -Fq "run ${MONOMIND_ORG_RUN} "; then
+    exit 0
+  fi
+  echo "✗ pre-push blocked: release lock is active ($STATUS_OUT)" >&2
+  echo "  Wait for the active release run to finish, or set MONOMIND_IGNORE_RELEASE_LOCK=1 to override." >&2
+  exit 3
+fi
+
+exit 0

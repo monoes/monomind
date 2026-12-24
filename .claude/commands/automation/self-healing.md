@@ -1,9 +1,11 @@
 ---
 name: automation:self-healing
-description: Automatically detect and recover from errors without interrupting your flow.
+description: "Deprecated: use monomind pick, /mastermind:do, or monomind org run instead. Automatically detect and recover from errors without interrupting your flow."
 ---
 
 # Self-Healing Workflows
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
 
 ## Purpose
 Automatically detect and recover from errors without interrupting your flow.

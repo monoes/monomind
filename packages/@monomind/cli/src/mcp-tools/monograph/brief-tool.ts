@@ -4,12 +4,14 @@
  * radius of the best function or class among them.
  */
 
+import { MONOGRAPH_BRIEF_OUTPUT_SCHEMA } from '../output-schemas.js';
 import { getProjectCwd, type MCPTool } from '../types.js';
 import { fitToBudget } from './brief-budget.js';
 import { briefParts } from './brief-render.js';
 import { sourceRootOf } from './index-location.js';
 import { semanticEmbedder } from './semantic.js';
-import { _isValidDb, getDbPath, noIndexResult, text } from './shared.js';
+import { _isValidDb, getDbPath, messageResult, noIndexResult, text } from './shared.js';
+import { tierOf } from './test-lines.js';
 
 const MAX_TASK_LEN = 16 * 1024;
 
@@ -19,7 +21,7 @@ const clampBudget = (v: unknown): number | undefined =>
 export const monographBriefTool: MCPTool = {
   name: 'monograph_brief',
   description:
-    'Task in plain words → best code entry points with signature, callers, callees and tests, covering docs, and the blast radius (risk, files, tests to run) of the best function or class. Use instead of chaining suggest, context and impact.',
+    'Task in plain words → best code entry points (signature, callers, callees, tests), covering docs, and blast radius (risk, files, tests to run) of the best function or class. Use instead of chaining suggest, context and impact.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -30,11 +32,12 @@ export const monographBriefTool: MCPTool = {
     },
     required: ['task'],
   },
+  outputSchema: MONOGRAPH_BRIEF_OUTPUT_SCHEMA,
   handler: async (input) => {
     const dbPath = getDbPath();
     if (!_isValidDb(dbPath)) return noIndexResult();
     const raw = typeof input.task === 'string' ? input.task.trim() : '';
-    if (!raw) return text('monograph_brief needs a task description.');
+    if (!raw) return messageResult('monograph_brief needs a task description.');
     const task = raw.slice(0, MAX_TASK_LEN);
     const clamp = (v: unknown, dflt: number) =>
       typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 10) : dflt;
@@ -57,7 +60,44 @@ export const monographBriefTool: MCPTool = {
         commandsFor: (files) => testCommands(source, files).commands,
         budgeted: budget !== undefined,
       });
-      return text(fitToBudget(parts, budget));
+      const structuredContent: Record<string, unknown> = {
+        task: brief.task,
+        relevant: brief.relevant,
+        entryPoints: brief.entryPoints.map((e) => ({
+          name: e.node.name,
+          label: e.node.label,
+          ...(typeof e.node.filePath === 'string' ? { filePath: e.node.filePath } : {}),
+          ...(typeof e.node.startLine === 'number' ? { startLine: e.node.startLine } : {}),
+          relevance: e.relevance,
+          callers: e.callers.map((n) => n.name),
+          callees: e.callees.map((n) => n.name),
+          tests: e.tests,
+        })),
+        docs: brief.docs.map((d) => ({
+          name: d.name,
+          label: d.label,
+          ...(typeof d.filePath === 'string' ? { filePath: d.filePath } : {}),
+          ...(typeof d.startLine === 'number' ? { startLine: d.startLine } : {}),
+        })),
+        ...(brief.impact
+          ? {
+              impact: {
+                name: brief.impact.name,
+                riskLevel: brief.impact.riskLevel,
+                riskScore: brief.impact.riskScore,
+                affectedFiles: brief.impact.affectedFiles,
+                rankedTests: brief.impact.rankedTests.map((t) => ({
+                  filePath: t.filePath,
+                  tier: tierOf(t),
+                })),
+                ...(brief.impact.possiblyIncomplete !== undefined
+                  ? { possiblyIncomplete: brief.impact.possiblyIncomplete }
+                  : {}),
+              },
+            }
+          : {}),
+      };
+      return { ...text(fitToBudget(parts, budget)), structuredContent };
     } finally {
       closeDb(db);
     }

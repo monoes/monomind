@@ -122,8 +122,52 @@ export function findClaudeSdkProblem({ pin, env = process.env, home = homedir() 
   );
 }
 
+/**
+ * Check that pnpm on PATH is at least `minMajor` (default 10): pnpm 9 fails
+ * frozen-lockfile builds against a pnpm 10 lockfile. Returns a problem string,
+ * or null when satisfied.
+ */
+export function findPnpmVersionProblem({ version, error, minMajor = 10 } = {}) {
+  if (error) {
+    return `pnpm on PATH could not be checked (${error}); release builds require pnpm >= ${minMajor}.`;
+  }
+  const trimmed = `${version ?? ''}`.trim();
+  const match = /^(\d+)\./.exec(trimmed);
+  if (!match) {
+    return `pnpm --version returned "${trimmed || '(empty)'}"; release builds require pnpm >= ${minMajor}.`;
+  }
+  const major = Number(match[1]);
+  if (major < minMajor) {
+    return `pnpm on PATH is ${trimmed} (major version ${major}); release builds require pnpm >= ${minMajor} for frozen-lockfile installs. Fix: put pnpm ${minMajor}+ first on PATH before running the release org.`;
+  }
+  return null;
+}
+
+/**
+ * Check that NODE_USE_ENV_PROXY is unset: when set, Node routes test HTTP
+ * requests through a proxy and causes test failures. Returns a problem string,
+ * or null when unset.
+ */
+export function findProxyEnvProblem({ env = process.env } = {}) {
+  const val = env.NODE_USE_ENV_PROXY;
+  if (val === undefined || val === '') return null;
+  return `NODE_USE_ENV_PROXY is set (${val}); it breaks test HTTP requests. Fix: unset NODE_USE_ENV_PROXY (or run build/test steps with \`env -u NODE_USE_ENV_PROXY\`).`;
+}
+
 function preflight() {
   const problems = [];
+  const pnpmRes = spawnSync('pnpm', ['--version'], { cwd: repoRoot, encoding: 'utf8' });
+  const pnpmProblem =
+    pnpmRes.status === 0
+      ? findPnpmVersionProblem({ version: pnpmRes.stdout })
+      : findPnpmVersionProblem({
+          error:
+            `${pnpmRes.stderr ?? ''}`.trim() || pnpmRes.error?.message || `exit ${pnpmRes.status}`,
+        });
+  if (pnpmProblem) problems.push(pnpmProblem);
+  const proxyProblem = findProxyEnvProblem();
+  // Not fatal: the org's sandbox sets it; build/test steps run with `env -u NODE_USE_ENV_PROXY`.
+  if (proxyProblem) console.warn(`⚠ ${proxyProblem}`);
   const sdk = findClaudeSdkProblem({ pin: claudeSdkPin() });
   if (sdk) problems.push(sdk);
   const res = spawnSync(
@@ -140,7 +184,9 @@ function preflight() {
     for (const p of problems) console.error(`    ${p}`);
     process.exit(1);
   }
-  console.log(`✓ release preflight ok — ${SDK}@${claudeSdkPin()} installed, tree generator runs`);
+  console.log(
+    `✓ release preflight ok — pnpm ${pnpmRes.stdout.trim()}, NODE_USE_ENV_PROXY checked, ${SDK}@${claudeSdkPin()} installed, tree generator runs`,
+  );
 }
 
 /** Whether name@version is on npm; throws if the registry is unreachable. */

@@ -138,8 +138,8 @@ function scoreEntryPoints(db: Database.Database): ScoredNode[] {
     }
   }
 
-  // Sort by descending score so highest-priority entry points are processed first
-  return scored.sort((a, b) => b.score - a.score);
+  // Best first; equal scores by id, so that the cap does not depend on row order.
+  return scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
 }
 
 // ── Phase ─────────────────────────────────────────────────────────────────────

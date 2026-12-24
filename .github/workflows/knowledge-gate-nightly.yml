@@ -62,8 +62,9 @@ jobs:
           path: |
             ${{ steps.model-cache-path.outputs.dir }}
             ~/.monomind/models
-          key: hf-models-${{ runner.os }}-gte-modernbert-base-ettin-reranker-32m-v1-main-transformers-${{ steps.model-cache-path.outputs.transformers }}
+          key: hf-models-${{ runner.os }}-arctic-embed-xs-gte-modernbert-base-ettin-reranker-32m-v1-main-transformers-${{ steps.model-cache-path.outputs.transformers }}
           restore-keys: |
+            hf-models-${{ runner.os }}-arctic-embed-xs-gte-modernbert-base-ettin-reranker-32m-v1-main-
             hf-models-${{ runner.os }}-gte-modernbert-base-ettin-reranker-32m-v1-main-
 
       - name: Provision embedding models

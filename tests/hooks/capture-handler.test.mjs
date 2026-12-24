@@ -115,7 +115,7 @@ describe('handleSubagentStop cross-subagent scoping', () => {
   beforeEach(() => {
     projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-proj-'));
     fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-home-'));
-    const encoded = projectDir.replace(/\//g, '-');
+    const encoded = projectDir.replace(/[^A-Za-z0-9]/g, '-');
     claudeDir = path.join(fakeHome, '.claude', 'projects', encoded);
     fs.mkdirSync(claudeDir, { recursive: true });
   });
@@ -133,6 +133,7 @@ describe('handleSubagentStop cross-subagent scoping', () => {
         CLAUDE_PROJECT_DIR: projectDir,
         HOME: fakeHome,
         USERPROFILE: fakeHome,
+        CLAUDE_CONFIG_DIR: '',
       },
       encoding: 'utf-8',
     });
@@ -242,7 +243,7 @@ describe('handleSubagentStop routing-feedback (per-subagent, session-boundary-in
   beforeEach(() => {
     projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-rf-proj-'));
     fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-rf-home-'));
-    const encoded = projectDir.replace(/\//g, '-');
+    const encoded = projectDir.replace(/[^A-Za-z0-9]/g, '-');
     claudeDir = path.join(fakeHome, '.claude', 'projects', encoded);
     fs.mkdirSync(claudeDir, { recursive: true });
     fs.mkdirSync(path.join(projectDir, '.monomind'), { recursive: true });
@@ -271,6 +272,7 @@ describe('handleSubagentStop routing-feedback (per-subagent, session-boundary-in
         CLAUDE_PROJECT_DIR: projectDir,
         HOME: fakeHome,
         USERPROFILE: fakeHome,
+        CLAUDE_CONFIG_DIR: '',
       },
       encoding: 'utf-8',
     });

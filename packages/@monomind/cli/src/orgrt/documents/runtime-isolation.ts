@@ -104,7 +104,7 @@ export const RUNTIME_ISOLATION: Record<RuntimeKind, RuntimeIsolation> = {
       'files under .gemini/antigravity-cli and .gemini/config; nothing else under HOME or the cwd',
     ),
     verified: V('agy 1.2.14'),
-    note: 'login lives in the desktop keyring over D-Bus (no credential file): the session bus variable is inherited, so no staging is needed or possible; without it agy reports "authentication failed"',
+    note: 'agy stores its OAuth token in ~/.gemini/antigravity-cli/antigravity-oauth-token-unified (plus config under ~/.gemini), which a private HOME hides; on Linux the bubblewrap authority mask also intentionally blocks D-Bus (DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR in host-ipc-mask.ts), so desktop keyring auth cannot work inside a masked role. Configure a dedicated agy_home (adapter_config.agy_home, run_config.agy_home, or MONOMIND_AGY_HOME) to copy token files (mode 0600) into the role HOME at role start (orgrt/agy-home.ts)',
   },
   opencode: {
     strategy: 'private-home',
@@ -266,6 +266,13 @@ export const RUNTIME_ISOLATION: Record<RuntimeKind, RuntimeIsolation> = {
     verified: 'unverified',
     note: 'dsh is not installed on the host that wrote this table; generic private home (the runner writes its model patch under the host tmpdir, not the role one)',
   },
+  acp: {
+    strategy: 'private-home',
+    authFiles: [GIT_CONFIG],
+    nativeDirs: [],
+    verified: 'unverified',
+    note: 'generic ACP runner; command is configured per role via adapter_config.command',
+  },
 };
 
 /** An attached opencode server belongs to the operator and every role would share it. */
@@ -318,11 +325,40 @@ function stagedPath(iso: RuntimeIsolation, dir: string, authFile: string): strin
     : join(dir, authFile);
 }
 
+/** Refuse `p` unless it is a real directory (not a symlink or file). */
+function assertPrivateDir(p: string): void {
+  if (!lstatSync(p).isDirectory()) {
+    throw new Error(
+      `stageAuthFiles: refusing to traverse "${p}" in the role private directory (not a real directory)`,
+    );
+  }
+}
+
+/** Create (if missing) and lstat-verify each directory component under `root`. */
+function ensurePrivateSubdir(root: string, relDir: string): void {
+  let cur = root;
+  for (const part of relDir.split(/[\\/]/)) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      throw new Error(
+        `stageAuthFiles: refusing escaping path "${relDir}" in the role private directory`,
+      );
+    }
+    cur = join(cur, part);
+    try {
+      mkdirSync(cur, { mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    assertPrivateDir(cur);
+  }
+}
+
 /**
  * Creates the private directory (0700) and symlinks each existing auth file of the
  * real home into it. Reads the real home only; an existing entry in the private
- * directory is replaced only when it is a symlink that points elsewhere. Returns the
- * links in place.
+ * directory is replaced only when it is a symlink that points elsewhere. Refuses
+ * symlinked directories anywhere along the destination path. Returns the links in place.
  */
 export function stageAuthFiles(
   iso: RuntimeIsolation | undefined,
@@ -331,15 +367,16 @@ export function stageAuthFiles(
 ): string[] {
   if (!iso || !usesPrivateDir(iso)) return [];
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  assertPrivateDir(dir);
   if (iso.strategy === 'private-home')
     for (const sub of ['.config', '.local/share', '.local/state', '.cache'])
-      mkdirSync(join(dir, sub), { recursive: true });
+      ensurePrivateSubdir(dir, sub);
   const staged: string[] = [];
   for (const file of iso.authFiles) {
     const target = join(realHome, file);
     if (!existsSync(target)) continue;
     const link = stagedPath(iso, dir, file);
-    mkdirSync(dirname(link), { recursive: true });
+    ensurePrivateSubdir(dir, relative(dir, dirname(link)));
     if (!linkIsCurrent(link, target)) {
       try {
         if (lstatSync(link).isSymbolicLink()) unlinkSync(link);

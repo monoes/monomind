@@ -8,7 +8,7 @@
  * Scores and misses: `pnpm run pick:eval [--catalog frozen]`.
  */
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { CatalogItem } from '../../packages/@monomind/cli/src/decision/jev.js';
 import {
   type EvalCatalogs,
@@ -25,6 +25,9 @@ import {
 } from '../../packages/@monomind/cli/src/decision/pick-eval.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// Full-catalog keyword/gated evals rank all 82 tasks against 500+ skills
+// synchronously (~15-20 s each in isolation, longer under parallel suite load).
+const EVAL_TIMEOUT = 120_000;
 
 // A little under the frozen-catalog scores (82 tasks; 79 with an agent and
 // 78 with a skill expectation, 3 where nothing fits). Raise them when the
@@ -134,7 +137,7 @@ describe('pick eval on the frozen catalog', () => {
     expect(unknownExpectations(tasks ?? [], snapshot ?? { agents: [], skills: [] })).toEqual([]);
   });
 
-  it('keyword ranking stays above the floors', () => {
+  it('keyword ranking stays above the floors', { timeout: EVAL_TIMEOUT }, () => {
     const r = keywordEval(tasks ?? [], snapshot ?? { agents: [], skills: [] });
     expect(r.agents.top1).toBeGreaterThanOrEqual(FLOOR.agentsTop1);
     expect(r.agents.top3).toBeGreaterThanOrEqual(FLOOR.agentsTop3);
@@ -183,10 +186,15 @@ describe('the gated pick on the frozen catalog', () => {
 describe('the gated pick with the revised catalog entries', () => {
   const tasks = readEvalTasks(ROOT) ?? [];
   const snapshot = readEvalSnapshot(ROOT) ?? { agents: [], skills: [] };
-  const catalogs = frozenWithRevisions(snapshot, projectCatalogs(ROOT));
+  const repo = projectCatalogs(ROOT);
+  const catalogs = frozenWithRevisions(snapshot, repo);
+  let gated: ReturnType<typeof gatedEval>;
+
+  beforeAll(() => {
+    gated = gatedEval(tasks, catalogs);
+  }, EVAL_TIMEOUT);
 
   it('finds every revised entry in the repo', () => {
-    const repo = projectCatalogs(ROOT);
     for (const k of ['agents', 'skills'] as const)
       for (const id of REVISED[k]) expect(repo[k].map((i) => i.id)).toContain(id);
   });
@@ -196,25 +204,22 @@ describe('the gated pick with the revised catalog entries', () => {
     // monoswarm-multi-repo (a GitHub-organization rollout agent) and "document
     // the public REST API for external developers" / the SDK docs task showed
     // api-designer (designs APIs, does not document them).
-    const r = gatedEval(
-      tasks.filter((t) => REVIEWED.includes(t.id)),
-      catalogs,
-    );
-    expect([...r.agents.wrong, ...r.skills.wrong]).toEqual([]);
+    const reviewed = new Set(REVIEWED);
+    const wrong = [...gated.agents.wrong, ...gated.skills.wrong].filter((w) => reviewed.has(w.id));
+    expect(wrong).toEqual([]);
   });
 
-  it('keeps the frozen floors and the revised precision', () => {
+  it('keeps the frozen floors and the revised precision', { timeout: EVAL_TIMEOUT }, () => {
     const r = keywordEval(tasks, catalogs);
     expect(r.agents.top1).toBeGreaterThanOrEqual(FLOOR.agentsTop1);
     expect(r.skills.top1).toBeGreaterThanOrEqual(FLOOR.skillsTop1);
-    const g = gatedEval(tasks, catalogs);
-    expect(g.agents.precision).toBeGreaterThanOrEqual(REVISED_GATED_FLOOR.agents);
-    expect(g.skills.precision).toBeGreaterThanOrEqual(REVISED_GATED_FLOOR.skills);
+    expect(gated.agents.precision).toBeGreaterThanOrEqual(REVISED_GATED_FLOOR.agents);
+    expect(gated.skills.precision).toBeGreaterThanOrEqual(REVISED_GATED_FLOOR.skills);
   });
 });
 
 describe('pick: low skills on the frozen catalog', () => {
-  it('no admin/meta skill (pick: low) reaches a top 3', () => {
+  it('no admin/meta skill (pick: low) reaches a top 3', { timeout: EVAL_TIMEOUT }, () => {
     const snapshot = readEvalSnapshot(ROOT) ?? { agents: [], skills: [] };
     const low = new Set(snapshot.skills.filter((s) => s.pick === 'low').map((s) => s.id));
     expect(low.size).toBeGreaterThan(10);
@@ -231,7 +236,7 @@ describe('pick: low skills on the frozen catalog', () => {
 describe.skipIf(process.env.MONOMIND_PICK_EVAL_LIVE !== '1')(
   'pick eval on the live catalogs',
   () => {
-    it('keyword ranking stays above the live floors', () => {
+    it('keyword ranking stays above the live floors', { timeout: EVAL_TIMEOUT }, () => {
       const r = keywordEval(readEvalTasks(ROOT) ?? [], projectCatalogs(ROOT));
       expect(r.agents.top1).toBeGreaterThanOrEqual(LIVE_FLOOR.agentsTop1);
       expect(r.skills.top1).toBeGreaterThanOrEqual(LIVE_FLOOR.skillsTop1);

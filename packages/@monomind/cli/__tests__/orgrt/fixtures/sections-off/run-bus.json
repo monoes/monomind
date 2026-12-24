@@ -68,6 +68,7 @@
         "run": "<RUN>",
         "type": "usage",
         "from": "boss",
+        "traceDurationMs": "<TRACEDURATIONMS>",
         "data": {
           "tokens": 2,
           "cost_usd": null,
@@ -216,6 +217,7 @@
         "run": "<RUN>",
         "type": "usage",
         "from": "coder",
+        "traceDurationMs": "<TRACEDURATIONMS>",
         "data": {
           "tokens": 2,
           "cost_usd": null,
@@ -285,6 +287,7 @@
         "run": "<RUN>",
         "type": "usage",
         "from": "coder",
+        "traceDurationMs": "<TRACEDURATIONMS>",
         "data": {
           "tokens": 2,
           "cost_usd": null,
@@ -359,6 +362,7 @@
         "run": "<RUN>",
         "type": "usage",
         "from": "boss",
+        "traceDurationMs": "<TRACEDURATIONMS>",
         "data": {
           "tokens": 2,
           "cost_usd": null,
@@ -461,6 +465,7 @@
         "run": "<RUN>",
         "type": "usage",
         "from": "coder",
+        "traceDurationMs": "<TRACEDURATIONMS>",
         "data": {
           "tokens": 2,
           "cost_usd": null,
@@ -536,6 +541,7 @@
         "run": "<RUN>",
         "type": "usage",
         "from": "boss",
+        "traceDurationMs": "<TRACEDURATIONMS>",
         "data": {
           "tokens": 2,
           "cost_usd": null,
@@ -653,6 +659,14 @@
         "reason": "org-stopped",
         "msg": "org stopped",
         "data": {
+          "openTasks": [
+            {
+              "assignee": "idle",
+              "id": "task-2",
+              "status": "ready",
+              "title": "held"
+            }
+          ],
           "runnableTasks": 1,
           "idleWatchdog": {
             "idle_minutes": 0,

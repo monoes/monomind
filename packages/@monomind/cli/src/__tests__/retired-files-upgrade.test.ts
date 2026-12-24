@@ -257,4 +257,40 @@ describe('retiring files 2.22.0 removed (#418)', () => {
       expect(fs.existsSync(path.join(dir, rel)), rel).toBe(false);
     }
   });
+
+  it('lists every removed bookkeeping-only skill across all platform trees and keeps edited copies', () => {
+    const skills = [
+      'mastermind-access',
+      'mastermind-environments',
+      'mastermind-invite-landing',
+      'mastermind-invites',
+      'mastermind-join-queue',
+      'mastermind-plugin-manager',
+      'mastermind-secrets',
+    ];
+    for (const skill of skills) {
+      for (const tree of [
+        '.claude/skills',
+        '.agents/skills',
+        '.gemini/skills',
+        '.kimi-code/skills',
+        '.opencode/skills',
+      ]) {
+        const rel = `${tree}/${skill}/SKILL.md`;
+        expect(
+          RETIRED_FILE_HASHES[rel]?.length,
+          `${rel} should have shipped hashes`,
+        ).toBeGreaterThan(0);
+      }
+    }
+    const editedRel = '.claude/skills/mastermind-secrets/SKILL.md';
+    write(dir, editedRel, '---\nname: mastermind-secrets\n---\n# my edited copy\n');
+    const result = freshResult();
+    retireRemovedFiles(dir, result, SOURCE_CLAUDE);
+    expect(fs.existsSync(path.join(dir, editedRel))).toBe(true);
+    const warnings = (result.warnings ?? []).join('\n');
+    expect(warnings).toContain(editedRel);
+    expect(warnings).toContain('bookkeeping only');
+    expect(warnings).not.toContain('monoswarm');
+  });
 });

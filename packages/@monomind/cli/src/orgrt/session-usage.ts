@@ -132,10 +132,14 @@ export function emitUsage(
   t: TokenUsage,
   costUsd: number | undefined,
   subtype: string | undefined,
+  durationMs?: number,
 ): void {
   bus.emit({
     type: 'usage',
     from,
+    ...(typeof durationMs === 'number' && Number.isFinite(durationMs)
+      ? { traceDurationMs: Math.max(0, Math.round(durationMs)) }
+      : {}),
     data: {
       tokens: totalTokens(t),
       // null, not omitted, when the runtime reported no cost (unknown ≠ $0).

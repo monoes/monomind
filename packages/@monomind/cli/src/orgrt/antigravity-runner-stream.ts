@@ -1,106 +1,33 @@
 // packages/@monomind/cli/src/orgrt/antigravity-runner-stream.ts
-// Split out of antigravity-runner.ts (file-size sweep) — the `agy` subprocess
-// streaming cursor (computeSafeChunk), the per-turn stream reader
-// (streamTurn), and the turn-failure error builder (turnError). streamTurn
-// does not reference `this` — it was a private method purely for grouping,
-// so moving it to a standalone function changes nothing observable; the
-// class in antigravity-runner.ts now calls it as an imported function.
+// Per-turn `agy` subprocess stream reader (streamTurn).
+// `computeSafeChunk`, `turnError`, and timeout constants live in
+// antigravity-runner-helpers.ts and are re-exported here for callers.
 import { randomUUID } from 'node:crypto';
 import type { AgentRunArgs } from './agent-runner.js';
-import { killOnAbort } from './agent-runner.js';
+import { createConfinedAgyWorkspace, isConfinedAgyRun } from './antigravity-runner-confined.js';
+import {
+  buildAgyChildEnv,
+  buildAgyCliArgs,
+  computeSafeChunk,
+  KILL_GRACE_MS,
+  POST_RESULT_GRACE_MS,
+  POST_STEP_IDLE_MS,
+  TURN_TIMEOUT_MS,
+} from './antigravity-runner-helpers.js';
 import type { AgyEvent, AgyStreamEvent, TurnOutcome } from './antigravity-runner-types.js';
 import { maskedCommand } from './authority-mask.js';
-import type { OrgEffortLevel } from './cost-tier.js';
-import { classifyStderr } from './kimicode-runner.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
-import { omitAnthropicManagedKeys } from './provider.js';
 import { stepMeter } from './runner-usage.js';
 import { TOOL_CALL_RE } from './tool-fence.js';
 
-const TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours, matching kimi/codex runners
-
-/** `agy --effort` accepts low|medium|high|max (agy --help): 'off' has no
- *  agy equivalent below low, and 'xhigh' rounds down rather than jumping to
- *  the most expensive level. */
-const AGY_EFFORT: Record<OrgEffortLevel, string> = {
-  off: 'low',
-  low: 'low',
-  medium: 'medium',
-  high: 'high',
-  xhigh: 'high',
-  max: 'max',
-};
-
-// The opening marker TOOL_CALL_RE looks for (see tool-fence.ts:
-// /```tool_call\s*\n([\s\S]*?)```/g). computeSafeChunk matches on this
-// literal substring rather than the full regex (including its \s*\n
-// requirement) — a deliberate simplification: the only cost of being
-// slightly less strict is that literal prose containing "```tool_call" not
-// followed by a real fence body would be held back until the step ends,
-// at which point it flushes as-is (matching TOOL_CALL_RE's own behavior
-// for anything that never forms a complete, well-closed fence). That is
-// an acceptable, self-correcting edge case for something the model is
-// never instructed to write outside the real fence protocol.
-const FENCE_OPEN = '```tool_call';
-
-/**
- * Fence-boundary-aware incremental streaming cursor. Given the full text
- * accumulated so far for one in-progress agent_response step and how much
- * of it (from the start) has already been surfaced as visible text, returns
- * the additional prefix that is now also safe to surface, plus the new
- * high-water mark to pass back in on the next call.
- *
- * "Safe" means: never any part of an unclosed ```tool_call fence (its
- * content must never reach the user, complete or not — same as
- * TOOL_CALL_RE's own stripping), and never a trailing partial match of the
- * "```tool_call" opening marker itself, which could still complete into a
- * real fence as more text arrives on the next call. A complete fence found
- * along the way is skipped in its entirety — scanning resumes right after
- * its closing ``` — so the fence never appears in the returned chunk.
- *
- * Pure and only ever reads forward from flushedUpTo, so calling it once
- * per accumulated string or once per tiny incremental slice (as real
- * per-token deltas arrive) converges on the identical assembled output —
- * exercised directly in this file's own test suite.
- */
-export function computeSafeChunk(
-  text: string,
-  flushedUpTo: number,
-): { chunk: string; safeEnd: number } {
-  let cursor = flushedUpTo;
-  let visibleStart = flushedUpTo;
-  let chunk = '';
-  for (;;) {
-    const openIdx = text.indexOf(FENCE_OPEN, cursor);
-    if (openIdx === -1) {
-      // No complete opening marker ahead. The tail might still be the
-      // start of one forming — hold back the longest suffix of the
-      // unscanned text that exactly matches a prefix of FENCE_OPEN.
-      const tail = text.slice(cursor);
-      let holdBack = 0;
-      for (let n = Math.min(FENCE_OPEN.length - 1, tail.length); n > 0; n--) {
-        if (FENCE_OPEN.startsWith(tail.slice(-n))) {
-          holdBack = n;
-          break;
-        }
-      }
-      const safeEnd = text.length - holdBack;
-      chunk += text.slice(visibleStart, safeEnd);
-      return { chunk, safeEnd };
-    }
-    // Everything before the opening marker is safe.
-    chunk += text.slice(visibleStart, openIdx);
-    const closeIdx = text.indexOf('```', openIdx + FENCE_OPEN.length);
-    if (closeIdx === -1) {
-      // Opened but not yet closed — nothing from here on is safe yet.
-      return { chunk, safeEnd: openIdx };
-    }
-    // Fully closed — skip the entire fence, keep scanning after it.
-    cursor = closeIdx + 3;
-    visibleStart = cursor;
-  }
-}
+export {
+  computeSafeChunk,
+  KILL_GRACE_MS,
+  POST_RESULT_GRACE_MS,
+  POST_STEP_IDLE_MS,
+  turnError,
+} from './antigravity-runner-helpers.js';
 
 /**
  * Run one `agy` invocation and stream its stream-json output
@@ -118,78 +45,139 @@ export async function* streamTurn(
   args: AgentRunArgs,
   outcome: TurnOutcome,
 ): AsyncGenerator<AgyStreamEvent> {
-  // ARG ORDER (from agy headless docs):
-  //   agy -p "<prompt>" --output-format stream-json
-  //       [--model X] [--effort L] [--dangerously-skip-permissions]
-  //       [--continue | --conversation <id>]
-  // --dangerously-skip-permissions is passed at every access level: a
-  // headless agy has no one to answer a permission prompt, so this is also
-  // what full access (`--access full`) runs with. agy isolates none of the
-  // user's own config, so `--settings` needs nothing extra here.
-  const cliArgs: string[] = ['-p', prompt, '--output-format', 'stream-json'];
-  if (args.model) cliArgs.push('--model', args.model);
-  if (args.effort) cliArgs.push('--effort', AGY_EFFORT[args.effort]);
-  // #482 `--sandbox restricted` (any access mode): no skip, so agy's own
-  // rules auto-deny what they would ask about (shell, file writes outside
-  // the temp dir — agy 1.2.13, checked live).
-  if (args.sandbox !== 'restricted') cliArgs.push('--dangerously-skip-permissions');
-  if (conversationId) {
-    cliArgs.push('--conversation', conversationId);
+  // mono-agent-src#1964: a confined run gets its own cwd, holding the deny-all
+  // hook, for exactly as long as this invocation. `yield*` forwards an
+  // abandoned stream's return(), so agy is closed before the dir is removed.
+  // A failure to create it throws: agy is never spawned unconfined.
+  const confined = isConfinedAgyRun(args) ? createConfinedAgyWorkspace() : undefined;
+  try {
+    const cwd = confined ? confined.dir : args.cwd;
+    yield* spawnTurn(bin, prompt, conversationId, args, outcome, cwd);
+  } finally {
+    confined?.cleanup();
   }
+}
+
+async function* spawnTurn(
+  bin: string,
+  prompt: string,
+  conversationId: string | undefined,
+  args: AgentRunArgs,
+  outcome: TurnOutcome,
+  cwd: string | undefined,
+): AsyncGenerator<AgyStreamEvent> {
+  const cliArgs = buildAgyCliArgs(args, conversationId);
 
   // Process-group leader under --access full, so cancel reaches the whole
   // tree and agent exec can report background_pids (process-group-spawn.ts).
   const proc = spawnRunnerProcess(
     ...maskedCommand(args.authorityMask, bin, cliArgs),
     {
-      cwd: args.cwd,
-      // o-18: ambient ANTHROPIC_* creds never belong to a non-Anthropic
-      // vendor CLI; an explicit value in args.env still wins below.
-      env: { ...omitAnthropicManagedKeys(process.env), ...args.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      cwd,
+      env: buildAgyChildEnv(process.env, args.env),
+      stdio: ['pipe', 'pipe', 'pipe'],
     },
     args,
   );
   const child = proc.child;
+  // Ignore stdin EPIPE if the child exits early or fails to spawn.
+  child.stdin?.on?.('error', () => {});
+  child.stdin?.write(
+    `${JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } })}\n`,
+  );
+  child.stdin?.end();
 
   let stderrTail = '';
   child.stderr?.on('data', (c: Buffer) => {
     stderrTail = (stderrTail + c.toString()).slice(-4000);
   });
 
-  // SIGTERM→SIGKILL escalation, shared by the turn timeout, the abort
-  // signal, and the abandoned-stream path in `finally` — a CLI that
-  // ignores SIGTERM must not leak a zombie per turn.
-  const KILL_GRACE_MS = 5000;
+  // Attach the exit promise BEFORE consuming stdout: on a spawn failure
+  // (ENOENT, bad binary) the 'error' event fires almost immediately.
+  let childClosed = false;
+  let killStarted = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
-  const killChild = (): void => {
-    proc.target.kill('SIGTERM');
-    killTimer = setTimeout(() => proc.target.kill('SIGKILL'), KILL_GRACE_MS);
+  const clearKillTimer = (): void => {
+    if (killTimer) {
+      clearTimeout(killTimer);
+      killTimer = undefined;
+    }
+  };
+  const exitPromise = new Promise<number>((res, rej) => {
+    child.on('error', (err) => {
+      childClosed = true;
+      clearKillTimer();
+      rej(err);
+    });
+    child.on('close', (code) => {
+      childClosed = true;
+      clearKillTimer();
+      res(code ?? 1);
+    });
+  });
+  exitPromise.catch(() => {});
+
+  // SIGTERM→SIGKILL escalation shared by turn timeout, post-step idle timeout,
+  // abort signal, post-result shutdown, and abandoned-stream cleanup (#948).
+  const killChild = (graceMs = KILL_GRACE_MS): void => {
+    if (killStarted || childClosed) return;
+    killStarted = true;
+    try {
+      proc.target.kill('SIGTERM');
+    } catch {
+      /* already gone */
+    }
+    killTimer = setTimeout(() => {
+      killTimer = undefined;
+      if (childClosed) return;
+      try {
+        proc.target.kill('SIGKILL');
+      } catch {
+        /* already gone */
+      }
+      // A grandchild can keep the pipes open past agy's death, and 'close'
+      // (awaited below) would then wait on it.
+      child.stdout?.destroy?.();
+      child.stderr?.destroy?.();
+    }, graceMs);
     killTimer.unref?.();
   };
 
-  // Arm the turn timeout BEFORE consuming stdout — a hung CLI must be
-  // killed while we're still reading, not after it finishes.
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
-  // Abort hook (see AgentRunArgs.signal): kill the child so the stdout
-  // loop below unblocks instead of orphaning it on iterator.return().
-  const unsubscribeAbort = killOnAbort(args.signal, proc.target, KILL_GRACE_MS);
 
-  // Attach the exit promise BEFORE consuming stdout: on a spawn failure
-  // (ENOENT, bad binary) the 'error' event fires almost immediately —
-  // if no listener is attached yet it escapes as an unhandled 'error'
-  // event and crashes the process instead of reaching our catch block.
-  const exitPromise = new Promise<number>((res, rej) => {
-    child.on('error', rej);
-    child.on('close', (code) => res(code ?? 1));
-  });
-  // Prevent an unhandled-rejection crash if the stdout loop below throws
-  // before we await exitPromise (the await still sees the rejection).
-  exitPromise.catch(() => {});
+  let idleTimedOut = false;
+  let postStepIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearPostStepIdle = (): void => {
+    if (postStepIdleTimer) {
+      clearTimeout(postStepIdleTimer);
+      postStepIdleTimer = undefined;
+    }
+  };
+  const armPostStepIdle = (): void => {
+    clearPostStepIdle();
+    postStepIdleTimer = setTimeout(() => {
+      postStepIdleTimer = undefined;
+      idleTimedOut = true;
+      killChild();
+    }, POST_STEP_IDLE_MS);
+    postStepIdleTimer.unref?.();
+  };
+
+  const onAbort = (): void => {
+    killChild();
+  };
+  if (args.signal?.aborted) {
+    onAbort();
+  } else {
+    args.signal?.addEventListener('abort', onAbort, { once: true });
+  }
+  const unsubscribeAbort = (): void => {
+    args.signal?.removeEventListener('abort', onAbort);
+  };
 
   // Incremental text streaming is opt-in via extras, not unconditional:
   // this runner has two independent consumers, exactly like
@@ -234,6 +222,9 @@ export async function* streamTurn(
   let visibleSoFar = '';
   let sawStreamedText = false;
   let resultResponse: string | undefined;
+  let sawResult = false;
+  let stepsSettled = false; // the last step finished and none is running
+  const activeSteps = new Set<number | string>();
 
   // Stream any NEWLY safe text since the last call, as its own event
   // (rawText intentionally omitted — this must never feed rawTexts,
@@ -320,6 +311,14 @@ export async function* streamTurn(
 
     if (ev.event === 'step_update' && ev.step_update) {
       const step = ev.step_update;
+      const stepKey = step.step_index ?? step.step_type ?? 'step';
+      if (step.state === 'ACTIVE') {
+        activeSteps.add(stepKey);
+        stepsSettled = false;
+      } else if (step.state === 'DONE') {
+        activeSteps.delete(stepKey);
+        stepsSettled = activeSteps.size === 0 && step.step_type !== 'user_input';
+      }
       if (step.step_type === 'agent_response') {
         if (
           pendingStepIndex !== undefined &&
@@ -380,6 +379,7 @@ export async function* streamTurn(
         return events;
       }
     } else if (ev.event === 'result' && ev.result) {
+      sawResult = true;
       const result = ev.result;
       if (result.status && result.status !== 'SUCCESS') {
         outcome.error = result.error ?? `status: ${result.status}`;
@@ -403,28 +403,39 @@ export async function* streamTurn(
     yield { kind: 'tool', toolName: 'turn started', conversationId };
 
     let buf = '';
-    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
-      buf += chunk.toString();
-      const parts = buf.split('\n');
-      buf = parts.pop() ?? '';
-      for (const line of parts) {
-        const trimmed = line.trim();
-        if (!trimmed?.startsWith('{')) continue;
-        let ev: AgyEvent;
-        try {
-          ev = JSON.parse(trimmed) as AgyEvent;
-        } catch {
-          continue;
+    try {
+      for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+        clearPostStepIdle();
+        buf += chunk.toString();
+        const parts = buf.split('\n');
+        buf = parts.pop() ?? '';
+        for (const line of parts) {
+          const trimmed = line.trim();
+          if (!trimmed?.startsWith('{')) continue;
+          let ev: AgyEvent;
+          try {
+            ev = JSON.parse(trimmed) as AgyEvent;
+          } catch {
+            continue;
+          }
+          for (const out of withUsage(ev)) yield out;
+          if (sawResult) break;
         }
-        for (const out of withUsage(ev)) yield out;
+        if (sawResult) break;
+        // Armed only while waiting on agy, never while the consumer holds a yield.
+        if (stepsSettled) armPostStepIdle();
       }
+    } catch (err) {
+      if (!killStarted) throw err; // our own kill destroyed the pipe
     }
-    const tail = buf.trim();
-    if (tail?.startsWith('{')) {
-      try {
-        for (const out of withUsage(JSON.parse(tail) as AgyEvent)) yield out;
-      } catch {
-        /* not JSON, skip */
+    if (!sawResult) {
+      const tail = buf.trim();
+      if (tail?.startsWith('{')) {
+        try {
+          for (const out of withUsage(JSON.parse(tail) as AgyEvent)) yield out;
+        } catch {
+          /* not JSON, skip */
+        }
       }
     }
 
@@ -442,57 +453,43 @@ export async function* streamTurn(
         conversationId: lastConversationId,
       };
     }
+
+    // #948: one prompt means one turn — after `result`, give agy ~2 s to exit
+    // cleanly, then escalate SIGTERM → SIGKILL so a shutdown hang never loses
+    // the finished answer or leaks a process.
+    if (sawResult) {
+      if (!childClosed) {
+        let graceTimer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          exitPromise.catch(() => {}),
+          new Promise<void>((r) => {
+            graceTimer = setTimeout(r, POST_RESULT_GRACE_MS);
+            graceTimer.unref?.();
+          }),
+        ]);
+        if (graceTimer) clearTimeout(graceTimer);
+        if (!childClosed) killChild();
+      }
+    }
   } finally {
     clearTimeout(timer);
+    clearPostStepIdle();
     unsubscribeAbort();
     proc.stop();
-    if (child.exitCode === null && child.signalCode === null) {
-      // NOT confirmed dead. Either the consumer abandoned this stream
-      // mid-turn (session.ts's silent abort calls iterator.return(), the
-      // mailbox closes, or an error is thrown downstream) — kill it, WITH
-      // the SIGKILL escalation — or a SIGTERM from the timeout/abort is
-      // still inside its grace period: leave that escalation armed, since
-      // clearing it here would orphan a CLI that ignores SIGTERM and then
-      // wait on `exitPromise` forever (same fix as codex/kimi/pi-rpc).
-      if (!child.killed) killChild();
-    } else if (killTimer) {
-      clearTimeout(killTimer);
+    // Not `child.exitCode`: an exited child is not closed while pipes are held.
+    if (!childClosed) {
+      killChild();
+      await exitPromise.catch(() => {});
     }
   }
 
   const exitCode = await exitPromise;
-  if (killTimer) clearTimeout(killTimer);
+  clearKillTimer();
   outcome.conversationId = lastConversationId;
-  outcome.exitCode = exitCode;
+  // #948: success comes from result.status, not the exit code: we end a stuck
+  // child, and one still writing dies on the stdout we stopped reading.
+  outcome.exitCode = sawResult && !outcome.error ? 0 : exitCode;
   outcome.stderrTail = stderrTail;
   outcome.timedOut = timedOut;
-}
-
-/** Build the actionable error for a failed agy turn. */
-export function turnError(outcome: TurnOutcome, round: number, _bin: string): Error {
-  if (outcome.timedOut) {
-    return new Error(
-      `AntigravityAgentRunner: agy turn (tool round ${round}) exceeded the ${Math.round(TURN_TIMEOUT_MS / 60000)}min ` +
-        `turn timeout and was killed.${outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''}`,
-    );
-  }
-  // Fatal provider errors (auth/permission/quota — classified from the result
-  // envelope's error string AND stderr): report what actually happened, and
-  // tag the error so the daemon does NOT restart into the same guaranteed
-  // failure (a restart on quota exhaustion can only hang or fail again).
-  const cls = classifyStderr(`${outcome.error ?? ''}\n${outcome.stderrTail}`);
-  if (cls.fatal) {
-    const err = new Error(
-      `AntigravityAgentRunner: FATAL provider error (${cls.label}) on turn ${round} — not retrying.` +
-        (outcome.error ? ` error: ${outcome.error}` : '') +
-        (outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''),
-    );
-    (err as Error & { fatal?: boolean }).fatal = true;
-    return err;
-  }
-  return new Error(
-    `AntigravityAgentRunner: agy failed (exit ${outcome.exitCode})` +
-      (outcome.error ? `: ${outcome.error}` : '') +
-      (outcome.stderrTail ? `\nstderr: ${outcome.stderrTail.slice(-500)}` : ''),
-  );
+  outcome.idleTimedOut = idleTimedOut;
 }

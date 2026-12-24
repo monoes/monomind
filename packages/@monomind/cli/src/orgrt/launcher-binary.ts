@@ -11,9 +11,14 @@
  * runners run the real binary `mise which <exe>` names instead, which only reads.
  * Anything that is not such a launcher, or whose real binary cannot be found, is
  * returned as it came.
+ *
+ * Windows has no mise launchers, but it has a worse problem: an npm global
+ * install puts only `<name>.cmd` / `.ps1` shims on PATH, and spawning a bare
+ * name without a shell cannot run those (ENOENT). `windowsBinary` resolves the
+ * bare name to a real `.exe` instead (never a shell: prompts would need quoting).
  */
 import { execFileSync } from 'node:child_process';
-import { accessSync, closeSync, constants, openSync, readSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, openSync, readSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 const LAUNCHER = /\bmise use -g\b[\s\S]*\bexec mise x "[^"]+" -- "([^"]+)"/;
@@ -47,8 +52,51 @@ function head(path: string): string {
   }
 }
 
-/** `bin`, or the real binary behind it when `bin` is a mise launcher. */
-export function realBinary(bin: string, env: NodeJS.ProcessEnv = process.env): string {
+/** The platform the codex npm package ships its native binary for (bin/codex.js). */
+const CODEX_WIN32_TARGETS: Record<string, [pkg: string, triple: string]> = {
+  x64: ['codex-win32-x64', 'x86_64-pc-windows-msvc'],
+  arm64: ['codex-win32-arm64', 'aarch64-pc-windows-msvc'],
+};
+
+/** Where `npm i -g @openai/codex` put the native codex.exe, next to its `codex.cmd` shim. */
+function codexNative(shimDir: string, arch: string): string | null {
+  const target = CODEX_WIN32_TARGETS[arch];
+  if (!target) return null;
+  const [pkg, triple] = target;
+  const exe = (root: string): string => join(root, 'vendor', triple, 'bin', 'codex.exe');
+  const codexRoot = join(shimDir, 'node_modules', '@openai', 'codex');
+  const candidates = [
+    exe(join(codexRoot, 'node_modules', '@openai', pkg)),
+    exe(join(shimDir, 'node_modules', '@openai', pkg)),
+    exe(codexRoot),
+  ];
+  return candidates.find((c) => existsSync(c)) ?? null;
+}
+
+/**
+ * Windows, bare name: a real `<bin>.exe` on PATH wins; otherwise a `codex.cmd`
+ * npm shim is traced to the native codex.exe the package ships. Else `bin`.
+ */
+function windowsBinary(bin: string, env: NodeJS.ProcessEnv, arch: string): string {
+  if (/[\\/]/.test(bin) || /\.[A-Za-z0-9]+$/.test(bin)) return bin;
+  const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    if (existsSync(join(dir, `${bin}.exe`))) return join(dir, `${bin}.exe`);
+    if (bin === 'codex' && existsSync(join(dir, 'codex.cmd'))) {
+      const native = codexNative(dir, arch);
+      if (native) return native;
+    }
+  }
+  return bin;
+}
+
+/** `bin`, or the real binary behind it when `bin` is a mise launcher (win32: its `.exe`). */
+export function realBinary(
+  bin: string,
+  env: NodeJS.ProcessEnv = process.env,
+  host: { platform: string; arch: string } = process,
+): string {
+  if (host.platform === 'win32') return windowsBinary(bin, env, host.arch);
   const path = find(bin, env);
   if (!path) return bin;
   const key = `${path}\0${env.PATH ?? ''}`;

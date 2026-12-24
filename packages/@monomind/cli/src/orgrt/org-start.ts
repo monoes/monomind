@@ -5,11 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { attachOrgToMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
+import { startCheckpoints } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -19,13 +21,14 @@ import { attachForwarder } from './forwarder.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
-import { startPeriodicCheckpoint } from './org-state-file.js';
+import { releaseHeldReleaseLock } from './release-guard.js';
 import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
 import { runStartMs } from './run-start.js';
 import { SessionLedger } from './session-ledger.js';
 import { isSessionlessRole } from './sessionless-roles.js';
+import { checkStaleBase } from './stale-base.js';
 import { TaskDag } from './task-dag.js';
 import type { BusEvent, OrgRole } from './types.js';
 
@@ -82,7 +85,10 @@ export async function startOrg(
     // rejected with "already running", and nothing ever calling stopOrg.
     // Only this call can have registered the name (the reservation above
     // holds until `finally`), so anything in the map is ours to tear down.
-    if (!daemon.orgs.has(name)) daemon.releaseDaemonLock(name);
+    if (!daemon.orgs.has(name)) {
+      daemon.releaseDaemonLock(name);
+      releaseHeldReleaseLock(daemon.root, name, { rollback: true });
+    }
     if (daemon.orgs.has(name)) {
       // #302: tag the real cause so a run's history/report can never read
       // this as a boss-attributed outcome — nothing here asked the boss.
@@ -156,8 +162,9 @@ async function startOrgInner(
     // tool call's receipt reaches the boss and its final turn text still
     // lands on the bus before mailboxes close; stopOrg is reentrant-safe
     // against a concurrent manual stop.
-    if (e.type === 'status' && e.reason === 'org-complete') {
+    if (e.type === 'status' && e.reason === 'org-complete' && e.from !== 'release-guard') {
       const t = setTimeout(() => {
+        if (daemon.orgs.get(name) !== running) return;
         // #206: closedBy: 'org-complete' is the ONLY signal `org run`
         // trusts to mean "the run ended cleanly, exit 0" — every other
         // stop path (idle watchdog, boss-restart-exhausted, manual stop)
@@ -414,32 +421,21 @@ async function startOrgInner(
   process.on('exit', crashCleanup);
   (running as RunningOrg & { _crashCleanup?: () => void })._crashCleanup = crashCleanup;
 
-  // Stale-base drift detection: if the working tree is too many commits behind
-  // its tracking branch, warn or refuse to start. Best-effort — git may not be
-  // available, or the repo may have no tracking branch.
+  // Stale-base drift detection: fetch upstream and check how far behind the
+  // repo root is, regardless of workspace mode (repo, worktree, isolated).
   const staleThreshold = (def.run_config as Record<string, unknown>).stale_base_threshold as
     | number
     | undefined;
-  if (staleThreshold && staleThreshold > 0 && cwd === daemon.root) {
-    try {
-      const { execSync } = await import('node:child_process');
-      const behind = execSync('git rev-list --count HEAD..@{upstream} 2>/dev/null', {
-        cwd,
-        encoding: 'utf8',
-        timeout: 10_000,
-      }).trim();
-      const count = parseInt(behind, 10);
-      if (!Number.isNaN(count) && count > staleThreshold) {
-        bus.emit({
-          type: 'audit',
-          reason: 'stale-base',
-          msg: `working tree is ${count} commits behind upstream (threshold: ${staleThreshold}) — consider pulling before running`,
-          data: { behind: count, threshold: staleThreshold },
-        });
-      }
-    } catch {
-      /* no upstream tracking or git unavailable — skip silently */
-    }
+  const stale = staleThreshold ? checkStaleBase(daemon.root, staleThreshold) : null;
+  if (stale) {
+    const msg = `working tree is ${stale.behind} commits behind ${stale.upstream} (threshold: ${stale.threshold}) — consider pulling before running`;
+    console.warn(`[orgrt] org ${name}: ${msg}`);
+    bus.emit({
+      type: 'audit',
+      reason: 'stale-base',
+      msg,
+      data: { ...stale },
+    });
   }
 
   const boss = bossRole;
@@ -482,7 +478,7 @@ async function startOrgInner(
     });
   }
   daemon.persistState(name, 'running', run);
-  daemon.checkpointTimers.set(name, startPeriodicCheckpoint(daemon, name, running));
+  daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 
   idleWatchdog.startIdleWatchdog(daemon, name, running, bossRole, {
     lastActivity: () => lastActivity,
@@ -493,6 +489,7 @@ async function startOrgInner(
 
   await startSteps.startInboxAndDrain(daemon, name, running);
   startSteps.startDocumentNotices(daemon, name, running);
+  attachOrgToMesh(daemon, name, daemon.root);
 
   return running;
 }

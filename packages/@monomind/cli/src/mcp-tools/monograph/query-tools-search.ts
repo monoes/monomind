@@ -46,8 +46,7 @@ export const monographQueryTool: MCPTool = {
       scope: {
         type: 'string',
         enum: ['auto', 'code', 'docs', 'agents', 'all'],
-        description:
-          'auto (default): code first, then docs; agent questions list agents first. Others restrict.',
+        description: 'auto (default): code, then docs (agents first if asked). Others restrict.',
       },
       expandNeighbors: {
         type: 'boolean',

@@ -1,9 +1,11 @@
 ---
 name: workflows:workflow-create
-description: Create a reusable multi-agent workflow as an org config with npx monomind org create, then edit and validate it
+description: "Deprecated: use /mastermind:do or the monomind org CLI instead. Create a reusable multi-agent workflow as an org config with npx monomind org create, then edit and validate it"
 ---
 
 # Workflow Create
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `/mastermind:do` or the `monomind org` CLI instead.
 
 Create a reusable workflow. The CLI has no `workflow` command; a reusable workflow is an org config in `.monomind/orgs/<name>.json`.
 

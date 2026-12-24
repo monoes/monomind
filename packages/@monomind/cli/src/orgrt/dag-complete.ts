@@ -2,12 +2,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { roleVerifyOptions } from './completion-evidence-role.js';
 import {
   checkTaskEvidence,
   declaresExpectExit,
   expectSuffix,
   type LocalHead,
   type TaskEvidence,
+  verifyTaskEvidenceCommands,
 } from './completion-gate.js';
 import type { OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './dag-dispatch.js';
@@ -173,10 +175,15 @@ export function dagCompleteTask(
   // fabricated exit code (ADR-O001, "What this does NOT apply to").
   const deliberative =
     running.def.roles.find((r) => r.id === task?.assignee)?.deliberative === true;
-  if (task && running.def.run_config.completion_evidence && !deliberative) {
+  if (
+    task &&
+    (running.def.run_config.completion_evidence ||
+      running.def.run_config.completion_evidence_verify) &&
+    !deliberative
+  ) {
     const workspace = running.workdir ?? daemon.root;
     const pinned = resolveEvidenceWorktree(evidence, workspace);
-    const refusal = checkTaskEvidence({
+    let refusal = checkTaskEvidence({
       required: true,
       evidence: pinned,
       headSha: currentHeadSha(workspace),
@@ -188,6 +195,17 @@ export function dagCompleteTask(
       assignee: task.assignee,
       result,
     });
+    if (!refusal && running.def.run_config.completion_evidence_verify === true && pinned) {
+      // The declared worktree first: it is the one the sha was checked against.
+      const cwd =
+        pinned.worktree ??
+        running.agents.get(role)?.worktreePath ??
+        running.worktreePath ??
+        workspace;
+      const options = roleVerifyOptions({ running, org, root: daemon.root, roleId: role, cwd });
+      const verified = verifyTaskEvidenceCommands(pinned, cwd, options);
+      if (!verified.ok) refusal = verified.refusal;
+    }
     if (refusal) {
       // ADR-O001 D4: the correction loop is bounded. Only the assignee's own
       // failures count — a refusal aimed at a role that is not the assignee

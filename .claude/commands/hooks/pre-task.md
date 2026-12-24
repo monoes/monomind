@@ -1,9 +1,11 @@
 ---
 name: hooks:pre-task
-description: Register task start and get agent suggestions.
+description: "Deprecated: use the hooks-automation skill or monomind hooks / monomind init hooks CLI instead. Register task start and get agent suggestions."
 ---
 
 # hooks pre-task
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
 
 Register task start and get agent suggestions.
 

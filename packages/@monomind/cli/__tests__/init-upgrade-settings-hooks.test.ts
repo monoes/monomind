@@ -134,6 +134,61 @@ describe('mergeMonomindHooks on 2.16.2 settings', () => {
     expect(mergeMonomindHooks(once.hooks, reference()).refreshed).toEqual([]);
   });
 
+  it('sets async: true on existing monomind side-effect hooks without touching sync or user hooks', () => {
+    const old = oldSettings();
+    const userSideEffectEventHook = { type: 'command', command: 'echo subagent-done', timeout: 5 };
+    old.hooks.SubagentStop[0].hooks?.push({ ...userSideEffectEventHook });
+
+    const { hooks, asyncUpdated } = mergeMonomindHooks(old.hooks, reference());
+
+    const findEntry = (event: string, id: string, matcher?: string) =>
+      hooks[event]
+        ?.filter((g) => matcher === undefined || g.matcher === matcher)
+        .flatMap((g) => g.hooks ?? [])
+        .find((h) => monomindHookId(h.command) === id);
+
+    // Existing monomind-owned side-effect hooks receive async: true
+    expect(findEntry('PostToolUse', 'hook-handler.cjs post-graph-tool')?.async).toBe(true);
+    expect(findEntry('UserPromptSubmit', 'monolean-tracker.cjs')?.async).toBe(true);
+    expect(findEntry('SessionStart', 'control-start.cjs')?.async).toBe(true);
+    expect(findEntry('PreCompact', 'hook-handler.cjs session-end', 'manual')?.async).toBe(true);
+    expect(findEntry('PreCompact', 'hook-handler.cjs session-end', 'auto')?.async).toBe(true);
+    expect(findEntry('SubagentStart', 'handlers/capture-handler.cjs subagent-start')?.async).toBe(
+      true,
+    );
+    expect(findEntry('SubagentStop', 'hook-handler.cjs post-task')?.async).toBe(true);
+    expect(findEntry('SubagentStop', 'handlers/capture-handler.cjs subagent-stop')?.async).toBe(
+      true,
+    );
+    expect(asyncUpdated).toHaveLength(8);
+
+    // Synchronous / gating hooks never get async: true
+    expect(findEntry('PreToolUse', 'hook-handler.cjs pre-bash')?.async).toBeUndefined();
+    expect(findEntry('PreToolUse', 'hook-handler.cjs pre-write')?.async).toBeUndefined();
+    expect(findEntry('PreToolUse', 'hook-handler.cjs pre-agent')?.async).toBeUndefined();
+    expect(findEntry('PreToolUse', 'hook-handler.cjs pre-search')?.async).toBeUndefined();
+    expect(findEntry('PostToolUse', 'hook-handler.cjs post-edit')?.async).toBeUndefined();
+    expect(findEntry('UserPromptSubmit', 'hook-handler.cjs route')?.async).toBeUndefined();
+    expect(findEntry('UserPromptSubmit', 'mesh-inbox.cjs')?.async).toBeUndefined();
+    expect(findEntry('SessionStart', 'hook-handler.cjs session-restore')?.async).toBeUndefined();
+    expect(findEntry('SessionStart', 'mesh-title.cjs')?.async).toBeUndefined();
+    expect(findEntry('SessionStart', 'monograph-freshen.cjs')?.async).toBeUndefined();
+    expect(findEntry('SessionStart', 'monolean-activate.cjs')?.async).toBeUndefined();
+    // SessionEnd session-end must remain synchronous even though PreCompact session-end is async
+    expect(findEntry('SessionEnd', 'hook-handler.cjs session-end')?.async).toBeUndefined();
+    expect(findEntry('PreCompact', 'hook-handler.cjs compact-manual')?.async).toBeUndefined();
+    expect(findEntry('PreCompact', 'hook-handler.cjs compact-auto')?.async).toBeUndefined();
+    expect(findEntry('SubagentStart', 'monolean-propagate.cjs')?.async).toBeUndefined();
+    expect(findEntry('Stop', 'hook-handler.cjs kg-distill')?.async).toBeUndefined();
+
+    // User-owned hooks (even inside events that have async monomind hooks) are never touched
+    expect(allEntries(hooks)).toContainEqual(USER_HOOK);
+    expect(allEntries(hooks)).toContainEqual(userSideEffectEventHook);
+
+    // Second run is a no-op
+    expect(mergeMonomindHooks(hooks, reference()).asyncUpdated).toEqual([]);
+  });
+
   it('adds SubagentStart/SubagentStop capture hooks to installs that predate them', () => {
     const old = oldSettings();
     delete old.hooks.SubagentStart;
@@ -177,11 +232,13 @@ describe('executeUpgrade(dir, true) merges hooks into settings.json', () => {
     expect(allEntries(settings.hooks)).toContainEqual(USER_HOOK);
     expect(result.settingsUpdated).toContain('hooks.PreToolUse: hook-handler.cjs pre-agent');
     expect(result.settingsUpdated?.some((s) => /timeout\(s\) converted/.test(s))).toBe(true);
+    expect(result.settingsUpdated?.some((s) => /marked async/.test(s))).toBe(true);
 
     const again = await executeUpgrade(dir, true);
     const settings2 = JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf-8'));
     expect(settings2.hooks).toEqual(settings.hooks);
     expect(again.settingsUpdated?.some((s) => s.startsWith('hooks.PreToolUse'))).toBe(false);
+    expect(again.settingsUpdated?.some((s) => /marked async/.test(s))).toBe(false);
   });
 });
 

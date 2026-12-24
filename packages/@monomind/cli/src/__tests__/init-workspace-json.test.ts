@@ -264,7 +264,7 @@ describe('monomind init --json (workspace init, #358)', () => {
     const { status, json } = runInit(cwd, home, ['--json', '--yes', '--register-claude-project']);
     expect(status).toBe(0);
     expect(json.claude_project_registered).toBe(true);
-    const slug = cwd.split('/').join('-');
+    const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
     const projectDir = join(home, '.claude', 'projects', slug);
     expect(existsSync(projectDir)).toBe(true);
     expect(statSync(projectDir).isDirectory()).toBe(true);

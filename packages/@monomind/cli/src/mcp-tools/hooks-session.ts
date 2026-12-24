@@ -148,7 +148,15 @@ export const hooksSessionRestore: MCPTool = {
     return {
       sessionId: newSessionId,
       originalSessionId,
-      restoredState: { tasksRestored, agentsRestored, memoryBridgeInitialized },
+      // The *Restored names are kept for callers; they are the same live counts.
+      restoredState: {
+        tasksRestored,
+        agentsRestored,
+        liveTaskRecords: tasksRestored,
+        liveAgentRecords: agentsRestored,
+        memoryBridgeInitialized,
+      },
+      note: 'Task and agent numbers count records already live in the stores; nothing was restored or started.',
       warnings: warnings.length > 0 ? warnings : undefined,
     };
   },

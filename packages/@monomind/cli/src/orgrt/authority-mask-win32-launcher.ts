@@ -28,6 +28,8 @@ public static class MMWin {
   [StructLayout(LayoutKind.Sequential)] public struct PI { public IntPtr hp, ht; public int pid, tid; }
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, uint f, uint nd, IntPtr d, uint nde, IntPtr de, uint nr, SAA[] r, out IntPtr n);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr t, int c, IntPtr b, int n, out int l);
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertSidToStringSidW(IntPtr sid, out IntPtr s);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string s, out IntPtr sid);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr t, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inh, uint fl, IntPtr env, string cwd, ref SI si, out PI pi);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
@@ -40,6 +42,25 @@ public static class MMWin {
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
   [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out uint c);
   [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr h, uint c);
+  // #933: the logon-session SID (TokenLogonSid). WindowsIdentity.Groups never lists it, but the
+  // interactive window station and desktop grant access to it only; without it as a restricting
+  // SID user32 fails to initialise and GUI-subsystem-linked programs exit 0xC0000142.
+  // Returns null when the token has none (service or non-interactive session).
+  public static string LogonSid() {
+    IntPtr tok;
+    if (!OpenProcessToken(GetCurrentProcess(), 8, out tok)) return null;
+    int len;
+    GetTokenInformation(tok, 28, IntPtr.Zero, 0, out len);
+    if (len < 1) return null;
+    IntPtr buf = Marshal.AllocHGlobal(len);
+    try {
+      if (!GetTokenInformation(tok, 28, buf, len, out len)) return null;
+      if (Marshal.ReadInt32(buf) < 1) return null;
+      IntPtr str;
+      if (!ConvertSidToStringSidW(Marshal.ReadIntPtr(buf, IntPtr.Size), out str)) return null;
+      return Marshal.PtrToStringUni(str);
+    } finally { Marshal.FreeHGlobal(buf); }
+  }
   public static int Run(string[] sids, string cmdline, string cwd) {
     IntPtr tok;
     if (!OpenProcessToken(GetCurrentProcess(), 0xB, out tok)) throw new Exception("OpenProcessToken " + Marshal.GetLastWin32Error());
@@ -82,6 +103,8 @@ $sids = @($id.User.Value, 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-11') + @($spec.marke
 # #934: operator opt-in extras (authority-mask-win32.ts, EXTRA_SIDS_ENV); the markers stay.
 if ($spec.extraSids) { $sids += @($spec.extraSids) }
 foreach ($g in $id.Groups) { if ($g.Value -like 'S-1-5-5-*' -or $g.Value -eq 'S-1-5-32-544') { $sids += $g.Value } }
+$logon = [MMWin]::LogonSid()
+if ($logon -and $sids -notcontains $logon) { $sids += $logon }
 function Quote($a) {
   if ($a -ne '' -and $a -notmatch '[\s"]') { return $a }
   $s = $a -replace '(\\*)"', '$1$1\"'

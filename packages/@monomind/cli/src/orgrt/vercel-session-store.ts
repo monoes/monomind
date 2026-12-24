@@ -22,15 +22,33 @@ import type { VercelMessage } from './vercel-history.js';
 
 export type { VercelMessage };
 
+export interface VercelSessionScope {
+  profile?: string;
+  conversation?: string;
+}
+
 export class VercelSessionStore {
   readonly sessionId: string;
   private readonly filePath: string;
 
-  constructor(orgDir: string, roleId: string, sessionId?: string) {
+  constructor(orgDir: string, roleId: string, sessionId?: string, scope?: VercelSessionScope) {
     this.sessionId = sessionId ?? `${roleId}-${crypto.randomUUID()}`;
-    const sessionsDir = path.join(orgDir, 'sessions');
+    const hasScope = Boolean(scope?.profile || scope?.conversation);
+    const sessionsDir = hasScope
+      ? path.join(
+          orgDir,
+          'sessions',
+          'serve',
+          crypto
+            .createHash('sha256')
+            .update(JSON.stringify([scope?.profile ?? '', scope?.conversation ?? '']))
+            .digest('hex')
+            .slice(0, 16),
+        )
+      : path.join(orgDir, 'sessions');
     fs.mkdirSync(sessionsDir, { recursive: true });
-    this.filePath = path.join(sessionsDir, `${this.sessionId}.json`);
+    const safeId = this.sessionId.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '_');
+    this.filePath = path.join(sessionsDir, `${safeId || 'session'}.json`);
   }
 
   async load(): Promise<VercelMessage[]> {

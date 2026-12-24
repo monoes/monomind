@@ -187,6 +187,10 @@
     "count": 1,
     "reason": "data: sandbox writable-root / deny-list / scope entries and fake-fs paths asserted on"
   },
+  "packages/@monomind/cli/src/__tests__/claude-sdk-user-install.test.ts": {
+    "count": 4,
+    "reason": "data: sandbox writable-root entries and fake-fs paths asserted on"
+  },
   "packages/@monomind/cli/src/__tests__/claude-sdk.test.ts": {
     "count": 4,
     "reason": "data: sandbox writable-root / deny-list / scope entries and fake-fs paths asserted on"

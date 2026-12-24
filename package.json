@@ -1,6 +1,6 @@
 {
   "name": "monomind",
-  "version": "2.31.2",
+  "version": "2.34.0",
   "description": "Open-source CLI extension for Claude Code, OpenCode, Antigravity, Kimi Code, and Codex. Adds an MCP server with a codebase knowledge graph, persistent memory, multi-agent coordination, and reusable slash commands. Apache 2.0 licensed. See https://github.com/monoes/monomind/blob/main/doc/privacy.md for what leaves your machine and when.",
   "type": "module",
   "bin": {
@@ -32,6 +32,8 @@
     "docs:counts:check": "node scripts/generate-doc-counts.mjs --check",
     "docs:refs:check": "node scripts/check-doc-refs.mjs",
     "sync:claude-trees": "node scripts/sync-claude-trees.mjs",
+    "build:claude-plugin": "node scripts/build-claude-plugin.mjs",
+    "build:claude-plugin:check": "node scripts/build-claude-plugin.mjs --check",
     "generate:claude-trees": "node scripts/generate-claude-trees.mjs",
     "generate:claude-trees:check": "node scripts/generate-claude-trees.mjs --check",
     "sync:claude-trees:check": "node scripts/sync-claude-trees.mjs --check",

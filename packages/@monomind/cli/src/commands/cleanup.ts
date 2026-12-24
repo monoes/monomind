@@ -10,6 +10,7 @@ import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { output } from '../output.js';
+import { windowsProcess } from '../shared/proc-info.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 // Static imports: this package is ESM ("type": "module"), so a bare require()
 // here throws "require is not defined" in the built output even though it
@@ -200,10 +201,14 @@ export const cleanupCommand: Command = {
       // process actually looks like ours before signaling it.
       const looksLikeOurProcess = (pid: number): boolean => {
         try {
-          const cmd = execSync(`ps -p ${pid} -o command=`, {
-            timeout: 2000,
-            encoding: 'utf-8',
-          }).trim();
+          const cmd =
+            process.platform === 'win32'
+              ? (windowsProcess(pid)?.commandLine ?? '')
+              : execSync(`ps -p ${pid} -o command=`, {
+                  timeout: 2000,
+                  encoding: 'utf-8',
+                  stdio: ['ignore', 'pipe', 'ignore'],
+                }).trim();
           // Covers direct `node ...` spawns as well as the npx fallback in
           // control-start.cjs's findCliPath(), which shows up in `ps` as
           // "npm exec ..." / "npx ..." with no literal "node".

@@ -94,7 +94,7 @@ export function ftsSearch(
     matchSql += lc.sql;
     matchParams.push(...lc.params);
   }
-  matchSql += ' ORDER BY nodes_fts.rank LIMIT ?';
+  matchSql += ' ORDER BY nodes_fts.rank, n.id LIMIT ?';
   matchParams.push(limit);
 
   let matchRows: Record<string, unknown>[] = [];
@@ -127,7 +127,7 @@ export function ftsSearch(
         termSql += lc.sql;
         termParams.push(...lc.params);
       }
-      termSql += ' ORDER BY nodes_fts.rank LIMIT ?';
+      termSql += ' ORDER BY nodes_fts.rank, n.id LIMIT ?';
       termParams.push(limit * 2);
       try {
         matchRows = db.prepare(termSql).all(...(termParams as [string, ...unknown[]])) as Record<
@@ -158,7 +158,7 @@ export function ftsSearch(
             termLikeSql += lc.sql;
             termLikeParams.push(...lc.params);
           }
-          termLikeSql += ' LIMIT ?';
+          termLikeSql += ' ORDER BY n.id LIMIT ?';
           termLikeParams.push(limit);
           const likeRows = db
             .prepare(termLikeSql)
@@ -206,7 +206,7 @@ export function ftsSearch(
       likeSql += lc.sql;
       likeParams.push(...lc.params);
     }
-    likeSql += ' LIMIT ?';
+    likeSql += ' ORDER BY n.id LIMIT ?';
     likeParams.push(limit);
 
     const likeRows = db.prepare(likeSql).all(...(likeParams as [string, ...unknown[]])) as Record<

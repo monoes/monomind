@@ -1,9 +1,11 @@
 ---
 name: hooks:overview
-description: Lifecycle hooks that log edits, outcomes and trajectories to local pattern files and route tasks to agents.
+description: "Deprecated: use the hooks-automation skill or monomind hooks / monomind init hooks CLI instead. Lifecycle hooks that log edits, outcomes and trajectories to local pattern files and route tasks."
 ---
 
 # Hooks System Overview
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
 
 Lifecycle hooks that connect Claude Code tool events to Monomind's outcome logging, agent routing, and session persistence. Hooks log edits, outcomes and trajectories to a local pattern store (SQLite `patterns.db`, JSON fallback); no model is trained.
 

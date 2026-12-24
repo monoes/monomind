@@ -23,6 +23,9 @@ import {
 } from './mcp-client-registry.js';
 import { ensureCoreLoaded, FULL_ROSTER, isCoreAdvertised } from './mcp-client-roster.js';
 import { MCPClientError, warnOnTypeMismatch } from './mcp-client-validation.js';
+import { warnDeprecatedMcpToolOnce } from './mcp-deprecations.js';
+import { resolveToolAnnotations, resolveToolTitle } from './mcp-tool-metadata.js';
+import { asFailure } from './mcp-tools/result-failure.js';
 import type { MCPTool } from './mcp-tools/types.js';
 import { recordUsage } from './services/usage-counters.js';
 
@@ -53,6 +56,8 @@ export async function callMCPTool<T = unknown>(
       toolName,
     );
   }
+
+  warnDeprecatedMcpToolOnce(toolName);
 
   // Opt-in, local-only usage counter (off by default). Only calls that came
   // through an MCP server (or `mcp exec`) carry a sessionId; in-process calls
@@ -85,7 +90,7 @@ export async function callMCPTool<T = unknown>(
 
   try {
     const result = await tool.handler(input, context);
-    return result as T;
+    return asFailure(result) as T;
   } catch (error) {
     throw new MCPClientError(
       `Failed to execute MCP tool '${toolName}': ${error instanceof Error ? error.message : String(error)}`,
@@ -107,8 +112,11 @@ export async function getToolMetadata(
   if (!tool) return undefined;
   return {
     name: tool.name,
+    title: resolveToolTitle(tool),
     description: tool.description,
     inputSchema: tool.inputSchema,
+    ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+    annotations: resolveToolAnnotations(tool),
     category: tool.category,
     tags: tool.tags,
     version: tool.version,
@@ -139,8 +147,11 @@ export async function listMCPTools(
 
   return filtered.map((tool) => ({
     name: tool.name,
+    title: resolveToolTitle(tool),
     description: tool.description,
     inputSchema: tool.inputSchema,
+    ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+    annotations: resolveToolAnnotations(tool),
     category: tool.category,
     tags: tool.tags,
     version: tool.version,

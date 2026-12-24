@@ -126,6 +126,8 @@ export const buildCommand: Command = {
       const { buildAsync } = await import('@monoes/monograph');
       return buildAsync(root, {
         codeOnly: codeOnlyFlag,
+        // Re-reads only what changed where that equals a full build (--force never syncs).
+        sync: true,
         force,
         includeToolAssets: toolAssets,
         llmMaxSections,

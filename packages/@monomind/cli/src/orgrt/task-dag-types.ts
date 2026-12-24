@@ -91,3 +91,22 @@ export interface SplitChild {
   title: string;
   assignee: string;
 }
+
+export interface TaskDagTransitionEvent {
+  op:
+    | 'add'
+    | 'complete'
+    | 'fail'
+    | 'markRunning'
+    | 'requeue'
+    | 'block'
+    | 'holdForAssignee'
+    | 'releaseAssigneeHold'
+    | 'unblockExpired'
+    | 'split'
+    | 'merge'
+    | 'cancel';
+  taskId?: string;
+}
+
+export type TaskDagListener = (event: TaskDagTransitionEvent) => void;

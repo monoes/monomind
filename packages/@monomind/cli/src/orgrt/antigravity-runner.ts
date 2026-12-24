@@ -7,9 +7,12 @@
  * normalize to AgentMessage. No SDK dependency (Antigravity ships a Go binary
  * installed via curl, plus a Python SDK; no Node SDK exists).
  *
- * Auth: inherited from the OS keyring after `agy` interactive login. Google
- * AI Pro / Google AI Ultra consumer subscriptions flow through this credential
- * cache. No env vars needed.
+ * Auth: `agy` stores its OAuth token in
+ * `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` (plus config
+ * under `~/.gemini`). For org roles running with a private HOME
+ * (`rt-antigravity`), configure a dedicated `agy_home` (`adapter_config.agy_home`,
+ * `run_config.agy_home`, or `MONOMIND_AGY_HOME`; see `orgrt/agy-home.ts`) so
+ * token files are copied (mode 0600) into the role HOME at role start.
  *
  * Streaming / liveness — WHY INCREMENTAL:
  *   agy turns routinely run many minutes when a role reads large dossiers or
@@ -41,9 +44,10 @@
  *   next prompt.
  *
  * Subprocess protocol (from https://antigravity.google/docs/cli/headless):
- *   - Invocation: `agy -p "<prompt>" --output-format stream-json
- *                  [--model X] [--dangerously-skip-permissions]
+ *   - Invocation: `agy --input-format stream-json --output-format stream-json
+ *                  [--model X] [--effort L] [--dangerously-skip-permissions]
  *                  [--continue | --conversation <id>]`
+ *   - Prompt written on stdin as one NDJSON line (`{"event":"user","message":{"role":"user","content":"..."}}`)
  *   - NDJSON on stdout, one event per line
  *   - Event types: `init`, `step_update` (multiple), `result`
  *   - step_update carries `step_type` ∈ {user_input, agent_response, tool,
@@ -59,13 +63,14 @@
  *   - Unknown --model fails loudly (exit 1, ERROR status)
  *   - Headless requires cached creds — must authenticate interactively first
  *
- * File-size sweep: the wire-shape types live in antigravity-runner-types.ts,
- * and the subprocess stream reader (streamTurn, computeSafeChunk, turnError)
- * lives in antigravity-runner-stream.ts — both re-exported below where other
- * modules import them from here.
+ * File-size sweep: wire-shape types live in antigravity-runner-types.ts,
+ * `computeSafeChunk` and `turnError` live in antigravity-runner-helpers.ts,
+ * and `streamTurn` lives in antigravity-runner-stream.ts — re-exported below
+ * where other modules import them from here.
  */
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
-import { streamTurn, turnError } from './antigravity-runner-stream.js';
+import { turnError } from './antigravity-runner-helpers.js';
+import { streamTurn } from './antigravity-runner-stream.js';
 import type { TurnOutcome } from './antigravity-runner-types.js';
 import { realBinary } from './launcher-binary.js';
 import {
@@ -86,7 +91,7 @@ import {
   runToolRound,
 } from './tool-fence.js';
 
-export { computeSafeChunk } from './antigravity-runner-stream.js';
+export { computeSafeChunk } from './antigravity-runner-helpers.js';
 
 export class AntigravityAgentRunner implements AgentRunner {
   readonly budgetFloorGated = true; // #550
@@ -182,7 +187,7 @@ export class AntigravityAgentRunner implements AgentRunner {
           if (budgetStop) break;
           if (outcome.conversationId) conversationId = outcome.conversationId;
 
-          if (outcome.exitCode !== 0 || outcome.error) {
+          if (outcome.exitCode !== 0 || outcome.error || outcome.idleTimedOut) {
             throw turnError(outcome, round, bin);
           }
           // #550: whatever the exec's result counts beyond its steps.

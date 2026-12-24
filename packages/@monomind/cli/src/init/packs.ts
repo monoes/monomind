@@ -159,20 +159,13 @@ export const OPTIONAL_PACKS: readonly AssetPack[] = [
   },
   {
     name: 'org-admin',
-    description: 'Org admin bookkeeping: access, invites, plugins, adapters, secrets',
+    description: 'Org admin: plugins, adapters, env, backups, export/import, workspaces',
     skills: [
-      'mastermind-access',
-      'mastermind-invites',
-      'mastermind-invite-landing',
-      'mastermind-join-queue',
       'mastermind-plugins',
-      'mastermind-plugin-manager',
       'mastermind-plugin-settings',
       'mastermind-adapters',
       'mastermind-adapter-manager',
-      'mastermind-environments',
       'mastermind-env',
-      'mastermind-secrets',
       'mastermind-backup',
       'mastermind-export',
       'mastermind-import',
@@ -187,7 +180,7 @@ export const OPTIONAL_PACKS: readonly AssetPack[] = [
   },
   {
     name: 'swarm',
-    description: 'Multi-agent: coordination, hooks and workflow commands; consensus agents',
+    description: 'Multi-agent: consensus agents (swarm-pack slash commands are deprecated)',
     skills: [],
     commands: [
       'coordination',
@@ -283,7 +276,8 @@ export const OPTIONAL_PACKS: readonly AssetPack[] = [
   },
   {
     name: 'extras',
-    description: 'Pair programming, monograph, monolean audits, skill builders, jj',
+    description:
+      'Pair programming, monograph, monolean audits, skill builders (agentic-jujutsu deprecated)',
     skills: [
       'pair-programming',
       'skill-builder',

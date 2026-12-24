@@ -135,7 +135,12 @@ describe('declared-but-ignored flags', () => {
 
   it('hooks notify --channel says so when the channel is not implemented', async () => {
     const { notifyCommand } = await import('../commands/hooks-extended-commands.js');
-    await notifyCommand.action?.({ flags: { message: 'hi', channel: 'slack' }, args: [] } as never);
+    const result = await notifyCommand.action?.({
+      flags: { message: 'hi', channel: 'slack' },
+      args: [],
+    } as never);
+    // Nothing reached Slack, so the command must not exit 0.
+    expect(result).toMatchObject({ success: false, exitCode: 1 });
     // Regression: `--channel slack` printed to the console with no hint that
     // nothing had been sent to Slack.
     expect(lines.some((l) => /Channel "slack" is not implemented/.test(l))).toBe(true);

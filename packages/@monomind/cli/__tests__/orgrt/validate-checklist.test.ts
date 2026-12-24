@@ -6,6 +6,7 @@
 // (11-13, 15-18) activate when sections ship, and deferred features fail
 // with "not yet supported" instead of being silently ignored.
 import { describe, expect, it } from 'vitest';
+import { latestModel } from '../../src/latest-models.js';
 import { checklistFindings } from '../../src/orgrt/validate-checklist.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 
@@ -13,8 +14,8 @@ const org = (over: Record<string, unknown> = {}, role: Record<string, unknown> =
   OrgDefSchema.parse({
     name: 'x',
     roles: [
-      { id: 'boss', title: 'Boss', type: 'boss', responsibilities: ['Write self-contained task briefs.'], adapter_config: { model: 'claude-opus-5-5' } },
-      { id: 'worker', title: 'Worker', reports_to: 'boss', responsibilities: ['Do the work.'], adapter_config: { model: 'claude-sonnet-5-5' }, ...role },
+      { id: 'boss', title: 'Boss', type: 'boss', responsibilities: ['Write self-contained task briefs.'], adapter_config: { model: latestModel('claude', 'opus') } },
+      { id: 'worker', title: 'Worker', reports_to: 'boss', responsibilities: ['Do the work.'], adapter_config: { model: latestModel('claude', 'sonnet') }, ...role },
     ],
     run_config: { max_concurrent_agents: 4, ...((over.run_config as object) ?? {}) },
     autonomy: { level: 'full' },
@@ -121,11 +122,40 @@ describe('section 7.3 checklist findings', () => {
     it('is quiet once a priced role has budget_usd', () => {
       expect(checklistFindings(org({}, { budget_usd: 2 })).warnings.some((w) => w.includes('#4') && w.includes('USD ceiling'))).toBe(false);
     });
-    it('warns that budget_usd never closes a codex or antigravity role (they report no USD)', () => {
-      for (const runtime of ['codex', 'antigravity']) {
+    it('errors when budget_usd is set on an unpriced runtime without explicit budget_tokens', () => {
+      for (const runtime of [
+        'codex',
+        'antigravity',
+        'copilot',
+        'hermes',
+        'kimicode',
+        'qwen',
+        'qwen-rpc',
+        'crush',
+        'dsh',
+      ]) {
         const f = checklistFindings(org({}, { runtime, budget_usd: 2 }));
-        expect(f.warnings.some((w) => w.includes('#4') && w.includes('worker') && w.includes(runtime))).toBe(true);
+        expect(
+          f.errors.some((e) => e.includes('#4') && e.includes('worker') && e.includes(runtime)),
+        ).toBe(true);
       }
+    });
+    it('warns (instead of erroring) when an unpriced role with budget_usd also sets explicit budget_tokens', () => {
+      for (const runtime of ['codex', 'antigravity', 'copilot']) {
+        const f = checklistFindings(org({}, { runtime, budget_usd: 2, budget_tokens: 500_000 }));
+        expect(
+          f.errors.some((e) => e.includes('#4') && e.includes('worker') && e.includes(runtime)),
+        ).toBe(false);
+        expect(
+          f.warnings.some((w) => w.includes('#4') && w.includes('worker') && w.includes(runtime)),
+        ).toBe(true);
+      }
+    });
+    it('accepts policy.maxTokens as the explicit token cap of an unpriced role', () => {
+      const f = checklistFindings(
+        org({}, { runtime: 'codex', budget_usd: 2, policy: { maxTokens: 500_000 } }),
+      );
+      expect(f.errors.some((e) => e.includes('#4') && e.includes('worker'))).toBe(false);
     });
     it('is quiet about budget_usd on a priced runtime', () => {
       expect(checklistFindings(org({}, { budget_usd: 2 })).warnings.some((w) => w.includes('never closes'))).toBe(false);

@@ -1,8 +1,8 @@
 /**
  * The accuracy gate (#873): call edges, impact, test selection, symbols,
  * retrieval and build time on the checked-in corpus. Offline and keyword only,
- * with the TypeScript type checker as ground truth, and for Python, Go, Java
- * and Rust the calls languages.ts lists by hand (#916). The convention for cases
+ * with the TypeScript type checker as ground truth, and for Python, Go, Java,
+ * Rust, C#, C and C++ the calls languages.ts lists by hand (#916). The convention for cases
  * and baselines is described in gate.ts; the repository-wide numbers come from
  * repo-benchmark.test.ts.
  */

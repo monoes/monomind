@@ -77,6 +77,8 @@ monomind init --project ./some/other/dir --if-missing --json --yes --no-watch --
 
 Full contract: `doc/agent-exec-protocol.md` §11 (capability `init-json`).
 
+**Claude Code plugin mode (`--as-plugin`).** If you prefer not to copy the `.claude/` trees (skills, commands, agents, helpers, settings, `.mcp.json`) into your repository, run `monomind init --as-plugin`. It skips those files and prints the Claude Code plugin install commands for the shipped `plugins/mastermind/` plugin pack.
+
 **Claude Code Agent Teams are opt-in.** `init` and `init upgrade` do not write `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` or the `monomind.agentTeams` settings block, because nothing in Monomind reads them and teammate messages add background token use. Pass `monomind init --agent-teams` if you want them. `monomind doctor` reports a leftover flag or block, and `monomind init upgrade --settings` removes the ones an earlier `init` wrote.
 
 **Optional — power-user setup:**
@@ -147,13 +149,13 @@ Claude Code lists every installed skill and command with its description, and on
 | Pack | What it adds |
 |---|---|
 | `orgs` | Agent orgs: create, run, stop and inspect them; org tasks, goals and routines |
-| `org-admin` | Org admin bookkeeping: access, invites, plugins, adapters, secrets, backups |
-| `swarm` | Hooks and workflow commands; consensus and optimization agents |
+| `org-admin` | Org admin: plugins, adapters, env, backups, export/import, workspaces |
+| `swarm` | Consensus and optimization agents (the pack's legacy slash commands are deprecated) |
 | `github` | GitHub commands and agents: repo architecture, multi-repo sync, project boards, Actions |
 | `testing` | QA agents: API, accessibility, evidence collection, test analysis |
 | `specialists` | Specialist agents: data, SRE, mobile, embedded, Solidity, WeChat, Feishu, MCP |
 | `business` | Marketing, sales, finance, content and ops workflows; marketing agents |
-| `extras` | Pair programming, monograph commands, monolean audits, skill builders, jj |
+| `extras` | Pair programming, monograph commands, monolean audits, skill builders (`agentic-jujutsu` deprecated) |
 
 ```bash
 monomind packs list                    # every pack, installed or not, and its listing size
@@ -276,7 +278,7 @@ Use `monomind init --target codex` (or `--codex`) to initialize only Codex. See 
 
 `monomind doctor` also reports Token Cost Settings (an effort env var overriding `effortLevel`, a huge compaction window, tool search off, duplicate hooks). `doctor --json` prints every check for programs to read, and `--read-only` / `--offline` keep it from changing files or using the network.
 
-> **Embedding models (opt-in download):** semantic search and embedding-based task routing need two local models (~240 MB together: `Alibaba-NLP/gte-modernbert-base` for memory and documents, `Snowflake/snowflake-arctic-embed-xs` for routing and graph search, via transformers.js). `monomind init` asks interactively whether to download them — the default is No, and non-interactive/CI installs never download it silently. Declining is fine: agent picking (`monomind pick`, the `[PICK]` hook line, `hooks route`) never needs the model; only `route semantic`, `hooks_route_semantic` and `agent spawn --task` use the routing model, after the picker, and fall back to keyword and hash matching without it. Fetch both any time, with the search reranker (about 132 MB, not part of `init`'s prompt), with `monomind download-embeddings` (or `node packages/@monomind/cli/scripts/download-embedding-model.mjs` on a source checkout).
+> **Embedding models (opt-in download):** semantic search and embedding-based task routing need local models (~110 MB: `Snowflake/snowflake-arctic-embed-xs` for memory, documents, routing and graph search, via transformers.js; `MONOMIND_EMBEDDING_TIER=high` selects `Alibaba-NLP/gte-modernbert-base` for memory and documents instead). `monomind init` asks interactively whether to download them — the default is No, and non-interactive/CI installs never download it silently. Declining is fine: agent picking (`monomind pick`, the `[PICK]` hook line, `hooks route`) never needs the model; only `route semantic`, `hooks_route_semantic` and `agent spawn --task` use the routing model, after the picker, and fall back to keyword and hash matching without it. Fetch both any time, with the search reranker (about 132 MB, not part of `init`'s prompt), with `monomind download-embeddings` (or `node packages/@monomind/cli/scripts/download-embedding-model.mjs` on a source checkout).
 
 > **Native module install blocked?** If `doctor` reports a missing `better-sqlite3` binding (`Could not locate the bindings file`, or npm logs an install script that was "blocked because it is not covered by allowScripts"), your npm's `allowScripts` policy blocked its native build — this isn't a Monomind bug. Run `npm install-scripts approve better-sqlite3 && npm rebuild better-sqlite3`, then re-run `monomind doctor --fix`. `doctor --fix` now checks that the rebuilt binding actually loads, and `monograph_build` explains an open native-module failure instead of failing silently.
 

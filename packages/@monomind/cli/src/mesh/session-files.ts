@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { windowsProcess } from '../shared/proc-info.js';
 
 /**
  * Hooks run in their own process and cannot see the MCP server's hub credentials. The server
@@ -35,10 +36,12 @@ export function parentOf(pid: number): number | undefined {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
     return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) || undefined;
   } catch {
+    if (process.platform === 'win32') return windowsProcess(pid)?.ppid;
     try {
       const out = execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], {
         encoding: 'utf8',
         timeout: 500,
+        stdio: ['ignore', 'pipe', 'ignore'],
       });
       return Number(out.trim()) || undefined;
     } catch {
@@ -51,10 +54,12 @@ function commandOf(pid: number): string {
   try {
     return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
   } catch {
+    if (process.platform === 'win32') return windowsProcess(pid)?.commandLine ?? '';
     try {
       return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], {
         encoding: 'utf8',
         timeout: 500,
+        stdio: ['ignore', 'pipe', 'ignore'],
       });
     } catch {
       return '';
@@ -98,7 +103,7 @@ export function createSessionFiles(dir: string): SessionFiles {
   let written: string[] = [];
   const remove = () => {
     for (const f of written) {
-      for (const g of [f, f.replace(/\.json$/, '.shown')]) {
+      for (const g of [f, f.replace(/\.json$/, '.shown'), f.replace(/\.json$/, '.wakeup.json')]) {
         try {
           unlinkSync(g);
         } catch {
@@ -114,7 +119,7 @@ export function createSessionFiles(dir: string): SessionFiles {
         mkdirSync(sessions, { recursive: true, mode: 0o700 });
         // Files of sessions that died without saying goodbye.
         for (const f of readdirSync(sessions)) {
-          const pid = Number(f.replace(/\.(json|shown|name)$/, ''));
+          const pid = Number(f.replace(/\.(wakeup\.json|json|shown|name)$/, ''));
           if (Number.isInteger(pid) && !alive(pid)) unlinkSync(join(sessions, f));
         }
         written = []; // the same files are overwritten below; a `.shown` marker must survive

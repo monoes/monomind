@@ -1,5 +1,6 @@
 // packages/@monomind/cli/src/orgrt/runner-resolve.ts
 // Extracted from daemon.ts — which AgentRunner hosts a role's sessions.
+import { AcpAgentRunner } from './acp-runner.js';
 import type { AgentRunner } from './agent-runner.js';
 import { AiderAgentRunner } from './aider-runner.js';
 import { AntigravityAgentRunner } from './antigravity-runner.js';
@@ -73,7 +74,8 @@ export type RuntimeKind =
   /** DeepSeek Harness (`dsh --profile headless --json`), developer preview;
    *  free models via `<route>/<model>` over its pi-ai adapter (#384). */
   | 'dsh'
-  | 'kilo';
+  | 'kilo'
+  | 'acp';
 export type ProviderKind =
   | 'subscription'
   | 'api-key'
@@ -123,6 +125,7 @@ export function resolveRunner(
   if (selected === 'aider') return new AiderAgentRunner();
   if (selected === 'kilo') return new KiloAgentRunner();
   if (selected === 'dsh') return new DshAgentRunner();
+  if (selected === 'acp') return new AcpAgentRunner();
   return undefined;
 }
 

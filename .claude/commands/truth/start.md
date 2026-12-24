@@ -1,9 +1,11 @@
 ---
 name: truth:start
-description: Truth skill — assess system health, agent reliability, and task quality using real MCP metrics tools. Use when you want a holistic picture of how well the system is performing.
+description: "Deprecated: use monomind doctor and the verification-quality skill instead. Truth skill — assess system health, agent reliability, and task quality using real MCP metrics tools. Use when you."
 ---
 
 # Truth — System Reliability Assessment
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind doctor` and the `verification-quality` skill instead.
 
 Assess the current health, agent performance, and task quality of the Monomind system.
 

@@ -1,9 +1,11 @@
 ---
 name: coordination:agent-spawn
-description: Record a new agent in the agent store (starts no process).
+description: "Deprecated: use the Task tool, monomind agent exec, or monomind org run instead. Record a new agent in the agent store (starts no process)."
 ---
 
 # agent-spawn
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use Claude Code's Task tool, `monomind agent exec`, or `monomind org run` instead.
 
 Record a new agent in the agent store. No process is started: to run agent work, spawn it with Claude Code's Task tool, run one turn with `monomind agent exec`, or run an org with `monomind org run`.
 

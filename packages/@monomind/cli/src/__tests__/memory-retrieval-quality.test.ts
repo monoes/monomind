@@ -8,6 +8,9 @@
 //  2. Semantic tier: runs only when @huggingface/transformers and its local
 //     model actually load — asserts paraphrase recall that keyword search
 //     cannot deliver. Skipped (not faked) when the model is unavailable.
+//     Measured once per embedding tier, each with its own bar: the opt-in
+//     high-accuracy gte-modernbert (pinned via MONOMIND_EMBEDDING_TIER) and
+//     the default 384d arctic-embed-xs.
 //
 // Tier 1 used to claim it ran "with embeddings disabled". Nothing ever set
 // MONOMIND_NO_LOCAL_EMBEDDINGS here, so that was only ever true by accident on
@@ -23,7 +26,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bridgeGetDbPath, bridgeSearchEntries, bridgeStoreEntry } from '../memory/memory-bridge.js';
+import {
+  bridgeGetDbPath,
+  bridgeSearchEntries,
+  bridgeStoreEntry,
+  FAST_EMBEDDING_MODEL,
+  HIGH_EMBEDDING_MODEL,
+  shutdownBridge,
+} from '../memory/memory-bridge.js';
 import { tempStoreDir } from './temp-store.js';
 
 const FIXTURE_DIR = tempStoreDir('retrieval-quality-');
@@ -124,24 +134,64 @@ const GOLDEN: Array<{ key: string; note: string; paraphrase: string; keywordQuer
 
 const NS = 'knowledge:golden';
 
+/** Store the golden notes; true when the store embedded them with `model`. */
+async function storeGolden(dbPath: string, model: string): Promise<boolean> {
+  let embedded = false;
+  for (const g of GOLDEN) {
+    const res = await bridgeStoreEntry({
+      key: g.key,
+      value: g.note,
+      namespace: NS,
+      dbPath,
+      upsert: true,
+    });
+    expect(res?.success).toBe(true);
+    if (res?.embedding) {
+      expect(res.embedding.model).toBe(model);
+      embedded = true;
+    }
+  }
+  return embedded;
+}
+
+/** How many paraphrases put their note in the top 3, on the vector path. */
+async function paraphraseHits(dbPath: string): Promise<number> {
+  let hits = 0;
+  for (const g of GOLDEN) {
+    const res = await bridgeSearchEntries({
+      query: g.paraphrase,
+      namespace: NS,
+      dbPath,
+      limit: 3,
+      threshold: 0.2,
+    });
+    const keys = (res?.results ?? []).map((r) => r.key);
+    if (keys.includes(g.key)) hits++;
+    expect(res?.searchMethod, `paraphrase "${g.paraphrase}" must use the vector path`).toBe(
+      'semantic',
+    );
+  }
+  return hits;
+}
+
+/** Point the bridge at a tier; its embedder is loaded once, so drop it first. */
+async function useTier(tier: string | undefined): Promise<void> {
+  await shutdownBridge();
+  if (tier === undefined) delete process.env.MONOMIND_EMBEDDING_TIER;
+  else process.env.MONOMIND_EMBEDDING_TIER = tier;
+}
+
 describe('memory retrieval quality (Second Brain golden set)', () => {
   let semanticAvailable = false;
+  const priorTier = process.env.MONOMIND_EMBEDDING_TIER;
 
   beforeAll(async () => {
-    for (const g of GOLDEN) {
-      const res = await bridgeStoreEntry({
-        key: g.key,
-        value: g.note,
-        namespace: NS,
-        dbPath: FIXTURE_DIR,
-        upsert: true,
-      });
-      expect(res?.success).toBe(true);
-      if (res?.embedding) semanticAvailable = true;
-    }
+    await useTier('high');
+    semanticAvailable = await storeGolden(FIXTURE_DIR, HIGH_EMBEDDING_MODEL);
   }, 180_000);
 
-  afterAll(() => {
+  afterAll(async () => {
+    await useTier(priorTier);
     rmSync(FIXTURE_DIR, { recursive: true, force: true });
   });
 
@@ -200,24 +250,10 @@ describe('memory retrieval quality (Second Brain golden set)', () => {
 
   it('semantic tier: paraphrase queries recall the right note (requires local model)', async (ctx) => {
     if (!semanticAvailable) {
-      ctx.skip(); // model not available in this environment — do not fake a pass
+      ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
       return;
     }
-    let hits = 0;
-    for (const g of GOLDEN) {
-      const res = await bridgeSearchEntries({
-        query: g.paraphrase,
-        namespace: NS,
-        dbPath: FIXTURE_DIR,
-        limit: 3,
-        threshold: 0.2,
-      });
-      const keys = (res?.results ?? []).map((r) => r.key);
-      if (keys.includes(g.key)) hits++;
-      expect(res?.searchMethod, `paraphrase "${g.paraphrase}" must use the vector path`).toBe(
-        'semantic',
-      );
-    }
+    const hits = await paraphraseHits(FIXTURE_DIR);
     // Recall@3 ≥ 80% on paraphrases — the bar that keyword search cannot meet.
     const bar = Math.floor(GOLDEN.length * 0.8);
     expect(
@@ -228,7 +264,7 @@ describe('memory retrieval quality (Second Brain golden set)', () => {
 
   it('multi-chunk documents: a paraphrase targeting a deep section retrieves the right chunk', async (ctx) => {
     if (!semanticAvailable) {
-      ctx.skip();
+      ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
       return;
     }
     const { chunkDocument } = await import('@monoes/memory');
@@ -281,6 +317,28 @@ describe('memory retrieval quality (Second Brain golden set)', () => {
         c.mustContain,
       );
     }
+  }, 600_000);
+});
+
+describe('memory retrieval quality (default 384d tier)', () => {
+  const dir = tempStoreDir('retrieval-quality-fast-');
+  const priorTier = process.env.MONOMIND_EMBEDDING_TIER;
+
+  afterAll(async () => {
+    await useTier(priorTier);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('paraphrase recall@3 holds what the default model measured (requires local model)', async (ctx) => {
+    await useTier(undefined);
+    if (!(await storeGolden(dir, FAST_EMBEDDING_MODEL))) {
+      ctx.skip(); // reason: the embedding model is not on disk here; do not fake a pass
+      return;
+    }
+    const hits = await paraphraseHits(dir);
+    // Measured 11/15 with arctic-embed-xs q8 (gte-modernbert clears 12). The
+    // bar is that number: a drop is a regression, not headroom to spend.
+    expect(hits, `paraphrase recall@3 was ${hits}/${GOLDEN.length}`).toBeGreaterThanOrEqual(11);
   }, 600_000);
 });
 

@@ -16,8 +16,14 @@ const path = require('path');
 const CWD       = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const eventType = process.argv[2] || 'unknown';
 
+// Test-only positive-integer env override; production keeps the exact default.
+function envMs(name, fallback, max) {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+}
+
 // Safety exit — never hang
-const safety = setTimeout(() => process.exit(0), 2000);
+const safety = setTimeout(() => process.exit(0), envMs('MONOMIND_EVENT_LOGGER_SAFETY_MS', 2000, 20000));
 safety.unref();
 
 const MAX_STDIN = 1024 * 1024; // 1 MiB
@@ -92,7 +98,7 @@ function readStdin() {
 
 // One wait for all of a run's forwards together; with the stdin wait it stays
 // inside the hook's 2 s.
-const FORWARD_WAIT_MS = 500;
+const FORWARD_WAIT_MS = envMs('MONOMIND_EVENT_LOGGER_FORWARD_MS', 500, 15000);
 let dashboard = null;
 const forwards = [];
 

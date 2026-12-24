@@ -53,8 +53,8 @@ describe('context report', () => {
     const lean = (await claude()).sources.mcpSchemas;
     mcpJson({ MONOMIND_MCP_PROFILE: 'core' });
     const core = (await claude()).sources.mcpSchemas;
-    expect(lean.items).toHaveLength(15);
-    expect(core.items).toHaveLength(22);
+    expect(lean.items).toHaveLength(16);
+    expect(core.items).toHaveLength(23);
     expect(lean.tokens).toBeLessThan(core.tokens);
   });
 
@@ -64,7 +64,7 @@ describe('context report', () => {
     const report = await buildContextReport({ projectDir: dir, user: false });
     expect(report.hosts.map((h) => h.host)).toEqual(['codex']);
     expect(report.hosts[0].sources.instructions.tokens).toBe(100);
-    expect(report.hosts[0].sources.mcpSchemas.items).toHaveLength(22);
+    expect(report.hosts[0].sources.mcpSchemas.items).toHaveLength(23);
   });
 
   it('measures hook text without changing the project or starting anything', async () => {

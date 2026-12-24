@@ -1,9 +1,11 @@
 ---
 name: agents:agent-types
-description: Guide to the core agent types in Monomind and how to list the rest.
+description: "Deprecated: use monomind pick or monomind agent list instead. Guide to the core agent types in Monomind and how to list the rest."
 ---
 
 # agent-types
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick` or `monomind agent list` instead.
 
 `monomind init` installs <!-- doc-count:installed-agents -->20<!-- /doc-count:installed-agents --> agent definitions with the default selection (the core pack; `monomind packs add` adds more). The core ones are below.
 

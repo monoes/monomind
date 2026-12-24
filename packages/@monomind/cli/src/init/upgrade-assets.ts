@@ -15,6 +15,7 @@ import { isShippedAsset } from './helper-ownership.js';
 import { readInitManifest } from './init-manifest.js';
 import { type AssetPack, packEntries } from './packs.js';
 import { findSourceDir } from './shared.js';
+import { skillSourceRoot } from './skill-source.js';
 
 export interface KeptAsset {
   /** Project-relative path. */
@@ -112,11 +113,12 @@ export function refreshInstalledAssets(
     // Skill mirrors only where the project already has that platform's copy.
     if (kind === 'skills') roots.push('.gemini/skills', '.agents/skills');
     for (const entry of packEntries(packs, kind)) {
-      const files = entryFiles(kind, sourceDir, entry);
-      for (const root of roots) {
+      const root = kind === 'skills' ? skillSourceRoot(sourceDir, entry) : sourceDir;
+      const files = entryFiles(kind, root, entry);
+      for (const installed of roots) {
         // Whole missing entries are `--add-missing`'s own step.
-        if (fs.existsSync(path.join(targetDir, root, entry))) {
-          refreshEntry(root, sourceDir, files);
+        if (fs.existsSync(path.join(targetDir, installed, entry))) {
+          refreshEntry(installed, root, files);
         }
       }
     }

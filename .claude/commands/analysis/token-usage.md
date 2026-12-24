@@ -1,9 +1,11 @@
 ---
 name: analysis:token-usage
-description: Analyze token consumption and cost across sessions.
+description: "Deprecated: use the monomind tokens CLI instead. Analyze token consumption and cost across sessions."
 ---
 
 # token-usage
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `monomind tokens` CLI instead.
 
 Analyze token consumption and cost across sessions.
 

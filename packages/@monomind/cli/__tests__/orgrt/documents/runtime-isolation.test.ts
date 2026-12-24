@@ -221,4 +221,34 @@ describe('stageAuthFiles', () => {
     expect(stageAuthFiles(RUNTIME_ISOLATION.claude, dir, home)).toEqual([]);
     expect(existsSync(dir)).toBe(false);
   });
+
+  describe('refuses symlinked directories planted in the role private directory', () => {
+    let outside: string;
+    beforeEach(() => {
+      outside = join(base, 'outside');
+      mkdirSync(outside, { recursive: true });
+      mkdirSync(join(home, '.config/opencode'), { recursive: true });
+      writeFileSync(join(home, '.config/opencode/opencode.json'), '{}');
+    });
+
+    it('refuses a symlinked private directory root', () => {
+      symlinkSync(outside, dir);
+      expect(() => stageAuthFiles(RUNTIME_ISOLATION.opencode, dir, home)).toThrow(
+        /private directory|symlink|not a/i,
+      );
+      expect(readdirSync(outside)).toEqual([]);
+    });
+
+    it.each(['.config', '.config/opencode', '.local'])(
+      'never traverses a symlinked %s directory along the destination path',
+      (rel) => {
+        mkdirSync(join(dir, rel, '..'), { recursive: true });
+        symlinkSync(outside, join(dir, rel));
+        expect(() => stageAuthFiles(RUNTIME_ISOLATION.opencode, dir, home)).toThrow(
+          /private directory|symlink|not a/i,
+        );
+        expect(readdirSync(outside)).toEqual([]);
+      },
+    );
+  });
 });

@@ -250,3 +250,11 @@ describe('#934: opt-in extra restricting SIDs (Schannel under the mask)', () => 
   });
 });
 
+describe('#933: the logon SID is a restricting SID', () => {
+  it('reads TokenLogonSid (class 28) and adds it to the sid list once, only when present', () => {
+    expect(WIN_LAUNCHER).toContain('GetTokenInformation(tok, 28,');
+    expect(WIN_LAUNCHER).toContain('public static string LogonSid()');
+    expect(WIN_LAUNCHER).toContain('$logon = [MMWin]::LogonSid()');
+    expect(WIN_LAUNCHER).toContain('if ($logon -and $sids -notcontains $logon) { $sids += $logon }');
+  });
+});

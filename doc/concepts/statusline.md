@@ -167,6 +167,7 @@ Looks in `<git common dir>/monomind/orgs` when that exists, else `.monomind/orgs
 
 | File | Written by | Read by |
 | ---- | ---------- | ------- |
+| Host stdin JSON | Claude Code / host statusline invocation (`utils/statusline-stdin.cjs`) | Model, session cost, and context percentage (preferred when present; falls back to the local files below otherwise) |
 | `.monomind/last-route.json` | `route` hook (`pick-core.cjs`) | AGENT row, compact agent segment |
 | `.monomind/knowledge/chunks.jsonl` | `session-restore` hook | compact `📚`, `📄` docs row |
 | `.monomind/knowledge/doc-metadata.jsonl` | `doc ingest` | `📄` docs row |

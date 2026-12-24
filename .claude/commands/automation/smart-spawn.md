@@ -1,9 +1,11 @@
 ---
 name: automation:smart-spawn
-description: Automatically spawn agents at the start of a task using the hooks pre-task system.
+description: "Deprecated: use monomind pick, /mastermind:do, or monomind org run instead. Automatically spawn agents at the start of a task using the hooks pre-task system."
 ---
 
 # smart-spawn
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick`, `/mastermind:do`, or `monomind org run` instead.
 
 Automatically spawn agents at the start of a task using the hooks pre-task system.
 

@@ -226,3 +226,70 @@ export function readIdleStatus(
     idle_hold_until: null,
   };
 }
+
+export interface OpenTaskSummary {
+  id: string;
+  title: string;
+  status: 'pending' | 'ready' | 'running' | 'blocked';
+  assignee: string;
+}
+
+const OPEN_TASK_STATUSES = new Set(['pending', 'ready', 'running', 'blocked']);
+
+/** Non-terminal tasks in a DAG, projected to the compact summary included on
+ *  idle nudges and `org-stopped` events. */
+export function openTasksOf(
+  tasks: ReadonlyArray<{
+    id: string;
+    title: string;
+    status: string;
+    assignee: string;
+  }>,
+): OpenTaskSummary[] {
+  return tasks
+    .filter((t): t is OpenTaskSummary => OPEN_TASK_STATUSES.has(t.status))
+    .map((t) => ({ id: t.id, title: t.title, status: t.status, assignee: t.assignee }));
+}
+
+/** Concise multi-line listing of open tasks appended to the boss's `[watchdog]`
+ *  nudge so the boss sees stuck work without spending an extra `org_tasks` round. */
+export function formatOpenTasksForNudge(
+  tasks: ReadonlyArray<{
+    id: string;
+    title: string;
+    status: string;
+    assignee: string;
+    createdAt?: number;
+    startedAt?: number;
+  }>,
+  roleActivity: ReadonlyMap<string, number>,
+  now = Date.now(),
+  maxItems = 10,
+): string {
+  const open = tasks.filter((t) => OPEN_TASK_STATUSES.has(t.status));
+  if (open.length === 0) return '';
+  const lines = open.slice(0, maxItems).map((t) => {
+    const lastSeen = roleActivity.get(t.assignee) ?? t.startedAt ?? t.createdAt;
+    const silentPart =
+      typeof lastSeen === 'number'
+        ? `, silent ${Math.max(0, Math.round((now - lastSeen) / 60_000))}m`
+        : '';
+    return `- ${t.id} [${t.status}] (${t.assignee}${silentPart}): ${t.title}`;
+  });
+  if (open.length > maxItems) lines.push(`- ... +${open.length - maxItems} more`);
+  return `\nOpen tasks (${open.length}):\n${lines.join('\n')}`;
+}
+
+/** Inline summary of open tasks rendered into the `org-stopped` message so
+ *  operators see which tasks were left open without digging through runtime.json. */
+export function formatOpenTasksForStop(
+  openTasks: ReadonlyArray<OpenTaskSummary>,
+  maxItems = 5,
+): string {
+  if (openTasks.length === 0) return '';
+  const parts = openTasks
+    .slice(0, maxItems)
+    .map((t) => `${t.id} [${t.status}] ${t.assignee}: ${t.title}`);
+  if (openTasks.length > maxItems) parts.push(`+${openTasks.length - maxItems} more`);
+  return parts.join('; ');
+}

@@ -16,7 +16,7 @@ import { sectionsDefinitionFindings } from './documents/definition.js';
 import { BUDGET_REFUSED_RUN_CONFIG_KEYS } from './documents/section-budget-wire.js';
 import { sectionsSurface } from './documents/surface.js';
 import { outdatedModelWarnings, validateOrgModels } from './org-model-guard.js';
-import { effectiveRoleRuntime } from './runner-specs.js';
+import { effectiveRoleRuntime, UNPRICED_RUNTIMES } from './runner-specs.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import { type OrgDef, OrgDefSchema } from './types.js';
 import { runDefectWarnings } from './validate-run-defects.js';
@@ -45,10 +45,6 @@ const RELAXED_TOP_LEVEL = ['sections', 'documents', 'requires'];
 const LOOPS_REMOVED =
   '"loops": removed — sections exchange work only through documents; express a revise cycle with a consumer reject (the runtime relays it to the producer) and cap it with sections.<name>.max_rework_rounds — delete "loops" and move any max_rounds to max_rework_rounds of the producing section';
 const RELAXED_RUN_CONFIG = ['experimental', 'budget_usd', 'budget_mode'];
-
-/** Runtimes whose runners report tokens but no USD cost (spec A27, verified
- *  for these two), so `budget_usd` cannot close a role on them. */
-const UNPRICED_RUNTIMES = ['codex', 'antigravity'];
 
 /** Tools that wait for an approval unless a role pre-approves or denies them
  *  (approvals.ts SENSITIVE_ACTIONS, minus org_complete). */
@@ -192,13 +188,24 @@ export function checklistFindings(def: OrgDef): ChecklistFindings {
     );
 
   // #4 budgets.
-  const unpriced = agents.filter((r) => UNPRICED_RUNTIMES.includes(runtimeOf(def, r)));
+  const unpriced = agents.filter((r) =>
+    (UNPRICED_RUNTIMES as readonly string[]).includes(runtimeOf(def, r)),
+  );
   const priced = agents.filter((r) => !unpriced.includes(r));
-  for (const r of unpriced)
-    if (r.budget_usd !== undefined)
-      warnings.push(
-        `#4 role "${r.id}": budget_usd never closes a ${runtimeOf(def, r)} role (it reports no USD); its token cap is its only enforced limit`,
-      );
+  for (const r of unpriced) {
+    if (r.budget_usd !== undefined || r.policy?.maxUsd !== undefined) {
+      const rt = runtimeOf(def, r);
+      if (r.budget_tokens === undefined && r.policy?.maxTokens === undefined) {
+        errors.push(
+          `#4 role "${r.id}": budget_usd never closes a ${rt} role (it reports no USD) and no explicit budget_tokens is set — set budget_tokens on the role or switch to a priced runtime`,
+        );
+      } else {
+        warnings.push(
+          `#4 role "${r.id}": budget_usd never closes a ${rt} role (it reports no USD); its token cap is its only enforced limit`,
+        );
+      }
+    }
+  }
   if (
     priced.length > 0 &&
     !priced.some((r) => r.budget_usd !== undefined || r.policy?.maxUsd !== undefined)

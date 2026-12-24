@@ -111,6 +111,26 @@ export const FenceConfigSchema = z
 export type FenceConfig = z.infer<typeof FenceConfigSchema>;
 export type FenceAllowlistRule = z.infer<typeof FenceAllowlistRuleSchema>;
 
+export const NetworkPolicyPresetSchema = z.enum(['provider', 'npm', 'pypi', 'git-forge']);
+export type NetworkPolicyPreset = z.infer<typeof NetworkPolicyPresetSchema>;
+
+/** Per-role outbound network egress policy enforced via the host-side
+ *  HTTP/CONNECT allowlist proxy (egress-proxy.ts). Covered by the org
+ *  definition signature (org-signature.ts). Absent = open egress (default). */
+export const NetworkPolicySchema = z
+  .object({
+    /** Allowed outbound domains: exact host (`api.github.com`), subdomain
+     *  wildcard (`*.githubusercontent.com`), `host:port`, or `'*'` (open).
+     *  Empty array `[]` denies all outbound hosts. */
+    allowDomains: z.array(z.string().min(1)).optional(),
+    /** Named domain presets expanded and merged into `allowDomains`:
+     *  `provider` (role's model provider), `npm`, `pypi`, `git-forge`. */
+    presets: z.array(NetworkPolicyPresetSchema).optional(),
+  })
+  .strict();
+
+export type NetworkPolicy = z.infer<typeof NetworkPolicySchema>;
+
 export const RolePolicySchema = z
   .object({
     allowTools: z.array(z.string()).optional(),
@@ -122,6 +142,9 @@ export const RolePolicySchema = z
      *  Entries: exact host, subdomain suffix ('example.com' also matches
      *  'api.example.com'), '*.example.com' wildcard, or '*' for any host. */
     webAllow: z.array(z.string()).optional(),
+    /** Signed outbound network egress allowlist enforced by the host-side
+     *  HTTP/CONNECT proxy (egress-proxy.ts). Default (absent) stays open. */
+    network: NetworkPolicySchema.optional(),
     maxTokens: z.number().int().positive().optional(),
     /** ADR-O001 D1: which token basis `maxTokens` is compared against.
      *  'uncached' (default) — input + output only, the basis every existing

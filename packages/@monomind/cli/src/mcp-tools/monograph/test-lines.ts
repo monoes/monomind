@@ -35,6 +35,15 @@ export function tierLines(tests: RankedTest[]): string[] {
   return [`By tier: ${tierCounts(tests)}${distant}`];
 }
 
+/** Note reporting how many distant tests were omitted by default and how to include them. */
+export function omittedDistantLines(count: number, how: string): string[] {
+  if (count <= 0) return [];
+  const noun = count === 1 ? 'distant test' : 'distant tests';
+  return [
+    `Omitted: ${count} ${noun} (only a longer import chain or a type reference leads there; ${how})`,
+  ];
+}
+
 /** The commands for the listed tests, under a heading; empty without any. */
 export function runLines({ commands, unrunnable }: TestCommands): string[] {
   const lines = commands.length ? ['Run those listed:', ...commands.map((c) => `  ${c}`)] : [];

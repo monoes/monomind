@@ -6,6 +6,7 @@ import { runAgentServe } from '../orgrt/agent-serve.js';
 import { WarmPool } from '../orgrt/agent-serve-warm.js';
 import { loadClaudeSdk } from '../orgrt/claude-sdk.js';
 import { applyClaudePathFlag, claudePathOption } from '../orgrt/claude-selection.js';
+import { preloadVercelSdk, VercelClientPool } from '../orgrt/vercel-client-pool.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
@@ -68,6 +69,8 @@ export const serveCommand: Command = {
     // A dead stdout ends the process at once; take kept CLIs with it.
     process.on('exit', () => pool.killAll());
     void loadClaudeSdk().catch(() => {}); // so the first claude turn does not wait
+    void preloadVercelSdk().catch(() => {}); // so the first vercel turn does not wait
+    const vercelClients = new VercelClientPool({ idleMs: numbers['idle-timeout'] * 1000 });
 
     const code = await runAgentServe({
       input: process.stdin,
@@ -76,6 +79,7 @@ export const serveCommand: Command = {
       },
       version: packageVersion(),
       pool,
+      vercelClients,
       maxConcurrent: numbers['max-concurrent'],
       signal: stop.signal,
     });

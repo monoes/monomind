@@ -63,7 +63,7 @@ afterAll(() => {
 
 const tiers = (name: string, filePath: string) =>
   Object.fromEntries(
-    getMonographImpact(db, { name, filePath }).rankedTests.map((t) => [t.filePath, t.tier]),
+    getMonographImpact(db, { name, filePath, includeDistant: true }).rankedTests.map((t) => [t.filePath, t.tier]),
   );
 
 describe('the import and distant tiers', () => {
@@ -78,7 +78,11 @@ describe('the import and distant tiers', () => {
   });
 
   it('ranks the distant tests last', () => {
-    const { rankedTests } = getMonographImpact(db, { name: 'add', filePath: 'src/math.ts' });
+    const { rankedTests } = getMonographImpact(db, {
+      name: 'add',
+      filePath: 'src/math.ts',
+      includeDistant: true,
+    });
     expect(rankedTests.map((t) => t.tier)).toEqual([
       'import',
       'import',

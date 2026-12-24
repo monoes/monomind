@@ -46,7 +46,7 @@ export function summarySearch(
     sql += lc.sql;
     params.push(...lc.params);
   }
-  sql += ' ORDER BY node_summaries_fts.rank LIMIT ?';
+  sql += ' ORDER BY node_summaries_fts.rank, n.id LIMIT ?';
   params.push(limit);
   try {
     const rows = db.prepare(sql).all(...(params as [string, ...unknown[]])) as Record<

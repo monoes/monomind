@@ -147,6 +147,13 @@ export const embeddingsCoreTools: MCPTool[] = [
           description: 'L2 normalize the embedding',
           default: true,
         },
+        kind: {
+          type: 'string',
+          enum: ['document', 'query'],
+          description:
+            'Embedding role: document (default, unprefixed) or query (applies retrieval prefix on asymmetric models)',
+          default: 'document',
+        },
       },
       required: ['text'],
     },
@@ -166,9 +173,10 @@ export const embeddingsCoreTools: MCPTool[] = [
         return { success: false, error: (e as Error).message };
       }
       const useHyperbolic = input.hyperbolic === true && config.hyperbolic.enabled;
+      const kind = input.kind === 'query' ? 'query' : 'document';
 
       // Generate real ONNX embedding
-      const embedding = await generateRealEmbedding(text, config.dimension);
+      const embedding = await generateRealEmbedding(text, config.dimension, kind);
 
       let result: number[];
       let geometry: string;

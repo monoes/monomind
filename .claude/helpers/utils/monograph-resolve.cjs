@@ -326,7 +326,7 @@ import { createRequire } from 'module';
 const status = createRequire(${j(pathToFileURL(__filename).href)})(${j(__filename)});
 try {
   const { buildAsync } = await import(${j(pathToFileURL(resolved.entry).href)});
-  const result = await buildAsync(${j(projectDir)});
+  const result = await buildAsync(${j(projectDir)}, { sync: true });
   // A build skipped for another build's lock says nothing about the index.
   if (result?.reason !== 'locked') status.recordRebuildSuccess(${j(projectDir)});${vacuumJs}
 } catch (err) {

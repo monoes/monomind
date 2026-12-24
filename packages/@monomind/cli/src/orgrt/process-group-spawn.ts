@@ -44,9 +44,11 @@
 
 import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import type { AgentRunArgs } from './agent-runner-types.js';
 import { type DescendantTracker, trackDescendants } from './process-tree.js';
 import { EXEC_TREE_ENV } from './process-tree-marker.js';
+import { resolveWindowsShim } from './windows-shim.js';
 
 export interface RunnerProcess {
   child: ChildProcess;
@@ -65,6 +67,9 @@ export function spawnRunnerProcess(
   args: Pick<AgentRunArgs, 'access' | 'onProcessSpawned'>,
   plat: NodeJS.Platform = process.platform,
 ): RunnerProcess {
+  if (plat === 'win32') {
+    ({ command, args: argv } = resolveWindowsShim(command, argv, basename(command)));
+  }
   if (args.access !== 'full') {
     const child = spawn(command, argv, options);
     return {

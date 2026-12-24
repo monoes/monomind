@@ -4,12 +4,16 @@
  * memory-bridge.ts, which re-exports the public symbols.
  */
 
-import { _embedder, flushBackend, getBackend, noteStoreError } from './memory-bridge-backend.js';
+import type { EmbedKind } from './local-embedder.js';
 import {
-  BRIDGE_EMBEDDING_DIMS,
-  BRIDGE_EMBEDDING_MODEL,
-  logBridgeError,
-} from './memory-bridge-core.js';
+  _embedder,
+  embedDocument,
+  embedQuery,
+  flushBackend,
+  getBackend,
+  noteStoreError,
+} from './memory-bridge-backend.js';
+import { activeBridgeEmbeddingSpec, logBridgeError } from './memory-bridge-core.js';
 
 export async function bridgeListEntries(options: {
   namespace?: string;
@@ -202,17 +206,37 @@ export async function bridgeDeleteEntry(options: {
 export async function bridgeGenerateEmbedding(
   text: string,
   dbPath?: string,
+  kind: EmbedKind = 'document',
 ): Promise<{ embedding: number[]; dimensions: number; model: string } | null> {
   await getBackend(dbPath); // ensure embedder is initialized
   if (!_embedder) return null;
 
   try {
-    const emb = await _embedder(text);
-    return { embedding: Array.from(emb), dimensions: emb.length, model: BRIDGE_EMBEDDING_MODEL };
+    const emb = kind === 'query' ? await embedQuery(text) : await embedDocument(text);
+    if (!emb) return null;
+    return {
+      embedding: Array.from(emb),
+      dimensions: emb.length,
+      model: activeBridgeEmbeddingSpec().id,
+    };
   } catch (e) {
     logBridgeError('bridgeEmbedText', e);
     return null;
   }
+}
+
+export async function bridgeEmbedDocument(
+  text: string,
+  dbPath?: string,
+): Promise<{ embedding: number[]; dimensions: number; model: string } | null> {
+  return bridgeGenerateEmbedding(text, dbPath, 'document');
+}
+
+export async function bridgeEmbedQuery(
+  text: string,
+  dbPath?: string,
+): Promise<{ embedding: number[]; dimensions: number; model: string } | null> {
+  return bridgeGenerateEmbedding(text, dbPath, 'query');
 }
 
 export async function bridgeLoadEmbeddingModel(dbPath?: string): Promise<{
@@ -232,7 +256,7 @@ export async function bridgeLoadEmbeddingModel(dbPath?: string): Promise<{
     return {
       success: true,
       dimensions: test.length,
-      modelName: BRIDGE_EMBEDDING_MODEL,
+      modelName: activeBridgeEmbeddingSpec().id,
       loadTime: Date.now() - startTime,
     };
   } catch (e) {
@@ -318,7 +342,7 @@ export async function bridgeForceBuildHNSW(dbPath?: string): Promise<{
   const backend = await getBackend(dbPath);
   if (!backend || typeof backend.forceBuildAnnIndex !== 'function') return null;
   try {
-    return await backend.forceBuildAnnIndex(BRIDGE_EMBEDDING_DIMS);
+    return await backend.forceBuildAnnIndex(activeBridgeEmbeddingSpec().dims);
   } catch (e) {
     logBridgeError('bridgeForceBuildHNSW', e);
     return null;

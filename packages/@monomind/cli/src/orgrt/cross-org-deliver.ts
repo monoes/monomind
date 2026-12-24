@@ -1,5 +1,6 @@
 // packages/@monomind/cli/src/orgrt/cross-org-deliver.ts
 // Split out of cross-org.ts (file-size sweep) — the local-process deliver() entry point.
+import { deliverToMeshViaDaemon } from '../mesh/org-bridge.js';
 import { checkResources, waitForCapacity } from '../shared/resource-governor.js';
 import { clearDeferredSpawn, isDeferredSpawn, markDeferredSpawn } from './cross-org-deferred.js';
 import { pushMessage, resolveAddress } from './cross-org-mail.js';
@@ -20,6 +21,10 @@ export async function deliver(
   body: string,
   opts: { messageId?: string } = {},
 ): Promise<string> {
+  // Opportunity 8 (1): route `mesh:<target>` replies back to the MeshHub.
+  if (to.startsWith('mesh:')) {
+    return deliverToMeshViaDaemon(daemon, fromOrg, fromRole, to, subject, body);
+  }
   // M3: one id per logical message, stamped on every bus copy and queue entry.
   const messageId = opts.messageId ?? newMessageId();
   const {

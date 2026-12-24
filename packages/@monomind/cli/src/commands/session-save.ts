@@ -84,11 +84,14 @@ export const saveCommand: Command = {
           tasks: boolean;
         };
         stats: {
-          agentCount: number;
-          taskCount: number;
+          agents: number;
+          tasks: number;
           memoryEntries: number;
           totalSize: number;
         };
+        success?: boolean;
+        error?: string;
+        memoryNote?: string;
       }>('session_save', {
         name: sessionName,
         description,
@@ -97,7 +100,8 @@ export const saveCommand: Command = {
         includeTasks: ctx.flags['include-tasks'] !== false,
       });
 
-      spinner.succeed('Session saved');
+      if (result.success === false) spinner.fail('Session only partly saved');
+      else spinner.succeed('Session saved');
       output.writeln();
 
       output.printTable({
@@ -110,8 +114,8 @@ export const saveCommand: Command = {
           { property: 'Name', value: result.name },
           { property: 'Description', value: result.description || '-' },
           { property: 'Saved At', value: new Date(result.savedAt).toLocaleString() },
-          { property: 'Agents', value: result.stats.agentCount },
-          { property: 'Tasks', value: result.stats.taskCount },
+          { property: 'Agents', value: result.stats.agents },
+          { property: 'Tasks', value: result.stats.tasks },
           { property: 'Memory Entries', value: result.stats.memoryEntries },
           { property: 'Total Size', value: formatSize(result.stats.totalSize) },
         ],
@@ -120,11 +124,16 @@ export const saveCommand: Command = {
       output.writeln();
       output.printSuccess(`Session saved: ${result.sessionId}`);
       output.printInfo(`Restore with: monomind session restore ${result.sessionId}`);
+      if (result.memoryNote) output.printWarning(result.memoryNote);
 
       if (ctx.flags.format === 'json') {
         output.printJson(result);
       }
 
+      if (result.success === false) {
+        output.printError(result.error ?? 'Some stores were not saved');
+        return { success: false, exitCode: 1, data: result };
+      }
       return { success: true, data: result };
     } catch (error) {
       spinner.fail('Failed to save session');

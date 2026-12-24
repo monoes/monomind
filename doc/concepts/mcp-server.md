@@ -40,7 +40,7 @@ The CLI registers and exports domain tool modules under `packages/@monomind/cli/
 
 | Category | Source File | Tools Included |
 |---|---|---|
-| **Guidance** | [`guidance-tools.ts`](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts) | `guidance_capabilities`, `guidance_recommend`, `guidance_discover`, `guidance_workflow`, `guidance_quickref` |
+| **Guidance** *(deprecated)* | [`guidance-tools.ts`](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts) | `guidance_capabilities`, `guidance_recommend`, `guidance_discover`, `guidance_workflow`, `guidance_quickref` — deprecated; use `pick` and `monomind_tool_search` instead |
 | **Monograph** | [`mcp-tools/monograph/`](packages/@monomind/cli/src/mcp-tools/monograph/) (`monograph-tools.ts` is now a re-export shim, not the source) | `monograph_query`, `monograph_brief`, `monograph_impact`, `monograph_context` (advertised by default), `monograph_build`, `monograph_suggest`, `monograph_neighbors`, and 40 more — see [Monograph concept doc](../concepts/monograph.md) for the full 20-default/27-advanced-gated breakdown |
 | **Memory** | [`memory-tools.ts`](packages/@monomind/cli/src/mcp-tools/memory-tools.ts) | `memory_pattern-search` (not advertised by default), `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search` |
 | **Second Brain** | [`knowledge-tools.ts`](packages/@monomind/cli/src/mcp-tools/knowledge-tools.ts) | `knowledge_ingest`, `knowledge_search`, `knowledge_remove` |
@@ -48,11 +48,13 @@ The CLI registers and exports domain tool modules under `packages/@monomind/cli/
 | **Org skills** | [`org-skill-tools.ts`](packages/@monomind/cli/src/mcp-tools/org-skill-tools.ts) | `org_skill_show` — read one Org-library skill, the `invoke` of every `source: "org"` skill `pick` returns (`mcp__monomind__org_skill_show {"name":"<name>"}`); input `{ name }` (a skill name, `^[a-z0-9][a-z0-9-]{0,63}$`), returns `{ name, description, tags, tools, origin, body, files }` or `{ error }`. Local and read-only; a catalog skill is served only while its entry is active for `org` and its package verifies. Not advertised by default: it is in the `MONOMIND_MCP_PROFILE=core` roster, and `monomind mcp exec -t org_skill_show` runs it otherwise |
 | **Monomind Tool Index** | [`monomind-tools.ts`](packages/@monomind/cli/src/mcp-tools/monomind-tools.ts) | `monomind_tool_search` |
 | **Tasks & System** | [`task-tools.ts`](packages/@monomind/cli/src/mcp-tools/task-tools.ts), [`system-tools.ts`](packages/@monomind/cli/src/mcp-tools/system-tools.ts) | `task_create`, `task_status`, `system_status` |
-| **Browser & Terminal** | [`browser-tools.ts`](packages/@monomind/cli/src/mcp-tools/browser-tools.ts), [`terminal-tools.ts`](packages/@monomind/cli/src/mcp-tools/terminal-tools.ts) | `browser_open`, `browser_snapshot`, `browser_click`, `browser_fill`, terminal execution |
+| **Browser & Terminal** *(deprecated)* | [`browser-tools.ts`](packages/@monomind/cli/src/mcp-tools/browser-tools.ts), [`terminal-tools.ts`](packages/@monomind/cli/src/mcp-tools/terminal-tools.ts) | `browser_open`, `browser_snapshot`, `browser_click`, `browser_fill`, terminal execution — deprecated; use `monomind browse` CLI for browser automation and the host agent's native shell tool for terminal commands |
+
+> **Deprecated MCP tool families** ([`mcp-deprecations.ts`](packages/@monomind/cli/src/mcp-deprecations.ts)): the `claims_*`, `browser_*`, `terminal_*`, `guidance_*`, `config_*`, `quality_prioritize_gaps`, `github_*`, and `performance_*` MCP tools are deprecated and scheduled for removal in a future release. Their descriptions carry a `Deprecated:` notice naming what to use instead (or stating there is no replacement), and invoking one logs a one-line warning on `stderr` once per process without altering JSON or MCP `stdout`. `quality_detect_secrets` is **not** deprecated.
 
 ### Default Advertised Roster
 
-`tools/list` advertises a lean <!-- doc-count:mcp-tools-default -->15<!-- /doc-count:mcp-tools-default -->-tool roster by default ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts), `LEAN_ADVERTISED_TOOLS`), about 3k tokens of schema:
+`tools/list` advertises a lean <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default -->-tool roster by default ([`mcp-client-roster.ts`](packages/@monomind/cli/src/mcp-client-roster.ts), `LEAN_ADVERTISED_TOOLS`), about 3k tokens of schema:
 
 - **Monograph:** `monograph_query`, `monograph_brief`, `monograph_impact`, `monograph_context`
 - **Picking and discovery:** `pick`, `monomind_tool_search`
@@ -66,10 +68,15 @@ Switches, all read when the server starts:
 
 | Variable | Effect |
 |---|---|
-| `MONOMIND_MCP_PROFILE=core` | The <!-- doc-count:mcp-tools-core -->22<!-- /doc-count:mcp-tools-core --> tools advertised before #892: the lean tools above plus `monograph_build`, `monograph_suggest`, `monograph_neighbors`, `monograph_detect_changes`, `org_skill_show`, `knowledge_search`, `knowledge_ingest`, `knowledge_remove`, `monodesign_detect`, `monodesign_fix`, `monodesign_palette`, `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search`, `memory_kg_stats`. Use it to get the earlier default back, with `monodesign_*`, `memory_kg_stats` and the four graph tools too. |
-| `MONOMIND_MCP_FULL=1` or `MONOMIND_MCP_PROFILE=full` | The whole registry (<!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> tools, about 100 KB). `MONOMIND_MCP_FULL=1` wins over `MONOMIND_MCP_PROFILE`. |
+| `MONOMIND_MCP_PROFILE=core` | The <!-- doc-count:mcp-tools-core -->23<!-- /doc-count:mcp-tools-core --> tools advertised before #892: the lean tools above plus `monograph_build`, `monograph_suggest`, `monograph_neighbors`, `monograph_detect_changes`, `org_skill_show`, `knowledge_search`, `knowledge_ingest`, `knowledge_remove`, `monodesign_detect`, `monodesign_fix`, `monodesign_palette`, `memory_pattern-store`, `memory_feedback`, `memory_kg_ingest`, `memory_kg_search`, `memory_kg_stats`. Use it to get the earlier default back, with `monodesign_*`, `memory_kg_stats` and the four graph tools too. |
+| `MONOMIND_MCP_FULL=1` or `MONOMIND_MCP_PROFILE=full` | The whole registry (<!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> tools, about 100 KB). `MONOMIND_MCP_FULL=1` wins over `MONOMIND_MCP_PROFILE`. |
 | `MONOGRAPH_MCP_ADVANCED=1` | Every `monograph_*` tool beside the active roster. |
 | `MONOMIND_MCP_PROFILE=lean` | The default; an unrecognised value also gives the default. |
+| `MONOMIND_MCP_TOOLSETS=<list>` | Composable toolsets to advertise (comma-separated: `graph,memory,knowledge,orgs,mesh,pick,design,browser,github,security,all`, plus `query-script`/`codemode`); also available as `--toolsets <list>` on `monomind mcp start`. |
+| `MONOMIND_MCP_READ_ONLY=1` | Advertises only read-only tools (`annotations.readOnlyHint === true`) and blocks mutating `tools/call` requests; also available as `--read-only` on `monomind mcp start`. |
+| `MONOMIND_MCP_QUERY_SCRIPT=1` | Registers the opt-in read-only `monomind_query_script` tool (also enabled by including `query-script` or `codemode` in `MONOMIND_MCP_TOOLSETS`), which runs a short JS query snippet in a disposable child process (no fs/network access, empty env, 2 s timeout, 4 KB output cap) with typed read-only helpers over Monograph, Second Brain, and Memory KG. |
+
+Tools carry MCP annotations (`readOnlyHint`, etc.), key graph and query tools declare `outputSchema` and return `structuredContent` alongside text, and interactive confirmation prompts use capability-gated MCP elicitation when the connected client advertises support.
 
 ### Token cost by profile
 
@@ -77,9 +84,9 @@ Every advertised tool's schema is sent to the model at the start of each session
 
 | Profile | Tools advertised | Approximate cost | How to select |
 |---|---|---|---|
-| Lean (default) | <!-- doc-count:mcp-tools-default -->15<!-- /doc-count:mcp-tools-default --> | about 3k tokens; code-graph navigation, `pick`, `monomind_tool_search` and the tools the shipped instructions call | nothing to set |
-| Core | <!-- doc-count:mcp-tools-core -->22<!-- /doc-count:mcp-tools-core --> | about 4k tokens | `MONOMIND_MCP_PROFILE=core` |
-| Full | <!-- doc-count:mcp-tools-full -->231<!-- /doc-count:mcp-tools-full --> | about 26k tokens | `MONOMIND_MCP_FULL=1` |
+| Lean (default) | <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default --> | about 3k tokens; code-graph navigation, `pick`, `monomind_tool_search` and the tools the shipped instructions call | nothing to set |
+| Core | <!-- doc-count:mcp-tools-core -->23<!-- /doc-count:mcp-tools-core --> | about 4k tokens | `MONOMIND_MCP_PROFILE=core` |
+| Full | <!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> | about 26k tokens | `MONOMIND_MCP_FULL=1` |
 
 `monomind init` keeps the default profile. To pick another, add the variable to the server entry's `env` in `.mcp.json`:
 
@@ -99,7 +106,9 @@ With the Claude Code CLI, `claude mcp add monomind -e MONOMIND_MCP_PROFILE=core 
 
 ---
 
-## Guidance Tools (`guidance_*`)
+## Guidance Tools (`guidance_*`, deprecated)
+
+> **Deprecated:** The `guidance_*` MCP tools are deprecated and scheduled for removal in a future release. Use `pick` and `monomind_tool_search` instead.
 
 The guidance suite ([src/mcp-tools/guidance-tools.ts](packages/@monomind/cli/src/mcp-tools/guidance-tools.ts)) equips AI assistants with capability discovery and workflow recommendations:
 

@@ -4,6 +4,7 @@
  */
 
 import { categoryFromToolName, ensureCategory } from './mcp-client-registry.js';
+import { isQueryScriptEnabled, QUERY_SCRIPT_TOOL_NAME } from './mcp-tools/query-script-types.js';
 import type { MCPTool } from './mcp-tools/types.js';
 
 /**
@@ -37,6 +38,7 @@ export const FULL_ROSTER = PROFILE === 'full';
 export const LEAN_ROSTER = PROFILE === 'lean';
 
 const ALL_GRAPH_TOOLS = process.env.MONOGRAPH_MCP_ADVANCED === '1';
+const QUERY_SCRIPT_ENABLED = isQueryScriptEnabled(process.env);
 
 /**
  * Default roster: code-graph navigation, picking and hidden-tool discovery (the
@@ -58,7 +60,9 @@ export const LEAN_ADVERTISED_TOOLS = new Set([
   'knowledge_search',
   'knowledge_ingest',
   'knowledge_remove',
-  // Memory Loop (GEMINI.md/AGENTS.md/Kimi), Stop-hook kg-distill request
+  // Memory Loop (GEMINI.md/AGENTS.md/Kimi), Stop-hook kg-distill request,
+  // and cross-host project core memory (.monomind/memory/core.md)
+  'memory_core_patch',
   'memory_kg_search',
   'memory_kg_ingest',
   'memory_feedback',
@@ -92,6 +96,7 @@ export const CORE_ADVERTISED_TOOLS = new Set([
   // memory: the Memory Loop in the generated GEMINI.md/AGENTS.md names these
   // tools directly (kg_stats for its glossary), and the Stop hook's session
   // distil request names kg_ingest.
+  'memory_core_patch',
   'memory_pattern-store',
   'memory_feedback',
   'memory_kg_ingest',
@@ -109,11 +114,13 @@ export function isAdvertisedUnder(name: string, env: Record<string, unknown>): b
   const profile = resolveProfile(env);
   if (profile === 'full') return true;
   if (env.MONOGRAPH_MCP_ADVANCED === '1' && name.startsWith('monograph_')) return true;
+  if (name === QUERY_SCRIPT_TOOL_NAME && isQueryScriptEnabled(env)) return true;
   return (profile === 'core' ? CORE_ADVERTISED_TOOLS : LEAN_ADVERTISED_TOOLS).has(name);
 }
 
 export function isCoreAdvertised(tool: MCPTool): boolean {
   if (ALL_GRAPH_TOOLS && tool.name.startsWith('monograph_')) return true;
+  if (tool.name === QUERY_SCRIPT_TOOL_NAME && QUERY_SCRIPT_ENABLED) return true;
   return (LEAN_ROSTER ? LEAN_ADVERTISED_TOOLS : CORE_ADVERTISED_TOOLS).has(tool.name);
 }
 

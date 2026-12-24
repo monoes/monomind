@@ -3,6 +3,7 @@
  * Split out of settings-generator.ts (file-size sweep). Pure move.
  */
 
+import { markAsyncHooks } from './async-hooks.js';
 import type { HooksConfig, InitOptions } from './types.js';
 
 /**
@@ -349,5 +350,8 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
   // Claude Code's settings.json validator (rejected as "Invalid key in record").
   // Agent Teams coordination lives in monomind.agentTeams.hooks instead.
 
+  // `async: true` (Claude Code only). Claude Code does not enforce `timeout` on
+  // these; the scripts have their own deadlines.
+  markAsyncHooks(hooks);
   return hooks;
 }

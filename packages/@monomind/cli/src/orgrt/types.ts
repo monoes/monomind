@@ -38,10 +38,17 @@ export {
   HandoffDecisionSchema,
   OrgHandoffSchema,
 } from './types-handoff.js';
-export type { FenceAllowlistRule, FenceConfig } from './types-policy.js';
+export type {
+  FenceAllowlistRule,
+  FenceConfig,
+  NetworkPolicy,
+  NetworkPolicyPreset,
+} from './types-policy.js';
 export {
   FenceAllowlistRuleSchema,
   FenceConfigSchema,
+  NetworkPolicyPresetSchema,
+  NetworkPolicySchema,
   ProviderSchema,
   RolePolicySchema,
 } from './types-policy.js';
@@ -74,6 +81,14 @@ export const OrgDefSchema = z
          *  enforcement, so switching it can never change what is reported.
          *  Prefer `budget_usd`, which needs no basis. */
         budget_tokens_basis: z.enum(['uncached', 'billable']).optional(),
+        /** Rolling time-window USD cap enforced before each scheduled org tick. */
+        budget_window: z
+          .object({
+            usd: z.number().positive(),
+            per: z.enum(['day', 'week', 'month']),
+          })
+          .strict()
+          .optional(),
         memory_namespace: z.string().optional(),
         max_turns_per_message: z.number().int().positive().default(DEFAULT_MAX_TURNS_PER_MESSAGE),
         /** #326: how many tool_call → tool_result rounds a fence-protocol
@@ -133,6 +148,13 @@ export const OrgDefSchema = z
          *  succeeded, which is the point, but must not happen on upgrade.
          *  See completion-gate.ts's `checkTaskEvidence`. */
         completion_evidence: z.boolean().optional(),
+        /** Opt-in daemon-side verification of completion evidence: re-runs
+         *  declared evidence commands in the role's worktree and compares exit
+         *  codes against the role's claimed exitCode. They run behind the
+         *  role's authority mask (refused without one), with the git guard
+         *  and a scrubbed env. NOT parity with the Claude SDK sandbox: network
+         *  and writes outside the mask's protected paths stay possible. */
+        completion_evidence_verify: z.boolean().optional(),
         /** ADR-O001 D4 ("bound retries (3) and escalate"): how many times one
          *  task may fail the `completion_evidence` gate before the runtime
          *  stops handing it back to its assignee and escalates it to the boss
@@ -268,6 +290,12 @@ export const OrgDefSchema = z
          *  where Schannel refuses HTTPS under any restricted token. Only the mask is off: the
          *  SDK sandbox and file-tool rules stay. See host-isolation.ts. */
         host_isolation: z.enum(['strict', 'best-effort', 'off']).optional(),
+        /** antigravity runtime: org-wide dedicated agy home directory whose
+         *  OAuth token and minimal config files are copied (mode 0600) into
+         *  each antigravity role's private HOME at role start (orgrt/agy-home.ts).
+         *  Must not be the real HOME or inside the repository. Overridden by
+         *  role adapter_config.agy_home; fallback is MONOMIND_AGY_HOME. */
+        agy_home: z.string().optional(),
       })
       .partial()
       .passthrough()
@@ -353,6 +381,7 @@ export const OrgDefSchema = z
         'aider',
         'dsh',
         'kilo',
+        'acp',
       ])
       .optional(),
   })

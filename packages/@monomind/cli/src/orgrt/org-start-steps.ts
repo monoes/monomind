@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveOrgDefBlueprints } from '../catalog/blueprints.js';
 import { refreshLatestModels } from '../latest-models.js';
+import { writeJsonFileAtomic } from '../shared/json-file.js';
 import { configureResourceLimits, getResourceLimits } from '../utils/resource-governor.js';
 // ── Extracted module imports ────────────────────────────────────────────
 import * as approvalOps from './approvals.js';
@@ -48,6 +49,8 @@ import { firstLookAudit, plantNotifier, plantWatchFor } from './planted-paths.js
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
 import { pushCredentialWarning } from './push-credentials.js';
 import * as questionOps from './questions.js';
+import { acquireReleaseLock, isReleaseLockEnabled } from './release-guard.js';
+import { ownStartId } from './run-liveness.js';
 import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
@@ -100,6 +103,7 @@ export async function prepareOrgStart(
     await refreshLatestModels({
       maxAgeMs: 24 * 60 * 60 * 1000,
       list: async (runtime) => (await import('./agent-models.js')).runtimeModelIds(runtime),
+      version: async (runtime) => (await import('./agent-models.js')).runtimeBinaryVersion(runtime),
     }).catch(() => {});
   const defPath = join(projectOrgsDir(daemon.root), `${name}.json`);
   const rawDef: unknown = JSON.parse(readFileSync(defPath, 'utf8'));
@@ -150,34 +154,68 @@ export async function prepareOrgStart(
 
   let run: string;
   let checkpoint: OrgCheckpoint | undefined;
+  let resumeRuntime: { path: string; prev: Record<string, unknown> } | undefined;
+  let resumeAbandoned: string[] | undefined;
   if (options?.resume) {
     const rtPath = join(projectOrgsDir(daemon.root), name, 'runtime.json');
     if (!existsSync(rtPath)) throw new Error(`cannot resume org "${name}": runtime.json not found`);
-    const rt = JSON.parse(readFileSync(rtPath, 'utf8'));
+    const rt = JSON.parse(readFileSync(rtPath, 'utf8')) as Record<string, unknown>;
     if (!rt?.run || !rt?.checkpoint)
       throw new Error(`cannot resume org "${name}": no valid checkpoint found`);
-    if (isCheckpointExpired(rt.checkpoint))
+    if (isCheckpointExpired(rt.checkpoint as OrgCheckpoint))
       throw new Error(`cannot resume org "${name}": checkpoint expired`);
     // Migrate an older-schema checkpoint (verifying ITS OWN stored checksum
     // first) before validating it against CHECKPOINT_VERSION — see
     // migrateCheckpoint's doc comment in checkpoint.ts.
-    const migrated = migrateCheckpoint(rt.checkpoint);
+    const migrated = migrateCheckpoint(rt.checkpoint as OrgCheckpoint);
     if (!migrated || !validateCheckpoint(migrated))
       throw new Error(`cannot resume org "${name}": checkpoint validation failed`);
-    rt.checkpoint = migrated;
-    run = rt.run;
-    checkpoint = rt.checkpoint;
-    if (rt.abandonedRoles) {
-      daemon.abandoned.set(name, new Set(rt.abandonedRoles));
+    run = String(rt.run);
+    checkpoint = migrated;
+    resumeRuntime = { path: rtPath, prev: rt };
+    if (Array.isArray(rt.abandonedRoles)) {
+      resumeAbandoned = rt.abandonedRoles as string[];
     }
+  } else {
+    // random suffix: second-precision stamps collide across processes (two CLI
+    // invocations in the same second would share a run dir and its bus.jsonl)
+    run = `run-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+  // Enforce clone-wide release lock BEFORE clearing pending approvals/questions
+  // or creating any run artifacts, and on resume flip runtime.json out of
+  // 'stopped' before info.json is published so no contender can steal the lock.
+  if (isReleaseLockEnabled(name, def)) {
+    const resume = resumeRuntime;
+    const lock = acquireReleaseLock(daemon.root, name, run, {
+      beforePublish: resume
+        ? () => {
+            const { closedBy: _, ...rest } = resume.prev;
+            const pidStart = ownStartId();
+            writeJsonFileAtomic(resume.path, {
+              ...rest,
+              status: 'running',
+              run,
+              pid: process.pid,
+              ...(pidStart ? { pidStart } : {}),
+              updated: new Date().toISOString(),
+            });
+          }
+        : undefined,
+      onRollback: resume ? () => writeJsonFileAtomic(resume.path, resume.prev) : undefined,
+    });
+    if (!lock.ok) {
+      throw new Error(
+        `org ${name}: release lock is already held by ${lock.holder} — wait for it to finish or set MONOMIND_IGNORE_RELEASE_LOCK=1 to override`,
+      );
+    }
+  }
+  if (options?.resume) {
+    if (resumeAbandoned) daemon.abandoned.set(name, new Set(resumeAbandoned));
   } else {
     daemon.abandoned.delete(name); // a previous run's missing roles say nothing about this one
     daemon.memoryErrors.delete(name); // nor does its memory-store failure (#293)
     approvalOps.clearApprovalsForFreshStart(daemon, name); // a previous run's approvals are moot for this one
     questionOps.clearQuestionsForFreshStart(daemon, name); // nor do its unanswered questions (#248)
-    // random suffix: second-precision stamps collide across processes (two CLI
-    // invocations in the same second would share a run dir and its bus.jsonl)
-    run = `run-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
   }
   const dir = join(projectOrgsDir(daemon.root), name, run);
   mkdirSync(dir, { recursive: true });
@@ -271,12 +309,13 @@ export async function prepareOrgStart(
     throw new Error(`org ${name}: ${skillErrors.join('; ')}`);
   }
   // Org sections spec 7.3: the same checklist `org validate` runs. Errors
-  // stop the start; advice is recorded on the bus below.
+  // stop the start; advice is printed to stderr and recorded on the bus below.
   const { checklistFindings } = await import('./validate-checklist.js');
   const checklist = checklistFindings(def);
   if (checklist.errors.length) {
     throw new Error(`org ${name}: ${checklist.errors.join('; ')}`);
   }
+  for (const w of checklist.warnings) console.warn(`[orgrt] org ${name}: ${w}`);
 
   // Validate per-role providers before spawning anything (fail-fast: a
   // missing env var discovered 10 minutes into a run wastes the entire run).

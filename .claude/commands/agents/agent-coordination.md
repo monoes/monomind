@@ -1,9 +1,11 @@
 ---
 name: agents:agent-coordination
-description: Coordination patterns for multi-agent collaboration.
+description: "Deprecated: use monomind pick or monomind agent list instead. Coordination patterns for multi-agent collaboration."
 ---
 
 # agent-coordination
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick` or `monomind agent list` instead.
 
 Coordination patterns for multi-agent collaboration.
 

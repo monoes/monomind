@@ -382,6 +382,30 @@ export const BASE_SPECS: Array<Omit<RunnerSpec, keyof RunnerFeatures | keyof Run
     // tool_call/tool_result paired on callId (dsh-runner-parse.ts DshToolCalls).
     toolActivityFidelity: 'full',
   },
+  {
+    id: 'acp',
+    binary: null,
+    binEnv: 'ACP_CLI_BIN',
+    installHint:
+      'configure an ACP agent via role adapter_config.command (https://agentclientprotocol.com)',
+    streamsIncrementally: true,
+    supportsFullAccess: true,
+    toolActivityFidelity: 'full',
+  },
+];
+
+/** Runtimes whose runners emit tokens only (never `cost_usd`), so a USD cap
+ *  (`budget_usd` / `policy.maxUsd`) can never close a role running on them. */
+export const UNPRICED_RUNTIMES: readonly RuntimeKind[] = [
+  'codex',
+  'antigravity',
+  'copilot',
+  'hermes',
+  'kimicode',
+  'qwen',
+  'qwen-rpc',
+  'crush',
+  'dsh',
 ];
 
 /** Auto-resolve runtime from provider kind. Returns undefined for Claude default. */

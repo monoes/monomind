@@ -1,9 +1,11 @@
 ---
 name: hooks:post-task
-description: Record a task outcome against its routed agent.
+description: "Deprecated: use the hooks-automation skill or monomind hooks / monomind init hooks CLI instead. Record a task outcome against its routed agent."
 ---
 
 # hooks post-task
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use the `hooks-automation` skill, `monomind init hooks`, or the `monomind hooks` CLI instead.
 
 Record a task outcome against its routed agent.
 

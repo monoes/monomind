@@ -111,7 +111,7 @@ describe('pack selection', () => {
     await copyAll({ ...resolved.options, sourceBaseDir: source });
     expect(skills()).toContain('mastermind-createorg');
     expect(skills()).toContain('mastermind');
-    expect(skills()).not.toContain('mastermind-access');
+    expect(skills()).not.toContain('mastermind-backup');
     expect(exists('.claude/commands/mastermind/runorg.md')).toBe(true);
     expect(exists('.claude/agents/engineering/engineering-wechat-mini-program-developer.md')).toBe(
       true,
@@ -165,7 +165,7 @@ describe('upgrading an install made before packs', () => {
     const result = await executeUpgradeWithMissing(target);
     expect(result.addedSkills).toContain('mastermind-runorg');
     expect(result.addedSkills).toContain('mastermind-review');
-    expect(result.addedSkills).not.toContain('mastermind-access');
+    expect(result.addedSkills).not.toContain('mastermind-backup');
     expect(result.addedAgents).not.toContain('marketing');
   });
 });
@@ -175,7 +175,7 @@ describe('packs add / remove', () => {
     await copyAll(options(DEFAULT_INIT_OPTIONS));
     const result = await addPacks(target, ['org-admin', 'business'], source);
     expect(result.errors).toEqual([]);
-    expect(skills()).toContain('mastermind-access');
+    expect(skills()).toContain('mastermind-backup');
     expect(exists('.claude/agents/marketing/marketing-cro-specialist.md')).toBe(true);
     expect(exists('.claude/commands/mastermind/sales.md')).toBe(true);
     expect(exists('.claude/commands/mastermind/do.md')).toBe(true);

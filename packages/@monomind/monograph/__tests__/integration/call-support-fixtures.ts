@@ -5,7 +5,7 @@
  * `bareTo_cs`), so no name-only match can cross languages.
  */
 
-import { go, java, rust } from './call-support-languages.js';
+import { c, cHeader, cpp, csharp, go, java, rust } from './call-support-languages.js';
 
 export type Shape = 'bare' | 'self' | 'across';
 
@@ -45,33 +45,6 @@ function script(x: string): Fixture {
       [`${d}/main.${x}`]:
         `import { acrossTo_${x} } from './lib.${x}';\n` +
         `export function acrossFrom_${x}() { acrossTo_${x}(); }\n`,
-    },
-  };
-}
-
-function cFamilyHeader(): Fixture {
-  return {
-    shapes: NO_SELF,
-    files: {
-      'ext_h/same.h':
-        'static void bareTo_h(void) {}\nstatic void bareFrom_h(void) { bareTo_h(); }\n',
-      'ext_h/lib.h': 'static void acrossTo_h(void) {}\n',
-      'ext_h/main.h': '#include "lib.h"\nstatic void acrossFrom_h(void) { acrossTo_h(); }\n',
-    },
-  };
-}
-
-function cpp(x: string, header: string): Fixture {
-  const d = `ext_${x}`;
-  return {
-    shapes: ALL,
-    files: {
-      [`${d}/same.${x}`]:
-        `void bareTo_${x}() {}\nvoid bareFrom_${x}() { bareTo_${x}(); }\n` +
-        `class Box_${x} {\n  void selfTo_${x}() {}\n  void selfFrom_${x}() { this->selfTo_${x}(); }\n};\n`,
-      [`${d}/lib.${header}`]: `inline void acrossTo_${x}() {}\n`,
-      [`${d}/main.${x}`]:
-        `#include "lib.${header}"\nvoid acrossFrom_${x}() { acrossTo_${x}(); }\n`,
     },
   };
 }
@@ -272,32 +245,14 @@ export const FIXTURES: Record<string, Fixture> = {
   java: java(),
   go: go(),
   rs: rust(),
-  c: {
-    shapes: NO_SELF,
-    files: {
-      'ext_c/same.c': 'void bareTo_c(void) {}\nvoid bareFrom_c(void) { bareTo_c(); }\n',
-      'ext_c/lib.c': 'void acrossTo_c(void) {}\n',
-      'ext_c/main.c': 'void acrossTo_c(void);\nvoid acrossFrom_c(void) { acrossTo_c(); }\n',
-    },
-  },
-  h: cFamilyHeader(),
+  c: c(),
+  h: cHeader(),
   cpp: cpp('cpp', 'hpp'),
   cc: cpp('cc', 'hpp'),
   cxx: cpp('cxx', 'hpp'),
   hpp: cppHeader('hpp'),
   hxx: cppHeader('hxx'),
-  cs: {
-    shapes: ALL,
-    files: {
-      'ext_cs/Same.cs':
-        'class Box_cs {\n  static void bareTo_cs() {}\n  static void bareFrom_cs() { bareTo_cs(); }\n' +
-        '  void selfTo_cs() {}\n  void selfFrom_cs() { this.selfTo_cs(); }\n}\n',
-      'ext_cs/Lib.cs':
-        'namespace App { public class Lib_cs { public static void acrossTo_cs() {} } }\n',
-      'ext_cs/Main.cs':
-        'using App;\nclass Main_cs { void acrossFrom_cs() { Lib_cs.acrossTo_cs(); } }\n',
-    },
-  },
+  cs: csharp(),
   rb: {
     shapes: ALL,
     files: {

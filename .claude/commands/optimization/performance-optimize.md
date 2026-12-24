@@ -1,9 +1,11 @@
 ---
 name: optimization:performance-optimize
-description: Analyze system-level performance and get optimization recommendations — memory, latency, and throughput — using the mcp__monomind__performance_optimize MCP tool
+description: "Deprecated: no replacement (performance_optimize MCP tool is also deprecated). Analyze system-level performance and get optimization recommendations — memory, latency, and throughput — using."
 ---
 
 # performance optimize
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. There is no replacement (the underlying `performance_optimize` MCP tool is also deprecated).
 
 Analyze system-level performance and get optimization recommendations — memory, latency, and throughput.
 

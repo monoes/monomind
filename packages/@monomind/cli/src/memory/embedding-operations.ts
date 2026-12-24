@@ -8,11 +8,8 @@
 
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
-import {
-  BRIDGE_EMBEDDING_DIMS,
-  BRIDGE_EMBEDDING_MODEL,
-  localEmbeddingsDisabled,
-} from './memory-bridge.js';
+import { type EmbedKind, formatEmbeddingInput } from './local-embedder.js';
+import { activeBridgeEmbeddingSpec, localEmbeddingsDisabled } from './memory-bridge.js';
 
 // ADR-053: Lazy import of memory bridge
 let _bridge: typeof import('./memory-bridge.js') | null | undefined;
@@ -96,8 +93,9 @@ export async function loadEmbeddingModel(options?: {
         await loadTransformers().catch(() => null);
 
     if (transformers) {
+      const spec = activeBridgeEmbeddingSpec();
       if (verbose) {
-        console.log('Loading ONNX embedding model (gte-modernbert-base)...');
+        console.log(`Loading ONNX embedding model (${spec.id})...`);
       }
 
       // Own try/catch: with local_files_only:true, pipeline() throws when the
@@ -113,8 +111,8 @@ export async function loadEmbeddingModel(options?: {
         // transformers v4 the default is fp32 (`onnx/model.onnx`), which the
         // provisioning step never fetches — leaving it unset made every load
         // here fail with local_files_only and silently drop to hash-fallback.
-        const embedder = await pipeline('feature-extraction', BRIDGE_EMBEDDING_MODEL, {
-          dtype: 'q8',
+        const embedder = await pipeline('feature-extraction', spec.id, {
+          dtype: spec.dtype,
           local_files_only: true,
           ...onnxThreadOptions(),
         });
@@ -123,13 +121,13 @@ export async function loadEmbeddingModel(options?: {
           loaded: true,
           model: embedder,
           tokenizer: null,
-          dimensions: BRIDGE_EMBEDDING_DIMS,
+          dimensions: spec.dims,
         };
 
         return {
           success: true,
-          dimensions: BRIDGE_EMBEDDING_DIMS,
-          modelName: BRIDGE_EMBEDDING_MODEL,
+          dimensions: spec.dims,
+          modelName: spec.id,
           loadTime: Date.now() - startTime,
         };
       } catch (err) {
@@ -169,11 +167,15 @@ export async function loadEmbeddingModel(options?: {
  * Generate real embedding for text
  * Uses ONNX model if available, falls back to deterministic hash
  */
-export async function generateEmbedding(text: string): Promise<{
+export async function generateEmbedding(
+  text: string,
+  options?: { kind?: EmbedKind },
+): Promise<{
   embedding: number[];
   dimensions: number;
   model: string;
 }> {
+  const kind: EmbedKind = options?.kind ?? 'document';
   // Cap input text — caller may pass arbitrarily large content. Without this
   // cap, the hash-fallback below burns O(text.length × dimension) sin() calls
   // per call, and ONNX tokenization can saturate memory on multi-MB inputs.
@@ -183,7 +185,7 @@ export async function generateEmbedding(text: string): Promise<{
   // ADR-053: Try SQLite-backed memory bridge first
   const bridge = await getBridge();
   if (bridge) {
-    const bridgeResult = await bridge.bridgeGenerateEmbedding(text);
+    const bridgeResult = await bridge.bridgeGenerateEmbedding(text, undefined, kind);
     if (bridgeResult) return bridgeResult;
   }
 
@@ -201,7 +203,8 @@ export async function generateEmbedding(text: string): Promise<{
   // Use ONNX model if available
   if (state?.model && typeof (state.model as any) === 'function') {
     try {
-      const output = await (state.model as any)(text, { pooling: 'cls', normalize: true });
+      const inputText = formatEmbeddingInput(text, kind);
+      const output = await (state.model as any)(inputText, { pooling: 'cls', normalize: true });
       // Handle both @xenova/transformers (output.data) and monovector (plain array) formats
       const embedding = output?.data
         ? Array.from(output.data as Float32Array)

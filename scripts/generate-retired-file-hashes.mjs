@@ -51,6 +51,16 @@ const RETIRED_AGENTS = [
   'agents/github/monoswarm-pr.md',
   'agents/specialized/mobile/spec-mobile-react-native.md',
 ];
+/** Bookkeeping-only org-admin skills removed after 2.29.3 deprecation (C1). */
+const RETIRED_SKILLS = [
+  'skills/mastermind-access/SKILL.md',
+  'skills/mastermind-environments/SKILL.md',
+  'skills/mastermind-invite-landing/SKILL.md',
+  'skills/mastermind-invites/SKILL.md',
+  'skills/mastermind-join-queue/SKILL.md',
+  'skills/mastermind-plugin-manager/SKILL.md',
+  'skills/mastermind-secrets/SKILL.md',
+];
 /** Helper scripts removed after 2.29.0: nothing loads them any more. */
 const RETIRED_HELPERS = ['helpers/intelligence.cjs', 'helpers/router.cjs'];
 /** READMEs still shipped whose old versions named the removed commands. */
@@ -132,7 +142,12 @@ function convertOne(rel, text) {
   }
 }
 
-const sources = new Set([...RETIRED_FILES, ...RETIRED_AGENTS, ...RETIRED_HELPERS]);
+const sources = new Set([
+  ...RETIRED_FILES,
+  ...RETIRED_AGENTS,
+  ...RETIRED_SKILLS,
+  ...RETIRED_HELPERS,
+]);
 for (const dir of RETIRED_DIRS) {
   for (const tree of TREES) {
     for (const p of pathsEverUnder(`${tree}/${dir}`)) sources.add(p.slice(tree.length + 1));

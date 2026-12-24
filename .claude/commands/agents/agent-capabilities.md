@@ -1,9 +1,11 @@
 ---
 name: agents:agent-capabilities
-description: Matrix of agent capabilities and their specializations.
+description: "Deprecated: use monomind pick or monomind agent list instead. Matrix of agent capabilities and their specializations."
 ---
 
 # agent-capabilities
+
+> **Deprecated:** This slash command is deprecated and will be removed in a future release. Use `monomind pick` or `monomind agent list` instead.
 
 Matrix of agent capabilities and their specializations.
 

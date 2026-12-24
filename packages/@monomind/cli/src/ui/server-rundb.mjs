@@ -38,8 +38,29 @@ const _require = createRequire(import.meta.url);
  */
 function looksLikeOurProcess(pid, dir) {
   try {
-    const { execSync } = _require('child_process');
-    const cmd = execSync(`ps -p ${pid} -o command=`, { timeout: 2000, encoding: 'utf-8' }).trim();
+    const { execSync, execFileSync } = _require('child_process');
+    let cmd;
+    if (process.platform === 'win32') {
+      // Git's ps rejects -o on Windows; ask CIM for the command line (#941).
+      const n = Number(pid);
+      if (!Number.isInteger(n) || n <= 0) return false;
+      cmd = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `(Get-CimInstance Win32_Process -Filter "ProcessId=${n}").CommandLine`,
+        ],
+        { timeout: 5000, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] },
+      ).trim();
+    } else {
+      cmd = execSync(`ps -p ${pid} -o command=`, {
+        timeout: 2000,
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+    }
     const looksLikeNode = cmd.includes('node') || cmd.includes('npx') || cmd.includes('npm exec');
     return (
       looksLikeNode && (cmd.includes('monomind') || cmd.includes('monograph') || cmd.includes(dir))

@@ -13,6 +13,7 @@ import { openTaskCount } from './decisions.js';
 import { completionMode } from './documents/completion-accessor.js';
 import { loadoutCatalog, resolveLoadout } from './loadouts.js';
 import type { Mailbox } from './mailbox.js';
+import { stampEnvelopeTraceparent } from './otel-propagate.js';
 import type { TaskReferences } from './packet.js';
 import type { PolicyEngine } from './policy.js';
 import * as questionOps from './questions.js';
@@ -164,7 +165,16 @@ export function buildRoleSessionOpts(
     },
     // #327: the role's org_send mail carries its chain at the next hop.
     deliver: (from: string, to: string, subject: string, body: string) =>
-      daemon.deliver(name, from, to, subject, withTrace(body, daemon.roleTrace(name, role.id))),
+      daemon.deliver(
+        name,
+        from,
+        to,
+        subject,
+        stampEnvelopeTraceparent(
+          withTrace(body, daemon.roleTrace(name, role.id)),
+          running.bus.otel?.getRoleTraceparent(role.id),
+        ),
+      ),
     askHuman: (r: string, question: string, blocking?: boolean) =>
       daemon.askHuman(name, r, question, blocking),
     onGate: (r: string, gateName: string, gateDesc: string) =>

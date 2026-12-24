@@ -15,6 +15,18 @@ const id = (max: number) => z.string().min(1).max(max).regex(SAFE_ID);
 const SAFE_LABEL = /^[A-Za-z0-9._:+-]+$/;
 const label = z.string().trim().min(1).max(64).regex(SAFE_LABEL);
 const SAFE_ADDR = /^[A-Za-z0-9._/-]+$/;
+const ORG_MESH_ADDR = /^org:([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/;
+
+/** Parse `org:<name>/<role>` mesh bridge address, or null if not one. */
+export function parseOrgMeshAddr(addr: string): { org: string; role: string } | null {
+  const m = ORG_MESH_ADDR.exec(addr);
+  return m ? { org: m[1], role: m[2] } : null;
+}
+
+/** Format an org role's mesh address (`org:<name>/<role>`). */
+export function formatOrgMeshAddr(org: string, role: string): string {
+  return `org:${org}/${role}`;
+}
 
 /** C0/C1 controls plus characters that hide or reorder text (zero-width, bidi overrides, BOM). */
 function isControl(code: number): boolean {
@@ -127,8 +139,12 @@ export const RequestSchema = z.discriminatedUnion('op', [
     msgId,
     addr: z.string().min(1).max(512),
     key: z.string().min(1).max(128),
-    /** An alias in the sender's project, or a full address. */
-    to: z.string().min(1).max(512).regex(SAFE_ADDR),
+    /** An alias in the sender's project, a full address, or `org:<name>/<role>`. */
+    to: z
+      .string()
+      .min(1)
+      .max(512)
+      .refine((s) => SAFE_ADDR.test(s) || ORG_MESH_ADDR.test(s), 'invalid recipient address'),
     kind: z.enum(MESSAGE_KINDS).default('say'),
     body,
     replyTo: z.number().int().positive().optional(),
@@ -147,6 +163,8 @@ export const RequestSchema = z.discriminatedUnion('op', [
      * hub too old to know it takes the oldest `limit`.
      */
     upTo: z.number().int().positive().optional(),
+    /** Optional kind filter (e.g. `ask` for Stop-hook wakeup without consuming `say` messages). */
+    kind: z.enum(MESSAGE_KINDS).optional(),
   }),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
@@ -181,6 +199,12 @@ export interface MeshMessage {
   body: string;
   replyTo?: number;
   ts: number;
+  /** Original addressed target when routed via a bridge (e.g. `org:<name>/<role>`). */
+  toTarget?: string;
+  /** Root message seq of this replyTo thread (equals `seq` for a new thread). */
+  threadId?: number;
+  /** Number of replyTo hops from the thread root (0 for a new thread). */
+  hopCount?: number;
 }
 
 export function buildAddr(
