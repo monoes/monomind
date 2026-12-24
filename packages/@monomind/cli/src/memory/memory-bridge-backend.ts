@@ -8,6 +8,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import { loadTransformers } from '../utils/transformers-loader.js';
 import { childEmbedder, embedChildAvailable, shutdownEmbedChild } from './embed-child-client.js';
@@ -247,6 +248,7 @@ async function loadEmbedder(): Promise<void> {
  *  when the model cannot be fetched (offline, disabled, package missing);
  *  callers degrade. Loads onnxruntime, so ADR-R001 applies to the caller. */
 export async function downloadEmbeddingModel(): Promise<void> {
+  if (isOffline()) throw new Error(offlineErrorMessage('download embedding models'));
   if (localEmbeddingsDisabled())
     throw new Error('local embeddings are disabled (MONOMIND_NO_LOCAL_EMBEDDINGS=1)');
   const spec = activeBridgeEmbeddingSpec();

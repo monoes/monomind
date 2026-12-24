@@ -56,11 +56,11 @@ test, not just this page, if you need the full reasoning.
 ## Offline mode
 
 Set `MONOMIND_OFFLINE=1` (or `MONOMIND_OFFLINE=true`), or add `"offline": true`
-to your project config (`monomind.config.json`, `.monomind/config.json`) or user
-config (`~/.monomind/config.json`, or `$MONOMIND_HOME/config.json`), to stop
-monomind from making outbound network requests of its own. Set
-`MONOMIND_OFFLINE=0` (or `false`) to override `"offline": true` in a config
-file for a single command.
+to your project config (`monomind.config.json`, `.monomind/config.json`, or a
+file passed via `--config <file>`) or user config (`~/.monomind/config.json`,
+or `$MONOMIND_HOME/config.json`), to stop monomind from making outbound network
+requests of its own. Set `MONOMIND_OFFLINE=0` (or `false`) to override
+`"offline": true` in a config file for a single command.
 
 When offline mode is active, normal CLI commands print one line on stderr:
 
@@ -77,21 +77,33 @@ JSON-RPC).
 - Startup update checks, automatic updates, and rollbacks (`monomind update`).
 - `doctor` npm registry and GitHub release freshness checks (same as
   `doctor --offline`; `doctor --install` is refused).
-- `security cve` NVD/OSV lookups (cached entries still display) and `npm audit`.
+- `security cve` NVD/OSV lookups (cached entries still display), plus `npm audit`
+  in `security cve --list`, `security scan`, and `analyze deps --security`.
 - Crash report uploads (crashes are still saved locally under
   `~/.monomind/pending-reports/`).
 - First-use installs of heavy dependencies (`@huggingface/transformers`,
   `@anthropic-ai/claude-agent-sdk`, `@puppeteer/browsers` and Chrome,
-  `monofence-ai`) and first-use model downloads.
+  `monofence-ai`) and remote embedding model downloads across memory, semantic
+  routing, and Monograph (`allowRemoteModels = false`; already-cached models
+  still load).
 - Explicit download commands (`monomind download-embeddings`,
   `monomind deps install`, `monomind init --with-embeddings`,
   `monomind doc eval --provision-model`, `monomind update`): each fails with an
   error naming `MONOMIND_OFFLINE`.
-- Session-start helper self-heal (`npx -y monomind@<version> doctor --fix`)
-  and the session-start periodic `npm view` update check.
+- Session-start helper self-heal (`npx -y monomind@<version> doctor --fix`),
+  the session-start periodic `npm view` update check, and the `control-start.cjs`
+  `npx` dashboard autostart fallback (an installed monomind is still used;
+  otherwise autostart is skipped).
+- Git hooks `.claude/helpers/pre-commit` and `.claude/helpers/post-commit` skip
+  their `npx` calls when `MONOMIND_OFFLINE=1`/`true` is set in the environment
+  (these shell hooks do not read `"offline": true` from config files).
+- OpenTelemetry OTLP span export (`MONOMIND_OTLP_ENDPOINT`) to non-localhost
+  collectors.
+- Org runtime background `git fetch` during stale-base checks (`orgrt/stale-base.ts`).
 - Hosted Jev (`api.typesafe.ai`) and any remote `MONOMIND_JEV_URL` or remote
   named provider in `decision-providers.json`.
-- `monoes.me` dashboard OAuth connect, org upload, token refresh, and the
+- `monoes.me` dashboard OAuth connect, org upload, token refresh (without
+  rewriting `.mcp.json` when a token cannot be refreshed offline), and the
   `monoes` MCP proxy.
 - `sql.js` WASM remote fallback to `sql.js.org` (local bundled WASM still loads).
 - `monograph wiki --llm`, `monograph build --llm`, `monograph watch --llm`,
@@ -99,11 +111,12 @@ JSON-RPC).
   Anthropic API calls.
 
 **Localhost destinations stay allowed** (`localhost`, `*.localhost`,
-`127.0.0.0/8`, `::1`), so local OpenJev/Ollama/dashboard servers keep working
-offline.
+`127.0.0.0/8`, `::1`), so local OpenJev/Ollama/dashboard/OTLP servers keep
+working offline.
 
-**What offline mode does not cover:** traffic that needs the network by nature
-or happens outside monomind's own process:
+**What offline mode does not cover:** traffic that needs the network by nature,
+uses a remote target you explicitly supply, or happens outside monomind's own
+process:
 
 - `npx monomind@latest` itself (npm/npx resolves packages before monomind
   starts).
@@ -111,9 +124,11 @@ or happens outside monomind's own process:
   dashboard (`monomind ui`) or HTML graph visualizations.
 - The AI runtimes themselves (Claude Code, Codex, OpenCode, Kimi Code,
   Antigravity) and their model providers.
-- Org roles configured to run against an external AI provider.
-- `monomind browse <url>` and other commands where you supply an explicit
-  network target (such as `security redteam --target <url>`).
+- Org roles configured to run against an external AI provider, webhook endpoint
+  roles (`endpoint.url`), and SSH remote org roles (`remote-hosts.json`).
+- `monomind browse <url>`, `security redteam --target <url>`, `gh` GitHub MCP
+  tools, org skill and catalog imports from a remote git repository, and MCP
+  sampling configured with your own API key.
 
 ## The table
 

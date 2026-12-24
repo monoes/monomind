@@ -22,6 +22,7 @@ import {
   embeddingModelsForTier,
   missingEmbeddingFiles,
 } from '../utils/embedding-models.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 
 /** Progress of a file is reported each time it advances by this much. */
@@ -138,6 +139,9 @@ export async function downloadEmbeddingModels(
   onProgress?: (line: string) => void,
   options?: { tier?: EmbeddingTier },
 ): Promise<{ fetched: string[] }> {
+  if (isOffline()) {
+    throw new Error(offlineErrorMessage('download embedding models'));
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let hf: any;
   try {

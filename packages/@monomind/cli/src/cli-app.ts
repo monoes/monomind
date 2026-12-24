@@ -22,7 +22,13 @@ import { type CommandParser, commandParser } from './parser.js';
 import { recordUsage } from './services/usage-counters.js';
 import { suggestCommand } from './suggest.js';
 import type { Command, CommandContext, CommandOption } from './types.js';
-import { isOffline, OFFLINE_NOTICE, offlineErrorMessage } from './utils/offline.mjs';
+import {
+  isOffline,
+  OFFLINE_ENV,
+  OFFLINE_NOTICE,
+  offlineErrorMessage,
+  setCliConfigPath,
+} from './utils/offline.mjs';
 
 // Read version from package.json at runtime
 function getPackageVersion(): string {
@@ -109,6 +115,9 @@ export class CLI {
    * Run the CLI with given arguments
    */
   async run(args: string[] = process.argv.slice(2)): Promise<void> {
+    let prevCliConfigPath: string | undefined;
+    let cliConfigApplied = false;
+    let setOfflineEnv = false;
     try {
       // Two-phase parse: peek at the first non-flag token and, if it names a
       // real command, lazy-load and register ONLY that command's full tree
@@ -214,7 +223,18 @@ export class CLI {
         process.exit(1);
       }
 
-      const offline = isOffline();
+      const explicitConfig =
+        typeof flags.config === 'string' && flags.config.trim() ? flags.config.trim() : undefined;
+      if (explicitConfig) {
+        prevCliConfigPath = setCliConfigPath(explicitConfig);
+        cliConfigApplied = true;
+      }
+
+      const offline = isOffline({ configPath: explicitConfig });
+      if (offline && explicitConfig && process.env[OFFLINE_ENV] === undefined) {
+        process.env[OFFLINE_ENV] = '1';
+        setOfflineEnv = true;
+      }
       const jsonOutput = Boolean(flags.json) || flags.format === 'json';
       if (offline && !jsonOutput && !flags.quiet && !flags.Q) {
         process.stderr.write(`${OFFLINE_NOTICE}\n`);
@@ -393,6 +413,9 @@ export class CLI {
         throw error; // Re-throw so tests can capture the exit code
       }
       handleCliError(error as Error, this.output);
+    } finally {
+      if (cliConfigApplied) setCliConfigPath(prevCliConfigPath);
+      if (setOfflineEnv) delete process.env[OFFLINE_ENV];
     }
   }
 }

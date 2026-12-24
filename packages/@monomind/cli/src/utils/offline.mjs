@@ -16,6 +16,15 @@ export const OFFLINE_NOTICE = 'offline mode: monomind makes no network requests 
 
 const MAX_CONFIG_BYTES = 1024 * 1024; // 1 MB
 
+let _cliConfigPath;
+
+/** Record (or clear) the explicit `--config <file>` path for the active CLI run. */
+export function setCliConfigPath(filePath) {
+  const prev = _cliConfigPath;
+  _cliConfigPath = typeof filePath === 'string' && filePath.trim() ? filePath.trim() : undefined;
+  return prev;
+}
+
 function readOfflineFlagFromFile(filePath) {
   try {
     if (!existsSync(filePath)) return undefined;
@@ -67,6 +76,17 @@ export function isOffline(opts = {}) {
   if (raw === '0' || raw === 'false') return false;
 
   const cwd = opts.cwd ?? env.MONOMIND_CWD ?? process.cwd();
+  const explicitConfig =
+    opts.configPath !== undefined
+      ? opts.configPath
+      : opts.cwd === undefined
+        ? _cliConfigPath
+        : undefined;
+  if (typeof explicitConfig === 'string' && explicitConfig.trim()) {
+    const explicit = readOfflineFlagFromFile(resolve(cwd, explicitConfig.trim()));
+    if (explicit === true) return true;
+    if (explicit === false) return false;
+  }
   for (const candidate of projectConfigPaths(cwd, env)) {
     if (readOfflineFlagFromFile(candidate) === true) return true;
   }

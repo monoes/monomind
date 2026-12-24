@@ -1,3 +1,4 @@
+import { isOffline } from '../offline.js';
 import { missingModelFiles } from './model-weights.js';
 import type { Embedder } from './store.js';
 
@@ -10,6 +11,7 @@ const DIM = 384;
 const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
 
 type Pipeline = (input: string | string[], opts: Record<string, unknown>) => Promise<any>;
+const originalAllowRemote = new WeakMap<object, unknown>();
 
 /** Whether the model can load from transformers.js' cache directory without a download. */
 export function isModelCached(cacheDir: string | undefined): boolean {
@@ -29,15 +31,28 @@ export async function createTransformersEmbedder(
   load: () => Promise<unknown>,
 ): Promise<Embedder | null> {
   if (process.env.MONOGRAPH_EMBED === '0') return null;
+  const offline = isOffline();
   let pipe: Pipeline;
   try {
     const hf = (await load()) as {
       pipeline: (task: string, model: string, opts: object) => Promise<Pipeline>;
-      env?: { cacheDir?: string };
+      env?: { cacheDir?: string; allowRemoteModels?: unknown };
     };
-    if (process.env.MONOGRAPH_ALLOW_DOWNLOAD !== '1' && !isModelCached(hf.env?.cacheDir))
+    if (hf.env && typeof hf.env === 'object') {
+      if (!originalAllowRemote.has(hf.env)) {
+        originalAllowRemote.set(hf.env, hf.env.allowRemoteModels);
+      }
+      hf.env.allowRemoteModels = offline ? false : originalAllowRemote.get(hf.env);
+    }
+    if (
+      (offline || process.env.MONOGRAPH_ALLOW_DOWNLOAD !== '1') &&
+      !isModelCached(hf.env?.cacheDir)
+    )
       return null;
-    pipe = await hf.pipeline('feature-extraction', EMBEDDING_MODEL, { dtype: 'fp32' });
+    pipe = await hf.pipeline('feature-extraction', EMBEDDING_MODEL, {
+      dtype: 'fp32',
+      ...(offline ? { local_files_only: true } : {}),
+    });
   } catch {
     return null;
   }

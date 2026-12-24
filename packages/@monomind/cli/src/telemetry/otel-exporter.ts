@@ -6,6 +6,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import tls from 'node:tls';
+import { isLocalhostUrl, isOffline } from '../utils/offline.mjs';
 
 export type OtelAttributeValue =
   { stringValue: string } | { intValue: string } | { doubleValue: number } | { boolValue: boolean };
@@ -397,6 +398,7 @@ export class OtlpSpanExporter {
   private async sendBatch(spans: OtelSpan[]): Promise<void> {
     if (!this.url || spans.length === 0) return;
     const env = this.envOverride ?? process.env;
+    if (isOffline({ env }) && !isLocalhostUrl(this.url)) return;
     const payload = buildOtlpPayload(spans, this.serviceName, this.serviceVersion);
     try {
       const target = new URL(this.url);
@@ -433,6 +435,7 @@ export function getSharedOtelExporter(
 ): OtlpSpanExporter | null {
   const endpoint = getOtlpEndpoint(env);
   if (!endpoint) return null;
+  if (isOffline({ env }) && !isLocalhostUrl(endpoint)) return null;
   if (sharedExporter && sharedEndpoint === endpoint) return sharedExporter;
   sharedEndpoint = endpoint;
   sharedExporter = new OtlpSpanExporter({
