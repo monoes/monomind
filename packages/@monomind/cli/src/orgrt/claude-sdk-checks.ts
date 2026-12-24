@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
 
 /** The Claude Code version bundled with the pinned SDK (its manifest.json);
  *  claude-sdk.test.ts checks it against the installed SDK. */
-export const SDK_BUNDLED_CLAUDE_VERSION = '2.1.332';
+export const SDK_BUNDLED_CLAUDE_VERSION = '2.1.358';
 
 export interface ClaudeTrustProbe {
   platform: NodeJS.Platform;
