@@ -1,5 +1,6 @@
 /**
- * Moving the version `.mcp.json` pins the monomind server to. Only the exact
+ * Moving the version `.mcp.json`, the other platforms' MCP configs and the
+ * generated post-commit hook pin monomind to. Only the exact
  * entry monomind generates (renderers/mcp.ts) is rewritten, only forwards, and
  * never a version the user chose with `init --pin <version>`: a floating
  * `latest`, a custom command and other servers are left alone.
@@ -10,8 +11,10 @@ import * as path from 'node:path';
 import { VERSION } from '../index.js';
 import { backup } from '../platform-adapters/mutation.js';
 import { MCP_SCOPED_PACKAGE, mcpCommand } from '../platform-adapters/renderers/mcp.js';
+import type { FileGuard } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { compareReleases } from './helper-version.js';
+import { generatePostCommitHook } from './helpers-core-scripts.js';
 import { readInitManifest } from './init-manifest.js';
 import { MAX_EXEC_FILE_BYTES } from './shared.js';
 
@@ -82,6 +85,57 @@ export function repinMcpConfig(targetDir: string, backupDir?: string): RepinResu
   backup(file, targetDir, false, backupDir);
   atomicWriteFile(file, `${JSON.stringify(parsed, null, 2)}\n`);
   return { status: 'repinned', from, to: VERSION };
+}
+
+/** Every other project MCP config init writes a pinned monomind server into. */
+const PLATFORM_MCP_FILES = ['.codex/config.toml', '.kimi-code/mcp.json', 'opencode.json'];
+
+/** The tail of the generated command, as a JSON or TOML array writes it. */
+const GENERATED_ARGS =
+  /("-y"\s*,\s*"--package=@monoes\/monomindcli@)(\d+\.\d+\.\d+(?:-[\w.]+)?)("\s*,\s*"monomind"\s*,\s*"mcp"\s*,\s*"start"\s*\])/g;
+
+const movesForward = (targetDir: string, pin: string): boolean =>
+  compareReleases(pin, VERSION) < 0 && readInitManifest(targetDir)?.mcpUserPin !== pin;
+
+/**
+ * `repinMcpConfig` for the other platforms. The version is swapped in the text,
+ * so comments and layout stay. Returns a label per file changed.
+ */
+export function repinPlatformConfigs(targetDir: string, backupDir?: string): string[] {
+  const labels: string[] = [];
+  for (const rel of PLATFORM_MCP_FILES) {
+    const file = path.join(targetDir, rel);
+    if (!fs.existsSync(file) || fs.statSync(file).size > MAX_EXEC_FILE_BYTES) continue;
+    let from = '';
+    const text = fs.readFileSync(file, 'utf-8');
+    const next = text.replace(GENERATED_ARGS, (all, head: string, pin: string, tail: string) => {
+      if (!movesForward(targetDir, pin)) return all;
+      from = pin;
+      return `${head}${VERSION}${tail}`;
+    });
+    if (next === text) continue;
+    backup(file, targetDir, false, backupDir);
+    atomicWriteFile(file, next);
+    labels.push(`${rel} (monomind server ${from} -> ${VERSION})`);
+  }
+  return labels;
+}
+
+/** Move the version in a generated, unedited `post-commit` helper. */
+export function repinPostCommitHooks(targetDir: string, guard: FileGuard): string[] {
+  const updated: string[] = [];
+  for (const rel of ['.claude/helpers/post-commit', '.gemini/helpers/post-commit']) {
+    const file = path.join(targetDir, rel);
+    if (!fs.existsSync(file) || fs.statSync(file).size > MAX_EXEC_FILE_BYTES) continue;
+    const text = fs.readFileSync(file, 'utf-8');
+    const pin = /@monoes\/monomindcli@(\d+\.\d+\.\d+(?:-[\w.]+)?)\s/.exec(text)?.[1];
+    if (!pin || !movesForward(targetDir, pin) || text !== generatePostCommitHook(pin)) continue;
+    atomicWriteFile(file, generatePostCommitHook());
+    fs.chmodSync(file, 0o755);
+    guard.record(file);
+    updated.push(rel);
+  }
+  return updated;
 }
 
 export const repinnedLabel = (from: string, to: string): string =>

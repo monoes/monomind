@@ -172,6 +172,19 @@ function validateAgentsMarkers(text: string): string | null {
   return null;
 }
 
+/** Drop unmarked bodies older releases wrote, never looking inside a
+ *  `monomind-block`: its text is the guard's to judge. */
+function dropUnmarkedOutsideBlocks(text: string): string {
+  const block =
+    /(^<!-- monomind-block:\S+ -->\r?\n[\s\S]*?^<!-- \/monomind-block:\S+ -->(?:\r?\n)?)/m;
+  return text
+    .split(block)
+    .map((part, i) =>
+      i % 2 ? part : LEGACY_GENERATORS.reduce((t, gen) => dropLegacyUnmarked(t, gen()), part),
+    )
+    .join('');
+}
+
 function hasLegacyOrManagedAgentsBlock(text: string): boolean {
   if (validateAgentsMarkers(text) !== null) return true;
   if (readGeneratedBlock(text, 'agents-md') !== null) return true;
@@ -194,11 +207,7 @@ function collapseAgentsMdContent(
     return original;
   }
 
-  let content = original;
-  // Drop unmarked bodies older releases wrote first.
-  for (const gen of LEGACY_GENERATORS) {
-    content = dropLegacyUnmarked(content, gen());
-  }
+  let content = dropUnmarkedOutsideBlocks(original);
   // Collapse legacy per-platform blocks (`agents-md:codex`, `agents-md:kimi`)
   // through the guard so user edits inside a legacy block are never silently dropped.
   const hadCodexOrKimi = LEGACY_AGENTS_BLOCKS.some(

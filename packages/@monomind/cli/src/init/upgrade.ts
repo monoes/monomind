@@ -16,8 +16,14 @@ import {
   recordHelpersVersion,
 } from './helper-version.js';
 import { FORCE_SYNC_GENERATORS, helperFileMode } from './helpers-generator.js';
-import { upgradeClaudeMd } from './instruction-owner.js';
-import { keptPinWarning, repinMcpConfig, repinnedLabel } from './mcp-pin.js';
+import { refreshInstructionBlocks, upgradeClaudeMd } from './instruction-owner.js';
+import {
+  keptPinWarning,
+  repinMcpConfig,
+  repinnedLabel,
+  repinPlatformConfigs,
+  repinPostCommitHooks,
+} from './mcp-pin.js';
 import { retireRemovedFiles } from './retired-files.js';
 import { generateSettings } from './settings-generator.js';
 import { findSourceDir, findSourceHelpersDir, MAX_EXEC_FILE_BYTES } from './shared.js';
@@ -221,9 +227,12 @@ export async function executeUpgrade(
 
     // 1.5b. Migrate legacy multi-block AGENTS.md (agents-md:codex / agents-md /
     // agents-md:kimi) into one shared block without touching user text.
-    if (upgradeAgentsMd(targetDir, upgradeOptions, docsResult)) {
+    const agentsMdMigrated = upgradeAgentsMd(targetDir, upgradeOptions, docsResult);
+    const refreshedBlocks = refreshInstructionBlocks(targetDir, upgradeOptions, docsResult);
+    if (agentsMdMigrated && !refreshedBlocks.includes('AGENTS.md')) {
       result.updated.push('AGENTS.md');
     }
+    result.updated.push(...refreshedBlocks);
 
     // 1.6. Collapse the one-block-per-platform copies an older install left in
     // `.agents/skills` (every platform sharing it wrote its own full copy).
@@ -350,10 +359,14 @@ export async function executeUpgrade(
     // upgrade, not only --settings), so new generated commands stop prompting.
     addAllowRulesToSettings(targetDir, result, guard);
 
-    // The generated `.mcp.json` pin follows the CLI.
+    // The generated pins follow the CLI.
     const repin = repinMcpConfig(targetDir, guard.backupDir);
     if (repin.status === 'repinned') result.updated.push(repinnedLabel(repin.from, repin.to));
     else if (repin.status === 'kept') guard.warnings.push(keptPinWarning(repin.from, repin.why));
+    result.updated.push(
+      ...repinPlatformConfigs(targetDir, guard.backupDir),
+      ...repinPostCommitHooks(targetDir, guard),
+    );
 
     // Both routing indexes are generated, never copied: rebuild them now so
     // the project's own and the user's (~/.claude) agents and skills replace

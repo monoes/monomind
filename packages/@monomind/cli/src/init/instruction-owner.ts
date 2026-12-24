@@ -99,3 +99,37 @@ export async function upgradeClaudeMd(
   });
   if (merged !== null && merged !== text) atomicWriteFile(file, merged);
 }
+
+/**
+ * `init upgrade` for the short `instructions:<id>` blocks the adapter pass wrote
+ * into AGENTS.md and GEMINI.md: refresh each in place (it names a monomind
+ * version), keeping an edited one. Returns the files changed.
+ */
+export function refreshInstructionBlocks(
+  targetDir: string,
+  options: InitOptions,
+  result: InitResult,
+): string[] {
+  const changed: string[] = [];
+  for (const name of ['AGENTS.md', 'GEMINI.md']) {
+    const file = path.join(targetDir, name);
+    if (!fs.existsSync(file)) continue;
+    const original = fs.readFileSync(file, 'utf-8');
+    let text = original;
+    for (const adapter of Object.values(PLATFORM_REGISTRY)) {
+      const marker = `instructions:${adapter.id}`;
+      if (!hasManagedMarker(text, marker)) continue;
+      const body = platformInstruction(adapter);
+      text =
+        guardFor(targetDir, options, result).guardBlock(file, text, marker, body, {
+          label: `monomind:start ${marker}`,
+          read: (content) => readManagedBlock(content, marker),
+          merge: (content) => mergeManagedBlock(content, marker, body, 'html'),
+        }) ?? text;
+    }
+    if (text === original) continue;
+    atomicWriteFile(file, text);
+    changed.push(name);
+  }
+  return changed;
+}

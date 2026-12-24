@@ -333,7 +333,9 @@ export class FileGuard {
     const key = `${rel}#${marker}`;
     const recorded = this.blocks[key];
     const label = `monomind-block:${marker}`;
-    if (recorded && sha256(body) !== recorded) {
+    // Nothing to lose in an empty block (an earlier upgrade emptied some).
+    const empty = body.trim() === '';
+    if (!empty && recorded && sha256(body) !== recorded) {
       if (!this.options.force) {
         this.warnings.push(
           `${rel}: text inside the ${label} markers was edited — left as is. ` +
@@ -344,7 +346,11 @@ export class FileGuard {
       this.warnings.push(
         `${rel}: edited ${label} removed (--force); previous file in ${this.backup(file)}`,
       );
-    } else if (!recorded && !expectedBodies.some((exp) => squashSpace(body) === squashSpace(exp))) {
+    } else if (
+      !empty &&
+      !recorded &&
+      !expectedBodies.some((exp) => squashSpace(body) === squashSpace(exp))
+    ) {
       this.warnings.push(
         `${rel}: ${label} differed from the generated text and was removed; previous file in ${this.backup(file)}`,
       );

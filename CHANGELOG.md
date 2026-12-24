@@ -4,6 +4,12 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Fixed
+
+- `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.
+- `init upgrade` no longer empties the old Codex block in `AGENTS.md` and then reports it as edited. Text a user added inside that block is kept; it could be lost before. Blocks an earlier upgrade emptied are removed.
+- `init upgrade --add-missing` recognises the skill, agent and command files of every version published on npm, so it updates unedited old copies (mostly the monodesign skill) instead of leaving `.monomind-new` files beside them.
+
 ## [2.34.0] — 2026-12-23
 
 ### Removed
