@@ -208,13 +208,6 @@ interface EntryReader {
   }) => Promise<{ entry?: { content: string; tags: string[] } } | null>;
 }
 
-/**
- * `queryExcerpt` for a search hit, cut from the whole stored chunk: a hit holds
- * the capped head only. Falls back to what the hit holds when the entry cannot
- * be read. The hit's tags come first: search cites a document that is still
- * indexed and marks stale text there (document-sources.ts), which the stored
- * row does not show. The stale notice stays whole, in front of the excerpt.
- */
 const basenameTitle = (filePath: string): string =>
   path.basename(filePath, path.extname(filePath)).replace(/[-_]/g, ' ');
 
@@ -243,6 +236,13 @@ export function reattributeSectionTitle(
   return content;
 }
 
+/**
+ * `queryExcerpt` for a search hit, cut from the whole stored chunk: a hit holds
+ * the capped head only. Falls back to what the hit holds when the entry cannot
+ * be read. The hit's tags come first: search cites a document that is still
+ * indexed and marks stale text there (document-sources.ts), which the stored
+ * row does not show. The stale notice stays whole, in front of the excerpt.
+ */
 export async function excerptForHit(
   bridge: EntryReader,
   query: string,

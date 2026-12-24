@@ -16,6 +16,7 @@
  */
 
 const { monomindDir } = require('./utils/setup-dir.cjs');
+const { isOffline, isLocalhostUrl, OFFLINE_ENV } = require('./utils/offline.cjs');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -252,14 +253,17 @@ function namedProviders(env, opts) {
 }
 
 /** Provider configs in order: environment variables, then named providers
- *  (a name already taken by an earlier provider is dropped, so env wins ties). */
+ *  (a name already taken by an earlier provider is dropped, so env wins ties).
+ *  In offline mode, remote providers are skipped; localhost destinations stay allowed. */
 function resolveProviders(env, opts) {
   env = env || process.env;
   if (isDisabled(env)) return [];
+  var offline = isOffline({ env: env, cwd: opts && opts.cwd });
   var seen = {};
   return envProviders(env)
     .concat(namedProviders(env, opts))
     .filter(function (p) {
+      if (offline && !isLocalhostUrl(p.baseUrl)) return false;
       if (seen[p.name]) return false;
       seen[p.name] = true;
       return true;
@@ -273,6 +277,12 @@ function resolveProviders(env, opts) {
  *  host when `strictKey` is set, and a redirect is an error. */
 async function postJson(provider, url, headers, request, timeoutMs, fetchImpl, strictKey) {
   var doFetch = fetchImpl || globalThis.fetch;
+  if (isOffline() && !isLocalhostUrl(url)) {
+    throw new JevError(
+      'offline mode (' + OFFLINE_ENV + '): refusing request to remote decision provider',
+      provider.name,
+    );
+  }
   if (new URL(url).origin !== new URL(provider.baseUrl).origin) {
     throw new JevError('refusing to send outside the provider host', provider.name);
   }
