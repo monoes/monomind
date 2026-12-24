@@ -19,6 +19,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.
 - `init upgrade` no longer empties the old Codex block in `AGENTS.md` and then reports it as edited. Text a user added inside that block is kept; it could be lost before. Blocks an earlier upgrade emptied are removed.
 - `init upgrade --add-missing` recognises the skill, agent and command files of every version published on npm, so it updates unedited old copies (mostly the monodesign skill) instead of leaving `.monomind-new` files beside them.
+- An Antigravity (`agy`) turn that exits cleanly before sending its result now fails instead of returning the cut-off text as the answer (#952).
 - `monomind --version`, `-V`, `--help`, `-h`, and `<command> --help` no longer write any files or trigger background update checks (reading an existing cached state for the `--version` tagline remains read-only).
 - Indexing no longer gets slower as the store grows: every new entry searched the whole keyword index first. On a synthetic store of 33,000 chunks the store side of `doc ingest` went from about 7 minutes to under 20 seconds. A file's chunks are now written in one transaction. Embedding speed is unchanged.
 

@@ -189,6 +189,10 @@ describe('canAutoProvisionEmbeddingModel guards', () => {
     expect(canAutoProvisionEmbeddingModel({ env: {} })).toBe(true);
   });
 
+  it('blocks auto-provisioning in offline mode', () => {
+    expect(canAutoProvisionEmbeddingModel({ env: { MONOMIND_OFFLINE: '1' } })).toBe(false);
+  });
+
   it('blocks auto-provisioning when MONOMIND_NO_AUTO_INSTALL=1', () => {
     expect(canAutoProvisionEmbeddingModel({ env: { MONOMIND_NO_AUTO_INSTALL: '1' } })).toBe(false);
   });

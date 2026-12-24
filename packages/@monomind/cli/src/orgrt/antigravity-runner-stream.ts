@@ -489,6 +489,8 @@ async function* spawnTurn(
   // #948: success comes from result.status, not the exit code: we end a stuck
   // child, and one still writing dies on the stdout we stopped reading.
   outcome.exitCode = sawResult && !outcome.error ? 0 : exitCode;
+  // #952: a clean exit with no `result` leaves a cut-off answer, not a success.
+  if (!sawResult && exitCode === 0) outcome.error ??= 'agy exited without a result';
   outcome.stderrTail = stderrTail;
   outcome.timedOut = timedOut;
   outcome.idleTimedOut = idleTimedOut;
