@@ -21,9 +21,12 @@
 
 import * as path from 'node:path';
 import type { CaptureProvenance } from './capture-envelope.js';
+import { matchesAnyPathPrefix, type PathMatchOptions } from './document-filter.js';
 import type { DocumentMeta } from './document-pipeline.js';
 
 export interface LibraryFilter {
+  /** Allow-list of path prefixes (whole-segment match). Empty array allows nothing. */
+  path?: string[];
   /** Host, or a parent domain of it. */
   site?: string[];
   tag?: string[];
@@ -118,28 +121,49 @@ function siteMatches(host: string | undefined, wanted: string[]): boolean {
 }
 
 function anyOf(values: string[] | undefined, wanted: string[]): boolean {
-  const have = (values ?? []).map((v) => v.toLowerCase());
-  return wanted.some((w) => have.includes(w.trim().toLowerCase()));
+  const have = (values ?? []).map((v) => v.trim().toLowerCase()).filter(Boolean);
+  if (!have.length || !wanted.length) return false;
+  return wanted.some((w) => {
+    const normalized = w.trim().toLowerCase();
+    return normalized.length > 0 && have.includes(normalized);
+  });
 }
 
-/** True when a document belongs in this view. */
+/** True when a document belongs in this view. Array facets fail closed: an
+ *  explicit empty array allows nothing, and documents lacking the field are
+ *  excluded. */
 export function matchesLibraryFilter(
   meta: DocumentMeta,
   filter: LibraryFilter = {},
   now = Date.now(),
+  pathOpts?: PathMatchOptions,
 ): boolean {
   if (filter.scope && meta.scope !== filter.scope) return false;
+  if (filter.path !== undefined) {
+    if (!filter.path.length || !matchesAnyPathPrefix(meta.filePath, filter.path, pathOpts)) {
+      return false;
+    }
+  }
   const prov = meta.provenance;
   const isCapture = !!prov || !!meta.canonicalUrl;
   if (filter.capturedOnly && !isCapture) return false;
-  if (filter.site?.length && !siteMatches(documentSite(meta), filter.site)) return false;
-  if (filter.tag?.length && !anyOf(prov?.tags, filter.tag)) return false;
   if (
-    filter.collection?.length &&
-    !anyOf(prov?.collection ? [prov.collection] : [], filter.collection)
+    filter.site !== undefined &&
+    (!filter.site.length || !siteMatches(documentSite(meta), filter.site))
   )
     return false;
-  if (filter.source?.length && !anyOf(prov?.source ? [prov.source] : [], filter.source))
+  if (filter.tag !== undefined && (!filter.tag.length || !anyOf(prov?.tags, filter.tag)))
+    return false;
+  if (
+    filter.collection !== undefined &&
+    (!filter.collection.length ||
+      !anyOf(prov?.collection ? [prov.collection] : [], filter.collection))
+  )
+    return false;
+  if (
+    filter.source !== undefined &&
+    (!filter.source.length || !anyOf(prov?.source ? [prov.source] : [], filter.source))
+  )
     return false;
 
   if (filter.since || filter.until) {
@@ -170,8 +194,9 @@ export function filterDocuments(
   docs: DocumentMeta[],
   filter: LibraryFilter = {},
   now = Date.now(),
+  pathOpts?: PathMatchOptions,
 ): DocumentMeta[] {
-  return docs.filter((d) => matchesLibraryFilter(d, filter, now));
+  return docs.filter((d) => matchesLibraryFilter(d, filter, now, pathOpts));
 }
 
 export function sortDocuments(
@@ -229,12 +254,14 @@ export interface ListLibraryOptions extends LibraryFilter {
   order?: 'asc' | 'desc';
   limit?: number;
   now?: number;
+  rootDir?: string;
 }
 
 /** Browse the library: filter, sort, cap. Never throws on an empty store. */
 export function listLibrary(docs: DocumentMeta[], opts: ListLibraryOptions = {}): LibraryEntry[] {
   const now = opts.now ?? Date.now();
-  const filtered = filterDocuments(docs, opts, now);
+  const pathOpts = opts.rootDir ? { rootDir: opts.rootDir } : undefined;
+  const filtered = filterDocuments(docs, opts, now, pathOpts);
   const sorted = sortDocuments(filtered, opts.sort ?? 'captured', opts.order ?? 'desc');
   const capped = opts.limit && opts.limit > 0 ? sorted.slice(0, opts.limit) : sorted;
   return capped.map(libraryEntry);

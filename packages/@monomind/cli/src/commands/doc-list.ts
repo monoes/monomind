@@ -14,7 +14,7 @@ import { numberValue } from './number-option.js';
 
 export const listDocCommand: Command = {
   name: 'list',
-  description: 'Browse indexed documents and captures (filter by site, tag, date, source)',
+  description: 'Browse indexed documents and captures (filter by path, site, tag, date, source)',
   aliases: ['library'],
   options: [
     { name: 'scope', short: 's', description: 'Knowledge scope', type: 'string' },
@@ -66,6 +66,7 @@ export const listDocCommand: Command = {
 
     const rows = listLibrary(docs, {
       ...filter,
+      rootDir: getProjectRoot(),
       sort: String(ctx.flags.sort || 'captured') as LibrarySort,
       order: ctx.flags.asc === true ? 'asc' : 'desc',
       ...(ctx.flags.limit ? { limit: Number(ctx.flags.limit) } : {}),

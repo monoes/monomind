@@ -152,11 +152,17 @@ export function removeMetadataEntry(rootDir: string, filePath: string, scope: st
 // `superseded: true`).
 
 /** Content hashes of the documents currently indexed under `rootDir`, in one
- *  `scope` or in all of them. */
-export function liveContentHashes(rootDir: string, scope?: string): Set<string> {
+ *  `scope` or in all of them, optionally narrowed by `predicate`. */
+export function liveContentHashes(
+  rootDir: string,
+  scope?: string,
+  predicate?: (meta: DocumentMeta) => boolean,
+): Set<string> {
   const live = new Set<string>();
   for (const m of readMetadata(rootDir)) {
-    if (m.contentHash && (!scope || m.scope === scope)) live.add(m.contentHash);
+    if (m.contentHash && (!scope || m.scope === scope) && (!predicate || predicate(m))) {
+      live.add(m.contentHash);
+    }
   }
   return live;
 }
@@ -298,11 +304,16 @@ export async function removeDocument(
 }
 
 /** Content hashes of every stored version of the documents indexed in `scope`
- *  (or in all scopes): what `includeSuperseded` may return. */
-export function indexedVersionHashes(rootDir: string, scope?: string): Set<string> {
+ *  (or in all scopes), optionally narrowed by `predicate`: what
+ *  `includeSuperseded` may return. */
+export function indexedVersionHashes(
+  rootDir: string,
+  scope?: string,
+  predicate?: (meta: DocumentMeta) => boolean,
+): Set<string> {
   return new Set(
     indexedRecords(rootDir)
-      .filter((m) => m.contentHash && (!scope || m.scope === scope))
+      .filter((m) => m.contentHash && (!scope || m.scope === scope) && (!predicate || predicate(m)))
       .map((m) => m.contentHash),
   );
 }

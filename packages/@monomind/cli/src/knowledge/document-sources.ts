@@ -14,6 +14,8 @@ import * as fs from 'node:fs';
 import { readMetadata } from './document-metadata-log.js';
 import { STALE_NOTICE, STALE_TAG, unreadableDocuments } from './document-stale.js';
 import type { DocumentMeta } from './document-types.js';
+import { indexedRecords } from './document-versions.js';
+import { reattributeSectionTitle } from './excerpt.js';
 
 /** Mirrors the tag length limit of the store (see document-chunk-store.ts). */
 const MAX_TAG_LENGTH = 512;
@@ -29,30 +31,69 @@ function citedRecord(records: DocumentMeta[], tagged?: string): DocumentMeta {
   return newest.find(present) ?? own ?? newest[0];
 }
 
+function groupByHash(
+  records: DocumentMeta[],
+  scope: string,
+  predicate?: (meta: DocumentMeta) => boolean,
+): Map<string, DocumentMeta[]> {
+  const byHash = new Map<string, DocumentMeta[]>();
+  for (const m of records) {
+    if (m.scope !== scope || !m.contentHash) continue;
+    if (predicate && !predicate(m)) continue;
+    byHash.set(m.contentHash, [...(byHash.get(m.contentHash) ?? []), m]);
+  }
+  return byHash;
+}
+
 /**
  * Point the `src:` and `url:` tags of each chunk hit at a document indexed in
- * `scope` under `rootDir`, and mark the text of a stale one. A hit no live
- * record holds is left as stored.
+ * `scope` under `rootDir`, and mark the text of a stale one. When `predicate`
+ * is set, only records matching it may be cited and hits with no matching
+ * record are dropped (fail closed).
  */
 export function citeLiveSources<T extends { key: string; tags: string[]; content?: string }>(
   hits: T[],
   rootDir: string,
   scope: string,
+  opts?: {
+    predicate?: (meta: DocumentMeta) => boolean;
+    includeSuperseded?: boolean;
+  },
 ): T[] {
-  if (!hits.some((h) => h.key?.startsWith('doc:'))) return hits;
-  const byHash = new Map<string, DocumentMeta[]>();
-  for (const m of readMetadata(rootDir)) {
-    if (m.scope !== scope || !m.contentHash) continue;
-    byHash.set(m.contentHash, [...(byHash.get(m.contentHash) ?? []), m]);
-  }
+  const predicate = opts?.predicate;
+  if (!predicate && !hits.some((h) => h.key?.startsWith('doc:'))) return hits;
+  const byHash = groupByHash(readMetadata(rootDir), scope, predicate);
+  const byHistory = opts?.includeSuperseded
+    ? groupByHash(indexedRecords(rootDir), scope, predicate)
+    : null;
   const marked = new Set(
     unreadableDocuments(rootDir)
       .filter((u) => u.scope === scope)
       .map((u) => u.filePath),
   );
-  return hits.map((found) => {
-    const records = found.key?.startsWith('doc:') ? byHash.get(found.key.split(':')[1]) : undefined;
-    if (!records) return found;
+  const out: T[] = [];
+  for (const found of hits) {
+    const key = found.key ?? '';
+    const isDoc = key.startsWith('doc:');
+    const isHighlight = key.startsWith('highlight:');
+    if (!isDoc) {
+      if (!predicate) {
+        out.push(found);
+        continue;
+      }
+      if (!isHighlight) continue;
+      const hash = key.split(':')[1] ?? '';
+      const records = byHash.get(hash) ?? byHistory?.get(hash);
+      const tagged = found.tags.find((t) => t.startsWith('src:'))?.slice(4);
+      if (records && tagged && records.some((m) => m.filePath === tagged)) out.push(found);
+      continue;
+    }
+    const hash = key.split(':')[1] ?? '';
+    const records = byHash.get(hash) ?? byHistory?.get(hash);
+    if (!records) {
+      if (!predicate) out.push(found);
+      continue;
+    }
     const current = records.filter((m) => !marked.has(m.filePath));
     const hit: T = current.length
       ? found
@@ -63,15 +104,24 @@ export function citeLiveSources<T extends { key: string; tags: string[]; content
         };
     const tagged = hit.tags.find((t) => t.startsWith('src:'))?.slice(4);
     const record = citedRecord(current.length ? current : records, tagged);
-    if (record.filePath === tagged) return hit;
+    if (record.filePath === tagged) {
+      out.push(hit);
+      continue;
+    }
     const url = record.canonicalUrl ? `url:${record.canonicalUrl}` : '';
-    return {
+    const content =
+      hit.content !== undefined
+        ? reattributeSectionTitle(hit.content, tagged, record.filePath)
+        : undefined;
+    out.push({
       ...hit,
+      ...(content !== undefined ? { content } : {}),
       tags: [
         ...hit.tags.filter((t) => !t.startsWith('src:') && !t.startsWith('url:')),
         `src:${record.filePath}`,
         ...(url && url.length <= MAX_TAG_LENGTH ? [url] : []),
       ],
-    };
-  });
+    });
+  }
+  return out;
 }
