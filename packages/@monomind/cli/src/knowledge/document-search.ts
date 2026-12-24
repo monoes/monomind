@@ -20,10 +20,13 @@ import { chunkKey, distinctBy } from '../memory/text-tokens.js';
 import type { CaptureProvenance } from './capture-envelope.js';
 import { chunkRows } from './chunk-rows.js';
 import { citationAnchor, parseSpanTag } from './citation.js';
+import { hasDocumentFilter } from './document-filter.js';
 import { hasKnowledgeMetadata, isSupersededKey, readMetadata } from './document-index.js';
 import { GLOBAL_BRAIN_SENTINEL, getBridge, globalBrainRoot, namespace } from './document-store.js';
-import type { KnowledgeExcerpt } from './document-types.js';
+import type { DocumentMeta, KnowledgeExcerpt } from './document-types.js';
+import { indexedRecords } from './document-versions.js';
 import { excerptForHit, SEARCH_EXCERPT_CHARS } from './excerpt.js';
+import { type LibraryFilter, matchesLibraryFilter } from './library.js';
 import { profileStoreDir } from './profile-store.js';
 import { combineSearchMethods, type SearchMethodReport } from './search-method.js';
 
@@ -54,6 +57,8 @@ export async function searchKnowledge(
     /** Read these chunks, live versions only, instead of searching; each
      *  excerpt then names its `key` (#907). */
     keys?: string[];
+    /** Query-time document metadata filter (fail-closed allow-list). */
+    filter?: LibraryFilter;
   },
 ): Promise<KnowledgeExcerpt[]> {
   const bridge = await getBridge();
@@ -94,16 +99,42 @@ export async function searchKnowledge(
   }
 
   const includeSuperseded = opts?.includeSuperseded === true && !keys;
+  const filter = opts?.filter;
+  const filterActive = hasDocumentFilter(filter);
+  const projectRoot = opts?.rootDir ?? getProjectRoot();
+  const filterNow = Date.now();
+  const predicate = filterActive
+    ? (m: DocumentMeta) => {
+        try {
+          return matchesLibraryFilter(m, filter!, filterNow, { rootDir: projectRoot });
+        } catch {
+          return false;
+        }
+      }
+    : undefined;
   const reports: SearchMethodReport[] = [];
 
   const perTarget = await Promise.all(
     targets.map(async (t) => {
-      const meta = readMetadata(t.root);
+      const targetScope = t.ns.slice('knowledge:'.length);
+      const rawMeta = readMetadata(t.root);
+      const meta = predicate
+        ? rawMeta.filter((m) => m.scope === targetScope && predicate(m))
+        : rawMeta;
+      const historyMeta = includeSuperseded
+        ? indexedRecords(t.root).filter(
+            (m) => m.scope === targetScope && (!predicate || predicate(m)),
+          )
+        : [];
       const hasMeta = hasKnowledgeMetadata(t.root);
       const live = new Set<string>();
       for (const m of meta) if (m.contentHash) live.add(m.contentHash);
+      const allowedHashes = new Set<string>(live);
+      for (const m of historyMeta) if (m.contentHash) allowedHashes.add(m.contentHash);
       // Reading by key goes through the same filtering and citing below.
-      const reader = keys ? { bridgeSearchEntries: () => chunkRows(bridge, t, keys) } : bridge;
+      const reader = keys
+        ? { bridgeSearchEntries: () => chunkRows(bridge, t, keys, predicate) }
+        : bridge;
       const result = await reader
         .bridgeSearchEntries({
           query,
@@ -114,19 +145,26 @@ export async function searchKnowledge(
           skipRerank: opts?.skipRerank,
           includeSuperseded,
           rootDir: t.root,
+          ...(filterActive ? { docFilter: filter, filterRootDir: projectRoot } : {}),
         })
         .catch(() => null);
       if (result?.success) reports.push(result);
       if (!result?.success || !result.results.length) return [];
       const hashToFile = new Map<string, string>();
       const hashToProvenance = new Map<string, CaptureProvenance>();
-      for (const m of meta) {
+      for (const m of [...historyMeta, ...meta]) {
         hashToFile.set(m.contentHash, m.filePath);
         if (m.provenance) hashToProvenance.set(m.contentHash, m.provenance);
       }
-      const kept = includeSuperseded
-        ? result.results
-        : result.results.filter((r: any) => !isSupersededKey(String(r.key ?? ''), live, hasMeta));
+      const kept = filterActive
+        ? result.results.filter((r: any) => {
+            const key = String(r.key ?? '');
+            if (!key.startsWith('doc:') && !key.startsWith('highlight:')) return false;
+            return allowedHashes.has(key.split(':')[1] ?? '');
+          })
+        : includeSuperseded
+          ? result.results
+          : result.results.filter((r: any) => !isSupersededKey(String(r.key ?? ''), live, hasMeta));
       // One stored-entry read per hit: the excerpt is cut around the query
       // from the whole chunk.
       const excerpts = kept.slice(0, limit).map(async (r) => {
@@ -136,7 +174,8 @@ export async function searchKnowledge(
           maxChars: SEARCH_EXCERPT_CHARS,
           sectionCounts: true,
         });
-        const parts = r.key.startsWith('doc:') ? r.key.split(':') : [];
+        const parts =
+          r.key.startsWith('doc:') || r.key.startsWith('highlight:') ? r.key.split(':') : [];
         const hash = parts[1] ?? '';
         const idx = parseInt(parts[2] ?? '0', 10);
         // The hit's src: tag names the chunk's OWN source — the
@@ -145,9 +184,21 @@ export async function searchKnowledge(
         const srcTag = tags.find((tag) => tag.startsWith('src:'));
         const filePath = srcTag ? srcTag.slice(4) : (hashToFile.get(hash) ?? '');
         // Identical files share a row: the provenance is the cited file's.
-        const cited = meta.find((m) => m.contentHash === hash && m.filePath === filePath);
-        const provenance = cited ? cited.provenance : hashToProvenance.get(hash);
-        const superseded = includeSuperseded && isSupersededKey(String(r.key ?? ''), live, hasMeta);
+        const cited =
+          meta.find((m) => m.contentHash === hash && m.filePath === filePath) ??
+          (includeSuperseded
+            ? historyMeta.find((m) => m.contentHash === hash && m.filePath === filePath)
+            : undefined);
+        // Defense-in-depth fail closed: when a filter is active, never return a
+        // hit without a matching allowed metadata record.
+        if (filterActive && !cited) return null;
+        const provenance = cited
+          ? cited.provenance
+          : filterActive
+            ? undefined
+            : hashToProvenance.get(hash);
+        const superseded =
+          includeSuperseded && isSupersededKey(String(r.key ?? ''), live, hasMeta || filterActive);
         // RCL-10: offsets ride on the chunk's own `span:` tag, so citing a hit
         // costs nothing here. Chunks stored before span tags simply have none,
         // and `doc cite --chunk` recomputes them from the document.
@@ -178,7 +229,9 @@ export async function searchKnowledge(
         };
         return { excerpt, rankScore: r.rankScore + t.boost, key: r.key };
       });
-      return Promise.all(excerpts);
+      return (await Promise.all(excerpts)).filter(
+        (item): item is NonNullable<typeof item> => item !== null,
+      );
     }),
   );
 

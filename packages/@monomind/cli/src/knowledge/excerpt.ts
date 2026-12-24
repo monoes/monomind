@@ -12,6 +12,7 @@
  * @module v1/cli/knowledge/excerpt
  */
 
+import * as path from 'node:path';
 import { parseSpanTag } from './citation.js';
 import { STALE_NOTICE, STALE_TAG } from './document-stale.js';
 
@@ -214,6 +215,34 @@ interface EntryReader {
  * indexed and marks stale text there (document-sources.ts), which the stored
  * row does not show. The stale notice stays whole, in front of the excerpt.
  */
+const basenameTitle = (filePath: string): string =>
+  path.basename(filePath, path.extname(filePath)).replace(/[-_]/g, ' ');
+
+/**
+ * When identical content is indexed at two paths, the stored chunk's `§ title`
+ * prefix may carry whichever file was ingested last. When search cites a
+ * different file, rewrite a filename-derived title so the other path's filename
+ * never appears in the returned excerpt.
+ */
+export function reattributeSectionTitle(
+  content: string,
+  storedSrc?: string,
+  citedSrc?: string,
+): string {
+  if (!storedSrc || !citedSrc || storedSrc === citedSrc) return content;
+  const m = SECTION_LINE_RE.exec(content);
+  if (!m) return content;
+  const oldTitle = basenameTitle(storedSrc);
+  const newTitle = basenameTitle(citedSrc);
+  if (!oldTitle || oldTitle === newTitle) return content;
+  const header = m[1];
+  if (header === oldTitle) return `§ ${newTitle}\n${content.slice(m[0].length)}`;
+  if (header.startsWith(`${oldTitle} · `)) {
+    return `§ ${newTitle}${header.slice(oldTitle.length)}\n${content.slice(m[0].length)}`;
+  }
+  return content;
+}
+
 export async function excerptForHit(
   bridge: EntryReader,
   query: string,
@@ -235,6 +264,9 @@ export async function excerptForHit(
   const stale = tags.includes(STALE_TAG);
   let content = read?.entry?.content ?? hit.content;
   if (stale && content.startsWith(STALE_NOTICE)) content = content.slice(STALE_NOTICE.length);
+  const storedSrc = read?.entry?.tags?.find((t) => t.startsWith('src:'))?.slice(4);
+  const citedSrc = tags.find((t) => t.startsWith('src:'))?.slice(4);
+  content = reattributeSectionTitle(content, storedSrc, citedSrc);
   const text = queryExcerpt(query, content, tags, opts);
   return { text: stale ? `${STALE_NOTICE}${text}` : text, tags };
 }

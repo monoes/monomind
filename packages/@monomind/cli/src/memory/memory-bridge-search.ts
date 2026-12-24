@@ -5,6 +5,8 @@
  * re-exports it.
  */
 
+import type { DocumentMeta } from '../knowledge/document-types.js';
+import type { LibraryFilter } from '../knowledge/library.js';
 import { embeddingUnavailableDetail } from '../utils/stale-runtimes.js';
 import { dropPastCutoff, lastUsedAt, rankByAge, withOrderScores } from './memory-bridge-age.js';
 import {
@@ -62,6 +64,13 @@ export async function bridgeSearchEntries(options: {
   /** Epoch milliseconds to answer by (#899): past it the search returns the
    *  best hits found so far, with `partial` set. */
   deadlineAt?: number;
+  /** Query-time document metadata filter (fail-closed allow-list). Applied
+   *  inside candidate selection via `liveDocHashes`. */
+  docFilter?: LibraryFilter;
+  /** Project root used to resolve relative `docFilter.path` prefixes (defaults
+   *  to `getProjectRoot()`). Kept separate from `rootDir`, which may be the
+   *  global brain directory. */
+  filterRootDir?: string;
 }): Promise<{
   success: boolean;
   /** Best first. `method` says what found a hit and what `score` measures;
@@ -108,10 +117,60 @@ export async function bridgeSearchEntries(options: {
     let _isSupersededKey:
       | ((key: string, live: Set<string>, metaPresent: boolean) => boolean)
       | null = null;
+    let _docPredicate: ((meta: DocumentMeta) => boolean) | undefined;
+    let _filterActive = false;
+
+    const emptyFiltered = () => {
+      const reason = !_embedder
+        ? ('no-embedding-model' as const)
+        : queryStr.length === 0
+          ? ('empty-query' as const)
+          : ('no-semantic-matches' as const);
+      return {
+        success: true,
+        results: [],
+        searchTime: Date.now() - startTime,
+        searchMethod: _embedder ? ('keyword-fallback' as const) : ('keyword' as const),
+        reranked: false,
+        fallbackReason: reason,
+        ...(reason === 'no-embedding-model'
+          ? { fallbackDetail: embeddingUnavailableDetail() }
+          : {}),
+      };
+    };
+
+    if (options.docFilter !== undefined) {
+      try {
+        const [{ hasDocumentFilter }, { matchesLibraryFilter }] = await Promise.all([
+          import('../knowledge/document-filter.js'),
+          import('../knowledge/library.js'),
+        ]);
+        if (hasDocumentFilter(options.docFilter)) {
+          _filterActive = true;
+          const filterNow = Date.now();
+          const pathOpts = { rootDir: options.filterRootDir ?? getProjectRoot() };
+          const filter = options.docFilter;
+          _docPredicate = (m: DocumentMeta) => {
+            try {
+              return matchesLibraryFilter(m, filter, filterNow, pathOpts);
+            } catch {
+              return false;
+            }
+          };
+        }
+      } catch (e) {
+        logBridgeError('bridgeSearchEntries.docFilter', e);
+        return emptyFiltered();
+      }
+    }
+
     // A search across all namespaces reaches the document chunks too.
     const knowledgeFilterActive = namespace
       ? namespace.startsWith('knowledge:')
       : options.dbPath === undefined || options.dbPath === GLOBAL_BRAIN || !!options.rootDir;
+    if (_filterActive && !knowledgeFilterActive) {
+      return emptyFiltered();
+    }
     if (knowledgeFilterActive) {
       try {
         const dp = await import('../knowledge/document-pipeline.js');
@@ -122,15 +181,19 @@ export async function bridgeSearchEntries(options: {
         // The namespace's own scope: a version only another scope still uses
         // is superseded here all the same.
         const versions = options.includeSuperseded ? dp.indexedVersionHashes : dp.liveContentHashes;
-        _knowledgeLive = versions(rootDir, namespace?.slice('knowledge:'.length));
+        _knowledgeLive = versions(rootDir, namespace?.slice('knowledge:'.length), _docPredicate);
         _knowledgeHasMeta = dp.hasKnowledgeMetadata(rootDir);
         _isSupersededKey = dp.isSupersededKey;
       } catch (e) {
         logBridgeError(
           'bridgeSearchEntries.knowledgeFilter',
           e,
-        ); /* non-fatal: skip filtering when pipeline is unavailable */
+        ); /* non-fatal when unfiltered; fail closed when an access filter is active */
+        if (_filterActive) return emptyFiltered();
       }
+    }
+    if (_filterActive && (!_knowledgeHasMeta || !_knowledgeLive || _knowledgeLive.size === 0)) {
+      return emptyFiltered();
     }
 
     // Both methods fetch more than the page, so fusion has candidates to rank.
@@ -247,7 +310,13 @@ export async function bridgeSearchEntries(options: {
     // by a newer ingest). This runs inside the bridge so every caller —
     // embeddings_search, CLI `memory search`, and searchKnowledge — gets
     // the same removal guarantee.
-    if (_knowledgeLive && _isSupersededKey) {
+    if (_filterActive && _knowledgeLive) {
+      hits = hits.filter((r) => {
+        const key = String(r.key ?? '');
+        if (!key.startsWith('doc:') && !key.startsWith('highlight:')) return false;
+        return _knowledgeLive!.has(key.split(':')[1] ?? '');
+      });
+    } else if (_knowledgeLive && _isSupersededKey) {
       hits = hits.filter(
         (r) => !_isSupersededKey?.(String(r.key ?? ''), _knowledgeLive!, _knowledgeHasMeta),
       );
@@ -262,9 +331,13 @@ export async function bridgeSearchEntries(options: {
           options.dbPath === GLOBAL_BRAIN
             ? getGlobalBrainDir()
             : (options.rootDir ?? getProjectRoot());
-        hits = citeLiveSources(hits, root, namespace.slice('knowledge:'.length));
+        hits = citeLiveSources(hits, root, namespace.slice('knowledge:'.length), {
+          ...(_docPredicate ? { predicate: _docPredicate } : {}),
+          ...(options.includeSuperseded ? { includeSuperseded: true } : {}),
+        });
       } catch (e) {
-        logBridgeError('bridgeSearchEntries.knowledgeSources', e); /* keep the stored tags */
+        logBridgeError('bridgeSearchEntries.knowledgeSources', e);
+        if (_filterActive) hits = [];
       }
       // A search of old versions asks to see them all.
       if (!options.includeSuperseded) {

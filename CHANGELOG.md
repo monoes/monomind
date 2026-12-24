@@ -4,6 +4,10 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- Query-time metadata filters for document search: `knowledge_search` now accepts `paths` (path-prefix allow-list) and `tags` (capture-tag allow-list), and `monomind doc search` / `monomind doc list` add repeatable `--path <prefix>`. Filters fail closed inside candidate selection (vector, keyword, and `includeSuperseded`), cite only allowed paths for duplicate content, and suppress non-document surfaces (`kg`, `rules`, `memory`) when active.
+
 ### Fixed
 
 - `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.

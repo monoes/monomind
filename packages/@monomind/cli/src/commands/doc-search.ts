@@ -90,6 +90,12 @@ export const searchDocCommand: Command = {
     }
     const surfaces: string[] = rawSurfaces.length ? rawSurfaces : surfacesFor(route);
 
+    // RCL-09 + access filters: evaluated inside candidate selection; when any
+    // document filter is active, non-document surfaces (kg, rules, memory) are
+    // skipped because they carry no document path or tags.
+    const filter = libraryFilterFromFlags(ctx);
+    const filterActive = hasFilter(filter);
+
     // How the document search really ran: keyword must not pass as semantic.
     let chunkMethod: SearchMethodReport = {};
     const chunkOpts = {
@@ -100,6 +106,7 @@ export const searchDocCommand: Command = {
         | 'project'
         | 'global'
         | 'all',
+      ...(filterActive ? { filter } : {}),
       onMethod: (report: typeof chunkMethod) => {
         chunkMethod = report;
       },
@@ -107,28 +114,25 @@ export const searchDocCommand: Command = {
 
     const bridge = await import('../memory/memory-bridge.js');
     const kg = await import('../memory/memory-kg.js');
-    const [excerpts, graph, rules, memories] = await Promise.all([
+    const otherSurfaces = chunkOpts.store !== 'global' && !filterActive;
+    const [chunkExcerpts, graph, rules, memories] = await Promise.all([
       surfaces.includes('chunks') ? searchKnowledge(query, chunkOpts) : [],
-      surfaces.includes('kg')
+      otherSurfaces && surfaces.includes('kg')
         ? kg.kgSearch({ query, limit: 6, followSources: true }).catch(() => null)
         : null,
-      surfaces.includes('rules')
+      otherSurfaces && surfaces.includes('rules')
         ? bridge
             .bridgeSearchEntries({ query, namespace: 'rules', limit: 3, threshold: 0.35 })
             .catch(() => null)
         : null,
-      surfaces.includes('memory')
+      otherSurfaces && surfaces.includes('memory')
         ? bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }).catch(() => null)
         : null,
     ]);
 
-    // RCL-09: a library filter narrows the CHUNK surface only — the graph,
-    // rule and memory surfaces have no capture provenance to filter on, and
-    // silently dropping them would change what `--site` appears to mean.
-    const filter = libraryFilterFromFlags(ctx);
     const { matchesLibraryFilter } = await import('../knowledge/library.js');
-    const wanted = (e: (typeof excerpts)[number]) =>
-      !hasFilter(filter) ||
+    const wanted = (e: (typeof chunkExcerpts)[number]) =>
+      !filterActive ||
       matchesLibraryFilter(
         {
           filePath: e.filePath,
@@ -141,8 +145,9 @@ export const searchDocCommand: Command = {
           ...(e.provenance ? { provenance: e.provenance } : {}),
         },
         filter,
+        Date.now(),
+        { rootDir: bridge.getProjectRoot() },
       );
-    const chunkExcerpts = excerpts.filter(wanted);
 
     // A fact that cites a document chunk points at it (#907).
     const { fuseWithGraphSources } = await import('../knowledge/graph-sources.js');
@@ -220,10 +225,15 @@ export const searchDocCommand: Command = {
     const method = chunkMethod.searchMethod
       ? `documents searched: ${describeSearchMethod(chunkMethod)}`
       : undefined;
+    const skippedNote =
+      filterActive && surfaces.some((s) => s !== 'chunks')
+        ? 'filtered: documents only (kg, rules and memory carry no path or tags)'
+        : undefined;
 
     if (!fused.length) {
       if (!failures.length) output.writeln(output.dim('No results found.'));
       if (method) output.writeln(output.dim(method));
+      if (skippedNote) output.writeln(output.dim(skippedNote));
       return finish([]);
     }
 
@@ -231,6 +241,7 @@ export const searchDocCommand: Command = {
       output.bold(`${fused.length} results ${output.dim(`(surfaces: ${surfaces.join(',')})`)}:`),
     );
     if (method) output.writeln(output.dim(method));
+    if (skippedNote) output.writeln(output.dim(skippedNote));
     output.writeln();
 
     for (let i = 0; i < fused.length; i++) {

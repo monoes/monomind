@@ -113,28 +113,38 @@ const knowledgeIngest: MCPTool = {
 const knowledgeSearch: MCPTool = {
   name: 'knowledge_search',
   description:
-    'Search the Second Brain: document excerpts, plus memory facts, rules and patterns when the query routes to them, rank-fused. Not the code graph (what calls X: monograph_impact). Reports surfaces and retrieval methods. Rate excerpt ids with memory_feedback.',
+    'Search the Second Brain (docs, memory facts, rules, patterns), rank-fused. Not code graph (use monograph_impact). Rate ids via memory_feedback.',
   category: 'knowledge',
   tags: ['documents', 'search', 'second-brain', 'rag'],
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Search query' },
-      scope: { type: 'string', description: 'Knowledge scope (default: shared)' },
+      scope: { type: 'string', description: 'Scope (default: shared)' },
       limit: { type: 'number', description: 'Max results (default: 10)' },
-      minScore: { type: 'number', description: 'Minimum excerpt score (default: per method)' },
+      minScore: { type: 'number', description: 'Min score' },
       surfaces: {
         type: 'array',
         items: { type: 'string' },
-        description: "Override routing: any of 'chunks','kg','rules','memory'",
+        description: 'Override: chunks,kg,rules,memory',
       },
       store: {
         type: 'string',
-        description: "'project', 'global' (cross-project) or 'all' (default; project wins ties)",
+        description: "'project'|'global'|'all' (default)",
       },
       includeSuperseded: {
         type: 'boolean',
-        description: 'Include superseded document versions and closed facts',
+        description: 'Include superseded versions/facts',
+      },
+      paths: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Path prefix allow-list',
+      },
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Capture tag allow-list',
       },
     },
     required: ['query'],
@@ -161,6 +171,16 @@ const knowledgeSearch: MCPTool = {
       const surfaces: string[] = explicitSurfaces ?? surfacesFor(route);
 
       const store = (input.store ?? 'all') as 'project' | 'global' | 'all';
+      const paths = input.paths as string[] | undefined;
+      const tags = input.tags as string[] | undefined;
+      const docFilter =
+        paths !== undefined || tags !== undefined
+          ? {
+              ...(paths !== undefined ? { path: paths } : {}),
+              ...(tags !== undefined ? { tag: tags } : {}),
+            }
+          : undefined;
+      const filterActive = docFilter !== undefined;
 
       // How the document search really ran: keyword must not pass as semantic.
       let chunkMethod: SearchMethodReport = {};
@@ -170,6 +190,7 @@ const knowledgeSearch: MCPTool = {
         minScore: input.minScore == null ? undefined : Number(input.minScore),
         store,
         includeSuperseded: input.includeSuperseded === true,
+        ...(docFilter ? { filter: docFilter } : {}),
         onMethod: (report: typeof chunkMethod) => {
           chunkMethod = report;
         },
@@ -177,11 +198,9 @@ const knowledgeSearch: MCPTool = {
 
       const bridge = await import('../memory/memory-bridge.js');
       const kg = await import('../memory/memory-kg.js');
-      // store:'global' means "only my personal cross-project brain". The KG,
-      // rules and pattern namespaces are project-scoped stores, so including
-      // them would leak project knowledge into a deliberately global-only
-      // query — the same rule the warm /api/knowledge/search endpoint applies.
-      const projectSurfaces = store !== 'global';
+      // store:'global' searches only the personal brain; metadata filters
+      // (paths/tags) apply only to documents since kg/rules/memory carry none.
+      const projectSurfaces = store !== 'global' && !filterActive;
       // One surface failing must not erase the others' results, and must not
       // be reported as "nothing found" — each is settled independently and its
       // real outcome recorded below.
@@ -251,6 +270,30 @@ const knowledgeSearch: MCPTool = {
         ...(r?.fallbackReason ? { fallbackReason: r.fallbackReason } : {}),
         ...(r?.fallbackDetail ? { fallbackDetail: r.fallbackDetail } : {}),
       });
+      const sideOutcome = (
+        surface: import('../memory/query-router.js').KnowledgeSurface,
+        key: 'kg' | 'rules' | 'memory',
+        settled: { error: string } | { value: unknown } | null,
+        results: number,
+        extra: Partial<SurfaceOutcome> = {},
+      ): SurfaceOutcome => {
+        if (filterActive)
+          return {
+            surface,
+            status: 'unsupported',
+            detail:
+              'Metadata filters (paths/tags) apply to documents only — this surface carries no path or tags and returned nothing.',
+          };
+        if (!surfaces.includes(key)) return { surface, status: 'not_requested' };
+        if (store === 'global')
+          return {
+            surface,
+            status: 'unsupported',
+            detail:
+              "store:'global' searches only the personal document brain — project-scoped surfaces are not part of it.",
+          };
+        return outcome(surface, true, settled, results, extra);
+      };
       const outcomes: SurfaceOutcome[] = [
         outcome(
           SURFACE_IDS.chunks,
@@ -259,9 +302,9 @@ const knowledgeSearch: MCPTool = {
           chunkExcerpts.length,
           bridgeMeta(chunkMethod),
         ),
-        outcome(
+        sideOutcome(
           SURFACE_IDS.kg,
-          surfaces.includes('kg'),
+          'kg',
           graphRes,
           entities.length + (graph?.triplets?.length ?? 0),
           {
@@ -276,16 +319,16 @@ const knowledgeSearch: MCPTool = {
             ...(graph?.error ? { detail: graph.error } : {}),
           },
         ),
-        outcome(
+        sideOutcome(
           SURFACE_IDS.rules,
-          surfaces.includes('rules'),
+          'rules',
           rulesRes,
           rules?.results?.length ?? 0,
           bridgeMeta(rules),
         ),
-        outcome(
+        sideOutcome(
           SURFACE_IDS.memory,
-          surfaces.includes('memory'),
+          'memory',
           memoriesRes,
           memories?.results?.length ?? 0,
           bridgeMeta(memories),
@@ -300,20 +343,6 @@ const knowledgeSearch: MCPTool = {
             : 'Knowledge search does not read parsed code; use the monograph_* tools.',
         },
       ];
-      // A kg-scoped surface is genuinely unavailable under store:'global'.
-      if (!projectSurfaces)
-        for (const o of outcomes)
-          if (
-            o.status === 'not_requested' &&
-            (['memory_graph', 'rules', 'memory'] as string[]).includes(o.surface) &&
-            surfaces.includes(
-              o.surface === 'memory_graph' ? 'kg' : (o.surface as 'rules' | 'memory'),
-            )
-          ) {
-            o.status = 'unsupported';
-            o.detail =
-              "store:'global' searches only the personal document brain — project-scoped surfaces are not part of it.";
-          }
       const retrieval = buildRetrievalReport(outcomes);
 
       // Rank-fuse heterogeneous lists (raw scores aren't comparable); a fact
