@@ -92,7 +92,10 @@ export async function ingestDirectory(
   scope = 'shared',
   opts?: {
     rootDir?: string;
+    /** The files the sweep will take, once they are known. */
+    onFiles?: (files: string[]) => void;
     onProgress?: (file: string, done: number, total: number) => void;
+    onChunk?: () => void;
     /** Nobody asked for this sweep: git's ignore rules apply to `dirPath` too
      *  unless a user named it (document-exclusion.ts). */
     automatic?: boolean;
@@ -147,9 +150,14 @@ export async function ingestDirectory(
     results: [],
   };
 
+  opts?.onFiles?.(files);
   for (let i = 0; i < files.length; i++) {
     opts?.onProgress?.(files[i], i, files.length);
-    const r = await ingestDocument(files[i], scope, rootDir, metadataCache, { automatic, within });
+    const r = await ingestDocument(files[i], scope, rootDir, metadataCache, {
+      automatic,
+      within,
+      onChunk: opts?.onChunk,
+    });
     result.results.push(r);
     if (r.reembeddedChunks) {
       result.reembeddedChunks = (result.reembeddedChunks ?? 0) + r.reembeddedChunks;

@@ -4,12 +4,17 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- `monomind doc ingest` on a folder shows progress on stderr (files, chunks, chunks per second, time left), and `--threads <n>` sets how many CPU threads each embedding uses (`MONOMIND_ONNX_THREADS`).
+
 ### Changed
 
 - Memory and document search use the larger `Alibaba-NLP/gte-modernbert-base` model (768 dimensions) by default again. 2.33.2 to 2.34.0 defaulted to a smaller one that finds noticeably less when the question and the document are in different languages. The model (about 154 MB) downloads once on first use; `MONOMIND_EMBEDDING_TIER=fast` keeps the smaller, faster one. **If you added memories or documents with 2.33.2 to 2.34.0, run `monomind memory backfill` once**: it now also embeds again whatever another model embedded, and until then those entries match by keyword only. `monomind doctor -c embeddings` and search results say when that is needed.
 
 ### Fixed
 
+- Indexing no longer gets slower as the store grows: every new entry searched the whole keyword index first. On a synthetic store of 33,000 chunks the store side of `doc ingest` went from about 7 minutes to under 20 seconds. A file's chunks are now written in one transaction. Embedding speed is unchanged.
 - `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.
 - `init upgrade` no longer empties the old Codex block in `AGENTS.md` and then reports it as edited. Text a user added inside that block is kept; it could be lost before. Blocks an earlier upgrade emptied are removed.
 - `init upgrade --add-missing` recognises the skill, agent and command files of every version published on npm, so it updates unedited old copies (mostly the monodesign skill) instead of leaving `.monomind-new` files beside them.

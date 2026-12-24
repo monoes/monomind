@@ -7,6 +7,7 @@
  * @module v1/cli/knowledge/document-chunk-store
  */
 
+import type { MemoryEntry } from '@monoes/memory';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { spanTag } from './citation.js';
 import type { TextChunk } from './document-chunking.js';
@@ -22,6 +23,8 @@ export interface ChunkStoreRequest {
   filePath: string;
   extension: string;
   canonicalUrl?: string;
+  /** Called as each chunk is embedded, before the file's rows are written. */
+  onChunk?: () => void;
 }
 
 export interface ChunkStoreOutcome {
@@ -91,7 +94,7 @@ export async function storeChunks(
   bridge: Awaited<ReturnType<typeof getBridge>>,
   request: ChunkStoreRequest,
 ): Promise<ChunkStoreOutcome> {
-  const { chunks, contentHash, scope, filePath, extension, canonicalUrl } = request;
+  const { chunks, contentHash, scope, filePath, extension, canonicalUrl, onChunk } = request;
   const outcome: ChunkStoreOutcome = { indexed: 0, unembedded: 0 };
   // The backend refuses a whole entry over one tag longer than 512 chars, so
   // a very long page URL would fail every chunk. The URL is still recorded in
@@ -102,6 +105,9 @@ export async function storeChunks(
       : undefined;
   if (!bridge) return outcome;
 
+  // The file's rows are written together: one transaction and one flush.
+  const batch: MemoryEntry[] = [];
+  const unembedded = new Set<string>();
   for (const chunk of chunks) {
     try {
       const storeResult = await bridge.bridgeStoreEntry({
@@ -120,10 +126,11 @@ export async function storeChunks(
         ],
         upsert: true,
         dbPath: storeDbPath(scope),
+        batch,
       });
       if (storeResult?.success) {
         outcome.indexed++;
-        if (!storeResult.embedding) outcome.unembedded++;
+        if (!storeResult.embedding) unembedded.add(`doc:${contentHash}:${chunk.chunkIndex}`);
       } else
         outcome.error ??=
           storeResult?.error ?? storeFailureOf(bridge, storeDbPath(scope)) ?? undefined;
@@ -135,6 +142,15 @@ export async function storeChunks(
           e,
         );
     }
+    onChunk?.();
   }
+  if (batch.length) {
+    for (const { key, error } of await bridge.bridgeStoreBatch(batch, storeDbPath(scope))) {
+      outcome.indexed--;
+      unembedded.delete(key);
+      outcome.error ??= error;
+    }
+  }
+  outcome.unembedded = unembedded.size;
   return outcome;
 }

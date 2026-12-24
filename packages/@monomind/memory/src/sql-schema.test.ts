@@ -214,6 +214,46 @@ for (const d of DRIVERS) {
     });
 
     // Issue #426: the dedupe repairs full-scanned the table on EVERY open.
+    // `entry_id` is UNINDEXED in the FTS5 table, so deleting by it reads every
+    // row: run for every insert, it made each store slower as the store grew.
+    describe('full-text index upkeep', () => {
+      const insert = (verb: string, id: string, content: string) =>
+        driver.run(
+          `${verb} INTO memory_entries
+            (id, key, content, type, namespace, tags, metadata, access_level,
+             created_at, updated_at, "references", last_accessed_at)
+           VALUES (?, ?, ?, 'semantic', 'ns', '[]', '{}', 'private', 1, 1, '[]', 1)`,
+          [id, `key-${id}`, content],
+        );
+      const indexed = (id: string) =>
+        driver
+          .all('SELECT content FROM memory_entries_fts WHERE entry_id = ?', [id])
+          .map((r) => r.content);
+
+      it('does not search the index for an entry that is new', () => {
+        initializeSchema(driver);
+        if (!hasFTS5Table(driver)) return;
+        // Only a search of the table for this id would find and remove this.
+        driver.run(
+          "INSERT INTO memory_entries_fts(entry_id, key, content) VALUES ('a', 'k', 'planted')",
+        );
+        insert('INSERT OR REPLACE', 'a', 'first');
+        expect(indexed('a')).toEqual(['planted', 'first']);
+      });
+
+      it('keeps one row per entry when an entry is replaced or ignored', () => {
+        initializeSchema(driver);
+        if (!hasFTS5Table(driver)) return;
+        insert('INSERT OR REPLACE', 'a', 'first');
+        insert('INSERT OR REPLACE', 'a', 'second');
+        expect(indexed('a')).toEqual(['second']);
+        insert('INSERT OR IGNORE', 'a', 'ignored');
+        expect(indexed('a')).toEqual(['second']);
+        insert('INSERT OR REPLACE', 'a', 'third');
+        expect(indexed('a')).toEqual(['third']);
+      });
+    });
+
     describe('one-time repair migrations (issue #426)', () => {
       /** Records every exec() so a test can see which repairs ran. */
       function recordExecs(): string[] {
