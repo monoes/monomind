@@ -196,7 +196,7 @@ export async function refresh(root, version, { run = execFileSync, fetcher = fet
       throw new Error('Refresh requires Linux x64 to verify bundled Claude version');
     const depsPath = join(root, CLI, 'src/utils/optional-deps.ts');
     const locksPath = join(root, CLI, 'src/utils/optional-deps-locks.ts');
-    const sdkPath = join(root, CLI, 'src/orgrt/claude-sdk.ts');
+    const sdkPath = join(root, CLI, 'src/orgrt/claude-sdk-checks.ts');
     const manifestPath = join(root, CLI, 'package.json');
     const deps = replaceRequired(
       readFileSync(depsPath, 'utf8'),
