@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import initSqlJs from 'sql.js';
 import { writeFileAtomicSync } from './atomic-file.js';
+import { isOffline, OFFLINE_ENV } from './offline.js';
 import { SqlBackend } from './sql-backend.js';
 import { type SqlDriver, SqlJsDriver } from './sql-driver.js';
 import type { EmbeddingGenerator } from './types.js';
@@ -172,7 +173,16 @@ export class SqlJsBackend extends SqlBackend {
   }
 
   protected async openDriver(): Promise<SqlDriver> {
-    const localWasmPath = this.sqlJsConfig.wasmPath ?? resolveLocalWasmPath() ?? undefined;
+    const localWasmPath =
+      this.sqlJsConfig.wasmPath !== undefined
+        ? this.sqlJsConfig.wasmPath || undefined
+        : (resolveLocalWasmPath() ?? undefined);
+    if (!localWasmPath && isOffline()) {
+      throw new Error(
+        `SqlJsBackend cannot fetch sql-wasm.wasm from sql.js.org in offline mode (${OFFLINE_ENV} is set or "offline": true in config). ` +
+          'Ensure the local sql.js WASM binary is installed or pass wasmPath.',
+      );
+    }
     const SQL = await initSqlJs({
       locateFile: localWasmPath ? () => localWasmPath : (file) => `https://sql.js.org/dist/${file}`,
       // Required by the @types/sql.js 1.16 signature.

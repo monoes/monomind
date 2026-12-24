@@ -11,6 +11,7 @@ import type { JevPickerModule, NamedProviderEntry, ProviderScope } from '../deci
 import { jevModule } from '../decision/jev.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { isLocalhostUrl, isOffline, OFFLINE_ENV } from '../utils/offline.mjs';
 
 export interface DecisionProvidersDeps {
   jev: Pick<JevPickerModule, 'registry' | 'probe' | 'normalizeBaseUrl'>;
@@ -95,6 +96,11 @@ async function detectCapabilities(
 ): Promise<string[]> {
   const detect = deps.jev.registry.detect;
   if (!detect) return [];
+  if (isOffline({ env: deps.env, cwd: deps.cwd }) && !isLocalhostUrl(entry.baseUrl)) {
+    return [
+      `Not probed: offline mode (${OFFLINE_ENV}) blocks requests to remote providers. Run \`decision providers test\` while online.`,
+    ];
+  }
   const keyName = entry.apiKeyEnv;
   const key = keyName ? deps.env[keyName]?.trim() : undefined;
   if (keyName && !key)
@@ -194,6 +200,13 @@ export async function runTest(
     if (problem) {
       ok = false;
       lines.push(`${entry.name}: ${problem}`);
+      continue;
+    }
+    if (isOffline({ env: deps.env, cwd: deps.cwd }) && !isLocalhostUrl(entry.baseUrl)) {
+      ok = false;
+      lines.push(
+        `${entry.name}: skipped in offline mode (${OFFLINE_ENV} blocks remote provider probes)`,
+      );
       continue;
     }
     const config = probeConfig(entry, deps.env[entry.apiKeyEnv ?? '']?.trim() || undefined);

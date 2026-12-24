@@ -23,6 +23,7 @@ import {
   missingRerankerFiles,
   RERANKER_SIZE_LABEL,
 } from '../memory/reranker-scorer.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { onnxThreadOptions } from '../utils/onnx-threads.js';
 import {
   loadTransformers,
@@ -67,6 +68,9 @@ export async function downloadReranker(
   onProgress?: (line: string) => void,
 ): Promise<RerankerDownload> {
   if (rerankerDisabled()) return 'disabled';
+  if (isOffline()) {
+    throw new Error(offlineErrorMessage('download the search reranker'));
+  }
   const hf = await loadTransformers({ retry: true });
   const cacheDir: string | null = hf.env?.cacheDir ?? transformersCacheDir();
   const modelsDir = rerankerModelsDir();

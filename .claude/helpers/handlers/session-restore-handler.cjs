@@ -3,6 +3,7 @@
 // Receives hCtx from dispatcher. See route-handler.cjs for hCtx field docs.
 
 const { claudeDir, isSetupProject, monomindDir } = require('../utils/setup-dir.cjs');
+const { isOffline } = require('../utils/offline.cjs');
 const path = require('path');
 const fs = require('fs');
 const { injectGodNodesContext } = require('../utils/monograph.cjs');
@@ -228,7 +229,7 @@ module.exports = {
           try { _healVersion = JSON.parse(fs.readFileSync(path.join(monomindDir(CWD), 'helpers-version.json'), 'utf-8')).version; } catch (_) {}
           // Strict: on Windows this reaches a shell.
           var _healPinned = typeof _healVersion === 'string' && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(_healVersion);
-          if (_healPinned && Date.now() - _lastHealCheck > HEAL_CHECK_STALE_MS) {
+          if (!isOffline({ cwd: CWD }) && _healPinned && Date.now() - _lastHealCheck > HEAL_CHECK_STALE_MS) {
             // Write the rate-limit marker BEFORE spawning, and only spawn if the
             // write actually succeeded (fail closed) — otherwise a persistently
             // unwritable marker (disk quota, permissions) would make this branch
@@ -476,11 +477,11 @@ module.exports = {
       }
     } catch (e) { /* non-fatal */ }
 
-    // Periodic Update Check (once per day).
+    // Periodic Update Check (once per day). Skipped in offline mode.
     try {
       var updateCheckFile = path.join(monomindDir(CWD), 'last-update-check.json');
-      var shouldCheck = true;
-      if (fs.existsSync(updateCheckFile)) {
+      var shouldCheck = !isOffline({ cwd: CWD });
+      if (shouldCheck && fs.existsSync(updateCheckFile)) {
         var lastCheck = JSON.parse(fs.readFileSync(updateCheckFile, 'utf-8'));
         var hoursSince = (Date.now() - new Date(lastCheck.timestamp).getTime()) / (1000 * 60 * 60);
         if (hoursSince < 24) shouldCheck = false;

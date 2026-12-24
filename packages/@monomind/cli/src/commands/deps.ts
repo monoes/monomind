@@ -9,6 +9,7 @@ import { loadClaudeSdk } from '../orgrt/claude-sdk.js';
 import { roleContextMarker } from '../orgrt/org-signature.js';
 import { output } from '../output.js';
 import type { Command, CommandResult } from '../types.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { depsRoot, OPTIONAL_DEPENDENCIES } from '../utils/optional-deps.js';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
@@ -17,6 +18,11 @@ const installCommand: Command = {
   name: 'install',
   description: `Install the pinned Claude Agent SDK into ${depsRoot()} (run outside any org role)`,
   action: async (): Promise<CommandResult> => {
+    if (isOffline()) {
+      const message = offlineErrorMessage('install dependencies');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const marker = roleContextMarker(process.env);
     if (marker) {
       output.printError(

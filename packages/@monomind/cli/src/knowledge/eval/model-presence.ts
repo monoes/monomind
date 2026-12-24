@@ -27,6 +27,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { activeBridgeEmbeddingSpec } from '../../memory/memory-bridge-core.js';
+import { isOffline, offlineErrorMessage } from '../../utils/offline.mjs';
 import { loadTransformers, modelCacheDir } from '../../utils/transformers-loader.js';
 
 export interface ModelPresence {
@@ -155,6 +156,9 @@ export async function provisionModel(
   log: (m: string) => void,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<ModelPresence> {
+  if (isOffline({ env })) {
+    throw new Error(offlineErrorMessage('provision embedding models'));
+  }
   const spec = activeBridgeEmbeddingSpec(env);
   const already = checkModelPresence([process.cwd()], env);
   if (already.present) {
@@ -218,6 +222,9 @@ export function checkRerankerPresence(searchRoots: string[] = [process.cwd()]): 
 /** Provision the cross-encoder reranker model (ettin-32m). Same separation as
  *  the embedding model: explicit, non-query-time, never a side-effect. */
 export async function provisionReranker(log: (m: string) => void): Promise<ModelPresence> {
+  if (isOffline()) {
+    throw new Error(offlineErrorMessage('provision search reranker'));
+  }
   const already = checkRerankerPresence([process.cwd()]);
   if (already.present) {
     log(
@@ -242,6 +249,9 @@ export async function provisionReranker(log: (m: string) => void): Promise<Model
 /** Fetch the ettin classifier head (three safetensors files, <1MB) so the
  *  upstream encoder can score in JS — no PyTorch export needed. */
 export async function provisionRerankerHead(log: (m: string) => void): Promise<string> {
+  if (isOffline()) {
+    throw new Error(offlineErrorMessage('provision reranker classifier head'));
+  }
   const { ETTIN_HEAD_DIRNAME, ETTIN_HEAD_FILES } = await import('../../memory/reranker-head.js');
   const { rerankerModelsDir } = await import('../../memory/memory-bridge.js');
   const headDir = path.join(rerankerModelsDir(), ETTIN_HEAD_DIRNAME);

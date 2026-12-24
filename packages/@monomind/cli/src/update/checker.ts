@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { npmInvocation } from '../utils/npm-command.js';
+import { isOffline } from '../utils/offline.mjs';
 
 // Inline semver shim — avoids external dependency
 const semver = {
@@ -255,6 +256,9 @@ export async function checkForUpdates(
   config: UpdateConfig = DEFAULT_CONFIG,
   options: { slotReserved?: boolean } = {},
 ): Promise<{ results: UpdateCheckResult[]; skipped: boolean; reason?: string }> {
+  if (isOffline()) {
+    return { results: [], skipped: true, reason: 'Offline mode (MONOMIND_OFFLINE)' };
+  }
   // Check rate limit and atomically reserve this check slot — unless the
   // caller already reserved it (the `--version` background refresh reserves
   // in the parent so concurrent invocations don't each spawn a refresh).
@@ -335,6 +339,7 @@ export async function checkSinglePackage(
   packageName: string,
   config: UpdateConfig = DEFAULT_CONFIG,
 ): Promise<UpdateCheckResult | null> {
+  if (isOffline()) return null;
   if (!isValidNpmName(packageName)) return null;
   const currentVersion = getInstalledVersion(packageName);
   if (!currentVersion) {

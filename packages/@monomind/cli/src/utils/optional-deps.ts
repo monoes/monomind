@@ -67,6 +67,7 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultIdentity } from '../shared/process-identity.js';
 import { npmInvocation } from './npm-command.js';
+import { isOffline, OFFLINE_ENV } from './offline.mjs';
 import {
   type CodePins,
   OPTIONAL_DEPENDENCY_CODE_PINS,
@@ -180,6 +181,7 @@ const defaultLog: Log = (line) => process.stderr.write(`[monomind] ${line}\n`);
 const thisHost = (): Host => ({ platform: process.platform, arch: process.arch });
 
 export function autoInstallDisabled(env: Env = process.env): boolean {
+  if (isOffline({ env })) return true;
   const v = env[NO_AUTO_INSTALL_ENV]?.trim().toLowerCase();
   return !!v && v !== '0' && v !== 'false';
 }
@@ -576,6 +578,15 @@ export async function ensureOptionalDependency<T = unknown>(
     return (await importFile(entry)) as T;
   };
   if (isInstalled(name, dir, host, noBinary)) return load();
+
+  if (isOffline({ env })) {
+    throw new OptionalDependencyError(
+      `${spec.feature} needs ${name}@${spec.version} (${size}), which is not installed, ` +
+        `and offline mode is on (${OFFLINE_ENV} is set or "offline": true in config), so monomind will not download it. ` +
+        `Unset ${OFFLINE_ENV} while online or install it by hand with:\n` +
+        `  ${manualInstallCommand(name, env, noBinary)}`,
+    );
+  }
 
   if (autoInstallDisabled(env) && !opts.requested) {
     throw new OptionalDependencyError(

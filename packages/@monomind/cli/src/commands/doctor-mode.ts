@@ -11,6 +11,7 @@
 
 import { output } from '../output.js';
 import type { CommandOption, CommandResult } from '../types.js';
+import { isOffline, OFFLINE_ENV } from '../utils/offline.mjs';
 import type { HealthCheck } from './doctor-env-checks.js';
 
 export interface DoctorMode {
@@ -39,16 +40,20 @@ export function resolveDoctorMode(flags: Record<string, unknown>): DoctorMode & 
   const json = Boolean(flags.json) || flags.format === 'json';
   const writes = Boolean(flags.fix) || Boolean(flags.install);
   const explicit = flags.readOnly ?? flags['read-only'];
+  const offlineByFlag = Boolean(flags.offline);
+  const offlineBySwitch = isOffline();
   const mode: DoctorMode = {
     readOnly: typeof explicit === 'boolean' ? explicit : json && !writes,
-    offline: Boolean(flags.offline),
+    offline: offlineByFlag || offlineBySwitch,
   };
   if (explicit === true && writes)
     return { ...mode, error: '--read-only cannot be combined with --fix or --install' };
   if (mode.offline && flags.install)
     return {
       ...mode,
-      error: '--offline cannot be combined with --install (it downloads software)',
+      error: offlineByFlag
+        ? '--offline cannot be combined with --install (it downloads software)'
+        : `--install cannot run in offline mode (${OFFLINE_ENV} is set or "offline": true in config)`,
     };
   return mode;
 }

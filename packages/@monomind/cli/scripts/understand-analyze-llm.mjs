@@ -7,11 +7,16 @@
 // itself runs in --no-llm heuristic mode in that flow. Attempting to spawn
 // `claude -p` from a nested subprocess does NOT work (the nested CLI hangs
 // indefinitely), so we no longer try that path.
+import { isOffline, offlineErrorMessage } from '../dist/src/utils/offline.mjs';
+
 export const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 export const ANTHROPIC_URL     = 'https://api.anthropic.com/v1/messages';
 export const MODEL             = 'claude-haiku-4-5-20251001'; // cheapest for bulk analysis
 
 export async function callClaudeViaApi(systemPrompt, userPrompt, maxTokens = 1024) {
+  if (isOffline()) {
+    throw new Error(offlineErrorMessage('call Anthropic API'));
+  }
   const body = JSON.stringify({
     model: MODEL,
     max_tokens: maxTokens,

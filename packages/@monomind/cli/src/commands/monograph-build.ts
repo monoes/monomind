@@ -8,6 +8,7 @@ import {
   runNativeRebuild,
 } from '../utils/native-binding.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
+import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
 import { readStoredScope, walkDocs } from './monograph-shared.js';
 import { printStats } from './monograph-stats.js';
 
@@ -77,6 +78,11 @@ export const buildCommand: Command = {
     const toolAssets =
       typeof ctx.flags['tool-assets'] === 'boolean' ? ctx.flags['tool-assets'] : undefined;
     const llmFlag = ctx.flags.llm === true;
+    if (llmFlag && isOffline()) {
+      const message = offlineErrorMessage('run monograph build --llm');
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
     const llmSections = parseInt((ctx.flags['llm-sections'] as string) || '50', 10);
     const { isClaudeCodeAvailable } = await import('../routing/llm-caller.js');
     const claudeAvailable = isClaudeCodeAvailable();

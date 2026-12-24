@@ -4,7 +4,13 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Added
+
+- Offline mode (`MONOMIND_OFFLINE=1` / `"true"`, or `"offline": true` in project or user config): stops monomind from making outbound network requests of its own (update checks/updates, `doctor` freshness checks, `security cve`, crash uploads — still saved locally, first-use and explicit dependency/model downloads, session-start helper self-heal, remote Jev decision providers, `monoes.me`, `sql.js` WASM CDN fallback, and `monograph --llm`) while keeping localhost destinations allowed; prints one notice line on stderr for normal commands.
+
 ### Fixed
+
+- `monomind --version`, `-V`, `--help`, `-h`, and `<command> --help` no longer write any files or trigger background update checks (reading an existing cached state for the `--version` tagline remains read-only).
 
 - `init upgrade` moves every monomind version it generated, not only the one in `.mcp.json`: the Codex, Kimi and OpenCode server entries, the `post-commit` helper, and the short instructions block in `AGENTS.md` and `GEMINI.md`. A version chosen with `init --pin`, a newer one and a custom command stay as they are.
 - `init upgrade` no longer empties the old Codex block in `AGENTS.md` and then reports it as edited. Text a user added inside that block is kept; it could be lost before. Blocks an earlier upgrade emptied are removed.
