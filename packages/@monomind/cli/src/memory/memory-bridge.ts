@@ -94,7 +94,7 @@ export {
   bridgeSessionEnd,
   bridgeSessionStart,
 } from './memory-bridge-sessions.js';
-export { bridgeStoreByText, bridgeStoreEntry } from './memory-bridge-store.js';
+export { bridgeStoreBatch, bridgeStoreByText, bridgeStoreEntry } from './memory-bridge-store.js';
 
 // ===== Pattern store =====
 

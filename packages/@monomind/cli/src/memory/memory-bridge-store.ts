@@ -5,6 +5,7 @@
  * Split out of memory-bridge.ts, which re-exports the public symbols.
  */
 
+import type { MemoryEntry } from '@monoes/memory';
 import {
   _embedder,
   embedDocument,
@@ -51,6 +52,9 @@ export async function bridgeStoreEntry(options: {
    *  being overwritten by) that writer's update. Omit for the plain
    *  last-write-wins upsert every other caller already relies on. */
   ifVersion?: number | 'absent';
+  /** Upserts only: prepare the row (vector included) and add it here instead
+   *  of writing it. `bridgeStoreBatch` writes the collected rows. */
+  batch?: MemoryEntry[];
 }): Promise<{
   success: boolean;
   id: string;
@@ -193,6 +197,11 @@ export async function bridgeStoreEntry(options: {
       entry.lastAccessedAt = existing.lastAccessedAt ?? now;
     }
 
+    if (options.batch && options.upsert && options.ifVersion === undefined) {
+      options.batch.push(entry);
+      return { success: true, id, embedding: embeddingInfo };
+    }
+
     // Compare-and-swap path (K5): a caller merging onto a row it read earlier
     // (or asserting the row is still absent) asks for that check to be part of
     // the write, atomically, instead of trusting its own stale read.
@@ -259,6 +268,42 @@ export async function bridgeStoreEntry(options: {
     const message = err instanceof Error ? err.message : String(err);
     return { success: false, id: '', error: noteStoreError(options.dbPath, err) ?? message };
   }
+}
+
+/** Write the rows collected through `batch` in one transaction and one flush.
+ *  Returns the rows that were not stored. */
+export async function bridgeStoreBatch(
+  entries: MemoryEntry[],
+  dbPath?: string,
+): Promise<Array<{ key: string; error: string }>> {
+  const refused = (entry: MemoryEntry, err: unknown) => {
+    logBridgeError('bridgeStoreBatch', err);
+    const message = err instanceof Error ? err.message : String(err);
+    return { key: entry.key, error: noteStoreError(dbPath, err) ?? message };
+  };
+  const backend = await getBackend(dbPath);
+  if (!backend) return entries.map((e) => refused(e, 'memory bridge unavailable'));
+
+  const failed: Array<{ key: string; error: string }> = [];
+  try {
+    await backend.bulkInsert(entries);
+  } catch {
+    // One refused row rolls them all back: store them one by one, so that the
+    // others stay and the refused one is named.
+    for (const entry of entries) {
+      try {
+        await backend.store(entry);
+      } catch (e) {
+        failed.push(refused(entry, e));
+      }
+    }
+  }
+  try {
+    await backend.persist?.();
+  } catch (e) {
+    return entries.map((entry) => refused(entry, e));
+  }
+  return failed;
 }
 
 /** Store text under a key the caller did not choose (`keyPrefix` + a digest of

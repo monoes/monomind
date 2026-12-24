@@ -74,7 +74,7 @@ export async function ingestDocument(
    *  sidecar beside it chooses its store, identity or notes.
    *  `within`: the folder the file must really be in, links resolved; an
    *  automatic ingest defaults it to `rootDir`. */
-  options?: { automatic?: boolean; bundle?: boolean; within?: string },
+  options?: { automatic?: boolean; bundle?: boolean; within?: string; onChunk?: () => void },
 ): Promise<IngestResult> {
   // Both are reassigned once, by the capture-envelope redirect below: an
   // archived `page.html` IS its envelope's `readable.md` as far as indexing is
@@ -345,6 +345,7 @@ export async function ingestDocument(
       filePath: resolved,
       extension: ext,
       canonicalUrl,
+      onChunk: options?.onChunk,
     });
     if (outcome.indexed !== chunks.length) return outcome;
     // Restoring a version its record still describes adds nothing to the log.
