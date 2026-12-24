@@ -3,11 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { denyTransport, WINDOWS_DENY_ARG_LIMIT } from '../orgrt/claude-deny-settings.js';
 import { claudePathRule } from '../orgrt/role-sandbox-restrictions.js';
 
-const long = Array.from({ length: 400 }, (_, i) => claudePathRule('Edit', `C:\\Users\\someone\\protected\\dir-${i}/**`));
+const long = Array.from({ length: 400 }, (_, i) =>
+  claudePathRule('Edit', `C:\\Users\\someone\\protected\\dir-${i}/**`),
+);
 
 describe('denyTransport', () => {
   it('keeps a short list, and every non-Windows list, on the command line', () => {
-    expect(denyTransport(['A', 'Edit(/x)'], {}, 'win32')).toMatchObject({ disallowedTools: ['A', 'Edit(/x)'] });
+    expect(denyTransport(['A', 'Edit(/x)'], {}, 'win32')).toMatchObject({
+      disallowedTools: ['A', 'Edit(/x)'],
+    });
     const linux = denyTransport(long, { K: 'v' }, 'linux');
     expect(linux.disallowedTools).toEqual(long);
     expect(linux.settings).toEqual({ env: { K: 'v' } });

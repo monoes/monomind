@@ -7,7 +7,7 @@
  * tool names on the command line and carries the path rules in a settings
  * file (`permissions.deny`, the same "flag settings" tier). No rule is dropped.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claudePathRule } from './role-sandbox-restrictions.js';
@@ -31,7 +31,9 @@ export function denyTransport(
   const list = rules ?? [];
   if (platform !== 'win32' || list.join(',').length <= WINDOWS_DENY_ARG_LIMIT)
     return { ...(list.length ? { disallowedTools: list } : {}), ...inline, dispose: () => {} };
-  const dir = mkdtempSync(join(tmpdir(), 'monomind-deny-'));
+  // The long form: TEMP is often an 8.3 path (C:\Users\RUNNER~1\…), and a rule
+  // spelled that way would not match the path a tool names.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'monomind-deny-')));
   const file = join(dir, 'settings.json');
   const scoped = list.filter((r) => r.includes('('));
   // The role must not edit its own limits.
