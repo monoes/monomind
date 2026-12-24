@@ -221,9 +221,16 @@ export async function bridgeSearchEntries(options: {
     const activeTier = _embedder?.tier ?? resolveEmbeddingTier();
     const floors = searchFloors(namespace, options.threshold, activeTier);
     // Applied inside the store query: filtering a fetched page afterwards left
-    // nothing once old versions outnumbered it.
-    const liveDocHashes =
-      _knowledgeLive && _knowledgeHasMeta ? { liveDocHashes: [..._knowledgeLive] } : {};
+    // nothing once old versions outnumbered it. When a document filter is
+    // active, `strictDocHashes` also excludes forbidden highlights and non-doc
+    // rows during candidate selection so they cannot starve allowed hits.
+    const liveDocHashes: { liveDocHashes?: string[]; strictDocHashes?: boolean } =
+      _knowledgeLive && _knowledgeHasMeta
+        ? {
+            liveDocHashes: [..._knowledgeLive],
+            ...(_filterActive ? { strictDocHashes: true } : {}),
+          }
+        : {};
 
     let vectorHits: VectorHit[] = [];
     // Whole entry texts: a hit's `content` is capped.

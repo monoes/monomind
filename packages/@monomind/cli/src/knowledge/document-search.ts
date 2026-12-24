@@ -178,11 +178,18 @@ export async function searchKnowledge(
           r.key.startsWith('doc:') || r.key.startsWith('highlight:') ? r.key.split(':') : [];
         const hash = parts[1] ?? '';
         const idx = parseInt(parts[2] ?? '0', 10);
-        // The hit's src: tag names the chunk's OWN source — the
-        // hash→file map can misattribute when two documents share identical
-        // content, and goes empty when a re-ingested file's hash changed.
+        // The hit's src: tag (or parent:<scope>: tag on a highlight) names the
+        // chunk's OWN source — the hash→file map can misattribute when two
+        // documents share identical content, and goes empty when a re-ingested
+        // file's hash changed.
+        const parentPrefix = `parent:${targetScope}:`;
         const srcTag = tags.find((tag) => tag.startsWith('src:'));
-        const filePath = srcTag ? srcTag.slice(4) : (hashToFile.get(hash) ?? '');
+        const parentTag = tags.find((tag) => tag.startsWith(parentPrefix));
+        const filePath = srcTag
+          ? srcTag.slice(4)
+          : parentTag
+            ? parentTag.slice(parentPrefix.length)
+            : (hashToFile.get(hash) ?? '');
         // Identical files share a row: the provenance is the cited file's.
         const cited =
           meta.find((m) => m.contentHash === hash && m.filePath === filePath) ??

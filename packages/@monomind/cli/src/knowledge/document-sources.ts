@@ -84,7 +84,11 @@ export function citeLiveSources<T extends { key: string; tags: string[]; content
       if (!isHighlight) continue;
       const hash = key.split(':')[1] ?? '';
       const records = byHash.get(hash) ?? byHistory?.get(hash);
-      const tagged = found.tags.find((t) => t.startsWith('src:'))?.slice(4);
+      const parentPrefix = `parent:${scope}:`;
+      const parentPath = found.tags
+        .find((t) => t.startsWith(parentPrefix))
+        ?.slice(parentPrefix.length);
+      const tagged = parentPath ?? found.tags.find((t) => t.startsWith('src:'))?.slice(4);
       if (records && tagged && records.some((m) => m.filePath === tagged)) out.push(found);
       continue;
     }
@@ -95,32 +99,33 @@ export function citeLiveSources<T extends { key: string; tags: string[]; content
       continue;
     }
     const current = records.filter((m) => !marked.has(m.filePath));
-    const hit: T = current.length
-      ? found
-      : {
-          ...found,
-          content: `${STALE_NOTICE}${found.content ?? ''}`,
-          tags: [...found.tags, STALE_TAG],
-        };
-    const tagged = hit.tags.find((t) => t.startsWith('src:'))?.slice(4);
+    const stale = current.length === 0;
+    const tagged = found.tags.find((t) => t.startsWith('src:'))?.slice(4);
     const record = citedRecord(current.length ? current : records, tagged);
-    if (record.filePath === tagged) {
-      out.push(hit);
+    const reattributed = record.filePath !== tagged;
+    let content = found.content;
+    if (reattributed && content !== undefined) {
+      content = reattributeSectionTitle(content, tagged, record.filePath);
+    }
+    if (stale) {
+      content = `${STALE_NOTICE}${content ?? ''}`;
+    }
+    if (!reattributed && !stale) {
+      out.push(found);
       continue;
     }
     const url = record.canonicalUrl ? `url:${record.canonicalUrl}` : '';
-    const content =
-      hit.content !== undefined
-        ? reattributeSectionTitle(hit.content, tagged, record.filePath)
-        : undefined;
+    const baseTags = reattributed
+      ? [
+          ...found.tags.filter((t) => !t.startsWith('src:') && !t.startsWith('url:')),
+          `src:${record.filePath}`,
+          ...(url && url.length <= MAX_TAG_LENGTH ? [url] : []),
+        ]
+      : found.tags;
     out.push({
-      ...hit,
+      ...found,
       ...(content !== undefined ? { content } : {}),
-      tags: [
-        ...hit.tags.filter((t) => !t.startsWith('src:') && !t.startsWith('url:')),
-        `src:${record.filePath}`,
-        ...(url && url.length <= MAX_TAG_LENGTH ? [url] : []),
-      ],
+      tags: stale ? [...baseTags, STALE_TAG] : baseTags,
     });
   }
   return out;

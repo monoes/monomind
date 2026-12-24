@@ -14,9 +14,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BRIDGE_EMBEDDING_DIMS, BRIDGE_EMBEDDING_MODEL } from '../memory/memory-bridge-core.js';
 
 const embedState = vi.hoisted(() => ({ cacheDir: '', enabled: false }));
-const DIMS = 384;
+const DIMS = BRIDGE_EMBEDDING_DIMS;
 const KEYWORDS = [
   'zephyr',
   'quartz',
@@ -50,7 +51,7 @@ function topicVec(text: string): Float32Array {
 }
 
 function seedFakeModel(cacheDir: string): void {
-  const model = 'Snowflake/snowflake-arctic-embed-xs';
+  const model = BRIDGE_EMBEDDING_MODEL;
   for (const rel of [
     'config.json',
     'tokenizer.json',
@@ -300,6 +301,7 @@ describe.each(['semantic', 'keyword'] as const)(
     it('never leaks forbidden text, sibling-prefix paths, orphans, or other surfaces', async () => {
       const { isError, body, raw } = await callSearch({
         query: 'zephyr schedule decision rule',
+        surfaces: ['chunks', 'kg', 'rules', 'memory'],
         paths: ['allowed'],
         limit: 10,
         minScore: 0.05,
