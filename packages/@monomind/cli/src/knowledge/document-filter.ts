@@ -1,7 +1,9 @@
 /**
- * Fail-closed metadata filters for document search (path prefixes, tags).
+ * Fail-closed query-time metadata filters for document search and listing
+ * (path prefixes, tags).
  *
- * Designed as an access-control building block for host applications:
+ * Narrows retrieval to matching documents (not an access-control boundary:
+ * Monomind has no user accounts, and identical files share one stored chunk):
  *  - Missing/blank/unparseable paths or tags are excluded.
  *  - Empty allow-list arrays (`[]`) exclude everything.
  *  - Path prefixes match whole segments after normalising `.`, `..`, trailing
@@ -14,7 +16,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../memory/memory-bridge.js';
-import { pathFolds, pathSegments, type SegmentFold } from '../orgrt/policy-paths.js';
+import {
+  normalizeSegment,
+  pathFolds,
+  pathSegments,
+  type SegmentFold,
+} from '../orgrt/policy-paths.js';
 import type { LibraryFilter } from './library.js';
 
 const MAX_LINK_DEPTH = 40;
@@ -70,6 +77,21 @@ function foldFor(resolved: string, platform: NodeJS.Platform, useFs: boolean): S
 }
 
 /**
+ * True when any non-`.`/`..` segment in `p` normalises to empty (e.g. win32
+ * `...`, `.. .`, `:stream`), which `pathSegments` would otherwise silently
+ * drop and widen the prefix to its parent directory.
+ */
+function hasCollapsedSegment(p: string, platform: NodeJS.Platform, fold: SegmentFold): boolean {
+  const splitRe = platform === 'win32' ? /[\\/]+/ : /\/+/;
+  for (const raw of p.split(splitRe)) {
+    if (!raw || raw === '.' || raw === '..') continue;
+    const norm = normalizeSegment(raw, platform, fold);
+    if (norm === '' || norm === '.') return true;
+  }
+  return false;
+}
+
+/**
  * True when `docPath` equals `prefix` or lies beneath it on whole path
  * segments. Fails closed on missing, blank, relative document paths, NUL bytes,
  * symlink loops, or evaluation errors.
@@ -108,6 +130,8 @@ export function matchesPathPrefix(
     foldFor(canonDoc, platform, useFs) === 'case'
       ? 'case'
       : 'exact';
+
+  if (hasCollapsedSegment(canonPrefix, platform, fold)) return false;
 
   const prefixSegs = pathSegments(canonPrefix, platform, fold);
   const docSegs = pathSegments(canonDoc, platform, fold);

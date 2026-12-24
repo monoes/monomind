@@ -277,6 +277,7 @@ const knowledgeSearch: MCPTool = {
         results: number,
         extra: Partial<SurfaceOutcome> = {},
       ): SurfaceOutcome => {
+        if (!surfaces.includes(key)) return { surface, status: 'not_requested' };
         if (filterActive)
           return {
             surface,
@@ -284,7 +285,6 @@ const knowledgeSearch: MCPTool = {
             detail:
               'Metadata filters (paths/tags) apply to documents only — this surface carries no path or tags and returned nothing.',
           };
-        if (!surfaces.includes(key)) return { surface, status: 'not_requested' };
         if (store === 'global')
           return {
             surface,

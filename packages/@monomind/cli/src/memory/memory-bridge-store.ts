@@ -91,14 +91,18 @@ export async function bridgeStoreEntry(options: {
     const value = options.value;
     const namespace = options.namespace ?? 'default';
     const tags = Array.isArray(options.tags)
-      ? // src: tags carry the ingest source path for excerpt provenance — paths
-        // routinely exceed the general 64-char tag cap, so they get 512.
+      ? // Provenance tags (`src:`, `parent:`, `url:`) carry file paths or URLs
+        // that routinely exceed the general 64-char tag cap, matching
+        // `SqlBackend.PROVENANCE_TAG_RE` (512 chars).
         options.tags
           .filter(
             (t) =>
               typeof t === 'string' &&
               t.length > 0 &&
-              t.length <= (t.startsWith('src:') ? 512 : MAX_TAG_LEN),
+              t.length <=
+                (t.startsWith('src:') || t.startsWith('parent:') || t.startsWith('url:')
+                  ? 512
+                  : MAX_TAG_LEN),
           )
           .slice(0, MAX_TAGS)
       : [];

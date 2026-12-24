@@ -184,6 +184,11 @@ export interface MemoryQuery {
    *  keys are unaffected. Applied before any limit. */
   liveDocHashes?: readonly string[];
 
+  /** When true alongside `liveDocHashes`, only `doc:<hash>:*` and
+   *  `highlight:<hash>:*` keys whose hash is in `liveDocHashes` match; all
+   *  other keys are excluded during candidate selection. */
+  strictDocHashes?: boolean;
+
   /** Namespace filter */
   namespace?: string;
 

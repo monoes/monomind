@@ -92,6 +92,8 @@ interface VectorRows {
   ids: string[];
   /** The `<hash>` of a `doc:<hash>:<n>` key, else null. */
   docHashes: (string | null)[];
+  /** The `<hash>` of a `highlight:<hash>:<id>` key, else null. */
+  highlightHashes: (string | null)[];
   /** 0 for an entry that never expires. */
   expiresAt: number[];
   blocks: Float32Array[];
@@ -115,6 +117,7 @@ const emptyRows = (generation: number, full = false): VectorRows => ({
   carrying: false,
   ids: [],
   docHashes: [],
+  highlightHashes: [],
   expiresAt: [],
   blocks: [],
   used: 0,
@@ -190,6 +193,7 @@ function room(rows: VectorRows, length: number): boolean {
 type Scorer = (
   id: string,
   hash: string | null,
+  highlightHash: string | null,
   expiresAt: number,
   vectors: Float32Array,
   offset: number,
@@ -201,6 +205,7 @@ interface StoredRow {
   rowid: number;
   id: string;
   hash: string | null;
+  highlightHash: string | null;
   expiresAt: number;
   vector: Uint8Array;
 }
@@ -236,6 +241,7 @@ function readStored(
       rowid: Number(row.r),
       id: String(row.id),
       hash: key.startsWith('doc:') ? (key.split(':')[1] ?? '') : null,
+      highlightHash: key.startsWith('highlight:') ? (key.split(':')[1] ?? '') : null,
       expiresAt: Number(row.x ?? 0),
       vector: buf && buf.byteLength % 4 === 0 ? buf : new Uint8Array(0),
     };
@@ -268,12 +274,13 @@ function holdMore(
     rows.after = row.rowid;
     rows.ids.push(row.id);
     rows.docHashes.push(row.hash);
+    rows.highlightHashes.push(row.highlightHash);
     rows.expiresAt.push(row.expiresAt);
     rows.block.push(rows.blocks.length - 1);
     rows.offset.push(rows.used);
     rows.length.push(length);
     rows.squares.push(squares);
-    score?.(row.id, row.hash, row.expiresAt, last, rows.used, length, squares);
+    score?.(row.id, row.hash, row.highlightHash, row.expiresAt, last, rows.used, length, squares);
     rows.used += length;
     return true;
   });
@@ -297,20 +304,33 @@ function dot(a: Float32Array, aAt: number, b: Float32Array, bAt: number, length:
 export function scoreVectorRows(
   backend: SqlBackend,
   d: SqlDriver,
-  query: { embedding: Float32Array; namespace?: string; liveDocHashes?: readonly string[] },
+  query: {
+    embedding: Float32Array;
+    namespace?: string;
+    liveDocHashes?: readonly string[];
+    strictDocHashes?: boolean;
+  },
   budget: Budget,
   score: (id: string, similarity: number) => void,
 ): void {
   const rows = vectorRows(backend, d, query.namespace);
   const live = query.liveDocHashes ? new Set(query.liveDocHashes) : null;
+  const strict = query.strictDocHashes === true;
   const now = Date.now();
   const { embedding } = query;
   const dimensions = embedding.length;
   const norm = Math.sqrt(dot(embedding, 0, embedding, 0, dimensions));
-  const scorer: Scorer = (id, hash, expiresAt, vectors, offset, length, squares) => {
+  const scorer: Scorer = (id, hash, highlightHash, expiresAt, vectors, offset, length, squares) => {
     if (length !== dimensions) return;
     if (expiresAt !== 0 && expiresAt <= now) return;
-    if (live && hash !== null && !live.has(hash)) return;
+    if (live) {
+      if (strict) {
+        const keyHash = hash ?? highlightHash;
+        if (keyHash === null || !live.has(keyHash)) return;
+      } else if (hash !== null && !live.has(hash)) {
+        return;
+      }
+    }
     const denom = norm * Math.sqrt(squares);
     score(
       id,
@@ -327,6 +347,7 @@ export function scoreVectorRows(
     scorer(
       rows.ids[i],
       rows.docHashes[i],
+      rows.highlightHashes[i],
       rows.expiresAt[i],
       block,
       rows.offset[i],
@@ -343,7 +364,16 @@ export function scoreVectorRows(
       const length = row.vector.byteLength / 4;
       if (length === 0) return true;
       const vector = new Float32Array(row.vector.slice().buffer);
-      scorer(row.id, row.hash, row.expiresAt, vector, 0, length, dot(vector, 0, vector, 0, length));
+      scorer(
+        row.id,
+        row.hash,
+        row.highlightHash,
+        row.expiresAt,
+        vector,
+        0,
+        length,
+        dot(vector, 0, vector, 0, length),
+      );
       return true;
     });
   } else if (!rows.complete && !rows.carrying) {

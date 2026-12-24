@@ -107,6 +107,17 @@ describe('matchesPathPrefix — Windows separators and case', () => {
     expect(matchesPathPrefix('\\\\srv\\share\\dir2\\a.md', '\\\\srv\\share\\dir', win)).toBe(false);
     expect(matchesPathPrefix('C:\\srv\\share\\dir\\a.md', '\\\\srv\\share\\dir', win)).toBe(false);
   });
+
+  it('rejects prefixes with win32 segments that normalise to empty (no parent widening)', () => {
+    expect(matchesPathPrefix('C:\\Work\\Repo\\forbidden\\secret.md', '...', win)).toBe(false);
+    expect(matchesPathPrefix('C:\\Other\\secret.md', 'C:\\:stream', win)).toBe(false);
+    expect(
+      matchesPathPrefix('C:\\Work\\Repo\\forbidden\\secret.md', 'C:\\Work\\Repo\\.. .', win),
+    ).toBe(false);
+    expect(
+      matchesPathPrefix('C:\\Work\\Repo\\forbidden\\secret.md', 'C:\\Work\\Repo\\   .', win),
+    ).toBe(false);
+  });
 });
 
 describe('matchesPathPrefix — symlink resolution', () => {
