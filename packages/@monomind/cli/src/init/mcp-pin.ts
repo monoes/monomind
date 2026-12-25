@@ -14,7 +14,7 @@ import { MCP_SCOPED_PACKAGE, mcpCommand } from '../platform-adapters/renderers/m
 import type { FileGuard } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import { compareReleases } from './helper-version.js';
-import { generatePostCommitHook } from './helpers-core-scripts.js';
+import { generatePostCommitHook, generatePostCommitHookBefore235 } from './helpers-core-scripts.js';
 import { readInitManifest } from './init-manifest.js';
 import { MAX_EXEC_FILE_BYTES } from './shared.js';
 
@@ -121,6 +121,11 @@ export function repinPlatformConfigs(targetDir: string, backupDir?: string): str
   return labels;
 }
 
+/** Whether `text` is the hook this or an earlier release (before the offline
+ *  check of 2.35.0) generated for `pin`. */
+const isGeneratedPostCommit = (text: string, pin: string): boolean =>
+  text === generatePostCommitHook(pin) || text === generatePostCommitHookBefore235(pin);
+
 /** Move the version in a generated, unedited `post-commit` helper. */
 export function repinPostCommitHooks(targetDir: string, guard: FileGuard): string[] {
   const updated: string[] = [];
@@ -129,7 +134,7 @@ export function repinPostCommitHooks(targetDir: string, guard: FileGuard): strin
     if (!fs.existsSync(file) || fs.statSync(file).size > MAX_EXEC_FILE_BYTES) continue;
     const text = fs.readFileSync(file, 'utf-8');
     const pin = /@monoes\/monomindcli@(\d+\.\d+\.\d+(?:-[\w.]+)?)\s/.exec(text)?.[1];
-    if (!pin || !movesForward(targetDir, pin) || text !== generatePostCommitHook(pin)) continue;
+    if (!pin || !movesForward(targetDir, pin) || !isGeneratedPostCommit(text, pin)) continue;
     atomicWriteFile(file, generatePostCommitHook());
     fs.chmodSync(file, 0o755);
     guard.record(file);

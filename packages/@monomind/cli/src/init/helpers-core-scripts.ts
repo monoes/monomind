@@ -70,6 +70,28 @@ echo "✅ Commit recorded"
 `;
 }
 
+/** The post-commit hook as releases before 2.35.0 wrote it, so an upgrade
+ *  recognises an unedited copy. */
+export function generatePostCommitHookBefore235(pin: string): string {
+  return `#!/bin/bash
+# Monomind Post-Commit Hook
+# Sends a commit notification (hooks notify)
+
+COMMIT_HASH=$(git rev-parse HEAD)
+COMMIT_MSG=$(git log -1 --pretty=%B)
+
+echo "📊 Recording commit metrics..."
+
+# Notify monomind of commit
+${monomindNpxArgs(pin).join(' ')} hooks notify \\
+  --message "Commit: $COMMIT_MSG" \\
+  --level info \\
+  --metadata '{"hash": "'$COMMIT_HASH'"}' 2>/dev/null || true
+
+echo "✅ Commit recorded"
+`;
+}
+
 /**
  * Generate session manager script
  */

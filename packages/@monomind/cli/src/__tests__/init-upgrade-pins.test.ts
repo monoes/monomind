@@ -9,7 +9,10 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VERSION } from '../index.js';
 import { generateCodexAgentsMd, generateCodexConfig } from '../init/codex-generator.js';
-import { generatePostCommitHook } from '../init/helpers-core-scripts.js';
+import {
+  generatePostCommitHook,
+  generatePostCommitHookBefore235,
+} from '../init/helpers-core-scripts.js';
 import { recordManifestHashes, recordMcpUserPin } from '../init/init-manifest.js';
 import { DEFAULT_INIT_OPTIONS } from '../init/types.js';
 import { executeUpgrade } from '../init/upgrade.js';
@@ -68,6 +71,12 @@ describe('generated versions follow the CLI on init upgrade', () => {
     await executeUpgrade(dir);
     expect(get('.claude/helpers/post-commit')).toBe(generatePostCommitHook());
     expect(get('.gemini/helpers/post-commit')).toBe(`${generatePostCommitHook(OLD)}echo mine\n`);
+  });
+
+  it('moves the untouched post-commit helper of a release before 2.35.0', async () => {
+    put('.claude/helpers/post-commit', generatePostCommitHookBefore235(OLD));
+    await executeUpgrade(dir);
+    expect(get('.claude/helpers/post-commit')).toBe(generatePostCommitHook());
   });
 
   it('refreshes the short instructions block in AGENTS.md', async () => {
