@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.35.1] — 2026-12-25
+
 ### Changed
 
 - The OpenCode SDK (`@opencode-ai/sdk`, about 1 MB) is no longer installed with monomind. The first OpenCode org role or `agent exec --runtime opencode` installs it once into `~/.monomind/deps`, or run `monomind deps install opencode` beforehand. The SDK pins a `cross-spawn` version with command-injection advisories on Windows, which `npm install monomind` reported as 4 critical vulnerabilities; monomind now installs it with a fixed `cross-spawn`.

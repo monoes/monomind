@@ -1,6 +1,6 @@
 {
   "name": "mastermind",
-  "version": "2.35.0",
+  "version": "2.35.1",
   "description": "Monomind Mastermind workflows, core agents, hooks, and MCP server (codebase knowledge graph, persistent memory, multi-agent coordination).",
   "author": {
     "name": "nokhodian",
