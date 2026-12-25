@@ -65,10 +65,10 @@
   },
   "dependencies": {
     "commander": "^15.1.0",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
