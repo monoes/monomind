@@ -58,7 +58,7 @@ It executes `node .claude/helpers/statusline.cjs --compact` (with an `npx monomi
 
 `monomind org run` (autonomous agent organizations) has an `AgentRunner` abstraction so it is not hard-coupled to the Claude Agent SDK. Setting `MONOMIND_RUNTIME=opencode` routes org sessions through `OpencodeAgentRunner` instead of the default `ClaudeAgentRunner`.
 
-> **Note:** opencode runs its agent loop in its own process (client/server), unlike Claude's in-process `query()`. The opencode runner spawns (or attaches to) an opencode server via `@opencode-ai/sdk` and drives it per-turn — verified against SDK 1.18.x. Org tools (`org_send`, …) travel over the same fence protocol as the kimi runner: the model emits ` ```tool_call ` blocks and the runner executes the real handlers in-process. The Claude path is the default and is unchanged.
+> **Note:** opencode runs its agent loop in its own process (client/server), unlike Claude's in-process `query()`. The opencode runner spawns (or attaches to) an opencode server via `@opencode-ai/sdk` — installed on first use into `~/.monomind/deps` (or ahead of time with `monomind deps install opencode`) — and drives it per-turn. Org tools (`org_send`, …) travel over the same fence protocol as the kimi runner: the model emits ` ```tool_call ` blocks and the runner executes the real handlers in-process. The Claude path is the default and is unchanged.
 
 ---
 

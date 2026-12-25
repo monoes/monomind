@@ -50,7 +50,7 @@
 | `events` | Stream events from the running dashboard to stdout as JSONL (pipe into `jq` to filter) | 0 — flat command, flags only |
 | `mesh` | See and message the other agents running on this host (Monomind Mesh). `agent exec` runtimes get their mesh name and `mesh send` in the prompt preamble. | 3 — who, send, inbox (plus a hidden `hub` that runs the mesh hub in the foreground) |
 | `download-embeddings` | Download the local embedding models (~245 MB) and the search reranker (~132 MB), opt-in; loads cached ones and fetches again a model that does not load | 0 — flat command, flags only |
-| `deps` | Install the pinned Claude Agent SDK into `~/.monomind/deps`, for the operator to run outside any org role, where that directory is read-only (#559). Runs even with `MONOMIND_NO_AUTO_INSTALL` set, which only turns off automatic installs | 1 — install |
+| `deps` | Install the pinned Claude Agent SDK (`deps install`, default) or OpenCode SDK (`deps install opencode`) into `~/.monomind/deps`, for the operator to run outside any org role, where that directory is read-only (#559, #954). Runs even with `MONOMIND_NO_AUTO_INSTALL` set, which only turns off automatic installs | 1 — install |
 | `report-crash` | File a GitHub issue for a crash (internal; used by panic handlers) | – |
 | `crash-reporting` | Configure crash reporting | 3 — enable, disable, status |
 
