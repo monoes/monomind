@@ -350,8 +350,8 @@ importers:
         specifier: ~0.24.1
         version: 0.24.1(tree-sitter@0.25.1)
       tree-sitter-c-sharp:
-        specifier: 0.24.0
-        version: 0.24.0(tree-sitter@0.25.1)
+        specifier: 0.25.0
+        version: 0.25.0(tree-sitter@0.25.1)
       tree-sitter-cli:
         specifier: 0.27.3
         version: 0.27.3
@@ -2313,8 +2313,8 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  tree-sitter-c-sharp@0.24.0:
-    resolution: {integrity: sha512-M7VLq8mZEmPz3HNyocw484Pdai/DdSycrSlFrLqzjmhUPqhph3VellWbtx9mWcyTXgHWpNQzymFDrLt8IIna5w==}
+  tree-sitter-c-sharp@0.25.0:
+    resolution: {integrity: sha512-Wg80E+Se1of+qzrqZ+hx8aSZYPxwJPeoYz5E1KdoH7caiqZFcI8nUirm/wGrETuxfqfg9c+WPBxr9aVmEu7tdQ==}
     peerDependencies:
       tree-sitter: ^0.25.0
     peerDependenciesMeta:
@@ -3112,7 +3112,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 2.1.9(hono@4.13.28)
       ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -3380,8 +3380,8 @@ snapshots:
       zod: 4.6.7
     optional: true
 
-  ajv-formats@3.0.1(ajv@8.20.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
@@ -4317,7 +4317,7 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
-  tree-sitter-c-sharp@0.24.0(tree-sitter@0.25.1):
+  tree-sitter-c-sharp@0.25.0(tree-sitter@0.25.1):
     dependencies:
       node-addon-api: 8.7.0
       node-gyp-build: 4.8.4
