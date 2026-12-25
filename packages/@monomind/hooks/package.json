@@ -33,9 +33,6 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "@monoes/memory": "workspace:*"
-  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2",

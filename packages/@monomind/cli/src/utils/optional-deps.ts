@@ -72,6 +72,7 @@ import {
   type CodePins,
   OPTIONAL_DEPENDENCY_CODE_PINS,
   OPTIONAL_DEPENDENCY_LOCKS,
+  OPTIONAL_DEPENDENCY_OVERRIDES,
 } from './optional-deps-locks.js';
 import { assertNoSymlinkAncestor, type PinHost, verifyPinnedCode } from './optional-deps-verify.js';
 
@@ -105,6 +106,11 @@ export const OPTIONAL_DEPENDENCIES = {
     size: 'under 1 MB',
     feature: 'MonoFence (the monofence_* MCP tools, `security defend`, org role fences)',
   },
+  '@opencode-ai/sdk': {
+    version: '1.19.6',
+    size: 'about 1 MB',
+    feature: 'The OpenCode runtime (OpenCode org roles, `agent exec --runtime opencode`)',
+  },
 } as const satisfies Record<string, OptionalDependencySpec>;
 
 export type OptionalDependencyName = keyof typeof OPTIONAL_DEPENDENCIES;
@@ -113,6 +119,7 @@ export const NO_AUTO_INSTALL_ENV = 'MONOMIND_NO_AUTO_INSTALL';
 /** The operator's command that installs the Claude Agent SDK outside any org
  *  role (commands/deps.ts, #559). */
 export const DEPS_INSTALL_COMMAND = 'monomind deps install';
+export const OPENCODE_INSTALL_COMMAND = `${DEPS_INSTALL_COMMAND} opencode`;
 
 /** A missing dependency that was not (or could not be) installed. */
 export class OptionalDependencyError extends Error {
@@ -261,12 +268,15 @@ function stalePinNote(name: OptionalDependencyName, env: Env): string {
 /** Single-quotes `s` for a POSIX shell. */
 export const shellQuote = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
-/** The command that performs the same install by hand. */
+/** The command that performs the same install by hand. A plain `npm install`
+ *  cannot apply OPTIONAL_DEPENDENCY_OVERRIDES, so the SDK that needs one is
+ *  installed by monomind's own command. */
 export function manualInstallCommand(
   name: OptionalDependencyName,
   env: Env = process.env,
   withoutSdkBinary = false,
 ): string {
+  if (name === '@opencode-ai/sdk') return OPENCODE_INSTALL_COMMAND;
   const { version } = OPTIONAL_DEPENDENCIES[name];
   const flags = [...NPM_MANUAL_FLAGS, ...omitFlags(name, withoutSdkBinary)];
   return `npm install --prefix ${shellQuote(dependencyDir(name, env))} ${flags.join(' ')} ${name}@${version}`;
@@ -613,7 +623,8 @@ export async function ensureOptionalDependency<T = unknown>(
       (d) => isInstalled(name, d, host, noBinary),
       async (staging) => {
         const lock = OPTIONAL_DEPENDENCY_LOCKS[name];
-        const manifest = { ...lock.packages[''], private: true };
+        const overrides = OPTIONAL_DEPENDENCY_OVERRIDES[name];
+        const manifest = { ...lock.packages[''], private: true, ...(overrides && { overrides }) };
         writeFileSync(join(staging, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
         writeFileSync(join(staging, 'package-lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
         const args = ['ci', `--prefix=${staging}`, ...NPM_CI_FLAGS, ...omitFlags(name, noBinary)];

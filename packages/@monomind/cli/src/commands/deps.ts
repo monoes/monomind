@@ -8,16 +8,38 @@
 import { loadClaudeSdk } from '../orgrt/claude-sdk.js';
 import { roleContextMarker } from '../orgrt/org-signature.js';
 import { output } from '../output.js';
-import type { Command, CommandResult } from '../types.js';
+import type { Command, CommandContext, CommandResult } from '../types.js';
 import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
-import { depsRoot, OPTIONAL_DEPENDENCIES } from '../utils/optional-deps.js';
+import {
+  depsRoot,
+  type EnsureOptions,
+  ensureOptionalDependency,
+  OPTIONAL_DEPENDENCIES,
+} from '../utils/optional-deps.js';
 
-const SDK = '@anthropic-ai/claude-agent-sdk';
+const SDKS = {
+  claude: {
+    name: '@anthropic-ai/claude-agent-sdk',
+    load: (opts: EnsureOptions): Promise<unknown> => loadClaudeSdk(undefined, opts),
+  },
+  opencode: {
+    name: '@opencode-ai/sdk',
+    load: (opts: EnsureOptions): Promise<unknown> =>
+      ensureOptionalDependency('@opencode-ai/sdk', opts),
+  },
+} as const;
 
 const installCommand: Command = {
   name: 'install',
-  description: `Install the pinned Claude Agent SDK into ${depsRoot()} (run outside any org role)`,
-  action: async (): Promise<CommandResult> => {
+  description: `Install the pinned Claude Agent SDK, or with "opencode" the OpenCode SDK, into ${depsRoot()} (run outside any org role)`,
+  action: async (ctx: CommandContext): Promise<CommandResult> => {
+    const which = ctx.args[0] ?? 'claude';
+    if (!Object.hasOwn(SDKS, which)) {
+      const message = `Unknown runtime "${which}": use claude (the default) or opencode.`;
+      output.printError(message);
+      return { success: false, exitCode: 1, message };
+    }
+    const sdk = SDKS[which as keyof typeof SDKS];
     if (isOffline()) {
       const message = offlineErrorMessage('install dependencies');
       output.printError(message);
@@ -27,19 +49,19 @@ const installCommand: Command = {
     if (marker) {
       output.printError(
         `This runs inside an org role (${marker} is set), where ${depsRoot()} is read-only. ` +
-          'Run `monomind deps install` in your own terminal, outside the org.',
+          `Run \`monomind deps install${ctx.args[0] ? ` ${which}` : ''}\` in your own terminal, outside the org.`,
       );
       return { success: false, exitCode: 1 };
     }
     try {
       // An explicit request: MONOMIND_NO_AUTO_INSTALL only stops automatic installs.
-      await loadClaudeSdk(undefined, { requested: true, intoCache: true });
+      await sdk.load({ requested: true, intoCache: true });
     } catch (e) {
       output.printError(e instanceof Error ? e.message : String(e));
       return { success: false, exitCode: 1 };
     }
     output.printSuccess(
-      `${SDK}@${OPTIONAL_DEPENDENCIES[SDK].version} is installed and verified in ${depsRoot()}.`,
+      `${sdk.name}@${OPTIONAL_DEPENDENCIES[sdk.name].version} is installed and verified in ${depsRoot()}.`,
     );
     return { success: true };
   },
@@ -54,6 +76,10 @@ export const depsCommand: Command = {
       command: 'monomind deps install',
       description:
         'Install the Claude Agent SDK that org roles and `agent exec --runtime claude` use',
+    },
+    {
+      command: 'monomind deps install opencode',
+      description: 'Install the OpenCode SDK that the opencode runtime uses',
     },
   ],
   action: async (): Promise<CommandResult> => {

@@ -43,12 +43,14 @@ const sessionPromptAsyncMock = vi.fn();
 const eventSubscribeMock = vi.fn();
 const mcpStatusMock = vi.fn();
 
-vi.mock('@opencode-ai/sdk', () => ({
-  createOpencodeClient: () => ({
-    session: { create: sessionCreateMock, get: vi.fn(), promptAsync: sessionPromptAsyncMock },
-    event: { subscribe: eventSubscribeMock },
-    config: { get: vi.fn(), providers: vi.fn() },
-    mcp: { status: mcpStatusMock },
+vi.mock('../../src/utils/optional-deps.js', () => ({
+  ensureOptionalDependency: async () => ({
+    createOpencodeClient: () => ({
+      session: { create: sessionCreateMock, get: vi.fn(), promptAsync: sessionPromptAsyncMock },
+      event: { subscribe: eventSubscribeMock },
+      config: { get: vi.fn(), providers: vi.fn() },
+      mcp: { status: mcpStatusMock },
+    }),
   }),
 }));
 

@@ -155,6 +155,9 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@26.6.12)
+      '@opencode-ai/sdk':
+        specifier: 1.19.6
+        version: 1.19.6
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
@@ -219,9 +222,6 @@ importers:
       '@monoes/routing':
         specifier: workspace:*
         version: link:../routing
-      '@opencode-ai/sdk':
-        specifier: ^1.19.6
-        version: 1.19.6
       '@openrouter/ai-sdk-provider':
         specifier: ^3.1.0
         version: 3.1.0(ai@7.1.5(zod@4.6.7))(zod@4.6.7)
@@ -239,10 +239,6 @@ importers:
         version: 1.17.0
 
   packages/@monomind/hooks:
-    dependencies:
-      '@monoes/memory':
-        specifier: workspace:*
-        version: link:../memory
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
@@ -3137,7 +3133,6 @@ snapshots:
   '@opencode-ai/sdk@1.19.6':
     dependencies:
       cross-spawn: 7.1.2
-    optional: true
 
   '@openrouter/ai-sdk-provider@3.1.0(ai@7.1.5(zod@4.6.7))(zod@4.6.7)':
     dependencies:

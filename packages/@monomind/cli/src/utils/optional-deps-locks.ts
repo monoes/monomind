@@ -9,7 +9,8 @@
  * "dependencies":{"<name>":"<version>"}} as package.json, run
  * `npm install --package-lock-only --legacy-peer-deps --ignore-scripts` with
  * npm 11 or later (npm 10 drops the `libc` fields), and paste
- * package-lock.json below. optional-deps.test.ts checks the pins match.
+ * package-lock.json below (with the OPTIONAL_DEPENDENCY_OVERRIDES entry, if any,
+ * as "overrides" in that package.json). optional-deps.test.ts checks the pins match.
  */
 import type { OptionalDependencyName } from './optional-deps.js';
 
@@ -1406,7 +1407,114 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
       },
     },
   },
+  '@opencode-ai/sdk': {
+    name: 'monomind-optional-dependency',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': {
+        name: 'monomind-optional-dependency',
+        dependencies: {
+          '@opencode-ai/sdk': '1.19.6',
+        },
+      },
+      'node_modules/@opencode-ai/sdk': {
+        version: '1.19.6',
+        resolved: 'https://registry.npmjs.org/@opencode-ai/sdk/-/sdk-1.19.6.tgz',
+        integrity:
+          'sha512-jYV7s+Tlc5jDILOyWFIgISkPlfk7z3ByqeC8/T9aESZBgSZosQR784U2UoM3ZrJ8S0LJ2cB+IA9xZN7Jj8tnhQ==',
+        license: 'MIT',
+        dependencies: {
+          'cross-spawn': '7.0.6',
+        },
+      },
+      'node_modules/cross-spawn': {
+        version: '7.1.2',
+        resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz',
+        integrity:
+          'sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==',
+        license: 'MIT',
+        dependencies: {
+          'path-key': '^3.1.0',
+          'shebang-command': '^2.0.0',
+          which: '^2.0.1',
+        },
+        engines: {
+          node: '>= 8',
+        },
+      },
+      'node_modules/isexe': {
+        version: '2.0.0',
+        resolved: 'https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz',
+        integrity:
+          'sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==',
+        license: 'ISC',
+      },
+      'node_modules/path-key': {
+        version: '3.1.1',
+        resolved: 'https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz',
+        integrity:
+          'sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==',
+        license: 'MIT',
+        engines: {
+          node: '>=8',
+        },
+      },
+      'node_modules/shebang-command': {
+        version: '2.0.0',
+        resolved: 'https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz',
+        integrity:
+          'sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==',
+        license: 'MIT',
+        dependencies: {
+          'shebang-regex': '^3.0.0',
+        },
+        engines: {
+          node: '>=8',
+        },
+      },
+      'node_modules/shebang-regex': {
+        version: '3.0.0',
+        resolved: 'https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz',
+        integrity:
+          'sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==',
+        license: 'MIT',
+        engines: {
+          node: '>=8',
+        },
+      },
+      'node_modules/which': {
+        version: '2.0.2',
+        resolved: 'https://registry.npmjs.org/which/-/which-2.0.2.tgz',
+        integrity:
+          'sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==',
+        license: 'ISC',
+        dependencies: {
+          isexe: '^2.0.0',
+        },
+        bin: {
+          'node-which': 'bin/node-which',
+        },
+        engines: {
+          node: '>= 8',
+        },
+      },
+    },
+  },
 } as const satisfies Record<OptionalDependencyName, unknown>;
+
+/**
+ * npm `overrides` a lockfile above was resolved with; `npm ci` refuses the lock
+ * without them. @opencode-ai/sdk pins cross-spawn 7.0.6 exactly, which has
+ * command-injection advisories on Windows (GHSA-ghv9-86vm-4v8m,
+ * GHSA-w3gc-668g-rf8f; #954). An override only works in the root manifest of an
+ * install, so the SDK cannot be a dependency of the published CLI and be fixed.
+ */
+export const OPTIONAL_DEPENDENCY_OVERRIDES: Partial<
+  Record<OptionalDependencyName, Record<string, string>>
+> = {
+  '@opencode-ai/sdk': { 'cross-spawn': '7.1.2' },
+};
 
 /** SHA-256 of one file inside an installed package. */
 export interface PinnedFile {
@@ -1436,7 +1544,9 @@ export interface CodePins {
  * planted by this same user; a planted file fails here. sdk.mjs is one
  * bundle that imports only Node built-ins, so it and the platform binary
  * are all the SDK runs. monofence-ai has no dependencies: its entry and
- * the 15 other dist/*.js files it can import are all it runs. What is not pinned is listed, with the reason, in
+ * the 15 other dist/*.js files it can import are all it runs. For @opencode-ai/sdk
+ * the entry and every file it imports are pinned; cross-spawn and its dependencies
+ * are held by the lockfile integrity and assertTrustedTree. What is not pinned is listed, with the reason, in
  * OPTIONAL_DEPENDENCIES_UNPINNED.
  *
  * Regenerate together with the lockfile, from the registry tarballs it
@@ -1568,6 +1678,79 @@ export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = 
       {
         file: 'dist/singleton.js',
         sha256: '4a39cc92ec0d087ccef7f07ecd86989734e18399fbbb1511354ae31d00b8f805',
+      },
+    ],
+  },
+  '@opencode-ai/sdk': {
+    version: '1.19.6',
+    entry: {
+      file: 'dist/index.js',
+      sha256: 'c89e7660b6c14b282f497cf590f1693a49a421bba437a2d3ef2c2f6b51326958',
+    },
+    modules: [
+      {
+        file: 'dist/client.js',
+        sha256: 'a05b2a3b58c5d1e584ebfbb61d33fe340ef107ab21db7b19b9aff17f6656d281',
+      },
+      {
+        file: 'dist/error-interceptor.js',
+        sha256: '4e73fad50ec7cea030097d7b7d4fa4b57f39d29abb7b922aed301a4228f77dc5',
+      },
+      {
+        file: 'dist/gen/client.gen.js',
+        sha256: 'aba08480d2ca9591f619b13fd0cb2bee3a4a9648004141229b7a2f67391bcde1',
+      },
+      {
+        file: 'dist/gen/client/client.gen.js',
+        sha256: 'a4303bf5538ac7652dd7ab06f709024356a674318e452f71bf391ffe6b30a727',
+      },
+      {
+        file: 'dist/gen/client/index.js',
+        sha256: '190026b1b139eaf999907d9be7af64a4485dcf07e15f392fbb46c391f625aa58',
+      },
+      {
+        file: 'dist/gen/client/utils.gen.js',
+        sha256: '723a458bd538ada79b036e49a2c28d29e674647b51e28b61ba3fd8074ae41d84',
+      },
+      {
+        file: 'dist/gen/core/auth.gen.js',
+        sha256: '5daa30e9a92a9fb4c8df37212c6bf421e6102dcb6070b32a7cdb978ecc27c230',
+      },
+      {
+        file: 'dist/gen/core/bodySerializer.gen.js',
+        sha256: '133af6e45e6541018e1cdff6a59d610421c97e3215ffcb1447b682a74a278d6b',
+      },
+      {
+        file: 'dist/gen/core/params.gen.js',
+        sha256: '6176cffd7187e9192957bb3f5df926d84f3b952079b2c33ce00f2ee37d7b401e',
+      },
+      {
+        file: 'dist/gen/core/pathSerializer.gen.js',
+        sha256: 'f92d4e9209d6d6bcfc3b8bf0152f85f9004aa9a3163d1113d132651c2c022581',
+      },
+      {
+        file: 'dist/gen/core/serverSentEvents.gen.js',
+        sha256: '3c925431d0c43f19c717c9328638f961eedb4ca040e78fb14abb7e84e43a3979',
+      },
+      {
+        file: 'dist/gen/core/utils.gen.js',
+        sha256: '90a6a76e6d717839cb6fbaec696fe17a1f407ba696513366315fb30f5793b871',
+      },
+      {
+        file: 'dist/gen/sdk.gen.js',
+        sha256: '2c40e32e5a6c06a4a0c02a78c010906ea2f9fefbea104abadf29e4dccc05d51f',
+      },
+      {
+        file: 'dist/gen/types.gen.js',
+        sha256: '17ebe2baaa8d2f0c94afaaaae74a46e43e2b163a0f4ffd69adb39ad57c318e78',
+      },
+      {
+        file: 'dist/process.js',
+        sha256: 'abd2566737519805f745a72393ebc5d9005100a43fed609ee2f0e7db46caa886',
+      },
+      {
+        file: 'dist/server.js',
+        sha256: 'c4b5c919d43c05a33bd00017af60654257912999bed422cbb7a575234ee43357',
       },
     ],
   },

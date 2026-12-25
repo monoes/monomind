@@ -58,14 +58,16 @@ const eventSubscribeMock = vi.fn();
 const createClientMock = vi.fn();
 const serverCloseMock = vi.fn();
 
-vi.mock('@opencode-ai/sdk', () => ({
-  createOpencodeClient: (...a: unknown[]) => {
-    createClientMock(...a);
-    return {
-      session: { create: sessionCreateMock, get: sessionGetMock, promptAsync: sessionPromptAsyncMock },
-      event: { subscribe: eventSubscribeMock },
-    };
-  },
+vi.mock('../../src/utils/optional-deps.js', () => ({
+  ensureOptionalDependency: async () => ({
+    createOpencodeClient: (...a: unknown[]) => {
+      createClientMock(...a);
+      return {
+        session: { create: sessionCreateMock, get: sessionGetMock, promptAsync: sessionPromptAsyncMock },
+        event: { subscribe: eventSubscribeMock },
+      };
+    },
+  }),
 }));
 
 /** The ephemeral `opencode serve` child (#262): the runner spawns it itself so

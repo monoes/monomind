@@ -35,6 +35,8 @@ const FIXES: Record<OptionalDependencyName, string> = {
     'run `monomind deps install` (about 300 MB), or the next Claude org run downloads it',
   '@puppeteer/browsers': 'the next `monomind browse` that needs it downloads it (about 2 MB)',
   'monofence-ai': 'the next command that needs it downloads it (under 1 MB)',
+  '@opencode-ai/sdk':
+    'run `monomind deps install opencode` (about 1 MB), or the next OpenCode turn downloads it',
 };
 
 export function staleRuntime(

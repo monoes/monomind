@@ -63,11 +63,10 @@ The first three are described first:
 ### 2.2 OpencodeAgentRunner
 
 - **Source:** [`orgrt/opencode-runner.ts → OpencodeAgentRunner`](packages/@monomind/cli/src/orgrt/opencode-runner.ts#OpencodeAgentRunner)
-- **SDK:** Dynamic import of `@opencode-ai/sdk`, shipped as an
-  **optionalDependency** of `@monoes/monomindcli` since 2.9.x — present after a
-  normal install, but an install failure never breaks the whole CLI. If it is
-  missing (e.g. `--no-optional`), the runner fails with an explicit
-  "Install it (npm i @opencode-ai/sdk)" message.
+- **SDK:** `@opencode-ai/sdk` — not a dependency of the published package: it is
+  installed on first use into `~/.monomind/deps`, at a pinned version and with a
+  patched `cross-spawn` ([#954](https://github.com/monoes/monomind/issues/954)).
+  `monomind deps install opencode` installs it beforehand.
 - **Activation:** `MONOMIND_RUNTIME=opencode`
 - **Turn timeout:** 2 hours (`TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000`).
 - **Server start timeout:** 30s when spawning an ephemeral server (the SDK

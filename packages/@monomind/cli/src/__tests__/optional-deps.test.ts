@@ -24,7 +24,10 @@ import {
   OPTIONAL_DEPENDENCIES,
   OptionalDependencyError,
 } from '../utils/optional-deps.js';
-import { OPTIONAL_DEPENDENCY_LOCKS } from '../utils/optional-deps-locks.js';
+import {
+  OPTIONAL_DEPENDENCY_LOCKS,
+  OPTIONAL_DEPENDENCY_OVERRIDES,
+} from '../utils/optional-deps-locks.js';
 import {
   FAKE_PINS,
   fakeNpm,
@@ -469,6 +472,38 @@ describe('pins', () => {
       for (const [path, p] of Object.entries(pkgs))
         if (path) expect(p.integrity).toMatch(/^sha512-/);
     }
+  });
+
+  it('(#954) installs the OpenCode SDK with a patched cross-spawn, and never as a CLI dependency', async () => {
+    const OC = '@opencode-ai/sdk';
+    const pkgs = OPTIONAL_DEPENDENCY_LOCKS[OC].packages as Record<string, { version?: string }>;
+    const spawns = Object.entries(pkgs).filter(([p]) => p.endsWith('node_modules/cross-spawn'));
+    expect(spawns.map(([, p]) => p.version)).toEqual([
+      OPTIONAL_DEPENDENCY_OVERRIDES[OC]?.['cross-spawn'],
+    ]);
+    const cli = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as Record<string, Record<string, string> | undefined>;
+    for (const key of ['dependencies', 'optionalDependencies', 'peerDependencies'])
+      expect(cli[key]?.[OC], key).toBeUndefined();
+    expect(cli.devDependencies?.[OC]).toBe(OPTIONAL_DEPENDENCIES[OC].version);
+
+    // `npm ci` refuses the lock unless the manifest carries the override.
+    let manifest: { overrides?: unknown } = {};
+    const runNpm = async (_args: string[], cwd: string) => {
+      manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+      throw new Error('stop here');
+    };
+    const err = (await ensureOptionalDependency(OC, {
+      env,
+      resolveOwn: notFound,
+      log: () => {},
+      runNpm,
+    }).catch((e: Error) => e)) as Error;
+    expect(manifest.overrides).toEqual({ 'cross-spawn': '7.1.2' });
+    // A plain `npm install` would bring the vulnerable version back.
+    expect(err.message).toContain('monomind deps install opencode');
+    expect(err.message).not.toContain('npm install --prefix');
   });
 });
 

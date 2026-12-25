@@ -12,6 +12,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -20,7 +21,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, win32 } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Opens of a file named sdk.mjs: each one is a hash computed. */
@@ -161,6 +162,25 @@ describe('the pins stay in step with the pinned versions and lockfiles', () => {
     const entry = createRequire(import.meta.url).resolve('@huggingface/transformers');
     expect(entry.endsWith(tf?.entry.file as string)).toBe(true);
     expect(await sha256File(entry)).toBe(tf?.entry.sha256);
+  });
+
+  it('pins @opencode-ai/sdk at its version: its entry and every file that imports', async () => {
+    const oc = OPTIONAL_DEPENDENCY_CODE_PINS['@opencode-ai/sdk'];
+    expect(oc?.version).toBe(OPTIONAL_DEPENDENCIES['@opencode-ai/sdk'].version);
+    const pkgDir = realpathSync(new URL('../../node_modules/@opencode-ai/sdk', import.meta.url));
+    const loaded = new Set<string>();
+    const walk = (file: string): void => {
+      if (loaded.has(file)) return;
+      loaded.add(file);
+      const code = readFileSync(join(pkgDir, file), 'utf8');
+      for (const [, spec] of code.matchAll(/(?:from|import)\s*\(?["'](\.[^"']+)/g))
+        walk(posix.join(posix.dirname(file), spec));
+    };
+    walk('dist/index.js');
+    const pinned = [oc?.entry, ...(oc?.modules ?? [])];
+    expect(pinned.map((f) => f?.file).sort()).toEqual([...loaded].sort());
+    for (const f of pinned)
+      expect(await sha256File(join(pkgDir, f?.file as string)), f?.file).toBe(f?.sha256);
   });
 
   it('pins every optional dependency or lists it as unpinned, with a reason', () => {

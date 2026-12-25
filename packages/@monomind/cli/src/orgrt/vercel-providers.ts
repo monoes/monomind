@@ -193,8 +193,7 @@ function loadProviderPackage(def: VercelProviderDef): Promise<any> {
 }
 
 /** Resolve a provider instance via dynamic import. Throws clear error if
- *  the package is missing (optionalDependencies pattern — mirrors how
- *  opencode-runner and kimicode-runner handle missing SDK packages). */
+ *  the package is missing (optionalDependencies pattern). */
 export async function loadVercelProvider(
   def: VercelProviderDef,
   apiKey?: string,
@@ -202,7 +201,7 @@ export async function loadVercelProvider(
 ): Promise<(modelId: string) => any> {
   // Hold the specifier in a variable so TypeScript types the result as `any`
   // and does NOT try to resolve (and fail on) the missing module at compile
-  // time — same pattern as opencode-runner.ts for @opencode-ai/sdk.
+  // time.
   const mod = await loadProviderPackage(def);
   const factory = mod[def.factory];
   if (!factory) throw new Error(`VercelAgentRunner: ${def.package} does not export ${def.factory}`);

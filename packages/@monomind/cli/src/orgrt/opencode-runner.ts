@@ -76,12 +76,13 @@
  *     AGENTS.md and MCP servers; full mode overrides only `permission`.
  *
  * Non-disturbance guarantees:
- *   - The SDK is imported dynamically; the package has no hard dependency on
- *     @opencode-ai/sdk. Selected only via MONOMIND_RUNTIME=opencode; without
+ *   - The SDK is installed and imported on first use (utils/optional-deps.ts);
+ *     the package does not depend on @opencode-ai/sdk. Selected only via MONOMIND_RUNTIME=opencode; without
  *     it the Claude path is byte-for-byte unchanged and run() rejects with a
  *     clear actionable error instead of crashing at import time.
  */
 
+import { ensureOptionalDependency } from '../utils/optional-deps.js';
 import {
   type AgentMessage,
   type AgentRunArgs,
@@ -128,20 +129,9 @@ export class OpencodeAgentRunner implements AgentRunner {
     // never does.
     const streamPartials = args.extras?.includePartialMessages === true;
 
-    // Dynamic import: keeps @opencode-ai/sdk out of the package's dependency
-    // graph so the Claude/Kimi paths never need it installed. Specifiers are
-    // held in variables so TypeScript types the result as `any` and does NOT
-    // try to resolve (and fail on) the missing module at compile time.
-    const sdkMod = '@opencode-ai/sdk';
-    let sdk: any;
-    try {
-      sdk = await import(/* @vite-ignore */ sdkMod);
-    } catch {
-      throw new Error(
-        'OpencodeAgentRunner requires @opencode-ai/sdk. Install it (npm i @opencode-ai/sdk) ' +
-          'and ensure opencode is available, or unset MONOMIND_RUNTIME to use the Claude runner.',
-      );
-    }
+    // Installed on first use, not a dependency: the SDK pins a vulnerable
+    // cross-spawn that only our own lockfile can replace (#954).
+    const sdk = await ensureOptionalDependency<any>('@opencode-ai/sdk');
 
     // The event-stream connection stays open for the whole role's lifetime,
     // so the default undici headers timeout (~30s) would otherwise abort it
