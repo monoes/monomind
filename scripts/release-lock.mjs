@@ -30,7 +30,8 @@
  * acquire then watches for 25 s awake, for a new heartbeat or a beat on the
  * lock directory (the holder's daemon touches it every 10 s), and takes over
  * only if none comes; status reports such a lock as held. A wedged holder that
- * still beats is recovered with `release --force`.
+ * still beats is recovered with `release --force`: its daemon then stops the
+ * run at its next beat. A lock freed or ended during a watch is taken.
  * Takeover is serialized by a second `mkdir` (`<lock>.break`), so two
  * contenders can never both remove the stale lock and both win.
  *
@@ -357,6 +358,12 @@ function acquire(opts) {
       // Read before breakStale takes `<lock>.break`, which changes no watched time.
       const seen = beats(info, lock.dir);
       if (stayedQuiet(info, lock.dir)) [reason, unbeaten] = [quiet, seen];
+      else {
+        const now = readJson(join(lock.dir, 'info.json'));
+        // Freed or changed hands during the watch: look again.
+        if (now?.run !== info.run || now?.startedAt !== info.startedAt) continue;
+        reason = goneReason(now, lock.dir, opts); // its run may have ended meanwhile
+      }
     }
     if (!reason) {
       console.log(
@@ -388,7 +395,8 @@ function release(opts) {
     return HELD;
   }
   const grave = `${lock.dir}.released-${Date.now()}-${process.pid}`;
-  if (info?.run === me.run) markReleased(info, true);
+  // Not marked with --force: the owner's daemon then stops the run it was taken from.
+  if (!opts.force && info?.run === me.run) markReleased(info, true);
   renameSync(lock.dir, grave);
   rmSync(grave, { recursive: true, force: true });
   console.log(`release lock released${info ? `: ${describe(info)}` : ''}`);

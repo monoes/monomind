@@ -6,7 +6,15 @@
  * preloaded (its waits advance the clock and return at once).
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -111,6 +119,30 @@ describe('release lock after a sleep (daemon)', () => {
     expect(info(t.lockDir).run).toBe('run-B');
   });
 
+  /** Claims while the owner does `meanwhile` five seconds into the watch. */
+  async function claimWhile(meanwhile: (t: ReturnType<typeof held>) => void) {
+    const t = held();
+    vi.useFakeTimers();
+    const claim = contend(t);
+    await vi.advanceTimersByTimeAsync(5_000);
+    meanwhile(t);
+    await vi.advanceTimersByTimeAsync(5_000);
+    return { t, got: await claim };
+  }
+
+  it('a lock released during the watch is taken', async () => {
+    const { t, got } = await claimWhile((h) => renameSync(h.lockDir, `${h.lockDir}.gone`));
+    expect(got.ok).toBe(true);
+    expect(info(t.lockDir).run).toBe('run-B');
+  });
+
+  it('a run that ends during the watch gives up its lock', async () => {
+    const { got } = await claimWhile((h) =>
+      appendFileSync(h.bus, `{"reason":"org-stopped","ts":${Date.now() + 1}}\n`),
+    );
+    expect(got.ok).toBe(true);
+  });
+
   it('a dead owner, or a pid now held by another process, is replaced at once', async () => {
     const dead = held();
     dead.owner.kill('SIGKILL');
@@ -163,6 +195,32 @@ describe('release lock owner', () => {
     );
   });
 
+  const release = (t: ReturnType<typeof owner>, ...args: string[]) =>
+    spawnSync(process.execPath, [SCRIPT, 'release', ...args, '--lock-root', t.lockRoot], {
+      cwd: t.repo,
+      env: { ...process.env, MONOMIND_ORG_RUN: '' },
+    });
+
+  it.each([
+    ['someone else', ['--force']],
+    ['the holder’s own run id', ['--force', '--run', 'run-A']],
+  ])('stops at its next beat after release --force by %s', async (_who, args) => {
+    const t = owner();
+    release(t, ...args);
+    expect(existsSync(t.lockDir)).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.stopOrg).toHaveBeenCalledWith('release', { closedBy: 'release-lock-lost' });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(t.stopOrg).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not stopped when its own daemon drops the lock', async () => {
+    const t = owner();
+    releaseHeldReleaseLock(t.repo, 'release');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(t.stopOrg).not.toHaveBeenCalled();
+  });
+
   it('is not stopped by a later run after it released the lock itself', async () => {
     const t = owner();
     spawnSync(
@@ -178,7 +236,7 @@ describe('release lock owner', () => {
 });
 
 const FAKE_CLOCK = `
-import { utimesSync } from 'node:fs';
+import { renameSync, utimesSync } from 'node:fs';
 let offset = 0;
 let waits = 0;
 const real = Date.now.bind(Date);
@@ -188,6 +246,7 @@ Atomics.wait = (_a, _i, _v, ms) => {
   waits++;
   if (waits === Number(process.env.SLEEP_AT)) offset += 3_600_000;
   if (waits === Number(process.env.BEAT_AT)) utimesSync(process.env.BEAT_FILE, new Date(), new Date());
+  if (waits === Number(process.env.FREE_AT)) renameSync(process.env.FREE_DIR, process.env.FREE_DIR + '.gone');
   return 'timed-out';
 };
 process.on('exit', () => process.stderr.write('waits=' + waits + '\\n'));
@@ -217,6 +276,13 @@ describe('release-lock.mjs after a sleep', () => {
     const r = script(t, acquire, { BEAT_AT: '5', BEAT_FILE: t.bus });
     expect(r.status).toBe(3);
     expect(info(t.lockDir).run).toBe('run-A');
+  });
+
+  it('takes a lock released during the watch', () => {
+    const t = held();
+    const r = script(t, acquire, { FREE_AT: '5', FREE_DIR: t.lockDir });
+    expect(r.status).toBe(0);
+    expect(info(t.lockDir).run).toBe('run-B');
   });
 
   it('takes over after a whole grace awake without a heartbeat', () => {
