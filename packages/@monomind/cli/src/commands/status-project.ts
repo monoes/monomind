@@ -18,7 +18,7 @@ export interface ProjectState {
     builtAt: string | null;
   };
   orgs: { count: number; names: string[] };
-  /** `org pending`, less its `.mcp.json` check of git work trees (it needs git). */
+  /** What `org pending` lists. */
   pending: { count: number; byKind: Record<string, number> };
 }
 
@@ -105,7 +105,7 @@ export async function getProjectState(cwd: string): Promise<ProjectState> {
   const dir = projectOrgsDir(cwd);
   const names = existsSync(dir) ? listOrgConfigFiles(dir).map((f) => f.replace(/\.json$/, '')) : [];
   const byKind: Record<string, number> = {};
-  const items = collectPending(cwd, { git: false });
+  const items = collectPending(cwd);
   for (const item of items) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
 
   return {

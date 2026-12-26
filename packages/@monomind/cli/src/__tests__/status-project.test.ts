@@ -1,12 +1,13 @@
 /**
  * `monomind status` reports the project: MCP config, code graph freshness,
- * memory, orgs and what waits for the person — without starting a process.
+ * memory, orgs and what waits for the person — starting nothing but git.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { collectPending } from '../commands/org-observe-pending.js';
 import { statusCommand } from '../commands/status.js';
 import { getSystemStatus } from '../commands/status-system.js';
 import { mkdtempSync } from './tmp-track.js';
@@ -125,7 +126,7 @@ describe('monomind status', () => {
     expect(report).toMatch(/MCP config\s+1 servers \(monomind configured\)/);
     expect(report).toMatch(/Code graph\s+built 5m ago, at the current commit/);
     expect(report).toMatch(/Orgs\s+1 \(growth\)/);
-    expect(report).toMatch(/Waiting\s+1 item — monomind org pending/);
+    expect(report).toMatch(/Waiting\s+2 items — monomind org pending/);
   });
 
   it('says when HEAD has moved since the graph was built', async () => {
@@ -166,7 +167,7 @@ describe('monomind status', () => {
     expect((await status({ format: 'json' }))?.data).toMatchObject({ project: null });
   });
 
-  it('starts no process to read the project', async () => {
+  it('starts nothing but git to read the project', async () => {
     gitHeadAt(SHA);
     graphBuiltAt(SHA);
     writeFileSync(join(dir, '.mcp.json'), '{"mcpServers":{}}');
@@ -174,9 +175,11 @@ describe('monomind status', () => {
     writeFileSync(join(dir, '.monomind', 'orgs', 'o.json'), '{"name":"o"}');
     spawned.length = 0;
 
-    await getSystemStatus(dir);
+    const { project } = await getSystemStatus(dir);
 
-    expect(spawned).toEqual([]);
+    expect(spawned.filter((cmd) => cmd !== 'git')).toEqual([]);
+    // The same items `org pending` lists, the unapproved .mcp.json included.
+    expect(project?.pending.count).toBe(collectPending(dir).length);
   });
 
   it('reads the MCP config of the directory it was asked about', async () => {

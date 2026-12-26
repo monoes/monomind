@@ -169,8 +169,8 @@ function orgItems(root: string, org: string): PendingItem[] {
 }
 
 /** Protected paths the planted-path watch would move aside at its next check. */
-function pathItems(root: string, git: boolean): PendingItem[] {
-  return approvalCandidates({ root, git }).map((path) => {
+function pathItems(root: string): PendingItem[] {
+  return approvalCandidates({ root }).map((path) => {
     const inOrg = relative(projectOrgsDir(root), path).split(sep)[0];
     let ts: number | null = null;
     try {
@@ -190,16 +190,15 @@ function pathItems(root: string, git: boolean): PendingItem[] {
   });
 }
 
-/** Everything waiting for the person, oldest first. `git: false` starts no
- *  process, and so leaves out the check of `.mcp.json` in git work trees. */
-export function collectPending(root: string, opts: { git?: boolean } = {}): PendingItem[] {
+/** Everything waiting for the person, oldest first. */
+export function collectPending(root: string): PendingItem[] {
   const dir = projectOrgsDir(root);
   const orgs = existsSync(dir) ? listOrgConfigFiles(dir).map((f) => f.replace(/\.json$/, '')) : [];
   // Without orgs nothing watches this project's paths.
   if (!orgs.length) return [];
   const items = orgs.flatMap((org) => orgItems(root, org));
   try {
-    items.push(...pathItems(root, opts.git !== false));
+    items.push(...pathItems(root));
   } catch (err) {
     items.push({
       kind: 'unreadable',

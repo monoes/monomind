@@ -116,7 +116,7 @@ describe('ui open', () => {
     const printed = captured();
     const res = await open.action!(context({ print: true, port }));
     expect(res?.success).toBe(true);
-    expect(printed()).toContain(`http://localhost:${port}/?login=`);
+    expect(printed()).toContain(`http://127.0.0.1:${port}/?login=`);
   });
 });
 
@@ -202,6 +202,6 @@ describe('ui --no-open', () => {
   it('also prints the login link on a terminal', async () => {
     const out = await start(true, {});
     expect(out).toContain(`monomind ui open --port ${port}`);
-    expect(out).toContain(`http://localhost:${port}/?login=`);
+    expect(out).toContain(`http://127.0.0.1:${port}/?login=`);
   });
 });

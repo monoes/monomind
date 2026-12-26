@@ -38,7 +38,9 @@ async function printOpenHint(port: number, url: string): Promise<void> {
   }
   try {
     const { issueLoginNonce } = await import('../ui/human-auth.mjs');
-    output.writeln(`  or visit ${url}/?login=${issueLoginNonce()} (valid once, for 10 minutes)`);
+    output.writeln(
+      `  or visit ${url.replace('//localhost:', '//127.0.0.1:')}/?login=${issueLoginNonce()} (valid once, for 10 minutes)`,
+    );
   } catch {
     /* no link can be issued — the command above says why */
   }
@@ -95,7 +97,8 @@ const openSubcommand: Command = {
       );
       return { success: false, exitCode: 1 };
     }
-    const url = `http://localhost:${port}/?login=${nonce}`;
+    // The address the proof came from: another program may hold this port on [::1].
+    const url = `http://127.0.0.1:${port}/?login=${nonce}`;
     if (ctx.flags.print) {
       output.writeln(url);
       output.printInfo('Valid once, for 10 minutes.');
