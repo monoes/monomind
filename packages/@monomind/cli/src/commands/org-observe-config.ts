@@ -10,6 +10,7 @@ import { fullAccessTaintFindings } from '../orgrt/access-taint.js';
 import { accessValidationFindings } from '../orgrt/access-validate.js';
 import { egressPolicyFindings } from '../orgrt/egress-proxy-presets.js';
 import { checkOrgStructure } from '../orgrt/migrate.js';
+import { forbiddenKeyPath } from '../orgrt/org-signature.js';
 import { gitEnforcementFindings } from '../orgrt/role-sandbox.js';
 import { resolveModel } from '../orgrt/session.js';
 import { buildFromTemplate, ORG_TEMPLATES } from '../orgrt/templates.js';
@@ -56,6 +57,12 @@ export const validateAction = async (ctx: CommandContext): Promise<CommandResult
     try {
       const rawText = readFileSync(path, 'utf8');
       const rawJson = JSON.parse(rawText) as { roles?: { id?: unknown; policy?: unknown }[] };
+      // The loader refuses such a key, and the schema parse below drops `__proto__`.
+      const forbidden = forbiddenKeyPath(rawJson);
+      if (forbidden !== undefined)
+        errors.push(
+          `forbidden key ${JSON.stringify(forbidden)} — remove it from the org definition`,
+        );
       const parsedDef = OrgDefSchema.parse(rawJson);
       const bp = resolveOrgDefBlueprints(parsedDef, ctx.cwd || process.cwd());
       const def = bp.def;

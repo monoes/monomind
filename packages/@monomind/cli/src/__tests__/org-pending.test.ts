@@ -263,4 +263,20 @@ describe('org pending', () => {
     }
   });
 
+  it('points at a validate that reports a forbidden key', async () => {
+    addOrg('bad', false);
+    writeFileSync(
+      orgDir('bad.json'),
+      JSON.stringify(def('bad')).replace('{', '{"__proto__":{"polluted":true},'),
+    );
+
+    expect((await items()).map((i) => i.command)).toEqual(['monomind org validate bad']);
+    out.length = 0;
+    const res = await validateAction({ args: ['bad'], flags: { _: [] }, cwd: root } as never);
+
+    expect(res.success).toBe(false);
+    expect(out.join('\n')).toContain('forbidden key "__proto__"');
+    expect(out.join('\n')).not.toContain('bad: valid');
+  });
+
 });
