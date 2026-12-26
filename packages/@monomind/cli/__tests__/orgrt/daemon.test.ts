@@ -281,8 +281,13 @@ describe('OrgDaemon', () => {
     })();
     const d = new OrgDaemon(root, { queryFn: crashingQuery as any, forward: false });
     const running = await d.startOrg('alpha');
-    // nudge the coder's mailbox so its session actually runs and throws
+    // nudge the coder's mailbox so its session actually runs and throws before stop
     await d.deliver('alpha', 'boss', 'coder', 'task', 'build it');
+    expect(
+      await waitUntil(() =>
+        running.busEvents().some(e => e.from === 'coder' && e.reason === 'agent-restart'),
+      ),
+    ).toBe(true);
     await d.stopOrg('alpha');
 
     const coder = running.agents.get('coder')!;
@@ -1430,32 +1435,39 @@ describe('OrgDaemon — crash recovery (worker notify, context-limit, boss auto-
       ],
     }));
     // boss: normal idle session that aborts cleanly, like every other test here.
-    // flaky: idle too, but when the stop's abort signal fires its provider call
-    // rejects with a GENUINE (non-abort) error — e.g. a dropped connection that
-    // happens to coincide with the stop. abortedByStop's guard only matches
-    // AbortError / /\baborted\b/i (daemon.ts:1885-1889), so this must still take
-    // the real-crash path with the real message intact, not get relabeled a
-    // planned stop.
+    // flaky: drops with a genuine provider error (ECONNRESET) before stopOrg
+    // aborts it and enters crash backoff; stopOrg then lands during backoff.
+    // Because flaky failed before abort.signal.aborted became true, it must
+    // still take the real-crash path with its real message intact, not get
+    // relabeled a planned stop, while boss stops cleanly without leaking raw
+    // SDK abort text.
+    let failFlaky!: () => void;
+    const flakyFailed = new Promise<never>((_, reject) => {
+      failFlaky = () => reject(new Error('ECONNRESET: socket hang up'));
+    });
+    flakyFailed.catch(() => {});
     const q = ({ prompt, options }: any) => (async function* () {
       const isFlaky = /agent "flaky"/.test(options.systemPrompt ?? '');
-      const rejection = isFlaky ? 'ECONNRESET: socket hang up' : 'Operation aborted';
       const aborted = new Promise<never>((_, reject) => {
-        options.abortController.signal.addEventListener('abort', () => reject(new Error(rejection)), { once: true });
+        options.abortController.signal.addEventListener('abort', () => reject(new Error('Operation aborted')), { once: true });
       });
       aborted.catch(() => {});
       const it = prompt[Symbol.asyncIterator]();
       while (true) {
-        const r = await Promise.race([it.next(), aborted]);
+        const r = await Promise.race(
+          isFlaky ? [it.next(), flakyFailed, aborted] : [it.next(), aborted],
+        );
         if (r.done) await aborted;
         yield { type: 'assistant', message: { content: [{ type: 'text', text: `echo: ${r.value.message.content}` }] } };
         yield { type: 'result', subtype: 'success', usage: { input_tokens: 1, output_tokens: 1 } };
       }
     })();
-    const d = new OrgDaemon(root, { queryFn: q as any, forward: false, stopWaitMs: 500, crashBackoffsMs: [] });
+    const d = new OrgDaemon(root, { queryFn: q as any, forward: false, stopWaitMs: 500, crashBackoffsMs: [5_000] });
     const running = await d.startOrg('alpha');
     await d.deliver('alpha', 'boss', 'flaky', 'task', 'go');
     expect(await waitUntil(() => running.busEvents().some(e => e.type === 'chat' && e.from === 'flaky'))).toBe(true);
-    await new Promise(r => setTimeout(r, 50));
+    failFlaky();
+    expect(await waitUntil(() => running.busEvents().some(e => e.from === 'flaky' && e.reason === 'agent-restart'))).toBe(true);
     await d.stopOrg('alpha');
 
     const events = running.busEvents();

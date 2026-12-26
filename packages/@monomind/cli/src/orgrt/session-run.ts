@@ -55,6 +55,13 @@ import { assertWriterBoundary } from './writer-boundary.js';
 
 const CONTEXT_LIMIT_RE = /context.window.limit|context.length.exceeded|maximum.context/i;
 
+/** External abort state captured at the moment runOneSession catches an error,
+ *  before any cleanup or bus listeners can trigger stopOrg. */
+const abortedAtCatch = new WeakMap<object, boolean>();
+
+export const errorAbortedAtCatch = (err: unknown): boolean | undefined =>
+  err && typeof err === 'object' ? abortedAtCatch.get(err) : undefined;
+
 /** One bounded SDK session for a role; resolves with the SDK's session_id (for
  *  resuming on restart) and whether it ended by hitting the turn limit (so the
  *  caller can push a continuation) when the stream ends (mailbox closed or
@@ -382,6 +389,7 @@ export async function runOneSession(
         effort,
         prov,
         resume,
+        resumedUsage: resume ? tokenTotals?.snapshot()[resume] : undefined,
         authorityMask,
         abort,
         resolvedAccess,
@@ -652,6 +660,12 @@ export async function runOneSession(
     sessionExitCode = 0;
     return { sessionId, hitTurnLimit };
   } catch (err) {
+    // Capture external abort state immediately at error time, before emitUsage,
+    // session-error subscribers, or finally cleanup can race with stopOrg.
+    const abortedByExternal = external?.aborted === true;
+    if (err && typeof err === 'object' && !abortedAtCatch.has(err)) {
+      abortedAtCatch.set(err, abortedByExternal);
+    }
     if (usdStopped && mailbox.closeReason === 'usd-budget') {
       bus.emit({ type: 'status', from: role.id, msg: 'session ended' });
       sessionExitCode = 0;
@@ -666,12 +680,9 @@ export async function runOneSession(
     if (err instanceof ProcessFaultError) throw err;
     if (cancelled?.aborted) throw cancelled.reason;
     // org_complete / org stop close the mailbox and abort every session: a
-    // normal stop, not a failure. The daemon still classifies it.
-    const message = err instanceof Error ? err.message : String(err);
-    if (
-      (mailbox.isClosed || (external?.aborted ?? false)) &&
-      ((err as { name?: string } | null)?.name === 'AbortError' || /\baborted\b/i.test(message))
-    ) {
+    // normal stop, not a failure. Decide from external abort state captured at
+    // error time rather than message text; the daemon still classifies it.
+    if (abortedByExternal && (err as { fatal?: boolean } | null)?.fatal !== true) {
       bus.emit({
         type: 'status',
         from: role.id,
