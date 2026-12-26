@@ -59,7 +59,11 @@ export function contentHash(path: string): string | undefined {
   try {
     const st = lstatSync(path);
     if (st.isSymbolicLink()) return sha256(`link\0${readlinkSync(path)}`);
-    if (st.isFile()) return fileHash(path);
+    if (st.isFile()) {
+      // Tagged like the others, so no file's bytes pass for a link or folder.
+      const data = readRegular(path);
+      return data && sha256(Buffer.concat([Buffer.from('file\0'), data]));
+    }
     if (!st.isDirectory()) return undefined;
     const entries = readdirSync(path)
       .sort()
