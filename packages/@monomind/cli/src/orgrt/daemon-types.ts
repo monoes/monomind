@@ -183,8 +183,7 @@ export interface RunningOrg {
   /** #343: pendingRoles set aside when the org-wide ceiling closed the org,
    *  put back when a reload reopens it. */
   orgBudgetPendingRoles?: Map<string, OrgRole>;
-  /** Blocking operator question open for the current coordinator budget closure. */
-  bossBudgetQuestionId?: string;
+  /** In-flight guard while raising a coordinator budget-closure question. */
   bossBudgetQuestionPending?: boolean;
   bossBudgetQuestionGuard?: object;
   /** #304: why this run is stopping, set by stopOrg before the org is removed from

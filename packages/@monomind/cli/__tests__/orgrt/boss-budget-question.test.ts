@@ -243,4 +243,87 @@ describe('coordinator budget closure raises a blocking operator question immedia
       true,
     );
   }, 30_000);
+
+  it('persists question kind and closes it after stop + raise + resume in a new daemon so org_complete succeeds', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'boss-budget-resume-'));
+    writeOrg(root, {}, { boss: { budget_usd: 1 } });
+    const q1 = makeCostQuery();
+
+    const d1 = new OrgDaemon(root, { queryFn: q1.queryFn as any, forward: false, stopWaitMs: 200 });
+    daemon = d1;
+    const running1 = await d1.startOrg('o');
+    expect(await waitUntil(() => (q1.seenByRole.get('boss')?.length ?? 0) >= 1)).toBe(true);
+    running1.agents.get('boss')!.mailbox.push('spend cost=1.5');
+    expect(await waitUntil(() => pendingBlockingQuestions(root, 'o').length === 1)).toBe(true);
+    expect(pendingBlockingQuestions(root, 'o')[0].kind).toBe('coordinator-budget-closure');
+
+    await d1.stopOrg('o');
+    // Question remains persisted across stop.
+    expect(pendingBlockingQuestions(root, 'o')).toHaveLength(1);
+
+    // Raise budget on disk and resume in a brand-new daemon (no in-memory question id).
+    writeOrg(root, {}, { boss: { budget_usd: 5 } });
+    const q2 = makeCostQuery();
+    const d2 = new OrgDaemon(root, { queryFn: q2.queryFn as any, forward: false, stopWaitMs: 200 });
+    daemon = d2;
+    const running2 = await d2.startOrg('o', undefined, { resume: true });
+    expect(running2.agents.get('boss')!.mailbox.isClosed).toBe(false);
+    expect(await waitUntil(() => pendingBlockingQuestions(root, 'o').length === 0)).toBe(true);
+    // Dismissed exactly once.
+    const dismissed = readQuestions(root, 'o').questions.filter(
+      (q) => q.kind === 'coordinator-budget-closure' && q.state === 'dismissed',
+    );
+    expect(dismissed).toHaveLength(1);
+    // org_complete is no longer refused for a pending blocking question.
+    expect(
+      running2.busEvents().filter((e) => e.reason === 'decision-resolved' && e.data?.verdict === 'dismissed'),
+    ).toHaveLength(1);
+  }, 30_000);
+
+  it('after stop + resume without raise, a later reload in the new daemon still closes the persisted budget question', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'boss-budget-reload-newd-'));
+    writeOrg(root, {}, { boss: { budget_usd: 1 } });
+    const q1 = makeCostQuery();
+
+    const d1 = new OrgDaemon(root, { queryFn: q1.queryFn as any, forward: false, stopWaitMs: 200 });
+    daemon = d1;
+    const running1 = await d1.startOrg('o');
+    expect(await waitUntil(() => (q1.seenByRole.get('boss')?.length ?? 0) >= 1)).toBe(true);
+    running1.agents.get('boss')!.mailbox.push('spend cost=1.5');
+    expect(await waitUntil(() => pendingBlockingQuestions(root, 'o').length === 1)).toBe(true);
+    await d1.stopOrg('o');
+
+    // Resume in a new daemon while still over budget (budget_usd still 1).
+    const q2 = makeCostQuery();
+    const d2 = new OrgDaemon(root, { queryFn: q2.queryFn as any, forward: false, stopWaitMs: 200 });
+    daemon = d2;
+    await d2.startOrg('o', undefined, { resume: true });
+    await new Promise((r) => setTimeout(r, 100));
+    // Still over budget, so the question stays open and is not duplicated.
+    expect(pendingBlockingQuestions(root, 'o')).toHaveLength(1);
+
+    // Raise budget and reload in the new daemon: closes the persisted question.
+    writeOrg(root, {}, { boss: { budget_usd: 5 } });
+    d2.reloadOrgDef('o');
+    expect(await waitUntil(() => pendingBlockingQuestions(root, 'o').length === 0)).toBe(true);
+  }, 30_000);
+
+  it('never raises a coordinator budget question while the org is stopping or has ended', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'boss-budget-stopping-'));
+    writeOrg(root, {}, { boss: { budget_usd: 1 } });
+    const q1 = makeCostQuery();
+    daemon = new OrgDaemon(root, { queryFn: q1.queryFn as any, forward: false, stopWaitMs: 200 });
+    const running = await daemon.startOrg('o');
+    expect(await waitUntil(() => (q1.seenByRole.get('boss')?.length ?? 0) >= 1)).toBe(true);
+
+    await daemon.stopOrg('o');
+    running.bus.emit({
+      type: 'status',
+      from: 'boss',
+      reason: 'budget-exhausted',
+      msg: 'USD budget exhausted - closing session',
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(pendingBlockingQuestions(root, 'o')).toHaveLength(0);
+  }, 30_000);
 });

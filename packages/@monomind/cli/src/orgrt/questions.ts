@@ -39,6 +39,8 @@ export function readQuestions(
       blocking?: boolean;
       /** M5: who answered or dismissed it (`human` by default). */
       resolvedBy?: string;
+      /** Optional daemon-assigned category (e.g. 'coordinator-budget-closure'). */
+      kind?: string;
     }
   >;
 } {
@@ -143,8 +145,10 @@ export function askHumanRecord(
   role: string,
   question: string,
   blocking = true,
+  opts?: { kind?: string; shouldRecord?: () => boolean },
 ): Promise<{ questionId: string; receipt: string }> {
   return withQuestionsLock(daemon, org, async () => {
+    if (opts?.shouldRecord && !opts.shouldRecord()) return { questionId: '', receipt: '' };
     const running = daemon.orgs.get(org);
     const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const data = readQuestions(daemon.root, org);
@@ -156,6 +160,7 @@ export function askHumanRecord(
       answer: null,
       answeredAt: null,
       blocking,
+      ...(opts?.kind ? { kind: opts.kind } : {}),
     });
     writeQuestions(daemon.root, org, data);
     running?.bus.emit({ type: 'question', from: role, data: { questionId, question, blocking } });

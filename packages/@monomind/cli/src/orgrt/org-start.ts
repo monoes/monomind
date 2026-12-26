@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { attachOrgToMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
+import { reconcileBossBudgetQuestion } from './boss-budget-question.js';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
@@ -371,6 +372,7 @@ async function startOrgInner(
       running.taskDag.requeue(task.id);
     }
     decisionOps.dispatchReadyTasks(daemon, name, running);
+    reconcileBossBudgetQuestion(daemon, name, running);
     if (worktreePath) running.worktreePath = worktreePath;
   } else {
     spawnRole(bossRole); // always, ungated — see comment above

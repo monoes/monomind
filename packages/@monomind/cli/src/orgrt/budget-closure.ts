@@ -493,6 +493,7 @@ export function reopenBudgetClosedRoles(
     });
   }
   if (reopened.includes(running.bossRoleId)) bossBudget.onBossBudgetReopened(daemon, org, running);
+  else bossBudget.reconcileBossBudgetQuestion(daemon, org, running);
   if (reopened.length || orgReopened) dispatchReadyTasks(daemon, org, running);
   return reopened;
 }
