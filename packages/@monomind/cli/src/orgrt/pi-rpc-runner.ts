@@ -59,6 +59,7 @@ import {
   killOnAbort,
 } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { type AwakeTimer, awakeInterval, awakeTimeout, hostSleep } from './host-suspend.js';
 import { classifyStderr } from './kimicode-runner.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
@@ -151,7 +152,7 @@ export class PiRpcAgentRunner implements AgentRunner {
     let closeCode: number | null = null;
     // Bumped only by REAL stdout activity (not the synthetic __closed__/
     // __error__/__hang__ events) — the silence watchdog reads it.
-    let lastEventAt = Date.now();
+    let lastEventAt = hostSleep.awake();
 
     const pushEvents = (evs: Record<string, unknown>[]) => {
       for (const ev of evs) {
@@ -161,7 +162,7 @@ export class PiRpcAgentRunner implements AgentRunner {
       }
     };
     child.stdout?.on('data', (c: Buffer) => {
-      lastEventAt = Date.now();
+      lastEventAt = hostSleep.awake();
       pushEvents(decoder.feed(c.toString()));
     });
     // Distinct from `closed` (which WE set to stop routing new commands) —
@@ -235,7 +236,7 @@ export class PiRpcAgentRunner implements AgentRunner {
 
     // Startup-hang detection, once at process start (the process is long-lived).
     let sawAnyEvent = false;
-    let hangTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
       if (!sawAnyEvent) {
         closed = true;
         killChild();
@@ -246,7 +247,7 @@ export class PiRpcAgentRunner implements AgentRunner {
       if (!sawAnyEvent) {
         sawAnyEvent = true;
         if (hangTimer) {
-          clearTimeout(hangTimer);
+          hangTimer.clear();
           hangTimer = undefined;
         }
       }
@@ -257,9 +258,9 @@ export class PiRpcAgentRunner implements AgentRunner {
     // window) and while no prompt is in flight (the mailbox idles normally).
     let toolCallInFlight = false;
     let turnInFlight = false;
-    const silenceWatchdog: ReturnType<typeof setInterval> = setInterval(() => {
+    const silenceWatchdog = awakeInterval(() => {
       if (closed || toolCallInFlight || !turnInFlight) return;
-      if (Date.now() - lastEventAt > SETTLE_TIMEOUT_MS) {
+      if (hostSleep.awake() - lastEventAt > SETTLE_TIMEOUT_MS) {
         closed = true;
         killChild();
         pushEvents([{ type: '__hang__' }]);
@@ -391,7 +392,7 @@ export class PiRpcAgentRunner implements AgentRunner {
               ran = await runToolRound(args, calls, round);
             } finally {
               toolCallInFlight = false;
-              lastEventAt = Date.now(); // the post-tool-call silence window starts fresh
+              lastEventAt = hostSleep.awake(); // the post-tool-call silence window starts fresh
             }
             round += 1;
             if (ran.note) yield { type: 'assistant', text: ran.note };
@@ -423,8 +424,8 @@ export class PiRpcAgentRunner implements AgentRunner {
       throw err;
     } finally {
       unsubscribeAbort();
-      if (hangTimer) clearTimeout(hangTimer);
-      clearInterval(silenceWatchdog);
+      hangTimer?.clear();
+      silenceWatchdog.clear();
       if (processExited) {
         // Confirmed dead — a pending SIGKILL escalation is no longer needed.
         if (killTimer) clearTimeout(killTimer);

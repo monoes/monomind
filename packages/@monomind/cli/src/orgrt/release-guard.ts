@@ -7,12 +7,9 @@ import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   mkdirSync,
-  readFileSync,
-  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
-  statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -29,6 +26,20 @@ import {
   type ReleaseWorktreeCleanup,
   snapshotOriginState,
 } from './release-guard-cleanup.js';
+import {
+  bootId,
+  CREATING_MS,
+  goneReason,
+  type LockInfo,
+  mtimeMs,
+  pidAlive,
+  pidNamespace,
+  type QuietHolder,
+  quietHolder,
+  readJson,
+  unbeaten,
+} from './release-lock-holder.js';
+import { processStartId } from './run-liveness.js';
 import { type OrgDef, projectOrgsDir } from './types.js';
 
 export {
@@ -41,33 +52,27 @@ export {
   snapshotOriginState,
 };
 
-const CREATING_MS = 60_000;
-const MAX_AGE_MS = 12 * 3600_000;
-const HEARTBEAT_MS = 30 * 60_000;
 const GIT_TIMEOUT_MS = 15_000;
+/** In the run directory: the run released its own lock (scripts/release-lock.mjs). */
+export const RELEASED_MARKER = 'release-lock-released';
+/** In the run directory: `release --force` took the lock away from this run. */
+export const FORCED_MARKER = 'release-lock-forced';
 const DEFAULT_ORIGIN_WATCH_MS = 60_000;
-
-interface LockInfo {
-  run: string;
-  pid: number;
-  host?: string;
-  startedAt: string;
-  gitCommonDir: string;
-  bootId?: string;
-  pidNamespace?: string;
-  runtimeFile?: string;
-  heartbeat?: string;
-}
 
 export interface ReleaseLockResult {
   ok: boolean;
   lockDir?: string;
   holder?: string;
+  /** Refused only for now: the holder's log is quiet and its owner is not proven
+   *  gone. claimReleaseLock (release-lock-watch.ts) watches it for a heartbeat. */
+  quiet?: QuietHolder;
 }
 
 interface HeldReleaseLock {
   run: string;
   lockRoot?: string;
+  lockDir: string;
+  heartbeat: string;
   onRollback?: () => void;
 }
 
@@ -86,68 +91,6 @@ export function isOriginWatchEnabled(name: string, def: OrgDef): boolean {
   const rc = (def.run_config ?? {}) as Record<string, unknown>;
   if (rc.origin_watch === false) return false;
   return rc.origin_watch === true || name === 'release';
-}
-
-const readText = (p: string): string | undefined => {
-  try {
-    return readFileSync(p, 'utf8').trim();
-  } catch {
-    return undefined;
-  }
-};
-
-const readJson = <T>(p: string): T | undefined => {
-  try {
-    return JSON.parse(readFileSync(p, 'utf8')) as T;
-  } catch {
-    return undefined;
-  }
-};
-
-const mtimeMs = (p: string): number | undefined => {
-  try {
-    return statSync(p).mtimeMs;
-  } catch {
-    return undefined;
-  }
-};
-
-const pidNamespace = (): string | undefined => {
-  if (process.platform !== 'linux') return `host:${hostname()}`;
-  try {
-    return readlinkSync('/proc/self/ns/pid');
-  } catch {
-    return undefined;
-  }
-};
-
-const bootId = (): string | undefined => readText('/proc/sys/kernel/random/boot_id');
-
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-/** An org-stopped event older than `since` belongs to the run's life before it
- *  was resumed, so it says nothing about the current holder. */
-function endedInBus(file: string, since: number): boolean {
-  try {
-    const tail = readFileSync(file, 'utf8').slice(-65536);
-    return tail
-      .split('\n')
-      .reverse()
-      .some((l) => {
-        if (!l.includes('"reason":"org-stopped"')) return false;
-        const ts = Number(/"ts":(\d+)/.exec(l)?.[1]);
-        return !(ts < since);
-      });
-  } catch {
-    return false;
-  }
 }
 
 function resolveLockPath(
@@ -174,36 +117,10 @@ function resolveLockPath(
   }
 }
 
-function staleReason(info: LockInfo | undefined, lockDir: string): string | undefined {
-  const now = Date.now();
-  if (!info) {
-    const m = mtimeMs(lockDir);
-    return m !== undefined && now - m > CREATING_MS ? 'no info.json' : undefined;
-  }
-  if (now - Date.parse(info.startedAt) > MAX_AGE_MS) return 'older than 12h';
-  if (info.bootId && bootId() && info.bootId !== bootId()) return 'the machine rebooted since';
-  if (info.pidNamespace && info.pidNamespace === pidNamespace() && !pidAlive(info.pid)) {
-    return `pid ${info.pid} is not running`;
-  }
-  if (info.runtimeFile) {
-    const rt = readJson<{ run?: string; status?: string }>(info.runtimeFile);
-    if (rt && rt.run === info.run && rt.status !== 'running') return `its run ended: ${rt.status}`;
-  }
-  if (info.heartbeat && endedInBus(info.heartbeat, Date.parse(info.startedAt)))
-    return 'its run ended: org-stopped';
-  if (info.heartbeat) {
-    const m = mtimeMs(info.heartbeat);
-    if (m !== undefined && now - m >= HEARTBEAT_MS) {
-      return `no activity in ${info.heartbeat} for ${Math.floor((now - m) / 60_000)} min`;
-    }
-  }
-  return undefined;
-}
-
 const describeLock = (info: LockInfo): string =>
   `run ${info.run} (pid ${info.pid} on ${info.host ?? 'unknown'}, since ${info.startedAt})`;
 
-function breakStale(lockDir: string, seen: LockInfo | undefined): boolean {
+function breakStale(lockDir: string, seen: LockInfo | undefined, watched?: QuietHolder): boolean {
   const brk = `${lockDir}.break`;
   try {
     mkdirSync(brk);
@@ -218,7 +135,8 @@ function breakStale(lockDir: string, seen: LockInfo | undefined): boolean {
   try {
     const now = readJson<LockInfo>(join(lockDir, 'info.json'));
     const same = now?.run === seen?.run && now?.startedAt === seen?.startedAt;
-    if (!same || !staleReason(now, lockDir)) return false;
+    const quiet = unbeaten(quietHolder(now, lockDir), watched);
+    if (!same || !(quiet || goneReason(now, lockDir))) return false;
     const grave = `${lockDir}.stale-${Date.now()}-${process.pid}`;
     renameSync(lockDir, grave);
     rmSync(grave, { recursive: true, force: true });
@@ -242,6 +160,8 @@ export function acquireReleaseLock(
     beforePublish?: () => void;
     /** Runs if startOrg fails before the org registers (restores pre-resume runtime.json). */
     onRollback?: () => void;
+    /** A quiet holder that gave no heartbeat while this process watched it. */
+    watched?: QuietHolder;
   },
 ): ReleaseLockResult {
   if (process.env.MONOMIND_IGNORE_RELEASE_LOCK === '1') return { ok: true };
@@ -253,6 +173,7 @@ export function acquireReleaseLock(
   const info: LockInfo = {
     run,
     pid,
+    pidStart: processStartId(pid),
     host: hostname(),
     startedAt: new Date().toISOString(),
     gitCommonDir: lock.common,
@@ -270,6 +191,8 @@ export function acquireReleaseLock(
     appendFileSync(heartbeat, '');
     const now = new Date();
     utimesSync(heartbeat, now, now);
+    rmSync(join(orgDir, run, RELEASED_MARKER), { force: true });
+    rmSync(join(orgDir, run, FORCED_MARKER), { force: true });
     opts?.beforePublish?.();
   };
   const writeInfo = (): void => {
@@ -281,6 +204,8 @@ export function acquireReleaseLock(
     heldRuns.set(heldKey(repoRoot, orgName), {
       run,
       lockRoot: opts?.lockRoot,
+      lockDir: lock.dir,
+      heartbeat,
       onRollback: opts?.onRollback,
     });
     return { ok: true, lockDir: lock.dir };
@@ -317,14 +242,17 @@ export function acquireReleaseLock(
       if (existing.pid !== pid || opts?.beforePublish) writeInfo();
       return held();
     }
-    if (!staleReason(existing, lock.dir)) {
+    const quiet = quietHolder(existing, lock.dir);
+    const { watched } = opts ?? {};
+    if (!goneReason(existing, lock.dir) && !unbeaten(quiet, watched)) {
       return {
         ok: false,
         lockDir: lock.dir,
         holder: existing ? describeLock(existing) : `lock ${lock.dir} (being created)`,
+        ...(quiet ? { quiet } : {}),
       };
     }
-    breakStale(lock.dir, existing);
+    breakStale(lock.dir, existing, watched);
   }
   return { ok: false, lockDir: lock.dir, holder: `lock ${lock.dir} (contended)` };
 }
@@ -368,6 +296,11 @@ export function releaseHeldReleaseLock(
     }
   }
   releaseReleaseLock(repoRoot, entry.run, { lockRoot: entry.lockRoot });
+}
+
+/** The lock this process acquired for `(repoRoot, orgName)`, if any. */
+export function heldReleaseLock(repoRoot: string, orgName: string): HeldReleaseLock | undefined {
+  return heldRuns.get(heldKey(repoRoot, orgName));
 }
 
 /** Periodically checks `origin` during a release org run. If a new `v*` tag

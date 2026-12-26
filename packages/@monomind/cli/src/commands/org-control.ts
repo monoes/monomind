@@ -6,7 +6,14 @@
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { recordedPidLiveness } from '../orgrt/run-liveness.js';
+import {
+  otherServeHeartbeat,
+  putHeartbeat,
+  serveHeartbeatPath,
+  withServeLock,
+} from '../orgrt/org-state-file.js';
+import { stayedQuiet } from '../orgrt/quiet-watch.js';
+import { recordedPidLiveness, recordedPidVerified } from '../orgrt/run-liveness.js';
 import { ORG_NAME_RE, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandResult } from '../types.js';
@@ -171,30 +178,30 @@ export const clearPausefile = (cwd: string, name: string): void => {
   rmSync(join(projectOrgsDir(cwd), name, 'pause'), { force: true });
 };
 
+/** A daemon beats every 30s: a stamp older than this is stale. */
+const SERVE_STALE_MS = 3 * 60_000;
+/** How long a quiet daemon is watched before its lock is taken: over two beats. */
+export const SERVE_GRACE_MS = 75_000;
+
+/** The heartbeat of another live `org serve` for this project, or null. */
+function serveOwner(cwd: string) {
+  const hb = otherServeHeartbeat(cwd);
+  if (!hb) return null;
+  const age = Date.now() - Date.parse(hb.updatedAt ?? '');
+  return { ...hb, stale: !(age <= SERVE_STALE_MS) };
+}
+
 /** PID of a live `org serve` daemon for this project, or null.
  *
- *  The heartbeat file is written every 30s and removed on clean exit, but a
- *  SIGKILLed daemon leaves it behind — so liveness is confirmed against the pid
- *  itself, not the file's presence. A stale heartbeat must not make `org run`
- *  post a runfile nobody will ever read. */
+ *  A SIGKILLed daemon leaves its heartbeat behind, so liveness is confirmed
+ *  against the pid, not the file's presence. A stale stamp is also what a host
+ *  sleep leaves: the owner still counts then if its start identity proves it.
+ *  Without one the pid may have been recycled onto an unrelated process, which
+ *  would send the runfile to something that never reads it. */
 export function liveServeDaemonPid(cwd: string): number | null {
-  try {
-    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
-      pid?: number;
-      updatedAt?: string;
-    };
-    if (typeof hb.pid !== 'number' || hb.pid === process.pid) return null;
-    // Freshness as well as liveness. The daemon beats every 30s, so a stamp
-    // older than a few beats means it is gone or wedged — and a pid alone can
-    // be recycled onto an unrelated process, which would send the runfile to
-    // something that will never read it.
-    const age = Date.now() - Date.parse(hb.updatedAt ?? '');
-    if (!Number.isFinite(age) || age > 3 * 60_000) return null;
-    process.kill(hb.pid, 0); // throws if the process is gone
-    return hb.pid;
-  } catch {
-    return null;
-  }
+  const owner = serveOwner(cwd);
+  if (!owner || (owner.stale && !recordedPidVerified(owner.pid, owner.pidStart))) return null;
+  return owner.pid;
 }
 
 /** How long a run's own event log counts as proof of life after its last
@@ -283,9 +290,10 @@ export function classifyRun(
   return { state: 'crashed' };
 }
 
-/** Result of {@link checkServeLock}. */
+/** Result of {@link checkServeLock}. `quiet` is the stale stamp of a live
+ *  owner, which claimServeLock watches before taking over. */
 export type ServeLockCheck =
-  { ok: true; staleHeartbeatRemoved: boolean } | { ok: false; pid: number };
+  { ok: true; staleHeartbeatRemoved: boolean } | { ok: false; pid: number; quiet?: string };
 
 /** Mutual-exclusion check for `org serve` startup.
  *
@@ -294,25 +302,47 @@ export type ServeLockCheck =
  *  independently decides which orgs are "due now", so both can call
  *  `daemon.startOrg(name)` for the same org and have both processes write to
  *  the same on-disk state (runtime.json, decisions.jsonl, history.jsonl,
- *  .mail/) at once. `liveServeDaemonPid` already knows how to read this
- *  project's serve-heartbeat.json and tell a live daemon's heartbeat from a
- *  stale one (dead pid, or aged past a few missed 30s beats) — reused here
- *  as the actual pidfile lock, rather than inventing a second file, since it
- *  already IS a pidfile (pid + timestamp, written at startup and every
- *  heartbeat, removed on clean shutdown by `daemon.clearHeartbeat()`).
+ *  .mail/) at once. serve-heartbeat.json is the lock: it already IS a pidfile
+ *  (pid, start identity and timestamp, written at startup and every 30s,
+ *  removed on clean shutdown). A dead owner is replaced at once; a live one
+ *  with a stale stamp only once `watched` names that very stamp.
  *
  *  Call this before the daemon/server/scheduler are constructed, so a
  *  refusal never opens a port, binds a broker lease, or touches any org's
  *  state. */
-export function checkServeLock(cwd: string): ServeLockCheck {
-  const owner = liveServeDaemonPid(cwd);
-  if (owner != null) return { ok: false, pid: owner };
-  // liveServeDaemonPid() has already ruled out a live owner — any heartbeat
-  // file still on disk here is stale (dead pid, or a SIGKILLed daemon that
-  // never reached clearHeartbeat()). Remove it so it can't be misread by
-  // `org run`/`org status` before this daemon's own writeHeartbeat() lands.
-  const heartbeatPath = join(monomindDir(cwd), 'serve-heartbeat.json');
+export function checkServeLock(cwd: string, watched?: string): ServeLockCheck {
+  const owner = serveOwner(cwd);
+  if (owner) {
+    const stamp = `${owner.pid} ${owner.updatedAt}`;
+    if (!owner.stale) return { ok: false, pid: owner.pid };
+    if (stamp !== watched) return { ok: false, pid: owner.pid, quiet: stamp };
+  }
+  // Any heartbeat file still on disk here is left over (dead pid, a SIGKILLed
+  // daemon, or a quiet one that was watched). Remove it so it can't be misread
+  // by `org run`/`org status` before this daemon's own writeHeartbeat() lands.
+  const heartbeatPath = serveHeartbeatPath(cwd);
   const staleHeartbeatRemoved = existsSync(heartbeatPath);
   if (staleHeartbeatRemoved) rmSync(heartbeatPath, { force: true });
   return { ok: true, staleHeartbeatRemoved };
+}
+
+/** checkServeLock and, when it passes, the heartbeat that takes the lock, as
+ *  one step: of two daemons started at once, one passes. A quiet owner is
+ *  taken over only after watching it. */
+export async function claimServeLock(
+  cwd: string,
+  onWatch?: (pid: number) => void,
+): Promise<ServeLockCheck> {
+  const claim = (watched?: string): ServeLockCheck =>
+    withServeLock(cwd, () => {
+      const check = checkServeLock(cwd, watched);
+      if (check.ok) putHeartbeat(cwd, []);
+      return check;
+    });
+  const first = claim();
+  if (first.ok || !first.quiet) return first;
+  onWatch?.(first.pid);
+  await stayedQuiet(() => otherServeHeartbeat(cwd)?.updatedAt ?? '', SERVE_GRACE_MS);
+  // A beat since, or an owner that exited meanwhile, shows in this second look.
+  return claim(first.quiet);
 }

@@ -128,6 +128,7 @@ import {
   killOnAbort,
 } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { awakeTimeout } from './host-suspend.js';
 import { classifyStderr } from './kimicode-runner.js';
 import { realBinary } from './launcher-binary.js';
 import { omitAnthropicManagedKeys } from './provider.js';
@@ -374,9 +375,8 @@ export class HermesAgentRunner implements AgentRunner {
       stderrTail = (stderrTail + c.toString()).slice(-4000);
     });
 
-    // SIGTERM→SIGKILL escalation, shared by the turn timeout, the abort
-    // signal, and the abandoned-stream path in `finally` — same shape as
-    // codex-runner.ts's streamTurn.
+    // SIGTERM→SIGKILL escalation, shared by the turn timeout, the abort signal
+    // and the abandoned-stream path in `finally` (as codex-runner.ts's streamTurn).
     const KILL_GRACE_MS = 5000;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     const killChild = (): void => {
@@ -396,7 +396,7 @@ export class HermesAgentRunner implements AgentRunner {
     };
 
     let timedOut = false;
-    const timer = setTimeout(() => {
+    const timer = awakeTimeout(() => {
       timedOut = true;
       killChild();
     }, TURN_TIMEOUT_MS);
@@ -423,7 +423,7 @@ export class HermesAgentRunner implements AgentRunner {
       }
       outcome.stdout = stripWarningLines(stdout);
     } finally {
-      clearTimeout(timer);
+      timer.clear();
       unsubscribeAbort();
       if (child.exitCode === null && child.signalCode === null) {
         // Not confirmed dead: either the consumer abandoned this stream

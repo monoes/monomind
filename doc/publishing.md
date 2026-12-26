@@ -276,14 +276,19 @@ and every worktree share one lock. A second run finds the lock held, reports "re
 already in progress by run X (pid, host, since)" and ends without doing anything. The
 captain releases the lock at the end of every run, GO or NO-GO. The lock is not kept in
 `.git` itself because the captain runs with `policy.git: read`, where `.git` is read-only.
-A lock whose holder is gone is taken over by the next acquire: its run ended in
-`runtime.json`, its run's `bus.jsonl` was quiet for 30 minutes, its pid is dead (checked
-only from the pid namespace that recorded it), the machine rebooted, or it is older than 12
-hours. To check or clear it by hand:
+A lock whose holder is gone is taken over at once by the next acquire: its run ended in
+`runtime.json`, its pid is dead or now names another process (checked only from the pid
+namespace that recorded it; another user's process counts as that), the machine rebooted, or it is older than 12 hours. A run
+whose `bus.jsonl` was quiet for 30 minutes, or is gone, is not enough, since a sleeping computer leaves
+every log quiet: the acquire then watches it for 25 seconds awake and takes over only if no
+new event or beat arrives (the holder's daemon beats on the lock every 10 seconds).
+`status` reports such a lock as held. A daemon that finds its lock taken, or removed by `release --force`, stops its run.
+A lock freed or ended while an acquire watches it is taken.
+To check or clear it by hand:
 
 ```bash
 node scripts/release-lock.mjs status
-node scripts/release-lock.mjs release --force   # only when no release is running
+node scripts/release-lock.mjs release --force   # only when no release is running, or its holder is wedged
 ```
 
 ## Keeping the `.claude` trees in sync

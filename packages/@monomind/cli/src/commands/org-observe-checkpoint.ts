@@ -3,14 +3,14 @@
 // `monomind org replay | resume-from | branch | decisions` — checkpoint
 // replay, resume and branching, and decision traces.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { branchCheckpoint } from '../orgrt/checkpoint-ops.js';
 import { readRunEvents } from '../orgrt/reporting.js';
 import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
-import { monomindDir } from '../utils/setup-dir.mjs';
+import { liveServeDaemonPid } from './org-control.js';
 import { orgJson, printOrgJson, resolveRun } from './org-observe-shared.js';
 
 const log = (text: string): void => {
@@ -64,29 +64,6 @@ export const replayAction = async (ctx: CommandContext, name: string): Promise<C
 
   return { success: true, message: `replayed events from checkpoint ${run} as ${resumed.run}` };
 };
-
-/** PID of a live `org serve` daemon for this project, or null. Mirrors
- *  runAction's `liveServeDaemonPid` (commands/org-control.ts) — duplicated
- *  rather than imported because that function wasn't exported when this copy
- *  was written and this file was scoped to not touch org.ts. Liveness is confirmed against the pid
- *  itself, not just heartbeat-file presence, since a SIGKILLed daemon leaves
- *  a stale heartbeat behind; a stamp older than a few beats (daemon beats
- *  every 30s) means it's gone or wedged. */
-function liveServeDaemonPid(cwd: string): number | null {
-  try {
-    const hb = JSON.parse(readFileSync(join(monomindDir(cwd), 'serve-heartbeat.json'), 'utf8')) as {
-      pid?: number;
-      updatedAt?: string;
-    };
-    if (typeof hb.pid !== 'number' || hb.pid === process.pid) return null;
-    const age = Date.now() - Date.parse(hb.updatedAt ?? '');
-    if (!Number.isFinite(age) || age > 3 * 60_000) return null;
-    process.kill(hb.pid, 0); // throws if the process is gone
-    return hb.pid;
-  } catch {
-    return null;
-  }
-}
 
 /** `org resume-from <org>` — resume live execution from the org's persisted
  *  checkpoint (runtime.json): restores mailbox queues, policy/token counters,

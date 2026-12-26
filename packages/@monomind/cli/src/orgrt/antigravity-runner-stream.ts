@@ -16,6 +16,7 @@ import {
 } from './antigravity-runner-helpers.js';
 import type { AgyEvent, AgyStreamEvent, TurnOutcome } from './antigravity-runner-types.js';
 import { maskedCommand } from './authority-mask.js';
+import { type AwakeTimer, awakeTimeout } from './host-suspend.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { stepMeter } from './runner-usage.js';
@@ -144,27 +145,27 @@ async function* spawnTurn(
   };
 
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
 
   let idleTimedOut = false;
-  let postStepIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  let postStepIdleTimer: AwakeTimer | undefined;
   const clearPostStepIdle = (): void => {
     if (postStepIdleTimer) {
-      clearTimeout(postStepIdleTimer);
+      postStepIdleTimer.clear();
       postStepIdleTimer = undefined;
     }
   };
   const armPostStepIdle = (): void => {
     clearPostStepIdle();
-    postStepIdleTimer = setTimeout(() => {
+    postStepIdleTimer = awakeTimeout(() => {
       postStepIdleTimer = undefined;
       idleTimedOut = true;
       killChild();
     }, POST_STEP_IDLE_MS);
-    postStepIdleTimer.unref?.();
+    postStepIdleTimer.unref();
   };
 
   const onAbort = (): void => {
@@ -472,7 +473,7 @@ async function* spawnTurn(
       }
     }
   } finally {
-    clearTimeout(timer);
+    timer.clear();
     clearPostStepIdle();
     unsubscribeAbort();
     proc.stop();

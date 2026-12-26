@@ -17,6 +17,7 @@ import type {
 } from './acp-types.js';
 import { killOnAbort } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { awakeInterval, awakeTimeout, hostSleep } from './host-suspend.js';
 import { realBinary } from './launcher-binary.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
@@ -95,7 +96,7 @@ export function openAcpConnection(params: {
   let closed = false;
   let exited = false;
   let closeCode: number | null = null;
-  let lastStdoutAt = Date.now();
+  let lastStdoutAt = hostSleep.awake();
   let activeSessionId: string | undefined = args.resume;
   let nextReqId = 1;
   let ready = false;
@@ -109,7 +110,7 @@ export function openAcpConnection(params: {
   };
 
   proc.stdout.on('data', (chunk: Buffer) => {
-    lastStdoutAt = Date.now();
+    lastStdoutAt = hostSleep.awake();
     for (const msg of decoder.feed(chunk)) push({ kind: 'rpc', msg });
   });
   proc.on('close', (code) => {
@@ -184,20 +185,20 @@ export function openAcpConnection(params: {
   });
 
   const startupMs = opts.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
-  const startupTimer = setTimeout(() => {
+  const startupTimer = awakeTimeout(() => {
     if (!ready && !closed) {
       closed = true;
       killProcess();
       push({ kind: 'timeout', phase: 'startup' });
     }
   }, startupMs);
-  startupTimer.unref?.();
+  startupTimer.unref();
 
   const silenceMs = opts.turnSilenceTimeoutMs ?? DEFAULT_TURN_SILENCE_MS;
-  const silenceWatchdog = setInterval(
+  const silenceWatchdog = awakeInterval(
     () => {
       if (closed || !turnInFlight || fenceToolInFlight) return;
-      if (Date.now() - lastStdoutAt > silenceMs) {
+      if (hostSleep.awake() - lastStdoutAt > silenceMs) {
         closed = true;
         killProcess();
         push({ kind: 'timeout', phase: 'turn' });
@@ -205,7 +206,7 @@ export function openAcpConnection(params: {
     },
     Math.min(30_000, Math.max(1_000, Math.floor(silenceMs / 2))),
   );
-  silenceWatchdog.unref?.();
+  silenceWatchdog.unref();
 
   const fatalError = (ev: Exclude<AcpQueueEvent, { kind: 'rpc' }>): Error => {
     const tail = stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : '';
@@ -253,22 +254,22 @@ export function openAcpConnection(params: {
     },
     markReady() {
       ready = true;
-      clearTimeout(startupTimer);
+      startupTimer.clear();
     },
     setTurnInFlight(active: boolean) {
       turnInFlight = active;
-      if (active) lastStdoutAt = Date.now(); // idle time between prompts is not silence
+      if (active) lastStdoutAt = hostSleep.awake(); // idle time between prompts is not silence
     },
     setFenceToolInFlight(active: boolean) {
       fenceToolInFlight = active;
-      if (!active) lastStdoutAt = Date.now();
+      if (!active) lastStdoutAt = hostSleep.awake();
     },
     sampleNow() {
       proc.sampleNow?.();
     },
     dispose() {
-      clearTimeout(startupTimer);
-      clearInterval(silenceWatchdog);
+      startupTimer.clear();
+      silenceWatchdog.clear();
       unsubscribeAbort();
       if (!closed) {
         try {

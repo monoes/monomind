@@ -1,12 +1,15 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  registerOrg, unregisterOrg, lookupOrg, BrokerLease,
+  registerOrg, unregisterOrg, lookupOrg, lookupOrgWaiting, BrokerLease,
   writeOperatorCredential, readOperatorCredential, removeOperatorCredential,
 } from '../../src/orgrt/broker.js';
+import { deliverRemote } from '../../src/orgrt/cross-org-remote.js';
+import type { OrgDaemon } from '../../src/orgrt/daemon.js';
 
 describe('broker registry', () => {
   let dir: string;
@@ -30,10 +33,37 @@ describe('broker registry', () => {
     expect(existsSync(join(dir, 'alpha.json'))).toBe(false);
   });
 
+  /** Rewrites fields of the registered entry, as another owner would have. */
+  const edit = (patch: Record<string, unknown>) => {
+    const file = join(dir, 'alpha.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...patch }));
+  };
+
   it('treats a stale registration (owner crashed without cleanup) as unregistered', () => {
     registerOrg('alpha', 'http://127.0.0.1:9001', dir);
+    edit({ pid: spawnSync(process.execPath, ['-e', '']).pid }); // exited
     // staleMs=0 means "any age counts as stale"
     expect(lookupOrg('alpha', dir, 0)).toBeNull();
+  });
+
+  it('a stale registration whose pid now names another process is gone too', () => {
+    registerOrg('alpha', 'http://127.0.0.1:9001', dir);
+    const start = JSON.parse(readFileSync(join(dir, 'alpha.json'), 'utf8')).pidStart;
+    expect(start).toBeTruthy();
+    edit({ pidStart: `${start}0` });
+    expect(lookupOrg('alpha', dir, 0)).toBeNull();
+  });
+
+  it('keeps the entry of a live owner after a sleep, marked stale', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      registerOrg('alpha', 'http://127.0.0.1:9001', dir, 'secret');
+      expect(lookupOrg('alpha', dir)?.stale).toBeUndefined();
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      expect(lookupOrg('alpha', dir)).toMatchObject({ credential: 'secret', stale: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects unsafe org names to prevent path escapes via the registry file path', () => {
@@ -169,5 +199,98 @@ describe('operator credential', () => {
     mkdirSync(join(dir, 'alpha.json'));
     expect(() => registerOrg('alpha', 'http://127.0.0.1:9001', dir)).toThrow();
     expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+/** Entries as 2.36.0 wrote them carry no start identity, so nothing verifies the pid. */
+describe('broker entry without a start identity', () => {
+  const HOUR = 3_600_000;
+  /** A live process that is not this one: what a reused pid looks like. */
+  const OTHER = process.ppid;
+  const old = (dir: string, ageMs: number, extra: Record<string, unknown> = {}): void =>
+    writeFileSync(
+      join(dir, 'alpha.json'),
+      JSON.stringify({ url: 'http://127.0.0.1:1', pid: OTHER, updatedAt: Date.now() - ageMs, ...extra }),
+    );
+  const fresh = () => mkdtempSync(join(tmpdir(), 'broker-old-'));
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts as live for a day after its last beat, then as gone', () => {
+    const dir = fresh();
+    old(dir, 23 * HOUR);
+    expect(lookupOrg('alpha', dir)?.stale).toBe(true);
+    old(dir, 72 * HOUR);
+    expect(lookupOrg('alpha', dir)).toBeNull();
+  });
+
+  it('a start identity that cannot be compared does not make a stale entry live', () => {
+    const dir = fresh();
+    old(dir, HOUR, { pidStart: 'elsewhere:1' });
+    expect(lookupOrg('alpha', dir)).toBeNull();
+  });
+
+  it('is gone for a caller that watched it a whole grace without a beat', async () => {
+    const dir = fresh();
+    vi.useFakeTimers();
+    old(dir, HOUR);
+    let result: unknown = 'waiting';
+    void lookupOrgWaiting('alpha', dir).then((r) => {
+      result = r;
+    });
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(result).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(result).toBeNull();
+  });
+
+  it('is live for a caller that saw it beat, however old it was', async () => {
+    const dir = fresh();
+    vi.useFakeTimers();
+    old(dir, 72 * HOUR);
+    const found = lookupOrgWaiting('alpha', dir);
+    await vi.advanceTimersByTimeAsync(15_000);
+    old(dir, 0);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await found).toMatchObject({ pid: OTHER });
+  });
+
+  it('a message to it wakes the local org once it stayed quiet', async () => {
+    const dir = fresh();
+    const root = fresh();
+    vi.useFakeTimers();
+    old(dir, 72 * HOUR);
+    const autoWake = vi.fn();
+    const daemon = { root, opts: { brokerDir: dir }, hasOrgDef: () => true, autoWake };
+    const sent = deliverRemote(
+      daemon as unknown as OrgDaemon,
+      'beta', 'boss', 'alpha', 'boss', 'alpha:boss', 'hi', 'there', undefined, 'm1',
+    );
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(await sent).toContain('queued');
+    expect(autoWake).toHaveBeenCalledWith('alpha');
+  });
+});
+
+describe('a lease whose org another process took over', () => {
+  it('leaves the new owner\'s broker entry and operator credential on stop', () => {
+    const brokerDir = mkdtempSync(join(tmpdir(), 'broker-taken-'));
+    const operatorDir = mkdtempSync(join(tmpdir(), 'operator-taken-'));
+    const lease = new BrokerLease('alpha', 'http://127.0.0.1:9001', brokerDir, 60_000, 'a', {
+      credential: 'mine',
+      dir: operatorDir,
+    });
+    lease.start();
+    for (const [dir, patch] of [
+      [brokerDir, { pid: process.ppid, credential: 'theirs' }],
+      [operatorDir, { pid: process.ppid, credential: 'theirs' }],
+    ] as const) {
+      const file = join(dir, 'alpha.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...patch }));
+    }
+    lease.stop();
+    expect(lookupOrg('alpha', brokerDir)?.credential).toBe('theirs');
+    expect(readOperatorCredential('alpha', operatorDir)).toBe('theirs');
   });
 });

@@ -76,12 +76,15 @@ export function advanceHold(
   wait: WaitHold | { reason: WaitHold; until: number } | null,
   now: number,
   ttlMs: number = HOLD_TTL_MS,
+  /** A stored stamp in wall-clock terms, and `now` as a stamp (host-suspend.ts). */
+  awake: (since: number) => number = (since) => since,
+  stamp: number = now,
 ): { track: HoldTrack | null; hold: IdleHoldState | null; expired: WaitHold | null } {
   if (!wait) return { track: null, hold: null, expired: null };
   const reason = typeof wait === 'string' ? wait : wait.reason;
   const track: HoldTrack =
-    prev && prev.reason === reason ? prev : { reason, since: now, alarmed: false };
-  const until = typeof wait === 'string' ? track.since + ttlMs : wait.until;
+    prev && prev.reason === reason ? prev : { reason, since: stamp, alarmed: false };
+  const until = typeof wait === 'string' ? awake(track.since) + ttlMs : wait.until;
   if (now < until)
     return { track, hold: { reason, until: new Date(until).toISOString() }, expired: null };
   return { track: { ...track, alarmed: true }, hold: null, expired: track.alarmed ? null : reason };

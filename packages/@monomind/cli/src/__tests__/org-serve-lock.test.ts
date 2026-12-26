@@ -67,12 +67,11 @@ describe('checkServeLock', () => {
     expect(existsSync(heartbeatPath())).toBe(false);
   });
 
-  it('does not block a fresh start when the heartbeat is aged past a few missed beats', () => {
-    // A live pid, but a timestamp old enough (> 3 missed 30s beats) that
-    // liveServeDaemonPid treats it as wedged/gone rather than trust the pid
-    // alone — a pid can be recycled onto an unrelated process.
+  it('does not take over a live pid at once when the heartbeat is only old', () => {
+    // A sleeping computer leaves every stamp old: claimServeLock watches for a
+    // beat before the lock is taken (org-serve-lock-sleep.test.ts).
     writeHeartbeat(process.ppid, new Date(Date.now() - 4 * 60_000).toISOString());
-    expect(checkServeLock(cwd)).toEqual({ ok: true, staleHeartbeatRemoved: true });
-    expect(existsSync(heartbeatPath())).toBe(false);
+    expect(checkServeLock(cwd)).toMatchObject({ ok: false, pid: process.ppid });
+    expect(existsSync(heartbeatPath())).toBe(true);
   });
 });

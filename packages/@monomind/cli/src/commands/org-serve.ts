@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { OrgDaemon } from '../orgrt/daemon.js';
 import { orgSignatureEnforced, verifyOrgDef } from '../orgrt/org-signature.js';
+import { otherServeHeartbeat } from '../orgrt/org-state-file.js';
 import { sweepPlantWatches } from '../orgrt/planted-paths.js';
 import { readHistory } from '../orgrt/reporting.js';
 import { installServeShutdown } from '../orgrt/serve-shutdown.js';
@@ -18,10 +19,11 @@ import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
-  checkServeLock,
+  claimServeLock,
   clearStaleControlFiles,
   isOrgPaused,
   listOrgConfigFiles,
+  SERVE_GRACE_MS,
 } from './org-control.js';
 import { pollReloadfiles, pollRunfiles, pollStopfiles } from './org-poll.js';
 import { reconcileAllStaleRuns } from './org-stale-run.js';
@@ -162,7 +164,13 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   // registers a broker lease, or starts a scheduled org that a live daemon
   // is already running — see checkServeLock's header for the failure mode
   // this prevents.
-  const lock = checkServeLock(ctx.cwd);
+  const lock = await claimServeLock(ctx.cwd, (pid) =>
+    log(
+      output.warning(
+        `org serve: the heartbeat of daemon pid ${pid} is old — watching it for ${SERVE_GRACE_MS / 1000}s before taking over`,
+      ),
+    ),
+  );
   if (!lock.ok) {
     log(
       output.error(
@@ -285,12 +293,24 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
     announceExit(`process exiting with code ${code}`);
   });
 
+  // Another daemon takes the lock over from one that stopped beating: from
+  // then on this one starts nothing and stops.
+  let lostTo: number | undefined;
+  const lostLock = (taker: number | undefined): boolean => {
+    if (taker !== undefined && lostTo === undefined) {
+      lostTo = taker;
+      announceExit(`daemon pid ${taker} took over the serve lock`);
+      requestGraceful();
+    }
+    return lostTo !== undefined;
+  };
+  const ownsLock = (): boolean => !lostLock(otherServeHeartbeat(ctx.cwd)?.pid);
+
   // Heartbeat: write every 30s so `org status` can tell "alive but busy" from
   // "daemon gone" without relying on pid liveness alone.
-  daemon.writeHeartbeat();
-  const heartbeatInterval = setInterval(() => {
-    daemon.writeHeartbeat();
-  }, 30_000);
+  const beat = () => lostLock(daemon.writeHeartbeat());
+  beat();
+  const heartbeatInterval = setInterval(beat, 30_000);
   heartbeatInterval.unref?.();
 
   log(output.info('org daemon serving — Ctrl-C to stop'));
@@ -300,7 +320,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   const { auditScheduledTick, runScheduledIteration } = await import('../orgrt/scheduled-run.js');
   const sched = new OrgScheduler(
     async (name, intervalMs) => {
-      if (isOrgPaused(ctx.cwd, name)) return;
+      if (!ownsLock() || isOrgPaused(ctx.cwd, name)) return;
       // Run precondition checks before starting a scheduled run
       try {
         const defPath = join(projectOrgsDir(ctx.cwd), `${name}.json`);
@@ -359,7 +379,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   // #264: before anything here can start an org — and so before the stop and
   // reload polls below get their first pass — drop control files a previous
   // daemon left behind, which this one would otherwise act on immediately.
-  clearStaleControlFiles(ctx.cwd);
+  if (lostTo === undefined) clearStaleControlFiles(ctx.cwd);
   const orgDir = projectOrgsDir(ctx.cwd);
   if (existsSync(orgDir)) {
     for (const f of listOrgConfigFiles(orgDir)) {
@@ -420,6 +440,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   }, 2000);
   stopPoll.unref?.();
   const runPoll = setInterval(() => {
+    if (!ownsLock()) return;
     pollRunfiles(ctx.cwd, daemon).catch((err) => {
       console.error('[org serve] runfile poll failed:', err);
     });
@@ -450,5 +471,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   daemon.clearHeartbeat();
   srv?.close();
   shutdown.finish();
+  if (lostTo !== undefined)
+    return { success: false, message: `org serve already running (pid ${lostTo})` };
   return { success: true };
 };

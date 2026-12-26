@@ -15,6 +15,7 @@
 import type { AgentRunArgs } from './agent-runner.js';
 import { killOnAbort } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { awakeTimeout } from './host-suspend.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { classifyProviderLimit } from './provider-limit.js';
@@ -166,7 +167,7 @@ export async function* streamAider(
     killTimer = setTimeout(() => proc.target.kill('SIGKILL'), KILL_GRACE_MS);
     killTimer.unref?.();
   };
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
@@ -216,7 +217,7 @@ export async function* streamAider(
     }
     drained = true;
   } finally {
-    clearTimeout(timer);
+    timer.clear();
     unsubscribeAbort();
     proc.stop();
     const alive = child.exitCode === null && child.signalCode === null;

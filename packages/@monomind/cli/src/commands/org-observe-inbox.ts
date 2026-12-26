@@ -61,10 +61,10 @@ export const inboxAction = async (ctx: CommandContext, name: string): Promise<Co
   if (!/^[^\s:]{1,128}(:[^\s:]{1,128})?$/.test(from))
     return fail(`org inbox: invalid sender "${from}" — use "<org>:<role>" or "<role>"`);
 
-  const { lookupOrg, normalizeCredential, readOperatorCredential } = await import(
+  const { lookupOrg, lookupOrgWaiting, normalizeCredential, readOperatorCredential } = await import(
     '../orgrt/broker.js'
   );
-  const remote = lookupOrg(name);
+  const remote = await lookupOrgWaiting(name);
   const defPath = join(projectOrgsDir(ctx.cwd), `${name}.json`);
   if (!remote && !existsSync(defPath)) return fail(`Org not found: ${name}`);
 

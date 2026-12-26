@@ -94,6 +94,7 @@ import { computeSafeChunk } from './antigravity-runner.js';
 // text in isolation, so reuse it exactly as antigravity-runner.ts does
 // rather than re-deriving the same fence-boundary logic here.
 import { maskedCommand } from './authority-mask.js';
+import { type AwakeTimer, awakeInterval, awakeTimeout, hostSleep } from './host-suspend.js';
 import { realBinary } from './launcher-binary.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import {
@@ -156,7 +157,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
     const waiters: Array<(ev: Record<string, unknown>) => void> = [];
     let closed = false;
     let closeCode: number | null = null;
-    let lastEventAt = Date.now();
+    let lastEventAt = hostSleep.awake();
 
     const pushEvents = (evs: Record<string, unknown>[]) => {
       for (const ev of evs) {
@@ -166,7 +167,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
       }
     };
     child.stdout?.on('data', (c: Buffer) => {
-      lastEventAt = Date.now();
+      lastEventAt = hostSleep.awake();
       pushEvents(decoder.feed(c.toString()));
     });
     let processExited = false;
@@ -236,7 +237,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
     });
 
     let sawAnyEvent = false;
-    let hangTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
       if (!sawAnyEvent) {
         closed = true;
         killChild();
@@ -247,7 +248,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
       if (!sawAnyEvent) {
         sawAnyEvent = true;
         if (hangTimer) {
-          clearTimeout(hangTimer);
+          hangTimer.clear();
           hangTimer = undefined;
         }
       }
@@ -260,9 +261,9 @@ export class QwenRpcAgentRunner implements AgentRunner {
     let toolCallInFlight = false;
     let turnInFlight = false;
     const MID_SESSION_SILENCE_MS = SETTLE_TIMEOUT_MS;
-    const silenceWatchdog: ReturnType<typeof setInterval> = setInterval(() => {
+    const silenceWatchdog = awakeInterval(() => {
       if (closed || toolCallInFlight || !turnInFlight) return;
-      if (Date.now() - lastEventAt > MID_SESSION_SILENCE_MS) {
+      if (hostSleep.awake() - lastEventAt > MID_SESSION_SILENCE_MS) {
         closed = true;
         killChild();
         pushEvents([{ type: '__hang__' }]);
@@ -422,7 +423,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
               ran = await runToolRound(args, calls, round);
             } finally {
               toolCallInFlight = false;
-              lastEventAt = Date.now();
+              lastEventAt = hostSleep.awake();
             }
             round += 1;
             if (ran.note) yield { type: 'assistant', session_id: sessionId, text: ran.note };
@@ -452,8 +453,8 @@ export class QwenRpcAgentRunner implements AgentRunner {
       throw err;
     } finally {
       unsubscribeAbort();
-      if (hangTimer) clearTimeout(hangTimer);
-      clearInterval(silenceWatchdog);
+      hangTimer?.clear();
+      silenceWatchdog.clear();
       if (processExited) {
         if (killTimer) clearTimeout(killTimer);
       } else {

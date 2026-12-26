@@ -17,6 +17,7 @@ import {
   extractUsage,
   type GrokStreamEvent,
 } from './grok-runner-parse.js';
+import { type AwakeTimer, awakeTimeout } from './host-suspend.js';
 import { classifyStderr } from './kimicode-runner.js';
 import { partialDelta } from './kimicode-runner-tools.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
@@ -151,13 +152,13 @@ export async function* streamTurn(
     killTimer = setTimeout(() => proc.target.kill('SIGKILL'), KILL_GRACE_MS);
     killTimer.unref?.();
   };
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
 
   // See STARTUP_GRACE_MS — disarmed by the first stdout chunk below.
-  let hangTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+  let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
     hangSuspected = true;
     killChild();
   }, STARTUP_GRACE_MS);
@@ -237,7 +238,7 @@ export async function* streamTurn(
       if (!sawOutput) {
         sawOutput = true;
         if (hangTimer) {
-          clearTimeout(hangTimer);
+          hangTimer.clear();
           hangTimer = undefined;
         }
       }
@@ -267,8 +268,8 @@ export async function* streamTurn(
       }
     }
   } finally {
-    clearTimeout(timer);
-    if (hangTimer) clearTimeout(hangTimer);
+    timer.clear();
+    hangTimer?.clear();
     unsubscribeAbort();
     proc.stop();
     if (child.exitCode === null && child.signalCode === null) {

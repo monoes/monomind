@@ -193,7 +193,7 @@ monomind org serve [--no-cross-process] [--claude-path <path|bundled>] [--allow-
 
 - Polls stopfiles every 2 seconds (`pollStopfiles()`).
 - Polls runfiles every 2 seconds (`pollRunfiles()`).
-- Writes heartbeat to `serve-heartbeat.json` every 30 seconds.
+- Writes heartbeat to `serve-heartbeat.json` every 30 seconds. That file is the one-daemon-per-project lock: a second `org serve` is refused while the first is alive. The check and the claim are one step (guarded by `serve-heartbeat.lock`), so of two started at once one serves and the other exits with an error naming it. A heartbeat older than 3 minutes is watched for 75 seconds before a takeover (a sleeping computer leaves every stamp old), and a daemon that lost the lock stops.
 - Runs `OrgScheduler` for orgs with a `schedule` field. Every scheduled start is a fresh run with its own run id, through the same start path as a manual one, so the signature check, host preflight and daemon lock apply. A tick that cannot start (a refused precheck or preflight), lands on a run that is already live, or lands mid-run appends a line to `<org dir>/schedule-audit.jsonl`. A sections org may be scheduled, unless it declares `run_config.experimental: "eval"`.
 
 **Source:** [`commands/org-serve.ts → serveAction`](packages/@monomind/cli/src/commands/org-serve.ts#serveAction)

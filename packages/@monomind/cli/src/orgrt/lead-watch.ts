@@ -33,6 +33,7 @@ import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { type AwaitFacts, awaitFacts, awaitingDocuments } from './documents/awaiting.js';
 import { leadFor } from './documents/lead-rules.js';
+import { awakeInterval, hostSleep } from './host-suspend.js';
 import * as questionOps from './questions.js';
 import { isTerminalStatus } from './task-dag.js';
 import type { BusEvent } from './types.js';
@@ -74,10 +75,12 @@ export interface RoleSnapshot {
   lead?: string;
   /** A live session exists. */
   started: boolean;
-  /** Last bus event the role emitted, 0 if none. */
+  /** Last bus event the role emitted, -Infinity or 0 if none. */
   lastActivity: number;
   /** Legitimately waiting (pending approval/gate/blocking question). */
   waiting: boolean;
+  /** The runtime is replacing the role's session right now. */
+  restarting?: boolean;
   /** Sections orgs (P3.16c): a consumer whose only open work is waiting for documents; never silent. Absent otherwise. */
   awaitingDocuments?: boolean;
   openTasks: WatchedTask[];
@@ -94,9 +97,13 @@ export interface Notice {
 interface Episode {
   kind: Notice['kind'];
   notices: number;
+  /** When the last notice went out, and when the next may. */
+  at: number;
   nextAt: number;
   /** Task ids the lead was told about. */
   told: Set<string>;
+  /** The lead has heard that the runtime is restarting the role. */
+  restartSaid?: boolean;
 }
 
 function span(ms: number): string {
@@ -122,8 +129,44 @@ export class LeadWatch {
   private msgWork = new Map<string, WatchedTask[]>();
   /** Tasks the lead has dealt with or acknowledged: never mentioned again. */
   private settled = new Set<string>();
+  /** Told tasks of roles whose session just failed, until the restart is announced. */
+  private failed = new Map<string, string[]>();
 
-  constructor(private cfg: LeadWatchConfig) {}
+  constructor(
+    private cfg: LeadWatchConfig,
+    /** A stored stamp in wall-clock terms (host-suspend.ts). */
+    private awake: (since: number) => number = (since) => since,
+  ) {}
+
+  /** The tasks of `role` the lead has been told about in the episode now open. */
+  told(role: string): string[] {
+    return [...(this.episodes.get(role)?.told ?? [])].filter((id) => !this.settled.has(id));
+  }
+
+  /** What a restart notice for `role` would still have to name. */
+  private unsaid(role: string): string[] {
+    return this.episodes.get(role)?.restartSaid ? [] : this.told(role);
+  }
+
+  /** The role's session ended with an error. Its episode may end before the
+   *  restart is announced, so what the lead was told is kept here. */
+  sessionFailed(role: string): void {
+    const ids = this.unsaid(role);
+    if (ids.length > 0) this.failed.set(role, ids);
+  }
+
+  /** The runtime announced a restart: the tasks to name in the notice, none
+   *  when the lead was never told about the role or has heard it already. */
+  restartNotice(role: string): string[] {
+    const now = this.unsaid(role);
+    const ids = (now.length > 0 ? now : (this.failed.get(role) ?? [])).filter(
+      (id) => !this.settled.has(id),
+    );
+    this.failed.delete(role);
+    const ep = this.episodes.get(role);
+    if (ep) ep.restartSaid = true;
+    return ids;
+  }
 
   /** The lead messaged `role`: acknowledge every task it was told about. True when there was one. */
   acknowledge(role: string): boolean {
@@ -158,7 +201,7 @@ export class LeadWatch {
     this.settled.add(taskId);
   }
 
-  tick(roles: RoleSnapshot[], now: number): Notice[] {
+  tick(roles: RoleSnapshot[], now: number, stamp = now): Notice[] {
     const out: Notice[] = [];
     const seen = new Set<string>();
     for (const r of roles) {
@@ -170,25 +213,30 @@ export class LeadWatch {
       const first = Math.min(...open.map((t) => t.since));
       const kind: Notice['kind'] = r.started ? 'silent' : 'not-started';
       // A silent role is silent since its last event or since the work arrived.
-      const clock = r.started ? Math.max(r.lastActivity, first) : first;
+      const clock = this.awake(r.started ? Math.max(r.lastActivity, first) : first);
       const limit = r.started ? this.cfg.silentMs : this.cfg.notStartedMs;
       if (now - clock < limit) continue;
       seen.add(r.id);
       let ep = this.episodes.get(r.id);
       if (ep && ep.kind !== kind) ep = undefined;
-      if (!ep) ep = { kind, notices: 0, nextAt: 0, told: new Set() };
+      if (!ep) ep = { kind, notices: 0, at: 0, nextAt: 0, told: new Set() };
       this.episodes.set(r.id, ep);
-      if (ep.notices >= MAX_NOTICES || (ep.notices > 0 && now < ep.nextAt)) continue;
+      const early = ep.notices > 0 && now < this.awake(ep.at) + (ep.nextAt - ep.at);
+      if (ep.notices >= MAX_NOTICES || early) continue;
       for (const t of open) ep.told.add(t.id);
       ep.notices++;
-      ep.nextAt = now + limit * 2 ** ep.notices;
+      ep.at = stamp;
+      ep.nextAt = stamp + limit * 2 ** ep.notices;
       const ids = open.map((t) => t.id);
+      if (r.restarting) ep.restartSaid = true;
       out.push({
         lead: r.lead,
         role: r.id,
         kind,
         taskIds: ids,
-        text: noticeText(r.id, kind, open, now - clock, ep.notices),
+        text: r.restarting
+          ? restartText(r.id, ids)
+          : noticeText(r.id, kind, open, now - clock, ep.notices),
       });
     }
     // Episode over: the role started, emitted, or has no open task any more.
@@ -196,6 +244,10 @@ export class LeadWatch {
     return out;
   }
 }
+
+const restartText = (role: string, taskIds: string[]): string =>
+  `[watch] Role "${role}" is being restarted by the runtime: no action needed. ` +
+  `It keeps its work (${taskIds.join(', ')}); do not reassign or cancel it.`;
 
 function noticeText(
   role: string,
@@ -228,7 +280,6 @@ function snapshot(
   running: RunningOrg,
   roleActivity: Map<string, number>,
   firstSeen: Map<string, number>,
-  now: number,
   messageRoles: string[] = [],
 ): RoleSnapshot[] {
   const isStarted = (id: string): boolean =>
@@ -240,9 +291,11 @@ function snapshot(
     // is not up; for a live role 'ready' is the instant before dispatch.
     const open = t.status === 'running' || (t.status === 'ready' && !isStarted(t.assignee));
     if (!open) continue;
-    if (!firstSeen.has(t.id)) firstSeen.set(t.id, now);
-    const since =
-      t.status === 'running' ? (t.startedAt ?? firstSeen.get(t.id)!) : firstSeen.get(t.id)!;
+    const startedAt = t.status === 'running' ? t.startedAt : undefined;
+    const key = `${t.id}@${startedAt ?? ''}`;
+    let since = firstSeen.get(key);
+    if (since === undefined)
+      firstSeen.set(key, (since = hostSleep.stampOf(startedAt ?? Date.now())));
     const list = byRole.get(t.assignee) ?? [];
     list.push({ id: t.id, title: t.title, since });
     byRole.set(t.assignee, list);
@@ -269,8 +322,9 @@ function snapshot(
         id,
         lead: leadRt && leadRt.status === 'running' && !leadRt.mailbox.isClosed ? lead : undefined,
         started: isStarted(id),
-        lastActivity: roleActivity.get(id) ?? 0,
+        lastActivity: roleActivity.get(id) ?? Number.NEGATIVE_INFINITY,
         waiting: waitingHuman,
+        restarting: running.respawning.has(id),
         ...(running.documents && isStarted(id) ? { awaitingDocuments: awaiting(id) } : {}),
         openTasks,
       },
@@ -287,10 +341,20 @@ export function startLeadWatch(
 ): (() => void) | undefined {
   const cfg = leadWatchConfig(running.def.run_config);
   if (!cfg) return undefined;
-  const watch = new LeadWatch(cfg);
+  const watch = new LeadWatch(cfg, (t) => hostSleep.wallOf(t));
   const { bus } = running;
   const leadOf = (id: string): string => leadFor(running.def, id, running.bossRoleId);
   bus.subscribe((e: BusEvent) => {
+    // A crash restart of a role the lead was just told about: say that it is handled.
+    if (e.reason === 'session-error' && e.from) watch.sessionFailed(e.from);
+    if (e.reason === 'agent-restart' && e.from) {
+      const ids = watch.restartNotice(e.from);
+      const parent = running.agents.get(leadOf(e.from)) ? leadOf(e.from) : running.bossRoleId;
+      const lead = running.agents.get(parent);
+      if (ids.length > 0 && lead && !lead.mailbox.isClosed)
+        lead.mailbox.push(restartText(e.from, ids));
+      return;
+    }
     // 'message-queued': the same message when the recipient has no session yet (cross-org-deliver.ts).
     if (e.type !== 'message' && !(e.type === 'audit' && e.reason === 'message-queued')) return;
     // An answer: a role that messages anyone after its assignment has reported on it.
@@ -304,7 +368,7 @@ export function startLeadWatch(
       watch.messageAssigned(e.to, {
         id: String(e.data?.messageId ?? e.id),
         title: e.subject ?? 'message',
-        since: e.ts ?? Date.now(),
+        since: hostSleep.stampOf(e.ts ?? Date.now()),
       });
   });
   const known = new Set<string>();
@@ -332,8 +396,9 @@ export function startLeadWatch(
       if (twin) watch.reassigned(twin.id);
     }
     for (const n of watch.tick(
-      snapshot(daemon, name, running, roleActivity, firstSeen, now, watch.messageRoles()),
+      snapshot(daemon, name, running, roleActivity, firstSeen, watch.messageRoles()),
       now,
+      hostSleep.awake(),
     )) {
       const lead = running.agents.get(n.lead);
       if (!lead || lead.mailbox.isClosed) continue;
@@ -346,11 +411,11 @@ export function startLeadWatch(
       });
     }
   };
-  const timer = setInterval(
+  const timer = awakeInterval(
     tick,
     Math.min(10_000, Math.max(50, Math.min(cfg.notStartedMs, cfg.silentMs) / 3)),
   );
-  (timer as { unref?: () => void }).unref?.();
-  const stop = (): void => clearInterval(timer);
+  timer.unref();
+  const stop = (): void => timer.clear();
   return stop;
 }

@@ -11,7 +11,13 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { costsAction, flowAction, reportAction, validateAction } from '../../src/commands/org-observe.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
-import { endpointBriefingLines } from '../../src/orgrt/endpoint-roles.js';
+import {
+  endpointBriefingLines,
+  hasActiveEndpointWait,
+  recordEndpointWait,
+} from '../../src/orgrt/endpoint-roles.js';
+import type { RunningOrg } from '../../src/orgrt/daemon.js';
+import { hostSleep } from '../../src/orgrt/host-suspend.js';
 import { peekInbox, queueMessage } from '../../src/orgrt/inbox.js';
 import { checkOrgStructure } from '../../src/orgrt/migrate.js';
 import { buildRolePrompt } from '../../src/orgrt/session.js';
@@ -330,5 +336,24 @@ describe('M2 — endpoint delivery in a running org', () => {
     const costs = await capture(() => costsAction(ctx(), 'growth'));
     expect(costs.items.map((i: { role: string }) => i.role)).not.toContain('publisher-bot');
     expect(readFileSync(join(root, '.monomind/orgs/growth.json'), 'utf8')).toContain('publisher-bot');
+  });
+});
+
+describe('an endpoint reply wait across a host sleep', () => {
+  it('does not run out while the host sleeps, and does once awake for its timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
+    const release = hostSleep.retain();
+    try {
+      const org = {} as RunningOrg;
+      recordEndpointWait(org, { id: 'bot', endpoint: { timeout_ms: 100_000 } } as any, 'm1');
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(hasActiveEndpointWait(org)).toBe(true);
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(hasActiveEndpointWait(org)).toBe(false);
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
   });
 });

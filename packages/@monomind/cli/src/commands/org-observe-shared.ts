@@ -30,8 +30,8 @@ export const hostingDaemonFor = async (
   cwd: string,
   name: string,
 ): Promise<{ url: string } | null> => {
-  const { lookupOrg, normalizeRoot } = await import('../orgrt/broker.js');
-  const found = lookupOrg(name);
+  const { lookupOrgWaiting, normalizeRoot } = await import('../orgrt/broker.js');
+  const found = await lookupOrgWaiting(name);
   return found && (!found.root || found.root === normalizeRoot(cwd)) ? found : null;
 };
 

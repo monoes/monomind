@@ -275,8 +275,8 @@ export class OrgDaemon {
 
   /** Write a heartbeat file so `org status` can distinguish "daemon alive" from
    *  "daemon gone" even when runtime.json still says running. */
-  writeHeartbeat(): void {
-    orgStateFile.writeHeartbeat(this);
+  writeHeartbeat(): number | undefined {
+    return orgStateFile.writeHeartbeat(this);
   }
 
   clearHeartbeat(): void {
