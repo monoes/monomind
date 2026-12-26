@@ -6,14 +6,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { resolveOrgDefBlueprints } from '../catalog/blueprints.js';
-import { fullAccessTaintFindings } from '../orgrt/access-taint.js';
-import { accessValidationFindings } from '../orgrt/access-validate.js';
 import { configuredVercelVendors, isVercelSdkAvailable } from '../orgrt/agent-exec-provider.js';
 import type { RuntimeKind } from '../orgrt/daemon.js';
-import { egressPolicyFindings } from '../orgrt/egress-proxy-presets.js';
-import { checkOrgStructure } from '../orgrt/migrate.js';
-import { gitEnforcementFindings } from '../orgrt/role-sandbox.js';
 import {
   isKnownRuntime,
   locateBinary,
@@ -26,6 +20,7 @@ import { resolveModel } from '../orgrt/session.js';
 import { buildFromTemplate, ORG_TEMPLATES } from '../orgrt/templates.js';
 import { DEFAULT_MAX_TURNS_PER_MESSAGE, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
+import { collectOrgValidation } from '../orgrt/validate-org.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { listOrgConfigFiles, validateOrgName } from './org-control.js';
@@ -121,65 +116,11 @@ export const validateAction = async (ctx: CommandContext): Promise<CommandResult
     }
     try {
       const rawText = readFileSync(path, 'utf8');
-      const rawJson = JSON.parse(rawText) as { roles?: { id?: unknown; policy?: unknown }[] };
-      const parsedDef = OrgDefSchema.parse(rawJson);
-      const bp = resolveOrgDefBlueprints(parsedDef, ctx.cwd || process.cwd());
-      const def = bp.def;
-      errors.push(...bp.errors);
-      for (const n of bp.notes) log(output.info(`${stem}: ${n}`));
-      errors.push(...checkOrgStructure(def));
-      // #365: policy.access 'full' schema/runtime findings and the taint
-      // (untrusted-input reachability) checks for any full-access role.
-      const accessFindings = accessValidationFindings(
-        def,
-        rawJson.roles as { id?: unknown; policy?: Record<string, unknown> }[] | undefined,
-      );
-      errors.push(...accessFindings.errors);
-      warnings.push(...accessFindings.warnings);
-      const taintFindings = fullAccessTaintFindings(def);
-      errors.push(...taintFindings.errors);
-      warnings.push(...taintFindings.warnings);
-      // ADR-O001 D8: a cost tier that can't resolve a model for a role's
-      // provider is a config error, not a runtime fallback — surface it here
-      // as well as at daemon start, so it's caught before a run is attempted.
-      const { validateCostTiers } = await import('../orgrt/cost-tier.js');
-      errors.push(...validateCostTiers(def));
-      // S3: a typo'd placeholder would reach the prompt verbatim.
-      const { unknownPromptVarErrors } = await import('../orgrt/prompt-vars.js');
-      errors.push(...unknownPromptVarErrors(def));
-      // ADR-O001 D7: catalog size (>15 is an error, <5 a warning) and every
-      // loadout's skills/file must resolve — same checks as daemon start.
-      const { validateLoadouts } = await import('../orgrt/loadouts.js');
-      const loadoutFindings = validateLoadouts(def, ctx.cwd || process.cwd());
-      errors.push(...loadoutFindings.errors);
-      warnings.push(...loadoutFindings.warnings);
-      const { validateRoleSkills } = await import('../orgrt/skill-library.js');
-      errors.push(...def.roles.flatMap((r) => validateRoleSkills(r, ctx.cwd || process.cwd())));
-      // #258: roles whose policy.git won't have the OS sandbox behind it here
-      const gitFindings = gitEnforcementFindings(def);
-      errors.push(...gitFindings.errors);
-      warnings.push(...gitFindings.warnings);
-      // Opportunity 4: warn on open-egress roles while default stays open
-      const egressFindings = egressPolicyFindings(def);
-      errors.push(...egressFindings.errors);
-      warnings.push(...egressFindings.warnings);
-      // #492: directory scope entries, checked as the daemon will see them —
-      // after {{org_root}}/{{home}} expansion.
-      const { scopeEntryFindings } = await import('../orgrt/policy-scopes.js');
-      const { expandOrgPolicyPathVars, promptVarsFor } = await import('../orgrt/prompt-vars.js');
-      const scopeFindings = scopeEntryFindings(
-        expandOrgPolicyPathVars(def, promptVarsFor(ctx.cwd || process.cwd())).roles,
-      );
-      errors.push(...scopeFindings.errors);
-      warnings.push(...scopeFindings.warnings);
-      // Org sections spec 7.3: the shared caveat checklist.
-      const checklist = checklistFindings(def);
-      errors.push(...checklist.errors);
-      warnings.push(...checklist.warnings);
-      if (def.name !== stem)
-        warnings.push(
-          `def.name "${def.name}" differs from filename — the runtime addresses this org as "${stem}"`,
-        );
+      const rawJson = JSON.parse(rawText);
+      const result = collectOrgValidation(ctx.cwd || process.cwd(), stem, rawJson);
+      for (const n of result.notes) log(output.info(`${stem}: ${n}`));
+      errors.push(...result.errors);
+      warnings.push(...result.warnings);
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }

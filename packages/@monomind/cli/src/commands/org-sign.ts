@@ -214,9 +214,7 @@ export async function ensureOrgSignedForRun(
   if (check.ok) return undefined;
   if (check.reason === 'unsigned' && ctx.interactive && !roleContextMarker()) {
     log(
-      output.warning(
-        `org ${name} has no operator signature yet (orgs are signed since #502). Review what it may do:`,
-      ),
+      output.warning(`org ${name} has not been signed yet — review what it may do before running:`),
     );
     printReview(ctx.cwd, name, raw, digests);
     const { confirm } = await import('../prompt.js');

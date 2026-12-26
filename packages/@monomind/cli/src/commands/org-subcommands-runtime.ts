@@ -103,7 +103,13 @@ export const runSubcommand: Command = {
     },
     {
       name: 'dry-run',
-      description: "Validate and print each role's briefing without starting any agent sessions",
+      description:
+        'Validate and print a short preflight summary (signature, warnings, roles, estimated cost, approvals) without starting agent sessions',
+      type: 'boolean',
+    },
+    {
+      name: 'prompts',
+      description: "With --dry-run, also print each role's full system prompt",
       type: 'boolean',
     },
     {

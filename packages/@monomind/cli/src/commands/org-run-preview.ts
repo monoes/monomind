@@ -1,15 +1,16 @@
 // packages/@monomind/cli/src/commands/org-run-preview.ts
 //
 // `monomind org run` — what is printed before any session starts: the
-// --dry-run briefing preview, the v1-config warning and the upfront cost
-// estimate. Split out of org-run.ts's runAction.
+// --dry-run preflight preview (and optional --prompts), the v1-config
+// warning and the upfront cost estimate. Split out of org-run.ts's runAction.
 
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { resolveOrgDefBlueprints } from '../catalog/blueprints.js';
+import { instructionsDigests, verifyOrgDef } from '../orgrt/org-signature.js';
 import { roleRunSpec } from '../orgrt/role-run-spec.js';
-import { OrgDefSchema } from '../orgrt/types.js';
+import { type OrgDef, OrgDefSchema, type OrgRole } from '../orgrt/types.js';
+import { collectOrgValidation } from '../orgrt/validate-org.js';
 import { output } from '../output.js';
 import { getModelPrice, MODEL_PRICING } from '../pricing/model-pricing.js';
 import type { CommandResult } from '../types.js';
@@ -19,74 +20,243 @@ const log = (text: string): void => {
   console.log(text);
 };
 
-/** `org run --dry-run`: validate the org and print each role's actual
- *  briefing without spawning sessions. */
+export interface DryRunOptions {
+  /** Also print each role's full system prompt. */
+  prompts?: boolean;
+  /** Output format (`'json'` emits one structured JSON object). */
+  format?: unknown;
+}
+
+const DEFAULT_GATED_TOOLS = ['Bash', 'WebFetch', 'WebSearch'] as const;
+
+interface RoleApprovalSummary {
+  gated: string[];
+  auto_approve: string[];
+  denied: string[];
+}
+
+function summarizeRoleApprovals(role: OrgRole): RoleApprovalSummary {
+  const deniedList = role.policy?.denyTools ?? [];
+  const autoList = role.policy?.autoApproveTools ?? [];
+  const denied = new Set(deniedList);
+  const auto = new Set(autoList);
+  const allow = role.policy?.allowTools;
+  const candidates = [...new Set([...DEFAULT_GATED_TOOLS, ...(role.policy?.approvalTools ?? [])])];
+  const gated = candidates.filter(
+    (t) => !denied.has(t) && !auto.has(t) && (!allow || allow.includes(t)),
+  );
+  return {
+    gated,
+    auto_approve: [...autoList],
+    denied: [...deniedList],
+  };
+}
+
+function formatApprovalSummary(summary: RoleApprovalSummary): string {
+  const parts: string[] = [];
+  if (summary.gated.length) parts.push(`gated: ${summary.gated.join(', ')}`);
+  if (summary.auto_approve.length) parts.push(`auto-approve: ${summary.auto_approve.join(', ')}`);
+  if (summary.denied.length) parts.push(`denied: ${summary.denied.join(', ')}`);
+  return parts.length ? parts.join(' · ') : 'no gated tools';
+}
+
+function estimateRolesCost(
+  def: OrgDef,
+  roles: OrgRole[],
+  userRates: Record<string, number>,
+): {
+  rows: Array<{
+    id: string;
+    title: string;
+    runtime: string;
+    model: string;
+    effort?: string;
+    tokens: number;
+    cost: number;
+  }>;
+  total: number;
+} {
+  const defaultMaxTurns = def.run_config.max_turns_per_message ?? 30;
+  const rows = roles.map((r) => {
+    const spec = roleRunSpec(def, r);
+    const rate = estimateRatePer1M(spec.model, userRates);
+    const roleTurns = Math.min(r.max_turns_per_message ?? defaultMaxTurns, ESTIMATE_TURNS_CAP);
+    const tokens = roleTurns * AVG_TOKENS_PER_TURN;
+    return {
+      id: r.id,
+      title: r.title || r.type,
+      runtime: spec.runtime,
+      model: spec.model,
+      effort: spec.effort,
+      tokens,
+      cost: (tokens * rate) / 1_000_000,
+    };
+  });
+  return { rows, total: rows.reduce((s, r) => s + r.cost, 0) };
+}
+
+async function buildRolePrompts(
+  cwd: string,
+  name: string,
+  def: OrgDef,
+  sessionRoles: OrgRole[],
+  taskFlag: unknown,
+): Promise<Record<string, string>> {
+  const { buildRolePrompt, resolveRoleExtraGuidance } = await import('../orgrt/session.js');
+  const { endpointBriefingLines } = await import('../orgrt/endpoint-roles.js');
+  const { decisionBriefingLines } = await import('../orgrt/decision-roles.js');
+  const { expandRolePromptVars, promptVarsFor } = await import('../orgrt/prompt-vars.js');
+  const roster = def.roles.map((r) => r.id);
+  const bossId = (
+    sessionRoles.find((r) => r.type === 'boss' || r.reports_to === null) ?? sessionRoles[0]
+  )?.id;
+  // Same KG entity glossary the live daemon injects — the preview must
+  // match what sessions actually receive.
+  const glossary = await (async () => {
+    try {
+      const kg = await import('../memory/memory-kg.js');
+      const { orgKgScope } = await import('../orgrt/org-memory.js');
+      return await kg.kgGlossary({
+        dbPath: join(monomindDir(cwd), 'org-memory'),
+        scope: orgKgScope(name),
+      });
+    } catch {
+      return [];
+    }
+  })();
+  const prompts: Record<string, string> = {};
+  for (const role of sessionRoles) {
+    prompts[role.id] = buildRolePrompt(
+      expandRolePromptVars(role, promptVarsFor(cwd)),
+      { name: def.name, goal: (taskFlag as string | undefined) ?? def.goal },
+      roster,
+      glossary,
+      resolveRoleExtraGuidance(role, cwd),
+      role.id === bossId
+        ? [...endpointBriefingLines(def), ...decisionBriefingLines(def)]
+        : undefined,
+    );
+  }
+  return prompts;
+}
+
+/** `org run --dry-run`: validate the org and print a concise preflight summary
+ *  (signature state, validation warnings, roles with runtime/model, estimated
+ *  cost, and approval rules) without spawning sessions. Pass `prompts: true`
+ *  (`--prompts`) to also print each role's full system prompt. */
 export async function printDryRun(
   cwd: string,
   orgsDir: string,
   name: string,
   taskFlag: unknown,
+  opts: DryRunOptions = {},
 ): Promise<CommandResult> {
   try {
-    const parsedDef = OrgDefSchema.parse(
-      JSON.parse(readFileSync(join(orgsDir, `${name}.json`), 'utf8')),
-    );
-    const bp = resolveOrgDefBlueprints(parsedDef, cwd);
-    for (const n of bp.notes) log(output.info(n));
-    if (bp.errors.length) throw new Error(bp.errors.join('; '));
-    const def = bp.def;
-    const { buildRolePrompt, resolveRoleExtraGuidance } = await import('../orgrt/session.js');
-    const { agentRoles, endpointBriefingLines } = await import('../orgrt/endpoint-roles.js');
-    const { decisionBriefingLines } = await import('../orgrt/decision-roles.js');
-    const { expandRolePromptVars, promptVarsFor } = await import('../orgrt/prompt-vars.js');
-    const roster = def.roles.map((r) => r.id);
-    // M2: endpoint roles get no session, so no briefing and no budget share.
+    const rawJson = JSON.parse(readFileSync(join(orgsDir, `${name}.json`), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    const validation = collectOrgValidation(cwd, name, rawJson);
+    if (!validation.def || validation.blueprintErrors.length) {
+      const detail = validation.blueprintErrors.length
+        ? validation.blueprintErrors.join('; ')
+        : validation.errors.join('; ');
+      throw new Error(detail || 'invalid org config');
+    }
+    const def = validation.def;
+    const { agentRoles } = await import('../orgrt/endpoint-roles.js');
     const sessionRoles = agentRoles(def.roles);
-    const bossId = (
-      sessionRoles.find((r) => r.type === 'boss' || r.reports_to === null) ?? sessionRoles[0]
-    )?.id;
-    const perRole = Math.floor(
-      (def.run_config.budget_tokens ?? 1_000_000) / Math.max(1, sessionRoles.length),
+    const goal = (typeof taskFlag === 'string' && taskFlag ? taskFlag : def.goal) || '(none)';
+
+    const digests = instructionsDigests(rawJson, cwd);
+    const sigCheck = verifyOrgDef(cwd, name, rawJson, { digests });
+    const sigStatus = sigCheck.ok ? 'signed' : sigCheck.reason;
+
+    const { userRates, ratesFileUsed } = loadUserRates();
+    const { rows: roleRows, total: estimate } = estimateRolesCost(def, sessionRoles, userRates);
+    const autonomyLevel = (rawJson.autonomy as { level?: string } | undefined)?.level ?? 'manual';
+    const approvalsByRole = Object.fromEntries(
+      sessionRoles.map((r) => [r.id, summarizeRoleApprovals(r)]),
     );
-    // Same KG entity glossary the live daemon injects — the preview must
-    // match what sessions actually receive.
-    const glossary = await (async () => {
-      try {
-        const kg = await import('../memory/memory-kg.js');
-        const { orgKgScope } = await import('../orgrt/org-memory.js');
-        return await kg.kgGlossary({
-          dbPath: join(monomindDir(process.cwd()), 'org-memory'),
-          scope: orgKgScope(name),
-        });
-      } catch {
-        return [];
-      }
-    })();
+
+    const includePrompts = opts.prompts === true;
+    const prompts = includePrompts
+      ? await buildRolePrompts(cwd, name, def, sessionRoles, taskFlag)
+      : undefined;
+
+    if (opts.format === 'json') {
+      const payload = {
+        v: 1,
+        org: name,
+        goal,
+        signature: sigCheck.ok
+          ? { status: 'signed' as const }
+          : { status: sigCheck.reason, message: sigCheck.message },
+        warnings: validation.warnings,
+        errors: validation.errors,
+        roles: roleRows.map((r) => ({
+          id: r.id,
+          title: r.title,
+          runtime: r.runtime,
+          model: r.model,
+          effort: r.effort ?? null,
+          estimated_cost_usd: Number(r.cost.toFixed(4)),
+          approvals: approvalsByRole[r.id],
+        })),
+        estimated_cost_usd: Number(estimate.toFixed(4)),
+        autonomy: autonomyLevel,
+        ...(prompts ? { prompts } : {}),
+      };
+      process.stdout.write(`${JSON.stringify(payload)}\n`);
+      return { success: true, message: 'dry run complete — no sessions started' };
+    }
+
+    for (const n of validation.notes) log(output.info(n));
+    log(output.info(`DRY RUN — org ${name} (${sessionRoles.length} roles)`));
+    log(`Goal: ${goal}`);
+    const sigLine = sigCheck.ok
+      ? 'Signature: signed'
+      : `Signature: ${sigStatus} — run \`monomind org sign ${name}\` before starting`;
+    log(sigCheck.ok ? output.success(sigLine) : output.warning(sigLine));
+    const valSummary = `Validation: ${validation.errors.length} error(s), ${validation.warnings.length} warning(s)`;
     log(
-      output.info(
-        `DRY RUN — org ${name}: ${sessionRoles.length} roles, ${perRole} tokens each, goal: ${taskFlag ?? def.goal}`,
-      ),
+      validation.errors.length
+        ? output.error(valSummary)
+        : validation.warnings.length
+          ? output.warning(valSummary)
+          : output.success(valSummary),
     );
-    for (const role of sessionRoles) {
-      const spec = roleRunSpec(def, role);
+    for (const e of validation.errors) log(output.error(`  ${e}`));
+    for (const w of validation.warnings) log(output.warning(`  ${w}`));
+
+    log(output.bold('Roles:'));
+    for (const r of roleRows) {
+      const modelLabel = r.effort ? `${r.model} · ${r.effort}` : r.model;
       log(
-        output.info(
-          `\n─── ${role.id} (${role.title || role.type}) [${spec.model}${spec.effort ? ` · ${spec.effort}` : ''}] ───`,
-        ),
+        `  ${r.id.padEnd(20)} ${r.runtime.padEnd(12)} ${modelLabel.padEnd(28)} ~$${r.cost.toFixed(2)}`,
       );
-      log(
-        buildRolePrompt(
-          // Same org root the live daemon uses (new OrgDaemon(ctx.cwd)).
-          expandRolePromptVars(role, promptVarsFor(cwd)),
-          { name: def.name, goal: (taskFlag as string | undefined) ?? def.goal },
-          roster,
-          glossary,
-          resolveRoleExtraGuidance(role, cwd),
-          role.id === bossId
-            ? [...endpointBriefingLines(def), ...decisionBriefingLines(def)]
-            : undefined,
-        ),
-      );
+    }
+    const rateNote = ratesFileUsed
+      ? '~/.monomind/rates.json and built-in rates'
+      : 'built-in rates; override in ~/.monomind/rates.json';
+    log(`Estimated cost: ~$${estimate.toFixed(2)} (${rateNote})`);
+
+    log(output.bold(`Approvals (autonomy: ${autonomyLevel}):`));
+    for (const r of sessionRoles) {
+      log(`  ${r.id.padEnd(20)} ${formatApprovalSummary(approvalsByRole[r.id])}`);
+    }
+
+    if (includePrompts && prompts) {
+      for (const r of roleRows) {
+        log(
+          output.info(
+            `\n─── ${r.id} (${r.title}) [${r.model}${r.effort ? ` · ${r.effort}` : ''}] ───`,
+          ),
+        );
+        log(prompts[r.id]);
+      }
+    } else {
+      log(output.dim('Run with --prompts to inspect full role system prompts.'));
     }
     return { success: true, message: 'dry run complete — no sessions started' };
   } catch (err) {
@@ -159,8 +329,7 @@ export function checkV1Config(orgsDir: string, name: string): CommandResult | un
 // Anthropic providers) fall back to the manually maintained EXTRA table
 // below. A user-editable ~/.monomind/rates.json override, when present,
 // takes precedence over both. Either way this is static data, not a live
-// query, so a "stale rates" warning is always shown to make that
-// limitation visible rather than implying live pricing.
+// query, so the estimate notes where the rates come from.
 
 // Models absent from MODEL_PRICING (not yet in the canonical pricing table).
 const EXTRA_MODEL_RATE_PER_1M: Record<string, number> = {
@@ -256,8 +425,8 @@ export async function printCostEstimate(
       ),
     );
     log(
-      output.warning(
-        `  ⚠ stale rates: no live provider pricing lookup — ${ratesFileUsed ? `using ~/.monomind/rates.json + ` : ''}hardcoded table (edit ~/.monomind/rates.json to override)`,
+      output.dim(
+        `  Estimated using ${ratesFileUsed ? '~/.monomind/rates.json and ' : ''}built-in rates (override in ~/.monomind/rates.json)`,
       ),
     );
     for (const r of perRoleRows) {
