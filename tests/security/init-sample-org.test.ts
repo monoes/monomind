@@ -17,7 +17,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { egressPolicyFindings } from '../../packages/@monomind/cli/src/orgrt/egress-proxy-presets.js';
 import { roleRunSpec } from '../../packages/@monomind/cli/src/orgrt/role-run-spec.js';
+import { OrgDefSchema } from '../../packages/@monomind/cli/src/orgrt/types.js';
+import { checklistFindings } from '../../packages/@monomind/cli/src/orgrt/validate-checklist.js';
 
 describe('C5 — init emits a runnable sample org', () => {
   let tmpDir: string;
@@ -56,6 +59,11 @@ describe('C5 — init emits a runnable sample org', () => {
     for (const role of parsed.roles) {
       expect(roleRunSpec(parsed, role).model, role.id).toBeTruthy();
     }
+
+    // Sample org validates with 0 errors and 0 warnings out of the box
+    const def = OrgDefSchema.parse(parsed);
+    expect(checklistFindings(def)).toEqual({ errors: [], warnings: [] });
+    expect(egressPolicyFindings(def)).toEqual({ errors: [], warnings: [] });
   });
 
   it('does not overwrite an existing sample-team.json on re-init', async () => {

@@ -4,11 +4,13 @@
 
 import { describe, expect, it } from 'vitest';
 import { latestModel } from '../../packages/@monomind/cli/src/latest-models.js';
+import { egressPolicyFindings } from '../../packages/@monomind/cli/src/orgrt/egress-proxy-presets.js';
 import { roleRunSpec } from '../../packages/@monomind/cli/src/orgrt/role-run-spec.js';
 import {
   buildFromTemplate,
   ORG_TEMPLATES,
 } from '../../packages/@monomind/cli/src/orgrt/templates.js';
+import { DEFAULT_MAX_TURNS_PER_MESSAGE } from '../../packages/@monomind/cli/src/orgrt/types.js';
 import { checklistFindings } from '../../packages/@monomind/cli/src/orgrt/validate-checklist.js';
 import { defaultClaudeModel } from '../../packages/@monomind/cli/src/orgrt/vercel-providers.js';
 
@@ -102,5 +104,75 @@ describe('All templates — schema validity', () => {
         name,
       ).toEqual([]);
     }
+  });
+
+  it('sets explicit budgets, turn limits, self-contained boss briefs, narrow egress, and safe tool policies', () => {
+    const DANGEROUS_AUTO_APPROVE = ['Bash', 'WebFetch', 'WebSearch'];
+    const NON_SHELL_TEMPLATES = ['content-team', 'kg-extraction'];
+
+    for (const name of Object.keys(ORG_TEMPLATES)) {
+      const def = buildFromTemplate(name, `test-${name}`)!;
+      // Explicit finite turn limit instead of the 100k fallback
+      expect(def.run_config.max_turns_per_message, name).toBeLessThan(
+        DEFAULT_MAX_TURNS_PER_MESSAGE,
+      );
+      expect(def.run_config.max_turns_per_message, name).toBeGreaterThanOrEqual(20);
+
+      // Every role on default priced Claude runtime has an explicit USD budget and narrow network presets
+      for (const role of def.roles) {
+        expect(role.budget_usd, `${name}/${role.id} budget_usd`).toBeGreaterThan(0);
+        expect(
+          role.policy?.network?.presets?.length,
+          `${name}/${role.id} network presets`,
+        ).toBeGreaterThan(0);
+        expect(
+          role.policy?.network?.allowDomains,
+          `${name}/${role.id} no wildcard allowDomains`,
+        ).toBeUndefined();
+        for (const tool of DANGEROUS_AUTO_APPROVE) {
+          expect(
+            role.policy?.autoApproveTools ?? [],
+            `${name}/${role.id} must never autoApprove ${tool}`,
+          ).not.toContain(tool);
+        }
+      }
+
+      // Boss role requires self-contained task briefs (#8)
+      const boss = def.roles.find((r) => r.type === 'boss')!;
+      expect(boss.responsibilities.join('\n'), `${name} boss brief`).toMatch(/self-contained/i);
+
+      // No errors, no #4/#8/egress warnings
+      const egress = egressPolicyFindings(def);
+      expect(egress.errors, `${name} egress errors`).toEqual([]);
+      expect(egress.warnings, `${name} egress warnings`).toEqual([]);
+
+      const { errors, warnings } = checklistFindings(def);
+      expect(errors, `${name} checklist errors`).toEqual([]);
+      expect(
+        warnings.filter((w) => /#4 |#8 /.test(w)),
+        `${name} #4/#8 warnings`,
+      ).toEqual([]);
+
+      // Templates whose roles do not need shell or web tools validate with 0 warnings total
+      if (NON_SHELL_TEMPLATES.includes(name)) {
+        expect(warnings, `${name} total warnings`).toEqual([]);
+      }
+    }
+
+    // Writing and review roles deny Bash; execution roles keep Bash gated (not denied, not auto-approved)
+    const content = buildFromTemplate('content-team', 'c')!;
+    expect(content.roles.find((r) => r.id === 'writer')?.policy?.denyTools).toContain('Bash');
+    expect(content.roles.find((r) => r.id === 'reviewer')?.policy?.denyTools).toContain('Bash');
+
+    const dev = buildFromTemplate('dev-team', 'd')!;
+    expect(dev.roles.find((r) => r.id === 'code-reviewer')?.policy?.denyTools).toContain('Bash');
+    expect(dev.roles.find((r) => r.id === 'tech-lead')?.policy?.denyTools).toContain('Bash');
+    expect(dev.roles.find((r) => r.id === 'developer')?.policy?.denyTools ?? []).not.toContain(
+      'Bash',
+    );
+    expect(dev.roles.find((r) => r.id === 'qa')?.policy?.denyTools ?? []).not.toContain('Bash');
+    expect(dev.roles.find((r) => r.id === 'developer')?.policy?.network?.presets).toEqual(
+      expect.arrayContaining(['provider', 'npm', 'git-forge']),
+    );
   });
 });
