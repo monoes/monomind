@@ -100,14 +100,26 @@ export function generateSharedAgentsMd(pin?: string): string {
   ].join('\n');
 }
 
+/** Earlier Kimi AGENTS.md body before recall matched `memory_pattern-search`. */
+const legacyKimiAgentsMdBeforeFix = (pin?: string): string =>
+  generateKimiAgentsMd(pin).replaceAll('memory_pattern-search', 'memory_kg_search');
+
 const LEGACY_AGENTS_BLOCKS = [
-  { marker: 'agents-md:codex', generate: generateCodexAgentsMd },
-  { marker: 'agents-md:kimi', generate: generateKimiAgentsMd },
+  { marker: 'agents-md:codex', generators: [generateCodexAgentsMd] },
+  {
+    marker: 'agents-md:kimi',
+    generators: [generateKimiAgentsMd, legacyKimiAgentsMdBeforeFix],
+  },
 ] as const;
 
 const ALL_AGENTS_MARKERS = ['agents-md', 'agents-md:codex', 'agents-md:kimi'] as const;
 
-const LEGACY_GENERATORS = [generateCodexAgentsMd, generateAgentsMd, generateKimiAgentsMd] as const;
+const LEGACY_GENERATORS = [
+  generateCodexAgentsMd,
+  generateAgentsMd,
+  generateKimiAgentsMd,
+  legacyKimiAgentsMdBeforeFix,
+] as const;
 
 function escapeRe(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -213,13 +225,10 @@ function collapseAgentsMdContent(
   const hadCodexOrKimi = LEGACY_AGENTS_BLOCKS.some(
     ({ marker }) => readGeneratedBlock(content, marker) !== null,
   );
-  for (const { marker, generate } of LEGACY_AGENTS_BLOCKS) {
-    const removed = guard.removeBlock(
-      file,
-      content,
-      marker,
-      [generate(), generate(options.mcp?.pin)],
-      (t) => stripTaggedBlock(t, marker),
+  for (const { marker, generators } of LEGACY_AGENTS_BLOCKS) {
+    const expected = generators.flatMap((gen) => [gen(), gen(options.mcp?.pin)]);
+    const removed = guard.removeBlock(file, content, marker, expected, (t) =>
+      stripTaggedBlock(t, marker),
     );
     if (removed !== null) content = removed;
   }

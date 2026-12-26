@@ -230,7 +230,7 @@ Two things `init` leaves off unless you ask: Claude Code's experimental Agent Te
 <details>
 <summary><strong>Using Antigravity (agy)?</strong></summary>
 
-Nothing extra to do when Antigravity is installed (`agy`/`gemini` on PATH or `~/.gemini`): `monomind init` then writes `GEMINI.md`, `.gemini/rules/`, and a live status bar wired through `.gemini/settings.json`. It writes no Antigravity MCP config; register the server in `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`) yourself. See [Antigravity guide →](concepts/antigravity.md).
+Nothing extra to do when Antigravity is installed (`agy`/`gemini` on PATH or `~/.gemini`): `monomind init` then writes `GEMINI.md`, `.agents/rules/monomind.md`, and `.gemini/helpers/statusline.sh` (enable the status bar in `agy` via `/statusline` or user-level `~/.gemini/antigravity-cli/settings.json`). It writes no Antigravity MCP config; register the server in `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`) yourself. See [Antigravity guide →](concepts/antigravity.md).
 
 </details>
 

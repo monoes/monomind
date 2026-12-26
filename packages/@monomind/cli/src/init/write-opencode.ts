@@ -4,6 +4,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { backup } from '../platform-adapters/mutation.js';
 import { guardFor } from './file-guard.js';
 import {
   atomicWriteFile,
@@ -23,6 +24,7 @@ import {
   generateStatusCommand,
   opencodeCommandFilename,
 } from './opencode-generator.js';
+import { MAX_EXEC_FILE_BYTES } from './shared.js';
 import type { InitOptions, InitResult } from './types.js';
 import { isConvertibleCommand } from './write-kimicode.js';
 
@@ -51,6 +53,7 @@ export async function writeOpencodeFiles(
     // refreshed (e.g. for --pin).
     try {
       const existing = JSON.parse(fs.readFileSync(opencodeJsonPath, 'utf-8'));
+      migrateOpencodeMcpEnv(existing);
       const generated = JSON.parse(generateOpencodeJson(options));
       const merged = mergeJsonDefaults(existing, generated) as Record<string, any>;
       const command = generated.mcp?.monomind?.command;
@@ -274,6 +277,59 @@ function writeConverted(
   return true;
 }
 
+/**
+ * Rename legacy `mcp.monomind.env` to `mcp.monomind.environment` (OpenCode's
+ * config schema key). Preserves user-added vars from `env` and never touches
+ * any other MCP server entry. Returns true when the object was modified.
+ */
+export function migrateOpencodeMcpEnv(config: unknown): boolean {
+  if (!isPlainObject(config)) return false;
+  const mcp = config.mcp;
+  if (!isPlainObject(mcp)) return false;
+  const monomind = mcp.monomind;
+  if (!isPlainObject(monomind) || !isPlainObject(monomind.env)) return false;
+  const existingEnvironment = isPlainObject(monomind.environment) ? monomind.environment : {};
+  monomind.environment = { ...monomind.env, ...existingEnvironment };
+  delete monomind.env;
+  return true;
+}
+
+/**
+ * `init upgrade` repair: migrate `mcp.monomind.env` -> `environment` in an
+ * existing `opencode.json`, backing up the file first and leaving other entries
+ * untouched. When the file cannot be parsed as strict JSON (e.g. JSONC comments)
+ * and appears to carry `mcp.monomind.env`, leaves it untouched and appends a
+ * warning with the exact manual edit. Returns a status label when updated.
+ */
+export function repairOpencodeConfig(
+  targetDir: string,
+  backupDir?: string,
+  warnings?: string[],
+): string | null {
+  const file = path.join(targetDir, 'opencode.json');
+  if (!fs.existsSync(file) || fs.statSync(file).size > MAX_EXEC_FILE_BYTES) return null;
+  const raw = fs.readFileSync(file, 'utf-8');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    if (raw.includes('"monomind"') && /"env"\s*:/.test(raw)) {
+      warnings?.push(
+        'opencode.json could not be parsed as strict JSON (for example, it contains comments) and was left untouched. Rename `mcp.monomind.env` to `mcp.monomind.environment` by hand.',
+      );
+    }
+    return null;
+  }
+  if (!migrateOpencodeMcpEnv(parsed)) return null;
+  backup(file, targetDir, false, backupDir);
+  atomicWriteFile(file, `${JSON.stringify(parsed, null, 2)}\n`);
+  return 'opencode.json (migrated mcp.monomind.env -> environment)';
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
 /** `existing` with every key it lacks filled in from `defaults`: objects are
  *  merged recursively, arrays gain the default items they are missing, and
  *  an existing value always wins over a default. */
@@ -282,9 +338,7 @@ function mergeJsonDefaults(existing: unknown, defaults: unknown): unknown {
     const seen = new Set(existing.map((item) => JSON.stringify(item)));
     return [...existing, ...defaults.filter((item) => !seen.has(JSON.stringify(item)))];
   }
-  const isObject = (v: unknown): v is Record<string, unknown> =>
-    typeof v === 'object' && v !== null && !Array.isArray(v);
-  if (!isObject(existing) || !isObject(defaults))
+  if (!isPlainObject(existing) || !isPlainObject(defaults))
     return existing === undefined ? defaults : existing;
   const merged: Record<string, unknown> = { ...existing };
   for (const [key, value] of Object.entries(defaults)) {

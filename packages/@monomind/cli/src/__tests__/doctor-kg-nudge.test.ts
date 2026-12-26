@@ -4,13 +4,14 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkHookSettings } from '../commands/doctor-hook-settings-checks.js';
 import { checkKgNudge, kgNudgeState } from '../commands/doctor-kg-nudge.js';
+import { executeUpgrade } from '../init/upgrade.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -19,44 +20,56 @@ afterEach(() => {
 const ENVS: [string, Record<string, string>][] = [
   ['unset', {}],
   ['empty', { MONOMIND_KG_NUDGE: '' }],
+  ['1', { MONOMIND_KG_NUDGE: '1' }],
   ['true', { MONOMIND_KG_NUDGE: 'true' }],
+  ['on', { MONOMIND_KG_NUDGE: 'on' }],
+  ['yes', { MONOMIND_KG_NUDGE: 'yes' }],
   ['0', { MONOMIND_KG_NUDGE: '0' }],
   ['false', { MONOMIND_KG_NUDGE: 'false' }],
-  ['off in CI', { MONOMIND_KG_NUDGE: '0', CI: 'true' }],
+  ['on in CI', { MONOMIND_KG_NUDGE: '1', CI: 'true' }],
   ['CI', { CI: 'true' }],
-  ['CI=false', { CI: 'false' }],
-  ['org role', { MONOMIND_ORG_ROLE: 'builder' }],
-  ['org name', { MONOMIND_ORG_NAME: 'acme' }],
-  ['SDK agent', { MONOMIND_SDK_AGENT: '1' }],
-  ['exec', { MONOMIND_AGENT_EXEC: '1' }],
-  ['headless', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }],
-  ['interactive', { CLAUDE_CODE_ENTRYPOINT: 'cli' }],
+  ['CI=false with opt-in', { MONOMIND_KG_NUDGE: 'true', CI: 'false' }],
+  ['org role with opt-in', { MONOMIND_KG_NUDGE: 'true', MONOMIND_ORG_ROLE: 'builder' }],
+  ['org name with opt-in', { MONOMIND_KG_NUDGE: 'true', MONOMIND_ORG_NAME: 'acme' }],
+  ['SDK agent with opt-in', { MONOMIND_KG_NUDGE: 'true', MONOMIND_SDK_AGENT: '1' }],
+  ['exec with opt-in', { MONOMIND_KG_NUDGE: 'true', MONOMIND_AGENT_EXEC: '1' }],
+  ['headless with opt-in', { MONOMIND_KG_NUDGE: 'true', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }],
+  ['interactive with opt-in', { MONOMIND_KG_NUDGE: 'true', CLAUDE_CODE_ENTRYPOINT: 'cli' }],
 ];
 
 describe('doctor: the distil request state (#903)', () => {
-  it('is on by default, with the reason', async () => {
+  it('is off by default, passes without urging opt-in, and clarifies it does not fill the graph', async () => {
     for (const k of ['MONOMIND_KG_NUDGE', 'CI', 'CLAUDE_CODE_ENTRYPOINT']) vi.stubEnv(k, '');
     for (const k of ['ORG_ROLE', 'ORG_NAME', 'SDK_AGENT', 'AGENT_EXEC'])
       vi.stubEnv(`MONOMIND_${k}`, '');
     const check = await checkKgNudge();
     expect(check.status).toBe('pass');
-    expect(check.message).toContain('distil request is on');
-    expect(check.message).toContain('default for interactive sessions');
-  });
-
-  it('says the off switch is what turned it off', async () => {
-    vi.stubEnv('MONOMIND_KG_NUDGE', '0');
-    const check = await checkKgNudge();
+    expect(check.fix).toBeUndefined();
     expect(check.message).toContain('distil request is off');
-    expect(check.message).toContain('MONOMIND_KG_NUDGE=0');
+    expect(check.message).toContain('off by default');
+    expect(check.message).toContain('does not fill the graph');
   });
 
-  it('names the unattended run that keeps it off', () => {
-    expect(kgNudgeState({ CI: 'true' })).toEqual({
+  it('reports on when explicitly opted in via MONOMIND_KG_NUDGE', async () => {
+    for (const k of ['CI', 'CLAUDE_CODE_ENTRYPOINT']) vi.stubEnv(k, '');
+    for (const k of ['ORG_ROLE', 'ORG_NAME', 'SDK_AGENT', 'AGENT_EXEC'])
+      vi.stubEnv(`MONOMIND_${k}`, '');
+    vi.stubEnv('MONOMIND_KG_NUDGE', '1');
+    const check = await checkKgNudge();
+    expect(check.status).toBe('pass');
+    expect(check.message).toContain('distil request is on');
+    expect(check.message).toContain('MONOMIND_KG_NUDGE');
+    expect(check.message).toContain('apart from the knowledge graph');
+  });
+
+  it('names the unattended run that keeps it off even when opted in', () => {
+    expect(kgNudgeState({ MONOMIND_KG_NUDGE: '1', CI: 'true' })).toEqual({
       on: false,
       reason: 'unattended here: CI is set',
     });
-    expect(kgNudgeState({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' }).reason).toContain('headless');
+    expect(
+      kgNudgeState({ MONOMIND_KG_NUDGE: 'true', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' }).reason,
+    ).toContain('headless');
   });
 
   it.each(ENVS)('agrees with the hook handler when %s', (_name, env) => {
@@ -89,22 +102,105 @@ describe('doctor: the distil request state (#903)', () => {
   });
 });
 
-describe('doctor: hook settings with the old Stop guard (#903)', () => {
-  it('warns that the request stays off until init upgrade --settings', async () => {
+describe('doctor & upgrade: Stop kg-distill guard migration (#903)', () => {
+  const OLD_DEFAULT_ON =
+    'sh -c \'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; [ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill\'';
+  const OLD_EQUALS_TRUE =
+    'sh -c \'[ "$MONOMIND_KG_NUDGE" = true ] || exit 0; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill\'';
+
+  it('warns when settings still carry either legacy Stop guard', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-nudge-settings-'));
     try {
       mkdirSync(join(dir, '.claude'));
-      const command = `sh -c '[ "$MONOMIND_KG_NUDGE" = true ] || exit 0; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill'`;
+      for (const command of [OLD_DEFAULT_ON, OLD_EQUALS_TRUE]) {
+        writeFileSync(
+          join(dir, '.claude', 'settings.json'),
+          JSON.stringify({
+            hooks: { Stop: [{ hooks: [{ type: 'command', command, timeout: 5 }] }] },
+          }),
+        );
+        const check = await checkHookSettings(dir);
+        expect(check.status).toBe('warn');
+        expect(check.message).toContain('outdated Stop guard in Stop: hook-handler.cjs kg-distill');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('init upgrade refreshes both legacy Stop guards, turns off default-on installs, keeps explicit opt-ins, and preserves existing notes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-nudge-upgrade-'));
+    try {
+      mkdirSync(join(dir, '.claude'), { recursive: true });
+      mkdirSync(join(dir, '.monomind', 'data', 'kg-unverified'), { recursive: true });
+      const notesMarker = join(dir, '.monomind', 'data', 'kg-unverified', 'memory.db');
+      writeFileSync(notesMarker, 'existing-notes-bytes');
       writeFileSync(
         join(dir, '.claude', 'settings.json'),
-        JSON.stringify({
-          hooks: { Stop: [{ hooks: [{ type: 'command', command, timeout: 5 }] }] },
-        }),
+        JSON.stringify(
+          {
+            env: { MONOMIND_V1_ENABLED: 'true' },
+            hooks: {
+              Stop: [{ hooks: [{ type: 'command', command: OLD_DEFAULT_ON, timeout: 5 }] }],
+            },
+          },
+          null,
+          2,
+        ),
       );
-      const check = await checkHookSettings(dir);
-      expect(check.status).toBe('warn');
-      expect(check.message).toContain('old opt-in form of Stop: hook-handler.cjs kg-distill');
-      expect(check.fix).toContain('init upgrade --settings');
+
+      const up = await executeUpgrade(dir, false);
+      expect(up.success).toBe(true);
+      const after = JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf-8'));
+      const cmd: string = after.hooks.Stop[0].hooks[0].command;
+      expect(cmd).not.toContain('0|false|off|no');
+      expect(cmd).toContain('*) exit 0;;');
+      expect(after.env.MONOMIND_KG_NUDGE).toBeUndefined();
+      // Existing unverified session notes stay untouched.
+      expect(existsSync(notesMarker)).toBe(true);
+      expect(readFileSync(notesMarker, 'utf-8')).toBe('existing-notes-bytes');
+
+      // Explicit opt-in with the oldest `= true` guard (e.g. env.MONOMIND_KG_NUDGE="1")
+      // also gets refreshed to the current guard while preserving the explicit env value.
+      writeFileSync(
+        join(dir, '.claude', 'settings.json'),
+        JSON.stringify(
+          {
+            env: { MONOMIND_KG_NUDGE: '1' },
+            hooks: {
+              Stop: [{ hooks: [{ type: 'command', command: OLD_EQUALS_TRUE, timeout: 5 }] }],
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      const upOldest = await executeUpgrade(dir, false);
+      expect(upOldest.success).toBe(true);
+      const afterOldest = JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf-8'));
+      expect(afterOldest.env.MONOMIND_KG_NUDGE).toBe('1');
+      expect(afterOldest.hooks.Stop[0].hooks[0].command).not.toContain('= true');
+      expect(afterOldest.hooks.Stop[0].hooks[0].command).toContain('*) exit 0;;');
+
+      // Explicit opt-in under --settings is preserved too.
+      writeFileSync(
+        join(dir, '.claude', 'settings.json'),
+        JSON.stringify(
+          {
+            env: { MONOMIND_KG_NUDGE: 'true' },
+            hooks: {
+              Stop: [{ hooks: [{ type: 'command', command: OLD_DEFAULT_ON, timeout: 5 }] }],
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      const upOptIn = await executeUpgrade(dir, true);
+      expect(upOptIn.success).toBe(true);
+      const afterOptIn = JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf-8'));
+      expect(afterOptIn.env.MONOMIND_KG_NUDGE).toBe('true');
+      expect(afterOptIn.hooks.Stop[0].hooks[0].command).toContain('*) exit 0;;');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

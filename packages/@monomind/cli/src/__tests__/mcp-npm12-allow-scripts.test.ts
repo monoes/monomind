@@ -46,9 +46,10 @@ describe('generated MCP launches allow the better-sqlite3 install script (#853)'
     };
     expect(kimi.mcpServers.monomind.env).toMatchObject(MCP_NPM_ENV);
     const opencode = generateOpencodeConfig(options()) as {
-      mcp: { monomind: { env: Record<string, string> } };
+      mcp: { monomind: { environment: Record<string, string>; env?: unknown } };
     };
-    expect(opencode.mcp.monomind.env).toMatchObject(MCP_NPM_ENV);
+    expect(opencode.mcp.monomind.environment).toMatchObject(MCP_NPM_ENV);
+    expect(opencode.mcp.monomind).not.toHaveProperty('env');
   });
 
   it('codex config.toml carries it', () => {

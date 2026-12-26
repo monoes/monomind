@@ -35,11 +35,14 @@ import {
   addAllowRulesToSettings,
   indexProject,
   mergeSettingsForUpgrade,
+  refreshLegacyGuardsInSettings,
   syncHelperTree,
   type UpgradeResult,
 } from './upgrade-steps.js';
 import { upgradeAgentsMd } from './write-agents.js';
+import { repairAntigravityFiles } from './write-antigravity.js';
 import { writeCapabilitiesDoc } from './write-capabilities.js';
+import { repairOpencodeConfig } from './write-opencode.js';
 import { keepUnmergedSettings, readSettingsObject, SETTINGS_TOO_LARGE } from './write-settings.js';
 
 export type { UpgradeResult };
@@ -226,13 +229,17 @@ export async function executeUpgrade(
     }
 
     // 1.5b. Migrate legacy multi-block AGENTS.md (agents-md:codex / agents-md /
-    // agents-md:kimi) into one shared block without touching user text.
+    // agents-md:kimi) into one shared block without touching user text, and
+    // repair Antigravity rules/statusLine paths written by older releases.
     const agentsMdMigrated = upgradeAgentsMd(targetDir, upgradeOptions, docsResult);
+    const agyRepaired = repairAntigravityFiles(targetDir, upgradeOptions, guard);
     const refreshedBlocks = refreshInstructionBlocks(targetDir, upgradeOptions, docsResult);
     if (agentsMdMigrated && !refreshedBlocks.includes('AGENTS.md')) {
       result.updated.push('AGENTS.md');
     }
-    result.updated.push(...refreshedBlocks);
+    for (const item of [...agyRepaired, ...refreshedBlocks]) {
+      if (!result.updated.includes(item)) result.updated.push(item);
+    }
 
     // 1.6. Collapse the one-block-per-platform copies an older install left in
     // `.agents/skills` (every platform sharing it wrote its own full copy).
@@ -356,13 +363,17 @@ export async function executeUpgrade(
     }
 
     // 4. Add monomind's allow rules an existing settings.json lacks (every
-    // upgrade, not only --settings), so new generated commands stop prompting.
+    // upgrade, not only --settings), so new generated commands stop prompting,
+    // and replace retired monomind shell guards (e.g. default-on Stop kg-distill).
     addAllowRulesToSettings(targetDir, result, guard);
+    refreshLegacyGuardsInSettings(targetDir, result, guard);
 
     // The generated pins follow the CLI.
     const repin = repinMcpConfig(targetDir, guard.backupDir);
     if (repin.status === 'repinned') result.updated.push(repinnedLabel(repin.from, repin.to));
     else if (repin.status === 'kept') guard.warnings.push(keptPinWarning(repin.from, repin.why));
+    const opencodeRepair = repairOpencodeConfig(targetDir, guard.backupDir, guard.warnings);
+    if (opencodeRepair) result.updated.push(opencodeRepair);
     result.updated.push(
       ...repinPlatformConfigs(targetDir, guard.backupDir),
       ...repinPostCommitHooks(targetDir, guard),

@@ -104,7 +104,7 @@ export function mcpServerEntry(
 ): Record<string, unknown> {
   const command = mcpCommand(platform, os, pin);
   if (platform === 'opencode') {
-    return { type: 'local', command, enabled: true, env: { ...env } };
+    return { type: 'local', command, enabled: true, environment: { ...env } };
   }
 
   const [executable, ...args] = command;

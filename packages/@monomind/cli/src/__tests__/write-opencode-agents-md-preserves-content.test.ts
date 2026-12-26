@@ -352,6 +352,44 @@ describe('AGENTS.md has one owner (writeAgentsMd)', () => {
     expect(after).not.toContain('monomind-block:agents-md:kimi');
   });
 
+  it('generateKimiAgentsMd pairs memory_pattern-store with memory_pattern-search (same store)', () => {
+    const md = generateKimiAgentsMd();
+    expect(md).toContain('`mcp__monomind__memory_pattern-store` to save');
+    expect(md).toContain('`mcp__monomind__memory_pattern-search` to recall');
+    expect(md).not.toContain('`mcp__monomind__memory_kg_search` to recall');
+  });
+
+  it('init upgrade migrates an older Kimi AGENTS.md (with mismatched memory_kg_search recall) cleanly without false edit warnings', async () => {
+    const oldKimiBody = generateKimiAgentsMd()
+      .replaceAll('memory_pattern-search', 'memory_kg_search')
+      .trimEnd();
+    writeFileSync(
+      agentsMdPath,
+      [
+        '# User Intro',
+        '',
+        'Keep this note.',
+        '',
+        '<!-- monomind-block:agents-md:kimi -->',
+        oldKimiBody,
+        '<!-- /monomind-block:agents-md:kimi -->',
+        '',
+      ].join('\n'),
+    );
+
+    const up = await executeUpgrade(projectDir, false);
+    expect(up.success).toBe(true);
+    expect(up.updated).toContain('AGENTS.md');
+    expect(up.warnings ?? []).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('agents-md:kimi')]),
+    );
+    const after = readFileSync(agentsMdPath, 'utf-8');
+    expect(after).toContain('# User Intro\n\nKeep this note.');
+    expect(after).not.toContain('monomind-block:agents-md:kimi');
+    expect(after).toContain('memory_pattern-search');
+    expect(after).toContain('memory_pattern-store');
+  });
+
   it('never silently drops a user-edited legacy agents-md:codex or agents-md:kimi block on upgrade', async () => {
     const { createHash } = await import('node:crypto');
     const sha = (s: string) => createHash('sha256').update(s).digest('hex');

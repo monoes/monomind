@@ -4,37 +4,55 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { guardFor } from './file-guard.js';
+import { backup } from '../platform-adapters/mutation.js';
+import { type FileGuard, guardFor } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
 import {
   generateGeminiMd,
   generateGeminiRulesMd,
   generateStatuslineSh,
 } from './geminimd-generator.js';
+import { readGeneratedBlock } from './managed-block.js';
+import { contentHash } from './retired-files.js';
 import { findSourceHelpersDir, GENERATED_HELPERS, MAX_EXEC_FILE_BYTES } from './shared.js';
 import type { InitOptions, InitResult } from './types.js';
+
+/** SHA-256 (first 16 hex chars, LF-normalized) of every legacy `.gemini/rules/monomind.md` shipped by prior releases. */
+const LEGACY_GEMINI_RULES_HASHES = new Set([
+  '1171a3d5e7cd4ac3',
+  '6ec84061e2f574be',
+  'b9f7c0bdb7cf3fd1',
+  '2c3e4a8ea959aa1b',
+  '0f5d9b7dda372e9d',
+  '08c57a8f2a6efb9b',
+]);
 
 /**
  * Write Antigravity (agy) integration files:
  *   GEMINI.md                       — agent instructions read by agy
- *   .gemini/rules/monomind.md       — workflow rules file
+ *   .agents/rules/monomind.md       — workspace rules discovered by agy (with YAML frontmatter)
  *   .gemini/helpers/statusline.sh   — shell wrapper for the agy status bar
  *   .gemini/helpers/*               — helper tree it runs, if writeHelpers did not copy it
- *   .gemini/settings.json           — wires the statusline command into agy
  *   .agents/hooks.json              — mesh inbox hook (agy's PreInvocation), when the helper is there
+ *
+ * Antigravity CLI reads `statusLine` from user-level `~/.gemini/antigravity-cli/settings.json`,
+ * not project `.gemini/settings.json` (which belongs to Gemini CLI). Project init never mutates
+ * `~/.gemini/antigravity-cli/settings.json` and no longer writes project `.gemini/settings.json`.
  */
 export async function writeGeminiFiles(
   targetDir: string,
   options: InitOptions,
   result: InitResult,
 ): Promise<void> {
+  const guard = guardFor(targetDir, options, result);
+
   // GEMINI.md — monomind's body lives in a managed block, like CLAUDE.md, so
   // --force refreshes that block and keeps the project's own text around it.
   const geminiMdPath = path.join(targetDir, 'GEMINI.md');
   const geminiMdExists = fs.existsSync(geminiMdPath);
   const geminiMd =
     !geminiMdExists || options.force
-      ? guardFor(targetDir, options, result).mergeBlock(
+      ? guard.mergeBlock(
           geminiMdPath,
           geminiMdExists ? fs.readFileSync(geminiMdPath, 'utf-8') : '',
           'gemini-md',
@@ -48,15 +66,17 @@ export async function writeGeminiFiles(
     result.skipped.push('GEMINI.md');
   }
 
-  // .gemini/rules/monomind.md
-  const geminiRulesDir = path.join(targetDir, '.gemini', 'rules');
-  fs.mkdirSync(geminiRulesDir, { recursive: true });
-  const rulesPath = path.join(geminiRulesDir, 'monomind.md');
+  // .agents/rules/monomind.md — Antigravity discovers workspace rules under
+  // `.agents/rules/*.md` (requiring YAML frontmatter with `trigger`), not `.gemini/rules/`.
+  const agyRulesDir = path.join(targetDir, '.agents', 'rules');
+  fs.mkdirSync(agyRulesDir, { recursive: true });
+  const rulesPath = path.join(agyRulesDir, 'monomind.md');
   if (!fs.existsSync(rulesPath) || options.force) {
-    atomicWriteFile(rulesPath, generateGeminiRulesMd(options));
-    result.created.files.push('.gemini/rules/monomind.md');
+    if (guard.write(rulesPath, generateGeminiRulesMd(options)) !== 'kept') {
+      result.created.files.push('.agents/rules/monomind.md');
+    }
   } else {
-    result.skipped.push('.gemini/rules/monomind.md');
+    result.skipped.push('.agents/rules/monomind.md');
   }
 
   // .gemini/helpers/statusline.sh
@@ -69,7 +89,6 @@ export async function writeGeminiFiles(
   // the same tree here so the status bar works — into .gemini/helpers only,
   // so no Claude helpers or hooks are installed.
   const sourceHelpersDir = findSourceHelpersDir(options.sourceBaseDir);
-  const guard = guardFor(targetDir, options, result);
   if (!options.components.helpers && sourceHelpersDir) {
     // Without --force only missing files are copied; with it, a file the user
     // edited is still kept (file-guard.ts).
@@ -94,30 +113,6 @@ export async function writeGeminiFiles(
     result.skipped.push('.gemini/helpers/statusline.sh');
   }
 
-  // .gemini/settings.json — only write if not already present (user may have
-  // their own agy settings; never clobber on force either — we only add to it)
-  const geminiSettingsPath = path.join(targetDir, '.gemini', 'settings.json');
-  try {
-    let existing: Record<string, unknown> = {};
-    if (
-      fs.existsSync(geminiSettingsPath) &&
-      fs.statSync(geminiSettingsPath).size <= MAX_EXEC_FILE_BYTES
-    ) {
-      existing = JSON.parse(fs.readFileSync(geminiSettingsPath, 'utf-8'));
-    }
-    if (!existing.statusLine) {
-      existing.statusLine = { type: 'command', command: '.gemini/helpers/statusline.sh' };
-      atomicWriteFile(geminiSettingsPath, JSON.stringify(existing, null, 2));
-      result.created.files.push('.gemini/settings.json (statusLine wired)');
-    } else {
-      result.skipped.push('.gemini/settings.json (statusLine already configured)');
-    }
-  } catch (e) {
-    result.errors.push(
-      `writeGeminiFiles: failed to write .gemini/settings.json: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-
   writeAgyMeshHook(targetDir, result);
 
   // Project init is project-scoped. User-level Antigravity settings belong to
@@ -125,6 +120,130 @@ export async function writeGeminiFiles(
   // requested scope and consent are both recorded. In particular, do not
   // mutate an existing ~/.gemini/antigravity-cli installation merely because
   // this project selected Antigravity.
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** True only for the exact statusLine block earlier init versions wrote into `.gemini/settings.json`. */
+function isLegacyMonomindStatusLine(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (value.command !== '.gemini/helpers/statusline.sh') return false;
+  const keys = Object.keys(value);
+  if (!keys.every((k) => k === 'type' || k === 'command')) return false;
+  return value.type === undefined || value.type === 'command';
+}
+
+function removeIfEmptyDir(dir: string): void {
+  try {
+    if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * `init upgrade` repair for Antigravity files written by older releases:
+ *  - Migrates unmodified `.gemini/rules/monomind.md` to `.agents/rules/monomind.md`
+ *    (leaving user-edited files alone with a warning).
+ *  - Removes only monomind's legacy `statusLine` entry from project `.gemini/settings.json`
+ *    (keeping user keys and custom statusLine entries untouched).
+ *  - Refreshes `GEMINI.md`'s managed `gemini-md` block without touching user prose.
+ * Returns labels describing each repair made.
+ */
+export function repairAntigravityFiles(
+  targetDir: string,
+  options: InitOptions,
+  guard: FileGuard,
+): string[] {
+  const updated: string[] = [];
+
+  // 1. Legacy .gemini/rules/monomind.md -> .agents/rules/monomind.md
+  const legacyRulesPath = path.join(targetDir, '.gemini', 'rules', 'monomind.md');
+  const newRulesPath = path.join(targetDir, '.agents', 'rules', 'monomind.md');
+  if (
+    fs.existsSync(legacyRulesPath) &&
+    fs.statSync(legacyRulesPath).isFile() &&
+    fs.statSync(legacyRulesPath).size <= MAX_EXEC_FILE_BYTES
+  ) {
+    const diskText = fs.readFileSync(legacyRulesPath, 'utf-8');
+    const unmodified =
+      guard.owns(legacyRulesPath) || LEGACY_GEMINI_RULES_HASHES.has(contentHash(diskText));
+    if (unmodified) {
+      backup(legacyRulesPath, targetDir, false, guard.backupDir);
+      guard.write(newRulesPath, generateGeminiRulesMd(options));
+      fs.unlinkSync(legacyRulesPath);
+      removeIfEmptyDir(path.dirname(legacyRulesPath));
+      removeIfEmptyDir(path.join(targetDir, '.gemini'));
+      updated.push('.gemini/rules/monomind.md -> .agents/rules/monomind.md');
+    } else {
+      const existed = fs.existsSync(newRulesPath);
+      const pointerContent =
+        `${generateGeminiRulesMd(options).trimEnd()}\n\n` +
+        '> Note: your edited `.gemini/rules/monomind.md` was kept; move any custom rules you want Antigravity to load into `.agents/rules/`.\n';
+      if (guard.write(newRulesPath, pointerContent) === 'written') {
+        updated.push('.agents/rules/monomind.md');
+      }
+      if (!existed) {
+        guard.warnings.push(
+          '.gemini/rules/monomind.md was edited, so it was kept; wrote .agents/rules/monomind.md with a pointer to it. Move custom rules you want Antigravity to load into .agents/rules/*.md.',
+        );
+      }
+    }
+  } else if (fs.existsSync(newRulesPath) && fs.statSync(newRulesPath).isFile()) {
+    if (guard.write(newRulesPath, generateGeminiRulesMd(options)) === 'written') {
+      updated.push('.agents/rules/monomind.md');
+    }
+  }
+
+  // 2. Legacy monomind statusLine in project .gemini/settings.json
+  const geminiSettingsPath = path.join(targetDir, '.gemini', 'settings.json');
+  if (
+    fs.existsSync(geminiSettingsPath) &&
+    fs.statSync(geminiSettingsPath).isFile() &&
+    fs.statSync(geminiSettingsPath).size <= MAX_EXEC_FILE_BYTES
+  ) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(geminiSettingsPath, 'utf-8'));
+      if (isPlainObject(parsed) && isLegacyMonomindStatusLine(parsed.statusLine)) {
+        backup(geminiSettingsPath, targetDir, false, guard.backupDir);
+        delete parsed.statusLine;
+        if (Object.keys(parsed).length === 0) {
+          fs.unlinkSync(geminiSettingsPath);
+          removeIfEmptyDir(path.join(targetDir, '.gemini'));
+          updated.push('.gemini/settings.json (removed monomind-only statusLine)');
+        } else {
+          atomicWriteFile(geminiSettingsPath, `${JSON.stringify(parsed, null, 2)}\n`);
+          updated.push('.gemini/settings.json (removed legacy statusLine; kept user entries)');
+        }
+      }
+    } catch {
+      /* unparseable user file: leave untouched */
+    }
+  }
+
+  // 3. Refresh GEMINI.md managed block (if this project has one)
+  const geminiMdPath = path.join(targetDir, 'GEMINI.md');
+  if (
+    fs.existsSync(geminiMdPath) &&
+    fs.statSync(geminiMdPath).isFile() &&
+    fs.statSync(geminiMdPath).size <= MAX_EXEC_FILE_BYTES
+  ) {
+    const before = fs.readFileSync(geminiMdPath, 'utf-8');
+    const hasManagedOrLegacy =
+      readGeneratedBlock(before, 'gemini-md') !== null ||
+      /^# Monomind for Antigravity \(agy\) — v\S+/m.test(before);
+    if (hasManagedOrLegacy) {
+      const next = guard.mergeBlock(geminiMdPath, before, 'gemini-md', generateGeminiMd(options));
+      if (next !== null && next !== before) {
+        atomicWriteFile(geminiMdPath, next);
+        updated.push('GEMINI.md');
+      }
+    }
+  }
+
+  return updated;
 }
 
 /**

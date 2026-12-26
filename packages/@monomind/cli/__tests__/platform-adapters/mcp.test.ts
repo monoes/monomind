@@ -42,7 +42,7 @@ describe('MCP renderer', () => {
       type: 'local',
       command: ['cmd', '/c', ...PINNED],
       enabled: true,
-      env: { MONOMIND_MODE: 'v1' },
+      environment: { MONOMIND_MODE: 'v1' },
     });
   });
 

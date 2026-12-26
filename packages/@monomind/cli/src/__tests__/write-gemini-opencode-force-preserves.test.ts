@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VERSION } from '../index.js';
 import { generateGeminiMd } from '../init/geminimd-generator.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
+import { executeUpgrade } from '../init/upgrade.js';
 import { writeGeminiFiles } from '../init/write-antigravity.js';
 import { writeOpencodeFiles } from '../init/write-opencode.js';
 
@@ -87,7 +88,7 @@ describe('opencode.json under --force', () => {
     const first = JSON.parse(readFileSync(jsonPath, 'utf-8'));
     first.theme = 'dracula';
     first.mcp.github = { type: 'local', command: ['gh-mcp'] };
-    first.mcp.monomind.env.MY_VAR = 'mine';
+    first.mcp.monomind.environment.MY_VAR = 'mine';
     first.permission.bash['git *'] = 'allow';
     first.instructions.push('docs/STYLE.md');
     delete first.permission.read;
@@ -98,11 +99,86 @@ describe('opencode.json under --force', () => {
     const after = JSON.parse(readFileSync(jsonPath, 'utf-8'));
     expect(after.theme).toBe('dracula');
     expect(after.mcp.github).toEqual({ type: 'local', command: ['gh-mcp'] });
-    expect(after.mcp.monomind.env.MY_VAR).toBe('mine');
+    expect(after.mcp.monomind.environment.MY_VAR).toBe('mine');
+    expect(after.mcp.monomind).not.toHaveProperty('env');
     expect(after.permission.bash['git *']).toBe('allow');
     expect(after.instructions).toContain('docs/STYLE.md');
     expect(after.instructions.filter((i: string) => i === 'AGENTS.md')).toHaveLength(1);
     // A default section the user's file lacked comes back.
     expect(after.permission.read).toBeDefined();
+  });
+
+  it('migrates legacy mcp.monomind.env to environment on --force and init upgrade without touching user entries', async () => {
+    const jsonPath = join(targetDir, 'opencode.json');
+    writeFileSync(
+      jsonPath,
+      JSON.stringify(
+        {
+          $schema: 'https://opencode.ai/config.json',
+          theme: 'nord',
+          mcp: {
+            monomind: {
+              type: 'local',
+              command: ['npx', '-y', 'monomind@latest', 'mcp', 'start'],
+              enabled: true,
+              env: {
+                npm_config_allow_scripts: 'better-sqlite3',
+                USER_CUSTOM: 'keep-me',
+              },
+            },
+            custom: {
+              type: 'local',
+              command: ['my-mcp'],
+              env: { LEAVE_ALONE: 'yes' },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const upgrade = await executeUpgrade(targetDir);
+    expect(upgrade.success).toBe(true);
+    const afterUpgrade = JSON.parse(readFileSync(jsonPath, 'utf-8'));
+    expect(afterUpgrade.theme).toBe('nord');
+    expect(afterUpgrade.mcp.monomind.env).toBeUndefined();
+    expect(afterUpgrade.mcp.monomind.environment).toMatchObject({
+      npm_config_allow_scripts: 'better-sqlite3',
+      USER_CUSTOM: 'keep-me',
+    });
+    expect(afterUpgrade.mcp.custom).toEqual({
+      type: 'local',
+      command: ['my-mcp'],
+      env: { LEAVE_ALONE: 'yes' },
+    });
+  });
+
+  it('leaves a commented opencode.json untouched on init upgrade and warns with the exact manual change', async () => {
+    const jsonPath = join(targetDir, 'opencode.json');
+    const commented = `{
+  // mine
+  "mcp": {
+    "monomind": {
+      "type": "local",
+      "command": ["npx", "-y", "monomind@latest", "mcp", "start"],
+      "enabled": true,
+      "env": { "npm_config_allow_scripts": "better-sqlite3" }
+    }
+  }
+}\n`;
+    writeFileSync(jsonPath, commented);
+
+    const upgrade = await executeUpgrade(targetDir);
+    expect(upgrade.success).toBe(true);
+    expect(readFileSync(jsonPath, 'utf-8')).toBe(commented);
+    expect(
+      upgrade.warnings?.some(
+        (w) =>
+          w.includes('opencode.json') &&
+          w.includes('mcp.monomind.env') &&
+          w.includes('mcp.monomind.environment'),
+      ),
+    ).toBe(true);
   });
 });

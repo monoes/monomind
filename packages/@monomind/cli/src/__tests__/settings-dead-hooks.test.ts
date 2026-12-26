@@ -75,21 +75,26 @@ describe('dead hooks are not registered (#417)', () => {
           encoding: 'utf-8',
         });
       try {
+        // Unset, empty, off values and unattended runs exit without starting node.
         const off: Record<string, string>[] = [
+          {},
+          { MONOMIND_KG_NUDGE: '' },
           { MONOMIND_KG_NUDGE: '0' },
           { MONOMIND_KG_NUDGE: 'false' },
-          { MONOMIND_ORG_ROLE: 'builder' },
-          { MONOMIND_SDK_AGENT: '1' },
+          { MONOMIND_KG_NUDGE: '1', MONOMIND_ORG_ROLE: 'builder' },
+          { MONOMIND_KG_NUDGE: 'true', MONOMIND_SDK_AGENT: '1' },
         ];
         for (const env of off) {
           expect(run(env)).toMatchObject({ status: 0, stdout: '', stderr: '' });
           expect(existsSync(ran)).toBe(false);
         }
-        // Unset, empty and `true` all run the handler: it is on by default.
+        // Only explicit opt-in values run the handler in an interactive session.
         const on: Record<string, string>[] = [
-          {},
-          { MONOMIND_KG_NUDGE: '' },
+          { MONOMIND_KG_NUDGE: '1' },
           { MONOMIND_KG_NUDGE: 'true' },
+          { MONOMIND_KG_NUDGE: 'on' },
+          { MONOMIND_KG_NUDGE: 'yes' },
+          { MONOMIND_KG_NUDGE: 'TRUE' },
         ];
         for (const env of on) {
           rmSync(ran, { force: true });

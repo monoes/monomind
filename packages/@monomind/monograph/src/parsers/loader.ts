@@ -322,16 +322,24 @@ export async function parseFile(
         parseErrors: [`${repoRelativePath}: parser returned no tree`],
       };
     }
-    const { extractSymbols } = await import('./extractor.js');
-    const result = extractSymbols(tree, source, repoRelativePath, parserConfig, ext);
-    // MONO-2: tree-sitter inserts ERROR/MISSING nodes when the input is malformed
-    // but still produces a best-effort tree. The extractor walk yields partial results
-    // from that recovered tree (which is fine), but we also surface a parseError so
-    // callers can tell recovery happened instead of seeing a silently-degraded graph.
-    if (tree.rootNode.hasError) {
-      result.parseErrors.push(`${repoRelativePath}: tree-sitter reported parse errors (recovered)`);
+    try {
+      const { extractSymbols } = await import('./extractor.js');
+      const result = extractSymbols(tree, source, repoRelativePath, parserConfig, ext);
+      // MONO-2: tree-sitter inserts ERROR/MISSING nodes when the input is malformed
+      // but still produces a best-effort tree. The extractor walk yields partial results
+      // from that recovered tree (which is fine), but we also surface a parseError so
+      // callers can tell recovery happened instead of seeing a silently-degraded graph.
+      if (tree.rootNode.hasError) {
+        result.parseErrors.push(
+          `${repoRelativePath}: tree-sitter reported parse errors (recovered)`,
+        );
+      }
+      return result;
+    } finally {
+      if (typeof (tree as { delete?: unknown }).delete === 'function') {
+        tree.delete();
+      }
     }
-    return result;
   } catch (err) {
     return { nodes: [], edges: [], parseErrors: [`${repoRelativePath}: ${err}`] };
   }
