@@ -205,21 +205,27 @@ export function preserveAndRemoveWorktree(opts: {
     };
   }
   const refFields = savedRefs.length ? { savedRef: savedRefs[0], savedRefs } : {};
+  const keep = (
+    reason: WorktreeKeepReason,
+    extra: Partial<WorktreeCleanupResult> = {},
+  ): WorktreeCleanupResult => ({
+    action: 'kept',
+    path: wtPath,
+    roleId,
+    headSha,
+    ...refFields,
+    reason,
+    ...extra,
+  });
 
   // Detect assume-unchanged / skip-worktree index flags, dirty files, ignored work, and in-progress ops.
   try {
     const flagged = findHiddenIndexFlagFiles(wtPath);
     if (flagged.length > 0) {
-      return {
-        action: 'kept',
-        path: wtPath,
-        roleId,
-        headSha,
-        ...refFields,
-        reason: 'hidden-index-flags',
+      return keep('hidden-index-flags', {
         flaggedFiles: flagged.slice(0, 5),
         detail: `${flagged.length} file(s) with assume-unchanged/skip-worktree`,
-      };
+      });
     }
     const statusOut = hardenedGitOut(
       wtPath,
@@ -234,52 +240,18 @@ export function preserveAndRemoveWorktree(opts: {
       { disableFilters: true },
     );
     const { dirtyEntries, ignoredFiles } = parsePorcelainZ(statusOut);
-    if (dirtyEntries > 0) {
-      return {
-        action: 'kept',
-        path: wtPath,
-        roleId,
-        headSha,
-        ...refFields,
-        reason: 'dirty',
-        dirtyEntries,
-      };
-    }
+    if (dirtyEntries > 0) return keep('dirty', { dirtyEntries });
     if (ignoredFiles.length > 0) {
-      return {
-        action: 'kept',
-        path: wtPath,
-        roleId,
-        headSha,
-        ...refFields,
-        reason: 'ignored-files',
+      return keep('ignored-files', {
         ignoredFiles: ignoredFiles.slice(0, 5),
         ignoredCount: ignoredFiles.length,
-      };
+      });
     }
     for (const op of IN_PROGRESS_GIT_OPS) {
-      if (existsSync(join(verified.gitDir, op))) {
-        return {
-          action: 'kept',
-          path: wtPath,
-          roleId,
-          headSha,
-          ...refFields,
-          reason: 'in-progress-git-op',
-          detail: op,
-        };
-      }
+      if (existsSync(join(verified.gitDir, op))) return keep('in-progress-git-op', { detail: op });
     }
   } catch (err) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      headSha,
-      ...refFields,
-      reason: 'state-unknown',
-      detail: firstErrorLine(err),
-    };
+    return keep('state-unknown', { detail: firstErrorLine(err) });
   }
 
   // Verified clean (only regenerated ignored dirs, if any, remain). Remove safely.
@@ -287,15 +259,7 @@ export function preserveAndRemoveWorktree(opts: {
     hardenedGitOut(repoRoot, ['worktree', 'remove', wtPath], { timeout: REMOVE_TIMEOUT_MS });
     return { action: 'removed', path: wtPath, roleId, headSha, ...refFields };
   } catch (err) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      headSha,
-      ...refFields,
-      reason: 'remove-failed',
-      detail: firstErrorLine(err),
-    };
+    return keep('remove-failed', { detail: firstErrorLine(err) });
   }
 }
 

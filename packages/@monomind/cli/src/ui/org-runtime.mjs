@@ -430,12 +430,20 @@ function extractWorktreePreservation(audit) {
         path: String(a.data.path),
         reason: String(a.data.reason ?? 'kept'),
       });
-    } else if (a.reason === 'worktree-ref-saved' && a.data?.savedRef) {
-      savedRefs.push({
-        roleId: a.data.roleId ?? a.from ?? 'role',
-        ref: String(a.data.savedRef),
-        headSha: a.data.headSha ? String(a.data.headSha) : undefined,
-      });
+    } else if (a.reason === 'worktree-ref-saved') {
+      const refs =
+        Array.isArray(a.data?.savedRefs) && a.data.savedRefs.length
+          ? a.data.savedRefs
+          : a.data?.savedRef
+            ? [a.data.savedRef]
+            : [];
+      for (const ref of refs) {
+        savedRefs.push({
+          roleId: a.data?.roleId ?? a.from ?? 'role',
+          ref: String(ref),
+          headSha: a.data?.headSha ? String(a.data.headSha) : undefined,
+        });
+      }
     }
   }
   return { keptWorktrees, savedRefs };

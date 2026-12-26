@@ -75,7 +75,11 @@ export function spawnRoleIncarnation(
               from: role.id,
               reason: 'worktree-ref-saved',
               msg: refMsg,
-              data: { roleId: role.id, savedRef: allocated.previous.savedRef },
+              data: {
+                roleId: role.id,
+                savedRef: allocated.previous.savedRef,
+                savedRefs: allocated.previous.savedRefs,
+              },
             });
           }
           if (keptMsg) {
