@@ -75,7 +75,7 @@ export interface RoleSnapshot {
   lead?: string;
   /** A live session exists. */
   started: boolean;
-  /** Last bus event the role emitted, 0 if none. */
+  /** Last bus event the role emitted, -Infinity or 0 if none. */
   lastActivity: number;
   /** Legitimately waiting (pending approval/gate/blocking question). */
   waiting: boolean;
@@ -130,7 +130,7 @@ export class LeadWatch {
 
   constructor(
     private cfg: LeadWatchConfig,
-    /** Moves a time past the host's suspensions since (host-suspend.ts). */
+    /** A stored stamp in wall-clock terms (host-suspend.ts). */
     private awake: (since: number) => number = (since) => since,
   ) {}
 
@@ -172,7 +172,7 @@ export class LeadWatch {
     this.settled.add(taskId);
   }
 
-  tick(roles: RoleSnapshot[], now: number): Notice[] {
+  tick(roles: RoleSnapshot[], now: number, stamp = now): Notice[] {
     const out: Notice[] = [];
     const seen = new Set<string>();
     for (const r of roles) {
@@ -196,8 +196,8 @@ export class LeadWatch {
       if (ep.notices >= MAX_NOTICES || early) continue;
       for (const t of open) ep.told.add(t.id);
       ep.notices++;
-      ep.at = now;
-      ep.nextAt = now + limit * 2 ** ep.notices;
+      ep.at = stamp;
+      ep.nextAt = stamp + limit * 2 ** ep.notices;
       const ids = open.map((t) => t.id);
       out.push({
         lead: r.lead,
@@ -250,7 +250,6 @@ function snapshot(
   running: RunningOrg,
   roleActivity: Map<string, number>,
   firstSeen: Map<string, number>,
-  now: number,
   messageRoles: string[] = [],
 ): RoleSnapshot[] {
   const isStarted = (id: string): boolean =>
@@ -262,9 +261,11 @@ function snapshot(
     // is not up; for a live role 'ready' is the instant before dispatch.
     const open = t.status === 'running' || (t.status === 'ready' && !isStarted(t.assignee));
     if (!open) continue;
-    if (!firstSeen.has(t.id)) firstSeen.set(t.id, now);
-    const since =
-      t.status === 'running' ? (t.startedAt ?? firstSeen.get(t.id)!) : firstSeen.get(t.id)!;
+    const startedAt = t.status === 'running' ? t.startedAt : undefined;
+    const key = `${t.id}@${startedAt ?? ''}`;
+    let since = firstSeen.get(key);
+    if (since === undefined)
+      firstSeen.set(key, (since = hostSleep.stampOf(startedAt ?? Date.now())));
     const list = byRole.get(t.assignee) ?? [];
     list.push({ id: t.id, title: t.title, since });
     byRole.set(t.assignee, list);
@@ -291,7 +292,7 @@ function snapshot(
         id,
         lead: leadRt && leadRt.status === 'running' && !leadRt.mailbox.isClosed ? lead : undefined,
         started: isStarted(id),
-        lastActivity: roleActivity.get(id) ?? 0,
+        lastActivity: roleActivity.get(id) ?? Number.NEGATIVE_INFINITY,
         waiting: waitingHuman,
         restarting: running.respawning.has(id),
         ...(running.documents && isStarted(id) ? { awaitingDocuments: awaiting(id) } : {}),
@@ -310,7 +311,7 @@ export function startLeadWatch(
 ): (() => void) | undefined {
   const cfg = leadWatchConfig(running.def.run_config);
   if (!cfg) return undefined;
-  const watch = new LeadWatch(cfg, (t) => hostSleep.shift(t));
+  const watch = new LeadWatch(cfg, (t) => hostSleep.wallOf(t));
   const { bus } = running;
   const leadOf = (id: string): string => leadFor(running.def, id, running.bossRoleId);
   bus.subscribe((e: BusEvent) => {
@@ -336,7 +337,7 @@ export function startLeadWatch(
       watch.messageAssigned(e.to, {
         id: String(e.data?.messageId ?? e.id),
         title: e.subject ?? 'message',
-        since: e.ts ?? Date.now(),
+        since: hostSleep.stampOf(e.ts ?? Date.now()),
       });
   });
   const known = new Set<string>();
@@ -364,8 +365,9 @@ export function startLeadWatch(
       if (twin) watch.reassigned(twin.id);
     }
     for (const n of watch.tick(
-      snapshot(daemon, name, running, roleActivity, firstSeen, now, watch.messageRoles()),
+      snapshot(daemon, name, running, roleActivity, firstSeen, watch.messageRoles()),
       now,
+      hostSleep.awake(),
     )) {
       const lead = running.agents.get(n.lead);
       if (!lead || lead.mailbox.isClosed) continue;

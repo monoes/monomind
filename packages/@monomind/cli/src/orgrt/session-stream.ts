@@ -313,14 +313,18 @@ export async function openSessionStream(
   const SILENT = Symbol('silent');
   let silentTimer: AwakeTimer | undefined;
   const silentMs = opts.silentSessionMs ?? SILENT_SESSION_MS;
-  const firstPull = await Promise.race([
-    iterator.next(),
-    new Promise<typeof SILENT>((resolve) => {
-      silentTimer = awakeTimeout(() => resolve(SILENT), silentMs);
-      silentTimer.unref();
-    }),
-  ]);
-  silentTimer?.clear();
+  let firstPull: IteratorResult<AgentMessage> | typeof SILENT;
+  try {
+    firstPull = await Promise.race([
+      iterator.next(),
+      new Promise<typeof SILENT>((resolve) => {
+        silentTimer = awakeTimeout(() => resolve(SILENT), silentMs);
+        silentTimer.unref();
+      }),
+    ]);
+  } finally {
+    silentTimer?.clear(); // also when the pull fails
+  }
   if (firstPull === SILENT) {
     bus.emit({
       type: 'audit',

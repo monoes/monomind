@@ -177,8 +177,8 @@ function startIdleTimer(
       if (stopping) return;
       const bossRt = running.agents.get(bossRole.id);
       const clock = {
-        lastActivity: hostSleep.shift(activity.lastActivity()),
-        nudgedAt: nudgedAt && hostSleep.shift(nudgedAt),
+        lastActivity: hostSleep.wallOf(activity.lastActivity()),
+        nudgedAt: nudgedAt && hostSleep.wallOf(nudgedAt),
         nudges,
         maxNudges: MAX_IDLE_NUDGES,
         idleMs,
@@ -228,7 +228,7 @@ function startIdleTimer(
               queuedMail: rt.mailbox.peek() !== undefined,
               awaitingMail: rt.mailbox.awaitingMail,
             }),
-          lastActivity: hostSleep.shift(roleActivity.get(id) ?? activity.lastActivity()),
+          lastActivity: hostSleep.wallOf(roleActivity.get(id) ?? activity.lastActivity()),
           alarmed: noProgressAlarmed.has(id),
         })),
         now,
@@ -308,7 +308,7 @@ function startIdleTimer(
     // The normal idle path: nudge the boss, then stop if the nudge produced
     // nothing. Runs only when nothing (still) holds the watchdog.
     const check = (): void => {
-      const idleFor = Date.now() - hostSleep.shift(activity.lastActivity());
+      const idleFor = Date.now() - hostSleep.wallOf(activity.lastActivity());
       if (idleFor < idleMs) {
         nudges = resolvedIdleNudgeCount(nudgedAt, nudges, activity.lastToolActivity());
         nudgedAt = 0;
@@ -341,11 +341,11 @@ function startIdleTimer(
           return;
         }
         nudges++;
-        nudgedAt = Date.now();
+        nudgedAt = hostSleep.awake();
         const allTasks = running.taskDag?.all() ?? [];
         const openTasks = openTasksOf(allTasks);
-        const awake = new Map([...roleActivity].map(([id, t]) => [id, hostSleep.shift(t)]));
-        const taskList = formatOpenTasksForNudge(allTasks, awake, nudgedAt);
+        const seen = new Map([...roleActivity].map(([id, t]) => [id, hostSleep.wallOf(t)]));
+        const taskList = formatOpenTasksForNudge(allTasks, seen, Date.now());
         bus.emit({
           type: 'audit',
           from: bossRole.id,
@@ -361,7 +361,7 @@ function startIdleTimer(
             `(4) a task is stuck 'running' only because it's genuinely waiting on a real-world time (a scheduled process, a deadline) and there is nothing else to dispatch right now — do NOT just leave it and re-confirm this every time you get nudged, call org_task_block(taskId, untilIso, reason) instead so this watchdog stops nudging you about it and auto-resumes the task when the time arrives.` +
             taskList,
         );
-      } else if (Date.now() - hostSleep.shift(nudgedAt) >= idleMs) {
+      } else if (Date.now() - hostSleep.wallOf(nudgedAt) >= idleMs) {
         idleStop(
           `nudge produced no activity for another ${Math.round(idleMs / 60_000)}m — boss appears hung, stopping run`,
         );
@@ -370,15 +370,22 @@ function startIdleTimer(
     // One watchdog tick. The hold is resolved FIRST and with a deadline, so
     // a wait that outlives its deadline hands the run back to the idle path
     // instead of suppressing it forever (ADR-O001 D4).
+    const hold = (prev: HoldTrack | null, now: number) =>
+      advanceHold(
+        prev,
+        holdReason(),
+        now,
+        HOLD_TTL_MS,
+        (t) => hostSleep.wallOf(t),
+        hostSleep.awake(),
+      );
     let holdTrack: HoldTrack | null = null;
     const tick = (): IdleHoldState | null => {
       const now = Date.now();
       hostSleep.check(now); // first: this tick may be the first thing to run after a wake
       alarmNoProgress(now);
       resumeExpiredBlocks();
-      const step = advanceHold(holdTrack, holdReason(), now, HOLD_TTL_MS, (t) =>
-        hostSleep.shift(t),
-      );
+      const step = hold(holdTrack, now);
       holdTrack = step.track;
       if (step.expired) {
         bus.emit({
@@ -394,7 +401,7 @@ function startIdleTimer(
       check();
       return null;
     };
-    const initialHold = advanceHold(null, holdReason(), Date.now());
+    const initialHold = hold(null, Date.now());
     holdTrack = initialHold.track;
     publishDeadline(initialHold.hold);
     // A throw must not escape the timer: `org run` / `org serve` turn an

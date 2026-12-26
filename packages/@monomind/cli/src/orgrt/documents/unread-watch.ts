@@ -101,7 +101,7 @@ export class UnreadWatch {
 
   constructor(
     private readonly intervalMs: number,
-    /** Moves a time past the host's suspensions since (host-suspend.ts). */
+    /** A stored stamp in wall-clock terms (host-suspend.ts). */
     private readonly awake: (since: number) => number = (since) => since,
   ) {}
 
@@ -115,7 +115,7 @@ export class UnreadWatch {
    * and no clock is reset. An episode ends, silently, when its version is superseded or decided or every
    * decision maker has read it, and it is forgotten.
    */
-  tick(versions: UnreadVersion[], now: number, waiting: boolean): UnreadNotice[] {
+  tick(versions: UnreadVersion[], now: number, waiting: boolean, stamp = now): UnreadNotice[] {
     const out: UnreadNotice[] = [];
     const live = new Set<string>();
     for (const v of versions) {
@@ -134,8 +134,8 @@ export class UnreadWatch {
         const early = ep.n > 0 && now < this.awake(ep.at) + (ep.nextAt - ep.at);
         if (ep.n >= MAX_NOTICES || early) continue;
         ep.n++;
-        ep.at = now;
-        ep.nextAt = now + this.intervalMs * 2 ** ep.n;
+        ep.at = stamp;
+        ep.nextAt = stamp + this.intervalMs * 2 ** ep.n;
         const ageMs = now - this.awake(Math.min(...who.map((d) => d.since)));
         out.push({
           key,

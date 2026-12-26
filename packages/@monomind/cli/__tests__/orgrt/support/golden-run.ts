@@ -80,7 +80,7 @@ export async function runScripted(tmp: string): Promise<ScriptedRun> {
     })();
 
   // Only the lead-watch interval and the clock are faked; real timers and IO still run.
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
   try {
     const d = new OrgDaemon(root, { queryFn: queryFn as any, forward: false });

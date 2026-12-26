@@ -157,7 +157,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
     const waiters: Array<(ev: Record<string, unknown>) => void> = [];
     let closed = false;
     let closeCode: number | null = null;
-    let lastEventAt = Date.now();
+    let lastEventAt = hostSleep.awake();
 
     const pushEvents = (evs: Record<string, unknown>[]) => {
       for (const ev of evs) {
@@ -167,7 +167,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
       }
     };
     child.stdout?.on('data', (c: Buffer) => {
-      lastEventAt = Date.now();
+      lastEventAt = hostSleep.awake();
       pushEvents(decoder.feed(c.toString()));
     });
     let processExited = false;
@@ -263,7 +263,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
     const MID_SESSION_SILENCE_MS = SETTLE_TIMEOUT_MS;
     const silenceWatchdog = awakeInterval(() => {
       if (closed || toolCallInFlight || !turnInFlight) return;
-      if (Date.now() - hostSleep.shift(lastEventAt) > MID_SESSION_SILENCE_MS) {
+      if (hostSleep.awake() - lastEventAt > MID_SESSION_SILENCE_MS) {
         closed = true;
         killChild();
         pushEvents([{ type: '__hang__' }]);
@@ -423,7 +423,7 @@ export class QwenRpcAgentRunner implements AgentRunner {
               ran = await runToolRound(args, calls, round);
             } finally {
               toolCallInFlight = false;
-              lastEventAt = Date.now();
+              lastEventAt = hostSleep.awake();
             }
             round += 1;
             if (ran.note) yield { type: 'assistant', session_id: sessionId, text: ran.note };

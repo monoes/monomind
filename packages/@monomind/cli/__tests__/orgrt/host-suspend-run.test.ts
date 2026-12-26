@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { OrgDaemon, type RunningOrg } from '../../src/orgrt/daemon.js';
 import { dagCreateTask } from '../../src/orgrt/decisions.js';
+import { hostSleep } from '../../src/orgrt/host-suspend.js';
 import { keepAwake } from '../../src/orgrt/keep-awake.js';
 
 const okQuery = ({ prompt }: any) =>
@@ -28,7 +29,7 @@ const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
 let daemon: OrgDaemon | undefined;
 let root: string;
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
   root = mkdtempSync(join(tmpdir(), 'host-suspend-run-'));
 });
 afterEach(async () => {
@@ -104,6 +105,54 @@ describe('host suspension during an org run', () => {
     sleep(50_000); // a blocked event loop or a slow machine
     await vi.advanceTimersByTimeAsync(60_000);
     expect(events(running, 'host-suspended')).toHaveLength(0);
+    expect(events(running, 'idle-nudge')).toHaveLength(1);
+  });
+
+  /** The wall clock is set (NTP, by hand): no time passed. */
+  const step = sleep;
+
+  it('a small step back right after a wake keeps the sleep', async () => {
+    const running = await start({ idle_minutes: 10 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    sleep(20 * 60_000);
+    hostSleep.check(); // the wake is seen, then NTP corrects the clock
+    step(-100);
+    hostSleep.check(); // and a watchdog runs before the next heartbeat
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events(running, 'idle-nudge')).toHaveLength(0);
+    expect(events(running, 'host-suspended')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(events(running, 'idle-nudge')).toHaveLength(1);
+  });
+
+  it('a large step back without a sleep does not hide a stall', async () => {
+    const running = await start({ idle_minutes: 10 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    step(-20 * 60_000);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(events(running, 'idle-nudge')).toHaveLength(1);
+    expect(events(running, 'host-suspended')).toHaveLength(0);
+  });
+
+  it('a step forward is not silence', async () => {
+    const running = await start({ idle_minutes: 10 });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    step(20 * 60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events(running, 'idle-nudge')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(events(running, 'idle-nudge')).toHaveLength(1);
+  });
+
+  it('several sleeps and steps in a row: the nudge is due after 10 awake minutes', async () => {
+    const running = await start({ idle_minutes: 10 });
+    for (const move of [16 * 60_000, -100, -20 * 60_000, 30_000, 45 * 60_000, -3_000]) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      step(move);
+    }
+    await vi.advanceTimersByTimeAsync(2 * 60_000); // 8 awake minutes
+    expect(events(running, 'idle-nudge')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
     expect(events(running, 'idle-nudge')).toHaveLength(1);
   });
 

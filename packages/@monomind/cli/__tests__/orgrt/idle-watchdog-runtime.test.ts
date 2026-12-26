@@ -40,7 +40,7 @@ const events = (running: RunningOrg, reason: string) =>
 let daemon: OrgDaemon | undefined;
 let root: string;
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
   root = mkdtempSync(join(tmpdir(), 'idle-watchdog-runtime-'));
 });
 afterEach(async () => {

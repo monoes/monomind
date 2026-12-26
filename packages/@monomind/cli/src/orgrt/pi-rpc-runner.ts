@@ -152,7 +152,7 @@ export class PiRpcAgentRunner implements AgentRunner {
     let closeCode: number | null = null;
     // Bumped only by REAL stdout activity (not the synthetic __closed__/
     // __error__/__hang__ events) — the silence watchdog reads it.
-    let lastEventAt = Date.now();
+    let lastEventAt = hostSleep.awake();
 
     const pushEvents = (evs: Record<string, unknown>[]) => {
       for (const ev of evs) {
@@ -162,7 +162,7 @@ export class PiRpcAgentRunner implements AgentRunner {
       }
     };
     child.stdout?.on('data', (c: Buffer) => {
-      lastEventAt = Date.now();
+      lastEventAt = hostSleep.awake();
       pushEvents(decoder.feed(c.toString()));
     });
     // Distinct from `closed` (which WE set to stop routing new commands) —
@@ -260,7 +260,7 @@ export class PiRpcAgentRunner implements AgentRunner {
     let turnInFlight = false;
     const silenceWatchdog = awakeInterval(() => {
       if (closed || toolCallInFlight || !turnInFlight) return;
-      if (Date.now() - hostSleep.shift(lastEventAt) > SETTLE_TIMEOUT_MS) {
+      if (hostSleep.awake() - lastEventAt > SETTLE_TIMEOUT_MS) {
         closed = true;
         killChild();
         pushEvents([{ type: '__hang__' }]);
@@ -392,7 +392,7 @@ export class PiRpcAgentRunner implements AgentRunner {
               ran = await runToolRound(args, calls, round);
             } finally {
               toolCallInFlight = false;
-              lastEventAt = Date.now(); // the post-tool-call silence window starts fresh
+              lastEventAt = hostSleep.awake(); // the post-tool-call silence window starts fresh
             }
             round += 1;
             if (ran.note) yield { type: 'assistant', text: ran.note };

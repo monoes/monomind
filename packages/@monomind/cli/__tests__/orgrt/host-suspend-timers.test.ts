@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AntigravityAgentRunner } from '../../src/orgrt/antigravity-runner.js';
 import { POST_STEP_IDLE_MS } from '../../src/orgrt/antigravity-runner-stream.js';
+import { PiRpcAgentRunner } from '../../src/orgrt/pi-rpc-runner.js';
 import { openSessionStream } from '../../src/orgrt/session-stream.js';
 
 vi.mock('node:child_process', async (importOriginal) => ({
@@ -23,6 +24,8 @@ beforeEach(() => {
   const realNow = Date.now();
   offset = 0;
   vi.spyOn(Date, 'now').mockImplementation(() => realNow + offset);
+  // As on macOS: the monotonic clock runs through the sleep too.
+  vi.spyOn(performance, 'now').mockImplementation(() => offset);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -117,5 +120,37 @@ describe('agy post-step idle timer', () => {
     await awake(POST_STEP_IDLE_MS);
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     await expect(pending).rejects.toThrow(/after the last step finished/);
+  });
+});
+
+describe('pi-rpc rolling silence watchdog (awakeInterval)', () => {
+  it('does not kill a session for the time slept, and still kills it when silent after wake', async () => {
+    let emit = (_line: Buffer): void => {};
+    const proc = {
+      stdin: { write: () => {}, on: () => {} },
+      stdout: { on: (_event: string, cb: (b: Buffer) => void) => (emit = cb) },
+      stderr: { on: () => {} },
+      on: () => {},
+      kill: vi.fn(),
+    };
+    const run = new PiRpcAgentRunner('pi', () => proc as any).run({
+      tools: [],
+      prompt: (async function* () {
+        yield 'hello';
+      })(),
+      systemPrompt: 'role',
+      cwd: '/tmp',
+      env: {},
+      maxTurns: 5,
+    } as any);
+    const pending = run[Symbol.asyncIterator]().next();
+    pending.catch(() => {});
+    await awake(5_000);
+    emit(Buffer.from('{"type":"agent_start"}\n'));
+    sleep(3 * 3_600_000);
+    await overdueTimersFire(60_000);
+    expect(proc.kill).not.toHaveBeenCalled();
+    await awake(11 * 60_000);
+    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
   });
 });

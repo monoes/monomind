@@ -179,6 +179,8 @@ export interface EndpointWait {
   role: string;
   messageId: string;
   since?: number;
+  /** `since` on the awake clock (host-suspend.ts). */
+  stamp?: number;
   until: number;
 }
 
@@ -188,6 +190,7 @@ export function recordEndpointWait(org: RunningOrg, role: OrgRole, messageId: st
     role: role.id,
     messageId,
     since: Date.now(),
+    stamp: hostSleep.awake(),
     until: Date.now() + (role.endpoint?.timeout_ms ?? DEFAULT_ENDPOINT_WAIT_MS),
   });
 }
@@ -207,8 +210,9 @@ export function hasActiveEndpointWait(org: RunningOrg, now = Date.now()): boolea
   if (!org.endpointWaits?.length) return false;
   // A host suspension is not time the endpoint had to reply in.
   org.endpointWaits = org.endpointWaits.filter((w) => {
-    const slept = w.since === undefined ? 0 : hostSleep.shift(w.since) - w.since;
-    return w.until + slept > now;
+    // How far the wall clock has moved without the host being awake (or back).
+    const away = w.stamp === undefined ? 0 : hostSleep.wallOf(w.stamp) - (w.since ?? 0);
+    return w.until + away > now;
   });
   return org.endpointWaits.length > 0;
 }

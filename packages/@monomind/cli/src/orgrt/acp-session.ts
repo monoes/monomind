@@ -96,7 +96,7 @@ export function openAcpConnection(params: {
   let closed = false;
   let exited = false;
   let closeCode: number | null = null;
-  let lastStdoutAt = Date.now();
+  let lastStdoutAt = hostSleep.awake();
   let activeSessionId: string | undefined = args.resume;
   let nextReqId = 1;
   let ready = false;
@@ -110,7 +110,7 @@ export function openAcpConnection(params: {
   };
 
   proc.stdout.on('data', (chunk: Buffer) => {
-    lastStdoutAt = Date.now();
+    lastStdoutAt = hostSleep.awake();
     for (const msg of decoder.feed(chunk)) push({ kind: 'rpc', msg });
   });
   proc.on('close', (code) => {
@@ -198,7 +198,7 @@ export function openAcpConnection(params: {
   const silenceWatchdog = awakeInterval(
     () => {
       if (closed || !turnInFlight || fenceToolInFlight) return;
-      if (Date.now() - hostSleep.shift(lastStdoutAt) > silenceMs) {
+      if (hostSleep.awake() - lastStdoutAt > silenceMs) {
         closed = true;
         killProcess();
         push({ kind: 'timeout', phase: 'turn' });
@@ -258,11 +258,11 @@ export function openAcpConnection(params: {
     },
     setTurnInFlight(active: boolean) {
       turnInFlight = active;
-      if (active) lastStdoutAt = Date.now(); // idle time between prompts is not silence
+      if (active) lastStdoutAt = hostSleep.awake(); // idle time between prompts is not silence
     },
     setFenceToolInFlight(active: boolean) {
       fenceToolInFlight = active;
-      if (!active) lastStdoutAt = Date.now();
+      if (!active) lastStdoutAt = hostSleep.awake();
     },
     sampleNow() {
       proc.sampleNow?.();

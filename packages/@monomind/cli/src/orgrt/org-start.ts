@@ -18,6 +18,7 @@ import * as decisionOps from './decisions.js';
 import { bindRoleWorkspaces } from './documents/deliverable-guards.js';
 import { agentRoles } from './endpoint-roles.js';
 import { attachForwarder } from './forwarder.js';
+import { hostSleep } from './host-suspend.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
@@ -119,12 +120,11 @@ async function startOrgInner(
   const prepared = await startSteps.prepareOrgStart(daemon, name, options);
   const { def, run, checkpoint, dir, cwd, worktreePath, checklistWarnings, documents } = prepared;
   const bus = new OrgBus(name, run, dir);
-  // Lightweight in-memory tail for busEvents() (test-loop, /api/history).
-  // Full events (including Write content snapshots) live on disk in bus.jsonl;
-  // the in-memory copy strips bulky data.content to keep RAM flat.
+  // In-memory tail for busEvents() (test-loop, /api/history). bus.jsonl keeps the full
+  // events; this copy strips bulky data.content (Write snapshots) to keep RAM flat.
   const MAX_COLLECTED = 1000;
   const collected: BusEvent[] = [];
-  let lastActivity = Date.now();
+  let lastActivity = hostSleep.awake();
   // Separate from lastActivity: only real tool calls (org_send, org_task,
   // Bash, ...) count here, not status pings or chat-only turns. The idle
   // watchdog's nudge-recovery check (resolvedIdleNudgeCount) uses this to
@@ -153,10 +153,10 @@ async function startOrgInner(
     const selfEmitted = /^(idle-nudge|no-progress|hold-expired|lead-watch|host-suspended)$/.test(
       e.reason ?? '',
     );
-    if (!selfEmitted) lastActivity = Date.now();
-    if (e.type === 'tool') lastToolActivity = Date.now();
+    if (!selfEmitted) lastActivity = hostSleep.awake();
+    if (e.type === 'tool') lastToolActivity = hostSleep.awake();
     if (e.from && !selfEmitted) {
-      roleActivity.set(e.from, Date.now());
+      roleActivity.set(e.from, hostSleep.awake());
       noProgressAlarmed.delete(e.from);
     }
     // org_complete IS the end of the run — self-stop instead of sitting

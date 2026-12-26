@@ -47,7 +47,7 @@ export function startUnreadWatch(
   const intervalMs = unreadIntervalMs(running.def.run_config);
   if (intervalMs === null) return undefined;
   const { bus } = running;
-  const watch = new UnreadWatch(intervalMs, (t) => hostSleep.shift(t));
+  const watch = new UnreadWatch(intervalMs, (t) => hostSleep.wallOf(t));
   const startedAt = Date.now();
   const sent = new Map<string, { n: number; at: number }>();
   try {
@@ -60,7 +60,14 @@ export function startUnreadWatch(
   } catch {
     /* no history: a fresh run */
   }
-  for (const [k, s] of sent) watch.seed(k, s.n, s.at);
+  for (const [k, s] of sent) watch.seed(k, s.n, hostSleep.stampOf(s.at));
+  // Stored wall times, stamped on the awake clock when first seen.
+  const stamps = new Map<number, number>();
+  const stamp = (at: number): number => {
+    let s = stamps.get(at);
+    if (s === undefined) stamps.set(at, (s = hostSleep.stampOf(at)));
+    return s;
+  };
   const decided = decisions(docs);
   const boss = running.bossRoleId;
   const live = (id: string): boolean => {
@@ -97,7 +104,9 @@ export function startUnreadWatch(
           lead: leadOf(n.role),
           notice: n.state,
           failures: n.failures,
-          since: n.delivered_at ? Math.max(published, Date.parse(n.delivered_at)) : published,
+          since: stamp(
+            n.delivered_at ? Math.max(published, Date.parse(n.delivered_at)) : published,
+          ),
           done: !!f.first_read_at[n.role] || decided.has(f.doc, f.version, n.role),
         })),
       };
@@ -106,7 +115,7 @@ export function startUnreadWatch(
       daemon.listGates(name, 'pending').length > 0 ||
       (daemon.approvals.get(name) ?? []).some((a) => a.approved === null) ||
       questionOps.pendingBlockingQuestions(daemon.root, name).length > 0;
-    for (const n of watch.tick(versions, now, waiting)) {
+    for (const n of watch.tick(versions, now, waiting, hostSleep.awake())) {
       running.agents.get(n.lead)?.mailbox.push(n.text);
       bus.emit({
         type: 'audit',
