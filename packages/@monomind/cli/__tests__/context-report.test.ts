@@ -67,6 +67,18 @@ describe('context report', () => {
     expect(report.hosts[0].sources.mcpSchemas.items).toHaveLength(23);
   });
 
+  it('reads both .agents/rules and legacy .gemini/rules for Antigravity/Gemini', async () => {
+    write('GEMINI.md', 'g'.repeat(40));
+    write('.agents/rules/monomind.md', 'a'.repeat(40));
+    write('.gemini/rules/legacy.md', 'l'.repeat(40));
+    const report = await buildContextReport({ projectDir: dir, hosts: ['gemini'], user: false });
+    expect(report.hosts[0].sources.instructions.items.map((i) => i.name).sort()).toEqual([
+      '.agents/rules/monomind.md',
+      '.gemini/rules/legacy.md',
+      'GEMINI.md',
+    ]);
+  });
+
   it('measures hook text without changing the project or starting anything', async () => {
     const marker = join(dir, 'spawned');
     write(

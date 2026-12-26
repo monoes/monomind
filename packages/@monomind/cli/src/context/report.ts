@@ -148,7 +148,11 @@ function layout(host: ContextHost, dir: string, home: string): Layout {
       };
     case 'gemini':
       return {
-        instructions: [at('GEMINI.md'), ...markdownIn(at('.gemini', 'rules'))],
+        instructions: [
+          at('GEMINI.md'),
+          ...markdownIn(at('.agents', 'rules')),
+          ...markdownIn(at('.gemini', 'rules')),
+        ],
         userInstructions: [path.join(home, '.gemini', 'GEMINI.md')],
         listings: [[at('.gemini')]],
         userListings: [],
