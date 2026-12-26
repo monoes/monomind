@@ -8,7 +8,9 @@ import { gitConfigExecKeys } from '../commands/doctor-supply-chain-checks.js';
 
 export const GIT_TIMEOUT_MS = 15_000;
 export const REMOVE_TIMEOUT_MS = 30_000;
-const MAX_NESTED_GIT_SCAN_ENTRIES = 50_000;
+// A large tree's file list runs to many megabytes; the default 1 MiB is not enough.
+const MAX_GIT_OUTPUT = 256 * 1024 * 1024;
+const MAX_NESTED_GIT_SCAN_ENTRIES = 200_000;
 
 /** Ignored directories that are always regenerated and do not count as user work. */
 export const REGENERATED_IGNORED_DIRS = [
@@ -46,9 +48,6 @@ const DROPPED_GIT_ENV = [
 
 const EXTRA_WORKTREE_EXEC_KEY_RE =
   /^\s*(?:hookspath|fsmonitor|pager|editor|sshcommand|askpass|helper|command|program|process|clean|smudge|driver|textconv|path)\s*=/im;
-
-const SHA_RE = /^[0-9a-f]{40,64}$/i;
-const ZERO_SHA_RE = /^0+$/;
 
 export function safeRealpath(p: string): string {
   try {
@@ -102,7 +101,13 @@ function filterDisableSettings(dir: string, env: NodeJS.ProcessEnv): Array<[stri
         '--get-regexp',
         '^filter\\..*\\.(clean|smudge|process|required)$',
       ],
-      { env, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] },
+      {
+        env,
+        encoding: 'utf8',
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: MAX_GIT_OUTPUT,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
     );
   } catch (err) {
     if ((err as { status?: number } | null)?.status !== 1) throw err;
@@ -141,6 +146,7 @@ export function hardenedGitOut(
     encoding: 'utf8',
     timeout: opts.timeout ?? GIT_TIMEOUT_MS,
     input: opts.input,
+    maxBuffer: MAX_GIT_OUTPUT,
     stdio: [opts.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
 }
@@ -259,7 +265,8 @@ export function verifiedWorktreeGitDir(
 }
 
 /** Detect gitlinks (mode 160000 in index or HEAD tree) and nested `.git`
- *  entries without ever entering a submodule. Fail-closed on scan error. */
+ *  entries without ever entering a submodule or a regenerated directory.
+ *  Fail-closed on scan error. */
 export function detectGitlinksOrNestedGit(wtPath: string): { found: boolean; detail?: string } {
   try {
     const idxOut = hardenedGitOut(wtPath, ['ls-files', '-s', '-z']);
@@ -285,10 +292,10 @@ export function detectGitlinksOrNestedGit(wtPath: string): { found: boolean; det
   }
 
   // Scan the filesystem for nested .git entries without following symlinks.
-  const stack: Array<{ dir: string; depth: number }> = [{ dir: wtPath, depth: 0 }];
+  const stack: string[] = [wtPath];
   let seen = 0;
   while (stack.length > 0) {
-    const { dir, depth } = stack.pop()!;
+    const dir = stack.pop()!;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -302,12 +309,13 @@ export function detectGitlinksOrNestedGit(wtPath: string): { found: boolean; det
       if (++seen > MAX_NESTED_GIT_SCAN_ENTRIES) {
         return { found: true, detail: 'worktree too large to verify absence of nested .git' };
       }
-      if (depth === 0 && entry.name === '.git') continue;
-      if (entry.name === '.git') {
+      if (dir === wtPath && entry.name === '.git') continue;
+      if (entry.name.toLowerCase() === '.git') {
         return { found: true, detail: `nested .git entry at ${join(dir, entry.name)}` };
       }
       if (entry.isDirectory() && !entry.isSymbolicLink()) {
-        stack.push({ dir: join(dir, entry.name), depth: depth + 1 });
+        const sub = join(dir, entry.name);
+        if (!isInsideRegeneratedDir(sub.slice(wtPath.length + 1))) stack.push(sub);
       }
     }
   }
@@ -360,90 +368,4 @@ export function findHiddenIndexFlagFiles(wtPath: string): string[] {
     }
   }
   return flagged;
-}
-
-/** Read commit hashes from `<gitDir>/logs/HEAD` as plain data. Fails closed if
- *  the reflog is unreadable while HEAD is detached. */
-export function readWorktreeReflogCommits(
-  gitDir: string,
-): { ok: true; shas: string[]; detached: boolean } | { ok: false; detail: string } {
-  let detached = true;
-  try {
-    const headPath = join(gitDir, 'HEAD');
-    const st = lstatSync(headPath);
-    if (!st.isFile() || st.isSymbolicLink()) {
-      return { ok: false, detail: 'worktree HEAD file is not a regular file' };
-    }
-    detached = !readFileSync(headPath, 'utf8').trim().startsWith('ref:');
-  } catch (err) {
-    return { ok: false, detail: `could not read worktree HEAD: ${firstErrorLine(err)}` };
-  }
-
-  const logPath = join(gitDir, 'logs', 'HEAD');
-  try {
-    const st = lstatSync(logPath);
-    if (!st.isFile() || st.isSymbolicLink()) {
-      return detached
-        ? { ok: false, detail: 'worktree reflog logs/HEAD is not a regular file' }
-        : { ok: true, shas: [], detached: false };
-    }
-    const text = readFileSync(logPath, 'utf8');
-    const shas = new Set<string>();
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const parts = line.trim().split(/\s+/);
-      for (const tok of [parts[0], parts[1]]) {
-        if (tok && SHA_RE.test(tok) && !ZERO_SHA_RE.test(tok)) shas.add(tok.toLowerCase());
-      }
-    }
-    return { ok: true, shas: [...shas], detached };
-  } catch (err) {
-    if (detached) {
-      return {
-        ok: false,
-        detail: `cannot read worktree reflog on detached HEAD: ${firstErrorLine(err)}`,
-      };
-    }
-    return { ok: true, shas: [], detached: false };
-  }
-}
-
-/** Return minimal tip commit SHAs among `candidates` that are not reachable
- *  from any ref in `refs/`. Runs only in `repoRoot`. */
-export function findUnreferencedTips(repoRoot: string, candidates: string[]): string[] {
-  const unique = [...new Set(candidates.filter((s) => SHA_RE.test(s) && !ZERO_SHA_RE.test(s)))];
-  if (unique.length === 0) return [];
-  const batch = hardenedGitOut(
-    repoRoot,
-    ['cat-file', '--batch-check=%(objecttype) %(objectname)'],
-    {
-      input: `${unique.join('\n')}\n`,
-    },
-  );
-  const validCommits: string[] = [];
-  for (const line of batch.split(/\r?\n/)) {
-    if (line.startsWith('commit ')) {
-      const sha = line.slice('commit '.length).trim();
-      if (SHA_RE.test(sha)) validCommits.push(sha);
-    }
-  }
-  if (validCommits.length === 0) return [];
-  // Exclude every persistent ref under refs/* (NOT --all, which also includes
-  // linked worktrees' detached HEADs that are about to be removed).
-  const unreachableOut = hardenedGitOut(repoRoot, [
-    'rev-list',
-    ...validCommits,
-    '--not',
-    '--glob=refs/*',
-  ]).trim();
-  if (!unreachableOut) return [];
-  const unreachableSet = new Set(unreachableOut.split(/\r?\n/).filter(Boolean));
-  const unrefCandidates = validCommits.filter((sha) => unreachableSet.has(sha));
-  if (unrefCandidates.length <= 1) return unrefCandidates;
-  const tipsOut = hardenedGitOut(repoRoot, [
-    'merge-base',
-    '--independent',
-    ...unrefCandidates,
-  ]).trim();
-  return tipsOut ? tipsOut.split(/\r?\n/).filter(Boolean) : unrefCandidates;
 }

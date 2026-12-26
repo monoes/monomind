@@ -9,15 +9,14 @@ import { projectOrgsDir } from './types.js';
 import {
   detectGitlinksOrNestedGit,
   findHiddenIndexFlagFiles,
-  findUnreferencedTips,
   firstErrorLine,
   hardenedGitOut,
   parsePorcelainZ,
   REMOVE_TIMEOUT_MS,
-  readWorktreeReflogCommits,
   safeRealpath,
   verifiedWorktreeGitDir,
 } from './worktree-git.js';
+import { findAdminDir, sanitizeRefPart, saveWorktreeCommits } from './worktree-refs.js';
 
 export { REGENERATED_IGNORED_DIRS } from './worktree-git.js';
 
@@ -48,6 +47,8 @@ export interface WorktreeCleanupResult {
   headSha?: string;
   savedRef?: string;
   savedRefs?: string[];
+  /** Every commit the tree holds is reachable from a ref. */
+  refsComplete?: boolean;
   reason?: WorktreeKeepReason;
   detail?: string;
   dirtyEntries?: number;
@@ -61,40 +62,10 @@ export interface WorktreeAllocationResult {
   previous?: WorktreeCleanupResult;
 }
 
-function sanitizeRefPart(part: string): string {
-  const cleaned = part.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  return cleaned || 'unknown';
-}
-
-function chooseRefName(
-  repoRoot: string,
-  orgName: string,
-  roleId: string,
-  runId: string,
-  sha: string,
-  index: number,
-): string {
-  const base = `refs/monomind/orgs/${sanitizeRefPart(orgName)}/${sanitizeRefPart(roleId)}/${sanitizeRefPart(runId)}`;
-  const candidate = index === 0 ? base : `${base}-${sha.slice(0, 7)}`;
-  try {
-    const existing = hardenedGitOut(repoRoot, [
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      candidate,
-    ]).trim();
-    if (!existing || existing === sha) return candidate;
-  } catch {
-    return candidate;
-  }
-  return `${base}-${sha.slice(0, 7)}`;
-}
-
-/** Verify worktree metadata on disk before any git call in `wtPath`, check for
- *  gitlinks/nested .git before any status call, anchor every unreferenced
- *  commit from logs/HEAD with a git ref, then remove `wtPath` ONLY when clean
- *  with no non-regenerated ignored files, hidden index flags, or in-progress
- *  git operations. Fail closed: any ambiguity keeps the tree. */
+/** Anchor every commit the tree holds first; then remove `wtPath` ONLY when
+ *  its metadata verifies and it has no uncommitted, untracked, non-regenerated
+ *  ignored or index-flagged file, no nested repository and no git operation in
+ *  progress. Fail closed: any ambiguity keeps the tree. */
 export function preserveAndRemoveWorktree(opts: {
   repoRoot: string;
   orgName: string;
@@ -105,106 +76,14 @@ export function preserveAndRemoveWorktree(opts: {
   const { repoRoot, orgName, runId, roleId, wtPath } = opts;
   if (!existsSync(wtPath)) return { action: 'absent', path: wtPath, roleId };
 
-  const verified = verifiedWorktreeGitDir(repoRoot, wtPath);
-  if (!verified.ok) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      reason: 'state-unknown',
-      detail: verified.detail,
-    };
-  }
-
-  let headSha: string;
-  try {
-    const toplevel = hardenedGitOut(wtPath, ['rev-parse', '--show-toplevel']).trim();
-    if (!toplevel || safeRealpath(toplevel) !== safeRealpath(wtPath)) {
-      return {
-        action: 'kept',
-        path: wtPath,
-        roleId,
-        reason: 'state-unknown',
-        detail: 'directory is not an active git worktree root',
-      };
-    }
-    headSha = hardenedGitOut(wtPath, ['rev-parse', '--verify', 'HEAD']).trim();
-    if (!/^[0-9a-f]{40,64}$/i.test(headSha)) {
-      return {
-        action: 'kept',
-        path: wtPath,
-        roleId,
-        reason: 'state-unknown',
-        detail: 'could not resolve worktree HEAD',
-      };
-    }
-  } catch (err) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      reason: 'state-unknown',
-      detail: firstErrorLine(err),
-    };
-  }
-
-  // Before any status call: detect gitlinks (index + HEAD) and nested .git entries.
-  const nested = detectGitlinksOrNestedGit(wtPath);
-  if (nested.found) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      headSha,
-      reason: 'gitlink-or-nested-git',
-      detail: nested.detail,
-    };
-  }
-
-  // Anchor every unreferenced commit made in this worktree (from logs/HEAD + HEAD).
-  const reflog = readWorktreeReflogCommits(verified.gitDir);
-  if (!reflog.ok) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      headSha,
-      reason: 'state-unknown',
-      detail: reflog.detail,
-    };
-  }
-  const savedRefs: string[] = [];
-  try {
-    const tips = findUnreferencedTips(repoRoot, [headSha, ...reflog.shas]);
-    for (let i = 0; i < tips.length; i++) {
-      const tip = tips[i];
-      const refName = chooseRefName(repoRoot, orgName, roleId, runId, tip, i);
-      try {
-        hardenedGitOut(repoRoot, ['update-ref', refName, tip]);
-        savedRefs.push(refName);
-      } catch (err) {
-        return {
-          action: 'kept',
-          path: wtPath,
-          roleId,
-          headSha,
-          ...(savedRefs.length ? { savedRef: savedRefs[0], savedRefs } : {}),
-          reason: 'ref-write-failed',
-          detail: firstErrorLine(err),
-        };
-      }
-    }
-  } catch (err) {
-    return {
-      action: 'kept',
-      path: wtPath,
-      roleId,
-      headSha,
-      reason: 'state-unknown',
-      detail: firstErrorLine(err),
-    };
-  }
-  const refFields = savedRefs.length ? { savedRef: savedRefs[0], savedRefs } : {};
+  const admin = findAdminDir(repoRoot, wtPath);
+  const saved = admin
+    ? saveWorktreeCommits({ repoRoot, adminDir: admin, orgName, roleId, runId })
+    : undefined;
+  const refFields = saved?.savedRefs.length
+    ? { savedRef: saved.savedRefs[0], savedRefs: saved.savedRefs }
+    : {};
+  const headSha = saved?.headSha;
   const keep = (
     reason: WorktreeKeepReason,
     extra: Partial<WorktreeCleanupResult> = {},
@@ -214,9 +93,27 @@ export function preserveAndRemoveWorktree(opts: {
     roleId,
     headSha,
     ...refFields,
+    refsComplete: !!saved?.complete,
     reason,
     ...extra,
   });
+
+  const verified = verifiedWorktreeGitDir(repoRoot, wtPath);
+  if (!verified.ok) return keep('state-unknown', { detail: verified.detail });
+  if (!saved) return keep('state-unknown', { detail: 'git lists no worktree here' });
+  if (!saved.complete) return keep(saved.reason ?? 'state-unknown', { detail: saved.detail });
+  try {
+    const toplevel = hardenedGitOut(wtPath, ['rev-parse', '--show-toplevel']).trim();
+    if (!toplevel || safeRealpath(toplevel) !== safeRealpath(wtPath)) {
+      return keep('state-unknown', { detail: 'directory is not an active git worktree root' });
+    }
+  } catch (err) {
+    return keep('state-unknown', { detail: firstErrorLine(err) });
+  }
+
+  // Before any status call: detect gitlinks (index + HEAD) and nested .git entries.
+  const nested = detectGitlinksOrNestedGit(wtPath);
+  if (nested.found) return keep('gitlink-or-nested-git', { detail: nested.detail });
 
   // Detect assume-unchanged / skip-worktree index flags, dirty files, ignored work, and in-progress ops.
   try {
@@ -263,6 +160,29 @@ export function preserveAndRemoveWorktree(opts: {
   }
 }
 
+/** What a forced removal of a kept tree would discard. Listed reasons only
+ *  apply once every commit has a ref. */
+const DISCARDED: Partial<Record<WorktreeKeepReason, string>> = {
+  dirty: 'the uncommitted and untracked changes',
+  'ignored-files': 'those ignored files',
+  'hidden-index-flags': 'the local edits to those files',
+  'in-progress-git-op': 'the unfinished merge or rebase',
+  'remove-failed': 'any file that is not committed',
+};
+
+function removalAdvice(res: WorktreeCleanupResult): string {
+  const discarded = res.reason && DISCARDED[res.reason];
+  if (discarded && res.refsComplete) {
+    return `; when done, \`git worktree remove --force "${res.path}"\` removes it and discards ${discarded}`;
+  }
+  const lost = !res.refsComplete
+    ? 'commits made in it may have no ref and would be lost'
+    : res.reason === 'gitlink-or-nested-git'
+      ? 'commits made inside its submodule or nested repository have no ref and would be lost'
+      : 'its state could not be read, so uncommitted work in it would be lost';
+  return `. Do not force-remove it: ${lost}`;
+}
+
 export function formatWorktreeNotices(
   orgName: string,
   res: WorktreeCleanupResult,
@@ -303,8 +223,7 @@ export function formatWorktreeNotices(
     }
     out.keptMsg =
       `org ${orgName}: kept worktree for "${res.roleId}" at ${res.path} (${why}). ` +
-      `Recover with: \`cd "${res.path}" && git status\` (inspect/commit or copy files); ` +
-      `remove when done with: \`git worktree remove --force "${res.path}"\``;
+      `Recover with: \`cd "${res.path}" && git status\` (inspect/commit or copy files)${removalAdvice(res)}`;
   }
   return out;
 }
