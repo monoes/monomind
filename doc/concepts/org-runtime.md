@@ -262,6 +262,7 @@ Routes `org_send` tool calls:
 
 ### 4.7 Host sleep
 
+- **The computer is kept awake while a run is active.** macOS: `/usr/bin/caffeinate -is -w <pid>`; Linux: `systemd-inhibit` where present (it blocks idle and requested sleep); Windows: nothing. It ends with the last active run, and with the process if it crashes. A failure to start is one log line. `MONOMIND_KEEP_AWAKE=0` turns it off. It cannot stop a closed lid, a thermal sleep or a dark wake ([`keep-awake.ts`](packages/@monomind/cli/src/orgrt/keep-awake.ts)).
 - **A sleep is not a stall.** A heartbeat tick more than 60 s late counts as suspension: the run records one `host-suspended` audit event (`data.seconds`), and that time is not counted by the idle watchdog (nudge, stop, hold expiry, no-progress alarm), the lead watch, the unread-document watch, endpoint reply waits, broker and release-lock heartbeats, or the runners' silence and turn timeouts. A role still silent after the wake is caught after its normal limit. Wall-clock limits keep the wall clock: a schedule's `max_run`, a `budget_window`, `org_task_block` times, checkpoint age, and timeouts given on the command line ([`host-suspend.ts`](packages/@monomind/cli/src/orgrt/host-suspend.ts)).
 
 ## 5. Org Config Schema

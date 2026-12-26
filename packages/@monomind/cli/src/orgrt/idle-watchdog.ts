@@ -20,6 +20,7 @@ import {
   type WaitHold,
   writeIdleRecord,
 } from './idle-deadline.js';
+import { keepAwake } from './keep-awake.js';
 import { startLeadWatch } from './lead-watch.js';
 import { taskTag } from './loadouts.js';
 import * as questionOps from './questions.js';
@@ -98,9 +99,13 @@ export function startIdleWatchdog(
       data: { seconds: Math.round(ms / 1000) },
     }),
   );
-  const activeWatches = [stopLeadWatch, stopUnreadWatch, stopOriginWatch, stopSleepWatch].filter(
-    (fn): fn is () => void => typeof fn === 'function',
-  );
+  const activeWatches = [
+    stopLeadWatch,
+    stopUnreadWatch,
+    stopOriginWatch,
+    stopSleepWatch,
+    keepAwake.hold(), // the computer stays awake while this run is active
+  ].filter((fn): fn is () => void => typeof fn === 'function');
   if (activeWatches.length > 0) {
     daemon.leadWatches.set(name, () => {
       for (const stop of activeWatches) stop();

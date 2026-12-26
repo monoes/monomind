@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { OrgDaemon, type RunningOrg } from '../../src/orgrt/daemon.js';
 import { dagCreateTask } from '../../src/orgrt/decisions.js';
+import { keepAwake } from '../../src/orgrt/keep-awake.js';
 
 const okQuery = ({ prompt }: any) =>
   (async function* () {
@@ -58,6 +59,17 @@ async function start(runConfig: Record<string, unknown>): Promise<RunningOrg> {
 }
 
 describe('host suspension during an org run', () => {
+  it('holds the computer awake from the run start to its stop', async () => {
+    const release = vi.fn();
+    const hold = vi.spyOn(keepAwake, 'hold').mockReturnValue(release);
+    await start({ idle_minutes: 0 });
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    await daemon!.stopAll();
+    expect(release).toHaveBeenCalledTimes(1);
+    hold.mockRestore();
+  });
+
   it('idle watchdog: no nudge on wake, one host-suspended event, a real stall still nudges', async () => {
     const running = await start({ idle_minutes: 10 });
     await vi.advanceTimersByTimeAsync(60_000);
