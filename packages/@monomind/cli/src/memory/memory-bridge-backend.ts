@@ -292,7 +292,15 @@ export async function getBackend(
 ): Promise<any | null> {
   const wantEmbedder = options?.loadEmbedder !== false;
   const dir = getDbPath(dbPath);
-  let slot = backendSlots.get(dir);
+  // Read-only / no-embedder opens may reuse an already-open full backend, but
+  // otherwise use a separate slot so a concurrent or later store/search never
+  // shares a no-embedder promise or backend instance.
+  if (!wantEmbedder) {
+    const fullSlot = backendSlots.get(dir);
+    if (fullSlot?.instance) return fullSlot.instance;
+  }
+  const slotKey = wantEmbedder ? dir : `${dir}\0ro`;
+  let slot = backendSlots.get(slotKey);
   if (!slot) {
     if (backendSlots.size >= MAX_BACKEND_SLOTS) {
       const oldest = backendSlots.keys().next().value!;
@@ -310,17 +318,14 @@ export async function getBackend(
       backendSlots.delete(oldest);
     }
     slot = { promise: null, instance: null, available: null, attempts: 0 };
-    backendSlots.set(dir, slot);
+    backendSlots.set(slotKey, slot);
   }
   if (slot.available === false) return null;
   if (slot.attempts >= MAX_INIT_ATTEMPTS) {
     slot.available = false;
     return null;
   }
-  if (slot.instance) {
-    if (wantEmbedder && !_embedder) await loadEmbedder();
-    return slot.instance;
-  }
+  if (slot.instance) return slot.instance;
 
   if (!slot.promise) {
     slot.promise = (async () => {

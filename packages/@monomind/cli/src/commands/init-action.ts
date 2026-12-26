@@ -97,7 +97,7 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     output.printInfo('Use --force to reinitialize');
 
     const yes = (ctx.flags.yes as boolean) || process.env.CI === 'true';
-    if (ctx.interactive && !yes) {
+    if (ctx.interactive && process.stdout.isTTY === true && !yes) {
       const proceed = await confirm({
         message:
           'Do you want to reinitialize? Existing .claude/settings.json is merged, not replaced.',

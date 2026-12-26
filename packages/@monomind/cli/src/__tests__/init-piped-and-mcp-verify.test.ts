@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -17,8 +18,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLI } from '../cli-app.js';
 import { verifyCommand } from '../commands/mcp-diagnostics.js';
 import { copySkills } from '../init/copy-assets.js';
-import { DEFAULT_INIT_OPTIONS, type InitOptions, type InitResult } from '../init/types.js';
+import type { InitOptions, InitResult } from '../init/types.js';
 import { output } from '../output.js';
+import * as promptMod from '../prompt.js';
 import type { CommandContext } from '../types.js';
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'cli.js');
@@ -37,7 +39,12 @@ function freshResult(): InitResult {
   };
 }
 
-describe('init piped stdin/stdout, mcp verify, and non-Claude skills', () => {
+function countDirs(dir: string): number {
+  if (!existsSync(dir)) return 0;
+  return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).length;
+}
+
+describe('init piped stdin/stdout, mcp verify, and per-target skills', () => {
   let root: string;
   let proj: string;
   let home: string;
@@ -51,6 +58,7 @@ describe('init piped stdin/stdout, mcp verify, and non-Claude skills', () => {
     mkdirSync(proj, { recursive: true });
     mkdirSync(home, { recursive: true });
     vi.stubEnv('HOME', home);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, '.claude'));
     vi.stubEnv('XDG_CONFIG_HOME', join(home, '.config'));
     vi.stubEnv('XDG_CACHE_HOME', join(home, '.cache'));
     vi.stubEnv('XDG_DATA_HOME', join(home, '.local', 'share'));
@@ -65,19 +73,54 @@ describe('init piped stdin/stdout, mcp verify, and non-Claude skills', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('CLI sets interactive=false when stdin is a TTY but stdout is piped', () => {
+  it('CLI keeps interactive=stdin.isTTY so destructive commands still prompt when stdout is piped', () => {
     const origIn = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
     const origOut = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
     try {
       Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
       Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
       const cli = new CLI();
-      expect((cli as unknown as { interactive: boolean }).interactive).toBe(false);
+      expect((cli as unknown as { interactive: boolean }).interactive).toBe(true);
     } finally {
       if (origIn) Object.defineProperty(process.stdin, 'isTTY', origIn);
       if (origOut) Object.defineProperty(process.stdout, 'isTTY', origOut);
     }
   });
+
+  it('initAction does not call confirm() when stdin is a TTY but stdout is piped', async () => {
+    // Seed an already-initialized project (.monomind/config.yaml) so initAction
+    // reaches the reinitialize confirmation gate.
+    mkdirSync(join(proj, '.monomind'), { recursive: true });
+    writeFileSync(join(proj, '.monomind', 'config.yaml'), 'version: 1\n');
+
+    const origOut = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const confirmSpy = vi.spyOn(promptMod, 'confirm').mockImplementation(async () => {
+      throw new Error('init must not prompt when stdout is not a TTY');
+    });
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+      await import('../commands/init.js');
+      const { initAction } = await import('../commands/init-action.js');
+      const res = await initAction({
+        args: [],
+        flags: {
+          _: [],
+          target: 'codex',
+          'no-watch': true,
+          'no-install': true,
+          'no-start-all': true,
+          offline: true,
+        },
+        cwd: proj,
+        interactive: true,
+      } as CommandContext);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(res.exitCode).toBe(1);
+    } finally {
+      confirmSpy.mockRestore();
+      if (origOut) Object.defineProperty(process.stdout, 'isTTY', origOut);
+    }
+  }, 30000);
 
   it('mcp verify passes on a valid .mcp.json project even when claude mcp list does not list monomind', async () => {
     const fakeBin = join(root, 'bin');
@@ -133,20 +176,59 @@ describe('init piped stdin/stdout, mcp verify, and non-Claude skills', () => {
     expect(res?.exitCode).toBe(0);
   });
 
-  it('copySkills does not write .claude/skills for non-Claude projects and writes .agents/skills instead', async () => {
-    const opts: InitOptions = {
-      ...DEFAULT_INIT_OPTIONS,
-      targetDir: proj,
-      sourceBaseDir: PKG_ROOT,
-      selectedPlatforms: ['codex'],
+  it('every --target value installs the expected skills and skips .claude/skills only where safe', async () => {
+    await import('../commands/init.js');
+    const { resolveInitOptions } = await import('../init/resolve-options.js');
+    const { writeKimiTree } = await import('../init/write-kimicode.js');
+    const { writeOpencodeTree } = await import('../init/write-opencode.js');
+    const runTarget = async (target: string) => {
+      const dir = join(root, `target-${target}`);
+      mkdirSync(dir, { recursive: true });
+      const resolved = await resolveInitOptions(
+        { args: [], flags: { _: [], target }, cwd: dir, interactive: false } as CommandContext,
+        dir,
+      );
+      expect(resolved.ok).toBe(true);
+      if (!resolved.ok) throw new Error(resolved.message);
+      const opts: InitOptions = { ...resolved.options, sourceBaseDir: PKG_ROOT };
+      const res = freshResult();
+      await copySkills(dir, opts, res);
+      if (opts.components.opencode) writeOpencodeTree(dir, opts, res);
+      if (opts.components.kimicode) writeKimiTree(dir, opts, res);
+      return { dir, res };
     };
-    const res = freshResult();
-    await copySkills(proj, opts, res);
 
-    expect(existsSync(join(proj, '.claude', 'skills'))).toBe(false);
-    expect(existsSync(join(proj, '.agents', 'skills'))).toBe(true);
-    expect(res.summary.skillsCount).toBeGreaterThan(0);
-  });
+    const baseline = await runTarget('claude');
+    const expectedCount = countDirs(join(baseline.dir, '.claude', 'skills'));
+    expect(expectedCount).toBeGreaterThan(0);
+
+    // Codex & Antigravity skip .claude/skills and still install all skills in their native dirs
+    const codex = await runTarget('codex');
+    expect(existsSync(join(codex.dir, '.claude', 'skills'))).toBe(false);
+    expect(countDirs(join(codex.dir, '.agents', 'skills'))).toBe(expectedCount);
+
+    const agy = await runTarget('antigravity');
+    expect(existsSync(join(agy.dir, '.claude', 'skills'))).toBe(false);
+    expect(countDirs(join(agy.dir, '.gemini', 'skills'))).toBe(expectedCount);
+
+    // OpenCode & KimiCode still convert skills into their target dirs
+    const oc = await runTarget('opencode');
+    expect(countDirs(join(oc.dir, '.opencode', 'skills'))).toBeGreaterThan(0);
+
+    const kimi = await runTarget('kimicode');
+    expect(countDirs(join(kimi.dir, '.kimi-code', 'skills'))).toBeGreaterThan(0);
+
+    // Opt-in targets (cline, qwen, crush) still receive all skills
+    for (const t of ['cline', 'qwen', 'crush']) {
+      const out = await runTarget(t);
+      expect(countDirs(join(out.dir, '.claude', 'skills'))).toBe(expectedCount);
+    }
+
+    // Aider skips .claude/skills and writes .agents/skills
+    const aider = await runTarget('aider');
+    expect(existsSync(join(aider.dir, '.claude', 'skills'))).toBe(false);
+    expect(countDirs(join(aider.dir, '.agents', 'skills'))).toBe(expectedCount);
+  }, 30000);
 
   it.skipIf(process.platform === 'win32')(
     'init exits cleanly without hanging with stdin piped, closed, and /dev/null in a temp HOME',
@@ -154,6 +236,7 @@ describe('init piped stdin/stdout, mcp verify, and non-Claude skills', () => {
       const baseEnv: NodeJS.ProcessEnv = {
         ...process.env,
         HOME: home,
+        CLAUDE_CONFIG_DIR: join(home, '.claude'),
         XDG_CONFIG_HOME: join(home, '.config'),
         XDG_CACHE_HOME: join(home, '.cache'),
         XDG_DATA_HOME: join(home, '.local', 'share'),

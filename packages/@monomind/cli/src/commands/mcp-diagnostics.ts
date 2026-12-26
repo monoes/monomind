@@ -272,6 +272,7 @@ export const verifyCommand: Command = {
     // .kimi-code/mcp.json) take precedence; fall back to `claude mcp list` when
     // no project config file registers monomind.
     const { join } = await import('node:path');
+    const { findEnabledMonomindEntry } = await import('./doctor-mcp-parse.js');
     const { readMcpConfigFile } = await import('./doctor-project-checks.js');
     const cwd = ctx.cwd || process.cwd();
     const projectConfigCandidates = [
@@ -284,7 +285,7 @@ export const verifyCommand: Command = {
     for (const rel of projectConfigCandidates) {
       try {
         const src = readMcpConfigFile(join(cwd, rel));
-        if (src && ('monomind' in src.servers || 'monomind_alpha' in src.servers)) {
+        if (src && findEnabledMonomindEntry(src.servers)) {
           configuredIn.push(rel);
         }
       } catch {

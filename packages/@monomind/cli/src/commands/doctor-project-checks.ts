@@ -11,6 +11,13 @@ import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { configManager } from '../services/config-file-manager.js';
 import { CONFIG_JSON_CANDIDATE_PATHS, CONFIG_YAML_CANDIDATE_PATHS } from '../utils/paths.js';
 import { type HealthCheck, MAX_DOCTOR_CONFIG_BYTES } from './doctor-env-checks.js';
+import {
+  extractServerExec,
+  findEnabledMonomindEntry,
+  hasDisabledMonomindEntry,
+  parseCodexTomlMcp,
+  stripJsonc,
+} from './doctor-mcp-parse.js';
 
 export {
   checkDeprecatedSkills,
@@ -146,8 +153,8 @@ const MESH_SINCE = [2, 28, 0];
  * cannot message each other. Only an explicit version counts; `@latest` and unpinned entries pass.
  */
 function preMeshPin(entry: unknown): string | undefined {
-  const server = (entry ?? {}) as { command?: unknown; args?: unknown };
-  const line = [server.command, ...(Array.isArray(server.args) ? server.args : [])].join(' ');
+  const { command, args } = extractServerExec(entry);
+  const line = [command, ...args].filter(Boolean).join(' ');
   const m = /(?:^|[\s=])(?:monomind|@monoes\/monomindcli)@(\d+)\.(\d+)\.(\d+)\b/.exec(line);
   if (!m) return undefined;
   const v = m.slice(1, 4).map(Number);
@@ -170,9 +177,7 @@ export interface McpSource {
 }
 
 const namesMonomind = (servers: unknown): servers is Record<string, unknown> =>
-  !!servers &&
-  typeof servers === 'object' &&
-  ('monomind' in servers || 'monomind_alpha' in servers);
+  findEnabledMonomindEntry(servers) !== undefined;
 
 /** Claude Code's global config: the legacy `<config dir>/.config.json` when it exists, else `.claude.json` in $CLAUDE_CONFIG_DIR or $HOME. */
 function claudeGlobalConfigPath(): string {
@@ -215,46 +220,39 @@ export function claudeConfigScopes(): { local?: McpSource; user?: McpSource } {
   }
 }
 
-function readCodexTomlMcp(configPath: string): McpSource | undefined {
-  if (!existsSync(configPath) || statSync(configPath).size > MAX_DOCTOR_CONFIG_BYTES)
-    return undefined;
-  const text = readFileSync(configPath, 'utf8');
-  const servers: Record<string, { command?: string; args?: string[] }> = {};
-  const sectionRe = /^\[mcp_servers\.([^\]]+)\]\s*$/gm;
-  const matches = [...text.matchAll(sectionRe)];
-  if (!matches.length) return undefined;
-  for (let i = 0; i < matches.length; i++) {
-    const rawName = matches[i][1].trim().replace(/^["']|["']$/g, '');
-    const start = (matches[i].index ?? 0) + matches[i][0].length;
-    const end = i + 1 < matches.length ? (matches[i + 1].index ?? text.length) : text.length;
-    const body = text.slice(start, end);
-    const cmdMatch = /^\s*command\s*=\s*"([^"]*)"/m.exec(body);
-    const argsMatch = /^\s*args\s*=\s*\[([^\]]*)\]/m.exec(body);
-    const args = argsMatch ? [...argsMatch[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]) : undefined;
-    servers[rawName] = { ...(cmdMatch ? { command: cmdMatch[1] } : {}), ...(args ? { args } : {}) };
-  }
-  return { label: configPath, servers };
-}
-
 export function readMcpConfigFile(configPath: string): McpSource | undefined {
-  if (configPath.endsWith('.toml')) return readCodexTomlMcp(configPath);
   if (!existsSync(configPath) || statSync(configPath).size > MAX_DOCTOR_CONFIG_BYTES)
     return undefined;
-  const content = JSON.parse(readFileSync(configPath, 'utf8'));
+  const raw = readFileSync(configPath, 'utf8');
+  if (configPath.endsWith('.toml')) {
+    const servers = parseCodexTomlMcp(raw);
+    return servers ? { label: configPath, servers } : undefined;
+  }
+  const content = JSON.parse(stripJsonc(raw));
   return { label: configPath, servers: content.mcpServers || content.mcp || content.servers || {} };
 }
 
 async function mcpSourceVerdict(source: McpSource, options: McpCheckOptions): Promise<HealthCheck> {
   const { label, servers } = source;
   const count = Object.keys(servers).length;
-  if (!namesMonomind(servers))
+  const enabled = findEnabledMonomindEntry(servers);
+  if (!enabled) {
+    if (hasDisabledMonomindEntry(servers)) {
+      return {
+        name: 'MCP Servers',
+        status: 'warn',
+        message: `${count} servers (monomind disabled in ${label})`,
+        fix: `Set enabled to true for monomind in ${label}`,
+      };
+    }
     return {
       name: 'MCP Servers',
       status: 'warn',
       message: `${count} servers (monomind not found)`,
       fix: mcpAddHint(),
     };
-  const entry = servers.monomind ?? servers.monomind_alpha;
+  }
+  const entry = enabled.entry;
   const pinned = preMeshPin(entry);
   if (pinned)
     return {
@@ -273,8 +271,9 @@ async function mcpSourceVerdict(source: McpSource, options: McpCheckOptions): Pr
 
 export async function checkMcpServers(options: McpCheckOptions = {}): Promise<HealthCheck> {
   const { local, user } = claudeConfigScopes();
-  // First source found wins. The local scope leads because Claude Code ranks it above the
-  // project's .mcp.json; the user scope, which Claude Code ranks below it, comes right after.
+  // Prefer the first source that registers an enabled monomind server. A
+  // platform config without monomind (e.g. an unrelated opencode.json) must
+  // not hide a valid registration found in another source.
   const sources: Array<string | McpSource | undefined> = [
     local,
     join(homedir(), '.claude/claude_desktop_config.json'),
@@ -288,20 +287,30 @@ export async function checkMcpServers(options: McpCheckOptions = {}): Promise<He
     '.claude/settings.local.json',
     join(homedir(), '.claude/settings.json'),
   ];
+  let fallback: McpSource | undefined;
   for (const source of sources) {
     try {
       const found = typeof source === 'string' ? readMcpConfigFile(source) : source;
-      if (found) return await mcpSourceVerdict(found, options);
+      if (!found) continue;
+      if (namesMonomind(found.servers)) return await mcpSourceVerdict(found, options);
+      if (!fallback && (Object.keys(found.servers).length > 0 || !isOptionalPlatformFile(source))) {
+        fallback = found;
+      }
     } catch {
       /* try next */
     }
   }
+  if (fallback) return await mcpSourceVerdict(fallback, options);
   return {
     name: 'MCP Servers',
     status: 'warn',
     message: 'No MCP config found',
     fix: mcpAddHint(),
   };
+}
+
+function isOptionalPlatformFile(source: string | McpSource | undefined): boolean {
+  return source === 'opencode.json' || source === '.codex/config.toml';
 }
 
 /**
@@ -314,25 +323,21 @@ async function probeConfiguredMcpServer(
   configPath: string,
   timeoutMs?: number,
 ): Promise<HealthCheck> {
-  const server = (entry ?? {}) as { command?: unknown; args?: unknown; env?: unknown };
-  if (typeof server.command !== 'string' || server.command.length === 0)
+  const { command, args, env, remote } = extractServerExec(entry);
+  if (!command)
     return {
       name: 'MCP Servers',
       status: 'pass',
-      message: `${count} servers (monomind configured; no stdio command in ${configPath} — not probed)`,
+      message: `${count} servers (monomind configured; ${remote ? 'remote' : 'no stdio command'} in ${configPath} — not probed)`,
     };
 
-  const args = Array.isArray(server.args) ? server.args.map(String) : [];
-  const commandLine = [server.command, ...args].join(' ');
+  const commandLine = [command, ...args].join(' ');
   const { MCP_PROBE_TIMEOUT_MS, probeMcpServer } = await import('./doctor-mcp-probe.js');
   const budget = timeoutMs ?? MCP_PROBE_TIMEOUT_MS;
   const result = await probeMcpServer({
-    command: server.command,
+    command,
     args,
-    env:
-      server.env && typeof server.env === 'object'
-        ? (server.env as Record<string, string>)
-        : undefined,
+    env,
     timeoutMs: budget,
   });
 

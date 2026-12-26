@@ -389,7 +389,7 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
 
     recordInitMode(targetDir, {
       platforms: options.selectedPlatforms,
-      asPlugin: options.asPlugin,
+      asPlugin: Boolean(options.asPlugin),
     });
 
     // Run doctor auto-fix (non-blocking, best-effort) — unless the caller

@@ -260,14 +260,46 @@ export function recordPacks(targetDir: string, packs: readonly string[]): void {
   }
 }
 
-/** Record selected platforms and `--as-plugin` mode so `doctor` can scope checks. */
+function platformPresentOnDisk(targetDir: string, platform: string): boolean {
+  switch (platform) {
+    case 'claude':
+      return (
+        fs.existsSync(path.join(targetDir, '.claude', 'settings.json')) ||
+        fs.existsSync(path.join(targetDir, '.mcp.json')) ||
+        fs.existsSync(path.join(targetDir, 'CLAUDE.md'))
+      );
+    case 'codex':
+      return fs.existsSync(path.join(targetDir, '.codex', 'config.toml'));
+    case 'opencode':
+      return (
+        fs.existsSync(path.join(targetDir, 'opencode.json')) ||
+        fs.existsSync(path.join(targetDir, '.opencode'))
+      );
+    case 'kimi':
+      return fs.existsSync(path.join(targetDir, '.kimi-code'));
+    case 'antigravity':
+    case 'gemini':
+      return fs.existsSync(path.join(targetDir, '.gemini'));
+    case 'aider':
+      return fs.existsSync(path.join(targetDir, '.aider.conf.yml'));
+    default:
+      return true;
+  }
+}
+
+/**
+ * Record selected platforms and `--as-plugin` mode so `doctor` can scope checks.
+ * `platforms` is the union of previously initialized platforms still on disk and
+ * this run's platforms; `asPlugin` reflects the most recent init.
+ */
 export function recordInitMode(
   targetDir: string,
   mode: { platforms?: readonly string[]; asPlugin?: boolean },
 ): void {
   if (!mode.platforms?.length && mode.asPlugin === undefined) return;
   const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
-  const manifest: InitManifest = readInitManifest(targetDir) ?? {
+  const existing = readInitManifest(targetDir);
+  const manifest: InitManifest = existing ?? {
     version: 1,
     skills: [],
     commands: [],
@@ -276,8 +308,10 @@ export function recordInitMode(
     kimiPluginCommands: [],
     opencodeSkills: [],
   };
-  if (mode.platforms?.length) manifest.platforms = [...new Set(mode.platforms)].sort();
-  if (mode.asPlugin !== undefined) manifest.asPlugin = mode.asPlugin;
+  const retained = (existing?.platforms ?? []).filter((p) => platformPresentOnDisk(targetDir, p));
+  const merged = [...new Set([...retained, ...(mode.platforms ?? [])])].sort();
+  if (merged.length > 0) manifest.platforms = merged;
+  if (mode.asPlugin !== undefined) manifest.asPlugin = Boolean(mode.asPlugin);
   try {
     fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
     atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
