@@ -253,6 +253,23 @@ describe('release lock owner', () => {
     expect(t.stopOrg).toHaveBeenCalledTimes(1);
   });
 
+  it('is not stopped by a release that could not leave its marker', async () => {
+    const t = owner();
+    // What a role that cannot write the run directory leaves: no lock, no mark.
+    renameSync(t.lockDir, `${t.lockDir}.released`);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(t.stopOrg).not.toHaveBeenCalled();
+  });
+
+  it('is not stopped by a force mark left from before it took the lock again', async () => {
+    const t = owner();
+    release(t, '--force');
+    releaseHeldReleaseLock(t.repo, 'release');
+    acquireReleaseLock(t.repo, 'release', 'run-A', { lockRoot: t.lockRoot });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(t.stopOrg).not.toHaveBeenCalled();
+  });
+
   it('is not stopped when its own daemon drops the lock', async () => {
     const t = owner();
     releaseHeldReleaseLock(t.repo, 'release');

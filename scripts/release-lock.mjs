@@ -74,6 +74,8 @@ const STEP_MS = 1_000;
 const SLEPT_MS = 5_000;
 /** In the run directory: the run released its own lock. */
 const RELEASED_MARKER = 'release-lock-released';
+/** In the run directory: `release --force` took the lock away from this run. */
+const FORCED_MARKER = 'release-lock-forced';
 
 function parseArgs(argv) {
   const [cmd, ...rest] = argv;
@@ -298,20 +300,23 @@ function tryCreate(lock, me) {
   renameSync(tmp, join(lock.dir, 'info.json'));
   // A resumed run holds again: its earlier release says nothing any more.
   markReleased(info, false);
+  mark(info, FORCED_MARKER, false);
   return true;
 }
 
-/** Tells the run's own daemon that a later holder is no takeover. */
-function markReleased(info, released) {
+/** Leaves or removes a note to the holder's daemon in its run directory. */
+function mark(info, name, set) {
   if (!info?.heartbeat) return;
-  const marker = join(dirname(info.heartbeat), RELEASED_MARKER);
+  const marker = join(dirname(info.heartbeat), name);
   try {
-    if (released) writeFileSync(marker, `${new Date().toISOString()}\n`);
+    if (set) writeFileSync(marker, `${new Date().toISOString()}\n`);
     else rmSync(marker, { force: true });
   } catch {
     /* a read-only run directory: the daemon then reads a later holder as a takeover */
   }
 }
+/** Tells the run's own daemon that a later holder is no takeover. */
+const markReleased = (info, released) => mark(info, RELEASED_MARKER, released);
 
 /** Removes the lock if it is still the same stale one; serialized by <lock>.break.
  *  `unbeaten` is what a quiet holder was watched not to move. */
@@ -401,8 +406,9 @@ function release(opts) {
     return HELD;
   }
   const grave = `${lock.dir}.released-${Date.now()}-${process.pid}`;
-  // Not marked with --force: the owner's daemon then stops the run it was taken from.
-  if (!opts.force && info?.run === me.run) markReleased(info, true);
+  if (info?.run === me.run) markReleased(info, true);
+  // The owner's daemon stops its run at its next beat.
+  if (opts.force) mark(info, FORCED_MARKER, true);
   renameSync(lock.dir, grave);
   rmSync(grave, { recursive: true, force: true });
   console.log(`release lock released${info ? `: ${describe(info)}` : ''}`);

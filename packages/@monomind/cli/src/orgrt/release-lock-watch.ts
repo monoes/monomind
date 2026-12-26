@@ -12,7 +12,12 @@ import { dirname, join } from 'node:path';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { stayedQuiet } from './quiet-watch.js';
-import { acquireReleaseLock, heldReleaseLock, RELEASED_MARKER } from './release-guard.js';
+import {
+  acquireReleaseLock,
+  FORCED_MARKER,
+  heldReleaseLock,
+  RELEASED_MARKER,
+} from './release-guard.js';
 import { mtimeMs, readJson } from './release-lock-holder.js';
 
 export const LOCK_BEAT_MS = 10_000;
@@ -53,20 +58,23 @@ export function startReleaseLockBeat(
       return;
     }
     const holder = readJson<{ run?: string }>(join(held.lockDir, 'info.json'))?.run;
-    // Being created by another run: the next beat sees who holds it.
-    if (!holder && mtimeMs(held.lockDir) !== undefined) return;
-    if (holder === held.run) {
-      try {
-        const now = new Date();
-        utimesSync(held.lockDir, now, now);
-      } catch {
-        /* gone between the read and the touch */
+    const forced = existsSync(join(dirname(held.heartbeat), FORCED_MARKER));
+    if (!forced) {
+      // Released, or being taken over: the next beat sees who holds it.
+      if (!holder) return;
+      if (holder === held.run) {
+        try {
+          const now = new Date();
+          utimesSync(held.lockDir, now, now);
+        } catch {
+          /* gone between the read and the touch */
+        }
+        return;
       }
-      return;
+      if (existsSync(join(dirname(held.heartbeat), RELEASED_MARKER))) return;
     }
-    if (existsSync(join(dirname(held.heartbeat), RELEASED_MARKER))) return;
     clearInterval(timer);
-    const why = holder ? `run ${holder} took over` : 'someone else removed';
+    const why = forced ? 'release --force removed' : `run ${holder} took over`;
     const msg = `stopping release org "${name}": ${why} its release lock`;
     console.error(`[orgrt] ${msg}`);
     running.bus.emit({ type: 'audit', reason: 'release-lock-lost', msg, data: { holder } });

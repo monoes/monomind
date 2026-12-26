@@ -55,6 +55,8 @@ export {
 const GIT_TIMEOUT_MS = 15_000;
 /** In the run directory: the run released its own lock (scripts/release-lock.mjs). */
 export const RELEASED_MARKER = 'release-lock-released';
+/** In the run directory: `release --force` took the lock away from this run. */
+export const FORCED_MARKER = 'release-lock-forced';
 const DEFAULT_ORIGIN_WATCH_MS = 60_000;
 
 export interface ReleaseLockResult {
@@ -190,6 +192,7 @@ export function acquireReleaseLock(
     const now = new Date();
     utimesSync(heartbeat, now, now);
     rmSync(join(orgDir, run, RELEASED_MARKER), { force: true });
+    rmSync(join(orgDir, run, FORCED_MARKER), { force: true });
     opts?.beforePublish?.();
   };
   const writeInfo = (): void => {
