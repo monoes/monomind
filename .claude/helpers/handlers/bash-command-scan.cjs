@@ -84,16 +84,17 @@ var WRITE_REDIRECT = /(?:^|[^>&])>>?\s*(?![&\s]|\/dev\/null(?![^\s;&|]))/;
  * Walk the command once. Each segment keeps a masked and a plain (dequoted,
  * unmasked) rendering, a bare one (all quoted text hidden) and its words;
  * heredoc bodies are collected with the index of the segment that owns them.
- * `shiftByPosition` looks for `$(( … << … ))` around each `<<` instead of
- * anywhere in the command (writtenContent needs the other heredocs).
+ * `forWrites` (bash-write-scan.cjs) also splits redirects into their own words,
+ * keeps `${…}` whole, lists group punctuation as words, drops comments, and
+ * looks for `$(( … << … ))` around each `<<` instead of anywhere.
  */
-function parse(cmd, shiftByPosition) {
+function parse(cmd, forWrites) {
   var segs = [];
   var heredocs = [];
   var pending = [];
   var words = [];
   var pipeline = 0;
-  var cur = { masked: '', plain: '', bare: '', words: [], pipeline: 0 };
+  var cur = newSegment(0);
   var word = '';
   var wordMasked = '';
   var wordBare = '';
@@ -103,6 +104,10 @@ function parse(cmd, shiftByPosition) {
   var dynamic = false;
   // `$(( 1 << 2 ))` is a shift, not a heredoc: never treat `<<` as one there.
   var arithmetic = cmd.indexOf('((') !== -1;
+  var openArithmetic = -1;
+  var closeArithmetic = -1;
+  var parens = []; // true for `$(`, `<(`, `>(`, `=(`: not a command group
+  var assigns = false; // the current word starts like `NAME=`
   var i = 0;
   var n = cmd.length;
 
@@ -111,6 +116,8 @@ function parse(cmd, shiftByPosition) {
     if (inWord) {
       words.push(word);
       cur.words.push(word);
+      cur.raws.push(wordBare);
+      if (cur.hereNext) { cur.heres[cur.words.length - 1] = true; cur.hereNext = false; }
       cur.masked += wordMasked;
       cur.plain += word + wordExtra;
       cur.bare += wordBare;
@@ -120,16 +127,24 @@ function parse(cmd, shiftByPosition) {
     wordBare = '';
     wordExtra = '';
     inWord = false;
+    assigns = false;
   }
   function endSegment(piped) {
     endWord();
     if (cur.plain.trim()) segs.push(cur);
     if (!piped) pipeline++;
-    cur = { masked: '', plain: '', bare: '', words: [], pipeline: pipeline };
+    cur = newSegment(pipeline);
+  }
+  function groupToken(token) {
+    endWord();
+    cur.words.push(token);
+    cur.raws.push(token);
   }
   function addQuoted(content) {
-    // Assignment values and literals without whitespace stay visible.
-    var keep = !/\s/.test(content) || ASSIGNMENT_WORD.test(word);
+    // Assignment values and literals without whitespace stay visible. Only the
+    // start of a word is tested: testing all of a growing one is quadratic.
+    if (!assigns && word.length <= 256) assigns = ASSIGNMENT_WORD.test(word);
+    var keep = !/\s/.test(content) || assigns;
     word += content;
     if (/\s/.test(content)) wordExtra += ' ' + content; // so -O"rm …" still reads as rm …
     wordMasked += keep ? content : PLACEHOLDER;
@@ -138,8 +153,8 @@ function parse(cmd, shiftByPosition) {
   }
   function readHeredocBodies() {
     // Called just after an unquoted newline: consume each pending body.
-    while (pending.length) {
-      var h = pending.shift();
+    for (var p = 0; p < pending.length; p++) {
+      var h = pending[p];
       h.body = '';
       h.raw = '';
       while (i < n) {
@@ -153,8 +168,10 @@ function parse(cmd, shiftByPosition) {
       }
       heredocs.push(h);
     }
+    pending.length = 0;
   }
 
+  var heredocMarker = /<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()]+))/y;
   while (i < n) {
     var ch = cmd[i];
     if (ch === '\\') {
@@ -186,14 +203,16 @@ function parse(cmd, shiftByPosition) {
       if (SUBSTITUTION.test(content)) dynamic = true;
       addQuoted(content);
       i = j + 1;
-    } else if (ch === '<' && cmd.slice(i, i + 3) === '<<<') {
+    } else if (ch === '<' && cmd.startsWith('<<<', i)) {
       endWord();
       emit('<<<');
+      cur.hereNext = true;
       i += 3;
     } else if (ch === '<' && cmd[i + 1] === '<' &&
-        !(shiftByPosition ? cmd.lastIndexOf('((', i) > cmd.lastIndexOf('))', i) : arithmetic)) {
+        !(forWrites ? openArithmetic > closeArithmetic : arithmetic)) {
       endWord();
-      var m = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()]+))/.exec(cmd.slice(i));
+      heredocMarker.lastIndex = i;
+      var m = heredocMarker.exec(cmd);
       if (m) {
         pending.push({
           delim: m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4].replace(/['"\\]/g, ''),
@@ -214,6 +233,30 @@ function parse(cmd, shiftByPosition) {
       wordBare += ch;
       inWord = true;
       i++;
+    } else if (forWrites && ch === '#' && !inWord) {
+      var eol = cmd.indexOf('\n', i);
+      i = eol === -1 ? n : eol;
+    } else if (forWrites && ch === '$' && cmd[i + 1] === '{') {
+      var depth = 0;
+      var close = i + 1;
+      for (; close < n; close++) {
+        if (cmd[close] === '{') depth++;
+        else if (cmd[close] === '}' && --depth === 0) break;
+      }
+      var whole = cmd.slice(i, close + 1);
+      word += whole;
+      wordMasked += whole;
+      wordBare += whole;
+      inWord = true;
+      i = close + 1;
+    } else if (forWrites && (ch === '<' || ch === '>') && inWord && !/^(?:\d*|&|\d*>)$/.test(wordBare)) {
+      endWord(); // `x>f` is the word `x`, then the redirect `>f`
+    } else if (forWrites && ch === '|' && cmd[i - 1] === '>') {
+      word += ch; // `>|`
+      wordMasked += ch;
+      wordBare += ch;
+      inWord = true;
+      i++;
     } else if ((ch === '&' || ch === '|') && cmd[i + 1] === ch) {
       endSegment(false);
       i += 2;
@@ -221,9 +264,21 @@ function parse(cmd, shiftByPosition) {
       endSegment(ch === '|');
       i += (ch === '|' && cmd[i + 1] === '&') ? 2 : 1;
       if (ch === '\n') readHeredocBodies();
-    } else if (/\s/.test(ch) || ch === '(' || ch === ')' || ch === '`' || ch === '{' || ch === '}') {
+    } else if (/\s/.test(ch) || ch === '(' || ch === ')' || ch === '`' ||
+        ((ch === '{' || ch === '}') && !(forWrites && (inWord || (ch === '{' && !/\s/.test(cmd[i + 1] || '')))))) {
       if (ch === '`' || (ch === '(' && /[$<>]/.test(cmd[i - 1] || ''))) dynamic = true;
       endWord();
+      if (forWrites && (ch === '(' || ch === ')')) {
+        if (cmd[i + 1] === ch) {
+          if (ch === '(') openArithmetic = i;
+          else closeArithmetic = i;
+        }
+        var substitution = ch === '(' ? /[$<>=]/.test(cmd[i - 1] || '') : parens.pop();
+        if (ch === '(') parens.push(substitution);
+        if (!substitution) groupToken(ch);
+      } else if (forWrites && (ch === '{' || ch === '}')) {
+        groupToken(ch);
+      }
       emit(ch);
       i++;
     } else {
@@ -237,6 +292,11 @@ function parse(cmd, shiftByPosition) {
   endSegment(false);
   pending.forEach(function (h) { h.body = ''; heredocs.push(h); });
   return { segs: segs, heredocs: heredocs, words: words, unterminated: unterminated, dynamic: dynamic };
+}
+
+function newSegment(pipeline) {
+  // raws: each word with its quoted parts hidden. heres: the here-strings.
+  return { masked: '', plain: '', bare: '', words: [], raws: [], heres: {}, pipeline: pipeline };
 }
 
 function basename(w) {
@@ -308,93 +368,6 @@ function segmentTargets(cmd, parsed) {
   return targets;
 }
 
-// ─── Text a command writes to a file (for the secrets gate) ──────────────────
-
-var PRINTERS = /^(?:echo|printf)$/;
-// Commands that pass their input, or a heredoc, on to their output.
-var PASSERS = /^(?:cat|tee|envsubst|sed|awk|tr|jq|yq|sort|uniq|head|tail|base64|column)$/;
-var SHELLS = /^(?:sh|bash|zsh|dash|ksh)$/;
-var KEYWORD = /^(?:nohup|time|command|builtin|then|do|else|elif|if|while|until|!)$/;
-var REDIRECT_OPERATOR = /^(?:\d*|&)>>?\|?$/;
-var ATTACHED_REDIRECT = /^(?:\d*|&)>>?\|?[^\s>]+$/;
-// `> file`, `>>file`, `1> file`, `&> file`; the groups are the fd and target.
-var STDOUT_REDIRECT = /(?<![<>])(?:(?<=^|\s)(\d+))?>>?\|?[ \t]*([^\s<>|&()]+)/g;
-var NOT_A_FILE = /^\/dev\/(?:null|stdout|stderr|tty)$/;
-
-/** The program a segment runs and its arguments, past `VAR=x`, `sudo`, `then`. */
-function programOf(seg) {
-  var words = seg.words;
-  var k = 0;
-  while (k < words.length &&
-    (ASSIGNMENT_WORD.test(words[k]) || KEYWORD.test(words[k]) || words[k].charAt(0) === '-')) k++;
-  if (/^(?:sudo|doas|env)$/.test(basename(words[k] || ''))) {
-    for (var j = k + 1; j < words.length; j++) {
-      var w = basename(words[j]);
-      if (PRINTERS.test(w) || PASSERS.test(w) || SHELLS.test(w)) { k = j; break; }
-    }
-  }
-  return { name: basename(words[k] || ''), args: words.slice(k + 1) };
-}
-
-function writesFile(seg, program) {
-  var teeFile = function (a) { return !/^-|^\/dev\/|[<>]/.test(a); };
-  if (program.name === 'tee' && program.args.some(teeFile)) return true;
-  return Array.from(seg.bare.matchAll(STDOUT_REDIRECT)).some(function (m) {
-    return (!m[1] || m[1] === '1') && !NOT_A_FILE.test(m[2]);
-  });
-}
-
-/** Arguments without the redirects, so a file name is not read as content. */
-function contentOf(args) {
-  return args.filter(function (a, k) {
-    return !REDIRECT_OPERATOR.test(a) && !ATTACHED_REDIRECT.test(a) &&
-      !REDIRECT_OPERATOR.test(args[k - 1] || '');
-  }).join(' ');
-}
-
-/**
- * The text the command itself puts into files: echo/printf arguments,
- * heredocs and here-strings that reach a redirect or `tee`, straight or
- * through commands that pass their input on. What a command reads from a file,
- * or hands to a program that consumes it, is not included.
- */
-function writtenContent(cmd, depth) {
-  if (typeof cmd !== 'string' || !/>|\btee\b/.test(cmd)) return [];
-  // `\n` in a printf format separates values; the parser would drop the `\`.
-  var parsed = parse(cmd.replace(/\\[nrt]/g, ' '), true);
-  var written = [];
-  var all = [];
-  var carried = [];
-  var pipeline = -1;
-  var grouped = false;
-  parsed.segs.forEach(function (seg, index) {
-    if (seg.pipeline !== pipeline) { carried = []; pipeline = seg.pipeline; }
-    var program = programOf(seg);
-    var docs = parsed.heredocs
-      .filter(function (h) { return h.owner === index; })
-      .map(function (h) { return h.raw || ''; });
-    if (SHELLS.test(program.name) && (depth || 0) < 2) {
-      var c = program.args.findIndex(function (a) { return /^-[a-z]*c$/.test(a); });
-      (c === -1 ? docs : [program.args[c + 1]]).forEach(function (script) {
-        written.push.apply(written, writtenContent(script, (depth || 0) + 1));
-      });
-    }
-    var own = null;
-    if (PRINTERS.test(program.name)) own = [contentOf(program.args)].concat(docs);
-    else if (PASSERS.test(program.name)) {
-      own = seg.bare.indexOf('<<<') === -1 ? docs : docs.concat(contentOf(program.args));
-    }
-    carried = own ? carried.concat(own) : [];
-    if (own) all.push.apply(all, own);
-    if (writesFile(seg, program)) {
-      // `{ …; } > f`, `done > f`, `exec > f`: the whole command writes there.
-      if (/^\s*[)}]/.test(seg.bare) || /^(?:done|fi|esac|exec)$/.test(program.name)) grouped = true;
-      else written.push.apply(written, carried);
-    }
-  });
-  return grouped ? written.concat(all) : written;
-}
-
 // ─── Network content piped into a shell ──────────────────────────────────────
 
 var NETWORK_FETCH = /(?:^|[\s/(`])(?:curl|wget|fetch|aria2c|https?|httpie|xh|nc|ncat|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
@@ -422,7 +395,9 @@ function pipesNetworkIntoShell(cmd) {
 module.exports = {
   destructiveScanTargets,
   pipesNetworkIntoShell,
-  writtenContent,
+  parse,
+  basename,
+  ASSIGNMENT_WORD,
   _hasExecutor: hasExecutor,
   _segmentTargets: function (cmd) { return segmentTargets(cmd, parse(cmd)); },
 };

@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 const HELPERS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.claude/helpers');
 const HOOK = path.join(HELPERS, 'hook-handler.cjs');
 const gates = require(path.join(HELPERS, 'handlers', 'gates-handler.cjs'));
-const { writtenContent } = require(path.join(HELPERS, 'handlers', 'bash-command-scan.cjs'));
+const { writtenContent } = require(path.join(HELPERS, 'handlers', 'bash-write-scan.cjs'));
 
 const AWS = 'AKIA' + 'Q7WJ3LXN9PRT4VYZ';
 const ANT = 'sk-' + 'ant-' + 'abcdefghijklmnopqrstuvwxyz123456';
@@ -31,6 +31,8 @@ const pw = PW.toLowerCase();
 const tok = TOK.toLowerCase();
 const apiKey = 'api' + 'Key';
 const PWD_LINE = `DB_${PW}=${PASS}`;
+const GH = 'ghp_' + 'a1B2c3D4e5F6'.repeat(3);
+const SK = 's' + 'k-';
 /** A shell or template variable reference, spelled without interpolating. */
 const ref = (name) => `$\{${name}}`;
 
@@ -62,6 +64,33 @@ const WRITES = {
   'nested shell': `bash -c 'echo ${AWS} > /tmp/k'`,
   'shell heredoc': `sh <<'EOF'\necho ${AWS} > key\nEOF`,
   'quoted target': `echo ${AWS} > "$HOME/key file"`,
+  'redirect first': `> .env echo "AWS_ACCESS_KEY_ID=${AWS}"`,
+  'redirect first, to a heredoc': `>.env cat <<EOF\n${PWD_LINE}\nEOF`,
+  'printf with a separate value': `printf 'DB_${PW}=%s\\n' '${PASS}' > .env`,
+  'printf reusing its format': `printf '%s=%s\\n' A 1 DB_${PW} '${PASS}' > .env`,
+  'printf into a variable': `printf -v line 'DB_${PW}=%s' '${PASS}'; echo "$line" > .env`,
+  'jq -n': `jq -n '{"${apiKey}":"${ANT}"}' > config.json`,
+  'jq --arg': `jq --arg k '${ANT}' '.key = $k' in.json > out.json`,
+  'through grep': `cat <<EOF | grep -v '^#' > .env\n${PWD_LINE}\nEOF`,
+  'through cut and an unknown filter': `echo '${PWD_LINE}' | cut -c1- | dos2unix > .env`,
+  subshell: `(echo "${AWS}"; echo "ok") > .env`,
+  'subshell, piped on': `(echo ${AWS}; echo ok) | tee .env`,
+  'brace group, piped on': `{ echo ${AWS}; } | tee .env`,
+  'pipe into a group': `echo ${AWS} | (cat > .env)`,
+  'exec redirect': `exec > .env; echo ${AWS}`,
+  'case arm': `case $1 in a) echo ${AWS};; esac > .env`,
+  variable: `KEY="${ANT}"; echo "$KEY" > .env`,
+  'variable in an assignment': `P='${PASS}' && echo "DB_${PW}=${ref('P')}" > .env`,
+  'exported variable in a heredoc': `export P='${PASS}'\ncat > .env <<EOF\nDB_${PW}=$P\nEOF`,
+  'loop variable': `for k in ${AWS}; do echo "$k" >> keys; done`,
+  'dd of=': `dd of=.env <<EOF\n${PWD_LINE}\nEOF`,
+  'bash -ce': `bash -ce 'echo ${AWS} > key'`,
+  'sh -c --': `sh -c -- 'echo ${AWS} > key'`,
+  'a shell script writing to stdout': `bash -c 'echo ${AWS}' > key`,
+  eval: `eval 'echo ${AWS} > key'`,
+  'script piped to a shell': `echo 'echo ${AWS} > key' | sh`,
+  'clobber redirect': `echo ${AWS} >| key`,
+  'sudo with a user': `echo ${AWS} | sudo -u app tee /srv/key`,
 };
 
 const ORDINARY = {
@@ -92,6 +121,19 @@ const ORDINARY = {
   'stderr to a file': `gh api /user -H "${tok}: ${ANT}" 2> err.log`,
   'a heredoc of documentation':
     "cat > README.md <<'EOF'\n# Title\nSet `API_KEY` in your environment.\nEOF",
+  'a task name': `echo "ta${SK}2026-12-26-refactor-auth-module" > todo.md`,
+  'a disk report': `echo "di${SK}usage-report-2026-01-summary" > name.txt`,
+  'a token endpoint': `echo "${tok}: https://oauth2.googleapis.com/${tok}" > config.yml`,
+  'a working directory': `echo "${pw.replace('assword', 'wd')}=/Users/Alice/Projects/app-v2" > env.log`,
+  'a Windows path': `echo '${tok}=C:\\Users\\Alice\\AppData\\Local-v2' > env.log`,
+  'a default value': `cat > run.sh <<'EOF'\nDB_${PW}=${ref(`DB_${PW}:-localdev123`)}\nEOF`,
+  'a group that does not write the key': `echo "${AWS}" && if true; then echo "ok"; fi > status.log`,
+  'a loop that does not write the key': `echo ${AWS}; for f in a; do echo ok; done > status.log`,
+  'a subshell that does not write the key': `echo ${AWS}; (echo ok) > status.log`,
+  'a variable never written': `K=${AWS}; echo ok > status.log`,
+  'a substitution beside the redirect': `echo ok $(date) > status.log; echo ${AWS}`,
+  'a comment': `echo ok > status.log # rotate ${AWS}`,
+  'a key swallowed mid-pipe': `echo ${AWS} | sha256sum | cut -c1-8 > key.sum`,
 };
 
 describe('content written through Bash', () => {
@@ -109,6 +151,34 @@ describe('content written through Bash', () => {
     );
     expect(gates.checkSecrets(PWD_LINE).triggered).toBe(true);
     expect(gates.checkSecrets(`${pw}=$uperSecretPassw0rd-99`).triggered).toBe(true);
+  });
+
+  it.each([
+    ['in a URL', `${tok}=https://example.com/cb?k=${ANT}`],
+    ['as a default value', `KEY=${ref(`KEY:-${ANT}`)}`],
+    ['in a path', `/srv/keys/${GH}`],
+    ['after a path separator', `dir/${ANT}`],
+    ['on its own', AWS],
+  ])('a known key format stays blocked %s', (_name, text) => {
+    expect(gates.checkSecrets(text).triggered).toBe(true);
+    expect(blocks(`echo '${text}' > out`)).toBe(true);
+  });
+
+  it.each([
+    ['heredoc markers', `echo ${'<<a '.repeat(80_000)}> out.txt`],
+    ['heredocs', `${'cat <<a >>f\nx\na\n'.repeat(20_000)}`],
+    ['arithmetic', `echo ${'$((1<<2)) '.repeat(30_000)}> f`],
+    ['quoted pieces in one word', `echo ${"a''".repeat(100_000)} > f`],
+    ['groups', `${'( '.repeat(40_000)}${'echo a; '.repeat(12_000)}${') '.repeat(40_000)}> f`],
+    ['pipes to tee', `echo ${'x'.repeat(50_000)}${' | tee a'.repeat(30_000)}`],
+    ['open variables', `echo ${'${a:-'.repeat(60_000)} > f`],
+    ['redirects', `echo a ${'>b '.repeat(100_000)}`],
+    ['repeated variables', `a=${'x'.repeat(100_000)}; echo ${'$a '.repeat(60_000)}> f`],
+  ])('300 KB of %s is read in linear time', (_name, command) => {
+    expect(command.length).toBeGreaterThanOrEqual(250_000);
+    const start = performance.now();
+    writtenContent(command);
+    expect(performance.now() - start).toBeLessThan(200);
   });
 
   it('blocks through the pre-bash hook, without echoing the value', () => {
