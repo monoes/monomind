@@ -84,6 +84,51 @@ const approve = (path: string) =>
 
 const reports = () => join(op, 'plant-reports', `${orgProjectId(root)}.json`);
 
+describe('the git ignore line behind a link', () => {
+  const ignore = (gitDir: string) => put(join(dir(gitDir), 'ignore'), LINE);
+
+  it('in a linked ~/.config is moved aside', async () => {
+    const real = dir(root, 'cfg');
+    const w = watch();
+    ignore(join(real, 'git'));
+    link(real, join(home, '.config'));
+    expect(await moved(w)).toEqual([join(home, '.config', 'git')]);
+  });
+
+  it.each([
+    ['inside the home', () => join(home, 'xdg')],
+    ['outside the home', () => join(scratch('ph-out-'), 'xdg')],
+  ])('in a linked $XDG_CONFIG_HOME %s is moved aside', async (_name, at) => {
+    const env = { XDG_CONFIG_HOME: at() };
+    const w = watch(env);
+    ignore(join(root, 'cfg', 'git'));
+    link(join(root, 'cfg'), env.XDG_CONFIG_HOME);
+    expect(await moved(w)).toEqual([join(env.XDG_CONFIG_HOME, 'git')]);
+  });
+
+  it('under a linked parent of $XDG_CONFIG_HOME is moved aside', async () => {
+    const env = { XDG_CONFIG_HOME: join(home, 'up', 'cfg') };
+    const w = watch(env);
+    ignore(join(root, 'up', 'cfg', 'git'));
+    link(join(root, 'up'), join(home, 'up'));
+    expect(await moved(w)).toEqual([join(env.XDG_CONFIG_HOME, 'git')]);
+  });
+
+  it('is left alone when only the home itself is reached through a link', async () => {
+    const alias = link(home, join(scratch('ph-alias-'), 'home'));
+    const w = watch({}, root, alias);
+    ignore(join(alias, '.config', 'git'));
+    expect(await moved(w)).toEqual([]);
+  });
+
+  it('is left alone in a real $XDG_CONFIG_HOME outside the home', async () => {
+    const env = { XDG_CONFIG_HOME: scratch('ph-out-') };
+    const w = watch(env);
+    ignore(join(env.XDG_CONFIG_HOME, 'git'));
+    expect(await moved(w)).toEqual([]);
+  });
+});
+
 describe('hard links', () => {
   it('a hard-linked git ignore file is moved aside', async () => {
     const w = watch();

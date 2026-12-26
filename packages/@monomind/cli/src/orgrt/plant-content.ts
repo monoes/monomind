@@ -16,10 +16,11 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { withFileLockSync } from '../knowledge/document-lock.js';
 import { xdgDirs } from './operator-toolchain-paths.js';
 import { orgProjectId } from './org-signature.js';
@@ -83,20 +84,37 @@ export function contentHash(path: string): string | undefined {
 /** The line Claude Code writes into git's global ignore file. */
 const CLAUDE_IGNORE = '**/.claude/.cc-writes/';
 
+/** Is nothing on the way to `<config>/git/ignore` a link? From the real home
+ *  down; for a config folder outside it, from that folder down. */
+function linkFree(config: string, home: string): boolean {
+  const realHome = realpathSync.native(home);
+  const inHome = [home, realHome]
+    .map((h) => relative(h, config))
+    .find((r) => r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r));
+  let at = inHome === undefined ? dirname(config) : realHome;
+  const parts = inHome === undefined ? [basename(config)] : inHome.split(sep).filter(Boolean);
+  return [...parts, 'git', 'ignore'].every((part) => {
+    at = join(at, part);
+    return !lstatSync(at).isSymbolicLink();
+  });
+}
+
 /** Is `path` the git config folder holding nothing but Claude Code's ignore
- *  line? Exact content, a real folder, one regular file. It stays on the
- *  watch: any later difference is flagged. */
+ *  line? Exact content, no link on the way, one regular file with one name.
+ *  It stays on the watch: any later difference is flagged. */
 export function isClaudeGitIgnore(path: string, home: string, env: NodeJS.ProcessEnv): boolean {
   const configs = [join(home, '.config'), xdgDirs(home, env).config];
-  if (!configs.some((c) => path === join(c, 'git'))) return false;
+  const config = configs.find((c) => path === join(c, 'git'));
+  if (!config) return false;
   try {
-    if (!lstatSync(path).isDirectory()) return false;
+    if (!linkFree(config, home) || !lstatSync(path).isDirectory()) return false;
     const entries = readdirSync(path);
     if (entries.length !== 1 || entries[0] !== 'ignore') return false;
   } catch {
     return false;
   }
-  const text = readRegular(join(path, 'ignore'), CLAUDE_IGNORE.length + 1, true)?.toString('utf8');
+  const bytes = readRegular(join(path, 'ignore'), CLAUDE_IGNORE.length + 1, true);
+  const text = bytes?.toString('utf8');
   return text === CLAUDE_IGNORE || text === `${CLAUDE_IGNORE}\n`;
 }
 
