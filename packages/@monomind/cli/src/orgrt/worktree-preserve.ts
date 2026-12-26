@@ -3,9 +3,10 @@
 // disk before invoking git, detect gitlinks/nested .git, anchor every
 // unreferenced reflog tip before removal, keep dirty/ignored/flagged/indeterminate
 // trees, and allocate non-colliding paths on the next run.
-import { existsSync, readdirSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { projectOrgsDir } from './types.js';
+import { acceptTree, claimTree, heldByLiveRun, isRoleTreeName } from './worktree-accept.js';
 import {
   detectGitlinksOrNestedGit,
   findHiddenIndexFlagFiles,
@@ -16,7 +17,7 @@ import {
   safeRealpath,
   verifiedWorktreeGitDir,
 } from './worktree-git.js';
-import { findAdminDir, sanitizeRefPart, saveWorktreeCommits } from './worktree-refs.js';
+import { sanitizeRefPart, saveWorktreeCommits } from './worktree-refs.js';
 
 export { REGENERATED_IGNORED_DIRS } from './worktree-git.js';
 
@@ -37,6 +38,8 @@ export type WorktreeKeepReason =
   | 'gitlink-or-nested-git'
   | 'in-progress-git-op'
   | 'role-still-running'
+  | 'live-run'
+  | 'not-a-role-tree'
   | 'state-unknown'
   | 'ref-write-failed'
   | 'remove-failed';
@@ -128,17 +131,28 @@ export function preserveAndRemoveWorktree(opts: {
   wtPath: string;
   /** A session that may still write here has not ended: save, never remove. */
   stillRunning?: boolean;
+  /** The run doing the cleanup; its own claim does not protect the tree. */
+  ownRun?: string;
+  /** A `work/` directory whose worktrees may have any name. */
+  workDir?: string;
 }): WorktreeCleanupResult {
-  const { repoRoot, orgName, runId, roleId, wtPath } = opts;
-  if (!existsSync(wtPath)) return { action: 'absent', path: wtPath, roleId };
+  const { repoRoot, orgName, runId, roleId, wtPath, ownRun, workDir } = opts;
+  if (!lstatExists(wtPath)) return { action: 'absent', path: wtPath, roleId };
 
-  const admin = findAdminDir(repoRoot, wtPath);
-  const save = () =>
-    admin ? saveWorktreeCommits({ repoRoot, adminDir: admin, orgName, roleId, runId }) : undefined;
+  const accept = () => acceptTree(repoRoot, orgName, wtPath, workDir);
+  const tree = accept();
+  if (!tree.ok) {
+    return { action: 'kept', path: wtPath, roleId, reason: 'not-a-role-tree', detail: tree.why };
+  }
+  const adminDir = tree.adminDir;
+  if (heldByLiveRun(repoRoot, orgName, adminDir, ownRun)) {
+    return { action: 'kept', path: wtPath, roleId, reason: 'live-run' };
+  }
+  const save = () => saveWorktreeCommits({ repoRoot, adminDir, orgName, roleId, runId });
   const saved = save();
-  const savedRefs = [...(saved?.savedRefs ?? [])];
+  const savedRefs = [...saved.savedRefs];
   const refFields = () => (savedRefs.length ? { savedRef: savedRefs[0], savedRefs } : {});
-  const headSha = saved?.headSha;
+  const headSha = saved.headSha;
   const keep = (
     reason: WorktreeKeepReason,
     extra: Partial<WorktreeCleanupResult> = {},
@@ -148,23 +162,22 @@ export function preserveAndRemoveWorktree(opts: {
     roleId,
     headSha,
     ...refFields(),
-    refsComplete: !!saved?.complete,
+    refsComplete: saved.complete,
     reason,
     ...extra,
   });
 
   if (opts.stillRunning) return keep('role-still-running');
-  if (saved && !saved.complete) {
+  if (!saved.complete) {
     return keep(saved.reason ?? 'state-unknown', { detail: saved.detail });
   }
   const blocker = inspectWorktree(repoRoot, wtPath, true);
   if (blocker) return keep(...blocker);
-  if (!saved) return keep('state-unknown', { detail: 'git lists no worktree here' });
 
   // Directly before removal: the same commits, and still nothing to lose.
   const again = save();
-  for (const ref of again?.savedRefs ?? []) savedRefs.push(ref);
-  if (!again?.complete || again.fingerprint !== saved.fingerprint) {
+  savedRefs.push(...again.savedRefs);
+  if (!again.complete || again.fingerprint !== saved.fingerprint || !accept().ok) {
     return keep('state-unknown', { detail: 'the tree changed while it was being inspected' });
   }
   const late = inspectWorktree(repoRoot, wtPath, false);
@@ -196,6 +209,7 @@ function removalAdvice(res: WorktreeCleanupResult): string {
   if (discarded && res.refsComplete) {
     return `; when done, \`git worktree remove --force "${res.path}"\` removes it and discards ${discarded}`;
   }
+  if (res.reason === 'live-run' || res.reason === 'not-a-role-tree') return '';
   if (res.reason === 'role-still-running') {
     return '. Do not force-remove it while the role may still be writing there';
   }
@@ -238,6 +252,10 @@ export function formatWorktreeNotices(
       why = `submodule/gitlink or nested .git (${res.detail ?? 'detected'})`;
     } else if (res.reason === 'in-progress-git-op') {
       why = `in-progress git operation (${res.detail ?? 'unknown'})`;
+    } else if (res.reason === 'live-run') {
+      why = 'a run that is still live uses it';
+    } else if (res.reason === 'not-a-role-tree') {
+      why = `not a role worktree: ${res.detail}`;
     } else if (res.reason === 'role-still-running') {
       why = 'its role session had not ended';
     } else if (res.reason === 'ref-write-failed') {
@@ -252,6 +270,16 @@ export function formatWorktreeNotices(
       `Recover with: \`cd "${res.path}" && git status\` (inspect/commit or copy files)${removalAdvice(res)}`;
   }
   return out;
+}
+
+/** Whether anything, a dangling link included, is at `path`. */
+function lstatExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Allocate a fresh detached worktree for a run. If the canonical path already
@@ -270,18 +298,19 @@ export function allocateRoleWorktree(opts: {
   let previous: WorktreeCleanupResult | undefined;
   let target = preferred;
 
-  if (existsSync(preferred)) {
+  if (lstatExists(preferred)) {
     previous = preserveAndRemoveWorktree({
       repoRoot,
       orgName,
       runId: 'previous',
       roleId,
       wtPath: preferred,
+      ownRun: undefined,
     });
     if (previous.action === 'kept') {
       const runSlug = sanitizeRefPart(runId);
       let candidate = join(orgDir, `${baseName}-${runSlug}`);
-      for (let i = 2; existsSync(candidate); i++) {
+      for (let i = 2; lstatExists(candidate); i++) {
         candidate = join(orgDir, `${baseName}-${runSlug}-${i}`);
       }
       target = candidate;
@@ -292,25 +321,8 @@ export function allocateRoleWorktree(opts: {
     timeout: REMOVE_TIMEOUT_MS,
     keepFilters: true,
   });
+  claimTree(repoRoot, target, orgName, runId);
   return { path: target, previous };
-}
-
-function listLinkedWorktreesUnder(repoRoot: string, dir: string): string[] {
-  const resolvedDir = safeRealpath(dir);
-  const prefix = resolvedDir.endsWith(sep) ? resolvedDir : `${resolvedDir}${sep}`;
-  const found: string[] = [];
-  try {
-    const out = hardenedGitOut(repoRoot, ['worktree', 'list', '--porcelain']);
-    for (const line of out.split('\n')) {
-      if (!line.startsWith('worktree ')) continue;
-      const p = line.slice('worktree '.length).trim();
-      if (!p) continue;
-      if (safeRealpath(p).startsWith(prefix)) found.push(p);
-    }
-  } catch {
-    /* not a git repo or git unavailable */
-  }
-  return found;
 }
 
 export function roleLabelFromWorktreeName(entry: string): string {
@@ -319,29 +331,13 @@ export function roleLabelFromWorktreeName(entry: string): string {
   return entry;
 }
 
-/** Collect every candidate worktree directory under `orgSubDir` (named
- *  `worktree` / `worktree-*`, plus any linked worktree registered under it). */
-export function discoverOrgWorktrees(
-  repoRoot: string,
-  orgSubDir: string,
-): Array<{ path: string; roleId: string }> {
-  const candidates = new Map<string, { path: string; roleId: string }>();
+/** The entries of `orgSubDir` named like role trees; `acceptTree` judges them. */
+export function discoverOrgWorktrees(orgSubDir: string): Array<{ path: string; roleId: string }> {
   try {
-    for (const entry of readdirSync(orgSubDir)) {
-      if (entry === 'worktree' || entry.startsWith('worktree-')) {
-        const p = join(orgSubDir, entry);
-        candidates.set(safeRealpath(p), { path: p, roleId: roleLabelFromWorktreeName(entry) });
-      }
-    }
+    return readdirSync(orgSubDir)
+      .filter(isRoleTreeName)
+      .map((entry) => ({ path: join(orgSubDir, entry), roleId: roleLabelFromWorktreeName(entry) }));
   } catch {
-    /* ignore */
+    return [];
   }
-  for (const p of listLinkedWorktreesUnder(repoRoot, orgSubDir)) {
-    const key = safeRealpath(p);
-    if (!candidates.has(key)) {
-      const name = p.split(sep).pop() || 'worktree';
-      candidates.set(key, { path: p, roleId: roleLabelFromWorktreeName(name) });
-    }
-  }
-  return [...candidates.values()];
 }

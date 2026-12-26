@@ -23,6 +23,7 @@ import {
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
 import { releaseRunTmpdirs } from './role-tmpdir.js';
 import { sandboxStubs } from './sandbox-stubs.js';
+import { releaseRunClaim } from './worktree-accept.js';
 import { formatWorktreeNotices, preserveAndRemoveWorktree } from './worktree-preserve.js';
 
 export async function stopOrg(
@@ -233,6 +234,7 @@ async function finishStop(
         roleId,
         wtPath,
         stillRunning: roleId === 'shared' ? running.size > 0 : running.has(roleId),
+        ownRun: org.run,
       });
       const { refMsg, keptMsg } = formatWorktreeNotices(name, res);
       if (refMsg) {
@@ -270,6 +272,8 @@ async function finishStop(
         });
       }
     };
+    // With a session still running, the run keeps its claim on its trees.
+    if (running.size === 0) releaseRunClaim(daemon.root, name, org.run);
     if (org.worktreePath) cleanupTree('shared', org.worktreePath);
     for (const [roleId, agent] of org.agents.entries()) {
       if (agent.worktreePath) cleanupTree(roleId, agent.worktreePath);

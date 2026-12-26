@@ -105,7 +105,7 @@ export function sweepKeptWorktreesAtStart(opts: {
     };
   }
 
-  const candidates = discoverOrgWorktrees(repoRoot, orgDir);
+  const candidates = discoverOrgWorktrees(orgDir);
   if (candidates.length === 0) {
     return {
       reclaimed: [],
@@ -130,6 +130,8 @@ export function sweepKeptWorktreesAtStart(opts: {
     });
     const { refMsg } = formatWorktreeNotices(orgName, res);
     if (refMsg) savedRefNotices.push(refMsg);
+    // Not ours, or a live run's: untouched and not counted.
+    if (res.reason === 'live-run' || res.reason === 'not-a-role-tree') continue;
     if (res.action === 'removed') reclaimed.push(res);
     else if (res.action === 'kept') remaining.push(res);
   }

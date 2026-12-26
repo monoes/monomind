@@ -5,6 +5,7 @@
 import { lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { ORG_NAME_RE } from './types.js';
+import { isRoleTreeName } from './worktree-accept.js';
 import { firstErrorLine, hardenedGitOut } from './worktree-git.js';
 import {
   discoverOrgWorktrees,
@@ -117,7 +118,7 @@ export function cleanupOrgDirPreservingWorktrees(
   }
   const root = real(orgSubDir) as string;
 
-  for (const { path: wtPath, roleId } of discoverOrgWorktrees(repoRoot, orgSubDir)) {
+  for (const { path: wtPath, roleId } of discoverOrgWorktrees(orgSubDir)) {
     const res = preserveAndRemoveWorktree({
       repoRoot,
       orgName,
@@ -165,7 +166,7 @@ export function cleanupOrgDirPreservingWorktrees(
       continue;
     }
     if (listed === null) keep(join(root, name), 'git cannot list worktrees');
-    else if (name === 'worktree' || name.startsWith('worktree-')) {
+    else if (isRoleTreeName(name)) {
       keep(join(root, name), 'named like a role worktree but git does not list it');
     }
   }
