@@ -152,6 +152,14 @@ describe('minor 2: the first look says what it trusted', () => {
     strayClaudeConfigs(home, {}, op, { onFirstLook: (_m, t) => seen.push(t) });
     expect(seen).toHaveLength(1); // once
   });
+
+  it('but prints nothing when it found nothing to trust', () => {
+    const seen: string[][] = [];
+    strayClaudeConfigs(home, {}, op, { onFirstLook: (_m, t) => seen.push(t) });
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(seen).toEqual([[]]); // still on the run's audit trail
+    expect(readConfigRecord(op)?.[home]).toEqual([]);
+  });
 });
 
 describe('merge with #517: operator-protected paths fold like every other deny', () => {
