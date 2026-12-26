@@ -198,13 +198,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         'Content-Type': 'application/json',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
       });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          ...(keptWorktrees.length ? { keptWorktrees } : {}),
-          ...(savedRefs.length ? { savedRefs } : {}),
-        }),
-      );
+      res.end('{"ok":true}');
     } catch (_) {
       res.writeHead(500);
       res.end('{}');

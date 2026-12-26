@@ -59,6 +59,10 @@ export const RUNTIME_AUDIT_REASONS = new Set([
   'hot-reload-refused',
   'role-respawn-failed',
   'org-stopped',
+  'worktree-kept',
+  'worktree-ref-saved',
+  'worktree-kept-summary',
+  'org-browsers-closed',
 ]);
 const MAX_AUDIT = 60;
 
@@ -411,8 +415,30 @@ export async function runtimeView(root, org) {
     roles,
     tasks: taskList(isLive, live, runtime),
     audit: digest?.audit ?? [],
+    worktreePreservation: extractWorktreePreservation(digest?.audit ?? []),
     history: readRecentHistory(root, org),
   };
+}
+
+function extractWorktreePreservation(audit) {
+  const keptWorktrees = [];
+  const savedRefs = [];
+  for (const a of audit) {
+    if (a.reason === 'worktree-kept' && a.data?.path) {
+      keptWorktrees.push({
+        roleId: a.data.roleId ?? a.from ?? 'role',
+        path: String(a.data.path),
+        reason: String(a.data.reason ?? 'kept'),
+      });
+    } else if (a.reason === 'worktree-ref-saved' && a.data?.savedRef) {
+      savedRefs.push({
+        roleId: a.data.roleId ?? a.from ?? 'role',
+        ref: String(a.data.savedRef),
+        headSha: a.data.headSha ? String(a.data.headSha) : undefined,
+      });
+    }
+  }
+  return { keptWorktrees, savedRefs };
 }
 
 export {
