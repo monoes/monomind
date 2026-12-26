@@ -3,7 +3,7 @@
 // disk before invoking git, detect gitlinks/nested .git, anchor every
 // unreferenced reflog tip before removal, keep dirty/ignored/flagged/indeterminate
 // trees, and allocate non-colliding paths on the next run.
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { projectOrgsDir } from './types.js';
 import {
@@ -398,71 +398,4 @@ export function discoverOrgWorktrees(
     }
   }
   return [...candidates.values()];
-}
-
-/** Safely remove an org's subdirectory (e.g. `.monomind/orgs/<name>`): anchor
- *  unbranched commits and remove clean worktrees, keep any dirty/indeterminate
- *  worktrees intact, and remove only non-worktree entries when any tree is kept. */
-export function cleanupOrgDirPreservingWorktrees(
-  repoRoot: string,
-  orgName: string,
-  orgSubDir: string,
-): { results: WorktreeCleanupResult[]; kept: WorktreeCleanupResult[] } {
-  if (!existsSync(orgSubDir)) return { results: [], kept: [] };
-
-  const results: WorktreeCleanupResult[] = [];
-  const kept: WorktreeCleanupResult[] = [];
-  const keptRealPaths = new Set<string>();
-  for (const { path: wtPath, roleId } of discoverOrgWorktrees(repoRoot, orgSubDir)) {
-    const res = preserveAndRemoveWorktree({
-      repoRoot,
-      orgName,
-      runId: 'delete',
-      roleId,
-      wtPath,
-    });
-    results.push(res);
-    if (res.action === 'kept') {
-      kept.push(res);
-      keptRealPaths.add(safeRealpath(res.path));
-    }
-  }
-
-  if (kept.length === 0) {
-    rmSync(orgSubDir, { recursive: true, force: true });
-  } else {
-    removeExceptKept(orgSubDir, keptRealPaths);
-  }
-
-  try {
-    hardenedGitOut(repoRoot, ['worktree', 'prune']);
-  } catch {
-    /* best-effort */
-  }
-
-  return { results, kept };
-}
-
-function removeExceptKept(dir: string, keptRealPaths: Set<string>): void {
-  const isKeptOrAncestor = (p: string): boolean => {
-    const rp = safeRealpath(p);
-    for (const kp of keptRealPaths) {
-      if (rp === kp || kp.startsWith(rp.endsWith(sep) ? rp : `${rp}${sep}`)) return true;
-    }
-    return false;
-  };
-  try {
-    for (const entry of readdirSync(dir)) {
-      const child = join(dir, entry);
-      const rp = safeRealpath(child);
-      if (keptRealPaths.has(rp)) continue;
-      if (isKeptOrAncestor(child)) {
-        removeExceptKept(child, keptRealPaths);
-      } else {
-        rmSync(child, { recursive: true, force: true });
-      }
-    }
-  } catch {
-    /* best-effort */
-  }
 }

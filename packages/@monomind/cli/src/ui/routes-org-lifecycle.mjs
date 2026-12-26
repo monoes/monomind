@@ -1,9 +1,7 @@
 import path from 'node:path';
 import { lookupOrg, removeOperatorCredential } from '../orgrt/broker.js';
-import {
-  cleanupOrgDirPreservingWorktrees,
-  formatWorktreeNotices,
-} from '../orgrt/worktree-preserve.js';
+import { cleanupOrgDirPreservingWorktrees } from '../orgrt/org-dir-delete.js';
+import { formatWorktreeNotices } from '../orgrt/worktree-preserve.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { orgIsRunning, orgSignatureState } from './org-runtime.mjs';
@@ -97,10 +95,14 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
             keptWorktrees.push({ roleId: r.roleId, path: r.path, reason: r.reason });
           }
         }
+        for (const r of res.refused) {
+          console.warn(`[orgrt] org ${orgName}: did not delete ${r.path} (${r.reason})`);
+          keptWorktrees.push({ roleId: 'not deleted', path: r.path, reason: r.reason });
+        }
       };
       try {
         const orgWorkDir = path.join(orgsDir, orgName);
-        if (fs.existsSync(orgWorkDir)) collectWt(orgWorkDir);
+        collectWt(orgWorkDir);
       } catch (_) {}
       // Remove org subdirectory under git-safe location (.git/monomind/orgs/<name>/) so run
       // files written by the worktree-aware path (feat 880f034e) are also cleaned up on delete
@@ -109,7 +111,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         const _delGitMonoDir = ctx._getGitMonomindDir(_delWorkDir);
         if (_delGitMonoDir) {
           const gitOrgDir = path.join(_delGitMonoDir, 'orgs', orgName);
-          if (fs.existsSync(gitOrgDir)) collectWt(gitOrgDir);
+          collectWt(gitOrgDir);
         }
       } catch (_) {}
       // Remove loop prompt file if present (created for scheduled orgs by createorg)

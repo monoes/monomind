@@ -6,12 +6,10 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { migrateOrgFile } from '../orgrt/migrate.js';
+import { cleanupOrgDirPreservingWorktrees } from '../orgrt/org-dir-delete.js';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { projectOrgsDir } from '../orgrt/types.js';
-import {
-  cleanupOrgDirPreservingWorktrees,
-  formatWorktreeNotices,
-} from '../orgrt/worktree-preserve.js';
+import { formatWorktreeNotices } from '../orgrt/worktree-preserve.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
@@ -221,8 +219,11 @@ export const deleteAction = async (ctx: CommandContext): Promise<CommandResult> 
       if (refMsg) log(output.warning(refMsg));
       if (keptMsg) log(output.warning(keptMsg));
     }
-  } catch {
-    /* ignore */
+    for (const r of wtCleanup.refused) {
+      log(output.warning(`org ${orgName}: did not delete ${r.path} (${r.reason})`));
+    }
+  } catch (err) {
+    log(output.warning(`org ${orgName}: could not delete ${orgSubDir}: ${String(err)}`));
   }
   try {
     unlinkSync(join(monomindDir(cwd), 'loops', `${orgName}.md`));
