@@ -1,14 +1,31 @@
 // packages/@monomind/cli/src/orgrt/worktree-git.ts
-// Hardened git execution and pure-filesystem worktree pointer verification for
-// worktree-preserve.ts. Ensures a role-controlled worktree cannot trick the
-// daemon into running core.fsmonitor, core.hooksPath, or content filters.
+// Hardened git execution, pure-filesystem worktree verification, gitlink /
+// nested-.git checks, ignored/index-flag parsing, and reflog tip discovery.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { gitConfigExecKeys } from '../commands/doctor-supply-chain-checks.js';
 
 export const GIT_TIMEOUT_MS = 15_000;
 export const REMOVE_TIMEOUT_MS = 30_000;
+const MAX_NESTED_GIT_SCAN_ENTRIES = 50_000;
+
+/** Ignored directories that are always regenerated and do not count as user work. */
+export const REGENERATED_IGNORED_DIRS = [
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'target',
+  'coverage',
+  '.cache',
+  '.turbo',
+  '.next',
+  '.venv',
+  '__pycache__',
+  '.monomind',
+  '.claude/.cc-writes',
+] as const;
 
 const HARDENED_GIT_SETTINGS: ReadonlyArray<readonly [string, string]> = [
   ['core.fsmonitor', 'false'],
@@ -29,6 +46,9 @@ const DROPPED_GIT_ENV = [
 
 const EXTRA_WORKTREE_EXEC_KEY_RE =
   /^\s*(?:hookspath|fsmonitor|pager|editor|sshcommand|askpass|helper|command|program|process|clean|smudge|driver|textconv|path)\s*=/im;
+
+const SHA_RE = /^[0-9a-f]{40,64}$/i;
+const ZERO_SHA_RE = /^0+$/;
 
 export function safeRealpath(p: string): string {
   try {
@@ -111,7 +131,7 @@ function filterDisableSettings(dir: string, env: NodeJS.ProcessEnv): Array<[stri
 export function hardenedGitOut(
   cwd: string,
   args: string[],
-  opts: { timeout?: number; disableFilters?: boolean } = {},
+  opts: { timeout?: number; disableFilters?: boolean; input?: string } = {},
 ): string {
   const env = hardenedGitEnv();
   const extra = opts.disableFilters ? filterDisableSettings(cwd, env) : [];
@@ -120,31 +140,22 @@ export function hardenedGitOut(
     env,
     encoding: 'utf8',
     timeout: opts.timeout ?? GIT_TIMEOUT_MS,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    input: opts.input,
+    stdio: [opts.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
 }
 
-/** Verify `wtPath/.git` on disk WITHOUT invoking git inside `wtPath`:
- *  - `wtPath/.git` must be a regular file (not a symlink or directory),
- *  - its `gitdir:` must resolve to a real directory directly inside
- *    `<common git dir of repoRoot>/worktrees/`,
- *  - that metadata dir's `gitdir` back-pointer must resolve to `wtPath/.git`,
- *  - its `commondir` must resolve to `<common git dir of repoRoot>`,
- *  - its `config.worktree` (if present) must be a regular file with no
- *    executable git config keys. */
+/** Verify `wtPath/.git` on disk WITHOUT invoking git inside `wtPath`. Works on
+ *  git older than 2.31 (resolves relative `--git-common-dir` against repoRoot). */
 export function verifiedWorktreeGitDir(
   repoRoot: string,
   wtPath: string,
 ): { ok: true; gitDir: string; commonDir: string } | { ok: false; detail: string } {
   let commonDir: string;
   try {
-    const raw = hardenedGitOut(repoRoot, [
-      'rev-parse',
-      '--path-format=absolute',
-      '--git-common-dir',
-    ]).trim();
+    const raw = hardenedGitOut(repoRoot, ['rev-parse', '--git-common-dir']).trim();
     if (!raw) return { ok: false, detail: 'could not resolve repo common git dir' };
-    commonDir = realpathSync(raw);
+    commonDir = realpathSync(resolve(repoRoot, raw));
   } catch (err) {
     return { ok: false, detail: `could not resolve repo git dir: ${firstErrorLine(err)}` };
   }
@@ -245,4 +256,194 @@ export function verifiedWorktreeGitDir(
   }
 
   return { ok: true, gitDir: realGitDir, commonDir };
+}
+
+/** Detect gitlinks (mode 160000 in index or HEAD tree) and nested `.git`
+ *  entries without ever entering a submodule. Fail-closed on scan error. */
+export function detectGitlinksOrNestedGit(wtPath: string): { found: boolean; detail?: string } {
+  try {
+    const idxOut = hardenedGitOut(wtPath, ['ls-files', '-s', '-z']);
+    for (const entry of idxOut.split('\0')) {
+      if (entry.startsWith('160000 ')) {
+        return {
+          found: true,
+          detail: `index contains gitlink (${entry.split('\t')[1] ?? 'submodule'})`,
+        };
+      }
+    }
+    const headOut = hardenedGitOut(wtPath, ['ls-tree', '-r', '-z', 'HEAD']);
+    for (const entry of headOut.split('\0')) {
+      if (entry.startsWith('160000 ')) {
+        return {
+          found: true,
+          detail: `HEAD tree contains gitlink (${entry.split('\t')[1] ?? 'submodule'})`,
+        };
+      }
+    }
+  } catch (err) {
+    return { found: true, detail: `could not inspect gitlinks: ${firstErrorLine(err)}` };
+  }
+
+  // Scan the filesystem for nested .git entries without following symlinks.
+  const stack: Array<{ dir: string; depth: number }> = [{ dir: wtPath, depth: 0 }];
+  let seen = 0;
+  while (stack.length > 0) {
+    const { dir, depth } = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      return {
+        found: true,
+        detail: `could not scan worktree for nested .git: ${firstErrorLine(err)}`,
+      };
+    }
+    for (const entry of entries) {
+      if (++seen > MAX_NESTED_GIT_SCAN_ENTRIES) {
+        return { found: true, detail: 'worktree too large to verify absence of nested .git' };
+      }
+      if (depth === 0 && entry.name === '.git') continue;
+      if (entry.name === '.git') {
+        return { found: true, detail: `nested .git entry at ${join(dir, entry.name)}` };
+      }
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        stack.push({ dir: join(dir, entry.name), depth: depth + 1 });
+      }
+    }
+  }
+  return { found: false };
+}
+
+export function isInsideRegeneratedDir(relPath: string): boolean {
+  const norm = relPath.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!norm) return false;
+  for (const dir of REGENERATED_IGNORED_DIRS) {
+    if (norm === dir || norm.startsWith(`${dir}/`)) return true;
+    if (!dir.includes('/')) {
+      const segs = norm.split('/');
+      if (segs.includes(dir)) return true;
+    }
+  }
+  return false;
+}
+
+/** Parse `git status --porcelain=v1 -z --untracked-files=all --ignored=matching`. */
+export function parsePorcelainZ(out: string): { dirtyEntries: number; ignoredFiles: string[] } {
+  const tokens = out.split('\0');
+  let dirtyEntries = 0;
+  const ignoredFiles: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const rec = tokens[i];
+    if (!rec || rec.length < 4) continue;
+    const xy = rec.slice(0, 2);
+    const path = rec.slice(3);
+    if (xy[0] === 'R' || xy[0] === 'C' || xy[1] === 'R' || xy[1] === 'C') i++;
+    if (xy === '!!') {
+      if (!isInsideRegeneratedDir(path)) ignoredFiles.push(path);
+    } else {
+      dirtyEntries++;
+    }
+  }
+  return { dirtyEntries, ignoredFiles };
+}
+
+/** Return tracked paths carrying `--assume-unchanged` (lowercase tag) or
+ *  `--skip-worktree` (`S`/`s`) in the worktree index. */
+export function findHiddenIndexFlagFiles(wtPath: string): string[] {
+  const out = hardenedGitOut(wtPath, ['ls-files', '-v', '-z']);
+  const flagged: string[] = [];
+  for (const rec of out.split('\0')) {
+    if (rec.length < 3) continue;
+    const tag = rec[0];
+    if (tag === 'S' || (tag >= 'a' && tag <= 'z')) {
+      flagged.push(rec.slice(2));
+    }
+  }
+  return flagged;
+}
+
+/** Read commit hashes from `<gitDir>/logs/HEAD` as plain data. Fails closed if
+ *  the reflog is unreadable while HEAD is detached. */
+export function readWorktreeReflogCommits(
+  gitDir: string,
+): { ok: true; shas: string[]; detached: boolean } | { ok: false; detail: string } {
+  let detached = true;
+  try {
+    const headPath = join(gitDir, 'HEAD');
+    const st = lstatSync(headPath);
+    if (!st.isFile() || st.isSymbolicLink()) {
+      return { ok: false, detail: 'worktree HEAD file is not a regular file' };
+    }
+    detached = !readFileSync(headPath, 'utf8').trim().startsWith('ref:');
+  } catch (err) {
+    return { ok: false, detail: `could not read worktree HEAD: ${firstErrorLine(err)}` };
+  }
+
+  const logPath = join(gitDir, 'logs', 'HEAD');
+  try {
+    const st = lstatSync(logPath);
+    if (!st.isFile() || st.isSymbolicLink()) {
+      return detached
+        ? { ok: false, detail: 'worktree reflog logs/HEAD is not a regular file' }
+        : { ok: true, shas: [], detached: false };
+    }
+    const text = readFileSync(logPath, 'utf8');
+    const shas = new Set<string>();
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const parts = line.trim().split(/\s+/);
+      for (const tok of [parts[0], parts[1]]) {
+        if (tok && SHA_RE.test(tok) && !ZERO_SHA_RE.test(tok)) shas.add(tok.toLowerCase());
+      }
+    }
+    return { ok: true, shas: [...shas], detached };
+  } catch (err) {
+    if (detached) {
+      return {
+        ok: false,
+        detail: `cannot read worktree reflog on detached HEAD: ${firstErrorLine(err)}`,
+      };
+    }
+    return { ok: true, shas: [], detached: false };
+  }
+}
+
+/** Return minimal tip commit SHAs among `candidates` that are not reachable
+ *  from any ref in `refs/`. Runs only in `repoRoot`. */
+export function findUnreferencedTips(repoRoot: string, candidates: string[]): string[] {
+  const unique = [...new Set(candidates.filter((s) => SHA_RE.test(s) && !ZERO_SHA_RE.test(s)))];
+  if (unique.length === 0) return [];
+  const batch = hardenedGitOut(
+    repoRoot,
+    ['cat-file', '--batch-check=%(objecttype) %(objectname)'],
+    {
+      input: `${unique.join('\n')}\n`,
+    },
+  );
+  const validCommits: string[] = [];
+  for (const line of batch.split(/\r?\n/)) {
+    if (line.startsWith('commit ')) {
+      const sha = line.slice('commit '.length).trim();
+      if (SHA_RE.test(sha)) validCommits.push(sha);
+    }
+  }
+  if (validCommits.length === 0) return [];
+  // Exclude every persistent ref under refs/* (NOT --all, which also includes
+  // linked worktrees' detached HEADs that are about to be removed).
+  const unreachableOut = hardenedGitOut(repoRoot, [
+    'rev-list',
+    ...validCommits,
+    '--not',
+    '--glob=refs/*',
+  ]).trim();
+  if (!unreachableOut) return [];
+  const unreachableSet = new Set(unreachableOut.split(/\r?\n/).filter(Boolean));
+  const unrefCandidates = validCommits.filter((sha) => unreachableSet.has(sha));
+  if (unrefCandidates.length <= 1) return unrefCandidates;
+  const tipsOut = hardenedGitOut(repoRoot, [
+    'merge-base',
+    '--independent',
+    ...unrefCandidates,
+  ]).trim();
+  return tipsOut ? tipsOut.split(/\r?\n/).filter(Boolean) : unrefCandidates;
 }

@@ -90,7 +90,9 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
           const { refMsg, keptMsg } = formatWorktreeNotices(orgName, r);
           if (refMsg) console.warn(`[orgrt] ${refMsg}`);
           if (keptMsg) console.warn(`[orgrt] ${keptMsg}`);
-          if (r.savedRef) savedRefs.push({ roleId: r.roleId, ref: r.savedRef, headSha: r.headSha });
+          for (const ref of r.savedRefs?.length ? r.savedRefs : r.savedRef ? [r.savedRef] : []) {
+            savedRefs.push({ roleId: r.roleId, ref, headSha: r.headSha });
+          }
           if (r.action === 'kept') {
             keptWorktrees.push({ roleId: r.roleId, path: r.path, reason: r.reason });
           }

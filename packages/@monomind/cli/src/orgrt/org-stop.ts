@@ -237,7 +237,13 @@ async function finishStop(
           from: roleId === 'shared' ? undefined : roleId,
           reason: 'worktree-ref-saved',
           msg: refMsg,
-          data: { roleId, path: res.path, savedRef: res.savedRef, headSha: res.headSha },
+          data: {
+            roleId,
+            path: res.path,
+            savedRef: res.savedRef,
+            savedRefs: res.savedRefs,
+            headSha: res.headSha,
+          },
         });
       }
       if (keptMsg) {
