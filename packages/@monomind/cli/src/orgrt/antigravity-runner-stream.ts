@@ -281,7 +281,7 @@ async function* spawnTurn(
 
   // #550: a step's usage is that step's own model call (runner-usage.ts's
   // stepMeter), reported once per step_index after the step's own events.
-  const stepGrowth = stepMeter();
+  const stepGrowth = stepMeter({ separateCache: true });
   let unindexed = 0; // a report without a step_index counts on its own
   const withUsage = (ev: AgyEvent): AgyStreamEvent[] => {
     const events = handleEvent(ev);

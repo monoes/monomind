@@ -55,6 +55,7 @@ export function sessionRunArgs(
     effort: OrgEffortLevel | undefined;
     prov: ReturnType<typeof resolveRoleProvider>;
     resume: string | undefined;
+    resumedUsage?: { input: number; output: number; cacheRead: number; cacheCreation: number };
     authorityMask: ReturnType<typeof roleAuthorityMask>;
     abort: AbortController;
     /** #365: resolved by session-run.ts's resolveRoleAccess before this
@@ -198,6 +199,7 @@ export function sessionRunArgs(
     maxTurns: opts.maxTurns ?? 30,
     maxToolRounds: role.max_tool_rounds ?? opts.def?.run_config?.max_tool_rounds,
     resume,
+    ...(s.resumedUsage ? { resumedUsage: s.resumedUsage } : {}),
     claudeRestrictions: gitEnforcement.claudeRestrictions,
     authorityMask,
     ...(writableRoots ? { writableRoots } : {}),

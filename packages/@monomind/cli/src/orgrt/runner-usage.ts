@@ -40,8 +40,8 @@ const count = (n: number | undefined): number =>
   typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
 
 /** Split a CLI's total input (cache included) into the uncached remainder
- *  and its cache parts. A cache count above the total (agy has reported
- *  cache_read_tokens slightly over input_tokens) is clamped to it. */
+ *  and its cache parts (used by codex). A cache count above the total is
+ *  clamped to it. */
 export function splitCachedInput(u: {
   input?: number;
   output?: number;
@@ -56,6 +56,45 @@ export function splitCachedInput(u: {
     output: count(u.output),
     cacheRead,
     cacheCreation,
+  };
+}
+
+/** Map a CLI whose cached input is reported beside (not inside) `input_tokens`
+ *  (e.g. agy, where `cache_read_tokens` is a sibling of `input_tokens`). */
+export function separateCachedInput(u: {
+  input?: number;
+  output?: number;
+  cached?: number;
+  cacheWrite?: number;
+}): CliUsage {
+  return {
+    input: count(u.input),
+    output: count(u.output),
+    cacheRead: count(u.cached),
+    cacheCreation: count(u.cacheWrite),
+  };
+}
+
+export const hasUsage = (u: CliUsage): boolean =>
+  u.input + u.output + u.cacheRead + u.cacheCreation > 0;
+
+export function maxUsage(a: CliUsage, b: CliUsage): CliUsage {
+  return {
+    input: Math.max(a.input, b.input),
+    output: Math.max(a.output, b.output),
+    cacheRead: Math.max(a.cacheRead, b.cacheRead),
+    cacheCreation: Math.max(a.cacheCreation, b.cacheCreation),
+  };
+}
+
+/** Per-field non-negative excess of `total` over `already`, for runtimes whose
+ *  uncached input and cache counts are separate fields. */
+export function usageDiff(total: CliUsage, already: CliUsage): CliUsage {
+  return {
+    input: Math.max(0, total.input - already.input),
+    output: Math.max(0, total.output - already.output),
+    cacheRead: Math.max(0, total.cacheRead - already.cacheRead),
+    cacheCreation: Math.max(0, total.cacheCreation - already.cacheCreation),
   };
 }
 
@@ -89,18 +128,17 @@ export function usageBeyond(total: CliUsage, already: CliUsage): CliUsage {
  *  13184 and 13497 and output 285, 125, 113 and 492, and result.usage was
  *  their exact sum (51914 / 1015). A report with no step key counts on its
  *  own (the caller gives it an ordinal). */
-export function stepMeter(): (
-  step: number | string,
-  raw: Parameters<typeof splitCachedInput>[0],
-) => CliUsage | undefined {
+export function stepMeter(opts?: {
+  separateCache?: boolean;
+}): (step: number | string, raw: Parameters<typeof splitCachedInput>[0]) => CliUsage | undefined {
+  const separate = opts?.separateCache === true;
   const reported = new Map<number | string, CliUsage>();
   return (step, raw) => {
-    const now = splitCachedInput(raw);
-    const growth = usageBeyond(now, reported.get(step) ?? noUsage());
-    reported.set(step, now);
-    return growth.input + growth.output + growth.cacheRead + growth.cacheCreation > 0
-      ? growth
-      : undefined;
+    const now = separate ? separateCachedInput(raw) : splitCachedInput(raw);
+    const prev = reported.get(step) ?? noUsage();
+    const growth = separate ? usageDiff(now, prev) : usageBeyond(now, prev);
+    reported.set(step, separate ? maxUsage(prev, now) : now);
+    return hasUsage(growth) ? growth : undefined;
   };
 }
 

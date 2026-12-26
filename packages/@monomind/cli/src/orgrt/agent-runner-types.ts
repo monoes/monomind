@@ -94,6 +94,16 @@ export interface AgentRunArgs {
    *  tool-fence.ts MAX_TOOL_ROUNDS. */
   maxToolRounds?: number;
   resume?: string;
+  /** Previously booked token totals for `resume`, when known (e.g. from org
+   *  runtime SessionTotals across restarts). Lets runners whose result.usage
+   *  is cumulative across a conversation subtract prior spend when no step
+   *  usage is emitted. */
+  resumedUsage?: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheCreation: number;
+  };
   /** `meta.toolUseId` (#289) is the harness's id for this specific call —
    *  threaded through so the invocation event can be correlated with the
    *  `tool_result` message that reports how the call ended. */

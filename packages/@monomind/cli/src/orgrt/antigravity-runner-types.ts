@@ -85,10 +85,10 @@ export interface TurnOutcome {
   timedOut: boolean;
   /** #948: no result and no events arrived after the last step finished. */
   idleTimedOut?: boolean;
-  /** Total input, cached part included (#550). */
+  /** Uncached input tokens reported on `result.usage` (cumulative per conversation). */
   inputTokens: number;
   outputTokens: number;
-  /** #550: result.usage.cache_read_tokens — part of inputTokens. */
+  /** `result.usage.cache_read_tokens` — separate from `inputTokens` (cumulative per conversation). */
   cachedInputTokens?: number;
   error?: string;
 }

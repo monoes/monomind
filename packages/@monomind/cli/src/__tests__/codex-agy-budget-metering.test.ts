@@ -247,20 +247,20 @@ describe('usage events and budgetedUsage parity across runtimes', () => {
     expect(policy.usage).toBe(4_630_529);
   });
 
-  it('antigravity: steps and the result top-up add up to the result, cache split out', async () => {
+  it('antigravity: steps are summed with cache_read_tokens kept separate from input_tokens', async () => {
     vi.mocked(cp.spawn).mockReturnValue(
       mockChild([
         agyStep(1, 'DONE', 'half', {
-          input_tokens: 3_000_000,
+          input_tokens: 50_000,
           output_tokens: 40_000,
           cache_read_tokens: 2_950_000,
         }),
         agyStep(2, 'DONE', 'done', {
-          input_tokens: 1_565_211,
+          input_tokens: 15_211,
           output_tokens: 25_318,
           cache_read_tokens: 1_550_000,
         }),
-        agyResult({ input_tokens: 4_565_211, output_tokens: 65_318, cache_read_tokens: 4_500_000 }),
+        agyResult({ input_tokens: 65_211, output_tokens: 65_318, cache_read_tokens: 4_500_000 }),
       ]),
     );
     const policy = newPolicy();
@@ -281,10 +281,11 @@ describe('usage events and budgetedUsage parity across runtimes', () => {
     const codex = newPolicy();
     await session(new CodexAgentRunner('codex'), codex);
 
+    // agy reports uncached input_tokens and cache_read_tokens as siblings.
     vi.mocked(cp.spawn).mockReturnValueOnce(
       mockChild([
         agyStep(1, 'DONE', 'done'),
-        agyResult({ input_tokens: 4_565_211, output_tokens: 65_318, cache_read_tokens: 4_500_000 }),
+        agyResult({ input_tokens: 65_211, output_tokens: 65_318, cache_read_tokens: 4_500_000 }),
       ]),
     );
     const agy = newPolicy();
@@ -329,7 +330,7 @@ describe('usage events and budgetedUsage parity across runtimes', () => {
       mockChild([
         agyStep(1, 'DONE', 'done'),
         agyResult({
-          input_tokens: 4_750_000,
+          input_tokens: 150_000,
           output_tokens: 512_994,
           cache_read_tokens: 4_600_000,
         }),
@@ -358,7 +359,7 @@ describe('stopping overspend within a turn', () => {
     const child = mockChild(
       [
         agyStep(1, 'DONE', 'first', {
-          input_tokens: 30_000,
+          input_tokens: 20_000,
           output_tokens: 500,
           cache_read_tokens: 10_000,
         }),
@@ -521,10 +522,10 @@ describe('antigravity per-step usage semantics', () => {
     for await (const m of run) out.push(m);
     const metered = out.filter((m) => m.type === 'assistant' && m.text === undefined);
     expect(metered).toHaveLength(1);
-    expect(metered[0]).toMatchObject({ input_tokens: 600, cache_read_input_tokens: 400 });
+    expect(metered[0]).toMatchObject({ input_tokens: 1000, cache_read_input_tokens: 400 });
     expect(out.at(-1)).toMatchObject({
       type: 'result',
-      input_tokens: 600,
+      input_tokens: 1000,
       output_tokens: 10,
       cache_read_input_tokens: 400,
     });

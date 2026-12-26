@@ -382,6 +382,7 @@ export async function runOneSession(
         effort,
         prov,
         resume,
+        resumedUsage: resume ? tokenTotals?.snapshot()[resume] : undefined,
         authorityMask,
         abort,
         resolvedAccess,

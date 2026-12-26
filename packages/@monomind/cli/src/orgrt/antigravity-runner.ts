@@ -78,9 +78,12 @@ import {
   BUDGET_STOP_SUBTYPE,
   budgetExhausted,
   budgetRefusal,
+  type CliUsage,
+  hasUsage,
+  maxUsage,
   noUsage,
-  splitCachedInput,
-  usageBeyond,
+  separateCachedInput,
+  usageDiff,
   usageFields,
   usageMessage,
 } from './runner-usage.js';
@@ -95,11 +98,23 @@ export { computeSafeChunk } from './antigravity-runner-helpers.js';
 
 export class AntigravityAgentRunner implements AgentRunner {
   readonly budgetFloorGated = true; // #550
+  /** Last known cumulative conversation usage per conversation id. */
+  private readonly conversationTotals = new Map<string, CliUsage>();
   constructor(private agyBin?: string) {}
 
   async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
     const bin = realBinary(this.agyBin || process.env.ANTIGRAVITY_CLI_BIN || 'agy');
     let conversationId: string | undefined = args.resume;
+    if (args.resume && args.resumedUsage) {
+      const prev = this.conversationTotals.get(args.resume);
+      const seed = separateCachedInput({
+        input: args.resumedUsage.input,
+        output: args.resumedUsage.output,
+        cached: args.resumedUsage.cacheRead,
+        cacheWrite: args.resumedUsage.cacheCreation,
+      });
+      this.conversationTotals.set(args.resume, prev ? maxUsage(prev, seed) : seed);
+    }
 
     try {
       for await (const p of args.prompt) {
@@ -128,6 +143,7 @@ export class AntigravityAgentRunner implements AgentRunner {
               ? `${args.systemPrompt}${buildToolProtocol(args.tools)}\n\n---\n\n${nextPrompt}`
               : nextPrompt;
 
+          const startedConvId = conversationId;
           // Filled in by streamTurn as the subprocess runs and when it exits.
           const outcome: TurnOutcome = {
             exitCode: 1,
@@ -184,24 +200,56 @@ export class AntigravityAgentRunner implements AgentRunner {
             }
           }
           addUsage(metered, steps);
-          if (budgetStop) break;
           if (outcome.conversationId) conversationId = outcome.conversationId;
+          const freshConversation =
+            !startedConvId || (conversationId !== undefined && conversationId !== startedConvId);
+          const prior = freshConversation
+            ? noUsage()
+            : conversationId
+              ? this.conversationTotals.get(conversationId)
+              : undefined;
+          if (budgetStop) {
+            if (conversationId && hasUsage(steps) && prior !== undefined) {
+              const next = { ...prior };
+              addUsage(next, steps);
+              this.conversationTotals.set(conversationId, next);
+            }
+            break;
+          }
 
           if (outcome.exitCode !== 0 || outcome.error || outcome.idleTimedOut) {
             throw turnError(outcome, round, bin);
           }
-          // #550: whatever the exec's result counts beyond its steps.
-          const rest = usageBeyond(
-            splitCachedInput({
-              input: outcome.inputTokens,
-              output: outcome.outputTokens,
-              cached: outcome.cachedInputTokens,
-            }),
-            steps,
-          );
+          const resultUsage = separateCachedInput({
+            input: outcome.inputTokens,
+            output: outcome.outputTokens,
+            cached: outcome.cachedInputTokens,
+          });
+          // agy reports step_update.usage per step and result.usage cumulatively
+          // for the conversation. When steps already reported usage, do not
+          // re-book result.usage; fall back to it only when no step reported
+          // usage and the prior cumulative baseline is known.
+          const rest =
+            !hasUsage(steps) && hasUsage(resultUsage) && prior !== undefined
+              ? usageDiff(resultUsage, prior)
+              : noUsage();
           addUsage(metered, rest);
           const restUsage = usageMessage(rest, conversationId);
           if (restUsage) yield restUsage;
+
+          if (conversationId) {
+            if (hasUsage(resultUsage)) {
+              const prev = this.conversationTotals.get(conversationId);
+              this.conversationTotals.set(
+                conversationId,
+                prev ? maxUsage(prev, resultUsage) : resultUsage,
+              );
+            } else if (hasUsage(steps) && prior !== undefined) {
+              const next = { ...prior };
+              addUsage(next, steps);
+              this.conversationTotals.set(conversationId, next);
+            }
+          }
 
           const malformed: string[] = [];
           const calls = parseToolCalls(rawTexts, (raw, err) =>
