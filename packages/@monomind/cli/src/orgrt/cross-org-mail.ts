@@ -9,6 +9,7 @@ import { DigestIntegrityError, writeDigest } from './documents/mail-integrity.js
 import { sectionsSurface } from './documents/surface.js';
 import { clearEndpointWait } from './endpoint-roles.js';
 import { scanMessage } from './fence.js';
+import type { QueuedOrigin } from './mailbox.js';
 import { parseTraceLine } from './tool-providers.js';
 import { projectOrgsDir } from './types.js';
 
@@ -105,6 +106,7 @@ export async function pushMessage(
   subject: string,
   body: string,
   id: string,
+  opts?: { verifiedOrigin?: QueuedOrigin },
 ): Promise<boolean> {
   const roleFence = org.fences?.get(toRole);
   if (roleFence?.scanMessages) {
@@ -162,8 +164,8 @@ export async function pushMessage(
   // opens with the task AND the briefing that accompanies it, instead of the
   // bare title with this body stranded a turn behind.
   const heldDispatch = org.pendingDispatch?.get(toRole);
-  if (heldDispatch) heldDispatch.lines.push(mail);
-  else agent.mailbox.push(mail);
+  if (heldDispatch && !opts?.verifiedOrigin) heldDispatch.lines.push(mail);
+  else agent.mailbox.push(mail, opts?.verifiedOrigin ? { verifiedOrigin: opts.verifiedOrigin } : undefined);
   recordTrace(org, toRole, body);
   clearEndpointWait(org, orgName, from);
   return true;

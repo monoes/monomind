@@ -164,6 +164,80 @@ describe('Finding 1 — merged batch recovery across every turn ending', () => {
     expect(calls[1]).toEqual(THREE);
   });
 
+  it('2c. max turns (repeated error_max_turns without session_id): splits merged batch once and bounds retries without looping forever', async () => {
+    const bus = new OrgBus('o', 'r', dir());
+    const mb = new Mailbox();
+    for (const m of THREE) mb.push(m);
+    const seen: string[] = [];
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const it = args.prompt[Symbol.asyncIterator]();
+        const first = await it.next();
+        if (first.done) return;
+        seen.push(String(first.value.message.content));
+        // Always hits max turns with no session_id (cannot resume).
+        yield { type: 'result', subtype: 'error_max_turns' };
+      },
+    };
+    const def = roleDef();
+    const done = runAgentSession({
+      org: 'o',
+      role: def.roles[0],
+      bus,
+      policy: new PolicyEngine('boss', {}, bus, '/work'),
+      mailbox: mb,
+      cwd: '/work',
+      def,
+      deliver: async () => 'ok',
+      runner,
+    });
+    // Wait until the loop parks (bounded continuations exhausted on the last single message).
+    expect(await waitUntil(() => mb.awaitingMail, 5_000)).toBe(true);
+    mb.close();
+    await done;
+
+    // Merged batch of 3 failed once -> split into single deliveries mail-A, mail-B, mail-C,
+    // each real message delivered once (no redelivery), and bounded continuations parked cleanly.
+    expect(unwrap(seen[0])).toEqual(THREE);
+    expect(seen.slice(1, 4)).toEqual(THREE);
+    expect(seen.slice(4).every((m) => m.startsWith(Mailbox.CONTINUE_PREFIX))).toBe(true);
+    expect(seen.length).toBeLessThanOrEqual(15);
+  });
+
+  it('2d. max turns (repeated thrown error on every message): splits batch once and throws boundedly without looping', async () => {
+    const bus = new OrgBus('o', 'r', dir());
+    const mb = new Mailbox();
+    for (const m of THREE) mb.push(m);
+    const seen: string[] = [];
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const it = args.prompt[Symbol.asyncIterator]();
+        const first = await it.next();
+        if (first.done) return;
+        seen.push(String(first.value.message.content));
+        throw new Error('Reached maximum number of turns (40)');
+      },
+    };
+    const def = roleDef();
+    await expect(
+      runAgentSession({
+        org: 'o',
+        role: def.roles[0],
+        bus,
+        policy: new PolicyEngine('boss', {}, bus, '/work'),
+        mailbox: mb,
+        cwd: '/work',
+        def,
+        deliver: async () => 'ok',
+        runner,
+      }),
+    ).rejects.toThrow('Reached maximum number of turns');
+
+    expect(unwrap(seen[0])).toEqual(THREE);
+    expect(seen.slice(1)).toEqual(['mail-A', 'mail-A']);
+    expect(mb.serialize().queue).toEqual(THREE);
+  });
+
   it('3. stale resume (role scope): reclaims all 3 in order and delivers one at a time to the fresh session', async () => {
     const bus = new OrgBus('o', 'r', dir());
     const mb = new Mailbox();

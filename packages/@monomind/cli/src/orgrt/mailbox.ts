@@ -70,7 +70,7 @@ export class Mailbox {
    *  Each carries an unguessable id, so ordinary mail is never mistaken for one; a request belongs
    *  to the session it was sent to and a replacement never inherits it (see isInternal). */
   private internalRequests = new Set<string>();
-  private queue: string[] = [];
+  private queue: MergeableEntry[] = [];
   private wake: (() => void) | null = null;
   private closed = false;
   /** Why close() was called — e.g. 'token-budget' / 'usd-budget' — distinct
@@ -88,7 +88,7 @@ export class Mailbox {
    *  finished). Stored as the original individual entries so a crashed merged
    *  turn puts every constituent back in order without double-wrapping — see
    *  reclaimInFlight(). */
-  private inFlight: string[] | null = null;
+  private inFlight: MergeableEntry[] | null = null;
   /** Number of entries at the front of `queue` that must be delivered one at a
    *  time (never merged) because they came from a failed merged batch. */
   private splitRemaining = 0;
@@ -124,7 +124,7 @@ export class Mailbox {
 
   /** Take one still-queued message back out (a request nobody consumed). True when it was queued. */
   removeQueued(text: string): boolean {
-    const i = this.queue.indexOf(text);
+    const i = this.queue.findIndex((e) => e.text === text);
     if (i < 0) return false;
     this.queue.splice(i, 1);
     if (i < this.splitRemaining) this.splitRemaining--;
@@ -146,13 +146,15 @@ export class Mailbox {
     return this.consumedReal;
   }
 
-  push(text: string): void {
+  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin }): void {
     if (this.closed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
     }
-    this.queue.push(text);
+    this.queue.push(
+      opts?.verifiedOrigin ? { text, verifiedOrigin: opts.verifiedOrigin } : { text },
+    );
     this.wake?.();
     this.wake = null;
   }
@@ -212,10 +214,10 @@ export class Mailbox {
     const first = this.queue[0];
     if (this.splitRemaining > 0) {
       this.splitRemaining--;
-      return [{ text: this.queue.shift()! }];
+      return [this.queue.shift()!];
     }
-    if (!opts.mergeQueued || this.queue.length === 1 || !this.isMergeable(first)) {
-      return [{ text: this.queue.shift()! }];
+    if (!opts.mergeQueued || this.queue.length === 1 || !this.isMergeable(first.text)) {
+      return [this.queue.shift()!];
     }
     const maxChars =
       !yielded && opts.firstMergeMaxChars !== undefined
@@ -225,14 +227,21 @@ export class Mailbox {
     let count = 1;
     while (count < this.queue.length) {
       const next = this.queue[count];
-      if (!this.isMergeable(next)) break;
-      if (opts.stopBefore?.(next)) break;
-      if (opts.canMergeNext && !opts.canMergeNext(this.queue.slice(0, count), next)) break;
-      const candidate = this.queue.slice(0, count + 1).map((text) => ({ text }));
-      if (renderMergedEntries(candidate, sampleNonce).length > maxChars) break;
+      if (!this.isMergeable(next.text)) break;
+      if (opts.stopBefore?.(next.text)) break;
+      if (
+        opts.canMergeNext &&
+        !opts.canMergeNext(
+          this.queue.slice(0, count).map((e) => e.text),
+          next.text,
+        )
+      ) {
+        break;
+      }
+      if (renderMergedEntries(this.queue.slice(0, count + 1), sampleNonce).length > maxChars) break;
       count++;
     }
-    return this.queue.splice(0, count).map((text) => ({ text }));
+    return this.queue.splice(0, count);
   }
 
   /** Begin a graceful drain: the current in-flight message (already yielded,
@@ -246,7 +255,7 @@ export class Mailbox {
   beginDrain(): string[] {
     this.draining = true;
     this.splitRemaining = 0;
-    const swept = this.queue;
+    const swept = this.queue.map((e) => e.text);
     this.queue = [];
     this.wake?.();
     this.wake = null;
@@ -289,19 +298,18 @@ export class Mailbox {
         // (so its query() ends and the process exits) and stays queued for
         // the session that owns it. Never applied to the first message —
         // the caller chose this session FOR that message.
-        if (yielded && opts.stopBefore?.(this.queue[0])) {
+        if (yielded && opts.stopBefore?.(this.queue[0].text)) {
           if (this.turnLive) break; // held until the turn settles (#331)
           this.lastStreamEndValue = 'boundary';
           return;
         }
         const entries = this.takeNextBatch(opts, yielded);
-        const parts = entries.map((e) => e.text);
         yielded = true;
         this.turnLive = true;
-        for (const p of parts) {
-          if (!p.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal++;
+        for (const e of entries) {
+          if (!e.text.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal++;
         }
-        this.inFlight = parts;
+        this.inFlight = entries;
         const content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
         opts.onYield?.();
         yield {
@@ -368,7 +376,7 @@ export class Mailbox {
 
   /** The next queued message, without consuming it. */
   peek(): string | undefined {
-    return this.queue[0];
+    return this.queue[0]?.text;
   }
 
   /** Resolves true once a message is queued, false if the mailbox closes or
@@ -415,7 +423,7 @@ export class Mailbox {
     // never actually processed, so the restart loop's progress/spin detection
     // should not count them as consumed.
     for (const p of parts) {
-      if (!p.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal--;
+      if (!p.text.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal--;
     }
     return parts.length;
   }
@@ -427,7 +435,7 @@ export class Mailbox {
     // its pre-merge behavior.
     const pendingMerged = this.inFlight && this.inFlight.length > 1 ? this.inFlight : [];
     return {
-      queue: [...pendingMerged, ...this.queue],
+      queue: [...pendingMerged, ...this.queue].map((e) => e.text),
       closed: this.closed,
       consumedReal: this.consumedReal,
       ...(this.closeReasonValue ? { closeReason: this.closeReasonValue } : {}),
@@ -441,7 +449,7 @@ export class Mailbox {
     consumedReal: number;
     closeReason?: string;
   }): void {
-    this.queue = [...state.queue]; // Restore queue content
+    this.queue = state.queue.map((text) => ({ text })); // Restore queue content
     this.closed = state.closed;
     this.consumedReal = state.consumedReal;
     this.closeReasonValue = state.closeReason; // undefined for checkpoints predating this field

@@ -271,7 +271,9 @@ export function answerQuestion(
           error: `role "${role}" in org "${org}" is shutting down — answer not delivered`,
         };
       try {
-        agent.mailbox.push(`[answer from human] question: ${question}\n\nanswer: ${answer}`);
+        agent.mailbox.push(`[answer from human] question: ${question}\n\nanswer: ${answer}`, {
+          verifiedOrigin: 'human',
+        });
       } catch (err) {
         return {
           ok: false,
@@ -403,7 +405,7 @@ export function dismissQuestion(
         skipNote = `role "${role}" is shutting down — dismissal recorded, not delivered`;
       else {
         try {
-          agent.mailbox.push(`[question dismissed by human] ${note}`);
+          agent.mailbox.push(`[question dismissed by human] ${note}`, { verifiedOrigin: 'human' });
           delivery = 'live';
         } catch (err) {
           skipNote = `delivery to "${role}" failed (${err instanceof Error ? err.message : String(err)}) — dismissal recorded`;

@@ -506,6 +506,8 @@ export async function startInboxAndDrain(
       msg: msg.body,
       data: { messageId: msg.messageId ?? newMessageId() },
     });
+    const verifiedOrigin =
+      msg.verified === true && msg.fromQualified === 'human' ? ('human' as const) : undefined;
     const pushed = await crossOrg.pushMessage(
       daemon,
       name,
@@ -515,6 +517,7 @@ export async function startInboxAndDrain(
       msg.subject,
       msg.body,
       `inbox-${msg.ts}-${Math.random().toString(36).slice(2, 8)}`,
+      verifiedOrigin ? { verifiedOrigin } : undefined,
     );
     // false with the mailbox still open is the fence's refusal: not re-queued.
     if (!pushed && !open()) requeueUndelivered(daemon, name, running, msg);
