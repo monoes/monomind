@@ -5,7 +5,17 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +27,7 @@ vi.mock('../../src/prompt.js', () => ({ confirm: async () => true }));
 import { approvePathsAction } from '../../src/commands/org-approve-paths.js';
 import { AGENT_CONTEXT_ENV_MARKERS } from '../../src/orgrt/agent-context.js';
 import { orgProjectId } from '../../src/orgrt/org-signature.js';
+import { approvePaths } from '../../src/orgrt/plant-approvals.js';
 import {
   approveContent,
   contentHash,
@@ -82,7 +93,76 @@ const approve = (path: string) =>
     interactive: true,
   } as unknown as CommandContext);
 
-const reports = () => join(op, 'plant-reports', `${orgProjectId(root)}.json`);
+describe('an approval is for one real file', () => {
+  it('does not follow a parent link to another directory', () => {
+    const [a, b] = [dir(root, 'a'), dir(root, 'b')];
+    put(join(a, '.mcp.json'), MCP);
+    put(join(b, '.mcp.json'), MCP);
+    const via = link(a, join(root, 'via'));
+    approveContent(op, join(via, '.mcp.json'), fileHash(join(a, '.mcp.json')) as string);
+    expect(isApprovedContent(join(via, '.mcp.json'), op)).toBe(true);
+    unlinkSync(via);
+    link(b, via);
+    expect(isApprovedContent(join(via, '.mcp.json'), op)).toBe(false);
+  });
+
+  it('reads `link/..` as the filesystem does', () => {
+    const a = dir(root, 'a');
+    dir(root, 'b', 'sub');
+    put(join(a, '.mcp.json'), MCP);
+    put(join(root, 'b', '.mcp.json'), MCP);
+    link(join(root, 'b', 'sub'), join(a, 'link'));
+    approveContent(op, join(a, '.mcp.json'), fileHash(join(a, '.mcp.json')) as string);
+    // Not path.join, which would collapse the `..` by name.
+    expect(isApprovedContent(`${a}/link/../.mcp.json`, op)).toBe(false);
+  });
+
+  it('approve-paths given `link/..` does not approve the file beside the link', async () => {
+    const other = scratch('ph-other-');
+    dir(other, 'sub');
+    put(join(other, '.mcp.json'), MCP);
+    put(join(gitRepo(root), '.mcp.json'), MCP);
+    link(join(other, 'sub'), join(root, 'link'));
+    const w = watch();
+    expect((await approve('link/../.mcp.json')).data).toEqual({ approved: [] });
+    expect(await moved(w)).toEqual([join(root, '.mcp.json')]);
+  });
+
+  it('given through an alias of its directory is the one the watch sees', async () => {
+    put(join(gitRepo(root), '.mcp.json'), MCP);
+    const alias = link(root, join(scratch('ph-alias-'), 'alias'));
+    const w = watch();
+    expect((await approve(join(alias, '.mcp.json'))).data).toEqual({
+      approved: [join(root, '.mcp.json')],
+    });
+    expect(await moved(w)).toEqual([]);
+  });
+
+  it('holds when the watch reaches the role cwd through an alias', async () => {
+    const cwd = gitRepo(scratch('ph-cwd-'));
+    put(join(cwd, '.mcp.json'), MCP);
+    const alias = link(cwd, join(scratch('ph-alias-'), 'alias'));
+    const w = watch({}, alias);
+    // Named as the real path; the watch asks about it through the alias.
+    const named = [join(cwd, '.mcp.json')];
+    expect(approvePaths({ root, operatorDir: op, home, env: {} }, named).approved).toEqual(named);
+    expect(await moved(w)).toEqual([]);
+  });
+
+  const caseless = (() => {
+    const d = scratch('ph-case-');
+    put(join(d, 'a'), '');
+    return existsSync(join(d, 'A'));
+  })();
+  it.runIf(caseless)('given in another letter case is the one the watch sees', async () => {
+    const repo = gitRepo(dir(scratch('ph-case-'), 'RealCase'));
+    put(join(repo, '.mcp.json'), MCP);
+    const w = watch({}, repo);
+    const typed = join(repo, '..', 'realcase', '.MCP.json');
+    expect((await approve(typed)).data).toEqual({ approved: [join(repo, '.mcp.json')] });
+    expect(await moved(w)).toEqual([]);
+  });
+});
 
 describe('the git ignore line behind a link', () => {
   const ignore = (gitDir: string) => put(join(dir(gitDir), 'ignore'), LINE);
@@ -153,6 +233,8 @@ describe('hard links', () => {
     expect(await moved(w)).toEqual([mcp]);
   });
 });
+
+const reports = () => join(op, 'plant-reports', `${orgProjectId(root)}.json`);
 
 describe('malformed records', () => {
   it.each(['null', '[]', '"str"', '123', '{', '{"k":"v"}'])(

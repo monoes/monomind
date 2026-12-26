@@ -6,9 +6,14 @@
 // or one they just restored from quarantine. Nothing else approves paths.
 
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, sep } from 'node:path';
 import { roleContextMarker } from '../orgrt/org-signature.js';
-import { approvalCandidates, approvePaths, contentToApprove } from '../orgrt/plant-approvals.js';
+import {
+  approvalCandidates,
+  approvalPath,
+  approvePaths,
+  contentToApprove,
+} from '../orgrt/plant-approvals.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
@@ -17,7 +22,8 @@ const log = (text: string): void => {
 };
 
 export const approvePathsAction = async (ctx: CommandContext): Promise<CommandResult> => {
-  const paths = ctx.args.map((p) => resolve(ctx.cwd, p));
+  // Joined by hand: `resolve` would collapse `link/..` by name.
+  const paths = ctx.args.map((p) => approvalPath(isAbsolute(p) ? p : `${ctx.cwd}${sep}${p}`));
   const candidates = approvalCandidates({ root: ctx.cwd }, paths);
   if (!paths.length) {
     if (!candidates.length) {
@@ -66,7 +72,7 @@ export const approvePathsAction = async (ctx: CommandContext): Promise<CommandRe
       log(output.warning(`${p} was moved aside while you were deciding: restore it again`));
   }
   for (const p of notCandidates)
-    log(output.warning(`not a candidate or not a regular file, unchanged: ${p}`));
+    log(output.warning(`not a candidate, or a link or hard-linked file, unchanged: ${p}`));
   return { success: true, message: `approved ${approved.length} path(s)`, data: { approved } };
 };
 

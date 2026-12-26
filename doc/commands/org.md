@@ -1181,7 +1181,8 @@ With paths, it asks on a TTY and refuses without one, and it refuses inside an o
 unchanged and reported. `org sign`'s review warns when paths are waiting.
 
 A `.mcp.json` is approved for the content it has when you are asked: any later change is flagged
-again. It must be a regular file, not a symlink. Other paths are approved by name.
+again. It must be a regular file, not a symlink, with no other hard link. The approval is for the
+file's real location: a path that resolves elsewhere is another file. Other paths are approved by name.
 
 **Source:** [`commands/org-approve-paths.ts → approvePathsAction`](packages/@monomind/cli/src/commands/org-approve-paths.ts#approvePathsAction)
 

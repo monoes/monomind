@@ -18,7 +18,7 @@
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { defaultOperatorDir } from './broker.js';
-import { approveContent, fileHash, isMcpJson } from './plant-content.js';
+import { approveContent, fileHash, isMcpJson, realPathOf } from './plant-content.js';
 import {
   baselinePlants,
   claudeConfigCandidates,
@@ -65,11 +65,18 @@ export function firstLookConfigs(c: ApprovalCtx): string[] {
   return readConfigRecord(operatorDir)?.[home] ? [] : claudeConfigCandidates(home, env).sort();
 }
 
+/** How a named path is matched: a `.mcp.json` by the file it really is, any
+ *  other as before. `path` is absolute, its `..` not yet collapsed. */
+export function approvalPath(path: string): string {
+  const real = realPathOf(path);
+  return isMcpJson(real) ? real : resolve(path);
+}
+
 /** The content of each `.mcp.json` candidate among `paths`, as the operator
  *  is asked. One that is not a regular file has no content to pin. */
 export function contentToApprove(c: ApprovalCtx, paths: string[]): Map<string, string> {
-  const wanted = paths.map((p) => resolve(p));
-  const candidates = new Set(approvalCandidates(c, wanted));
+  const wanted = paths.map(approvalPath);
+  const candidates = new Set(approvalCandidates(c, wanted).map(approvalPath));
   const seen = new Map<string, string>();
   for (const p of wanted) {
     const hash = isMcpJson(p) && candidates.has(p) ? fileHash(p) : undefined;
@@ -88,7 +95,7 @@ export function approvePaths(
   seen = contentToApprove(c, paths),
 ): { approved: string[]; notCandidates: string[] } {
   const { root, operatorDir, home, env } = ctxOf(c);
-  const wanted = [...new Set(paths.map((p) => resolve(p)))];
+  const wanted = [...new Set(paths.map(approvalPath))];
   const candidates = new Set(approvalCandidates(c, wanted));
   const approved = wanted.filter((p) => (isMcpJson(p) ? seen.has(p) : candidates.has(p)));
   const notCandidates = wanted.filter((p) => !approved.includes(p));

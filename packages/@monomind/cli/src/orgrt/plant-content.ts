@@ -20,7 +20,7 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { withFileLockSync } from '../knowledge/document-lock.js';
 import { xdgDirs } from './operator-toolchain-paths.js';
 import { orgProjectId } from './org-signature.js';
@@ -160,16 +160,33 @@ const approvedPath = (operatorDir: string) => join(operatorDir, 'approved-mcp.js
 /** A `.mcp.json` is approved by content, not by name. */
 export const isMcpJson = (path: string): boolean => basename(path) === '.mcp.json';
 
-/** Trust `path` as long as it is a regular file with this content. */
+/** `path` with its folder resolved as the filesystem does (`..` after a link,
+ *  letter case, `/tmp`). A final link stays the link, never its target. */
+export function realPathOf(path: string): string {
+  try {
+    const at = join(realpathSync.native(dirname(path)), basename(path));
+    try {
+      return lstatSync(at).isSymbolicLink() ? at : realpathSync.native(at);
+    } catch {
+      return at;
+    }
+  } catch {
+    return path;
+  }
+}
+
+/** Trust the file at `path` as long as it has this content. */
 export function approveContent(operatorDir: string, path: string, hash: string): void {
   updateRecord(approvedPath(operatorDir), isHash, (record) => {
-    record[resolve(path)] = hash;
+    record[realPathOf(path)] = hash;
   });
 }
 
 export function isApprovedContent(path: string, operatorDir: string): boolean {
-  const hash = readRecord(approvedPath(operatorDir), isHash)[resolve(path)];
-  return !!hash && hash === fileHash(path);
+  // Looked up and hashed at the same real path.
+  const real = realPathOf(path);
+  const hash = readRecord(approvedPath(operatorDir), isHash)[real];
+  return !!hash && hash === fileHash(real);
 }
 
 export interface Sighting {
