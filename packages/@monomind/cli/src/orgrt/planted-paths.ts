@@ -28,8 +28,8 @@
  *    by the operator: `monomind org sign` drops the paths that exist at that
  *    point (the operator approving them).
  *
- * One thing is accepted by exact content (plant-content.ts): Claude Code's
- * one-line git ignore file.
+ * Two things are accepted by exact content (plant-content.ts): Claude Code's
+ * one-line git ignore file, and a `.mcp.json` the operator approved.
  *
  * The SDK sandbox's own 0-byte mount-point stubs (sandbox-stubs.ts) — and a
  * directory holding only such stubs — are not a plant and are left alone.
@@ -58,7 +58,13 @@ import {
   operatorProtectedPaths,
 } from './operator-protected-paths.js';
 import { orgProjectId } from './org-signature.js';
-import { countSightings, isClaudeGitIgnore, sighting } from './plant-content.js';
+import {
+  countSightings,
+  isApprovedContent,
+  isClaudeGitIgnore,
+  isMcpJson,
+  sighting,
+} from './plant-content.js';
 import { firstLookAudit, type Notifier, plantNotifier } from './plant-notices.js';
 
 export { firstLookAudit, plantNotifier, quarantineMessage } from './plant-notices.js';
@@ -196,7 +202,11 @@ export function strayClaudeConfigs(
  *  a role can commit one on its branch — different from the main
  *  checkout's `HEAD:.mcp.json` (or present where the main checkout has
  *  none). The main checkout itself is only checked for untracked. */
-export function worktreeMcpPlants(orgRoot: string | undefined, cwds: string[] = []): string[] {
+export function worktreeMcpPlants(
+  orgRoot: string | undefined,
+  cwds: string[] = [],
+  operatorDir = defaultOperatorDir(),
+): string[] {
   const dirs = new Set(cwds);
   if (orgRoot) {
     const orgs = join(monomindDir(orgRoot), 'orgs');
@@ -222,6 +232,7 @@ export function worktreeMcpPlants(orgRoot: string | undefined, cwds: string[] = 
   for (const d of dirs) {
     const mcp = join(d, '.mcp.json');
     if (!exists(join(d, '.git')) || !exists(mcp) || isStubOnly(mcp)) continue;
+    if (isApprovedContent(mcp, operatorDir)) continue;
     if (git(d, ['ls-files', '--error-unmatch', '.mcp.json']).status !== 0) {
       out.push(mcp);
       continue;
@@ -307,8 +318,8 @@ export function writeBaseline(root: string, operatorDir: string, missing: Set<st
   renameSync(tmp, path);
 }
 
-/** Paths recorded missing that now exist, less the one accepted by exact
- *  content. It stays in the baseline, so it is checked again. */
+/** Paths recorded missing that now exist, less the two accepted by exact
+ *  content. An accepted one stays in the baseline, so it is checked again. */
 export function baselinePlants(
   root: string,
   operatorDir: string,
@@ -316,7 +327,11 @@ export function baselinePlants(
   env: NodeJS.ProcessEnv,
 ): string[] {
   return [...readBaseline(root, operatorDir)].filter(
-    (p) => exists(p) && !isStubOnly(p) && !isClaudeGitIgnore(p, home, env),
+    (p) =>
+      exists(p) &&
+      !isStubOnly(p) &&
+      !isClaudeGitIgnore(p, home, env) &&
+      !(isMcpJson(p) && isApprovedContent(p, operatorDir)),
   );
 }
 
@@ -369,7 +384,7 @@ export class PlantWatch {
         ...strayClaudeConfigs(this.home, this.env, this.operatorDir, {
           onFirstLook: this.onFirstLook,
         }),
-        ...worktreeMcpPlants(this.orgRoot, [...this.cwds]),
+        ...worktreeMcpPlants(this.orgRoot, [...this.cwds], this.operatorDir),
         ...fromBaseline,
       ]),
     ];

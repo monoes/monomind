@@ -1,7 +1,8 @@
 // packages/@monomind/cli/src/orgrt/plant-content.ts
 /**
  * What the planted-path watch (planted-paths.ts) knows by CONTENT: the one
- * git ignore file it accepts, and what it has already reported. Every record
+ * git ignore file it accepts, the `.mcp.json` files the operator approved
+ * (pinned to their content), and what it has already reported. Every record
  * lives in the operator dir, which no role can read or write.
  */
 import { createHash } from 'node:crypto';
@@ -18,7 +19,7 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { xdgDirs } from './operator-toolchain-paths.js';
 import { orgProjectId } from './org-signature.js';
 
@@ -104,6 +105,22 @@ function writeRecord(path: string, record: Record<string, unknown>): void {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(tmp, path);
+}
+
+const approvedPath = (operatorDir: string) => join(operatorDir, 'approved-mcp.json');
+
+/** A `.mcp.json` is approved by content, not by name. */
+export const isMcpJson = (path: string): boolean => basename(path) === '.mcp.json';
+
+/** Trust `path` as long as it is a regular file with this content. */
+export function approveContent(operatorDir: string, path: string, hash: string): void {
+  const file = approvedPath(operatorDir);
+  writeRecord(file, { ...readRecord<string>(file), [resolve(path)]: hash });
+}
+
+export function isApprovedContent(path: string, operatorDir: string): boolean {
+  const hash = readRecord<string>(approvedPath(operatorDir))[resolve(path)];
+  return !!hash && hash === fileHash(path);
 }
 
 export interface Sighting {

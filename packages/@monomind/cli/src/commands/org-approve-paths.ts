@@ -5,9 +5,10 @@
 // possible plant (orgrt/planted-paths.ts) — say a `.mcp.json` they created,
 // or one they just restored from quarantine. Nothing else approves paths.
 
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { roleContextMarker } from '../orgrt/org-signature.js';
-import { approvalCandidates, approvePaths } from '../orgrt/plant-approvals.js';
+import { approvalCandidates, approvePaths, contentToApprove } from '../orgrt/plant-approvals.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
@@ -16,8 +17,8 @@ const log = (text: string): void => {
 };
 
 export const approvePathsAction = async (ctx: CommandContext): Promise<CommandResult> => {
-  const candidates = approvalCandidates({ root: ctx.cwd });
   const paths = ctx.args.map((p) => resolve(ctx.cwd, p));
+  const candidates = approvalCandidates({ root: ctx.cwd }, paths);
   if (!paths.length) {
     if (!candidates.length) {
       log(output.info('No path is waiting for approval.'));
@@ -43,17 +44,29 @@ export const approvePathsAction = async (ctx: CommandContext): Promise<CommandRe
     );
     return { success: false, message: 'refused: no TTY' };
   }
+  // What is pinned is what was there when asked, not after the answer.
+  const seen = contentToApprove({ root: ctx.cwd }, paths);
   for (const p of paths)
     log(`  ${p}${candidates.includes(p) ? '' : '  (not a candidate — ignored)'}`);
+  if (seen.size)
+    log(output.info('A .mcp.json is trusted as it is now: any later change is flagged again.'));
   const { confirm } = await import('../prompt.js');
   const ok = await confirm({
     message: 'Trust these paths? The org runtime will no longer quarantine them.',
     default: false,
   });
   if (!ok) return { success: false, message: 'cancelled' };
-  const { approved, notCandidates } = approvePaths({ root: ctx.cwd }, paths);
-  for (const p of approved) log(output.success(`approved ${p}`));
-  for (const p of notCandidates) log(output.warning(`not a candidate, unchanged: ${p}`));
+  const { approved, notCandidates } = approvePaths({ root: ctx.cwd }, paths, seen);
+  const now = contentToApprove({ root: ctx.cwd }, paths);
+  for (const p of approved) {
+    log(output.success(`approved ${p}`));
+    if (now.has(p))
+      log(output.warning(`${p} changed while you were deciding: the new content is not trusted`));
+    else if (seen.has(p) && !existsSync(p))
+      log(output.warning(`${p} was moved aside while you were deciding: restore it again`));
+  }
+  for (const p of notCandidates)
+    log(output.warning(`not a candidate or not a regular file, unchanged: ${p}`));
   return { success: true, message: `approved ${approved.length} path(s)`, data: { approved } };
 };
 
