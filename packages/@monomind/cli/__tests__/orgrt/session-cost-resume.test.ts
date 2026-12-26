@@ -33,7 +33,8 @@ async function runProcesses(series: number[][], tokens?: number[][]) {
   });
   const mailbox = new Mailbox();
   const total = series.reduce((n, s) => n + s.length, 0);
-  for (let i = 0; i < total; i++) mailbox.push(`m${i}`);
+  let pushed = 0;
+  if (total > 0) mailbox.push(`m${pushed++}`);
   const resumes: (string | undefined)[] = [];
   let call = 0;
   const fakeQuery = ({ prompt, options }: any) =>
@@ -55,6 +56,7 @@ async function runProcesses(series: number[][], tokens?: number[][]) {
             : {}),
           total_cost_usd: mine[i],
         };
+        if (pushed < total) mailbox.push(`m${pushed++}`);
       }
       if (call === series.length) mailbox.close();
     })();
@@ -101,7 +103,6 @@ describe('per-turn cost of a runner whose totals start at zero on each run', () 
     });
     const mailbox = new Mailbox();
     mailbox.push('m0');
-    mailbox.push('m1');
     const totals = [0.5, 0.75];
     let call = 0;
     const runner = {
@@ -109,7 +110,8 @@ describe('per-turn cost of a runner whose totals start at zero on each run', () 
         const total = totals[call++];
         await prompt[Symbol.asyncIterator]().next();
         yield { type: 'result' as const, subtype: 'success', session_id: 's', cost_usd: total };
-        if (call === totals.length) mailbox.close();
+        if (call < totals.length) mailbox.push(`m${call}`);
+        else mailbox.close();
       },
     };
     const policy = new PolicyEngine('coder', {}, bus, '/work');

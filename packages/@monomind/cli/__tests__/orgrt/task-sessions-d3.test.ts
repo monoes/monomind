@@ -84,12 +84,13 @@ describe('D3 default (role scope) — no behaviour change', () => {
   it('serves every message, tagged or not, from ONE query() exactly as before', async () => {
     const sdk = fakeSdk();
     const mailbox = new Mailbox();
-    mailbox.push('[task:task-1] a');
-    mailbox.push('[task:task-2] b');
-    mailbox.push('[task:task-1] a again');
     const { sessionOpts } = opts(mailbox, sdk.queryFn);
     const done = runAgentSession(sessionOpts);
-    await tick();
+    const msgs = ['[task:task-1] a', '[task:task-2] b', '[task:task-1] a again'];
+    for (let i = 0; i < msgs.length; i++) {
+      mailbox.push(msgs[i]);
+      while ((sdk.calls[0]?.seen.length ?? 0) <= i) await tick();
+    }
     mailbox.close();
     await done;
     expect(sdk.calls).toHaveLength(1);

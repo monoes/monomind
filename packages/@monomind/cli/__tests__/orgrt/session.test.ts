@@ -303,16 +303,17 @@ describe('runAgentSession', () => {
     const costs: (number | undefined)[] = [];
     bus.subscribe(e => { if (e.type === 'usage') costs.push((e.data as { cost_usd?: number }).cost_usd); });
     const mailbox = new Mailbox();
-    mailbox.push('m1');
-    mailbox.push('m2');
-    mailbox.push('m3');
-    mailbox.close();
+    const pending = ['m1', 'm2', 'm3'];
+    mailbox.push(pending.shift()!);
 
     const fakeQuery = ({ prompt }: any) => (async function* () {
       let cumulative = 0;
       for await (const _ of prompt) {
         cumulative += 0.5;
         yield { type: 'result', subtype: 'success', session_id: 'sdk-sess-1', usage: { input_tokens: 10, output_tokens: 5 }, total_cost_usd: cumulative };
+        const next = pending.shift();
+        if (next) mailbox.push(next);
+        else mailbox.close();
       }
     })();
 
@@ -375,15 +376,17 @@ describe('runAgentSession', () => {
     const costs: (number | undefined)[] = [];
     bus.subscribe(e => { if (e.type === 'usage') costs.push((e.data as { cost_usd?: number }).cost_usd); });
     const mailbox = new Mailbox();
-    mailbox.push('m1');
-    mailbox.push('m2');
-    mailbox.close();
+    const pending = ['m1', 'm2'];
+    mailbox.push(pending.shift()!);
 
     const totals = [1.0, 0.9999999999]; // same sid, tiny float-rounding dip on the 2nd result
     let i = 0;
     const fakeQuery = ({ prompt }: any) => (async function* () {
       for await (const _ of prompt) {
         yield { type: 'result', subtype: 'success', session_id: 'sdk-sess-stable', usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: totals[i++] };
+        const next = pending.shift();
+        if (next) mailbox.push(next);
+        else mailbox.close();
       }
     })();
 

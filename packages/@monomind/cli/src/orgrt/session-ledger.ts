@@ -18,6 +18,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
 import type { EnvelopeVerify } from './documents/envelope.js';
+import { parseMergedMessages } from './mailbox.js';
 import type { OrgDef, OrgRole } from './types.js';
 
 /** Key for everything a role receives outside a task (and for role scope). */
@@ -102,6 +103,16 @@ const HEAD = /^\[message from ([^\]]+)\] subject: ([^\n]*)/;
  *  the message belongs. So dispatch paragraphs are read only ahead of any mail,
  *  which is the order dag-dispatch.ts delivers a batch in. */
 export function messageTaskIds(text: string, verify?: EnvelopeVerify): string[] {
+  const batched = parseMergedMessages(text);
+  if (batched) {
+    const ids: string[] = [];
+    for (const entry of batched) {
+      for (const id of messageTaskIds(entry, verify)) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids;
+  }
   const ids: string[] = [];
   let inBody = false;
   for (const part of text.split('\n\n')) {

@@ -303,9 +303,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
               },
               idleExitMs,
             }
-          : idleExitMs !== undefined
-            ? { idleExitMs }
-            : undefined;
+          : { mergeQueued: true, ...(idleExitMs !== undefined ? { idleExitMs } : {}) };
     // The cap ends the stream between turns, whichever scope and mail path
     // (tagged, untagged fallback) the next message comes by.
     const streamOpts: StreamOptions | undefined =
