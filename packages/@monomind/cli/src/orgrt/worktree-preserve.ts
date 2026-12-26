@@ -17,7 +17,7 @@ import {
   safeRealpath,
   verifiedWorktreeGitDir,
 } from './worktree-git.js';
-import { sanitizeRefPart, saveWorktreeCommits } from './worktree-refs.js';
+import { findWorktreeInside, sanitizeRefPart, saveWorktreeCommits } from './worktree-refs.js';
 
 export { REGENERATED_IGNORED_DIRS } from './worktree-git.js';
 
@@ -78,6 +78,8 @@ function inspectWorktree(repoRoot: string, wtPath: string, scanNested: boolean):
     if (!toplevel || safeRealpath(toplevel) !== safeRealpath(wtPath)) {
       return ['state-unknown', { detail: 'directory is not an active git worktree root' }];
     }
+    const inner = findWorktreeInside(repoRoot, wtPath);
+    if (inner) return ['gitlink-or-nested-git', { detail: `linked worktree inside it: ${inner}` }];
     // Before any status call: gitlinks (index + HEAD) and nested .git entries.
     if (scanNested) {
       const nested = detectGitlinksOrNestedGit(wtPath);

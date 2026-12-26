@@ -128,6 +128,45 @@ describe('removing a role worktree', () => {
     expect(readdirSync(marks)).toEqual([]);
   });
 
+  it('runs no hook that a conditional include defines only inside the new worktree', () => {
+    const repo = makeRepo();
+    const marks = temp();
+    const nested = join(marks, 'nested.cfg');
+    writeFileSync(
+      nested,
+      `[hook "late"]\n\tcommand = touch '${join(marks, 'ran')}'\n` +
+        '\tevent = post-checkout\n\tevent = post-index-change\n\tevent = reference-transaction\n',
+    );
+    const outer = join(marks, 'outer.cfg');
+    writeFileSync(outer, `[include]\n\tpath = nested.cfg\n`);
+    git(repo, 'config', 'includeIf.gitdir:**/worktrees/**.path', outer);
+
+    allocateRoleWorktree({
+      repoRoot: repo,
+      orgName: 'demo',
+      runId: 'r1',
+      roleId: 'dev',
+      baseName: 'worktree-dev',
+    });
+
+    expect(existsSync(join(marks, 'ran'))).toBe(false);
+  });
+
+  it('keeps a tree with a linked worktree inside one of its regenerated directories', () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo, '.gitignore'), 'build/\n');
+    git(repo, 'add', '.gitignore');
+    git(repo, 'commit', '-q', '-m', 'ignore');
+    const wt = join(repo, '.monomind/orgs/demo/worktree-dev');
+    git(repo, 'worktree', 'add', '-q', wt, 'HEAD', '--detach');
+    const inner = join(wt, 'build/inner');
+    git(repo, 'worktree', 'add', '-q', inner, 'HEAD', '--detach');
+    writeFileSync(join(inner, 'wip.md'), 'unfinished\n');
+
+    expect(run(repo, wt)).toMatchObject({ action: 'kept', reason: 'gitlink-or-nested-git' });
+    expect(existsSync(join(inner, 'wip.md'))).toBe(true);
+  });
+
   it('keeps a tree that gains work while it is being inspected', () => {
     const repo = makeRepo();
     const wt = join(repo, '.monomind/orgs/demo/worktree-dev');

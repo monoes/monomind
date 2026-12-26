@@ -2,7 +2,7 @@
 // Hardened git execution, pure-filesystem worktree verification, gitlink /
 // nested-.git checks, ignored/index-flag parsing, and reflog tip discovery.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { gitConfigExecKeys } from '../commands/doctor-supply-chain-checks.js';
 
@@ -86,6 +86,73 @@ function settingsArgs(settings: ReadonlyArray<readonly [string, string]>): strin
   return settings.flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 }
 
+const EXTENSION_KEYS =
+  '^(filter\\..*\\.(clean|smudge|process|required)|hook\\..*\\.(command|event))$';
+const MAX_INCLUDED_FILES = 100;
+
+/** Entries of `git config -z --get-regexp`; a missing match is not an error. */
+function configEntries(args: string[], env: NodeJS.ProcessEnv): string[] {
+  try {
+    return execFileSync('git', [...settingsArgs(HARDENED_GIT_SETTINGS), ...args], {
+      env,
+      encoding: 'utf8',
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: MAX_GIT_OUTPUT,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\0')
+      .filter(Boolean);
+  } catch (err) {
+    if ((err as { status?: number } | null)?.status !== 1) throw err;
+    return [];
+  }
+}
+
+/** Filter and hook keys of every included file, whatever its condition: one
+ *  that is off here can be on inside the worktree git is about to work in. */
+function includedKeys(dir: string, gitDirArgs: string[], env: NodeJS.ProcessEnv): string[] {
+  const query = ['config', '--null', '--show-origin', '--type=path', '--get-regexp'];
+  const includes = '^include(if\\..*)?\\.path$';
+  // -z with --show-origin alternates `file:<path>` and `key\nvalue`.
+  const targets = (entries: string[], base: string): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i + 1 < entries.length; i += 2) {
+      const origin = resolve(base, entries[i].slice(entries[i].indexOf(':') + 1));
+      const value = entries[i + 1].slice(entries[i + 1].indexOf('\n') + 1);
+      out.push(resolve(dirname(origin), value));
+    }
+    return out;
+  };
+  const found = configEntries(['-C', dir, ...gitDirArgs, ...query, includes], env);
+  if (found.length === 0) return [];
+  // A repository's own config is named relative to its top level.
+  let top = dir;
+  try {
+    top = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], {
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    /* bare repository or admin directory: origins are absolute */
+  }
+  const keys: string[] = [];
+  const pending = targets(found, top);
+  const seen = new Set<string>();
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    if (seen.size > MAX_INCLUDED_FILES) throw new Error('too many included git config files');
+    const base = ['config', '--file', file];
+    keys.push(
+      ...configEntries([...base, '--null', '--name-only', '--get-regexp', EXTENSION_KEYS], env),
+    );
+    pending.push(...targets(configEntries([...base, ...query.slice(1), includes], env), top));
+  }
+  return keys;
+}
+
 /** `-c` overrides turning off every configured hook command (which
  *  core.hooksPath does not cover) and, unless `keepFilters`, content filter. */
 function extensionDisableSettings(
@@ -94,38 +161,14 @@ function extensionDisableSettings(
   env: NodeJS.ProcessEnv,
   keepFilters: boolean,
 ): Array<[string, string]> {
-  let keys = '';
-  try {
-    keys = execFileSync(
-      'git',
-      [
-        ...settingsArgs(HARDENED_GIT_SETTINGS),
-        '-C',
-        dir,
-        ...gitDirArgs,
-        'config',
-        '--null',
-        '--name-only',
-        '--get-regexp',
-        '^(filter\\..*\\.(clean|smudge|process|required)|hook\\..*\\.(command|event))$',
-      ],
-      {
-        env,
-        encoding: 'utf8',
-        timeout: GIT_TIMEOUT_MS,
-        maxBuffer: MAX_GIT_OUTPUT,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      },
-    );
-  } catch (err) {
-    if ((err as { status?: number } | null)?.status !== 1) throw err;
-  }
-  const names = new Set(
-    keys
-      .split('\0')
-      .filter(Boolean)
-      .map((key) => key.slice(0, key.lastIndexOf('.'))),
-  );
+  const keys = [
+    ...configEntries(
+      ['-C', dir, ...gitDirArgs, 'config', '--null', '--name-only', '--get-regexp', EXTENSION_KEYS],
+      env,
+    ),
+    ...includedKeys(dir, gitDirArgs, env),
+  ];
+  const names = new Set(keys.map((key) => key.slice(0, key.lastIndexOf('.'))));
   const out: Array<[string, string]> = [];
   for (const name of names) {
     if (name.includes('=')) throw new Error('unsupported filter or hook name in git config');

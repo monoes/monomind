@@ -2,8 +2,8 @@
 // Anchor every commit a linked worktree holds, before anything else is decided
 // about it. Git is pointed at the worktree's admin directory inside the repo,
 // so nothing in the tree itself is read and every ref storage format works.
-import { accessSync, constants, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { firstErrorLine, hardenedGitOut, safeRealpath } from './worktree-git.js';
 
 const MAX_REFLOG_BYTES = 64 * 1024 * 1024;
@@ -46,6 +46,19 @@ export function findAdminDir(repoRoot: string, wtPath: string): string | null {
     }
   } catch {
     /* not a repository, or no linked worktrees */
+  }
+  return null;
+}
+
+/** A linked worktree of this repository that lies inside `wtPath`, however
+ *  deep: removing `wtPath` would take it along. */
+export function findWorktreeInside(repoRoot: string, wtPath: string): string | null {
+  const prefix = `${safeRealpath(wtPath)}${sep}`;
+  const listed = hardenedGitOut(repoRoot, ['worktree', 'list', '--porcelain']).split('\n');
+  for (const line of listed) {
+    if (!line.startsWith('worktree ')) continue;
+    const path = line.slice('worktree '.length).trim();
+    if (existsSync(path) && safeRealpath(path).startsWith(prefix)) return path;
   }
   return null;
 }
