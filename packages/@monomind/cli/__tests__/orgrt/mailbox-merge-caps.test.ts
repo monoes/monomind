@@ -68,7 +68,7 @@ async function runWith(opts: {
   return { queries, runDir };
 }
 
-describe('Finding 4 — session task cap admits merged parts one by one', () => {
+describe('session task cap admits merged parts one by one', () => {
   it('session_cap.tasks: 1 keeps [task:t2] queued instead of merging it with [task:t1]', async () => {
     const { queries, runDir } = await runWith({
       context: { session_cap: { tasks: 1 } },
@@ -107,7 +107,7 @@ describe('Finding 4 — session task cap admits merged parts one by one', () => 
   });
 });
 
-describe('Finding 5 — first-packet budget preserves rotation digest and notes', () => {
+describe('first-packet budget preserves rotation digest and notes', () => {
   it('limits the first merged batch so a pending rotation digest and notes fit within MAX_PACKET_CHARS', async () => {
     const runDir = dir();
     const orgDir = dir();

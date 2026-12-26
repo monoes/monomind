@@ -232,7 +232,7 @@ Source: [org-stop.ts → stopOrg](packages/@monomind/cli/src/orgrt/org-stop.ts#s
 Source: [daemon.ts → deliver](packages/@monomind/cli/src/orgrt/daemon.ts#deliver)
 
 Routes `org_send` tool calls:
-- **Intra-org:** pushes directly to target role's Mailbox. When a role-scoped session pulls its next turn from `Mailbox.stream()`, any additional mergeable messages already queued are delivered together in arrival order (up to `DEFAULT_MERGE_MAX_CHARS`, 32 KiB) inside per-delivery nonce-fenced blocks with verified origin markers (`human`, `task`, `agent-mail`, `system`) so one part cannot pose as another. `Mailbox.CONTINUE_PREFIX` continuations, internal compaction requests, and task-scoped or cold sessions are never merged; delivery counting and `reclaimInFlight()` track every constituent message individually.
+- **Intra-org:** pushes directly to target role's Mailbox. When a role-scoped session pulls its next turn from `Mailbox.stream()`, any additional mergeable messages already queued are delivered together in arrival order (up to `DEFAULT_MERGE_MAX_CHARS`, 32 KiB, or the remaining `MAX_PACKET_CHARS` budget on a fresh session's first packet when a rotation digest or notes are pending) inside per-delivery nonce-fenced blocks with verified origin markers (`human` from live or HMAC-verified offline answers, `task`, `agent-mail`, `system`) so one part cannot pose as another. Because the Claude SDK pulls the next prompt immediately during a live turn, most mail arriving mid-turn on Claude roles is still delivered singly; merging mainly coalesces backlogs and non-Claude runners that pull between turns. `Mailbox.CONTINUE_PREFIX` continuations, internal compaction requests, parts past `session_cap`, and task-scoped or cold sessions are never merged. Delivery counting, mid-turn checkpoints, and `reclaimInFlight()` preserve every constituent message individually, and a failed merged batch is split and retried one message at a time.
 - **Cross-org in-process:** finds the target org's running instance and pushes.
 - **Cross-process:** HTTP POST to the target daemon's inbox URL via broker registry.
 - **Org offline:** queues to `inbox.jsonl` + calls `autoWake()` to restart the org.
@@ -1402,10 +1402,12 @@ roles' tasks are held the same way, e.g.
 
 When the closed role is the coordinator itself (its own `budget_usd` or `budget_tokens`, or the
 org-wide `run_config.budget_tokens` ceiling), the daemon immediately raises one blocking operator
-question ([`boss-budget-question.ts`](packages/@monomind/cli/src/orgrt/boss-budget-question.ts))
-naming which limit was hit and how to raise it via `monomind org reload`, while running workers
-finish their in-progress work. Raising the budget and reloading automatically dismisses that
-question, clears the closure guard, and wakes the reopened coordinator to continue.
+question marked with `kind: "coordinator-budget-closure"`
+([`boss-budget-question.ts`](packages/@monomind/cli/src/orgrt/boss-budget-question.ts)) naming which
+limit was hit and how to raise it via `monomind org reload`, while running workers finish their
+in-progress work (never while the org is stopping or has ended). Raising the budget and reloading or
+resuming automatically dismisses that persisted question once the coordinator is open and under
+budget, unblocking `org_complete` and waking the reopened coordinator to continue.
 
 To recover, raise the role's `budget_usd` / `budget_tokens` in the org definition and run
 `monomind org reload <name>`. The new cap applies to total spend, which is kept. Once the role is

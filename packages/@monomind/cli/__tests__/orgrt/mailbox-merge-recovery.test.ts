@@ -9,7 +9,7 @@ import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { Mailbox, parseMergedMessages } from '../../src/orgrt/mailbox.js';
 import { PolicyEngine } from '../../src/orgrt/policy.js';
 import { BUDGET_STOP_SUBTYPE } from '../../src/orgrt/runner-usage.js';
-import { runAgentSession, type SessionOpts } from '../../src/orgrt/session.js';
+import { runAgentSession } from '../../src/orgrt/session.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'mb-rec-'));
@@ -41,7 +41,7 @@ afterEach(async () => {
   daemon = undefined;
 });
 
-describe('Finding 1 — merged batch recovery across every turn ending', () => {
+describe('merged batch recovery across every turn ending', () => {
   it('1. success: delivers all 3 once and never redelivers on a later crash', async () => {
     const bus = new OrgBus('o', 'r', dir());
     const mb = new Mailbox();
@@ -457,7 +457,7 @@ describe('Finding 1 — merged batch recovery across every turn ending', () => {
     let attempts = 0;
     const runner: AgentRunner = {
       async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
-        for await (const m of args.prompt) {
+        for await (const _m of args.prompt) {
           if (!bootDone) {
             bootDone = true;
             yield { type: 'assistant', text: 'boot', session_id: 's1' };

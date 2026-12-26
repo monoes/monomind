@@ -18,10 +18,7 @@ export interface MergeableEntry {
 
 export function classifyOrigin(text: string, verifiedOrigin?: QueuedOrigin): QueuedOrigin {
   if (verifiedOrigin) return verifiedOrigin;
-  if (
-    text.startsWith('[answer from human]') ||
-    text.startsWith('[question dismissed by human]')
-  ) {
+  if (text.startsWith('[answer from human]') || text.startsWith('[question dismissed by human]')) {
     return 'human';
   }
   if (/^\[task:[^\]\s]+\]/.test(text)) return 'task';

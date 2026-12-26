@@ -27,7 +27,7 @@ afterEach(async () => {
   }
 });
 
-describe('Finding 2 — mid-turn checkpoint keeps merged batch ahead of queue', () => {
+describe('mid-turn checkpoint keeps merged batch ahead of queue', () => {
   it('serialize() puts an in-flight merged batch ahead of queued messages, while a single in-flight message keeps prior behavior', async () => {
     const mb = new Mailbox();
     mb.push('a');

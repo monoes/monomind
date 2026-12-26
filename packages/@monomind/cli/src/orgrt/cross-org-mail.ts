@@ -165,7 +165,11 @@ export async function pushMessage(
   // bare title with this body stranded a turn behind.
   const heldDispatch = org.pendingDispatch?.get(toRole);
   if (heldDispatch && !opts?.verifiedOrigin) heldDispatch.lines.push(mail);
-  else agent.mailbox.push(mail, opts?.verifiedOrigin ? { verifiedOrigin: opts.verifiedOrigin } : undefined);
+  else
+    agent.mailbox.push(
+      mail,
+      opts?.verifiedOrigin ? { verifiedOrigin: opts.verifiedOrigin } : undefined,
+    );
   recordTrace(org, toRole, body);
   clearEndpointWait(org, orgName, from);
   return true;

@@ -25,7 +25,7 @@ afterEach(async () => {
   daemon = undefined;
 });
 
-describe('Finding 6 — offline human answer keeps verified human origin', () => {
+describe('offline human answer keeps verified human origin', () => {
   it('signed offline human answer in inbox.jsonl is delivered with origin=human when merged, never from message text alone', async () => {
     const root = dir();
     mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
