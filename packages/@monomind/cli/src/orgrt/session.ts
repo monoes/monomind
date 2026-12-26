@@ -305,7 +305,9 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
             }
           : { mergeQueued: true, ...(idleExitMs !== undefined ? { idleExitMs } : {}) };
     // The cap ends the stream between turns, whichever scope and mail path
-    // (tagged, untagged fallback) the next message comes by.
+    // (tagged, untagged fallback) the next message comes by. For merged
+    // deliveries, each additional queued part is admitted against the counters
+    // as they would stand after the earlier parts in the same batch.
     const streamOpts: StreamOptions | undefined =
       capActive && scope !== 'cold'
         ? {
@@ -314,6 +316,19 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
               baseStreamOpts?.stopBefore?.(next) === true ||
               capReached(countersFor(sessionKey).state, sessionCap, messageTaskIds(next)) !==
                 undefined,
+            canMergeNext: (accepted, next) => {
+              const st = countersFor(sessionKey).state;
+              const projectedTasks = [...st.tasks];
+              for (const prev of accepted) {
+                for (const id of messageTaskIds(prev)) {
+                  if (!projectedTasks.includes(id)) projectedTasks.push(id);
+                }
+              }
+              return (
+                capReached({ ...st, tasks: projectedTasks }, sessionCap, messageTaskIds(next)) ===
+                undefined
+              );
+            },
           }
         : baseStreamOpts;
     if (capActive && scope !== 'cold') {

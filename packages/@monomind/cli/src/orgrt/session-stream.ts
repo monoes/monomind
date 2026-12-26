@@ -102,9 +102,33 @@ export function sessionRunArgs(
     // (packet.ts) and, with notes: true, starts it with the role's notes
     // (notes.ts); a resumed session is left alone.
     prompt: ((): AsyncIterable<unknown> => {
-      // onYield lives in the mailbox: another stream wrapper here would delay every prompt.
-      const raw = mailbox.stream('', { ...streamOpts, onYield: s.onPromptYield });
       const surface = contextSurface(opts.def);
+      // When a fresh session's first packet carries a pending rotation digest
+      // or notes, reserve their budget out of MAX_PACKET_CHARS so merging
+      // extra queued messages cannot crowd them out (at least one message is
+      // still always taken).
+      let firstMergeMaxChars = streamOpts?.firstMergeMaxChars;
+      if (surface.enabled && resume === undefined && streamOpts?.mergeQueued) {
+        const pendingDigest = opts.sessionCap?.rotation(MAX_DIGEST_CHARS)?.digest ?? '';
+        const digestReserve = pendingDigest ? pendingDigest.length + 2 : 0;
+        const notesBlock =
+          surface.notes && opts.orgDir
+            ? selectNotes(readNotes(opts.orgDir, role.id), NOTES_BUDGET).block
+            : '';
+        const notesReserve = notesBlock ? notesBlock.length + 2 : 0;
+        const reserve = digestReserve + notesReserve;
+        if (reserve > 0) {
+          const budget = Math.max(0, MAX_PACKET_CHARS - reserve);
+          firstMergeMaxChars =
+            firstMergeMaxChars !== undefined ? Math.min(firstMergeMaxChars, budget) : budget;
+        }
+      }
+      // onYield lives in the mailbox: another stream wrapper here would delay every prompt.
+      const raw = mailbox.stream('', {
+        ...streamOpts,
+        ...(firstMergeMaxChars !== undefined ? { firstMergeMaxChars } : {}),
+        onYield: s.onPromptYield,
+      });
       if (!surface.enabled) return raw;
       return mapStream(raw, (m, index) => {
         const original = messageText(m);
@@ -135,7 +159,7 @@ export function sessionRunArgs(
           notes,
           ...(rotation?.digest ? { rotation } : {}),
         });
-        if (rotation) opts.sessionCap?.rotationApplied();
+        if (rotation?.digest) opts.sessionCap?.rotationApplied();
         return text === original ? m : withMessageText(m, text);
       });
     })() as never,
