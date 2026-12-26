@@ -118,7 +118,11 @@ describe('mcpServerEntry() pinning', () => {
   });
 
   it('renders the pinned command array for opencode', () => {
-    const entry = mcpServerEntry('opencode', {}, 'linux', '2.11.1') as { command: string[] };
+    const entry = mcpServerEntry('opencode', { FOO: 'bar' }, 'linux', '2.11.1') as {
+      command: string[];
+      environment: Record<string, string>;
+      env?: unknown;
+    };
     expect(entry.command).toEqual([
       'npx',
       '-y',
@@ -127,6 +131,8 @@ describe('mcpServerEntry() pinning', () => {
       'mcp',
       'start',
     ]);
+    expect(entry.environment).toEqual({ FOO: 'bar' });
+    expect(entry).not.toHaveProperty('env');
   });
 });
 
@@ -251,11 +257,15 @@ describe('Codex, OpenCode and Kimi configs share the pinned command (issue #419)
 
   it('opencode.json', () => {
     const entry = (options: typeof base) =>
-      (generateOpencodeConfig(options).mcp as { monomind: { command: string[]; env: object } })
-        .monomind;
+      (
+        generateOpencodeConfig(options).mcp as {
+          monomind: { command: string[]; environment: object; env?: unknown };
+        }
+      ).monomind;
     expect(entry(base).command).toContain(pinnedPackage);
     expect(entry(floating).command).toContain('monomind@latest');
-    expect(JSON.stringify(entry(base).env)).not.toMatch(deadEnv);
+    expect(entry(base)).not.toHaveProperty('env');
+    expect(JSON.stringify(entry(base).environment)).not.toMatch(deadEnv);
   });
 
   it('opencode.json allows the pinned command the generated hooks run', () => {

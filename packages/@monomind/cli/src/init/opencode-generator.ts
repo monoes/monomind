@@ -59,7 +59,7 @@ export function generateOpencodeConfig(options: InitOptions): Record<string, unk
         type: 'local',
         command: monomindCommand(options.mcp.pin),
         enabled: true,
-        env: { ...MCP_NPM_ENV },
+        environment: { ...MCP_NPM_ENV },
       },
     };
   }

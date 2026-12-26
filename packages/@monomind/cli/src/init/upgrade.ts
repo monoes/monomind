@@ -40,6 +40,7 @@ import {
 } from './upgrade-steps.js';
 import { upgradeAgentsMd } from './write-agents.js';
 import { writeCapabilitiesDoc } from './write-capabilities.js';
+import { repairOpencodeConfig } from './write-opencode.js';
 import { keepUnmergedSettings, readSettingsObject, SETTINGS_TOO_LARGE } from './write-settings.js';
 
 export type { UpgradeResult };
@@ -363,6 +364,8 @@ export async function executeUpgrade(
     const repin = repinMcpConfig(targetDir, guard.backupDir);
     if (repin.status === 'repinned') result.updated.push(repinnedLabel(repin.from, repin.to));
     else if (repin.status === 'kept') guard.warnings.push(keptPinWarning(repin.from, repin.why));
+    const opencodeRepair = repairOpencodeConfig(targetDir, guard.backupDir);
+    if (opencodeRepair) result.updated.push(opencodeRepair);
     result.updated.push(
       ...repinPlatformConfigs(targetDir, guard.backupDir),
       ...repinPostCommitHooks(targetDir, guard),
