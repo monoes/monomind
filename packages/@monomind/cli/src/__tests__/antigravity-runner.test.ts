@@ -752,13 +752,12 @@ describe('AntigravityAgentRunner', () => {
 
     const assistantMsg = messages.find((m) => m.type === 'assistant' && m.text !== undefined);
     expect(assistantMsg?.text).toBe('PING_OK');
-    // agy reports cache_read_tokens separately from input_tokens, and step_update.usage
-    // is per step while result.usage is cumulative — do not re-book result.usage when
-    // steps already reported usage.
+    // agy reports cache_read_tokens separately from input_tokens, and on a fresh
+    // conversation (prior = 0) result.usage tops up the 100/4 beyond step_index 2.
     const resultMsg = messages.find((m) => m.type === 'result');
-    expect(resultMsg.input_tokens).toBe(8032);
+    expect(resultMsg.input_tokens).toBe(8132);
     expect(resultMsg.cache_read_input_tokens).toBe(8141);
-    expect(resultMsg.output_tokens).toBe(31);
+    expect(resultMsg.output_tokens).toBe(35);
   });
 });
 

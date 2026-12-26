@@ -226,12 +226,15 @@ export class AntigravityAgentRunner implements AgentRunner {
             cached: outcome.cachedInputTokens,
           });
           // agy reports step_update.usage per step and result.usage cumulatively
-          // for the conversation. When steps already reported usage, do not
-          // re-book result.usage; fall back to it only when no step reported
-          // usage and the prior cumulative baseline is known.
+          // for the conversation. When the prior conversation total is known,
+          // book any excess result.usage counts beyond prior + steps (including
+          // result-only turns when steps = 0); when prior is unknown (external
+          // resume), never book cumulative result.usage.
+          const already = prior ? { ...prior } : undefined;
+          if (already) addUsage(already, steps);
           const rest =
-            !hasUsage(steps) && hasUsage(resultUsage) && prior !== undefined
-              ? usageDiff(resultUsage, prior)
+            hasUsage(resultUsage) && already !== undefined
+              ? usageDiff(resultUsage, already)
               : noUsage();
           addUsage(metered, rest);
           const restUsage = usageMessage(rest, conversationId);
@@ -240,14 +243,13 @@ export class AntigravityAgentRunner implements AgentRunner {
           if (conversationId) {
             if (hasUsage(resultUsage)) {
               const prev = this.conversationTotals.get(conversationId);
+              const floor = already ?? prev;
               this.conversationTotals.set(
                 conversationId,
-                prev ? maxUsage(prev, resultUsage) : resultUsage,
+                floor ? maxUsage(floor, resultUsage) : resultUsage,
               );
-            } else if (hasUsage(steps) && prior !== undefined) {
-              const next = { ...prior };
-              addUsage(next, steps);
-              this.conversationTotals.set(conversationId, next);
+            } else if (hasUsage(steps) && already !== undefined) {
+              this.conversationTotals.set(conversationId, already);
             }
           }
 

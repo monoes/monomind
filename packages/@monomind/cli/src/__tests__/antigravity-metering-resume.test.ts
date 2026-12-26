@@ -398,4 +398,72 @@ describe('AntigravityAgentRunner metering', () => {
       cacheCreation: 0,
     });
   });
+
+  it('books result excess beyond prior + steps when prior is known, and never when prior is unknown', async () => {
+    vi.mocked(cp.spawn)
+      // Turn 1 (fresh, prior = 0): step 100/10, result 100/10
+      .mockReturnValueOnce(
+        mockChild([
+          agyStep(1, 't1', { input_tokens: 100, output_tokens: 10, cache_read_tokens: 0 }),
+          agyResult({ input_tokens: 100, output_tokens: 10, cache_read_tokens: 0 }),
+        ]),
+      )
+      // Turn 2 (resumed, prior known = 100/10): step 50/5, cumulative result 4150/215
+      // Excess beyond prior + steps = (4150 - 100 - 50) / (215 - 10 - 5) = 4000 / 200.
+      .mockReturnValueOnce(
+        mockChild([
+          agyStep(2, 't2', { input_tokens: 50, output_tokens: 5, cache_read_tokens: 0 }),
+          agyResult({ input_tokens: 4_150, output_tokens: 215, cache_read_tokens: 0 }),
+        ]),
+      );
+
+    const out: AgentMessage[] = [];
+    for await (const m of new AntigravityAgentRunner('agy').run({
+      tools: [],
+      prompt: (async function* () {
+        yield 'm1';
+        yield 'm2';
+      })(),
+      systemPrompt: '',
+      cwd: tmp,
+      env: {},
+      maxTurns: 5,
+    })) {
+      out.push(m);
+    }
+
+    const results = out.filter((m) => m.type === 'result');
+    expect(results.map((r) => [r.input_tokens, r.output_tokens])).toEqual([
+      [100, 10],
+      [4_050, 205],
+    ]);
+
+    // External resume with unknown prior: step 50/5, cumulative result 4150/215.
+    // Must book only the step (50/5), never the unknown excess.
+    vi.mocked(cp.spawn).mockReturnValueOnce(
+      mockChild([
+        agyStep(2, 'ext', { input_tokens: 50, output_tokens: 5, cache_read_tokens: 0 }, 'c-unk'),
+        agyResult({ input_tokens: 4_150, output_tokens: 215, cache_read_tokens: 0 }, 'c-unk'),
+      ]),
+    );
+    const ext: AgentMessage[] = [];
+    for await (const m of new AntigravityAgentRunner('agy').run({
+      tools: [],
+      prompt: (async function* () {
+        yield 'ext';
+      })(),
+      systemPrompt: '',
+      cwd: tmp,
+      env: {},
+      maxTurns: 5,
+      resume: 'c-unk',
+    })) {
+      ext.push(m);
+    }
+    expect(ext.at(-1)).toMatchObject({
+      type: 'result',
+      input_tokens: 50,
+      output_tokens: 5,
+    });
+  });
 });
