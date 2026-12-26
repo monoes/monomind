@@ -96,6 +96,11 @@ describe.each(SHELLS)('the recorded path, through %s', (sh) => {
     chmodSync(join(winBin, 'uname'), 0o755);
     const r = gate(home('D:/nodejs/node.exe\n'), { sh, PATH: winBin });
     expect(ran(r)).toEqual([7, 'windows']);
+    // What `node -p process.execPath` prints there; on this disk it is a file name.
+    fakeNode(join(project, 'E:\\nodejs\\node.exe'), 'backslashes');
+    const printed = gate(home('E:\\nodejs\\node.exe\r\n'), { sh, PATH: winBin });
+    expect(ran(printed)).toEqual([7, 'backslashes']);
+    expect(ran(gate(home('E:\\nodejs\\node.exe\n'), { sh }))).toEqual([2, undefined]);
   });
 
   it('takes only a program named node', () => {

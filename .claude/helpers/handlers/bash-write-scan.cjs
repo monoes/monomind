@@ -91,7 +91,7 @@ function printed(command, state) {
     return used < values.length ? values[used++] : '';
   };
   do {
-    lines.push(format.replace(/%%|%[-+ #0]*[\d*]*(?:\.[\d*]+)?[a-zA-Z]/g, fill));
+    lines.push(format.replace(/%%|%[-+ #\d*]*(?:\.[\d*]+)?[a-zA-Z]/g, fill));
   } while (used && used < values.length && lines.length < 50);
   if (used < values.length) lines.push(values.slice(used).join(' '));
   var text = lines.join('\n');
@@ -100,16 +100,51 @@ function printed(command, state) {
   return '';
 }
 
-/** `sudo -u x tee f` → `tee f`. */
+/** `sudo -u x env A=1 tee f` → `tee f`. */
 function unwrap(command) {
-  if (!/^(?:sudo|doas|env|xargs)$/.test(command.name)) return;
-  var args = command.args;
-  var k = 0;
-  while (k < args.length && (args[k][0] === '-' || ASSIGNMENT_WORD.test(args[k]))) {
-    k += /^-[ughpCrtInP]$/.test(args[k]) ? 2 : 1;
+  for (var layer = 0; layer < 5 && /^(?:sudo|doas|env|xargs)$/.test(command.name); layer++) {
+    var args = command.args;
+    var k = 0;
+    while (k < args.length && (args[k][0] === '-' || ASSIGNMENT_WORD.test(args[k]))) {
+      k += /^-[ughpCrtInP]$/.test(args[k]) ? 2 : 1;
+    }
+    command.name = basename(args[k] || '');
+    command.args = args.slice(k + 1);
   }
-  command.name = basename(args[k] || '');
-  command.args = args.slice(k + 1);
+}
+
+/** Is `arg` a cluster of short options with `letter`? (One regex would backtrack.) */
+function hasFlag(arg, letter) {
+  return arg.indexOf(letter) !== -1 && /^-[a-z]+$/.test(arg);
+}
+
+/** Does jq put text of its own program or arguments into its output? */
+function jqWrites(args) {
+  return args.some(function (a) {
+    return hasFlag(a, 'n') || /^--(?:null-input|arg|argjson)$/.test(a) ||
+      /(?:^|[^=!<>])=(?!=)/.test(a);
+  });
+}
+
+/** `\n` in a quoted printf format separates values, and the parser would drop
+ *  the `\`. Unquoted, `\n` is just `n`; `\node-path` ends a Windows path. */
+function spaceEscapes(cmd) {
+  var out = '';
+  var from = 0;
+  var quote = '';
+  for (var i = 0; i < cmd.length; i++) {
+    var ch = cmd[i];
+    if (ch === '\\' && quote && /[nrt]/.test(cmd[i + 1] || '') &&
+        !/^node-path/i.test(cmd.substr(i + 1, 9))) {
+      out += cmd.slice(from, i) + ' ';
+      from = ++i + 1;
+    } else if (ch === '\\' && quote === '"' && /[\w.]/.test(cmd[i + 1] || '')) {
+      out += cmd.slice(from, i) + '\\\\'; // "C:\Users" keeps its backslash
+      from = ++i;
+    } else if (ch === '\\' && quote !== "'") i++;
+    else if (quote ? ch === quote : ch === '"' || ch === "'") quote = quote ? '' : ch;
+  }
+  return out + cmd.slice(from);
 }
 
 function isRecord(path, state) {
@@ -136,7 +171,7 @@ function changesRecord(command, state) {
 function scriptsOf(command, input) {
   if (command.name === 'eval') return [command.args.join(' ')];
   if (!SHELLS.test(command.name)) return [];
-  var c = command.args.findIndex(function (a) { return /^-[a-z]*c[a-z]*$/.test(a); });
+  var c = command.args.findIndex(function (a) { return hasFlag(a, 'c'); });
   if (c === -1) {
     var file = command.args.some(function (a) { return a[0] !== '-'; });
     return file ? [] : flatten(input);
@@ -167,12 +202,14 @@ function run(command, state, depth) {
   var input = command.group || (state.carried.length ? [state.carried] : []);
   if (command.docs.length) input = input.concat(command.docs);
   var scripts = depth < 2 ? scriptsOf(command, input) : [];
-  var scripted = scripts.map(function (script) { return scan(script, state.found, depth + 1); });
+  var scripted = scripts.map(function (script) {
+    return scan(script, state.found, depth + 1, command.assigns);
+  });
   var out;
-  if (command.group) out = command.group;
+  if (command.group) out = input;
   else if (PRINTERS.test(name)) out = [printed(command, state)];
   else if (scripted.length) out = scripted;
-  else if (name === 'jq' && command.args.some(function (a) { return /^(?:-[a-z]*n[a-z]*|--null-input|--arg(?:json)?)$/.test(a); })) {
+  else if (name === 'jq' && jqWrites(command.args)) {
     out = input.concat(command.args.join(' '));
   } else if (name !== null && SWALLOWS.test(name)) out = [];
   else out = input;
@@ -203,10 +240,10 @@ function run(command, state, depth) {
 
 /**
  * Walk `cmd`, adding to `found` what it writes. Returns what it prints.
+ * `assigns` are the `NAME=value` words in front of the shell that runs it.
  */
-function scan(cmd, found, depth) {
-  // `\n` in a printf format separates values; the parser would drop the `\`.
-  var parsed = scanner.parse(cmd.replace(/\\[nrt]/g, ' '), true);
+function scan(cmd, found, depth, assigns) {
+  var parsed = scanner.parse(spaceEscapes(cmd), true);
   var owned = new Map();
   parsed.heredocs.forEach(function (h) {
     if (!owned.has(h.owner)) owned.set(h.owner, []);
@@ -214,8 +251,9 @@ function scan(cmd, found, depth) {
   });
   var state = {
     found: found, vars: new Map(), budget: MAX_EXPANSION, carried: [], out: [], outer: [],
-    execWrites: false, inRecordDir: false, cases: 0,
+    execWrites: false, inRecordDir: false,
   };
+  (assigns || []).forEach(function (word) { assign(word, state); });
   var pipeline = -1;
   var docs = [];
   var command = null;
@@ -235,15 +273,19 @@ function scan(cmd, found, depth) {
     docs = [];
     run(command, state, depth);
   };
-  var open = function () {
-    state.outer.push(state.out);
+  var open = function (kind) {
+    state.outer.push({ out: state.out, kind: kind });
     state.out = [];
   };
   var close = function () {
+    // `{ …; } <<EOF`: the document belongs to the group, not to its last command.
+    var groupDocs = command.name === null && !command.redirects.length && !command.group ? docs : [];
+    if (groupDocs.length) docs = [];
     finish();
     flush();
     var group = state.out;
-    state.out = state.outer.pop() || [];
+    state.out = (state.outer.pop() || { out: [] }).out;
+    if (groupDocs.length) docs = groupDocs;
     next(group);
   };
 
@@ -259,17 +301,21 @@ function scan(cmd, found, depth) {
       var redirect = REDIRECT.exec(raw);
       if (redirect) {
         var target = word.slice(redirect[0].length) || seg.words[++k] || '';
+        if (target[0] === '&' && redirect[2] !== '<') { // `>&2` copies, `>& file` writes
+          var to = target.slice(1) || seg.words[++k] || '';
+          target = /^(?:\d+-?|-)$/.test(to) ? '&' + to : to;
+          if (target[0] !== '&' && !redirect[1]) redirect[1] = '&';
+        }
         if (redirect[2] !== '<') command.redirects.push({ fd: redirect[1], target: expand(target, state) });
-      } else if (raw === ')' && state.cases) {
+      } else if (raw === ')' && (state.outer[state.outer.length - 1] || {}).kind === 'case') {
         next(); // the end of a `case` pattern
       } else if (raw === ')' || raw === '}' ||
           (command.name === null && /^(?:fi|done|esac)$/.test(raw))) {
-        if (raw === 'esac') state.cases--;
         close();
       } else if (raw === '(' || raw === '{') {
         finish();
         next();
-        open();
+        open(raw);
       } else if (command.name !== null) {
         var value = expand(word, state);
         if (seg.heres[k]) docs.push(value);
@@ -277,12 +323,12 @@ function scan(cmd, found, depth) {
       } else if (seg.heres[k]) {
         docs.push(expand(word, state));
       } else if (OPENER.test(raw)) {
-        open();
-        if (raw === 'case') state.cases++;
+        open(raw);
         if (raw === 'for' || raw === 'select' || raw === 'case') command.name = raw;
       } else if (ASSIGNMENT_WORD.test(raw)) {
         command.assigns.push(word);
       } else if (!KEYWORD.test(raw)) {
+        if (command.group) next(); // `(pattern) command` in a `case`
         command.name = basename(expand(word, state));
       }
     }
@@ -291,7 +337,7 @@ function scan(cmd, found, depth) {
   flush();
   while (state.outer.length) {
     var inner = state.out;
-    state.out = state.outer.pop();
+    state.out = state.outer.pop().out;
     state.out.push(inner);
   }
   return state.out;
@@ -310,7 +356,7 @@ function writtenContent(cmd) {
 
 /** True when the command writes, replaces or removes `~/.monomind/node-path`. */
 function writesNodeRecord(cmd) {
-  if (typeof cmd !== 'string' || !/node-path/i.test(cmd)) return false;
+  if (typeof cmd !== 'string' || !/node-path|monomind/i.test(cmd.replace(/["'\\]/g, ''))) return false;
   var found = { written: [], record: false };
   scan(cmd, found, 0);
   return found.record;

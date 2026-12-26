@@ -249,7 +249,7 @@ function parse(cmd, forWrites) {
       wordBare += whole;
       inWord = true;
       i = close + 1;
-    } else if (forWrites && (ch === '<' || ch === '>') && inWord && !/^(?:\d*|&|\d*>)$/.test(wordBare)) {
+    } else if (forWrites && (ch === '<' || ch === '>') && inWord && !/^(?:\d*|&|(?:\d*|&)>)$/.test(wordBare)) {
       endWord(); // `x>f` is the word `x`, then the redirect `>f`
     } else if (forWrites && ch === '|' && cmd[i - 1] === '>') {
       word += ch; // `>|`

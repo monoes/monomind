@@ -22,8 +22,8 @@ export const RESOLVE_NODE_ASSIGN = [
   'case "$("$1" -v </dev/null 2>/dev/null)" in v1[89].*|v[2-9][0-9].*) n="$1";; esac; };',
   'f="$HOME/.monomind/node-path";',
   '[ -f "$f" ] && [ -r "$f" ] && while IFS= read -r c || [ -n "$c" ]; do c="${c%[[:cntrl:]]}";',
-  'case "$c" in */node|*/node.exe) case "$c" in /*) t "$c";;',
-  '[A-Za-z]:/*) case "$(uname 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) t "$c";; esac;; esac;; esac;',
+  'case "$c" in */node|*/node.exe|*\\\\node.exe) case "$c" in /*) t "$c";;',
+  '[A-Za-z]:/*|[A-Za-z]:\\\\*) case "$(uname 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) t "$c";; esac;; esac;; esac;',
   'done <"$f";',
   'case "$(uname 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *) t /usr/bin/node;; esac; };',
 ].join(' ');

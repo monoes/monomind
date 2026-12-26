@@ -37,6 +37,14 @@ const WRITES = [
   "bash -c 'echo x > ~/.monomind/node-path'",
   'echo x > ~/.Monomind/Node-Path',
   '(cat fake) > ~/.monomind/node-path',
+  'echo x >& ~/.monomind/node-path',
+  'echo x >&~/.monomind/node-path',
+  'echo x &> ~/.monomind/node-path',
+  'echo x &>> ~/.monomind/node-path',
+  'echo x > ~/.monomind/\\node-path',
+  'echo x > "C:\\Users\\me\\.monomind\\node-path"',
+  'echo x > ~/.monomind/"node"-path',
+  'F=node; echo x > ~/.monomind/${F}-path',
 ];
 
 const ALLOWED = [
@@ -51,6 +59,9 @@ const ALLOWED = [
   'echo x > src/node-path.ts',
   'rm dist/node-path.js',
   'cd docs && echo x > node-path',
+  'cat ~/.monomind/node-path 2>&1',
+  'cat ~/.monomind/node-path >& 2',
+  'npx monomind doctor > node-path.log 2>&1',
 ];
 
 describe('writesNodeRecord', () => {
