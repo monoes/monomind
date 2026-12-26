@@ -4,20 +4,86 @@
 // scaffolding.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { resolveOrgDefBlueprints } from '../catalog/blueprints.js';
 import { fullAccessTaintFindings } from '../orgrt/access-taint.js';
 import { accessValidationFindings } from '../orgrt/access-validate.js';
+import { configuredVercelVendors, isVercelSdkAvailable } from '../orgrt/agent-exec-provider.js';
+import type { RuntimeKind } from '../orgrt/daemon.js';
 import { egressPolicyFindings } from '../orgrt/egress-proxy-presets.js';
 import { checkOrgStructure } from '../orgrt/migrate.js';
 import { gitEnforcementFindings } from '../orgrt/role-sandbox.js';
+import {
+  isKnownRuntime,
+  locateBinary,
+  RUNNER_SPECS,
+  resolveBinary,
+  resolveRuntimeAlias,
+  runnerSpec,
+} from '../orgrt/runner-registry.js';
 import { resolveModel } from '../orgrt/session.js';
 import { buildFromTemplate, ORG_TEMPLATES } from '../orgrt/templates.js';
-import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
+import { DEFAULT_MAX_TURNS_PER_MESSAGE, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import { listOrgConfigFiles, validateOrgName } from './org-control.js';
+
+const PREFERRED_FALLBACK_RUNTIMES: readonly RuntimeKind[] = [
+  'codex',
+  'opencode',
+  'antigravity',
+  'kimicode',
+  'copilot',
+  'grok',
+  'qwen',
+  'pi',
+  'cline',
+  'aider',
+  'crush',
+  'dsh',
+  'kilo',
+  'hermes',
+];
+
+function isClaudeInstalled(env: NodeJS.ProcessEnv): boolean {
+  const bin = process.platform === 'win32' ? 'claude.exe' : 'claude';
+  if (locateBinary(bin, env)) return true;
+  const home = env.HOME || homedir();
+  return (
+    locateBinary(join(home, '.local', 'bin', bin), env) !== null ||
+    locateBinary(join(home, '.claude', 'local', bin), env) !== null
+  );
+}
+
+/** Pick an installed non-Claude runtime when Claude is not installed. */
+export function detectDefaultOrgRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  cwd = process.cwd(),
+): { runtime?: RuntimeKind; autoSelected: boolean } {
+  if (isClaudeInstalled(env)) return { runtime: undefined, autoSelected: false };
+  const ordered: RuntimeKind[] = [
+    ...PREFERRED_FALLBACK_RUNTIMES,
+    ...RUNNER_SPECS.map((s) => s.id).filter(
+      (id) =>
+        id !== 'claude' &&
+        id !== 'vercel' &&
+        id !== 'acp' &&
+        !PREFERRED_FALLBACK_RUNTIMES.includes(id),
+    ),
+  ];
+  for (const id of ordered) {
+    const spec = runnerSpec(id);
+    if (!spec || spec.executionUnsupportedReason) continue;
+    const bin = resolveBinary(spec, env);
+    if (bin && locateBinary(bin, env)) return { runtime: id, autoSelected: true };
+  }
+  if (isVercelSdkAvailable() && configuredVercelVendors(env, cwd).length > 0) {
+    return { runtime: 'vercel', autoSelected: true };
+  }
+  return { runtime: undefined, autoSelected: false };
+}
 
 const log = (text: string): void => {
   console.log(text);
@@ -134,7 +200,7 @@ export const validateAction = async (ctx: CommandContext): Promise<CommandResult
     : { success: true, message: `${files.length} org config(s) valid` };
 };
 
-/** `org create <name> --template <t> [--goal g] [--schedule s]` — scaffold a config from a template. */
+/** `org create <name> --template <t> [--goal g] [--schedule s] [--runtime r]` — scaffold a config from a template. */
 export const createAction = async (ctx: CommandContext, name: string): Promise<CommandResult> => {
   const templateName = typeof ctx.flags.template === 'string' ? ctx.flags.template : '';
   if (!templateName) {
@@ -142,13 +208,30 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
     return {
       success: false,
       message:
-        'usage: monomind org create <name> --template <template> [--goal "..."] [--schedule 30m]',
+        'usage: monomind org create <name> --template <template> [--goal "..."] [--schedule 30m] [--runtime <id>]',
     };
+  }
+  let chosenRuntime: RuntimeKind | undefined;
+  let autoSelectedRuntime = false;
+  if (ctx.flags.runtime !== undefined) {
+    const rawRuntime = typeof ctx.flags.runtime === 'string' ? ctx.flags.runtime.trim() : '';
+    const resolved = rawRuntime ? resolveRuntimeAlias(rawRuntime) : '';
+    if (!resolved || !isKnownRuntime(resolved)) {
+      const known = RUNNER_SPECS.map((s) => s.id).join(', ');
+      log(output.error(`Unknown runtime "${rawRuntime}" — available: ${known}`));
+      return { success: false, message: 'unknown runtime' };
+    }
+    chosenRuntime = resolved as RuntimeKind;
+  } else {
+    const detected = detectDefaultOrgRuntime(process.env, ctx.cwd);
+    chosenRuntime = detected.runtime;
+    autoSelectedRuntime = detected.autoSelected;
   }
   const def = buildFromTemplate(
     templateName,
     name,
     typeof ctx.flags.goal === 'string' ? ctx.flags.goal : undefined,
+    chosenRuntime ? { runtime: chosenRuntime } : undefined,
   );
   if (!def) {
     log(
@@ -179,8 +262,10 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
   // uses) so a role relying on its runtime/vendor default isn't mislabeled here.
   const modelRows = def.roles.map((r) => {
     const explicit = r.adapter_config?.model;
+    const rt = r.runtime ?? def.runtime ?? 'claude';
     return {
       id: r.id,
+      runtime: rt,
       model: String(explicit ?? resolveModel(r, r.runtime ?? def.runtime, r.provider?.vendor)),
       explicit: !!explicit,
     };
@@ -188,7 +273,9 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
   const printModels = (): void => {
     log(output.bold('  Models:'));
     for (const r of modelRows) {
-      log(`    ${r.id.padEnd(20)} ${r.model}${r.explicit ? '' : '  (default)'}`);
+      log(
+        `    ${r.id.padEnd(20)} ${r.runtime.padEnd(12)} ${r.model}${r.explicit ? '' : '  (default)'}`,
+      );
     }
   };
 
@@ -198,6 +285,13 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
         `\nAbout to create org "${name}" from template "${templateName}" (${def.roles.length} roles):`,
       ),
     );
+    if (autoSelectedRuntime && chosenRuntime) {
+      log(
+        output.info(
+          `  Claude CLI not found; using installed runtime "${chosenRuntime}" (pass --runtime <id> to choose another).`,
+        ),
+      );
+    }
     printModels();
     const { confirm } = await import('../prompt.js');
     const proceed = await confirm({ message: 'Create this org?', default: true });
@@ -219,6 +313,13 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
       `Org "${name}" created from template "${templateName}" (${def.roles.length} roles).`,
     ),
   );
+  if (autoSelectedRuntime && chosenRuntime) {
+    log(
+      output.info(
+        `  Claude CLI not found; using installed runtime "${chosenRuntime}" (pass --runtime <id> to choose another).`,
+      ),
+    );
+  }
   // #502: the human creating an org is its operator — sign it, from the
   // bytes just written. A role's own process tree never signs.
   const { roleContextMarker, signOrgDef } = await import('../orgrt/org-signature.js');
@@ -236,12 +337,25 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
       ),
     );
   }
+  const usdTotal = def.roles.reduce((sum, r) => sum + (r.budget_usd ?? 0), 0);
+  const budgetText =
+    usdTotal > 0
+      ? `$${usdTotal} USD across ${def.roles.length} roles (${def.run_config.budget_tokens.toLocaleString('en-US')} tokens)`
+      : `${def.run_config.budget_tokens.toLocaleString('en-US')} tokens`;
+  const turnNote =
+    def.run_config.max_turns_per_message >= DEFAULT_MAX_TURNS_PER_MESSAGE
+      ? ' (effectively unlimited by default)'
+      : '';
   log(
     output.info(
-      `  Budget: ${def.run_config.budget_tokens} tokens · Turn limit: ${def.run_config.max_turns_per_message} per message (effectively unlimited by default — set run_config.max_turns_per_message, or a role's own max_turns_per_message, to cap it).`,
+      `  Budget: ${budgetText} · Turn limit: ${def.run_config.max_turns_per_message} per message${turnNote}.`,
     ),
   );
   if (!ctx.interactive || ctx.flags.yes === true) printModels();
-  log(output.info(`  Edit the goal/roles in ${file}, then: monomind org run ${name}`));
+  log(
+    output.info(
+      `  Edit the goal in ${file} (re-sign with \`monomind org sign ${name}\` after policy/role edits), then: monomind org run ${name}`,
+    ),
+  );
   return { success: true };
 };

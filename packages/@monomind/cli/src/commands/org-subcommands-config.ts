@@ -22,6 +22,11 @@ export const createSubcommand: Command = {
       type: 'string',
     },
     { name: 'schedule', description: 'Daemon schedule, e.g. 30m or 2h', type: 'string' },
+    {
+      name: 'runtime',
+      description: 'Agent runtime for every role (e.g. claude, codex, opencode, antigravity)',
+      type: 'string',
+    },
     { name: 'force', description: 'Overwrite an existing org config', type: 'boolean' },
     {
       name: 'yes',

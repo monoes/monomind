@@ -5,9 +5,17 @@
 
 import { latestModel } from '../latest-models.js';
 import { isBlockedModel } from '../shared/model-guard.js';
+import type { RuntimeKind } from './daemon.js';
+import { UNPRICED_RUNTIMES } from './runner-specs.js';
 import { type NetworkPolicyPreset, type OrgDef, OrgDefSchema } from './types.js';
 
 export const DEFAULT_TEMPLATE_MAX_TURNS_PER_MESSAGE = 40;
+export const DEFAULT_ROLE_BUDGET_TOKENS = 1_000_000;
+
+export interface BuildTemplateOptions {
+  /** Runtime to assign to every role; omit for the default Claude runtime. */
+  runtime?: RuntimeKind;
+}
 
 // Per-role model hints keep scheduled-org economics sane: unpinned roles run on
 // the org runtime default, resolved when the org runs (on Claude, the newest Opus
@@ -313,9 +321,12 @@ export function buildFromTemplate(
   templateName: string,
   orgName: string,
   goal?: string,
+  opts?: BuildTemplateOptions,
 ): OrgDef | null {
   const t = ORG_TEMPLATES[templateName];
   if (!t) return null;
+  const effectiveRuntime: RuntimeKind = opts?.runtime ?? 'claude';
+  const isUnpriced = (UNPRICED_RUNTIMES as readonly string[]).includes(effectiveRuntime);
   // Parse through the schema so a template can never produce an unrunnable config.
   return OrgDefSchema.parse({
     name: orgName,
@@ -326,16 +337,19 @@ export function buildFromTemplate(
       // Every role can run at once, and the budget is split evenly across roles, so a
       // role that browses or re-reads files needs a share of its own (`org validate` #3, #23).
       max_concurrent_agents: t.roles.length,
-      budget_tokens: t.roles.length * 1_000_000,
+      budget_tokens: t.roles.length * DEFAULT_ROLE_BUDGET_TOKENS,
       memory_namespace: `org:${orgName}`,
       max_turns_per_message: DEFAULT_TEMPLATE_MAX_TURNS_PER_MESSAGE,
     },
-    // Only a template's own model hint is pinned; every other role resolves the newest
-    // default when it runs, so a created org never runs an older model than it could.
+    // Only a template's own model hint is pinned on Claude; non-Claude runtimes leave
+    // adapter_config.model unset so each runtime's own default model applies.
     roles: t.roles.map(({ model, budget_usd, denyTools, networkPresets, ...r }) => ({
       ...r,
-      ...(model && !isBlockedModel(model) ? { adapter_config: { model } } : {}),
-      budget_usd,
+      ...(opts?.runtime ? { runtime: opts.runtime } : {}),
+      ...(effectiveRuntime === 'claude' && model && !isBlockedModel(model)
+        ? { adapter_config: { model } }
+        : {}),
+      ...(isUnpriced ? { budget_tokens: DEFAULT_ROLE_BUDGET_TOKENS } : { budget_usd }),
       policy: {
         denyTools: [...denyTools],
         network: { presets: [...networkPresets] },
