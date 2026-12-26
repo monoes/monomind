@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   closedQuestionReason,
   isOpenQuestion,
+  OPERATOR_NOTICE_ROLE,
   type QuestionDismissal,
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
@@ -56,6 +57,9 @@ export const readQuestions = (cwd: string, name: string): OrgQuestion[] => {
   if (!Array.isArray(parsed.questions)) throw new Error(`${path}: "questions" is not an array`);
   return parsed.questions;
 };
+
+const notDelivered = (role: string, org: string): string =>
+  role === OPERATOR_NOTICE_ROLE ? 'a notice to you' : `${role} is no longer in org ${org}`;
 
 /** `org questions <name> [--all]` — list pending (or all) ask_human questions. */
 export const questionsAction = async (
@@ -174,7 +178,7 @@ export const answerAction = async (ctx: CommandContext, name: string): Promise<C
         log(
           output.success(
             delivery === 'skipped'
-              ? `Answer recorded — ${q.role} is no longer in org ${name}, so it was not delivered.`
+              ? `Answer recorded — ${notDelivered(q.role, name)}, so it was not delivered.`
               : `Answer delivered to ${name}:${q.role} (live).`,
           ),
         );
@@ -272,7 +276,7 @@ export const answerAction = async (ctx: CommandContext, name: string): Promise<C
   log(
     output.success(
       skipped
-        ? `Answer recorded — ${q.role} is no longer in org ${name}, so it was not queued.`
+        ? `Answer recorded — ${notDelivered(q.role, name)}, so it was not queued.`
         : `Answer recorded — ${name}:${q.role} receives it when the org next runs.`,
     ),
   );

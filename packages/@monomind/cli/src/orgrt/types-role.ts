@@ -72,9 +72,16 @@ export const MAX_BLOCK_RECHECK_MINUTES = 60;
 /** Upper bound of run_config.max_role_resets (resets per role per run). */
 export const MAX_ROLE_RESETS = 100;
 
+/** The "role" of a notice meant for the operator alone (plant-notices.ts). No
+ *  role may take the name, so an answer or dismissal is delivered to none. */
+export const OPERATOR_NOTICE_ROLE = '@operator';
+
 export const RoleSchema = z
   .object({
-    id: z.string().min(1),
+    id: z
+      .string()
+      .min(1)
+      .refine((id) => id !== OPERATOR_NOTICE_ROLE, `"${OPERATOR_NOTICE_ROLE}" is reserved`),
     title: z.string().default(''),
     type: z.string().default('specialist'),
     reports_to: z.string().nullable().default(null),

@@ -7,8 +7,8 @@
  * Two checks, each quarantining — moving, never deleting — what it finds to
  * `<operator dir>/quarantine/<project id>/<ts>/` (roles can neither read nor
  * write the operator dir, so they can't move a plant back or edit the
- * manifest), with an audit event and a question in the operator's inbox that
- * spells out the exact `mv` to undo it:
+ * manifest), with an audit event and, once per path and content, a notice in
+ * the operator's inbox that spells out the exact `mv` to undo it:
  *
  * 1. INDEPENDENT OF ANY RUN: `~/.claude/.config.json` (Claude Code
  *    prefers this legacy global config over `~/.claude.json` whenever it
@@ -55,6 +55,10 @@ import {
   operatorProtectedPaths,
 } from './operator-protected-paths.js';
 import { orgProjectId } from './org-signature.js';
+import { countSightings, sighting } from './plant-content.js';
+import { firstLookAudit, type Notifier, plantNotifier } from './plant-notices.js';
+
+export { firstLookAudit, plantNotifier, quarantineMessage } from './plant-notices.js';
 
 /** Global-config name variants Claude Code reads beside `~/.claude.json`. */
 const HOME_CONFIG_VARIANT = /^\.claude.*\.json$/;
@@ -238,6 +242,8 @@ export interface PlantFinding {
   path: string;
   quarantined?: string;
   error?: string;
+  /** How often this path and content was moved aside before. */
+  seen?: number;
 }
 
 /** Move each path into the operator dir's quarantine, never deleting it:
@@ -271,29 +277,6 @@ export function quarantine(
     mode: 0o600,
   });
   return findings;
-}
-
-const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
-/** The operator-facing text, built from the in-memory findings. */
-export function quarantineMessage(org: string | undefined, findings: PlantFinding[]): string {
-  const moved = findings.filter((f) => f.quarantined);
-  const failed = findings.filter((f) => f.error);
-  return [
-    `${org ? `org ${org}` : 'monomind'}: ${findings.length} path(s) that the operator's own sessions trust appeared, and a role may have planted them. They were moved aside, not deleted.`,
-    ...moved.map((f) => `  ${f.path} -> ${f.quarantined}`),
-    ...failed.map(
-      (f) =>
-        `  ${f.path}: could NOT be moved (${f.error}) — inspect it before opening a Claude Code session here`,
-    ),
-    moved.length ? 'If you created one yourself, restore it and approve it:' : '',
-    ...moved.map(
-      (f) =>
-        `  mv ${sq(f.quarantined as string)} ${sq(f.path)} && monomind org approve-paths ${sq(f.path)}`,
-    ),
-  ]
-    .filter(Boolean)
-    .join('\n');
 }
 
 function baselinePath(root: string, operatorDir: string): string {
@@ -333,7 +316,7 @@ export class PlantWatch {
   constructor(
     private orgRoot: string,
     readonly org: string,
-    public notify: (findings: PlantFinding[]) => void | Promise<void>,
+    public notify: (findings: PlantFinding[]) => unknown,
     private operatorDir = defaultOperatorDir(),
   ) {}
 
@@ -382,7 +365,16 @@ export class PlantWatch {
     const paths = this.planted();
     if (!paths.length) return [];
     const findings = quarantine(paths, this.orgRoot, this.operatorDir);
-    await this.notify(findings);
+    // Told apart by what was actually moved, which no role can change now.
+    const keys: string[] = [];
+    for (const f of findings) {
+      const { key, seen } = sighting(this.orgRoot, this.operatorDir, f.path, f.quarantined);
+      f.seen = seen;
+      if (key) keys.push(key);
+    }
+    // Counted only once it was reported: a notice that failed is filed next time.
+    if ((await this.notify(findings)) !== false)
+      countSightings(this.orgRoot, this.operatorDir, keys);
     return findings;
   }
 }
@@ -394,7 +386,7 @@ const watches = new Map<string, PlantWatch>();
 export function plantWatchFor(
   orgRoot: string,
   org: string,
-  notify: (findings: PlantFinding[]) => void | Promise<void>,
+  notify: (findings: PlantFinding[]) => unknown,
   operatorDir = defaultOperatorDir(),
 ): PlantWatch {
   const key = `${orgRoot}\0${org}\0${operatorDir}`;
@@ -420,34 +412,6 @@ export async function sweepPlantWatches(): Promise<PlantFinding[]> {
   return all;
 }
 
-type Notifier = {
-  bus?: { emit(e: Record<string, unknown>): void };
-  askHuman?: (role: string, question: string, blocking?: boolean) => Promise<string>;
-  def?: { roles: Array<{ id: string; reports_to?: string | null }> };
-};
-
-/** The first-look notice as an audit event on the run's bus. */
-export function firstLookAudit(n: () => Notifier) {
-  return (msg: string, trusted: string[]): void => {
-    n().bus?.emit({ type: 'audit', reason: 'claude-config-first-look', msg, data: { trusted } });
-  };
-}
-
-/** An audit event, a warning and a (non-blocking) question in the inbox. */
-export function plantNotifier(org: string, n: () => Notifier) {
-  return async (findings: PlantFinding[]): Promise<void> => {
-    const { bus, askHuman, def } = n();
-    const msg = quarantineMessage(org, findings);
-    bus?.emit({ type: 'audit', reason: 'planted-path-quarantined', msg, data: { findings } });
-    console.warn(`[orgrt] ${msg}`);
-    const coordinator = def?.roles.find((r) => r.reports_to == null)?.id;
-    if (askHuman && coordinator)
-      await askHuman(coordinator, `[for the operator, not the coordinator] ${msg}`, false).catch(
-        () => {},
-      );
-  };
-}
-
 /** Around one role session (session.ts): check, record, and return the
  *  check to run when it ends. */
 export async function beginPlantWatch(opts: {
@@ -456,8 +420,7 @@ export async function beginPlantWatch(opts: {
   cwd: string;
   role: { policy?: { sandbox?: { allowWrite?: string[] } } };
   bus: { emit(e: Record<string, unknown>): void };
-  askHuman?: (role: string, question: string, blocking?: boolean) => Promise<string>;
-  def?: { roles: Array<{ id: string; reports_to?: string | null }> };
+  askHuman?: Notifier['askHuman'];
   home?: string;
   env?: NodeJS.ProcessEnv;
 }): Promise<() => Promise<void>> {

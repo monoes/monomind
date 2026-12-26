@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import {
   closedQuestionReason,
   dismissalNote,
+  OPERATOR_NOTICE_ROLE,
   roleRemovedFromOrgDef,
 } from '../orgrt/question-state.js';
 import { projectOrgsDir } from '../orgrt/types.js';
@@ -80,7 +81,9 @@ export const dismissAction = async (ctx: CommandContext, name: string): Promise<
         ? `${name}:${q.role} was told (live)`
         : delivery === 'queued'
           ? `${name}:${q.role} is told when the org next runs`
-          : `no note sent to ${q.role} (not in the org any more, or not reachable)`;
+          : q.role === OPERATOR_NOTICE_ROLE
+            ? 'a notice to you, no role is told'
+            : `no note sent to ${q.role} (not in the org any more, or not reachable)`;
     log(output.success(`Question ${questionId} dismissed — ${told}.`));
     return { success: true };
   };

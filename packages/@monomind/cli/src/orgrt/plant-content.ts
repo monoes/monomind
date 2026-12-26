@@ -1,0 +1,116 @@
+// packages/@monomind/cli/src/orgrt/plant-content.ts
+/**
+ * What the planted-path watch (planted-paths.ts) knows by CONTENT: what it has
+ * already reported. The record lives in the operator dir, which no role can
+ * read or write.
+ */
+import { createHash } from 'node:crypto';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { orgProjectId } from './org-signature.js';
+
+/** Larger than this is not hashed, so it is reported every time. */
+const MAX_HASHED = 8 * 1024 * 1024;
+
+/** The bytes of `path` if it is itself a regular file (never through a
+ *  symlink) of at most `max` bytes. Checked on the open descriptor, so what
+ *  is read is what was checked. */
+function readRegular(path: string, max = MAX_HASHED): Buffer | undefined {
+  let fd: number | undefined;
+  try {
+    if (!lstatSync(path).isFile()) return undefined;
+    fd = openSync(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
+    const st = fstatSync(fd);
+    return st.isFile() && st.size <= max ? readFileSync(fd) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+
+export function fileHash(path: string): string | undefined {
+  const data = readRegular(path);
+  return data && sha256(data);
+}
+
+/** A hash of a file, a symlink's target or a whole directory; undefined when
+ *  any part of it cannot be hashed. */
+export function contentHash(path: string): string | undefined {
+  try {
+    const st = lstatSync(path);
+    if (st.isSymbolicLink()) return sha256(`link\0${readlinkSync(path)}`);
+    if (st.isFile()) return fileHash(path);
+    if (!st.isDirectory()) return undefined;
+    const entries = readdirSync(path)
+      .sort()
+      .map((name) => [name, contentHash(join(path, name))]);
+    return entries.some(([, hash]) => !hash)
+      ? undefined
+      : sha256(`dir\0${JSON.stringify(entries)}`);
+  } catch {
+    return undefined;
+  }
+}
+
+function readRecord<T>(path: string): Record<string, T> {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, T>;
+  } catch {
+    return {};
+  }
+}
+
+function writeRecord(path: string, record: Record<string, unknown>): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+export interface Sighting {
+  /** `<path>\0<content hash>`; absent when it cannot be told apart. */
+  key?: string;
+  /** How often this was reported or counted before. */
+  seen: number;
+}
+
+const reportsPath = (root: string, operatorDir: string) =>
+  join(operatorDir, 'plant-reports', `${orgProjectId(root)}.json`);
+
+/** Whether `path` with the content now at `copy` was reported before. */
+export function sighting(
+  root: string,
+  operatorDir: string,
+  path: string,
+  copy: string | undefined,
+): Sighting {
+  const hash = copy && contentHash(copy);
+  if (!hash) return { seen: 0 };
+  const key = `${path}\0${hash}`;
+  return { key, seen: readRecord<number>(reportsPath(root, operatorDir))[key] ?? 0 };
+}
+
+export function countSightings(root: string, operatorDir: string, keys: string[]): void {
+  const file = reportsPath(root, operatorDir);
+  const record = readRecord<number>(file);
+  for (const key of keys) record[key] = (record[key] ?? 0) + 1;
+  writeRecord(file, record);
+}
