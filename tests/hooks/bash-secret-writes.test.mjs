@@ -132,7 +132,7 @@ const ORDINARY = {
   'a task name': `echo "ta${SK}2026-12-26-refactor-auth-module" > todo.md`,
   'a disk report': `echo "di${SK}usage-report-2026-01-summary" > name.txt`,
   'a token endpoint': `echo "${tok}: https://oauth2.googleapis.com/${tok}" > config.yml`,
-  'a working directory': `echo "${pw.replace('assword', 'wd')}=/Users/Alice/Projects/app-v2" > env.log`,
+  'a working directory': `echo "${pw.replace('assword', 'wd')}=/srv/Alice/Projects/app-v2" > env.log`,
   'a Windows path': `echo '${tok}=C:\\Users\\Alice\\AppData\\Local-v2' > env.log`,
   'a default value': `cat > run.sh <<'EOF'\nDB_${PW}=${ref(`DB_${PW}:-localdev123`)}\nEOF`,
   'a group that does not write the key': `echo "${AWS}" && if true; then echo "ok"; fi > status.log`,

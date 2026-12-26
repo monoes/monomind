@@ -171,6 +171,7 @@ describe('every place the lookup names', () => {
     expect(isOperatorProtected(record, { home: h, env: {}, cwd: project }, (p) => p)).toBeDefined();
   });
 
+  // reason: root owns every path, and Windows has no /usr/bin of its own.
   it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
     '/usr/bin belongs to root, outside every tree a role is given',
     () => {

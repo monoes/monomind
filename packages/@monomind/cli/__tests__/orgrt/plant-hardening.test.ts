@@ -154,6 +154,7 @@ describe('an approval is for one real file', () => {
     put(join(d, 'a'), '');
     return existsSync(join(d, 'A'));
   })();
+  // reason: two spellings name one file only on a case-insensitive disk.
   it.runIf(caseless)('given in another letter case is the one the watch sees', async () => {
     const repo = gitRepo(dir(scratch('ph-case-'), 'RealCase'));
     put(join(repo, '.mcp.json'), MCP);
@@ -280,8 +281,8 @@ describe('content that only looks alike', () => {
   });
 
   it('a file spelling out a link is not that link', () => {
-    const file = put(join(root, 'f'), 'link\0/tmp/x');
-    expect(contentHash(file)).not.toBe(contentHash(link('/tmp/x', join(root, 'l'))));
+    const file = put(join(root, 'f'), 'link\0/srv/x');
+    expect(contentHash(file)).not.toBe(contentHash(link('/srv/x', join(root, 'l'))));
   });
 });
 

@@ -4,7 +4,7 @@ import { buildAgyCliArgs } from '../orgrt/antigravity-runner-helpers.js';
 
 function baseArgs(overrides: Partial<AgentRunArgs> = {}): AgentRunArgs {
   return {
-    cwd: '/tmp',
+    cwd: '/srv',
     maxTurns: 10,
     prompt: (async function* () {})(),
     systemPrompt: '',

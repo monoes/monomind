@@ -35,7 +35,7 @@ describe('dashboard worktree preservation display on delete and stop', () => {
           ok: true,
           json: async () => ({
             ok: true,
-            keptWorktrees: [{ roleId: 'dev', path: `/tmp/${XSS}/worktree-dev`, reason: 'dirty' }],
+            keptWorktrees: [{ roleId: 'dev', path: `/srv/${XSS}/worktree-dev`, reason: 'dirty' }],
             savedRefs: [{ roleId: 'qa', ref: `refs/monomind/orgs/demo/qa/${XSS}` }],
           }),
         }),
@@ -77,7 +77,7 @@ describe('dashboard worktree preservation display on delete and stop', () => {
           ok: true,
           json: async () => ({
             worktreePreservation: {
-              keptWorktrees: [{ roleId: 'dev', path: `/tmp/${XSS}/worktree-dev`, reason: 'dirty' }],
+              keptWorktrees: [{ roleId: 'dev', path: `/srv/${XSS}/worktree-dev`, reason: 'dirty' }],
               savedRefs: [{ roleId: 'qa', ref: `refs/monomind/orgs/demo/qa/${XSS}` }],
             },
           }),
@@ -179,8 +179,8 @@ describe('dashboard worktree preservation display on delete and stop', () => {
           type: 'audit',
           from: 'dev',
           reason: 'worktree-kept',
-          msg: `kept worktree at /tmp/${XSS}/worktree-dev`,
-          data: { roleId: 'dev', path: `/tmp/${XSS}/worktree-dev`, reason: 'dirty' },
+          msg: `kept worktree at /srv/${XSS}/worktree-dev`,
+          data: { roleId: 'dev', path: `/srv/${XSS}/worktree-dev`, reason: 'dirty' },
         }),
         JSON.stringify({
           ts: Date.now(),

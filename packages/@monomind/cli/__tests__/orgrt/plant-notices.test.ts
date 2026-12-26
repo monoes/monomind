@@ -177,7 +177,7 @@ describe('one report per path and content', () => {
       writeFileSync(join(dir, name), 'x');
       await w.check();
     }
-    for (const target of ['/tmp/a', '/tmp/b']) {
+    for (const target of ['/srv/a', '/srv/b']) {
       symlinkSync(target, join(home, '.npmrc'));
       await w.check();
     }
