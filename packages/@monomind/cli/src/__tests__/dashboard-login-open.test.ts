@@ -36,9 +36,9 @@ afterAll(() => {
 
 /** What the command wrote, on any output channel. */
 function captured(): () => string {
-  const spies = (['writeln', 'printInfo', 'printSuccess', 'printWarning', 'printError'] as const).map(
-    (m) => vi.spyOn(output, m).mockImplementation(() => {}),
-  );
+  const spies = (
+    ['writeln', 'printInfo', 'printSuccess', 'printWarning', 'printError'] as const
+  ).map((m) => vi.spyOn(output, m).mockImplementation(() => {}));
   return () => spies.flatMap((s) => s.mock.calls.flat()).join('\n');
 }
 

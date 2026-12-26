@@ -1,4 +1,5 @@
 import { output } from '../output.js';
+import type { ProjectState } from './status-project.js';
 import type { getSystemStatus } from './status-system.js';
 
 type Status = Awaited<ReturnType<typeof getSystemStatus>>;
@@ -12,25 +13,8 @@ export async function displayStatus(status: Status): Promise<void> {
   output.writeln(`${output.bold('Monomind')}${running}`);
   output.writeln();
 
-  const { memory, project } = status;
-  output.writeln(output.bold('Project'));
-  const line = (label: string, value: string) => output.writeln(`  ${label.padEnd(12)}${value}`);
-  line('MCP config', project.mcpConfig.message);
-  line('Code graph', describeGraph(project.codeGraph));
-  line(
-    'Memory',
-    memory.backend === 'sqlite'
-      ? `${memory.entries} entries (${memory.backend}, ${memory.size})`
-      : 'could not be read',
-  );
-  const { count, names } = project.orgs;
-  const more = count > 5 ? ', …' : '';
-  line('Orgs', count ? `${count} (${names.slice(0, 5).join(', ')}${more})` : 'none');
-  const waiting = project.pending.count;
-  line(
-    'Waiting',
-    waiting ? `${waiting} item${waiting === 1 ? '' : 's'} — monomind org pending` : 'nothing',
-  );
+  if (status.project) displayProject(status.project, status.memory);
+  else output.printWarning('Project state could not be read. Re-run with DEBUG=1 for detail.');
   output.writeln();
 
   // Recorded agents and tasks, only when there are any.
@@ -102,7 +86,28 @@ export async function displayStatus(status: Status): Promise<void> {
   }
 }
 
-function describeGraph(graph: Status['project']['codeGraph']): string {
+function displayProject(project: ProjectState, memory: Status['memory']): void {
+  output.writeln(output.bold('Project'));
+  const line = (label: string, value: string) => output.writeln(`  ${label.padEnd(12)}${value}`);
+  line('MCP config', project.mcpConfig.message);
+  line('Code graph', describeGraph(project.codeGraph));
+  line(
+    'Memory',
+    memory.backend === 'sqlite'
+      ? `${memory.entries} entries (${memory.backend}, ${memory.size})`
+      : 'could not be read',
+  );
+  const { count, names } = project.orgs;
+  const more = count > 5 ? ', …' : '';
+  line('Orgs', count ? `${count} (${names.slice(0, 5).join(', ')}${more})` : 'none');
+  const waiting = project.pending.count;
+  line(
+    'Waiting',
+    waiting ? `${waiting} item${waiting === 1 ? '' : 's'} — monomind org pending` : 'nothing',
+  );
+}
+
+function describeGraph(graph: ProjectState['codeGraph']): string {
   if (graph.state === 'missing') return 'not built';
   if (!graph.builtAt) return 'present, freshness unknown';
   const minutes = Math.floor(Math.max(0, Date.now() - Date.parse(graph.builtAt)) / 60_000);

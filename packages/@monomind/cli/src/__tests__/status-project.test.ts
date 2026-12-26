@@ -62,7 +62,6 @@ const status = async (flags: Record<string, unknown> = {}) =>
 async function text(): Promise<string> {
   out = [];
   await status();
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping color codes
   return out.join('\n').replace(/\x1b\[[0-9;]*m/g, '');
 }
 
@@ -154,6 +153,17 @@ describe('monomind status', () => {
         pending: { count: 0, byKind: {} },
       },
     });
+  });
+
+  it('still reports when the project cannot be read', async () => {
+    // A file where the org directory belongs: listing it throws.
+    writeFileSync(join(dir, '.monomind', 'orgs'), 'not a directory');
+
+    const report = await text();
+
+    expect(report).toContain('Project state could not be read');
+    expect(report).toContain('System Resources');
+    expect((await status({ format: 'json' }))?.data).toMatchObject({ project: null });
   });
 
   it('starts no process to read the project', async () => {

@@ -37,13 +37,18 @@ export async function getSystemStatus(cwd: string): Promise<{
     memoryUsage: number;
     searchSpeed: string;
   };
-  project: ProjectState;
+  // Null when the project's files could not be read.
+  project: ProjectState | null;
 }> {
   // Real daemon liveness — replaces a literal `running: true` that claimed
   // "running" for every project where the MCP tool calls below happened not
   // to throw, regardless of whether any Monomind process was actually alive.
   const daemonRunning = isDaemonRunning(cwd);
-  const project = await getProjectState(cwd);
+  const project = await getProjectState(cwd).catch((error) => {
+    if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+      console.error('[status] could not read the project state:', error);
+    return null;
+  });
 
   try {
     // Agents recorded in the agent store.
