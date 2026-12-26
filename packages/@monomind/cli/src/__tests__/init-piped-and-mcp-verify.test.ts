@@ -89,7 +89,8 @@ describe('init piped stdin/stdout, mcp verify, and per-target skills', () => {
 
   it('initAction does not call confirm() when stdin is a TTY but stdout is piped', async () => {
     // Seed an already-initialized project (.monomind/config.yaml) so initAction
-    // reaches the reinitialize confirmation gate.
+    // reaches the reinitialize confirmation gate. CI=true would count as --yes.
+    vi.stubEnv('CI', '');
     mkdirSync(join(proj, '.monomind'), { recursive: true });
     writeFileSync(join(proj, '.monomind', 'config.yaml'), 'version: 1\n');
 
