@@ -141,4 +141,68 @@ describe('role-incarnation stop classification from abort state', () => {
     ).toBe(false);
     expect(summarizeRun(events).crashes).toEqual(['boss']);
   }, 10_000);
+
+  it('still records a crash when stopOrg lands during session-run cleanup after the error occurred', async () => {
+    const root = makeOrgDir('crash-before-stop');
+    let failNow!: () => void;
+    const failed = new Promise<never>((_, reject) => {
+      failNow = () => reject(new Error('ECONNRESET: connection dropped'));
+    });
+    failed.catch(() => {});
+    let ready = false;
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const it = args.prompt[Symbol.asyncIterator]();
+        const aborted = new Promise<never>((_, reject) => {
+          const onAbort = () =>
+            reject(new Error('AntigravityAgentRunner: agy failed (exit 1): context canceled'));
+          if (args.signal?.aborted) onAbort();
+          else args.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+        aborted.catch(() => {});
+        while (true) {
+          ready = true;
+          const r = await Promise.race([it.next(), failed, aborted]);
+          if (r.done) await aborted;
+          yield { type: 'assistant', session_id: 'c1', text: 'ok' };
+          yield { type: 'result', session_id: 'c1', subtype: 'success', input_tokens: 1, output_tokens: 1 };
+        }
+      },
+    };
+
+    const daemon = new OrgDaemon(root, {
+      runner,
+      forward: false,
+      stopWaitMs: 1_000,
+      crashBackoffsMs: [],
+    });
+    const running = await daemon.startOrg('crash-before-stop');
+    await vi.waitFor(() => expect(ready).toBe(true));
+
+    // Trigger stopOrg right as session-run emits session-error, before
+    // role-incarnation's catch runs: abort.signal.aborted flips to true during
+    // cleanup, even though the error happened before any stop was requested.
+    let stopPromise: Promise<void> | undefined;
+    running.bus.subscribe((e) => {
+      if (e.reason === 'session-error' && !stopPromise) {
+        stopPromise = daemon.stopOrg('crash-before-stop');
+      }
+    });
+
+    failNow();
+    await vi.waitFor(() => expect(stopPromise).toBeDefined());
+    await stopPromise;
+
+    const events = running.busEvents();
+    expect(running.agents.get('boss')?.status).toBe('crashed');
+    const crash = events.find(
+      (e) => e.type === 'audit' && e.reason === 'agent-session-crash' && e.from === 'boss',
+    );
+    expect(crash).toBeDefined();
+    expect(crash?.msg).toContain('ECONNRESET: connection dropped');
+    expect(
+      events.some((e) => e.type === 'status' && e.reason === 'agent-stopped' && e.from === 'boss'),
+    ).toBe(false);
+    expect(summarizeRun(events).crashes).toEqual(['boss']);
+  }, 10_000);
 });

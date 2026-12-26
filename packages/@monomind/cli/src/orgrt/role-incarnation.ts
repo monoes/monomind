@@ -18,6 +18,7 @@ import { PolicyEngine } from './policy.js';
 import { buildRoleSessionOpts } from './role-session-opts.js';
 import { computeReplacementBudget } from './role-slot.js';
 import { runAgentSession } from './session.js';
+import { errorAbortedAtCatch } from './session-run.js';
 import { effectiveToolProviders } from './skill-library.js';
 import { TaskProcesses } from './task-cancel.js';
 import { roleProviderPrefixes } from './tool-providers.js';
@@ -278,13 +279,12 @@ export function spawnRoleIncarnation(
           const fatal = (err as { fatal?: boolean } | null)?.fatal === true;
           // #251: the org's own stop/complete (finishStop) removes this run
           // from this.orgs, closes every mailbox and aborts every session.
-          // Decide from that abort state rather than message text (runners
-          // format abort exits differently, e.g. agy exits 1 with "context
-          // canceled"). A crash before the stop, or already backing off when
-          // the stop landed, had abort.signal.aborted === false and stays a
-          // crash.
+          // Decide from the abort state captured when session-run caught the
+          // error (not message text, and not post-cleanup abort state so a real
+          // crash just before stopOrg stays a crash).
+          const abortedAtError = errorAbortedAtCatch(err) ?? abort.signal.aborted;
           const abortedByStop =
-            mailbox.isClosed && daemon.orgs.get(name) !== running && abort.signal.aborted && !fatal;
+            mailbox.isClosed && daemon.orgs.get(name) !== running && abortedAtError && !fatal;
           const crash = (): void => {
             if (killedByStop) {
               runtime.status = 'ended';
