@@ -202,7 +202,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'case \"$MONOMIND_KG_NUDGE\" in 0|false|off|no) exit 0;; esac; [ -z \"$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" kg-distill'",
+            "command": "sh -c 'case \"$MONOMIND_KG_NUDGE\" in 1|[tT][rR][uU][eE]|[oO][nN]|[yY][eE][sS]) ;; *) exit 0;; esac; [ -z \"$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" kg-distill'",
             "timeout": 5
           }
         ]
