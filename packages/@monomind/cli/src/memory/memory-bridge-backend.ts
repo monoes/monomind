@@ -292,15 +292,7 @@ export async function getBackend(
 ): Promise<any | null> {
   const wantEmbedder = options?.loadEmbedder !== false;
   const dir = getDbPath(dbPath);
-  // Read-only / no-embedder opens may reuse an already-open full backend, but
-  // otherwise use a separate slot so a concurrent or later store/search never
-  // shares a no-embedder promise or backend instance.
-  if (!wantEmbedder) {
-    const fullSlot = backendSlots.get(dir);
-    if (fullSlot?.instance) return fullSlot.instance;
-  }
-  const slotKey = wantEmbedder ? dir : `${dir}\0ro`;
-  let slot = backendSlots.get(slotKey);
+  let slot = backendSlots.get(dir);
   if (!slot) {
     if (backendSlots.size >= MAX_BACKEND_SLOTS) {
       const oldest = backendSlots.keys().next().value!;
@@ -318,14 +310,24 @@ export async function getBackend(
       backendSlots.delete(oldest);
     }
     slot = { promise: null, instance: null, available: null, attempts: 0 };
-    backendSlots.set(slotKey, slot);
+    backendSlots.set(dir, slot);
   }
   if (slot.available === false) return null;
   if (slot.attempts >= MAX_INIT_ATTEMPTS) {
     slot.available = false;
     return null;
   }
-  if (slot.instance) return slot.instance;
+
+  const attachEmbedder = async (backend: any): Promise<any> => {
+    if (!backend || !wantEmbedder) return backend;
+    if (!_embedder) await loadEmbedder();
+    if (_embedder) {
+      backend.setEmbeddingGenerator?.((text: string) => _embedder!.embedDocument(text));
+    }
+    return backend;
+  };
+
+  if (slot.instance) return attachEmbedder(slot.instance);
 
   if (!slot.promise) {
     slot.promise = (async () => {
@@ -334,7 +336,6 @@ export async function getBackend(
       try {
         const mod = await import('@monoes/memory');
         engineLoaded = true;
-        if (wantEmbedder) await loadEmbedder();
 
         // Local SQLite engine (LanceDB replaced 2026-07): better-sqlite3 when its
         // native binding loads, sql.js (pure WASM) otherwise — both persist text
@@ -355,7 +356,7 @@ export async function getBackend(
             const project = projectStore();
             fs.writeFileSync(
               path.join(project.dir, 'origin.json'),
-              JSON.stringify({ path: project.root, updatedAt: new Date().toISOString() }) + '\n',
+              `${JSON.stringify({ path: project.root, updatedAt: new Date().toISOString() })}\n`,
               'utf-8',
             );
           } catch (e) {
@@ -407,7 +408,7 @@ export async function getBackend(
     })();
   }
 
-  return slot.promise;
+  return attachEmbedder(await slot.promise);
 }
 
 // ===== Availability / lifecycle =====
