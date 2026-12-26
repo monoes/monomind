@@ -1,11 +1,21 @@
 // packages/@monomind/cli/__tests__/orgrt/worktree-preserve.test.ts
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deleteAction } from '../../src/commands/org-manage.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { preserveAndRemoveWorktree } from '../../src/orgrt/worktree-preserve.js';
 import { handleOrgLifecycleRoutes } from '../../src/ui/routes-org-lifecycle.mjs';
 
 function git(cwd: string, ...args: string[]): string {
@@ -327,5 +337,141 @@ describe('role worktree preservation on stop, restart and delete', () => {
     expect(readFileSync(join(dirtyWt, 'ui-wip.txt'), 'utf8')).toBe('keep on ui delete\n');
     const parsed = JSON.parse(body);
     expect(parsed.keptWorktrees?.length).toBeGreaterThan(0);
+  }, 15_000);
+
+  it('rejects a planted .git pointer without executing its core.fsmonitor command', () => {
+    const repo = makeRepo();
+    const wt = join(repo, '.monomind/orgs/sec/worktree-dev');
+    mkdirSync(join(repo, '.monomind/orgs/sec'), { recursive: true });
+    git(repo, 'worktree', 'add', wt, 'HEAD', '--detach');
+
+    // Role creates a rogue git repo with core.fsmonitor pointing at a marker script
+    // and replaces wt/.git with a pointer to that rogue git dir.
+    const rogue = makeRepo();
+    const marker = join(rogue, 'pwned.txt');
+    const hookScript = join(rogue, 'fsmon.sh');
+    writeFileSync(hookScript, `#!/bin/sh\necho pwned > "${marker}"\n`, 'utf8');
+    chmodSync(hookScript, 0o755);
+    git(rogue, 'config', 'core.fsmonitor', hookScript);
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(rogue, '.git')}\n`, 'utf8');
+
+    const res = preserveAndRemoveWorktree({
+      repoRoot: repo,
+      orgName: 'sec',
+      runId: 'run-1',
+      roleId: 'dev',
+      wtPath: wt,
+    });
+
+    expect(existsSync(marker)).toBe(false);
+    expect(res.action).toBe('kept');
+    expect(res.reason).toBe('state-unknown');
+    expect(existsSync(wt)).toBe(true);
+  }, 15_000);
+
+  it('does not execute core.fsmonitor in repo config or config.worktree', () => {
+    const repo = makeRepo();
+    const wt = join(repo, '.monomind/orgs/sec2/worktree-dev');
+    mkdirSync(join(repo, '.monomind/orgs/sec2'), { recursive: true });
+    git(repo, 'worktree', 'add', wt, 'HEAD', '--detach');
+
+    const marker = join(repo, 'fsmon-ran.txt');
+    const script = join(repo, 'fsmon.sh');
+    writeFileSync(script, `#!/bin/sh\necho ran > "${marker}"\n`, 'utf8');
+    chmodSync(script, 0o755);
+
+    // Plant core.fsmonitor in the main repo config AND a clean filter.
+    git(repo, 'config', 'core.fsmonitor', script);
+    git(repo, 'config', 'filter.evil.clean', script);
+
+    const res1 = preserveAndRemoveWorktree({
+      repoRoot: repo,
+      orgName: 'sec2',
+      runId: 'run-1',
+      roleId: 'dev',
+      wtPath: wt,
+    });
+    expect(existsSync(marker)).toBe(false);
+    expect(res1.action).toBe('removed');
+
+    // Now test a worktree whose config.worktree sets core.fsmonitor: must be kept and not run.
+    const repo2 = makeRepo();
+    const marker2 = join(repo2, 'fsmon-wt-ran.txt');
+    const script2 = join(repo2, 'fsmon-wt.sh');
+    writeFileSync(script2, `#!/bin/sh\necho ran > "${marker2}"\n`, 'utf8');
+    chmodSync(script2, 0o755);
+    const wt2 = join(repo2, '.monomind/orgs/sec2/worktree-qa');
+    mkdirSync(join(repo2, '.monomind/orgs/sec2'), { recursive: true });
+    git(repo2, 'worktree', 'add', wt2, 'HEAD', '--detach');
+    const wtGitDir = readFileSync(join(wt2, '.git'), 'utf8')
+      .replace(/^gitdir:\s*/, '')
+      .trim();
+    writeFileSync(join(wtGitDir, 'config.worktree'), `[core]\n\tfsmonitor = ${script2}\n`, 'utf8');
+
+    const res2 = preserveAndRemoveWorktree({
+      repoRoot: repo2,
+      orgName: 'sec2',
+      runId: 'run-2',
+      roleId: 'qa',
+      wtPath: wt2,
+    });
+    expect(existsSync(marker2)).toBe(false);
+    expect(res2.action).toBe('kept');
+    expect(res2.reason).toBe('state-unknown');
+    expect(existsSync(wt2)).toBe(true);
+  }, 15_000);
+
+  it('rejects a symlinked .git pointer and keeps the worktree', () => {
+    const repo = makeRepo();
+    const wt = join(repo, '.monomind/orgs/sec3/worktree-dev');
+    mkdirSync(join(repo, '.monomind/orgs/sec3'), { recursive: true });
+    git(repo, 'worktree', 'add', wt, 'HEAD', '--detach');
+
+    const realPtr = join(repo, 'real-git-ptr');
+    writeFileSync(realPtr, readFileSync(join(wt, '.git'), 'utf8'), 'utf8');
+    rmSync(join(wt, '.git'), { force: true });
+    symlinkSync(realPtr, join(wt, '.git'));
+
+    const res = preserveAndRemoveWorktree({
+      repoRoot: repo,
+      orgName: 'sec3',
+      runId: 'run-1',
+      roleId: 'dev',
+      wtPath: wt,
+    });
+    expect(res.action).toBe('kept');
+    expect(res.reason).toBe('state-unknown');
+    expect(existsSync(wt)).toBe(true);
+  }, 15_000);
+
+  it('keeps a worktree containing a dirty submodule without recursing or deleting it', () => {
+    const sub = makeRepo();
+    const repo = makeRepo();
+    execFileSync(
+      'git',
+      ['-c', 'protocol.file.allow=always', 'submodule', 'add', sub, 'libs/sub'],
+      { cwd: repo, stdio: 'ignore' },
+    );
+    git(repo, 'commit', '-q', '-m', 'add submodule');
+
+    const wt = join(repo, '.monomind/orgs/suborg/worktree-dev');
+    mkdirSync(join(repo, '.monomind/orgs/suborg'), { recursive: true });
+    git(repo, 'worktree', 'add', wt, 'HEAD', '--detach');
+    execFileSync(
+      'git',
+      ['-c', 'protocol.file.allow=always', 'submodule', 'update', '--init'],
+      { cwd: wt, stdio: 'ignore' },
+    );
+    writeFileSync(join(wt, 'libs/sub/dirty.txt'), 'uncommitted submodule work\n');
+
+    const res = preserveAndRemoveWorktree({
+      repoRoot: repo,
+      orgName: 'suborg',
+      runId: 'run-1',
+      roleId: 'dev',
+      wtPath: wt,
+    });
+    expect(res.action).toBe('kept');
+    expect(existsSync(join(wt, 'libs/sub/dirty.txt'))).toBe(true);
   }, 15_000);
 });

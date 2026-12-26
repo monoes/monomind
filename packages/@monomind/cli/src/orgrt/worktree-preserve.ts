@@ -1,14 +1,19 @@
 // packages/@monomind/cli/src/orgrt/worktree-preserve.ts
-// Safe lifecycle for org/role git worktrees: anchor unbranched commits with a
-// git ref before removal, keep dirty or indeterminate trees on disk, allocate
-// non-colliding paths when a prior tree was kept, and preserve trees on delete.
-import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+// Safe lifecycle for org/role git worktrees: verify worktree .git pointers on
+// disk before invoking git, run all git calls hardened, anchor unbranched
+// commits with a ref before removal, keep dirty or indeterminate trees, and
+// allocate non-colliding paths on the next run.
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { projectOrgsDir } from './types.js';
+import {
+  firstErrorLine,
+  hardenedGitOut,
+  REMOVE_TIMEOUT_MS,
+  safeRealpath,
+  verifiedWorktreeGitDir,
+} from './worktree-git.js';
 
-const GIT_TIMEOUT_MS = 15_000;
-const REMOVE_TIMEOUT_MS = 30_000;
 const IN_PROGRESS_GIT_OPS = [
   'MERGE_HEAD',
   'REBASE_HEAD',
@@ -38,32 +43,9 @@ export interface WorktreeAllocationResult {
   previous?: WorktreeCleanupResult;
 }
 
-function safeRealpath(p: string): string {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
-  }
-}
-
 function sanitizeRefPart(part: string): string {
   const cleaned = part.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   return cleaned || 'unknown';
-}
-
-function firstErrorLine(err: unknown): string {
-  const stderr = (err as { stderr?: string } | null)?.stderr?.trim();
-  const msg = stderr || (err instanceof Error ? err.message : String(err));
-  return msg.split('\n')[0] || 'unknown error';
-}
-
-function gitOut(cwd: string, args: string[], timeout = GIT_TIMEOUT_MS): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    timeout,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
 }
 
 function chooseRefName(
@@ -75,7 +57,7 @@ function chooseRefName(
 ): string {
   const base = `refs/monomind/orgs/${sanitizeRefPart(orgName)}/${sanitizeRefPart(roleId)}/${sanitizeRefPart(runId)}`;
   try {
-    const existing = gitOut(repoRoot, ['rev-parse', '--verify', '--quiet', base]).trim();
+    const existing = hardenedGitOut(repoRoot, ['rev-parse', '--verify', '--quiet', base]).trim();
     if (!existing || existing === headSha) return base;
   } catch {
     return base;
@@ -83,7 +65,8 @@ function chooseRefName(
   return `${base}-${headSha.slice(0, 7)}`;
 }
 
-/** Anchor any unbranched HEAD commit with a git ref, then remove `wtPath` ONLY
+/** Verify the worktree metadata on disk before any git call in `wtPath`,
+ *  anchor any unbranched HEAD commit with a git ref, then remove `wtPath` ONLY
  *  if its git state can be determined AND it has no uncommitted/untracked work
  *  or in-progress git operation. Fail closed: any ambiguity keeps the tree. */
 export function preserveAndRemoveWorktree(opts: {
@@ -96,21 +79,21 @@ export function preserveAndRemoveWorktree(opts: {
   const { repoRoot, orgName, runId, roleId, wtPath } = opts;
   if (!existsSync(wtPath)) return { action: 'absent', path: wtPath, roleId };
 
-  // Guard against git walking up to repoRoot when wtPath/.git is missing or broken.
-  if (!existsSync(join(wtPath, '.git'))) {
+  // Pure filesystem verification before invoking git inside wtPath.
+  const verified = verifiedWorktreeGitDir(repoRoot, wtPath);
+  if (!verified.ok) {
     return {
       action: 'kept',
       path: wtPath,
       roleId,
       reason: 'state-unknown',
-      detail: 'missing .git pointer in worktree',
+      detail: verified.detail,
     };
   }
 
-  let toplevel: string;
   let headSha: string;
   try {
-    toplevel = gitOut(wtPath, ['rev-parse', '--show-toplevel']).trim();
+    const toplevel = hardenedGitOut(wtPath, ['rev-parse', '--show-toplevel']).trim();
     if (!toplevel || safeRealpath(toplevel) !== safeRealpath(wtPath)) {
       return {
         action: 'kept',
@@ -120,7 +103,7 @@ export function preserveAndRemoveWorktree(opts: {
         detail: 'directory is not an active git worktree root',
       };
     }
-    headSha = gitOut(wtPath, ['rev-parse', '--verify', 'HEAD']).trim();
+    headSha = hardenedGitOut(wtPath, ['rev-parse', '--verify', 'HEAD']).trim();
     if (!/^[0-9a-f]{40,}$/i.test(headSha)) {
       return {
         action: 'kept',
@@ -143,7 +126,7 @@ export function preserveAndRemoveWorktree(opts: {
   // Write a ref for commits not reachable from any local branch BEFORE removing.
   let savedRef: string | undefined;
   try {
-    const branches = gitOut(repoRoot, [
+    const branches = hardenedGitOut(repoRoot, [
       'for-each-ref',
       '--contains',
       headSha,
@@ -153,7 +136,7 @@ export function preserveAndRemoveWorktree(opts: {
     if (!branches) {
       const refName = chooseRefName(repoRoot, orgName, roleId, runId, headSha);
       try {
-        gitOut(repoRoot, ['update-ref', refName, headSha]);
+        hardenedGitOut(repoRoot, ['update-ref', refName, headSha]);
         savedRef = refName;
       } catch (err) {
         return {
@@ -179,12 +162,11 @@ export function preserveAndRemoveWorktree(opts: {
 
   // Check uncommitted / untracked work and in-progress git operations.
   try {
-    const statusOut = gitOut(wtPath, [
-      'status',
-      '--porcelain=v1',
-      '--untracked-files=all',
-      '--ignored=no',
-    ]);
+    const statusOut = hardenedGitOut(
+      wtPath,
+      ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=no'],
+      { disableFilters: true },
+    );
     const dirtyLines = statusOut.split('\n').filter((line) => line.length > 0);
     if (dirtyLines.length > 0) {
       return {
@@ -197,10 +179,8 @@ export function preserveAndRemoveWorktree(opts: {
         dirtyEntries: dirtyLines.length,
       };
     }
-    const rawGitDir = gitOut(wtPath, ['rev-parse', '--git-dir']).trim();
-    const gitDir = resolve(wtPath, rawGitDir);
     for (const op of IN_PROGRESS_GIT_OPS) {
-      if (existsSync(join(gitDir, op))) {
+      if (existsSync(join(verified.gitDir, op))) {
         return {
           action: 'kept',
           path: wtPath,
@@ -226,7 +206,7 @@ export function preserveAndRemoveWorktree(opts: {
 
   // Verified clean and any unbranched commits anchored — remove without --force.
   try {
-    gitOut(repoRoot, ['worktree', 'remove', wtPath], REMOVE_TIMEOUT_MS);
+    hardenedGitOut(repoRoot, ['worktree', 'remove', wtPath], { timeout: REMOVE_TIMEOUT_MS });
     return { action: 'removed', path: wtPath, roleId, headSha, savedRef };
   } catch (err) {
     return {
@@ -306,9 +286,7 @@ export function allocateRoleWorktree(opts: {
     }
   }
 
-  execFileSync('git', ['worktree', 'add', target, 'HEAD', '--detach'], {
-    cwd: repoRoot,
-    stdio: 'ignore',
+  hardenedGitOut(repoRoot, ['worktree', 'add', target, 'HEAD', '--detach'], {
     timeout: REMOVE_TIMEOUT_MS,
   });
   return { path: target, previous };
@@ -319,7 +297,7 @@ function listLinkedWorktreesUnder(repoRoot: string, dir: string): string[] {
   const prefix = resolvedDir.endsWith(sep) ? resolvedDir : `${resolvedDir}${sep}`;
   const found: string[] = [];
   try {
-    const out = gitOut(repoRoot, ['worktree', 'list', '--porcelain']);
+    const out = hardenedGitOut(repoRoot, ['worktree', 'list', '--porcelain']);
     for (const line of out.split('\n')) {
       if (!line.startsWith('worktree ')) continue;
       const p = line.slice('worktree '.length).trim();
@@ -392,11 +370,7 @@ export function cleanupOrgDirPreservingWorktrees(
   }
 
   try {
-    execFileSync('git', ['worktree', 'prune'], {
-      cwd: repoRoot,
-      stdio: 'ignore',
-      timeout: GIT_TIMEOUT_MS,
-    });
+    hardenedGitOut(repoRoot, ['worktree', 'prune']);
   } catch {
     /* best-effort */
   }
