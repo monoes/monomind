@@ -2,21 +2,26 @@
  * `org approve|deny --reason`: the person's (or a decider's) reason is stored
  * with the decision and reaches the role as quoted data marked untrusted.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { approveAction, denyAction } from '../../src/commands/org-observe.js';
 import { approveSubcommand, denySubcommand } from '../../src/commands/org-subcommands-hil.js';
-import { checkApproval, setApproval } from '../../src/orgrt/approvals.js';
+import {
+  checkApproval,
+  clearApprovalsForFreshStart,
+  setApproval,
+} from '../../src/orgrt/approvals.js';
+import { reasonNote } from '../../src/orgrt/approval-waiters.js';
 import {
   registerOrg,
   unregisterOrg,
   writeOperatorCredential,
 } from '../../src/orgrt/broker.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
-import { peekInbox } from '../../src/orgrt/inbox.js';
+import { drainInbox, peekInbox, queueMessage, takeQueued } from '../../src/orgrt/inbox.js';
 import { type OrgServer, startOrgServer } from '../../src/orgrt/server.js';
 import { approvalGateOutcome } from '../../src/orgrt/session-gate.js';
 import type { CommandContext } from '../../src/types.js';
@@ -146,4 +151,49 @@ describe('org deny --reason, live', () => {
     expect((outcome as { message: string }).message).toContain(QUOTED);
     expect((outcome as { message: string }).message).toContain('untrusted');
   });
+});
+
+describe('a queued reason belongs to its approval', () => {
+  const inbox = () => join(cwd, '.monomind/orgs', ORG, 'inbox.jsonl');
+  const other = { fromQualified: 'sales:lead', toRole: 'coder', body: 'b', ts: 2 };
+  /** Offline deny with a reason, between two pieces of unrelated mail. */
+  async function queued(): Promise<void> {
+    queueMessage(cwd, ORG, { ...other, subject: 'first' });
+    expect((await denyAction(ctx({ reason: REASON }), ORG)).success).toBe(true);
+    queueMessage(cwd, ORG, { ...other, subject: 'approval:not-a-reason' });
+  }
+  const subjects = (msgs: { subject: string }[]) => msgs.map((m) => m.subject);
+  const OTHERS = ['first', 'approval:not-a-reason'];
+  /** What a fresh start does to approvals.json, without reaching the inbox. */
+  const clearedOnly = () =>
+    writeFileSync(join(cwd, '.monomind/orgs', ORG, 'approvals.json'), '{"approvals":[]}');
+
+  it('goes when a fresh start clears the approval, and other mail stays', async () => {
+    await queued();
+    clearApprovalsForFreshStart(new OrgDaemon(cwd), ORG);
+    const left = drainInbox(cwd, ORG);
+    expect(subjects(left)).toEqual(OTHERS);
+    expect(left.every((m) => m.fromQualified === 'sales:lead')).toBe(true); // still verified
+  });
+
+  it('is delivered when drained before the clear, and leaves nothing behind', async () => {
+    await queued();
+    expect(subjects(drainInbox(cwd, ORG))).toEqual(['first', 'approval:a1', OTHERS[1]]);
+    clearApprovalsForFreshStart(new OrgDaemon(cwd), ORG);
+    expect(drainInbox(cwd, ORG)).toEqual([]);
+  });
+
+  it.each(['inbox.jsonl', 'inbox.jsonl.draining'])(
+    'is not delivered after a crash that left it in %s',
+    async (file) => {
+      await queued();
+      if (file !== 'inbox.jsonl') renameSync(inbox(), join(cwd, '.monomind/orgs', ORG, file));
+      clearedOnly();
+      // Not peeked either: a role must not be spawned to receive it.
+      expect(subjects(peekInbox(cwd, ORG))).toEqual(OTHERS);
+      expect(takeQueued(cwd, ORG, (m) => m.fromQualified === 'human')).toEqual([]);
+      expect(subjects(drainInbox(cwd, ORG))).toEqual(OTHERS);
+      expect(existsSync(inbox())).toBe(false);
+    },
+  );
 });

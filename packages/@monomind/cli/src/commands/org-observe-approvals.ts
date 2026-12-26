@@ -251,12 +251,17 @@ async function resolveApproval(
   }
 
   const now = Date.now();
+  // A queued reason names its request, so one without an id gets one.
+  const { newApprovalRequestId } = await import('../orgrt/approvals.js');
   for (const item of items) {
     item.approved = approved;
     item.ts = now;
     item.resolvedBy = resolvedBy;
     item.resolvedAt = now;
-    if (reason) item.reason = reason;
+    if (reason) {
+      item.reason = reason;
+      item.requestId ??= newApprovalRequestId();
+    }
   }
   writeFileSync(approvalsPath, JSON.stringify({ approvals: pending }, null, 2));
 
@@ -266,7 +271,8 @@ async function resolveApproval(
     const queued = queueMessage(ctx.cwd, name, {
       fromQualified: 'human',
       toRole: role,
-      subject: `approval:${items[0].requestId ?? action}`,
+      subject: `approval:${items[0].requestId}`,
+      approvalId: items[0].requestId,
       body: `[approval] ${action}: ${approved ? 'APPROVED' : 'DENIED'} — ${resolverLabel(resolvedBy)} decided your pending ${action} call(s).${reasonNote(reason)}`,
       ts: now,
     });
