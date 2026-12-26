@@ -1,7 +1,9 @@
 /**
  * Session start keeps the operator's `~/.monomind/node-path` pointing at a
  * node that exists: when a record is there and does not list the running node,
- * it is rewritten under the rules `init` uses.
+ * it is rewritten under the rules `init` uses, and only with a node this user
+ * (and so an org role) cannot replace. Temp files are all replaceable, so the
+ * cases that record one say which paths stand for root-owned ones.
  */
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -34,15 +36,22 @@ function setup(record) {
 }
 
 describe('refreshNodeRecord', () => {
-  const refresh = (s, execPath, env = {}) =>
-    load().refreshNodeRecord(s.project, { home: s.home, execPath, env });
+  const refresh = (s, execPath, options = {}) =>
+    load().refreshNodeRecord(s.project, {
+      home: s.home,
+      execPath,
+      env: {},
+      replaceable: () => false, // as if root owned everything
+      ...options,
+    });
+  const first = (s) => s.read().split('\n')[0];
 
   it('rewrites a record that does not list the running node, or is empty', () => {
     for (const record of ['/gone/node\n', '']) {
       const s = setup(record);
       const exec = s.node(path.join(s.base, 'v22'));
       refresh(s, exec);
-      expect(s.read().split('\n')[0]).toBe(exec);
+      expect(first(s)).toBe(exec);
     }
   });
 
@@ -63,7 +72,34 @@ describe('refreshNodeRecord', () => {
 
     const s = setup('/gone/node\n');
     refresh(s, s.node(path.join(s.project, 'bin')));
-    refresh(s, s.node(path.join(s.base, 'v22')), { MONOMIND_ORG_ROLE: 'coder' });
+    refresh(s, s.node(path.join(s.base, 'v22')), { env: { MONOMIND_ORG_ROLE: 'coder' } });
+    expect(s.read()).toBe('/gone/node\n');
+  });
+
+  it('records no node this user could replace', () => {
+    const s = setup('/gone/node\n');
+    for (const dir of ['planted', '.volta/bin', '.nvm/versions/node/v99/bin'])
+      refresh(s, s.node(path.join(s.home, dir)), { replaceable: undefined });
+    expect(s.read()).toBe('/gone/node\n');
+  });
+
+  it('refuses a node with anything replaceable above it or on the way to it', () => {
+    const s = setup('/gone/node\n');
+    const safe = s.node(path.join(s.base, 'safe', 'bin'));
+    const loose = s.node(path.join(s.base, 'loose'));
+    const only = (...bad) => ({ replaceable: (p) => bad.includes(p) });
+    refresh(s, safe, only(safe));
+    refresh(s, safe, only(s.base));
+    // A link in a safe place that leads, at once or through another, to a loose one.
+    const direct = path.join(s.base, 'safe', 'node');
+    fs.symlinkSync(loose, direct);
+    refresh(s, direct, only(loose));
+    const middle = path.join(s.base, 'loose', 'link');
+    fs.symlinkSync(safe, middle);
+    const chained = path.join(s.base, 'safe', 'bin', 'chained', 'node');
+    fs.mkdirSync(path.dirname(chained));
+    fs.symlinkSync(middle, chained);
+    refresh(s, chained, only(path.dirname(middle)));
     expect(s.read()).toBe('/gone/node\n');
   });
 
@@ -78,10 +114,10 @@ describe('refreshNodeRecord', () => {
 });
 
 describe('session start', () => {
-  it('refreshes a stale record', async () => {
-    const s = setup('/gone/node\n');
-    // `os.homedir()` of a worker thread does not follow process.env.HOME.
-    const homedir = vi.spyOn(require('node:os'), 'homedir').mockReturnValue(s.home);
+  it('runs the refresh for the project', async () => {
+    const s = setup();
+    const record = load();
+    const refresh = vi.spyOn(record, 'refreshNodeRecord').mockImplementation(() => {});
     const quiet = process.env.MONOMIND_HOOK_QUIET;
     process.env.MONOMIND_HOOK_QUIET = '1';
     try {
@@ -96,11 +132,11 @@ describe('session start', () => {
         _buildKnowledgeSearchFn: () => async () => [],
         getMonographSuggestions: () => [],
       });
+      expect(refresh).toHaveBeenCalledWith(s.project);
     } finally {
-      homedir.mockRestore();
+      refresh.mockRestore();
       if (quiet === undefined) delete process.env.MONOMIND_HOOK_QUIET;
       else process.env.MONOMIND_HOOK_QUIET = quiet;
     }
-    expect(s.read().split('\n')[0]).toBe(process.execPath);
   });
 });

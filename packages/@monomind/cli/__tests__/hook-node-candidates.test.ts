@@ -1,34 +1,38 @@
 /**
  * Which node a hook command may run when PATH has none: only an absolute path
  * named node that answers as a supported node, from the operator's record and
- * then from well-known install places in a fixed order. Nodes here are small
- * sh scripts that say which one ran.
+ * then /usr/bin/node. Every place the lookup names must be one no org role can
+ * create or replace. Nodes here are small sh scripts that say which one ran.
  */
 import { spawnSync } from 'node:child_process';
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { recordNodePath } from '../src/init/node-resolve.js';
+import { recordNodePath, RESOLVE_NODE_ASSIGN } from '../src/init/node-resolve.js';
 import { hookHandlerCmd } from '../src/init/settings-generator-hooks.js';
+import { isOperatorProtected } from '../src/orgrt/operator-protected-paths.js';
 
 const SHELLS = ['/bin/sh', '/bin/dash'].filter((s) => existsSync(s));
-const SYSTEM = '/opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node';
+const SYSTEM = 't /usr/bin/node';
 
 let root: string;
 let project: string;
 let bin: string;
-/** Stand-ins for the three system install places, none existing at first. */
-let system: string[];
+/** Stand-in for /usr/bin/node, not existing at first. */
+let system: string;
 
 beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'hook-candidates-')));
@@ -56,7 +60,7 @@ function fakeNode(file: string, name: string, version = 'v22.1.0'): string {
 
 function home(record?: string): string {
   const dir = mkdtempSync(join(root, 'home '));
-  system = [0, 1, 2].map((i) => join(dir, `system${i}`, 'node'));
+  system = join(dir, 'system', 'node');
   if (record !== undefined) {
     mkdirSync(join(dir, '.monomind'));
     writeFileSync(join(dir, '.monomind', 'node-path'), record);
@@ -65,10 +69,7 @@ function home(record?: string): string {
 }
 
 function gate(HOME: string, { sh = '/bin/sh', PATH = bin, args = ['-c'] } = {}) {
-  const command = hookHandlerCmd('pre-bash').replace(
-    SYSTEM,
-    system.map((p) => `"${p}"`).join(' '),
-  );
+  const command = hookHandlerCmd('pre-bash').replace(SYSTEM, `t "${system}"`);
   return spawnSync(sh, [...args, command], {
     cwd: project,
     env: { HOME, PATH, CLAUDE_PROJECT_DIR: project },
@@ -121,68 +122,55 @@ describe.each(SHELLS)('the recorded path, through %s', (sh) => {
   });
 });
 
-describe.each(SHELLS)('well-known places, through %s', (sh) => {
-  const nvm = (h: string, v: string) => join(h, '.nvm/versions/node', v, 'bin/node');
-
-  it('tries them in a fixed order after a stale record', () => {
+describe.each(SHELLS)('after the record, through %s', (sh) => {
+  it('tries /usr/bin/node when the record is stale', () => {
     const HOME = home('/gone/node\n');
-    const places = [
-      nvm(HOME, 'v22.3.0'),
-      join(HOME, '.volta/bin/node'),
-      system[2],
-      system[1],
-      system[0],
-    ];
-    const names = ['nvm', 'volta', 'usr', 'local', 'brew'];
-    for (const [i, place] of places.entries()) {
-      fakeNode(place, names[i]);
-      expect(ran(gate(HOME, { sh }))).toEqual([7, names[i]]);
-    }
+    fakeNode(system, 'usr');
+    expect(ran(gate(HOME, { sh }))).toEqual([7, 'usr']);
   });
 
-  it('takes the newest supported nvm version', () => {
+  it('blocks rather than run an install a role could have created', () => {
     const HOME = home();
-    fakeNode(nvm(HOME, 'v20.0.0'), 'node20', 'v20.0.0');
-    fakeNode(nvm(HOME, 'v22.3.0'), 'node22', 'v22.3.0');
-    fakeNode(nvm(HOME, 'v9.0.0'), 'node9', 'v9.0.0');
-    expect(ran(gate(HOME, { sh }))).toEqual([7, 'node22']);
-  });
-
-  it.each([
-    ['fnm', '.local/share/fnm/node-versions/v22.3.0/installation/bin/node'],
-    ['fnm-mac', 'Library/Application Support/fnm/node-versions/v22.3.0/installation/bin/node'],
-    ['mise', '.local/share/mise/installs/node/22.3.0/bin/node'],
-  ])('finds a %s install', (name, place) => {
-    const HOME = home();
-    fakeNode(join(HOME, place), name);
-    expect(ran(gate(HOME, { sh }))).toEqual([7, name]);
-  });
-
-  it('blocks only when nothing works, and unmatched patterns say nothing', () => {
-    const r = gate(home(), { sh });
-    expect(r.status).toBe(2);
+    for (const place of [
+      '.volta/bin/node',
+      '.nvm/versions/node/v22.3.0/bin/node',
+      '.local/share/fnm/node-versions/v22.3.0/installation/bin/node',
+      'Library/Application Support/fnm/node-versions/v22.3.0/installation/bin/node',
+      '.local/share/mise/installs/node/22.3.0/bin/node',
+    ])
+      fakeNode(join(HOME, place), 'planted');
+    const r = gate(HOME, { sh });
+    expect(ran(r)).toEqual([2, undefined]);
     expect(r.stderr.trim().split('\n')).toHaveLength(1);
     expect(r.stderr).toContain('BLOCKED');
   });
 });
 
-it.runIf(existsSync('/bin/zsh'))('the lookup itself also runs under zsh, matched or not', () => {
-  const lookup = (HOME: string) => {
-    const body = /^sh -c '(.*)'$/s.exec(hookHandlerCmd('pre-bash'))![1];
-    const script = body
-      .replace(SYSTEM, system.map((p) => `"${p}"`).join(' '))
-      .replace(/exec "\$n".*$/s, 'echo "found $n"');
-    return spawnSync('/bin/zsh', ['-f', '-c', script], {
-      cwd: project,
-      env: { HOME, PATH: bin, CLAUDE_PROJECT_DIR: project },
-      encoding: 'utf-8',
-    });
-  };
-  const empty = lookup(home());
-  expect([empty.status, empty.stderr.includes('no matches')]).toEqual([2, false]);
-  const HOME = home();
-  const node = fakeNode(join(HOME, '.nvm/versions/node/v22.3.0/bin/node'), 'zsh');
-  expect(lookup(HOME).stdout.trim()).toBe(`found ${node}`);
+describe('every place the lookup names', () => {
+  // A new one must be added here, with the reason no role can write it.
+  const RECORD = '$HOME/.monomind/node-path';
+  const SYSTEM_NODE = '/usr/bin/node';
+
+  it('is the operator record or /usr/bin/node, and nothing is searched for', () => {
+    const named = RESOLVE_NODE_ASSIGN.matchAll(/(?<![*\w\]:])(?:\$HOME)?\/[\w.][\w./-]*[\w.]/g);
+    const paths = [...new Set([...named].map((m) => m[0]))].filter((p) => p !== '/dev/null');
+    expect(paths.sort()).toEqual([RECORD, SYSTEM_NODE]);
+    expect(RESOLVE_NODE_ASSIGN).not.toMatch(/\/\*\/|~/);
+  });
+
+  it('the record is denied to roles, existing or not', () => {
+    const h = home();
+    const record = RECORD.replace('$HOME', h);
+    expect(isOperatorProtected(record, { home: h, env: {}, cwd: project }, (p) => p)).toBeDefined();
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+    '/usr/bin belongs to root, outside every tree a role is given',
+    () => {
+      expect(statSync('/usr/bin').uid).toBe(0);
+      expect(() => accessSync('/usr/bin', constants.W_OK)).toThrow();
+    },
+  );
 });
 
 it('with node on PATH starts it exactly once', () => {

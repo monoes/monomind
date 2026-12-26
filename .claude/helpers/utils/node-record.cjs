@@ -4,7 +4,10 @@
  * node it names when their host has none on PATH, so after an upgrade removes
  * that node the record is rewritten with the one running this session. Only a
  * record that already exists is touched; `init` creates it. The rules are the
- * ones of `recordNodePath` in the CLI (init/node-resolve.ts).
+ * ones of `recordNodePath` in the CLI (init/node-resolve.ts), plus one: this
+ * happens unasked, so it records only a node that this user, and so an org
+ * role, cannot create or replace. A node under the home directory, or a
+ * Homebrew one, is left to `init` or the operator.
  */
 const fs = require('fs');
 const os = require('os');
@@ -30,6 +33,37 @@ function recordLines(projectDir, home, execPath, pathEnv) {
   return [execPath, alias].filter((p) => p && outside(p));
 }
 
+/** Could this user, and so a role running as them, put something else at `p`? */
+function replaceable(p) {
+  try {
+    // The owner of a read-only file or directory can make it writable.
+    if (process.getuid && fs.lstatSync(p).uid === process.getuid()) return true;
+    fs.accessSync(p, fs.constants.W_OK);
+    return true;
+  } catch (e) {
+    return !['EACCES', 'EPERM', 'EROFS'].includes(e.code);
+  }
+}
+
+/** True when nothing at, above or on the way to `p` passes `canReplace`. */
+function fixed(p, canReplace) {
+  const paths = [p, real(p)];
+  try {
+    for (let q = p; fs.lstatSync(q).isSymbolicLink() && paths.length < 40;) {
+      q = path.resolve(path.dirname(q), fs.readlinkSync(q));
+      paths.push(q);
+    }
+  } catch {
+    return false;
+  }
+  return paths.every((q) => {
+    for (let a = q; ; a = path.dirname(a)) {
+      if (canReplace(a)) return false;
+      if (path.dirname(a) === a) return true;
+    }
+  });
+}
+
 function refreshNodeRecord(projectDir, options) {
   const o = options || {};
   const env = o.env || process.env;
@@ -43,13 +77,14 @@ function refreshNodeRecord(projectDir, options) {
     const listed = fs.readFileSync(file, 'utf-8').split(/\r?\n/)
       .some((line) => line && path.isAbsolute(line) && real(line) === target);
     if (listed) return;
-    const lines = recordLines(projectDir, home, execPath, env.PATH);
+    const lines = recordLines(projectDir, home, execPath, env.PATH)
+      .filter((p) => fixed(p, o.replaceable || replaceable));
     if (!lines.length) return;
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${lines.map((p) => p.replace(/\\/g, '/')).join('\n')}\n`, { flag: 'wx' });
     fs.renameSync(tmp, file);
   } catch {
-    // no record, or not writable: the hooks fall back to the usual places
+    // no record, or not writable: the hooks fall back to /usr/bin/node
   }
 }
 

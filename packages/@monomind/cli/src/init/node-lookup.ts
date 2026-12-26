@@ -6,14 +6,18 @@
 /**
  * POSIX shell snippet setting $n to `node`, else to a node found elsewhere,
  * else to nothing. With node on PATH it is one builtin. Otherwise it tries the
- * operator's record, then the usual install places, newest version first. A
- * candidate is an absolute path (`C:/…` only on Windows: elsewhere that is
- * relative to the project) to a program named node that answers `-v` with a
- * version the helpers run on. Runs inside `sh -c '…'`, so it holds no single
- * quote; no `case` inside `$( )`, which old bash misparses.
+ * operator's record, then /usr/bin/node. A candidate is an absolute path
+ * (`C:/…` only on Windows: elsewhere that is relative to the project) to a
+ * program named node that answers `-v` with a version the helpers run on.
+ * Runs inside `sh -c '…'`, so it holds no single quote; no `case` inside
+ * `$( )`, which old bash misparses.
+ *
+ * Name no other place unless no org role can create or replace it: a role
+ * runs as the operator, so that rules out version managers and Homebrew. On
+ * Windows /usr/bin is inside the Git install, which may be the user's own.
  */
 export const RESOLVE_NODE_ASSIGN = [
-  'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z "$ZSH_VERSION" ] || setopt nonomatch;',
+  'n=node; command -v node >/dev/null 2>&1 || { n=;',
   't(){ [ -z "$n" ] && [ -f "$1" ] && [ -x "$1" ] || return 0;',
   'case "$("$1" -v </dev/null 2>/dev/null)" in v1[89].*|v[2-9][0-9].*) n="$1";; esac; };',
   'f="$HOME/.monomind/node-path";',
@@ -21,14 +25,7 @@ export const RESOLVE_NODE_ASSIGN = [
   'case "$c" in */node|*/node.exe) case "$c" in /*) t "$c";;',
   '[A-Za-z]:/*) case "$(uname 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) t "$c";; esac;; esac;; esac;',
   'done <"$f";',
-  'for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME/.volta/bin/node";',
-  'do t "$c"; done;',
-  // A glob lists versions oldest first; try them from the end.
-  'r(){ i=$#; while [ "$i" -gt 0 ]; do eval "t \\"\\${$i}\\""; i=$((i-1)); done; };',
-  'r "$HOME"/.nvm/versions/node/*/bin/node;',
-  'r "$HOME/.local/share/fnm/node-versions"/*/installation/bin/node;',
-  'r "$HOME/Library/Application Support/fnm/node-versions"/*/installation/bin/node;',
-  'r "$HOME/.local/share/mise/installs/node"/*/bin/node; };',
+  'case "$(uname 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *) t /usr/bin/node;; esac; };',
 ].join(' ');
 
 /** When there is no node, a gate hook blocks and says how to fix it. */

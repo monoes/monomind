@@ -3,7 +3,7 @@
  * (an app started from the desktop, a version manager only the shell profile
  * loads): init records the node running it in the operator's
  * `~/.monomind/node-path`, and the commands try PATH first, then that file,
- * then the usual install places (node-lookup.ts).
+ * then /usr/bin/node (node-lookup.ts).
  *
  * The record is never kept in the project: whoever edits the project could
  * point it at a program that lets everything through.
