@@ -1,8 +1,10 @@
 /** `monomind ui open` only claims success when the browser used the login link,
  *  and prints no link unless a dashboard answers. `ui --no-open` says how to
  *  open the dashboard. */
-import { createServer, type Server } from 'node:http';
+import { existsSync, readdirSync } from 'node:fs';
+import { createServer, get, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const openUrl = vi.fn();
@@ -14,25 +16,49 @@ vi.mock('../ui/server.mjs', () => ({
 
 import { uiCommand } from '../commands/ui.js';
 import { output } from '../output.js';
-import { consumeLoginNonce } from '../ui/human-auth.mjs';
+import { consumeLoginNonce, dashboardProofs, humanAuthDir } from '../ui/human-auth.mjs';
 
 const open = uiCommand.subcommands!.find((c) => c.name === 'open')!;
 const context = (flags: Record<string, unknown>) =>
   ({ cwd: process.cwd(), flags, args: [] }) as never;
 
+const servers: Server[] = [];
+/** A server answering /api/identity with what `answer` returns; its port. */
+async function identityServer(
+  answer: (
+    challenge: string,
+    req: Parameters<Parameters<typeof createServer>[1] & {}>[0],
+  ) => unknown,
+): Promise<number> {
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const challenge = url.searchParams.get('challenge') ?? '';
+    const body =
+      url.pathname === '/api/identity' ? JSON.stringify(await answer(challenge, req)) : '';
+    res.end(body);
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
+}
+
 /** A stand-in dashboard: only the identity route, which needs no session. */
-let dashboard: Server;
 let port: number;
 beforeAll(async () => {
-  dashboard = createServer((req, res) => {
-    res.end(req.url === '/api/identity' ? JSON.stringify({ pid: 1, dir: '/p' }) : '');
-  });
-  await new Promise<void>((resolve) => dashboard.listen(0, '127.0.0.1', resolve));
-  port = (dashboard.address() as AddressInfo).port;
+  port = await identityServer((challenge, req) => ({
+    pid: 1,
+    dir: '/p',
+    proof: challenge ? dashboardProofs(challenge, req.socket, 'project-token') : undefined,
+  }));
 });
 afterAll(() => {
-  dashboard.close();
+  for (const server of servers) server.close();
 });
+
+const pendingNonces = (): string[] => {
+  const dir = join(humanAuthDir(), 'login');
+  return existsSync(dir) ? readdirSync(dir).sort() : [];
+};
 
 /** What the command wrote, on any output channel. */
 function captured(): () => string {
@@ -94,6 +120,54 @@ describe('ui open', () => {
   });
 });
 
+describe('a port held by something that is not the dashboard', () => {
+  const tty = process.stdout.isTTY;
+  afterEach(() => {
+    process.stdout.isTTY = tty;
+    vi.restoreAllMocks();
+    openUrl.mockReset();
+    startServer.mockReset();
+  });
+
+  const forged = { identity: 'a'.repeat(64), pairing: 'b'.repeat(64) };
+  /** Passes the challenge to the real dashboard and its answer back. */
+  const relay = (challenge: string) =>
+    new Promise((resolve) => {
+      get(`http://127.0.0.1:${port}/api/identity?challenge=${challenge}`, (res) => {
+        let body = '';
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => resolve(JSON.parse(body)));
+      });
+    });
+
+  it.each([
+    ['a program that only names a pid', () => ({ pid: 1234 })],
+    ['a made-up proof', () => ({ pid: 1234, proof: forged })],
+    ['a relay to the real dashboard', relay],
+  ])('gets no login nonce from any command: %s', async (_name, answer) => {
+    const other = await identityServer(answer);
+    const before = pendingNonces();
+    const printed = captured();
+
+    for (const flags of [{ print: true }, {}])
+      expect((await open.action!(context({ ...flags, port: other })))?.exitCode).toBe(1);
+
+    process.stdout.isTTY = true;
+    startServer.mockResolvedValue({
+      port: other,
+      url: `http://localhost:${other}`,
+      alreadyRunning: true,
+      pid: 7,
+    });
+    await uiCommand.action!(context({ port: other, 'no-open': true }));
+
+    expect(pendingNonces()).toEqual(before);
+    expect(printed()).not.toContain('login=');
+    expect(printed()).toContain('restart it');
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+});
+
 describe('ui --no-open', () => {
   const tty = process.stdout.isTTY;
   afterEach(() => {
@@ -104,14 +178,15 @@ describe('ui --no-open', () => {
 
   async function start(isTTY: boolean, started: Record<string, unknown>): Promise<string> {
     process.stdout.isTTY = isTTY;
-    startServer.mockResolvedValue({ port: 4300, url: 'http://localhost:4300', ...started });
+    const at = (started.port as number) ?? port;
+    startServer.mockResolvedValue({ url: `http://localhost:${at}`, ...started, port: at });
     // The command parks until Ctrl+C: press it at once.
     vi.spyOn(process, 'once').mockImplementation((event, handler) => {
       if (event === 'SIGINT') queueMicrotask(handler as () => void);
       return process;
     });
     const printed = captured();
-    await uiCommand.action!(context({ port: 4300, 'no-open': true }));
+    await uiCommand.action!(context({ port: at, 'no-open': true }));
     return printed();
   }
 
@@ -119,14 +194,14 @@ describe('ui --no-open', () => {
     'says how to open it, with no login link off a terminal (%o)',
     async (started) => {
       const out = await start(false, started);
-      expect(out).toContain('monomind ui open --port 4300');
+      expect(out).toContain(`monomind ui open --port ${port}`);
       expect(out).not.toContain('login=');
     },
   );
 
   it('also prints the login link on a terminal', async () => {
     const out = await start(true, {});
-    expect(out).toContain('monomind ui open --port 4300');
-    expect(out).toContain('http://localhost:4300/?login=');
+    expect(out).toContain(`monomind ui open --port ${port}`);
+    expect(out).toContain(`http://localhost:${port}/?login=`);
   });
 });

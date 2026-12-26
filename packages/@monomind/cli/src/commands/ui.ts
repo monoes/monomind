@@ -6,28 +6,36 @@
 import * as path from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { isOwnDashboard } from '../utils/dashboard-endpoint.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 
 const LOGIN_CONFIRM_MS = 10_000;
 
-/** Whether a monomind dashboard answers on the port (its open identity route). */
-async function dashboardAnswers(port: number): Promise<boolean> {
+/** Who holds the port: this user's own dashboard, proven on a fresh challenge,
+ *  something else, or nothing. A login link logs in whoever receives it, so one
+ *  is made only for the first. */
+async function dashboardOn(port: number): Promise<'own' | 'unproven' | 'silent'> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/identity`, {
-      signal: AbortSignal.timeout(2000),
-    });
-    const id = (await res.json()) as { pid?: unknown };
-    return res.ok && typeof id?.pid === 'number';
+    const signal = AbortSignal.timeout(2000);
+    return (await isOwnDashboard(`http://127.0.0.1:${port}`, { signal })) ? 'own' : 'unproven';
   } catch {
-    return false;
+    return 'silent';
   }
 }
+
+const unproven = (port: number): string =>
+  `The program on port ${port} did not prove it is your dashboard, so no login link was made. ` +
+  'If it is a dashboard from an older monomind version, restart it.';
 
 /** How to open a dashboard that was started without a browser. The login link
  *  is a credential, so it goes to a terminal only, never into a log. */
 async function printOpenHint(port: number, url: string): Promise<void> {
   output.printInfo(`Open it with: monomind ui open --port ${port}`);
   if (!process.stdout.isTTY) return;
+  if ((await dashboardOn(port)) !== 'own') {
+    output.printWarning(unproven(port));
+    return;
+  }
   try {
     const { issueLoginNonce } = await import('../ui/human-auth.mjs');
     output.writeln(`  or visit ${url}/?login=${issueLoginNonce()} (valid once, for 10 minutes)`);
@@ -68,9 +76,12 @@ const openSubcommand: Command = {
       }
     }
     port ||= 4242;
-    if (!(await dashboardAnswers(port))) {
+    const found = await dashboardOn(port);
+    if (found !== 'own') {
       output.printError(
-        `No dashboard answers on port ${port} — start one with \`monomind ui --port ${port}\`.`,
+        found === 'silent'
+          ? `No dashboard answers on port ${port} — start one with \`monomind ui --port ${port}\`.`
+          : unproven(port),
       );
       return { success: false, exitCode: 1 };
     }
@@ -105,7 +116,7 @@ const openSubcommand: Command = {
     }
     // The link is issued and still valid, so this is not a failure of the command
     // (exit 0) unless the dashboard stopped answering meanwhile (exit 1).
-    const reachable = await dashboardAnswers(port);
+    const reachable = (await dashboardOn(port)) === 'own';
     output.printWarning(
       `The browser did not load the login link within ${LOGIN_CONFIRM_MS / 1000}s. It is still unused and valid for 10 minutes.`,
     );

@@ -40,6 +40,7 @@ interface DashboardLink {
     options?: Signalled,
   ): Promise<DashboardSession | null>;
   dashboardPoster(dirs: string[], url: string): DashboardPoster;
+  isOwnDashboard(origin: string, options?: Signalled): Promise<boolean>;
 }
 
 interface TokenFiles {
@@ -73,6 +74,11 @@ export const dashboardTokens = (dirs: string[], origin: string): string[] =>
  *  (nothing but a challenge sent). Rejects when nothing answers. */
 export const openDashboard: DashboardLink['openDashboard'] = (origin, tokens, options) =>
   link().openDashboard(origin, tokens, options);
+
+/** Whether `origin` proves it is this user's dashboard, of any project.
+ *  Rejects when nothing answers. */
+export const isOwnDashboard: DashboardLink['isOwnDashboard'] = (origin, options) =>
+  link().isOwnDashboard(origin, options);
 
 /** Posts to the proven dashboard at `url` paired with `dirs`. */
 export const dashboardPoster = (dirs: string[], url: string): DashboardPoster =>

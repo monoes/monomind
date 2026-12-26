@@ -130,6 +130,59 @@ function isProof(given, key, label, connection, challenge) {
 }
 
 /**
+ * Asks whatever holds `port`, over `link`, to prove on a fresh random challenge
+ * that it is this user's dashboard (identity key). The proof names both ends of
+ * this connection, so no other listener can pass a challenge on. Resolves to
+ * `{ identity, connection, challenge }`, or null for a server that did not.
+ */
+async function askIdentity(link, port, signal) {
+  const challenge = crypto.randomBytes(32).toString('hex');
+  const res = await exchange(link, port, {
+    path: `/api/identity?challenge=${challenge}`,
+    signal,
+  });
+  const text = await readText(res, MAX_PROOF_BYTES);
+  let identity;
+  try {
+    identity = res.statusCode === 200 ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+  const proof = identity?.proof;
+  // Read after the answer: the dashboard creates the key when first asked.
+  const key = readIdentityKey();
+  if (!proof || !key || !link.local) return null;
+  const connection = `${port}\n${link.local}`;
+  if (!isProof(proof.identity, key, 'monomind-dashboard-identity', connection, challenge))
+    return null;
+  return { identity, connection, challenge };
+}
+
+/** The port of a plain http origin on this machine, else 0: the dashboard serves
+ *  nothing else, so nothing else can prove itself. */
+function provablePort(origin) {
+  if (!loopbackOrigin(origin)) return 0;
+  const url = new URL(origin);
+  return url.protocol === 'http:' ? Number(url.port || 80) : 0;
+}
+
+/**
+ * Whether the program at `origin` proves it is this user's own dashboard,
+ * whatever project it serves: what making a login link for it needs. Rejects
+ * when nothing answers or `signal` aborts.
+ */
+async function isOwnDashboard(origin, { signal } = {}) {
+  const port = provablePort(origin);
+  if (!port) return false;
+  const link = singleConnection(port);
+  try {
+    return Boolean(await askIdentity(link, port, signal));
+  } finally {
+    link.close();
+  }
+}
+
+/**
  * Connect to the dashboard at `origin` and have it prove, before anything else
  * is sent, that it is this user's dashboard (identity key) and holds one of
  * `tokens`, this project's. Only a random challenge is sent. The proofs name
@@ -146,33 +199,15 @@ function isProof(given, key, label, connection, challenge) {
  * fail once the connection is gone: it is never opened again.
  */
 async function openDashboard(origin, tokens, { signal } = {}) {
-  if (!tokens.length || !loopbackOrigin(origin)) return null;
-  const url = new URL(origin);
-  // The dashboard serves plain http: nothing else can prove itself.
-  if (url.protocol !== 'http:') return null;
-  const port = Number(url.port || 80);
+  const port = tokens.length ? provablePort(origin) : 0;
+  if (!port) return null;
   const link = singleConnection(port);
   let session = null;
   try {
-    const challenge = crypto.randomBytes(32).toString('hex');
-    const res = await exchange(link, port, {
-      path: `/api/identity?challenge=${challenge}`,
-      signal,
-    });
-    const text = await readText(res, MAX_PROOF_BYTES);
-    let identity;
-    try {
-      identity = res.statusCode === 200 ? JSON.parse(text) : null;
-    } catch {
-      return null;
-    }
-    const proof = identity?.proof;
-    // Read after the answer: the dashboard creates the key when first asked.
-    const key = readIdentityKey();
-    if (!proof || !key || !link.local) return null;
-    const connection = `${port}\n${link.local}`;
-    if (!isProof(proof.identity, key, 'monomind-dashboard-identity', connection, challenge))
-      return null;
+    const answer = await askIdentity(link, port, signal);
+    if (!answer) return null;
+    const { identity, connection, challenge } = answer;
+    const { proof } = identity;
     const token = tokens.find((t) =>
       isProof(proof.pairing, t, 'monomind-dashboard-pairing', connection, challenge),
     );
@@ -241,4 +276,4 @@ function dashboardPoster(dirs, url) {
   };
 }
 
-module.exports = { dashboardPoster, dashboardTokens, openDashboard };
+module.exports = { dashboardPoster, dashboardTokens, isOwnDashboard, openDashboard };
