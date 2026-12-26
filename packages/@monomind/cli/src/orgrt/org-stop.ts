@@ -1,8 +1,10 @@
 // packages/@monomind/cli/src/orgrt/org-stop.ts
 // Extracted from daemon.ts — stopping an org run: stopOrg's join/remove
 // sequence and finishStop's teardown (checkpoint, drain, history, cleanup).
+import { join } from 'node:path';
 import { detachOrgFromMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../shared/resource-governor.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { captureCheckpoint } from './checkpoint.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
@@ -208,6 +210,28 @@ async function finishStop(
   sandboxStubs.release(`${name}:${org.run}`);
   // #480: and every private role TMPDIR a session did not already remove.
   releaseRunTmpdirs(name, org.run);
+  // Close any monobrowse browsers proven by recorded ownership leases to have
+  // been launched by THIS org run (never by process name, never touching the
+  // user's own browsers or reused PIDs).
+  try {
+    const { closeOrgBrowsers } = await import('@monoes/monobrowse');
+    const leasesDir = join(monomindDir(daemon.root), 'monobrowse', 'org-leases');
+    const browserCleanup = await closeOrgBrowsers({
+      leasesDir,
+      orgName: name,
+      runId: org.run,
+    });
+    if (browserCleanup.closed > 0) {
+      org.bus.emit({
+        type: 'audit',
+        reason: 'org-browsers-closed',
+        msg: `closed ${browserCleanup.closed} browser(s) launched by this org run`,
+        data: { ...browserCleanup },
+      });
+    }
+  } catch {
+    /* best-effort — browser teardown must not block org stop */
+  }
   // Clean up git worktrees BEFORE emitting org-stopped / sealing the bus so
   // saved refs and kept dirty trees are recorded durably in bus.jsonl and
   // surfaced to the operator. Never force-remove: anchor unbranched commits

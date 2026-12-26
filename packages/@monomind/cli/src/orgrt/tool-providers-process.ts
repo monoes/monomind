@@ -1,5 +1,7 @@
 // packages/@monomind/cli/src/orgrt/tool-providers-process.ts
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgBus } from './bus.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { mapToolResult, type ToolCallTrace } from './tool-providers.js';
@@ -39,6 +41,7 @@ export function providerEnv(p: ToolProviderConfig, ctx: ProviderContext): Record
   env.MONOMIND_ORG_RUN = ctx.run;
   env.MONOMIND_ORG_ROLE = ctx.role;
   env.MONOMIND_ORG_ROOT = ctx.root;
+  env.MONOMIND_ORG_BROWSER_LEASES_DIR = join(monomindDir(ctx.root), 'monobrowse', 'org-leases');
   return env;
 }
 

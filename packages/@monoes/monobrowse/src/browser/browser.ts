@@ -19,3 +19,9 @@ export {
   getLaunchedUserDataDir,
   ownsLaunchedUserDataDir,
 } from './browser-state.js';
+export {
+  type CloseOrgBrowsersResult,
+  closeOrgBrowsers,
+  type OrgBrowserLease,
+  orgLeaseDirFromEnv,
+} from './org-leases.js';

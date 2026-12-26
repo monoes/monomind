@@ -3,6 +3,7 @@
 import { fetchBrowserWebSocketUrl } from './browser-discovery.js';
 import { launchedPids, launchedUserDataDirs, ownedUserDataDirPorts } from './browser-state.js';
 import { CdpClient, fetchTargets } from './cdp.js';
+import { removeOrgBrowserLeaseForPort } from './org-leases.js';
 import { removeOwnedProfileDir } from './profile-dir.js';
 import {
   listSessionRecords,
@@ -132,6 +133,7 @@ export async function closeBrowser(client: CdpClient | null, port: number): Prom
 
   // Waits (bounded) for the killed process to be gone before deleting.
   if (profileDir) await removeOwnedProfileDir(profileDir, { pid });
+  removeOrgBrowserLeaseForPort(port);
 }
 
 /** Poll until `pid` is gone or PROCESS_EXIT_TIMEOUT_MS elapses. Returns

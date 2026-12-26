@@ -2,6 +2,8 @@
 // Extracted from session-run.ts — opening one role session's runner stream:
 // the AgentRunner.run() arguments and the silent-first-pull guard.
 import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import type { ResolvedAccess } from './access-grant.js';
 import { AcpAgentRunner } from './acp-runner.js';
 import { fullAccessCanUseTool } from './agent-exec-access.js';
@@ -194,6 +196,11 @@ export function sessionRunArgs(
       MONOMIND_ORG_ROLE: role.id,
       ...(opts.run ? { MONOMIND_ORG_RUN: opts.run } : {}),
       ...(opts.orgRoot ? { MONOMIND_ORG_ROOT: opts.orgRoot } : {}),
+      MONOMIND_ORG_BROWSER_LEASES_DIR: join(
+        monomindDir(opts.orgRoot ?? opts.cwd),
+        'monobrowse',
+        'org-leases',
+      ),
     },
     maxTurns: opts.maxTurns ?? 30,
     maxToolRounds: role.max_tool_rounds ?? opts.def?.run_config?.max_tool_rounds,
