@@ -8,6 +8,7 @@ import { writeJsonFileAtomic } from '../shared/json-file.js';
 import {
   type ApprovalWaitResult,
   notifyApprovalWaiters,
+  quoteReason,
   reasonNote,
   registerApprovalWait,
   resolverLabel,
@@ -427,7 +428,7 @@ export async function setApproval(
       context: `approval request: ${action}`,
       reasoning:
         `${approved ? 'approved' : 'rejected'} by ${resolver}` +
-        (opts.reason ? `, reason: ${JSON.stringify(opts.reason)}` : ''),
+        (opts.reason ? `, reason: ${quoteReason(opts.reason)}` : ''),
       outcome: approved ? 'approved' : 'rejected',
     });
 
