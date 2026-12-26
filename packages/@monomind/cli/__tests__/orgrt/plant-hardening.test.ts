@@ -15,7 +15,15 @@ vi.mock('../../src/prompt.js', () => ({ confirm: async () => true }));
 
 import { approvePathsAction } from '../../src/commands/org-approve-paths.js';
 import { AGENT_CONTEXT_ENV_MARKERS } from '../../src/orgrt/agent-context.js';
-import { contentHash } from '../../src/orgrt/plant-content.js';
+import { orgProjectId } from '../../src/orgrt/org-signature.js';
+import {
+  approveContent,
+  contentHash,
+  countSightings,
+  fileHash,
+  isApprovedContent,
+  sighting,
+} from '../../src/orgrt/plant-content.js';
 import { PlantWatch } from '../../src/orgrt/planted-paths.js';
 import type { CommandContext } from '../../src/types.js';
 
@@ -95,6 +103,37 @@ describe('hard links', () => {
     await approve(mcp);
     linkSync(mcp, join(root, 'alias.json'));
     expect(await moved(w)).toEqual([mcp]);
+  });
+});
+
+describe('malformed records', () => {
+  it.each(['null', '[]', '"str"', '123', '{', '{"k":"v"}'])(
+    '%s counts as empty and is replaced',
+    async (bad) => {
+      put(join(op, 'approved-mcp.json'), bad);
+      put(join(dir(op, 'plant-reports'), `${orgProjectId(root)}.json`), bad);
+      const mcp = put(join(root, '.mcp.json'), MCP);
+      expect(isApprovedContent(mcp, op)).toBe(false);
+      const copy = put(join(root, 'copy'), 'x');
+      expect(sighting(root, op, '/p', copy).seen).toBe(0);
+      const { key } = sighting(root, op, '/p', copy);
+      countSightings(root, op, [key as string]);
+      expect(sighting(root, op, '/p', copy).seen).toBe(1);
+      approveContent(op, mcp, fileHash(mcp) as string);
+      expect(isApprovedContent(mcp, op)).toBe(true);
+    },
+  );
+
+  it('a value of the wrong kind is ignored', () => {
+    const mcp = put(join(root, '.mcp.json'), MCP);
+    put(join(op, 'approved-mcp.json'), JSON.stringify({ [mcp]: [fileHash(mcp)] }));
+    expect(isApprovedContent(mcp, op)).toBe(false);
+    const copy = put(join(root, 'copy'), 'x');
+    const key = sighting(root, op, '/p', copy).key as string;
+    put(join(dir(op, 'plant-reports'), `${orgProjectId(root)}.json`), JSON.stringify({ [key]: 'no' }));
+    expect(sighting(root, op, '/p', copy).seen).toBe(0);
+    countSightings(root, op, [key]);
+    expect(sighting(root, op, '/p', copy).seen).toBe(1);
   });
 });
 

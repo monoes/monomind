@@ -99,9 +99,12 @@ export function isClaudeGitIgnore(path: string, home: string, env: NodeJS.Proces
   return text === CLAUDE_IGNORE || text === `${CLAUDE_IGNORE}\n`;
 }
 
-function readRecord<T>(path: string): Record<string, T> {
+/** A record's well-formed entries: anything else in the file counts as absent. */
+function readRecord<T>(path: string, is: (v: unknown) => v is T): Record<string, T> {
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, T>;
+    const data: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+    return Object.fromEntries(Object.entries(data).filter((e): e is [string, T] => is(e[1])));
   } catch {
     return {};
   }
@@ -114,6 +117,9 @@ function writeRecord(path: string, record: Record<string, unknown>): void {
   renameSync(tmp, path);
 }
 
+const isHash = (v: unknown): v is string => typeof v === 'string';
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+
 const approvedPath = (operatorDir: string) => join(operatorDir, 'approved-mcp.json');
 
 /** A `.mcp.json` is approved by content, not by name. */
@@ -122,11 +128,11 @@ export const isMcpJson = (path: string): boolean => basename(path) === '.mcp.jso
 /** Trust `path` as long as it is a regular file with this content. */
 export function approveContent(operatorDir: string, path: string, hash: string): void {
   const file = approvedPath(operatorDir);
-  writeRecord(file, { ...readRecord<string>(file), [resolve(path)]: hash });
+  writeRecord(file, { ...readRecord(file, isHash), [resolve(path)]: hash });
 }
 
 export function isApprovedContent(path: string, operatorDir: string): boolean {
-  const hash = readRecord<string>(approvedPath(operatorDir))[resolve(path)];
+  const hash = readRecord(approvedPath(operatorDir), isHash)[resolve(path)];
   return !!hash && hash === fileHash(path);
 }
 
@@ -150,12 +156,12 @@ export function sighting(
   const hash = copy && contentHash(copy);
   if (!hash) return { seen: 0 };
   const key = `${path}\0${hash}`;
-  return { key, seen: readRecord<number>(reportsPath(root, operatorDir))[key] ?? 0 };
+  return { key, seen: readRecord(reportsPath(root, operatorDir), isCount)[key] ?? 0 };
 }
 
 export function countSightings(root: string, operatorDir: string, keys: string[]): void {
   const file = reportsPath(root, operatorDir);
-  const record = readRecord<number>(file);
+  const record = readRecord(file, isCount);
   for (const key of keys) record[key] = (record[key] ?? 0) + 1;
   writeRecord(file, record);
 }
