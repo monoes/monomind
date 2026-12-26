@@ -2,14 +2,13 @@
 // Ownership leases for browsers launched inside a monomind org run.
 // Because lease files live in a role-writable directory, teardown fails closed:
 // reject symlinked leases and out-of-range ports/pids, require userDataDir to
-// pass isOwnedProfileDir(), and verify kernel pidStart + exact --user-data-dir
-// argument on the live process BEFORE any CDP Browser.close or process signal.
+// pass isOwnedProfileDir(), verify kernel pidStart + exact --user-data-dir
+// argument on the live process, and terminate ONLY by signalling that verified
+// pid (SIGTERM, wait, SIGKILL). Never connect to any port recorded in a lease.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { browserIdOf, fetchBrowserWebSocketUrl } from './browser-discovery.js';
-import { CdpClient } from './cdp.js';
 import {
   hasExactUserDataDirArg,
   processStartId,
@@ -20,10 +19,9 @@ import { isOwnedProfileDir, removeOwnedProfileDir } from './profile-dir.js';
 
 export { processStartId, sameStartId };
 
-const DEFAULT_CDP_TIMEOUT_MS = 1500;
 const DEFAULT_TOTAL_TIMEOUT_MS = 5000;
-const EXIT_GRACE_MS = 3000;
-const SIGTERM_GRACE_MS = 500;
+const DEFAULT_SIGTERM_GRACE_MS = 1500;
+const SIGKILL_WAIT_MS = 500;
 const POLL_MS = 50;
 const MIN_PORT = 1024;
 const MAX_PORT = 65535;
@@ -36,10 +34,8 @@ export interface OrgBrowserLease {
   role?: string;
   port: number;
   pid: number;
-  /** Kernel start identity of `pid` at launch time; verified before any action. */
+  /** Kernel start identity of `pid` at launch time; verified before any signal. */
   pidStart?: string;
-  /** Chrome DevTools browser UUID from /json/version; verified before CDP Browser.close. */
-  browserId?: string;
   userDataDir: string;
   ownsUserDataDir: boolean;
   launchedAt: number;
@@ -97,7 +93,6 @@ function verifyOwnedBrowserProcess(lease: OrgBrowserLease): ProcessOwnership {
 export function recordOrgBrowserLease(opts: {
   port: number;
   pid: number;
-  browserId?: string;
   userDataDir: string;
   ownsUserDataDir: boolean;
   env?: NodeJS.ProcessEnv;
@@ -115,7 +110,6 @@ export function recordOrgBrowserLease(opts: {
       port: opts.port,
       pid: opts.pid,
       pidStart: processStartId(opts.pid),
-      ...(opts.browserId ? { browserId: opts.browserId } : {}),
       userDataDir: opts.userDataDir,
       ownsUserDataDir: opts.ownsUserDataDir,
       launchedAt: Date.now(),
@@ -175,7 +169,6 @@ function parseLease(raw: string): OrgBrowserLease | null {
       port: d.port,
       pid: d.pid,
       pidStart: typeof d.pidStart === 'string' ? d.pidStart : undefined,
-      browserId: typeof d.browserId === 'string' ? d.browserId : undefined,
       userDataDir: d.userDataDir,
       ownsUserDataDir: d.ownsUserDataDir === true,
       launchedAt: typeof d.launchedAt === 'number' ? d.launchedAt : 0,
@@ -210,46 +203,6 @@ async function waitWhileVerified(lease: OrgBrowserLease, timeoutMs: number): Pro
   return verifyOwnedBrowserProcess(lease) !== 'verified';
 }
 
-async function fetchWsUrlBounded(port: number, timeoutMs: number): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      fetchBrowserWebSocketUrl(port).catch(() => null),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), timeoutMs);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function sendCdpBrowserClose(wsUrl: string, timeoutMs: number): Promise<boolean> {
-  const client = new CdpClient();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      (async () => {
-        await client.connect(wsUrl);
-        await client.send('Browser.close', {});
-      })(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('CDP Browser.close timed out')), timeoutMs);
-      }),
-    ]);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-    try {
-      client.close();
-    } catch {
-      /* already closed */
-    }
-  }
-}
-
 async function matchAllowedProfileRoot(
   userDataDir: string,
   allowedRoots: readonly string[],
@@ -264,18 +217,19 @@ async function matchAllowedProfileRoot(
  *  `(orgName, runId)` whose profile directory lies directly inside one of
  *  `allowedProfileRoots` (default `[tmpdir()]` — never taken from lease/env).
  *  Rejects symlinked leases and out-of-range ports/pids, verifies kernel
- *  `pidStart` + exact `--user-data-dir` arg BEFORE any CDP close or signal,
- *  and deletes a lease only once the process is dead or closed. */
+ *  `pidStart` + exact `--user-data-dir` arg, terminates ONLY by signalling
+ *  the verified pid (SIGTERM, wait, SIGKILL) without ever contacting any port
+ *  from a lease, and deletes a lease only once the process is dead or closed. */
 export async function closeOrgBrowsers(opts: {
   leasesDir?: string;
   leasesDirs?: string[];
   allowedProfileRoots?: string[];
   orgName: string;
   runId: string;
-  cdpTimeoutMs?: number;
+  sigtermGraceMs?: number;
   totalTimeoutMs?: number;
 }): Promise<CloseOrgBrowsersResult> {
-  const cdpTimeoutMs = opts.cdpTimeoutMs ?? DEFAULT_CDP_TIMEOUT_MS;
+  const sigtermGraceMs = opts.sigtermGraceMs ?? DEFAULT_SIGTERM_GRACE_MS;
   const deadline = Date.now() + (opts.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS);
   const result: CloseOrgBrowsersResult = { closed: 0, skipped: 0, alreadyDead: 0 };
   const dirs = [
@@ -313,8 +267,8 @@ export async function closeOrgBrowsers(opts: {
     if (!lease || lease.org !== opts.orgName || lease.run !== opts.runId) continue;
 
     // Untrusted lease file: require an owned monobrowse profile directly inside
-    // one of the daemon-trusted roots AND a verified live process before ANY
-    // CDP Browser.close or signal. Never delete a skipped lease.
+    // one of the daemon-trusted roots AND a verified live process before any
+    // signal. Never delete a skipped lease; never contact lease.port.
     const matchedRoot = await matchAllowedProfileRoot(lease.userDataDir, allowedRoots);
     if (!matchedRoot) {
       result.skipped++;
@@ -335,38 +289,17 @@ export async function closeOrgBrowsers(opts: {
       continue;
     }
 
-    let closedThis = false;
-    const remaining = Math.max(100, deadline - Date.now());
-    const cdpBudget = Math.min(cdpTimeoutMs, remaining);
-    const wsUrl = await fetchWsUrlBounded(lease.port, cdpBudget);
-    const liveBrowserId = browserIdOf(wsUrl ?? undefined);
-    if (wsUrl && (!lease.browserId || liveBrowserId === lease.browserId)) {
-      const sent = await sendCdpBrowserClose(
-        wsUrl,
-        Math.min(cdpBudget, Math.max(100, deadline - Date.now())),
-      );
-      if (sent) {
-        closedThis = true;
-        const exitWait = Math.min(EXIT_GRACE_MS, Math.max(100, deadline - Date.now()));
-        if (!(await waitWhileVerified(lease, exitWait))) {
-          if (verifyOwnedBrowserProcess(lease) === 'verified') {
-            signalVerifiedProcess(lease.pid, 'SIGKILL');
-          }
-        }
+    signalVerifiedProcess(lease.pid, 'SIGTERM');
+    const grace = Math.min(sigtermGraceMs, Math.max(100, deadline - Date.now()));
+    if (!(await waitWhileVerified(lease, grace))) {
+      if (verifyOwnedBrowserProcess(lease) === 'verified') {
+        signalVerifiedProcess(lease.pid, 'SIGKILL');
+        const killWait = Math.min(SIGKILL_WAIT_MS, Math.max(100, deadline - Date.now()));
+        await waitWhileVerified(lease, killWait);
       }
     }
 
-    if (!closedThis && verifyOwnedBrowserProcess(lease) === 'verified') {
-      signalVerifiedProcess(lease.pid, 'SIGTERM');
-      if (!(await waitWhileVerified(lease, SIGTERM_GRACE_MS))) {
-        if (verifyOwnedBrowserProcess(lease) === 'verified') {
-          signalVerifiedProcess(lease.pid, 'SIGKILL');
-        }
-      }
-      closedThis = true;
-    }
-
-    if (closedThis) result.closed++;
+    result.closed++;
     if (lease.ownsUserDataDir) {
       await removeOwnedProfileDir(lease.userDataDir, { pid: lease.pid, root: matchedRoot });
     }

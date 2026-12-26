@@ -287,7 +287,7 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
   });
 
   child.unref();
-  const track = (boundPort: number, browserId?: string) => {
+  const track = (boundPort: number) => {
     if (!child.pid) return;
     launchedPids.set(boundPort, child.pid);
     launchedUserDataDirs.set(boundPort, userDataDir);
@@ -296,7 +296,6 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
     recordOrgBrowserLease({
       port: boundPort,
       pid: child.pid,
-      browserId,
       userDataDir,
       ownsUserDataDir,
     });
@@ -345,11 +344,7 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
         const identity = await chromeIdentity(boundPort);
         if (identity === 'chrome') {
           if (await isOwnEndpoint(boundPort)) {
-            const wsUrl = announcedBrowserId
-              ? null
-              : await fetchBrowserWebSocketUrl(boundPort).catch(() => null);
-            const browserId = announcedBrowserId ?? browserIdOf(wsUrl ?? undefined) ?? undefined;
-            track(boundPort, browserId);
+            track(boundPort);
             launched = true;
             return boundPort;
           }

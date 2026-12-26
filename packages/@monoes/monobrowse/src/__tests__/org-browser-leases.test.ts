@@ -245,7 +245,7 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
       leasesDir,
       orgName: 'hungorg',
       runId: 'run-hung',
-      cdpTimeoutMs: 250,
+      sigtermGraceMs: 250,
     });
 
     expect(res.closed).toBe(1);
@@ -426,7 +426,7 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
       leasesDir,
       orgName: 'reuseorg',
       runId: 'run-1',
-      cdpTimeoutMs: 250,
+      sigtermGraceMs: 250,
     });
 
     expect(res.closed).toBe(0);
