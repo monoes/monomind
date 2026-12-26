@@ -58,7 +58,7 @@ export async function checkHookSettings(cwd: string = process.cwd()): Promise<He
   const problems: string[] = [];
   const old = mergeMonomindHooks(hooks, reference).refreshed;
   if (old.length)
-    problems.push(`old opt-in form of ${old.join(', ')} (the session distil request stays off)`);
+    problems.push(`old default-on form of ${old.join(', ')} (session notes are now opt-in)`);
   if (missingPick.length) problems.push(`missing pick hook(s): ${missingPick.join(', ')}`);
   if (missingMesh.length) problems.push(`missing mesh hook(s): ${missingMesh.join(', ')}`);
   if (msTimeouts.length)

@@ -12,6 +12,7 @@ import { FORCE_SYNC_GENERATORS, FORCE_SYNC_HELPERS, helperFileMode } from './hel
 import {
   type HooksByEvent,
   mergeMonomindHooks,
+  refreshLegacyMonomindGuards,
   removeRetiredMonomindHooks,
 } from './hook-settings.js';
 import { buildProjectIndexes, type ProjectIndexCounts } from './project-indexes.js';
@@ -127,7 +128,9 @@ export function mergeSettingsForUpgrade(
   const hookMerge = mergeMonomindHooks(retired.hooks, reference);
   merged.hooks = hookMerge.hooks;
   report.push(...hookMerge.added.map((h) => `hooks.${h}`));
-  report.push(...hookMerge.refreshed.map((h) => `hooks.${h} (updated: now on by default)`));
+  report.push(
+    ...hookMerge.refreshed.map((h) => `hooks.${h} (updated: now opt-in via MONOMIND_KG_NUDGE=1)`),
+  );
   if (hookMerge.timeoutsFixed > 0)
     report.push(
       `hooks: ${hookMerge.timeoutsFixed} monomind hook timeout(s) converted from milliseconds to seconds`,
@@ -236,6 +239,43 @@ export function addAllowRulesToSettings(
   if (!result.updated.includes('.claude/settings.json'))
     result.updated.push('.claude/settings.json');
   result.settingsUpdated = [...(result.settingsUpdated ?? []), ...added];
+}
+
+/**
+ * `init upgrade` step: refresh monomind hook commands in `.claude/settings.json`
+ * that still carry a retired shell guard (e.g. the old default-on Stop kg-distill
+ * guard) without touching `env`, user hooks, or any other setting. Runs on every
+ * upgrade so existing projects that never opted in switch to opt-in immediately.
+ */
+export function refreshLegacyGuardsInSettings(
+  targetDir: string,
+  result: UpgradeResult,
+  guard: FileGuard,
+): void {
+  const settingsPath = path.join(targetDir, '.claude', 'settings.json');
+  if (!fs.existsSync(settingsPath) || fs.statSync(settingsPath).size > MAX_EXEC_FILE_BYTES) return;
+  let settings: unknown;
+  try {
+    settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+  } catch {
+    return;
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return;
+  const obj = settings as Record<string, unknown>;
+  if (!obj.hooks || typeof obj.hooks !== 'object' || Array.isArray(obj.hooks)) return;
+  const reference =
+    (generateSettings(DEFAULT_INIT_OPTIONS) as { hooks?: HooksByEvent }).hooks ?? {};
+  const refreshed = refreshLegacyMonomindGuards(obj.hooks as HooksByEvent, reference);
+  if (refreshed.refreshed.length === 0) return;
+  obj.hooks = refreshed.hooks;
+  backup(settingsPath, targetDir, false, guard.backupDir);
+  atomicWriteFile(settingsPath, JSON.stringify(obj, null, 2));
+  if (!result.updated.includes('.claude/settings.json'))
+    result.updated.push('.claude/settings.json');
+  result.settingsUpdated = [
+    ...(result.settingsUpdated ?? []),
+    ...refreshed.refreshed.map((h) => `hooks.${h} (updated: now opt-in via MONOMIND_KG_NUDGE=1)`),
+  ];
 }
 
 /**

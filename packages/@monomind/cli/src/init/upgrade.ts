@@ -35,6 +35,7 @@ import {
   addAllowRulesToSettings,
   indexProject,
   mergeSettingsForUpgrade,
+  refreshLegacyGuardsInSettings,
   syncHelperTree,
   type UpgradeResult,
 } from './upgrade-steps.js';
@@ -362,8 +363,10 @@ export async function executeUpgrade(
     }
 
     // 4. Add monomind's allow rules an existing settings.json lacks (every
-    // upgrade, not only --settings), so new generated commands stop prompting.
+    // upgrade, not only --settings), so new generated commands stop prompting,
+    // and replace retired monomind shell guards (e.g. default-on Stop kg-distill).
     addAllowRulesToSettings(targetDir, result, guard);
+    refreshLegacyGuardsInSettings(targetDir, result, guard);
 
     // The generated pins follow the CLI.
     const repin = repinMcpConfig(targetDir, guard.backupDir);

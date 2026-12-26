@@ -118,12 +118,40 @@ export interface HookMergeResult {
 /**
  * A command written with a shell guard that a later version changed. The guard
  * decides whether `node` starts at all, so an install that keeps the old one
- * also keeps the old behaviour. The Stop kg-distill guard used to exit unless
- * MONOMIND_KG_NUDGE was `true`; the request is now on by default (#903).
+ * also keeps the old behaviour. The Stop kg-distill guard used to run by default
+ * unless MONOMIND_KG_NUDGE was off; session notes are now opt-in (#903).
  */
 const LEGACY_GUARDS: Record<string, string> = {
-  'hook-handler.cjs kg-distill': '[ "$MONOMIND_KG_NUDGE" = true ] || exit 0;',
+  'hook-handler.cjs kg-distill': 'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac;',
 };
+
+/**
+ * Replace only monomind hook commands that still carry a retired shell guard
+ * (LEGACY_GUARDS), without adding, removing or modifying any other hook.
+ */
+export function refreshLegacyMonomindGuards(
+  existing: HooksByEvent,
+  reference: HooksByEvent,
+): { hooks: HooksByEvent; refreshed: string[] } {
+  const hooks: HooksByEvent = JSON.parse(JSON.stringify(existing ?? {}));
+  const refreshed: string[] = [];
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const entry of groups.flatMap((g) => g?.hooks ?? [])) {
+      const id = monomindHookId(entry?.command);
+      if (!id) continue;
+      const legacy = LEGACY_GUARDS[id];
+      if (!legacy || !String(entry.command).includes(legacy)) continue;
+      const current = (reference[event] ?? [])
+        .flatMap((g) => g.hooks ?? [])
+        .find((e) => monomindHookId(e.command) === id);
+      if (!current?.command) continue;
+      entry.command = current.command;
+      refreshed.push(`${event}: ${id}`);
+    }
+  }
+  return { hooks: refreshed.length > 0 ? hooks : existing, refreshed };
+}
 
 /**
  * Add every monomind hook in `reference` that `existing` lacks, convert

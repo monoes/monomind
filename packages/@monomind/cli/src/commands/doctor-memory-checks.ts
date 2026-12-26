@@ -17,7 +17,6 @@ import { monomindDir } from '../utils/setup-dir.mjs';
 import { describeStaleRuntime, type StaleOptions, staleRuntime } from '../utils/stale-runtimes.js';
 import { loadTransformers, transformersCacheDir } from '../utils/transformers-loader.js';
 import type { HealthCheck } from './doctor-env-checks.js';
-import { describeKgNudge, kgNudgeState } from './doctor-kg-nudge.js';
 
 /** o-16 (AC-6): the marker walk that resolves "this project" for the Memory
  *  & Knowledge store can silently adopt a wrong ancestor — the incident that
@@ -174,14 +173,13 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     const filled = (s: Counts): boolean => s.nodes + s.rules > 0;
     const orgsFilled = (orgs ?? []).filter((o) => filled(o.stats));
     const empty = project.nodes === 0 && !orgsFilled.length;
-    const nudge = kgNudgeState();
     const fmt = (s: Counts): string => `${s.nodes}n/${s.edges}e/${s.rules}r`;
     if (empty && !notes) {
       return {
         name,
         status: 'warn',
-        message: `Empty — sessions/org runs have not distilled knowledge yet${nudge.on ? '' : `; ${describeKgNudge(nudge)}`}`,
-        fix: `org runs call org_learn automatically; sessions use memory_kg_ingest`,
+        message: 'Empty — sessions/org runs have not distilled knowledge yet',
+        fix: 'org runs call org_learn automatically; sessions use memory_kg_ingest',
       };
     }
     const heuristic = health.nodes
@@ -208,7 +206,7 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
       return {
         name,
         status: 'warn',
-        message: `Project graph is empty; sessions do not read org graphs by default${nudge.on ? '' : `; ${describeKgNudge(nudge)}`} · ${message}`,
+        message: `Project graph is empty; sessions do not read org graphs by default · ${message}`,
         fix: `memory_kg_search with org: "${org}" reads one; monomind org memory ${org} promote <run-ref> shares a run`,
       };
     }

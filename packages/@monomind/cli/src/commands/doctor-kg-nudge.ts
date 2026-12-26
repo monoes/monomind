@@ -12,6 +12,7 @@ export interface KgNudgeState {
   reason: string;
 }
 
+const ON_VALUES = new Set(['1', 'true', 'on', 'yes']);
 const OFF_VALUES = new Set(['0', 'false', 'off', 'no']);
 
 /** What the hook does in a session started with `env`. */
@@ -19,7 +20,17 @@ export function kgNudgeState(env: NodeJS.ProcessEnv = process.env): KgNudgeState
   const setting = String(env.MONOMIND_KG_NUDGE ?? '')
     .trim()
     .toLowerCase();
-  if (OFF_VALUES.has(setting)) return { on: false, reason: 'MONOMIND_KG_NUDGE=0 turns it off' };
+  if (!ON_VALUES.has(setting)) {
+    if (OFF_VALUES.has(setting)) {
+      return { on: false, reason: `MONOMIND_KG_NUDGE=${setting} keeps it off` };
+    }
+    return {
+      on: false,
+      reason: setting
+        ? `MONOMIND_KG_NUDGE=${setting} is not an opt-in value`
+        : 'off by default (opt in with MONOMIND_KG_NUDGE=1)',
+    };
+  }
   const ci = String(env.CI ?? '')
     .trim()
     .toLowerCase();
@@ -34,7 +45,7 @@ export function kgNudgeState(env: NodeJS.ProcessEnv = process.env): KgNudgeState
   if (unattended) return { on: false, reason: `unattended here: ${unattended}` };
   return {
     on: true,
-    reason: setting ? 'MONOMIND_KG_NUDGE is set' : 'the default for interactive sessions',
+    reason: 'MONOMIND_KG_NUDGE is set',
   };
 }
 
@@ -48,8 +59,9 @@ export async function checkKgNudge(): Promise<HealthCheck> {
   return {
     name: 'Session Distil Request',
     status: 'pass',
-    message:
-      `${describeKgNudge(state)}; costs one extra model turn at the end of a substantive ` +
-      'interactive session, asked once',
+    message: state.on
+      ? `${describeKgNudge(state)}; costs one extra model turn at the end of a substantive ` +
+        'interactive session and stores unverified session notes apart from the knowledge graph (does not fill the graph)'
+      : `${describeKgNudge(state)}; saves unverified session notes apart from the knowledge graph (does not fill the graph)`,
   };
 }
