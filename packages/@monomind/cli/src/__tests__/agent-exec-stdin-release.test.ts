@@ -7,8 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StdioToolBridge } from '../orgrt/agent-exec-bridge.js';
 
 const FRAME = `${JSON.stringify({ v: 1, type: 'cancel' })}\n`;
-const listeners = (s: PassThrough) =>
-  ['data', 'end', 'error'].map((e) => s.listenerCount(e));
+const listeners = (s: PassThrough) => ['data', 'end', 'error'].map((e) => s.listenerCount(e));
 
 function bridge(stdin: PassThrough) {
   const onCancel = vi.fn();

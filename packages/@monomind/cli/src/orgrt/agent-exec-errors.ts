@@ -1,6 +1,6 @@
 // packages/@monomind/cli/src/orgrt/agent-exec-errors.ts
 
-import { LATEST_FLOOR } from '../latest-models.js';
+import { claudeAliasId } from '../latest-models.js';
 import { ModelBlockedError } from '../shared/model-guard.js';
 import type { FilteredModel } from './agent-models.js';
 import { classifyStderr } from './kimicode-runner-parse.js';
@@ -40,7 +40,7 @@ export const FATAL_CODES = new Set<ExecErrorCode>([
 /** The error event for a `--model` on the block list. `filtered` has the shape
  *  `agent models` uses; `resolved_id` is the full id behind a claude alias. */
 export function modelBlockedEvent(runtime: string, model: string): Record<string, unknown> {
-  const full = runtime === 'claude' ? LATEST_FLOOR.claude[model] : undefined;
+  const full = runtime === 'claude' ? claudeAliasId(model) : undefined;
   const entry: FilteredModel = {
     id: model,
     ...(full ? { resolved_id: full } : {}),

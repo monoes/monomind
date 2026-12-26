@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runAgentExec } from '../orgrt/agent-exec.js';
 import type { AgentExecOptions } from '../orgrt/agent-exec-options.js';
+import { listRuntimeModels } from '../orgrt/agent-models.js';
 import type { AgentRunner } from '../orgrt/agent-runner.js';
 
 async function refused(runtime: string, model?: string, extra: Partial<AgentExecOptions> = {}) {
@@ -37,6 +38,8 @@ describe('agent exec: a blocked model', () => {
     ['claude', 'claude-fable-5-1', {}],
     ['claude', 'fable', { resolved_id: 'claude-fable-5-1' }],
     ['codex', 'gpt-6-astra', {}],
+    ['claude', 'Fable', { resolved_id: 'claude-fable-5-1' }],
+    ['claude', 'fable[1m]', { resolved_id: 'claude-fable-5-1' }],
   ])('%s %s → model-blocked, exit 2, the runner never runs', async (runtime, model, extra) => {
     const { code, events, ran } = await refused(runtime, model);
     expect(code).toBe(2);
@@ -94,5 +97,17 @@ describe('agent exec: a blocked model picked without --model', () => {
       code: 'model-blocked',
       filtered: [{ id: 'claude-fable-5-1', reason: 'blocked' }],
     });
+  });
+});
+
+describe('agent models: a blocked claude alias without a resolved model', () => {
+  it.each(['fable', 'Fable', 'fable[1m]'])('names the full id of %s', async (value) => {
+    const res = await listRuntimeModels('claude', {
+      env: {},
+      listClaude: async () => [{ value, displayName: 'Fable' }],
+    });
+    expect(res.filtered).toContainEqual(
+      expect.objectContaining({ id: value, resolved_id: 'claude-fable-5-1', reason: 'blocked' }),
+    );
   });
 });

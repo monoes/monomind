@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import {
   catalogIds,
+  claudeAliasId,
   type ModelRuntime,
   outdatedModelHint,
   parseModelId,
@@ -300,9 +301,11 @@ export async function listRuntimeModels(
   const filtered: FilteredModel[] = [];
   for (const m of result.models) {
     if (!allowedSet.has(m)) {
+      // Older SDK lists name an alias without the model behind it.
+      const full = m.resolved_id ?? (runtime === 'claude' ? claudeAliasId(m.id) : undefined);
       filtered.push({
         id: m.id,
-        ...(m.resolved_id ? { resolved_id: m.resolved_id } : {}),
+        ...(full ? { resolved_id: full } : {}),
         label: m.label,
         reason: 'blocked',
       });
