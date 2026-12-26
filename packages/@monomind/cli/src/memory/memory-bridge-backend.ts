@@ -38,6 +38,10 @@ const backendSlots = new Map<string, BackendSlot>();
 const MAX_BACKEND_SLOTS = 5;
 export let _embedder: Embedder | null = null;
 let _embedderPromise: Promise<void> | null = null;
+/** When the last load failed: every store and search asks for the embedder, so
+ *  a machine without the model must not retry the load each time. */
+let _embedderFailedAt = 0;
+const EMBEDDER_RETRY_MS = 60_000;
 
 /** Embed a stored document/passage (unprefixed on every tier; no re-index needed). */
 export async function embedDocument(text: string): Promise<Float32Array | null> {
@@ -224,12 +228,14 @@ async function loadEmbedder(): Promise<void> {
     if (embedChildAvailable()) _embedder = childEmbedder;
     return;
   }
+  if (Date.now() - _embedderFailedAt < EMBEDDER_RETRY_MS) return;
   if (!_embedderPromise) {
     _embedderPromise = (async () => {
       try {
         _embedder = await loadLocalEmbedder();
       } catch (e) {
-        _embedderPromise = null; // allow retry (e.g. first call offline)
+        _embedderPromise = null; // allow a later retry (e.g. first call offline)
+        _embedderFailedAt = Date.now();
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
           console.error(
             '[memory-bridge] embedding model failed to load — store and search without vectors:',
@@ -258,6 +264,7 @@ export async function downloadEmbeddingModel(): Promise<void> {
     revision: 'main',
     dtype: spec.dtype,
   });
+  _embedderFailedAt = 0; // the next load can find it now
 }
 
 /**
@@ -281,7 +288,16 @@ export async function openBackendWithFallback(mod: any, cfg: object): Promise<an
   }
 }
 
-export async function getBackend(dbPath?: string): Promise<any | null> {
+export interface GetBackendOptions {
+  /** Skip loading the local ONNX embedding model (read-only / count / stats opens). */
+  loadEmbedder?: boolean;
+}
+
+export async function getBackend(
+  dbPath?: string,
+  options?: GetBackendOptions,
+): Promise<any | null> {
+  const wantEmbedder = options?.loadEmbedder !== false;
   const dir = getDbPath(dbPath);
   let slot = backendSlots.get(dir);
   if (!slot) {
@@ -308,7 +324,17 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
     slot.available = false;
     return null;
   }
-  if (slot.instance) return slot.instance;
+
+  const attachEmbedder = async (backend: any): Promise<any> => {
+    if (!backend || !wantEmbedder) return backend;
+    if (!_embedder) await loadEmbedder();
+    if (_embedder) {
+      backend.setEmbeddingGenerator?.((text: string) => _embedder!.embedDocument(text));
+    }
+    return backend;
+  };
+
+  if (slot.instance) return attachEmbedder(slot.instance);
 
   if (!slot.promise) {
     slot.promise = (async () => {
@@ -317,7 +343,6 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
       try {
         const mod = await import('@monoes/memory');
         engineLoaded = true;
-        await loadEmbedder();
 
         // Local SQLite engine (LanceDB replaced 2026-07): better-sqlite3 when its
         // native binding loads, sql.js (pure WASM) otherwise — both persist text
@@ -338,7 +363,7 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
             const project = projectStore();
             fs.writeFileSync(
               path.join(project.dir, 'origin.json'),
-              JSON.stringify({ path: project.root, updatedAt: new Date().toISOString() }) + '\n',
+              `${JSON.stringify({ path: project.root, updatedAt: new Date().toISOString() })}\n`,
               'utf-8',
             );
           } catch (e) {
@@ -390,7 +415,7 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
     })();
   }
 
-  return slot.promise;
+  return attachEmbedder(await slot.promise);
 }
 
 // ===== Availability / lifecycle =====
@@ -415,6 +440,7 @@ export async function shutdownBridge(): Promise<void> {
   shutdownEmbedChild();
   _embedder = null;
   _embedderPromise = null;
+  _embedderFailedAt = 0;
   _reranker = null;
   _rerankerPromise = null;
 }

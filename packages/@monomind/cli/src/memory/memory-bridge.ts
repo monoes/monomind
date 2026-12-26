@@ -236,7 +236,7 @@ export async function bridgeHealthCheck(dbPath?: string): Promise<{
   stats?: { totalEntries: number; namespaces: string[] };
   error?: string;
 } | null> {
-  const backend = await getBackend(dbPath);
+  const backend = await getBackend(dbPath, { loadEmbedder: false });
   if (!backend) return { healthy: false, backend: 'sqlite', error: 'unavailable' };
 
   try {

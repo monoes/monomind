@@ -240,6 +240,13 @@ export async function checkBuildTools(cwd: string = process.cwd()): Promise<Heal
     if (!version) throw new Error('no version');
     return { name: 'TypeScript', status: 'pass', message: `v${version}` };
   } catch {
+    if (!existsSync(join(cwd, 'tsconfig.json'))) {
+      return {
+        name: 'TypeScript',
+        status: 'info',
+        message: 'Not installed (no tsconfig.json)',
+      };
+    }
     return {
       name: 'TypeScript',
       status: 'warn',

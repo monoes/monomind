@@ -63,6 +63,10 @@ export interface InitManifest {
   /** Opt-in packs installed on top of core (GH #411). Absent on a manifest
    *  written before packs existed — see `installedPacks`. */
   packs?: string[];
+  /** Platforms selected during `init` (e.g. `['claude']`, `['codex']`). */
+  platforms?: string[];
+  /** True when initialized with `--as-plugin` (skips local `.claude/` asset trees). */
+  asPlugin?: boolean;
   /** Every entry ever retired (o-38) — see `RetiredEntry`. Absent on a
    *  manifest written before this field existed; treated as empty. */
   retired?: RetiredEntry[];
@@ -112,6 +116,10 @@ export function readInitManifest(targetDir: string): InitManifest | null {
       ...(Array.isArray(parsed.packs)
         ? { packs: parsed.packs.filter((s: unknown) => typeof s === 'string') }
         : {}),
+      ...(Array.isArray(parsed.platforms)
+        ? { platforms: parsed.platforms.filter((s: unknown) => typeof s === 'string') }
+        : {}),
+      ...(typeof parsed.asPlugin === 'boolean' ? { asPlugin: parsed.asPlugin } : {}),
       retired: Array.isArray(parsed.retired)
         ? parsed.retired.filter(
             (r: unknown): r is RetiredEntry =>
@@ -249,6 +257,66 @@ export function recordPacks(targetDir: string, packs: readonly string[]): void {
     atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   } catch {
     // Non-fatal: without it, installedPacks falls back to what is on disk.
+  }
+}
+
+function platformPresentOnDisk(targetDir: string, platform: string): boolean {
+  switch (platform) {
+    case 'claude':
+      return (
+        fs.existsSync(path.join(targetDir, '.claude', 'settings.json')) ||
+        fs.existsSync(path.join(targetDir, '.mcp.json')) ||
+        fs.existsSync(path.join(targetDir, 'CLAUDE.md'))
+      );
+    case 'codex':
+      return fs.existsSync(path.join(targetDir, '.codex', 'config.toml'));
+    case 'opencode':
+      return (
+        fs.existsSync(path.join(targetDir, 'opencode.json')) ||
+        fs.existsSync(path.join(targetDir, '.opencode'))
+      );
+    case 'kimi':
+      return fs.existsSync(path.join(targetDir, '.kimi-code'));
+    case 'antigravity':
+    case 'gemini':
+      return fs.existsSync(path.join(targetDir, '.gemini'));
+    case 'aider':
+      return fs.existsSync(path.join(targetDir, '.aider.conf.yml'));
+    default:
+      return true;
+  }
+}
+
+/**
+ * Record selected platforms and `--as-plugin` mode so `doctor` can scope checks.
+ * `platforms` is the union of previously initialized platforms still on disk and
+ * this run's platforms; `asPlugin` reflects the most recent init.
+ */
+export function recordInitMode(
+  targetDir: string,
+  mode: { platforms?: readonly string[]; asPlugin?: boolean },
+): void {
+  if (!mode.platforms?.length && mode.asPlugin === undefined) return;
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
+  const existing = readInitManifest(targetDir);
+  const manifest: InitManifest = existing ?? {
+    version: 1,
+    skills: [],
+    commands: [],
+    agents: [],
+    kimiSkills: [],
+    kimiPluginCommands: [],
+    opencodeSkills: [],
+  };
+  const retained = (existing?.platforms ?? []).filter((p) => platformPresentOnDisk(targetDir, p));
+  const merged = [...new Set([...retained, ...(mode.platforms ?? [])])].sort();
+  if (merged.length > 0) manifest.platforms = merged;
+  if (mode.asPlugin !== undefined) manifest.asPlugin = Boolean(mode.asPlugin);
+  try {
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  } catch {
+    // Non-fatal: doctor falls back to filesystem markers.
   }
 }
 

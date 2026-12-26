@@ -119,6 +119,11 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
     return null;
   }
 
+  /** Attach or clear the embedding generator on an already-open backend in place. */
+  setEmbeddingGenerator(generator: EmbeddingGenerator | undefined): void {
+    this.config.embeddingGenerator = generator;
+  }
+
   // Bodies live in sql-backend-ann.ts (file-size sweep) — thin wrappers here
   // keep the same call signatures and visibility other methods rely on.
   protected annCachePath(): string | null {

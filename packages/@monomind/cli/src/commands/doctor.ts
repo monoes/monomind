@@ -5,12 +5,15 @@
  * github.com/monoes/monomind
  */
 
+import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { MACHINE_ONLY_CHECKS } from '../init/fast-path.js';
+import { readInitManifest } from '../init/init-manifest.js';
 import { output } from '../output.js';
 import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
+import { withoutRuntimeInstall } from '../utils/transformers-loader.js';
 import { checkCatalog, checkOrgSkills } from './doctor-catalog-checks.js';
 import { checkTokenCostSettings } from './doctor-cost-checks.js';
 import { checkDecisionModel, checkDecisionModelIfConfigured } from './doctor-decision-checks.js';
@@ -30,7 +33,6 @@ import {
   checkVersionFreshness,
   installClaudeCode,
 } from './doctor-env-checks.js';
-import { downgradeFreshInstallWarnings } from './doctor-fresh-install.js';
 import { checkHookMonograph } from './doctor-hook-monograph-checks.js';
 import { checkHookSettings } from './doctor-hook-settings-checks.js';
 import { type DoctorResult, doctorJsonPayload } from './doctor-json.js';
@@ -297,9 +299,38 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
     ['platforms', checkPlatforms],
   ];
 
-  const allChecks: [string, CheckFn][] = isCodeProject
-    ? [...alwaysOnChecks, ...codeOnlyChecks]
-    : alwaysOnChecks;
+  // Platform & plugin-mode scoping: skip Claude-only checks on non-Claude
+  // projects and skip local `.claude/` asset checks under `--as-plugin`.
+  const manifest = readInitManifest(cwd);
+  const asPlugin = manifest?.asPlugin === true;
+  const usesClaude = manifest?.platforms?.length
+    ? manifest.platforms.includes('claude')
+    : existsSync(path.join(cwd, '.claude', 'settings.json')) ||
+        existsSync(path.join(cwd, 'CLAUDE.md')) ||
+        existsSync(path.join(cwd, '.mcp.json'))
+      ? true
+      : !(
+          existsSync(path.join(cwd, '.codex', 'config.toml')) ||
+          existsSync(path.join(cwd, 'opencode.json')) ||
+          existsSync(path.join(cwd, '.kimi-code'))
+        );
+  const CLAUDE_ONLY_CHECK_IDS = new Set([
+    'claude',
+    'claude-runtime',
+    'gates',
+    'hook-settings',
+    'registry',
+    'api',
+  ]);
+  const PLUGIN_SKIPPED_CHECK_IDS = new Set(['helpers', 'gates', 'hook-settings', 'registry']);
+
+  const allChecks: [string, CheckFn][] = (
+    isCodeProject ? [...alwaysOnChecks, ...codeOnlyChecks] : alwaysOnChecks
+  ).filter(
+    ([id]) =>
+      (usesClaude || !CLAUDE_ONLY_CHECK_IDS.has(id)) &&
+      (!asPlugin || !PLUGIN_SKIPPED_CHECK_IDS.has(id)),
+  );
 
   const componentMap: Record<string, () => Promise<HealthCheck | HealthCheck[]>> = {
     version: () => checkVersionFreshness({ readOnly: mode.readOnly }),
@@ -403,7 +434,6 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
         ? allChecks.filter(([id]) => id !== 'version')
         : allChecks;
   const results: DoctorResult[] = [];
-  const warnedBeforeDowngrade = new Set<string>();
   const fixOutcomes: { component: string; outcome: 'applied' | 'failed' }[] = [];
   const fixes: string[] = [];
 
@@ -417,27 +447,25 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   if (!json && !problemsOnly) spinner.start();
 
   try {
-    const settled: DoctorResult[] = [];
-    for (const [id, check] of checksToRun) {
-      try {
-        const result = skippedCheck(id, mode, Boolean(component)) ?? (await check());
-        for (const r of Array.isArray(result) ? result : [result])
-          settled.push({ ...r, component: id });
-      } catch (err) {
-        settled.push({
-          name: 'Check',
-          status: 'fail',
-          message: err instanceof Error ? err.message : 'Unknown error',
-          component: id,
-        });
+    const settled = await withoutRuntimeInstall(async () => {
+      const out: DoctorResult[] = [];
+      for (const [id, check] of checksToRun) {
+        try {
+          const result = skippedCheck(id, mode, Boolean(component)) ?? (await check());
+          for (const r of Array.isArray(result) ? result : [result])
+            out.push({ ...r, component: id });
+        } catch (err) {
+          out.push({
+            name: 'Check',
+            status: 'fail',
+            message: err instanceof Error ? err.message : 'Unknown error',
+            component: id,
+          });
+        }
       }
-    }
+      return out;
+    });
     spinner.stop();
-
-    // Warnings the fresh-install pass below relabels as info are still fixable.
-    for (const r of settled) if (r.status === 'warn') warnedBeforeDowngrade.add(r.name);
-    // P2-14: expected warnings on a brand-new install read as info.
-    if (!ctx.flags.verbose) downgradeFreshInstallWarnings(settled, ctx.cwd);
 
     for (const r of settled) {
       results.push(r);
@@ -462,13 +490,7 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   // needs `--fix`: `--install` alone never runs it.
   if (autoInstall || showFix) {
     const needsFix = (name: string) =>
-      results.some(
-        (r) =>
-          r.name === name &&
-          (r.status === 'warn' ||
-            r.status === 'fail' ||
-            (r.status === 'info' && warnedBeforeDowngrade.has(name))),
-      );
+      results.some((r) => r.name === name && (r.status === 'warn' || r.status === 'fail'));
     const applyFix = async (
       name: string,
       component: string,
