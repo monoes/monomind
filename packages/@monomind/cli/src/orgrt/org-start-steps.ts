@@ -49,7 +49,8 @@ import { firstLookAudit, plantNotifier, plantWatchFor } from './planted-paths.js
 import { expandOrgPolicyPathVars, promptVarsFor } from './prompt-vars.js';
 import { pushCredentialWarning } from './push-credentials.js';
 import * as questionOps from './questions.js';
-import { acquireReleaseLock, isReleaseLockEnabled } from './release-guard.js';
+import { isReleaseLockEnabled } from './release-guard.js';
+import { claimReleaseLock } from './release-lock-watch.js';
 import { ownStartId } from './run-liveness.js';
 import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
@@ -189,7 +190,7 @@ export async function prepareOrgStart(
   // 'stopped' before info.json is published so no contender can steal the lock.
   if (isReleaseLockEnabled(name, def)) {
     const resume = resumeRuntime;
-    const lock = acquireReleaseLock(daemon.root, name, run, {
+    const lock = await claimReleaseLock(daemon.root, name, run, {
       beforePublish: resume
         ? () => {
             const { closedBy: _, ...rest } = resume.prev;

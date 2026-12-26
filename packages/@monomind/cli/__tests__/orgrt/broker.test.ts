@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,10 +31,37 @@ describe('broker registry', () => {
     expect(existsSync(join(dir, 'alpha.json'))).toBe(false);
   });
 
+  /** Rewrites fields of the registered entry, as another owner would have. */
+  const edit = (patch: Record<string, unknown>) => {
+    const file = join(dir, 'alpha.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...patch }));
+  };
+
   it('treats a stale registration (owner crashed without cleanup) as unregistered', () => {
     registerOrg('alpha', 'http://127.0.0.1:9001', dir);
+    edit({ pid: spawnSync(process.execPath, ['-e', '']).pid }); // exited
     // staleMs=0 means "any age counts as stale"
     expect(lookupOrg('alpha', dir, 0)).toBeNull();
+  });
+
+  it('a stale registration whose pid now names another process is gone too', () => {
+    registerOrg('alpha', 'http://127.0.0.1:9001', dir);
+    const start = JSON.parse(readFileSync(join(dir, 'alpha.json'), 'utf8')).pidStart;
+    expect(start).toBeTruthy();
+    edit({ pidStart: `${start}0` });
+    expect(lookupOrg('alpha', dir, 0)).toBeNull();
+  });
+
+  it('keeps the entry of a live owner after a sleep, marked stale', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      registerOrg('alpha', 'http://127.0.0.1:9001', dir, 'secret');
+      expect(lookupOrg('alpha', dir)?.stale).toBeUndefined();
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      expect(lookupOrg('alpha', dir)).toMatchObject({ credential: 'secret', stale: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects unsafe org names to prevent path escapes via the registry file path', () => {

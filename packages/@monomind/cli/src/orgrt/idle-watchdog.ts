@@ -25,6 +25,7 @@ import { startLeadWatch } from './lead-watch.js';
 import { taskTag } from './loadouts.js';
 import * as questionOps from './questions.js';
 import { startOriginDriftWatch } from './release-guard.js';
+import { startReleaseLockBeat } from './release-lock-watch.js';
 import type { OrgRole } from './types.js';
 import { WriteLedger } from './write-ledger.js';
 
@@ -90,6 +91,7 @@ export function startIdleWatchdog(
   const stopLeadWatch = startLeadWatch(daemon, name, running, roleActivity);
   const stopUnreadWatch = startUnreadWatch(daemon, name, running); // sections orgs only (P3.13)
   const stopOriginWatch = startOriginDriftWatch(daemon, name, running); // release orgs only
+  const stopLockBeat = startReleaseLockBeat(daemon, name, running); // holders of the release lock
   // Keeps the suspension heartbeat up for this run; no watch counts a sleep as silence.
   const stopSleepWatch = hostSleep.retain((ms) =>
     bus.emit({
@@ -103,6 +105,7 @@ export function startIdleWatchdog(
     stopLeadWatch,
     stopUnreadWatch,
     stopOriginWatch,
+    stopLockBeat,
     stopSleepWatch,
     keepAwake.hold(), // the computer stays awake while this run is active
   ].filter((fn): fn is () => void => typeof fn === 'function');

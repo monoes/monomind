@@ -12,13 +12,17 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { hostSleep } from './host-suspend.js';
+import { ownStartId, recordedPidLiveness } from './run-liveness.js';
 import { ORG_NAME_RE } from './types.js';
 
 export interface BrokerEntry {
   url: string;
   pid: number;
+  /** The process's start identity (run-liveness.ts): tells a reused pid apart. */
+  pidStart?: string;
   updatedAt: number;
+  /** Set by lookupOrg: the heartbeat is old but the owner is still running. */
+  stale?: true;
   credential?: string;
   /** M4: the hosting daemon's project root — one root is one trust domain. */
   root?: string;
@@ -125,6 +129,7 @@ export function registerOrg(
   const entry: BrokerEntry = {
     url,
     pid: process.pid,
+    pidStart: ownStartId(),
     updatedAt: Date.now(),
     ...(normalizedCred ? { credential: normalizedCred } : {}),
     ...(root ? { root: normalizeRoot(root) } : {}),
@@ -143,7 +148,9 @@ export function unregisterOrg(name: string, dir = defaultRegistryDir()): void {
   }
 }
 
-/** Find which process (if any) currently hosts org `name`. Null if never registered or the registration is stale (owner crashed without cleanup). */
+/** Find which process (if any) currently hosts org `name`. Null if never registered or its owner
+ *  crashed without cleanup. An old heartbeat alone does not say that: after a host sleep every one
+ *  is old, so a live owner's entry is returned marked `stale`. */
 export function lookupOrg(
   name: string,
   dir = defaultRegistryDir(),
@@ -151,8 +158,10 @@ export function lookupOrg(
 ): BrokerEntry | null {
   try {
     const entry = JSON.parse(readFileSync(entryPath(name, dir), 'utf8')) as BrokerEntry;
-    if (Date.now() - hostSleep.shift(entry.updatedAt) >= staleMs) return null;
-    return entry;
+    if (Date.now() - entry.updatedAt < staleMs) return entry;
+    return recordedPidLiveness(entry.pid, entry.pidStart) === 'alive'
+      ? { ...entry, stale: true }
+      : null;
   } catch {
     return null;
   }
