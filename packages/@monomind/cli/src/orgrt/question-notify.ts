@@ -91,9 +91,7 @@ export function isPlantedPathNotice(role: string, question: string): boolean {
 }
 
 type NotifyTarget =
-  | { kind: 'macos' }
-  | { kind: 'linux' }
-  | { kind: 'custom'; file: string; fixedArgs: string[] };
+  { kind: 'macos' } | { kind: 'linux' } | { kind: 'custom'; file: string; fixedArgs: string[] };
 
 function resolveTarget(deps: QuestionNotifyDeps): NotifyTarget | null {
   const env = deps.env ?? process.env;
@@ -170,8 +168,7 @@ export function sendQuestionNotification(
   }
   const childEnv: NodeJS.ProcessEnv = {
     ...env,
-    MONOMIND_NOTIFY_EVENT:
-      payload.event === 'opened' ? 'question-opened' : 'question-reminder',
+    MONOMIND_NOTIFY_EVENT: payload.event === 'opened' ? 'question-opened' : 'question-reminder',
     MONOMIND_NOTIFY_ORG: payload.org,
     MONOMIND_NOTIFY_QUESTION_ID: payload.questionId,
     MONOMIND_NOTIFY_COMMAND: commandToRun,

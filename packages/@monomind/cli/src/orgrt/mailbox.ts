@@ -16,10 +16,7 @@ const MERGE_HEADER_RE = /^\[system:batched-delivery count=(\d+) nonce=([0-9a-f]+
 type QueuedOrigin = 'human' | 'task' | 'agent-mail' | 'system';
 
 function classifyOrigin(text: string): QueuedOrigin {
-  if (
-    text.startsWith('[answer from human]') ||
-    text.startsWith('[question dismissed by human]')
-  ) {
+  if (text.startsWith('[answer from human]') || text.startsWith('[question dismissed by human]')) {
     return 'human';
   }
   if (/^\[task:[^\]\s]+\]/.test(text)) return 'task';

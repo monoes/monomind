@@ -8,6 +8,11 @@ import type { RunningOrg } from './daemon-types.js';
 import { OPERATOR_NOTICE_ROLE } from './question-state.js';
 import { askHumanRecord } from './questions.js';
 
+export interface BudgetContext {
+  daemon: OrgDaemon;
+  org: string;
+}
+
 function bossRemedy(org: string, roleId: string, detail: string, orgWide: boolean): string {
   if (orgWide) {
     return (

@@ -450,6 +450,18 @@ Questions are stored in `<org>/questions.json`. Each entry has a `questionId`, `
 and `resolvedBy`). A dismissed entry keeps `answer: null` and adds
 `state: "dismissed"`, `dismissedAt`, `dismissReason` (when given) and `resolvedBy`.
 
+When a **blocking** question opens, the daemon sends an operator notification once (and one
+reminder before the one-hour `HOLD_TTL_MS` hold expires) carrying only the org name and the
+`monomind org questions <name>` command — never the model-written question text. By default this
+uses `/usr/bin/osascript` on macOS (passing values as `argv`, never interpolating script text),
+`notify-send` on Linux when present, and does nothing on Windows. Notifications are suppressed in
+tests, in CI, for non-blocking questions, and for planted-path notices. An operator can disable
+notifications or set a custom executable (invoked directly without a shell, receiving data via
+arguments and `MONOMIND_NOTIFY_*` environment variables) only via the daemon's environment
+(`MONOMIND_ORG_NOTIFY=off`, `MONOMIND_ORG_NOTIFY_CMD=/path/to/cmd`) or
+`~/.monomind/operator-settings.json` (`org.questionNotify`, `org.questionNotifyCommand`) — never via
+the org definition or project files.
+
 ```text
 ❓ [q-1] 2026-09-21 14:13Z  coder: ship?
 ✓ [q-2] 2026-09-10 00:26Z  coder: old?
