@@ -56,7 +56,8 @@ export function oneLine(value: unknown, max = MAX_SUMMARY): string {
 function shellWord(value: unknown): string | null {
   if (typeof value !== 'string' || !value || value.length > 1000) return null;
   if (value.startsWith('-') || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return null;
-  return /^[\w.:/@=-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+  // Bare only what bash and zsh both leave alone: a leading `=` is expanded by zsh.
+  return /^[\w./:@][\w./:@=-]*$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 /** `monomind org <verb> <args…>`, or `fallback` when an argument cannot be quoted. */

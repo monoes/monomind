@@ -2,11 +2,21 @@
  * `monomind org pending`: one read-only list of everything in the project that
  * waits for the person, each with the command that resolves it.
  */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orgCommand } from '../commands/org.js';
+import { validateAction } from '../commands/org-observe.js';
 import { signOrgDef } from '../orgrt/org-signature.js';
 import { PlantWatch } from '../orgrt/planted-paths.js';
 import { mkdtempSync } from './tmp-track.js';
@@ -216,4 +226,41 @@ describe('org pending', () => {
     expect(list.find((i) => i.kind === 'unreadable')?.command).toBe('monomind org approvals o');
     expect(readFileSync(orgDir('o', 'approvals.json'), 'utf8')).toBe('{ not json');
   });
+
+  const SHELLS = [
+    ['/bin/zsh', ['-f']],
+    ['/bin/bash', ['--norc', '--noprofile']],
+  ] as const;
+  const ODD = [
+    ...['=sh', '=nonexistent', '~root', 'a=~', '$(echo x)', '`echo x`', '*', '?', '[a]', '{a,b}'],
+    ...['!x', '#x', '^x', '%1', 'a b', 'a;b', '&', '|', '<', '>', '\\', '"q"', "it's", '$HOME'],
+    'plain.id_1:2/3@x=y',
+  ];
+
+  it.each(SHELLS)('builds commands %s reads back unchanged', async (shell, noRc) => {
+    if (!existsSync(shell)) return;
+    addOrg('o');
+    write('o', 'approvals.json', {
+      approvals: ODD.map((roleId, ts) => ({
+        roleId,
+        action: 'Bash',
+        question: 'q',
+        ts,
+        approved: null,
+      })),
+    });
+    // Something for a glob to match.
+    writeFileSync(join(home, 'a'), '');
+
+    for (const [i, item] of (await items()).entries()) {
+      const words = item.command.replace(/^monomind /, '');
+      const read = execFileSync(shell, [...noRc, '-c', `printf '%s\\n' ${words}`], {
+        cwd: home,
+        env: { HOME: home, PATH: '/usr/bin:/bin' },
+        encoding: 'utf8',
+      });
+      expect(read.split('\n').slice(0, -1)).toEqual(['org', 'approve', 'o', ODD[i], 'Bash']);
+    }
+  });
+
 });
