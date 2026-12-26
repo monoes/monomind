@@ -52,8 +52,8 @@ export const DIRECTORIES = {
     '.claude/helpers',
     '.gemini',
     '.gemini/skills',
-    '.gemini/rules',
     '.agents',
+    '.agents/rules',
     '.agents/skills',
   ],
   runtime: [

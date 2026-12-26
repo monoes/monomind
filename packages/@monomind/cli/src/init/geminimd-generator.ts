@@ -3,10 +3,9 @@
  * Generates Antigravity (agy) configuration and rules for Monomind integration.
  *
  * Outputs:
- *  - GEMINI.md             — agent instructions read by agy
- *  - .gemini/rules/monomind.md — rules file for Monomind workflows
+ *  - GEMINI.md                    — agent instructions read by agy
+ *  - .agents/rules/monomind.md    — workspace rules file discovered by agy
  *  - .gemini/helpers/statusline.sh — shell script for the agy status bar
- *  - .gemini/settings.json — wires the status bar command into agy
  */
 
 import { VERSION } from '../index.js';
@@ -23,13 +22,15 @@ export function generateGeminiMd(_options: InitOptions): string {
 > excerpts injected into them) to its model provider. See
 > https://github.com/monoes/monomind/blob/main/doc/privacy.md
 
-Behavioral rules live in \`.gemini/rules/monomind.md\` and apply to every task.
+Behavioral rules live in \`.agents/rules/monomind.md\` and apply to every task.
 
 ## Status Bar
 
-The Monomind status bar is wired into agy via \`.gemini/helpers/statusline.sh\`.
-It shows live: graph node count, stale-node count, agent routing, cost metrics,
-and git state. The bar refreshes automatically whenever agy polls it.
+Antigravity CLI reads its \`statusLine\` setting from user-level
+\`~/.gemini/antigravity-cli/settings.json\` (not project \`.gemini/settings.json\`).
+To enable the Monomind status bar in \`agy\`, run \`/statusline\` pointing at this
+project's \`.gemini/helpers/statusline.sh\` (or add it under \`statusLine\` in
+\`~/.gemini/antigravity-cli/settings.json\`).
 
 To check system health at any time:
 \`\`\`bash
@@ -62,9 +63,14 @@ Org role provider can be set to \`gemini\` in the org JSON:
 `;
 }
 
-/** Generate .gemini/rules/monomind.md */
+/** Generate .agents/rules/monomind.md (with YAML frontmatter required by agy) */
 export function generateGeminiRulesMd(_options: InitOptions): string {
-  return `# Monomind Workflow Rules for Antigravity
+  return `---
+trigger: always_on
+description: Monomind workflow rules for Antigravity (Monograph, memory, mesh, Second Brain)
+---
+
+# Monomind Workflow Rules for Antigravity
 
 ## Knowledge Graph (Monograph)
 
@@ -89,9 +95,8 @@ export function generateGeminiRulesMd(_options: InitOptions): string {
 
 ## Statusline
 
-- The Monomind status bar renders at the bottom of the agy chat window.
-- It is driven by \`.gemini/helpers/statusline.sh\` → \`.gemini/helpers/statusline.cjs\`.
-- Run \`node .gemini/helpers/statusline.cjs\` to see it in the terminal.
+- Antigravity CLI configures its status bar in user-level \`~/.gemini/antigravity-cli/settings.json\` (or via \`/statusline\`).
+- Point it at \`.gemini/helpers/statusline.sh\` → \`.gemini/helpers/statusline.cjs\`, or run \`node .gemini/helpers/statusline.cjs\` in the terminal.
 `;
 }
 

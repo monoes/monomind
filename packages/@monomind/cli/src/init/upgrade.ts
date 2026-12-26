@@ -39,6 +39,7 @@ import {
   type UpgradeResult,
 } from './upgrade-steps.js';
 import { upgradeAgentsMd } from './write-agents.js';
+import { repairAntigravityFiles } from './write-antigravity.js';
 import { writeCapabilitiesDoc } from './write-capabilities.js';
 import { repairOpencodeConfig } from './write-opencode.js';
 import { keepUnmergedSettings, readSettingsObject, SETTINGS_TOO_LARGE } from './write-settings.js';
@@ -227,13 +228,17 @@ export async function executeUpgrade(
     }
 
     // 1.5b. Migrate legacy multi-block AGENTS.md (agents-md:codex / agents-md /
-    // agents-md:kimi) into one shared block without touching user text.
+    // agents-md:kimi) into one shared block without touching user text, and
+    // repair Antigravity rules/statusLine paths written by older releases.
     const agentsMdMigrated = upgradeAgentsMd(targetDir, upgradeOptions, docsResult);
+    const agyRepaired = repairAntigravityFiles(targetDir, upgradeOptions, guard);
     const refreshedBlocks = refreshInstructionBlocks(targetDir, upgradeOptions, docsResult);
     if (agentsMdMigrated && !refreshedBlocks.includes('AGENTS.md')) {
       result.updated.push('AGENTS.md');
     }
-    result.updated.push(...refreshedBlocks);
+    for (const item of [...agyRepaired, ...refreshedBlocks]) {
+      if (!result.updated.includes(item)) result.updated.push(item);
+    }
 
     // 1.6. Collapse the one-block-per-platform copies an older install left in
     // `.agents/skills` (every platform sharing it wrote its own full copy).
