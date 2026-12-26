@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  codexHookCommand,
   generateCodexAgentsMd,
   generateCodexHookScript,
   generateCodexHooksConfig,
@@ -62,8 +63,8 @@ describe('Codex', () => {
   it('registers the bridge for UserPromptSubmit', () => {
     const toml = generateCodexHooksConfig();
     expect(toml).toContain('[[hooks.UserPromptSubmit]]');
-    expect(toml).toMatch(
-      /\[\[hooks\.UserPromptSubmit\.hooks\]\]\ntype = "command"\ncommand = "node \.codex\/hooks\/monomind-hook\.cjs"/,
+    expect(toml).toContain(
+      `[[hooks.UserPromptSubmit.hooks]]\ntype = "command"\ncommand = ${JSON.stringify(codexHookCommand(false))}`,
     );
   });
 

@@ -7,7 +7,19 @@
  */
 
 import { MCP_NPM_ENV, mcpCommand, monomindNpx } from '../platform-adapters/renderers/mcp.js';
+import { NO_NODE_BLOCKS, NO_NODE_QUIET, RESOLVE_NODE_ASSIGN } from './node-resolve.js';
 import type { InitOptions } from './types.js';
+
+/** The tools the Codex bridge checks before they run; PreToolUse matches only these. */
+const SHELL_TOOLS = ['shell_command', 'exec_command', 'command_execution', 'Bash'];
+const WRITE_TOOLS = ['apply_patch', 'edit', 'write', 'file_edit', 'Write', 'Edit', 'MultiEdit'];
+export const CODEX_GATE_MATCHER = `^(${[...SHELL_TOOLS, ...WRITE_TOOLS].join('|')})$`;
+
+/** POSIX hook command: without any node, the gate blocks and the other events do nothing. */
+export function codexHookCommand(gate: boolean): string {
+  const noNode = gate ? NO_NODE_BLOCKS : NO_NODE_QUIET;
+  return `sh -c '${RESOLVE_NODE_ASSIGN} ${noNode} exec "$n" .codex/hooks/monomind-hook.cjs'`;
+}
 
 /**
  * Selecting Codex must also install the native hook bridge: it is what turns
@@ -73,8 +85,8 @@ process.stdin.on("end", () => {
 
   const tool = payload.tool_name || "";
   const toolInput = payload.tool_input || {};
-  const shellTools = new Set(["shell_command", "exec_command", "command_execution", "Bash"]);
-  const writeTools = new Set(["apply_patch", "edit", "write", "file_edit", "Write", "Edit", "MultiEdit"]);
+  const shellTools = new Set(${JSON.stringify(SHELL_TOOLS)});
+  const writeTools = new Set(${JSON.stringify(WRITE_TOOLS)});
   let event = null;
   let gateInput = {};
   if (eventName === "PreToolUse" && shellTools.has(tool)) {
@@ -125,15 +137,15 @@ process.stdin.on("end", () => {
 }
 
 export function generateCodexHooksConfig(): string {
-  const command = 'node .codex/hooks/monomind-hook.cjs';
+  const command = codexHookCommand(false);
   const commandWindows = 'node .codex\\\\hooks\\\\monomind-hook.cjs';
   return [
     '# monomind:start native-hooks',
     '[[hooks.PreToolUse]]',
-    'matcher = ".*"',
+    `matcher = ${tomlString(CODEX_GATE_MATCHER)}`,
     '[[hooks.PreToolUse.hooks]]',
     'type = "command"',
-    `command = ${tomlString(command)}`,
+    `command = ${tomlString(codexHookCommand(true))}`,
     `command_windows = ${tomlString(commandWindows)}`,
     'statusMessage = "Monomind pre-tool checks"',
     'timeout = 5',

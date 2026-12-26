@@ -25,6 +25,7 @@ import { recordPacks } from './init-manifest.js';
 import { initProjectMemory, seedProjectMemory } from './init-memory.js';
 import { initKnowledgeGraph, runDoctorFix } from './init-post-steps.js';
 import { claimInstructionFile } from './instruction-owner.js';
+import { NODE_PATH_WARNING, recordNodePath } from './node-resolve.js';
 import { installedPacks, packsOnDisk } from './pack-install.js';
 import { PACK_NAMES } from './packs.js';
 import { wantsAgentsDirs, wantsGeminiDirs } from './platform-dirs.js';
@@ -399,6 +400,9 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         options.headless,
         alreadySetUp,
       );
+
+    // Where the hook commands look for node when PATH has none.
+    if (!recordNodePath(targetDir)) (result.warnings ??= []).push(NODE_PATH_WARNING);
 
     // Hash what this run left on disk (after adapters and doctor rewrote some
     // of it), so the next run can tell a user edit from an untouched file.

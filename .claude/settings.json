@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" pre-bash'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || { echo \"[gates] BLOCKED: the safety check cannot run. There is no node on PATH and no working one recorded in ~/.monomind/node-path. Fix it in a terminal where node works: mkdir -p ~/.monomind && node -p process.execPath > ~/.monomind/node-path (or start this app from a shell that has node on PATH).\" >&2; exit 2; }; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" pre-bash'",
             "timeout": 5
           }
         ]
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" pre-search'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" pre-search'",
             "timeout": 4
           }
         ]
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" pre-agent'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" pre-agent'",
             "timeout": 3
           }
         ]
@@ -85,7 +85,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" pre-write'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || { echo \"[gates] BLOCKED: the safety check cannot run. There is no node on PATH and no working one recorded in ~/.monomind/node-path. Fix it in a terminal where node works: mkdir -p ~/.monomind && node -p process.execPath > ~/.monomind/node-path (or start this app from a shell that has node on PATH).\" >&2; exit 2; }; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" pre-write'",
             "timeout": 5
           }
         ]
@@ -117,7 +117,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" post-edit'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" post-edit'",
             "timeout": 10
           }
         ]
@@ -137,7 +137,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" post-graph-tool'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" post-graph-tool'",
             "timeout": 2
           }
         ]
@@ -179,17 +179,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" route'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" route'",
             "timeout": 12
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/monolean-tracker.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/monolean-tracker.cjs\"'",
             "timeout": 3
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/mesh-inbox.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/mesh-inbox.cjs\"'",
             "timeout": 3
           }
         ]
@@ -209,27 +209,27 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" session-restore'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" session-restore'",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/mesh-title.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/mesh-title.cjs\"'",
             "timeout": 3
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/monograph-freshen.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/monograph-freshen.cjs\"'",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/control-start.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/control-start.cjs\"'",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/monolean-activate.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/monolean-activate.cjs\"'",
             "timeout": 5
           }
         ]
@@ -258,7 +258,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" session-end'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" session-end'",
             "timeout": 10
           }
         ]
@@ -295,11 +295,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" compact-manual'"
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" compact-manual'"
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" session-end'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" session-end'",
             "timeout": 5
           }
         ]
@@ -319,11 +319,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" compact-auto'"
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" compact-auto'"
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" session-end'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" session-end'",
             "timeout": 6
           }
         ]
@@ -344,12 +344,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; echo \"$p\")/.claude/helpers/handlers/capture-handler.cjs\" subagent-start",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/handlers/capture-handler.cjs\" subagent-start'",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/monolean-propagate.cjs\"'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/monolean-propagate.cjs\"'",
             "timeout": 3
           }
         ]
@@ -379,12 +379,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/hook-handler.cjs\" post-task'",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/hook-handler.cjs\" post-task'",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "node \"$(p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; echo \"$p\")/.claude/helpers/handlers/capture-handler.cjs\" subagent-stop",
+            "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/handlers/capture-handler.cjs\" subagent-stop'",
             "timeout": 10
           }
         ]
@@ -489,7 +489,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; exec node \"$p/.claude/helpers/statusline.cjs\"'"
+    "command": "sh -c 'p=\"$CLAUDE_PROJECT_DIR\"; [ -d \"$p/.claude/helpers\" ] || p=\"$PWD\"; while [ ! -d \"$p/.claude/helpers\" ] && [ \"$p\" != \"/\" ]; do p=$(dirname \"$p\"); done; n=node; command -v node >/dev/null 2>&1 || { n=; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do case \"$c\" in /*|[A-Za-z]:*) [ -f \"$c\" ] && [ -x \"$c\" ] && n=\"$c\" && break;; esac; done <\"$f\"; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$p/.claude/helpers/statusline.cjs\"'"
   },
   "mcpServers": {
     "monomind": {

@@ -16,6 +16,7 @@ import {
   recordHelpersVersion,
 } from './helper-version.js';
 import { FORCE_SYNC_GENERATORS, helperFileMode } from './helpers-generator.js';
+import { moveHookCommands } from './hook-command-move.js';
 import { refreshInstructionBlocks, upgradeClaudeMd } from './instruction-owner.js';
 import {
   keptPinWarning,
@@ -24,6 +25,7 @@ import {
   repinPlatformConfigs,
   repinPostCommitHooks,
 } from './mcp-pin.js';
+import { NODE_PATH_WARNING, recordNodePath } from './node-resolve.js';
 import { retireRemovedFiles } from './retired-files.js';
 import { generateSettings } from './settings-generator.js';
 import { findSourceDir, findSourceHelpersDir, MAX_EXEC_FILE_BYTES } from './shared.js';
@@ -354,6 +356,11 @@ export async function executeUpgrade(
         result.settingsUpdated = ['Created new settings.json'];
       }
     }
+
+    // Every upgrade, not only --settings: hook commands find node outside
+    // PATH, from the record written here.
+    moveHookCommands(targetDir, result, guard);
+    if (!recordNodePath(targetDir)) guard.warnings.push(NODE_PATH_WARNING);
 
     // 4. Add monomind's allow rules an existing settings.json lacks (every
     // upgrade, not only --settings), so new generated commands stop prompting.
