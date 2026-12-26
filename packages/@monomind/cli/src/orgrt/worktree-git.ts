@@ -392,9 +392,15 @@ export function isInsideRegeneratedDir(relPath: string): boolean {
 }
 
 /** Parse `git status --porcelain=v1 -z --untracked-files=all --ignored=matching`. */
-export function parsePorcelainZ(out: string): { dirtyEntries: number; ignoredFiles: string[] } {
+export function parsePorcelainZ(out: string): {
+  dirtyEntries: number;
+  /** Those that only differ in the working tree from what is staged. */
+  modifiedFiles: string[];
+  ignoredFiles: string[];
+} {
   const tokens = out.split('\0');
   let dirtyEntries = 0;
+  const modifiedFiles: string[] = [];
   const ignoredFiles: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const rec = tokens[i];
@@ -406,9 +412,20 @@ export function parsePorcelainZ(out: string): { dirtyEntries: number; ignoredFil
       if (!isInsideRegeneratedDir(path)) ignoredFiles.push(path);
     } else {
       dirtyEntries++;
+      if (xy === ' M') modifiedFiles.push(path);
     }
   }
-  return { dirtyEntries, ignoredFiles };
+  return { dirtyEntries, modifiedFiles, ignoredFiles };
+}
+
+/** Do all of `files` go through a content filter (git-lfs, …)? */
+export function allFiltered(wtPath: string, files: string[]): boolean {
+  if (files.length === 0) return false;
+  const out = hardenedGitOut(wtPath, ['check-attr', '-z', '--stdin', 'filter'], {
+    input: `${files.join('\0')}\0`,
+  }).split('\0');
+  // Triples: path, attribute, value.
+  return files.every((_, k) => !['', 'unspecified', 'unset'].includes(out[k * 3 + 2] ?? ''));
 }
 
 /** Return tracked paths carrying `--assume-unchanged` (lowercase tag) or

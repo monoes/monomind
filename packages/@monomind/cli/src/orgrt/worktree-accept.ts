@@ -53,14 +53,17 @@ export function acceptTree(
   return adminDir ? { ok: true, adminDir } : { ok: false, why: 'git lists no worktree here' };
 }
 
-// Runs this process currently holds; a marker naming our pid is live only then.
-const held = new Set<string>();
+// Runs this process currently holds, with the markers it wrote for each; a
+// marker naming our pid is live only then.
+const held = new Map<string, Set<string>>();
 const heldKey = (repoRoot: string, orgName: string, runId: string): string =>
   `${realDir(repoRoot) ?? repoRoot}\0${orgName}\0${runId}`;
 
 /** Record, inside git's admin directory, that this process's run uses the tree. */
 export function claimTree(repoRoot: string, wtPath: string, orgName: string, runId: string): void {
-  held.add(heldKey(repoRoot, orgName, runId));
+  const key = heldKey(repoRoot, orgName, runId);
+  const markers = held.get(key) ?? new Set<string>();
+  held.set(key, markers);
   const adminDir = findAdminDir(repoRoot, wtPath);
   if (!adminDir) return;
   try {
@@ -70,15 +73,28 @@ export function claimTree(repoRoot: string, wtPath: string, orgName: string, run
       pid: process.pid,
       pidStart: processStartId(process.pid),
     };
-    writeFileSync(join(adminDir, OWNER_FILE), JSON.stringify(owner), { mode: 0o600 });
+    const marker = join(adminDir, OWNER_FILE);
+    writeFileSync(marker, JSON.stringify(owner), { mode: 0o600 });
+    markers.add(marker);
   } catch {
     /* without a marker, runtime.json still guards against another process */
   }
 }
 
-/** The run's sessions have all ended. */
+/** The run's sessions have all ended. Its markers are rewritten, so that other
+ *  processes see it too while this one lives on. */
 export function releaseRunClaim(repoRoot: string, orgName: string, runId: string): void {
-  held.delete(heldKey(repoRoot, orgName, runId));
+  const key = heldKey(repoRoot, orgName, runId);
+  for (const marker of held.get(key) ?? []) {
+    const owner = readRecord(marker);
+    if (owner?.pid !== process.pid || owner.run !== runId) continue;
+    try {
+      writeFileSync(marker, JSON.stringify({ ...owner, released: true }), { mode: 0o600 });
+    } catch {
+      /* the marker went with its tree, or still names this process */
+    }
+  }
+  held.delete(key);
 }
 
 function readRecord(path: string): Record<string, unknown> | null {
@@ -99,6 +115,7 @@ export function heldByLiveRun(
 ): boolean {
   const owner = readRecord(join(adminDir, OWNER_FILE));
   if (owner) {
+    if (owner.released === true) return false;
     if (owner.pid === process.pid) {
       const run = String(owner.run);
       return run !== ownRun && held.has(heldKey(repoRoot, String(owner.org), run));

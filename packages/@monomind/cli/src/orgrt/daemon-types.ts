@@ -12,6 +12,7 @@ import { agentRoles, type EndpointWait } from './endpoint-roles.js';
 import type { RoleFence } from './fence.js';
 import type { Mailbox } from './mailbox.js';
 import type { PolicyEngine } from './policy.js';
+import type { OriginDrift } from './release-guard-cleanup.js';
 import type { RoleSlot } from './role-slot.js';
 import type { SessionLedger } from './session-ledger.js';
 import type { TaskProcesses } from './task-cancel.js';
@@ -113,6 +114,8 @@ export interface RunningOrg {
   spawnRole?: (role: OrgRole, roleCheckpoint?: RoleCheckpoint) => void;
   /** Git worktree path if workspace: 'worktree' — cleaned up on stop. */
   worktreePath?: string;
+  /** Why the origin-drift guard is stopping this run. */
+  originDrift?: OriginDrift;
   /** Task DAG for structured work ordering. */
   taskDag?: TaskDag;
   /** Directory role sessions run in — oversized mail digests are written here. */

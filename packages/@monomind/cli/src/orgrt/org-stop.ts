@@ -15,11 +15,8 @@ import {
   readIdleRecord,
 } from './idle-deadline.js';
 import { closeOrgRunBrowsers } from './org-browsers.js';
-import {
-  cleanupReleaseWorktrees,
-  releaseHeldReleaseLock,
-  releaseReleaseLock,
-} from './release-guard.js';
+import { releaseHeldReleaseLock, releaseReleaseLock } from './release-guard.js';
+import { finishOriginDrift } from './release-guard-cleanup.js';
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
 import { releaseRunTmpdirs } from './role-tmpdir.js';
 import { sandboxStubs } from './sandbox-stubs.js';
@@ -274,12 +271,13 @@ async function finishStop(
     };
     // With a session still running, the run keeps its claim on its trees.
     if (running.size === 0) releaseRunClaim(daemon.root, name, org.run);
+    else void allDone.then(() => releaseRunClaim(daemon.root, name, org.run));
     if (org.worktreePath) cleanupTree('shared', org.worktreePath);
     for (const [roleId, agent] of org.agents.entries()) {
       if (agent.worktreePath) cleanupTree(roleId, agent.worktreePath);
     }
     if (closedBy === 'origin-drift') {
-      cleanupReleaseWorktrees(daemon.root, name);
+      finishOriginDrift(daemon.root, name, org, running.size > 0);
     }
     try {
       execFileSync('git', ['worktree', 'prune'], {

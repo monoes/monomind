@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -137,6 +138,23 @@ describe('a tree of a live run', () => {
 
     releaseRunClaim(repo, 'demo', 'r1');
     releaseRunClaim(repo, 'demo', 'r2');
+    expect(sweep(repo).reclaimed.map((r) => r.path)).toContain(wt);
+  });
+
+  it('is free for other processes once its run released it', () => {
+    const { repo } = makeRepo();
+    const wt = allocate(repo, 'r1');
+    const marker = join(repo, '.git/worktrees/worktree-dev/monomind-owner.json');
+    // Another process sees this one's pid, alive, in the marker.
+    const elsewhere = () => {
+      const owner = JSON.parse(readFileSync(marker, 'utf8'));
+      const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']);
+      children.push(other);
+      writeFileSync(marker, JSON.stringify({ ...owner, pid: other.pid, pidStart: undefined }));
+    };
+    releaseRunClaim(repo, 'demo', 'r1');
+    elsewhere();
+
     expect(sweep(repo).reclaimed.map((r) => r.path)).toContain(wt);
   });
 

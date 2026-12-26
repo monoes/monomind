@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -17,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import {
   allocateRoleWorktree,
+  formatWorktreeNotices,
   preserveAndRemoveWorktree,
 } from '../../src/orgrt/worktree-preserve.js';
 
@@ -177,6 +179,35 @@ describe('removing a role worktree', () => {
     expect(existsSync(join(wt, 'late.md'))).toBe(true);
   });
 
+  it('does not claim a filtered file was changed when only the filter could tell', () => {
+    const repo = makeRepo();
+    git(repo, 'config', 'filter.trap.clean', 'tr A-Z a-z');
+    git(repo, 'config', 'filter.trap.smudge', 'tr a-z A-Z');
+    const wt = join(repo, '.monomind/orgs/demo/worktree-dev');
+    git(repo, 'worktree', 'add', '-q', wt, 'HEAD', '--detach');
+    const touch = () => utimesSync(join(wt, 'a.txt'), new Date(), new Date(Date.now() - 60_000));
+    const remove = () =>
+      preserveAndRemoveWorktree({
+        repoRoot: repo,
+        orgName: 'demo',
+        runId: 'r1',
+        roleId: 'dev',
+        wtPath: wt,
+      });
+    touch();
+    const { keptMsg } = formatWorktreeNotices('demo', remove());
+    expect(keptMsg).toContain('may be changed');
+    expect(keptMsg).not.toContain('uncommitted or untracked');
+
+    writeFileSync(join(wt, 'new.md'), 'x\n');
+    expect(formatWorktreeNotices('demo', remove()).keptMsg).toContain('uncommitted or untracked');
+    rmSync(join(wt, 'new.md'));
+
+    // The advice holds: `git status` compares it, and the tree can go.
+    expect(git(wt, 'status', '--porcelain')).toBe('');
+    expect(remove().action).toBe('removed');
+  });
+
   it('keeps a locked worktree', () => {
     const repo = makeRepo();
     const wt = join(repo, '.monomind/orgs/demo/worktree-dev');
@@ -223,9 +254,25 @@ describe('removing a role worktree', () => {
     const wt = running.agents.get('dev')!.worktreePath!;
     await new Promise((r) => setTimeout(r, 200));
 
-    await daemon.stopOrg('demo');
+    const src = join(repo, '.monomind/orgs/demo/work/src');
+    git(repo, 'worktree', 'add', '-q', src, 'HEAD', '--detach');
+    running.originDrift = { kind: 'new-tag', newTags: ['v9.9.9'], message: 'new tag v9.9.9' };
+    const ends: any[] = [];
+    running.bus.subscribe((e: any) => e.reason === 'org-complete' && ends.push(e.data));
+
+    await daemon.stopOrg('demo', { closedBy: 'origin-drift' });
 
     expect(existsSync(wt)).toBe(true);
+    expect(existsSync(src)).toBe(true);
+    expect(ends).toHaveLength(1);
+    expect(ends[0].cleanup.remaining[0].error).toBe('role-still-running');
+
+    // Once the session does end, its tree is free, for this process and others.
+    const owner = join(repo, '.git/worktrees/worktree-dev/monomind-owner.json');
+    expect(JSON.parse(readFileSync(owner, 'utf8')).released).toBeUndefined();
     release();
+    await vi.waitFor(() =>
+      expect(JSON.parse(readFileSync(owner, 'utf8')).released).toBe(true),
+    );
   }, 30_000);
 });

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { projectOrgsDir } from './types.js';
 import { acceptTree, claimTree, heldByLiveRun, isRoleTreeName } from './worktree-accept.js';
 import {
+  allFiltered,
   detectGitlinksOrNestedGit,
   findHiddenIndexFlagFiles,
   firstErrorLine,
@@ -95,7 +96,7 @@ function inspectWorktree(repoRoot: string, wtPath: string, scanNested: boolean):
         },
       ];
     }
-    const { dirtyEntries, ignoredFiles } = parsePorcelainZ(
+    const { dirtyEntries, modifiedFiles, ignoredFiles } = parsePorcelainZ(
       hardenedGitOut(wtPath, [
         'status',
         '--porcelain=v1',
@@ -105,7 +106,12 @@ function inspectWorktree(repoRoot: string, wtPath: string, scanNested: boolean):
         '--ignore-submodules=all',
       ]),
     );
-    if (dirtyEntries > 0) return ['dirty', { dirtyEntries }];
+    if (dirtyEntries > 0) {
+      // Filters are off here, since a role could have configured them, so git
+      // compares such a file unfiltered and may list one that nobody changed.
+      const unsure = modifiedFiles.length === dirtyEntries && allFiltered(wtPath, modifiedFiles);
+      return ['dirty', { dirtyEntries, ...(unsure ? { detail: 'content-filter' } : {}) }];
+    }
     if (ignoredFiles.length > 0) {
       return [
         'ignored-files',
@@ -240,7 +246,11 @@ export function formatWorktreeNotices(
   }
   if (res.action === 'kept') {
     let why: string;
-    if (res.reason === 'dirty') {
+    if (res.reason === 'dirty' && res.detail === 'content-filter') {
+      why =
+        `${res.dirtyEntries} file(s) under a content filter such as git-lfs may be changed;` +
+        ' the filter is not run here, `git status` tells';
+    } else if (res.reason === 'dirty') {
       why = `${res.dirtyEntries ?? 'uncommitted/untracked'} uncommitted or untracked change(s)`;
     } else if (res.reason === 'ignored-files') {
       const sample = (res.ignoredFiles ?? []).slice(0, 5).join(', ');

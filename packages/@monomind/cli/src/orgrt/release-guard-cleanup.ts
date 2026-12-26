@@ -119,8 +119,13 @@ function listGitWorktrees(repoRoot: string): string[] {
 /** Remove the clean linked worktrees directly in `.monomind/orgs/<orgName>/work/`,
  *  after anchoring their commits. Those with work in them, or that fail to
  *  remove (e.g. locked), are listed in `remaining`; a linked `work/` directory
- *  and worktrees outside it are untouched. */
-export function cleanupReleaseWorktrees(repoRoot: string, orgName: string): ReleaseWorktreeCleanup {
+ *  and worktrees outside it are untouched. With `stillRunning` nothing is
+ *  removed: a role that has not ended may be working in any of them. */
+export function cleanupReleaseWorktrees(
+  repoRoot: string,
+  orgName: string,
+  opts: { stillRunning?: boolean } = {},
+): ReleaseWorktreeCleanup {
   const removed: string[] = [];
   const remaining: Array<{ path: string; error: string }> = [];
   const workRoot = join(projectOrgsDir(repoRoot), orgName, 'work');
@@ -143,6 +148,7 @@ export function cleanupReleaseWorktrees(repoRoot: string, orgName: string): Rele
       roleId: 'release',
       wtPath,
       workDir: workRoot,
+      stillRunning: opts.stillRunning,
     });
     const { refMsg } = formatWorktreeNotices(orgName, res);
     if (refMsg) console.warn(`[orgrt] ${refMsg}`);
@@ -179,9 +185,20 @@ export function formatOriginDriftSummary(
   return parts.join('; ');
 }
 
+/** The end of an origin-drift stop, once the roles were told to stop. */
+export function finishOriginDrift(
+  repoRoot: string,
+  orgName: string,
+  run: { bus: OrgBus; originDrift?: OriginDrift },
+  stillRunning: boolean,
+): void {
+  const cleanup = cleanupReleaseWorktrees(repoRoot, orgName, { stillRunning });
+  if (run.originDrift) emitOriginDriftComplete(run.bus, run.originDrift, cleanup);
+}
+
 /** Emit the `org-complete` status event with partial/external semantics so
  *  history.jsonl and run reports capture the drift blocker and cleanup result. */
-export function emitOriginDriftComplete(
+function emitOriginDriftComplete(
   bus: OrgBus,
   drift: OriginDrift,
   cleanup: ReleaseWorktreeCleanup,

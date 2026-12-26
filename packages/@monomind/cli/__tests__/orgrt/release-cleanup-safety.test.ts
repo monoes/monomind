@@ -69,6 +69,18 @@ describe('release worktree cleanup', () => {
     expect(existsSync(join(wt, 'notes.md'))).toBe(true);
   });
 
+  it('removes nothing while a role may still work in it', () => {
+    const { repo, work } = makeRepo();
+    const wt = join(work, 'src');
+    git(repo, 'worktree', 'add', '-q', wt, 'HEAD', '--detach');
+
+    const res = cleanupReleaseWorktrees(repo, 'release', { stillRunning: true });
+
+    expect(res.removed).toEqual([]);
+    expect(res.remaining.map((r) => r.error)).toEqual(['role-still-running']);
+    expect(existsSync(wt)).toBe(true);
+  });
+
   it('saves detached commits before removing a clean worktree', () => {
     const { repo, work } = makeRepo();
     const wt = join(work, 'src');
