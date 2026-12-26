@@ -34,6 +34,11 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  NO_NODE_BLOCKS,
+  NO_NODE_QUIET,
+  RESOLVE_NODE_ASSIGN,
+} from '../packages/@monomind/cli/src/init/node-lookup.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN_NAME = 'mastermind';
@@ -193,10 +198,13 @@ function matchesEntry(rel, entry) {
 }
 
 function buildHooksJson(asyncHooks) {
-  const handler = (sub) => `node "\${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs" ${sub}`;
-  const standalone = (file) => `node "\${CLAUDE_PLUGIN_ROOT}/helpers/${file}"`;
-  const capture = (sub) =>
-    `node "\${CLAUDE_PLUGIN_ROOT}/helpers/handlers/capture-handler.cjs" ${sub}`;
+  // As `init` writes them: find node outside PATH too; only the gates block without it.
+  const run = (script, sub = '', { noNode = NO_NODE_QUIET, guard = '' } = {}) =>
+    `sh -c '${guard}${RESOLVE_NODE_ASSIGN} ${noNode} exec "$n" "$CLAUDE_PLUGIN_ROOT/helpers/${script}"${sub && ` ${sub}`}'`;
+  const handler = (sub, options) => run('hook-handler.cjs', sub, options);
+  const gate = (sub) => handler(sub, { noNode: NO_NODE_BLOCKS });
+  const standalone = (file) => run(file);
+  const capture = (sub) => run('handlers/capture-handler.cjs', sub);
   const cmd = (command, timeout) =>
     timeout === undefined ? { type: 'command', command } : { type: 'command', command, timeout };
   const kgGuard =
@@ -206,8 +214,8 @@ function buildHooksJson(asyncHooks) {
   const config = {
     hooks: {
       PreToolUse: [
-        { matcher: 'Bash', hooks: [cmd(handler('pre-bash'), 5)] },
-        { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [cmd(handler('pre-write'), 5)] },
+        { matcher: 'Bash', hooks: [cmd(gate('pre-bash'), 5)] },
+        { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [cmd(gate('pre-write'), 5)] },
         { matcher: 'Task|Agent', hooks: [cmd(handler('pre-agent'), 3)] },
         { matcher: 'Grep|Glob', hooks: [cmd(handler('pre-search'), 4)] },
       ],
@@ -249,7 +257,7 @@ function buildHooksJson(asyncHooks) {
         },
       ],
       SubagentStop: [{ hooks: [cmd(handler('post-task'), 5), cmd(capture('subagent-stop'), 10)] }],
-      Stop: [{ hooks: [cmd(`sh -c '${kgGuard} exec ${handler('kg-distill')}'`, 5)] }],
+      Stop: [{ hooks: [cmd(handler('kg-distill', { guard: `${kgGuard} ` }), 5)] }],
     },
   };
   markAsyncHooks(config.hooks, asyncHooks);

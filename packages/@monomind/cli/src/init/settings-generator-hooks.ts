@@ -38,7 +38,7 @@ export const RESOLVE_PROJECT_DIR_ASSIGN =
  * command then takes the one recorded outside the project (node-resolve.ts).
  * `noNode` says what happens when there is none at all.
  */
-function hookCmd(script: string, subcommand = '', noNode = NO_NODE_QUIET): string {
+export function hookCmd(script: string, subcommand = '', noNode = NO_NODE_QUIET): string {
   const args = subcommand ? ` ${subcommand}` : '';
   return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} ${RESOLVE_NODE_ASSIGN} ${noNode} exec "$n" "$p/${script}"${args}'`;
 }

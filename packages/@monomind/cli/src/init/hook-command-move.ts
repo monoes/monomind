@@ -10,10 +10,10 @@ import { backup } from '../platform-adapters/mutation.js';
 import { CODEX_GATE_MATCHER, codexHookCommand } from './codex-generator.js';
 import type { FileGuard } from './file-guard.js';
 import { atomicWriteFile } from './fs-helpers.js';
-import { NO_NODE_QUIET, RESOLVE_NODE_ASSIGN } from './node-resolve.js';
 import {
   generateHooksConfig,
   generateStatusLineConfig,
+  hookCmd,
   KG_DISTILL_GUARD,
   RESOLVE_PROJECT_DIR_ASSIGN,
 } from './settings-generator-hooks.js';
@@ -29,7 +29,13 @@ const ENV_DIR = String.raw`(?:\$\{CLAUDE_PROJECT_DIR:-\.\}|%CLAUDE_PROJECT_DIR%|
 const SEARCH = escaped(RESOLVE_PROJECT_DIR_ASSIGN);
 /** The Stop guard of earlier releases, which only ran the hook when asked. */
 const OPT_IN = String.raw`\[ "\$MONOMIND_[A-Z_]+" = true \] \|\| exit 0;`;
-const GUARD = `(?:(?:${escaped(KG_DISTILL_GUARD)}|${OPT_IN}) )?`;
+/** The Stop guard as releases wrote it, whatever KG_DISTILL_GUARD says now. */
+const RELEASED_GUARD =
+  'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
+  '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
+const GUARD = `(?:(?:${escaped(KG_DISTILL_GUARD)}|${escaped(RELEASED_GUARD)}|${OPT_IN}) )?`;
+/** The status line `init upgrade --settings` once filled in. */
+const NODE_E_STATUSLINE = `node -e "var c=require('child_process'),p=require('path'),r;try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');process.argv.splice(1,0,s);require(s)"`;
 
 /** Every command form an earlier init (or `guidance setup`) wrote. */
 const GENERATED = [
@@ -37,6 +43,7 @@ const GENERATED = [
   String.raw`node "\$\(${SEARCH} echo "\$p"\)/${SCRIPT}"${SUB}`,
   `sh -c 'exec ${NODE} "${ENV_DIR}/${SCRIPT}"${SUB}'`,
   `(?:cmd /c )?${NODE} "?(?:${ENV_DIR}/)?${SCRIPT}"?${SUB}`,
+  escaped(NODE_E_STATUSLINE),
 ].map((form) => new RegExp(`^${form}$`));
 
 const CALL = /\.claude\/helpers\/([\w./-]+\.(?:cjs|mjs|js))["')]*(?:[ \t]+([a-z][a-z0-9-]*))?/g;
@@ -49,13 +56,11 @@ function callOf(command: string): string | undefined {
 
 /** A hook of an earlier release with no current command: the same, made quiet. */
 function retired(command: string): string | undefined {
-  if (!/\/(?:hook-handler\.cjs|auto-memory-hook\.mjs)"/.test(command)) return undefined;
   if (!GENERATED.some((form) => form.test(command))) return undefined;
-  const next = command.replace(
-    ' exec node "$p/',
-    () => ` ${RESOLVE_NODE_ASSIGN} ${NO_NODE_QUIET} exec "$n" "$p/`,
-  );
-  return next === command ? undefined : next;
+  const [, script, sub] = [...command.matchAll(CALL)].pop() ?? [];
+  if (!/^(?:hook-handler\.cjs|auto-memory-hook\.mjs|graphify-freshen\.cjs)$/.test(script ?? ''))
+    return undefined;
+  return hookCmd(`.claude/helpers/${script}`, sub);
 }
 
 interface Entry {
@@ -75,18 +80,21 @@ function moveSettingsCommands(settings: Record<string, any>): { moved: number; k
 
   let moved = 0;
   const kept: string[] = [];
-  const move = (entry: Entry | undefined, label: string | undefined) => {
+  const move = (entry: Entry | undefined, label: string) => {
     const command = entry?.command;
     if (typeof command !== 'string') return;
     const id = callOf(command);
     let next = id === undefined ? undefined : (current.get(id) ?? retired(command));
     if (!entry || !next || command === next) return;
     if (!GENERATED.some((form) => form.test(command))) {
-      if (label && !command.includes('.monomind/node-path')) kept.push(`${label}: ${id}`);
+      if (!command.includes('.monomind/node-path')) kept.push(`${label}: ${id}`);
       return;
     }
     const optIn = new RegExp(OPT_IN).exec(command)?.[0];
-    if (optIn) next = next.replace(KG_DISTILL_GUARD, () => optIn);
+    if (optIn)
+      next = next.includes(KG_DISTILL_GUARD)
+        ? next.replace(KG_DISTILL_GUARD, () => optIn)
+        : next.replace("sh -c '", () => `sh -c '${optIn} `);
     entry.command = next;
     moved++;
   };
@@ -96,7 +104,7 @@ function moveSettingsCommands(settings: Record<string, any>): { moved: number; k
     for (const group of groups)
       if (Array.isArray(group?.hooks)) for (const entry of group.hooks) move(entry, event);
   }
-  move(settings.statusLine, undefined);
+  move(settings.statusLine, 'statusLine');
   return { moved, kept };
 }
 

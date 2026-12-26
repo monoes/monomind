@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initCommand } from '../src/commands/init.js';
 import { recordNodePath } from '../src/init/node-resolve.js';
 import { executeUpgrade } from '../src/init/upgrade.js';
@@ -206,5 +206,67 @@ describe('init upgrade', () => {
     expect(toml).toContain(custom);
     expect(toml).toContain('matcher = ".*"');
     expect(res.warnings?.find((w) => w.includes('customised'))).toContain('PreToolUse');
+  });
+});
+
+describe('init upgrade and older commands', () => {
+  const hook = (command: string) => ({ type: 'command', command });
+  const oldDir = '${CLAUDE_PROJECT_DIR:-.}/.claude/helpers';
+  const session = (...list: string[]) => ({ SessionStart: [{ hooks: list.map(hook) }] });
+  /** The status line `init upgrade --settings` once filled in. */
+  const NODE_E = `node -e "var c=require('child_process'),p=require('path'),r;try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');process.argv.splice(1,0,s);require(s)"`;
+
+  it('moves hooks for helpers no release writes any more', async () => {
+    write(
+      settingsPath(),
+      JSON.stringify({
+        hooks: session(
+          `sh -c 'exec node "${oldDir}/auto-memory-hook.mjs" import'`,
+          `sh -c 'exec node "${oldDir}/graphify-freshen.cjs"'`,
+          'cmd /c node %CLAUDE_PROJECT_DIR%/.claude/helpers/auto-memory-hook.mjs sync',
+        ),
+      }),
+    );
+    await executeUpgrade(dir);
+    for (const c of commands()) {
+      expect(c).toContain('.monomind/node-path');
+      expect(c).toContain('[ -n "$n" ] || exit 0;');
+    }
+    expect(find('auto-memory-hook.mjs" import\'')).toHaveLength(1);
+    expect(find('auto-memory-hook.mjs" sync\'')).toHaveLength(1);
+    expect(find('graphify-freshen.cjs"\'')).toHaveLength(1);
+  });
+
+  it('moves the node -e status line', async () => {
+    write(settingsPath(), JSON.stringify({ hooks: {}, statusLine: hook(NODE_E) }));
+    await executeUpgrade(dir);
+    expect(settings().statusLine?.command).toContain('.monomind/node-path');
+  });
+
+  it('leaves a customised status line and says so', async () => {
+    const custom = `MY_FLAG=1 node .claude/helpers/statusline.cjs`;
+    write(settingsPath(), JSON.stringify({ hooks: {}, statusLine: hook(custom) }));
+    const res = await executeUpgrade(dir);
+    expect(settings().statusLine?.command).toBe(custom);
+    expect(res.warnings?.find((w) => w.includes('customised'))).toContain(
+      'statusLine: statusline.cjs',
+    );
+  });
+
+  it('still knows the Stop guard of this release after the guard changes', async () => {
+    vi.resetModules();
+    vi.doMock('../src/init/settings-generator-hooks.js', async (load) => ({
+      ...(await load<typeof import('../src/init/settings-generator-hooks.js')>()),
+      KG_DISTILL_GUARD: 'case "$MONOMIND_KG_NUDGE" in 1|true) ;; *) exit 0;; esac;',
+    }));
+    const later = await import('../src/init/upgrade.js');
+    vi.doUnmock('../src/init/settings-generator-hooks.js');
+    const guard =
+      'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
+      '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
+    const stop = `sh -c '${guard} ${RESOLVE} exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill'`;
+    write(settingsPath(), JSON.stringify({ hooks: { Stop: [{ hooks: [hook(stop)] }] } }));
+    await later.executeUpgrade(dir);
+    expect(commands()[0]).toContain('.monomind/node-path');
   });
 });
