@@ -6,6 +6,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectOrgsDir } from './types.js';
+import { OPERATOR_NOTICE_ROLE } from './types-role.js';
+
+export { OPERATOR_NOTICE_ROLE };
 
 /** A dismissed question: closed without an answer. Recorded in questions.json
  *  next to the question itself; `answer` stays null. */
@@ -47,8 +50,10 @@ export function savedOrgDefHasRole(root: string, org: string, role: string): boo
 
 /** True only when the org's saved definition is readable and no longer has a
  *  role `role`. A missing or unreadable definition says nothing about the
- *  role, so it is never taken as "removed". */
+ *  role, so it is never taken as "removed". The operator's own notices have no
+ *  role to deliver to, so they always count. */
 export function roleRemovedFromOrgDef(root: string, org: string, role: string): boolean {
+  if (role === OPERATOR_NOTICE_ROLE) return true;
   return savedOrgDefHasRole(root, org, role) === false;
 }
 

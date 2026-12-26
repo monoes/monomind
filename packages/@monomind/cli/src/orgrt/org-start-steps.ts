@@ -139,7 +139,6 @@ export async function prepareOrgStart(
   const notifier = () => ({
     bus: daemon.orgs.get(name)?.bus,
     askHuman: (r: string, q: string, b?: boolean) => daemon.askHuman(name, r, q, b),
-    def,
   });
   const plantWatch = plantWatchFor(daemon.root, name, plantNotifier(name, notifier));
   plantWatch.onFirstLook = firstLookAudit(notifier);

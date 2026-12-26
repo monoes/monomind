@@ -8,6 +8,7 @@ import {
   closedQuestionReason,
   dismissalNote,
   isOpenQuestion,
+  OPERATOR_NOTICE_ROLE,
   type QuestionDismissal,
   roleRemovedFromOrgDef,
   savedOrgDefHasRole,
@@ -70,13 +71,14 @@ export function writeQuestions(
  *  nudges or stops the new run, and answering it pushes context into a role
  *  that never asked. Answered entries have no effect on a new run, so they are
  *  kept as history; the dropped question's text is still in its own run's
- *  bus.jsonl ('question' event). */
+ *  bus.jsonl ('question' event). An open notice to the operator stays: it
+ *  is reported once, and no role waits on it. */
 export function clearQuestionsForFreshStart(daemon: OrgDaemon, org: string): void {
   if (!existsSync(questionsPath(daemon.root, org))) return;
   const data = readQuestions(daemon.root, org);
-  const answered = data.questions.filter((q) => !isOpenQuestion(q));
-  if (answered.length !== data.questions.length)
-    writeQuestions(daemon.root, org, { ...data, questions: answered });
+  const kept = data.questions.filter((q) => !isOpenQuestion(q) || q.role === OPERATOR_NOTICE_ROLE);
+  if (kept.length !== data.questions.length)
+    writeQuestions(daemon.root, org, { ...data, questions: kept });
 }
 
 /** Pending questions that legitimately hold the run (ADR-O001 D4).
@@ -179,6 +181,8 @@ export function answerQuestion(
     const closed = closedQuestionReason(questionId, data.questions[idx]);
     if (closed) return { ok: false, error: closed };
     const question = data.questions[idx].question;
+    // A caller naming a role does not send an operator notice's answer there.
+    if (data.questions[idx].role === OPERATOR_NOTICE_ROLE) role = OPERATOR_NOTICE_ROLE;
     // #572: only the role that asked can be "removed" — a caller naming some
     // other unknown role still gets "role not found" instead of an answer
     // recorded against a question whose asker never receives it.
@@ -295,6 +299,7 @@ type Running = NonNullable<ReturnType<OrgDaemon['orgs']['get']>>;
  *  running definition lacks it; only without a readable saved definition does
  *  the running one decide. */
 function roleRemoved(daemon: OrgDaemon, org: string, role: string): boolean {
+  if (role === OPERATOR_NOTICE_ROLE) return true;
   const running = daemon.orgs.get(org);
   if (running?.pendingRoles?.has(role) || running?.deferredSpawns?.has(role)) return false;
   const saved = savedOrgDefHasRole(daemon.root, org, role);
@@ -303,6 +308,7 @@ function roleRemoved(daemon: OrgDaemon, org: string, role: string): boolean {
 }
 
 function removedNote(role: string, what: 'answer' | 'dismissal'): string {
+  if (role === OPERATOR_NOTICE_ROLE) return `operator notice — ${what} recorded, told to no role`;
   return `role "${role}" is no longer in the org definition — ${what} recorded, not delivered`;
 }
 
