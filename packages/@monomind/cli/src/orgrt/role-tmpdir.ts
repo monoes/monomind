@@ -126,6 +126,12 @@ export function removeRoleTmpdir(
   return true;
 }
 
+/** Paths of every role tmpdir the daemon created and still tracks for this run. */
+export function listRunTmpdirs(org: string, run: string | undefined): string[] {
+  const set = registry.get(key(org, run));
+  return set ? [...set.keys()] : [];
+}
+
 /** Removes every role tmpdir recorded for this run (org stop). */
 export function releaseRunTmpdirs(org: string, run: string | undefined): void {
   const set = registry.get(key(org, run));

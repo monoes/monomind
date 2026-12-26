@@ -1,13 +1,22 @@
 // packages/@monomind/cli/__tests__/orgrt/org-stop-browsers.test.ts
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getLaunchedPid, launchBrowser } from '@monoes/monobrowse';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { createRoleTmpdir } from '../../src/orgrt/role-tmpdir.js';
 
 const require = createRequire(import.meta.url);
 const createdDirs: string[] = [];
@@ -153,8 +162,8 @@ afterAll(() => {
   }
 });
 
-describe('org stop closes browsers launched by the org without touching user browsers', () => {
-  it('closes org-owned monobrowse browsers on stopOrg and leaves user browsers running', async () => {
+describe('org stop and session end close role-tmpdir browsers without touching user or sibling browsers', () => {
+  it('closes a browser whose profile lives in a daemon-recorded role tmpdir on org stop before releaseRunTmpdirs', async () => {
     const projectRoot = makeDir('org-stop-browsers-');
     mkdirSync(join(projectRoot, '.monomind', 'orgs'), { recursive: true });
     writeFileSync(
@@ -180,7 +189,6 @@ describe('org stop closes browsers launched by the org without touching user bro
     const userPid = getLaunchedPid(userPort)!;
     extraPids.push(userPid);
 
-    // Start the org.
     const daemon = new OrgDaemon(projectRoot, {
       queryFn: echoQuery as any,
       forward: false,
@@ -189,17 +197,27 @@ describe('org stop closes browsers launched by the org without touching user bro
     });
     const running = await daemon.startOrg('webqa');
 
-    // Simulate a role inside this org run launching a monobrowse browser
-    // with an owned monobrowse temp profile (as `monomind browse open` does).
+    // Create a real role tmpdir via createRoleTmpdir (as runAgentSession does)
+    // and launch a browser with its profile directly inside that role tmpdir.
+    const roleTmp = createRoleTmpdir({
+      org: 'webqa',
+      role: 'boss',
+      run: running.run,
+      root: projectRoot,
+    })!;
+    expect(roleTmp).toBeTruthy();
+    createdDirs.push(roleTmp);
+
     const orgBrowserDir = makeDir('org-browser-');
-    const orgExe = makeFakeChrome(orgBrowserDir, 'org-browser-uuid');
-    const orgProfile = join(tmpdir(), `monomind-browse-${process.pid}-${randomUUID().slice(0, 8)}`);
+    const orgExe = makeFakeChrome(orgBrowserDir, 'org-role-tmp-browser-uuid');
+    const orgProfile = join(roleTmp, `monomind-browse-${process.pid}-${randomUUID().slice(0, 8)}`);
     mkdirSync(orgProfile, { recursive: true });
-    createdDirs.push(orgProfile);
+
     process.env.MONOMIND_ORG_NAME = 'webqa';
     process.env.MONOMIND_ORG_RUN = running.run;
     process.env.MONOMIND_ORG_ROLE = 'boss';
     process.env.MONOMIND_ORG_ROOT = projectRoot;
+    process.env.MONOMIND_ORG_BROWSER_LEASES_DIR = join(roleTmp, '.monobrowse-org-leases');
     const orgPort = await launchBrowser({
       port: 0,
       userDataDir: orgProfile,
@@ -212,11 +230,8 @@ describe('org stop closes browsers launched by the org without touching user bro
     delete process.env.MONOMIND_ORG_RUN;
     delete process.env.MONOMIND_ORG_ROLE;
     delete process.env.MONOMIND_ORG_ROOT;
+    delete process.env.MONOMIND_ORG_BROWSER_LEASES_DIR;
 
-    expect(isAlive(orgPid)).toBe(true);
-    expect(isAlive(userPid)).toBe(true);
-
-    // Unrelated live process to confirm nothing kills by name/guess.
     const innocent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
       stdio: 'ignore',
     });
@@ -225,8 +240,155 @@ describe('org stop closes browsers launched by the org without touching user bro
     await daemon.stopOrg('webqa');
 
     expect(await waitDead(orgPid)).toBe(true);
+    expect(existsSync(roleTmp)).toBe(false);
     expect(isAlive(userPid)).toBe(true);
     expect(isAlive(innocent.pid!)).toBe(true);
     expect(running.busEvents().some((e) => e.reason === 'org-browsers-closed')).toBe(true);
   }, 15_000);
+
+  it('closes a role session browser through the real session-end path without touching another session browser', async () => {
+    const projectRoot = makeDir('org-session-end-browsers-');
+    mkdirSync(join(projectRoot, '.monomind', 'orgs'), { recursive: true });
+    writeFileSync(
+      join(projectRoot, '.monomind', 'orgs', 'sessorg.json'),
+      JSON.stringify({
+        name: 'sessorg',
+        goal: 'session browser cleanup',
+        run_config: { idle_minutes: 0 },
+        roles: [
+          { id: 'boss', title: 'Boss', type: 'boss', reports_to: null },
+          { id: 'qa', title: 'QA', type: 'worker', reports_to: 'boss' },
+        ],
+      }),
+    );
+
+    const browserBinDir = makeDir('sess-browser-bin-');
+    const sessionExe = makeFakeChrome(browserBinDir, 'sess1-browser-uuid');
+    const siblingExe = makeFakeChrome(makeDir('sess2-bin-'), 'sess2-browser-uuid');
+
+    let qaSessionTmp: string | undefined;
+    let qaLeasesDir: string | undefined;
+    let qaBrowserPid: number | undefined;
+    let qaLaunchReady!: () => void;
+    const qaLaunched = new Promise<void>((r) => {
+      qaLaunchReady = r;
+    });
+
+    const queryFn = ({ prompt, options }: any) =>
+      (async function* () {
+        const env = (options?.env ?? {}) as Record<string, string | undefined>;
+        for await (const m of prompt) {
+          if (env.MONOMIND_ORG_ROLE === 'qa' && !qaBrowserPid) {
+            qaSessionTmp = env.TMPDIR;
+            qaLeasesDir = env.MONOMIND_ORG_BROWSER_LEASES_DIR;
+            const profile = join(
+              qaSessionTmp!,
+              `monomind-browse-${process.pid}-${randomUUID().slice(0, 8)}`,
+            );
+            mkdirSync(profile, { recursive: true });
+            const prev = {
+              MONOMIND_ORG_NAME: process.env.MONOMIND_ORG_NAME,
+              MONOMIND_ORG_RUN: process.env.MONOMIND_ORG_RUN,
+              MONOMIND_ORG_ROLE: process.env.MONOMIND_ORG_ROLE,
+              MONOMIND_ORG_ROOT: process.env.MONOMIND_ORG_ROOT,
+              MONOMIND_ORG_BROWSER_LEASES_DIR: process.env.MONOMIND_ORG_BROWSER_LEASES_DIR,
+            };
+            process.env.MONOMIND_ORG_NAME = env.MONOMIND_ORG_NAME;
+            process.env.MONOMIND_ORG_RUN = env.MONOMIND_ORG_RUN;
+            process.env.MONOMIND_ORG_ROLE = env.MONOMIND_ORG_ROLE;
+            process.env.MONOMIND_ORG_ROOT = env.MONOMIND_ORG_ROOT;
+            process.env.MONOMIND_ORG_BROWSER_LEASES_DIR = env.MONOMIND_ORG_BROWSER_LEASES_DIR;
+            try {
+              const port = await launchBrowser({
+                port: 0,
+                userDataDir: profile,
+                ownsUserDataDir: true,
+                executablePath: sessionExe,
+              });
+              qaBrowserPid = getLaunchedPid(port)!;
+              extraPids.push(qaBrowserPid);
+            } finally {
+              for (const [k, v] of Object.entries(prev)) {
+                if (v === undefined) delete process.env[k];
+                else process.env[k] = v;
+              }
+            }
+            qaLaunchReady();
+          }
+          yield {
+            type: 'assistant',
+            message: { content: [{ type: 'text', text: `ok: ${m.message.content}` }] },
+          };
+          yield { type: 'result', subtype: 'success', usage: { input_tokens: 1, output_tokens: 1 } };
+        }
+      })();
+
+    const daemon = new OrgDaemon(projectRoot, {
+      queryFn: queryFn as any,
+      forward: false,
+      stopWaitMs: 2000,
+      crashBackoffsMs: [],
+    });
+    const running = await daemon.startOrg('sessorg');
+    await daemon.deliver('sessorg', 'boss', 'qa', 'check', 'open browser');
+    await qaLaunched;
+
+    // Verify the session received its private TMPDIR and lease dir inside it.
+    expect(qaSessionTmp).toBeTruthy();
+    expect(qaLeasesDir).toBe(join(qaSessionTmp!, '.monobrowse-org-leases'));
+    expect(isAlive(qaBrowserPid!)).toBe(true);
+
+    // Simulate a second session of the SAME role (e.g. respawn/task session)
+    // running a browser in its own private role tmpdir, with its lease in the
+    // shared org leases dir too so session 1's end scans it.
+    const siblingTmp = createRoleTmpdir({
+      org: 'sessorg',
+      role: 'qa',
+      run: running.run,
+      root: projectRoot,
+    })!;
+    createdDirs.push(siblingTmp);
+    const siblingProfile = join(
+      siblingTmp,
+      `monomind-browse-${process.pid}-${randomUUID().slice(0, 8)}`,
+    );
+    mkdirSync(siblingProfile, { recursive: true });
+    const sharedOrgLeasesDir = join(projectRoot, '.monomind', 'monobrowse', 'org-leases');
+    process.env.MONOMIND_ORG_NAME = 'sessorg';
+    process.env.MONOMIND_ORG_RUN = running.run;
+    process.env.MONOMIND_ORG_ROLE = 'qa';
+    process.env.MONOMIND_ORG_ROOT = projectRoot;
+    process.env.MONOMIND_ORG_BROWSER_LEASES_DIR = sharedOrgLeasesDir;
+    const siblingPort = await launchBrowser({
+      port: 0,
+      userDataDir: siblingProfile,
+      ownsUserDataDir: true,
+      executablePath: siblingExe,
+    });
+    const siblingPid = getLaunchedPid(siblingPort)!;
+    extraPids.push(siblingPid);
+    delete process.env.MONOMIND_ORG_NAME;
+    delete process.env.MONOMIND_ORG_RUN;
+    delete process.env.MONOMIND_ORG_ROLE;
+    delete process.env.MONOMIND_ORG_ROOT;
+    delete process.env.MONOMIND_ORG_BROWSER_LEASES_DIR;
+
+    // End ONLY the qa role's session (not the org yet!).
+    const qaRuntime = running.agents.get('qa')!;
+    qaRuntime.mailbox.close('done');
+    await qaRuntime.done;
+
+    // Session 1's browser MUST be closed before its tmpdir is removed.
+    expect(await waitDead(qaBrowserPid!)).toBe(true);
+    expect(existsSync(qaSessionTmp!)).toBe(false);
+    // Sibling session's browser MUST stay alive and its lease MUST NOT be deleted!
+    expect(isAlive(siblingPid)).toBe(true);
+    expect(existsSync(siblingTmp)).toBe(true);
+    expect(readdirSync(sharedOrgLeasesDir).length).toBe(1);
+
+    // Now stop the org — the remaining sibling browser in siblingTmp MUST be closed.
+    await daemon.stopOrg('sessorg');
+    expect(await waitDead(siblingPid)).toBe(true);
+    expect(existsSync(siblingTmp)).toBe(false);
+  }, 20_000);
 });

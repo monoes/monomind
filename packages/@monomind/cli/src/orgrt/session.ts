@@ -7,6 +7,7 @@ import { envelopeVerifier, loadEnvelopeKey } from './documents/envelope.js';
 import { sectionsSurface } from './documents/surface.js';
 import type { StreamOptions } from './mailbox.js';
 import { Mailbox } from './mailbox.js';
+import { closeSessionBrowsersForTmpdir } from './org-browsers.js';
 import { beginPlantWatch } from './planted-paths.js';
 import { createRoleTmpdir, removeRoleTmpdir, roleTmpBase } from './role-tmpdir.js';
 import { buildRotationDigest } from './rotation-digest.js';
@@ -56,7 +57,7 @@ export async function runAgentSession(opts: SessionOpts): Promise<void> {
   try {
     await runAgentSessionLoop(opts, tmp);
   } finally {
-    tmp.removeAll();
+    await tmp.removeAll();
     await opts.bus.flush();
   }
 }
@@ -82,14 +83,22 @@ class SessionTmpdirs {
     }
     return dir;
   }
-  remove(sessionKey: string): void {
+  async remove(sessionKey: string): Promise<void> {
     const dir = this.dirs.get(sessionKey);
     if (!dir) return;
     this.dirs.delete(sessionKey);
+    await closeSessionBrowsersForTmpdir({
+      org: this.opts.org,
+      run: this.opts.run,
+      role: this.opts.role.id,
+      orgRoot: this.opts.orgRoot ?? this.opts.cwd,
+      sessionTmpdir: dir,
+      bus: this.opts.bus,
+    });
     removeRoleTmpdir(dir, { org: this.opts.org, role: this.opts.role.id, base: this.base });
   }
-  removeAll(): void {
-    for (const key of [...this.dirs.keys()]) this.remove(key);
+  async removeAll(): Promise<void> {
+    for (const key of [...this.dirs.keys()]) await this.remove(key);
   }
 }
 
@@ -533,7 +542,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
       tracked?.release();
       // #480: a closed task's session is over — its scratch goes with it.
       if (sessionKey !== ROLE_SESSION_KEY && opts.isTaskClosed?.(sessionKey))
-        tmp.remove(sessionKey);
+        await tmp.remove(sessionKey);
     }
     // The dead session's generator may still hold the waker - drop it so a
     // push() before the next stream() starts only queues instead of being

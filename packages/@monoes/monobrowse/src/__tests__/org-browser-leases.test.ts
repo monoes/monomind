@@ -35,19 +35,8 @@ function makeOwnedProfile(): string {
   return dir;
 }
 
-const WATCHDOG = `const parent = process.ppid;
-setInterval(() => {
-  try {
-    if (process.ppid !== parent) process.exit(0);
-    process.kill(parent, 0);
-  } catch { process.exit(0); }
-}, 1000).unref();
-setTimeout(() => process.exit(0), 60000).unref();
-`;
+const WATCHDOG = `const p=process.ppid;setInterval(()=>{try{if(process.ppid!==p)process.exit(0);process.kill(p,0)}catch{process.exit(0)}},1000).unref();setTimeout(()=>process.exit(0),60000).unref();`;
 
-/** Write an executable fake Chrome script that records its argv, serves CDP
- *  /json/version + /json/list + optional WebSocket Browser.close, and writes
- *  DevToolsActivePort for port 0. */
 function makeFakeChrome(
   dir: string,
   opts: {
@@ -60,8 +49,6 @@ function makeFakeChrome(
   const script = join(dir, 'fake-chrome.mjs');
   const wsPath = require.resolve('ws');
   const browserId = opts.browserId ?? '11111111-2222-3333-4444-555555555555';
-  const respondToClose = opts.respondToClose !== false;
-  const hangCdpAfterLaunch = opts.hangCdpAfterLaunch === true;
   writeFileSync(
     script,
     `#!${process.execPath}
@@ -69,45 +56,31 @@ import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const { WebSocketServer } = require(${JSON.stringify(wsPath)});
+const { WebSocketServer } = createRequire(import.meta.url)(${JSON.stringify(wsPath)});
 ${WATCHDOG}
 const args = process.argv.slice(2);
-const argvOut = ${JSON.stringify(opts.argvOut ?? '')};
-if (argvOut) writeFileSync(argvOut, JSON.stringify(args), 'utf8');
-const portArg = args.find((a) => a.startsWith('--remote-debugging-port='))?.split('=')[1] ?? '0';
+if (${JSON.stringify(opts.argvOut ?? '')}) writeFileSync(${JSON.stringify(opts.argvOut ?? '')}, JSON.stringify(args), 'utf8');
+const requestedPort = Number(args.find((a) => a.startsWith('--remote-debugging-port='))?.split('=')[1] ?? '0');
 const userDataDir = args.find((a) => a.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length) ?? '';
-const requestedPort = Number(portArg);
 const browserId = ${JSON.stringify(browserId)};
 let servedFirst = false;
 const server = createServer((req, res) => {
-  if (${JSON.stringify(hangCdpAfterLaunch)} && servedFirst) {
-    return;
-  }
+  if (${JSON.stringify(opts.hangCdpAfterLaunch === true)} && servedFirst) return;
   const addr = server.address();
   const bound = typeof addr === 'object' && addr ? addr.port : requestedPort;
   if (req.url === '/json/version') {
     servedFirst = true;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      Browser: 'Chrome/130.0.0.0',
-      webSocketDebuggerUrl: \`ws://127.0.0.1:\${bound}/devtools/browser/\${browserId}\`,
-    }));
+    res.end(JSON.stringify({ Browser: 'Chrome/130.0.0.0', webSocketDebuggerUrl: \`ws://127.0.0.1:\${bound}/devtools/browser/\${browserId}\` }));
     return;
   }
-  if (req.url === '/json/list' || req.url === '/json') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end('[]');
-    return;
-  }
-  res.writeHead(404);
-  res.end();
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end('[]');
 });
-const wss = new WebSocketServer({ server });
-wss.on('connection', (ws) => {
+new WebSocketServer({ server }).on('connection', (ws) => {
   ws.on('message', (raw) => {
     const msg = JSON.parse(String(raw));
-    if (msg.method === 'Browser.close' && ${JSON.stringify(respondToClose)}) {
+    if (msg.method === 'Browser.close' && ${JSON.stringify(opts.respondToClose !== false)}) {
       ws.send(JSON.stringify({ id: msg.id, result: {} }));
       setTimeout(() => process.exit(0), 20);
     }
@@ -116,11 +89,8 @@ wss.on('connection', (ws) => {
 server.listen(requestedPort, '127.0.0.1', () => {
   const addr = server.address();
   const bound = typeof addr === 'object' && addr ? addr.port : requestedPort;
-  if (requestedPort === 0 && userDataDir) {
-    writeFileSync(join(userDataDir, 'DevToolsActivePort'), \`\${bound}\\n/devtools/browser/\${browserId}\\n\`, 'utf8');
-  } else {
-    process.stderr.write(\`DevTools listening on ws://127.0.0.1:\${bound}/devtools/browser/\${browserId}\\n\`);
-  }
+  if (requestedPort === 0 && userDataDir) writeFileSync(join(userDataDir, 'DevToolsActivePort'), \`\${bound}\\n/devtools/browser/\${browserId}\\n\`, 'utf8');
+  else process.stderr.write(\`DevTools listening on ws://127.0.0.1:\${bound}/devtools/browser/\${browserId}\\n\`);
 });
 `,
     'utf8',
@@ -169,20 +139,15 @@ afterEach(async () => {
 afterAll(() => {
   for (const dir of fixtureDirs.splice(0)) {
     try {
-      const pids = execFileSync('pgrep', ['-f', dir], { encoding: 'utf8' })
+      for (const pid of execFileSync('pgrep', ['-f', dir], { encoding: 'utf8' })
         .trim()
         .split('\n')
-        .filter(Boolean);
-      for (const pid of pids) {
+        .filter(Boolean)) {
         try {
           process.kill(Number(pid), 'SIGKILL');
-        } catch {
-          /* ignore */
-        }
+        } catch {}
       }
-    } catch {
-      /* pgrep exits 1 when none match */
-    }
+    } catch {}
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -468,5 +433,68 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
     expect(res.skipped).toBeGreaterThanOrEqual(1);
     expect(isAlive(innocentPid)).toBe(true);
     expect(existsSync(outside)).toBe(true);
+    // Skipped (unverified) lease file must NOT be deleted.
+    expect(existsSync(join(leasesDir, 'reuseorg__run-1__55555.json'))).toBe(true);
+  });
+
+  it('honours allowedProfileRoots and preserves skipped leases belonging to other roots', async () => {
+    const dir = makeDir('mb-roots-');
+    const roleTmp1 = makeDir('mb-roletmp1-');
+    const roleTmp2 = makeDir('mb-roletmp2-');
+    const leasesDir = join(dir, 'leases');
+    const exe1 = makeFakeChrome(dir, { browserId: '11111111-1111-1111-1111-111111111111' });
+    const exe2 = makeFakeChrome(makeDir('mb-roots2-'), {
+      browserId: '22222222-2222-2222-2222-222222222222',
+    });
+
+    const profile1 = sessionProfileDirPath(randomUUID().slice(0, 8), roleTmp1);
+    const profile2 = sessionProfileDirPath(randomUUID().slice(0, 8), roleTmp2);
+    mkdirSync(profile1, { recursive: true });
+    mkdirSync(profile2, { recursive: true });
+
+    process.env.MONOMIND_ORG_NAME = 'rootorg';
+    process.env.MONOMIND_ORG_RUN = 'run-r';
+    process.env.MONOMIND_ORG_BROWSER_LEASES_DIR = leasesDir;
+    const port1 = await launchBrowser({
+      port: 0,
+      userDataDir: profile1,
+      ownsUserDataDir: true,
+      executablePath: exe1,
+    });
+    const pid1 = getLaunchedPid(port1)!;
+    extraPids.push(pid1);
+    const port2 = await launchBrowser({
+      port: 0,
+      userDataDir: profile2,
+      ownsUserDataDir: true,
+      executablePath: exe2,
+    });
+    const pid2 = getLaunchedPid(port2)!;
+    extraPids.push(pid2);
+
+    // Closing with allowedProfileRoots: [roleTmp1] closes ONLY browser 1 and
+    // keeps browser 2 AND its lease file intact for later cleanup.
+    const r1 = await closeOrgBrowsers({
+      leasesDirs: [leasesDir],
+      allowedProfileRoots: [roleTmp1],
+      orgName: 'rootorg',
+      runId: 'run-r',
+    });
+    expect(r1.closed).toBe(1);
+    expect(r1.skipped).toBe(1);
+    expect(await waitDead(pid1)).toBe(true);
+    expect(isAlive(pid2)).toBe(true);
+    expect(readdirSync(leasesDir).length).toBe(1);
+
+    // Later closing with allowedProfileRoots: [roleTmp2] closes browser 2 cleanly.
+    const r2 = await closeOrgBrowsers({
+      leasesDirs: [leasesDir],
+      allowedProfileRoots: [roleTmp2],
+      orgName: 'rootorg',
+      runId: 'run-r',
+    });
+    expect(r2.closed).toBe(1);
+    expect(await waitDead(pid2)).toBe(true);
+    expect(readdirSync(leasesDir)).toEqual([]);
   });
 });
