@@ -607,8 +607,9 @@ export async function runOneSession(
               mailbox.close();
             }
           }
-        } else if (m.subtype === 'success' && !m.is_error && opts.circuitBreaker) {
-          opts.circuitBreaker.state.failures = 0;
+        } else if (m.subtype === 'success' && !m.is_error) {
+          mailbox.confirmTurnProcessed();
+          if (opts.circuitBreaker) opts.circuitBreaker.state.failures = 0;
         }
         if (policy.overBudget || m.subtype === BUDGET_STOP_SUBTYPE) {
           bus.emit({

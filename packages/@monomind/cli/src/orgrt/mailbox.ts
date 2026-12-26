@@ -139,6 +139,9 @@ export class Mailbox {
    *  turn puts every constituent back in order without double-wrapping — see
    *  reclaimInFlight(). */
   private inFlight: string[] | null = null;
+  /** Number of entries at the front of `queue` that must be delivered one at a
+   *  time (never merged) because they came from a failed merged batch. */
+  private splitRemaining = 0;
   /** Set by beginDrain(): stream() stops yielding further queued messages
    *  (letting only the current in-flight one finish) instead of pulling the
    *  next one or parking on wake. Sticky for the life of this Mailbox
@@ -174,6 +177,7 @@ export class Mailbox {
     const i = this.queue.indexOf(text);
     if (i < 0) return false;
     this.queue.splice(i, 1);
+    if (i < this.splitRemaining) this.splitRemaining--;
     return true;
   }
 
@@ -196,6 +200,7 @@ export class Mailbox {
     if (this.closed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
+      if (this.splitRemaining > 0) this.splitRemaining--;
     }
     this.queue.push(text);
     this.wake?.();
@@ -255,6 +260,10 @@ export class Mailbox {
    *  mergeable messages that fit within mergeMaxChars and pass stopBefore. */
   private takeNextBatch(opts: StreamOptions): string[] {
     const first = this.queue[0];
+    if (this.splitRemaining > 0) {
+      this.splitRemaining--;
+      return [this.queue.shift()!];
+    }
     if (!opts.mergeQueued || this.queue.length === 1 || !this.isMergeable(first)) {
       return [this.queue.shift()!];
     }
@@ -281,11 +290,19 @@ export class Mailbox {
    *  observe `draining` and return immediately instead of waiting forever. */
   beginDrain(): string[] {
     this.draining = true;
+    this.splitRemaining = 0;
     const swept = this.queue;
     this.queue = [];
     this.wake?.();
     this.wake = null;
     return swept;
+  }
+
+  /** Mark the current in-flight message(s) as confirmed processed by the model
+   *  (e.g. a successful result arrived), so a later teardown error or
+   *  checkpoint will not replay an already-completed turn. */
+  confirmTurnProcessed(): void {
+    this.inFlight = null;
   }
 
   /**
@@ -421,23 +438,40 @@ export class Mailbox {
    *  gets it first instead of the queue staying empty and the new session
    *  parking on the mailbox forever. A no-op when nothing was in flight
    *  (clean session end, or nothing was ever pulled). */
-  reclaimInFlight(): void {
-    if (this.inFlight === null) return;
+  /** Force the next `count` deliveries from this mailbox to go one message at a
+   *  time without merging (used when a failed merged batch is handed off). */
+  splitNext(count: number): void {
+    if (count > 0) this.splitRemaining += count;
+  }
+
+  reclaimInFlight(opts?: { mergedOnly?: boolean }): number {
+    if (this.inFlight === null) return 0;
+    if (opts?.mergedOnly && this.inFlight.length <= 1) return 0;
     const parts = this.inFlight;
     this.inFlight = null;
     this.queue.unshift(...parts);
+    // A merged batch that failed once is delivered one message at a time
+    // afterwards so one bad message cannot take the others down or loop.
+    if (parts.length > 1 || this.splitRemaining > 0) {
+      this.splitRemaining += parts.length;
+    }
     // Undo the increments made when these messages were shifted — they were
     // never actually processed, so the restart loop's progress/spin detection
     // should not count them as consumed.
     for (const p of parts) {
       if (!p.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal--;
     }
+    return parts.length;
   }
 
   /** Serialize mailbox state for checkpoint/resume - Pattern 3 */
   serialize(): { queue: string[]; closed: boolean; consumedReal: number; closeReason?: string } {
+    // A checkpoint taken while a merged batch is in flight keeps all of its
+    // messages, in order, ahead of the queue. A single in-flight message keeps
+    // its pre-merge behavior.
+    const pendingMerged = this.inFlight && this.inFlight.length > 1 ? this.inFlight : [];
     return {
-      queue: [...this.queue], // Copy array - queue is public for checkpoint access
+      queue: [...pendingMerged, ...this.queue],
       closed: this.closed,
       consumedReal: this.consumedReal,
       ...(this.closeReasonValue ? { closeReason: this.closeReasonValue } : {}),
@@ -460,5 +494,6 @@ export class Mailbox {
     this.generation = 0;
     this.wake = null;
     this.inFlight = null;
+    this.splitRemaining = 0;
   }
 }

@@ -189,11 +189,20 @@ describe('Mailbox merge on delivery', () => {
       '[task:t3] DONE — third',
     ]);
 
-    // Replacement session receives them merged cleanly (not double-wrapped).
+    // Replacement session receives the failed batch one message at a time, in order.
     const gen2 = mb.stream('s2', { mergeQueued: true });
-    const redelivered = await gen2.next();
-    expect(redelivered.done).toBe(false);
-    expect(redelivered.value.message.content.match(/\[system:batched-delivery/g)).toHaveLength(1);
+    const r1 = await gen2.next();
+    const r2 = await gen2.next();
+    const r3 = await gen2.next();
+    expect([
+      r1.value.message.content,
+      r2.value.message.content,
+      r3.value.message.content,
+    ]).toEqual([
+      '[task:t1] DONE — first',
+      '[task:t2] DONE — second',
+      '[task:t3] DONE — third',
+    ]);
     expect(mb.consumedRealCount).toBe(3);
 
     // Confirm turn finished by pulling again (parks on empty queue).

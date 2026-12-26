@@ -399,6 +399,7 @@ export async function replaceRole(
   // FIFO, plus a delimited coordinator briefing appended last so it reads
   // as the newest context once the replacement starts its first turn.
   for (const queued of slot.queuedDuringSwap) newRuntime.mailbox.push(queued);
+  if (reclaimed.count > 1) newRuntime.mailbox.splitNext(slot.queuedDuringSwap.length);
   if (briefing)
     newRuntime.mailbox.push(
       mode.kind === 'respawn'
