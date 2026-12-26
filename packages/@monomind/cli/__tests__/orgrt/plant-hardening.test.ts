@@ -3,11 +3,12 @@
  * to break its records: aliased and linked paths, hard links, malformed
  * records, look-alike content and concurrent writers. Temp dirs throughout.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 
@@ -81,6 +82,8 @@ const approve = (path: string) =>
     interactive: true,
   } as unknown as CommandContext);
 
+const reports = () => join(op, 'plant-reports', `${orgProjectId(root)}.json`);
+
 describe('hard links', () => {
   it('a hard-linked git ignore file is moved aside', async () => {
     const w = watch();
@@ -153,4 +156,66 @@ describe('content that only looks alike', () => {
     const file = put(join(root, 'f'), 'link\0/tmp/x');
     expect(contentHash(file)).not.toBe(contentHash(link('/tmp/x', join(root, 'l'))));
   });
+});
+
+describe('records written at once', () => {
+  const pkg = fileURLToPath(new URL('../../', import.meta.url));
+
+  it('two processes lose nothing', async () => {
+    const source = fileURLToPath(new URL('../../src/orgrt/plant-content.ts', import.meta.url));
+    const script = put(
+      join(root, 'writer.mjs'),
+      `import { existsSync } from 'node:fs';
+const { approveContent, countSightings } = await import(${JSON.stringify(source)});
+const [root, op, who] = process.argv.slice(2);
+process.stdout.write('ready');
+while (!existsSync(root + '/go')) await new Promise((r) => setTimeout(r, 2));
+for (let i = 0; i < 40; i++) {
+  countSightings(root, op, [who + i]);
+  approveContent(op, '/nowhere/' + who + i + '/.mcp.json', 'h');
+}
+`,
+    );
+    const writers = ['a', 'b'].map((who) =>
+      spawn(process.execPath, ['--import', 'tsx', script, root, op, who], { cwd: pkg }),
+    );
+    const ready = writers.map((c) => new Promise((r) => c.stdout.once('data', r)));
+    const done = writers.map((c) => new Promise((r) => c.once('exit', r)));
+    await Promise.all(ready);
+    put(join(root, 'go'), '');
+    expect(await Promise.all(done)).toEqual([0, 0]);
+    expect(Object.keys(JSON.parse(readFileSync(reports(), 'utf8')))).toHaveLength(80);
+    const approved = JSON.parse(readFileSync(join(op, 'approved-mcp.json'), 'utf8'));
+    expect(Object.keys(approved)).toHaveLength(80);
+  }, 30_000);
+
+  const lockFile = (pid: number) => {
+    dir(op, 'plant-reports');
+    return put(`${reports()}.lock`, `${pid}:left-behind`);
+  };
+
+  it('a lock left by a dead process is taken over', () => {
+    const dead = spawnSync(process.execPath, ['-e', '']).pid as number;
+    lockFile(dead);
+    countSightings(root, op, ['k']);
+    expect(JSON.parse(readFileSync(reports(), 'utf8'))).toEqual({ k: 1 });
+  });
+
+  it('an old lock is taken over even if its pid is alive', () => {
+    const lock = lockFile(process.pid);
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(lock, past, past);
+    countSightings(root, op, ['k']);
+    expect(JSON.parse(readFileSync(reports(), 'utf8'))).toEqual({ k: 1 });
+  });
+
+  it('a lock that cannot be had does not stop the watch', async () => {
+    const lock = lockFile(process.pid);
+    // Dated ahead, so it never looks old.
+    const ahead = new Date(Date.now() + 3_600_000);
+    utimesSync(lock, ahead, ahead);
+    const w = watch();
+    put(join(home, '.npmrc'), 'x\n');
+    expect(await moved(w)).toEqual([join(home, '.npmrc')]);
+  }, 20_000);
 });

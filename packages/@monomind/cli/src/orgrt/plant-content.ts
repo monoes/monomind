@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { withFileLockSync } from '../knowledge/document-lock.js';
 import { xdgDirs } from './operator-toolchain-paths.js';
 import { orgProjectId } from './org-signature.js';
 
@@ -110,11 +111,27 @@ function readRecord<T>(path: string, is: (v: unknown) => v is T): Record<string,
   }
 }
 
-function writeRecord(path: string, record: Record<string, unknown>): void {
+/** Writes are milliseconds, so a lock this old was left behind. */
+const LOCK = { staleMs: 2_000, waitMs: 5_000 };
+
+/** Read, change and write a record with no other writer in between. */
+function updateRecord<T>(
+  path: string,
+  is: (v: unknown) => v is T,
+  change: (record: Record<string, T>) => void,
+): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, path);
+  withFileLockSync(
+    `${path}.lock`,
+    () => {
+      const record = readRecord(path, is);
+      change(record);
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, path);
+    },
+    LOCK,
+  );
 }
 
 const isHash = (v: unknown): v is string => typeof v === 'string';
@@ -127,8 +144,9 @@ export const isMcpJson = (path: string): boolean => basename(path) === '.mcp.jso
 
 /** Trust `path` as long as it is a regular file with this content. */
 export function approveContent(operatorDir: string, path: string, hash: string): void {
-  const file = approvedPath(operatorDir);
-  writeRecord(file, { ...readRecord(file, isHash), [resolve(path)]: hash });
+  updateRecord(approvedPath(operatorDir), isHash, (record) => {
+    record[resolve(path)] = hash;
+  });
 }
 
 export function isApprovedContent(path: string, operatorDir: string): boolean {
@@ -159,9 +177,13 @@ export function sighting(
   return { key, seen: readRecord(reportsPath(root, operatorDir), isCount)[key] ?? 0 };
 }
 
+/** Best effort: an uncounted sighting is only reported again. */
 export function countSightings(root: string, operatorDir: string, keys: string[]): void {
-  const file = reportsPath(root, operatorDir);
-  const record = readRecord(file, isCount);
-  for (const key of keys) record[key] = (record[key] ?? 0) + 1;
-  writeRecord(file, record);
+  try {
+    updateRecord(reportsPath(root, operatorDir), isCount, (record) => {
+      for (const key of keys) record[key] = (record[key] ?? 0) + 1;
+    });
+  } catch (err) {
+    console.warn(`[orgrt] planted-path report not counted: ${(err as Error).message}`);
+  }
 }
