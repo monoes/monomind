@@ -490,6 +490,12 @@ export const execCommand: Command = {
       type: 'string',
       choices: [...SANDBOX_FALLBACKS],
     },
+    {
+      name: 'stdin-cancel',
+      description:
+        'Read a {"v":1,"type":"cancel"} frame from piped stdin without --tools stdio (which implies it); stdin is otherwise not read',
+      type: 'boolean',
+    },
     { name: 'protocol', description: 'Protocol version pin (1)', type: 'string' },
     {
       name: 'settings',
@@ -516,10 +522,12 @@ export const execCommand: Command = {
     },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    // A piped caller can cancel whatever --tools says. `prepare` runs after
-    // the prompt files are read, so `--prompt-file /dev/stdin` still works.
+    // Opt-in: reading a pipe eats input a script meant for its next command.
+    // `prepare` runs after the prompt files are read, so
+    // `--prompt-file /dev/stdin` still works.
+    const listen = Boolean(ctx.flags['stdin-cancel'] ?? ctx.flags.stdinCancel);
     const code = await runExec(ctx, {}, undefined, {
-      prepare: () => (stdinIsPipe() ? { stdin: process.stdin } : {}),
+      prepare: () => (listen && stdinIsPipe() ? { stdin: process.stdin } : {}),
     });
     await flushStdout();
     // Always exit explicitly: a runner's internal timers (turn ladders,

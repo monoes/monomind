@@ -1,8 +1,8 @@
 /**
- * `agent exec` without `--tools stdio` still hears a `cancel` frame on piped
- * stdin (doc/agent-exec-protocol.md §4.3). Real CLI process (bin/cli.js, so
+ * `agent exec --stdin-cancel` hears a `cancel` frame on piped stdin without
+ * `--tools stdio`; without the flag stdin is not read (doc/agent-exec-protocol.md §4.3). Real CLI process (bin/cli.js, so
  * the package must be built), a fake codex CLI and a temp HOME. EOF is not a
- * cancel, and a stdin that is not a pipe is never read.
+ * cancel, and a stdin that is not a pipe is never read even with the flag.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,8 @@ afterEach(() => {
   for (const c of children.splice(0)) if (c.exitCode === null) c.kill('SIGKILL');
 });
 
-const ARGS = [CLI, 'agent', 'exec', '--runtime', 'codex'];
+const BARE = [CLI, 'agent', 'exec', '--runtime', 'codex'];
+const ARGS = [...BARE, '--stdin-cancel'];
 
 interface Turn {
   child: ChildProcess;
@@ -88,9 +89,9 @@ function turn(seconds: number, extra: string[] = []): Turn {
 }
 
 /** The CLI under `sh`, for the stdin shapes spawn() cannot make. */
-function shell(script: string, extra: string[]): Turn {
+function shell(script: string, extra: string[], args = ARGS): Turn {
   return collect(
-    spawn('sh', ['-c', script, 'sh', process.execPath, ...ARGS, ...extra], {
+    spawn('sh', ['-c', script, 'sh', process.execPath, ...args, ...extra], {
       env: { ...env, FAKE_CODEX_SECONDS: '1' },
       cwd: dir,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -116,6 +117,29 @@ describe.skipIf(process.platform === 'win32')('agent exec: cancel on piped stdin
     },
     25_000,
   );
+
+  it('leaves every line of a piped while-read loop to the loop without the flag', async () => {
+    const t = shell(
+      `printf 'line1\\nline2\\nline3\\n' | while IFS= read -r l; do "$@" --prompt "$l" >/dev/null || exit 1; echo "{\\"ran\\":\\"$l\\"}"; done`,
+      [],
+      BARE,
+    );
+    expect(await t.exit).toBe(0);
+    expect(t.events.map((e) => e.ran)).toEqual(['line1', 'line2', 'line3']);
+  }, 25_000);
+
+  it('does not read a cancel frame without the flag', async () => {
+    const t = collect(
+      spawn(process.execPath, [...BARE, '--prompt', 'ping'], {
+        env: { ...env, FAKE_CODEX_SECONDS: '2' },
+        cwd: dir,
+      }),
+    );
+    await t.started;
+    t.child.stdin?.write(FRAME);
+    expect(await t.exit).toBe(0);
+    expect(resultOf(t)).toMatchObject({ text: 'pong' });
+  });
 
   it('does not take EOF for a cancel', async () => {
     const t = turn(1);

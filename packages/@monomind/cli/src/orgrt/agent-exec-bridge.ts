@@ -11,7 +11,7 @@ interface PendingCall {
 }
 
 /** Whether fd 0 is a pipe or socket, which a caller can write frames to. A TTY,
- *  a file or /dev/null is not, and is never read without `--tools stdio`. */
+ *  a file or /dev/null is not, and `--stdin-cancel` never reads it. */
 export function stdinIsPipe(): boolean {
   try {
     const stat = fstatSync(0);
@@ -34,7 +34,7 @@ export class StdioToolBridge {
     private emit: (ev: Record<string, unknown>) => void,
     /** Invoked synchronously on a cancel frame — wired to terminate(). */
     private onCancel?: () => void,
-    /** No `--tools stdio`: hear `cancel`, ignore any other input silently. */
+    /** `--stdin-cancel` without `--tools stdio`: hear `cancel`, ignore any other input silently. */
     private cancelOnly = false,
   ) {}
 

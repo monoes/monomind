@@ -6,9 +6,9 @@
   the Coder mode threat model, the `--access full` guardrails (root refusal, no transitive
   escalation, env hygiene, audit log), what callers own, and residual risks (issue #360).
 - **Revision history**:
-  - rev 38 (2026-12-26): **`cancel` without `--tools stdio`, and `model-blocked`** — no new
-    capability. `agent exec` reads a `cancel` frame from a piped stdin whatever `--tools` says
-    (§4.3); before, such a turn ignored it. A model on the block list is refused with
+  - rev 38 (2026-12-26): **`--stdin-cancel`, and `model-blocked`** — new capability
+    `exec-stdin-cancel`: `agent exec --stdin-cancel` reads a `cancel` frame from a piped stdin
+    without `--tools stdio` (§3.1, §4.3). Without the flag stdin is not read, as before. A model on the block list is refused with
     `error.code: "model-blocked"` (was `unsafe`) and a `filtered` array (§3.4). `agent models`
     `filtered` entries gain `resolved_id` (§12).
   - rev 37 (2026-12-22): **model-listing transparency, `--include-superseded`, and host-side Claude
@@ -635,7 +635,7 @@ by swarm management and is NOT reused by this protocol — the installed-only vi
 
 ```
 $ monomind --version --json
-{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost","agent-serve"]}
+{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost","agent-serve","exec-stdin-cancel"]}
 ```
 
 Callers MUST handshake before use and fail with an actionable message (install/upgrade hint)
@@ -656,8 +656,8 @@ as the leader of a SEPARATE process group and kills that whole group on `cancel`
 not just the CLI process, so callers should NOT assume a group-kill of monomind alone is
 sufficient for those; background jobs are explicitly in scope of this guidance, and a survivor
 left running after a normal `end_turn` is reported via `done.background_pids` (§3.2), not
-silently leaked. To stop a full-access turn, send a `cancel` frame on piped stdin (whatever
-`--tools` says) or SIGTERM/SIGINT to monomind, and allow at least 6s before any
+silently leaked. To stop a full-access turn, send a `cancel` frame on piped stdin (with
+`--tools stdio` or `--stdin-cancel`) or SIGTERM/SIGINT to monomind, and allow at least 6s before any
 SIGKILL: monomind kills the agent's tree itself (SIGTERM, then SIGKILL after 5s). A SIGKILL sent
 straight to monomind or its group never reaches the agent CLI, which is in its own group.
 
@@ -675,6 +675,7 @@ progress go to stderr. A caller must be able to `JSON.parse` every stdout line.
 | `--attach <file>` | | rev 32, capability `agent-exec-attachments`. A file sent with the prompt; repeatable, at most 10 files of at most 20 MB each (missing, not a regular file, too large or too many → usage error, exit 2). The type comes from the first bytes. claude: PNG/JPEG/GIF/WebP as `image` and PDF as `document` content blocks (base64) before the prompt text; any other file, an image over 5 MB or over 8000 px a side (or whose size its header does not give), or files past 20 MB of blocks in all are listed by path in the text. codex: images via `--image` on the turn's first exec; other files listed. Every other runtime: an `Attached files:` block of absolute paths after the prompt |
 | `--tools <mode>` | | `none` (default) or `stdio` — enable caller-side tool execution (§4) |
 | `--tools-file <path>` | | Tool definitions as JSON (§4.1); enables native tool wiring where the runner supports it |
+| `--stdin-cancel` | | rev 38, capability `exec-stdin-cancel`. Read a `cancel` frame from a piped stdin without `--tools stdio`, which implies it (§4.3). |
 | `--tool-timeout <dur>` | | Max wait for a caller `tool_result` frame (default `120s`), per call, in every access mode (rev 22: `--access full` included). monomind sets no upper limit; the effective maximum is the turn's `--timeout` (none by default). On claude, Claude Code's own MCP call timeout also applies (`MCP_TOOL_TIMEOUT`, settable with `--env`); a 130s call under `--tool-timeout 180s --access full` was verified end to end on Claude Code 2.1.226. Fence runtimes run the call between model rounds, so the vendor CLI does not time it out. On expiry the call gets `ERROR: tool timeout` and the turn continues (§4.3) |
 | `--model <id>` | | Model override |
 | `--effort <level>` | | rev 16, capability `agent-exec-effort`. Reasoning effort: `off`, `low`, `medium`, `high`, `xhigh` or `max`. claude: the Agent SDK's `effort` option (`off` → thinking disabled). codex: `-c model_reasoning_effort=<level>` (`off` → `none`). Any other value is rejected before the turn starts (usage error, exit 2, no events). **rev 19**: opencode → the model's matching variant; antigravity → `--effort`; grok, copilot → `--reasoning-effort`; pi, pi-rpc → `--thinking`. **rev 20**: cline → `--thinking` (fresh turns only; a resumed ACP turn runs without thinking), aider → the model's reasoning effort or thinking tokens (a `status` notice when the model has neither), dsh → its generated profile patch (each runner clamps levels its CLI lacks). A runtime whose scan entry has `effort: false` ignores it and emits `status {phase:"notice"}` saying so (rev 19) |
@@ -888,13 +889,13 @@ Rules:
   runners are bounded by `--max-turns` instead. Hitting either cap yields
   `result.stop_reason="tool_round_cap"` / `"max_turns"` (machine-readable, §3.2).
 - Caller may send `{"v":1,"type":"cancel"}` on stdin at any time to request cancellation
-  (rev 38: whatever `--tools` says, when stdin is a pipe or socket; before, only with
-  `--tools stdio`)
+  when it runs with `--tools stdio`, or (rev 38, capability `exec-stdin-cancel`) with
+  `--stdin-cancel` and a stdin that is a pipe or socket
   (best-effort; monomind SIGTERMs the agent child, emits `error {code:"cancelled"}` + `done`,
   exit 130). A `cancel` does not need a pending `tool_call`. EOF is not a cancel.
-- **Without `--tools stdio`** (rev 38) input other than `cancel` is ignored, and a stdin that is
-  a TTY, a file or `/dev/null` is not read. A pipe is read while the turn runs, so a script that
-  still needs what is left in it (a shell `while read` loop) redirects `</dev/null`.
+- **`--stdin-cancel` without `--tools stdio`** (rev 38): input other than `cancel` is ignored,
+  and a stdin that is a TTY, a file or `/dev/null` is not read. With neither flag stdin is never
+  read, so a shell `while read` loop keeps its remaining lines.
 - **stdin EOF**: if the caller closes stdin while `tool_call`s are pending, each pending call is
   failed with `ERROR: caller closed stdin` and the turn continues with tools disabled (no
   further `tool_call` frames are emitted). EOF with nothing pending is a no-op.
