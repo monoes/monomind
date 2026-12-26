@@ -1,4 +1,4 @@
-# Agent Exec Protocol — v1 (rev 37)
+# Agent Exec Protocol — v1 (rev 38)
 
 - **Status**: Implemented (Phase 0 of the mono-agent delegation plan — see
   `mono-agent:docs/plans/local-agent-monomind-delegation.md`)
@@ -6,6 +6,9 @@
   the Coder mode threat model, the `--access full` guardrails (root refusal, no transitive
   escalation, env hygiene, audit log), what callers own, and residual risks (issue #360).
 - **Revision history**:
+  - rev 38 (2026-12-26): **`cancel` without `--tools stdio`** — no new
+    capability. `agent exec` reads a `cancel` frame from a piped stdin whatever `--tools` says
+    (§4.3); before, such a turn ignored it.
   - rev 37 (2026-12-22): **model-listing transparency, `--include-superseded`, and host-side Claude
     discovery** (issue #950) — no new capability (additive; detect `filtered` by presence).
     `monomind agent models --runtime <id> [--include-superseded] [--json]` (§12) gains an optional
@@ -651,8 +654,8 @@ as the leader of a SEPARATE process group and kills that whole group on `cancel`
 not just the CLI process, so callers should NOT assume a group-kill of monomind alone is
 sufficient for those; background jobs are explicitly in scope of this guidance, and a survivor
 left running after a normal `end_turn` is reported via `done.background_pids` (§3.2), not
-silently leaked. To stop a full-access turn, send a `cancel` frame (with `--tools stdio`, even
-when no tools are declared) or SIGTERM/SIGINT to monomind, and allow at least 6s before any
+silently leaked. To stop a full-access turn, send a `cancel` frame on piped stdin (whatever
+`--tools` says) or SIGTERM/SIGINT to monomind, and allow at least 6s before any
 SIGKILL: monomind kills the agent's tree itself (SIGTERM, then SIGKILL after 5s). A SIGKILL sent
 straight to monomind or its group never reaches the agent CLI, which is in its own group.
 
@@ -882,9 +885,13 @@ Rules:
   runners are bounded by `--max-turns` instead. Hitting either cap yields
   `result.stop_reason="tool_round_cap"` / `"max_turns"` (machine-readable, §3.2).
 - Caller may send `{"v":1,"type":"cancel"}` on stdin at any time to request cancellation
-  (`--tools stdio` is enough; no tools need to be declared)
+  (rev 38: whatever `--tools` says, when stdin is a pipe or socket; before, only with
+  `--tools stdio`)
   (best-effort; monomind SIGTERMs the agent child, emits `error {code:"cancelled"}` + `done`,
-  exit 130). A `cancel` does not need a pending `tool_call`.
+  exit 130). A `cancel` does not need a pending `tool_call`. EOF is not a cancel.
+- **Without `--tools stdio`** (rev 38) input other than `cancel` is ignored, and a stdin that is
+  a TTY, a file or `/dev/null` is not read. A pipe is read while the turn runs, so a script that
+  still needs what is left in it (a shell `while read` loop) redirects `</dev/null`.
 - **stdin EOF**: if the caller closes stdin while `tool_call`s are pending, each pending call is
   failed with `ERROR: caller closed stdin` and the turn continues with tools disabled (no
   further `tool_call` frames are emitted). EOF with nothing pending is a no-op.

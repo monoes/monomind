@@ -164,12 +164,10 @@ export async function runWithRateLimitRetry(
 }
 
 /** Wait `ms`; resolves true early on SIGINT/SIGTERM or a caller `cancel`
- *  frame (read only when the attempt would read frames: --tools stdio). */
+ *  frame (read from the stdin the attempt itself would read). */
 function waitOrCancel(ms: number, opts: AgentExecOptions): Promise<boolean> {
-  const stdin =
-    (opts.toolSpecs && opts.toolSpecs.length > 0) || opts.stdioFrames
-      ? (opts.stdin ?? process.stdin)
-      : null;
+  const framed = (opts.toolSpecs?.length ?? 0) > 0 || opts.stdioFrames;
+  const stdin = opts.stdin ?? (framed ? process.stdin : null);
   return new Promise((resolve) => {
     let buffer = '';
     const settle = (cancelled: boolean): void => {

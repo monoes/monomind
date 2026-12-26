@@ -269,12 +269,12 @@ export async function runAgentExecOnce(
     terminate,
   });
 
-  bridge =
-    (toolSpecs && toolSpecs.length > 0) || opts.stdioFrames
-      ? new StdioToolBridge(opts.stdin ?? process.stdin, opts.toolTimeoutMs, safeEmit, () =>
-          terminate('cancelled', 130),
-        )
-      : null;
+  const framed = (toolSpecs?.length ?? 0) > 0 || !!opts.stdioFrames;
+  const stdin = opts.stdin ?? (framed ? process.stdin : undefined);
+  const onCancel = () => terminate('cancelled', 130);
+  bridge = stdin
+    ? new StdioToolBridge(stdin, opts.toolTimeoutMs, safeEmit, onCancel, !framed)
+    : null;
   bridge?.start();
 
   const timeoutTimer = opts.timeoutMs

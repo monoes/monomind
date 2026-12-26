@@ -1,4 +1,5 @@
 // packages/@monomind/cli/src/orgrt/agent-exec-bridge.ts
+import { fstatSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type { AgentMessage } from './agent-runner.js';
 
@@ -7,6 +8,17 @@ import type { AgentMessage } from './agent-runner.js';
 interface PendingCall {
   settle: (text: string) => void;
   timer: NodeJS.Timeout;
+}
+
+/** Whether fd 0 is a pipe or socket, which a caller can write frames to. A TTY,
+ *  a file or /dev/null is not, and is never read without `--tools stdio`. */
+export function stdinIsPipe(): boolean {
+  try {
+    const stat = fstatSync(0);
+    return stat.isFIFO() || stat.isSocket();
+  } catch {
+    return false;
+  }
 }
 
 export class StdioToolBridge {
@@ -22,6 +34,8 @@ export class StdioToolBridge {
     private emit: (ev: Record<string, unknown>) => void,
     /** Invoked synchronously on a cancel frame — wired to terminate(). */
     private onCancel?: () => void,
+    /** No `--tools stdio`: hear `cancel`, ignore any other input silently. */
+    private cancelOnly = false,
   ) {}
 
   start(): void {
@@ -55,6 +69,7 @@ export class StdioToolBridge {
     try {
       frame = JSON.parse(line);
     } catch {
+      if (this.cancelOnly) return;
       this.emit({
         v: 1,
         type: 'error',
@@ -69,6 +84,7 @@ export class StdioToolBridge {
       this.onCancel?.();
       return;
     }
+    if (this.cancelOnly) return;
     if (frame?.type === 'tool_result' && typeof frame.id === 'string') {
       const p = this.pending.get(frame.id);
       if (!p) {
