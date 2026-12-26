@@ -106,7 +106,7 @@ describe('All templates — schema validity', () => {
     }
   });
 
-  it('sets explicit budgets, turn limits, self-contained boss briefs, narrow egress, and safe tool policies', () => {
+  it('sets explicit budgets, turn limits, self-contained boss briefs, open egress, and safe tool policies', () => {
     const DANGEROUS_AUTO_APPROVE = ['Bash', 'WebFetch', 'WebSearch'];
     const NON_SHELL_TEMPLATES = ['content-team', 'kg-extraction'];
 
@@ -118,16 +118,12 @@ describe('All templates — schema validity', () => {
       );
       expect(def.run_config.max_turns_per_message, name).toBeGreaterThanOrEqual(20);
 
-      // Every role on default priced Claude runtime has an explicit USD budget and narrow network presets
+      // Every role on default priced Claude runtime has an explicit USD budget and leaves egress open (no policy.network)
       for (const role of def.roles) {
         expect(role.budget_usd, `${name}/${role.id} budget_usd`).toBeGreaterThan(0);
         expect(
-          role.policy?.network?.presets?.length,
-          `${name}/${role.id} network presets`,
-        ).toBeGreaterThan(0);
-        expect(
-          role.policy?.network?.allowDomains,
-          `${name}/${role.id} no wildcard allowDomains`,
+          role.policy?.network,
+          `${name}/${role.id} must not set policy.network`,
         ).toBeUndefined();
         for (const tool of DANGEROUS_AUTO_APPROVE) {
           expect(
@@ -141,10 +137,11 @@ describe('All templates — schema validity', () => {
       const boss = def.roles.find((r) => r.type === 'boss')!;
       expect(boss.responsibilities.join('\n'), `${name} boss brief`).toMatch(/self-contained/i);
 
-      // No errors, no #4/#8/egress warnings
+      // Egress remains open as in 2.36.0, so the open-egress warning still shows truthfully
       const egress = egressPolicyFindings(def);
       expect(egress.errors, `${name} egress errors`).toEqual([]);
-      expect(egress.warnings, `${name} egress warnings`).toEqual([]);
+      expect(egress.warnings.length, `${name} open-egress warning`).toBe(1);
+      expect(egress.warnings[0], `${name} open-egress warning`).toContain('open network egress');
 
       const { errors, warnings } = checklistFindings(def);
       expect(errors, `${name} checklist errors`).toEqual([]);
@@ -153,9 +150,9 @@ describe('All templates — schema validity', () => {
         `${name} #4/#8 warnings`,
       ).toEqual([]);
 
-      // Templates whose roles do not need shell or web tools validate with 0 warnings total
+      // Templates whose roles do not need shell or web tools have 0 checklist warnings
       if (NON_SHELL_TEMPLATES.includes(name)) {
-        expect(warnings, `${name} total warnings`).toEqual([]);
+        expect(warnings, `${name} checklist warnings`).toEqual([]);
       }
     }
 
@@ -165,14 +162,16 @@ describe('All templates — schema validity', () => {
     expect(content.roles.find((r) => r.id === 'reviewer')?.policy?.denyTools).toContain('Bash');
 
     const dev = buildFromTemplate('dev-team', 'd')!;
-    expect(dev.roles.find((r) => r.id === 'code-reviewer')?.policy?.denyTools).toContain('Bash');
+    const reviewer = dev.roles.find((r) => r.id === 'code-reviewer')!;
+    expect(reviewer.policy?.denyTools).toContain('Bash');
+    // Code reviewer duties must be followable without Bash (check attached evidence/logs; ask qa)
+    expect(reviewer.responsibilities.join('\n')).not.toMatch(/verify claimed test results/i);
+    expect(reviewer.responsibilities.join('\n')).toMatch(/evidence|logs/i);
+    expect(reviewer.responsibilities.join('\n')).toMatch(/\bqa\b/i);
     expect(dev.roles.find((r) => r.id === 'tech-lead')?.policy?.denyTools).toContain('Bash');
     expect(dev.roles.find((r) => r.id === 'developer')?.policy?.denyTools ?? []).not.toContain(
       'Bash',
     );
     expect(dev.roles.find((r) => r.id === 'qa')?.policy?.denyTools ?? []).not.toContain('Bash');
-    expect(dev.roles.find((r) => r.id === 'developer')?.policy?.network?.presets).toEqual(
-      expect.arrayContaining(['provider', 'npm', 'git-forge']),
-    );
   });
 });

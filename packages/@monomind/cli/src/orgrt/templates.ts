@@ -7,7 +7,7 @@ import { latestModel } from '../latest-models.js';
 import { isBlockedModel } from '../shared/model-guard.js';
 import type { RuntimeKind } from './daemon.js';
 import { UNPRICED_RUNTIMES } from './runner-specs.js';
-import { type NetworkPolicyPreset, type OrgDef, OrgDefSchema } from './types.js';
+import { type OrgDef, OrgDefSchema } from './types.js';
 
 export const DEFAULT_TEMPLATE_MAX_TURNS_PER_MESSAGE = 40;
 export const DEFAULT_ROLE_BUDGET_TOKENS = 1_000_000;
@@ -39,7 +39,6 @@ interface TemplateRole {
   model?: string;
   budget_usd: number;
   denyTools: readonly string[];
-  networkPresets: readonly NetworkPolicyPreset[];
 }
 interface Template {
   goal: string;
@@ -57,7 +56,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: null,
         budget_usd: 5,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Own the content calendar and quality bar',
           'Write self-contained task briefs so writers and reviewers have full context',
@@ -72,7 +70,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: 'editor-in-chief',
         budget_usd: 3,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Draft articles from assigned briefs',
           'Incorporate review feedback',
@@ -87,7 +84,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         model: fastModel(),
         budget_usd: 2,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Review drafts for accuracy, clarity, and tone',
           'Return actionable feedback to the writer',
@@ -106,7 +102,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: null,
         budget_usd: 5,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Break the goal into concrete tasks and write self-contained task briefs for each assignee',
           'Arbitrate design questions',
@@ -120,7 +115,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: 'tech-lead',
         budget_usd: 5,
         denyTools: WEB_DENY_TOOLS,
-        networkPresets: ['provider', 'npm', 'git-forge'],
         responsibilities: [
           'Implement assigned tasks with tests',
           'Keep changes small and focused',
@@ -134,10 +128,9 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: 'tech-lead',
         budget_usd: 2,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Review diffs for correctness and maintainability',
-          'Verify claimed test results',
+          'Check test evidence and logs attached by the developer or QA; ask qa for a run when test results are missing',
           'Reject unverified work',
         ],
       },
@@ -149,7 +142,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         model: fastModel(),
         budget_usd: 2,
         denyTools: WEB_DENY_TOOLS,
-        networkPresets: ['provider', 'npm'],
         responsibilities: [
           'Exercise delivered features end-to-end',
           'File precise reproduction steps for defects',
@@ -167,7 +159,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: null,
         budget_usd: 5,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Define research questions for each cycle and write self-contained task briefs',
           'Synthesize findings into the final brief',
@@ -181,7 +172,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: 'lead-analyst',
         budget_usd: 3,
         denyTools: ['Bash'],
-        networkPresets: ['provider'],
         responsibilities: [
           'Gather primary sources on assigned questions',
           'Separate observed facts from inference',
@@ -196,7 +186,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         model: fastModel(),
         budget_usd: 2,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Verify claims in draft briefs against sources',
           'Flag unverifiable claims for removal or hedging',
@@ -214,7 +203,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: null,
         budget_usd: 5,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Decompose source documents into extraction tasks with self-contained task briefs',
           'Dispatch chunks to the entity extractor',
@@ -228,7 +216,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: 'kg-lead',
         budget_usd: 3,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Read assigned document chunks',
           'Extract entities with types and descriptions',
@@ -242,7 +229,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: 'kg-lead',
         budget_usd: 3,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Receive extracted entities',
           'Resolve coreferences and deduplicate near-matches',
@@ -257,7 +243,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         model: fastModel(),
         budget_usd: 2,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Check extracted edges against the existing org glossary',
           'Reject contradictory or malformed triples',
@@ -276,7 +261,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         reports_to: null,
         budget_usd: 5,
         denyTools: NON_SHELL_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Read the full task context and decompose it into self-contained task briefs',
           'Call org_plan_graph to propose the work graph in one shot',
@@ -291,7 +275,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         model: fastModel(),
         budget_usd: 2,
         denyTools: WEB_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Execute assigned tasks',
           'Report results via org_send with a structured handoff',
@@ -306,7 +289,6 @@ export const ORG_TEMPLATES: Record<string, Template> = {
         model: fastModel(),
         budget_usd: 2,
         denyTools: WEB_DENY_TOOLS,
-        networkPresets: ['provider'],
         responsibilities: [
           'Execute assigned tasks',
           'Report results via org_send with a structured handoff',
@@ -343,7 +325,9 @@ export function buildFromTemplate(
     },
     // Only a template's own model hint is pinned on Claude; non-Claude runtimes leave
     // adapter_config.model unset so each runtime's own default model applies.
-    roles: t.roles.map(({ model, budget_usd, denyTools, networkPresets, ...r }) => ({
+    // Egress (policy.network) is left unset so custom gateways, Bedrock/Vertex,
+    // research fetches, and all runtimes keep working out of the box.
+    roles: t.roles.map(({ model, budget_usd, denyTools, ...r }) => ({
       ...r,
       ...(opts?.runtime ? { runtime: opts.runtime } : {}),
       ...(effectiveRuntime === 'claude' && model && !isBlockedModel(model)
@@ -352,7 +336,6 @@ export function buildFromTemplate(
       ...(isUnpriced ? { budget_tokens: DEFAULT_ROLE_BUDGET_TOKENS } : { budget_usd }),
       policy: {
         denyTools: [...denyTools],
-        network: { presets: [...networkPresets] },
       },
     })),
   });

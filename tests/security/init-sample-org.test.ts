@@ -60,10 +60,14 @@ describe('C5 — init emits a runnable sample org', () => {
       expect(roleRunSpec(parsed, role).model, role.id).toBeTruthy();
     }
 
-    // Sample org validates with 0 errors and 0 warnings out of the box
+    // Sample org has 0 checklist errors/warnings and leaves egress open (no policy.network)
     const def = OrgDefSchema.parse(parsed);
     expect(checklistFindings(def)).toEqual({ errors: [], warnings: [] });
-    expect(egressPolicyFindings(def)).toEqual({ errors: [], warnings: [] });
+    for (const role of def.roles) {
+      expect(role.policy?.network, role.id).toBeUndefined();
+    }
+    expect(egressPolicyFindings(def).errors).toEqual([]);
+    expect(egressPolicyFindings(def).warnings).toHaveLength(1);
   });
 
   it('does not overwrite an existing sample-team.json on re-init', async () => {
