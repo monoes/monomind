@@ -24,8 +24,6 @@ import {
   initWroteLine,
   snapshotInitFiles,
 } from '../init/written-files.js';
-import { ingestDirectory } from '../knowledge/document-pipeline.js';
-import { unembeddedWarning } from '../knowledge/search-method.js';
 import { output } from '../output.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { confirm } from '../prompt.js';
@@ -467,46 +465,6 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       }
     }
 
-    if (ctx.interactive && !ctx.flags.yes && process.env.CI !== 'true') {
-      const ingestDocs = await confirm({
-        message: 'Ingest documents in this folder into the knowledge graph? (Second Brain)',
-        default: true,
-      });
-
-      if (ingestDocs) {
-        output.writeln();
-        const docSpinner = output.createSpinner({ text: 'Scanning for documents...' });
-        docSpinner.start();
-        try {
-          const batchResult = await ingestDirectory(cwd, 'shared', {
-            rootDir: cwd,
-            onProgress: (_file, done, total) => {
-              docSpinner.setText(`Ingesting documents... (${done}/${total})`);
-            },
-          });
-          if (batchResult.filesProcessed > 0) {
-            docSpinner.succeed(
-              `${batchResult.filesProcessed} document${batchResult.filesProcessed === 1 ? '' : 's'} ingested (${batchResult.totalChunks} chunks)`,
-            );
-          } else {
-            docSpinner.succeed('No supported documents found');
-          }
-          if (batchResult.unembeddedChunks)
-            output.printWarning(unembeddedWarning(batchResult.unembeddedChunks));
-          if (batchResult.errors.length > 0) {
-            output.writeln(
-              output.dim(`  ${batchResult.errors.length} file(s) skipped due to errors`),
-            );
-          }
-        } catch (e) {
-          docSpinner.fail(
-            `Document ingestion failed: ${e instanceof Error ? e.message : String(e)}`,
-          );
-        }
-        output.writeln();
-      }
-    }
-
     await runDoctorFix(
       options.targetDir,
       result,
@@ -533,42 +491,88 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       );
     }
 
+    const platforms = options.selectedPlatforms?.length ? options.selectedPlatforms : ['claude'];
+    const hasClaude = platforms.includes('claude');
+    const hasCodex = platforms.includes('codex');
+    const hasOpencode = platforms.includes('opencode');
+    const hasKimi = platforms.includes('kimi');
+    const hasAgy = platforms.includes('antigravity') || platforms.includes('gemini');
+    const hasMcpJson = fs.existsSync(path.join(options.targetDir, '.mcp.json'));
+
     output.writeln('');
     output.writeln(output.bold('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
     output.writeln(output.bold('  Next steps'));
     output.writeln('');
+    let step = 1;
     if (options.asPlugin) {
       output.writeln(
-        '  1. Install the Monomind Claude Code plugin (skills, agents, hooks, MCP server):',
+        `  ${step++}. Install the Monomind Claude Code plugin (skills, agents, hooks, MCP server):`,
       );
       for (const cmd of pluginInstallCommands()) {
         output.writeln(`     ${output.highlight(cmd)}`);
       }
-    } else {
-      output.writeln('  1. Register the MCP server with Claude Code:');
-      output.writeln(`     ${output.highlight(mcpAddHint(options.mcp.pin))}`);
+      output.writeln('');
+    } else if (hasClaude) {
+      if (hasMcpJson) {
+        output.writeln(
+          `  ${step++}. Claude Code: ${output.highlight('.mcp.json')} written (auto-registers the MCP server)`,
+        );
+      } else {
+        output.writeln(`  ${step++}. Register the MCP server with Claude Code:`);
+        output.writeln(`     ${output.highlight(mcpAddHint(options.mcp.pin))}`);
+      }
+      output.writeln('');
     }
-    output.writeln('');
-    output.writeln(`  2. Verify the install worked:`);
+    if (hasCodex) {
+      output.writeln(
+        `  ${step++}. Codex: ${output.highlight('.codex/config.toml')} configured — trust this project when Codex prompts`,
+      );
+      output.writeln('');
+    }
+    if (hasOpencode) {
+      output.writeln(`  ${step++}. OpenCode: ${output.highlight('opencode.json')} configured`);
+      output.writeln('');
+    }
+    if (hasKimi) {
+      output.writeln(
+        `  ${step++}. Kimi Code: ${output.highlight('.kimi-code/mcp.json')} configured`,
+      );
+      output.writeln('');
+    }
+    if (hasAgy) {
+      output.writeln(
+        `  ${step++}. Antigravity / Gemini: ${output.highlight('.gemini/')} configured`,
+      );
+      output.writeln('');
+    }
+    output.writeln(`  ${step++}. Verify the install worked:`);
     output.writeln(`     ${output.highlight('monomind mcp verify')}`);
     output.writeln('');
-    output.printInfo(
-      'Optional spreadsheet extraction (.xlsx, .xls, .ods): install SheetJS only when needed with ' +
-        '`pnpm add xlsx` in this project, or `npm install -g xlsx` for a global install.',
-    );
-    output.writeln('');
-    output.writeln('  3. Open Claude Code and type:');
-    output.writeln(
-      `     ${output.highlight('/mastermind:help')}   ${output.dim('# see all available slash commands')}`,
-    );
-    output.writeln(
-      `     ${output.highlight('/mastermind:plan')}   ${output.dim('# plan a change before touching code')}`,
-    );
-    output.writeln('');
-    output.writeln(
-      output.dim('  The /mastermind:* slash commands are the primary way to use Monomind once'),
-    );
-    output.writeln(output.dim('  the MCP server is registered (step 1) and Claude Code is open.'));
+    if (hasClaude) {
+      output.writeln(`  ${step++}. Open Claude Code and type:`);
+      output.writeln(
+        `     ${output.highlight('/mastermind:help')}   ${output.dim('# see all available slash commands')}`,
+      );
+      output.writeln(
+        `     ${output.highlight('/mastermind:plan')}   ${output.dim('# plan a change before touching code')}`,
+      );
+    } else if (hasCodex) {
+      output.writeln(
+        `  ${step++}. Run ${output.highlight('codex')} in this folder (skills in .agents/skills/, instructions in AGENTS.md)`,
+      );
+    } else if (hasOpencode) {
+      output.writeln(
+        `  ${step++}. Run ${output.highlight('opencode')} in this folder (skills in .agents/skills/, config in opencode.json)`,
+      );
+    } else if (hasKimi) {
+      output.writeln(
+        `  ${step++}. Run ${output.highlight('kimi')} in this folder (config in .kimi-code/mcp.json)`,
+      );
+    } else if (hasAgy) {
+      output.writeln(
+        `  ${step++}. Open this folder in Antigravity / Gemini (skills in .gemini/skills/)`,
+      );
+    }
     output.writeln(output.bold('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
 
     output.writeln('');

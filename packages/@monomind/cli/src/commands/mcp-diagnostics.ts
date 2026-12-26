@@ -230,7 +230,7 @@ export const verifyCommand: Command = {
   examples: [
     { command: 'monomind mcp verify', description: 'Confirm MCP server wiring and tool registry' },
   ],
-  action: async (_ctx: CommandContext): Promise<CommandResult> => {
+  action: async (ctx: CommandContext): Promise<CommandResult> => {
     output.writeln();
     output.writeln(output.bold('MCP Install Verification'));
     output.writeln();
@@ -268,46 +268,78 @@ export const verifyCommand: Command = {
       });
     }
 
-    // 3. claude mcp list includes monomind (best-effort; skip if claude CLI missing)
-    try {
-      const { spawnSync } = await import('node:child_process');
-      const result = spawnSync('claude', ['mcp', 'list'], { encoding: 'utf8', timeout: 5000 });
-      const claudeMissing = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
-      if (claudeMissing) {
-        // Not a failure: this sandbox may not have `claude` on PATH at all (e.g. a
-        // fresh CI/container shell), and a project with .mcp.json gets monomind
-        // registered per-project by Claude Code itself — no user-level `claude mcp
-        // add` or PATH entry required.
+    // 3. Project MCP config files (.mcp.json, .codex/config.toml, opencode.json,
+    // .kimi-code/mcp.json) take precedence; fall back to `claude mcp list` when
+    // no project config file registers monomind.
+    const { join } = await import('node:path');
+    const { readMcpConfigFile } = await import('./doctor-project-checks.js');
+    const cwd = ctx.cwd || process.cwd();
+    const projectConfigCandidates = [
+      '.mcp.json',
+      '.codex/config.toml',
+      'opencode.json',
+      '.kimi-code/mcp.json',
+    ];
+    const configuredIn: string[] = [];
+    for (const rel of projectConfigCandidates) {
+      try {
+        const src = readMcpConfigFile(join(cwd, rel));
+        if (src && ('monomind' in src.servers || 'monomind_alpha' in src.servers)) {
+          configuredIn.push(rel);
+        }
+      } catch {
+        /* ignore malformed or unreadable config and keep checking */
+      }
+    }
+
+    if (configuredIn.length > 0) {
+      checks.push({
+        label: 'project MCP config',
+        ok: true,
+        detail: `monomind configured in ${configuredIn.join(', ')}`,
+      });
+    } else {
+      try {
+        const { spawnSync } = await import('node:child_process');
+        const result = spawnSync('claude', ['mcp', 'list'], { encoding: 'utf8', timeout: 5000 });
+        const claudeMissing =
+          (result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+        if (claudeMissing) {
+          // Not a failure: this sandbox may not have `claude` on PATH at all (e.g. a
+          // fresh CI/container shell), and a project with .mcp.json gets monomind
+          // registered per-project by Claude Code itself — no user-level `claude mcp
+          // add` or PATH entry required.
+          checks.push({
+            label: 'claude mcp registration',
+            ok: true,
+            detail:
+              'claude CLI not on PATH — skipped, not an error (a project .mcp.json registers monomind automatically; user-level `claude mcp add` is only needed without one)',
+          });
+        } else if (result.error || result.status !== 0) {
+          checks.push({
+            label: 'claude mcp registration',
+            ok: false,
+            detail: `claude CLI unavailable or returned non-zero — run \`${mcpAddHint()}\` to register`,
+          });
+        } else {
+          const listed = (result.stdout || '').toLowerCase();
+          const registered = listed.includes('monomind');
+          checks.push({
+            label: 'claude mcp registration',
+            ok: registered,
+            detail: registered
+              ? 'monomind appears in `claude mcp list`'
+              : `monomind NOT in \`claude mcp list\` — run \`${mcpAddHint()}\``,
+          });
+        }
+      } catch {
         checks.push({
           label: 'claude mcp registration',
           ok: true,
           detail:
-            'claude CLI not on PATH — skipped, not an error (a project .mcp.json registers monomind automatically; user-level `claude mcp add` is only needed without one)',
-        });
-      } else if (result.error || result.status !== 0) {
-        checks.push({
-          label: 'claude mcp registration',
-          ok: false,
-          detail: `claude CLI unavailable or returned non-zero — run \`${mcpAddHint()}\` to register`,
-        });
-      } else {
-        const listed = (result.stdout || '').toLowerCase();
-        const registered = listed.includes('monomind');
-        checks.push({
-          label: 'claude mcp registration',
-          ok: registered,
-          detail: registered
-            ? 'monomind appears in `claude mcp list`'
-            : `monomind NOT in \`claude mcp list\` — run \`${mcpAddHint()}\``,
+            'claude CLI not found — skipped, not an error (install Claude Code or register manually if needed)',
         });
       }
-    } catch {
-      checks.push({
-        label: 'claude mcp registration',
-        ok: true,
-        detail:
-          'claude CLI not found — skipped, not an error (install Claude Code or register manually if needed)',
-      });
     }
 
     // Render

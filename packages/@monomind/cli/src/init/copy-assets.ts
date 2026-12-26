@@ -15,7 +15,7 @@ import { guardFor } from './file-guard.js';
 import { listFilesRecursive } from './fs-helpers.js';
 import { previouslyGenerated, recordGenerated, retireGeneratedEntry } from './init-manifest.js';
 import { packEntries, selectedPacks, topLevel } from './packs.js';
-import { wantsAgentsDirs, wantsGeminiDirs } from './platform-dirs.js';
+import { wantsAgentsDirs, wantsClaudeSkills, wantsGeminiDirs } from './platform-dirs.js';
 import { findSourceDir } from './shared.js';
 import { skillSourceRoot } from './skill-source.js';
 import type { InitOptions, InitResult } from './types.js';
@@ -88,6 +88,9 @@ export async function copySkills(
 
   // Copy every selected skill so new version content lands — through the
   // guard, which keeps any shipped file the user edited (file-guard.ts).
+  // Non-Claude projects skip `.claude/skills/` and write directly into their
+  // platform skill roots (`.agents/skills/` and/or `.gemini/skills/`).
+  const writeClaudeSkills = wantsClaudeSkills(options);
   const guard = guardFor(targetDir, options, result);
   const writtenSkills: string[] = [];
   for (const skillName of knownSkills) {
@@ -95,15 +98,17 @@ export async function copySkills(
     const targetPath = path.join(targetSkillsDir, skillName);
 
     if (fs.existsSync(sourcePath)) {
-      // Deliberately NOT rmSync'd first. copyDirRecursive overwrites every
-      // file it ships, so wiping the directory adds nothing except destroying
-      // anything the user put inside it — notes beside a shipped skill, an
-      // extra command in a shipped folder. `init --force` did exactly that.
-      // The cost of not wiping is that a file removed from a newer version
-      // lingers; the cost of wiping is silent data loss, which is worse.
-      const changed = guard.copyDir(sourcePath, targetPath);
+      if (writeClaudeSkills) {
+        // Deliberately NOT rmSync'd first. copyDirRecursive overwrites every
+        // file it ships, so wiping the directory adds nothing except destroying
+        // anything the user put inside it — notes beside a shipped skill, an
+        // extra command in a shipped folder. `init --force` did exactly that.
+        // The cost of not wiping is that a file removed from a newer version
+        // lingers; the cost of wiping is silent data loss, which is worse.
+        const changed = guard.copyDir(sourcePath, targetPath);
+        if (changed) result.created.files.push(`.claude/skills/${skillName}`);
+      }
       writtenSkills.push(skillName);
-      if (changed) result.created.files.push(`.claude/skills/${skillName}`);
       result.summary.skillsCount++;
     } else {
       // A skill referenced in SKILLS_MAP has no matching source directory —
@@ -119,23 +124,30 @@ export async function copySkills(
   // "the user wrote this". Keep entries this run did not re-write but that a
   // previous run generated and that still exist, so provenance is not lost
   // when a section is partially skipped.
-  const retainedSkills = [...priorSkills].filter(
-    (n) => !writtenSkills.includes(n) && fs.existsSync(path.join(targetSkillsDir, n)),
-  );
-  recordGenerated(targetDir, 'skills', [...writtenSkills, ...retainedSkills]);
+  if (writeClaudeSkills) {
+    const retainedSkills = [...priorSkills].filter(
+      (n) => !writtenSkills.includes(n) && fs.existsSync(path.join(targetSkillsDir, n)),
+    );
+    recordGenerated(targetDir, 'skills', [...writtenSkills, ...retainedSkills]);
+  }
 
   // Mirror written skills to .gemini/skills/ and .agents/skills/ (#100) —
   // only for the platforms that read them (#372).
-  const mirrorDirs = [
-    ...(wantsGeminiDirs(options) ? [path.join(targetDir, '.gemini', 'skills')] : []),
-    ...(wantsAgentsDirs(options) ? [path.join(targetDir, '.agents', 'skills')] : []),
+  const mirrorDirs: Array<[string, string]> = [
+    ...(wantsGeminiDirs(options)
+      ? [['.gemini/skills', path.join(targetDir, '.gemini', 'skills')] as [string, string]]
+      : []),
+    ...(wantsAgentsDirs(options)
+      ? [['.agents/skills', path.join(targetDir, '.agents', 'skills')] as [string, string]]
+      : []),
   ];
-  for (const mirrorDir of mirrorDirs) {
+  for (const [relRoot, mirrorDir] of mirrorDirs) {
     fs.mkdirSync(mirrorDir, { recursive: true });
     for (const skillName of writtenSkills) {
       const sourcePath = path.join(skillSourceRoot(sourceSkillsDir, skillName), skillName);
       if (fs.existsSync(sourcePath)) {
-        guard.copyDir(sourcePath, path.join(mirrorDir, skillName));
+        const changed = guard.copyDir(sourcePath, path.join(mirrorDir, skillName));
+        if (!writeClaudeSkills && changed) result.created.files.push(`${relRoot}/${skillName}`);
       }
     }
   }

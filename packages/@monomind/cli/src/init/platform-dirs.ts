@@ -23,3 +23,8 @@ export function wantsAgentsDirs(options: Selection): boolean {
   const sel = options.selectedPlatforms;
   return !sel || sel.some((p) => p !== 'claude');
 }
+
+export function wantsClaudeSkills(options: Selection): boolean {
+  const sel = options.selectedPlatforms;
+  return !sel || sel.includes('claude');
+}

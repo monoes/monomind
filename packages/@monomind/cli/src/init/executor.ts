@@ -27,7 +27,7 @@ import { initKnowledgeGraph, runDoctorFix } from './init-post-steps.js';
 import { claimInstructionFile } from './instruction-owner.js';
 import { installedPacks, packsOnDisk } from './pack-install.js';
 import { PACK_NAMES } from './packs.js';
-import { wantsAgentsDirs, wantsGeminiDirs } from './platform-dirs.js';
+import { wantsAgentsDirs, wantsClaudeSkills, wantsGeminiDirs } from './platform-dirs.js';
 import { buildProjectIndexes } from './project-indexes.js';
 import {
   _registerMonomindProject,
@@ -433,6 +433,7 @@ async function createDirectories(
     ...DIRECTORIES.claude.filter(
       (d) =>
         (!options.asPlugin || !d.startsWith('.claude')) &&
+        (wantsClaudeSkills(options) || d !== '.claude/skills') &&
         (wantsGeminiDirs(options) || !d.startsWith('.gemini')) &&
         (wantsAgentsDirs(options) || !d.startsWith('.agents')),
     ),

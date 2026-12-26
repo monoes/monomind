@@ -108,7 +108,7 @@ export class CLI {
     this.version = options.version || VERSION;
     this.parser = commandParser;
     this.output = output;
-    this.interactive = options.interactive ?? process.stdin.isTTY ?? false;
+    this.interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   }
 
   /**
