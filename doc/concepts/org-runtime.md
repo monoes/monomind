@@ -1680,9 +1680,9 @@ monomind org logs content-team --follow      # live event stream in the terminal
 monomind org report content-team             # outcome, per-role tokens vs budget, assets
 monomind org questions content-team          # what agents asked via ask_human
 monomind org answer content-team q-123 "yes" # answer live or queued — no dashboard needed
-monomind org create blog --template content-team --goal "3 posts/week"   # scaffold from a template
+monomind org create blog --template content-team --goal "3 posts/week"   # scaffold from a template (--runtime codex for non-Claude)
 monomind org validate blog                   # schema + structural checks before running
-monomind org run blog --dry-run              # preview each role's exact briefing
+monomind org run blog --dry-run              # preview preflight (add --prompts for full role briefings)
 monomind org run blog -y --auto-approve org_complete   # unattended: skip the cost prompt, let roles end the run
 ```
 
