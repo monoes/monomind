@@ -16,9 +16,8 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { defaultOperatorDir } from './broker.js';
 import {
+  baselinePlants,
   claudeConfigCandidates,
-  exists,
-  isStubOnly,
   readBaseline,
   readConfigRecord,
   writeBaseline,
@@ -44,7 +43,7 @@ function ctxOf(c: ApprovalCtx) {
 /** What `approve-paths` could newly trust (and the watch would quarantine). */
 export function approvalCandidates(c: ApprovalCtx): string[] {
   const { root, operatorDir, home, env } = ctxOf(c);
-  const baseline = [...readBaseline(root, operatorDir)].filter((p) => exists(p) && !isStubOnly(p));
+  const baseline = baselinePlants(root, operatorDir, home, env);
   const recorded = readConfigRecord(operatorDir)?.[home];
   const trusted = new Set(recorded ?? []);
   const configs = recorded ? claudeConfigCandidates(home, env).filter((p) => !trusted.has(p)) : [];

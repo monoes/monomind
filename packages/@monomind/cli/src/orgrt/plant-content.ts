@@ -1,8 +1,8 @@
 // packages/@monomind/cli/src/orgrt/plant-content.ts
 /**
- * What the planted-path watch (planted-paths.ts) knows by CONTENT: what it has
- * already reported. The record lives in the operator dir, which no role can
- * read or write.
+ * What the planted-path watch (planted-paths.ts) knows by CONTENT: the one
+ * git ignore file it accepts, and what it has already reported. Every record
+ * lives in the operator dir, which no role can read or write.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { xdgDirs } from './operator-toolchain-paths.js';
 import { orgProjectId } from './org-signature.js';
 
 /** Larger than this is not hashed, so it is reported every time. */
@@ -68,6 +69,26 @@ export function contentHash(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The line Claude Code writes into git's global ignore file. */
+const CLAUDE_IGNORE = '**/.claude/.cc-writes/';
+
+/** Is `path` the git config folder holding nothing but Claude Code's ignore
+ *  line? Exact content, a real folder, one regular file. It stays on the
+ *  watch: any later difference is flagged. */
+export function isClaudeGitIgnore(path: string, home: string, env: NodeJS.ProcessEnv): boolean {
+  const configs = [join(home, '.config'), xdgDirs(home, env).config];
+  if (!configs.some((c) => path === join(c, 'git'))) return false;
+  try {
+    if (!lstatSync(path).isDirectory()) return false;
+    const entries = readdirSync(path);
+    if (entries.length !== 1 || entries[0] !== 'ignore') return false;
+  } catch {
+    return false;
+  }
+  const text = readRegular(join(path, 'ignore'), CLAUDE_IGNORE.length + 1)?.toString('utf8');
+  return text === CLAUDE_IGNORE || text === `${CLAUDE_IGNORE}\n`;
 }
 
 function readRecord<T>(path: string): Record<string, T> {

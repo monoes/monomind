@@ -28,6 +28,9 @@
  *    by the operator: `monomind org sign` drops the paths that exist at that
  *    point (the operator approving them).
  *
+ * One thing is accepted by exact content (plant-content.ts): Claude Code's
+ * one-line git ignore file.
+ *
  * The SDK sandbox's own 0-byte mount-point stubs (sandbox-stubs.ts) — and a
  * directory holding only such stubs — are not a plant and are left alone.
  */
@@ -55,7 +58,7 @@ import {
   operatorProtectedPaths,
 } from './operator-protected-paths.js';
 import { orgProjectId } from './org-signature.js';
-import { countSightings, sighting } from './plant-content.js';
+import { countSightings, isClaudeGitIgnore, sighting } from './plant-content.js';
 import { firstLookAudit, type Notifier, plantNotifier } from './plant-notices.js';
 
 export { firstLookAudit, plantNotifier, quarantineMessage } from './plant-notices.js';
@@ -304,6 +307,19 @@ export function writeBaseline(root: string, operatorDir: string, missing: Set<st
   renameSync(tmp, path);
 }
 
+/** Paths recorded missing that now exist, less the one accepted by exact
+ *  content. It stays in the baseline, so it is checked again. */
+export function baselinePlants(
+  root: string,
+  operatorDir: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+): string[] {
+  return [...readBaseline(root, operatorDir)].filter(
+    (p) => exists(p) && !isStubOnly(p) && !isClaudeGitIgnore(p, home, env),
+  );
+}
+
 /** One project's watch. The baseline lives in the operator dir; the watch
  *  also remembers the home and cwds its sessions used, for check 1. */
 export class PlantWatch {
@@ -347,9 +363,7 @@ export class PlantWatch {
 
   /** What to quarantine now: both checks. */
   planted(): string[] {
-    const fromBaseline = [...readBaseline(this.orgRoot, this.operatorDir)].filter(
-      (p) => exists(p) && !isStubOnly(p),
-    );
+    const fromBaseline = baselinePlants(this.orgRoot, this.operatorDir, this.home, this.env);
     return [
       ...new Set([
         ...strayClaudeConfigs(this.home, this.env, this.operatorDir, {
