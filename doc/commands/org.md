@@ -27,6 +27,7 @@
 | [`costs`](#costs) | Per-role cost tracking |
 | [`inbox`](#inbox) | Deliver an inbound cross-org message (live or queued) |
 | [`flow`](#flow) | Export Mermaid message flow diagram |
+| [`pending`](#pending) | List everything in the project that waits for you, with the command for each |
 | [`questions`](#questions) | List pending ask_human questions (`questions dismiss` closes one without an answer) |
 | [`approvals`](#approvals) | List pending tool/action approval requests |
 | [`answer`](#answer) | Deliver answer to an ask_human question |
@@ -429,6 +430,44 @@ Export a Mermaid flowchart of the message flow between roles for a run.
 ```bash
 monomind org flow <name> [--run <run-id>]
 ```
+
+---
+
+## `pending`
+
+Everything in this project that waits for you, oldest first, one line each: the org,
+how long it has waited, what it is and the command that resolves it. It reads the same
+files as `sign --check`, `approvals`, `gates`, `questions` and `approve-paths`, writes
+nothing and exits 0. With nothing waiting it prints `Nothing is waiting for you.`
+
+```bash
+monomind org pending [--format json]
+```
+
+```text
+growth   3h  coder wants Bash: {"command":"npm test"}  → monomind org approve growth coder Bash --request apr-1
+growth   2h  coder asks: Which URL?  → monomind org answer growth q-1 "<your answer>"
+drafts   5d  org is not signed  → monomind org sign drafts
+To refuse instead: org deny, org gate-reject, org questions dismiss.
+```
+
+Run the commands from the project directory. Text written by a role or read from a
+file is shown on one line, cut short, without control characters. An argument a shell
+could not read back unchanged is left out: the command is then the listing one.
+
+`--format json` prints `{"v":1,"items":[…]}`, oldest first. Each item has:
+
+| Field | Value |
+|---|---|
+| `kind` | `signature` (unsigned, changed or invalid org), `approval`, `gate`, `question`, `quarantine` (a notice of paths moved aside, open until dismissed), `path` (a protected path waiting for `approve-paths`), `unreadable` (a state file that cannot be read) |
+| `org` | Org name; null for a `path` outside the org directories |
+| `role` | The asking role, or null |
+| `id` | Request, gate or question id (the path for `path`), or null |
+| `ts` | Epoch milliseconds it has waited since, or null |
+| `summary` | One line of text; treat it as data |
+| `command` | The command that resolves it (`approve`, `gate-approve`, `answer`, `questions dismiss`, `sign`, `validate`, `approve-paths`, or a listing command) |
+
+**Source:** [`commands/org-observe-pending.ts → collectPending`](packages/@monomind/cli/src/commands/org-observe-pending.ts#collectPending)
 
 ---
 

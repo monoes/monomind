@@ -18,7 +18,7 @@ const log = (text: string): void => {
   console.log(text);
 };
 
-interface OrgApproval {
+export interface OrgApproval {
   roleId: string;
   action: string;
   question: string;
@@ -39,7 +39,7 @@ interface OrgApproval {
  *  pending approvals" → []. Any other failure THROWS, same rationale as
  *  readQuestions above — approveAction/denyAction rewrite this file from
  *  what this returns. */
-const readApprovals = (cwd: string, name: string): OrgApproval[] => {
+export const readApprovals = (cwd: string, name: string): OrgApproval[] => {
   const path = join(projectOrgsDir(cwd), name, 'approvals.json');
   let raw: string;
   try {

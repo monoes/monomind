@@ -46,6 +46,23 @@ export const inboxSubcommand: Command = {
   },
 };
 
+export const pendingSubcommand: Command = {
+  name: 'pending',
+  description:
+    'List everything in this project that waits for you (unsigned orgs, approvals, gates, questions, protected paths), with the command for each',
+  examples: [
+    { command: 'monomind org pending', description: 'What is waiting for me?' },
+    {
+      command: 'monomind org pending --format json',
+      description: 'Prints {"v":1,"items":[{kind,org,role,id,ts,summary,command}]}',
+    },
+  ],
+  action: async (ctx: CommandContext): Promise<CommandResult> => {
+    const { pendingAction } = await import('./org-observe.js');
+    return pendingAction(ctx);
+  },
+};
+
 export const questionsSubcommand: Command = {
   name: 'questions',
   description: "List pending ask_human questions from an org's agents",

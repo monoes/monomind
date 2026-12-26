@@ -34,6 +34,8 @@ export interface ApprovalCtx {
   operatorDir?: string;
   home?: string;
   env?: NodeJS.ProcessEnv;
+  /** False: run no git, so leave out the `.mcp.json` check of git work trees. */
+  git?: boolean;
 }
 
 function ctxOf(c: ApprovalCtx) {
@@ -52,7 +54,7 @@ export function approvalCandidates(c: ApprovalCtx, named: string[] = []): string
   const { root, operatorDir, home, env } = ctxOf(c);
   const baseline = baselinePlants(root, operatorDir, home, env);
   const cwds = [root, ...named.filter(isMcpJson).map((p) => dirname(resolve(p)))];
-  const mcp = worktreeMcpPlants(root, cwds, operatorDir);
+  const mcp = c.git === false ? [] : worktreeMcpPlants(root, cwds, operatorDir);
   const recorded = readConfigRecord(operatorDir)?.[home];
   const trusted = new Set(recorded ?? []);
   const configs = recorded ? claudeConfigCandidates(home, env).filter((p) => !trusted.has(p)) : [];
