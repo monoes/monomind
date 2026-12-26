@@ -6,7 +6,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { configManager } from '../services/config-file-manager.js';
 import { CONFIG_JSON_CANDIDATE_PATHS, CONFIG_YAML_CANDIDATE_PATHS } from '../utils/paths.js';
@@ -134,6 +134,8 @@ export async function checkApiKeys(): Promise<HealthCheck> {
 }
 
 export interface McpCheckOptions {
+  /** The project to read the configs of; the current directory by default. */
+  cwd?: string;
   /**
    * Actually start the configured monomind server and speak `initialize`
    * (i-312). Off by default: the plain `monomind doctor` run must not spawn a
@@ -191,12 +193,12 @@ function claudeGlobalConfigPath(): string {
  * user (top-level `mcpServers`). That file exists on every Claude Code machine and its server maps
  * are usually empty, so a scope counts only when it names monomind.
  */
-export function claudeConfigScopes(): { local?: McpSource; user?: McpSource } {
+export function claudeConfigScopes(dir?: string): { local?: McpSource; user?: McpSource } {
   const path = claudeGlobalConfigPath();
   try {
     if (!existsSync(path) || statSync(path).size > MAX_CLAUDE_GLOBAL_CONFIG_BYTES) return {};
     const config = JSON.parse(readFileSync(path, 'utf8'));
-    const cwd = process.cwd();
+    const cwd = resolve(dir ?? process.cwd());
     const project = config.projects?.[cwd] ?? config.projects?.[realpathSync(cwd)];
     const add = mcpAddHint();
     return {
@@ -270,7 +272,7 @@ async function mcpSourceVerdict(source: McpSource, options: McpCheckOptions): Pr
 }
 
 export async function checkMcpServers(options: McpCheckOptions = {}): Promise<HealthCheck> {
-  const { local, user } = claudeConfigScopes();
+  const { local, user } = claudeConfigScopes(options.cwd);
   // Prefer the first source that registers an enabled monomind server. A
   // platform config without monomind (e.g. an unrelated opencode.json) must
   // not hide a valid registration found in another source.
@@ -290,7 +292,10 @@ export async function checkMcpServers(options: McpCheckOptions = {}): Promise<He
   let fallback: McpSource | undefined;
   for (const source of sources) {
     try {
-      const found = typeof source === 'string' ? readMcpConfigFile(source) : source;
+      const found =
+        typeof source === 'string'
+          ? readMcpConfigFile(options.cwd ? resolve(options.cwd, source) : source)
+          : source;
       if (!found) continue;
       if (namesMonomind(found.servers)) return await mcpSourceVerdict(found, options);
       if (!fallback && (Object.keys(found.servers).length > 0 || !isOptionalPlatformFile(source))) {

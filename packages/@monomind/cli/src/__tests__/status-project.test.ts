@@ -38,12 +38,12 @@ let home: string;
 let before: string;
 let out: string[];
 
-function graphBuiltAt(commit: string): void {
+function graphBuiltAt(commit: string, at = new Date(Date.now() - 5 * 60_000).toISOString()): void {
   const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
   const db = new DatabaseSync(join(dir, '.monomind', 'monograph.db'));
   db.exec('CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT)');
   const put = db.prepare('INSERT INTO index_meta VALUES (?, ?)');
-  put.run('indexed_at', new Date(Date.now() - 5 * 60_000).toISOString());
+  put.run('indexed_at', at);
   put.run('last_commit_hash', commit);
   db.close();
 }
@@ -177,5 +177,25 @@ describe('monomind status', () => {
     await getSystemStatus(dir);
 
     expect(spawned).toEqual([]);
+  });
+
+  it('reads the MCP config of the directory it was asked about', async () => {
+    const { getProjectState } = await import('../commands/status-project.js');
+    writeFileSync(
+      join(dir, '.mcp.json'),
+      JSON.stringify({ mcpServers: { monomind: { command: 'monomind', args: ['mcp', 'start'] } } }),
+    );
+    process.chdir(home);
+
+    expect((await getProjectState(dir)).mcpConfig.status).toBe('pass');
+  });
+
+  it('shows an unreadable graph date as unknown', async () => {
+    graphBuiltAt(SHA, 'not-a-date');
+
+    expect(await text()).toMatch(/Code graph\s+present, freshness unknown/);
+    expect((await status({ format: 'json' }))?.data).toMatchObject({
+      project: { codeGraph: { builtAt: null } },
+    });
   });
 });

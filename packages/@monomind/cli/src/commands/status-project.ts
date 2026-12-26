@@ -86,7 +86,8 @@ function codeGraph(root: string): ProjectState['codeGraph'] {
       const built = meta.get('last_commit_hash');
       const head = headCommit(root);
       const state = !built || !head ? 'unknown' : head === built ? 'current' : 'behind';
-      return { state, builtAt: meta.get('indexed_at') ?? null };
+      const at = meta.get('indexed_at');
+      return { state, builtAt: at && !Number.isNaN(Date.parse(at)) ? at : null };
     } finally {
       db.close();
     }
@@ -100,7 +101,7 @@ export async function getProjectState(cwd: string): Promise<ProjectState> {
   const { listOrgConfigFiles } = await import('./org-control.js');
   const { collectPending } = await import('./org-observe-pending.js');
 
-  const mcp = await checkMcpServers();
+  const mcp = await checkMcpServers({ cwd });
   const dir = projectOrgsDir(cwd);
   const names = existsSync(dir) ? listOrgConfigFiles(dir).map((f) => f.replace(/\.json$/, '')) : [];
   const byKind: Record<string, number> = {};
