@@ -1,7 +1,7 @@
 // packages/@monomind/cli/src/orgrt/session-gate.ts
 // Extracted from session.ts — the canUseTool gate every role session runs behind.
 import type { ApprovalVerdict } from './approval-decider.js';
-import { resolverLabel } from './approval-waiters.js';
+import { reasonNote, resolverLabel } from './approval-waiters.js';
 import type { RoleFence } from './fence.js';
 import { scanInput } from './fence.js';
 import type { Decision, PolicyEngine } from './policy.js';
@@ -67,7 +67,8 @@ export function approvalDeniedMessage(toolName: string, verdict?: ApprovalVerdic
     `Do not retry the identical call (it stays denied); ` +
     (toolName === 'org_send'
       ? `choose another approach, for example record what you needed to send in your task result.`
-      : `choose another approach, or report the blocker via org_send.`)
+      : `choose another approach, or report the blocker via org_send.`) +
+    reasonNote(verdict?.reason)
   );
 }
 

@@ -548,7 +548,7 @@ monomind org answer <name> <question-id> "<answer text>" [--by <resolver>]
 Approve a pending tool/action approval (see [`approvals`](#approvals)).
 
 ```bash
-monomind org approve <name> <role> <action> [--request <apr-id>] [--by <resolver>]
+monomind org approve <name> <role> <action> [--request <apr-id>] [--by <resolver>] [--reason "<text>"]
 ```
 
 - Resolves every pending entry for the `<role>`/`<action>` pair, or only the one
@@ -559,6 +559,10 @@ monomind org approve <name> <role> <action> [--request <apr-id>] [--by <resolver
   without the operator credential), nothing is written and the command exits 1.
   Only an unreachable daemon falls back to writing `approvals.json`. The same holds
   for `deny`, `gate-approve` and `gate-reject` (`gates.json`).
+- `--reason` (at most 4000 characters) is stored with the decision (`reason` in
+  `approvals.json` and on the `decision-resolved` audit event) and told to the role
+  as quoted text marked untrusted: in the `[approval]` message or the refused tool
+  result, or, when recorded offline, as a queued message. The dashboard sends none.
 
 ---
 
@@ -567,7 +571,7 @@ monomind org approve <name> <role> <action> [--request <apr-id>] [--by <resolver
 Deny a pending tool/action approval. Same arguments and delivery as [`approve`](#approve).
 
 ```bash
-monomind org deny <name> <role> <action> [--request <apr-id>] [--by <resolver>]
+monomind org deny <name> <role> <action> [--request <apr-id>] [--by <resolver>] [--reason "<text>"]
 ```
 
 ---

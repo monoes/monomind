@@ -8,6 +8,7 @@ import { writeJsonFileAtomic } from '../shared/json-file.js';
 import {
   type ApprovalWaitResult,
   notifyApprovalWaiters,
+  reasonNote,
   registerApprovalWait,
   resolverLabel,
 } from './approval-waiters.js';
@@ -54,6 +55,8 @@ export interface ApprovalEntry {
   /** M5: who resolved it (`human` by default). */
   resolvedBy?: string;
   resolvedAt?: number;
+  /** The resolver's `--reason`, untrusted text. */
+  reason?: string;
 }
 
 export interface ApprovalResolveOpts {
@@ -61,6 +64,8 @@ export interface ApprovalResolveOpts {
   resolvedBy?: string;
   /** Resolve only this request; absent = every pending (role, action) entry. */
   requestId?: string;
+  /** Why — stored with the decision and quoted to the role. */
+  reason?: string;
 }
 
 /** Custom org-runtime tools (org_complete, org_send, org_task, ...) are
@@ -351,6 +356,7 @@ export async function setApproval(
       item.ts = now;
       item.resolvedBy = resolver;
       item.resolvedAt = now;
+      if (opts.reason) item.reason = opts.reason;
       if (!item.requestId) item.requestId = newApprovalRequestId();
     }
 
@@ -382,7 +388,13 @@ export async function setApproval(
           (approved
             ? `${who} approved your pending ${action} call(s); repeat the identical call now and it will run.`
             : `${who} refused your pending ${action} call(s); do not retry them — choose another approach. Your task queue is not stuck.`) +
-          only,
+          only +
+          reasonNote(opts.reason),
+      );
+    } else if (agent && !agent.mailbox.isClosed && approved && opts.reason) {
+      // Every resolved call was waiting and runs now: only the reason is news.
+      agent.mailbox.push(
+        `[approval] ${action}: APPROVED — the waiting call already has this decision; do not repeat it.${reasonNote(opts.reason)}`,
       );
     }
 
@@ -402,6 +414,7 @@ export async function setApproval(
           ref: item.requestId,
           resolver,
           verdict: approved ? 'approved' : 'denied',
+          ...(opts.reason ? { reason: opts.reason } : {}),
         },
       });
     }
@@ -412,7 +425,9 @@ export async function setApproval(
       type: 'approval',
       kind: 'approval-resolved',
       context: `approval request: ${action}`,
-      reasoning: approved ? `approved by ${resolver}` : `rejected by ${resolver}`,
+      reasoning:
+        `${approved ? 'approved' : 'rejected'} by ${resolver}` +
+        (opts.reason ? `, reason: ${JSON.stringify(opts.reason)}` : ''),
       outcome: approved ? 'approved' : 'rejected',
     });
 

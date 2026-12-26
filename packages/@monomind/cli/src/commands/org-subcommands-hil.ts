@@ -145,6 +145,7 @@ export const approveSubcommand: Command = {
       description: 'Resolver recorded as resolvedBy (default: human)',
       type: 'string',
     },
+    { name: 'reason', description: 'Why (stored, and quoted to the role)', type: 'string' },
   ],
   examples: [
     {
@@ -174,6 +175,7 @@ export const denySubcommand: Command = {
       description: 'Resolver recorded as resolvedBy (default: human)',
       type: 'string',
     },
+    { name: 'reason', description: 'Why (stored, and quoted to the role)', type: 'string' },
   ],
   examples: [
     {
