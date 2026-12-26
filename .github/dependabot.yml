@@ -8,9 +8,10 @@ updates:
     ignore:
       # Exact pins with embedded lockfiles (src/utils/optional-deps.ts): moving the
       # package.json range alone makes init reinstall them. The "Claude SDK refresh"
-      # workflow moves the SDK; the other two move with a hand-edited pin and lock.
+      # workflow moves the SDK; the others move with a hand-edited pin and lock.
       - dependency-name: '@anthropic-ai/claude-agent-sdk'
       - dependency-name: '@huggingface/transformers'
+      - dependency-name: '@opencode-ai/sdk'
       - dependency-name: '@puppeteer/browsers'
     groups:
       # Native and ABI-coupled: the core and every grammar have to move together.

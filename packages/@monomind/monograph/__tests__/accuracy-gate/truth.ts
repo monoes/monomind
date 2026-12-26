@@ -7,9 +7,9 @@
 
 import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Node } from 'typescript/unstable/ast';
-import { SyntaxKind } from 'typescript/unstable/ast';
-import { API, type NodeHandle, type Project, SymbolFlags } from 'typescript/unstable/sync';
+import type { Node } from 'typescript/ast';
+import { SyntaxKind } from 'typescript/ast';
+import { API, type NodeHandle, type Project, SymbolFlags } from 'typescript/sync';
 import { readWorkspace, type Workspace, workspacePaths } from './workspace.js';
 
 /** The key a `CALLS` edge is compared by: caller file, target file, target name. */
@@ -214,8 +214,8 @@ export function computeTruth(root: string): Truth {
   const api = new API({ cwd: real });
   try {
     const project = api
-      .updateSnapshot({ openProjects: [configPath] })
-      .getProject(configPath);
+      .createSnapshot({ openProjects: [configPath] })
+      .getConfiguredProject(configPath);
     if (!project) throw new Error(`type checker did not load ${configPath}`);
     const calls = new Map<string, TruthCall>();
     const testImports = new Map<string, TestImport>();
