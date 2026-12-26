@@ -295,14 +295,14 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
 
   // Another daemon takes the lock over from one that stopped beating: from
   // then on this one starts nothing and stops.
-  let lockLost = false;
+  let lostTo: number | undefined;
   const lostLock = (taker: number | undefined): boolean => {
-    if (taker !== undefined && !lockLost) {
-      lockLost = true;
+    if (taker !== undefined && lostTo === undefined) {
+      lostTo = taker;
       announceExit(`daemon pid ${taker} took over the serve lock`);
       requestGraceful();
     }
-    return lockLost;
+    return lostTo !== undefined;
   };
   const ownsLock = (): boolean => !lostLock(otherServeHeartbeat(ctx.cwd)?.pid);
 
@@ -379,7 +379,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   // #264: before anything here can start an org — and so before the stop and
   // reload polls below get their first pass — drop control files a previous
   // daemon left behind, which this one would otherwise act on immediately.
-  clearStaleControlFiles(ctx.cwd);
+  if (lostTo === undefined) clearStaleControlFiles(ctx.cwd);
   const orgDir = projectOrgsDir(ctx.cwd);
   if (existsSync(orgDir)) {
     for (const f of listOrgConfigFiles(orgDir)) {
@@ -471,5 +471,7 @@ export const serveAction = async (ctx: CommandContext): Promise<CommandResult> =
   daemon.clearHeartbeat();
   srv?.close();
   shutdown.finish();
+  if (lostTo !== undefined)
+    return { success: false, message: `org serve already running (pid ${lostTo})` };
   return { success: true };
 };

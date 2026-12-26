@@ -4,6 +4,7 @@
 
 import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { withFileLockSync } from '../knowledge/document-lock.js';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { captureCheckpoint, generateChecksum, type OrgCheckpoint } from './checkpoint.js';
@@ -165,31 +166,44 @@ export function otherServeHeartbeat(root: string): ServeHeartbeat | undefined {
   }
 }
 
+/** Runs `fn` as the only process reading or writing the heartbeat. */
+export function withServeLock<T>(root: string, fn: () => T): T {
+  ownStartId(); // read once, outside the guard
+  return withFileLockSync(join(monomindDir(root), 'serve-heartbeat.lock'), fn);
+}
+
+/** The write itself. Call it under withServeLock, after checking for another owner. */
+export function putHeartbeat(root: string, running: string[]): void {
+  // C4: atomic write — heartbeat corruption is how `org status` reports
+  // a phantom daemon after a crash.
+  writeJsonFileAtomic(serveHeartbeatPath(root), {
+    pid: process.pid,
+    pidStart: ownStartId(),
+    updatedAt: new Date().toISOString(),
+    running,
+  });
+}
+
 /** Writes the heartbeat, unless another live daemon holds it: then returns its pid. */
 export function writeHeartbeat(daemon: OrgDaemon): number | undefined {
-  const taker = otherServeHeartbeat(daemon.root)?.pid;
-  if (taker !== undefined) return taker;
   try {
     mkdirSync(monomindDir(daemon.root), { recursive: true });
-    // C4: atomic write — heartbeat corruption is how `org status` reports
-    // a phantom daemon after a crash.
-    writeJsonFileAtomic(serveHeartbeatPath(daemon.root), {
-      pid: process.pid,
-      pidStart: ownStartId(),
-      updatedAt: new Date().toISOString(),
-      running: daemon.listRunning(),
+    return withServeLock(daemon.root, () => {
+      const taker = otherServeHeartbeat(daemon.root)?.pid;
+      if (taker === undefined) putHeartbeat(daemon.root, daemon.listRunning());
+      return taker;
     });
   } catch {
-    /* best effort */
+    return otherServeHeartbeat(daemon.root)?.pid; // best effort
   }
-  return undefined;
 }
 
 export function clearHeartbeat(daemon: OrgDaemon): void {
-  // A daemon that lost the lock leaves the new owner's file.
-  if (otherServeHeartbeat(daemon.root)) return;
   try {
-    unlinkSync(serveHeartbeatPath(daemon.root));
+    withServeLock(daemon.root, () => {
+      // A daemon that lost the lock leaves the new owner's file.
+      if (!otherServeHeartbeat(daemon.root)) unlinkSync(serveHeartbeatPath(daemon.root));
+    });
   } catch {
     /* already gone or never written */
   }

@@ -6,7 +6,12 @@
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { otherServeHeartbeat, serveHeartbeatPath } from '../orgrt/org-state-file.js';
+import {
+  otherServeHeartbeat,
+  putHeartbeat,
+  serveHeartbeatPath,
+  withServeLock,
+} from '../orgrt/org-state-file.js';
 import { stayedQuiet } from '../orgrt/quiet-watch.js';
 import { recordedPidLiveness, recordedPidVerified } from '../orgrt/run-liveness.js';
 import { ORG_NAME_RE, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
@@ -321,15 +326,23 @@ export function checkServeLock(cwd: string, watched?: string): ServeLockCheck {
   return { ok: true, staleHeartbeatRemoved };
 }
 
-/** checkServeLock, taking over a quiet owner only after watching it. */
+/** checkServeLock and, when it passes, the heartbeat that takes the lock, as
+ *  one step: of two daemons started at once, one passes. A quiet owner is
+ *  taken over only after watching it. */
 export async function claimServeLock(
   cwd: string,
   onWatch?: (pid: number) => void,
 ): Promise<ServeLockCheck> {
-  const first = checkServeLock(cwd);
+  const claim = (watched?: string): ServeLockCheck =>
+    withServeLock(cwd, () => {
+      const check = checkServeLock(cwd, watched);
+      if (check.ok) putHeartbeat(cwd, []);
+      return check;
+    });
+  const first = claim();
   if (first.ok || !first.quiet) return first;
   onWatch?.(first.pid);
   await stayedQuiet(() => otherServeHeartbeat(cwd)?.updatedAt ?? '', SERVE_GRACE_MS);
   // A beat since, or an owner that exited meanwhile, shows in this second look.
-  return checkServeLock(cwd, first.quiet);
+  return claim(first.quiet);
 }
