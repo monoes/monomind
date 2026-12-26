@@ -90,7 +90,12 @@ function run(
   HOME: string,
   PATH = toolBinFor(shell[3]),
 ) {
-  return spawnSync(shell[1], [...shell[2], command], {
+  // The system install places the lookup also tries, whatever this machine has.
+  const isolated = command.replace(
+    '/opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node',
+    '/absent/node',
+  );
+  return spawnSync(shell[1], [...shell[2], isolated], {
     cwd: project,
     env: { HOME, PATH, CLAUDE_PROJECT_DIR: project, MONOMIND_KG_NUDGE: 'true' },
     encoding: 'utf-8',
