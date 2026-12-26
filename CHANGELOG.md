@@ -4,6 +4,36 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic session notes are off by default.** At the end of a longer Claude Code session monomind asked for one extra model turn to write unverified notes that nothing read back. Set `MONOMIND_KG_NUDGE=1` (or `true`, `on`, `yes`) to turn them on. Notes already written are kept, and `init upgrade` refreshes the old hook. (cae17b451, 562bbb8b9)
+- **The safety gates block when no `node` can be found**, with a line that says how to fix it; before, they silently stopped checking. They look on `PATH`, then at the `node` recorded in `~/.monomind/node-path`, then at `/usr/bin/node`. (54e07bba6, 6dd6d67fa)
+- `agent exec` refuses a blocked model with `error.code` `model-blocked` instead of `unsafe`, and also when the model comes from the environment, a settings file or a provider instead of `--model`. Callers that match on `unsafe` need the new code. (4ec4e98f5, a2f70ae38)
+- Antigravity (`agy`) rules are written to `.agents/rules/monomind.md` instead of `.gemini/rules`. An edited old rules file is kept. (01f476dc3, 2c05b791c)
+- Token counts for Antigravity org roles change: resumed turns were counted again and cached input was subtracted from uncached input. Check token budgets that were tuned to the old numbers. (b16da3483, 0db27dd20)
+- An approval of a `.mcp.json` is tied to the file's real location and content, so an untracked one approved earlier needs approving once more. A symlinked or hard-linked one cannot be approved. (5e9c26ac6, 2d1e6150d, d522de4ad)
+- npm dependencies have minor and patch updates. `@monoes/mcp` 2.24.12, `@monoes/memory` 2.24.26, `@monoes/monograph` 4.0.16, `@monoes/monobrowse` 2.24.13 and `@monoes/monodesign` 2.24.9 ship with this release. (bb3154604, 4e054ffef)
+
+### Added
+
+- `agent exec --stdin-cancel` (capability `exec-stdin-cancel`) lets a calling program cancel a turn by writing a `cancel` frame to its stdin. (d65d7577a)
+- The secrets gate also checks text that a Bash command writes to a file, for example with a heredoc, a redirect, `tee` or `printf`. (00f9e3174, c074d4698)
+
+### Fixed
+
+- Stopping or deleting an org keeps a role's worktree when it holds unsaved work, and saves the role's commits under `refs/monomind/orgs/<org>/<role>/<run>`. The CLI and the dashboard name what was kept. (1caed4229, 9d6f1278d)
+- Browsers that org roles start are closed when the role or the org stops. Only a process verified as the one the role started is signalled. (c7af64422, dc1bfefa1)
+- A role that stops because its org was stopped is no longer recorded as a crash with runtimes such as Antigravity. (9f92514b8)
+- Planted-path notices go to the operator once, and the one-line git ignore file that Claude Code writes itself no longer triggers one. (95c16a277, 6a8872ee0)
+- `org approve-paths` can approve a `.mcp.json` that a check moved aside. (5e9c26ac6)
+- An Antigravity role with effort `none` or `xhigh` uses a level its model supports. (0fd4642b1)
+- `monomind doctor` no longer downloads a model, and no longer reports an empty knowledge graph as a problem. (ee1e05055)
+- `monomind init` no longer hangs when its output is piped. (8936d17a1)
+- `init` writes the OpenCode MCP entry with the `environment` key that OpenCode reads, and `init upgrade` moves an existing one. For an `opencode.json` with comments it names the edit to make by hand. (3499ce284, d4d5b6c69)
+- The Kimi instructions save and recall memory from the same store. (0d83e3d45)
+- Building the code graph frees each parse tree after use, so long-running MCP and watch processes no longer use more memory with every build. (b7fc8c8c3)
+- Memory opens one backend per database directory. (21997b2f1)
+
 ## [2.35.1] — 2026-12-25
 
 ### Changed
