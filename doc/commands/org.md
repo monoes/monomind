@@ -1,6 +1,6 @@
 # `monomind org` — Command Reference
 
-> **<!-- doc-count:org-subcommands -->40<!-- /doc-count:org-subcommands --> subcommands** for starting, stopping, monitoring, and managing autonomous agent
+> **<!-- doc-count:org-subcommands -->41<!-- /doc-count:org-subcommands --> subcommands** for starting, stopping, monitoring, and managing autonomous agent
 > organizations. All commands target a named org config in `.monomind/orgs/<name>.json`.
 
 ---
@@ -601,7 +601,8 @@ monomind org approve <name> <role> <action> [--request <apr-id>] [--by <resolver
 - `--reason` (at most 4000 characters) is stored with the decision (`reason` in
   `approvals.json` and on the `decision-resolved` audit event) and told to the role
   as quoted text marked untrusted: in the `[approval]` message or the refused tool
-  result, or, when recorded offline, as a queued message. The dashboard sends none.
+  result, or, when recorded offline, as a queued message, which is dropped if a
+  fresh start clears the approval first. The dashboard sends none.
 
 ---
 
