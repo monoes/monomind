@@ -1,10 +1,11 @@
 // packages/@monomind/cli/__tests__/orgrt/org-stop-browsers.test.ts
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchBrowser, getLaunchedPid } from '@monoes/monobrowse';
+import { getLaunchedPid, launchBrowser } from '@monoes/monobrowse';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 
@@ -188,11 +189,13 @@ describe('org stop closes browsers launched by the org without touching user bro
     });
     const running = await daemon.startOrg('webqa');
 
-    // Simulate a role inside this org run launching a monobrowse browser.
+    // Simulate a role inside this org run launching a monobrowse browser
+    // with an owned monobrowse temp profile (as `monomind browse open` does).
     const orgBrowserDir = makeDir('org-browser-');
     const orgExe = makeFakeChrome(orgBrowserDir, 'org-browser-uuid');
-    const orgProfile = join(orgBrowserDir, 'org-profile');
+    const orgProfile = join(tmpdir(), `monomind-browse-${process.pid}-${randomUUID().slice(0, 8)}`);
     mkdirSync(orgProfile, { recursive: true });
+    createdDirs.push(orgProfile);
     process.env.MONOMIND_ORG_NAME = 'webqa';
     process.env.MONOMIND_ORG_RUN = running.run;
     process.env.MONOMIND_ORG_ROLE = 'boss';
@@ -200,6 +203,7 @@ describe('org stop closes browsers launched by the org without touching user bro
     const orgPort = await launchBrowser({
       port: 0,
       userDataDir: orgProfile,
+      ownsUserDataDir: true,
       executablePath: orgExe,
     });
     const orgPid = getLaunchedPid(orgPort)!;

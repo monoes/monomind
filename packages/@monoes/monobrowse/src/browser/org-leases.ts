@@ -1,21 +1,25 @@
 // packages/@monoes/monobrowse/src/browser/org-leases.ts
 // Ownership leases for browsers launched inside a monomind org run.
-// Proves ownership by recorded (org, run, port, pid, pidStart, browserId,
-// userDataDir) so org stop closes only browsers the org itself launched and
-// never signals a user's browser or a kernel-reused PID.
+// Because lease files live in a role-writable directory, teardown fails closed:
+// reject symlinked leases and out-of-range ports/pids, require userDataDir to
+// pass isOwnedProfileDir(), and verify kernel pidStart + exact --user-data-dir
+// argument on the live process BEFORE any CDP Browser.close or process signal.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { browserIdOf, fetchBrowserWebSocketUrl } from './browser-discovery.js';
 import { CdpClient } from './cdp.js';
-import { isPidAlive, removeOwnedProfileDir } from './profile-dir.js';
+import { isOwnedProfileDir, removeOwnedProfileDir } from './profile-dir.js';
 
 const DEFAULT_CDP_TIMEOUT_MS = 2500;
 const EXIT_GRACE_MS = 3000;
 const SIGTERM_GRACE_MS = 500;
 const POLL_MS = 50;
+const MIN_PORT = 1024;
+const MAX_PORT = 65535;
+const MAX_PID = 4_194_304;
 
 export interface OrgBrowserLease {
   v: 1;
@@ -24,7 +28,7 @@ export interface OrgBrowserLease {
   role?: string;
   port: number;
   pid: number;
-  /** Kernel start identity of `pid` at launch time; verified before any signal. */
+  /** Kernel start identity of `pid` at launch time; verified before any action. */
   pidStart?: string;
   /** Chrome DevTools browser UUID from /json/version; verified before CDP Browser.close. */
   browserId?: string;
@@ -130,16 +134,19 @@ export function sameStartId(recorded: string, now: string): boolean | undefined 
   return a.start === b.start;
 }
 
-function processCommandLine(pid: number): string | undefined {
+type ProcArgs = { kind: 'argv'; args: string[] } | { kind: 'line'; line: string };
+
+function readProcessArgs(pid: number): ProcArgs | undefined {
   if (!Number.isInteger(pid) || pid <= 0) return undefined;
   try {
     const raw = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-    if (raw) return raw.replaceAll('\0', ' ').trim();
+    if (raw) return { kind: 'argv', args: raw.split('\0').filter(Boolean) };
   } catch {
     /* non-Linux or gone */
   }
   if (process.platform === 'win32') {
-    return windowsProcField(pid, '$p.CommandLine');
+    const line = windowsProcField(pid, '$p.CommandLine');
+    return line ? { kind: 'line', line } : undefined;
   }
   try {
     const out = execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], {
@@ -147,31 +154,57 @@ function processCommandLine(pid: number): string | undefined {
       timeout: 1000,
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    return out || undefined;
+    return out ? { kind: 'line', line: out } : undefined;
   } catch {
     return undefined;
   }
 }
 
-function matchesUserDataDir(cmdline: string, userDataDir: string): boolean {
+function isTokenBoundary(ch: string | undefined): boolean {
+  return ch === undefined || /\s/.test(ch) || ch === '"' || ch === "'";
+}
+
+/** Exact `--user-data-dir=<dir>` match: `/a/b` never matches `/a/bc` or `/a/b/sub`. */
+function hasExactUserDataDirArg(procArgs: ProcArgs, userDataDir: string): boolean {
   if (!userDataDir) return false;
-  if (cmdline.includes(`--user-data-dir=${userDataDir}`)) return true;
+  const dirs = new Set<string>([userDataDir]);
   try {
-    const real = realpathSync(userDataDir);
-    if (cmdline.includes(`--user-data-dir=${real}`)) return true;
+    dirs.add(realpathSync(userDataDir));
   } catch {
     /* directory may already be gone */
+  }
+  if (procArgs.kind === 'argv') {
+    for (const dir of dirs) {
+      if (procArgs.args.includes(`--user-data-dir=${dir}`)) return true;
+    }
+    return false;
+  }
+  const line = procArgs.line;
+  for (const dir of dirs) {
+    for (const token of [`--user-data-dir=${dir}`, `--user-data-dir="${dir}"`]) {
+      let from = 0;
+      while (from <= line.length - token.length) {
+        const idx = line.indexOf(token, from);
+        if (idx === -1) break;
+        const before = idx > 0 ? line[idx - 1] : undefined;
+        const after = line[idx + token.length];
+        if (isTokenBoundary(before) && isTokenBoundary(after)) return true;
+        from = idx + 1;
+      }
+    }
   }
   return false;
 }
 
 type ProcessOwnership = 'verified' | 'dead' | 'unverified';
 
-/** Fail-closed ownership check for signaling a recorded PID:
- *  requires live same-user PID + matching kernel pidStart + matching
- *  `--user-data-dir=` in the process command line. */
+/** Fail-closed ownership check for acting on a recorded lease:
+ *  requires live same-user PID + matching kernel pidStart + exact
+ *  `--user-data-dir=<userDataDir>` argument on the live process. */
 function verifyOwnedBrowserProcess(lease: OrgBrowserLease): ProcessOwnership {
-  if (!Number.isInteger(lease.pid) || lease.pid <= 0) return 'dead';
+  if (!Number.isInteger(lease.pid) || lease.pid <= 1 || lease.pid === process.pid) {
+    return 'unverified';
+  }
   try {
     process.kill(lease.pid, 0);
   } catch (err) {
@@ -180,8 +213,8 @@ function verifyOwnedBrowserProcess(lease: OrgBrowserLease): ProcessOwnership {
   if (!lease.pidStart) return 'unverified';
   const liveStart = processStartId(lease.pid);
   if (!liveStart || sameStartId(lease.pidStart, liveStart) !== true) return 'unverified';
-  const cmdline = processCommandLine(lease.pid);
-  if (!cmdline || !matchesUserDataDir(cmdline, lease.userDataDir)) return 'unverified';
+  const procArgs = readProcessArgs(lease.pid);
+  if (!procArgs || !hasExactUserDataDirArg(procArgs, lease.userDataDir)) return 'unverified';
   return 'verified';
 }
 
@@ -248,9 +281,15 @@ function parseLease(raw: string): OrgBrowserLease | null {
       typeof d.run !== 'string' ||
       typeof d.port !== 'number' ||
       !Number.isInteger(d.port) ||
+      d.port < MIN_PORT ||
+      d.port > MAX_PORT ||
       typeof d.pid !== 'number' ||
       !Number.isInteger(d.pid) ||
-      typeof d.userDataDir !== 'string'
+      d.pid <= 1 ||
+      d.pid > MAX_PID ||
+      d.pid === process.pid ||
+      typeof d.userDataDir !== 'string' ||
+      !isAbsolute(d.userDataDir)
     ) {
       return null;
     }
@@ -273,8 +312,6 @@ function parseLease(raw: string): OrgBrowserLease | null {
 }
 
 function signalVerifiedProcess(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
-  // launchOnFreePort spawns detached on POSIX, making pid its own process group
-  // leader; signaling -pid tears down renderer/GPU helpers too when present.
   if (process.platform !== 'win32') {
     try {
       process.kill(-pid, signal);
@@ -340,9 +377,9 @@ async function sendCdpBrowserClose(wsUrl: string, timeoutMs: number): Promise<bo
 }
 
 /** Close every browser proven by a recorded ownership lease to belong to
- *  `(orgName, runId)`. Never matches by process name, never sends CDP
- *  Browser.close when `browserId` mismatches, and never signals a PID unless
- *  its kernel `pidStart` and `--user-data-dir` both match the recorded lease. */
+ *  `(orgName, runId)`. Rejects symlinked lease files and invalid ports/pids,
+ *  requires `isOwnedProfileDir(userDataDir)`, and verifies kernel `pidStart`
+ *  plus exact `--user-data-dir` argument BEFORE any CDP close or signal. */
 export async function closeOrgBrowsers(opts: {
   leasesDir: string;
   orgName: string;
@@ -361,6 +398,13 @@ export async function closeOrgBrowsers(opts: {
   for (const entry of entries) {
     if (!entry.endsWith('.json')) continue;
     const filePath = join(opts.leasesDir, entry);
+    try {
+      const st = await lstat(filePath);
+      if (!st.isFile() || st.isSymbolicLink()) continue;
+    } catch {
+      continue;
+    }
+
     let lease: OrgBrowserLease | null = null;
     try {
       lease = parseLease(await readFile(filePath, 'utf8'));
@@ -369,54 +413,56 @@ export async function closeOrgBrowsers(opts: {
     }
     if (!lease || lease.org !== opts.orgName || lease.run !== opts.runId) continue;
 
-    let closedThis = false;
-    let foreignBrowserOnPort = false;
-    const wsUrl = await fetchWsUrlBounded(lease.port, cdpTimeoutMs);
-    const liveBrowserId = browserIdOf(wsUrl ?? undefined);
-    const procState = verifyOwnedBrowserProcess(lease);
-
-    if (wsUrl) {
-      const cdpMatches =
-        Boolean(lease.browserId && liveBrowserId === lease.browserId) ||
-        (!lease.browserId && procState === 'verified');
-      if (cdpMatches) {
-        const sent = await sendCdpBrowserClose(wsUrl, cdpTimeoutMs);
-        if (sent) {
-          closedThis = true;
-          if (procState === 'verified' && !(await waitWhileVerified(lease, EXIT_GRACE_MS))) {
-            if (verifyOwnedBrowserProcess(lease) === 'verified') {
-              signalVerifiedProcess(lease.pid, 'SIGKILL');
-            }
-          }
-        }
-      } else if (lease.browserId && liveBrowserId !== lease.browserId) {
-        foreignBrowserOnPort = true;
-      }
+    // Untrusted lease file: require an owned monobrowse temp profile dir AND
+    // a verified live process before ANY CDP Browser.close or process signal.
+    if (!(await isOwnedProfileDir(lease.userDataDir))) {
+      result.skipped++;
+      await rm(filePath, { force: true }).catch(() => {});
+      continue;
     }
 
-    if (!closedThis) {
-      const currentState = verifyOwnedBrowserProcess(lease);
-      if (currentState === 'verified') {
-        signalVerifiedProcess(lease.pid, 'SIGTERM');
-        if (!(await waitWhileVerified(lease, SIGTERM_GRACE_MS))) {
+    const procState = verifyOwnedBrowserProcess(lease);
+    if (procState === 'dead') {
+      result.alreadyDead++;
+      if (lease.ownsUserDataDir) {
+        await removeOwnedProfileDir(lease.userDataDir, { pid: lease.pid });
+      }
+      await rm(filePath, { force: true }).catch(() => {});
+      continue;
+    }
+    if (procState !== 'verified') {
+      result.skipped++;
+      await rm(filePath, { force: true }).catch(() => {});
+      continue;
+    }
+
+    let closedThis = false;
+    const wsUrl = await fetchWsUrlBounded(lease.port, cdpTimeoutMs);
+    const liveBrowserId = browserIdOf(wsUrl ?? undefined);
+    if (wsUrl && (!lease.browserId || liveBrowserId === lease.browserId)) {
+      const sent = await sendCdpBrowserClose(wsUrl, cdpTimeoutMs);
+      if (sent) {
+        closedThis = true;
+        if (!(await waitWhileVerified(lease, EXIT_GRACE_MS))) {
           if (verifyOwnedBrowserProcess(lease) === 'verified') {
             signalVerifiedProcess(lease.pid, 'SIGKILL');
           }
         }
-        closedThis = true;
-      } else if (currentState === 'unverified' || foreignBrowserOnPort) {
-        result.skipped++;
-        await rm(filePath, { force: true }).catch(() => {});
-        continue;
-      } else {
-        result.alreadyDead++;
       }
     }
 
+    if (!closedThis && verifyOwnedBrowserProcess(lease) === 'verified') {
+      signalVerifiedProcess(lease.pid, 'SIGTERM');
+      if (!(await waitWhileVerified(lease, SIGTERM_GRACE_MS))) {
+        if (verifyOwnedBrowserProcess(lease) === 'verified') {
+          signalVerifiedProcess(lease.pid, 'SIGKILL');
+        }
+      }
+      closedThis = true;
+    }
+
     if (closedThis) result.closed++;
-    if (lease.ownsUserDataDir && !isPidAlive(lease.pid)) {
-      await removeOwnedProfileDir(lease.userDataDir, { pid: lease.pid });
-    } else if (lease.ownsUserDataDir && closedThis) {
+    if (lease.ownsUserDataDir) {
       await removeOwnedProfileDir(lease.userDataDir, { pid: lease.pid });
     }
     await rm(filePath, { force: true }).catch(() => {});

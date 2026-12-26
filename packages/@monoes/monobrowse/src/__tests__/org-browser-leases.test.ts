@@ -1,5 +1,6 @@
 // packages/@monoes/monobrowse/src/__tests__/org-browser-leases.test.ts
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -8,21 +9,28 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { WebSocketServer } from 'ws';
 import { closeOrgBrowsers, getLaunchedPid, launchBrowser } from '../browser/browser.js';
+import { processStartId } from '../browser/org-leases.js';
+import { sessionProfileDirPath } from '../browser/profile-dir.js';
 
 const fixtureDirs: string[] = [];
 const extraPids: number[] = [];
-const httpServers: HttpServer[] = [];
 
 function makeDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
+  fixtureDirs.push(dir);
+  return dir;
+}
+
+function makeOwnedProfile(): string {
+  const dir = sessionProfileDirPath(randomUUID().slice(0, 8));
+  mkdirSync(dir, { recursive: true });
   fixtureDirs.push(dir);
   return dir;
 }
@@ -74,7 +82,6 @@ const browserId = ${JSON.stringify(browserId)};
 let servedFirst = false;
 const server = createServer((req, res) => {
   if (${JSON.stringify(hangCdpAfterLaunch)} && servedFirst) {
-    // Keep socket open without replying to simulate a wedged browser.
     return;
   }
   const addr = server.address();
@@ -150,9 +157,6 @@ const SAVED_ENV_KEYS = [
 
 afterEach(async () => {
   for (const k of SAVED_ENV_KEYS) delete process.env[k];
-  for (const s of httpServers.splice(0)) {
-    await new Promise<void>((r) => s.close(() => r()));
-  }
   for (const pid of extraPids.splice(0)) {
     try {
       process.kill(pid, 'SIGKILL');
@@ -187,11 +191,15 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
   it('passes --disable-component-extensions-with-background-pages on every launch', async () => {
     const dir = makeDir('mb-flag-');
     const argvOut = join(dir, 'argv.json');
-    const profile = join(dir, 'profile');
-    mkdirSync(profile, { recursive: true });
+    const profile = makeOwnedProfile();
     const exe = makeFakeChrome(dir, { argvOut });
 
-    const port = await launchBrowser({ port: 0, userDataDir: profile, executablePath: exe });
+    const port = await launchBrowser({
+      port: 0,
+      userDataDir: profile,
+      ownsUserDataDir: true,
+      executablePath: exe,
+    });
     const pid = getLaunchedPid(port);
     if (pid) extraPids.push(pid);
 
@@ -207,29 +215,27 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
     const dirB = makeDir('mb-org-lease-b-');
     const exeB = makeFakeChrome(dirB, { browserId: 'bbbbbbbb-0000-0000-0000-000000000002' });
 
-    // Launch browser for org alpha / run-1
     process.env.MONOMIND_ORG_NAME = 'alpha';
     process.env.MONOMIND_ORG_RUN = 'run-1';
     process.env.MONOMIND_ORG_ROLE = 'qa';
     process.env.MONOMIND_ORG_BROWSER_LEASES_DIR = leasesDir;
-    const profileA = join(dir, 'profile-a');
-    mkdirSync(profileA, { recursive: true });
+    const profileA = makeOwnedProfile();
     const portA = await launchBrowser({
       port: 0,
       userDataDir: profileA,
+      ownsUserDataDir: true,
       executablePath: exeA,
     });
     const pidA = getLaunchedPid(portA)!;
     extraPids.push(pidA);
 
-    // Launch browser for org beta / run-2 (must NOT be touched when alpha/run-1 stops)
     process.env.MONOMIND_ORG_NAME = 'beta';
     process.env.MONOMIND_ORG_RUN = 'run-2';
-    const profileB = join(dirB, 'profile-b');
-    mkdirSync(profileB, { recursive: true });
+    const profileB = makeOwnedProfile();
     const portB = await launchBrowser({
       port: 0,
       userDataDir: profileB,
+      ownsUserDataDir: true,
       executablePath: exeB,
     });
     const pidB = getLaunchedPid(portB)!;
@@ -245,7 +251,6 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
 
     expect(res.closed).toBe(1);
     expect(await waitDead(pidA)).toBe(true);
-    // Org beta's browser stays untouched!
     expect(isAlive(pidB)).toBe(true);
     expect(readdirSync(leasesDir).length).toBe(1);
   });
@@ -261,11 +266,11 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
     process.env.MONOMIND_ORG_NAME = 'hungorg';
     process.env.MONOMIND_ORG_RUN = 'run-hung';
     process.env.MONOMIND_ORG_BROWSER_LEASES_DIR = leasesDir;
-    const profile = join(dir, 'profile-hung');
-    mkdirSync(profile, { recursive: true });
+    const profile = makeOwnedProfile();
     const port = await launchBrowser({
       port: 0,
       userDataDir: profile,
+      ownsUserDataDir: true,
       executablePath: exe,
     });
     const pid = getLaunchedPid(port)!;
@@ -280,43 +285,26 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
 
     expect(res.closed).toBe(1);
     expect(await waitDead(pid)).toBe(true);
-    expect(existsSync(join(leasesDir))).toBe(true);
     expect(readdirSync(leasesDir)).toEqual([]);
   });
 
-  it('never touches a user browser when launchBrowser attaches to an existing port or when a different browserId took the port', async () => {
+  it('never touches a user browser when launchBrowser attaches or when a forged lease names a non-owned profile', async () => {
     const dir = makeDir('mb-user-safe-');
     const leasesDir = join(dir, 'leases');
     mkdirSync(leasesDir, { recursive: true });
 
-    // Start a fake "user browser" on an ephemeral port.
-    let closeRequested = false;
-    const userServer = createHttpServer((req, res) => {
-      const addr = userServer.address();
-      const bound = typeof addr === 'object' && addr ? addr.port : 0;
-      if (req.url === '/json/version') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            Browser: 'Chrome/130.0.0.0',
-            webSocketDebuggerUrl: `ws://127.0.0.1:${bound}/devtools/browser/user-own-browser-id`,
-          }),
-        );
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end('[]');
+    // Launch a real fake "user browser" using a non-monobrowse user profile dir.
+    const userProfile = join(dir, 'my-real-chrome-profile');
+    mkdirSync(userProfile, { recursive: true });
+    const userBrowserId = 'dddddddd-0000-0000-0000-000000000004';
+    const userExe = makeFakeChrome(dir, { browserId: userBrowserId });
+    const userPort = await launchBrowser({
+      port: 0,
+      userDataDir: userProfile,
+      executablePath: userExe,
     });
-    const wss = new WebSocketServer({ server: userServer });
-    wss.on('connection', (ws) => {
-      ws.on('message', (raw) => {
-        const msg = JSON.parse(String(raw));
-        if (msg.method === 'Browser.close') closeRequested = true;
-      });
-    });
-    await new Promise<void>((r) => userServer.listen(0, '127.0.0.1', () => r()));
-    httpServers.push(userServer);
-    const userPort = (userServer.address() as { port: number }).port;
+    const userPid = getLaunchedPid(userPort)!;
+    extraPids.push(userPid);
 
     // 1) Attaching inside an org run must NOT record an ownership lease.
     process.env.MONOMIND_ORG_NAME = 'attachorg';
@@ -326,20 +314,20 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
     expect(attachedPort).toBe(userPort);
     expect(readdirSync(leasesDir)).toEqual([]);
 
-    // 2) Even if a stale lease pointed at userPort with a DIFFERENT browserId,
-    // closeOrgBrowsers must refuse to send Browser.close to the user's browser.
+    // 2) Forged lease naming the user's browser with its REAL port, browserId,
+    // pid, pidStart, and non-owned userDataDir: must NOT close over CDP or signal!
     writeFileSync(
-      join(leasesDir, 'attachorg__run-attach__stale.json'),
+      join(leasesDir, 'attachorg__run-attach__forged.json'),
       JSON.stringify({
         v: 1,
         org: 'attachorg',
         run: 'run-attach',
         port: userPort,
-        pid: 99999999,
-        pidStart: 'ps:Thu Jan  1 00:00:00 1970',
-        browserId: 'org-dead-browser-id',
-        userDataDir: join(dir, 'nonexistent-profile'),
-        ownsUserDataDir: false,
+        pid: userPid,
+        pidStart: processStartId(userPid),
+        browserId: userBrowserId,
+        userDataDir: userProfile,
+        ownsUserDataDir: true,
         launchedAt: Date.now(),
       }),
     );
@@ -349,23 +337,75 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
       orgName: 'attachorg',
       runId: 'run-attach',
     });
-    expect(closeRequested).toBe(false);
     expect(res.closed).toBe(0);
     expect(res.skipped).toBe(1);
+    expect(isAlive(userPid)).toBe(true);
   });
 
-  it('refuses to kill a live process on PID reuse (mismatched pidStart or missing userDataDir)', async () => {
+  it('rejects a forged lease whose owned userDataDir is only a prefix of the live browser profile arg', async () => {
+    const dir = makeDir('mb-prefix-');
+    const leasesDir = join(dir, 'leases');
+    mkdirSync(leasesDir, { recursive: true });
+
+    // Create a genuine monobrowse-named dir `owned`, and launch a browser using
+    // a DIFFERENT profile `<owned>-other` (so `owned` is a strict prefix!).
+    const owned = makeOwnedProfile();
+    const extendedProfile = `${owned}-other`;
+    mkdirSync(extendedProfile, { recursive: true });
+    fixtureDirs.push(extendedProfile);
+
+    const prefixBrowserId = 'eeeeeeee-0000-0000-0000-000000000005';
+    const exe = makeFakeChrome(dir, { browserId: prefixBrowserId });
+    const port = await launchBrowser({
+      port: 0,
+      userDataDir: extendedProfile,
+      executablePath: exe,
+    });
+    const pid = getLaunchedPid(port)!;
+    extraPids.push(pid);
+
+    // Forged lease names `owned` (which passes isOwnedProfileDir!) alongside
+    // the browser's real port, browserId, pid, and pidStart.
+    writeFileSync(
+      join(leasesDir, 'prefixorg__run-1__forged.json'),
+      JSON.stringify({
+        v: 1,
+        org: 'prefixorg',
+        run: 'run-1',
+        port,
+        pid,
+        pidStart: processStartId(pid),
+        browserId: prefixBrowserId,
+        userDataDir: owned,
+        ownsUserDataDir: true,
+        launchedAt: Date.now(),
+      }),
+    );
+
+    const res = await closeOrgBrowsers({
+      leasesDir,
+      orgName: 'prefixorg',
+      runId: 'run-1',
+    });
+
+    expect(res.closed).toBe(0);
+    expect(res.skipped).toBe(1);
+    expect(isAlive(pid)).toBe(true);
+  });
+
+  it('refuses to kill a live process on PID reuse and rejects symlinked or out-of-range leases', async () => {
     const dir = makeDir('mb-pid-reuse-');
     const leasesDir = join(dir, 'leases');
     mkdirSync(leasesDir, { recursive: true });
 
-    // Spawn an unrelated live process simulating a kernel-reused PID.
     const innocent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
       stdio: 'ignore',
     });
     const innocentPid = innocent.pid!;
     extraPids.push(innocentPid);
+    const owned = makeOwnedProfile();
 
+    // Reused PID (mismatched pidStart)
     writeFileSync(
       join(leasesDir, 'reuseorg__run-1__55555.json'),
       JSON.stringify({
@@ -376,11 +416,46 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
         pid: innocentPid,
         pidStart: 'ps:Thu Jan  1 00:00:00 1970',
         browserId: 'dead-browser-id',
-        userDataDir: join(dir, 'some-monobrowse-profile'),
+        userDataDir: owned,
         ownsUserDataDir: false,
         launchedAt: Date.now(),
       }),
     );
+
+    // Out-of-range port (80) and pid (1)
+    writeFileSync(
+      join(leasesDir, 'reuseorg__run-1__badport.json'),
+      JSON.stringify({
+        v: 1,
+        org: 'reuseorg',
+        run: 'run-1',
+        port: 80,
+        pid: innocentPid,
+        pidStart: processStartId(innocentPid),
+        userDataDir: owned,
+        ownsUserDataDir: false,
+        launchedAt: Date.now(),
+      }),
+    );
+    writeFileSync(
+      join(leasesDir, 'reuseorg__run-1__badpid.json'),
+      JSON.stringify({
+        v: 1,
+        org: 'reuseorg',
+        run: 'run-1',
+        port: 55556,
+        pid: 1,
+        pidStart: 'ps:Thu Jan  1 00:00:00 1970',
+        userDataDir: owned,
+        ownsUserDataDir: false,
+        launchedAt: Date.now(),
+      }),
+    );
+
+    // Symlinked lease file pointing outside leasesDir
+    const outside = join(dir, 'outside-secret.json');
+    writeFileSync(outside, JSON.stringify({ keep: true }), 'utf8');
+    symlinkSync(outside, join(leasesDir, 'reuseorg__run-1__symlink.json'));
 
     const res = await closeOrgBrowsers({
       leasesDir,
@@ -390,7 +465,8 @@ describe('monobrowse launch flags and org browser ownership leases', () => {
     });
 
     expect(res.closed).toBe(0);
-    expect(res.skipped).toBe(1);
+    expect(res.skipped).toBeGreaterThanOrEqual(1);
     expect(isAlive(innocentPid)).toBe(true);
+    expect(existsSync(outside)).toBe(true);
   });
 });
