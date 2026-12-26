@@ -134,4 +134,13 @@ describe('memory-bridge: single backend instance per db dir (native & sql.js)', 
     expect(afterRestart?.found).toBe(true);
     expect(afterRestart?.entry?.content).toBe('persisted-sqljs');
   });
+
+  it('does not retry a failed embedder load for every entry', async () => {
+    fakeEmbedderSpy.mockRejectedValueOnce(new Error('no model'));
+    for (const key of ['a', 'b', 'c']) {
+      const stored = await bridgeStoreEntry({ key, value: key, generateEmbeddingFlag: true });
+      expect(stored?.success).toBe(true);
+    }
+    expect(fakeEmbedderSpy).toHaveBeenCalledTimes(1);
+  });
 });

@@ -38,6 +38,10 @@ const backendSlots = new Map<string, BackendSlot>();
 const MAX_BACKEND_SLOTS = 5;
 export let _embedder: Embedder | null = null;
 let _embedderPromise: Promise<void> | null = null;
+/** When the last load failed: every store and search asks for the embedder, so
+ *  a machine without the model must not retry the load each time. */
+let _embedderFailedAt = 0;
+const EMBEDDER_RETRY_MS = 60_000;
 
 /** Embed a stored document/passage (unprefixed on every tier; no re-index needed). */
 export async function embedDocument(text: string): Promise<Float32Array | null> {
@@ -224,12 +228,14 @@ async function loadEmbedder(): Promise<void> {
     if (embedChildAvailable()) _embedder = childEmbedder;
     return;
   }
+  if (Date.now() - _embedderFailedAt < EMBEDDER_RETRY_MS) return;
   if (!_embedderPromise) {
     _embedderPromise = (async () => {
       try {
         _embedder = await loadLocalEmbedder();
       } catch (e) {
-        _embedderPromise = null; // allow retry (e.g. first call offline)
+        _embedderPromise = null; // allow a later retry (e.g. first call offline)
+        _embedderFailedAt = Date.now();
         if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
           console.error(
             '[memory-bridge] embedding model failed to load — store and search without vectors:',
@@ -258,6 +264,7 @@ export async function downloadEmbeddingModel(): Promise<void> {
     revision: 'main',
     dtype: spec.dtype,
   });
+  _embedderFailedAt = 0; // the next load can find it now
 }
 
 /**
@@ -433,6 +440,7 @@ export async function shutdownBridge(): Promise<void> {
   shutdownEmbedChild();
   _embedder = null;
   _embedderPromise = null;
+  _embedderFailedAt = 0;
   _reranker = null;
   _rerankerPromise = null;
 }
