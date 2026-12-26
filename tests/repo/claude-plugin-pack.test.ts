@@ -199,7 +199,7 @@ describe('build-claude-plugin', () => {
       readFileSync(join(root, 'plugins/mastermind/hooks/hooks.json'), 'utf8'),
     );
     expect(hooksJson.hooks.PreToolUse).toBeDefined();
-    expect(JSON.stringify(hooksJson)).toContain('${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs');
+    expect(JSON.stringify(hooksJson)).toContain('$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs');
 
     // MCP config pins @monoes/monomindcli to package.json version
     const mcpJson = JSON.parse(readFileSync(join(root, 'plugins/mastermind/.mcp.json'), 'utf8'));
@@ -220,6 +220,20 @@ describe('build-claude-plugin', () => {
     const init = asyncIds(generateHooksConfig(DEFAULT_INIT_OPTIONS.hooks) as HookBlock);
     expect(plugin).toEqual([...ASYNC_HOOKS].sort());
     expect(plugin).toEqual(init);
+  });
+
+  it('finds node the way init hooks do, and only the two gates block without it', () => {
+    const planned = planPlugin({ root: makeFixture() });
+    const { hooks } = JSON.parse(planned.get('plugins/mastermind/hooks/hooks.json') as string);
+    const commands = Object.values(hooks as HookBlock).flatMap((groups) =>
+      groups.flatMap((g) => g.hooks.map((h) => h.command)),
+    );
+    for (const command of commands) {
+      expect(command).toContain('"$HOME/.monomind/node-path"');
+      expect(command).toContain('exec "$n" "$CLAUDE_PLUGIN_ROOT/helpers/');
+    }
+    const gates = commands.filter((c) => c.includes('exit 2'));
+    expect(gates.map((c) => c.split('" ').at(-1))).toEqual(["pre-bash'", "pre-write'"]);
   });
 
   it('detects drift when a generated file is modified or a stale file is added', () => {

@@ -41,6 +41,9 @@ export const MONOMIND_DENY_RULES: readonly string[] = [
   'Read(./.env.*)',
   'Write(./.claude/settings*)',
   'Edit(./.claude/settings*)',
+  // The node the hook commands fall back to (node-resolve.ts).
+  'Write(~/.monomind/node-path)',
+  'Edit(~/.monomind/node-path)',
   'Write(./.git/hooks/**)',
   'Edit(./.git/hooks/**)',
   'Bash(git config core.hooksPath*)',

@@ -356,6 +356,8 @@ function protectedCandidates(ctx: ProtectedCtx): string[] {
     ...roots.map((r) => join(monomindDir(r), 'catalog')),
     ...roots.flatMap((r) => runtimeConfigUnder(r, ctx.home)),
     join(mmHome, 'org-skills'),
+    // The hooks read it from $HOME, whatever MONOMIND_HOME says.
+    join(ctx.home, '.monomind', 'node-path'),
     // #599: protect future CLI inputs even before any file-based runner runs.
     join(ctx.home, '.monomind', 'runner-inputs'),
     join(mmHome, 'runner-inputs'),
@@ -484,6 +486,7 @@ export function ensureOperatorProtectedPaths(ctx: {
  *  binds cover them too. Each is either an empty file or an empty 0700
  *  directory, and each means exactly what its absence meant:
  *  - `.npmrc`: npm merges an empty user config into nothing;
+ *  - `.monomind/node-path`: no line names no node, as with no record;
  *  - `.bashrc`: read only by interactive bash, which runs nothing from it;
  *  - `.profile`: read by sh/dash login shells, and by bash only when
  *    `.bash_profile` and `.bash_login` are absent; zsh never reads it;
@@ -498,7 +501,7 @@ export function ensureOperatorProtectedPaths(ctx: {
  *  (role-sandbox-restrictions.ts), so only `~/.config` is created there, so
  *  that the entries below it can be passed (their parent must exist). */
 export const HOME_DENY_WRITE_STUB_DIRS = ['.ssh', '.config/git', '.config/gh', '.config/npm'];
-export const HOME_DENY_WRITE_STUB_FILES = ['.npmrc', '.bashrc', '.profile'];
+export const HOME_DENY_WRITE_STUB_FILES = ['.npmrc', '.bashrc', '.profile', '.monomind/node-path'];
 /** #921: created empty (0700) on every platform, before a role session
  *  records what is missing. `.monomind/deps` is monomind's own install
  *  folder: the host installs into it while a role may already run, and a

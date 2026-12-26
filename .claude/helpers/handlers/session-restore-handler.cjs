@@ -69,6 +69,8 @@ module.exports = {
     var _buildKnowledgeSearchFn = hCtx._buildKnowledgeSearchFn;
     var getMonographSuggestions = hCtx.getMonographSuggestions;
 
+    try { require('../utils/node-record.cjs').refreshNodeRecord(CWD); } catch (e) { /* non-fatal */ }
+
     // Compaction summarised away what was injected: allow it to be sent again.
     // The rest of this handler's text is printed again on every SessionStart.
     if (hookInput.source === 'compact') {

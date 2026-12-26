@@ -49,6 +49,8 @@ export const HOME_DENY_WRITE = [
   // unsandboxed daemons (utils/optional-deps.ts), and the npm config that
   // install reads. $MONOMIND_HOME/deps is added where the list is applied.
   '.monomind/deps',
+  // Names the program the operator's safety hooks run (init/node-resolve.ts).
+  '.monomind/node-path',
   '.npmrc',
   '.config/npm',
 ];

@@ -4,6 +4,7 @@
  */
 
 import { markAsyncHooks } from './async-hooks.js';
+import { NO_NODE_BLOCKS, NO_NODE_QUIET, RESOLVE_NODE_ASSIGN } from './node-resolve.js';
 import type { HooksConfig, InitOptions } from './types.js';
 
 /**
@@ -25,7 +26,7 @@ export const RESOLVE_PROJECT_DIR_ASSIGN =
   'while [ ! -d "$p/.claude/helpers" ] && [ "$p" != "/" ]; do p=$(dirname "$p"); done;';
 
 /**
- * Build a hook command with reliable project-directory resolution.
+ * Build a hook command with reliable project-directory and node resolution.
  *
  * Uses portable `node` (resolved from PATH at runtime) instead of baking
  * the absolute `process.execPath` from the machine that ran `monomind init`.
@@ -33,16 +34,25 @@ export const RESOLVE_PROJECT_DIR_ASSIGN =
  * (e.g. Windows → macOS via git) because the absolute path and `cmd /c`
  * wrapper were specific to the generating OS.
  *
- * Claude Code runs hook commands through the user's shell, so `node` is
- * on PATH for nvm/fnm/volta-managed installs that load via shell profile.
+ * A host started without the shell profile may have no `node` on PATH; the
+ * command then takes the one recorded outside the project (node-resolve.ts).
+ * `noNode` says what happens when there is none at all.
  */
-function hookCmd(script: string, subcommand: string): string {
-  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} exec node "$p/${script}" ${subcommand}'`;
+export function hookCmd(script: string, subcommand = '', noNode = NO_NODE_QUIET): string {
+  const args = subcommand ? ` ${subcommand}` : '';
+  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} ${RESOLVE_NODE_ASSIGN} ${noNode} exec "$n" "$p/${script}"${args}'`;
 }
 
+/** The hook-handler subcommands that are safety gates: they fail closed. */
+const GATES = new Set(['pre-bash', 'pre-write']);
+
 /** Shorthand for CJS hook-handler commands */
-function hookHandlerCmd(subcommand: string): string {
-  return hookCmd('.claude/helpers/hook-handler.cjs', subcommand);
+export function hookHandlerCmd(subcommand: string): string {
+  return hookCmd(
+    '.claude/helpers/hook-handler.cjs',
+    subcommand,
+    GATES.has(subcommand) ? NO_NODE_BLOCKS : NO_NODE_QUIET,
+  );
 }
 
 /** The `Stop` kg-distill command: exits at once, without starting `node`, unless
@@ -58,15 +68,12 @@ function kgDistillCmd(): string {
 
 /** Shorthand for capture-handler (agent telemetry for org dashboard) */
 function captureHandlerCmd(subcommand: string): string {
-  // capture-handler reads stdin directly — no sh -c/exec wrapper, so the
-  // directory is resolved in a nested subshell instead of the outer
-  // invocation, keeping `node` itself as the one and only process.
-  return `node "$(${RESOLVE_PROJECT_DIR_ASSIGN} echo "$p")/.claude/helpers/handlers/capture-handler.cjs" ${subcommand}`;
+  return hookCmd('.claude/helpers/handlers/capture-handler.cjs', subcommand);
 }
 
 /** Shorthand for standalone CJS helper scripts (no subcommand) */
 function standaloneHelperCmd(script: string): string {
-  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} exec node "$p/.claude/helpers/${script}"'`;
+  return hookCmd(`.claude/helpers/${script}`);
 }
 
 /**
@@ -79,7 +86,7 @@ export function generateStatusLineConfig(_options: InitOptions): object {
   // The script runs after each assistant message (debounced 300ms).
   return {
     type: 'command',
-    command: `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} exec node "$p/.claude/helpers/statusline.cjs"'`,
+    command: standaloneHelperCmd('statusline.cjs'),
   };
 }
 

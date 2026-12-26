@@ -21,6 +21,7 @@ import {
   MONOMIND_ALLOW_RULES,
   MONOMIND_DENY_RULES,
 } from './settings-generator.js';
+import { generateStatusLineConfig } from './settings-generator-hooks.js';
 import { GENERATED_HELPERS, MAX_EXEC_FILE_BYTES } from './shared.js';
 import { DEFAULT_INIT_OPTIONS } from './types.js';
 
@@ -155,7 +156,7 @@ export function mergeSettingsForUpgrade(
       type: 'command',
       command:
         existingStatusLine.command ||
-        `node -e "var c=require('child_process'),p=require('path'),r;try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');process.argv.splice(1,0,s);require(s)"`,
+        (generateStatusLineConfig(DEFAULT_INIT_OPTIONS) as { command: string }).command,
       ...(existingStatusLine.padding !== undefined ? { padding: existingStatusLine.padding } : {}),
       // Remove invalid fields: refreshMs, enabled (not supported by Claude Code)
     };

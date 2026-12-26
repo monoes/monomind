@@ -82,59 +82,81 @@ var WRITE_REDIRECT = /(?:^|[^>&])>>?\s*(?![&\s]|\/dev\/null(?![^\s;&|]))/;
 
 /**
  * Walk the command once. Each segment keeps a masked and a plain (dequoted,
- * unmasked) rendering plus its words; heredoc bodies are collected with the
- * index of the segment that owns them.
+ * unmasked) rendering, a bare one (all quoted text hidden) and its words;
+ * heredoc bodies are collected with the index of the segment that owns them.
+ * `forWrites` (bash-write-scan.cjs) also splits redirects into their own words,
+ * keeps `${…}` whole, lists group punctuation as words, drops comments, and
+ * looks for `$(( … << … ))` around each `<<` instead of anywhere.
  */
-function parse(cmd) {
+function parse(cmd, forWrites) {
   var segs = [];
   var heredocs = [];
   var pending = [];
   var words = [];
   var pipeline = 0;
-  var cur = { masked: '', plain: '', words: [], pipeline: 0 };
+  var cur = newSegment(0);
   var word = '';
   var wordMasked = '';
+  var wordBare = '';
   var wordExtra = ''; // spaced quoted pieces, re-emitted standalone in the plain text
   var inWord = false;
   var unterminated = false;
   var dynamic = false;
   // `$(( 1 << 2 ))` is a shift, not a heredoc: never treat `<<` as one there.
   var arithmetic = cmd.indexOf('((') !== -1;
+  var openArithmetic = -1;
+  var closeArithmetic = -1;
+  var parens = []; // true for `$(`, `<(`, `>(`, `=(`: not a command group
+  var assigns = false; // the current word starts like `NAME=`
   var i = 0;
   var n = cmd.length;
 
-  function emit(s) { cur.masked += s; cur.plain += s; }
+  function emit(s) { cur.masked += s; cur.plain += s; cur.bare += s; }
   function endWord() {
     if (inWord) {
       words.push(word);
       cur.words.push(word);
+      cur.raws.push(wordBare);
+      if (cur.hereNext) { cur.heres[cur.words.length - 1] = true; cur.hereNext = false; }
       cur.masked += wordMasked;
       cur.plain += word + wordExtra;
+      cur.bare += wordBare;
     }
     word = '';
     wordMasked = '';
+    wordBare = '';
     wordExtra = '';
     inWord = false;
+    assigns = false;
   }
   function endSegment(piped) {
     endWord();
     if (cur.plain.trim()) segs.push(cur);
     if (!piped) pipeline++;
-    cur = { masked: '', plain: '', words: [], pipeline: pipeline };
+    cur = newSegment(pipeline);
+  }
+  function groupToken(token) {
+    endWord();
+    cur.words.push(token);
+    cur.raws.push(token);
   }
   function addQuoted(content) {
-    // Assignment values and literals without whitespace stay visible.
-    var keep = !/\s/.test(content) || ASSIGNMENT_WORD.test(word);
+    // Assignment values and literals without whitespace stay visible. Only the
+    // start of a word is tested: testing all of a growing one is quadratic.
+    if (!assigns && word.length <= 256) assigns = ASSIGNMENT_WORD.test(word);
+    var keep = !/\s/.test(content) || assigns;
     word += content;
     if (/\s/.test(content)) wordExtra += ' ' + content; // so -O"rm …" still reads as rm …
     wordMasked += keep ? content : PLACEHOLDER;
+    wordBare += PLACEHOLDER;
     inWord = true;
   }
   function readHeredocBodies() {
     // Called just after an unquoted newline: consume each pending body.
-    while (pending.length) {
-      var h = pending.shift();
+    for (var p = 0; p < pending.length; p++) {
+      var h = pending[p];
       h.body = '';
+      h.raw = '';
       while (i < n) {
         var eol = cmd.indexOf('\n', i);
         if (eol === -1) eol = n;
@@ -142,11 +164,14 @@ function parse(cmd) {
         i = eol + 1;
         if ((h.stripTabs ? line.replace(/^\t+/, '') : line) === h.delim) { h.closed = true; break; }
         h.body += line + ' ';
+        h.raw += line + '\n';
       }
       heredocs.push(h);
     }
+    pending.length = 0;
   }
 
+  var heredocMarker = /<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()]+))/y;
   while (i < n) {
     var ch = cmd[i];
     if (ch === '\\') {
@@ -154,6 +179,7 @@ function parse(cmd) {
       if (next === '\n') { endWord(); emit(' '); i += 2; continue; }
       word += next || '';
       wordMasked += next || '';
+      wordBare += '_';
       inWord = true;
       i += 2;
     } else if (ch === "'" || (ch === '$' && cmd[i + 1] === "'")) {
@@ -177,13 +203,16 @@ function parse(cmd) {
       if (SUBSTITUTION.test(content)) dynamic = true;
       addQuoted(content);
       i = j + 1;
-    } else if (ch === '<' && cmd.slice(i, i + 3) === '<<<') {
+    } else if (ch === '<' && cmd.startsWith('<<<', i)) {
       endWord();
       emit('<<<');
+      cur.hereNext = true;
       i += 3;
-    } else if (ch === '<' && cmd[i + 1] === '<' && !arithmetic) {
+    } else if (ch === '<' && cmd[i + 1] === '<' &&
+        !(forWrites ? openArithmetic > closeArithmetic : arithmetic)) {
       endWord();
-      var m = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()]+))/.exec(cmd.slice(i));
+      heredocMarker.lastIndex = i;
+      var m = heredocMarker.exec(cmd);
       if (m) {
         pending.push({
           delim: m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4].replace(/['"\\]/g, ''),
@@ -201,6 +230,31 @@ function parse(cmd) {
     } else if (ch === '&' && (cmd[i - 1] === '>' || cmd[i - 1] === '<' || cmd[i + 1] === '>')) {
       word += ch; // part of a redirect: 2>&1, &>file
       wordMasked += ch;
+      wordBare += ch;
+      inWord = true;
+      i++;
+    } else if (forWrites && ch === '#' && !inWord) {
+      var eol = cmd.indexOf('\n', i);
+      i = eol === -1 ? n : eol;
+    } else if (forWrites && ch === '$' && cmd[i + 1] === '{') {
+      var depth = 0;
+      var close = i + 1;
+      for (; close < n; close++) {
+        if (cmd[close] === '{') depth++;
+        else if (cmd[close] === '}' && --depth === 0) break;
+      }
+      var whole = cmd.slice(i, close + 1);
+      word += whole;
+      wordMasked += whole;
+      wordBare += whole;
+      inWord = true;
+      i = close + 1;
+    } else if (forWrites && (ch === '<' || ch === '>') && inWord && !/^(?:\d*|&|\d*>)$/.test(wordBare)) {
+      endWord(); // `x>f` is the word `x`, then the redirect `>f`
+    } else if (forWrites && ch === '|' && cmd[i - 1] === '>') {
+      word += ch; // `>|`
+      wordMasked += ch;
+      wordBare += ch;
       inWord = true;
       i++;
     } else if ((ch === '&' || ch === '|') && cmd[i + 1] === ch) {
@@ -210,14 +264,27 @@ function parse(cmd) {
       endSegment(ch === '|');
       i += (ch === '|' && cmd[i + 1] === '&') ? 2 : 1;
       if (ch === '\n') readHeredocBodies();
-    } else if (/\s/.test(ch) || ch === '(' || ch === ')' || ch === '`' || ch === '{' || ch === '}') {
+    } else if (/\s/.test(ch) || ch === '(' || ch === ')' || ch === '`' ||
+        ((ch === '{' || ch === '}') && !(forWrites && (inWord || (ch === '{' && !/\s/.test(cmd[i + 1] || '')))))) {
       if (ch === '`' || (ch === '(' && /[$<>]/.test(cmd[i - 1] || ''))) dynamic = true;
       endWord();
+      if (forWrites && (ch === '(' || ch === ')')) {
+        if (cmd[i + 1] === ch) {
+          if (ch === '(') openArithmetic = i;
+          else closeArithmetic = i;
+        }
+        var substitution = ch === '(' ? /[$<>=]/.test(cmd[i - 1] || '') : parens.pop();
+        if (ch === '(') parens.push(substitution);
+        if (!substitution) groupToken(ch);
+      } else if (forWrites && (ch === '{' || ch === '}')) {
+        groupToken(ch);
+      }
       emit(ch);
       i++;
     } else {
       word += ch;
       wordMasked += ch;
+      wordBare += ch;
       inWord = true;
       i++;
     }
@@ -225,6 +292,11 @@ function parse(cmd) {
   endSegment(false);
   pending.forEach(function (h) { h.body = ''; heredocs.push(h); });
   return { segs: segs, heredocs: heredocs, words: words, unterminated: unterminated, dynamic: dynamic };
+}
+
+function newSegment(pipeline) {
+  // raws: each word with its quoted parts hidden. heres: the here-strings.
+  return { masked: '', plain: '', bare: '', words: [], raws: [], heres: {}, pipeline: pipeline };
 }
 
 function basename(w) {
@@ -323,6 +395,9 @@ function pipesNetworkIntoShell(cmd) {
 module.exports = {
   destructiveScanTargets,
   pipesNetworkIntoShell,
+  parse,
+  basename,
+  ASSIGNMENT_WORD,
   _hasExecutor: hasExecutor,
   _segmentTargets: function (cmd) { return segmentTargets(cmd, parse(cmd)); },
 };

@@ -7,6 +7,8 @@
  * registers the hook entries in .claude/settings.json.
  */
 
+import { NODE_PATH_WARNING, recordNodePath } from '../init/node-resolve.js';
+import { hookHandlerCmd } from '../init/settings-generator-hooks.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
@@ -91,13 +93,12 @@ const setupCommand: Command = {
     }> = (hooks.PreToolUse as typeof preToolUse) || [];
 
     const PRE_BASH_MATCHER = 'Bash';
-    const PRE_BASH_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/helpers/hook-handler.cjs" pre-bash';
+    const PRE_BASH_COMMAND = hookHandlerCmd('pre-bash');
     // Keep in step with .claude/settings.json and init/settings-generator.ts.
     // NotebookEdit is listed explicitly: its content field is `new_source`, so
     // it slipped past the secret gate until the handler learned to read it.
     const PRE_WRITE_MATCHER = 'Write|Edit|MultiEdit|NotebookEdit';
-    const PRE_WRITE_COMMAND =
-      'node "$CLAUDE_PROJECT_DIR/.claude/helpers/hook-handler.cjs" pre-write';
+    const PRE_WRITE_COMMAND = hookHandlerCmd('pre-write');
 
     // Find any existing Bash/Write entry (may have different hooks from other tools)
     const existingBashEntry = preToolUse.find((e) => e.matcher === PRE_BASH_MATCHER);
@@ -177,6 +178,9 @@ const setupCommand: Command = {
       output.writeln(output.dim(`Dry run — would write ${settingsPath}`));
       return { success: true, data: { changes, dryRun: true } };
     }
+
+    // The commands take node from here when the host has none on PATH.
+    if (!recordNodePath(projectDir)) output.writeln(output.warning(NODE_PATH_WARNING));
 
     // Write back
     hooks.PreToolUse = preToolUse;

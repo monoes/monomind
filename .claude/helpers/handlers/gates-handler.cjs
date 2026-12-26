@@ -11,6 +11,8 @@
  *
  * Gates enforced at runtime:
  *   pre-bash  → destructive-ops  (hard block; no confirm-and-proceed path exists)
+ *   pre-bash  → secrets          (block; only what the command writes to a file)
+ *   pre-bash  → node record      (block writing ~/.monomind/node-path)
  *   pre-write → secrets          (block)
  */
 
@@ -48,6 +50,15 @@ try {
     destructiveScanTargets: (cmd) => [cmd],
     pipesNetworkIntoShell: () => true,
   };
+}
+
+// The writes a command makes (secrets, the node record). Both copies ship
+// together; without it pre-bash keeps its destructive-ops check.
+let writeScan;
+try {
+  writeScan = require('./bash-write-scan.cjs');
+} catch {
+  writeScan = { writtenContent: () => [], writesNodeRecord: () => false };
 }
 
 // ─── monofence-ai integration (additional layer on top of regex gates) ───────
@@ -258,8 +269,9 @@ const FALLBACK_DESTRUCTIVE_PATTERNS = [
 
 const FALLBACK_SECRET_PATTERNS = [
   /-----BEGIN (?:RSA |EC |DSA )?PRIVATE KEY-----/g,
-  /sk-ant-[a-zA-Z0-9_-]{20,}/g,
-  /sk-[a-zA-Z0-9_-]{20,}/g,
+  // Not inside a longer word: `task-…`, `disk-usage-…`.
+  /(?<![a-zA-Z0-9_]|[a-zA-Z0-9_]-)sk-ant-[a-zA-Z0-9_-]{20,}/g,
+  /(?<![a-zA-Z0-9_]|[a-zA-Z0-9_]-)sk-[a-zA-Z0-9_-]{20,}/g,
   /ghp_[a-zA-Z0-9]{36}/g,
   /npm_[a-zA-Z0-9]{36}/g,
   /AKIA[0-9A-Z]{16}/g,
@@ -287,11 +299,25 @@ function hasSecretLikeEntropy(value) {
   return characterClasses >= 3 && new Set(value).size >= 10;
 }
 
+// `process.env.NAME`, `$NAME` or `${NAME}` only says where a value comes from.
+const SECRET_REFERENCE =
+  /^(?:(?:process|import\.meta)\.env\.[A-Z][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*)[!;,)}\]]*$/;
+
+// Values that are not credentials by themselves: a URL, an absolute path, a
+// `${NAME:-default}`. A key of a known format inside one is still found by its
+// own pattern.
+const NOT_A_CREDENTIAL = [
+  /^[a-z][a-z0-9+.-]*:\/\//i,
+  /^(?:~|[A-Za-z]:)?(?:[\\/][\w.@~-]*){2,}$/,
+  /^\$\{[A-Za-z_]\w*(?::[-=?+]|[=?+])[^}]*\}[!;,)}\]]*$/,
+];
+
 function isLikelySecretAssignment(match) {
   var separator = match.search(/[:=]/);
   if (separator === -1) return true;
   var value = match.slice(separator + 1).trim().replace(/^(?:'|")|(?:'|")$/g, '');
-  return !isFixtureOrPlaceholder(value) && hasSecretLikeEntropy(value);
+  return !SECRET_REFERENCE.test(value) && !isFixtureOrPlaceholder(value) &&
+    !NOT_A_CREDENTIAL.some((form) => form.test(value)) && hasSecretLikeEntropy(value);
 }
 
 // ─── Compiled config loader ─────────────────────────────────────────────────
@@ -526,6 +552,32 @@ async function handlePreBash(hCtx) {
   }
   if (result.triggered) {
     emitBlock('[gates] ' + result.reason, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD });
+    return;
+  }
+
+  // `~/.monomind/node-path` names the program these hooks run.
+  try {
+    if (writeScan.writesNodeRecord(cmd)) {
+      emitBlock('[gates] This command changes ~/.monomind/node-path, which names the program the ' +
+        'safety checks run. Only the operator changes it, from a terminal.',
+        { source: 'node-record', tool: hCtx.toolName, cwd: hCtx.CWD });
+      return;
+    }
+  } catch (e) {
+    failClosed('node-record', e, { tool: hCtx.toolName, cwd: hCtx.CWD });
+    return;
+  }
+
+  // The same secrets check as Write, on what the command writes into a file.
+  try {
+    var written = writeScan.writtenContent(cmd).join('\n');
+    result = written ? checkSecretsWindowed(written, config.secretPatterns) : { triggered: false };
+  } catch (e) {
+    failClosed('secrets', e, { tool: hCtx.toolName, cwd: hCtx.CWD });
+    return;
+  }
+  if (result.triggered) {
+    emitBlock('[gates] ' + result.reason, { source: 'secrets', tool: hCtx.toolName, cwd: hCtx.CWD });
     return;
   }
 
