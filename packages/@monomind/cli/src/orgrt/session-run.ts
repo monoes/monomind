@@ -667,12 +667,9 @@ export async function runOneSession(
     if (err instanceof ProcessFaultError) throw err;
     if (cancelled?.aborted) throw cancelled.reason;
     // org_complete / org stop close the mailbox and abort every session: a
-    // normal stop, not a failure. The daemon still classifies it.
-    const message = err instanceof Error ? err.message : String(err);
-    if (
-      (mailbox.isClosed || (external?.aborted ?? false)) &&
-      ((err as { name?: string } | null)?.name === 'AbortError' || /\baborted\b/i.test(message))
-    ) {
+    // normal stop, not a failure. Decide from external abort state rather than
+    // error message text; the daemon still classifies it.
+    if (external?.aborted && (err as { fatal?: boolean } | null)?.fatal !== true) {
       bus.emit({
         type: 'status',
         from: role.id,

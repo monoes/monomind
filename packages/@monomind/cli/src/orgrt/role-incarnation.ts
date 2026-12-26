@@ -272,17 +272,19 @@ export function spawnRoleIncarnation(
           // Exit 143 = SIGTERM. If the mailbox is already closed, we
           // sent the signal ourselves during stop — not a crash.
           const killedByStop = mailbox.isClosed && /exit(?:ed)? with code 143/.test(message);
+          // Fatal errors (provider auth/quota/billing — tagged with
+          // err.fatal by the runner) can NEVER be fixed by a restart: the
+          // same call fails identically or hangs.
+          const fatal = (err as { fatal?: boolean } | null)?.fatal === true;
           // #251: the org's own stop/complete (finishStop) removes this run
-          // from this.orgs, closes every mailbox and aborts every session —
-          // an idle one then rejects with the abort ("Operation aborted",
-          // "Claude Code process aborted by user"). That is a shutdown, not a
-          // crash. A non-abort error surfacing during the stop, or a crash
-          // already backing off when the stop landed, stays a crash.
+          // from this.orgs, closes every mailbox and aborts every session.
+          // Decide from that abort state rather than message text (runners
+          // format abort exits differently, e.g. agy exits 1 with "context
+          // canceled"). A crash before the stop, or already backing off when
+          // the stop landed, had abort.signal.aborted === false and stays a
+          // crash.
           const abortedByStop =
-            mailbox.isClosed &&
-            daemon.orgs.get(name) !== running &&
-            ((err as { name?: string } | null)?.name === 'AbortError' ||
-              /\baborted\b/i.test(message));
+            mailbox.isClosed && daemon.orgs.get(name) !== running && abort.signal.aborted && !fatal;
           const crash = (): void => {
             if (killedByStop) {
               runtime.status = 'ended';
@@ -361,12 +363,8 @@ export function spawnRoleIncarnation(
               );
             }
           };
-          // Fatal errors (provider auth/quota/billing — tagged with
-          // err.fatal by the runner) can NEVER be fixed by a restart: the
-          // same call fails identically or hangs. Skip the backoff loop
-          // and go straight to terminal crash handling instead of burning
-          // the retry budget and wall-clock on a guaranteed failure.
-          const fatal = (err as { fatal?: boolean } | null)?.fatal === true;
+          // Fatal errors skip the backoff loop and go straight to terminal
+          // crash handling instead of burning retries on a guaranteed failure.
           if (fatal) {
             bus.emit({
               type: 'status',
