@@ -37,7 +37,7 @@ export async function bridgeListEntries(options: {
   total: number;
   error?: string;
 } | null> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return null;
 
   try {
@@ -92,7 +92,7 @@ export async function bridgeCountEntries(
   namespace: string,
   dbPath?: string,
 ): Promise<number | null> {
-  const backend = await getBackend(dbPath);
+  const backend = await getBackend(dbPath, { loadEmbedder: false });
   if (!backend || typeof backend.count !== 'function') return null;
   try {
     return await backend.count(namespace);
@@ -134,7 +134,7 @@ export async function bridgeGetEntry(options: {
   cacheHit?: boolean;
   error?: string;
 } | null> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return null;
 
   try {
@@ -270,7 +270,7 @@ export async function bridgeGetBackendStats(dbPath?: string): Promise<{
   entriesByNamespace: Record<string, number>;
   memoryUsage: number;
 } | null> {
-  const backend = await getBackend(dbPath);
+  const backend = await getBackend(dbPath, { loadEmbedder: false });
   if (!backend) return null;
   try {
     const stats = await backend.getStats();

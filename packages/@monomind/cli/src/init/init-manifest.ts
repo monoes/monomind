@@ -63,6 +63,10 @@ export interface InitManifest {
   /** Opt-in packs installed on top of core (GH #411). Absent on a manifest
    *  written before packs existed — see `installedPacks`. */
   packs?: string[];
+  /** Platforms selected during `init` (e.g. `['claude']`, `['codex']`). */
+  platforms?: string[];
+  /** True when initialized with `--as-plugin` (skips local `.claude/` asset trees). */
+  asPlugin?: boolean;
   /** Every entry ever retired (o-38) — see `RetiredEntry`. Absent on a
    *  manifest written before this field existed; treated as empty. */
   retired?: RetiredEntry[];
@@ -112,6 +116,10 @@ export function readInitManifest(targetDir: string): InitManifest | null {
       ...(Array.isArray(parsed.packs)
         ? { packs: parsed.packs.filter((s: unknown) => typeof s === 'string') }
         : {}),
+      ...(Array.isArray(parsed.platforms)
+        ? { platforms: parsed.platforms.filter((s: unknown) => typeof s === 'string') }
+        : {}),
+      ...(typeof parsed.asPlugin === 'boolean' ? { asPlugin: parsed.asPlugin } : {}),
       retired: Array.isArray(parsed.retired)
         ? parsed.retired.filter(
             (r: unknown): r is RetiredEntry =>
@@ -249,6 +257,32 @@ export function recordPacks(targetDir: string, packs: readonly string[]): void {
     atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   } catch {
     // Non-fatal: without it, installedPacks falls back to what is on disk.
+  }
+}
+
+/** Record selected platforms and `--as-plugin` mode so `doctor` can scope checks. */
+export function recordInitMode(
+  targetDir: string,
+  mode: { platforms?: readonly string[]; asPlugin?: boolean },
+): void {
+  if (!mode.platforms?.length && mode.asPlugin === undefined) return;
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
+  const manifest: InitManifest = readInitManifest(targetDir) ?? {
+    version: 1,
+    skills: [],
+    commands: [],
+    agents: [],
+    kimiSkills: [],
+    kimiPluginCommands: [],
+    opencodeSkills: [],
+  };
+  if (mode.platforms?.length) manifest.platforms = [...new Set(mode.platforms)].sort();
+  if (mode.asPlugin !== undefined) manifest.asPlugin = mode.asPlugin;
+  try {
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    atomicWriteFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  } catch {
+    // Non-fatal: doctor falls back to filesystem markers.
   }
 }
 

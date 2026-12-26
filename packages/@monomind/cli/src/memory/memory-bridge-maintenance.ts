@@ -14,8 +14,8 @@ const BACKFILL_BATCH = 100;
 /** Failures in a row after which the model, not an entry, is the problem. */
 const BACKFILL_GIVE_UP = 5;
 
-async function requireBackend(dbPath?: string): Promise<any> {
-  const backend = await getBackend(dbPath);
+async function requireBackend(dbPath?: string, options?: { loadEmbedder?: boolean }): Promise<any> {
+  const backend = await getBackend(dbPath, options);
   if (!backend) throw new Error('memory store unavailable');
   return backend;
 }
@@ -48,7 +48,7 @@ export async function bridgeEmbeddingCoverage(options: {
   liveDocHashes?: readonly string[];
   dbPath?: string;
 }): Promise<EmbeddingCoverage> {
-  const backend = await requireBackend(options.dbPath);
+  const backend = await requireBackend(options.dbPath, { loadEmbedder: false });
   return backend.embeddingCoverage(
     options.namespace,
     options.liveDocHashes,

@@ -281,7 +281,16 @@ export async function openBackendWithFallback(mod: any, cfg: object): Promise<an
   }
 }
 
-export async function getBackend(dbPath?: string): Promise<any | null> {
+export interface GetBackendOptions {
+  /** Skip loading the local ONNX embedding model (read-only / count / stats opens). */
+  loadEmbedder?: boolean;
+}
+
+export async function getBackend(
+  dbPath?: string,
+  options?: GetBackendOptions,
+): Promise<any | null> {
+  const wantEmbedder = options?.loadEmbedder !== false;
   const dir = getDbPath(dbPath);
   let slot = backendSlots.get(dir);
   if (!slot) {
@@ -308,7 +317,10 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
     slot.available = false;
     return null;
   }
-  if (slot.instance) return slot.instance;
+  if (slot.instance) {
+    if (wantEmbedder && !_embedder) await loadEmbedder();
+    return slot.instance;
+  }
 
   if (!slot.promise) {
     slot.promise = (async () => {
@@ -317,7 +329,7 @@ export async function getBackend(dbPath?: string): Promise<any | null> {
       try {
         const mod = await import('@monoes/memory');
         engineLoaded = true;
-        await loadEmbedder();
+        if (wantEmbedder) await loadEmbedder();
 
         // Local SQLite engine (LanceDB replaced 2026-07): better-sqlite3 when its
         // native binding loads, sql.js (pure WASM) otherwise — both persist text

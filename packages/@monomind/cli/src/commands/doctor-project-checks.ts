@@ -215,11 +215,33 @@ export function claudeConfigScopes(): { local?: McpSource; user?: McpSource } {
   }
 }
 
+function readCodexTomlMcp(configPath: string): McpSource | undefined {
+  if (!existsSync(configPath) || statSync(configPath).size > MAX_DOCTOR_CONFIG_BYTES)
+    return undefined;
+  const text = readFileSync(configPath, 'utf8');
+  const servers: Record<string, { command?: string; args?: string[] }> = {};
+  const sectionRe = /^\[mcp_servers\.([^\]]+)\]\s*$/gm;
+  const matches = [...text.matchAll(sectionRe)];
+  if (!matches.length) return undefined;
+  for (let i = 0; i < matches.length; i++) {
+    const rawName = matches[i][1].trim().replace(/^["']|["']$/g, '');
+    const start = (matches[i].index ?? 0) + matches[i][0].length;
+    const end = i + 1 < matches.length ? (matches[i + 1].index ?? text.length) : text.length;
+    const body = text.slice(start, end);
+    const cmdMatch = /^\s*command\s*=\s*"([^"]*)"/m.exec(body);
+    const argsMatch = /^\s*args\s*=\s*\[([^\]]*)\]/m.exec(body);
+    const args = argsMatch ? [...argsMatch[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]) : undefined;
+    servers[rawName] = { ...(cmdMatch ? { command: cmdMatch[1] } : {}), ...(args ? { args } : {}) };
+  }
+  return { label: configPath, servers };
+}
+
 export function readMcpConfigFile(configPath: string): McpSource | undefined {
+  if (configPath.endsWith('.toml')) return readCodexTomlMcp(configPath);
   if (!existsSync(configPath) || statSync(configPath).size > MAX_DOCTOR_CONFIG_BYTES)
     return undefined;
   const content = JSON.parse(readFileSync(configPath, 'utf8'));
-  return { label: configPath, servers: content.mcpServers || content.servers || {} };
+  return { label: configPath, servers: content.mcpServers || content.mcp || content.servers || {} };
 }
 
 async function mcpSourceVerdict(source: McpSource, options: McpCheckOptions): Promise<HealthCheck> {
@@ -258,6 +280,9 @@ export async function checkMcpServers(options: McpCheckOptions = {}): Promise<He
     join(homedir(), '.claude/claude_desktop_config.json'),
     join(homedir(), '.config/claude/mcp.json'),
     '.mcp.json',
+    '.codex/config.toml',
+    'opencode.json',
+    '.kimi-code/mcp.json',
     user,
     '.claude/settings.json',
     '.claude/settings.local.json',

@@ -21,7 +21,7 @@ import { DIRECTORIES } from './asset-maps.js';
 import { copyAgents, copyCommands, copySkills } from './copy-assets.js';
 import { isAlreadySetUp } from './fast-path.js';
 import { finalizeGuard, guardFor, pruneBackups } from './file-guard.js';
-import { recordPacks } from './init-manifest.js';
+import { recordInitMode, recordPacks } from './init-manifest.js';
 import { initProjectMemory, seedProjectMemory } from './init-memory.js';
 import { initKnowledgeGraph, runDoctorFix } from './init-post-steps.js';
 import { claimInstructionFile } from './instruction-owner.js';
@@ -386,6 +386,11 @@ export async function executeInit(options: InitOptions): Promise<InitResult> {
         if (seeded > 0) result.created.files.push(`memory: ${seeded} project patterns seeded`);
       }
     }
+
+    recordInitMode(targetDir, {
+      platforms: options.selectedPlatforms,
+      asPlugin: options.asPlugin,
+    });
 
     // Run doctor auto-fix (non-blocking, best-effort) — unless the caller
     // runs it itself once all of its own writes are done (#425).

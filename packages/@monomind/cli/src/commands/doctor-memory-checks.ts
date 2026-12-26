@@ -179,7 +179,7 @@ export async function checkMemoryKnowledgeGraph(): Promise<HealthCheck> {
     if (empty && !notes) {
       return {
         name,
-        status: 'warn',
+        status: nudge.on ? 'info' : 'warn',
         message: `Empty — sessions/org runs have not distilled knowledge yet${nudge.on ? '' : `; ${describeKgNudge(nudge)}`}`,
         fix: `org runs call org_learn automatically; sessions use memory_kg_ingest`,
       };
@@ -364,9 +364,9 @@ export async function checkSecondBrainModel(ensure: StaleOptions = {}): Promise<
   if (!cacheRoot) {
     return {
       name,
-      status: 'warn',
+      status: 'info',
       message:
-        'Embedding runtime not installed — semantic search degraded to keyword matching until first use',
+        'Embedding model not installed — semantic search uses keyword matching; install with `monomind download-embeddings`',
       fix: 'run `monomind download-embeddings` once while online (installs @huggingface/transformers into ~/.monomind/deps and fetches the models)',
     };
   }

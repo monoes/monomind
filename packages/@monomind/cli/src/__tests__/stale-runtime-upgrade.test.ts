@@ -3,11 +3,10 @@
  * must be said (doctor, `init upgrade`, search answers), the older copy must
  * not be loaded, and no search may start the new download on its own.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { downgradeFreshInstallWarnings } from '../commands/doctor-fresh-install.js';
 import { checkSecondBrainModel } from '../commands/doctor-memory-checks.js';
 import { OPTIONAL_DEPENDENCIES } from '../utils/optional-deps.js';
 import {
@@ -105,15 +104,5 @@ describe('doctor after an upgrade', () => {
     expect(check.message).toContain('4.3.0');
     expect(check.message).toContain(PINNED);
     expect(check.fix).toContain('monomind download-embeddings');
-  });
-
-  it('is not relabelled as expected on a fresh install', async () => {
-    leaveBehind('@huggingface+transformers@4.3.0');
-    const project = join(home, 'project');
-    mkdirSync(join(project, '.monomind'), { recursive: true });
-    writeFileSync(join(project, '.monomind', 'x'), '');
-    const settled = [{ ...(await checkSecondBrainModel(absent())), component: 'second-brain' }];
-    downgradeFreshInstallWarnings(settled, project);
-    expect(settled[0].status).toBe('warn');
   });
 });

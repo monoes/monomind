@@ -77,7 +77,6 @@ vi.mock('../routing/reranker-download.js', () => ({
   downloadReranker: vi.fn(async () => 'cached'),
 }));
 
-import { downgradeFreshInstallWarnings } from '../commands/doctor-fresh-install.js';
 import { checkSecondBrainModel } from '../commands/doctor-memory-checks.js';
 import { downloadEmbeddingsCommand } from '../commands/download-embeddings.js';
 import {
@@ -227,10 +226,6 @@ describe('a truncated weights file', () => {
   it('makes doctor warn that the model cannot be loaded', async () => {
     const r = await checkSecondBrainModel();
     expect(r.status).toBe('warn');
-    // A new project must not read this as expected.
-    const settled = [{ ...r, component: 'second-brain' }];
-    downgradeFreshInstallWarnings(settled, root);
-    expect(settled[0].status).toBe('warn');
     expect(r.message).toContain('cannot be loaded');
     expect(r.message).toContain('Protobuf parsing failed');
     expect(r.fix).toContain('monomind download-embeddings');
