@@ -72,8 +72,42 @@ describe('org run --dry-run preflight', () => {
     expect(text).toContain('claude');
     expect(text).toContain('Estimated cost:');
     expect(text).toContain('Approvals');
+    expect(text).toContain('org_complete');
     expect(text).toContain('--prompts');
     expect(text).not.toContain('## Communication protocol');
+  });
+
+  it('omits org_complete from gated approvals when auto-approved by role policy or --auto-approve', async () => {
+    writeSampleOrg(cwd);
+    const orgsDir = projectOrgsDir(cwd);
+    const res = await printDryRun(cwd, orgsDir, 'sample-team', undefined, {
+      format: 'json',
+      autoApprove: ['org_complete'],
+    });
+    expect(res.success).toBe(true);
+    const payload = JSON.parse(stdoutChunks.join('')) as {
+      roles: Array<{ id: string; approvals: { gated: string[]; auto_approve: string[] } }>;
+    };
+    const boss = payload.roles.find((r) => r.id === 'editor-in-chief')!;
+    expect(boss.approvals.gated).not.toContain('org_complete');
+    expect(boss.approvals.auto_approve).toContain('org_complete');
+  });
+
+  it('shows "runtime default" (never claude-*) in dry-run preview for runtimes without a Claude default', async () => {
+    mkdirSync(join(cwd, ORG_DIR), { recursive: true });
+    writeFileSync(
+      join(cwd, ORG_DIR, 'grok-team.json'),
+      JSON.stringify({
+        name: 'grok-team',
+        goal: 'test grok',
+        roles: [{ id: 'lead', type: 'boss', reports_to: null, runtime: 'grok' }],
+      }),
+    );
+    const res = await printDryRun(cwd, projectOrgsDir(cwd), 'grok-team', undefined);
+    expect(res.success).toBe(true);
+    const text = stripAnsi(logged());
+    expect(text).toContain('runtime default');
+    expect(text).not.toMatch(/claude-/i);
   });
 
   it('reports signed status after signing and includes full prompts when --prompts is set', async () => {
@@ -102,17 +136,26 @@ describe('org run --dry-run preflight', () => {
       signature: { status: string };
       warnings: string[];
       errors: string[];
-      roles: Array<{ id: string; runtime: string; model: string }>;
+      roles: Array<{
+        id: string;
+        runtime: string;
+        model: string | null;
+        approvals: { gated: string[]; auto_approve: string[]; denied: string[] };
+      }>;
       estimated_cost_usd: number;
       prompts?: Record<string, string>;
     };
     expect(payload.v).toBe(1);
     expect(payload.org).toBe('sample-team');
     expect(payload.signature.status).toBe('unsigned');
-    expect(payload.warnings).toEqual([]);
+    // Open-egress warning is preserved truthfully on sample-team
+    expect(payload.warnings).toHaveLength(1);
+    expect(payload.warnings[0]).toContain('open network egress');
     expect(payload.errors).toEqual([]);
     expect(payload.roles).toHaveLength(3);
     expect(payload.roles[0].runtime).toBe('claude');
+    expect(payload.roles[0].approvals.gated).toContain('org_complete');
+    expect(payload.roles[1].approvals.gated).not.toContain('org_complete');
     expect(typeof payload.estimated_cost_usd).toBe('number');
     expect(payload.prompts).toBeUndefined();
   });

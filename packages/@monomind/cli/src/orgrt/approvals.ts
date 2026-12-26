@@ -251,7 +251,53 @@ export function checkApprovalEntry(
 
 /** The actions that wait for human approval unless a role's autoApproveTools
  *  (or the run's --auto-approve list) names them. */
-const SENSITIVE_ACTIONS = ['Bash', 'WebFetch', 'WebSearch', 'org_complete'];
+export const SENSITIVE_ACTIONS: readonly string[] = [
+  'Bash',
+  'WebFetch',
+  'WebSearch',
+  'org_complete',
+];
+
+export interface RoleApprovalPosture {
+  gated: string[];
+  auto_approve: string[];
+  denied: string[];
+}
+
+/** Mirror checkApproval's rule for one role: which actions will wait for a
+ *  human, which are pre-approved, and which are denied. `org_complete` only
+ *  exists on the coordinator/boss role (`isBoss`). */
+export function roleApprovalPosture(
+  role: {
+    policy?: {
+      allowTools?: string[];
+      denyTools?: string[];
+      autoApproveTools?: string[];
+      approvalTools?: string[];
+    };
+  },
+  opts: { isBoss: boolean; runAutoApprove?: readonly string[] },
+): RoleApprovalPosture {
+  const deniedList = role.policy?.denyTools ?? [];
+  const autoList = [
+    ...new Set([...(role.policy?.autoApproveTools ?? []), ...(opts.runAutoApprove ?? [])]),
+  ];
+  const denied = new Set(deniedList);
+  const auto = new Set(autoList);
+  const allow = role.policy?.allowTools;
+  const builtIn = opts.isBoss
+    ? [...SENSITIVE_ACTIONS]
+    : SENSITIVE_ACTIONS.filter((a) => a !== 'org_complete');
+  const candidates = [...new Set([...builtIn, ...(role.policy?.approvalTools ?? [])])];
+  const gated = candidates.filter(
+    (t) => !denied.has(t) && !auto.has(t) && (!allow || allow.includes(t)),
+  );
+  return {
+    gated,
+    auto_approve: autoList,
+    denied: [...deniedList],
+  };
+}
 
 /** #345: the --auto-approve entries no role of the org would ever gate — a
  *  typo there would change nothing and leave the run waiting, so startOrg

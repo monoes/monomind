@@ -258,6 +258,7 @@ export const runAction = async (ctx: CommandContext): Promise<CommandResult> => 
     return printDryRun(ctx.cwd, orgsDir, name, taskFlag, {
       prompts: ctx.flags.prompts === true,
       format: ctx.flags.format,
+      autoApprove: autoApprove.tools,
     });
   // #502: before a serve handoff too — the daemon would refuse an unsigned
   // org, but this process would already have reported the start as acknowledged.

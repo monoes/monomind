@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { type RoleApprovalPosture, roleApprovalPosture } from '../orgrt/approvals.js';
 import { instructionsDigests, verifyOrgDef } from '../orgrt/org-signature.js';
 import { roleRunSpec } from '../orgrt/role-run-spec.js';
 import { type OrgDef, OrgDefSchema, type OrgRole } from '../orgrt/types.js';
@@ -25,34 +26,11 @@ export interface DryRunOptions {
   prompts?: boolean;
   /** Output format (`'json'` emits one structured JSON object). */
   format?: unknown;
+  /** Tools pre-approved for this run via `--auto-approve`. */
+  autoApprove?: string[];
 }
 
-const DEFAULT_GATED_TOOLS = ['Bash', 'WebFetch', 'WebSearch'] as const;
-
-interface RoleApprovalSummary {
-  gated: string[];
-  auto_approve: string[];
-  denied: string[];
-}
-
-function summarizeRoleApprovals(role: OrgRole): RoleApprovalSummary {
-  const deniedList = role.policy?.denyTools ?? [];
-  const autoList = role.policy?.autoApproveTools ?? [];
-  const denied = new Set(deniedList);
-  const auto = new Set(autoList);
-  const allow = role.policy?.allowTools;
-  const candidates = [...new Set([...DEFAULT_GATED_TOOLS, ...(role.policy?.approvalTools ?? [])])];
-  const gated = candidates.filter(
-    (t) => !denied.has(t) && !auto.has(t) && (!allow || allow.includes(t)),
-  );
-  return {
-    gated,
-    auto_approve: [...autoList],
-    denied: [...deniedList],
-  };
-}
-
-function formatApprovalSummary(summary: RoleApprovalSummary): string {
+function formatApprovalSummary(summary: RoleApprovalPosture): string {
   const parts: string[] = [];
   if (summary.gated.length) parts.push(`gated: ${summary.gated.join(', ')}`);
   if (summary.auto_approve.length) parts.push(`auto-approve: ${summary.auto_approve.join(', ')}`);
@@ -69,7 +47,7 @@ function estimateRolesCost(
     id: string;
     title: string;
     runtime: string;
-    model: string;
+    model: string | undefined;
     effort?: string;
     tokens: number;
     cost: number;
@@ -79,7 +57,7 @@ function estimateRolesCost(
   const defaultMaxTurns = def.run_config.max_turns_per_message ?? 30;
   const rows = roles.map((r) => {
     const spec = roleRunSpec(def, r);
-    const rate = estimateRatePer1M(spec.model, userRates);
+    const rate = spec.model ? estimateRatePer1M(spec.model, userRates) : DEFAULT_RATE_PER_1M;
     const roleTurns = Math.min(r.max_turns_per_message ?? defaultMaxTurns, ESTIMATE_TURNS_CAP);
     const tokens = roleTurns * AVG_TOKENS_PER_TURN;
     return {
@@ -175,8 +153,14 @@ export async function printDryRun(
     const { userRates, ratesFileUsed } = loadUserRates();
     const { rows: roleRows, total: estimate } = estimateRolesCost(def, sessionRoles, userRates);
     const autonomyLevel = (rawJson.autonomy as { level?: string } | undefined)?.level ?? 'manual';
+    const bossId = (
+      sessionRoles.find((r) => r.type === 'boss' || r.reports_to === null) ?? sessionRoles[0]
+    )?.id;
     const approvalsByRole = Object.fromEntries(
-      sessionRoles.map((r) => [r.id, summarizeRoleApprovals(r)]),
+      sessionRoles.map((r) => [
+        r.id,
+        roleApprovalPosture(r, { isBoss: r.id === bossId, runAutoApprove: opts.autoApprove }),
+      ]),
     );
 
     const includePrompts = opts.prompts === true;
@@ -198,7 +182,7 @@ export async function printDryRun(
           id: r.id,
           title: r.title,
           runtime: r.runtime,
-          model: r.model,
+          model: r.model ?? null,
           effort: r.effort ?? null,
           estimated_cost_usd: Number(r.cost.toFixed(4)),
           approvals: approvalsByRole[r.id],
@@ -231,7 +215,8 @@ export async function printDryRun(
 
     log(output.bold('Roles:'));
     for (const r of roleRows) {
-      const modelLabel = r.effort ? `${r.model} · ${r.effort}` : r.model;
+      const displayModel = r.model ?? 'runtime default';
+      const modelLabel = r.effort ? `${displayModel} · ${r.effort}` : displayModel;
       log(
         `  ${r.id.padEnd(20)} ${r.runtime.padEnd(12)} ${modelLabel.padEnd(28)} ~$${r.cost.toFixed(2)}`,
       );
@@ -248,9 +233,10 @@ export async function printDryRun(
 
     if (includePrompts && prompts) {
       for (const r of roleRows) {
+        const displayModel = r.model ?? 'runtime default';
         log(
           output.info(
-            `\n─── ${r.id} (${r.title}) [${r.model}${r.effort ? ` · ${r.effort}` : ''}] ───`,
+            `\n─── ${r.id} (${r.title}) [${displayModel}${r.effort ? ` · ${r.effort}` : ''}] ───`,
           ),
         );
         log(prompts[r.id]);
@@ -411,11 +397,16 @@ export async function printCostEstimate(
       // explicit pin > cost tier > runtime/vendor default — an estimate that ignored
       // the tier would quote the untiered price of a run that is about to cost ~3x less.
       const { model } = roleRunSpec(def, r);
-      const rate = estimateRatePer1M(model, userRates);
+      const rate = model ? estimateRatePer1M(model, userRates) : DEFAULT_RATE_PER_1M;
       const roleTurns = Math.min(r.max_turns_per_message ?? defaultMaxTurns, ESTIMATE_TURNS_CAP);
       const tokens = roleTurns * AVG_TOKENS_PER_TURN;
       _totalTokens += tokens;
-      return { id: r.id, model, tokens, cost: (tokens * rate) / 1_000_000 };
+      return {
+        id: r.id,
+        model: model ?? 'runtime default',
+        tokens,
+        cost: (tokens * rate) / 1_000_000,
+      };
     });
     const estimate = perRoleRows.reduce((s, r) => s + r.cost, 0);
     log(output.bold('\nCost estimate'));
