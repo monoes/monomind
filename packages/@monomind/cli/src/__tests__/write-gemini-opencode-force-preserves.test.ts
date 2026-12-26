@@ -153,4 +153,32 @@ describe('opencode.json under --force', () => {
       env: { LEAVE_ALONE: 'yes' },
     });
   });
+
+  it('leaves a commented opencode.json untouched on init upgrade and warns with the exact manual change', async () => {
+    const jsonPath = join(targetDir, 'opencode.json');
+    const commented = `{
+  // mine
+  "mcp": {
+    "monomind": {
+      "type": "local",
+      "command": ["npx", "-y", "monomind@latest", "mcp", "start"],
+      "enabled": true,
+      "env": { "npm_config_allow_scripts": "better-sqlite3" }
+    }
+  }
+}\n`;
+    writeFileSync(jsonPath, commented);
+
+    const upgrade = await executeUpgrade(targetDir);
+    expect(upgrade.success).toBe(true);
+    expect(readFileSync(jsonPath, 'utf-8')).toBe(commented);
+    expect(
+      upgrade.warnings?.some(
+        (w) =>
+          w.includes('opencode.json') &&
+          w.includes('mcp.monomind.env') &&
+          w.includes('mcp.monomind.environment'),
+      ),
+    ).toBe(true);
+  });
 });

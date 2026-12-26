@@ -297,15 +297,27 @@ export function migrateOpencodeMcpEnv(config: unknown): boolean {
 /**
  * `init upgrade` repair: migrate `mcp.monomind.env` -> `environment` in an
  * existing `opencode.json`, backing up the file first and leaving other entries
- * and non-JSON files untouched. Returns a status label when updated.
+ * untouched. When the file cannot be parsed as strict JSON (e.g. JSONC comments)
+ * and appears to carry `mcp.monomind.env`, leaves it untouched and appends a
+ * warning with the exact manual edit. Returns a status label when updated.
  */
-export function repairOpencodeConfig(targetDir: string, backupDir?: string): string | null {
+export function repairOpencodeConfig(
+  targetDir: string,
+  backupDir?: string,
+  warnings?: string[],
+): string | null {
   const file = path.join(targetDir, 'opencode.json');
   if (!fs.existsSync(file) || fs.statSync(file).size > MAX_EXEC_FILE_BYTES) return null;
+  const raw = fs.readFileSync(file, 'utf-8');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    parsed = JSON.parse(raw);
   } catch {
+    if (raw.includes('"monomind"') && /"env"\s*:/.test(raw)) {
+      warnings?.push(
+        'opencode.json could not be parsed as strict JSON (for example, it contains comments) and was left untouched. Rename `mcp.monomind.env` to `mcp.monomind.environment` by hand.',
+      );
+    }
     return null;
   }
   if (!migrateOpencodeMcpEnv(parsed)) return null;

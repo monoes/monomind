@@ -372,7 +372,7 @@ export async function executeUpgrade(
     const repin = repinMcpConfig(targetDir, guard.backupDir);
     if (repin.status === 'repinned') result.updated.push(repinnedLabel(repin.from, repin.to));
     else if (repin.status === 'kept') guard.warnings.push(keptPinWarning(repin.from, repin.why));
-    const opencodeRepair = repairOpencodeConfig(targetDir, guard.backupDir);
+    const opencodeRepair = repairOpencodeConfig(targetDir, guard.backupDir, guard.warnings);
     if (opencodeRepair) result.updated.push(opencodeRepair);
     result.updated.push(
       ...repinPlatformConfigs(targetDir, guard.backupDir),
