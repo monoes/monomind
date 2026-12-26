@@ -79,6 +79,8 @@ export interface RoleSnapshot {
   lastActivity: number;
   /** Legitimately waiting (pending approval/gate/blocking question). */
   waiting: boolean;
+  /** The runtime is replacing the role's session right now. */
+  restarting?: boolean;
   /** Sections orgs (P3.16c): a consumer whose only open work is waiting for documents; never silent. Absent otherwise. */
   awaitingDocuments?: boolean;
   openTasks: WatchedTask[];
@@ -131,6 +133,11 @@ export class LeadWatch {
     /** Moves a time past the host's suspensions since (host-suspend.ts). */
     private awake: (since: number) => number = (since) => since,
   ) {}
+
+  /** The tasks of `role` the lead has been told about in the episode now open. */
+  told(role: string): string[] {
+    return [...(this.episodes.get(role)?.told ?? [])].filter((id) => !this.settled.has(id));
+  }
 
   /** The lead messaged `role`: acknowledge every task it was told about. True when there was one. */
   acknowledge(role: string): boolean {
@@ -197,7 +204,9 @@ export class LeadWatch {
         role: r.id,
         kind,
         taskIds: ids,
-        text: noticeText(r.id, kind, open, now - clock, ep.notices),
+        text: r.restarting
+          ? restartText(r.id, ids)
+          : noticeText(r.id, kind, open, now - clock, ep.notices),
       });
     }
     // Episode over: the role started, emitted, or has no open task any more.
@@ -205,6 +214,10 @@ export class LeadWatch {
     return out;
   }
 }
+
+const restartText = (role: string, taskIds: string[]): string =>
+  `[watch] Role "${role}" is being restarted by the runtime: no action needed. ` +
+  `It keeps its work (${taskIds.join(', ')}); do not reassign or cancel it.`;
 
 function noticeText(
   role: string,
@@ -280,6 +293,7 @@ function snapshot(
         started: isStarted(id),
         lastActivity: roleActivity.get(id) ?? 0,
         waiting: waitingHuman,
+        restarting: running.respawning.has(id),
         ...(running.documents && isStarted(id) ? { awaitingDocuments: awaiting(id) } : {}),
         openTasks,
       },
@@ -300,6 +314,15 @@ export function startLeadWatch(
   const { bus } = running;
   const leadOf = (id: string): string => leadFor(running.def, id, running.bossRoleId);
   bus.subscribe((e: BusEvent) => {
+    // A crash restart of a role the lead was just told about: say that it is handled.
+    if (e.reason === 'agent-restart' && e.from) {
+      const ids = watch.told(e.from);
+      const parent = running.agents.get(leadOf(e.from)) ? leadOf(e.from) : running.bossRoleId;
+      const lead = running.agents.get(parent);
+      if (ids.length > 0 && lead && !lead.mailbox.isClosed)
+        lead.mailbox.push(restartText(e.from, ids));
+      return;
+    }
     // 'message-queued': the same message when the recipient has no session yet (cross-org-deliver.ts).
     if (e.type !== 'message' && !(e.type === 'audit' && e.reason === 'message-queued')) return;
     // An answer: a role that messages anyone after its assignment has reported on it.
