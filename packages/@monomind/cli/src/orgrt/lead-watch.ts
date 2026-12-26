@@ -102,6 +102,8 @@ interface Episode {
   nextAt: number;
   /** Task ids the lead was told about. */
   told: Set<string>;
+  /** The lead has heard that the runtime is restarting the role. */
+  restartSaid?: boolean;
 }
 
 function span(ms: number): string {
@@ -127,6 +129,8 @@ export class LeadWatch {
   private msgWork = new Map<string, WatchedTask[]>();
   /** Tasks the lead has dealt with or acknowledged: never mentioned again. */
   private settled = new Set<string>();
+  /** Told tasks of roles whose session just failed, until the restart is announced. */
+  private failed = new Map<string, string[]>();
 
   constructor(
     private cfg: LeadWatchConfig,
@@ -137,6 +141,31 @@ export class LeadWatch {
   /** The tasks of `role` the lead has been told about in the episode now open. */
   told(role: string): string[] {
     return [...(this.episodes.get(role)?.told ?? [])].filter((id) => !this.settled.has(id));
+  }
+
+  /** What a restart notice for `role` would still have to name. */
+  private unsaid(role: string): string[] {
+    return this.episodes.get(role)?.restartSaid ? [] : this.told(role);
+  }
+
+  /** The role's session ended with an error. Its episode may end before the
+   *  restart is announced, so what the lead was told is kept here. */
+  sessionFailed(role: string): void {
+    const ids = this.unsaid(role);
+    if (ids.length > 0) this.failed.set(role, ids);
+  }
+
+  /** The runtime announced a restart: the tasks to name in the notice, none
+   *  when the lead was never told about the role or has heard it already. */
+  restartNotice(role: string): string[] {
+    const now = this.unsaid(role);
+    const ids = (now.length > 0 ? now : (this.failed.get(role) ?? [])).filter(
+      (id) => !this.settled.has(id),
+    );
+    this.failed.delete(role);
+    const ep = this.episodes.get(role);
+    if (ep) ep.restartSaid = true;
+    return ids;
   }
 
   /** The lead messaged `role`: acknowledge every task it was told about. True when there was one. */
@@ -199,6 +228,7 @@ export class LeadWatch {
       ep.at = stamp;
       ep.nextAt = stamp + limit * 2 ** ep.notices;
       const ids = open.map((t) => t.id);
+      if (r.restarting) ep.restartSaid = true;
       out.push({
         lead: r.lead,
         role: r.id,
@@ -316,8 +346,9 @@ export function startLeadWatch(
   const leadOf = (id: string): string => leadFor(running.def, id, running.bossRoleId);
   bus.subscribe((e: BusEvent) => {
     // A crash restart of a role the lead was just told about: say that it is handled.
+    if (e.reason === 'session-error' && e.from) watch.sessionFailed(e.from);
     if (e.reason === 'agent-restart' && e.from) {
-      const ids = watch.told(e.from);
+      const ids = watch.restartNotice(e.from);
       const parent = running.agents.get(leadOf(e.from)) ? leadOf(e.from) : running.bossRoleId;
       const lead = running.agents.get(parent);
       if (ids.length > 0 && lead && !lead.mailbox.isClosed)

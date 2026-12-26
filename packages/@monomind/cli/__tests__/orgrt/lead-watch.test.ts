@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 let resourcesOk = true;
 vi.mock('../../src/shared/resource-governor.js', () => ({
@@ -411,13 +411,56 @@ describe('lead watch and a runtime restart', () => {
     );
     await t.d.deliver('alpha', 'boss', 'coder', 'hi', 'hello');
     dagCreateTask(t.d, 'alpha', 'boss', 'long job', 'coder', []);
-    expect(await t.waitFor(() => t.notices().length >= 1)).toBe(true);
+    // `crashed`: the role is inside the hanging turn, so crash() has a turn to fail.
+    expect(await t.waitFor(() => crashed && t.notices().length >= 1)).toBe(true);
     crash();
     const told = () =>
       t.running
         .busEvents()
         .some((e) => e.from === 'boss' && /being restarted by the runtime/.test(e.msg ?? ''));
     expect(await t.waitFor(told, 10_000)).toBe(true);
+    await t.d.stopAll();
+  }, 60_000);
+});
+
+describe('lead watch and a crash restart, in either order', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const hang = ({ prompt }: any) =>
+    (async function* () {
+      for await (const m of prompt) {
+        if (/long job/.test(m.message.content) && !/\[watch\]/.test(m.message.content))
+          await new Promise(() => {});
+        yield { type: 'result', subtype: 'success', usage: { input_tokens: 1, output_tokens: 1 } };
+      }
+    })();
+
+  it.each([
+    ['session-error', 'agent-restart'],
+    ['agent-restart', 'session-error'],
+  ])('%s then %s: the lead hears of the restart once', async (first, second) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
+    resourcesOk = true;
+    const t = await boot({ lead_watch: { not_started_s: 60, silent_s: 30 } }, { queryFn: hang });
+    await t.d.deliver('alpha', 'boss', 'coder', 'hi', 'hello');
+    dagCreateTask(t.d, 'alpha', 'boss', 'long job', 'coder', []);
+    expect(await t.waitFor(() => t.running.agents.get('coder')?.status === 'running')).toBe(true);
+    const push = vi.spyOn(t.running.agents.get('boss')!.mailbox, 'push');
+    const told = () =>
+      push.mock.calls.filter(([m]) => /being restarted by the runtime/.test(String(m))).length;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(t.notices()).toHaveLength(1);
+
+    const emit = (reason: string) =>
+      t.running.bus.emit({ type: 'status', from: 'coder', reason, msg: reason });
+    emit(first);
+    await vi.advanceTimersByTimeAsync(10_000); // a watch tick between the two
+    emit(second);
+    expect(told()).toBe(1);
+    emit('agent-restart'); // said once per spell
+    expect(told()).toBe(1);
     await t.d.stopAll();
   }, 60_000);
 });
