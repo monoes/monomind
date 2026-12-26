@@ -116,14 +116,24 @@ export interface HookMergeResult {
 }
 
 /**
- * A command written with a shell guard that a later version changed. The guard
- * decides whether `node` starts at all, so an install that keeps the old one
- * also keeps the old behaviour. The Stop kg-distill guard used to run by default
- * unless MONOMIND_KG_NUDGE was off; session notes are now opt-in (#903).
+ * Commands written with a shell guard that a later version changed. The guard
+ * decides whether `node` starts at all, so an install that keeps an old one
+ * keeps the old behaviour. Refresh both the oldest `= true`-only guard and the
+ * default-on `0|false|off|no` guard to the current opt-in guard (#903).
  */
-const LEGACY_GUARDS: Record<string, string> = {
-  'hook-handler.cjs kg-distill': 'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac;',
+const LEGACY_GUARDS: Record<string, readonly string[]> = {
+  'hook-handler.cjs kg-distill': [
+    'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac;',
+    '[ "$MONOMIND_KG_NUDGE" = true ] || exit 0;',
+  ],
 };
+
+function hasLegacyGuard(id: string, command: unknown): boolean {
+  const patterns = LEGACY_GUARDS[id];
+  if (!patterns) return false;
+  const text = String(command ?? '');
+  return patterns.some((pattern) => text.includes(pattern));
+}
 
 /**
  * Replace only monomind hook commands that still carry a retired shell guard
@@ -139,9 +149,7 @@ export function refreshLegacyMonomindGuards(
     if (!Array.isArray(groups)) continue;
     for (const entry of groups.flatMap((g) => g?.hooks ?? [])) {
       const id = monomindHookId(entry?.command);
-      if (!id) continue;
-      const legacy = LEGACY_GUARDS[id];
-      if (!legacy || !String(entry.command).includes(legacy)) continue;
+      if (!id || !hasLegacyGuard(id, entry.command)) continue;
       const current = (reference[event] ?? [])
         .flatMap((g) => g.hooks ?? [])
         .find((e) => monomindHookId(e.command) === id);
@@ -203,8 +211,7 @@ export function mergeMonomindHooks(
         entry.async = true;
         asyncUpdated.push(`${event}: ${id}`);
       }
-      const legacy = LEGACY_GUARDS[id];
-      if (!legacy || !String(entry.command).includes(legacy)) continue;
+      if (!hasLegacyGuard(id, entry.command)) continue;
       const current = (reference[event] ?? [])
         .flatMap((g) => g.hooks ?? [])
         .find((e) => monomindHookId(e.command) === id);

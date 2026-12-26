@@ -105,36 +105,30 @@ describe('doctor: the distil request state (#903)', () => {
 describe('doctor & upgrade: Stop kg-distill guard migration (#903)', () => {
   const OLD_DEFAULT_ON =
     'sh -c \'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; [ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill\'';
+  const OLD_EQUALS_TRUE =
+    'sh -c \'[ "$MONOMIND_KG_NUDGE" = true ] || exit 0; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill\'';
 
-  it('warns when settings still carry the old default-on Stop guard, not on an opt-in guard', async () => {
+  it('warns when settings still carry either legacy Stop guard', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-nudge-settings-'));
     try {
       mkdirSync(join(dir, '.claude'));
-      writeFileSync(
-        join(dir, '.claude', 'settings.json'),
-        JSON.stringify({
-          hooks: { Stop: [{ hooks: [{ type: 'command', command: OLD_DEFAULT_ON, timeout: 5 }] }] },
-        }),
-      );
-      const check = await checkHookSettings(dir);
-      expect(check.status).toBe('warn');
-      expect(check.message).toContain('old default-on form of Stop: hook-handler.cjs kg-distill');
-
-      const oldOptIn = `sh -c '[ "$MONOMIND_KG_NUDGE" = true ] || exit 0; exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill'`;
-      writeFileSync(
-        join(dir, '.claude', 'settings.json'),
-        JSON.stringify({
-          hooks: { Stop: [{ hooks: [{ type: 'command', command: oldOptIn, timeout: 5 }] }] },
-        }),
-      );
-      const optInCheck = await checkHookSettings(dir);
-      expect(optInCheck.message).not.toContain('kg-distill');
+      for (const command of [OLD_DEFAULT_ON, OLD_EQUALS_TRUE]) {
+        writeFileSync(
+          join(dir, '.claude', 'settings.json'),
+          JSON.stringify({
+            hooks: { Stop: [{ hooks: [{ type: 'command', command, timeout: 5 }] }] },
+          }),
+        );
+        const check = await checkHookSettings(dir);
+        expect(check.status).toBe('warn');
+        expect(check.message).toContain('outdated Stop guard in Stop: hook-handler.cjs kg-distill');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('init upgrade turns off existing projects that never opted in, keeps explicit opt-ins, and preserves existing notes', async () => {
+  it('init upgrade refreshes both legacy Stop guards, turns off default-on installs, keeps explicit opt-ins, and preserves existing notes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-nudge-upgrade-'));
     try {
       mkdirSync(join(dir, '.claude'), { recursive: true });
@@ -166,7 +160,29 @@ describe('doctor & upgrade: Stop kg-distill guard migration (#903)', () => {
       expect(existsSync(notesMarker)).toBe(true);
       expect(readFileSync(notesMarker, 'utf-8')).toBe('existing-notes-bytes');
 
-      // Explicit opt-in in settings.json is preserved across upgrade.
+      // Explicit opt-in with the oldest `= true` guard (e.g. env.MONOMIND_KG_NUDGE="1")
+      // also gets refreshed to the current guard while preserving the explicit env value.
+      writeFileSync(
+        join(dir, '.claude', 'settings.json'),
+        JSON.stringify(
+          {
+            env: { MONOMIND_KG_NUDGE: '1' },
+            hooks: {
+              Stop: [{ hooks: [{ type: 'command', command: OLD_EQUALS_TRUE, timeout: 5 }] }],
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      const upOldest = await executeUpgrade(dir, false);
+      expect(upOldest.success).toBe(true);
+      const afterOldest = JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf-8'));
+      expect(afterOldest.env.MONOMIND_KG_NUDGE).toBe('1');
+      expect(afterOldest.hooks.Stop[0].hooks[0].command).not.toContain('= true');
+      expect(afterOldest.hooks.Stop[0].hooks[0].command).toContain('*) exit 0;;');
+
+      // Explicit opt-in under --settings is preserved too.
       writeFileSync(
         join(dir, '.claude', 'settings.json'),
         JSON.stringify(
