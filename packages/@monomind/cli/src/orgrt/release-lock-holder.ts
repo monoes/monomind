@@ -2,7 +2,7 @@
 /** Judging a release lock's holder from the lock files, for release-guard.ts. */
 import { readFileSync, readlinkSync, statSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { processStartId, sameStartId } from './run-liveness.js';
+import { recordedPidLiveness } from './run-liveness.js';
 
 export const CREATING_MS = 60_000;
 const MAX_AGE_MS = 12 * 3600_000;
@@ -27,8 +27,9 @@ export interface QuietHolder {
   run: string;
   startedAt: string;
   heartbeat: string;
-  /** Last change of the heartbeat file, and of the lock directory (the owner's beat). */
-  mtime: number;
+  /** Last change of the heartbeat file (undefined: it is gone), and of the lock
+   *  directory (the owner's beat). */
+  mtime: number | undefined;
   beat: number | undefined;
 }
 
@@ -67,6 +68,7 @@ export const pidNamespace = (): string | undefined => {
 
 export const bootId = (): string | undefined => readText('/proc/sys/kernel/random/boot_id');
 
+/** Whether this pid namespace sees the pid at all, whoever owns it. */
 export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -98,11 +100,12 @@ function endedInBus(file: string, since: number): boolean {
  *  pid namespace it was recorded in. */
 function holderGone(info: LockInfo): string | undefined {
   if (!info.pidNamespace || info.pidNamespace !== pidNamespace()) return undefined;
-  if (!pidAlive(info.pid)) return `pid ${info.pid} is not running`;
-  const now = info.pidStart ? processStartId(info.pid) : undefined;
-  return now && sameStartId(info.pidStart as string, now) === false
-    ? `pid ${info.pid} now belongs to another process`
-    : undefined;
+  // Another user's process (EPERM) reads as reused, as everywhere else.
+  const live = recordedPidLiveness(info.pid, info.pidStart);
+  if (live === 'alive') return undefined;
+  return live === 'dead'
+    ? `pid ${info.pid} is not running`
+    : `pid ${info.pid} now belongs to another process`;
 }
 
 /** Positive evidence that the holder is gone: enough to take the lock over at once. */
@@ -125,12 +128,12 @@ export function goneReason(info: LockInfo | undefined, lockDir: string): string 
   return undefined;
 }
 
-/** The holder's log has been quiet past the limit. After a sleep every log is,
- *  so this alone never breaks a lock. */
+/** The holder's log is gone or has been quiet past the limit. After a sleep
+ *  every log is, so this alone never breaks a lock. */
 export function quietHolder(info: LockInfo | undefined, lockDir: string): QuietHolder | undefined {
   if (!info?.heartbeat) return undefined;
   const m = mtimeMs(info.heartbeat);
-  if (m === undefined || Date.now() - m < HEARTBEAT_MS) return undefined;
+  if (m !== undefined && Date.now() - m < HEARTBEAT_MS) return undefined;
   const { run, startedAt, heartbeat } = info;
   return { lockDir, run, startedAt, heartbeat, mtime: m, beat: mtimeMs(lockDir) };
 }

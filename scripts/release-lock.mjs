@@ -121,14 +121,16 @@ const pidNamespace = () => {
 };
 const bootId = () => readText('/proc/sys/kernel/random/boot_id');
 
-function alive(pid) {
+/** The error code of kill(pid, 0); undefined when the pid answers. */
+function signalError(pid) {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
-    return e.code === 'EPERM';
+    return e.code;
   }
 }
+/** Whether this pid namespace sees the pid at all, whoever owns it. */
+const alive = (pid) => [undefined, 'EPERM'].includes(signalError(pid));
 
 /** The kernel start time of a process, in the form run-liveness.ts records. */
 function startId(pid) {
@@ -205,7 +207,11 @@ function goneReason(info, lockDir, opts) {
   if (info.bootId && bootId() && info.bootId !== bootId()) return 'the machine rebooted since';
   if (info.pidNamespace && info.pidNamespace === pidNamespace()) {
     if (!alive(info.pid)) return `pid ${info.pid} is not running`;
-    if (reused(info.pidStart, info.pid)) return `pid ${info.pid} now belongs to another process`;
+    // Another user's process is not the holder when no start identity says
+    // otherwise, as run-liveness.ts has it.
+    const anothers = !info.pidStart && signalError(info.pid) === 'EPERM';
+    if (anothers || reused(info.pidStart, info.pid))
+      return `pid ${info.pid} now belongs to another process`;
   }
   if (info.runtimeFile) {
     const rt = readJson(info.runtimeFile);

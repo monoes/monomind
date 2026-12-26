@@ -11,6 +11,7 @@ import {
   existsSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -161,6 +162,44 @@ describe('release lock after a sleep (daemon)', () => {
   });
 });
 
+/** A lock as 2.36.0 wrote it (no start identity) whose pid is another user's now. */
+const takenByAnotherUser = (): ReturnType<typeof held> => {
+  const t = held();
+  edit(t.lockDir, { pid: 1, pidStart: undefined });
+  return t;
+};
+const asRoot = process.getuid?.() === 0;
+
+describe('release lock holder that is not proven', () => {
+  it.skipIf(asRoot)('another user’s process is not the holder: taken at once', () => {
+    const t = takenByAnotherUser();
+    const got = acquireReleaseLock(t.repo, 'release', 'run-B', { lockRoot: t.lockRoot });
+    expect(got.ok).toBe(true);
+  });
+
+  it('a missing run log is watched for the grace, then the lock is taken', async () => {
+    const t = held();
+    rmSync(t.bus);
+    vi.useFakeTimers();
+    const claim = contend(t);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await claim).ok).toBe(true);
+    expect(info(t.lockDir).run).toBe('run-B');
+  });
+
+  it('a missing run log does not break the lock of an owner that beats', async () => {
+    const t = held();
+    rmSync(t.bus);
+    vi.useFakeTimers();
+    const claim = contend(t);
+    await vi.advanceTimersByTimeAsync(5_000);
+    utimesSync(t.lockDir, new Date(), new Date());
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await claim).ok).toBe(false);
+    expect(info(t.lockDir).run).toBe('run-A');
+  });
+});
+
 describe('release lock owner', () => {
   function owner() {
     const t = setup();
@@ -276,6 +315,12 @@ describe('release-lock.mjs after a sleep', () => {
     const r = script(t, acquire, { BEAT_AT: '5', BEAT_FILE: t.bus });
     expect(r.status).toBe(3);
     expect(info(t.lockDir).run).toBe('run-A');
+  });
+
+  it.skipIf(asRoot)('does not take another user’s process for the holder', () => {
+    const r = script(takenByAnotherUser(), ['status']);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/stale: run run-A/);
   });
 
   it('takes a lock released during the watch', () => {
