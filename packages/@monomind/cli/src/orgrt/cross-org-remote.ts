@@ -3,7 +3,7 @@
 // outbound leg (deliverRemote) and the inbound handler (receiveRemote).
 import { timingSafeEqual } from 'node:crypto';
 import { checkResources } from '../shared/resource-governor.js';
-import { lookupOrg, normalizeRoot } from './broker.js';
+import { lookupOrg, lookupOrgWaiting, normalizeRoot } from './broker.js';
 import { clearDeferredSpawn, isDeferredSpawn, markDeferredSpawn } from './cross-org-deferred.js';
 import { federationAllows, federationDef, federationDenied } from './cross-org-federation.js';
 import { pushMessage } from './cross-org-mail.js';
@@ -26,7 +26,7 @@ export async function deliverRemote(
   src: RunningOrg | undefined,
   messageId: string,
 ): Promise<string> {
-  const remote = lookupOrg(targetOrgName, daemon.opts.brokerDir);
+  const remote = await lookupOrgWaiting(targetOrgName, daemon.opts.brokerDir);
   if (!remote) {
     // No remote host either — queue + auto-wake if the org def exists locally
     if (daemon.hasOrgDef(targetOrgName)) {

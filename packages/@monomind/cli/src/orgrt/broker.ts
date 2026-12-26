@@ -12,7 +12,8 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ownStartId, recordedPidLiveness } from './run-liveness.js';
+import { stayedQuiet } from './quiet-watch.js';
+import { ownStartId, recordedPidLiveness, recordedPidVerified } from './run-liveness.js';
 import { ORG_NAME_RE } from './types.js';
 
 export interface BrokerEntry {
@@ -39,6 +40,12 @@ export function normalizeRoot(root: string): string {
 }
 
 const DEFAULT_STALE_MS = 90_000;
+/** An entry with no start identity (written by an older version) cannot be
+ *  verified: where nothing watches for its beat, it counts as live this long
+ *  after the last one. */
+const UNVERIFIED_MAX_AGE_MS = 24 * 3600_000;
+/** How long such an entry is watched for a beat: over two of the 20s beats. */
+export const BROKER_GRACE_MS = 45_000;
 
 /** Normalize credential: trim whitespace, reject empty/oversized values. */
 export function normalizeCredential(cred: string | undefined): string | undefined {
@@ -91,7 +98,12 @@ export function writeOperatorCredential(
   dir = defaultOperatorDir(),
 ): void {
   mkdirSync(dir, { recursive: true });
-  writeEntry(entryPath(name, dir), { credential, pid: process.pid, updatedAt: Date.now() });
+  writeEntry(entryPath(name, dir), {
+    credential,
+    pid: process.pid,
+    pidStart: ownStartId(),
+    updatedAt: Date.now(),
+  });
 }
 
 export function readOperatorCredential(
@@ -106,12 +118,20 @@ export function readOperatorCredential(
   }
 }
 
-export function removeOperatorCredential(name: string, dir = defaultOperatorDir()): void {
+/** Removes the entry only while it still names this process: whoever took the
+ *  org over has written its own. */
+function removeOwnEntry(name: string, dir: string): void {
   try {
-    unlinkSync(entryPath(name, dir));
+    const file = entryPath(name, dir);
+    const { pid, pidStart } = JSON.parse(readFileSync(file, 'utf8')) as Partial<BrokerEntry>;
+    if (pid === process.pid && (!pidStart || pidStart === ownStartId())) unlinkSync(file);
   } catch {
     /* already gone */
   }
+}
+
+export function removeOperatorCredential(name: string, dir = defaultOperatorDir()): void {
+  removeOwnEntry(name, dir);
 }
 
 /** Publish that this process hosts org `name`, reachable via `url`. Call again periodically (heartbeat) — see BrokerLease.
@@ -141,30 +161,55 @@ export function registerOrg(
 
 /** Remove this process's registration for `name` (best effort). */
 export function unregisterOrg(name: string, dir = defaultRegistryDir()): void {
+  removeOwnEntry(name, dir);
+}
+
+function readEntry(name: string, dir: string): BrokerEntry | undefined {
   try {
-    unlinkSync(entryPath(name, dir));
+    return JSON.parse(readFileSync(entryPath(name, dir), 'utf8')) as BrokerEntry;
   } catch {
-    /* already gone */
+    return undefined;
   }
 }
 
 /** Find which process (if any) currently hosts org `name`. Null if never registered or its owner
  *  crashed without cleanup. An old heartbeat alone does not say that: after a host sleep every one
- *  is old, so a live owner's entry is returned marked `stale`. */
+ *  is old, so an entry whose pid is still verified by start identity is returned marked `stale`,
+ *  and one without an identity is too, for UNVERIFIED_MAX_AGE_MS. */
 export function lookupOrg(
   name: string,
   dir = defaultRegistryDir(),
   staleMs = DEFAULT_STALE_MS,
 ): BrokerEntry | null {
-  try {
-    const entry = JSON.parse(readFileSync(entryPath(name, dir), 'utf8')) as BrokerEntry;
-    if (Date.now() - entry.updatedAt < staleMs) return entry;
-    return recordedPidLiveness(entry.pid, entry.pidStart) === 'alive'
-      ? { ...entry, stale: true }
-      : null;
-  } catch {
+  const entry = readEntry(name, dir);
+  if (!entry) return null;
+  const age = Date.now() - entry.updatedAt;
+  if (age < staleMs) return entry;
+  const live = entry.pidStart
+    ? recordedPidVerified(entry.pid, entry.pidStart)
+    : age < UNVERIFIED_MAX_AGE_MS && recordedPidLiveness(entry.pid) === 'alive';
+  return live ? { ...entry, stale: true } : null;
+}
+
+/** lookupOrg for a caller that can wait: an old entry with no start identity
+ *  is watched for a beat instead of being judged by its age. */
+export async function lookupOrgWaiting(
+  name: string,
+  dir = defaultRegistryDir(),
+  staleMs = DEFAULT_STALE_MS,
+): Promise<BrokerEntry | null> {
+  const entry = readEntry(name, dir);
+  const unverifiable =
+    entry &&
+    !entry.pidStart &&
+    Date.now() - entry.updatedAt >= staleMs &&
+    recordedPidLiveness(entry.pid) === 'alive';
+  if (
+    unverifiable &&
+    (await stayedQuiet(() => String(readEntry(name, dir)?.updatedAt), BROKER_GRACE_MS))
+  )
     return null;
-  }
+  return lookupOrg(name, dir, staleMs);
 }
 
 /** Keeps a broker registration alive with periodic heartbeats until stop() is called.
