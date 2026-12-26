@@ -11,6 +11,7 @@
  *
  * Gates enforced at runtime:
  *   pre-bash  → destructive-ops  (hard block; no confirm-and-proceed path exists)
+ *   pre-bash  → secrets          (block; only what the command writes to a file)
  *   pre-write → secrets          (block)
  */
 
@@ -47,6 +48,7 @@ try {
   bashScan = {
     destructiveScanTargets: (cmd) => [cmd],
     pipesNetworkIntoShell: () => true,
+    writtenContent: () => [],
   };
 }
 
@@ -287,11 +289,16 @@ function hasSecretLikeEntropy(value) {
   return characterClasses >= 3 && new Set(value).size >= 10;
 }
 
+// `process.env.NAME`, `$NAME` or `${NAME}` only says where a value comes from.
+const SECRET_REFERENCE =
+  /^(?:(?:process|import\.meta)\.env\.[A-Z][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*)[!;,)}\]]*$/;
+
 function isLikelySecretAssignment(match) {
   var separator = match.search(/[:=]/);
   if (separator === -1) return true;
   var value = match.slice(separator + 1).trim().replace(/^(?:'|")|(?:'|")$/g, '');
-  return !isFixtureOrPlaceholder(value) && hasSecretLikeEntropy(value);
+  return !SECRET_REFERENCE.test(value) && !isFixtureOrPlaceholder(value) &&
+    hasSecretLikeEntropy(value);
 }
 
 // ─── Compiled config loader ─────────────────────────────────────────────────
@@ -526,6 +533,21 @@ async function handlePreBash(hCtx) {
   }
   if (result.triggered) {
     emitBlock('[gates] ' + result.reason, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD });
+    return;
+  }
+
+  // The same secrets check as Write, on what the command writes into a file.
+  try {
+    var written = typeof bashScan.writtenContent === 'function'
+      ? bashScan.writtenContent(cmd).join('\n')
+      : '';
+    result = written ? checkSecretsWindowed(written, config.secretPatterns) : { triggered: false };
+  } catch (e) {
+    failClosed('secrets', e, { tool: hCtx.toolName, cwd: hCtx.CWD });
+    return;
+  }
+  if (result.triggered) {
+    emitBlock('[gates] ' + result.reason, { source: 'secrets', tool: hCtx.toolName, cwd: hCtx.CWD });
     return;
   }
 

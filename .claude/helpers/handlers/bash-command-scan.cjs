@@ -82,18 +82,21 @@ var WRITE_REDIRECT = /(?:^|[^>&])>>?\s*(?![&\s]|\/dev\/null(?![^\s;&|]))/;
 
 /**
  * Walk the command once. Each segment keeps a masked and a plain (dequoted,
- * unmasked) rendering plus its words; heredoc bodies are collected with the
- * index of the segment that owns them.
+ * unmasked) rendering, a bare one (all quoted text hidden) and its words;
+ * heredoc bodies are collected with the index of the segment that owns them.
+ * `shiftByPosition` looks for `$(( … << … ))` around each `<<` instead of
+ * anywhere in the command (writtenContent needs the other heredocs).
  */
-function parse(cmd) {
+function parse(cmd, shiftByPosition) {
   var segs = [];
   var heredocs = [];
   var pending = [];
   var words = [];
   var pipeline = 0;
-  var cur = { masked: '', plain: '', words: [], pipeline: 0 };
+  var cur = { masked: '', plain: '', bare: '', words: [], pipeline: 0 };
   var word = '';
   var wordMasked = '';
+  var wordBare = '';
   var wordExtra = ''; // spaced quoted pieces, re-emitted standalone in the plain text
   var inWord = false;
   var unterminated = false;
@@ -103,16 +106,18 @@ function parse(cmd) {
   var i = 0;
   var n = cmd.length;
 
-  function emit(s) { cur.masked += s; cur.plain += s; }
+  function emit(s) { cur.masked += s; cur.plain += s; cur.bare += s; }
   function endWord() {
     if (inWord) {
       words.push(word);
       cur.words.push(word);
       cur.masked += wordMasked;
       cur.plain += word + wordExtra;
+      cur.bare += wordBare;
     }
     word = '';
     wordMasked = '';
+    wordBare = '';
     wordExtra = '';
     inWord = false;
   }
@@ -120,7 +125,7 @@ function parse(cmd) {
     endWord();
     if (cur.plain.trim()) segs.push(cur);
     if (!piped) pipeline++;
-    cur = { masked: '', plain: '', words: [], pipeline: pipeline };
+    cur = { masked: '', plain: '', bare: '', words: [], pipeline: pipeline };
   }
   function addQuoted(content) {
     // Assignment values and literals without whitespace stay visible.
@@ -128,6 +133,7 @@ function parse(cmd) {
     word += content;
     if (/\s/.test(content)) wordExtra += ' ' + content; // so -O"rm …" still reads as rm …
     wordMasked += keep ? content : PLACEHOLDER;
+    wordBare += PLACEHOLDER;
     inWord = true;
   }
   function readHeredocBodies() {
@@ -135,6 +141,7 @@ function parse(cmd) {
     while (pending.length) {
       var h = pending.shift();
       h.body = '';
+      h.raw = '';
       while (i < n) {
         var eol = cmd.indexOf('\n', i);
         if (eol === -1) eol = n;
@@ -142,6 +149,7 @@ function parse(cmd) {
         i = eol + 1;
         if ((h.stripTabs ? line.replace(/^\t+/, '') : line) === h.delim) { h.closed = true; break; }
         h.body += line + ' ';
+        h.raw += line + '\n';
       }
       heredocs.push(h);
     }
@@ -154,6 +162,7 @@ function parse(cmd) {
       if (next === '\n') { endWord(); emit(' '); i += 2; continue; }
       word += next || '';
       wordMasked += next || '';
+      wordBare += '_';
       inWord = true;
       i += 2;
     } else if (ch === "'" || (ch === '$' && cmd[i + 1] === "'")) {
@@ -181,7 +190,8 @@ function parse(cmd) {
       endWord();
       emit('<<<');
       i += 3;
-    } else if (ch === '<' && cmd[i + 1] === '<' && !arithmetic) {
+    } else if (ch === '<' && cmd[i + 1] === '<' &&
+        !(shiftByPosition ? cmd.lastIndexOf('((', i) > cmd.lastIndexOf('))', i) : arithmetic)) {
       endWord();
       var m = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()]+))/.exec(cmd.slice(i));
       if (m) {
@@ -201,6 +211,7 @@ function parse(cmd) {
     } else if (ch === '&' && (cmd[i - 1] === '>' || cmd[i - 1] === '<' || cmd[i + 1] === '>')) {
       word += ch; // part of a redirect: 2>&1, &>file
       wordMasked += ch;
+      wordBare += ch;
       inWord = true;
       i++;
     } else if ((ch === '&' || ch === '|') && cmd[i + 1] === ch) {
@@ -218,6 +229,7 @@ function parse(cmd) {
     } else {
       word += ch;
       wordMasked += ch;
+      wordBare += ch;
       inWord = true;
       i++;
     }
@@ -296,6 +308,93 @@ function segmentTargets(cmd, parsed) {
   return targets;
 }
 
+// ─── Text a command writes to a file (for the secrets gate) ──────────────────
+
+var PRINTERS = /^(?:echo|printf)$/;
+// Commands that pass their input, or a heredoc, on to their output.
+var PASSERS = /^(?:cat|tee|envsubst|sed|awk|tr|jq|yq|sort|uniq|head|tail|base64|column)$/;
+var SHELLS = /^(?:sh|bash|zsh|dash|ksh)$/;
+var KEYWORD = /^(?:nohup|time|command|builtin|then|do|else|elif|if|while|until|!)$/;
+var REDIRECT_OPERATOR = /^(?:\d*|&)>>?\|?$/;
+var ATTACHED_REDIRECT = /^(?:\d*|&)>>?\|?[^\s>]+$/;
+// `> file`, `>>file`, `1> file`, `&> file`; the groups are the fd and target.
+var STDOUT_REDIRECT = /(?<![<>])(?:(?<=^|\s)(\d+))?>>?\|?[ \t]*([^\s<>|&()]+)/g;
+var NOT_A_FILE = /^\/dev\/(?:null|stdout|stderr|tty)$/;
+
+/** The program a segment runs and its arguments, past `VAR=x`, `sudo`, `then`. */
+function programOf(seg) {
+  var words = seg.words;
+  var k = 0;
+  while (k < words.length &&
+    (ASSIGNMENT_WORD.test(words[k]) || KEYWORD.test(words[k]) || words[k].charAt(0) === '-')) k++;
+  if (/^(?:sudo|doas|env)$/.test(basename(words[k] || ''))) {
+    for (var j = k + 1; j < words.length; j++) {
+      var w = basename(words[j]);
+      if (PRINTERS.test(w) || PASSERS.test(w) || SHELLS.test(w)) { k = j; break; }
+    }
+  }
+  return { name: basename(words[k] || ''), args: words.slice(k + 1) };
+}
+
+function writesFile(seg, program) {
+  var teeFile = function (a) { return !/^-|^\/dev\/|[<>]/.test(a); };
+  if (program.name === 'tee' && program.args.some(teeFile)) return true;
+  return Array.from(seg.bare.matchAll(STDOUT_REDIRECT)).some(function (m) {
+    return (!m[1] || m[1] === '1') && !NOT_A_FILE.test(m[2]);
+  });
+}
+
+/** Arguments without the redirects, so a file name is not read as content. */
+function contentOf(args) {
+  return args.filter(function (a, k) {
+    return !REDIRECT_OPERATOR.test(a) && !ATTACHED_REDIRECT.test(a) &&
+      !REDIRECT_OPERATOR.test(args[k - 1] || '');
+  }).join(' ');
+}
+
+/**
+ * The text the command itself puts into files: echo/printf arguments,
+ * heredocs and here-strings that reach a redirect or `tee`, straight or
+ * through commands that pass their input on. What a command reads from a file,
+ * or hands to a program that consumes it, is not included.
+ */
+function writtenContent(cmd, depth) {
+  if (typeof cmd !== 'string' || !/>|\btee\b/.test(cmd)) return [];
+  // `\n` in a printf format separates values; the parser would drop the `\`.
+  var parsed = parse(cmd.replace(/\\[nrt]/g, ' '), true);
+  var written = [];
+  var all = [];
+  var carried = [];
+  var pipeline = -1;
+  var grouped = false;
+  parsed.segs.forEach(function (seg, index) {
+    if (seg.pipeline !== pipeline) { carried = []; pipeline = seg.pipeline; }
+    var program = programOf(seg);
+    var docs = parsed.heredocs
+      .filter(function (h) { return h.owner === index; })
+      .map(function (h) { return h.raw || ''; });
+    if (SHELLS.test(program.name) && (depth || 0) < 2) {
+      var c = program.args.findIndex(function (a) { return /^-[a-z]*c$/.test(a); });
+      (c === -1 ? docs : [program.args[c + 1]]).forEach(function (script) {
+        written.push.apply(written, writtenContent(script, (depth || 0) + 1));
+      });
+    }
+    var own = null;
+    if (PRINTERS.test(program.name)) own = [contentOf(program.args)].concat(docs);
+    else if (PASSERS.test(program.name)) {
+      own = seg.bare.indexOf('<<<') === -1 ? docs : docs.concat(contentOf(program.args));
+    }
+    carried = own ? carried.concat(own) : [];
+    if (own) all.push.apply(all, own);
+    if (writesFile(seg, program)) {
+      // `{ …; } > f`, `done > f`, `exec > f`: the whole command writes there.
+      if (/^\s*[)}]/.test(seg.bare) || /^(?:done|fi|esac|exec)$/.test(program.name)) grouped = true;
+      else written.push.apply(written, carried);
+    }
+  });
+  return grouped ? written.concat(all) : written;
+}
+
 // ─── Network content piped into a shell ──────────────────────────────────────
 
 var NETWORK_FETCH = /(?:^|[\s/(`])(?:curl|wget|fetch|aria2c|https?|httpie|xh|nc|ncat|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
@@ -323,6 +422,7 @@ function pipesNetworkIntoShell(cmd) {
 module.exports = {
   destructiveScanTargets,
   pipesNetworkIntoShell,
+  writtenContent,
   _hasExecutor: hasExecutor,
   _segmentTargets: function (cmd) { return segmentTargets(cmd, parse(cmd)); },
 };
