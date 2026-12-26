@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.36.0] — 2026-12-26
+
 ### Changed
 
 - **Automatic session notes are off by default.** At the end of a longer Claude Code session monomind asked for one extra model turn to write unverified notes that nothing read back. Set `MONOMIND_KG_NUDGE=1` (or `true`, `on`, `yes`) to turn them on. Notes already written are kept, and `init upgrade` refreshes the old hook. (cae17b451, 562bbb8b9)
