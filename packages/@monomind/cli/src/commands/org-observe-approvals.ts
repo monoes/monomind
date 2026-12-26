@@ -159,9 +159,10 @@ async function resolveApproval(
     rawReason !== undefined &&
     (typeof rawReason !== 'string' || (reason?.length ?? 0) > MAX_REASON_CHARS)
   ) {
-    const message = `--reason needs a text value of at most ${MAX_REASON_CHARS} characters`;
-    log(output.error(message));
-    return { success: false, message };
+    return {
+      success: false,
+      message: `--reason needs a text value of at most ${MAX_REASON_CHARS} characters`,
+    };
   }
 
   // SEC: approvals carry human authority — the operator credential, never the
