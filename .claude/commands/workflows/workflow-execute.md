@@ -50,7 +50,7 @@ For repeatable, scheduled, or long-running workflows:
 # Create from a starter template (or use an existing .monomind/orgs/<name>.json)
 npx monomind org create api-dev --template dev-team --goal "Build REST API with auth"
 
-# Validate and preview each role's briefing without starting agents
+# Validate and preview preflight summary without starting agents (add --prompts for full role briefings)
 npx monomind org validate api-dev
 npx monomind org run api-dev --dry-run
 
@@ -66,7 +66,7 @@ npx monomind org run api-dev --budget-usd 5
 | Flag | Description |
 |------|-------------|
 | `--task` | Override the org goal for this run |
-| `--dry-run` | Validate and print each role's briefing without starting sessions |
+| `--dry-run` | Validate and print a preflight summary without starting sessions (add `--prompts` for full role briefings) |
 | `--resume` | Resume from the persisted checkpoint instead of starting fresh |
 | `--budget-usd` | Hard-stop if the upfront cost estimate exceeds this value |
 | `-y, --yes` | Skip the cost-estimate confirmation prompt |

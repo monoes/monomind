@@ -58,7 +58,7 @@ Start an org in the **foreground**. If a live `org serve` daemon is detected (vi
 the task is sent as a runfile to the daemon instead of competing with it.
 
 ```bash
-monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-run] [--budget-usd <n>] [--yes] [--auto-approve <tools>] [--claude-path <path|bundled>] [--allow-unconfined]
+monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-run] [--prompts] [--budget-usd <n>] [--yes] [--auto-approve <tools>] [--claude-path <path|bundled>] [--allow-unconfined]
 ```
 
 | Flag | Purpose |
@@ -66,7 +66,8 @@ monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-ru
 | `--task "..."` | Override the org's `goal` for this run |
 | `--resume` | Resume from the org's persisted checkpoint instead of starting fresh |
 | `--cross-process` | Register with broker for cross-daemon `org_send` delivery (default on; `--no-cross-process` disables) |
-| `--dry-run` | Validate the config and print each role's briefing without starting any agent session |
+| `--dry-run` | Validate the config and print a short preflight summary (signature state, validation warnings, roles with runtime/model, estimated cost, and approval rules) without starting any agent session. Supports `--format json` |
+| `--prompts` | With `--dry-run`, also print each role's full system prompt |
 | `--budget-usd <n>` | Abort before any session starts if the upfront cost estimate exceeds `n` USD |
 | `--yes`, `-y` | Skip the interactive cost-estimate confirmation (only asked on a TTY). It does not approve tool calls |
 | `--claude-path <path\|bundled>` | The operator's choice of Claude Code binary for Claude roles: an absolute file, or `bundled` to use the SDK's own. It overrides `MONOMIND_CLAUDE_PATH` and `monomind config set claude.path`. An untrusted home or config directory that names no `claude.path` is no choice (one warning), not a failure |
@@ -688,7 +689,7 @@ monomind org decisions <name> [--run <run-id>]
 Scaffold a new org config from a template.
 
 ```bash
-monomind org create <name> --template <template> [--goal "..."] [--schedule 30m] [--force] [--yes]
+monomind org create <name> --template <template> [--goal "..."] [--schedule 30m] [--runtime <id>] [--force] [--yes]
 ```
 
 | Flag | Purpose |
@@ -696,12 +697,17 @@ monomind org create <name> --template <template> [--goal "..."] [--schedule 30m]
 | `--template <t>` | Required. `content-team`, `dev-team`, `research-pod`, `kg-extraction` or `advisor-orchestrator` (omit it to print the list) |
 | `--goal "..."` | Org goal (default: the template's placeholder) |
 | `--schedule <interval>` | Daemon schedule, e.g. `30m` or `2h` |
+| `--runtime <id>` | Assign a known runtime (or alias like `agy`) to every role, leaving non-Claude models on their runtime defaults and setting `budget_tokens` on unpriced runtimes (warns with the install/login hint if the runtime is not installed). When omitted and Claude is not installed (checking `MONOMIND_CLAUDE_PATH`, `claude.path`, `PATH`, standard install paths, and the bundled SDK), selects an installed runtime automatically and prints which one was chosen |
 | `--force` | Overwrite an existing org config (otherwise: `Org "<name>" already exists — pass --force to overwrite.`) |
 | `--yes`, `-y` | Skip the per-role model confirmation prompt (asked only in an interactive terminal) |
 
-Prints the roles, their models, the token budget and the config path, and signs the new org as the
-operator (see [`sign`](#sign)). Inside an org role's process tree it writes the org unsigned and
-says so.
+Starter templates include explicit per-role budgets, self-contained
+brief instructions on boss roles, and `denyTools` for `Bash` on writing, review, and coordinator
+roles while keeping `Bash` gated on roles that run commands. Network egress (`policy.network`) is
+left unset so custom gateways, research fetches, and all runtimes work out of the box (`org validate`
+notes open egress until you add an allowlist). Prints the roles, their runtimes and models, the
+budget and the config path, and signs the new org as the operator (see [`sign`](#sign)). Inside an
+org role's process tree it writes the org unsigned and says so.
 
 ---
 

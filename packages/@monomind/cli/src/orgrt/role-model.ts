@@ -19,10 +19,10 @@ export interface RoleModelSources {
 }
 
 export interface RoleModel {
-  /** What the org definition (or a default) names. */
-  pinned: string;
-  /** What runs: `pinned`, or the newest of its family when it is superseded. */
-  model: string;
+  /** What the org definition (or a default) names; undefined means the runtime CLI picks its own default. */
+  pinned: string | undefined;
+  /** What runs: `pinned`, the newest of its family when it is superseded, or undefined for the runtime default. */
+  model: string | undefined;
 }
 
 /** Precedence: explicit adapter_config.model > tier > named-provider default >
@@ -34,6 +34,7 @@ export function roleModel(role: OrgRole, from: RoleModelSources): RoleModel {
     from.tierModel ??
     from.providerDefault ??
     resolveModel({ ...role, provider }, from.runtime, provider?.vendor);
+  if (pinned === undefined) return { pinned: undefined, model: undefined };
   const model = currentRunModel(pinned, {
     provider,
     // A role never inherits an ambient endpoint (resolveProviderEnv).
@@ -52,7 +53,7 @@ export function sessionModel(
   tier: { model: string } | undefined,
   prov: ReturnType<typeof resolveRoleProvider>,
   cwd: string,
-): string {
+): string | undefined {
   const { pinned, model } = roleModel(role, {
     tierModel: tier?.model,
     providerDefault: prov.defaultModel,
@@ -60,7 +61,7 @@ export function sessionModel(
     runtime: role.runtime,
     cwd,
   });
-  if (model !== pinned) {
+  if (pinned && model && model !== pinned) {
     const msg = `model ${pinned} is superseded; this session runs on ${model}`;
     bus.emit({ type: 'audit', from: role.id, reason: 'model-superseded', msg });
   }

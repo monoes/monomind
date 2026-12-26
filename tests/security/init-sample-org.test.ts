@@ -17,7 +17,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { egressPolicyFindings } from '../../packages/@monomind/cli/src/orgrt/egress-proxy-presets.js';
 import { roleRunSpec } from '../../packages/@monomind/cli/src/orgrt/role-run-spec.js';
+import { OrgDefSchema } from '../../packages/@monomind/cli/src/orgrt/types.js';
+import { checklistFindings } from '../../packages/@monomind/cli/src/orgrt/validate-checklist.js';
 
 describe('C5 — init emits a runnable sample org', () => {
   let tmpDir: string;
@@ -56,6 +59,15 @@ describe('C5 — init emits a runnable sample org', () => {
     for (const role of parsed.roles) {
       expect(roleRunSpec(parsed, role).model, role.id).toBeTruthy();
     }
+
+    // Sample org has 0 checklist errors/warnings and leaves egress open (no policy.network)
+    const def = OrgDefSchema.parse(parsed);
+    expect(checklistFindings(def)).toEqual({ errors: [], warnings: [] });
+    for (const role of def.roles) {
+      expect(role.policy?.network, role.id).toBeUndefined();
+    }
+    expect(egressPolicyFindings(def).errors).toEqual([]);
+    expect(egressPolicyFindings(def).warnings).toHaveLength(1);
   });
 
   it('does not overwrite an existing sample-team.json on re-init', async () => {
