@@ -3,6 +3,7 @@
 // cursor (computeSafeChunk), turn-failure error builder (turnError), and
 // the agy command line, and shared timeout constants.
 
+import { readCatalog } from '../latest-models.js';
 import type { AgentRunArgs } from './agent-runner.js';
 import { AGY_HOME_ENV } from './agy-home.js';
 import { isConfinedAgyRun } from './antigravity-runner-confined.js';
@@ -19,9 +20,9 @@ export const KILL_GRACE_MS = 2_000;
 /** #948: fail early if no `result` and no events arrive after the last step finished. */
 export const POST_STEP_IDLE_MS = 300_000;
 
-/** `agy --effort` accepts low|medium|high|max (agy --help): 'off' has no
- *  agy equivalent below low, and 'xhigh' rounds down rather than jumping to
- *  the most expensive level. */
+/** Conservative baseline mapping for `agy --effort`. Effort tiers are per-model:
+ *  `none` and `xhigh` are accepted by `agy` only on models that publish those
+ *  variants, so models without them fall back to `low` / `high`. */
 export const AGY_EFFORT: Record<OrgEffortLevel, string> = {
   off: 'low',
   low: 'low',
@@ -30,6 +31,47 @@ export const AGY_EFFORT: Record<OrgEffortLevel, string> = {
   xhigh: 'high',
   max: 'max',
 };
+
+const EFFORT_SUFFIX_RE = /-(none|low|medium|high|xhigh|max)$/;
+/** Antigravity model families documented to offer an `xhigh` variant. */
+const KNOWN_XHIGH_FAMILY_RE = /^gemini-(?:\d+(?:\.\d+)?-)?(?:neon|helium|hydrogen)$/;
+
+/**
+ * Resolve the `--effort` value to pass to `agy` for a given model.
+ * Passes `none` (for `off`) or `xhigh` only when that model offers the tier —
+ * checked first against the cached `agy models` catalog (when that model family
+ * is present there), then against the model slug itself and known xhigh families.
+ * Otherwise falls back to `low` / `high` so `agy` never rejects the turn.
+ */
+export function resolveAgyEffort(
+  effort: OrgEffortLevel,
+  model?: string,
+  catalogIds?: readonly string[],
+): string {
+  if (effort !== 'off' && effort !== 'xhigh') return AGY_EFFORT[effort];
+  const desired = effort === 'off' ? 'none' : 'xhigh';
+  const fallback = AGY_EFFORT[effort];
+  const raw = model?.trim().toLowerCase();
+  if (!raw) return fallback;
+
+  const base = raw.replace(EFFORT_SUFFIX_RE, '');
+  const ids = catalogIds ?? readCatalog().antigravity ?? [];
+  const familyEfforts = new Set<string>();
+  const prefix = `${base}-`;
+  for (const id of ids) {
+    const lower = id.trim().toLowerCase();
+    if (!lower.startsWith(prefix)) continue;
+    const suffix = lower.slice(prefix.length);
+    if (EFFORT_SUFFIX_RE.test(`-${suffix}`)) familyEfforts.add(suffix);
+  }
+  if (familyEfforts.size > 0) {
+    return familyEfforts.has(desired) ? desired : fallback;
+  }
+
+  if (raw === `${base}-${desired}`) return desired;
+  if (desired === 'xhigh' && KNOWN_XHIGH_FAMILY_RE.test(base)) return 'xhigh';
+  return fallback;
+}
 
 /**
  * ARG ORDER (from agy headless docs; monoes/mono-agent-src#1961):
@@ -40,10 +82,14 @@ export const AGY_EFFORT: Record<OrgEffortLevel, string> = {
  * `-p <prompt>`, so prompts >128 KiB don't fail with E2BIG on Linux
  * (MAX_ARG_STRLEN).
  */
-export function buildAgyCliArgs(args: AgentRunArgs, conversationId: string | undefined): string[] {
+export function buildAgyCliArgs(
+  args: AgentRunArgs,
+  conversationId: string | undefined,
+  catalogIds?: readonly string[],
+): string[] {
   const cliArgs: string[] = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
   if (args.model) cliArgs.push('--model', args.model);
-  if (args.effort) cliArgs.push('--effort', AGY_EFFORT[args.effort]);
+  if (args.effort) cliArgs.push('--effort', resolveAgyEffort(args.effort, args.model, catalogIds));
   // #482 `--sandbox restricted` (any access mode): no skip, so agy's own
   // rules auto-deny what they would ask about.
   // mono-agent-src#1964 confined: no skip either, and no slash commands
