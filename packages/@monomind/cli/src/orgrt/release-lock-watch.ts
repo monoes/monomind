@@ -11,36 +11,22 @@ import { existsSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
+import { stayedQuiet } from './quiet-watch.js';
 import { acquireReleaseLock, heldReleaseLock, RELEASED_MARKER } from './release-guard.js';
-import { mtimeMs, type QuietHolder, readJson } from './release-lock-holder.js';
+import { mtimeMs, readJson } from './release-lock-holder.js';
 
 export const LOCK_BEAT_MS = 10_000;
 /** Longer than two beats. */
 export const LOCK_GRACE_MS = 25_000;
-const STEP_MS = 1_000;
-/** A step this much longer than asked means the watcher itself was suspended. */
-const SLEPT_MS = 5_000;
-
-/** True when no heartbeat came during a whole grace that this process was awake
- *  for. It counts steps, not clock time, and starts over after a sleep. */
-async function stayedQuiet(holder: QuietHolder): Promise<boolean> {
-  const beats = () => `${mtimeMs(holder.heartbeat)} ${mtimeMs(holder.lockDir)}`;
-  const seen = beats();
-  for (let step = 0; step < LOCK_GRACE_MS / STEP_MS; ) {
-    const before = Date.now();
-    await new Promise((resolve) => setTimeout(resolve, STEP_MS));
-    if (beats() !== seen) return false;
-    step = Date.now() - before > STEP_MS + SLEPT_MS ? 0 : step + 1;
-  }
-  return true;
-}
-
 /** acquireReleaseLock, taking over a quiet holder only after watching it. */
 export async function claimReleaseLock(
   ...[repoRoot, orgName, run, opts]: Parameters<typeof acquireReleaseLock>
 ): Promise<ReturnType<typeof acquireReleaseLock>> {
   const first = acquireReleaseLock(repoRoot, orgName, run, opts);
-  if (first.ok || !first.quiet || !(await stayedQuiet(first.quiet))) return first;
+  if (first.ok || !first.quiet) return first;
+  const { heartbeat, lockDir } = first.quiet;
+  const beats = () => `${mtimeMs(heartbeat)} ${mtimeMs(lockDir)}`;
+  if (!(await stayedQuiet(beats, LOCK_GRACE_MS))) return first;
   return acquireReleaseLock(repoRoot, orgName, run, { ...opts, watched: first.quiet });
 }
 

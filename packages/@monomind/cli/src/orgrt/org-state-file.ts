@@ -2,14 +2,14 @@
 // Extracted from daemon.ts — the daemon's on-disk state: runtime.json
 // (persistState, persistCrashStateAll) and the serve heartbeat.
 
-import { mkdirSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeJsonFileAtomic } from '../shared/json-file.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { captureCheckpoint, generateChecksum, type OrgCheckpoint } from './checkpoint.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
-import { ownStartId } from './run-liveness.js';
+import { ownStartId, recordedPidLiveness } from './run-liveness.js';
 import { projectOrgsDir } from './types.js';
 
 function pidStartField(): { pidStart?: string } {
@@ -144,29 +144,52 @@ export function persistCrashStateAll(daemon: OrgDaemon, error?: string): void {
   }
 }
 
-function heartbeatPath(daemon: OrgDaemon): string {
-  return join(monomindDir(daemon.root), 'serve-heartbeat.json');
+// serve-heartbeat.json: what `org serve` writes, and its lock on the project.
+export interface ServeHeartbeat {
+  pid: number;
+  pidStart?: string;
+  updatedAt?: string;
 }
 
-export function writeHeartbeat(daemon: OrgDaemon): void {
+export const serveHeartbeatPath = (root: string): string =>
+  join(monomindDir(root), 'serve-heartbeat.json');
+
+/** The heartbeat of another process that is still running, if the file holds one. */
+export function otherServeHeartbeat(root: string): ServeHeartbeat | undefined {
   try {
-    const p = heartbeatPath(daemon);
+    const hb = JSON.parse(readFileSync(serveHeartbeatPath(root), 'utf8')) as ServeHeartbeat;
+    if (hb.pid === process.pid) return undefined;
+    return recordedPidLiveness(hb.pid, hb.pidStart) === 'alive' ? hb : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes the heartbeat, unless another live daemon holds it: then returns its pid. */
+export function writeHeartbeat(daemon: OrgDaemon): number | undefined {
+  const taker = otherServeHeartbeat(daemon.root)?.pid;
+  if (taker !== undefined) return taker;
+  try {
     mkdirSync(monomindDir(daemon.root), { recursive: true });
     // C4: atomic write — heartbeat corruption is how `org status` reports
     // a phantom daemon after a crash.
-    writeJsonFileAtomic(p, {
+    writeJsonFileAtomic(serveHeartbeatPath(daemon.root), {
       pid: process.pid,
+      pidStart: ownStartId(),
       updatedAt: new Date().toISOString(),
       running: daemon.listRunning(),
     });
   } catch {
     /* best effort */
   }
+  return undefined;
 }
 
 export function clearHeartbeat(daemon: OrgDaemon): void {
+  // A daemon that lost the lock leaves the new owner's file.
+  if (otherServeHeartbeat(daemon.root)) return;
   try {
-    unlinkSync(heartbeatPath(daemon));
+    unlinkSync(serveHeartbeatPath(daemon.root));
   } catch {
     /* already gone or never written */
   }
