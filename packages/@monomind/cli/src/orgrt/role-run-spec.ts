@@ -20,7 +20,7 @@ import type { OrgDef, OrgRole } from './types.js';
 
 export interface RoleRunSpec {
   runtime: string;
-  model: string;
+  model: string | undefined;
   effort: OrgEffortLevel | undefined;
 }
 

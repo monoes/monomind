@@ -49,9 +49,9 @@ export function resolveRoleExtraGuidance(role: OrgRole, projectRoot?: string): s
  *  eventually disagree, which is precisely the drift #252 was. An empty
  *  registry default (openai-compatible, which serves arbitrary endpoints) is
  *  falsy and so falls through to the runtime switch, as it always did. */
-export function resolveModel(role: OrgRole, runtime?: string, vendor?: string): string {
+export function resolveModel(role: OrgRole, runtime?: string, vendor?: string): string | undefined {
   const model = pickModel(role, runtime, vendor);
-  assertModelAllowed(model, `role "${role.id}"`);
+  if (model !== undefined) assertModelAllowed(model, `role "${role.id}"`);
   return model;
 }
 
@@ -64,13 +64,14 @@ function isLeadOnClaude(role: OrgRole, runtime?: string, vendor?: string): boole
   return vendor ? vendor === 'anthropic' : !runtime || runtime === 'claude';
 }
 
-function pickModel(role: OrgRole, runtime?: string, vendor?: string): string {
+function pickModel(role: OrgRole, runtime?: string, vendor?: string): string | undefined {
   const explicit = role.adapter_config?.model;
   if (explicit) return explicit;
   if (isLeadOnClaude(role, runtime, vendor)) return latestModel('claude', 'opus');
   const vendorDefault = vendor ? VERCEL_PROVIDERS[vendor]?.defaultModel : undefined;
   if (vendorDefault) return vendorDefault;
   switch (runtime) {
+    case undefined:
     case 'claude':
       return defaultClaudeModel();
     // Kimi Code CLI namespaces model ids as <provider>/<model> (its own
@@ -86,8 +87,11 @@ function pickModel(role: OrgRole, runtime?: string, vendor?: string): string {
       return latestModel('antigravity', 'flash-high');
     case 'vercel':
       return 'gpt-5.5';
+    // Every other CLI runtime (grok, qwen, copilot, pi, crush, hermes, cline,
+    // aider, dsh, kilo, acp) manages its own default model and does not accept
+    // a bare Claude model id — omit --model so the CLI uses its own default.
     default:
-      return defaultClaudeModel();
+      return undefined;
   }
 }
 

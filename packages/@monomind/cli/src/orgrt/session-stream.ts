@@ -50,7 +50,7 @@ export function sessionRunArgs(
     tools: OrgToolDef[];
     streamOpts: StreamOptions | undefined;
     gitEnforcement: ReturnType<typeof resolveRoleGitEnforcement>;
-    model: string;
+    model: string | undefined;
     tier: ReturnType<typeof resolveRoleCostTier>;
     /** The tier's effort, else the runtime's default (defaultRoleEffort). */
     effort: OrgEffortLevel | undefined;
