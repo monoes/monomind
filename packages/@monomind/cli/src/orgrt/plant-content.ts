@@ -27,9 +27,10 @@ import { orgProjectId } from './org-signature.js';
 const MAX_HASHED = 8 * 1024 * 1024;
 
 /** The bytes of `path` if it is itself a regular file (never through a
- *  symlink) of at most `max` bytes. Checked on the open descriptor, so what
- *  is read is what was checked. */
-function readRegular(path: string, max = MAX_HASHED): Buffer | undefined {
+ *  symlink) of at most `max` bytes, and with `oneName` no other hard link,
+ *  through which it could be changed from elsewhere. Checked on the open
+ *  descriptor, so what is read is what was checked. */
+function readRegular(path: string, max = MAX_HASHED, oneName = false): Buffer | undefined {
   let fd: number | undefined;
   try {
     if (!lstatSync(path).isFile()) return undefined;
@@ -38,7 +39,8 @@ function readRegular(path: string, max = MAX_HASHED): Buffer | undefined {
       constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
     );
     const st = fstatSync(fd);
-    return st.isFile() && st.size <= max ? readFileSync(fd) : undefined;
+    const ok = st.isFile() && st.size <= max && !(oneName && st.nlink > 1);
+    return ok ? readFileSync(fd) : undefined;
   } catch {
     return undefined;
   } finally {
@@ -48,8 +50,9 @@ function readRegular(path: string, max = MAX_HASHED): Buffer | undefined {
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
+/** The hash an approval pins: of a plain file that has no other name. */
 export function fileHash(path: string): string | undefined {
-  const data = readRegular(path);
+  const data = readRegular(path, MAX_HASHED, true);
   return data && sha256(data);
 }
 
@@ -92,7 +95,7 @@ export function isClaudeGitIgnore(path: string, home: string, env: NodeJS.Proces
   } catch {
     return false;
   }
-  const text = readRegular(join(path, 'ignore'), CLAUDE_IGNORE.length + 1)?.toString('utf8');
+  const text = readRegular(join(path, 'ignore'), CLAUDE_IGNORE.length + 1, true)?.toString('utf8');
   return text === CLAUDE_IGNORE || text === `${CLAUDE_IGNORE}\n`;
 }
 

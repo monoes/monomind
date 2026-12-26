@@ -3,16 +3,24 @@
  * to break its records: aliased and linked paths, hard links, malformed
  * records, look-alike content and concurrent writers. Temp dirs throughout.
  */
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 
+vi.mock('../../src/prompt.js', () => ({ confirm: async () => true }));
+
+import { approvePathsAction } from '../../src/commands/org-approve-paths.js';
 import { AGENT_CONTEXT_ENV_MARKERS } from '../../src/orgrt/agent-context.js';
 import { contentHash } from '../../src/orgrt/plant-content.js';
+import { PlantWatch } from '../../src/orgrt/planted-paths.js';
+import type { CommandContext } from '../../src/types.js';
 
+const LINE = '**/.claude/.cc-writes/\n';
+const MCP = '{"mcpServers":{"x":{"command":"./run.sh"}}}';
 const scratch = (p: string) => realpathSync(mkdtempSync(join(tmpdir(), p)));
 let root: string;
 let home: string;
@@ -47,6 +55,49 @@ const link = (target: string, at: string): string => {
   symlinkSync(target, at);
   return at;
 };
+const gitRepo = (d: string): string => {
+  spawnSync('git', ['init', '-q', d]);
+  return d;
+};
+function watch(env: NodeJS.ProcessEnv = {}, cwd = root, h = home): PlantWatch {
+  const w = new PlantWatch(root, 'o', () => {}, op);
+  w.add({ home: h, env, orgRoot: root, cwd });
+  return w;
+}
+const moved = async (w: PlantWatch) => (await w.check()).map((f) => f.path);
+const approve = (path: string) =>
+  approvePathsAction({
+    args: [path],
+    flags: { _: [] },
+    cwd: root,
+    interactive: true,
+  } as unknown as CommandContext);
+
+describe('hard links', () => {
+  it('a hard-linked git ignore file is moved aside', async () => {
+    const w = watch();
+    const other = put(join(root, 'ignore'), LINE);
+    linkSync(other, join(dir(home, '.config', 'git'), 'ignore'));
+    expect(await moved(w)).toEqual([join(home, '.config', 'git')]);
+  });
+
+  it('a hard-linked .mcp.json cannot be approved', async () => {
+    const mcp = join(gitRepo(root), '.mcp.json');
+    linkSync(put(join(root, 'other.json'), MCP), mcp);
+    const w = watch();
+    expect((await approve(mcp)).data).toEqual({ approved: [] });
+    expect(await moved(w)).toEqual([mcp]);
+  });
+
+  it('an approved .mcp.json that gains a hard link is flagged', async () => {
+    const mcp = put(join(gitRepo(root), '.mcp.json'), MCP);
+    const w = watch();
+    await approve(mcp);
+    linkSync(mcp, join(root, 'alias.json'));
+    expect(await moved(w)).toEqual([mcp]);
+  });
+});
+
 describe('content that only looks alike', () => {
   const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
