@@ -570,11 +570,11 @@ describe('org command', () => {
       }
     };
 
-    it('run --dryRun previews the briefing with the blueprint\'s skills', async () => {
+    it('run --dryRun --prompts previews the briefing with the blueprint\'s skills', async () => {
       const cwd = mkdtempSync(join(tmpdir(), 'org-bp-dry-'));
       try {
         seed(cwd, 'blue');
-        const { res, log } = await capture(cwd, 'run', { dryRun: true });
+        const { res, log } = await capture(cwd, 'run', { dryRun: true, prompts: true });
         expect(res?.success).toBe(true);
         expect(log).toContain('## Skill: blue-skill');
         expect(log).toContain('BLUE-SKILL-BODY');

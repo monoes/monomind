@@ -37,7 +37,7 @@ describe('KeepAwake', () => {
   });
 
   it('Linux: systemd-inhibit around a wait on this process, absolute paths, fixed PATH', () => {
-    const { keeper, spawn } = setup({ platform: 'linux', env: { PATH: '/tmp/role' } });
+    const { keeper, spawn } = setup({ platform: 'linux', env: { PATH: '/role/bin' } });
     keeper.hold();
     const [bin, args, opts] = spawn.mock.calls[0] as [string, string[], { env: unknown }];
     expect(bin).toBe('/usr/bin/systemd-inhibit');

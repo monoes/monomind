@@ -103,7 +103,7 @@ describe('agy post-step idle timer', () => {
           yield 'do work';
         })(),
         systemPrompt: 'role',
-        cwd: '/tmp',
+        cwd: process.cwd(),
         env: {},
         maxTurns: 5,
       } as any)
@@ -139,7 +139,7 @@ describe('pi-rpc rolling silence watchdog (awakeInterval)', () => {
         yield 'hello';
       })(),
       systemPrompt: 'role',
-      cwd: '/tmp',
+      cwd: process.cwd(),
       env: {},
       maxTurns: 5,
     } as any);

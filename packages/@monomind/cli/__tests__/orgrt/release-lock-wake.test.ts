@@ -171,6 +171,7 @@ const takenByAnotherUser = (): ReturnType<typeof held> => {
 const asRoot = process.getuid?.() === 0;
 
 describe('release lock holder that is not proven', () => {
+  // reason: root may signal every process, so no EPERM to test
   it.skipIf(asRoot)('another user’s process is not the holder: taken at once', () => {
     const t = takenByAnotherUser();
     const got = acquireReleaseLock(t.repo, 'release', 'run-B', { lockRoot: t.lockRoot });
@@ -334,6 +335,7 @@ describe('release-lock.mjs after a sleep', () => {
     expect(info(t.lockDir).run).toBe('run-A');
   });
 
+  // reason: root may signal every process, so no EPERM to test
   it.skipIf(asRoot)('does not take another user’s process for the holder', () => {
     const r = script(takenByAnotherUser(), ['status']);
     expect(r.status).toBe(0);

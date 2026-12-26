@@ -83,7 +83,7 @@ async function waiting() {
         yield 'do work';
       })(),
       systemPrompt: 'test role',
-      cwd: '/tmp',
+      cwd: process.cwd(),
       env: {},
       maxTurns: 5,
     });
