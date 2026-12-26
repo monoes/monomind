@@ -73,6 +73,41 @@ function dropIns(dir: string): string[] {
   }
 }
 
+/** The settings files a turn loads, lowest precedence first. */
+function settingsFiles(
+  sources: readonly string[],
+  cwd: string,
+  env: Env,
+  managedDir: string,
+): string[] {
+  return [
+    ...(sources.includes('user') ? [join(claudeConfigDir(env), 'settings.json')] : []),
+    ...(sources.includes('project') ? [join(cwd, '.claude', 'settings.json')] : []),
+    ...(sources.includes('local') ? [join(cwd, '.claude', 'settings.local.json')] : []),
+    join(managedDir, 'managed-settings.json'),
+    ...dropIns(join(managedDir, 'managed-settings.d')),
+  ];
+}
+
+/** The `model` of the settings files a turn loads; undefined when none set it. */
+export function claudeSettingsModel(
+  sources: readonly string[],
+  cwd: string,
+  env: Env,
+  managedDir: string = managedSettingsDir(),
+): string | undefined {
+  let model: string | undefined;
+  for (const file of settingsFiles(sources, cwd, env, managedDir)) {
+    try {
+      const m = (JSON.parse(readFileSync(file, 'utf8')) as { model?: unknown }).model;
+      if (typeof m === 'string' && m) model = m;
+    } catch {
+      /* missing or broken: sets nothing */
+    }
+  }
+  return model;
+}
+
 /** The `env` blocks of the settings files a turn loads, merged in Claude Code's
  *  order (user, project, local, then managed, which it always loads). Claude
  *  Code applies them over the process environment. */
@@ -82,12 +117,5 @@ export function claudeSettingsEnv(
   env: Env,
   managedDir: string = managedSettingsDir(),
 ): Record<string, string> {
-  const files = [
-    ...(sources.includes('user') ? [join(claudeConfigDir(env), 'settings.json')] : []),
-    ...(sources.includes('project') ? [join(cwd, '.claude', 'settings.json')] : []),
-    ...(sources.includes('local') ? [join(cwd, '.claude', 'settings.local.json')] : []),
-    join(managedDir, 'managed-settings.json'),
-    ...dropIns(join(managedDir, 'managed-settings.d')),
-  ];
-  return Object.assign({}, ...files.map(envBlock));
+  return Object.assign({}, ...settingsFiles(sources, cwd, env, managedDir).map(envBlock));
 }

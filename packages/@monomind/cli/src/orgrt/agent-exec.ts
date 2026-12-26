@@ -41,7 +41,7 @@ import {
   jsonSchemaToZodShape,
   type Terminal,
 } from './agent-exec-options.js';
-import { resolveExecProvider } from './agent-exec-provider.js';
+import { defaultedModel, resolveExecProvider } from './agent-exec-provider.js';
 import { type AttemptContext, runWithRateLimitRetry } from './agent-exec-retry.js';
 import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-settings.js';
 import { mapStopReason } from './agent-exec-stop-reason.js';
@@ -127,6 +127,14 @@ export async function runAgentExecOnce(
     });
     emit({ v: 1, type: 'done', exit_code: exitCode });
     return exitCode;
+  }
+  // The block list again, on a model that was not `--model`: a named
+  // provider's, or one the runtime would take from env or its settings.
+  const lateModel = resolvedProvider.model ?? defaultedModel(opts);
+  if (isBlockedModel(lateModel)) {
+    emit(modelBlockedEvent(opts.runtime, String(lateModel)));
+    emit({ v: 1, type: 'done', exit_code: 2 });
+    return 2;
   }
   // Tool specs (§4). The bridge itself is constructed below, after
   // terminate() exists (its cancel callback wires into termination).
