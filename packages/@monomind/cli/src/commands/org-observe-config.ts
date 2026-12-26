@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { configuredVercelVendors, isVercelSdkAvailable } from '../orgrt/agent-exec-provider.js';
+import { claudeCandidates } from '../orgrt/claude-sdk.js';
 import type { RuntimeKind } from '../orgrt/daemon.js';
 import {
   isKnownRuntime,
@@ -23,6 +24,7 @@ import { checklistFindings } from '../orgrt/validate-checklist.js';
 import { collectOrgValidation } from '../orgrt/validate-org.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
+import { optionalDependencyPresent } from '../utils/optional-deps.js';
 import { listOrgConfigFiles, validateOrgName } from './org-control.js';
 
 const PREFERRED_FALLBACK_RUNTIMES: readonly RuntimeKind[] = [
@@ -43,13 +45,23 @@ const PREFERRED_FALLBACK_RUNTIMES: readonly RuntimeKind[] = [
 ];
 
 function isClaudeInstalled(env: NodeJS.ProcessEnv): boolean {
-  const bin = process.platform === 'win32' ? 'claude.exe' : 'claude';
-  if (locateBinary(bin, env)) return true;
   const home = env.HOME || homedir();
-  return (
-    locateBinary(join(home, '.local', 'bin', bin), env) !== null ||
-    locateBinary(join(home, '.claude', 'local', bin), env) !== null
-  );
+  try {
+    const candidates = claudeCandidates(env, home, process.platform);
+    if (candidates.some((c) => locateBinary(c.path, env) !== null)) return true;
+  } catch {
+    /* untrusted operator config — fall through to bundled SDK check */
+  }
+  return optionalDependencyPresent('@anthropic-ai/claude-agent-sdk', { env });
+}
+
+function isRuntimeInstalled(id: RuntimeKind, env: NodeJS.ProcessEnv): boolean {
+  if (id === 'claude') return isClaudeInstalled(env);
+  if (id === 'vercel') return isVercelSdkAvailable();
+  const spec = runnerSpec(id);
+  if (!spec) return false;
+  const bin = resolveBinary(spec, env);
+  return bin !== null && locateBinary(bin, env) !== null;
 }
 
 /** Pick an installed non-Claude runtime when Claude is not installed. */
@@ -153,6 +165,7 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
     };
   }
   let chosenRuntime: RuntimeKind | undefined;
+  let explicitRuntime = false;
   let autoSelectedRuntime = false;
   if (ctx.flags.runtime !== undefined) {
     const rawRuntime = typeof ctx.flags.runtime === 'string' ? ctx.flags.runtime.trim() : '';
@@ -163,6 +176,7 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
       return { success: false, message: 'unknown runtime' };
     }
     chosenRuntime = resolved as RuntimeKind;
+    explicitRuntime = true;
   } else {
     const detected = detectDefaultOrgRuntime(process.env, ctx.cwd);
     chosenRuntime = detected.runtime;
@@ -204,19 +218,19 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
   const modelRows = def.roles.map((r) => {
     const explicit = r.adapter_config?.model;
     const rt = r.runtime ?? def.runtime ?? 'claude';
+    const resolved = explicit ?? resolveModel(r, r.runtime ?? def.runtime, r.provider?.vendor);
     return {
       id: r.id,
       runtime: rt,
-      model: String(explicit ?? resolveModel(r, r.runtime ?? def.runtime, r.provider?.vendor)),
+      model: resolved !== undefined ? String(resolved) : undefined,
       explicit: !!explicit,
     };
   });
   const printModels = (): void => {
     log(output.bold('  Models:'));
     for (const r of modelRows) {
-      log(
-        `    ${r.id.padEnd(20)} ${r.runtime.padEnd(12)} ${r.model}${r.explicit ? '' : '  (default)'}`,
-      );
+      const label = r.model ? `${r.model}${r.explicit ? '' : '  (default)'}` : 'runtime default';
+      log(`    ${r.id.padEnd(20)} ${r.runtime.padEnd(12)} ${label}`);
     }
   };
 
@@ -260,6 +274,16 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
         `  Claude CLI not found; using installed runtime "${chosenRuntime}" (pass --runtime <id> to choose another).`,
       ),
     );
+  } else if (explicitRuntime && chosenRuntime && !isRuntimeInstalled(chosenRuntime, process.env)) {
+    const spec = runnerSpec(chosenRuntime);
+    if (spec) {
+      const login = spec.loginHint ? ` (then log in: ${spec.loginHint})` : '';
+      log(
+        output.warning(
+          `  Runtime "${chosenRuntime}" does not appear to be installed — install with: ${spec.installHint}${login}`,
+        ),
+      );
+    }
   }
   // #502: the human creating an org is its operator — sign it, from the
   // bytes just written. A role's own process tree never signs.

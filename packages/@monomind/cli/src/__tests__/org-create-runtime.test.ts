@@ -1,18 +1,21 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orgCommand } from '../commands/org.js';
-import { createAction } from '../commands/org-observe-config.js';
+import { createAction, detectDefaultOrgRuntime } from '../commands/org-observe-config.js';
 import { destructiveFlagErrors } from '../destructive-flags.js';
 import { AGENT_CONTEXT_ENV_MARKERS } from '../orgrt/agent-context.js';
 import { setOrgSignatureEnforcement } from '../orgrt/org-signature.js';
+import { roleRunSpec } from '../orgrt/role-run-spec.js';
+import { resolveModel } from '../orgrt/session-prompt.js';
 import { buildFromTemplate, ORG_TEMPLATES } from '../orgrt/templates.js';
-import { ORG_DIR, type OrgDef } from '../orgrt/types.js';
+import { ORG_DIR, type OrgDef, OrgDefSchema } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
 import { CommandParser } from '../parser.js';
 import { isBlockedModel } from '../shared/model-guard.js';
 import type { CommandContext } from '../types.js';
+import * as optionalDeps from '../utils/optional-deps.js';
 import { mkdtempSync } from './tmp-track.js';
 
 let cwd: string;
@@ -46,9 +49,12 @@ beforeEach(() => {
   vi.stubEnv('MONOMIND_ORGRT_OPERATOR_DIR', join(fakeHome, '.monomind', 'op'));
   vi.stubEnv('PATH', fakeBin);
   vi.stubEnv('MONOMIND_RUNTIME', undefined);
+  vi.stubEnv('MONOMIND_CLAUDE_PATH', undefined);
   vi.stubEnv('CODEX_CLI_BIN', undefined);
   vi.stubEnv('ANTIGRAVITY_CLI_BIN', undefined);
   vi.stubEnv('OPENCODE_BIN', undefined);
+  vi.stubEnv('GROK_CLI_BIN', undefined);
+  vi.spyOn(optionalDeps, 'optionalDependencyPresent').mockReturnValue(false);
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -176,6 +182,117 @@ describe('org create --runtime', () => {
     }
     expect(logged()).toMatch(/codex/i);
     expect(logged()).toMatch(/chosen|using installed runtime|selected/i);
+  });
+
+  it('treats MONOMIND_CLAUDE_PATH as installed Claude even when another runtime is on PATH', async () => {
+    const customClaude = join(fakeHome, 'custom-bin', 'claude');
+    mkdirSync(join(fakeHome, 'custom-bin'), { recursive: true });
+    writeFileSync(customClaude, '#!/bin/sh\nexit 0\n', 'utf8');
+    chmodSync(customClaude, 0o755);
+    vi.stubEnv('MONOMIND_CLAUDE_PATH', customClaude);
+    makeBin('opencode');
+
+    const res = await createAction(
+      ctx(['configured-claude'], { template: 'content-team', yes: true }),
+      'configured-claude',
+    );
+    expect(res.success).toBe(true);
+    const def = readOrg('configured-claude');
+    for (const role of def.roles) {
+      expect(role.runtime).toBeUndefined();
+    }
+  });
+
+  it('treats config claude.path as installed Claude even when another runtime is on PATH', () => {
+    const customClaude = join(fakeHome, 'custom-cfg-claude');
+    writeFileSync(customClaude, '#!/bin/sh\nexit 0\n', 'utf8');
+    chmodSync(customClaude, 0o755);
+    const mmDir = join(fakeHome, '.monomind');
+    mkdirSync(mmDir, { recursive: true, mode: 0o700 });
+    chmodSync(fakeHome, 0o700);
+    writeFileSync(join(mmDir, 'config.json'), JSON.stringify({ claude: { path: customClaude } }), {
+      mode: 0o600,
+    });
+    makeBin('opencode');
+
+    expect(detectDefaultOrgRuntime(process.env, cwd)).toEqual({
+      runtime: undefined,
+      autoSelected: false,
+    });
+  });
+
+  it('treats the bundled Claude Agent SDK as installed Claude when no claude binary is on PATH', () => {
+    vi.spyOn(optionalDeps, 'optionalDependencyPresent').mockReturnValue(true);
+    makeBin('codex');
+    expect(detectDefaultOrgRuntime(process.env, cwd)).toEqual({
+      runtime: undefined,
+      autoSelected: false,
+    });
+  });
+
+  it('warns with install/login hint when --runtime names a runtime that is not installed, while still succeeding', async () => {
+    const res = await createAction(
+      ctx(['uninstalled-codex'], { template: 'content-team', runtime: 'codex', yes: true }),
+      'uninstalled-codex',
+    );
+    expect(res.success).toBe(true);
+    expect(existsSync(join(cwd, ORG_DIR, 'uninstalled-codex.json'))).toBe(true);
+    expect(logged()).toMatch(/not installed|does not appear to be installed/i);
+    expect(logged()).toContain('@openai/codex');
+  });
+
+  it('prints "runtime default" (never a claude-* model) for runtimes that do not accept Claude models', async () => {
+    makeBin('grok');
+    const res = await createAction(
+      ctx(['grok-org'], { template: 'content-team', runtime: 'grok', yes: true }),
+      'grok-org',
+    );
+    expect(res.success).toBe(true);
+    expect(logged()).toContain('runtime default');
+    expect(logged()).not.toMatch(/claude-/i);
+  });
+
+  it('does not default non-Claude CLI runtimes to a claude-* model in resolveModel/roleRunSpec', () => {
+    const noClaudeDefaultRuntimes = [
+      'grok',
+      'qwen',
+      'qwen-rpc',
+      'crush',
+      'copilot',
+      'pi',
+      'pi-rpc',
+      'hermes',
+      'cline',
+      'aider',
+      'dsh',
+      'kilo',
+      'acp',
+    ] as const;
+    for (const rt of noClaudeDefaultRuntimes) {
+      const def = OrgDefSchema.parse({
+        name: `o-${rt}`,
+        roles: [{ id: 'boss', type: 'boss', reports_to: null, runtime: rt }],
+      });
+      expect(resolveModel(def.roles[0], rt), rt).toBeUndefined();
+      expect(roleRunSpec(def, def.roles[0]).model, rt).toBeUndefined();
+      // Explicit model is always passed unchanged
+      const explicitDef = OrgDefSchema.parse({
+        name: `o-${rt}-pinned`,
+        roles: [
+          {
+            id: 'boss',
+            type: 'boss',
+            reports_to: null,
+            runtime: rt,
+            adapter_config: { model: 'custom/my-model' },
+          },
+        ],
+      });
+      expect(resolveModel(explicitDef.roles[0], rt), `${rt} explicit`).toBe('custom/my-model');
+      expect(roleRunSpec(explicitDef, explicitDef.roles[0]).model, `${rt} explicit`).toBe(
+        'custom/my-model',
+      );
+    }
   });
 
   it('is accepted by strict-flag checking on org create', () => {
