@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" pre-bash",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || { echo \"[gates] BLOCKED: the safety check cannot run. There is no node on PATH and no working one recorded in ~/.monomind/node-path. Fix it in a terminal where node works: mkdir -p ~/.monomind && node -p process.execPath > ~/.monomind/node-path (or start this app from a shell that has node on PATH).\" >&2; exit 2; }; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" pre-bash'",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" pre-write",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || { echo \"[gates] BLOCKED: the safety check cannot run. There is no node on PATH and no working one recorded in ~/.monomind/node-path. Fix it in a terminal where node works: mkdir -p ~/.monomind && node -p process.execPath > ~/.monomind/node-path (or start this app from a shell that has node on PATH).\" >&2; exit 2; }; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" pre-write'",
             "timeout": 5
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" pre-agent",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" pre-agent'",
             "timeout": 3
           }
         ]
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" pre-search",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" pre-search'",
             "timeout": 4
           }
         ]
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" post-edit",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" post-edit'",
             "timeout": 10
           }
         ]
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" post-graph-tool",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" post-graph-tool'",
             "timeout": 2,
             "async": true
           }
@@ -70,18 +70,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" route",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" route'",
             "timeout": 12
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/monolean-tracker.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/monolean-tracker.cjs\"'",
             "timeout": 3,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/mesh-inbox.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/mesh-inbox.cjs\"'",
             "timeout": 3
           }
         ]
@@ -92,28 +92,28 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" session-restore",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" session-restore'",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/mesh-title.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/mesh-title.cjs\"'",
             "timeout": 3
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/monograph-freshen.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/monograph-freshen.cjs\"'",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/control-start.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/control-start.cjs\"'",
             "timeout": 5,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/monolean-activate.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/monolean-activate.cjs\"'",
             "timeout": 5
           }
         ]
@@ -124,7 +124,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" session-end",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" session-end'",
             "timeout": 10
           }
         ]
@@ -136,11 +136,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" compact-manual"
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" compact-manual'"
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" session-end",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" session-end'",
             "timeout": 5,
             "async": true
           }
@@ -151,11 +151,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" compact-auto"
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" compact-auto'"
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" session-end",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" session-end'",
             "timeout": 6,
             "async": true
           }
@@ -167,13 +167,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/handlers/capture-handler.cjs\" subagent-start",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/handlers/capture-handler.cjs\" subagent-start'",
             "timeout": 5,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/monolean-propagate.cjs\"",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/monolean-propagate.cjs\"'",
             "timeout": 3
           }
         ]
@@ -184,13 +184,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" post-task",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" post-task'",
             "timeout": 5,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/helpers/handlers/capture-handler.cjs\" subagent-stop",
+            "command": "sh -c 'n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/handlers/capture-handler.cjs\" subagent-stop'",
             "timeout": 10,
             "async": true
           }
@@ -202,7 +202,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'case \"$MONOMIND_KG_NUDGE\" in 0|false|off|no) exit 0;; esac; [ -z \"$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/helpers/hook-handler.cjs\" kg-distill'",
+            "command": "sh -c 'case \"$MONOMIND_KG_NUDGE\" in 0|false|off|no) exit 0;; esac; [ -z \"$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC\" ] || exit 0; n=node; command -v node >/dev/null 2>&1 || { n=; [ -z \"$ZSH_VERSION\" ] || setopt nonomatch; t(){ [ -z \"$n\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 0; case \"$(\"$1\" -v </dev/null 2>/dev/null)\" in v1[89].*|v[2-9][0-9].*) n=\"$1\";; esac; }; f=\"$HOME/.monomind/node-path\"; [ -f \"$f\" ] && [ -r \"$f\" ] && while IFS= read -r c || [ -n \"$c\" ]; do c=\"${c%[[:cntrl:]]}\"; case \"$c\" in */node|*/node.exe) case \"$c\" in /*) t \"$c\";; [A-Za-z]:/*) case \"$(uname 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) t \"$c\";; esac;; esac;; esac; done <\"$f\"; for c in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node \"$HOME/.volta/bin/node\"; do t \"$c\"; done; r(){ i=$#; while [ \"$i\" -gt 0 ]; do eval \"t \\\"\\${$i}\\\"\"; i=$((i-1)); done; }; r \"$HOME\"/.nvm/versions/node/*/bin/node; r \"$HOME/.local/share/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/Library/Application Support/fnm/node-versions\"/*/installation/bin/node; r \"$HOME/.local/share/mise/installs/node\"/*/bin/node; }; [ -n \"$n\" ] || exit 0; exec \"$n\" \"$CLAUDE_PLUGIN_ROOT/helpers/hook-handler.cjs\" kg-distill'",
             "timeout": 5
           }
         ]
