@@ -9178,7 +9178,16 @@ function _v2ShowWorktreeNotice(title, keptWorktrees, savedRefs) {
 
 async function _v2CheckStoppedWorktrees(stopped) {
   try {
-    const rt = await fetch(`/api/org/${encodeURIComponent(stopped)}/runtime${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    const url = `/api/org/${encodeURIComponent(stopped)}/runtime${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`;
+    // Stop is only a request: the daemon cleans up later, and records the run
+    // as stopped once it has.
+    const deadline = Date.now() + 30000;
+    let rt = null;
+    for (;;) {
+      rt = await fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+      if ((rt && !rt.live && rt.status !== 'running') || Date.now() >= deadline) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
     const wp = rt?.worktreePreservation;
     const summary = _v2FormatWorktreeOutcome(wp?.keptWorktrees, wp?.savedRefs);
     if (summary) {
@@ -9195,7 +9204,7 @@ window.v2StopOrg = async () => {
   try {
     const r = await fetch(`/api/orgs/${encodeURIComponent(stopped)}/stop${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`, {method:'POST'});
     if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`); }
-  } catch (e) { showToast('Stop failed', `Could not stop "${stopped}": ${e.message}`, 'err'); }
+  } catch (e) { showToast('Stop failed', `Could not stop "${stopped}": ${e.message}`, 'err'); return; }
   setTimeout(async () => { await renderOrgs(); if (_v2SelOrg === stopped) await v2SelectOrg(stopped); await _v2CheckStoppedWorktrees(stopped); }, 600);
 };
 

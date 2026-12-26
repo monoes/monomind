@@ -95,6 +95,64 @@ describe('dashboard worktree preservation display on delete and stop', () => {
     expect(noticeEl.innerHTML).toContain('worktree-dev');
   });
 
+  /** Run the post-stop check against a status that is 'running' for the first
+   *  `busy` polls, on a clock that advances only while the page sleeps. */
+  async function stopCheck(busy: number) {
+    let now = 0;
+    let polls = 0;
+    const toasts: string[] = [];
+    const ctx = loadPageFunctions(
+      dashboardScript,
+      [
+        '_v2CheckStoppedWorktrees',
+        '_v2FormatWorktreeOutcome',
+        '_v2RenderWorktreePreservation',
+        '_v2ShowWorktreeNotice',
+        'esc',
+      ],
+      {
+        DIR: '',
+        Date: { now: () => now },
+        setTimeout: (fn: () => void, ms: number) => {
+          now += ms;
+          fn();
+        },
+        document: { getElementById: () => ({ innerHTML: '', style: {} }) },
+        fetch: async () => {
+          const running = ++polls <= busy;
+          return {
+            ok: true,
+            json: async () => ({
+              live: false,
+              status: running ? 'running' : 'stopped',
+              worktreePreservation: {
+                keptWorktrees: running ? [] : [{ roleId: 'dev', path: '/r/worktree-dev' }],
+                savedRefs: running ? [{ roleId: 'dev', ref: 'refs/early' }] : [],
+              },
+            }),
+          };
+        },
+        showToast: (_title: string, msg: string) => toasts.push(msg),
+      },
+    );
+    await ctx._v2CheckStoppedWorktrees('demo');
+    return { toasts, polls, waited: now };
+  }
+
+  it('waits for the org to be stopped before showing the notice once', async () => {
+    const { toasts, polls } = await stopCheck(4);
+
+    expect(polls).toBe(5);
+    expect(toasts).toEqual([expect.stringContaining('/r/worktree-dev')]);
+  });
+
+  it('gives up after 30 s and shows what it has once', async () => {
+    const { toasts, waited } = await stopCheck(1000);
+
+    expect(waited).toBe(30_000);
+    expect(toasts).toEqual([expect.stringContaining('refs/early')]);
+  });
+
   it('runtimeView includes worktree-kept and worktree-ref-saved events and dashboard escapes them', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dash-wt-stop-'));
     dirs.push(root);
