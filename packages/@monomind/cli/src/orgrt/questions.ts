@@ -77,7 +77,9 @@ export function writeQuestions(
 export function clearQuestionsForFreshStart(daemon: OrgDaemon, org: string): void {
   if (!existsSync(questionsPath(daemon.root, org))) return;
   const data = readQuestions(daemon.root, org);
-  const kept = data.questions.filter((q) => !isOpenQuestion(q) || q.role === OPERATOR_NOTICE_ROLE);
+  const kept = data.questions.filter(
+    (q) => !isOpenQuestion(q) || (q.role === OPERATOR_NOTICE_ROLE && q.blocking === false),
+  );
   if (kept.length !== data.questions.length)
     writeQuestions(daemon.root, org, { ...data, questions: kept });
 }

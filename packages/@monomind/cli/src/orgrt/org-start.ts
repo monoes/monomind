@@ -194,7 +194,7 @@ async function startOrgInner(
     }
     // Bug 1 / #343: enforce the org-wide run_config.budget_tokens ceiling,
     // hold a budget-closed role's tasks, warn near a budget.
-    onBudgetBusEvent(running, e);
+    onBudgetBusEvent(running, e, daemon, name);
     // Track last message ID for threading responses
     if ((e.type === 'message' || e.type === 'xorg') && e.from) {
       const runtime = running.agents.get(e.from);
