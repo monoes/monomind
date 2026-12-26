@@ -454,7 +454,7 @@ export async function startServer({
     // A one-time login link, so the browser this opens gets the human session.
     let _openAt = url;
     try {
-      _openAt = `${url}/?login=${issueLoginNonce()}`;
+      _openAt = `${url.replace('//localhost:', '//127.0.0.1:')}/?login=${issueLoginNonce()}`;
     } catch (_) {
       /* no session possible — the page explains how to get one */
     }

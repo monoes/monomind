@@ -6,6 +6,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { detectAgentContextMarker } from '../orgrt/agent-context.js';
+import { MAX_REASON_CHARS, reasonNote, resolverLabel } from '../orgrt/approval-waiters.js';
+import { roleRemovedFromOrgDef } from '../orgrt/question-state.js';
 import { utcDateMinute } from '../orgrt/reporting.js';
 import { projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
@@ -16,7 +18,7 @@ const log = (text: string): void => {
   console.log(text);
 };
 
-interface OrgApproval {
+export interface OrgApproval {
   roleId: string;
   action: string;
   question: string;
@@ -27,6 +29,7 @@ interface OrgApproval {
   resolvedBy?: string;
   resolvedAt?: number;
   input?: Record<string, unknown>;
+  reason?: string;
 }
 
 /** Read approvals.json — the tool/action-approval queue checked by
@@ -36,7 +39,7 @@ interface OrgApproval {
  *  pending approvals" → []. Any other failure THROWS, same rationale as
  *  readQuestions above — approveAction/denyAction rewrite this file from
  *  what this returns. */
-const readApprovals = (cwd: string, name: string): OrgApproval[] => {
+export const readApprovals = (cwd: string, name: string): OrgApproval[] => {
   const path = join(projectOrgsDir(cwd), name, 'approvals.json');
   let raw: string;
   try {
@@ -150,6 +153,17 @@ async function resolveApproval(
     typeof ctx.flags.request === 'string' && ctx.flags.request ? ctx.flags.request : undefined;
   if (ctx.flags.request !== undefined && !requestId)
     return { success: false, message: '--request needs an approval request id (apr-…)' };
+  const rawReason = ctx.flags.reason;
+  const reason = typeof rawReason === 'string' ? rawReason.trim() || undefined : undefined;
+  if (
+    rawReason !== undefined &&
+    (typeof rawReason !== 'string' || (reason?.length ?? 0) > MAX_REASON_CHARS)
+  ) {
+    return {
+      success: false,
+      message: `--reason needs a text value of at most ${MAX_REASON_CHARS} characters`,
+    };
+  }
 
   // SEC: approvals carry human authority — the operator credential, never the
   // broker entry's agent credential (which any agent subprocess can read).
@@ -171,6 +185,7 @@ async function resolveApproval(
           approved,
           resolvedBy,
           ...(requestId ? { requestId } : {}),
+          ...(reason ? { reason } : {}),
         }),
         signal: AbortSignal.timeout(10_000),
       });
@@ -186,6 +201,7 @@ async function resolveApproval(
             delivery: 'live',
             resolvedBy,
             requestId: requestId ?? null,
+            ...(reason ? { reason } : {}),
           });
         log(
           approved
@@ -235,13 +251,33 @@ async function resolveApproval(
   }
 
   const now = Date.now();
+  // A queued reason names its request, so one without an id gets one.
+  const { newApprovalRequestId } = await import('../orgrt/approvals.js');
   for (const item of items) {
     item.approved = approved;
     item.ts = now;
     item.resolvedBy = resolvedBy;
     item.resolvedAt = now;
+    if (reason) {
+      item.reason = reason;
+      item.requestId ??= newApprovalRequestId();
+    }
   }
   writeFileSync(approvalsPath, JSON.stringify({ approvals: pending }, null, 2));
+
+  // Nothing reads the reason out of approvals.json: queue it for the role.
+  if (reason && !roleRemovedFromOrgDef(ctx.cwd, name, role)) {
+    const { queueMessage } = await import('../orgrt/inbox.js');
+    const queued = queueMessage(ctx.cwd, name, {
+      fromQualified: 'human',
+      toRole: role,
+      subject: `approval:${items[0].requestId}`,
+      approvalId: items[0].requestId,
+      body: `[approval] ${action}: ${approved ? 'APPROVED' : 'DENIED'} — ${resolverLabel(resolvedBy)} decided your pending ${action} call(s).${reasonNote(reason)}`,
+      ts: now,
+    });
+    if (!queued) log(output.warning(`The reason is recorded but could not be queued for ${role}.`));
+  }
 
   if (orgJson(ctx))
     return printOrgJson({
@@ -253,6 +289,7 @@ async function resolveApproval(
       delivery: 'recorded',
       resolvedBy,
       requestId: requestId ?? null,
+      ...(reason ? { reason } : {}),
     });
   log(
     approved
@@ -262,7 +299,7 @@ async function resolveApproval(
   return { success: true, message: `${verb} ${action} for ${role}` };
 }
 
-/** `org approve <org> <role> <action> [--request <id>] [--by <resolver>]` — approve a pending tool/action approval */
+/** `org approve <org> <role> <action> [--request <id>] [--by <resolver>] [--reason <text>]` — approve a pending tool/action approval */
 export const approveAction = async (ctx: CommandContext, name: string): Promise<CommandResult> => {
   const role = ctx.args[1];
   const action = ctx.args[2];
@@ -272,7 +309,7 @@ export const approveAction = async (ctx: CommandContext, name: string): Promise<
   return resolveApproval(ctx, name, role, action, true);
 };
 
-/** `org deny <org> <role> <action> [--request <id>] [--by <resolver>]` — deny a pending tool/action approval */
+/** `org deny <org> <role> <action> [--request <id>] [--by <resolver>] [--reason <text>]` — deny a pending tool/action approval */
 export const denyAction = async (ctx: CommandContext, name: string): Promise<CommandResult> => {
   const role = ctx.args[1];
   const action = ctx.args[2];

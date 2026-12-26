@@ -6,6 +6,7 @@ import {
   getProcessMemoryUsage,
   isDaemonRunning,
 } from './status-helpers.js';
+import { getProjectState, type ProjectState } from './status-project.js';
 
 // Get system status data
 export async function getSystemStatus(cwd: string): Promise<{
@@ -36,11 +37,18 @@ export async function getSystemStatus(cwd: string): Promise<{
     memoryUsage: number;
     searchSpeed: string;
   };
+  // Null when the project's files could not be read.
+  project: ProjectState | null;
 }> {
   // Real daemon liveness — replaces a literal `running: true` that claimed
   // "running" for every project where the MCP tool calls below happened not
   // to throw, regardless of whether any Monomind process was actually alive.
   const daemonRunning = isDaemonRunning(cwd);
+  const project = await getProjectState(cwd).catch((error) => {
+    if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
+      console.error('[status] could not read the project state:', error);
+    return null;
+  });
 
   try {
     // Agents recorded in the agent store.
@@ -123,6 +131,7 @@ export async function getSystemStatus(cwd: string): Promise<{
         memoryUsage: getProcessMemoryUsage(),
         searchSpeed: 'not measured',
       },
+      project,
     };
   } catch (error) {
     // Reaching here does NOT prove the system is stopped — it means reading its
@@ -157,6 +166,7 @@ export async function getSystemStatus(cwd: string): Promise<{
         memoryUsage: 0,
         searchSpeed: 'N/A',
       },
+      project,
     };
   }
 }

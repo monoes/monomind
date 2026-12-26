@@ -28,7 +28,7 @@ function readGatesFile(cwd: string, org: string): { gates: DecisionGate[] } {
  *  gateResolveAction rewrites this file from what this returns, so silently coercing a
  *  failed read to [] would surface a real I/O error as "gate not found" and a
  *  subsequent write would replace every recorded gate with just this one. */
-function readGatesFileStrict(cwd: string, org: string): { gates: DecisionGate[] } {
+export function readGatesFileStrict(cwd: string, org: string): { gates: DecisionGate[] } {
   const path = join(projectOrgsDir(cwd), org, 'gates.json');
   let raw: string;
   try {

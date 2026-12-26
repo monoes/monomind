@@ -32,6 +32,8 @@ export interface QueuedMessage {
   messageId?: string;
   /** M2: queued for an endpoint role (retried by POST, never drained into a mailbox). */
   endpoint?: boolean;
+  /** A `--reason` note on this approval request: current only while it exists. */
+  approvalId?: string;
   /** Structured handoff context (rich metadata for role transitions) */
   context?: {
     summary?: string; // Brief one-line status
@@ -80,6 +82,7 @@ function signatureOf(key: Buffer, msg: QueuedMessage): string {
         msg.body,
         msg.ts,
         msg.messageId ?? null,
+        ...(msg.approvalId ? [msg.approvalId] : []),
       ]),
     )
     .digest('hex');
@@ -140,7 +143,28 @@ function parseLines(raw: string): QueuedMessage[] {
   return msgs;
 }
 
+/** A reason note whose approval is gone from approvals.json is from a run whose
+ *  approvals a fresh start cleared: it is dropped wherever the queue is read, so
+ *  no order of clearing and draining, and no crash between them, delivers it.
+ *  An unreadable approvals.json holds no approval. */
+function current(root: string, orgName: string, msgs: QueuedMessage[]): QueuedMessage[] {
+  if (!msgs.some((m) => m.approvalId)) return msgs;
+  let held = new Set<unknown>();
+  try {
+    const file = join(projectOrgsDir(root), orgName, 'approvals.json');
+    const { approvals } = JSON.parse(readFileSync(file, 'utf8'));
+    held = new Set(approvals.map((a: { requestId?: unknown } | null) => a?.requestId));
+  } catch {
+    /* none */
+  }
+  return msgs.filter((m) => !m.approvalId || held.has(m.approvalId));
+}
+
 export function drainInbox(root: string, orgName: string): QueuedMessage[] {
+  return current(root, orgName, drainAll(root, orgName));
+}
+
+function drainAll(root: string, orgName: string): QueuedMessage[] {
   const path = inboxPath(root, orgName);
   const draining = `${path}.draining`;
   const msgs: QueuedMessage[] = [];
@@ -204,7 +228,7 @@ export function peekInbox(root: string, orgName: string): QueuedMessage[] {
       /* unreadable — treat as empty */
     }
   }
-  return msgs;
+  return current(root, orgName, msgs);
 }
 
 /** Remove and return the queued messages matching `predicate`; every other
@@ -240,7 +264,7 @@ export function takeQueued(
   }
   let msgs: QueuedMessage[];
   try {
-    msgs = parseLines(readFileSync(draining, 'utf8'));
+    msgs = current(root, orgName, parseLines(readFileSync(draining, 'utf8')));
   } catch {
     return []; // leave .draining for the next drain to recover
   }

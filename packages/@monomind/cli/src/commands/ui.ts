@@ -6,16 +6,43 @@
 import * as path from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { isOwnDashboard } from '../utils/dashboard-endpoint.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 
 const LOGIN_CONFIRM_MS = 10_000;
 
-async function dashboardReachable(port: number): Promise<boolean> {
+/** Who holds the port: this user's own dashboard, proven on a fresh challenge,
+ *  something else, or nothing. A login link logs in whoever receives it, so one
+ *  is made only for the first. */
+async function dashboardOn(port: number): Promise<'own' | 'unproven' | 'silent'> {
   try {
-    await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) });
-    return true;
+    const signal = AbortSignal.timeout(2000);
+    return (await isOwnDashboard(`http://127.0.0.1:${port}`, { signal })) ? 'own' : 'unproven';
   } catch {
-    return false;
+    return 'silent';
+  }
+}
+
+const unproven = (port: number): string =>
+  `The program on port ${port} did not prove it is your dashboard, so no login link was made. ` +
+  'If it is a dashboard from an older monomind version, restart it.';
+
+/** How to open a dashboard that was started without a browser. The login link
+ *  is a credential, so it goes to a terminal only, never into a log. */
+async function printOpenHint(port: number, url: string): Promise<void> {
+  output.printInfo(`Open it with: monomind ui open --port ${port}`);
+  if (!process.stdout.isTTY) return;
+  if ((await dashboardOn(port)) !== 'own') {
+    output.printWarning(unproven(port));
+    return;
+  }
+  try {
+    const { issueLoginNonce } = await import('../ui/human-auth.mjs');
+    output.writeln(
+      `  or visit ${url.replace('//localhost:', '//127.0.0.1:')}/?login=${issueLoginNonce()} (valid once, for 10 minutes)`,
+    );
+  } catch {
+    /* no link can be issued — the command above says why */
   }
 }
 
@@ -51,6 +78,15 @@ const openSubcommand: Command = {
       }
     }
     port ||= 4242;
+    const found = await dashboardOn(port);
+    if (found !== 'own') {
+      output.printError(
+        found === 'silent'
+          ? `No dashboard answers on port ${port} — start one with \`monomind ui --port ${port}\`.`
+          : unproven(port),
+      );
+      return { success: false, exitCode: 1 };
+    }
     let nonce: string;
     try {
       const auth = await import('../ui/human-auth.mjs');
@@ -61,7 +97,8 @@ const openSubcommand: Command = {
       );
       return { success: false, exitCode: 1 };
     }
-    const url = `http://localhost:${port}/?login=${nonce}`;
+    // The address the proof came from: another program may hold this port on [::1].
+    const url = `http://127.0.0.1:${port}/?login=${nonce}`;
     if (ctx.flags.print) {
       output.writeln(url);
       output.printInfo('Valid once, for 10 minutes.');
@@ -81,8 +118,8 @@ const openSubcommand: Command = {
       return { success: true, data: { port } };
     }
     // The link is issued and still valid, so this is not a failure of the command
-    // (exit 0) unless nothing answers on the port at all (exit 1).
-    const reachable = await dashboardReachable(port);
+    // (exit 0) unless the dashboard stopped answering meanwhile (exit 1).
+    const reachable = (await dashboardOn(port)) === 'own';
     output.printWarning(
       `The browser did not load the login link within ${LOGIN_CONFIRM_MS / 1000}s. It is still unused and valid for 10 minutes.`,
     );
@@ -180,6 +217,7 @@ export const uiCommand: Command = {
         output.printInfo(
           `Neural Control Room already running at ${startResult.url} (pid ${startResult.pid})`,
         );
+        if (!openBrowser) await printOpenHint(startResult.port, startResult.url);
         if (ctx.flags.format === 'json') {
           output.printJson({
             port: startResult.port,
@@ -196,6 +234,7 @@ export const uiCommand: Command = {
       output.printSuccess(
         `Monomind Neural Control Room running at ${startResult.url} (port ${startResult.port})`,
       );
+      if (!openBrowser) await printOpenHint(startResult.port, startResult.url);
       output.printInfo('Press Ctrl+C to stop the dashboard server.');
       output.writeln();
 

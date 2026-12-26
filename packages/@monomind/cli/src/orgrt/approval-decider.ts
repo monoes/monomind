@@ -124,6 +124,8 @@ export interface ApprovalVerdict {
   waitedMs?: number;
   /** The org stopped or the role closed while the call waited. */
   cancelled?: boolean;
+  /** The resolver's reason, untrusted text. */
+  reason?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -241,7 +243,7 @@ export async function awaitApproval(
   );
   const owned = ownership as ApprovalOwnership;
   if (!wait || owned.owner === 'human')
-    return { approved, owner: 'human', resolvedBy: entry?.resolvedBy };
+    return { approved, owner: 'human', resolvedBy: entry?.resolvedBy, reason: entry?.reason };
   if (owned.role && entry) {
     const target = findDecisionRole(daemon.orgs.get(org)?.def, owned.role);
     const verdict = target
@@ -275,6 +277,7 @@ export async function awaitApproval(
     owner: 'decider',
     decider: owned.decider,
     resolvedBy: entry?.resolvedBy,
+    reason: entry?.reason,
     waitedMs: Date.now() - started,
     ...(result.cancelled ? { cancelled: true } : {}),
   };

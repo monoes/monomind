@@ -28,6 +28,7 @@ export {
   logsAction,
   watchAction,
 } from './org-observe-logs.js';
+export { pendingAction } from './org-observe-pending.js';
 export {
   answerAction,
   questionsAction,

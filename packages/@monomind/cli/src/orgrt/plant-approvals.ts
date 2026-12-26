@@ -56,7 +56,14 @@ export function approvalCandidates(c: ApprovalCtx, named: string[] = []): string
   const recorded = readConfigRecord(operatorDir)?.[home];
   const trusted = new Set(recorded ?? []);
   const configs = recorded ? claudeConfigCandidates(home, env).filter((p) => !trusted.has(p)) : [];
-  return [...new Set([...baseline, ...mcp, ...configs])].sort();
+  // One entry per file: the sources may spell its directory differently (a
+  // symlinked root). The first spelling, the baseline's, is kept.
+  const byFile = new Map<string, string>();
+  for (const path of [...baseline, ...mcp, ...configs]) {
+    const real = realPathOf(path);
+    if (!byFile.has(real)) byFile.set(real, path);
+  }
+  return [...byFile.values()].sort();
 }
 
 /** Claude configs monomind's first look will trust — empty once it is recorded. */

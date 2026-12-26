@@ -2,6 +2,7 @@
 // monolean: stripped to xdeliver-only — live UI, WS fanout, and redundant REST
 // endpoints deleted; the control server at :4242 handles all of those.
 import http from 'node:http';
+import { MAX_REASON_CHARS } from './approval-waiters.js';
 import { normalizeResolver } from './approvals.js';
 import type { OrgDaemon } from './daemon.js';
 
@@ -312,7 +313,7 @@ export async function startOrgServer(
         );
         json(res, result.ok ? 200 : 404, result);
       } else if (req.url === '/api/set-approval') {
-        const { org, role, action, approved, resolvedBy, requestId } = payload as Record<
+        const { org, role, action, approved, resolvedBy, requestId, reason } = payload as Record<
           string,
           unknown
         >;
@@ -329,12 +330,26 @@ export async function startOrgServer(
           json(res, 400, { ok: false, error: 'requestId must be a string' });
           return;
         }
+        if (
+          reason !== undefined &&
+          (typeof reason !== 'string' || reason.length > MAX_REASON_CHARS)
+        ) {
+          json(res, 400, {
+            ok: false,
+            error: `reason must be at most ${MAX_REASON_CHARS} characters`,
+          });
+          return;
+        }
         const result = await daemon.setApproval(
           org as string,
           role as string,
           action as string,
           !!approved,
-          { resolvedBy: resolver, requestId: requestId as string | undefined },
+          {
+            resolvedBy: resolver,
+            requestId: requestId as string | undefined,
+            reason: reason as string | undefined,
+          },
         );
         json(res, result.ok ? 200 : 404, result);
       } else {

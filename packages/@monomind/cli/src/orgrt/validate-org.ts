@@ -9,6 +9,7 @@ import { validateCostTiers } from './cost-tier.js';
 import { egressPolicyFindings } from './egress-proxy-presets.js';
 import { validateLoadouts } from './loadouts.js';
 import { checkOrgStructure } from './migrate.js';
+import { forbiddenKeyPath } from './org-signature.js';
 import { scopeEntryFindings } from './policy-scopes.js';
 import { expandOrgPolicyPathVars, promptVarsFor, unknownPromptVarErrors } from './prompt-vars.js';
 import { gitEnforcementFindings } from './role-sandbox.js';
@@ -39,6 +40,10 @@ export function collectOrgValidation(
 
   try {
     const rawObj = rawJson as { roles?: { id?: unknown; policy?: unknown }[] };
+    // The loader refuses such a key, and the schema parse below drops `__proto__`.
+    const forbidden = forbiddenKeyPath(rawJson);
+    if (forbidden !== undefined)
+      errors.push(`forbidden key ${JSON.stringify(forbidden)} — remove it from the org definition`);
     const parsedDef = OrgDefSchema.parse(rawObj);
     const bp = resolveOrgDefBlueprints(parsedDef, cwd);
     def = bp.def;

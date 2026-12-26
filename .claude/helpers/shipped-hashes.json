@@ -98,7 +98,7 @@
   "token-tracker.cjs": "043afa00e7a6cca8 4bbb00da9b3c8c13 50e7fba7eee2c0e2 5171d229fb2bde0b 54da6ac57d09d742 708f45d7cadc281f 70eaf98cf66222ad 78540dbfc187f466 89d9258a5159386e a0cd968ff02c251e a54918488221f068 d3b362489127de8e ff9c636ff1b02fbd",
   "update-v3-progress.sh": "b3d1767367541ec3",
   "utils/agent-registrations.cjs": "a4e46d57b0af447a",
-  "utils/dashboard-link.cjs": "c65f421edd760149",
+  "utils/dashboard-link.cjs": "074fa07627b2640c c65f421edd760149",
   "utils/doc-ignore.cjs": "b20cf5766678f938 b853d4e568f893c1",
   "utils/fs-helpers.cjs": "0d73a7419cbaf67f 1987e0167d4d468d fa1857ddc54bb8b0",
   "utils/helper-ownership.cjs": "208d799201471947 3bb7e4a7890c5cdc cf0cb4851bbe68a2",

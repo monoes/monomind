@@ -188,7 +188,7 @@ export function strayClaudeConfigs(
     if (!opts.readOnly) {
       writeConfigRecord(operatorDir, { ...rec, [home]: found });
       const msg = `monomind: first look at the Claude Code global configs in ${home} — trusting ${found.length ? found.join(', ') : 'none (only the current ~/.claude.json)'}. Any other one that appears later is quarantined.`;
-      console.warn(msg);
+      if (found.length) console.warn(msg); // nothing trusted: nothing to tell
       opts.onFirstLook?.(msg, found);
     }
     return [];
