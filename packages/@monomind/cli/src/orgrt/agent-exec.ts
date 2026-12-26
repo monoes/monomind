@@ -29,7 +29,12 @@ import { isBlockedModel } from '../shared/model-guard.js';
 import { fullAccessCanUseTool, resolveAccess, resolveExecSandbox } from './agent-exec-access.js';
 import { execPrompt } from './agent-exec-attach.js';
 import { StdioToolBridge, UsageTracker } from './agent-exec-bridge.js';
-import { type ExecErrorCode, execErrorCode, FATAL_CODES } from './agent-exec-errors.js';
+import {
+  type ExecErrorCode,
+  execErrorCode,
+  FATAL_CODES,
+  modelBlockedEvent,
+} from './agent-exec-errors.js';
 import { execAllowedToolNames, execCanUseTool } from './agent-exec-gate.js';
 import {
   type AgentExecOptions,
@@ -76,13 +81,7 @@ export async function runAgentExecOnce(
 
   // Claude Fable and GPT Astra are never assigned or routed (model-guard.ts).
   if (isBlockedModel(opts.model)) {
-    emit({
-      v: 1,
-      type: 'error',
-      code: 'unsafe',
-      fatal: true,
-      message: `Model "${opts.model}" is blocked: Claude Fable and GPT Astra models are never assigned or routed.`,
-    });
+    emit(modelBlockedEvent(opts.runtime, String(opts.model)));
     emit({ v: 1, type: 'done', exit_code: 2 });
     return 2;
   }

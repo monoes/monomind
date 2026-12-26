@@ -58,6 +58,8 @@ export interface AgentModel {
 
 export interface FilteredModel {
   id: string;
+  /** The full model id, when `id` is an alias. */
+  resolved_id?: string;
   label: string;
   reason: 'blocked' | 'superseded';
   replaced_by?: string;
@@ -298,7 +300,12 @@ export async function listRuntimeModels(
   const filtered: FilteredModel[] = [];
   for (const m of result.models) {
     if (!allowedSet.has(m)) {
-      filtered.push({ id: m.id, label: m.label, reason: 'blocked' });
+      filtered.push({
+        id: m.id,
+        ...(m.resolved_id ? { resolved_id: m.resolved_id } : {}),
+        label: m.label,
+        reason: 'blocked',
+      });
     }
   }
   const env = opts.env ?? process.env;

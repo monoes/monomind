@@ -219,6 +219,18 @@ describe('listRuntimeModels filtering transparency (#950)', () => {
     expect(r.filtered).toEqual([{ id: 'claude-fable-5-1', label: 'Fable 5.1', reason: 'blocked' }]);
   });
 
+  it('gives the full id of a blocked alias as resolved_id', async () => {
+    const r = await listRuntimeModels('claude', {
+      listClaude: async () => [
+        { value: 'claude-opus-5-6', displayName: 'Opus 5.6' },
+        { value: 'fable', resolvedModel: 'claude-fable-5-1', displayName: 'Fable' },
+      ],
+    });
+    expect(r.filtered).toEqual([
+      { id: 'fable', resolved_id: 'claude-fable-5-1', label: 'Fable', reason: 'blocked' },
+    ]);
+  });
+
   it('records superseded models in filtered with reason "superseded" and replaced_by', async () => {
     const r = await listRuntimeModels('codex', {
       env: { PATH: '', CODEX_CLI_BIN: process.execPath },

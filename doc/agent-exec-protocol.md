@@ -6,9 +6,11 @@
   the Coder mode threat model, the `--access full` guardrails (root refusal, no transitive
   escalation, env hygiene, audit log), what callers own, and residual risks (issue #360).
 - **Revision history**:
-  - rev 38 (2026-12-26): **`cancel` without `--tools stdio`** — no new
+  - rev 38 (2026-12-26): **`cancel` without `--tools stdio`, and `model-blocked`** — no new
     capability. `agent exec` reads a `cancel` frame from a piped stdin whatever `--tools` says
-    (§4.3); before, such a turn ignored it.
+    (§4.3); before, such a turn ignored it. A model on the block list is refused with
+    `error.code: "model-blocked"` (was `unsafe`) and a `filtered` array (§3.4). `agent models`
+    `filtered` entries gain `resolved_id` (§12).
   - rev 37 (2026-12-22): **model-listing transparency, `--include-superseded`, and host-side Claude
     discovery** (issue #950) — no new capability (additive; detect `filtered` by presence).
     `monomind agent models --runtime <id> [--include-superseded] [--json]` (§12) gains an optional
@@ -826,6 +828,7 @@ $ monomind agent exec --runtime codex --prompt "summarize ./README"
 | `bad-frame` | false | Malformed caller stdin frame; turn continues |
 | `unsafe` | true | rev 12. `--access full` refused: root (uid 0), or a missing/nonexistent/non-directory `--cwd` |
 | `unsupported` | true | rev 12. `--access full` requested on a runtime whose `RunnerSpec.supportsFullAccess` is false (see `agent scan --json`'s `full_access`, §6). rev 21: `--access read` on a runtime whose `access_modes` lacks `read`. rev 22: caller tools on a runtime whose `caller_tools` (or, with `--access full`, `caller_tools_with_full_access`) is false. rev 23: `--sandbox read-only\|workspace-write` on a runtime whose `sandbox_modes` lacks it. rev 26: also `restricted`, and claude `read-only\|workspace-write` with `--access full`; only under `--sandbox-fallback fail` (the default) |
+| `model-blocked` | true | rev 38. `--model` is on the block list (Claude Fable, GPT Astra; exit 2). Before rev 38 this was `unsafe`. The event adds `filtered`, shaped as in §12: `[{id, resolved_id?, label, reason:"blocked"}]`, where `id` and `label` are the `--model` value and `resolved_id` is the full id of a claude alias. Pick another model; do not retry |
 
 Callers must treat unknown codes as `fatal:false`.
 
@@ -1468,7 +1471,7 @@ It spawns the runtime but never sends a prompt, so it costs no model call; it is
 | `label`, `description` | Display text from the runtime |
 | `default` | `true` on the runtime's own default choice (claude's `default` entry) |
 | `effort_levels` | Supported reasoning-effort values, when the runtime reports them |
-| `filtered` | **rev 37** (issue #950; additive, omitted when empty). Top-level array of models dropped from `models`: `{id, label, reason, replaced_by?}` where `reason` is `"blocked"` (policy-blocked model such as Claude Fable or GPT Astra) or `"superseded"` (older family version, with `replaced_by` naming the newer model id) |
+| `filtered` | **rev 37** (issue #950; additive, omitted when empty). Top-level array of models dropped from `models`: `{id, resolved_id?, label, reason, replaced_by?}` (**rev 38**: a blocked alias carries the full model id in `resolved_id`) where `reason` is `"blocked"` (policy-blocked model such as Claude Fable or GPT Astra) or `"superseded"` (older family version, with `replaced_by` naming the newer model id) |
 
 Sources: `claude` — the Agent SDK's `query().supportedModels()`, the list Claude Code's `/model`
 picker shows for the signed-in account (it varies by account and plan). **rev 37** (issue #950):

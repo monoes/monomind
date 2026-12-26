@@ -1,5 +1,8 @@
 // packages/@monomind/cli/src/orgrt/agent-exec-errors.ts
 
+import { LATEST_FLOOR } from '../latest-models.js';
+import { ModelBlockedError } from '../shared/model-guard.js';
+import type { FilteredModel } from './agent-models.js';
 import { classifyStderr } from './kimicode-runner-parse.js';
 import { parseRetryAfterMs, vendorRetriesOf } from './provider-limit.js';
 import { RunnerTransportError } from './runner-transport-error.js';
@@ -18,6 +21,7 @@ export type ExecErrorCode =
   | 'cancelled'
   | 'bad-frame'
   | 'unsafe'
+  | 'model-blocked'
   | 'unsupported';
 
 export const FATAL_CODES = new Set<ExecErrorCode>([
@@ -30,7 +34,28 @@ export const FATAL_CODES = new Set<ExecErrorCode>([
   'budget',
   'unsafe',
   'unsupported',
+  'model-blocked',
 ]);
+
+/** The error event for a `--model` on the block list. `filtered` has the shape
+ *  `agent models` uses; `resolved_id` is the full id behind a claude alias. */
+export function modelBlockedEvent(runtime: string, model: string): Record<string, unknown> {
+  const full = runtime === 'claude' ? LATEST_FLOOR.claude[model] : undefined;
+  const entry: FilteredModel = {
+    id: model,
+    ...(full ? { resolved_id: full } : {}),
+    label: model,
+    reason: 'blocked',
+  };
+  return {
+    v: 1,
+    type: 'error',
+    code: 'model-blocked' satisfies ExecErrorCode,
+    fatal: true,
+    message: new ModelBlockedError(model).message,
+    filtered: [entry],
+  };
+}
 
 /** A turn that failed on a transient provider rate limit (rev 20). */
 export interface RateLimitHit {
