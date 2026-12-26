@@ -86,7 +86,14 @@ function settingsArgs(settings: ReadonlyArray<readonly [string, string]>): strin
   return settings.flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 }
 
-function filterDisableSettings(dir: string, env: NodeJS.ProcessEnv): Array<[string, string]> {
+/** `-c` overrides turning off every configured hook command (which
+ *  core.hooksPath does not cover) and, unless `keepFilters`, content filter. */
+function extensionDisableSettings(
+  dir: string,
+  gitDirArgs: string[],
+  env: NodeJS.ProcessEnv,
+  keepFilters: boolean,
+): Array<[string, string]> {
   let keys = '';
   try {
     keys = execFileSync(
@@ -95,11 +102,12 @@ function filterDisableSettings(dir: string, env: NodeJS.ProcessEnv): Array<[stri
         ...settingsArgs(HARDENED_GIT_SETTINGS),
         '-C',
         dir,
+        ...gitDirArgs,
         'config',
         '--null',
         '--name-only',
         '--get-regexp',
-        '^filter\\..*\\.(clean|smudge|process|required)$',
+        '^(filter\\..*\\.(clean|smudge|process|required)|hook\\..*\\.(command|event))$',
       ],
       {
         env,
@@ -116,30 +124,35 @@ function filterDisableSettings(dir: string, env: NodeJS.ProcessEnv): Array<[stri
     keys
       .split('\0')
       .filter(Boolean)
-      .map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))),
+      .map((key) => key.slice(0, key.lastIndexOf('.'))),
   );
   const out: Array<[string, string]> = [];
   for (const name of names) {
-    if (name.includes('=')) throw new Error('unsupported content filter name in git config');
-    out.push(
-      [`filter.${name}.clean`, ''],
-      [`filter.${name}.smudge`, ''],
-      [`filter.${name}.process`, ''],
-      [`filter.${name}.required`, 'false'],
-    );
+    if (name.includes('=')) throw new Error('unsupported filter or hook name in git config');
+    if (name.startsWith('hook.')) out.push([`${name}.enabled`, 'false']);
+    else if (!keepFilters) {
+      out.push(
+        [`${name}.clean`, ''],
+        [`${name}.smudge`, ''],
+        [`${name}.process`, ''],
+        [`${name}.required`, 'false'],
+      );
+    }
   }
   return out;
 }
 
 /** Run git hardened against fsmonitor, hooks, submodule recursion, optional
- *  locks, and (when requested) configured content filters. */
+ *  locks and content filters. `keepFilters` is for checkouts, which need the
+ *  operator's smudge filters (git-lfs). */
 export function hardenedGitOut(
   cwd: string,
   args: string[],
-  opts: { timeout?: number; disableFilters?: boolean; input?: string } = {},
+  opts: { timeout?: number; keepFilters?: boolean; input?: string } = {},
 ): string {
   const env = hardenedGitEnv();
-  const extra = opts.disableFilters ? filterDisableSettings(cwd, env) : [];
+  const gitDirArgs = args[0]?.startsWith('--git-dir=') ? [args[0]] : [];
+  const extra = extensionDisableSettings(cwd, gitDirArgs, env, !!opts.keepFilters);
   return execFileSync('git', [...settingsArgs([...HARDENED_GIT_SETTINGS, ...extra]), ...args], {
     cwd,
     env,

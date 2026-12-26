@@ -251,7 +251,7 @@ describe('worktree-preserve hardening (gitlinks, ignored files, index flags, ref
       const daemon = new OrgDaemon(repo, {
         queryFn: echoQuery as any,
         forward: false,
-        stopWaitMs: 200,
+        stopWaitMs: 10_000,
         crashBackoffsMs: [],
       });
       const running = await daemon.startOrg('sweeporg');

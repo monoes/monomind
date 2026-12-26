@@ -36,6 +36,7 @@ export type WorktreeKeepReason =
   | 'hidden-index-flags'
   | 'gitlink-or-nested-git'
   | 'in-progress-git-op'
+  | 'role-still-running'
   | 'state-unknown'
   | 'ref-write-failed'
   | 'remove-failed';
@@ -62,6 +63,59 @@ export interface WorktreeAllocationResult {
   previous?: WorktreeCleanupResult;
 }
 
+type Blocker = [WorktreeKeepReason, Partial<WorktreeCleanupResult>?];
+
+/** Why `wtPath` must be kept, or null. `scanNested` is the one costly check,
+ *  skipped when repeating the others just before removal. */
+function inspectWorktree(repoRoot: string, wtPath: string, scanNested: boolean): Blocker | null {
+  try {
+    const verified = verifiedWorktreeGitDir(repoRoot, wtPath);
+    if (!verified.ok) return ['state-unknown', { detail: verified.detail }];
+    const toplevel = hardenedGitOut(wtPath, ['rev-parse', '--show-toplevel']).trim();
+    if (!toplevel || safeRealpath(toplevel) !== safeRealpath(wtPath)) {
+      return ['state-unknown', { detail: 'directory is not an active git worktree root' }];
+    }
+    // Before any status call: gitlinks (index + HEAD) and nested .git entries.
+    if (scanNested) {
+      const nested = detectGitlinksOrNestedGit(wtPath);
+      if (nested.found) return ['gitlink-or-nested-git', { detail: nested.detail }];
+    }
+    const flagged = findHiddenIndexFlagFiles(wtPath);
+    if (flagged.length > 0) {
+      return [
+        'hidden-index-flags',
+        {
+          flaggedFiles: flagged.slice(0, 5),
+          detail: `${flagged.length} file(s) with assume-unchanged/skip-worktree`,
+        },
+      ];
+    }
+    const { dirtyEntries, ignoredFiles } = parsePorcelainZ(
+      hardenedGitOut(wtPath, [
+        'status',
+        '--porcelain=v1',
+        '-z',
+        '--untracked-files=all',
+        '--ignored=matching',
+        '--ignore-submodules=all',
+      ]),
+    );
+    if (dirtyEntries > 0) return ['dirty', { dirtyEntries }];
+    if (ignoredFiles.length > 0) {
+      return [
+        'ignored-files',
+        { ignoredFiles: ignoredFiles.slice(0, 5), ignoredCount: ignoredFiles.length },
+      ];
+    }
+    for (const op of IN_PROGRESS_GIT_OPS) {
+      if (existsSync(join(verified.gitDir, op))) return ['in-progress-git-op', { detail: op }];
+    }
+    return null;
+  } catch (err) {
+    return ['state-unknown', { detail: firstErrorLine(err) }];
+  }
+}
+
 /** Anchor every commit the tree holds first; then remove `wtPath` ONLY when
  *  its metadata verifies and it has no uncommitted, untracked, non-regenerated
  *  ignored or index-flagged file, no nested repository and no git operation in
@@ -72,17 +126,18 @@ export function preserveAndRemoveWorktree(opts: {
   runId: string;
   roleId: string;
   wtPath: string;
+  /** A session that may still write here has not ended: save, never remove. */
+  stillRunning?: boolean;
 }): WorktreeCleanupResult {
   const { repoRoot, orgName, runId, roleId, wtPath } = opts;
   if (!existsSync(wtPath)) return { action: 'absent', path: wtPath, roleId };
 
   const admin = findAdminDir(repoRoot, wtPath);
-  const saved = admin
-    ? saveWorktreeCommits({ repoRoot, adminDir: admin, orgName, roleId, runId })
-    : undefined;
-  const refFields = saved?.savedRefs.length
-    ? { savedRef: saved.savedRefs[0], savedRefs: saved.savedRefs }
-    : {};
+  const save = () =>
+    admin ? saveWorktreeCommits({ repoRoot, adminDir: admin, orgName, roleId, runId }) : undefined;
+  const saved = save();
+  const savedRefs = [...(saved?.savedRefs ?? [])];
+  const refFields = () => (savedRefs.length ? { savedRef: savedRefs[0], savedRefs } : {});
   const headSha = saved?.headSha;
   const keep = (
     reason: WorktreeKeepReason,
@@ -92,69 +147,35 @@ export function preserveAndRemoveWorktree(opts: {
     path: wtPath,
     roleId,
     headSha,
-    ...refFields,
+    ...refFields(),
     refsComplete: !!saved?.complete,
     reason,
     ...extra,
   });
 
-  const verified = verifiedWorktreeGitDir(repoRoot, wtPath);
-  if (!verified.ok) return keep('state-unknown', { detail: verified.detail });
+  if (opts.stillRunning) return keep('role-still-running');
+  if (saved && !saved.complete) {
+    return keep(saved.reason ?? 'state-unknown', { detail: saved.detail });
+  }
+  const blocker = inspectWorktree(repoRoot, wtPath, true);
+  if (blocker) return keep(...blocker);
   if (!saved) return keep('state-unknown', { detail: 'git lists no worktree here' });
-  if (!saved.complete) return keep(saved.reason ?? 'state-unknown', { detail: saved.detail });
-  try {
-    const toplevel = hardenedGitOut(wtPath, ['rev-parse', '--show-toplevel']).trim();
-    if (!toplevel || safeRealpath(toplevel) !== safeRealpath(wtPath)) {
-      return keep('state-unknown', { detail: 'directory is not an active git worktree root' });
-    }
-  } catch (err) {
-    return keep('state-unknown', { detail: firstErrorLine(err) });
+
+  // Directly before removal: the same commits, and still nothing to lose.
+  const again = save();
+  for (const ref of again?.savedRefs ?? []) savedRefs.push(ref);
+  if (!again?.complete || again.fingerprint !== saved.fingerprint) {
+    return keep('state-unknown', { detail: 'the tree changed while it was being inspected' });
   }
+  const late = inspectWorktree(repoRoot, wtPath, false);
+  if (late) return keep(...late);
 
-  // Before any status call: detect gitlinks (index + HEAD) and nested .git entries.
-  const nested = detectGitlinksOrNestedGit(wtPath);
-  if (nested.found) return keep('gitlink-or-nested-git', { detail: nested.detail });
-
-  // Detect assume-unchanged / skip-worktree index flags, dirty files, ignored work, and in-progress ops.
+  // --force: without it git runs its own status, with the configured filters.
   try {
-    const flagged = findHiddenIndexFlagFiles(wtPath);
-    if (flagged.length > 0) {
-      return keep('hidden-index-flags', {
-        flaggedFiles: flagged.slice(0, 5),
-        detail: `${flagged.length} file(s) with assume-unchanged/skip-worktree`,
-      });
-    }
-    const statusOut = hardenedGitOut(
-      wtPath,
-      [
-        'status',
-        '--porcelain=v1',
-        '-z',
-        '--untracked-files=all',
-        '--ignored=matching',
-        '--ignore-submodules=all',
-      ],
-      { disableFilters: true },
-    );
-    const { dirtyEntries, ignoredFiles } = parsePorcelainZ(statusOut);
-    if (dirtyEntries > 0) return keep('dirty', { dirtyEntries });
-    if (ignoredFiles.length > 0) {
-      return keep('ignored-files', {
-        ignoredFiles: ignoredFiles.slice(0, 5),
-        ignoredCount: ignoredFiles.length,
-      });
-    }
-    for (const op of IN_PROGRESS_GIT_OPS) {
-      if (existsSync(join(verified.gitDir, op))) return keep('in-progress-git-op', { detail: op });
-    }
-  } catch (err) {
-    return keep('state-unknown', { detail: firstErrorLine(err) });
-  }
-
-  // Verified clean (only regenerated ignored dirs, if any, remain). Remove safely.
-  try {
-    hardenedGitOut(repoRoot, ['worktree', 'remove', wtPath], { timeout: REMOVE_TIMEOUT_MS });
-    return { action: 'removed', path: wtPath, roleId, headSha, ...refFields };
+    hardenedGitOut(repoRoot, ['worktree', 'remove', '--force', wtPath], {
+      timeout: REMOVE_TIMEOUT_MS,
+    });
+    return { action: 'removed', path: wtPath, roleId, headSha, ...refFields() };
   } catch (err) {
     return keep('remove-failed', { detail: firstErrorLine(err) });
   }
@@ -174,6 +195,9 @@ function removalAdvice(res: WorktreeCleanupResult): string {
   const discarded = res.reason && DISCARDED[res.reason];
   if (discarded && res.refsComplete) {
     return `; when done, \`git worktree remove --force "${res.path}"\` removes it and discards ${discarded}`;
+  }
+  if (res.reason === 'role-still-running') {
+    return '. Do not force-remove it while the role may still be writing there';
   }
   const lost = !res.refsComplete
     ? 'commits made in it may have no ref and would be lost'
@@ -214,6 +238,8 @@ export function formatWorktreeNotices(
       why = `submodule/gitlink or nested .git (${res.detail ?? 'detected'})`;
     } else if (res.reason === 'in-progress-git-op') {
       why = `in-progress git operation (${res.detail ?? 'unknown'})`;
+    } else if (res.reason === 'role-still-running') {
+      why = 'its role session had not ended';
     } else if (res.reason === 'ref-write-failed') {
       why = `could not write ref for unbranched commits (${res.detail ?? 'unknown'})`;
     } else if (res.reason === 'remove-failed') {
@@ -264,6 +290,7 @@ export function allocateRoleWorktree(opts: {
 
   hardenedGitOut(repoRoot, ['worktree', 'add', target, 'HEAD', '--detach'], {
     timeout: REMOVE_TIMEOUT_MS,
+    keepFilters: true,
   });
   return { path: target, previous };
 }

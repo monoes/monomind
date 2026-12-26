@@ -90,7 +90,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const daemon = new OrgDaemon(repo, {
       queryFn: echoQuery as any,
       forward: false,
-      stopWaitMs: 200,
+      stopWaitMs: 10_000,
       crashBackoffsMs: [],
     });
 
@@ -116,7 +116,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
         (e) => e.reason === 'worktree-ref-saved' && e.msg.includes(devSha.slice(0, 12)),
       ),
     ).toBe(true);
-  }, 15_000);
+  }, 30_000);
 
   it('keeps a dirty worktree (uncommitted or untracked files) on stop and tells the operator path, recovery and removal', async () => {
     const repo = makeRepo();
@@ -126,7 +126,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
       const daemon = new OrgDaemon(repo, {
         queryFn: echoQuery as any,
         forward: false,
-        stopWaitMs: 200,
+        stopWaitMs: 10_000,
         crashBackoffsMs: [],
       });
 
@@ -148,7 +148,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     } finally {
       warnSpy.mockRestore();
     }
-  }, 15_000);
+  }, 30_000);
 
   it('keeps the worktree when its git state cannot be determined', async () => {
     const repo = makeRepo();
@@ -156,7 +156,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const daemon = new OrgDaemon(repo, {
       queryFn: echoQuery as any,
       forward: false,
-      stopWaitMs: 200,
+      stopWaitMs: 10_000,
       crashBackoffsMs: [],
     });
 
@@ -174,7 +174,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const keptEvent = running.busEvents().find((e) => e.reason === 'worktree-kept');
     expect(keptEvent).toBeTruthy();
     expect(keptEvent!.msg).toContain(wt);
-  }, 15_000);
+  }, 30_000);
 
   it('does not break the next run of the same org when a dirty role worktree was kept', async () => {
     const repo = makeRepo();
@@ -182,7 +182,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const daemon = new OrgDaemon(repo, {
       queryFn: echoQuery as any,
       forward: false,
-      stopWaitMs: 200,
+      stopWaitMs: 10_000,
       crashBackoffsMs: [],
     });
 
@@ -214,7 +214,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     expect(existsSync(wt2)).toBe(false);
     expect(existsSync(wt1)).toBe(true);
     expect(readFileSync(join(wt1, 'README.md'), 'utf8')).toBe('modified in run 1\n');
-  }, 15_000);
+  }, 30_000);
 
   it('does not break the next run of workspace: worktree when the previous shared worktree was kept', async () => {
     const repo = makeRepo();
@@ -222,7 +222,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const daemon = new OrgDaemon(repo, {
       queryFn: echoQuery as any,
       forward: false,
-      stopWaitMs: 200,
+      stopWaitMs: 10_000,
       crashBackoffsMs: [],
     });
 
@@ -243,7 +243,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     await daemon.stopOrg('epsilon');
     expect(existsSync(wt2)).toBe(false);
     expect(existsSync(wt1)).toBe(true);
-  }, 15_000);
+  }, 30_000);
 
   it('saves unbranched commits from a leftover crashed worktree before replacing it on the next run', async () => {
     const repo = makeRepo();
@@ -259,7 +259,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const daemon = new OrgDaemon(repo, {
       queryFn: echoQuery as any,
       forward: false,
-      stopWaitMs: 200,
+      stopWaitMs: 10_000,
       crashBackoffsMs: [],
     });
     await daemon.startOrg('zeta');
@@ -268,7 +268,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     const refs = savedRefs(repo);
     expect(refs.some((r) => r.sha === crashSha)).toBe(true);
     await daemon.stopOrg('zeta');
-  }, 15_000);
+  }, 30_000);
 
   it('org delete preserves dirty worktrees and saves unbranched commits instead of wiping them', async () => {
     const repo = makeRepo();
@@ -300,7 +300,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     // Dirty worktree was kept intact.
     expect(existsSync(dirtyWt)).toBe(true);
     expect(readFileSync(join(dirtyWt, 'wip.txt'), 'utf8')).toBe('do not wipe on delete\n');
-  }, 15_000);
+  }, 30_000);
 
   it('dashboard DELETE /api/orgs/:name preserves dirty worktrees instead of rmSyncing them', async () => {
     const repo = makeRepo();
@@ -337,7 +337,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     expect(readFileSync(join(dirtyWt, 'ui-wip.txt'), 'utf8')).toBe('keep on ui delete\n');
     const parsed = JSON.parse(body);
     expect(parsed.keptWorktrees?.length).toBeGreaterThan(0);
-  }, 15_000);
+  }, 30_000);
 
   it('rejects a planted .git pointer without executing its core.fsmonitor command', () => {
     const repo = makeRepo();
@@ -367,7 +367,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     expect(res.action).toBe('kept');
     expect(res.reason).toBe('state-unknown');
     expect(existsSync(wt)).toBe(true);
-  }, 15_000);
+  }, 30_000);
 
   it('does not execute core.fsmonitor in repo config or config.worktree', () => {
     const repo = makeRepo();
@@ -419,7 +419,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     expect(res2.action).toBe('kept');
     expect(res2.reason).toBe('state-unknown');
     expect(existsSync(wt2)).toBe(true);
-  }, 15_000);
+  }, 30_000);
 
   it('rejects a symlinked .git pointer and keeps the worktree', () => {
     const repo = makeRepo();
@@ -442,7 +442,7 @@ describe('role worktree preservation on stop, restart and delete', () => {
     expect(res.action).toBe('kept');
     expect(res.reason).toBe('state-unknown');
     expect(existsSync(wt)).toBe(true);
-  }, 15_000);
+  }, 30_000);
 
   it('keeps a worktree containing a dirty submodule without recursing or deleting it', () => {
     const sub = makeRepo();
@@ -473,5 +473,5 @@ describe('role worktree preservation on stop, restart and delete', () => {
     });
     expect(res.action).toBe('kept');
     expect(existsSync(join(wt, 'libs/sub/dirty.txt'))).toBe(true);
-  }, 15_000);
+  }, 30_000);
 });

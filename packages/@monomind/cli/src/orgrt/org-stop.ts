@@ -219,6 +219,10 @@ async function finishStop(
   try {
     const { execFileSync } = await import('node:child_process');
     const seenPaths = new Set<string>();
+    // A session that outlived the drain may still be writing its tree.
+    const running = new Set(
+      [...org.agents].filter(([, a]) => a.status === 'running').map(([id]) => id),
+    );
     const cleanupTree = (roleId: string, wtPath: string): void => {
       if (seenPaths.has(wtPath)) return;
       seenPaths.add(wtPath);
@@ -228,6 +232,7 @@ async function finishStop(
         runId: org.run,
         roleId,
         wtPath,
+        stillRunning: roleId === 'shared' ? running.size > 0 : running.has(roleId),
       });
       const { refMsg, keptMsg } = formatWorktreeNotices(name, res);
       if (refMsg) {
