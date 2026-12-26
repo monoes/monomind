@@ -200,7 +200,7 @@ function buildHooksJson(asyncHooks) {
   const cmd = (command, timeout) =>
     timeout === undefined ? { type: 'command', command } : { type: 'command', command, timeout };
   const kgGuard =
-    'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
+    'case "$MONOMIND_KG_NUDGE" in 1|[tT][rR][uU][eE]|[oO][nN]|[yY][eE][sS]) ;; *) exit 0;; esac; ' +
     '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
 
   const config = {
