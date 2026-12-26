@@ -93,6 +93,7 @@ import { computeSafeChunk } from './antigravity-runner.js';
 // Reused, not reimplemented — see antigravity-runner.ts's own header for why
 // a fence can legitimately span multiple incremental deltas and must never
 // surface, complete or partial, in visible text.
+import { hostSleep } from './host-suspend.js';
 import {
   type OpencodeServer,
   RESTRICTED_NEEDS_OWN_SERVER,
@@ -192,6 +193,8 @@ export class OpencodeAgentRunner implements AgentRunner {
     const eventsSub: any = await client.event.subscribe();
     const events: any = eventsSub.stream;
 
+    // Kept up between the awaits too, so no sleep during a round goes unseen.
+    const releaseClock = hostSleep.retain();
     try {
       // One opencode session per role run. The system prompt (plus the fence
       // protocol for org tools) is carried on each prompt() call's `system`
@@ -288,9 +291,10 @@ export class OpencodeAgentRunner implements AgentRunner {
           const partVisible = new Map<string, string>();
           const partOrder: string[] = [];
 
-          const roundDeadline = Date.now() + TURN_TIMEOUT_MS;
+          // The awake clock, as in withTimeout: a host sleep is not part of the turn.
+          const roundDeadline = hostSleep.awake() + TURN_TIMEOUT_MS;
           for (;;) {
-            const remaining = roundDeadline - Date.now();
+            const remaining = roundDeadline - hostSleep.awake();
             if (remaining <= 0) {
               throw new Error(
                 `OpencodeAgentRunner: opencode round ${round} exceeded the ` +
@@ -472,6 +476,7 @@ export class OpencodeAgentRunner implements AgentRunner {
       }
     } finally {
       unsubscribeAbort();
+      releaseClock();
       server?.stop();
       // Termination path: close the ephemeral server we spawned. (Attached
       // servers are the user's — never close those.) This also tears down

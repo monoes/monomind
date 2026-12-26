@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -139,6 +139,32 @@ describe('org_compact_role / org_clear_role', () => {
     expect(slot.resetCount ?? 0).toBe(0);
     expect(running.respawning.has('worker')).toBe(false);
     await daemon.stopOrg(name);
+  });
+
+  it('compact: a host sleep does not use up the wait for the summary', async () => {
+    // The summary arrives after the computer slept for an hour, well inside the awake wait.
+    const runner = {
+      run: async function* (args: any) {
+        for await (const m of args.prompt) {
+          const c = String(m.message.content);
+          if (c.includes('[system: context compaction]')) {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(Date.now() + 3_600_000);
+            await new Promise((r) => setTimeout(r, 100));
+            yield { type: 'assistant', text: markedReply(c, 'GOAL: ship it.') };
+          }
+          yield { type: 'result', subtype: 'success' };
+        }
+      },
+    };
+    const { daemon, name } = await start({ max_role_resets: 10 }, runner);
+    try {
+      const res = await daemon.compactRole(name, 'boss', { roleId: 'worker', reason: 'long' });
+      expect(res.success).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await daemon.stopAll();
+    }
   });
 
   it('rejects the coordinator, an unknown role, a non-coordinator caller and bad input', async () => {

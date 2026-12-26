@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
+import { hostSleep } from './host-suspend.js';
 
 import { type ReplaceMode, replaceRole } from './role-respawn.js';
 import { boundedString, type RespawnInput } from './role-slot.js';
@@ -144,8 +145,8 @@ async function requestSummary(
   });
   try {
     mailbox.pushInternal(request);
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
+    const deadline = hostSleep.awake() + timeoutMs; // a host sleep is not part of the turn
+    while (hostSleep.awake() < deadline) {
       if (mailbox.isClosed || runtime.status !== 'running') break;
       if (mailbox.consumedRealCount > consumedBefore && !mailbox.turnActive) break;
       await new Promise((r) => setTimeout(r, 25));
