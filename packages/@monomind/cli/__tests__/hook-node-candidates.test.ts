@@ -97,7 +97,9 @@ describe.each(SHELLS)('the recorded path, through %s', (sh) => {
     const r = gate(home('D:/nodejs/node.exe\n'), { sh, PATH: winBin });
     expect(ran(r)).toEqual([7, 'windows']);
     // What `node -p process.execPath` prints there; on this disk it is a file name.
-    fakeNode(join(project, 'E:\\nodejs\\node.exe'), 'backslashes');
+    // The PATH entry is for this disk only: a name without a slash is looked up there.
+    const file = 'E:\\nodejs\\node.exe';
+    symlinkSync(fakeNode(join(project, file), 'backslashes'), join(winBin, file));
     const printed = gate(home('E:\\nodejs\\node.exe\r\n'), { sh, PATH: winBin });
     expect(ran(printed)).toEqual([7, 'backslashes']);
     expect(ran(gate(home('E:\\nodejs\\node.exe\n'), { sh }))).toEqual([2, undefined]);
