@@ -178,9 +178,18 @@ export function repairAntigravityFiles(
       removeIfEmptyDir(path.join(targetDir, '.gemini'));
       updated.push('.gemini/rules/monomind.md -> .agents/rules/monomind.md');
     } else {
-      guard.warnings.push(
-        '.gemini/rules/monomind.md was edited, so it was kept. Antigravity reads workspace rules from .agents/rules/*.md (with YAML frontmatter `trigger: always_on`).',
-      );
+      const existed = fs.existsSync(newRulesPath);
+      const pointerContent =
+        `${generateGeminiRulesMd(options).trimEnd()}\n\n` +
+        '> Note: your edited `.gemini/rules/monomind.md` was kept; move any custom rules you want Antigravity to load into `.agents/rules/`.\n';
+      if (guard.write(newRulesPath, pointerContent) === 'written') {
+        updated.push('.agents/rules/monomind.md');
+      }
+      if (!existed) {
+        guard.warnings.push(
+          '.gemini/rules/monomind.md was edited, so it was kept; wrote .agents/rules/monomind.md with a pointer to it. Move custom rules you want Antigravity to load into .agents/rules/*.md.',
+        );
+      }
     }
   } else if (fs.existsSync(newRulesPath) && fs.statSync(newRulesPath).isFile()) {
     if (guard.write(newRulesPath, generateGeminiRulesMd(options)) === 'written') {

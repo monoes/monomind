@@ -162,7 +162,7 @@ describe('Antigravity init upgrade repair', () => {
     expect(after.mcpServers).toEqual({ custom: { command: 'my-server' } });
   });
 
-  it('preserves user-owned .gemini/settings.json statusLine and user-edited .gemini/rules/monomind.md', async () => {
+  it('preserves user-owned .gemini/settings.json statusLine and user-edited .gemini/rules/monomind.md, writes .agents/rules/monomind.md with a pointer, and warns once', async () => {
     const dir = makeTempDir();
     mkdirSync(join(dir, '.gemini', 'rules'), { recursive: true });
     const customRules = '# My Custom Rules\nNever deploy on Fridays.\n';
@@ -178,6 +178,20 @@ describe('Antigravity init upgrade repair', () => {
     expect(JSON.parse(readFileSync(join(dir, '.gemini', 'settings.json'), 'utf-8'))).toEqual(
       customSettings,
     );
-    expect(res.warnings?.some((w) => w.includes('.gemini/rules/monomind.md'))).toBe(true);
+    const newRulesPath = join(dir, '.agents', 'rules', 'monomind.md');
+    expect(existsSync(newRulesPath)).toBe(true);
+    const newRules = readFileSync(newRulesPath, 'utf-8');
+    expect(newRules).toMatch(/^---\ntrigger: always_on\n/);
+    expect(newRules).toContain('.gemini/rules/monomind.md');
+    expect(res.warnings?.filter((w) => w.includes('.gemini/rules/monomind.md'))).toHaveLength(1);
+
+    // Second upgrade is idempotent and does not repeat the warning.
+    const second = await executeUpgrade(dir, false);
+    expect(second.success).toBe(true);
+    expect(readFileSync(join(dir, '.gemini', 'rules', 'monomind.md'), 'utf-8')).toBe(customRules);
+    expect(readFileSync(newRulesPath, 'utf-8')).toBe(newRules);
+    expect(second.warnings?.filter((w) => w.includes('.gemini/rules/monomind.md')) ?? []).toEqual(
+      [],
+    );
   });
 });
