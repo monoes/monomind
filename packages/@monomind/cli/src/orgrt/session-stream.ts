@@ -14,6 +14,7 @@ import {
 } from './bash-timeout.js';
 import { contextSurface } from './context-surface.js';
 import type { OrgEffortLevel, resolveRoleCostTier } from './cost-tier.js';
+import { type AwakeTimer, awakeTimeout } from './host-suspend.js';
 import type { StreamOptions } from './mailbox.js';
 import { NOTES_BUDGET, readNotes, selectNotes } from './notes.js';
 import { toolchainRoleEnv } from './operator-toolchain-paths.js';
@@ -310,16 +311,16 @@ export async function openSessionStream(
   const openedAt = Date.now();
   const iterator = stream[Symbol.asyncIterator]();
   const SILENT = Symbol('silent');
-  let silentTimer: ReturnType<typeof setTimeout> | undefined;
+  let silentTimer: AwakeTimer | undefined;
   const silentMs = opts.silentSessionMs ?? SILENT_SESSION_MS;
   const firstPull = await Promise.race([
     iterator.next(),
     new Promise<typeof SILENT>((resolve) => {
-      silentTimer = setTimeout(() => resolve(SILENT), silentMs);
-      (silentTimer as { unref?: () => void }).unref?.();
+      silentTimer = awakeTimeout(() => resolve(SILENT), silentMs);
+      silentTimer.unref();
     }),
   ]);
-  clearTimeout(silentTimer);
+  silentTimer?.clear();
   if (firstPull === SILENT) {
     bus.emit({
       type: 'audit',

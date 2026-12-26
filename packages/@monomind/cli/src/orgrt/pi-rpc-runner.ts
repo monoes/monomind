@@ -59,6 +59,7 @@ import {
   killOnAbort,
 } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { type AwakeTimer, awakeInterval, awakeTimeout, hostSleep } from './host-suspend.js';
 import { classifyStderr } from './kimicode-runner.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
@@ -235,7 +236,7 @@ export class PiRpcAgentRunner implements AgentRunner {
 
     // Startup-hang detection, once at process start (the process is long-lived).
     let sawAnyEvent = false;
-    let hangTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
       if (!sawAnyEvent) {
         closed = true;
         killChild();
@@ -246,7 +247,7 @@ export class PiRpcAgentRunner implements AgentRunner {
       if (!sawAnyEvent) {
         sawAnyEvent = true;
         if (hangTimer) {
-          clearTimeout(hangTimer);
+          hangTimer.clear();
           hangTimer = undefined;
         }
       }
@@ -257,9 +258,9 @@ export class PiRpcAgentRunner implements AgentRunner {
     // window) and while no prompt is in flight (the mailbox idles normally).
     let toolCallInFlight = false;
     let turnInFlight = false;
-    const silenceWatchdog: ReturnType<typeof setInterval> = setInterval(() => {
+    const silenceWatchdog = awakeInterval(() => {
       if (closed || toolCallInFlight || !turnInFlight) return;
-      if (Date.now() - lastEventAt > SETTLE_TIMEOUT_MS) {
+      if (Date.now() - hostSleep.shift(lastEventAt) > SETTLE_TIMEOUT_MS) {
         closed = true;
         killChild();
         pushEvents([{ type: '__hang__' }]);
@@ -423,8 +424,8 @@ export class PiRpcAgentRunner implements AgentRunner {
       throw err;
     } finally {
       unsubscribeAbort();
-      if (hangTimer) clearTimeout(hangTimer);
-      clearInterval(silenceWatchdog);
+      hangTimer?.clear();
+      silenceWatchdog.clear();
       if (processExited) {
         // Confirmed dead — a pending SIGKILL escalation is no longer needed.
         if (killTimer) clearTimeout(killTimer);

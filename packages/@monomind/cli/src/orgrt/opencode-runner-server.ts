@@ -28,6 +28,7 @@
 
 import type { AgentRunArgs } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { awakeTimeout } from './host-suspend.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 
@@ -138,7 +139,7 @@ export function startOpencodeServer(args: AgentRunArgs): Promise<OpencodeServer>
     const settle = (fn: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      timer.clear();
       fn();
     };
     const die = (what: string) =>
@@ -147,7 +148,7 @@ export function startOpencodeServer(args: AgentRunArgs): Promise<OpencodeServer>
         proc.stop();
         reject(new Error(`OpencodeAgentRunner: opencode serve ${what}\n${out}`.trimEnd()));
       });
-    const timer = setTimeout(() => die('did not start in time'), SERVER_START_TIMEOUT_MS);
+    const timer = awakeTimeout(() => die('did not start in time'), SERVER_START_TIMEOUT_MS);
     const onOutput = (c: Buffer) => {
       // The SDK reads the same line ("opencode server listening on <url>").
       out = (out + c.toString()).slice(-4000);
@@ -240,10 +241,10 @@ export async function resolveEffortVariant(
   }
 }
 
-/** Race a promise against a wall-clock timeout. */
+/** Race a promise against a timeout (host suspension not counted). */
 export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(
+    const t = awakeTimeout(
       () =>
         reject(
           new Error(
@@ -254,11 +255,11 @@ export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promis
     );
     p.then(
       (v) => {
-        clearTimeout(t);
+        t.clear();
         resolve(v);
       },
       (e) => {
-        clearTimeout(t);
+        t.clear();
         reject(e);
       },
     );

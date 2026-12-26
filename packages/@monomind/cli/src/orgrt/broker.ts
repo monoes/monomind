@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { hostSleep } from './host-suspend.js';
 import { ORG_NAME_RE } from './types.js';
 
 export interface BrokerEntry {
@@ -150,7 +151,7 @@ export function lookupOrg(
 ): BrokerEntry | null {
   try {
     const entry = JSON.parse(readFileSync(entryPath(name, dir), 'utf8')) as BrokerEntry;
-    if (Date.now() - entry.updatedAt >= staleMs) return null;
+    if (Date.now() - hostSleep.shift(entry.updatedAt) >= staleMs) return null;
     return entry;
   } catch {
     return null;

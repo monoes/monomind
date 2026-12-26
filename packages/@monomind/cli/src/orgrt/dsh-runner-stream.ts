@@ -3,6 +3,7 @@ import type { AgentMessage, AgentRunArgs } from './agent-runner.js';
 import { killOnAbort } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
 import { type DshEvent, DshToolCalls, parseDshLine } from './dsh-runner-parse.js';
+import { awakeTimeout } from './host-suspend.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { TOOL_CALL_RE } from './tool-fence.js';
@@ -114,7 +115,7 @@ export async function* streamTurn(
     killTimer.unref?.();
   };
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
@@ -197,7 +198,7 @@ export async function* streamTurn(
       for (const m of tools.flush(sid)) yield { kind: 'message', message: m };
     }
   } finally {
-    clearTimeout(timer);
+    timer.clear();
     unsubscribeAbort();
     proc.stop();
     if (child.exitCode === null && child.signalCode === null) {

@@ -20,6 +20,7 @@ import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
+import { hostSleep } from './host-suspend.js';
 import {
   cleanupReleaseWorktrees,
   detectOriginDrift,
@@ -193,7 +194,7 @@ function staleReason(info: LockInfo | undefined, lockDir: string): string | unde
     return 'its run ended: org-stopped';
   if (info.heartbeat) {
     const m = mtimeMs(info.heartbeat);
-    if (m !== undefined && now - m >= HEARTBEAT_MS) {
+    if (m !== undefined && now - hostSleep.shift(m) >= HEARTBEAT_MS) {
       return `no activity in ${info.heartbeat} for ${Math.floor((now - m) / 60_000)} min`;
     }
   }

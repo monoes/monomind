@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { OrgBus } from '../bus.js';
 import type { OrgDaemon } from '../daemon.js';
 import type { RunningOrg } from '../daemon-types.js';
+import { awakeInterval, hostSleep } from '../host-suspend.js';
 import * as questionOps from '../questions.js';
 import { RUNTIME_SENDER } from './deliver.js';
 import { EventLog, parseLog } from './events.js';
@@ -46,7 +47,7 @@ export function startUnreadWatch(
   const intervalMs = unreadIntervalMs(running.def.run_config);
   if (intervalMs === null) return undefined;
   const { bus } = running;
-  const watch = new UnreadWatch(intervalMs);
+  const watch = new UnreadWatch(intervalMs, (t) => hostSleep.shift(t));
   const startedAt = Date.now();
   const sent = new Map<string, { n: number; at: number }>();
   try {
@@ -127,10 +128,10 @@ export function startUnreadWatch(
       });
     }
   };
-  const timer = setInterval(tick, Math.min(10_000, Math.max(50, intervalMs / 3)));
-  (timer as { unref?: () => void }).unref?.();
+  const timer = awakeInterval(tick, Math.min(10_000, Math.max(50, intervalMs / 3)));
+  timer.unref();
   const stop = (): void => {
-    clearInterval(timer);
+    timer.clear();
     decided.stop();
   };
   return stop;

@@ -29,6 +29,7 @@ import {
   turnHubDaemons,
 } from './cline-runner-host.js';
 import type { ClineHost } from './cline-runner-types.js';
+import { awakeTimeout } from './host-suspend.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { createRunnerInputDir, writeRunnerInput } from './runner-inputs.js';
 
@@ -137,7 +138,7 @@ export function launchCline(
     killTimer.unref?.();
   };
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
@@ -168,7 +169,7 @@ export function launchCline(
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      clearTimeout(timer);
+      timer.clear();
       unsubscribeAbort();
       args.signal?.removeEventListener('abort', onAbort);
       proc.stop();

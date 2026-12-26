@@ -22,6 +22,7 @@ import type {
   CodexTokenUsage,
   TurnOutcome,
 } from './codex-runner-types.js';
+import { awakeTimeout } from './host-suspend.js';
 import { classifyStderr } from './kimicode-runner.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
@@ -236,7 +237,7 @@ export async function* streamTurn(
   // Arm the turn timeout BEFORE consuming stdout — a hung CLI must be
   // killed while we're still reading, not after it finishes.
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
@@ -393,7 +394,7 @@ export async function* streamTurn(
     // reports them as cancelled.
     if (!timedOut && !args.signal?.aborted) yield* toolItems.flush(lastThreadId);
   } finally {
-    clearTimeout(timer);
+    timer.clear();
     unsubscribeAbort();
     proc.stop();
     if (child.exitCode === null && child.signalCode === null) {

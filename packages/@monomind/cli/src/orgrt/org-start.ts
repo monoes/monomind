@@ -150,7 +150,9 @@ async function startOrgInner(
     // The watchdog's own events must not count as org activity, or a hung
     // boss would never trip the "nudge produced no activity" stop and a
     // silent role would clear its own no-progress alarm.
-    const selfEmitted = /^(idle-nudge|no-progress|hold-expired|lead-watch)$/.test(e.reason ?? '');
+    const selfEmitted = /^(idle-nudge|no-progress|hold-expired|lead-watch|host-suspended)$/.test(
+      e.reason ?? '',
+    );
     if (!selfEmitted) lastActivity = Date.now();
     if (e.type === 'tool') lastToolActivity = Date.now();
     if (e.from && !selfEmitted) {

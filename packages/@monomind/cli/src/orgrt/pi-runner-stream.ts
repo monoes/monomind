@@ -2,6 +2,7 @@
 import type { AgentRunArgs } from './agent-runner.js';
 import { killOnAbort } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { type AwakeTimer, awakeTimeout } from './host-suspend.js';
 import { classifyStderr } from './kimicode-runner.js';
 import { parsePiLine } from './pi-runner-parse.js';
 import {
@@ -122,13 +123,13 @@ export async function* streamTurn(
     killTimer = setTimeout(() => proc.target.kill('SIGKILL'), KILL_GRACE_MS);
     killTimer.unref?.();
   };
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
 
   // See STARTUP_GRACE_MS — disarmed by the first stdout chunk below.
-  let hangTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+  let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
     hangSuspected = true;
     killChild();
   }, STARTUP_GRACE_MS);
@@ -186,7 +187,7 @@ export async function* streamTurn(
     let buf = '';
     for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
       if (hangTimer) {
-        clearTimeout(hangTimer);
+        hangTimer.clear();
         hangTimer = undefined;
       }
       buf += chunk.toString();
@@ -198,8 +199,8 @@ export async function* streamTurn(
     }
     if (buf.trim()) yield* emit(buf);
   } finally {
-    clearTimeout(timer);
-    if (hangTimer) clearTimeout(hangTimer);
+    timer.clear();
+    hangTimer?.clear();
     unsubscribeAbort();
     proc.stop();
     if (child.exitCode === null && child.signalCode === null) {

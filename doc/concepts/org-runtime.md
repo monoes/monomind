@@ -260,6 +260,10 @@ Routes `org_send` tool calls:
 - **Sandbox stubs stay out of the repository's change list.** A role in a repo checkout holds empty stub files in the repo root for the whole run (`.bashrc`, `.gitconfig`, `.claude/hooks`, …). While they exist the runtime lists them in a marked block of the repo's `info/exclude` (linked worktrees included), and removes the block when they are gone. A real file of the same name with content is never listed.
 - **The Claude and OpenCode SDKs are installed on the host, not by the role.** `~/.monomind/deps` is read-only to roles, so before it starts a role whose effective runtime is `claude` the runtime installs the pinned SDK through the hash-pinned installer (`role-deps-installed` audit; `role-deps-missing` when it fails, retried after 10 minutes), and the OpenCode runner installs `@opencode-ai/sdk` on first use the same way. Roles on other runtimes trigger no download. The install prints one line to stderr first (what, size, from the npm registry, and how to refuse). `MONOMIND_NO_AUTO_INSTALL=1` turns the host install off (it refuses the download; the same variable governs every automatic install), and `monomind deps install` (or `monomind deps install opencode`) installs into the cache regardless. That command refuses to run inside an org role.
 
+### 4.7 Host sleep
+
+- **A sleep is not a stall.** A heartbeat tick more than 60 s late counts as suspension: the run records one `host-suspended` audit event (`data.seconds`), and that time is not counted by the idle watchdog (nudge, stop, hold expiry, no-progress alarm), the lead watch, the unread-document watch, endpoint reply waits, broker and release-lock heartbeats, or the runners' silence and turn timeouts. A role still silent after the wake is caught after its normal limit. Wall-clock limits keep the wall clock: a schedule's `max_run`, a `budget_window`, `org_task_block` times, checkpoint age, and timeouts given on the command line ([`host-suspend.ts`](packages/@monomind/cli/src/orgrt/host-suspend.ts)).
+
 ## 5. Org Config Schema
 
 **Source:** [`orgrt/types.ts`](packages/@monomind/cli/src/orgrt/types.ts)  

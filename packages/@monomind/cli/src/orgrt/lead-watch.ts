@@ -33,6 +33,7 @@ import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { type AwaitFacts, awaitFacts, awaitingDocuments } from './documents/awaiting.js';
 import { leadFor } from './documents/lead-rules.js';
+import { awakeInterval, hostSleep } from './host-suspend.js';
 import * as questionOps from './questions.js';
 import { isTerminalStatus } from './task-dag.js';
 import type { BusEvent } from './types.js';
@@ -94,6 +95,8 @@ export interface Notice {
 interface Episode {
   kind: Notice['kind'];
   notices: number;
+  /** When the last notice went out, and when the next may. */
+  at: number;
   nextAt: number;
   /** Task ids the lead was told about. */
   told: Set<string>;
@@ -123,7 +126,11 @@ export class LeadWatch {
   /** Tasks the lead has dealt with or acknowledged: never mentioned again. */
   private settled = new Set<string>();
 
-  constructor(private cfg: LeadWatchConfig) {}
+  constructor(
+    private cfg: LeadWatchConfig,
+    /** Moves a time past the host's suspensions since (host-suspend.ts). */
+    private awake: (since: number) => number = (since) => since,
+  ) {}
 
   /** The lead messaged `role`: acknowledge every task it was told about. True when there was one. */
   acknowledge(role: string): boolean {
@@ -170,17 +177,19 @@ export class LeadWatch {
       const first = Math.min(...open.map((t) => t.since));
       const kind: Notice['kind'] = r.started ? 'silent' : 'not-started';
       // A silent role is silent since its last event or since the work arrived.
-      const clock = r.started ? Math.max(r.lastActivity, first) : first;
+      const clock = this.awake(r.started ? Math.max(r.lastActivity, first) : first);
       const limit = r.started ? this.cfg.silentMs : this.cfg.notStartedMs;
       if (now - clock < limit) continue;
       seen.add(r.id);
       let ep = this.episodes.get(r.id);
       if (ep && ep.kind !== kind) ep = undefined;
-      if (!ep) ep = { kind, notices: 0, nextAt: 0, told: new Set() };
+      if (!ep) ep = { kind, notices: 0, at: 0, nextAt: 0, told: new Set() };
       this.episodes.set(r.id, ep);
-      if (ep.notices >= MAX_NOTICES || (ep.notices > 0 && now < ep.nextAt)) continue;
+      const early = ep.notices > 0 && now < this.awake(ep.at) + (ep.nextAt - ep.at);
+      if (ep.notices >= MAX_NOTICES || early) continue;
       for (const t of open) ep.told.add(t.id);
       ep.notices++;
+      ep.at = now;
       ep.nextAt = now + limit * 2 ** ep.notices;
       const ids = open.map((t) => t.id);
       out.push({
@@ -287,7 +296,7 @@ export function startLeadWatch(
 ): (() => void) | undefined {
   const cfg = leadWatchConfig(running.def.run_config);
   if (!cfg) return undefined;
-  const watch = new LeadWatch(cfg);
+  const watch = new LeadWatch(cfg, (t) => hostSleep.shift(t));
   const { bus } = running;
   const leadOf = (id: string): string => leadFor(running.def, id, running.bossRoleId);
   bus.subscribe((e: BusEvent) => {
@@ -346,11 +355,11 @@ export function startLeadWatch(
       });
     }
   };
-  const timer = setInterval(
+  const timer = awakeInterval(
     tick,
     Math.min(10_000, Math.max(50, Math.min(cfg.notStartedMs, cfg.silentMs) / 3)),
   );
-  (timer as { unref?: () => void }).unref?.();
-  const stop = (): void => clearInterval(timer);
+  timer.unref();
+  const stop = (): void => timer.clear();
   return stop;
 }

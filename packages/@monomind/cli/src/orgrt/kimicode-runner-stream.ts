@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import type { AgentRunArgs } from './agent-runner.js';
 import { killOnAbort } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { awakeTimeout } from './host-suspend.js';
 import type { KimiStreamEvent } from './kimicode-runner-parse.js';
 import {
   classifyStderr,
@@ -125,7 +126,7 @@ export async function* streamTurn(
   // Arm the turn timeout BEFORE consuming stdout — a hung CLI must be
   // killed while we're still reading, not after it finishes.
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const timer = awakeTimeout(() => {
     timedOut = true;
     killChild();
   }, TURN_TIMEOUT_MS);
@@ -171,7 +172,7 @@ export async function* streamTurn(
       }
     }
   } finally {
-    clearTimeout(timer);
+    timer.clear();
     unsubscribeAbort();
     proc.stop();
     if (child.exitCode === null && child.signalCode === null) {

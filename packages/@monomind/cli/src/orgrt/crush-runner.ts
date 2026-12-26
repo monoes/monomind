@@ -91,6 +91,7 @@ import {
   turnError,
 } from './crush-runner-error.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
+import { type AwakeTimer, awakeTimeout } from './host-suspend.js';
 import { realBinary } from './launcher-binary.js';
 import { PiTextStream } from './pi-runner-state.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
@@ -351,13 +352,13 @@ export class CrushAgentRunner implements AgentRunner {
       killTimer = setTimeout(() => proc.target.kill('SIGKILL'), KILL_GRACE_MS);
       killTimer.unref?.();
     };
-    const timer = setTimeout(() => {
+    const timer = awakeTimeout(() => {
       timedOut = true;
       killChild();
     }, TURN_TIMEOUT_MS);
 
     // See STARTUP_GRACE_MS — disarmed by the first stdout chunk below.
-    let hangTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
       hangSuspected = true;
       killChild();
     }, STARTUP_GRACE_MS);
@@ -419,7 +420,7 @@ export class CrushAgentRunner implements AgentRunner {
         if (!sawOutput) {
           sawOutput = true;
           if (hangTimer) {
-            clearTimeout(hangTimer);
+            hangTimer.clear();
             hangTimer = undefined;
           }
         }
@@ -445,8 +446,8 @@ export class CrushAgentRunner implements AgentRunner {
       const rest = stream.flush();
       if (rest) yield { kind: 'assistant', text: rest };
     } finally {
-      clearTimeout(timer);
-      if (hangTimer) clearTimeout(hangTimer);
+      timer.clear();
+      hangTimer?.clear();
       unsubscribeAbort();
       proc.stop();
       if (child.exitCode === null && child.signalCode === null) {

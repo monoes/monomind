@@ -9,6 +9,7 @@ import {
   killOnAbort,
 } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
+import { awakeTimeout } from './host-suspend.js';
 import { kiloVersionRefusal } from './kilo-version.js';
 import { realBinary } from './launcher-binary.js';
 import { spawnRunnerProcess } from './process-group-spawn.js';
@@ -108,7 +109,7 @@ export class KiloAgentRunner implements AgentRunner {
       // EPIPE arrives when the CLI rejects configuration before reading stdin.
       child.stdin?.on('error', () => {});
       const unsubscribe = killOnAbort(args.signal, proc.target, 100);
-      const timer = setTimeout(
+      const timer = awakeTimeout(
         () => {
           timedOut = true;
           proc.target.kill('SIGTERM');
@@ -231,7 +232,7 @@ export class KiloAgentRunner implements AgentRunner {
           ...(sessionCost !== undefined ? { cost_usd: sessionCost } : {}),
         };
       } finally {
-        clearTimeout(timer);
+        timer.clear();
         unsubscribe();
         proc.target.kill('SIGTERM');
         const escalation = setTimeout(() => proc.target.kill('SIGKILL'), 100);

@@ -21,6 +21,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { OrgDaemon, RunningOrg } from './daemon.js';
+import { hostSleep } from './host-suspend.js';
 import { newMessageId, peekInbox, type QueuedMessage, queueMessage, takeQueued } from './inbox.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import type { OrgDef, OrgRole } from './types.js';
@@ -177,6 +178,7 @@ export async function postToEndpoint(
 export interface EndpointWait {
   role: string;
   messageId: string;
+  since?: number;
   until: number;
 }
 
@@ -185,6 +187,7 @@ export function recordEndpointWait(org: RunningOrg, role: OrgRole, messageId: st
   org.endpointWaits.push({
     role: role.id,
     messageId,
+    since: Date.now(),
     until: Date.now() + (role.endpoint?.timeout_ms ?? DEFAULT_ENDPOINT_WAIT_MS),
   });
 }
@@ -202,7 +205,11 @@ export function clearEndpointWait(org: RunningOrg, orgName: string, from: string
 /** True while any endpoint wait is unexpired (expired ones are pruned). */
 export function hasActiveEndpointWait(org: RunningOrg, now = Date.now()): boolean {
   if (!org.endpointWaits?.length) return false;
-  org.endpointWaits = org.endpointWaits.filter((w) => w.until > now);
+  // A host suspension is not time the endpoint had to reply in.
+  org.endpointWaits = org.endpointWaits.filter((w) => {
+    const slept = w.since === undefined ? 0 : hostSleep.shift(w.since) - w.since;
+    return w.until + slept > now;
+  });
   return org.endpointWaits.length > 0;
 }
 
