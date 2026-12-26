@@ -60,24 +60,60 @@ function grantAllows(g: unknown, ctx: DrillGrantContext): boolean {
   return !!ctx.org && !!ctx.role && o.includes(ctx.org) && r.includes(ctx.role);
 }
 
+function readTrustedOperatorSettings(home: string): { org?: Record<string, unknown> } | undefined {
+  if (!home) return undefined;
+  const path = join(home, '.monomind', OPERATOR_SETTINGS_FILE);
+  try {
+    const st = lstatSync(path);
+    if (!st.isFile() || (st.mode & 0o022) !== 0) return undefined;
+    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return undefined;
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    return parsed as { org?: Record<string, unknown> };
+  } catch {
+    return undefined;
+  }
+}
+
 /** `org.allowDrillSigning`: true when the operator wrote exactly `true`, or a
  *  scoped, time-limited grant (#720) that matches `ctx`. */
 export function allowDrillSigning(
   home: string = trustedHome(),
   ctx: DrillGrantContext = {},
 ): boolean {
-  if (!home) return false;
-  const path = join(home, '.monomind', OPERATOR_SETTINGS_FILE);
-  try {
-    const st = lstatSync(path);
-    if (!st.isFile() || (st.mode & 0o022) !== 0) return false;
-    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return false;
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-      org?: { allowDrillSigning?: unknown };
-    };
-    const v = parsed?.org?.allowDrillSigning;
-    return v === true || grantAllows(v, ctx);
-  } catch {
-    return false;
+  const v = readTrustedOperatorSettings(home)?.org?.allowDrillSigning;
+  return v === true || grantAllows(v, ctx);
+}
+
+/** Operator-only question notification settings from `~/.monomind/operator-settings.json`.
+ *  Never read from the org definition or project files, which roles may edit. */
+export interface OperatorQuestionNotifySettings {
+  /** Explicit false disables question notifications; undefined keeps the default. */
+  enabled?: boolean;
+  /** Custom operator executable (`[exe, ...fixedArgs]`), invoked without a shell. */
+  command?: string[];
+}
+
+export function operatorQuestionNotifySettings(
+  home: string = trustedHome(),
+): OperatorQuestionNotifySettings {
+  const org = readTrustedOperatorSettings(home)?.org;
+  if (!org || typeof org !== 'object') return {};
+  const enabled = typeof org.questionNotify === 'boolean' ? org.questionNotify : undefined;
+  let command: string[] | undefined;
+  const raw = org.questionNotifyCommand;
+  if (typeof raw === 'string' && raw.trim()) {
+    command = [raw.trim()];
+  } else if (
+    Array.isArray(raw) &&
+    raw.length > 0 &&
+    raw.every((x) => typeof x === 'string') &&
+    (raw[0] as string).trim()
+  ) {
+    command = raw as string[];
   }
+  return {
+    ...(enabled !== undefined ? { enabled } : {}),
+    ...(command ? { command } : {}),
+  };
 }

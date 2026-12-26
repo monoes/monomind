@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import type { OrgDaemon } from './daemon.js';
 import { queueMessage } from './inbox.js';
+import { notifyBlockingQuestionOpened } from './question-notify.js';
 import {
   closedQuestionReason,
   dismissalNote,
@@ -130,6 +131,17 @@ export function askHuman(
   question: string,
   blocking = true,
 ): Promise<string> {
+  return askHumanRecord(daemon, org, role, question, blocking).then((r) => r.receipt);
+}
+
+/** Same as askHuman, returning both the persisted questionId and tool receipt. */
+export function askHumanRecord(
+  daemon: OrgDaemon,
+  org: string,
+  role: string,
+  question: string,
+  blocking = true,
+): Promise<{ questionId: string; receipt: string }> {
   return withQuestionsLock(daemon, org, async () => {
     const running = daemon.orgs.get(org);
     const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -145,9 +157,11 @@ export function askHuman(
     });
     writeQuestions(daemon.root, org, data);
     running?.bus.emit({ type: 'question', from: role, data: { questionId, question, blocking } });
-    return blocking
+    notifyBlockingQuestionOpened(daemon, org, { questionId, role, question, blocking });
+    const receipt = blocking
       ? `Question recorded (id ${questionId}) — a human will answer it; you'll receive the answer as a new message. It is marked BLOCKING: end your turn now and wait for the answer — do not assume or invent it, and do not call org_complete until it arrives (org_complete is refused while it is open). It pauses the org's idle watchdog for up to an hour; after that the run resumes its normal idle checks whether or not the answer has arrived.`
       : `Question recorded (id ${questionId}) — a human will answer it; you'll receive the answer as a new message. It is marked non-blocking, so it does NOT pause the run: keep working.`;
+    return { questionId, receipt };
   });
 }
 
