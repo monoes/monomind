@@ -279,4 +279,16 @@ describe('org pending', () => {
     expect(out.join('\n')).not.toContain('bad: valid');
   });
 
+  it('lists a path once when the project is reached through a symlink', async () => {
+    addOrg('o');
+    const real = realpathSync(root);
+    execFileSync('git', ['init', '-q', real], { env: { HOME: home, PATH: process.env.PATH } });
+    new PlantWatch(real, 'o', () => {}, op).add({ home, env: {}, orgRoot: real, cwd: real });
+    writeFileSync(join(real, '.mcp.json'), '{"mcpServers":{}}');
+    const link = join(mkdtempSync(join(tmpdir(), 'pending-link-')), 'project');
+    symlinkSync(real, link);
+    root = link;
+
+    expect((await items()).filter((i) => i.kind === 'path')).toHaveLength(1);
+  });
 });
