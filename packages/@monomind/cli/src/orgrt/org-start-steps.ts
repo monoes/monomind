@@ -56,6 +56,7 @@ import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import { type OrgDef, OrgDefSchema, projectOrgsDir } from './types.js';
 import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
+import { sweepKeptWorktreesAtStart } from './worktree-sweep.js';
 
 /** Everything startOrgInner needs before it creates the bus: validates the
  *  definition and roster, picks (or resumes) the run, and prepares its cwd. */
@@ -74,6 +75,8 @@ export async function prepareOrgStart(
   checklistWarnings: string[];
   /** #854: confined push roles with no usable credential; printed here, for the bus too. */
   pushWarning: string | undefined;
+  /** Remaining kept worktrees after the org-start clean-tree sweep; printed here and emitted on the bus. */
+  keptWorktreeSummary: string | undefined;
   /** Org sections (plan P3.6): the run's documents runtime; undefined off the sections surface. */
   documents: DocumentsRuntime | undefined;
 }> {
@@ -229,6 +232,9 @@ export async function prepareOrgStart(
   // unrestricted one through. Opt back in with run_config.workspace:
   // 'isolated', or pin an absolute path.
   const ws = daemon.workspaceSetting(def);
+  const startSweep = sweepKeptWorktreesAtStart({ repoRoot: daemon.root, orgName: name });
+  for (const refMsg of startSweep.savedRefNotices) console.warn(`[orgrt] ${refMsg}`);
+  if (startSweep.summaryLine) console.warn(`[orgrt] ${startSweep.summaryLine}`);
   let cwd: string;
   let worktreePath: string | undefined;
   if (ws === 'worktree') {
@@ -363,6 +369,7 @@ export async function prepareOrgStart(
     worktreePath,
     checklistWarnings: checklist.warnings,
     pushWarning,
+    keptWorktreeSummary: startSweep.summaryLine,
     documents,
   };
 }

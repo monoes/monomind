@@ -11,7 +11,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import {
   formatWorktreeNotices,
   preserveAndRemoveWorktree,
@@ -210,5 +211,71 @@ describe('worktree-preserve hardening (gitlinks, ignored files, index flags, ref
     expect(res2.action).toBe('kept');
     expect(res2.reason).toBe('state-unknown');
     expect(existsSync(wt2)).toBe(true);
+  }, 15_000);
+
+  it('at org start, reclaims now-clean kept/suffixed trees and reports remaining count, bounded size and location in one line', async () => {
+    const repo = makeRepo();
+    const orgDir = join(repo, '.monomind/orgs/sweeporg');
+    mkdirSync(orgDir, { recursive: true });
+    writeFileSync(
+      join(repo, '.monomind/orgs/sweeporg.json'),
+      JSON.stringify({
+        name: 'sweeporg',
+        goal: 'check start sweep',
+        run_config: { idle_minutes: 0, workspace: 'worktree-per-role' },
+        roles: [
+          { id: 'boss', title: 'Boss', type: 'boss', reports_to: null },
+          { id: 'dev', title: 'Dev', type: 'worker', reports_to: 'boss' },
+        ],
+      }),
+    );
+
+    const nowCleanWt = join(orgDir, 'worktree-dev-run-old1');
+    const stillDirtyWt = join(orgDir, 'worktree-qa-run-old2');
+    git(repo, 'worktree', 'add', nowCleanWt, 'HEAD', '--detach');
+    git(repo, 'worktree', 'add', stillDirtyWt, 'HEAD', '--detach');
+    writeFileSync(join(stillDirtyWt, 'still-wip.txt'), 'x'.repeat(2048));
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const echoQuery = ({ prompt }: any) =>
+      (async function* () {
+        for await (const m of prompt) {
+          yield {
+            type: 'assistant',
+            message: { content: [{ type: 'text', text: `echo: ${m.message.content}` }] },
+          };
+          yield { type: 'result', subtype: 'success', usage: { input_tokens: 1, output_tokens: 1 } };
+        }
+      })();
+    try {
+      const daemon = new OrgDaemon(repo, {
+        queryFn: echoQuery as any,
+        forward: false,
+        stopWaitMs: 200,
+        crashBackoffsMs: [],
+      });
+      const running = await daemon.startOrg('sweeporg');
+
+      // Now-clean suffixed tree was reclaimed; dirty suffixed tree was kept.
+      expect(existsSync(nowCleanWt)).toBe(false);
+      expect(existsSync(stillDirtyWt)).toBe(true);
+      expect(readFileSync(join(stillDirtyWt, 'still-wip.txt'), 'utf8').length).toBe(2048);
+
+      // Exactly one summary line emitted with count, size and location.
+      const summaryEvent = running.busEvents().find((e) => e.reason === 'worktree-kept-summary');
+      expect(summaryEvent).toBeTruthy();
+      expect(summaryEvent!.msg).toContain('1 kept worktree');
+      expect(summaryEvent!.msg).toMatch(/\d+(\.\d+)?\s*(B|KB|MB|GB)/);
+      expect(summaryEvent!.msg).toContain(orgDir);
+      expect(
+        warnSpy.mock.calls.some(
+          (args) => String(args[0]).includes('1 kept worktree') && String(args[0]).includes(orgDir),
+        ),
+      ).toBe(true);
+
+      await daemon.stopOrg('sweeporg');
+    } finally {
+      warnSpy.mockRestore();
+    }
   }, 15_000);
 });
