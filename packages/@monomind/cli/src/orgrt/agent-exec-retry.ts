@@ -169,12 +169,14 @@ function waitOrCancel(ms: number, opts: AgentExecOptions): Promise<boolean> {
   const framed = (opts.toolSpecs?.length ?? 0) > 0 || opts.stdioFrames;
   const stdin = opts.stdin ?? (framed ? process.stdin : null);
   return new Promise((resolve) => {
+    const startedFlow = !stdin?.readableFlowing;
     let buffer = '';
     const settle = (cancelled: boolean): void => {
       clearTimeout(timer);
       process.removeListener('SIGINT', onSignal);
       process.removeListener('SIGTERM', onSignal);
       stdin?.removeListener('data', onData);
+      if (startedFlow) stdin?.pause();
       resolve(cancelled);
     };
     const onSignal = (): void => settle(true);
@@ -198,5 +200,6 @@ function waitOrCancel(ms: number, opts: AgentExecOptions): Promise<boolean> {
     process.once('SIGINT', onSignal);
     process.once('SIGTERM', onSignal);
     stdin?.on('data', onData);
+    stdin?.resume(); // the finished attempt's bridge paused it
   });
 }

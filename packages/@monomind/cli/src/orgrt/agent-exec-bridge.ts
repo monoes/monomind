@@ -27,6 +27,7 @@ export class StdioToolBridge {
   private closed = false;
   private buffer = '';
   private stopped = false;
+  private release: () => void = () => {};
 
   constructor(
     private stdin: Readable,
@@ -40,7 +41,8 @@ export class StdioToolBridge {
 
   start(): void {
     this.stdin.setEncoding('utf8');
-    this.stdin.on('data', (chunk: string) => {
+    const startedFlow = !this.stdin.readableFlowing;
+    const onData = (chunk: string): void => {
       if (this.stopped) return;
       this.buffer += chunk;
       let nl: number;
@@ -49,8 +51,8 @@ export class StdioToolBridge {
         this.buffer = this.buffer.slice(nl + 1);
         if (line) this.handleLine(line);
       }
-    });
-    this.stdin.on('end', () => {
+    };
+    const onEnd = (): void => {
       // §4.3: EOF fails every pending call and disables further bridging.
       this.closed = true;
       for (const [id, p] of this.pending) {
@@ -58,10 +60,17 @@ export class StdioToolBridge {
         p.settle('ERROR: caller closed stdin');
         this.pending.delete(id);
       }
-    });
-    this.stdin.on('error', () => {
+    };
+    const onError = (): void => {
       this.closed = true;
-    });
+    };
+    this.stdin.on('data', onData).on('end', onEnd).on('error', onError);
+    this.stdin.resume(); // a `data` listener does not restart a paused stream
+    this.release = () => {
+      this.stdin.off('data', onData).off('end', onEnd).off('error', onError);
+      // A paused process.stdin no longer keeps the process alive.
+      if (startedFlow) this.stdin.pause();
+    };
   }
 
   private handleLine(line: string): void {
@@ -142,8 +151,10 @@ export class StdioToolBridge {
     });
   }
 
-  /** Stop reading; fail anything still pending. */
+  /** Stop reading; fail anything still pending. The stream stays usable. */
   stop(): void {
+    this.release();
+    this.release = () => {};
     this.stopped = true;
     this.closed = true;
     for (const [, p] of this.pending) {
