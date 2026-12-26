@@ -230,6 +230,7 @@ describe('init piped stdin/stdout, mcp verify, and per-target skills', () => {
     expect(countDirs(join(aider.dir, '.agents', 'skills'))).toBe(expectedCount);
   }, 30000);
 
+  // reason: runs the CLI through POSIX shell pipes and /dev/null.
   it.skipIf(process.platform === 'win32')(
     'init exits cleanly without hanging with stdin piped, closed, and /dev/null in a temp HOME',
     () => {

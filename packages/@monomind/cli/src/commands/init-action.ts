@@ -548,6 +548,11 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
     output.writeln(`  ${step++}. Verify the install worked:`);
     output.writeln(`     ${output.highlight('monomind mcp verify')}`);
     output.writeln('');
+    output.printInfo(
+      'Optional spreadsheet extraction (.xlsx, .xls, .ods): install SheetJS only when needed with ' +
+        '`pnpm add xlsx` in this project, or `npm install -g xlsx` for a global install.',
+    );
+    output.writeln('');
     if (hasClaude) {
       output.writeln(`  ${step++}. Open Claude Code and type:`);
       output.writeln(
