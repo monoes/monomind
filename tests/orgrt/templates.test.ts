@@ -106,17 +106,14 @@ describe('All templates — schema validity', () => {
     }
   });
 
-  it('sets explicit budgets, turn limits, self-contained boss briefs, open egress, and safe tool policies', () => {
+  it('sets explicit budgets, self-contained boss briefs, open egress, and safe tool policies', () => {
     const DANGEROUS_AUTO_APPROVE = ['Bash', 'WebFetch', 'WebSearch'];
     const NON_SHELL_TEMPLATES = ['content-team', 'kg-extraction'];
 
     for (const name of Object.keys(ORG_TEMPLATES)) {
       const def = buildFromTemplate(name, `test-${name}`)!;
-      // Explicit finite turn limit instead of the 100k fallback
-      expect(def.run_config.max_turns_per_message, name).toBeLessThan(
-        DEFAULT_MAX_TURNS_PER_MESSAGE,
-      );
-      expect(def.run_config.max_turns_per_message, name).toBeGreaterThanOrEqual(20);
+      // A low cap cuts a role off in the middle of a task (#140).
+      expect(def.run_config.max_turns_per_message, name).toBe(DEFAULT_MAX_TURNS_PER_MESSAGE);
 
       // Every role on default priced Claude runtime has an explicit USD budget and leaves egress open (no policy.network)
       for (const role of def.roles) {

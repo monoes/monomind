@@ -9,7 +9,6 @@ import type { RuntimeKind } from './daemon.js';
 import { UNPRICED_RUNTIMES } from './runner-specs.js';
 import { type OrgDef, OrgDefSchema } from './types.js';
 
-export const DEFAULT_TEMPLATE_MAX_TURNS_PER_MESSAGE = 40;
 export const DEFAULT_ROLE_BUDGET_TOKENS = 1_000_000;
 
 export interface BuildTemplateOptions {
@@ -321,7 +320,6 @@ export function buildFromTemplate(
       max_concurrent_agents: t.roles.length,
       budget_tokens: t.roles.length * DEFAULT_ROLE_BUDGET_TOKENS,
       memory_namespace: `org:${orgName}`,
-      max_turns_per_message: DEFAULT_TEMPLATE_MAX_TURNS_PER_MESSAGE,
     },
     // Only a template's own model hint is pinned on Claude; non-Claude runtimes leave
     // adapter_config.model unset so each runtime's own default model applies.

@@ -701,7 +701,7 @@ monomind org create <name> --template <template> [--goal "..."] [--schedule 30m]
 | `--force` | Overwrite an existing org config (otherwise: `Org "<name>" already exists — pass --force to overwrite.`) |
 | `--yes`, `-y` | Skip the per-role model confirmation prompt (asked only in an interactive terminal) |
 
-Starter templates include explicit per-role budgets, a 40-turn per-message limit, self-contained
+Starter templates include explicit per-role budgets, self-contained
 brief instructions on boss roles, and `denyTools` for `Bash` on writing, review, and coordinator
 roles while keeping `Bash` gated on roles that run commands. Network egress (`policy.network`) is
 left unset so custom gateways, research fetches, and all runtimes work out of the box (`org validate`
