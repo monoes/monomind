@@ -17,6 +17,7 @@ import {
 import { reapIdleLaunchedBrowser } from './browser-lifecycle.js';
 import { launchedPids, launchedUserDataDirs, ownedUserDataDirPorts } from './browser-state.js';
 import { DEFAULT_CDP_PORT } from './cdp-port.js';
+import { recordOrgBrowserLease } from './org-leases.js';
 import {
   chromeSpawnEnv,
   launchProfileDirPath,
@@ -205,6 +206,7 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
     '--disable-client-side-phishing-detection',
     '--disable-default-apps',
     '--disable-extensions',
+    '--disable-component-extensions-with-background-pages',
     '--disable-hang-monitor',
     '--disable-popup-blocking',
     '--disable-prompt-on-repost',
@@ -291,6 +293,12 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
     launchedUserDataDirs.set(boundPort, userDataDir);
     if (ownsUserDataDir) ownedUserDataDirPorts.add(boundPort);
     else ownedUserDataDirPorts.delete(boundPort);
+    recordOrgBrowserLease({
+      port: boundPort,
+      pid: child.pid,
+      userDataDir,
+      ownsUserDataDir,
+    });
   };
   // Tracked only once Chrome is CONFIRMED up on `boundPort`, not right after
   // spawn(). For port !== 0 this used to track(port) unconditionally the

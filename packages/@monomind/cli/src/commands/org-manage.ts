@@ -3,11 +3,13 @@
 // `monomind org test-loop | list | delete | mark-complete | migrate` — org
 // config and run-record management.
 
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { migrateOrgFile } from '../orgrt/migrate.js';
+import { cleanupOrgDirPreservingWorktrees } from '../orgrt/org-dir-delete.js';
 import { recordedPidLiveness } from '../orgrt/run-liveness.js';
 import { projectOrgsDir } from '../orgrt/types.js';
+import { formatWorktreeNotices } from '../orgrt/worktree-preserve.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 import {
@@ -211,9 +213,17 @@ export const deleteAction = async (ctx: CommandContext): Promise<CommandResult> 
   }
   const orgSubDir = join(orgsDir, orgName);
   try {
-    if (existsSync(orgSubDir)) rmSync(orgSubDir, { recursive: true, force: true });
-  } catch {
-    /* ignore */
+    const wtCleanup = cleanupOrgDirPreservingWorktrees(cwd, orgName, orgSubDir);
+    for (const r of wtCleanup.results) {
+      const { refMsg, keptMsg } = formatWorktreeNotices(orgName, r);
+      if (refMsg) log(output.warning(refMsg));
+      if (keptMsg) log(output.warning(keptMsg));
+    }
+    for (const r of wtCleanup.refused) {
+      log(output.warning(`org ${orgName}: did not delete ${r.path} (${r.reason})`));
+    }
+  } catch (err) {
+    log(output.warning(`org ${orgName}: could not delete ${orgSubDir}: ${String(err)}`));
   }
   try {
     unlinkSync(join(monomindDir(cwd), 'loops', `${orgName}.md`));

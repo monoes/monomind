@@ -25,6 +25,7 @@ import {
   snapshotOriginState,
   startOriginDriftWatch,
 } from '../../src/orgrt/release-guard.js';
+import { finishOriginDrift } from '../../src/orgrt/release-guard-cleanup.js';
 import { summarizeRun } from '../../src/orgrt/reporting.js';
 import { UNPRICED_RUNTIMES } from '../../src/orgrt/runner-specs.js';
 import type { TaskDag } from '../../src/orgrt/task-dag.js';
@@ -302,12 +303,17 @@ describe('origin drift watch edges', () => {
       goal: 'release',
       roles: [{ id: 'release-captain', title: 'Captain', type: 'boss', reports_to: null }],
     });
-    const stopOrg = vi.fn().mockResolvedValue(undefined);
+    const running = { def, run: runId, bus, bossRoleId: 'release-captain' } as unknown as RunningOrg;
+    // As stopOrg does once the roles have ended; before that nothing is removed.
+    const stopOrg = vi.fn(async () => {
+      expect(existsSync(srcWt)).toBe(true);
+      finishOriginDrift(repo, 'release', running, false);
+    });
     let call = 0;
     const stop = startOriginDriftWatch(
       { root: repo, stopOrg } as unknown as OrgDaemon,
       'release',
-      { def, run: runId, bus, bossRoleId: 'release-captain' } as unknown as RunningOrg,
+      running,
       {
         intervalMs: 15,
         lockRoot,

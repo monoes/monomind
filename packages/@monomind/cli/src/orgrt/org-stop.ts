@@ -14,14 +14,14 @@ import {
   openTasksOf,
   readIdleRecord,
 } from './idle-deadline.js';
-import {
-  cleanupReleaseWorktrees,
-  releaseHeldReleaseLock,
-  releaseReleaseLock,
-} from './release-guard.js';
+import { closeOrgRunBrowsers } from './org-browsers.js';
+import { releaseHeldReleaseLock, releaseReleaseLock } from './release-guard.js';
+import { finishOriginDrift } from './release-guard-cleanup.js';
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
 import { releaseRunTmpdirs } from './role-tmpdir.js';
 import { sandboxStubs } from './sandbox-stubs.js';
+import { releaseRunClaim } from './worktree-accept.js';
+import { formatWorktreeNotices, preserveAndRemoveWorktree } from './worktree-preserve.js';
 
 export async function stopOrg(
   daemon: OrgDaemon,
@@ -205,8 +205,92 @@ async function finishStop(
   }
   // The run's sessions are gone: take down the sandbox stubs it held.
   sandboxStubs.release(`${name}:${org.run}`);
+  // Close any remaining monobrowse browsers owned by this org run BEFORE
+  // releaseRunTmpdirs deletes the role tmpdirs holding their profiles/leases.
+  await closeOrgRunBrowsers({ org: name, run: org.run, orgRoot: daemon.root, bus: org.bus });
   // #480: and every private role TMPDIR a session did not already remove.
   releaseRunTmpdirs(name, org.run);
+  // Clean up git worktrees BEFORE emitting org-stopped / sealing the bus so
+  // saved refs and kept dirty trees are recorded durably in bus.jsonl and
+  // surfaced to the operator. Never force-remove: anchor unbranched commits
+  // with a ref first, and keep any dirty or indeterminate tree on disk.
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const seenPaths = new Set<string>();
+    // A session that outlived the drain may still be writing its tree.
+    const running = new Set(
+      [...org.agents].filter(([, a]) => a.status === 'running').map(([id]) => id),
+    );
+    const cleanupTree = (roleId: string, wtPath: string): void => {
+      if (seenPaths.has(wtPath)) return;
+      seenPaths.add(wtPath);
+      const res = preserveAndRemoveWorktree({
+        repoRoot: daemon.root,
+        orgName: name,
+        runId: org.run,
+        roleId,
+        wtPath,
+        stillRunning: roleId === 'shared' ? running.size > 0 : running.has(roleId),
+        ownRun: org.run,
+      });
+      const { refMsg, keptMsg } = formatWorktreeNotices(name, res);
+      if (refMsg) {
+        console.warn(`[orgrt] ${refMsg}`);
+        org.bus.emit({
+          type: 'audit',
+          from: roleId === 'shared' ? undefined : roleId,
+          reason: 'worktree-ref-saved',
+          msg: refMsg,
+          data: {
+            roleId,
+            path: res.path,
+            savedRef: res.savedRef,
+            savedRefs: res.savedRefs,
+            headSha: res.headSha,
+          },
+        });
+      }
+      if (keptMsg) {
+        console.warn(`[orgrt] ${keptMsg}`);
+        org.bus.emit({
+          type: 'audit',
+          from: roleId === 'shared' ? undefined : roleId,
+          reason: 'worktree-kept',
+          msg: keptMsg,
+          data: {
+            roleId,
+            path: res.path,
+            reason: res.reason,
+            detail: res.detail,
+            dirtyEntries: res.dirtyEntries,
+            savedRef: res.savedRef,
+            headSha: res.headSha,
+          },
+        });
+      }
+    };
+    // With a session still running, the run keeps its claim on its trees.
+    if (running.size === 0) releaseRunClaim(daemon.root, name, org.run);
+    else void allDone.then(() => releaseRunClaim(daemon.root, name, org.run));
+    if (org.worktreePath) cleanupTree('shared', org.worktreePath);
+    for (const [roleId, agent] of org.agents.entries()) {
+      if (agent.worktreePath) cleanupTree(roleId, agent.worktreePath);
+    }
+    if (closedBy === 'origin-drift') {
+      finishOriginDrift(daemon.root, name, org, running.size > 0);
+    }
+    try {
+      execFileSync('git', ['worktree', 'prune'], {
+        cwd: daemon.root,
+        stdio: 'ignore',
+        timeout: 30_000,
+      });
+    } catch {
+      /* best-effort: not a git repo, git missing, or a wedged hook */
+    }
+  } catch {
+    /* node:child_process unavailable — skip */
+  }
   // #302 truth gate: every stop path funnels through here, so this is the
   // one place that can record how the run ACTUALLY ended, regardless of
   // which of the five paths triggered it. `closedBy` is undefined only for
@@ -305,73 +389,4 @@ async function finishStop(
   // Pass the org directly since we already removed it from the map.
   if (!daemon.orgs.has(name))
     daemon.persistState(name, 'stopped', org.run, org, stopCheckpoint, closedBy);
-  // Clean up git worktrees — shared (workspace: 'worktree') and per-role.
-  try {
-    const { execFileSync } = await import('node:child_process');
-    if (org.worktreePath) {
-      try {
-        execFileSync('git', ['worktree', 'remove', '--force', org.worktreePath], {
-          cwd: daemon.root,
-          stdio: 'ignore',
-          timeout: 30_000,
-        });
-      } catch {
-        /* best-effort */
-      }
-    }
-    for (const agent of org.agents.values()) {
-      if (agent.worktreePath) {
-        try {
-          execFileSync('git', ['worktree', 'remove', '--force', agent.worktreePath], {
-            cwd: daemon.root,
-            stdio: 'ignore',
-            timeout: 30_000,
-          });
-        } catch {
-          /* best-effort */
-        }
-      }
-    }
-    // #301: roles create their own linked worktrees with Bash (paths the
-    // daemon never recorded — org.worktreePath/agent.worktreePath above are
-    // only ever set for workspace: 'worktree'/'worktree-per-role', empty
-    // for the common workspace: 'repo' shape), and deleting the working
-    // directory from inside a role sandbox leaves .git/worktrees/<name>
-    // behind — `git worktree list` then hides it, and it never gets
-    // cleaned up. Unconditional on purpose: gating this on
-    // org/agent.worktreePath would skip exactly the runs that hit the bug.
-    // prune only drops metadata whose worktree directory is already gone,
-    // so a live worktree — including the owner's — is never touched; it is
-    // idempotent; and the two removals just above already run `git
-    // worktree remove --force` against this same repo from this same cwd,
-    // so this is strictly less invasive than what already ships. Run after
-    // both removal loops so a worktree just removed is also pruned.
-    //
-    // Bounded race, measured rather than assumed (same treatment as the
-    // SIGKILL case above): an entry whose `gitdir` file is absent is
-    // pruned unconditionally, and `--expire` cannot protect it — measured
-    // across every window from `--expire=now` to `--expire=3.months.ago`,
-    // a fresh no-gitdir entry is removed regardless, while `--expire` also
-    // makes an already-deleted worktree SURVIVE, breaking the "a run
-    // always begins clean" guarantee this fix exists to provide. So a
-    // concurrent `git worktree add` by another process in this repo is
-    // vulnerable for the microseconds between its `mkdir` and its
-    // `gitdir` write. A mid-creation state cannot persist longer than
-    // that, so an entry found in that state is dead metadata, not a live
-    // worktree in progress.
-    if (closedBy === 'origin-drift') {
-      cleanupReleaseWorktrees(daemon.root, name);
-    }
-    try {
-      execFileSync('git', ['worktree', 'prune'], {
-        cwd: daemon.root,
-        stdio: 'ignore',
-        timeout: 30_000,
-      });
-    } catch {
-      /* best-effort: not a git repo, git missing, or a wedged hook */
-    }
-  } catch {
-    /* node:child_process unavailable — skip */
-  }
 }

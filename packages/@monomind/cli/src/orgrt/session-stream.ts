@@ -17,6 +17,7 @@ import type { OrgEffortLevel, resolveRoleCostTier } from './cost-tier.js';
 import type { StreamOptions } from './mailbox.js';
 import { NOTES_BUDGET, readNotes, selectNotes } from './notes.js';
 import { toolchainRoleEnv } from './operator-toolchain-paths.js';
+import { orgBrowserLeasesDir } from './org-browsers.js';
 import {
   MAX_PACKET_CHARS,
   mapStream,
@@ -195,6 +196,10 @@ export function sessionRunArgs(
       MONOMIND_ORG_ROLE: role.id,
       ...(opts.run ? { MONOMIND_ORG_RUN: opts.run } : {}),
       ...(opts.orgRoot ? { MONOMIND_ORG_ROOT: opts.orgRoot } : {}),
+      MONOMIND_ORG_BROWSER_LEASES_DIR: orgBrowserLeasesDir(
+        opts.orgRoot ?? opts.cwd,
+        opts.roleTmpdir,
+      ),
     },
     maxTurns: opts.maxTurns ?? 30,
     maxToolRounds: role.max_tool_rounds ?? opts.def?.run_config?.max_tool_rounds,

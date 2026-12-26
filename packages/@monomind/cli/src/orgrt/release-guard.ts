@@ -23,7 +23,6 @@ import type { RunningOrg } from './daemon-types.js';
 import {
   cleanupReleaseWorktrees,
   detectOriginDrift,
-  emitOriginDriftComplete,
   type OriginDrift,
   type OriginSnapshot,
   parseLsRemoteOutput,
@@ -420,16 +419,16 @@ export function startOriginDriftWatch(
 
     stopped = true;
     clearInterval(timer);
-    const cleanup = cleanupReleaseWorktrees(daemon.root, name);
     const msg = `stopping release org "${name}": ${drift.message} — aborting to avoid colliding with a concurrent release`;
     console.error(`[orgrt] ${msg}`);
     running.bus.emit({
       type: 'audit',
       reason: 'origin-drift',
       msg,
-      data: { drift, cleanup },
+      data: { drift },
     });
-    emitOriginDriftComplete(running.bus, drift, cleanup);
+    // stopOrg cleans up and records the outcome once the roles have ended.
+    running.originDrift = drift;
     daemon
       .stopOrg(name, { closedBy: 'origin-drift' })
       .catch((err) =>

@@ -55,6 +55,8 @@ import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import { type OrgDef, OrgDefSchema, projectOrgsDir } from './types.js';
+import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
+import { sweepKeptWorktreesAtStart } from './worktree-sweep.js';
 
 /** Everything startOrgInner needs before it creates the bus: validates the
  *  definition and roster, picks (or resumes) the run, and prepares its cwd. */
@@ -73,6 +75,8 @@ export async function prepareOrgStart(
   checklistWarnings: string[];
   /** #854: confined push roles with no usable credential; printed here, for the bus too. */
   pushWarning: string | undefined;
+  /** Remaining kept worktrees after the org-start clean-tree sweep; printed here and emitted on the bus. */
+  keptWorktreeSummary: string | undefined;
   /** Org sections (plan P3.6): the run's documents runtime; undefined off the sections surface. */
   documents: DocumentsRuntime | undefined;
 }> {
@@ -227,31 +231,25 @@ export async function prepareOrgStart(
   // unrestricted one through. Opt back in with run_config.workspace:
   // 'isolated', or pin an absolute path.
   const ws = daemon.workspaceSetting(def);
+  const startSweep = sweepKeptWorktreesAtStart({ repoRoot: daemon.root, orgName: name });
+  for (const refMsg of startSweep.savedRefNotices) console.warn(`[orgrt] ${refMsg}`);
+  if (startSweep.summaryLine) console.warn(`[orgrt] ${startSweep.summaryLine}`);
   let cwd: string;
   let worktreePath: string | undefined;
   if (ws === 'worktree') {
-    worktreePath = join(projectOrgsDir(daemon.root), name, 'worktree');
-    const { execFileSync } = await import('node:child_process');
-    try {
-      // Remove stale worktree from a previous run
-      if (existsSync(worktreePath)) {
-        // R4: bound the call — a wedged git hook (git-lfs, gc lock, gpg sign
-        // prompt) would otherwise hang the whole daemon indefinitely.
-        // SEC-5: execFileSync + argv — no shell interpolation of worktreePath.
-        execFileSync('git', ['worktree', 'remove', '--force', worktreePath], {
-          cwd: daemon.root,
-          stdio: 'ignore',
-          timeout: 30_000,
-        });
-      }
-    } catch {
-      /* best-effort cleanup */
-    }
-    execFileSync('git', ['worktree', 'add', worktreePath, 'HEAD', '--detach'], {
-      cwd: daemon.root,
-      stdio: 'ignore',
-      timeout: 30_000,
+    const allocated = allocateRoleWorktree({
+      repoRoot: daemon.root,
+      orgName: name,
+      runId: run,
+      roleId: 'shared',
+      baseName: 'worktree',
     });
+    if (allocated.previous) {
+      const { refMsg, keptMsg } = formatWorktreeNotices(name, allocated.previous);
+      if (refMsg) console.warn(`[orgrt] ${refMsg}`);
+      if (keptMsg) console.warn(`[orgrt] ${keptMsg}`);
+    }
+    worktreePath = allocated.path;
     cwd = worktreePath;
   } else {
     cwd =
@@ -370,6 +368,7 @@ export async function prepareOrgStart(
     worktreePath,
     checklistWarnings: checklist.warnings,
     pushWarning,
+    keptWorktreeSummary: startSweep.summaryLine,
     documents,
   };
 }

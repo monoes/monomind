@@ -2,15 +2,16 @@
 // CLEAN UP and org_complete semantics when the origin-drift guard stops a
 // release org run: remove or list release worktrees under .monomind/orgs/<name>/work/.
 
-import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { lstatSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { OrgBus } from './bus.js';
 import { projectOrgsDir } from './types.js';
+import { hardenedGitOut } from './worktree-git.js';
+import { formatWorktreeNotices, preserveAndRemoveWorktree } from './worktree-preserve.js';
 
 const GIT_TIMEOUT_MS = 15_000;
-const REMOVE_TIMEOUT_MS = 30_000;
 
 export interface OriginSnapshot {
   mainSha: string | null;
@@ -105,64 +106,61 @@ function safeRealpath(p: string): string {
 /** Parse `worktree <path>` entries from `git worktree list --porcelain`. */
 function listGitWorktrees(repoRoot: string): string[] {
   try {
-    const out = execFileSync('git', ['worktree', 'list', '--porcelain'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      timeout: GIT_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const paths: string[] = [];
-    for (const line of out.split('\n')) {
-      if (line.startsWith('worktree ')) {
-        const p = line.slice('worktree '.length).trim();
-        if (p) paths.push(p);
-      }
-    }
-    return paths;
+    return hardenedGitOut(repoRoot, ['worktree', 'list', '--porcelain'])
+      .split('\n')
+      .filter((line) => line.startsWith('worktree '))
+      .map((line) => line.slice('worktree '.length).trim())
+      .filter(Boolean);
   } catch {
     return [];
   }
 }
 
-/** Remove any linked git worktrees strictly inside `.monomind/orgs/<orgName>/work/`.
- *  Worktrees that fail to remove (e.g. locked or busy) are listed in `remaining`
- *  rather than silently dropped; sibling/user worktrees outside that dir are untouched. */
-export function cleanupReleaseWorktrees(repoRoot: string, orgName: string): ReleaseWorktreeCleanup {
+/** Remove the clean linked worktrees directly in `.monomind/orgs/<orgName>/work/`,
+ *  after anchoring their commits. Those with work in them, or that fail to
+ *  remove (e.g. locked), are listed in `remaining`; a linked `work/` directory
+ *  and worktrees outside it are untouched. With `stillRunning` nothing is
+ *  removed: a role that has not ended may be working in any of them. */
+export function cleanupReleaseWorktrees(
+  repoRoot: string,
+  orgName: string,
+  opts: { stillRunning?: boolean } = {},
+): ReleaseWorktreeCleanup {
   const removed: string[] = [];
   const remaining: Array<{ path: string; error: string }> = [];
   const workRoot = join(projectOrgsDir(repoRoot), orgName, 'work');
-  if (!existsSync(workRoot)) return { removed, remaining };
+  try {
+    if (!lstatSync(workRoot).isDirectory()) {
+      remaining.push({ path: workRoot, error: 'not a real directory — left untouched' });
+      return { removed, remaining };
+    }
+  } catch {
+    return { removed, remaining };
+  }
 
-  const resolvedRepo = safeRealpath(repoRoot);
-  const resolvedWork = safeRealpath(workRoot);
-  const prefix = resolvedWork.endsWith(sep) ? resolvedWork : `${resolvedWork}${sep}`;
-
+  const prefix = `${safeRealpath(workRoot)}${sep}`;
   for (const wtPath of listGitWorktrees(repoRoot)) {
-    const resolvedWt = safeRealpath(wtPath);
-    if (resolvedWt === resolvedRepo || !resolvedWt.startsWith(prefix)) continue;
-    try {
-      execFileSync('git', ['worktree', 'remove', '--force', wtPath], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-        timeout: REMOVE_TIMEOUT_MS,
-        stdio: ['ignore', 'ignore', 'pipe'],
-      });
-      removed.push(wtPath);
-    } catch (err) {
-      const stderr = (err as { stderr?: string }).stderr?.trim();
-      const firstLine = (stderr || (err instanceof Error ? err.message : String(err))).split(
-        '\n',
-      )[0];
-      remaining.push({ path: wtPath, error: firstLine });
+    if (!safeRealpath(wtPath).startsWith(prefix)) continue;
+    const res = preserveAndRemoveWorktree({
+      repoRoot,
+      orgName,
+      runId: 'release-cleanup',
+      roleId: 'release',
+      wtPath,
+      workDir: workRoot,
+      stillRunning: opts.stillRunning,
+    });
+    const { refMsg } = formatWorktreeNotices(orgName, res);
+    if (refMsg) console.warn(`[orgrt] ${refMsg}`);
+    if (res.action === 'removed') removed.push(wtPath);
+    else if (res.action === 'kept') {
+      const why = res.detail ? `${res.reason}: ${res.detail}` : String(res.reason);
+      remaining.push({ path: wtPath, error: why });
     }
   }
 
   try {
-    execFileSync('git', ['worktree', 'prune'], {
-      cwd: repoRoot,
-      stdio: 'ignore',
-      timeout: GIT_TIMEOUT_MS,
-    });
+    hardenedGitOut(repoRoot, ['worktree', 'prune']);
   } catch {
     /* best-effort */
   }
@@ -187,9 +185,20 @@ export function formatOriginDriftSummary(
   return parts.join('; ');
 }
 
+/** The end of an origin-drift stop, once the roles were told to stop. */
+export function finishOriginDrift(
+  repoRoot: string,
+  orgName: string,
+  run: { bus: OrgBus; originDrift?: OriginDrift },
+  stillRunning: boolean,
+): void {
+  const cleanup = cleanupReleaseWorktrees(repoRoot, orgName, { stillRunning });
+  if (run.originDrift) emitOriginDriftComplete(run.bus, run.originDrift, cleanup);
+}
+
 /** Emit the `org-complete` status event with partial/external semantics so
  *  history.jsonl and run reports capture the drift blocker and cleanup result. */
-export function emitOriginDriftComplete(
+function emitOriginDriftComplete(
   bus: OrgBus,
   drift: OriginDrift,
   cleanup: ReleaseWorktreeCleanup,

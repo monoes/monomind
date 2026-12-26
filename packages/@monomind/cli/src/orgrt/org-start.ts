@@ -245,6 +245,8 @@ async function startOrgInner(
     bus.emit({ type: 'audit', reason: 'checklist-warning', msg: w });
   if (prepared.pushWarning)
     bus.emit({ type: 'audit', reason: 'push-credentials-missing', msg: prepared.pushWarning });
+  if (prepared.keptWorktreeSummary)
+    bus.emit({ type: 'audit', reason: 'worktree-kept-summary', msg: prepared.keptWorktreeSummary });
   // #480: private role TMPDIRs a dead earlier run of this org left behind.
   const staleTmp = sweepStaleRoleTmpdirs({ org: name, root: daemon.root, run });
   if (staleTmp.length > 0)

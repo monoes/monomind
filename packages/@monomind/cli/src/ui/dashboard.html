@@ -1987,6 +1987,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
       </div>
       <!-- Detail pane -->
       <div id="org-detail-pane" class="empty-state">
+        <div id="org-worktree-notice" style="display:none;margin:10px 14px;padding:10px 12px;border:1px solid oklch(70% 0.14 75 / 0.45);border-radius:8px;background:oklch(70% 0.14 75 / 0.1);font-size:12px;color:var(--text-hi)"></div>
         <div class="orgs-no-sel">
           <div class="orgs-no-sel-ico">⬡</div>
           Select an org
@@ -8608,6 +8609,9 @@ async function v2RenderOrgRuntime() {
       t.blockedUntil ? `until ${_rtClock(t.blockedUntil)}${t.blockedReason ? ` — ${esc(t.blockedReason)}` : ''}` : '—',
     ]), 'No task graph for this run (the boss has not used org_task)');
 
+  // Worktree preservation (kept dirty trees & saved unbranched commit refs)
+  html += _v2RenderWorktreePreservation(v.worktreePreservation);
+
   // Audit trail
   html += _rtTable('EVIDENCE GATE & WATCHDOG EVENTS', ['When', 'Event', 'Role', 'Detail'],
     (v.audit || []).map(a => [
@@ -9124,6 +9128,75 @@ function _ofSaveImage(defaultName) {
   a.click();
 }
 
+function _v2FormatWorktreeOutcome(keptWorktrees, savedRefs) {
+  const parts = [];
+  if (Array.isArray(keptWorktrees) && keptWorktrees.length) {
+    parts.push(`Kept ${keptWorktrees.length} worktree(s): ${keptWorktrees.map(w => `${w.roleId || 'role'} (${w.path})`).join(', ')}`);
+  }
+  if (Array.isArray(savedRefs) && savedRefs.length) {
+    parts.push(`Saved ${savedRefs.length} ref(s): ${savedRefs.map(r => r.ref).join(', ')}`);
+  }
+  return parts.join(' | ');
+}
+
+function _v2RenderWorktreePreservation(data) {
+  const kept = Array.isArray(data?.keptWorktrees) ? data.keptWorktrees : [];
+  const refs = Array.isArray(data?.savedRefs) ? data.savedRefs : [];
+  if (!kept.length && !refs.length) return '';
+  let out = '<div style="margin-bottom:12px;padding:10px 12px;border:1px solid oklch(70% 0.14 75 / 0.45);border-radius:8px;background:oklch(70% 0.14 75 / 0.1);font-size:12px">';
+  out += '<div style="font-weight:600;margin-bottom:6px;color:var(--amber, #d29922)">Preserved Worktrees &amp; Saved Refs</div>';
+  if (kept.length) {
+    out += '<div style="margin-bottom:4px">Kept worktrees:</div><ul style="margin:0 0 6px 16px;padding:0">';
+    for (const w of kept) {
+      out += `<li style="margin:2px 0"><code>${esc(w.roleId || 'role')}</code>: <code>${esc(w.path || '')}</code> (${esc(w.reason || 'kept')})</li>`;
+    }
+    out += '</ul>';
+  }
+  if (refs.length) {
+    out += '<div style="margin-bottom:4px">Saved refs:</div><ul style="margin:0 0 0 16px;padding:0">';
+    for (const r of refs) {
+      out += `<li style="margin:2px 0"><code>${esc(r.roleId || 'role')}</code>: <code>${esc(r.ref || '')}</code></li>`;
+    }
+    out += '</ul>';
+  }
+  out += '</div>';
+  return out;
+}
+
+function _v2ShowWorktreeNotice(title, keptWorktrees, savedRefs) {
+  const el = document.getElementById('org-worktree-notice');
+  if (!el) return;
+  const body = _v2RenderWorktreePreservation({ keptWorktrees, savedRefs });
+  if (!body) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><strong>${esc(title)}</strong><button class="btn" style="padding:1px 6px;font-size:11px" onclick="this.closest('#org-worktree-notice').style.display='none'">Dismiss</button></div>${body}`;
+  el.style.display = 'block';
+}
+
+async function _v2CheckStoppedWorktrees(stopped) {
+  try {
+    const url = `/api/org/${encodeURIComponent(stopped)}/runtime${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`;
+    // Stop is only a request: the daemon cleans up later, and records the run
+    // as stopped once it has.
+    const deadline = Date.now() + 30000;
+    let rt = null;
+    for (;;) {
+      rt = await fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+      if ((rt && !rt.live && rt.status !== 'running') || Date.now() >= deadline) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    const wp = rt?.worktreePreservation;
+    const summary = _v2FormatWorktreeOutcome(wp?.keptWorktrees, wp?.savedRefs);
+    if (summary) {
+      showToast('Stopped — worktrees preserved', summary, 'warn', 15000);
+      _v2ShowWorktreeNotice(`Org "${stopped}" stopped`, wp?.keptWorktrees, wp?.savedRefs);
+    }
+  } catch (_) {}
+}
+
 // stop org
 window.v2StopOrg = async () => {
   if (!_v2SelOrg) return;
@@ -9131,9 +9204,24 @@ window.v2StopOrg = async () => {
   try {
     const r = await fetch(`/api/orgs/${encodeURIComponent(stopped)}/stop${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`, {method:'POST'});
     if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`); }
-  } catch (e) { showToast('Stop failed', `Could not stop "${stopped}": ${e.message}`, 'err'); }
-  setTimeout(async () => { await renderOrgs(); if (_v2SelOrg === stopped) v2SelectOrg(stopped); }, 600);
+  } catch (e) { showToast('Stop failed', `Could not stop "${stopped}": ${e.message}`, 'err'); return; }
+  setTimeout(async () => { await renderOrgs(); if (_v2SelOrg === stopped) await v2SelectOrg(stopped); await _v2CheckStoppedWorktrees(stopped); }, 600);
 };
+
+async function _v2HandleDeleteOrg(name) {
+  const r = await fetch(`/api/orgs/${encodeURIComponent(name)}${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`, { method: 'DELETE' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  const summary = _v2FormatWorktreeOutcome(d.keptWorktrees, d.savedRefs);
+  if (summary) {
+    showToast('Deleted — worktrees preserved', summary, 'warn', 15000);
+    _v2ShowWorktreeNotice(`Org "${name}" deleted`, d.keptWorktrees, d.savedRefs);
+  } else {
+    showToast('Deleted', `Org "${name}" deleted`, 'ok');
+    _v2ShowWorktreeNotice('', [], []);
+  }
+  return d;
+}
 
 window.v2DeleteOrg = async () => {
   if (!_v2SelOrg) return;
@@ -9142,9 +9230,7 @@ window.v2DeleteOrg = async () => {
   const btn = document.getElementById('org-delete-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Deleting…'; }
   try {
-    const r = await fetch(`/api/orgs/${encodeURIComponent(name)}${DIR ? `?dir=${encodeURIComponent(DIR)}` : ''}`, { method: 'DELETE' });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`); }
-    showToast('Deleted', `Org "${name}" deleted`, 'ok');
+    await _v2HandleDeleteOrg(name);
     _v2SelOrg = null;
     if (btn) { btn.disabled = false; btn.textContent = 'Delete'; }
     const inner = document.getElementById('org-detail-inner');
