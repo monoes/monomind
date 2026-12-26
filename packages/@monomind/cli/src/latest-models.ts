@@ -95,6 +95,12 @@ export const LATEST_FLOOR: Record<ModelRuntime, Record<string, string>> = {
   antigravity: { 'flash-high': 'gemini-3.8-flash-high' },
 };
 
+/** The full id behind a claude family alias (`opus`, `Fable`, `fable[1m]`);
+ *  undefined for anything else. */
+export function claudeAliasId(alias: string): string | undefined {
+  return LATEST_FLOOR.claude[alias.toLowerCase().replace(/\[1m\]$/, '')];
+}
+
 /** The newest Sonnet known at this release: the floor under the default
  *  Claude model, for consumers that need a fixed value (price aliases, tests).
  *  Never used to route; routing calls defaultClaudeModel()

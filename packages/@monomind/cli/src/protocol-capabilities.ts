@@ -185,6 +185,9 @@ export const AGENT_PROTOCOL_MIN_CALLER = '1.0.0';
  *    which before reported the running total; `null` when the earlier share
  *    cannot be read; `result.cost_usd` includes retried rate-limited attempts
  *    (#860, §3.1, §3.2, rev 35)
+ *  - `exec-stdin-cancel` — `agent exec --stdin-cancel` reads a `cancel` frame
+ *    from piped stdin without `--tools stdio`; without the flag (and without
+ *    `--tools stdio`) stdin is not read (§4.3, rev 38)
  *  - `agent-serve` — `monomind agent serve`: many `agent exec` turns over one
  *    process's stdin/stdout (doc/agent-serve-protocol.md)
  */
@@ -230,6 +233,7 @@ export const AGENT_PROTOCOL_CAPABILITIES = [
   'agent-current-models',
   'agent-exec-turn-cost',
   'agent-serve',
+  'exec-stdin-cancel',
 ] as const;
 
 /** The exact handshake object emitted by `monomind --version --json`. */

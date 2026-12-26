@@ -74,7 +74,8 @@ export interface AgentExecOptions {
   runnerOverride?: AgentRunner;
   /** Event sink — the command layer writes each object as one NDJSON line. */
   emit: (ev: Record<string, unknown>) => void;
-  /** Frame source for the tool bridge (default: process.stdin at command layer). */
+  /** Frame source (default: process.stdin with tools or `stdioFrames`). Without
+   *  those, only a `cancel` frame is read from it. */
   stdin?: Readable;
   /** Grace window for stream.return() propagation before resolving (ms). */
   returnGraceMs?: number;

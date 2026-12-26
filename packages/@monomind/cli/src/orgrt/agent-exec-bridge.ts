@@ -1,4 +1,5 @@
 // packages/@monomind/cli/src/orgrt/agent-exec-bridge.ts
+import { fstatSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type { AgentMessage } from './agent-runner.js';
 
@@ -9,12 +10,24 @@ interface PendingCall {
   timer: NodeJS.Timeout;
 }
 
+/** Whether fd 0 is a pipe or socket, which a caller can write frames to. A TTY,
+ *  a file or /dev/null is not, and `--stdin-cancel` never reads it. */
+export function stdinIsPipe(): boolean {
+  try {
+    const stat = fstatSync(0);
+    return stat.isFIFO() || stat.isSocket();
+  } catch {
+    return false;
+  }
+}
+
 export class StdioToolBridge {
   private pending = new Map<string, PendingCall>();
   private counter = 0;
   private closed = false;
   private buffer = '';
   private stopped = false;
+  private release: () => void = () => {};
 
   constructor(
     private stdin: Readable,
@@ -22,11 +35,14 @@ export class StdioToolBridge {
     private emit: (ev: Record<string, unknown>) => void,
     /** Invoked synchronously on a cancel frame — wired to terminate(). */
     private onCancel?: () => void,
+    /** `--stdin-cancel` without `--tools stdio`: hear `cancel`, ignore any other input silently. */
+    private cancelOnly = false,
   ) {}
 
   start(): void {
     this.stdin.setEncoding('utf8');
-    this.stdin.on('data', (chunk: string) => {
+    const startedFlow = !this.stdin.readableFlowing;
+    const onData = (chunk: string): void => {
       if (this.stopped) return;
       this.buffer += chunk;
       let nl: number;
@@ -35,8 +51,8 @@ export class StdioToolBridge {
         this.buffer = this.buffer.slice(nl + 1);
         if (line) this.handleLine(line);
       }
-    });
-    this.stdin.on('end', () => {
+    };
+    const onEnd = (): void => {
       // §4.3: EOF fails every pending call and disables further bridging.
       this.closed = true;
       for (const [id, p] of this.pending) {
@@ -44,10 +60,17 @@ export class StdioToolBridge {
         p.settle('ERROR: caller closed stdin');
         this.pending.delete(id);
       }
-    });
-    this.stdin.on('error', () => {
+    };
+    const onError = (): void => {
       this.closed = true;
-    });
+    };
+    this.stdin.on('data', onData).on('end', onEnd).on('error', onError);
+    this.stdin.resume(); // a `data` listener does not restart a paused stream
+    this.release = () => {
+      this.stdin.off('data', onData).off('end', onEnd).off('error', onError);
+      // A paused process.stdin no longer keeps the process alive.
+      if (startedFlow) this.stdin.pause();
+    };
   }
 
   private handleLine(line: string): void {
@@ -55,6 +78,7 @@ export class StdioToolBridge {
     try {
       frame = JSON.parse(line);
     } catch {
+      if (this.cancelOnly) return;
       this.emit({
         v: 1,
         type: 'error',
@@ -69,6 +93,7 @@ export class StdioToolBridge {
       this.onCancel?.();
       return;
     }
+    if (this.cancelOnly) return;
     if (frame?.type === 'tool_result' && typeof frame.id === 'string') {
       const p = this.pending.get(frame.id);
       if (!p) {
@@ -126,8 +151,10 @@ export class StdioToolBridge {
     });
   }
 
-  /** Stop reading; fail anything still pending. */
+  /** Stop reading; fail anything still pending. The stream stays usable. */
   stop(): void {
+    this.release();
+    this.release = () => {};
     this.stopped = true;
     this.closed = true;
     for (const [, p] of this.pending) {

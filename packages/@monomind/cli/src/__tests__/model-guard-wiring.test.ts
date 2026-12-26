@@ -151,7 +151,7 @@ describe('agent exec and agent test', () => {
       } as never);
       expect(code, model).toBe(2);
       expect(events.find((e) => e.type === 'error')).toMatchObject({
-        code: 'unsafe',
+        code: 'model-blocked',
         fatal: true,
         message: expect.stringMatching(/blocked/i),
       });

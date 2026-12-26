@@ -13,6 +13,7 @@
 import { createRequire } from 'node:module';
 import type { ExecErrorCode } from './agent-exec-errors.js';
 import type { AgentExecOptions } from './agent-exec-options.js';
+import { claudeSettingsEnv, claudeSettingsModel } from './claude-endpoint.js';
 import { listConfiguredProviders, lookupConfiguredProvider } from './provider.js';
 import { VERCEL_PROVIDERS } from './vercel-providers.js';
 import type { VercelRunnerArgs } from './vercel-runner.js';
@@ -105,6 +106,28 @@ export function resolveExecProvider(opts: AgentExecOptions): ResolvedExecProvide
     : undefined;
 
   return { vendor, providerConfig, model };
+}
+
+/** Variables a runtime takes its model from when none is passed to it. */
+const MODEL_ENV: Record<string, string> = {
+  claude: 'ANTHROPIC_MODEL',
+  cline: 'CLINE_MODEL',
+  qwen: 'OPENAI_MODEL',
+  'qwen-rpc': 'OPENAI_MODEL',
+};
+
+/** The model a turn without `--model` (or a named provider's) would pick up
+ *  from the environment or, on claude, from its settings files. */
+export function defaultedModel(opts: AgentExecOptions): string | undefined {
+  const key = MODEL_ENV[opts.runtime];
+  if (!key) return undefined;
+  const env = { ...process.env, ...opts.env };
+  if (opts.runtime !== 'claude') return env[key];
+  const sources = opts.settings ?? [];
+  const cwd = opts.cwd ?? process.cwd();
+  return (
+    claudeSettingsEnv(sources, cwd, env)[key] || env[key] || claudeSettingsModel(sources, cwd, env)
+  );
 }
 
 /** True when the in-process `ai` SDK package can be resolved. Read-only. */

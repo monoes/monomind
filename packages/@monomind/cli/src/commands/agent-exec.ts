@@ -21,6 +21,7 @@ import {
 } from '../mesh/managed-presence.js';
 import { runAgentExec, type ToolSpec } from '../orgrt/agent-exec.js';
 import { parseAttachFlags } from '../orgrt/agent-exec-attach.js';
+import { stdinIsPipe } from '../orgrt/agent-exec-bridge.js';
 import type { AgentExecOptions } from '../orgrt/agent-exec-options.js';
 import { parseSettingsFlag, resolveStartupTimeoutMs } from '../orgrt/agent-exec-settings.js';
 import { reportClaudeSkip } from '../orgrt/claude-sdk.js';
@@ -489,6 +490,12 @@ export const execCommand: Command = {
       type: 'string',
       choices: [...SANDBOX_FALLBACKS],
     },
+    {
+      name: 'stdin-cancel',
+      description:
+        'Read a {"v":1,"type":"cancel"} frame from piped stdin without --tools stdio (which implies it); stdin is otherwise not read',
+      type: 'boolean',
+    },
     { name: 'protocol', description: 'Protocol version pin (1)', type: 'string' },
     {
       name: 'settings',
@@ -515,7 +522,13 @@ export const execCommand: Command = {
     },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
-    const code = await runExec(ctx, {});
+    // Opt-in: reading a pipe eats input a script meant for its next command.
+    // `prepare` runs after the prompt files are read, so
+    // `--prompt-file /dev/stdin` still works.
+    const listen = Boolean(ctx.flags['stdin-cancel'] ?? ctx.flags.stdinCancel);
+    const code = await runExec(ctx, {}, undefined, {
+      prepare: () => (listen && stdinIsPipe() ? { stdin: process.stdin } : {}),
+    });
     await flushStdout();
     // Always exit explicitly: a runner's internal timers (turn ladders,
     // startup grace) can keep the event loop alive after the turn is done.

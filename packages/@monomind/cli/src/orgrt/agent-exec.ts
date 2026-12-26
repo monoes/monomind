@@ -29,14 +29,19 @@ import { isBlockedModel } from '../shared/model-guard.js';
 import { fullAccessCanUseTool, resolveAccess, resolveExecSandbox } from './agent-exec-access.js';
 import { execPrompt } from './agent-exec-attach.js';
 import { StdioToolBridge, UsageTracker } from './agent-exec-bridge.js';
-import { type ExecErrorCode, execErrorCode, FATAL_CODES } from './agent-exec-errors.js';
+import {
+  type ExecErrorCode,
+  execErrorCode,
+  FATAL_CODES,
+  modelBlockedEvent,
+} from './agent-exec-errors.js';
 import { execAllowedToolNames, execCanUseTool } from './agent-exec-gate.js';
 import {
   type AgentExecOptions,
   jsonSchemaToZodShape,
   type Terminal,
 } from './agent-exec-options.js';
-import { resolveExecProvider } from './agent-exec-provider.js';
+import { defaultedModel, resolveExecProvider } from './agent-exec-provider.js';
 import { type AttemptContext, runWithRateLimitRetry } from './agent-exec-retry.js';
 import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-settings.js';
 import { mapStopReason } from './agent-exec-stop-reason.js';
@@ -76,13 +81,7 @@ export async function runAgentExecOnce(
 
   // Claude Fable and GPT Astra are never assigned or routed (model-guard.ts).
   if (isBlockedModel(opts.model)) {
-    emit({
-      v: 1,
-      type: 'error',
-      code: 'unsafe',
-      fatal: true,
-      message: `Model "${opts.model}" is blocked: Claude Fable and GPT Astra models are never assigned or routed.`,
-    });
+    emit(modelBlockedEvent(opts.runtime, String(opts.model)));
     emit({ v: 1, type: 'done', exit_code: 2 });
     return 2;
   }
@@ -128,6 +127,14 @@ export async function runAgentExecOnce(
     });
     emit({ v: 1, type: 'done', exit_code: exitCode });
     return exitCode;
+  }
+  // The block list again, on a model that was not `--model`: a named
+  // provider's, or one the runtime would take from env or its settings.
+  const lateModel = resolvedProvider.model ?? defaultedModel(opts);
+  if (isBlockedModel(lateModel)) {
+    emit(modelBlockedEvent(opts.runtime, String(lateModel)));
+    emit({ v: 1, type: 'done', exit_code: 2 });
+    return 2;
   }
   // Tool specs (§4). The bridge itself is constructed below, after
   // terminate() exists (its cancel callback wires into termination).
@@ -269,12 +276,12 @@ export async function runAgentExecOnce(
     terminate,
   });
 
-  bridge =
-    (toolSpecs && toolSpecs.length > 0) || opts.stdioFrames
-      ? new StdioToolBridge(opts.stdin ?? process.stdin, opts.toolTimeoutMs, safeEmit, () =>
-          terminate('cancelled', 130),
-        )
-      : null;
+  const framed = (toolSpecs?.length ?? 0) > 0 || !!opts.stdioFrames;
+  const stdin = opts.stdin ?? (framed ? process.stdin : undefined);
+  const onCancel = () => terminate('cancelled', 130);
+  bridge = stdin
+    ? new StdioToolBridge(stdin, opts.toolTimeoutMs, safeEmit, onCancel, !framed)
+    : null;
   bridge?.start();
 
   const timeoutTimer = opts.timeoutMs

@@ -214,6 +214,16 @@ describe('agent exec rate-limit retry', () => {
     expect(ofType('done')).toEqual([{ v: 1, type: 'done', exit_code: 130 }]);
   });
 
+  it('hears cancel during the backoff without --tools stdio (piped stdin)', async () => {
+    const { runner, calls } = planned([{ throw: new Error(OPENROUTER_429) }]);
+    const p = exec(runner);
+    await vi.advanceTimersByTimeAsync(500);
+    stdin.write('{"type":"cancel"}\n');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await p).toBe(130);
+    expect(calls).toHaveLength(1);
+  });
+
   it('does not multiply the runtime’s own retries (pi auto_retry)', async () => {
     const { runner, calls } = planned([
       { throw: withVendorRetries(new Error(`PiAgentRunner: error: ${OPENROUTER_429}`), 3) },

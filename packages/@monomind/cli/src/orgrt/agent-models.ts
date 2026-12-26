@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import {
   catalogIds,
+  claudeAliasId,
   type ModelRuntime,
   outdatedModelHint,
   parseModelId,
@@ -58,6 +59,8 @@ export interface AgentModel {
 
 export interface FilteredModel {
   id: string;
+  /** The full model id, when `id` is an alias. */
+  resolved_id?: string;
   label: string;
   reason: 'blocked' | 'superseded';
   replaced_by?: string;
@@ -298,7 +301,14 @@ export async function listRuntimeModels(
   const filtered: FilteredModel[] = [];
   for (const m of result.models) {
     if (!allowedSet.has(m)) {
-      filtered.push({ id: m.id, label: m.label, reason: 'blocked' });
+      // Older SDK lists name an alias without the model behind it.
+      const full = m.resolved_id ?? (runtime === 'claude' ? claudeAliasId(m.id) : undefined);
+      filtered.push({
+        id: m.id,
+        ...(full ? { resolved_id: full } : {}),
+        label: m.label,
+        reason: 'blocked',
+      });
     }
   }
   const env = opts.env ?? process.env;
