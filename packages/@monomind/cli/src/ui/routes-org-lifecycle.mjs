@@ -1,5 +1,9 @@
 import path from 'node:path';
 import { lookupOrg, removeOperatorCredential } from '../orgrt/broker.js';
+import {
+  cleanupOrgDirPreservingWorktrees,
+  formatWorktreeNotices,
+} from '../orgrt/worktree-preserve.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { writeFileAtomic } from './org-hil.mjs';
 import { orgIsRunning, orgSignatureState } from './org-runtime.mjs';
@@ -76,10 +80,25 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
       try {
         fs.unlinkSync(path.join(orgsDir, '.stops', `${orgName}.stop`));
       } catch (_) {}
-      // Remove org subdirectory under .monomind/orgs/ (legacy flat-file location)
+      // Remove org subdirectory under .monomind/orgs/ (legacy flat-file location),
+      // preserving any dirty or indeterminate role worktrees and anchoring unbranched commits.
+      const keptWorktrees = [];
+      const savedRefs = [];
+      const collectWt = (dirPath) => {
+        const res = cleanupOrgDirPreservingWorktrees(_delRoot, orgName, dirPath);
+        for (const r of res.results) {
+          const { refMsg, keptMsg } = formatWorktreeNotices(orgName, r);
+          if (refMsg) console.warn(`[orgrt] ${refMsg}`);
+          if (keptMsg) console.warn(`[orgrt] ${keptMsg}`);
+          if (r.savedRef) savedRefs.push({ roleId: r.roleId, ref: r.savedRef, headSha: r.headSha });
+          if (r.action === 'kept') {
+            keptWorktrees.push({ roleId: r.roleId, path: r.path, reason: r.reason });
+          }
+        }
+      };
       try {
         const orgWorkDir = path.join(orgsDir, orgName);
-        if (fs.existsSync(orgWorkDir)) fs.rmSync(orgWorkDir, { recursive: true, force: true });
+        if (fs.existsSync(orgWorkDir)) collectWt(orgWorkDir);
       } catch (_) {}
       // Remove org subdirectory under git-safe location (.git/monomind/orgs/<name>/) so run
       // files written by the worktree-aware path (feat 880f034e) are also cleaned up on delete
@@ -88,7 +107,7 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         const _delGitMonoDir = ctx._getGitMonomindDir(_delWorkDir);
         if (_delGitMonoDir) {
           const gitOrgDir = path.join(_delGitMonoDir, 'orgs', orgName);
-          if (fs.existsSync(gitOrgDir)) fs.rmSync(gitOrgDir, { recursive: true, force: true });
+          if (fs.existsSync(gitOrgDir)) collectWt(gitOrgDir);
         }
       } catch (_) {}
       // Remove loop prompt file if present (created for scheduled orgs by createorg)
@@ -119,7 +138,13 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         'Content-Type': 'application/json',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
       });
-      res.end('{"ok":true}');
+      res.end(
+        JSON.stringify({
+          ok: true,
+          ...(keptWorktrees.length ? { keptWorktrees } : {}),
+          ...(savedRefs.length ? { savedRefs } : {}),
+        }),
+      );
     } catch (_) {
       res.writeHead(500);
       res.end('{}');
@@ -173,7 +198,13 @@ export async function handleOrgLifecycleRoutes(req, res, url, corsOrigin, ctx) {
         'Content-Type': 'application/json',
         ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
       });
-      res.end('{"ok":true}');
+      res.end(
+        JSON.stringify({
+          ok: true,
+          ...(keptWorktrees.length ? { keptWorktrees } : {}),
+          ...(savedRefs.length ? { savedRefs } : {}),
+        }),
+      );
     } catch (_) {
       res.writeHead(500);
       res.end('{}');

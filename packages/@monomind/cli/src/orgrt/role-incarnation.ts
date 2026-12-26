@@ -1,9 +1,7 @@
 // packages/@monomind/cli/src/orgrt/role-incarnation.ts
 // Extracted from daemon.ts — building one role incarnation and its supervised
 // crash-retry loop.
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { type RoleCheckpoint, restoredRoleStatus, restoreMailboxQueue } from './checkpoint.js';
 import { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
@@ -21,8 +19,9 @@ import { runAgentSession } from './session.js';
 import { effectiveToolProviders } from './skill-library.js';
 import { TaskProcesses } from './task-cancel.js';
 import { roleProviderPrefixes } from './tool-providers.js';
-import { type OrgRole, projectOrgsDir } from './types.js';
+import type { OrgRole } from './types.js';
 import { workerCrashNotice } from './worker-crash-notice.js';
+import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
 import { WriterPolicyEngine } from './writer-engine.js';
 
 /** Build one role incarnation: mailbox, policy, AgentRuntime, sessionOpts,
@@ -51,36 +50,50 @@ export function spawnRoleIncarnation(
   let roleCwd = cwd;
   const existingSlot = running.roleSlots.get(role.id);
   if (ws === 'worktree-per-role' && role.id !== running.bossRoleId) {
-    const wtPath = join(projectOrgsDir(daemon.root), name, `worktree-${role.id}`);
-    if (existingSlot?.runtime?.worktreePath === wtPath && existsSync(wtPath)) {
+    const existingWt = existingSlot?.runtime?.worktreePath;
+    if (existingWt && existsSync(existingWt)) {
       // A replacement (generation > 0) reuses the SAME worktree path —
       // recreating it here would delete any uncommitted work the old
       // incarnation left behind (design constraint #5).
-      roleCwd = wtPath;
+      roleCwd = existingWt;
     } else {
       try {
-        // Q7: top-level `import { execFileSync }` replaces the inlined
-        // `require('node:child_process')` that broke ESM at runtime —
-        // vitest's CJS shim masked it in tests but the built package
-        // threw "require is not defined" in real Node ESM execution.
-        // SEC-5: argv-array form, no shell.
-        if (existsSync(wtPath)) {
-          try {
-            execFileSync('git', ['worktree', 'remove', '--force', wtPath], {
-              cwd: daemon.root,
-              stdio: 'ignore',
-              timeout: 30_000,
+        const allocated = allocateRoleWorktree({
+          repoRoot: daemon.root,
+          orgName: name,
+          runId: running.run,
+          roleId: role.id,
+          baseName: `worktree-${role.id}`,
+        });
+        roleCwd = allocated.path;
+        if (allocated.previous) {
+          const { refMsg, keptMsg } = formatWorktreeNotices(name, allocated.previous);
+          if (refMsg) {
+            console.warn(`[orgrt] ${refMsg}`);
+            bus.emit({
+              type: 'audit',
+              from: role.id,
+              reason: 'worktree-ref-saved',
+              msg: refMsg,
+              data: { roleId: role.id, savedRef: allocated.previous.savedRef },
             });
-          } catch {
-            /* best-effort */
+          }
+          if (keptMsg) {
+            console.warn(`[orgrt] ${keptMsg}`);
+            bus.emit({
+              type: 'audit',
+              from: role.id,
+              reason: 'worktree-kept',
+              msg: keptMsg,
+              data: {
+                roleId: role.id,
+                path: allocated.previous.path,
+                newPath: allocated.path,
+                reason: allocated.previous.reason,
+              },
+            });
           }
         }
-        execFileSync('git', ['worktree', 'add', wtPath, 'HEAD', '--detach'], {
-          cwd: daemon.root,
-          stdio: 'ignore',
-          timeout: 30_000,
-        });
-        roleCwd = wtPath;
       } catch {
         /* fallback to shared cwd if git worktree fails */
       }

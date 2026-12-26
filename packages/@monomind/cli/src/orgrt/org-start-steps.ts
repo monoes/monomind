@@ -55,6 +55,7 @@ import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import { type OrgDef, OrgDefSchema, projectOrgsDir } from './types.js';
+import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
 
 /** Everything startOrgInner needs before it creates the bus: validates the
  *  definition and roster, picks (or resumes) the run, and prepares its cwd. */
@@ -231,28 +232,19 @@ export async function prepareOrgStart(
   let cwd: string;
   let worktreePath: string | undefined;
   if (ws === 'worktree') {
-    worktreePath = join(projectOrgsDir(daemon.root), name, 'worktree');
-    const { execFileSync } = await import('node:child_process');
-    try {
-      // Remove stale worktree from a previous run
-      if (existsSync(worktreePath)) {
-        // R4: bound the call — a wedged git hook (git-lfs, gc lock, gpg sign
-        // prompt) would otherwise hang the whole daemon indefinitely.
-        // SEC-5: execFileSync + argv — no shell interpolation of worktreePath.
-        execFileSync('git', ['worktree', 'remove', '--force', worktreePath], {
-          cwd: daemon.root,
-          stdio: 'ignore',
-          timeout: 30_000,
-        });
-      }
-    } catch {
-      /* best-effort cleanup */
-    }
-    execFileSync('git', ['worktree', 'add', worktreePath, 'HEAD', '--detach'], {
-      cwd: daemon.root,
-      stdio: 'ignore',
-      timeout: 30_000,
+    const allocated = allocateRoleWorktree({
+      repoRoot: daemon.root,
+      orgName: name,
+      runId: run,
+      roleId: 'shared',
+      baseName: 'worktree',
     });
+    if (allocated.previous) {
+      const { refMsg, keptMsg } = formatWorktreeNotices(name, allocated.previous);
+      if (refMsg) console.warn(`[orgrt] ${refMsg}`);
+      if (keptMsg) console.warn(`[orgrt] ${keptMsg}`);
+    }
+    worktreePath = allocated.path;
     cwd = worktreePath;
   } else {
     cwd =
