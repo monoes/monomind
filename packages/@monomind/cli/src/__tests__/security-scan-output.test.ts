@@ -5,13 +5,29 @@
  * output shape.
  */
 
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { exportHealthSarif as monographExportHealthSarif } from '@monoes/monograph';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const execSyncMock = vi.hoisted(() => vi.fn());
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execSync: (...args: unknown[]) => execSyncMock(...args),
+  };
+});
+
 import {
   exportHealthSarif,
   exportHealthSarifFallback,
   findingsToSarif,
+  scanCommand,
 } from '../commands/security-scan.js';
+import type { CommandContext } from '../types.js';
 
 describe('findingsToSarif', () => {
   it('parses a "path:line" location into filePath + startLine/endLine', () => {
@@ -130,5 +146,98 @@ describe('exportHealthSarif reuse (real monograph exporter, not reimplemented)',
     expect(doc.runs[0].results[0].ruleId).toBe('security-scan/hardcoded-secret');
     expect(doc.runs[0].results[0].message.text).toBe('Hardcoded Password');
     expect(doc.runs[0].results[0].locations[0].physicalLocation.region?.startLine).toBe(10);
+  });
+});
+
+describe('security scan -o json dependency audit coverage', () => {
+  let prevCwd: string;
+  let projDir: string;
+  let stdout: string;
+
+  function makeCtx(flags: Record<string, unknown> = {}): CommandContext {
+    return {
+      args: [],
+      flags: { _: [], output: 'json', type: 'deps', ...flags } as CommandContext['flags'],
+      cwd: projDir,
+      interactive: false,
+    };
+  }
+
+  beforeEach(() => {
+    execSyncMock.mockReset();
+    prevCwd = process.cwd();
+    projDir = realpathSync(mkdtempSync(join(tmpdir(), 'scan-out-deps-')));
+    mkdirSync(join(projDir, '.git'));
+    process.chdir(projDir);
+    stdout = '';
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      stdout += String(chunk);
+      return true;
+    });
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.chdir(prevCwd);
+    rmSync(projDir, { recursive: true, force: true });
+  });
+
+  it('sets coverage.complete false with a gap when pnpm is missing', async () => {
+    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'demo' }));
+    writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+
+    execSyncMock.mockImplementationOnce(() => {
+      const err = new Error('pnpm not found') as Error & { code: string; stdout: string };
+      err.code = 'ENOENT';
+      err.stdout = '';
+      throw err;
+    });
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(res?.success).toBe(false);
+    const doc = JSON.parse(stdout);
+    expect(doc.coverage.complete).toBe(false);
+    expect(doc.coverage.gaps).toEqual(
+      expect.arrayContaining([expect.stringMatching(/dependencies: not audited/i)]),
+    );
+  });
+
+  it('emits pnpm advisories in JSON findings and exits non-zero', async () => {
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
+    writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+
+    execSyncMock.mockImplementationOnce(() => {
+      const err = new Error('exit 1') as Error & { status: number; stdout: string };
+      err.status = 1;
+      err.stdout = JSON.stringify({
+        advisories: {
+          '1095458': {
+            severity: 'critical',
+            title: 'Prototype Pollution in lodash',
+            module_name: 'lodash',
+          },
+        },
+      });
+      throw err;
+    });
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(res?.success).toBe(false);
+    const doc = JSON.parse(stdout);
+    expect(doc.coverage.complete).toBe(true);
+    expect(doc.summary.critical).toBe(1);
+    expect(doc.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: 'critical',
+          type: 'Dependency CVE',
+          location: 'package.json:lodash',
+        }),
+      ]),
+    );
   });
 });
