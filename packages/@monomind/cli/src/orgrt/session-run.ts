@@ -181,6 +181,7 @@ export async function runOneSession(
   let queuedPrompt = false;
   let turnFallbackStart: number | undefined;
   let lastTurnEndAt: number | undefined;
+  let turnHasNewMail = false;
   const unsettledBatches: string[][] = [];
   const takeTurnDuration = (explicit?: number): number => {
     const now = Date.now();
@@ -407,9 +408,10 @@ export async function runOneSession(
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
         egressEnv: egressProxy?.env,
-        onPromptYield: (content: string) => {
+        onPromptYield: (content: string, meta?: { hasNewMail: boolean }) => {
           prompts++;
           promptStart ??= Date.now();
+          if (meta?.hasNewMail) turnHasNewMail = true;
           const parts = (parseMergedMessages(content) ?? [content]).filter(
             (p) => !p.startsWith(Mailbox.CONTINUE_PREFIX) && !mailbox.isInternal(p),
           );
@@ -707,7 +709,11 @@ export async function runOneSession(
         // The turn is over: whatever tool calls it was going to make, it has
         // made. What the role left open is knowable here (decisions.ts's
         // nudgeOpenTasksAtTurnEnd) instead of only to the idle watchdog.
-        if (!isErrorResult && !isControlStop) opts.onTurnSuccess?.();
+        if (!isErrorResult && !isControlStop) {
+          const hadNewMail = turnHasNewMail;
+          turnHasNewMail = false;
+          opts.onTurnSuccess?.({ hasNewMail: hadNewMail });
+        }
         opts.onTurnEnd?.();
       }
     }

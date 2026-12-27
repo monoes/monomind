@@ -14,6 +14,7 @@ export type QueuedOrigin = 'human' | 'task' | 'agent-mail' | 'system';
 export interface MergeableEntry {
   text: string;
   verifiedOrigin?: QueuedOrigin;
+  resentAssignment?: boolean;
 }
 
 export function classifyOrigin(text: string, verifiedOrigin?: QueuedOrigin): QueuedOrigin {

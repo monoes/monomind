@@ -458,10 +458,10 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
     } catch (err) {
       if (scope === 'task') recordContextLimitFailure(err, { taskKey: sessionKey });
       const errMsg = err instanceof Error ? err.message : String(err);
-      if (
+      const isContextLimitErr =
         CONTEXT_LIMIT_RE.test(errMsg) ||
-        (err as { contextLimit?: boolean } | null)?.contextLimit === true
-      ) {
+        (err as { contextLimit?: boolean } | null)?.contextLimit === true;
+      if (isContextLimitErr) {
         ledger.drop({ role: opts.role.id, runtime: runtimeKey, taskKey: sessionKey });
         if (legacyRuntimeKey)
           ledger.drop({ role: opts.role.id, runtime: legacyRuntimeKey, taskKey: sessionKey });
@@ -505,7 +505,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         }
         if (resumeSessionId) mailbox.confirmTurnProcessed();
         mailbox.reclaimInFlight({ mergedOnly: true });
-        mailbox.push(faultRestarts.restarted(sessionKey, err.kind));
+        mailbox.push(faultRestarts.restarted(sessionKey, err.kind), { resentAssignment: true });
       } else if (!stopping && /Reached maximum number of turns|error_max_turns/i.test(errMsg)) {
         // Runner/SDK threw an error on max turns or exhausted turns on resume.
         // Drop the dead resumeSessionId and grant continuation turn with fresh session.
@@ -520,6 +520,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         }
       } else if (
         !stopping &&
+        !isContextLimitErr &&
         scope === 'task' &&
         sessionIdBefore !== undefined &&
         !staleTried.has(sessionKey) &&
@@ -544,6 +545,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         });
       } else if (
         !stopping &&
+        !isContextLimitErr &&
         scope === 'role' &&
         resumeSessionId &&
         resumeSessionId === initialResumeSessionId &&

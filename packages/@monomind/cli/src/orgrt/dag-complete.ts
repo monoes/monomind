@@ -11,6 +11,7 @@ import {
   type TaskEvidence,
   verifyTaskEvidenceCommands,
 } from './completion-gate.js';
+import { noteRoleTaskCompleted } from './context-limit.js';
 import type { OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './dag-dispatch.js';
 import { taskTag } from './loadouts.js';
@@ -278,6 +279,7 @@ export function dagCompleteTask(
   try {
     running.taskDag.markRunning(taskId);
     const promoted = running.taskDag.complete(taskId, stored);
+    noteRoleTaskCompleted(running, task?.assignee ?? role);
     running.bus.emit({
       type: 'status',
       from: role,

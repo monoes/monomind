@@ -42,7 +42,7 @@ export interface StreamOptions {
   /** End the stream after this long with an empty queue. */
   idleExitMs?: number;
   /** Called just before each message is handed to the runner. */
-  onYield?: (content: string) => void;
+  onYield?: (content: string, meta: { hasNewMail: boolean }) => void;
   /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
   mergeQueued?: boolean;
   /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
@@ -147,23 +147,34 @@ export class Mailbox {
   }
 
   /** Place messages at the front of the queue in the given order. */
-  prepend(texts: readonly string[]): void {
+  prepend(texts: readonly string[], opts?: { resentAssignment?: boolean }): void {
     if (this.closed || texts.length === 0) return;
-    this.queue.unshift(...texts.map((text) => ({ text })));
+    this.queue.unshift(
+      ...texts.map((text) =>
+        opts?.resentAssignment ? { text, resentAssignment: true } : { text },
+      ),
+    );
     if (this.queue.length > Mailbox.MAX_QUEUE) this.queue.length = Mailbox.MAX_QUEUE;
     this.wake?.();
     this.wake = null;
   }
 
-  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin }): void {
+  /** Mark the first `count` queued entries as re-sent assignment items. */
+  markFirstAsResent(count: number): void {
+    for (let i = 0; i < count && i < this.queue.length; i++) this.queue[i].resentAssignment = true;
+  }
+
+  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin; resentAssignment?: boolean }): void {
     if (this.closed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
     }
-    this.queue.push(
-      opts?.verifiedOrigin ? { text, verifiedOrigin: opts.verifiedOrigin } : { text },
-    );
+    this.queue.push({
+      text,
+      ...(opts?.verifiedOrigin ? { verifiedOrigin: opts.verifiedOrigin } : {}),
+      ...(opts?.resentAssignment ? { resentAssignment: true } : {}),
+    });
     this.wake?.();
     this.wake = null;
   }
@@ -188,8 +199,7 @@ export class Mailbox {
     return this.closed;
   }
 
-  /** Why close() was called, if given a reason — undefined for a plain crash/
-   *  terminal close. See the closeReasonValue field doc for intent. */
+  /**Why close() was called, if given a reason — undefined for terminal close. */
   get closeReason(): string | undefined {
     return this.closeReasonValue;
   }
@@ -323,7 +333,15 @@ export class Mailbox {
         }
         this.inFlight = entries;
         const content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
-        opts.onYield?.(content);
+        const hasNewMail = entries.some(
+          (e) =>
+            !e.resentAssignment &&
+            !e.text.startsWith(Mailbox.CONTINUE_PREFIX) &&
+            !e.text.startsWith('[system:context-limit]') &&
+            !/^\[task:[^\]\s]+\] (?:STILL OPEN|NOT CLOSED) — /.test(e.text) &&
+            !this.isInternal(e.text),
+        );
+        opts.onYield?.(content, { hasNewMail });
         yield {
           type: 'user',
           message: { role: 'user', content },

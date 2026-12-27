@@ -12,6 +12,77 @@ export const CONTEXT_LIMIT_RE =
   /context[-_ ]?(?:window|length|size|limit)|maximum[-_ ]context|(?:input|prompt)[-_ ]tokens?(?:[-_ ]count)?[^\n]{0,30}\bexceed(?:s|ed)\b|exceed(?:s|ed)?\b[^\n]{0,24}\b(?:context|(?:max(?:imum)?|model|input|prompt)[-_ ](?:number of )?tokens?|token[-_ ]limit)|(?:model[-_ ]|input[-_ ]|prompt[-_ ]|max(?:imum)?[-_ ])?token[-_ ]limit[-_ ]exceeded|too many tokens|(?:prompt|input)(?:[-_ ]is)?[-_ ]too[-_ ]long/i;
 
 export const CONTEXT_LIMIT_NOTE_PREFIX = '[system:context-limit]';
+export const MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK = 3;
+
+interface RoleOverflowState {
+  overflowsSinceReset: number;
+  restartsWithoutFinishedTask: number;
+}
+
+const orgOverflowStates = new WeakMap<RunningOrg, Map<string, RoleOverflowState>>();
+
+function roleOverflowState(running: RunningOrg, roleId: string): RoleOverflowState {
+  let byRole = orgOverflowStates.get(running);
+  if (!byRole) {
+    byRole = new Map();
+    orgOverflowStates.set(running, byRole);
+  }
+  let st = byRole.get(roleId);
+  if (!st) {
+    st = { overflowsSinceReset: 0, restartsWithoutFinishedTask: 0 };
+    byRole.set(roleId, st);
+  }
+  return st;
+}
+
+/** Reset the consecutive overflow counter when the role completes a turn on
+ *  new mail (not part of the re-sent assignment/note) and has not overflowed
+ *  more than once since the last reset. */
+export function noteRoleTurnCompleted(
+  running: RunningOrg,
+  roleId: string,
+  hasNewMail: boolean,
+): void {
+  if (!hasNewMail) return;
+  const st = orgOverflowStates.get(running)?.get(roleId);
+  if (st && st.overflowsSinceReset <= 1) {
+    st.overflowsSinceReset = 0;
+  }
+}
+
+/** Reset both the overflow counter and the unfinished-task restart counter
+ *  when `org_task_done` is accepted for the role. */
+export function noteRoleTaskCompleted(running: RunningOrg, roleId: string): void {
+  const st = orgOverflowStates.get(running)?.get(roleId);
+  if (st) {
+    st.overflowsSinceReset = 0;
+    st.restartsWithoutFinishedTask = 0;
+  }
+}
+
+/** Record a context-limit overflow on `roleId` and return a terminal crash
+ *  message if it exceeds either the consecutive-without-progress cap or the
+ *  per-run unfinished-task restart cap; returns null if a restart is allowed. */
+export function checkRoleContextLimitFailure(
+  running: RunningOrg,
+  roleId: string,
+  message: string,
+): string | null {
+  const st = roleOverflowState(running, roleId);
+  st.overflowsSinceReset++;
+  if (st.overflowsSinceReset >= 2) {
+    return `context limit exceeded twice in a row without progress: ${message}`;
+  }
+  if (st.restartsWithoutFinishedTask >= MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK) {
+    return `context limit exceeded after ${MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK} restarts without finishing a task: ${message}`;
+  }
+  return null;
+}
+
+/** Count an approved context-limit restart after retry-budget checks pass. */
+export function noteRoleContextLimitRestart(running: RunningOrg, roleId: string): void {
+  roleOverflowState(running, roleId).restartsWithoutFinishedTask++;
+}
 
 interface ContextLimitFailureInfo {
   unsettledPrompts?: string[];
@@ -63,14 +134,19 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
   mailbox: Mailbox;
   err: unknown;
   reclaimedCount: number;
+  runtime?: { sessionId?: string };
+  sessionOpts?: { resumeSessionId?: string };
 }): Promise<void> {
-  const { daemon, running, roleId, mailbox, err, reclaimedCount } = opts;
+  const { daemon, running, roleId, mailbox, err, reclaimedCount, runtime, sessionOpts } = opts;
+  if (runtime?.sessionId) running.sessionLedger?.dropSessionId(roleId, runtime.sessionId);
+  if (runtime) runtime.sessionId = undefined;
+  if (sessionOpts) sessionOpts.resumeSessionId = undefined;
   const meta = getContextLimitFailure(err);
   const unsettled = meta?.unsettledPrompts ?? [];
   const missingCount = Math.max(0, unsettled.length - reclaimedCount);
   if (missingCount > 0) {
     const missing = unsettled.slice(0, missingCount).map(stripContextLimitNote).filter(Boolean);
-    if (missing.length > 0) mailbox.prepend(missing);
+    if (missing.length > 0) mailbox.prepend(missing, { resentAssignment: true });
   }
   const currentQueue = mailbox.serialize().queue;
   const heldTaskIds = new Set(running.pendingDispatch?.get(roleId)?.tasks?.values() ?? []);
@@ -92,5 +168,5 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
   const note =
     `${CONTEXT_LIMIT_NOTE_PREFIX} Your earlier session was too long and hit the context window limit, ` +
     'so you are continuing in a fresh session. Check workspace files for work already completed before continuing.';
-  mailbox.prepend([[...openTaskLines, note].join('\n\n')]);
+  mailbox.prepend([[...openTaskLines, note].join('\n\n')], { resentAssignment: true });
 }

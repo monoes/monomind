@@ -3,7 +3,13 @@
 // crash-retry loop.
 import { existsSync } from 'node:fs';
 import { type RoleCheckpoint, restoredRoleStatus, restoreMailboxQueue } from './checkpoint.js';
-import { CONTEXT_LIMIT_RE, requeueOpenAssignmentAfterContextLimit } from './context-limit.js';
+import {
+  CONTEXT_LIMIT_RE,
+  checkRoleContextLimitFailure,
+  noteRoleContextLimitRestart,
+  noteRoleTurnCompleted,
+  requeueOpenAssignmentAfterContextLimit,
+} from './context-limit.js';
 import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
 import { ScrollbackBuffer } from './daemon-types.js';
@@ -243,15 +249,12 @@ export function spawnRoleIncarnation(
   const myGeneration = generation;
   const isStaleGeneration = (): boolean =>
     (running.roleSlots.get(role.id)?.generation ?? 0) !== myGeneration;
-  let completedTurns = 0;
-  let consecutiveContextOverflows = 0;
-  (sessionOpts as { onTurnSuccess?: () => void }).onTurnSuccess = () => {
-    completedTurns++;
-  };
+  (sessionOpts as { onTurnSuccess?: (info?: { hasNewMail: boolean }) => void }).onTurnSuccess = (
+    info,
+  ) => noteRoleTurnCompleted(running, role.id, info?.hasNewMail === true);
   if (!mailbox.isClosed && runtime.status !== 'crashed') {
     runtime.done = (async () => {
       for (let attempt = 0; ; attempt++) {
-        const turnsBefore = completedTurns;
         try {
           await runAgentSession(sessionOpts);
           runtime.status = 'ended';
@@ -407,20 +410,19 @@ export function spawnRoleIncarnation(
             CONTEXT_LIMIT_RE.test(message) ||
             (err as { contextLimit?: boolean } | null)?.contextLimit === true;
           if (isContextLimit) {
-            consecutiveContextOverflows =
-              completedTurns > turnsBefore ? 1 : consecutiveContextOverflows + 1;
-            if (consecutiveContextOverflows >= 2) {
-              message = `context limit exceeded twice in a row without progress: ${message}`;
+            mailbox.markFirstAsResent(reclaimedCount);
+            const limitCrash = checkRoleContextLimitFailure(running, role.id, message);
+            if (limitCrash) {
+              message = limitCrash;
               crash();
               return;
             }
-          } else if (completedTurns > turnsBefore) {
-            consecutiveContextOverflows = 0;
           }
-          if (mailbox.isClosed || (attempt >= BACKOFFS_MS.length && !isContextLimit)) {
+          if (mailbox.isClosed || attempt >= BACKOFFS_MS.length) {
             crash();
             return;
           }
+          if (isContextLimit) noteRoleContextLimitRestart(running, role.id);
           // GA row R6: a restart is a replacement; on a host that fails the sections
           // probes nothing is launched and the role's work stays held.
           const pf = hostPreflight(running.def);
@@ -472,13 +474,8 @@ export function spawnRoleIncarnation(
             crash();
             return;
           } // org stopped during backoff — never recovered
-          // #247: continue the crashed conversation (briefing, task context,
-          // finished work) instead of starting cold — except after a context-
-          // limit overflow, where resuming the oversized session fails again.
+          // #247: continue the crashed conversation except after context overflow.
           if (isContextLimit) {
-            if (runtime.sessionId) running.sessionLedger?.dropSessionId(role.id, runtime.sessionId);
-            runtime.sessionId = undefined;
-            sessionOpts.resumeSessionId = undefined;
             await requeueOpenAssignmentAfterContextLimit({
               daemon,
               running,
@@ -486,6 +483,8 @@ export function spawnRoleIncarnation(
               mailbox,
               err,
               reclaimedCount,
+              runtime,
+              sessionOpts,
             });
           } else {
             sessionOpts.resumeSessionId = runtime.sessionId;
