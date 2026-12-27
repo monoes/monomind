@@ -149,6 +149,7 @@ describe('console and errors commands detect one-shot invocation', () => {
   });
 });
 
+// reason: needs an installed Chrome; CI runs it where one is present.
 describe.skipIf(!hasLocalChrome())('headless Chrome one-shot vs batch errors', () => {
   const openCmd = browseCommand.subcommands!.find((c) => c.name === 'open')!;
   const errorsCmd = browseCommand.subcommands!.find((c) => c.name === 'errors')!;

@@ -25,6 +25,7 @@ function hasLocalChrome(): boolean {
   }
 }
 
+// reason: needs an installed Chrome; CI runs it where one is present.
 describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => {
   let port = 0;
   let client: CdpClient | null = null;

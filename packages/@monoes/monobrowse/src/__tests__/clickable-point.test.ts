@@ -194,6 +194,7 @@ describe('getClickablePoint unit behavior', () => {
   });
 });
 
+// reason: needs an installed Chrome; CI runs it where one is present.
 describe.skipIf(!hasLocalChrome())('headless Chrome click hit-testing integration', () => {
   let port = 0;
   let client: CdpClient | null = null;

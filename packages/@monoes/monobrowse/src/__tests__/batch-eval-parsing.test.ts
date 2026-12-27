@@ -66,6 +66,7 @@ describe('parseBatchCommandLine — eval expressions inside a batch command stri
   });
 });
 
+// reason: needs an installed Chrome; CI runs it where one is present.
 describe.skipIf(!hasLocalChrome())('batch subcommand flag passthrough', () => {
   it('passes --force through in batch "click @e1 --force" on a covered target', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'monobrowse-batch-force-'));
