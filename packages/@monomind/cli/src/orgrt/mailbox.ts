@@ -42,7 +42,7 @@ export interface StreamOptions {
   /** End the stream after this long with an empty queue. */
   idleExitMs?: number;
   /** Called just before each message is handed to the runner. */
-  onYield?: () => void;
+  onYield?: (content: string) => void;
   /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
   mergeQueued?: boolean;
   /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
@@ -144,6 +144,15 @@ export class Mailbox {
   /** Number of real (non-continuation) messages consumed so far across all sessions. */
   get consumedRealCount(): number {
     return this.consumedReal;
+  }
+
+  /** Place messages at the front of the queue in the given order. */
+  prepend(texts: readonly string[]): void {
+    if (this.closed || texts.length === 0) return;
+    this.queue.unshift(...texts.map((text) => ({ text })));
+    if (this.queue.length > Mailbox.MAX_QUEUE) this.queue.length = Mailbox.MAX_QUEUE;
+    this.wake?.();
+    this.wake = null;
   }
 
   push(text: string, opts?: { verifiedOrigin?: QueuedOrigin }): void {
@@ -314,7 +323,7 @@ export class Mailbox {
         }
         this.inFlight = entries;
         const content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
-        opts.onYield?.();
+        opts.onYield?.(content);
         yield {
           type: 'user',
           message: { role: 'user', content },

@@ -7,7 +7,7 @@ import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
 import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
-import { CONTEXT_LIMIT_RE } from './context-limit.js';
+import { CONTEXT_LIMIT_RE, recordContextLimitFailure } from './context-limit.js';
 import { appendContextCall } from './context-log.js';
 import { defaultRoleEffort, isRoleExempt, resolveRoleCostTier } from './cost-tier.js';
 import type { CumulativeMeter } from './cumulative-meter.js';
@@ -20,7 +20,7 @@ import { roleExecMask } from './exec-deny.js';
 import { ensureHostIpcDirs } from './host-ipc-mask.js';
 import { resolveSessionMask } from './host-isolation.js';
 import { isOrgFatalError } from './kimicode-runner-parse.js';
-import type { StreamOptions } from './mailbox.js';
+import { Mailbox, parseMergedMessages, type StreamOptions } from './mailbox.js';
 import { ensureOperatorProtectedPaths } from './operator-protected-paths.js';
 import { buildOrgTools } from './org-tools.js';
 import type { TokenUsage } from './policy.js';
@@ -181,6 +181,7 @@ export async function runOneSession(
   let queuedPrompt = false;
   let turnFallbackStart: number | undefined;
   let lastTurnEndAt: number | undefined;
+  const unsettledBatches: string[][] = [];
   const takeTurnDuration = (explicit?: number): number => {
     const now = Date.now();
     const started =
@@ -406,9 +407,13 @@ export async function runOneSession(
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
         egressEnv: egressProxy?.env,
-        onPromptYield: () => {
+        onPromptYield: (content: string) => {
           prompts++;
           promptStart ??= Date.now();
+          const parts = (parseMergedMessages(content) ?? [content]).filter(
+            (p) => !p.startsWith(Mailbox.CONTINUE_PREFIX) && !mailbox.isInternal(p),
+          );
+          unsettledBatches.push(parts);
         },
       }),
     );
@@ -618,7 +623,10 @@ export async function runOneSession(
         } else if (m.subtype === 'success' && !m.is_error && opts.circuitBreaker) {
           opts.circuitBreaker.state.failures = 0;
         }
-        if (conversationHoldsTurn(m, sessionId)) mailbox.confirmTurnProcessed();
+        if (conversationHoldsTurn(m, sessionId)) {
+          mailbox.confirmTurnProcessed();
+          unsettledBatches.shift();
+        }
         if (policy.overBudget || m.subtype === BUDGET_STOP_SUBTYPE) {
           bus.emit({
             type: 'status',
@@ -687,6 +695,7 @@ export async function runOneSession(
         // The turn is over: whatever tool calls it was going to make, it has
         // made. What the role left open is knowable here (decisions.ts's
         // nudgeOpenTasksAtTurnEnd) instead of only to the idle watchdog.
+        if (!isErrorResult && !isControlStop) opts.onTurnSuccess?.();
         opts.onTurnEnd?.();
       }
     }
@@ -701,6 +710,7 @@ export async function runOneSession(
     if (err && typeof err === 'object' && !abortedAtCatch.has(err)) {
       abortedAtCatch.set(err, abortedByExternal);
     }
+    recordContextLimitFailure(err, { unsettledPrompts: unsettledBatches.flat() });
     if (usdStopped && mailbox.closeReason === 'usd-budget') {
       bus.emit({ type: 'status', from: role.id, msg: 'session ended' });
       sessionExitCode = 0;

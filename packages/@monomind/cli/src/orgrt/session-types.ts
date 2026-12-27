@@ -175,6 +175,8 @@ export interface SessionOpts {
   /** Called once per finished turn (the runner's `result` message), so the
    *  daemon can check what the role left open before its session parks. */
   onTurnEnd?: () => void;
+  /** Called once per non-error finished turn (progress tracking). */
+  onTurnSuccess?: () => void;
   /** SDK session ID persisted in a checkpoint from a prior run — when set, the
    *  first query() call resumes it instead of starting a fresh conversation
    *  (P2-13: this is what actually makes checkpoint resume resume). */

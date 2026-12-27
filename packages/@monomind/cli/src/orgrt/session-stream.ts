@@ -73,7 +73,7 @@ export function sessionRunArgs(
     /** Host-side egress allowlist proxy env (HTTP_PROXY/HTTPS_PROXY/NO_PROXY) when policy.network is set. */
     egressEnv?: Record<string, string>;
     /** Called whenever the mailbox yields a user prompt message (for chat span duration). */
-    onPromptYield?: () => void;
+    onPromptYield?: (content: string) => void;
   },
 ): Parameters<AgentRunner['run']>[0] {
   const { org, role, policy, mailbox, cwd } = opts;
