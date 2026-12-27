@@ -8,6 +8,7 @@ import { INIT_INSTRUCTION_BLOCKS } from '../init/instruction-owner.js';
 import { readGeneratedBlock } from '../init/managed-block.js';
 import { resolveArtifactLocation } from './locations.js';
 import { findLegacySurfaces } from './migration.js';
+import { surfaceOwners } from './mutation.js';
 import { PLATFORM_IDS, PLATFORM_REGISTRY } from './registry.js';
 import { sharedSkillSurface } from './shared-surface.js';
 import type {
@@ -100,6 +101,25 @@ function hasNativeOwnArtifact(adapter: PlatformAdapter, scope: InstallScope): bo
 
 export type PlatformInstallState = 'managed' | 'shared skills only' | 'not installed';
 export type PlatformAdapterState = PlatformInstallState | 'legacy';
+
+/**
+ * Platforms recorded as installed for `scope` across the init manifest (project
+ * scope) and shared-skill surface ledger (both scopes).
+ */
+export function recordedPlatformsForScope(
+  targetPath: string,
+  scope: InstallScope,
+): string[] | undefined {
+  const fromManifest = scope === 'project' ? (readInitManifest(targetPath)?.platforms ?? []) : [];
+  const surfaces = new Set<string>();
+  for (const id of PLATFORM_IDS) {
+    const surface = sharedSkillSurface(PLATFORM_REGISTRY[id], scope)?.id;
+    if (surface) surfaces.add(surface);
+  }
+  const fromSurfaces = [...surfaces].flatMap((s) => surfaceOwners({ scope, path: targetPath }, s));
+  const combined = [...new Set([...fromManifest, ...fromSurfaces])];
+  return combined.length > 0 ? combined : undefined;
+}
 
 /**
  * Classify a platform's install state from its doctor report without letting a

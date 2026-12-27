@@ -24,6 +24,7 @@ let dir: string;
 let captured: string[];
 
 const platformsDoctor = platformsCommand.subcommands!.find((s) => s.name === 'doctor')!;
+const platformsUninstall = platformsCommand.subcommands!.find((s) => s.name === 'uninstall')!;
 
 function ctx(flags: Record<string, unknown> = {}): CommandContext {
   return {
@@ -118,6 +119,23 @@ describe('Platform Adapters doctor summary', () => {
     expect(msg).not.toMatch(/\bhermes\b/);
     expect(msg).not.toMatch(/\bcursor\b/);
     expect(msg).not.toMatch(/\bcodex\b/);
+  });
+
+  it('drops an uninstalled shared-root platform from managed in doctor and platforms doctor', async () => {
+    await runInit('cursor,hermes');
+    expect(await platformAdaptersMessage()).toContain('managed: cursor, hermes');
+
+    await platformsUninstall.action!(ctx({ platform: 'hermes' }));
+    const afterUninstall = await platformAdaptersMessage();
+    expect(afterUninstall).toContain('managed: cursor');
+    expect(afterUninstall).not.toMatch(/\bhermes\b/);
+
+    captured = [];
+    await platformsDoctor.action!(ctx());
+    const doctorOut = captured.join('');
+    expect(doctorOut).toMatch(/^cursor \(Cursor\) \[[^\]]+\]: managed$/m);
+    expect(doctorOut).toMatch(/^hermes \(Hermes\) \[[^\]]+\]: shared skills only$/m);
+    expect(doctorOut).toContain('1 managed (cursor)');
   });
 
   it('includes legacy findings on the Platform Adapters line', async () => {

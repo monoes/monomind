@@ -2,7 +2,6 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { readInitManifest } from '../init/init-manifest.js';
 import { output } from '../output.js';
 import { renderCompatibilityMatrix } from '../platform-adapters/docs.js';
 import { LEGACY_SURFACE_INVENTORY, type LegacySurface } from '../platform-adapters/migration.js';
@@ -16,6 +15,7 @@ import {
 import {
   platformAdapterState,
   platformInstallState,
+  recordedPlatformsForScope,
   runPlatformsDoctor,
 } from '../platform-adapters/platform-doctor.js';
 import {
@@ -276,8 +276,7 @@ async function handleDoctor(ctx: CommandContext): Promise<CommandResult> {
       path: targetPath,
       scope,
     });
-    const manifestPlatforms =
-      scope === 'project' ? readInitManifest(targetPath)?.platforms : undefined;
+    const manifestPlatforms = recordedPlatformsForScope(targetPath, scope);
     if (ctx.flags.json === true) output.printJson(reports);
     else printDoctorReports(reports, scope, manifestPlatforms);
     // A legacy or missing artifact is a warning, not a command failure: doctor
