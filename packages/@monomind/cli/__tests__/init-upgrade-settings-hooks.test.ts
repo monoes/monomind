@@ -66,8 +66,22 @@ describe('monomindHookId', () => {
     ).toBe('handlers/capture-handler.cjs subagent-start');
   });
 
-  it('does not claim user hooks', () => {
+  it('does not claim user hooks, user files in .claude/helpers, $HOME helpers, or chained commands', () => {
     expect(monomindHookId('npx prettier --check .')).toBeUndefined();
+    expect(monomindHookId('node "$HOME/.claude/helpers/my-notify.cjs"')).toBeUndefined();
+    expect(monomindHookId('node .claude/helpers/my-notify.cjs')).toBeUndefined();
+    expect(
+      monomindHookId('node "$HOME/.claude/helpers/hook-handler.cjs" post-task'),
+    ).toBeUndefined();
+    expect(
+      monomindHookId('echo a && node .claude/helpers/hook-handler.cjs post-task'),
+    ).toBeUndefined();
+    expect(
+      monomindHookId('node .claude/helpers/hook-handler.cjs post-task && echo done'),
+    ).toBeUndefined();
+    expect(
+      monomindHookId('node .claude/helpers/monograph-freshen.cjs --custom-flag'),
+    ).toBeUndefined();
     expect(monomindHookId(undefined)).toBeUndefined();
   });
 });

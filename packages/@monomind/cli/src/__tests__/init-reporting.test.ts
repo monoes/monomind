@@ -232,6 +232,48 @@ describe('init upgrade reports what it wrote', () => {
     expect(report).not.toContain('TaskCompleted');
   });
 
+  it('preserves user helper files in .claude/helpers/ and chained commands while removing older-form monomind hooks', async () => {
+    const homeHelper = {
+      type: 'command',
+      command: 'node "$HOME/.claude/helpers/my-notify.cjs"',
+    };
+    const projectUserHelper = {
+      type: 'command',
+      command: 'node .claude/helpers/my-notify.cjs',
+    };
+    const chainedHook = {
+      type: 'command',
+      command:
+        'echo a && sh -c \'p="$CLAUDE_PROJECT_DIR"; [ -d "$p/.claude/helpers" ] || p="$PWD"; while [ ! -d "$p/.claude/helpers" ] && [ "$p" != "/" ]; do p=$(dirname "$p"); done; exec node "$p/.claude/helpers/hook-handler.cjs" post-task\'',
+    };
+    const olderMonomindTaskHook = {
+      type: 'command',
+      command:
+        'sh -c \'p="$CLAUDE_PROJECT_DIR"; [ -d "$p/.claude/helpers" ] || p="$PWD"; while [ ! -d "$p/.claude/helpers" ] && [ "$p" != "/" ]; do p=$(dirname "$p"); done; exec node "$p/.claude/helpers/hook-handler.cjs" task-completed\'',
+    };
+    put(
+      '.claude/settings.json',
+      JSON.stringify({
+        hooks: {
+          TaskCompleted: [
+            {
+              hooks: [homeHelper, projectUserHelper, chainedHook, olderMonomindTaskHook],
+            },
+          ],
+        },
+      }),
+    );
+    const result = await executeUpgrade(dir, true);
+    const after = JSON.parse(read('.claude/settings.json'));
+    expect(after.hooks.TaskCompleted).toEqual([
+      { hooks: [homeHelper, projectUserHelper, chainedHook] },
+    ]);
+    const report = result.settingsUpdated?.join('\n') ?? '';
+    expect(report).toContain('hooks.TaskCompleted: hook-handler.cjs task-completed');
+    expect(report).not.toContain('my-notify.cjs');
+    expect(report).not.toContain('hooks.TaskCompleted: hook-handler.cjs post-task');
+  });
+
   it('does not announce a statusline update when yours was kept', async () => {
     await executeInit(options());
     put('.claude/helpers/statusline.cjs', '// mine\n');

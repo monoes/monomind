@@ -14,6 +14,8 @@
  */
 
 import * as fs from 'node:fs';
+import { NO_NODE_BLOCKS, NO_NODE_QUIET, RESOLVE_NODE_ASSIGN } from './node-lookup.js';
+import { KG_DISTILL_GUARD, RESOLVE_PROJECT_DIR_ASSIGN } from './settings-generator-hooks.js';
 import { MAX_EXEC_FILE_BYTES } from './shared.js';
 
 /** A single hook command entry inside a hook group's `hooks` array. */
@@ -37,22 +39,138 @@ export type HooksByEvent = Record<string, HookGroup[]>;
 /** Largest timeout (seconds) treated as already in seconds. */
 export const MAX_SECONDS_TIMEOUT = 600;
 
-const HELPER_SCRIPT = /\.claude\/helpers\/((?:[\w.-]+\/)*[\w.-]+\.(?:cjs|mjs|js))/g;
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Standalone helper scripts monomind itself registers in settings.json (no subcommand). */
+const MONOMIND_STANDALONE_HOOK_SCRIPTS: ReadonlySet<string> = new Set([
+  'control-start.cjs',
+  'graphify-freshen.cjs',
+  'mesh-inbox.cjs',
+  'mesh-title.cjs',
+  'monograph-freshen.cjs',
+  'monolean-activate.cjs',
+  'monolean-propagate.cjs',
+  'monolean-tracker.cjs',
+  'statusline.cjs',
+]);
+
+/** Helper scripts monomind registers with an explicit subcommand argument. */
+const MONOMIND_SUBCOMMAND_HOOK_SCRIPTS: Readonly<Record<string, ReadonlySet<string>>> = {
+  'auto-memory-hook.mjs': new Set(['import', 'sync']),
+  'handlers/capture-handler.cjs': new Set([
+    'subagent-start',
+    'subagent-stop',
+    'pretool',
+    'posttool',
+  ]),
+  'hook-handler.cjs': new Set([
+    'adr-draft',
+    'budget-status',
+    'compact-auto',
+    'compact-manual',
+    'graph-status',
+    'kg-distill',
+    'knowledge-block',
+    'knowledge-gate',
+    'knowledge-reindex',
+    'loops-status',
+    'model-guard',
+    'notify',
+    'post-bash',
+    'post-edit',
+    'post-graph-tool',
+    'post-task',
+    'pre-agent',
+    'pre-bash',
+    'pre-edit',
+    'pre-search',
+    'pre-task',
+    'pre-write',
+    'route',
+    'session-end',
+    'session-restore',
+    'status',
+    'task-completed',
+    'teammate-idle',
+  ]),
+};
+
+const NODE_BIN = String.raw`(?:node|"[^"']*node(?:\.exe)?")`;
+const ENV_DIR = String.raw`(?:\$\{CLAUDE_PROJECT_DIR:-\.\}|%CLAUDE_PROJECT_DIR%|\$CLAUDE_PROJECT_DIR)`;
+const SEARCH = escaped(RESOLVE_PROJECT_DIR_ASSIGN);
+const SHORT_PROJECT_DIR = escaped('p="$CLAUDE_PROJECT_DIR";');
+const NODE_RESOLVE = `${escaped(RESOLVE_NODE_ASSIGN)} (?:${escaped(NO_NODE_BLOCKS)}|${escaped(NO_NODE_QUIET)})`;
+const OPT_IN_GUARD = String.raw`\[ "\$MONOMIND_[A-Z_]+" = true \] \|\| exit 0;`;
+const RELEASED_KG_GUARD = escaped(
+  'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
+    '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;',
+);
+const SHORT_RELEASED_KG_GUARD = escaped(
+  'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac;',
+);
+const STOP_GUARD = `(?:(?:${escaped(KG_DISTILL_GUARD)}|${RELEASED_KG_GUARD}|${SHORT_RELEASED_KG_GUARD}|${OPT_IN_GUARD}) )?`;
+const SCRIPT_PATH = String.raw`((?:[\w.-]+\/)*[\w.-]+\.(?:cjs|mjs|js))`;
+const SCRIPT_PATH_WIN = String.raw`((?:[\w.-]+[\/\\])*[\w.-]+\.(?:cjs|mjs|js))`;
+const SUB_ARG = '(?: ([a-z][a-z0-9-]*))?';
+const GIT_ROOT_RESOLVER = escaped(
+  "var c=require('child_process'),p=require('path'),u=require('url'),r;" +
+    "try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}" +
+    'catch(e){r=process.cwd()}',
+);
+const NODE_E_STATUSLINE =
+  `node -e "var c=require('child_process'),p=require('path'),r;` +
+  `try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}` +
+  `catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');` +
+  `process.argv.splice(1,0,s);require(s)"`;
+
+/** Exact whole-command forms monomind has generated across releases. */
+const GENERATED_HOOK_FORMS: readonly RegExp[] = [
+  new RegExp(
+    String.raw`^sh -c '${STOP_GUARD}${SEARCH} ${NODE_RESOLVE} exec "\$n" "\$p\/\.claude\/helpers\/${SCRIPT_PATH}"${SUB_ARG}'$`,
+  ),
+  new RegExp(
+    String.raw`^sh -c '${STOP_GUARD}(?:(?:${SEARCH}|${SHORT_PROJECT_DIR}) )?exec ${NODE_BIN} "(?:\$p|${ENV_DIR})\/\.claude\/helpers\/${SCRIPT_PATH}"${SUB_ARG}'$`,
+  ),
+  new RegExp(
+    String.raw`^node "\$\((?:${SEARCH} )?echo "\$p"\)\/\.claude\/helpers\/${SCRIPT_PATH}"${SUB_ARG}$`,
+  ),
+  new RegExp(
+    String.raw`^(?:cmd \/c )?${NODE_BIN} "?(?:(?:\.|${ENV_DIR})[\/\\])?\.claude[\/\\]helpers[\/\\]${SCRIPT_PATH_WIN}"?${SUB_ARG}(?: 2>\/dev\/null(?: \|\| true)?)?$`,
+  ),
+  new RegExp(
+    `^node -e "(?:${GIT_ROOT_RESOLVER})?var f=p\\.join\\(r,'\\.claude\\/helpers\\/(auto-memory-hook\\.mjs)'\\);import\\(u\\.pathToFileURL\\(f\\)\\.href\\)" (import|sync)$`,
+  ),
+];
+
+function validatedHookId(rawScript: string, sub: string | undefined): string | undefined {
+  const script = rawScript.replace(/\\/g, '/');
+  if (MONOMIND_STANDALONE_HOOK_SCRIPTS.has(script)) {
+    return sub === undefined ? script : undefined;
+  }
+  const subs = Object.hasOwn(MONOMIND_SUBCOMMAND_HOOK_SCRIPTS, script)
+    ? MONOMIND_SUBCOMMAND_HOOK_SCRIPTS[script]
+    : undefined;
+  if (subs && sub !== undefined && subs.has(sub)) {
+    return `${script} ${sub}`;
+  }
+  return undefined;
+}
 
 /**
- * `<script> <subcommand>` for a monomind-owned hook command, or undefined for
- * a user hook. The same hook written by different versions (plain
- * `node .claude/helpers/x.cjs route`, the `sh -c` project-dir resolver, the
- * `node -e` git-root resolver) gets the same id.
+ * `<script> <subcommand>` for an exact monomind-generated hook command
+ * (current or older release forms), or undefined for any user hook — including
+ * a user file placed in `.claude/helpers/`, a `$HOME/.claude/helpers/...`
+ * invocation, or a chained command (`echo a && ...`), which is kept whole.
  */
 export function monomindHookId(command: unknown): string | undefined {
   if (typeof command !== 'string') return undefined;
-  const scripts = [...command.matchAll(HELPER_SCRIPT)];
-  if (scripts.length === 0) return undefined;
-  const script = scripts[scripts.length - 1][1];
-  const last = (command.trim().split(/\s+/).pop() ?? '').replace(/^["'(]+|["')]+$/g, '');
-  const sub = /^[a-z][a-z0-9-]*$/.test(last) ? last : '';
-  return sub ? `${script} ${sub}` : script;
+  const trimmed = command.trim();
+  if (trimmed === NODE_E_STATUSLINE) return 'statusline.cjs';
+  for (const form of GENERATED_HOOK_FORMS) {
+    const match = form.exec(trimmed);
+    if (match) return validatedHookId(match[1], match[2]);
+  }
+  return undefined;
 }
 
 /** A hook's id may also be satisfied under another event (older layouts). */
