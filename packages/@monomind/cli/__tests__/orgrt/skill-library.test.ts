@@ -122,8 +122,18 @@ describe('skill-derived tools', () => {
 
   it('attaches the monomind MCP allow-listed to exactly what the skills need', () => {
     const [p] = effectiveToolProviders({ skills: ['zz-code'], skill_pool: ['zz-ui'] }, root);
-    expect(p).toMatchObject({ name: 'monomind', kind: 'mcp-stdio', allow: ['monodesign_detect', 'monograph_impact', 'monograph_query'] });
-    expect(p.args.slice(-2)).toEqual(['mcp', 'start']);
+    expect(p).toMatchObject({
+      name: 'monomind',
+      kind: 'mcp-stdio',
+      allow: ['monodesign_detect', 'monograph_impact', 'monograph_query'],
+      env: { MONOMIND_MCP_TOOLSETS: '' },
+    });
+    expect(p.args.slice(-4)).toEqual([
+      'mcp',
+      'start',
+      '--tools',
+      'monodesign_detect,monograph_impact,monograph_query',
+    ]);
   });
 
   it('gives a role whose skills need no tools nothing extra', () => {

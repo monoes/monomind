@@ -18,6 +18,7 @@ import {
   runnerSpec,
 } from '../orgrt/runner-registry.js';
 import { resolveModel } from '../orgrt/session.js';
+import { validateRoleSkillTools } from '../orgrt/skill-library.js';
 import { buildFromTemplate, ORG_TEMPLATES } from '../orgrt/templates.js';
 import { DEFAULT_MAX_TURNS_PER_MESSAGE, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { checklistFindings } from '../orgrt/validate-checklist.js';
@@ -129,10 +130,17 @@ export const validateAction = async (ctx: CommandContext): Promise<CommandResult
     try {
       const rawText = readFileSync(path, 'utf8');
       const rawJson = JSON.parse(rawText);
-      const result = collectOrgValidation(ctx.cwd || process.cwd(), stem, rawJson);
+      const cwd = ctx.cwd || process.cwd();
+      const result = collectOrgValidation(cwd, stem, rawJson);
       for (const n of result.notes) log(output.info(`${stem}: ${n}`));
       errors.push(...result.errors);
       warnings.push(...result.warnings);
+      if (result.def) {
+        const skillToolWarnings = await Promise.all(
+          result.def.roles.map((r) => validateRoleSkillTools(r, cwd)),
+        );
+        warnings.push(...skillToolWarnings.flat());
+      }
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }

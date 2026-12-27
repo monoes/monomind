@@ -1,0 +1,174 @@
+/**
+ * Skill-derived MCP tool provider: exposes every non-write tool declared by a
+ * role's skills even when the parent sets MONOMIND_MCP_TOOLSETS, drops write
+ * tools and unknown registry names so `mcp start --tools` never exits on them,
+ * warns on unknown names in `org validate`, and inherits MONOMIND_MCP_READ_ONLY.
+ */
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import { validateAction } from '../../src/commands/org-observe.js';
+import {
+  listSkills,
+  resolveEffectiveToolProviders,
+  SKILL_WRITE_TOOLS,
+  skillToolProvider,
+  skillTools,
+} from '../../src/orgrt/skill-library.js';
+import { ToolProviderHub } from '../../src/orgrt/tool-providers.js';
+import type { CommandContext } from '../../src/types.js';
+
+const scratch = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+
+let home: string;
+let root: string;
+
+beforeEach(() => {
+  home = scratch('stp-home-');
+  root = scratch('stp-root-');
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('XDG_CONFIG_HOME', join(home, '.config'));
+  vi.stubEnv('XDG_DATA_HOME', join(home, '.local', 'share'));
+  vi.stubEnv('XDG_CACHE_HOME', join(home, '.cache'));
+  vi.stubEnv('XDG_STATE_HOME', join(home, '.local', 'state'));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+function writeSkill(name: string, tools: string[]): void {
+  const dir = join(root, '.monomind', 'org-skills', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'SKILL.md'),
+    `---\nname: ${name}\ndescription: test skill ${name}\ntools: [${tools.join(', ')}]\n---\nBody.\n`,
+  );
+}
+
+describe('skillToolProvider MCP server', () => {
+  it(
+    'lists every bundled skill tool minus write tools even with MONOMIND_MCP_TOOLSETS=memory in parent',
+    async () => {
+      vi.stubEnv('MONOMIND_MCP_TOOLSETS', 'memory');
+      vi.stubEnv('MONOMIND_MCP_READ_ONLY', undefined);
+
+      const bundledWithTools = listSkills().filter((s) => s.tools.length > 0);
+      const skillNames = bundledWithTools.map((s) => s.name);
+      const declared = skillTools(skillNames);
+      const expected = declared.filter((t) => !SKILL_WRITE_TOOLS.has(t));
+
+      expect(declared).toContain('monodesign_fix');
+      expect(expected).not.toContain('monodesign_fix');
+      expect(expected).toContain('monodesign_detect');
+      expect(expected).toContain('monodesign_palette');
+      expect(expected).toContain('monograph_suggest');
+      expect(expected).toContain('monograph_neighbors');
+
+      const [provider] = await resolveEffectiveToolProviders({ skills: skillNames });
+      expect(provider).toBeDefined();
+      expect(provider.env).toEqual({ MONOMIND_MCP_TOOLSETS: '' });
+      expect(provider.args).toContain('--tools');
+
+      const hub = new ToolProviderHub();
+      try {
+        const listed = await hub.listTools(
+          provider,
+          { org: 'test-org', run: 'r1', role: 'dev', root },
+          root,
+        );
+        expect(listed.map((t) => t.name).sort()).toEqual(expected);
+      } finally {
+        hub.closeAll();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'drops unknown tool names so the server starts cleanly, and org validate warns on them',
+    async () => {
+      vi.stubEnv('MONOMIND_MCP_TOOLSETS', 'memory');
+      writeSkill('zz-mixed', ['monograph_query', 'monograph_does_not_exist', 'bogus_nope']);
+
+      const [provider] = await resolveEffectiveToolProviders({ skills: ['zz-mixed'] }, root);
+      expect(provider?.allow).toEqual(['monograph_query']);
+      expect(provider?.args.slice(-2)).toEqual(['--tools', 'monograph_query']);
+
+      const hub = new ToolProviderHub();
+      try {
+        const listed = await hub.listTools(
+          provider!,
+          { org: 'test-org', run: 'r1', role: 'dev', root },
+          root,
+        );
+        expect(listed.map((t) => t.name)).toEqual(['monograph_query']);
+      } finally {
+        hub.closeAll();
+      }
+
+      // org validate warns about the unknown tool names without failing validation.
+      const orgsDir = join(root, '.monomind', 'orgs');
+      mkdirSync(orgsDir, { recursive: true });
+      writeFileSync(
+        join(orgsDir, 'demo.json'),
+        JSON.stringify({
+          name: 'demo',
+          goal: 'test unknown skill tools warning',
+          roles: [
+            {
+              id: 'boss',
+              type: 'boss',
+              skills: ['zz-mixed'],
+            },
+          ],
+        }),
+      );
+      const logs: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...a) => {
+        logs.push(a.map(String).join(' '));
+      });
+      const res = await validateAction({
+        args: ['demo'],
+        flags: { _: [] },
+        cwd: root,
+        interactive: false,
+      } as CommandContext);
+      expect(res.success).toBe(true);
+      const out = logs.join('\n');
+      expect(out).toContain('monograph_does_not_exist');
+      expect(out).toContain('bogus_nope');
+    },
+    30_000,
+  );
+
+  it(
+    'leaves MONOMIND_MCP_READ_ONLY inherited from the parent environment',
+    async () => {
+      vi.stubEnv('MONOMIND_MCP_TOOLSETS', '');
+      vi.stubEnv('MONOMIND_MCP_READ_ONLY', '1');
+      writeSkill('zz-ro', ['monograph_query', 'memory_feedback']);
+
+      const provider = skillToolProvider({ skills: ['zz-ro'] }, root);
+      expect(provider).toBeDefined();
+      expect(provider!.env).not.toHaveProperty('MONOMIND_MCP_READ_ONLY');
+
+      const hub = new ToolProviderHub();
+      try {
+        const listed = await hub.listTools(
+          provider!,
+          { org: 'test-org', run: 'r1', role: 'dev', root },
+          root,
+        );
+        // memory_feedback is not read-only, so inherited MONOMIND_MCP_READ_ONLY=1 hides it.
+        expect(listed.map((t) => t.name)).toEqual(['monograph_query']);
+      } finally {
+        hub.closeAll();
+      }
+    },
+    30_000,
+  );
+});
