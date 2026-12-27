@@ -416,4 +416,62 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
       true,
     );
   });
+
+  it('detects a covered drag target before pressing when possible, and cancels post-press drag failures without clicking source or any other element', async () => {
+    // 1. Review case: <button id=src onclick=...>Card</button>, drop zone under sibling transparent overlay.
+    const siblingOverlayHtml =
+      '<!doctype html><body style="margin:8px" onclick="window.__clicks.push(\'body\')">' +
+      '<div id="wrap" onclick="window.__clicks.push(\'wrap\')">' +
+      '<button id="src" onclick="window.__clicks.push(\'src\')" onmousedown="window.__downs++">Card</button>' +
+      '<div style="position:relative;width:120px;height:60px;margin-top:12px">' +
+      '<button id="drop" style="width:120px;height:60px" onclick="window.__clicks.push(\'drop\')">Drop</button>' +
+      '<div id="veil" style="position:absolute;inset:0" onclick="window.__clicks.push(\'veil\')"></div>' +
+      '</div></div>' +
+      '<script>window.__clicks=[];window.__downs=0;window.addEventListener("click",(e)=>window.__clicks.push("capture:"+(e.target.id||e.target.tagName)),true);</script>' +
+      '</body>';
+
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(siblingOverlayHtml)}`);
+    let snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    let src = [...snap.refs.values()].find((r) => r.name === 'Card');
+    let drop = [...snap.refs.values()].find((r) => r.name === 'Drop');
+    expect(src && drop).toBeTruthy();
+
+    await expect(dragAndDrop(client!, sessionId, src!, drop!)).rejects.toThrow(/div#veil/);
+    expect(await evaluateJs(client!, sessionId, 'window.__clicks')).toEqual([]);
+    expect(await evaluateJs(client!, sessionId, 'window.__downs')).toBe(0);
+
+    // 2. Covered target discovered only after mousePressed: mousedown on Card unveils an overlay over far drop zone.
+    const postPressHtml =
+      '<!doctype html><body style="margin:0" onclick="window.__clicks.push(\'body\')">' +
+      '<div id="wrap" onclick="window.__clicks.push(\'wrap\')">' +
+      '<button id="src" style="width:100px;height:40px" onclick="window.__clicks.push(\'src\')">Card</button>' +
+      '<div style="height:1800px"></div>' +
+      '<button id="drop" style="width:120px;height:60px" onclick="window.__clicks.push(\'drop\')">Drop</button>' +
+      '<div id="late-veil" style="display:none;position:fixed;inset:0;z-index:999" onclick="window.__clicks.push(\'late-veil\')"></div>' +
+      '</div>' +
+      '<script>' +
+      'window.__clicks=[];window.__pressed=false;window.__escaped=false;window.__lastButtons=-1;' +
+      'window.addEventListener("click",(e)=>window.__clicks.push("capture:"+(e.target.id||e.target.tagName)),true);' +
+      'window.addEventListener("auxclick",(e)=>window.__clicks.push("aux:"+(e.target.id||e.target.tagName)),true);' +
+      'window.addEventListener("keydown",(e)=>{if(e.key==="Escape")window.__escaped=true;},true);' +
+      'window.addEventListener("mousemove",(e)=>{window.__lastButtons=e.buttons;},true);' +
+      'document.getElementById("src").addEventListener("mousedown",()=>{window.__pressed=true;document.getElementById("late-veil").style.display="block";});' +
+      '</script></body>';
+
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(postPressHtml)}`);
+    snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    src = [...snap.refs.values()].find((r) => r.name === 'Card');
+    drop = [...snap.refs.values()].find((r) => r.name === 'Drop');
+    expect(src && drop).toBeTruthy();
+
+    await expect(dragAndDrop(client!, sessionId, src!, drop!)).rejects.toThrow(/div#late-veil/);
+    expect(await evaluateJs(client!, sessionId, 'window.__pressed')).toBe(true);
+    expect(await evaluateJs(client!, sessionId, 'window.__escaped')).toBe(true);
+    expect(await evaluateJs(client!, sessionId, 'window.__clicks')).toEqual([]);
+    await client!.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 10 }, sessionId);
+    expect(await evaluateJs(client!, sessionId, 'window.__lastButtons')).toBe(0);
+    await evaluateJs(client!, sessionId, 'document.getElementById("late-veil").remove()');
+    await clickElement(client!, sessionId, src!);
+    expect(await evaluateJs(client!, sessionId, 'window.__clicks')).toContain('src');
+  });
 });
