@@ -40,7 +40,7 @@ const loadWorkflow = (file: string): { raw: string; doc: WorkflowDoc } => {
 };
 
 describe('tests.yml workflow', () => {
-  const { doc } = loadWorkflow('tests.yml');
+  const { raw, doc } = loadWorkflow('tests.yml');
 
   it('isolates concurrency per SHA on push/dispatch and cancels only pull requests', () => {
     expect(doc.concurrency?.group).toBe(
@@ -53,5 +53,39 @@ describe('tests.yml workflow', () => {
 
   it('supports manual workflow_dispatch runs', () => {
     expect(doc.on).toHaveProperty('workflow_dispatch');
+  });
+
+  it('has no unused changes job or needs.changes conditions', () => {
+    expect(doc.jobs).not.toHaveProperty('changes');
+    expect(raw).not.toContain('needs.changes');
+    for (const [id, job] of Object.entries(doc.jobs)) {
+      const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+      expect(needs, `job ${id}`).not.toContain('changes');
+    }
+  });
+
+  it('keeps the non-changes half of every compound condition', () => {
+    const stepIf = (jobId: string, stepName: string) =>
+      doc.jobs[jobId]?.steps?.find((s) => s.name === stepName)?.if;
+
+    expect(stepIf('root', 'Save embedding model cache')).toBe(
+      "steps.model-cache.outputs.cache-hit != 'true'",
+    );
+    expect(stepIf('cli-shards', 'Save embedding model cache')).toBe(
+      "steps.model-cache.outputs.cache-hit != 'true'",
+    );
+    expect(stepIf('windows', 'Build ${{ matrix.name }} on cmd.exe')).toBe("matrix.build != 'skip'");
+    expect(stepIf('windows', 'Run ${{ matrix.name }} tests')).toBe("matrix.test != 'skip'");
+    expect(stepIf('packages', 'Build ${{ matrix.name }}')).toBe("matrix.build != 'skip'");
+    expect(stepIf('packages', 'Install coverage provider for ${{ matrix.name }}')).toBe(
+      'matrix.coverage == true',
+    );
+    expect(stepIf('packages', 'Upload ${{ matrix.name }} coverage report')).toBe(
+      'matrix.coverage == true && always()',
+    );
+    expect(doc.jobs['macos-mask-retry']?.needs).toBe('macos-mask');
+    expect(doc.jobs['macos-mask-retry']?.if).toBe(
+      "${{ always() && needs.macos-mask.outputs.ok != 'true' }}",
+    );
   });
 });
