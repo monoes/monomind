@@ -243,7 +243,7 @@ process.stdin.on('end', () => {
       tools: [],
       prompt: (async function* () {})(),
       systemPrompt: '',
-      cwd: '/tmp',
+      cwd: tmpdir(),
       env: {},
       maxTurns: 3,
     })) {

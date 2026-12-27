@@ -49,15 +49,15 @@ describe('narrow fatal classification (runtime executable, own auth, refused san
 
   it('never marks file ENOENT fatal', () => {
     const openEnoent = Object.assign(
-      new Error("ENOENT: no such file or directory, open '/tmp/x/schema.json'"),
+      new Error("ENOENT: no such file or directory, open '/srv/x/schema.json'"),
       { code: 'ENOENT', syscall: 'open' },
     );
     const statEnoent = Object.assign(
-      new Error("ENOENT: no such file or directory, stat '/tmp/x/config.json'"),
+      new Error("ENOENT: no such file or directory, stat '/srv/x/config.json'"),
       { code: 'ENOENT', syscall: 'stat' },
     );
     const bareFileEnoent = Object.assign(
-      new Error("ENOENT: no such file or directory, open '/tmp/x/schema.json'"),
+      new Error("ENOENT: no such file or directory, open '/srv/x/schema.json'"),
       { code: 'ENOENT' },
     );
     expect(isOrgFatalError(openEnoent)).toBe(false);
@@ -142,7 +142,7 @@ describe('OrgDaemon coordinator recovery on file ENOENT and MCP disconnect error
         for await (const _raw of args.prompt) {
           if (call === 1) {
             throw Object.assign(
-              new Error("ENOENT: no such file or directory, open '/tmp/x/schema.json'"),
+              new Error("ENOENT: no such file or directory, open '/srv/x/schema.json'"),
               { code: 'ENOENT', syscall: 'open' },
             );
           }

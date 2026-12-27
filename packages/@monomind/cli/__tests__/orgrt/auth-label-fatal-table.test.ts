@@ -59,7 +59,7 @@ const TABLE: TableRow[] = [
   // review2-org.md (Finding 3, Finding 4, Later)
   {
     source: 'review2: file ENOENT',
-    text: "ENOENT: no such file or directory, open '/tmp/x/schema.json'",
+    text: "ENOENT: no such file or directory, open '/srv/x/schema.json'",
     originMain: 'runner-error',
     expectedCode: 'runner-error',
     orgFatal: false,
