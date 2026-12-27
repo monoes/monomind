@@ -181,10 +181,13 @@ function classifiedHead(text: string): string {
 
 /** Whole HTTP 401/403 status codes only — never digits inside another number,
  *  IP/URL address, or port. */
-const AUTH_STATUS_RE =
-  /(?<![\dA-Za-z.:])(?<!\bport\s)(?:401|403)(?![\dA-Za-z]|\.\d)|(?<=\b(?:status(?:[_-]?code)?|error(?:[_-]?code)?|code|http)["']?:)(?:401|403)(?![\dA-Za-z]|\.\d)/i;
+const AUTH_CODE_TAIL = '(?:401|403)(?![\\dA-Za-z]|\\.\\d|:\\d|::|:[\\da-f]{1,4}(?:[:/\\s]|$))';
+const AUTH_STATUS_RE = new RegExp(
+  `(?:(?<![\\dA-Za-z.:])(?<!\\bport(?:\\s*[:=]\\s*|\\s+))|(?<=\\bhttp)|(?<=(?:^|[^.\\d:/@A-Za-z_-])(?!localhost["']?:|port["']?:)[A-Za-z][A-Za-z_-]*["']?:))${AUTH_CODE_TAIL}`,
+  'i',
+);
 
-const AUTH_STDERR_RE = /\bauth_error\b/i;
+const AUTH_STDERR_RE = /auth_error/i;
 
 /** An expired token, session or login gets normal restarts first so the
  *  runtime has a chance to refresh it before giving up. */

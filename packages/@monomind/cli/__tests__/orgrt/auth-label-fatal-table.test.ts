@@ -51,7 +51,7 @@ interface TableRow {
   originMain: ExecErrorCode;
   expectedCode: ExecErrorCode;
   orgFatal: boolean;
-  /** True only when origin/main matched 401/403 digits embedded inside another number. */
+  /** True when origin/main falsely matched 401/403 inside a longer number, address, or port. */
   embeddedDigits?: boolean;
 }
 
@@ -438,6 +438,19 @@ const TABLE: TableRow[] = [
     expectedCode: 'auth',
     orgFatal: false,
   },
+  // Colon-prefixed status tags, unspaced HTTP401, oauth_error, and address/port exclusions
+  { source: 'colon prefix: server:401', text: 'server:401', originMain: 'auth', expectedCode: 'auth', orgFatal: false },
+  { source: 'colon prefix: response:403', text: 'response:403', originMain: 'auth', expectedCode: 'auth', orgFatal: false },
+  { source: 'colon prefix: failed:401 Unauthorized', text: 'failed:401 Unauthorized', originMain: 'auth', expectedCode: 'auth', orgFatal: false },
+  { source: 'unspaced prefix: HTTP401', text: 'HTTP401', originMain: 'auth', expectedCode: 'auth', orgFatal: false },
+  { source: 'prefixed tag: oauth_error', text: 'oauth_error', originMain: 'auth', expectedCode: 'auth', orgFatal: false },
+  { source: 'address: IPv4 octet 401', text: 'EHOSTUNREACH 10.401.0.1:8080', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
+  { source: 'address: URL authority port 401', text: 'ECONNREFUSED http://server:401', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
+  { source: 'address: dotted host port 403', text: 'ECONNREFUSED api.example.com:403', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
+  { source: 'address: localhost port 401', text: 'ECONNREFUSED localhost:401', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
+  { source: 'address: IPv6 loopback port 401', text: 'ECONNREFUSED [::1]:401', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
+  { source: 'port: keyword port 403', text: 'listen EACCES: permission denied on port 403', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
+  { source: 'port: colon port:401', text: 'listen EACCES on port:401', originMain: 'auth', expectedCode: 'runner-error', orgFatal: false, embeddedDigits: true },
 ];
 
 describe('auth label vs fatal flag parity table across existing tests and both reviews', () => {
