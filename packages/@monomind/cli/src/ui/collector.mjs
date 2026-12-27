@@ -62,7 +62,9 @@ const _TOK_PRICES = {
   'gpt-5.6-terra': { in: 2e-6, out: 12e-6, cw: 2.5e-6, cr: 0.2e-6 },
   'gpt-5.6-luna': { in: 0.2e-6, out: 1.2e-6, cw: 0.25e-6, cr: 0.02e-6 },
   'gpt-5.5': { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6 },
+  'gpt-5.5-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4': { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 },
+  'gpt-5.4-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4-mini': { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6 },
   'gpt-5.4-nano': { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6 },
   'gpt-5.2': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
@@ -111,6 +113,8 @@ const _TOK_PRICES = {
   'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
 };
 const _TOK_PRICE_KEYS = Object.keys(_TOK_PRICES).sort((a, b) => b.length - a.length);
+const _TOK_ALLOWED_SUFFIX_RE =
+  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
 function _tokPriceAt(row, at) {
   if (!row.next) return row;
   let ms =
@@ -145,10 +149,19 @@ function _tokPrice(model, at) {
   k = _ALIAS[k] || k;
   if (_TOK_PRICES[k]) return _tokPriceAt(_TOK_PRICES[k], at);
   for (const p of _TOK_PRICE_KEYS) {
-    if (k.startsWith(p)) return _tokPriceAt(_TOK_PRICES[p], at);
+    if (k.startsWith(p) && _TOK_ALLOWED_SUFFIX_RE.test(k.slice(p.length))) {
+      return _tokPriceAt(_TOK_PRICES[p], at);
+    }
   }
   for (const p of _TOK_PRICE_KEYS) {
-    if (k.includes(p)) return _tokPriceAt(_TOK_PRICES[p], at);
+    const idx = k.indexOf(p);
+    if (
+      idx > 0 &&
+      (k[idx - 1] === '/' || k[idx - 1] === '.') &&
+      _TOK_ALLOWED_SUFFIX_RE.test(k.slice(idx + p.length))
+    ) {
+      return _tokPriceAt(_TOK_PRICES[p], at);
+    }
   }
   // #124: previously silently returned a hardcoded Sonnet rate here, so an
   // unrecognized model (e.g. a newly-released one not yet in this table)

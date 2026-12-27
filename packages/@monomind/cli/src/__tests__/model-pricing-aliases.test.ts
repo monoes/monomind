@@ -189,3 +189,58 @@ describe('scheduled model price changes (next.from and at date)', () => {
     expect(getExactModelPrice('gemini-helium', '2027-02-01')?.cw).toBe(1.5e-6);
   });
 });
+
+describe('prefix matching suffix rules and pro rows', () => {
+  const tracker = require(join(REPO_ROOT, '.claude/helpers/token-tracker.cjs'));
+  const at = '2026-12-27';
+
+  it('rejects other model variants (-pro, -mini, -nano, -lite, -flash) in all four tables', () => {
+    const unpricedVariants = [
+      'gpt-5.2-pro',
+      'gpt-5.5-mini',
+      'gpt-5.5-nano',
+      'gemini-3.8-flash-lite',
+      'gemini-4-carbon-flash',
+      'claude-opus-4-9',
+      'openai/gpt-5.2-pro',
+      'google/gemini-3.8-flash-lite',
+    ];
+    for (const id of unpricedVariants) {
+      expect(getModelPrice(id, at), `model-pricing ${id}`).toBeNull();
+      expect(_tokPrice(id, at), `collector ${id}`).toBeNull();
+      expect(_sjGetPricing(id, at), `server-pricing ${id}`).toBeNull();
+      expect(tracker.getModelCosts(id, at), `token-tracker ${id}`).toBeNull();
+    }
+  });
+
+  it('allows date, version, and effort suffixes (and provider prefixes) in all four tables', () => {
+    const allowed: Array<[string, string]> = [
+      ['gpt-5.4-20260115', 'gpt-5.4'],
+      ['gpt-5.4-2026-03-05', 'gpt-5.4'],
+      ['gpt-5.4-latest', 'gpt-5.4'],
+      ['gpt-5.4-preview', 'gpt-5.4'],
+      ['gpt-5.4@20260115', 'gpt-5.4'],
+      ['gemini-3.8-flash-high', 'gemini-3.8-flash'],
+      ['us.anthropic.claude-sonnet-4-6-v1:0', 'claude-sonnet-4-6'],
+      ['anthropic/claude-sonnet-5-6', 'claude-sonnet-5-6'],
+    ];
+    for (const [raw, canonical] of allowed) {
+      const expected = getExactModelPrice(canonical, at)!;
+      expect(getModelPrice(raw, at), `model-pricing ${raw}`).toEqual(expected);
+      expect(_tokPrice(raw, at), `collector ${raw}`).toEqual(expected);
+      expect(_sjGetPricing(raw, at), `server-pricing ${raw}`).toEqual(expected);
+      expect(tracker.getModelCosts(raw, at), `token-tracker ${raw}`).toMatchObject(expected);
+    }
+  });
+
+  it('prices gpt-5.4-pro and gpt-5.5-pro at $30/$180 per 1M in all four tables', () => {
+    const proRow = { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 };
+    for (const id of ['gpt-5.4-pro', 'gpt-5.5-pro']) {
+      expect(getExactModelPrice(id, at), `exact ${id}`).toEqual(proRow);
+      expect(getModelPrice(id, at), `model-pricing ${id}`).toEqual(proRow);
+      expect(_tokPrice(id, at), `collector ${id}`).toEqual(proRow);
+      expect(_sjGetPricing(id, at), `server-pricing ${id}`).toEqual(proRow);
+      expect(tracker.getModelCosts(id, at), `token-tracker ${id}`).toEqual({ ...proRow, fast: 1 });
+    }
+  });
+});

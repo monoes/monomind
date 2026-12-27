@@ -40,7 +40,9 @@ const _SJ_PRICING = {
   'gpt-5.6-terra': { in: 2e-6, out: 12e-6, cw: 2.5e-6, cr: 0.2e-6 },
   'gpt-5.6-luna': { in: 0.2e-6, out: 1.2e-6, cw: 0.25e-6, cr: 0.02e-6 },
   'gpt-5.5': { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6 },
+  'gpt-5.5-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4': { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 },
+  'gpt-5.4-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4-mini': { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6 },
   'gpt-5.4-nano': { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6 },
   'gpt-5.2': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
@@ -90,6 +92,8 @@ const _SJ_PRICING = {
 };
 
 const _SJ_PRICING_KEYS = Object.keys(_SJ_PRICING).sort((a, b) => b.length - a.length);
+const _SJ_ALLOWED_SUFFIX_RE =
+  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
 
 function _sjPriceAt(row, at) {
   if (!row.next) return row;
@@ -125,12 +129,22 @@ export function _sjGetPricing(model, at) {
     .replace(/-\d{8}$/, '');
   canonical = _ALIAS[canonical] || canonical;
   if (_SJ_PRICING[canonical]) return _sjPriceAt(_SJ_PRICING[canonical], at);
-  // Longest key wins so 'gpt-4o-mini' never resolves to the pricier 'gpt-4o'.
+  // Longest key wins, restricted to date/version/effort suffixes so model
+  // variants (-pro, -mini, -nano, -lite, -flash) stay unpriced without a row.
   for (const k of _SJ_PRICING_KEYS) {
-    if (canonical.startsWith(k)) return _sjPriceAt(_SJ_PRICING[k], at);
+    if (canonical.startsWith(k) && _SJ_ALLOWED_SUFFIX_RE.test(canonical.slice(k.length))) {
+      return _sjPriceAt(_SJ_PRICING[k], at);
+    }
   }
   for (const k of _SJ_PRICING_KEYS) {
-    if (canonical.includes(k)) return _sjPriceAt(_SJ_PRICING[k], at);
+    const idx = canonical.indexOf(k);
+    if (
+      idx > 0 &&
+      (canonical[idx - 1] === '/' || canonical[idx - 1] === '.') &&
+      _SJ_ALLOWED_SUFFIX_RE.test(canonical.slice(idx + k.length))
+    ) {
+      return _sjPriceAt(_SJ_PRICING[k], at);
+    }
   }
   return null;
 }

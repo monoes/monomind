@@ -80,7 +80,9 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   'gpt-5.6-terra': { in: 2e-6, out: 12e-6, cw: 2.5e-6, cr: 0.2e-6 },
   'gpt-5.6-luna': { in: 0.2e-6, out: 1.2e-6, cw: 0.25e-6, cr: 0.02e-6 },
   'gpt-5.5': { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6 },
+  'gpt-5.5-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4': { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 },
+  'gpt-5.4-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4-mini': { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6 },
   'gpt-5.4-nano': { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6 },
   'gpt-5.2': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
@@ -131,6 +133,12 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
 };
 
 const _SORTED_KEYS = Object.keys(MODEL_PRICING).sort((a, b) => b.length - a.length);
+
+/** Suffixes that may follow a canonical model key on a prefix match (dates,
+ *  versions, effort tiers). Other variants (-pro, -mini, -nano, -lite, -flash)
+ *  are distinct models and stay unpriced unless listed explicitly. */
+const _ALLOWED_SUFFIX_RE =
+  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
 
 /** Short-name aliases → canonical model keys. */
 const _ALIAS: Record<string, string> = {
@@ -212,12 +220,22 @@ export function getModelPrice(
 ): ModelPrice | null {
   const key = canonicalModelKey(modelId);
   if (MODEL_PRICING[key]) return resolvePriceAt(MODEL_PRICING[key], at);
-  // Longest-key-first prefix, then substring fallback for versioned model strings.
+  // Longest-key-first prefix, then provider-prefixed fallback — only when the
+  // trailing suffix is a date, version, or effort tag.
   for (const k of _SORTED_KEYS) {
-    if (key.startsWith(k)) return resolvePriceAt(MODEL_PRICING[k], at);
+    if (key.startsWith(k) && _ALLOWED_SUFFIX_RE.test(key.slice(k.length))) {
+      return resolvePriceAt(MODEL_PRICING[k], at);
+    }
   }
   for (const k of _SORTED_KEYS) {
-    if (key.includes(k)) return resolvePriceAt(MODEL_PRICING[k], at);
+    const idx = key.indexOf(k);
+    if (
+      idx > 0 &&
+      (key[idx - 1] === '/' || key[idx - 1] === '.') &&
+      _ALLOWED_SUFFIX_RE.test(key.slice(idx + k.length))
+    ) {
+      return resolvePriceAt(MODEL_PRICING[k], at);
+    }
   }
   return null;
 }
