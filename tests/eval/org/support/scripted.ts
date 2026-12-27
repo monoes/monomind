@@ -7,6 +7,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseMergedMessages } from '../../../../packages/@monomind/cli/src/orgrt/mailbox-merge.js';
 import { setOrgSignatureEnforcement } from '../../../../packages/@monomind/cli/src/orgrt/org-signature-enforcement.js';
 
 export interface ScriptedCall {
@@ -63,43 +64,49 @@ export function scriptedSdk(script: Script): ScriptedSdk {
     let cumulative = 0;
     return (async function* () {
       for await (const message of prompt) {
-        const n = turns.get(role) ?? 0;
-        turns.set(role, n + 1);
-        const text = String(
+        const content = String(
           (message as { message?: { content?: unknown } }).message?.content ?? '',
         );
-        messages.set(role, [...(messages.get(role) ?? []), text]);
-        const turn = script(role, n, text);
-        for (const call of turn.tools ?? []) {
-          const registered = o.mcpServers?.org?.instance?._registeredTools?.[call.name];
-          if (!registered) throw new Error(`scripted ${role}: no org tool ${call.name}`);
-          const r = await registered.handler(call.args, {});
-          const out = String(r?.content?.[0]?.text ?? '');
-          let json: unknown;
-          try {
-            json = JSON.parse(out);
-          } catch {
-            json = undefined;
+        let crash: string | undefined;
+        // One delivery is one turn of the SDK, however many queued messages it holds.
+        for (const text of parseMergedMessages(content) ?? [content]) {
+          const n = turns.get(role) ?? 0;
+          turns.set(role, n + 1);
+          messages.set(role, [...(messages.get(role) ?? []), text]);
+          const turn = script(role, n, text);
+          for (const call of turn.tools ?? []) {
+            const registered = o.mcpServers?.org?.instance?._registeredTools?.[call.name];
+            if (!registered) throw new Error(`scripted ${role}: no org tool ${call.name}`);
+            const r = await registered.handler(call.args, {});
+            const out = String(r?.content?.[0]?.text ?? '');
+            let json: unknown;
+            try {
+              json = JSON.parse(out);
+            } catch {
+              json = undefined;
+            }
+            toolResults.push({ role, name: call.name, text: out, json });
           }
-          toolResults.push({ role, name: call.name, text: out, json });
-        }
-        for (const c of turn.calls ?? [])
-          yield {
-            type: 'assistant',
-            session_id: `sdk-${role}`,
-            parent_tool_use_id: null,
-            message: {
-              id: c.id,
-              content: [],
-              usage: {
-                input_tokens: c.input ?? 0,
-                output_tokens: c.output ?? 0,
-                cache_read_input_tokens: c.cache_read ?? 0,
-                cache_creation_input_tokens: c.cache_creation ?? 0,
+          for (const c of turn.calls ?? [])
+            yield {
+              type: 'assistant',
+              session_id: `sdk-${role}`,
+              parent_tool_use_id: null,
+              message: {
+                id: c.id,
+                content: [],
+                usage: {
+                  input_tokens: c.input ?? 0,
+                  output_tokens: c.output ?? 0,
+                  cache_read_input_tokens: c.cache_read ?? 0,
+                  cache_creation_input_tokens: c.cache_creation ?? 0,
+                },
               },
-            },
-          };
-        cumulative += turn.cost ?? 0;
+            };
+          cumulative += turn.cost ?? 0;
+          crash = turn.crash;
+          if (crash) break;
+        }
         yield {
           type: 'result',
           subtype: 'success',
@@ -107,7 +114,7 @@ export function scriptedSdk(script: Script): ScriptedSdk {
           usage: { input_tokens: 0, output_tokens: 0 },
           total_cost_usd: cumulative,
         };
-        if (turn.crash) throw new Error(turn.crash);
+        if (crash) throw new Error(crash);
       }
     })();
   }) as never;
