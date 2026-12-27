@@ -161,7 +161,7 @@ export async function handleRoutesData(req, res, url, corsOrigin, ctx) {
                 }
               }
               if (msg.usage && msg.model) {
-                const c = _sjCalcCost(msg.model, msg.usage);
+                const c = _sjCalcCost(msg.model, msg.usage, e.timestamp);
                 // null = unpriced model: sum only priced models; flagged via unknownPricing below.
                 if (c !== null) totalCost += c;
                 const mk = msg.model.replace(/@.*$/, '').replace(/-\d{8}$/, '');

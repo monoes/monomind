@@ -128,7 +128,7 @@ export class VercelAgentRunner implements AgentRunner {
       );
     }
     const model = modelFactory(modelId);
-    const price = PRICED_VENDORS.has(vendor) && !cfg?.baseUrl ? getExactModelPrice(modelId) : null;
+    const shouldPrice = PRICED_VENDORS.has(vendor) && !cfg?.baseUrl;
 
     // Cached dynamic import of the Vercel AI SDK core.
     const ai = args.clientPool ? await args.clientPool.loadAiSdk() : await loadAiSdk();
@@ -367,6 +367,8 @@ export class VercelAgentRunner implements AgentRunner {
         // A failed stream's usage promise can reject; the failure is still reported.
         const usage = failure ? await result.usage.catch(() => undefined) : await result.usage;
         const turn = addUsage(callUsage(usage), extra);
+        // Resolve per turn so a session spanning a scheduled rate change picks up the new rate.
+        const price = shouldPrice ? getExactModelPrice(modelId) : null;
         if (price) {
           runCost +=
             turn.input * price.in +

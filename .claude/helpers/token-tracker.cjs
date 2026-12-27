@@ -14,93 +14,203 @@ const path = require('path');
 const WEB_SEARCH_COST = 0.01;
 
 const FALLBACK_PRICING = {
+  'claude-fable-5-2': { in: 8e-6, out: 40e-6, cw: 10e-6, cr: 0.2e-6, fast: 2 },
   'claude-fable-5-1': { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 0.25e-6, fast: 1 },
-  'claude-opus-5':    { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6,  fast: 6 },
-  'claude-opus-4-7':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6,  fast: 6 },
-  'claude-sonnet-5':  { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.2e-6,  fast: 1 },
-  'claude-opus-4-6':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6,  fast: 6 },
-  'claude-opus-4-5':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6,  fast: 1 },
+  'claude-fable-5':   { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 1e-6, fast: 1 },
+  'claude-opus-5-6':  { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6, fast: 2 },
+  'claude-opus-5-5':  { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6, fast: 2 },
+  'claude-opus-5':    { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 2 },
+  'claude-opus-4-8':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 2 },
+  'claude-opus-4-7':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 6 },
+  'claude-opus-4-6':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 6 },
+  'claude-opus-4-5':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 1 },
   'claude-opus-4-1':  { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6, fast: 1 },
   'claude-opus-4':    { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6, fast: 1 },
-  'claude-sonnet-4-6':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
-  'claude-sonnet-4-5':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
-  'claude-sonnet-4':  { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
-  'claude-3-7-sonnet':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
-  'claude-3-5-sonnet':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6,  fast: 1 },
+  'claude-sonnet-5-6':{ in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6, fast: 1 },
+  'claude-sonnet-5-5':{ in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6, fast: 1 },
+  'claude-sonnet-5':  { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.2e-6, fast: 1 },
+  'claude-sonnet-4-6':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6, fast: 1 },
+  'claude-sonnet-4-5':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6, fast: 1 },
+  'claude-sonnet-4':  { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6, fast: 1 },
+  'claude-3-7-sonnet':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6, fast: 1 },
+  'claude-3-5-sonnet':{ in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6, fast: 1 },
   'claude-haiku-5-5': { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6, fast: 1 }, // base tier (<=100K prompt)
-  'claude-haiku-4-5': { in: 1e-6, out: 5e-6,  cw: 1.25e-6, cr: 0.1e-6,  fast: 1 },
-  'claude-haiku-4':   { in: 0.8e-6, out: 4e-6, cw: 1e-6,   cr: 0.08e-6, fast: 1 },
-  'claude-3-5-haiku': { in: 0.8e-6, out: 4e-6, cw: 1e-6,   cr: 0.08e-6, fast: 1 },
-  'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
-  'gpt-4o-mini':      { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6, fast: 1 },
-  'gemini-2.5-pro':   { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6, fast: 1 },
-  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1 }, // doubles 2027-01-01
+  'claude-haiku-4-5': { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.1e-6, fast: 1 },
+  'claude-haiku-4':   { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6, fast: 1 },
+  'claude-3-5-haiku': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6, fast: 1 },
+  'gpt-6.3-astra':    { in: 8e-6, out: 40e-6, cw: 10e-6, cr: 0.4e-6, fast: 2 },
+  'gpt-6.2-astra':    { in: 8e-6, out: 40e-6, cw: 10e-6, cr: 0.4e-6, fast: 2 },
+  'gpt-6-astra':      { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 1e-6, fast: 2 },
+  'gpt-6.2-sol':      { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6, fast: 2 },
+  'gpt-6.1-sol':      { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6, fast: 2 },
+  'gpt-6-sol':        { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.2e-6, fast: 2 },
+  'gpt-6.1-terra':    { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.05e-6, fast: 2 },
+  'gpt-6-luna':       { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6, fast: 2 },
+  'gpt-5.6-sol':      { in: 5e-6, out: 30e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 2 },
+  'gpt-5.6-terra':    { in: 2e-6, out: 12e-6, cw: 2.5e-6, cr: 0.2e-6, fast: 2 },
+  'gpt-5.6-luna':     { in: 0.2e-6, out: 1.2e-6, cw: 0.25e-6, cr: 0.02e-6, fast: 2 },
+  'gpt-5.5':          { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6, fast: 2.5 },
+  'gpt-5.5-pro':      { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6, fast: 1 },
+  'gpt-5.4':          { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6, fast: 2 },
+  'gpt-5.4-pro':      { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6, fast: 1 },
+  'gpt-5.4-mini':     { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 2 },
+  'gpt-5.4-nano':     { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6, fast: 1 },
+  'gpt-5.2-codex':    { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6, fast: 1 },
+  'gpt-5.2':          { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6, fast: 2 },
+  'gpt-5.1-codex-max':{ in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 1 },
+  'gpt-5.1-codex':    { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 1 },
+  'gpt-5.1':          { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 2 },
   'gpt-5':            { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
+  'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1.7 },
+  'gpt-4o-mini':      { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6, fast: 1.67 },
+  'gemini-4-carbon':  { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6, fast: 1, next: { from: '2027-01-12', in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 } },
+  'gemini-4-neon':    { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6, fast: 1, next: { from: '2027-01-12', in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.15e-6 } },
+  'gemini-4-hydrogen':{ in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-12', in: 1.5e-6, out: 7.5e-6, cw: 1.875e-6, cr: 0.075e-6 } },
+  'gemini-helium':    { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6, fast: 1 },
+  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 } },
+  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 } },
+  'gemini-3.1-pro-preview': { in: 2e-6, out: 12e-6, cw: 2e-6, cr: 0.2e-6, fast: 1 },
+  'gemini-2.5-pro':   { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6, fast: 1 },
 };
 
 const SHORT_MODEL_NAMES = {
+  'claude-fable-5-2': 'Fable 5.2',
   'claude-fable-5-1': 'Fable 5.1',
-  'claude-opus-5': 'Opus 5',
-  'claude-opus-4-7': 'Opus 4.7',
-  'claude-sonnet-5': 'Sonnet 5',
-  'claude-opus-4-6': 'Opus 4.6',
-  'claude-opus-4-5': 'Opus 4.5',
-  'claude-opus-4-1': 'Opus 4.1',
-  'claude-opus-4':   'Opus 4',
-  'claude-sonnet-4-6': 'Sonnet 4.6',
-  'claude-sonnet-4-5': 'Sonnet 4.5',
-  'claude-sonnet-4':   'Sonnet 4',
-  'claude-3-7-sonnet': 'Sonnet 3.7',
-  'claude-3-5-sonnet': 'Sonnet 3.5',
-  'claude-haiku-5-5':  'Haiku 5.5',
-  'claude-haiku-4-5':  'Haiku 4.5',
-  'claude-haiku-4':    'Haiku 4',
-  'claude-3-5-haiku':  'Haiku 3.5',
-  'gpt-4o-mini': 'GPT-4o Mini',
-  'gpt-4o':      'GPT-4o',
-  'gpt-5':       'GPT-5',
-  'gemini-2.5-pro': 'Gemini 2.5 Pro',
+  'claude-fable-5':   'Fable 5',
+  'claude-opus-5-6':  'Opus 5.6',
+  'claude-opus-5-5':  'Opus 5.5',
+  'claude-opus-5':    'Opus 5',
+  'claude-opus-4-8':  'Opus 4.8',
+  'claude-opus-4-7':  'Opus 4.7',
+  'claude-opus-4-6':  'Opus 4.6',
+  'claude-opus-4-5':  'Opus 4.5',
+  'claude-opus-4-1':  'Opus 4.1',
+  'claude-opus-4':    'Opus 4',
+  'claude-sonnet-5-6':'Sonnet 5.6',
+  'claude-sonnet-5-5':'Sonnet 5.5',
+  'claude-sonnet-5':  'Sonnet 5',
+  'claude-sonnet-4-6':'Sonnet 4.6',
+  'claude-sonnet-4-5':'Sonnet 4.5',
+  'claude-sonnet-4':  'Sonnet 4',
+  'claude-3-7-sonnet':'Sonnet 3.7',
+  'claude-3-5-sonnet':'Sonnet 3.5',
+  'claude-haiku-5-5': 'Haiku 5.5',
+  'claude-haiku-4-5': 'Haiku 4.5',
+  'claude-haiku-4':   'Haiku 4',
+  'claude-3-5-haiku': 'Haiku 3.5',
+  'gpt-6.3-astra':    'GPT-6.3 Astra',
+  'gpt-6.2-astra':    'GPT-6.2 Astra',
+  'gpt-6-astra':      'GPT-6 Astra',
+  'gpt-6.2-sol':      'GPT-6.2 Sol',
+  'gpt-6.1-sol':      'GPT-6.1 Sol',
+  'gpt-6-sol':        'GPT-6 Sol',
+  'gpt-6.1-terra':    'GPT-6.1 Terra',
+  'gpt-6-luna':       'GPT-6 Luna',
+  'gpt-5.6-sol':      'GPT-5.6 Sol',
+  'gpt-5.6-terra':    'GPT-5.6 Terra',
+  'gpt-5.6-luna':     'GPT-5.6 Luna',
+  'gpt-5.5':          'GPT-5.5',
+  'gpt-5.5-pro':      'GPT-5.5 Pro',
+  'gpt-5.4-pro':      'GPT-5.4 Pro',
+  'gpt-5.4-mini':     'GPT-5.4 Mini',
+  'gpt-5.4-nano':     'GPT-5.4 Nano',
+  'gpt-5.4':          'GPT-5.4',
+  'gpt-5.2-codex':    'GPT-5.2 Codex',
+  'gpt-5.2':          'GPT-5.2',
+  'gpt-5.1-codex-max':'GPT-5.1 Codex Max',
+  'gpt-5.1-codex':    'GPT-5.1 Codex',
+  'gpt-5.1':          'GPT-5.1',
+  'gpt-4o-mini':      'GPT-4o Mini',
+  'gpt-4o':           'GPT-4o',
+  'gpt-5':            'GPT-5',
+  'gemini-4-carbon':  'Gemini 4 Carbon',
+  'gemini-4-neon':    'Gemini 4 Neon',
+  'gemini-4-hydrogen':'Gemini 4 Hydrogen',
+  'gemini-helium':    'Gemini Helium',
   'gemini-3.8-flash': 'Gemini 3.8 Flash',
+  'gemini-3.6-flash': 'Gemini 3.6 Flash',
+  'gemini-3.1-pro-preview': 'Gemini 3.1 Pro',
+  'gemini-2.5-pro':   'Gemini 2.5 Pro',
 };
 
+var FALLBACK_PRICING_KEYS = Object.keys(FALLBACK_PRICING).sort(function(a, b) { return b.length - a.length; });
+var SHORT_MODEL_NAME_KEYS = Object.keys(SHORT_MODEL_NAMES).sort(function(a, b) { return b.length - a.length; });
+var ALLOWED_SUFFIX_RE = /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|exp-(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}|\d{2}-\d{4}|\d{8}|\d{4})|thinking|low|medium|high|xhigh|minimal|max|none)|:(?:\d+|thinking|beta)|@[\w.-]+)*$/i;
+
+function isAllowedSuffix(key, suffix) {
+  var rest = key.startsWith('claude-') ? suffix.replace(/^-0(?=$|[-:@])/, '') : suffix;
+  return ALLOWED_SUFFIX_RE.test(rest);
+}
+
 // Short-name aliases -> canonical model keys. The other three pricing
-// tables in this repo (model-pricing.ts, collector.mjs, server.mjs) all
+// tables in this repo (model-pricing.ts, collector.mjs, server-pricing.mjs) all
 // carry this map; this file previously lacked it entirely, so a caller
 // using a bare "--model sonnet"/"haiku"/"opus" string went unpriced here
 // even though every sibling table would have resolved it.
-// sonnet -> claude-sonnet-5 = DEFAULT_CLAUDE_MODEL (src/orgrt/vercel-providers.ts); .cjs can't import TS.
-var MODEL_ALIAS = { haiku: 'claude-haiku-4-5-20251001', sonnet: 'claude-sonnet-5', opus: 'claude-opus-5', fable: 'claude-fable-5-1' };
+// sonnet -> claude-sonnet-5-6 = DEFAULT_CLAUDE_MODEL (src/latest-models.ts); .cjs can't import TS.
+var MODEL_ALIAS = { haiku: 'claude-haiku-4-5-20251001', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', fable: 'claude-fable-5-1' };
 
 function getCanonical(model) {
-  var stripped = model.replace(/@.*$/, '').replace(/-\d{8}$/, '');
+  var stripped = (model || '').replace(/@.*$/, '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '');
+  if (/(?:^|[/.])claude-/i.test(stripped)) {
+    stripped = stripped.replace(/(claude-(?:[a-z]+-)?)(\d+)\.(\d+)/gi, '$1$2-$3');
+  }
   return MODEL_ALIAS[stripped] || stripped;
 }
 
-function getModelCosts(model) {
+function resolveCostAt(row, at) {
+  if (!row.next) return row;
+  var ms = (at === undefined || at === null || at === '')
+    ? Date.now()
+    : (at instanceof Date ? at.getTime() : (typeof at === 'number' ? at : Date.parse(String(at))));
+  if (!Number.isFinite(ms)) ms = Date.now();
+  var fromMs = Date.parse(row.next.from.indexOf('T') !== -1 ? row.next.from : row.next.from + 'T00:00:00Z');
+  if (Number.isFinite(fromMs) && ms >= fromMs) {
+    return { in: row.next.in, out: row.next.out, cw: row.next.cw, cr: row.next.cr, fast: row.fast };
+  }
+  return row;
+}
+
+function getModelCosts(model, at) {
   var canonical = getCanonical(model);
   // Exact match
-  if (FALLBACK_PRICING[canonical]) return FALLBACK_PRICING[canonical];
-  // Prefix match
-  for (var key in FALLBACK_PRICING) {
-    if (canonical.startsWith(key)) return FALLBACK_PRICING[key];
+  if (FALLBACK_PRICING[canonical]) return resolveCostAt(FALLBACK_PRICING[canonical], at);
+  // Longest-key-first prefix match (date/version/effort/variant suffixes only)
+  for (var i = 0; i < FALLBACK_PRICING_KEYS.length; i++) {
+    var key = FALLBACK_PRICING_KEYS[i];
+    if (canonical.startsWith(key) && isAllowedSuffix(key, canonical.slice(key.length))) {
+      return resolveCostAt(FALLBACK_PRICING[key], at);
+    }
   }
-  // Suffix match (model contains key)
-  for (var key in FALLBACK_PRICING) {
-    if (canonical.indexOf(key) !== -1) return FALLBACK_PRICING[key];
+  // Longest-key-first provider-prefixed fallback
+  for (var j = 0; j < FALLBACK_PRICING_KEYS.length; j++) {
+    var skey = FALLBACK_PRICING_KEYS[j];
+    var idx = canonical.indexOf(skey);
+    if (
+      idx > 0 &&
+      (canonical[idx - 1] === '/' || canonical[idx - 1] === '.') &&
+      isAllowedSuffix(skey, canonical.slice(idx + skey.length))
+    ) {
+      return resolveCostAt(FALLBACK_PRICING[skey], at);
+    }
   }
   return null;
 }
 
 function getShortModelName(model) {
   var canonical = getCanonical(model);
-  for (var key in SHORT_MODEL_NAMES) {
-    if (canonical === key || canonical.startsWith(key)) return SHORT_MODEL_NAMES[key];
+  if (SHORT_MODEL_NAMES[canonical]) return SHORT_MODEL_NAMES[canonical];
+  for (var i = 0; i < SHORT_MODEL_NAME_KEYS.length; i++) {
+    var key = SHORT_MODEL_NAME_KEYS[i];
+    if (canonical.startsWith(key) && isAllowedSuffix(key, canonical.slice(key.length))) {
+      return SHORT_MODEL_NAMES[key];
+    }
   }
   return canonical;
 }
 
-function calculateCost(model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed) {
-  var costs = getModelCosts(model);
+function calculateCost(model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed, at) {
+  var costs = getModelCosts(model, at);
   if (!costs) return 0;
   var multiplier = (speed === 'fast') ? costs.fast : 1;
   return multiplier * (
@@ -222,7 +332,7 @@ function parseApiCall(entry) {
   var cacheRead = u.cache_read_input_tokens || 0;
   var webSearch = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
   var speed = u.speed || 'standard';
-  var cost = calculateCost(msg.model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed);
+  var cost = calculateCost(msg.model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed, entry.timestamp);
   return {
     model: msg.model,
     inputTokens: inputTokens,
@@ -1034,6 +1144,8 @@ module.exports = {
   renderDashboard: renderDashboard,
   runInteractive: runInteractive,
   getDateRange: getDateRange,
+  getModelCosts: getModelCosts,
+  calculateCost: calculateCost,
   fmt$: fmt$,
   fmtK: fmtK,
 };
