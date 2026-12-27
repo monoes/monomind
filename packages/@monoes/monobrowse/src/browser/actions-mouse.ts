@@ -1,5 +1,10 @@
 import type { CdpClient } from './cdp.js';
-import { getClickablePoint, getElementBox } from './snapshot.js';
+import {
+  getClickablePoint,
+  getElementBox,
+  getObjectIdForRef,
+  scrollRefIntoView,
+} from './snapshot.js';
 import type { ClickOptions, ElementRef } from './types.js';
 
 export async function clickPoint(
@@ -172,6 +177,29 @@ export async function mouseWheel(
   );
 }
 
+async function dispatchDragMoveAndRelease(
+  client: CdpClient,
+  sessionId: string,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Promise<void> {
+  const steps = 10;
+  for (let i = 1; i <= steps; i++) {
+    const x = from.x + (to.x - from.x) * (i / steps);
+    const y = from.y + (to.y - from.y) * (i / steps);
+    await client.send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseMoved', x, y, button: 'left', buttons: 1 },
+      sessionId,
+    );
+  }
+  await client.send(
+    'Input.dispatchMouseEvent',
+    { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 },
+    sessionId,
+  );
+}
+
 export async function dragAndDrop(
   client: CdpClient,
   sessionId: string,
@@ -179,9 +207,57 @@ export async function dragAndDrop(
   tgt: ElementRef,
   options: { force?: boolean } = {},
 ): Promise<void> {
-  const srcBox = await getClickablePoint(client, sessionId, src, options);
-  const tgtBox = await getClickablePoint(client, sessionId, tgt, options);
-  if (!srcBox || !tgtBox) throw new Error('Cannot drag: one or both elements not found in DOM');
+  if (!src.backendDOMNodeId || !tgt.backendDOMNodeId) {
+    throw new Error('Cannot drag: one or both elements not found in DOM');
+  }
+
+  // Scroll both ends first, then read both points right before pressing when both fit in view.
+  await scrollRefIntoView(client, sessionId, src, 'nearest');
+  await scrollRefIntoView(client, sessionId, tgt, 'nearest');
+
+  let srcBox: { x: number; y: number } | null = null;
+  let tgtBox: { x: number; y: number } | null = null;
+  let bothVisible = false;
+  try {
+    srcBox = await getClickablePoint(client, sessionId, src, {
+      force: options.force,
+      scroll: false,
+    });
+    tgtBox = await getClickablePoint(client, sessionId, tgt, {
+      force: options.force,
+      scroll: false,
+    });
+    if (!srcBox || !tgtBox) {
+      throw new Error('Cannot drag: one or both elements not found in DOM');
+    }
+    bothVisible = true;
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.startsWith('Cannot drag:')) throw err;
+  }
+
+  if (bothVisible && srcBox && tgtBox) {
+    await client.send(
+      'Input.dispatchMouseEvent',
+      { type: 'mousePressed', x: srcBox.x, y: srcBox.y, button: 'left', buttons: 1, clickCount: 1 },
+      sessionId,
+    );
+    await client.send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseMoved', x: srcBox.x, y: srcBox.y, button: 'left', buttons: 1 },
+      sessionId,
+    );
+    await dispatchDragMoveAndRelease(client, sessionId, srcBox, tgtBox);
+    return;
+  }
+
+  // Both cannot be visible at once: press on the source first, then scroll and move.
+  const tgtExists =
+    (await getElementBox(client, sessionId, tgt)) !== null ||
+    (await getObjectIdForRef(client, sessionId, tgt).catch(() => null)) !== null;
+  srcBox = await getClickablePoint(client, sessionId, src, options);
+  if (!srcBox || !tgtExists) {
+    throw new Error('Cannot drag: one or both elements not found in DOM');
+  }
 
   await client.send(
     'Input.dispatchMouseEvent',
@@ -194,21 +270,25 @@ export async function dragAndDrop(
     sessionId,
   );
 
-  // Move in steps for smooth drag
-  const steps = 10;
-  for (let i = 1; i <= steps; i++) {
-    const x = srcBox.x + (tgtBox.x - srcBox.x) * (i / steps);
-    const y = srcBox.y + (tgtBox.y - srcBox.y) * (i / steps);
-    await client.send(
-      'Input.dispatchMouseEvent',
-      { type: 'mouseMoved', x, y, button: 'left', buttons: 1 },
-      sessionId,
-    );
+  try {
+    tgtBox = await getClickablePoint(client, sessionId, tgt, options);
+    if (!tgtBox) throw new Error('Cannot drag: one or both elements not found in DOM');
+    await dispatchDragMoveAndRelease(client, sessionId, srcBox, tgtBox);
+  } catch (err) {
+    await client
+      .send(
+        'Input.dispatchMouseEvent',
+        {
+          type: 'mouseReleased',
+          x: srcBox.x,
+          y: srcBox.y,
+          button: 'left',
+          buttons: 0,
+          clickCount: 1,
+        },
+        sessionId,
+      )
+      .catch(() => undefined);
+    throw err;
   }
-
-  await client.send(
-    'Input.dispatchMouseEvent',
-    { type: 'mouseReleased', x: tgtBox.x, y: tgtBox.y, button: 'left', buttons: 0, clickCount: 1 },
-    sessionId,
-  );
 }
