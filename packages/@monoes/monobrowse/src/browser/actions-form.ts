@@ -2,7 +2,8 @@ import { resolve } from 'node:path';
 import { pressKeyCombo, typeText } from './actions-keyboard.js';
 import { clickPoint } from './actions-mouse.js';
 import type { CdpClient } from './cdp.js';
-import { getClickablePoint, getObjectIdForRef } from './snapshot.js';
+import { READ_CHECKED_STATE_FN } from './find.js';
+import { getClickablePoint, getElementBox, getObjectIdForRef } from './snapshot.js';
 import type { ClickOptions, ElementRef } from './types.js';
 
 export async function clickElement(
@@ -24,7 +25,8 @@ export async function clickElement(
     await client.send(
       'Runtime.callFunctionOn',
       {
-        functionDeclaration: 'function() { this.click(); }',
+        functionDeclaration:
+          'function() { if (typeof this.click === "function") this.click(); else if (this.parentElement) this.parentElement.click(); }',
         objectId,
         returnByValue: true,
       },
@@ -131,6 +133,31 @@ export async function selectOption(
   }
 }
 
+async function readCheckedState(
+  client: CdpClient,
+  sessionId: string,
+  objectId: string,
+): Promise<boolean | 'mixed' | null> {
+  const stateResult = await client.send<{
+    result?: { value?: boolean | 'mixed' | null };
+    exceptionDetails?: { text: string; exception?: { description?: string } };
+  }>(
+    'Runtime.callFunctionOn',
+    {
+      functionDeclaration: READ_CHECKED_STATE_FN,
+      objectId,
+      returnByValue: true,
+    },
+    sessionId,
+  );
+  if (stateResult.exceptionDetails) {
+    throw new Error(
+      `checkElement failed: ${stateResult.exceptionDetails.exception?.description ?? stateResult.exceptionDetails.text}`,
+    );
+  }
+  return stateResult.result?.value ?? null;
+}
+
 export async function checkElement(
   client: CdpClient,
   sessionId: string,
@@ -140,54 +167,39 @@ export async function checkElement(
 ): Promise<void> {
   const point = await getClickablePoint(client, sessionId, ref, options);
   const objectId = await getObjectIdForRef(client, sessionId, ref);
-  if (!objectId && !point) throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
+  if (!objectId) throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
 
-  if (objectId) {
-    const stateResult = await client.send<{
-      result?: { value?: boolean };
+  const beforeState = await readCheckedState(client, sessionId, objectId);
+  if (beforeState === checked) return;
+
+  if (point) {
+    await clickPoint(client, sessionId, point.x, point.y);
+  } else {
+    const checkResult = await client.send<{
+      result: unknown;
       exceptionDetails?: { text: string; exception?: { description?: string } };
     }>(
       'Runtime.callFunctionOn',
       {
-        functionDeclaration: 'function() { return !!this.checked; }',
+        functionDeclaration:
+          'function() { if (typeof this.click === "function") this.click(); else if (this.parentElement) this.parentElement.click(); }',
         objectId,
         returnByValue: true,
       },
       sessionId,
     );
-    if (stateResult.exceptionDetails) {
+    if (checkResult.exceptionDetails) {
       throw new Error(
-        `checkElement failed: ${stateResult.exceptionDetails.exception?.description ?? stateResult.exceptionDetails.text}`,
+        `checkElement failed: ${checkResult.exceptionDetails.exception?.description ?? checkResult.exceptionDetails.text}`,
       );
     }
-    if (Boolean(stateResult.result?.value) === checked) return;
   }
 
-  if (point) {
-    await clickPoint(client, sessionId, point.x, point.y);
-    return;
-  }
-
-  const checkResult = await client.send<{
-    result: unknown;
-    exceptionDetails?: { text: string; exception?: { description?: string } };
-  }>(
-    'Runtime.callFunctionOn',
-    {
-      functionDeclaration: `function(checked) {
-      if (this.checked !== checked) {
-        this.click();
-      }
-    }`,
-      objectId: objectId!,
-      arguments: [{ value: checked }],
-      returnByValue: true,
-    },
-    sessionId,
-  );
-  if (checkResult.exceptionDetails) {
+  const afterObjId = (await getObjectIdForRef(client, sessionId, ref)) ?? objectId;
+  const afterState = await readCheckedState(client, sessionId, afterObjId);
+  if (afterState !== checked) {
     throw new Error(
-      `checkElement failed: ${checkResult.exceptionDetails.exception?.description ?? checkResult.exceptionDetails.text}`,
+      `Failed to ${checked ? 'check' : 'uncheck'} @${ref.ref}: state did not change (remained ${String(afterState ?? false)})`,
     );
   }
 }
@@ -196,15 +208,18 @@ export async function focusElement(
   client: CdpClient,
   sessionId: string,
   ref: ElementRef,
-  options: { force?: boolean } = {},
+  _options: { force?: boolean } = {},
 ): Promise<void> {
-  const point = await getClickablePoint(client, sessionId, ref, options);
   const objectId = await getObjectIdForRef(client, sessionId, ref);
   if (objectId) {
+    await client
+      .send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId)
+      .catch(() => undefined);
     await client.send(
       'Runtime.callFunctionOn',
       {
-        functionDeclaration: 'function() { this.focus(); }',
+        functionDeclaration:
+          'function() { if (typeof this.focus === "function") this.focus(); else if (this.parentElement) this.parentElement.focus(); }',
         objectId,
         returnByValue: true,
       },
@@ -212,8 +227,9 @@ export async function focusElement(
     );
     return;
   }
-  if (point) {
-    await clickPoint(client, sessionId, point.x, point.y);
+  const box = await getElementBox(client, sessionId, ref);
+  if (box) {
+    await clickPoint(client, sessionId, box.x, box.y);
   } else {
     throw new Error(`Cannot focus ref @${ref.ref}: element not found in DOM`);
   }

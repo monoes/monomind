@@ -105,7 +105,6 @@ export const dblclickCommand: Command = {
 export const focusCommand: Command = {
   name: 'focus',
   description: 'Focus an element. Usage: monomind browse focus @e1',
-  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -113,7 +112,7 @@ export const focusCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse focus @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.focusElement(client, sessionId, ref, { force: Boolean(ctx.flags.force) });
+    await browser.focusElement(client, sessionId, ref);
     output.printSuccess(`Focused: ${ref.role} "${ref.name}"`);
     return { success: true };
   },

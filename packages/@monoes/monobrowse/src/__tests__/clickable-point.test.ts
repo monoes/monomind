@@ -6,6 +6,7 @@ import {
   checkElement,
   clickElement,
   dragAndDrop,
+  evaluateJs,
   fillElement,
   focusElement,
   hoverElement,
@@ -19,7 +20,7 @@ import {
   openUrl,
 } from '../browser/browser.js';
 import type { CdpClient } from '../browser/cdp.js';
-import { scrollIntoView } from '../browser/find.js';
+import { isChecked, scrollIntoView } from '../browser/find.js';
 import { captureSnapshot, getClickablePoint } from '../browser/snapshot.js';
 import type { ElementRef } from '../browser/types.js';
 
@@ -150,7 +151,7 @@ describe('getClickablePoint unit behavior', () => {
     });
   });
 
-  it('rejects covered elements across click, fill, focus, hover, drag, and check', async () => {
+  it('rejects covered elements across click, fill, hover, drag, and check, while focus needs no hit test', async () => {
     const { client } = createMockClient((method) => {
       if (method === 'DOM.scrollIntoViewIfNeeded') return {};
       if (method === 'DOM.getBoxModel') {
@@ -167,12 +168,12 @@ describe('getClickablePoint unit behavior', () => {
     const ref = makeRef(14);
     await expect(clickElement(client, 'S1', ref)).rejects.toThrow(/div#cover\.shield/);
     await expect(fillElement(client, 'S1', ref, 'hi')).rejects.toThrow(/div#cover\.shield/);
-    await expect(focusElement(client, 'S1', ref)).rejects.toThrow(/div#cover\.shield/);
     await expect(hoverElement(client, 'S1', ref)).rejects.toThrow(/div#cover\.shield/);
     await expect(dragAndDrop(client, 'S1', ref, makeRef(15, 'e2'))).rejects.toThrow(
       /div#cover\.shield/,
     );
     await expect(checkElement(client, 'S1', ref, true)).rejects.toThrow(/div#cover\.shield/);
+    await expect(focusElement(client, 'S1', ref)).resolves.toBeUndefined();
   });
 
   it('keeps JS-click fallback when element has no box', async () => {
@@ -359,5 +360,74 @@ describe.skipIf(!hasLocalChrome())('headless Chrome click hit-testing integratio
 
     await expect(clickElement(client!, sessionId, btn!)).rejects.toThrow(/div#shadow-mask\.cover/);
     expect(await getCurrentTitle(client!, sessionId)).toBe('INIT');
+  });
+
+  it('supports role=checkbox with aria-checked in check/uncheck and fails when state does not change', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<div id="aria-cb" role="checkbox" aria-checked="true" tabindex="0" style="width:24px;height:24px" ' +
+      "onclick=\"this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')\">Notify</div>" +
+      '<div id="stuck-cb" role="checkbox" aria-checked="true" tabindex="0" style="width:24px;height:24px">Stuck</div>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const notifyCb = [...snap.refs.values()].find((r) => r.name === 'Notify');
+    const stuckCb = [...snap.refs.values()].find((r) => r.name === 'Stuck');
+    expect(notifyCb).toBeDefined();
+    expect(stuckCb).toBeDefined();
+
+    expect(await isChecked(client!, sessionId, notifyCb!)).toBe(true);
+    await checkElement(client!, sessionId, notifyCb!, false);
+    expect(await isChecked(client!, sessionId, notifyCb!)).toBe(false);
+    await checkElement(client!, sessionId, notifyCb!, true);
+    expect(await isChecked(client!, sessionId, notifyCb!)).toBe(true);
+
+    await expect(checkElement(client!, sessionId, stuckCb!, false)).rejects.toThrow(
+      /did not change|remained/i,
+    );
+  });
+
+  it('fails check and uncheck when a native checkbox is disabled', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<label><input type="checkbox" id="dis-off" disabled> DisabledOff</label>' +
+      '<label><input type="checkbox" id="dis-on" checked disabled> DisabledOn</label>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const disOff = [...snap.refs.values()].find((r) => r.name === 'DisabledOff');
+    const disOn = [...snap.refs.values()].find((r) => r.name === 'DisabledOn');
+    expect(disOff).toBeDefined();
+    expect(disOn).toBeDefined();
+
+    await expect(checkElement(client!, sessionId, disOff!, true)).rejects.toThrow(
+      /did not change|remained/i,
+    );
+    expect(await isChecked(client!, sessionId, disOff!)).toBe(false);
+
+    await expect(checkElement(client!, sessionId, disOn!, false)).rejects.toThrow(
+      /did not change|remained/i,
+    );
+    expect(await isChecked(client!, sessionId, disOn!)).toBe(true);
+  });
+
+  it('focuses an off-screen skip link or covered input without a hit test', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<a id="skip" href="#main" style="position:absolute;left:-9999px;top:0" onfocus="document.title=\'SKIP_OK\'">Skip to main</a>' +
+      '<input id="cov" aria-label="CoveredInput" onfocus="document.title=\'COV_OK\'">' +
+      '<div style="position:fixed;inset:0;z-index:99"></div>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const skipLink = [...snap.refs.values()].find((r) => r.name === 'Skip to main');
+    const covInput = [...snap.refs.values()].find((r) => r.name === 'CoveredInput');
+    expect(skipLink).toBeDefined();
+    expect(covInput).toBeDefined();
+
+    await focusElement(client!, sessionId, skipLink!);
+    expect(await evaluateJs(client!, sessionId, 'document.activeElement?.id')).toBe('skip');
+    expect(await getCurrentTitle(client!, sessionId)).toBe('SKIP_OK');
+
+    await focusElement(client!, sessionId, covInput!);
+    expect(await evaluateJs(client!, sessionId, 'document.activeElement?.id')).toBe('cov');
+    expect(await getCurrentTitle(client!, sessionId)).toBe('COV_OK');
   });
 });
