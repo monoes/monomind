@@ -182,7 +182,11 @@ export async function runOneSession(
   let turnFallbackStart: number | undefined;
   let lastTurnEndAt: number | undefined;
   let turnHasNewMail = false;
-  const unsettledBatches: string[][] = [];
+  let turnRunning = false;
+  let turnStarter: string[] | undefined;
+  let uncertainBatches: string[][] = [];
+  const priorUnsettledBatches: string[][] = [];
+  const midTurnBatches: string[][] = [];
   const takeTurnDuration = (explicit?: number): number => {
     const now = Date.now();
     const started =
@@ -415,7 +419,12 @@ export async function runOneSession(
           const parts = (parseMergedMessages(content) ?? [content]).filter(
             (p) => !p.startsWith(Mailbox.CONTINUE_PREFIX) && !mailbox.isInternal(p),
           );
-          unsettledBatches.push(parts);
+          if (!turnRunning) {
+            turnRunning = true;
+            turnStarter = parts;
+          } else if (parts.length > 0) {
+            midTurnBatches.push(parts);
+          }
         },
       }),
     );
@@ -431,6 +440,9 @@ export async function runOneSession(
       }
       if (cancelled?.aborted) throw cancelled.reason;
       if (m.type !== 'result' && turnFallbackStart === undefined) turnFallbackStart = Date.now();
+      if (m.type === 'assistant' || m.type === 'tool_use' || m.type === 'tool_result') {
+        turnRunning = true;
+      }
       mailbox.observeTurn(m.type); // the prompt stream outlives a live turn (#331)
       // #365: feeds ONLY 'tool_use'/'tool_result' — a no-op for every other
       // message type and, when this session isn't running with active full
@@ -711,8 +723,16 @@ export async function runOneSession(
         if (!isErrorResult && !isControlStop) {
           const hadNewMail = turnHasNewMail;
           turnHasNewMail = false;
-          unsettledBatches.length = 0;
+          uncertainBatches = midTurnBatches.splice(0);
+          priorUnsettledBatches.length = 0;
+          turnStarter = undefined;
+          turnRunning = false;
           opts.onTurnSuccess?.({ hasNewMail: hadNewMail });
+        } else {
+          if (turnStarter?.length) priorUnsettledBatches.push(turnStarter);
+          if (midTurnBatches.length) priorUnsettledBatches.push(...midTurnBatches.splice(0));
+          turnStarter = undefined;
+          turnRunning = false;
         }
         opts.onTurnEnd?.();
       }
@@ -728,7 +748,14 @@ export async function runOneSession(
     if (err && typeof err === 'object' && !abortedAtCatch.has(err)) {
       abortedAtCatch.set(err, abortedByExternal);
     }
-    recordContextLimitFailure(err, { unsettledPrompts: unsettledBatches.flat() });
+    recordContextLimitFailure(err, {
+      uncertainBatches,
+      unsettledPrompts: [
+        ...priorUnsettledBatches,
+        ...(turnStarter?.length ? [turnStarter] : []),
+        ...midTurnBatches,
+      ].flat(),
+    });
     if (usdStopped && mailbox.closeReason === 'usd-budget') {
       bus.emit({ type: 'status', from: role.id, msg: 'session ended' });
       sessionExitCode = 0;

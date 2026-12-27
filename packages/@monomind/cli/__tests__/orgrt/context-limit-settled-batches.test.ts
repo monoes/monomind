@@ -7,11 +7,104 @@ import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from '../../src/orgrt/agent-runner.js';
 import { CONTEXT_LIMIT_NOTE_PREFIX } from '../../src/orgrt/context-limit.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import type { RunningOrg } from '../../src/orgrt/daemon-types.js';
 import { dagCreateTask } from '../../src/orgrt/decisions.js';
+import { askHumanRecord } from '../../src/orgrt/questions.js';
 import { deliveredMessages } from './support/delivered.js';
 
 let root: string;
 let daemon: OrgDaemon | undefined;
+
+const UNCERTAIN_LINE_RE = /may already have been handled[^\n]*check[^\n]*before acting/i;
+
+type MailKind = 'plain mail' | 'human message';
+
+async function sendToWorker(
+  d: OrgDaemon,
+  kind: MailKind,
+  tag: string,
+  payload: string,
+): Promise<void> {
+  if (kind === 'plain mail') {
+    await d.deliver('alpha', 'boss', 'worker', tag, payload);
+    return;
+  }
+  const { questionId } = await askHumanRecord(d, 'alpha', 'worker', `question-${tag}`, false);
+  const res = await d.answerQuestion('alpha', 'worker', questionId, payload);
+  expect(res.ok).toBe(true);
+}
+
+function countOccurrences(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}
+
+const okResult = (session_id: string, tokens = 3): AgentMessage => ({
+  type: 'result',
+  session_id,
+  subtype: 'success',
+  input_tokens: tokens,
+  output_tokens: tokens,
+});
+
+const overflowResult = (session_id: string): AgentMessage => ({
+  type: 'result',
+  session_id,
+  subtype: 'success',
+  is_error: true,
+  text: 'Prompt is too long',
+  input_tokens: 0,
+  output_tokens: 0,
+});
+
+async function pullNext(it: AsyncIterator<unknown>, log: string[]): Promise<boolean> {
+  const next = await it.next();
+  if (next.done) return false;
+  log.push(...deliveredMessages((next.value as any).message.content));
+  return true;
+}
+
+async function startWorkerTest(
+  firstProc: (
+    it: AsyncIterator<unknown>,
+    log: string[],
+  ) => AsyncGenerator<AgentMessage, void, unknown>,
+): Promise<{ running: RunningOrg; workerProcessPrompts: string[][] }> {
+  const workerProcessPrompts: string[][] = [];
+  let workerProc = 0;
+  const runner: AgentRunner = {
+    async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+      const roleId = /You are agent "([^"]+)"/.exec(args.systemPrompt)?.[1] ?? 'unknown';
+      if (roleId === 'boss') {
+        for await (const _raw of args.prompt) {
+          yield { type: 'assistant', session_id: 'sb', text: 'ok' };
+          yield okResult('sb', 1);
+        }
+        return;
+      }
+      const proc = ++workerProc;
+      const log: string[] = [];
+      workerProcessPrompts.push(log);
+      const it = args.prompt[Symbol.asyncIterator]();
+      if (proc === 1) {
+        yield* firstProc(it, log);
+        return;
+      }
+      for await (const raw of { [Symbol.asyncIterator]: () => it }) {
+        log.push(...deliveredMessages((raw as any).message.content));
+        yield { type: 'assistant', session_id: 'sw-2', text: 'handled fresh' };
+        yield okResult('sw-2', 3);
+      }
+    },
+  };
+  daemon = new OrgDaemon(root, {
+    runner,
+    forward: false,
+    crossProcess: false,
+    stopWaitMs: 50,
+    crashBackoffsMs: [10, 10, 10],
+  });
+  return { running: await daemon.startOrg('alpha'), workerProcessPrompts };
+}
 
 beforeEach(() => {
   vi.stubEnv('MONOMIND_MODEL_REFRESH', '0');
@@ -49,174 +142,197 @@ afterEach(async () => {
 });
 
 describe('context-limit batch settlement around turn results', () => {
-  it('settles two prompts answered by one successful result and re-sends only what arrived after', async () => {
-    const workerProcessPrompts: string[][] = [];
-    let workerProc = 0;
+  it.each(['plain mail', 'human message'] as const)(
+    'keeps mid-turn B when B gets its own turn and overflows (%s): B arrives once, marked',
+    async (kind) => {
+      let promptAPulled!: () => void;
+      const gateA = new Promise<void>((r) => {
+        promptAPulled = r;
+      });
+      const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+        if (!(await pullNext(it, log))) return;
+        yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
+        promptAPulled();
+
+        if (!(await pullNext(it, log))) return;
+        const eagerReadAhead = it.next();
+        void eagerReadAhead.catch(() => {});
+
+        yield okResult('sw-1', 5);
+        yield overflowResult('sw-1');
+      });
+
+      await daemon!.deliver('alpha', 'boss', 'worker', 'msg-a', 'payload-A-settled');
+      await gateA;
+      await sendToWorker(daemon!, kind, 'msg-b', 'payload-B-own-turn');
+      await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
+        timeout: 3_000,
+      });
+
+      const freshMsgs = workerProcessPrompts[1];
+      const freshJoined = freshMsgs.join('\n\n');
+      expect(freshJoined).toContain(CONTEXT_LIMIT_NOTE_PREFIX);
+      expect(freshJoined).not.toContain('payload-A-settled');
+      expect(countOccurrences(freshJoined, 'payload-B-own-turn')).toBe(1);
+
+      const bEntry = freshMsgs.find((m) => m.includes('payload-B-own-turn'))!;
+      expect(bEntry).toBeDefined();
+      const [firstLine] = bEntry.split('\n');
+      expect(firstLine).toMatch(UNCERTAIN_LINE_RE);
+      expect(bEntry.indexOf(firstLine)).toBeLessThan(bEntry.indexOf('payload-B-own-turn'));
+    },
+  );
+
+  it.each(['plain mail', 'human message'] as const)(
+    'marks folded mid-turn B and sends later C normally when C overflows (%s)',
+    async (kind) => {
+      let promptAPulled!: () => void;
+      const gateA = new Promise<void>((r) => {
+        promptAPulled = r;
+      });
+      const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+        if (!(await pullNext(it, log))) return;
+        yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
+        promptAPulled();
+
+        if (!(await pullNext(it, log))) return;
+        yield { type: 'assistant', session_id: 'sw-1', text: 'folded B and finished both' };
+        yield okResult('sw-1', 5);
+
+        if (!(await pullNext(it, log))) return;
+        yield overflowResult('sw-1');
+      });
+
+      await daemon!.deliver('alpha', 'boss', 'worker', 'msg-a', 'payload-A-settled');
+      await gateA;
+      await sendToWorker(daemon!, kind, 'msg-b', 'payload-B-folded');
+      await vi.waitFor(
+        () =>
+          expect(
+            running.busEvents().some((e) => e.from === 'worker' && e.msg?.includes('folded B')),
+          ).toBe(true),
+        { timeout: 3_000 },
+      );
+
+      await sendToWorker(daemon!, kind, 'msg-c', 'payload-C-overflowed');
+      await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
+        timeout: 3_000,
+      });
+
+      const freshMsgs = workerProcessPrompts[1];
+      const freshJoined = freshMsgs.join('\n\n');
+      expect(freshJoined).toContain(CONTEXT_LIMIT_NOTE_PREFIX);
+      expect(freshJoined).not.toContain('payload-A-settled');
+      expect(countOccurrences(freshJoined, 'payload-B-folded')).toBe(1);
+      expect(countOccurrences(freshJoined, 'payload-C-overflowed')).toBe(1);
+      expect(freshJoined.indexOf('payload-B-folded')).toBeLessThan(
+        freshJoined.indexOf('payload-C-overflowed'),
+      );
+
+      const bEntry = freshMsgs.find((m) => m.includes('payload-B-folded'))!;
+      const cEntry = freshMsgs.find((m) => m.includes('payload-C-overflowed'))!;
+      expect(bEntry.split('\n')[0]).toMatch(UNCERTAIN_LINE_RE);
+      expect(cEntry).not.toMatch(UNCERTAIN_LINE_RE);
+    },
+  );
+
+  it.each(['plain mail', 'human message'] as const)(
+    'settles uncertain B once B finishes its own turn, so a later C overflow sends only C (%s)',
+    async (kind) => {
+      let promptAPulled!: () => void;
+      const gateA = new Promise<void>((r) => {
+        promptAPulled = r;
+      });
+      const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+        if (!(await pullNext(it, log))) return;
+        yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
+        promptAPulled();
+
+        if (!(await pullNext(it, log))) return;
+        yield okResult('sw-1', 4);
+        yield { type: 'assistant', session_id: 'sw-1', text: 'finished B turn' };
+        yield okResult('sw-1', 4);
+
+        if (!(await pullNext(it, log))) return;
+        yield overflowResult('sw-1');
+      });
+
+      await daemon!.deliver('alpha', 'boss', 'worker', 'msg-a', 'payload-A-settled');
+      await gateA;
+      await sendToWorker(daemon!, kind, 'msg-b', 'payload-B-settled-next');
+      await vi.waitFor(
+        () =>
+          expect(
+            running.busEvents().some((e) => e.from === 'worker' && e.msg === 'finished B turn'),
+          ).toBe(true),
+        { timeout: 3_000 },
+      );
+
+      await sendToWorker(daemon!, kind, 'msg-c', 'payload-C-only');
+      await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
+        timeout: 3_000,
+      });
+
+      const freshJoined = workerProcessPrompts[1].join('\n\n');
+      expect(freshJoined).not.toContain('payload-A-settled');
+      expect(freshJoined).not.toContain('payload-B-settled-next');
+      expect(countOccurrences(freshJoined, 'payload-C-only')).toBe(1);
+      expect(freshJoined).not.toMatch(UNCERTAIN_LINE_RE);
+    },
+  );
+
+  it('does not duplicate uncertain B when mailbox reclaims an unresumed yield on overflow', async () => {
     let promptAPulled!: () => void;
     const gateA = new Promise<void>((r) => {
       promptAPulled = r;
     });
+    const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+      if (!(await pullNext(it, log))) return;
+      yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
+      promptAPulled();
 
-    const runner: AgentRunner = {
-      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
-        const roleId = /You are agent "([^"]+)"/.exec(args.systemPrompt)?.[1] ?? 'unknown';
-        if (roleId === 'boss') {
-          for await (const _raw of args.prompt) {
-            yield { type: 'assistant', session_id: 'sb', text: 'ok' };
-            yield { type: 'result', session_id: 'sb', subtype: 'success', input_tokens: 1, output_tokens: 1 };
-          }
-          return;
-        }
-        const proc = ++workerProc;
-        const log: string[] = [];
-        workerProcessPrompts.push(log);
-        const it = args.prompt[Symbol.asyncIterator]();
-
-        if (proc === 1) {
-          // Pull prompt A, then pull prompt B mid-turn before emitting one result
-          const a = await it.next();
-          if (a.done) return;
-          log.push(...deliveredMessages((a.value as any).message.content));
-          yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
-          promptAPulled();
-
-          const b = await it.next();
-          if (b.done) return;
-          log.push(...deliveredMessages((b.value as any).message.content));
-          yield { type: 'assistant', session_id: 'sw-1', text: 'folded B and finished both' };
-          yield { type: 'result', session_id: 'sw-1', subtype: 'success', input_tokens: 5, output_tokens: 5 };
-
-          // Now pull prompt C and overflow
-          const c = await it.next();
-          if (c.done) return;
-          log.push(...deliveredMessages((c.value as any).message.content));
-          yield {
-            type: 'result',
-            session_id: 'sw-1',
-            subtype: 'success',
-            is_error: true,
-            text: 'Prompt is too long',
-            input_tokens: 0,
-            output_tokens: 0,
-          };
-          return;
-        }
-
-        for await (const raw of { [Symbol.asyncIterator]: () => it }) {
-          log.push(...deliveredMessages((raw as any).message.content));
-          yield { type: 'assistant', session_id: 'sw-2', text: 'handled C fresh' };
-          yield { type: 'result', session_id: 'sw-2', subtype: 'success', input_tokens: 3, output_tokens: 3 };
-        }
-      },
-    };
-
-    daemon = new OrgDaemon(root, {
-      runner,
-      forward: false,
-      crossProcess: false,
-      stopWaitMs: 50,
-      crashBackoffsMs: [10, 10, 10],
+      if (!(await pullNext(it, log))) return;
+      // No eager 3rd it.next(): mailbox.inFlight still holds B when B's own turn overflows
+      yield okResult('sw-1', 4);
+      yield overflowResult('sw-1');
     });
-    const running = await daemon.startOrg('alpha');
 
-    await daemon.deliver('alpha', 'boss', 'worker', 'msg-a', 'payload-A-settled');
+    await daemon!.deliver('alpha', 'boss', 'worker', 'msg-a', 'payload-A-settled');
     await gateA;
-    await daemon.deliver('alpha', 'boss', 'worker', 'msg-b', 'payload-B-folded');
-    await vi.waitFor(
-      () =>
-        expect(
-          running.busEvents().some((e) => e.from === 'worker' && e.msg?.includes('folded B')),
-        ).toBe(true),
-      { timeout: 3_000 },
-    );
-
-    await daemon.deliver('alpha', 'boss', 'worker', 'msg-c', 'payload-C-overflowed');
+    await daemon!.deliver('alpha', 'boss', 'worker', 'msg-b', 'payload-B-in-flight');
     await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
       timeout: 3_000,
     });
 
-    const freshJoined = workerProcessPrompts[1].join('\n\n');
-    expect(freshJoined).toContain(CONTEXT_LIMIT_NOTE_PREFIX);
-    expect(freshJoined).toContain('payload-C-overflowed');
-    expect(freshJoined).not.toContain('payload-A-settled');
-    expect(freshJoined).not.toContain('payload-B-folded');
+    const freshMsgs = workerProcessPrompts[1];
+    const freshJoined = freshMsgs.join('\n\n');
+    expect(countOccurrences(freshJoined, 'payload-B-in-flight')).toBe(1);
+    const bEntry = freshMsgs.find((m) => m.includes('payload-B-in-flight'))!;
+    expect(bEntry.split('\n')[0]).toMatch(UNCERTAIN_LINE_RE);
   });
 
   it('re-sends every prompt pulled after the last successful result before an overflow', async () => {
-    const workerProcessPrompts: string[][] = [];
-    let workerProc = 0;
+    const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+      if (!(await pullNext(it, log))) return;
+      yield { type: 'assistant', session_id: 'sw-1', text: 'done A' };
+      yield okResult('sw-1', 4);
 
-    const runner: AgentRunner = {
-      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
-        const roleId = /You are agent "([^"]+)"/.exec(args.systemPrompt)?.[1] ?? 'unknown';
-        if (roleId === 'boss') {
-          for await (const _raw of args.prompt) {
-            yield { type: 'assistant', session_id: 'sb', text: 'ok' };
-            yield { type: 'result', session_id: 'sb', subtype: 'success', input_tokens: 1, output_tokens: 1 };
-          }
-          return;
-        }
-        const proc = ++workerProc;
-        const log: string[] = [];
-        workerProcessPrompts.push(log);
-        const it = args.prompt[Symbol.asyncIterator]();
-
-        if (proc === 1) {
-          // Turn 1: prompt A pulled and settled by a successful result
-          const a = await it.next();
-          if (a.done) return;
-          log.push(...deliveredMessages((a.value as any).message.content));
-          yield { type: 'assistant', session_id: 'sw-1', text: 'done A' };
-          yield { type: 'result', session_id: 'sw-1', subtype: 'success', input_tokens: 4, output_tokens: 4 };
-
-          // After the result: prompt B pulled, then prompt C pulled (read-ahead), then overflow!
-          const b = await it.next();
-          if (b.done) return;
-          log.push(...deliveredMessages((b.value as any).message.content));
-          const c = await it.next();
-          if (c.done) return;
-          log.push(...deliveredMessages((c.value as any).message.content));
-          yield {
-            type: 'result',
-            session_id: 'sw-1',
-            subtype: 'success',
-            is_error: true,
-            text: 'Prompt is too long',
-            input_tokens: 0,
-            output_tokens: 0,
-          };
-          return;
-        }
-
-        for await (const raw of { [Symbol.asyncIterator]: () => it }) {
-          log.push(...deliveredMessages((raw as any).message.content));
-          yield { type: 'assistant', session_id: 'sw-2', text: 'recovered B and C' };
-          yield { type: 'result', session_id: 'sw-2', subtype: 'success', input_tokens: 4, output_tokens: 4 };
-        }
-      },
-    };
-
-    daemon = new OrgDaemon(root, {
-      runner,
-      forward: false,
-      crossProcess: false,
-      stopWaitMs: 50,
-      crashBackoffsMs: [10, 10, 10],
+      if (!(await pullNext(it, log))) return;
+      if (!(await pullNext(it, log))) return;
+      yield overflowResult('sw-1');
     });
-    const running = await daemon.startOrg('alpha');
 
-    await daemon.deliver('alpha', 'boss', 'worker', 'msg-a', 'settled-before-result');
+    await daemon!.deliver('alpha', 'boss', 'worker', 'msg-a', 'settled-before-result');
     await vi.waitFor(
       () =>
-        expect(
-          running.busEvents().some((e) => e.from === 'worker' && e.msg === 'done A'),
-        ).toBe(true),
+        expect(running.busEvents().some((e) => e.from === 'worker' && e.msg === 'done A')).toBe(
+          true,
+        ),
       { timeout: 3_000 },
     );
 
-    await daemon.deliver('alpha', 'boss', 'worker', 'msg-b', 'pulled-after-result-1');
-    await daemon.deliver('alpha', 'boss', 'worker', 'msg-c', 'pulled-after-result-2');
-
+    await daemon!.deliver('alpha', 'boss', 'worker', 'msg-b', 'pulled-after-result-1');
+    await daemon!.deliver('alpha', 'boss', 'worker', 'msg-c', 'pulled-after-result-2');
     await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
       timeout: 3_000,
     });
@@ -231,55 +347,23 @@ describe('context-limit batch settlement around turn results', () => {
   });
 
   it('still names an open task in the recovery note even when its dispatch was settled many turns ago', async () => {
-    const workerProcessPrompts: string[][] = [];
     let workerTurn = 0;
-
-    const runner: AgentRunner = {
-      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
-        const roleId = /You are agent "([^"]+)"/.exec(args.systemPrompt)?.[1] ?? 'unknown';
-        const log: string[] = [];
-        if (roleId === 'worker') workerProcessPrompts.push(log);
-        for await (const raw of args.prompt) {
-          if (roleId === 'boss') {
-            yield { type: 'assistant', session_id: 'sb', text: 'ok' };
-            yield { type: 'result', session_id: 'sb', subtype: 'success', input_tokens: 1, output_tokens: 1 };
-            continue;
-          }
-          log.push(...deliveredMessages(raw.message.content));
-          const turn = ++workerTurn;
-          if (turn <= 3) {
-            yield { type: 'assistant', session_id: 'sw-old', text: `done-turn-${turn}` };
-            yield { type: 'result', session_id: 'sw-old', subtype: 'success', input_tokens: 3, output_tokens: 3 };
-          } else if (turn === 4) {
-            yield {
-              type: 'result',
-              session_id: 'sw-old',
-              subtype: 'success',
-              is_error: true,
-              text: 'Prompt is too long',
-              input_tokens: 0,
-              output_tokens: 0,
-            };
-          } else {
-            yield { type: 'assistant', session_id: 'sw-fresh', text: 'resumed open task' };
-            yield { type: 'result', session_id: 'sw-fresh', subtype: 'success', input_tokens: 3, output_tokens: 3 };
-          }
+    const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+      while (await pullNext(it, log)) {
+        const turn = ++workerTurn;
+        if (turn <= 3) {
+          yield { type: 'assistant', session_id: 'sw-old', text: `done-turn-${turn}` };
+          yield okResult('sw-old', 3);
+        } else {
+          yield overflowResult('sw-old');
+          return;
         }
-      },
-    };
-
-    daemon = new OrgDaemon(root, {
-      runner,
-      forward: false,
-      crossProcess: false,
-      stopWaitMs: 50,
-      crashBackoffsMs: [10, 10, 10],
+      }
     });
-    const running = await daemon.startOrg('alpha');
 
     const task = JSON.parse(
       dagCreateTask(
-        daemon,
+        daemon!,
         'alpha',
         'boss',
         'implement ledger compaction',
@@ -291,19 +375,18 @@ describe('context-limit batch settlement around turn results', () => {
     );
     await vi.waitFor(() => expect(workerTurn).toBe(1), { timeout: 3_000 });
 
-    await daemon.deliver('alpha', 'boss', 'worker', 's2', 'settled-followup-two');
+    await daemon!.deliver('alpha', 'boss', 'worker', 's2', 'settled-followup-two');
     await vi.waitFor(() => expect(workerTurn).toBe(2), { timeout: 3_000 });
 
-    await daemon.deliver('alpha', 'boss', 'worker', 's3', 'settled-followup-three');
+    await daemon!.deliver('alpha', 'boss', 'worker', 's3', 'settled-followup-three');
     await vi.waitFor(() => expect(workerTurn).toBe(3), { timeout: 3_000 });
 
-    await daemon.deliver('alpha', 'boss', 'worker', 's4', 'overflowing-followup-four');
-    await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-fresh'), {
+    await daemon!.deliver('alpha', 'boss', 'worker', 's4', 'overflowing-followup-four');
+    await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
       timeout: 3_000,
     });
 
-    const freshMsgs = workerProcessPrompts[1];
-    const freshJoined = freshMsgs.join('\n\n');
+    const freshJoined = workerProcessPrompts[1].join('\n\n');
     const noteLine = freshJoined
       .split('\n\n')
       .find((p) => p.startsWith(CONTEXT_LIMIT_NOTE_PREFIX));

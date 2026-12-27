@@ -12,7 +12,10 @@ export const CONTEXT_LIMIT_RE =
   /context[-_ ]?(?:window|length|size|limit)(?:[-_ ]limit)?[^\n]{0,24}(?:exceed(?:s|ed)?|exhausted|full|overflow(?:ed)?|reached|too[-_ ](?:large|long|small))|(?:exceed(?:s|ed)?|reach(?:es|ed)?|hit|over)\b[^\n]{0,30}\bcontext[-_ ]?(?:window|length|size|limit)|maximum[-_ ]context[-_ ]?(?:length|window|size|limit)?|(?:input|prompt)[-_ ]tokens?(?:[-_ ]count)?[^\n]{0,30}\bexceed(?:s|ed)\b|exceed(?:s|ed)?\b[^\n]{0,24}\b(?:(?:max(?:imum)?|model|input|prompt)[-_ ](?:number of )?tokens?|token[-_ ]limit)|(?:model[-_ ]|input[-_ ]|prompt[-_ ]|max(?:imum)?[-_ ])?token[-_ ]limit[-_ ]exceeded|too many tokens|(?:prompt|input)(?:[-_ ]is)?[-_ ]too[-_ ]long/i;
 
 export const CONTEXT_LIMIT_NOTE_PREFIX = '[system:context-limit]';
+export const CONTEXT_LIMIT_UNCERTAIN_PREFIX = '[system:uncertain-delivery]';
 export const MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK = 3;
+
+const UNCERTAIN_BATCH_LINE = `${CONTEXT_LIMIT_UNCERTAIN_PREFIX} The message below was pulled while an earlier turn was running and may already have been handled; check before acting on it.`;
 
 interface RoleOverflowState {
   overflowsSinceReset: number;
@@ -85,6 +88,7 @@ export function noteRoleContextLimitRestart(running: RunningOrg, roleId: string)
 }
 
 interface ContextLimitFailureInfo {
+  uncertainBatches?: string[][];
   unsettledPrompts?: string[];
   taskKey?: string;
 }
@@ -95,6 +99,7 @@ export function recordContextLimitFailure(err: unknown, info: ContextLimitFailur
   if (!err || typeof err !== 'object') return;
   const prev = failureMeta.get(err) ?? {};
   failureMeta.set(err, {
+    uncertainBatches: info.uncertainBatches ?? prev.uncertainBatches,
     unsettledPrompts: info.unsettledPrompts ?? prev.unsettledPrompts,
     taskKey: info.taskKey ?? prev.taskKey,
   });
@@ -108,6 +113,17 @@ function stripContextLimitNote(text: string): string {
   return text
     .split('\n\n')
     .filter((p) => !p.startsWith(CONTEXT_LIMIT_NOTE_PREFIX))
+    .join('\n\n')
+    .trim();
+}
+
+function stripRecoveryNotes(text: string): string {
+  return text
+    .split('\n\n')
+    .filter(
+      (p) =>
+        !p.startsWith(CONTEXT_LIMIT_NOTE_PREFIX) && !p.startsWith(CONTEXT_LIMIT_UNCERTAIN_PREFIX),
+    )
     .join('\n\n')
     .trim();
 }
@@ -142,11 +158,32 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
   if (runtime) runtime.sessionId = undefined;
   if (sessionOpts) sessionOpts.resumeSessionId = undefined;
   const meta = getContextLimitFailure(err);
+  const uncertainBatches = meta?.uncertainBatches ?? [];
+  const uncertainFlat = uncertainBatches.flat();
   const unsettled = meta?.unsettledPrompts ?? [];
-  const missingCount = Math.max(0, unsettled.length - reclaimedCount);
+  const reclaimedUncertain = Math.max(
+    0,
+    Math.min(uncertainFlat.length, reclaimedCount - unsettled.length),
+  );
+  if (reclaimedUncertain > 0) {
+    for (const raw of uncertainFlat.slice(uncertainFlat.length - reclaimedUncertain)) {
+      if (mailbox.peek() === raw) mailbox.removeQueued(raw);
+    }
+  }
+  const reclaimedUnsettled = Math.min(unsettled.length, reclaimedCount);
+  const missingCount = Math.max(0, unsettled.length - reclaimedUnsettled);
   if (missingCount > 0) {
     const missing = unsettled.slice(0, missingCount).map(stripContextLimitNote).filter(Boolean);
     if (missing.length > 0) mailbox.prepend(missing, { resentAssignment: true });
+  }
+  if (uncertainBatches.length > 0) {
+    const markedUncertain = uncertainBatches
+      .map((batch) => batch.map(stripRecoveryNotes).filter(Boolean))
+      .filter((batch) => batch.length > 0)
+      .map((batch) => `${UNCERTAIN_BATCH_LINE}\n\n${batch.join('\n\n')}`);
+    if (markedUncertain.length > 0) {
+      mailbox.prepend(markedUncertain, { resentAssignment: true });
+    }
   }
   const currentQueue = mailbox.serialize().queue;
   const heldTaskIds = new Set(running.pendingDispatch?.get(roleId)?.tasks?.values() ?? []);
