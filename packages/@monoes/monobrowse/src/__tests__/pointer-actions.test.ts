@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { checkElement, dragAndDrop, evaluateJs } from '../browser/actions.js';
+import { checkElement, clickElement, dragAndDrop, evaluateJs } from '../browser/actions.js';
 import {
   closeBrowser,
   connectToTarget,
@@ -204,5 +204,85 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
 
     const clicks = await evaluateJs(client!, sessionId, 'window.__clicks');
     expect(clicks).toEqual({ replaced: 1, menu: 1, async: 1, busy: 1 });
+  });
+
+  it('clicks a wrapped inline link inside one of its real line boxes, including with --force', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<p id="para" style="width:200px;line-height:40px;font-size:16px;margin:20px">' +
+      '<span id="lead" style="display:inline-block;width:150px">lead</span>' +
+      '<a id="wrap-link" href="#hit" onclick="window.__linkHits=(window.__linkHits||0)+1;document.title=\'LINK_\'+window.__linkHits;return false">' +
+      '<span style="display:inline-block;width:40px">one</span> <span style="display:inline-block;width:40px">two</span>' +
+      '</a></p>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const link = [...snap.refs.values()].find((r) => r.role.toLowerCase() === 'link');
+    expect(link).toBeDefined();
+
+    await clickElement(client!, sessionId, link!);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('LINK_1');
+
+    await clickElement(client!, sessionId, link!, { force: true });
+    expect(await getCurrentTitle(client!, sessionId)).toBe('LINK_2');
+  });
+
+  it('rejects an overlay inside an ancestor label when targeting another interactive element inside the label', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<label style="position:relative;display:inline-block;padding:10px">' +
+      '<input id="lbl-cb" type="checkbox">' +
+      '<button id="help-btn" type="button" onclick="document.title=\'HELP_CLICKED\'">Help</button>' +
+      '<span id="lbl-cover" style="position:absolute;inset:0"></span>' +
+      '</label>' +
+      '<label style="position:relative;display:inline-block;padding:10px;margin-left:20px">' +
+      '<input id="styled-cb" type="checkbox">' +
+      '<span id="styled-box" style="position:absolute;inset:0"></span>Agree' +
+      '</label>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId);
+    const helpBtn = [...snap.refs.values()].find((r) => r.role === 'button' && r.name === 'Help');
+    const helpText = [...snap.refs.values()].find(
+      (r) => r.role === 'StaticText' && r.name === 'Help',
+    );
+    const styledCb = [...snap.refs.values()].find(
+      (r) => r.role === 'checkbox' && r.name === 'Agree',
+    );
+    expect(helpBtn).toBeDefined();
+    expect(helpText).toBeDefined();
+    expect(styledCb).toBeDefined();
+
+    await expect(clickElement(client!, sessionId, helpBtn!)).rejects.toThrow(/span#lbl-cover/);
+    await expect(clickElement(client!, sessionId, helpText!)).rejects.toThrow(/span#lbl-cover/);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("lbl-cb").checked')).toBe(
+      false,
+    );
+    expect(await getCurrentTitle(client!, sessionId)).toBe('INIT');
+
+    // The labelled control itself still accepts hits routed through its ancestor label.
+    await expect(checkElement(client!, sessionId, styledCb!, true)).resolves.toBeUndefined();
+    expect(
+      await evaluateJs(client!, sessionId, 'document.getElementById("styled-cb").checked'),
+    ).toBe(true);
+  });
+
+  it('rescrolls an in-viewport target covered by a sticky header to the centre once before failing', async () => {
+    const html =
+      '<!doctype html><title>INIT</title><body style="margin:0">' +
+      '<div id="hdr" style="position:fixed;top:0;left:0;right:0;height:90px;z-index:50;background:#333">Header</div>' +
+      '<div style="height:300px">top</div>' +
+      '<button id="under-hdr" style="height:30px" onclick="document.title=\'RESCROLLED_OK\'">UnderHeader</button>' +
+      '<div style="height:2000px">bottom</div></body>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    await evaluateJs(
+      client!,
+      sessionId,
+      'const r = document.getElementById("under-hdr").getBoundingClientRect(); window.scrollBy(0, r.top - 20);',
+    );
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const btn = [...snap.refs.values()].find((r) => r.name === 'UnderHeader');
+    expect(btn).toBeDefined();
+
+    await clickElement(client!, sessionId, btn!);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('RESCROLLED_OK');
   });
 });

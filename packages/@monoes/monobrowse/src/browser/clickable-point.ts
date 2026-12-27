@@ -33,6 +33,25 @@ const HIT_TEST_FN = `function(x, y, isTextRole) {
     if (el.hasAttribute && el.hasAttribute('tabindex') && el.getAttribute('tabindex') !== '-1') return true;
     return window.getComputedStyle(el).cursor === 'pointer';
   }
+  function isInteractiveInLabel(el) {
+    if (!el || el.nodeType !== 1 || el.tagName === 'LABEL') return false;
+    if (el.tagName === 'A') {
+      if (el.hasAttribute('href')) return true;
+    } else if (CLICKABLE_TAGS.has(el.tagName)) {
+      return true;
+    }
+    var role = ((el.getAttribute && el.getAttribute('role')) || '').toLowerCase().trim();
+    if (role && CLICKABLE_ROLES.has(role)) return true;
+    if (typeof el.onclick === 'function' || (el.hasAttribute && (el.hasAttribute('onclick') || el.hasAttribute('onmousedown') || el.hasAttribute('onpointerdown')))) return true;
+    if (el.hasAttribute && el.hasAttribute('tabindex') && el.getAttribute('tabindex') !== '-1') return true;
+    return false;
+  }
+  function hasOtherInteractiveBefore(node, stopAt, allowed) {
+    for (var cur = node; cur && cur !== stopAt; cur = composedParent(cur)) {
+      if (cur !== allowed && isInteractiveInLabel(cur)) return true;
+    }
+    return false;
+  }
   var rawTarget = this;
   var isTextRef = Boolean(isTextRole) || Boolean(rawTarget && rawTarget.nodeType !== 1);
   var target = rawTarget && rawTarget.nodeType === 1 ? rawTarget : composedParent(rawTarget);
@@ -63,13 +82,140 @@ const HIT_TEST_FN = `function(x, y, isTextRole) {
   if (composedContains(target, blocker) || crossesSlotTo(target, blocker)) return { ok: true };
   if (isTextRef && composedContains(blocker, target) && isClickableElement(blocker)) return { ok: true };
   var label = typeof blocker.closest === 'function' ? blocker.closest('label') : null;
-  if (label && (composedContains(label, target) || label.control === target)) return { ok: true };
+  if (
+    label &&
+    !hasOtherInteractiveBefore(blocker, label, target) &&
+    (label.control === target ||
+      (isTextRef &&
+        composedContains(label, target) &&
+        !hasOtherInteractiveBefore(target, label, label.control)))
+  ) {
+    return { ok: true };
+  }
   var tag = (blocker.tagName || 'unknown').toLowerCase();
   var id = blocker.id ? '#' + blocker.id : '';
   var rawCls = typeof blocker.className === 'string' ? blocker.className.trim() : (blocker.classList ? Array.from(blocker.classList).join(' ') : '');
   var cls = rawCls ? '.' + rawCls.split(/\\s+/).join('.') : '';
   return { ok: false, blocker: tag + id + cls, tag: tag, id: blocker.id || '', className: rawCls };
 }`;
+
+interface BoxBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+}
+
+function quadToBounds(q: number[]): BoxBounds | null {
+  if (!Array.isArray(q) || q.length < 8) return null;
+  const xs = [q[0], q[2], q[4], q[6]];
+  const ys = [q[1], q[3], q[5], q[7]];
+  if (!xs.every(Number.isFinite) || !ys.every(Number.isFinite)) return null;
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  if (right - left <= 0 || bottom - top <= 0) return null;
+  return {
+    left,
+    right,
+    top,
+    bottom,
+    centerX: (q[0] + q[2] + q[4] + q[6]) / 4,
+    centerY: (q[1] + q[3] + q[5] + q[7]) / 4,
+  };
+}
+
+async function getElementBoxes(
+  client: CdpClient,
+  sessionId: string,
+  ref: ElementRef,
+): Promise<BoxBounds[] | null> {
+  if (!ref.backendDOMNodeId) return null;
+
+  const quadsRes = await client
+    .send<{ quads?: number[][] }>(
+      'DOM.getContentQuads',
+      { backendNodeId: ref.backendDOMNodeId },
+      sessionId,
+    )
+    .catch(() => null);
+
+  if (Array.isArray(quadsRes?.quads)) {
+    const parsed = quadsRes.quads.map(quadToBounds).filter((b): b is BoxBounds => b !== null);
+    if (parsed.length > 0) return parsed;
+
+    const objId = await getObjectIdForRef(client, sessionId, ref);
+    if (objId) {
+      const rectsRes = await client
+        .send<{ result?: { value?: number[][] } }>(
+          'Runtime.callFunctionOn',
+          {
+            functionDeclaration: `function() {
+              var rects = [];
+              if (this && typeof this.getClientRects === 'function') {
+                rects = Array.from(this.getClientRects());
+              } else if (this && this.nodeType === 3 && document.createRange) {
+                var range = document.createRange();
+                range.selectNodeContents(this);
+                rects = Array.from(range.getClientRects());
+              }
+              return rects.map(function(r) {
+                return [r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom];
+              });
+            }`,
+            objectId: objId,
+            returnByValue: true,
+          },
+          sessionId,
+        )
+        .catch(() => null);
+      const fromRects = (rectsRes?.result?.value ?? [])
+        .map(quadToBounds)
+        .filter((b): b is BoxBounds => b !== null);
+      if (fromRects.length > 0) return fromRects;
+    }
+  }
+
+  const box = await getElementBox(client, sessionId, ref);
+  if (!box || box.width <= 0 || box.height <= 0) return null;
+  return [
+    {
+      left: box.x - box.width / 2,
+      right: box.x + box.width / 2,
+      top: box.y - box.height / 2,
+      bottom: box.y + box.height / 2,
+      centerX: box.x,
+      centerY: box.y,
+    },
+  ];
+}
+
+function clipBoxesToViewport(
+  boxes: BoxBounds[],
+  vpW: number | undefined,
+  vpH: number | undefined,
+): Array<{ x: number; y: number }> {
+  if (typeof vpW !== 'number' || vpW <= 0 || typeof vpH !== 'number' || vpH <= 0) {
+    return boxes.map((b) => ({ x: b.centerX, y: b.centerY }));
+  }
+  const pts: Array<{ x: number; y: number }> = [];
+  for (const b of boxes) {
+    const cLeft = Math.max(0, b.left);
+    const cRight = Math.min(vpW, b.right);
+    const cTop = Math.max(0, b.top);
+    const cBottom = Math.min(vpH, b.bottom);
+    if (cRight <= cLeft || cBottom <= cTop) continue;
+    if (b.left >= 0 && b.right <= vpW && b.top >= 0 && b.bottom <= vpH) {
+      pts.push({ x: b.centerX, y: b.centerY });
+    } else {
+      pts.push({ x: (cLeft + cRight) / 2, y: (cTop + cBottom) / 2 });
+    }
+  }
+  return pts;
+}
 
 export async function scrollRefIntoView(
   client: CdpClient,
@@ -115,28 +261,54 @@ export async function scrollRefIntoView(
     .catch(() => undefined);
 }
 
-/**
- * Scroll `ref` into view, re-read its box model, clip to the current viewport,
- * and verify with `elementFromPoint` along the composed tree that a pointer
- * event at that point will reach `ref`.
- */
-export async function getClickablePoint(
+interface HitProbeFailure {
+  point: { x: number; y: number };
+  blocker?: string;
+  reason?: string;
+}
+
+async function probeCandidatePoints(
+  client: CdpClient,
+  sessionId: string,
+  objectId: string,
+  isStaticText: boolean,
+  candidates: Array<{ x: number; y: number }>,
+): Promise<{ ok: true; point: { x: number; y: number } } | { ok: false; fail: HitProbeFailure }> {
+  let firstFail: HitProbeFailure | null = null;
+  for (const pt of candidates) {
+    const hitRes = await client.send<{
+      result?: { value?: { ok: boolean; blocker?: string; reason?: string } };
+      exceptionDetails?: { text: string; exception?: { description?: string } };
+    }>(
+      'Runtime.callFunctionOn',
+      {
+        functionDeclaration: HIT_TEST_FN,
+        objectId,
+        arguments: [{ value: pt.x }, { value: pt.y }, { value: isStaticText }],
+        returnByValue: true,
+      },
+      sessionId,
+    );
+    if (hitRes.exceptionDetails) {
+      throw new Error(
+        `Hit test failed: ${hitRes.exceptionDetails.exception?.description ?? hitRes.exceptionDetails.text}`,
+      );
+    }
+    const hit = hitRes.result?.value;
+    if (!hit || hit.ok) return { ok: true, point: pt };
+    if (!firstFail) firstFail = { point: pt, blocker: hit.blocker, reason: hit.reason };
+  }
+  return { ok: false, fail: firstFail ?? { point: candidates[0], reason: 'hit test failed' } };
+}
+
+async function readViewportCandidates(
   client: CdpClient,
   sessionId: string,
   ref: ElementRef,
-  options: { force?: boolean; scroll?: boolean } = {},
-): Promise<{ x: number; y: number } | null> {
-  if (!ref.backendDOMNodeId) return null;
-
-  if (options.scroll !== false) {
-    await scrollRefIntoView(client, sessionId, ref, 'if-needed');
-  }
-
-  const box = await getElementBox(client, sessionId, ref);
-  if (!box || box.width <= 0 || box.height <= 0) return null;
-
-  let x = box.x;
-  let y = box.y;
+  force?: boolean,
+): Promise<Array<{ x: number; y: number }> | null> {
+  const boxes = await getElementBoxes(client, sessionId, ref);
+  if (!boxes || boxes.length === 0) return null;
 
   const vpRes = await client
     .send<{ result?: { value?: { width?: number; height?: number } } }>(
@@ -151,57 +323,68 @@ export async function getClickablePoint(
 
   const vpW = vpRes?.result?.value?.width;
   const vpH = vpRes?.result?.value?.height;
-  if (typeof vpW === 'number' && vpW > 0 && typeof vpH === 'number' && vpH > 0) {
-    const left = box.x - box.width / 2;
-    const right = box.x + box.width / 2;
-    const top = box.y - box.height / 2;
-    const bottom = box.y + box.height / 2;
-    const cLeft = Math.max(0, left);
-    const cRight = Math.min(vpW, right);
-    const cTop = Math.max(0, top);
-    const cBottom = Math.min(vpH, bottom);
-
-    if (cRight <= cLeft || cBottom <= cTop) {
-      if (!options.force) {
-        throw new Error(
-          `Element @${ref.ref} is outside the viewport after scrolling (${Math.round(left)},${Math.round(top)} in ${vpW}x${vpH}) — use --force to skip hit test`,
-        );
-      }
-    } else {
-      x = (cLeft + cRight) / 2;
-      y = (cTop + cBottom) / 2;
-    }
-  }
-
-  if (options.force) return { x, y };
-
-  const objectId = await getObjectIdForRef(client, sessionId, ref).catch(() => null);
-  if (!objectId) return { x, y };
-
-  const hitRes = await client.send<{
-    result?: { value?: { ok: boolean; blocker?: string; reason?: string } };
-  }>(
-    'Runtime.callFunctionOn',
-    {
-      functionDeclaration: HIT_TEST_FN,
-      objectId,
-      arguments: [{ value: x }, { value: y }, { value: ref.role === 'StaticText' }],
-      returnByValue: true,
-    },
-    sessionId,
-  );
-
-  const hit = hitRes.result?.value;
-  if (hit && !hit.ok) {
-    if (hit.blocker) {
+  const candidates = clipBoxesToViewport(boxes, vpW, vpH);
+  if (candidates.length === 0) {
+    if (!force) {
       throw new Error(
-        `Element @${ref.ref} is covered by ${hit.blocker} at (${Math.round(x)}, ${Math.round(y)}) — use --force to skip hit test`,
+        `Element @${ref.ref} is outside the viewport after scrolling (${Math.round(boxes[0].left)},${Math.round(boxes[0].top)} in ${vpW}x${vpH}) — use --force to skip hit test`,
       );
     }
-    throw new Error(
-      `Element @${ref.ref} is not clickable at (${Math.round(x)}, ${Math.round(y)}): ${hit.reason ?? 'hit test failed'}`,
-    );
+    return [{ x: boxes[0].centerX, y: boxes[0].centerY }];
+  }
+  return candidates;
+}
+
+/**
+ * Scroll `ref` into view, read its real content quads / client rects, clip to
+ * the current viewport, and verify via `elementFromPoint` along the composed
+ * tree that a pointer event reaches `ref` (rescrolling to center once if covered).
+ */
+export async function getClickablePoint(
+  client: CdpClient,
+  sessionId: string,
+  ref: ElementRef,
+  options: { force?: boolean; scroll?: boolean } = {},
+): Promise<{ x: number; y: number } | null> {
+  if (!ref.backendDOMNodeId) return null;
+
+  if (options.scroll !== false) {
+    await scrollRefIntoView(client, sessionId, ref, 'if-needed');
   }
 
-  return { x, y };
+  let candidates = await readViewportCandidates(client, sessionId, ref, options.force);
+  if (!candidates || candidates.length === 0) return null;
+  if (options.force) return candidates[0];
+
+  const objectId = await getObjectIdForRef(client, sessionId, ref);
+  if (!objectId) return candidates[0];
+
+  const isStaticText = ref.role === 'StaticText';
+  let probe = await probeCandidatePoints(client, sessionId, objectId, isStaticText, candidates);
+  if (probe.ok) return probe.point;
+
+  if (options.scroll !== false) {
+    await scrollRefIntoView(client, sessionId, ref, 'center');
+    const retryCandidates = await readViewportCandidates(
+      client,
+      sessionId,
+      ref,
+      options.force,
+    ).catch(() => null);
+    if (retryCandidates && retryCandidates.length > 0) {
+      candidates = retryCandidates;
+      probe = await probeCandidatePoints(client, sessionId, objectId, isStaticText, candidates);
+      if (probe.ok) return probe.point;
+    }
+  }
+
+  const { point, blocker, reason } = probe.fail;
+  if (blocker) {
+    throw new Error(
+      `Element @${ref.ref} is covered by ${blocker} at (${Math.round(point.x)}, ${Math.round(point.y)}) — use --force to skip hit test`,
+    );
+  }
+  throw new Error(
+    `Element @${ref.ref} is not clickable at (${Math.round(point.x)}, ${Math.round(point.y)}): ${reason ?? 'hit test failed'}`,
+  );
 }
