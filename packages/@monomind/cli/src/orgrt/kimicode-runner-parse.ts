@@ -182,7 +182,7 @@ function classifiedHead(text: string): string {
 /** Whole HTTP 401/403 status codes only — never digits inside another number,
  *  IP/URL address, or port. */
 const AUTH_STATUS_RE =
-  /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+|(?:status(?:\s+code)?|error(?:\s+code)?|code|got|returned)\s*[:=]?\s*)(?:401|403)\b(?![.\d])|(?<![\w.:/-])(?:401\s*(?:Unauthorized\b|—|-|:\s)|403\s*(?:Forbidden\b|—|-|:\s))|\(\s*(?:HTTP\s+)?(?:401|403)\s*\)|"(?:code|status|statusCode)"\s*:\s*(?:401|403)\b(?![.\d])/i;
+  /(?<![\dA-Za-z.:])(?<!\bport\s)(?:401|403)(?![\dA-Za-z]|\.\d)|(?<=\b(?:status(?:[_-]?code)?|error(?:[_-]?code)?|code|http)["']?:)(?:401|403)(?![\dA-Za-z]|\.\d)/i;
 
 const AUTH_STDERR_RE = /\bauth_error\b/i;
 
@@ -247,26 +247,22 @@ export function isOrgFatalError(err: unknown, message?: string): boolean {
   return LASTING_LOGIN_RE.test(clean) || LASTING_CREDENTIAL_RE.test(clean);
 }
 
-/** Classify a CLI turn's stderr: is this a fatal (non-retryable) failure? */
+/** Classify a CLI turn's stderr: separate the provider label from the fatal flag. */
 export function classifyStderr(stderrTail: string): FatalErrorInfo {
   const clean = classifiedHead(stderrTail);
   const subcomponent = isSubcomponentAuthText(clean);
-  if (EXPIRED_AUTH_RE.test(clean)) {
-    return AUTH_STDERR_RE.test(clean) || AUTH_STATUS_RE.test(clean)
-      ? { fatal: false, label: 'authentication/permission error' }
-      : { fatal: false };
-  }
-  if (
-    !PASSING_CAUSE_RE.test(clean) &&
-    !subcomponent &&
-    (AUTH_STDERR_RE.test(clean) ||
-      AUTH_STATUS_RE.test(clean) ||
-      LASTING_LOGIN_RE.test(clean) ||
-      LASTING_CREDENTIAL_RE.test(clean))
-  ) {
-    return { fatal: true, label: 'authentication/permission error' };
-  }
+  const statusOrTagAuth = AUTH_STDERR_RE.test(clean) || AUTH_STATUS_RE.test(clean);
+  const runtimeLoginOrKey =
+    !subcomponent && (LASTING_LOGIN_RE.test(clean) || LASTING_CREDENTIAL_RE.test(clean));
   const limit = classifyProviderLimit(clean);
+
+  if (statusOrTagAuth || (runtimeLoginOrKey && limit !== 'rate-limited')) {
+    const passing = EXPIRED_AUTH_RE.test(clean) || PASSING_CAUSE_RE.test(clean) || subcomponent;
+    return {
+      fatal: !passing,
+      label: 'authentication/permission error',
+    };
+  }
   if (limit === 'rate-limited')
     return { fatal: true, label: 'provider rate limit (429)', rateLimited: true };
   if (limit === 'quota') return { fatal: true, label: 'provider quota/billing limit' };

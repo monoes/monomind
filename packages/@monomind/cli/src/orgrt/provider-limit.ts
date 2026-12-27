@@ -22,7 +22,7 @@
 /** A 429 by status, name or wording. A bare "429" is not enough — token
  *  counts, floats, addresses and ports contain it — so it must be a whole status. */
 const RATE_LIMIT_RE =
-  /rate[-_ ]?limit|too many requests|RateLimitError|resource[_ ]exhausted|\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+|(?:status(?:\s+code)?|error(?:\s+code)?|code)\s*[:=]?\s*)429\b(?![.\d])|(?<![\w.:/-])429(?:\s+Too Many\b|:\s)|\(\s*(?:HTTP\s+)?429\s*\)|"(?:code|status|statusCode)"\s*:\s*429\b(?![.\d])/i;
+  /rate[-_ ]?limit|too many requests|RateLimitError|resource[_ ]exhausted|\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+|(?:status(?:[\s_-]*code)?|error(?:[\s_-]*code)?|code)\s*[:=]?\s*)429\b(?![.\d])|(?<![\w.:/-])429(?:\s+Too Many\b|:\s)|\(\s*(?:HTTP\s+)?429\s*\)|"(?:code|status|statusCode)"\s*:\s*429\b(?![.\d])/i;
 
 /** The account's quota, credits or daily allowance is used up. */
 const QUOTA_RE =
