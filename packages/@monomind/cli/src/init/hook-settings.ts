@@ -39,6 +39,7 @@ export type HooksByEvent = Record<string, HookGroup[]>;
 /** Largest timeout (seconds) treated as already in seconds. */
 export const MAX_SECONDS_TIMEOUT = 600;
 
+const HELPER_SCRIPT = /\.claude\/helpers\/(?:[\w.-]+\/)*[\w.-]+\.(?:cjs|mjs|js)/;
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Standalone helper scripts monomind itself registers in settings.json (no subcommand). */
@@ -448,6 +449,17 @@ export function removeMonomindHooksForEvents(
 }
 
 /**
+ * True when a hook command references `.claude/helpers/<script>.(cjs|mjs|js)`
+ * or matches a generated monomind hook form (used for install detection).
+ */
+export function hasMonomindHookCommand(command: unknown): boolean {
+  return (
+    typeof command === 'string' &&
+    (HELPER_SCRIPT.test(command) || monomindHookId(command) !== undefined)
+  );
+}
+
+/**
  * True when settings.json holds monomind content: a monomind-owned hook or a
  * `monomind` key. Plain Claude Code settings are merged into, not a prior init.
  * A file too large to read is counted as initialized; an unparseable one is not
@@ -472,7 +484,7 @@ export function hasMonomindSettings(settingsPath: string): boolean {
       groups.some(
         (group) =>
           Array.isArray(group?.hooks) &&
-          group.hooks.some((entry) => monomindHookId(entry?.command) !== undefined),
+          group.hooks.some((entry) => hasMonomindHookCommand(entry?.command)),
       ),
   );
 }
