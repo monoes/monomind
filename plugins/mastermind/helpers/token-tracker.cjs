@@ -20,7 +20,7 @@ const FALLBACK_PRICING = {
   'claude-opus-5-6':  { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6, fast: 2 },
   'claude-opus-5-5':  { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6, fast: 2 },
   'claude-opus-5':    { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 2 },
-  'claude-opus-4-8':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 1 },
+  'claude-opus-4-8':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 2 },
   'claude-opus-4-7':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 6 },
   'claude-opus-4-6':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 6 },
   'claude-opus-4-5':  { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 1 },
@@ -49,15 +49,17 @@ const FALLBACK_PRICING = {
   'gpt-5.6-sol':      { in: 5e-6, out: 30e-6, cw: 6.25e-6, cr: 0.5e-6, fast: 2 },
   'gpt-5.6-terra':    { in: 2e-6, out: 12e-6, cw: 2.5e-6, cr: 0.2e-6, fast: 2 },
   'gpt-5.6-luna':     { in: 0.2e-6, out: 1.2e-6, cw: 0.25e-6, cr: 0.02e-6, fast: 2 },
-  'gpt-5.5':          { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6, fast: 2 },
+  'gpt-5.5':          { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6, fast: 2.5 },
+  'gpt-5.5-pro':      { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6, fast: 1 },
   'gpt-5.4':          { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6, fast: 2 },
+  'gpt-5.4-pro':      { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6, fast: 1 },
   'gpt-5.4-mini':     { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 2 },
-  'gpt-5.4-nano':     { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6, fast: 2 },
+  'gpt-5.4-nano':     { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6, fast: 1 },
   'gpt-5.2':          { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6, fast: 2 },
   'gpt-5.1':          { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 2 },
   'gpt-5':            { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
-  'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
-  'gpt-4o-mini':      { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6, fast: 1 },
+  'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1.7 },
+  'gpt-4o-mini':      { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6, fast: 1.67 },
   'gemini-4-carbon':  { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6, fast: 1, next: { from: '2027-01-12', in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 } },
   'gemini-4-neon':    { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6, fast: 1, next: { from: '2027-01-12', in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.15e-6 } },
   'gemini-4-hydrogen':{ in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-12', in: 1.5e-6, out: 7.5e-6, cw: 1.875e-6, cr: 0.075e-6 } },
@@ -105,6 +107,8 @@ const SHORT_MODEL_NAMES = {
   'gpt-5.6-terra':    'GPT-5.6 Terra',
   'gpt-5.6-luna':     'GPT-5.6 Luna',
   'gpt-5.5':          'GPT-5.5',
+  'gpt-5.5-pro':      'GPT-5.5 Pro',
+  'gpt-5.4-pro':      'GPT-5.4 Pro',
   'gpt-5.4-mini':     'GPT-5.4 Mini',
   'gpt-5.4-nano':     'GPT-5.4 Nano',
   'gpt-5.4':          'GPT-5.4',
@@ -125,6 +129,7 @@ const SHORT_MODEL_NAMES = {
 
 var FALLBACK_PRICING_KEYS = Object.keys(FALLBACK_PRICING).sort(function(a, b) { return b.length - a.length; });
 var SHORT_MODEL_NAME_KEYS = Object.keys(SHORT_MODEL_NAMES).sort(function(a, b) { return b.length - a.length; });
+var ALLOWED_SUFFIX_RE = /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
 
 // Short-name aliases -> canonical model keys. The other three pricing
 // tables in this repo (model-pricing.ts, collector.mjs, server-pricing.mjs) all
@@ -156,15 +161,24 @@ function getModelCosts(model, at) {
   var canonical = getCanonical(model);
   // Exact match
   if (FALLBACK_PRICING[canonical]) return resolveCostAt(FALLBACK_PRICING[canonical], at);
-  // Longest-key-first prefix match
+  // Longest-key-first prefix match (date/version/effort suffixes only)
   for (var i = 0; i < FALLBACK_PRICING_KEYS.length; i++) {
     var key = FALLBACK_PRICING_KEYS[i];
-    if (canonical.startsWith(key)) return resolveCostAt(FALLBACK_PRICING[key], at);
+    if (canonical.startsWith(key) && ALLOWED_SUFFIX_RE.test(canonical.slice(key.length))) {
+      return resolveCostAt(FALLBACK_PRICING[key], at);
+    }
   }
-  // Longest-key-first substring match
+  // Longest-key-first provider-prefixed fallback
   for (var j = 0; j < FALLBACK_PRICING_KEYS.length; j++) {
     var skey = FALLBACK_PRICING_KEYS[j];
-    if (canonical.indexOf(skey) !== -1) return resolveCostAt(FALLBACK_PRICING[skey], at);
+    var idx = canonical.indexOf(skey);
+    if (
+      idx > 0 &&
+      (canonical[idx - 1] === '/' || canonical[idx - 1] === '.') &&
+      ALLOWED_SUFFIX_RE.test(canonical.slice(idx + skey.length))
+    ) {
+      return resolveCostAt(FALLBACK_PRICING[skey], at);
+    }
   }
   return null;
 }
@@ -174,7 +188,9 @@ function getShortModelName(model) {
   if (SHORT_MODEL_NAMES[canonical]) return SHORT_MODEL_NAMES[canonical];
   for (var i = 0; i < SHORT_MODEL_NAME_KEYS.length; i++) {
     var key = SHORT_MODEL_NAME_KEYS[i];
-    if (canonical.startsWith(key)) return SHORT_MODEL_NAMES[key];
+    if (canonical.startsWith(key) && ALLOWED_SUFFIX_RE.test(canonical.slice(key.length))) {
+      return SHORT_MODEL_NAMES[key];
+    }
   }
   return canonical;
 }
