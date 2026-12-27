@@ -381,7 +381,7 @@ describe('cost and provider', () => {
 
   it('reports no cost for a model not priced exactly, or on a custom endpoint', async () => {
     h.model = new MockLanguageModelV4({ doStream: [textStep('a')] });
-    const unpriced = await run(['one'], { model: 'gpt-5.5' });
+    const unpriced = await run(['one'], { model: 'gpt-99-unpriced' });
     expect(unpriced.msgs.find((m) => m.type === 'result')?.cost_usd).toBeUndefined();
     h.model = new MockLanguageModelV4({ doStream: [textStep('a')] });
     const custom = await run(['one'], {
