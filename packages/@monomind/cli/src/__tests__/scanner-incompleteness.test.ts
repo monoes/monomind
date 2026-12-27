@@ -227,9 +227,13 @@ describe('security scan dependency audit incompleteness', () => {
 
   it('walks up to git root to find nearest pnpm-lock.yaml for a workspace package', async () => {
     writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+    writeFileSync(join(projDir, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
     const subDir = join(projDir, 'packages', 'app');
     mkdirSync(subDir, { recursive: true });
-    writeFileSync(join(subDir, 'package.json'), JSON.stringify({ name: 'app' }));
+    writeFileSync(
+      join(subDir, 'package.json'),
+      JSON.stringify({ name: 'app', dependencies: { lodash: '4.17.21' } }),
+    );
     process.chdir(subDir);
 
     execSyncMock.mockReturnValueOnce(JSON.stringify({ advisories: {} }));
@@ -239,8 +243,99 @@ describe('security scan dependency audit incompleteness', () => {
     expect(res?.success).toBe(true);
   });
 
+  it('reports not audited (no lockfile) instead of auditing an unrelated parent package-lock.json', async () => {
+    const outerDir = realpathSync(mkdtempSync(join(tmpdir(), 'scan-outer-')));
+    writeFileSync(join(outerDir, 'package-lock.json'), '{}');
+    const subDir = join(outerDir, 'child-pkg');
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(
+      join(subDir, 'package.json'),
+      JSON.stringify({ name: 'child-pkg', dependencies: { lodash: '4.17.11' } }),
+    );
+    process.chdir(subDir);
+
+    execSyncMock.mockReturnValueOnce(JSON.stringify({ vulnerabilities: {} }));
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).not.toHaveBeenCalled();
+    expect(res?.success).toBe(false);
+    expect(stdout + stderr).toMatch(/dependencies: not audited \(no lockfile\)/i);
+  });
+
+  it('reports not audited (no lockfile) for a standalone examples package outside workspace globs', async () => {
+    writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+    writeFileSync(join(projDir, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
+    const exampleDir = join(projDir, 'examples', 'demo');
+    mkdirSync(exampleDir, { recursive: true });
+    writeFileSync(
+      join(exampleDir, 'package.json'),
+      JSON.stringify({ name: 'demo-example', dependencies: { lodash: '4.17.11' } }),
+    );
+    process.chdir(exampleDir);
+
+    execSyncMock.mockReturnValueOnce(JSON.stringify({ advisories: {} }));
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).not.toHaveBeenCalled();
+    expect(res?.success).toBe(false);
+    expect(stdout + stderr).toMatch(/dependencies: not audited \(no lockfile\)/i);
+  });
+
+  it('treats a package.json without any dependencies as complete with nothing to audit', async () => {
+    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'a', version: '1.0.0' }));
+
+    execSyncMock.mockImplementationOnce(() => {
+      const err = new Error('npm audit failed') as Error & { status: number; stdout: string };
+      err.status = 1;
+      err.stdout = JSON.stringify({ error: { code: 'ENOLOCK', summary: 'No lockfile' } });
+      throw err;
+    });
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).not.toHaveBeenCalled();
+    expect(res?.success).toBe(true);
+    expect(stdout + stderr).not.toMatch(/not audited|INCOMPLETE/i);
+  });
+
+  it('parses JSON advisories first even when pnpm exits non-zero with "not found" in stderr', async () => {
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
+    writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+
+    execSyncMock.mockImplementationOnce(() => {
+      const err = new Error('pnpm audit exited 1') as Error & {
+        status: number;
+        stdout: string;
+        stderr: string;
+      };
+      err.status = 1;
+      err.stdout = JSON.stringify({
+        advisories: {
+          '1095458': {
+            severity: 'critical',
+            title: 'Prototype Pollution in lodash',
+            module_name: 'lodash',
+          },
+        },
+      });
+      err.stderr = 'WARN patched version not found in registry cache';
+      throw err;
+    });
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(res?.success).toBe(false);
+    expect(stdout + stderr).toContain('lodash');
+    expect(stdout + stderr).toContain('Prototype Pollution');
+    expect(stdout + stderr).not.toMatch(/pnpm not found/i);
+  });
+
   it('reports dependencies not audited and fails when pnpm is not on PATH', async () => {
-    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'demo' }));
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
     writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
 
     execSyncMock.mockImplementationOnce(() => {
@@ -264,7 +359,10 @@ describe('security scan dependency audit incompleteness', () => {
   });
 
   it('reports dependencies not audited and fails on error object, missing keys, bad JSON, or timeout', async () => {
-    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'demo' }));
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
     writeFileSync(join(projDir, 'package-lock.json'), '{}');
 
     // 1. error object (e.g. ENOLOCK)
@@ -309,7 +407,10 @@ describe('security scan dependency audit incompleteness', () => {
   });
 
   it('reports not supported gap and fails for yarn.lock and bun.lock', async () => {
-    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'demo' }));
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
     writeFileSync(join(projDir, 'yarn.lock'), '# yarn lockfile v1\n');
 
     const rYarn = await scanCommand.action!(makeCtx());

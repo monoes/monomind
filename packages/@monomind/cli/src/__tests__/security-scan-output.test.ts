@@ -184,7 +184,10 @@ describe('security scan -o json dependency audit coverage', () => {
   });
 
   it('sets coverage.complete false with a gap when pnpm is missing', async () => {
-    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'demo' }));
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
     writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
 
     execSyncMock.mockImplementationOnce(() => {
@@ -239,5 +242,30 @@ describe('security scan -o json dependency audit coverage', () => {
         }),
       ]),
     );
+  });
+
+  it('sets coverage.complete false with no lockfile gap when dependencies lack a governing lockfile', async () => {
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.11' } }),
+    );
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).not.toHaveBeenCalled();
+    expect(res?.success).toBe(false);
+    const doc = JSON.parse(stdout);
+    expect(doc.coverage.complete).toBe(false);
+    expect(doc.coverage.gaps).toContain('dependencies: not audited (no lockfile)');
+  });
+
+  it('reports coverage.complete true and exits 0 for a package.json with no dependencies', async () => {
+    writeFileSync(join(projDir, 'package.json'), JSON.stringify({ name: 'a', version: '1.0.0' }));
+
+    const res = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).not.toHaveBeenCalled();
+    expect(res?.success).toBe(true);
+    const doc = JSON.parse(stdout);
+    expect(doc.coverage.complete).toBe(true);
+    expect(doc.coverage.gaps).toEqual([]);
   });
 });

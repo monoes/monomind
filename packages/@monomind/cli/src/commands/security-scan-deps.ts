@@ -1,13 +1,14 @@
 /**
  * Dependency auditing for `security scan` — picks the package manager from
- * the nearest lockfile up to the git root, parses npm and pnpm audit JSON,
- * and surfaces every failure or unsupported lockfile as an explicit coverage
- * gap instead of reporting a clean scan.
+ * the nearest governing lockfile (the target directory itself, or an ancestor
+ * workspace root whose workspace globs include the target), parses npm and
+ * pnpm audit JSON before inspecting stderr/exit codes, treats zero-dependency
+ * packages as complete, and surfaces every unaudited case as a coverage gap.
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { output } from '../output.js';
 
 export type DependencyTool = 'pnpm' | 'npm' | 'yarn' | 'bun';
@@ -34,6 +35,13 @@ export interface DependencyAuditResult {
   counts: DependencyCounts;
 }
 
+const DEP_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+] as const;
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -53,10 +61,6 @@ function formatSeverity(raw: string): {
     return { label: output.warning('MEDIUM'), rawSeverity: 'medium' };
   }
   return { label: output.info('LOW'), rawSeverity: 'low' };
-}
-
-function addCount(counts: DependencyCounts, sev: 'critical' | 'high' | 'medium' | 'low'): void {
-  counts[sev]++;
 }
 
 function extractErrorReason(errObj: unknown, fallback: string): string {
@@ -84,13 +88,178 @@ function firstLine(text: string): string {
   );
 }
 
-/**
- * Walk upward from `targetDir` to the nearest directory containing a lockfile,
- * stopping after the git root (if one is present) or the filesystem root.
- */
+function readJsonObject(filePath: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf-8'));
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function hasDeclaredDependencies(pkg: Record<string, unknown>): boolean {
+  for (const field of DEP_FIELDS) {
+    const map = pkg[field];
+    if (isPlainObject(map) && Object.keys(map).length > 0) return true;
+  }
+  for (const f of ['bundleDependencies', 'bundledDependencies']) {
+    if (Array.isArray(pkg[f]) && (pkg[f] as unknown[]).length > 0) return true;
+  }
+  return false;
+}
+
+function parseYamlListItem(raw: string): string {
+  const t = raw.trim();
+  if ((t.startsWith("'") && t.includes("'", 1)) || (t.startsWith('"') && t.includes('"', 1))) {
+    return t.slice(1, t.indexOf(t[0], 1)).trim();
+  }
+  return t.replace(/\s+#.*$/, '').trim();
+}
+
+function readPnpmWorkspacePatterns(dir: string): string[] | null {
+  const wsPath = join(dir, 'pnpm-workspace.yaml');
+  if (!existsSync(wsPath)) return null;
+  let content = '';
+  try {
+    content = readFileSync(wsPath, 'utf-8');
+  } catch {
+    return null;
+  }
+  const patterns: string[] = [];
+  let inPackages = false;
+  for (const line of content.split(/\r?\n/)) {
+    if (/^\s*(?:#|$)/.test(line)) continue;
+    if (!inPackages) {
+      const top = line.match(/^packages\s*:\s*(.*)$/);
+      if (!top) continue;
+      const inline = top[1].replace(/\s+#.*$/, '').trim();
+      if (inline.startsWith('[') && inline.endsWith(']')) {
+        for (const p of inline.slice(1, -1).split(',')) {
+          const item = parseYamlListItem(p);
+          if (item) patterns.push(item);
+        }
+        return patterns;
+      }
+      inPackages = true;
+      continue;
+    }
+    if (/^[^\s#]/.test(line)) break;
+    const m = line.match(/^\s*-\s*(.+)$/);
+    if (m) {
+      const item = parseYamlListItem(m[1]);
+      if (item) patterns.push(item);
+    }
+  }
+  return patterns;
+}
+
+function readPkgWorkspacePatterns(pkg: Record<string, unknown> | null): string[] | null {
+  if (!pkg) return null;
+  const ws = pkg.workspaces;
+  const list = Array.isArray(ws)
+    ? ws
+    : isPlainObject(ws) && Array.isArray(ws.packages)
+      ? ws.packages
+      : null;
+  return list ? list.filter((item): item is string => typeof item === 'string') : null;
+}
+
+function isWorkspaceRootDir(dir: string, pkg: Record<string, unknown>): boolean {
+  const pnpm = readPnpmWorkspacePatterns(dir);
+  if (pnpm && pnpm.length > 0) return true;
+  const npm = readPkgWorkspacePatterns(pkg);
+  return Boolean(npm && npm.length > 0);
+}
+
+function segmentToRegExp(seg: string): RegExp {
+  let re = '^';
+  for (let i = 0; i < seg.length; i++) {
+    const ch = seg[i];
+    if (ch === '*') re += '.*';
+    else if (ch === '?') re += '.';
+    else if (ch === '{') {
+      const close = seg.indexOf('}', i + 1);
+      if (close !== -1) {
+        const alts = seg
+          .slice(i + 1, close)
+          .split(',')
+          .map((a) =>
+            a
+              .replace(/[.+^$()[\]\\]/g, '\\$&')
+              .replace(/\*/g, '.*')
+              .replace(/\?/g, '.'),
+          );
+        re += `(?:${alts.join('|')})`;
+        i = close;
+      } else re += '\\{';
+    } else re += ch.replace(/[.+^$()[\]\\}]/g, '\\$&');
+  }
+  return new RegExp(`${re}$`);
+}
+
+function matchGlobSegments(patSegs: string[], pathSegs: string[], pi: number, si: number): boolean {
+  if (pi === patSegs.length) return si === pathSegs.length;
+  if (patSegs[pi] === '**') {
+    return (
+      matchGlobSegments(patSegs, pathSegs, pi + 1, si) ||
+      (si < pathSegs.length && matchGlobSegments(patSegs, pathSegs, pi, si + 1))
+    );
+  }
+  if (si >= pathSegs.length) return false;
+  return (
+    segmentToRegExp(patSegs[pi]).test(pathSegs[si]) &&
+    matchGlobSegments(patSegs, pathSegs, pi + 1, si + 1)
+  );
+}
+
+function workspaceIncludesTarget(
+  workspaceDir: string,
+  targetDir: string,
+  tool: DependencyTool,
+): boolean {
+  const pkg = readJsonObject(join(workspaceDir, 'package.json'));
+  const patterns =
+    tool === 'pnpm'
+      ? (readPnpmWorkspacePatterns(workspaceDir) ?? readPkgWorkspacePatterns(pkg))
+      : (readPkgWorkspacePatterns(pkg) ?? readPnpmWorkspacePatterns(workspaceDir));
+  if (!patterns || patterns.length === 0) return false;
+
+  const rel = relative(workspaceDir, targetDir).split(sep).join('/');
+  if (!rel || rel.startsWith('..')) return false;
+  const pathSegs = rel.split('/').filter(Boolean);
+
+  let included = false;
+  for (const raw of patterns) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const negated = trimmed.startsWith('!');
+    const norm = (negated ? trimmed.slice(1) : trimmed)
+      .replace(/\\/g, '/')
+      .replace(/^(?:\.\/|\/)+/, '')
+      .replace(/\/package\.json$/, '')
+      .replace(/\/+$/, '');
+    if (!norm) continue;
+    if (matchGlobSegments(norm.split('/').filter(Boolean), pathSegs, 0, 0)) {
+      included = !negated;
+    }
+  }
+  return included;
+}
+
+function findLockfileTool(dir: string): DependencyTool | null {
+  if (existsSync(join(dir, 'pnpm-lock.yaml'))) return 'pnpm';
+  if (existsSync(join(dir, 'package-lock.json')) || existsSync(join(dir, 'npm-shrinkwrap.json'))) {
+    return 'npm';
+  }
+  if (existsSync(join(dir, 'yarn.lock'))) return 'yarn';
+  if (existsSync(join(dir, 'bun.lock')) || existsSync(join(dir, 'bun.lockb'))) return 'bun';
+  return null;
+}
+
 export function detectDependencyTool(targetDir: string): {
   tool: DependencyTool;
   lockDir: string;
+  hasLockfile: boolean;
 } {
   let start = resolve(targetDir);
   try {
@@ -99,26 +268,42 @@ export function detectDependencyTool(targetDir: string): {
     /* leave as resolved path */
   }
 
+  const direct = findLockfileTool(start);
+  if (direct) return { tool: direct, lockDir: start, hasLockfile: true };
+
   let dir = start;
-  while (true) {
-    if (existsSync(join(dir, 'pnpm-lock.yaml'))) return { tool: 'pnpm', lockDir: dir };
-    if (
-      existsSync(join(dir, 'package-lock.json')) ||
-      existsSync(join(dir, 'npm-shrinkwrap.json'))
-    ) {
-      return { tool: 'npm', lockDir: dir };
-    }
-    if (existsSync(join(dir, 'yarn.lock'))) return { tool: 'yarn', lockDir: dir };
-    if (existsSync(join(dir, 'bun.lock')) || existsSync(join(dir, 'bun.lockb'))) {
-      return { tool: 'bun', lockDir: dir };
-    }
-    if (existsSync(join(dir, '.git'))) break;
+  while (!existsSync(join(dir, '.git'))) {
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
+    const parentTool = findLockfileTool(dir);
+    if (parentTool) {
+      if (workspaceIncludesTarget(dir, start, parentTool)) {
+        return { tool: parentTool, lockDir: dir, hasLockfile: true };
+      }
+      break;
+    }
   }
 
-  return { tool: 'npm', lockDir: start };
+  return { tool: 'npm', lockDir: start, hasLockfile: false };
+}
+
+function pushFinding(
+  findings: DependencyFinding[],
+  counts: DependencyCounts,
+  pkgName: string,
+  title: string,
+  rawSev: string,
+): void {
+  const { label, rawSeverity } = formatSeverity(rawSev);
+  counts[rawSeverity]++;
+  findings.push({
+    severity: label,
+    type: 'Dependency CVE',
+    location: `package.json:${pkgName}`,
+    description: title.substring(0, 35),
+    rawSeverity,
+  });
 }
 
 export function auditDependencies(
@@ -126,11 +311,25 @@ export function auditDependencies(
   findings: DependencyFinding[],
 ): DependencyAuditResult | null {
   const resolvedTarget = resolve(targetDir);
-  if (!existsSync(join(resolvedTarget, 'package.json'))) return null;
+  const pkgPath = join(resolvedTarget, 'package.json');
+  if (!existsSync(pkgPath)) return null;
 
-  const { tool, lockDir } = detectDependencyTool(resolvedTarget);
   const counts = zeroCounts();
+  const pkg = readJsonObject(pkgPath);
+  if (!pkg) {
+    return {
+      tool: 'npm',
+      lockDir: resolvedTarget,
+      gap: 'dependencies: not audited (invalid package.json)',
+      counts,
+    };
+  }
+  if (!hasDeclaredDependencies(pkg) && !isWorkspaceRootDir(resolvedTarget, pkg)) return null;
 
+  const { tool, lockDir, hasLockfile } = detectDependencyTool(resolvedTarget);
+  if (!hasLockfile) {
+    return { tool, lockDir, gap: 'dependencies: not audited (no lockfile)', counts };
+  }
   if (tool === 'yarn' || tool === 'bun') {
     return {
       tool,
@@ -142,6 +341,14 @@ export function auditDependencies(
 
   const command = tool === 'pnpm' ? 'pnpm audit --json' : 'npm audit --json';
   let auditStdout = '';
+  let auditStderr = '';
+  let execErr: {
+    code?: string;
+    status?: number | null;
+    signal?: string | null;
+    killed?: boolean;
+    message?: string;
+  } | null = null;
 
   try {
     auditStdout = execSync(command, {
@@ -161,23 +368,84 @@ export function auditDependencies(
       stderr?: string | Buffer;
       message?: string;
     };
-    const stdout =
+    execErr = e;
+    auditStdout =
       typeof e.stdout === 'string'
         ? e.stdout
         : Buffer.isBuffer(e.stdout)
           ? e.stdout.toString('utf-8')
           : '';
-    const stderr =
+    auditStderr =
       typeof e.stderr === 'string'
         ? e.stderr
         : Buffer.isBuffer(e.stderr)
           ? e.stderr.toString('utf-8')
           : '';
+  }
 
-    if (e.code === 'ETIMEDOUT' || (e.killed && e.signal === 'SIGTERM')) {
+  let parsedAudit: unknown;
+  let jsonParseFailed = false;
+  if (auditStdout.trim().length > 0) {
+    try {
+      parsedAudit = JSON.parse(auditStdout);
+    } catch (e) {
+      jsonParseFailed = true;
+      if (process.env.DEBUG || process.env.MONOMIND_DEBUG) {
+        console.error(`[security-scan] failed to parse ${tool} audit output:`, e);
+      }
+    }
+  }
+
+  // Decide from parsed JSON first whenever stdout carried a usable audit payload.
+  if (isPlainObject(parsedAudit)) {
+    if (parsedAudit.error) {
+      const reason = extractErrorReason(parsedAudit.error, `${tool} audit returned an error`);
+      return { tool, lockDir, gap: `dependencies: not audited (${reason})`, counts };
+    }
+    if (tool === 'pnpm' && isPlainObject(parsedAudit.advisories)) {
+      for (const rawAdv of Object.values(parsedAudit.advisories)) {
+        if (!isPlainObject(rawAdv)) continue;
+        const pkgName =
+          typeof rawAdv.module_name === 'string' && rawAdv.module_name
+            ? rawAdv.module_name
+            : 'unknown';
+        const title =
+          typeof rawAdv.title === 'string' && rawAdv.title ? rawAdv.title : 'Vulnerability';
+        pushFinding(
+          findings,
+          counts,
+          pkgName,
+          title,
+          typeof rawAdv.severity === 'string' ? rawAdv.severity : 'low',
+        );
+      }
+      return { tool, lockDir, counts };
+    }
+    if (tool === 'npm' && isPlainObject(parsedAudit.vulnerabilities)) {
+      for (const [pkgName, rawVuln] of Object.entries(parsedAudit.vulnerabilities)) {
+        if (!isPlainObject(rawVuln)) continue;
+        const via = Array.isArray(rawVuln.via) ? rawVuln.via[0] : undefined;
+        const title =
+          isPlainObject(via) && typeof via.title === 'string' && via.title
+            ? via.title
+            : 'Vulnerability';
+        pushFinding(
+          findings,
+          counts,
+          pkgName,
+          title,
+          typeof rawVuln.severity === 'string' ? rawVuln.severity : 'low',
+        );
+      }
+      return { tool, lockDir, counts };
+    }
+  }
+
+  if (execErr) {
+    if (execErr.code === 'ETIMEDOUT' || (execErr.killed && execErr.signal === 'SIGTERM')) {
       return { tool, lockDir, gap: `dependencies: not audited (${tool} audit timed out)`, counts };
     }
-    if (e.code === 'ENOENT' || e.status === 127 || /\bnot found\b/i.test(stderr)) {
+    if (execErr.code === 'ENOENT' || execErr.status === 127 || /\bnot found\b/i.test(auditStderr)) {
       return {
         tool,
         lockDir,
@@ -185,21 +453,20 @@ export function auditDependencies(
         counts,
       };
     }
-    if (stdout.trim().length > 0) {
-      auditStdout = stdout;
-    } else {
-      const reason = firstLine(stderr) || firstLine(e.message ?? '') || `${tool} audit failed`;
-      return { tool, lockDir, gap: `dependencies: not audited (${reason})`, counts };
+    if (jsonParseFailed) {
+      return {
+        tool,
+        lockDir,
+        gap: `dependencies: not audited (failed to parse ${tool} audit output)`,
+        counts,
+      };
     }
+    const reason =
+      firstLine(auditStderr) || firstLine(execErr.message ?? '') || `${tool} audit failed`;
+    return { tool, lockDir, gap: `dependencies: not audited (${reason})`, counts };
   }
 
-  let audit: unknown;
-  try {
-    audit = JSON.parse(auditStdout);
-  } catch (e) {
-    if (process.env.DEBUG || process.env.MONOMIND_DEBUG) {
-      console.error(`[security-scan] failed to parse ${tool} audit output:`, e);
-    }
+  if (jsonParseFailed || auditStdout.trim().length === 0) {
     return {
       tool,
       lockDir,
@@ -207,8 +474,7 @@ export function auditDependencies(
       counts,
     };
   }
-
-  if (!isPlainObject(audit)) {
+  if (!isPlainObject(parsedAudit)) {
     return {
       tool,
       lockDir,
@@ -216,72 +482,13 @@ export function auditDependencies(
       counts,
     };
   }
-
-  if (audit.error) {
-    const reason = extractErrorReason(audit.error, `${tool} audit returned an error`);
-    return { tool, lockDir, gap: `dependencies: not audited (${reason})`, counts };
-  }
-
-  if (tool === 'pnpm') {
-    if (!isPlainObject(audit.advisories)) {
-      return {
-        tool,
-        lockDir,
-        gap: 'dependencies: not audited (missing advisories in pnpm audit output)',
-        counts,
-      };
-    }
-    for (const rawAdv of Object.values(audit.advisories)) {
-      if (!isPlainObject(rawAdv)) continue;
-      const pkg =
-        typeof rawAdv.module_name === 'string' && rawAdv.module_name
-          ? rawAdv.module_name
-          : 'unknown';
-      const title =
-        typeof rawAdv.title === 'string' && rawAdv.title ? rawAdv.title : 'Vulnerability';
-      const { label, rawSeverity } = formatSeverity(
-        typeof rawAdv.severity === 'string' ? rawAdv.severity : 'low',
-      );
-      addCount(counts, rawSeverity);
-      findings.push({
-        severity: label,
-        type: 'Dependency CVE',
-        location: `package.json:${pkg}`,
-        description: title.substring(0, 35),
-        rawSeverity,
-      });
-    }
-    return { tool, lockDir, counts };
-  }
-
-  if (!isPlainObject(audit.vulnerabilities)) {
-    return {
-      tool,
-      lockDir,
-      gap: 'dependencies: not audited (missing vulnerabilities in npm audit output)',
-      counts,
-    };
-  }
-
-  for (const [pkg, rawVuln] of Object.entries(audit.vulnerabilities)) {
-    if (!isPlainObject(rawVuln)) continue;
-    const via = Array.isArray(rawVuln.via) ? rawVuln.via[0] : undefined;
-    const title =
-      isPlainObject(via) && typeof via.title === 'string' && via.title
-        ? via.title
-        : 'Vulnerability';
-    const { label, rawSeverity } = formatSeverity(
-      typeof rawVuln.severity === 'string' ? rawVuln.severity : 'low',
-    );
-    addCount(counts, rawSeverity);
-    findings.push({
-      severity: label,
-      type: 'Dependency CVE',
-      location: `package.json:${pkg}`,
-      description: title.substring(0, 35),
-      rawSeverity,
-    });
-  }
-
-  return { tool, lockDir, counts };
+  return {
+    tool,
+    lockDir,
+    gap:
+      tool === 'pnpm'
+        ? 'dependencies: not audited (missing advisories in pnpm audit output)'
+        : 'dependencies: not audited (missing vulnerabilities in npm audit output)',
+    counts,
+  };
 }
