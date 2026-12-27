@@ -72,7 +72,7 @@ export const VERCEL_PROVIDERS: Record<string, VercelProviderDef> = {
     vendor: 'google',
     package: '@ai-sdk/google',
     factory: 'createGoogleGenerativeAI',
-    defaultModel: 'gemini-3.1-pro',
+    defaultModel: 'gemini-3.1-pro-preview',
     envVar: 'GOOGLE_GENERATIVE_AI_API_KEY',
   },
   xai: {

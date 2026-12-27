@@ -351,6 +351,38 @@ describe('release org config', () => {
       expect(preflight).toMatch(/Do not run `npm trust`/);
       expect(role('publisher')).toMatch(/never run `npm publish` or `pnpm publish` yourself/);
     });
+
+    it('PUBLISH waits for passing Tests and Seatbelt mask runs before tagging, with bounded dispatch and cancel-before-rerun', () => {
+      const pushMain = publish.indexOf('git -C SRC push origin <sha>:refs/heads/main');
+      const gateText = publish.slice(pushMain, publish.indexOf('git -C SRC push origin vVERSION'));
+      expect(pushMain).toBeGreaterThan(-1);
+      expect(gateText).toContain('tests.yml');
+      expect(gateText).toContain('macos-seatbelt.yml');
+      expect(gateText).toContain('Seatbelt mask (macOS)');
+      expect(gateText).toMatch(/gh workflow run <file> --ref main --repo monoes\/monomind/);
+      expect(gateText).toMatch(
+        /--workflow <file> --branch main --event workflow_dispatch[\s\S]*headSha/,
+      );
+      expect(gateText).toMatch(/10 min/);
+      expect(gateText).toMatch(/5 min/);
+      expect(gateText).toMatch(/30 min/);
+      expect(gateText).toMatch(
+        /gh run cancel <id> --repo monoes\/monomind[\s\S]{0,200}completed[\s\S]{0,120}gh run rerun <id> --repo monoes\/monomind/,
+      );
+      // GitHub reports a job that never got a runner as run conclusion `failure`.
+      expect(gateText).toMatch(/never got a runner[\s\S]*\.steps \| length\) == 0/);
+      expect(ops).toMatch(/never got a runner/);
+      expect(gateText).toMatch(/only `success` on both workflows continues/i);
+      expect(gateText).toMatch(/NO-GO/);
+      expect(gateText).not.toMatch(/wait for it to appear/i);
+
+      expect(ops).toContain('Seatbelt mask (macOS)');
+      expect(ops).toMatch(/`?cancelled`? is not a pass/i);
+      expect(ops).toMatch(
+        /gh run cancel <id> --repo monoes\/monomind[\s\S]{0,160}completed[\s\S]{0,120}gh run rerun <id> --repo monoes\/monomind/,
+      );
+      expect(ops).toMatch(/NO-GO/);
+    });
   });
 
   /** Cross-run lessons: findings become org memory that later runs recall. */

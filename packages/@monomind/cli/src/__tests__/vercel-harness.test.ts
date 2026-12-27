@@ -27,6 +27,9 @@ vi.mock('@ai-sdk/openai', () => ({
     return provider;
   },
 }));
+vi.mock('@ai-sdk/google', () => ({
+  createGoogleGenerativeAI: () => (_id: string) => h.model,
+}));
 
 import type { AgentMessage } from '../orgrt/agent-runner.js';
 import type { OrgBus } from '../orgrt/bus.js';
@@ -381,7 +384,7 @@ describe('cost and provider', () => {
 
   it('reports no cost for a model not priced exactly, or on a custom endpoint', async () => {
     h.model = new MockLanguageModelV4({ doStream: [textStep('a')] });
-    const unpriced = await run(['one'], { model: 'gpt-5.5' });
+    const unpriced = await run(['one'], { model: 'gpt-99-unpriced' });
     expect(unpriced.msgs.find((m) => m.type === 'result')?.cost_usd).toBeUndefined();
     h.model = new MockLanguageModelV4({ doStream: [textStep('a')] });
     const custom = await run(['one'], {
@@ -400,5 +403,48 @@ describe('cost and provider', () => {
     });
     expect(h.opts).toMatchObject({ baseURL: 'http://h/v1', apiKey: 'tok' });
     expect(h.chat).toBe(true);
+  });
+
+  it('re-resolves scheduled model prices per turn across a rate switch', async () => {
+    const oneMillionInput = () =>
+      stream([
+        { type: 'text-start', id: 't' },
+        { type: 'text-delta', id: 't', delta: 'ok' },
+        { type: 'text-end', id: 't' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage: {
+            inputTokens: { total: 1_000_000, noCache: 1_000_000, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 0, text: 0, reasoning: 0 },
+          },
+        },
+      ]);
+    let call = 0;
+    h.model = new MockLanguageModelV4({
+      doStream: async () => {
+        call++;
+        if (call === 2) vi.setSystemTime(new Date('2027-01-01T00:05:00Z'));
+        return oneMillionInput();
+      },
+    });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T23:55:00Z'));
+    try {
+      const { msgs } = await run(['dec', 'jan'], {
+        vendor: 'google',
+        model: 'gemini-3.8-flash',
+        env: {
+          MONOMIND_ORG_DIR: dir,
+          MONOMIND_ROLE_ID: 'dev',
+          GOOGLE_GENERATIVE_AI_API_KEY: 'k',
+        },
+      });
+      const costs = msgs.filter((m) => m.type === 'result').map((m) => m.cost_usd);
+      expect(costs[0]).toBeCloseTo(0.75, 6);
+      expect(costs[1]).toBeCloseTo(2.25, 6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

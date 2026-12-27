@@ -332,9 +332,6 @@ const EXTRA_MODEL_RATE_PER_1M: Record<string, number> = {
   'kimi-code/k3': 3,
   'kimi-code/k3-256k': 3,
   'gemini-3.1-pro': 8,
-  'gemini-3.6-flash-high': 1,
-  'gpt-5.6-terra': 10,
-  'gpt-5.5': 10,
 };
 const DEFAULT_RATE_PER_1M = 10;
 const AVG_TOKENS_PER_TURN = 2000;
@@ -345,7 +342,10 @@ const ESTIMATE_TURNS_CAP = 30;
 
 function modelRatesPer1M(): Record<string, number> {
   const DERIVED_RATE_PER_1M: Record<string, number> = Object.fromEntries(
-    Object.entries(MODEL_PRICING).map(([model, price]) => [model, price.out * 1_000_000]),
+    Object.entries(MODEL_PRICING).map(([model, price]) => [
+      model,
+      (getModelPrice(model) ?? price).out * 1_000_000,
+    ]),
   );
   return { ...EXTRA_MODEL_RATE_PER_1M, ...DERIVED_RATE_PER_1M };
 }
