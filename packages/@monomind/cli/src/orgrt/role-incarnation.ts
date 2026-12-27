@@ -11,6 +11,7 @@ import { hostPreflight } from './documents/preflight.js';
 import { sectionRoleCap } from './documents/section-budget-wire.js';
 import { effectiveRolePolicy } from './effective-role-policy.js';
 import { fileToolRoots } from './file-roots.js';
+import { isOrgFatalError } from './kimicode-runner-parse.js';
 import { resolveLoadout, sessionLoadoutFor } from './loadouts.js';
 import { isRecoverableCloseReason, Mailbox } from './mailbox.js';
 import { PolicyEngine } from './policy.js';
@@ -292,9 +293,10 @@ export function spawnRoleIncarnation(
           // sent the signal ourselves during stop — not a crash.
           const killedByStop = mailbox.isClosed && /exit(?:ed)? with code 143/.test(message);
           // Fatal errors (provider auth/quota/billing — tagged with
-          // err.fatal by the runner) can NEVER be fixed by a restart: the
-          // same call fails identically or hangs.
-          const fatal = (err as { fatal?: boolean } | null)?.fatal === true;
+          // err.fatal by the runner) skip per-role retries; only certain,
+          // lasting login/config failures stop the whole org without restart.
+          const orgFatal = role.id === running.bossRoleId && isOrgFatalError(err, message);
+          const fatal = (err as { fatal?: boolean } | null)?.fatal === true || orgFatal;
           // #251: the org's own stop/complete (finishStop) removes this run
           // from this.orgs, closes every mailbox and aborts every session.
           // Decide from the abort state captured when session-run caught the
@@ -385,7 +387,7 @@ export function spawnRoleIncarnation(
                   ? { closedBy: 'boss-refused' }
                   : breakerTrip
                     ? { closedBy: 'boss-circuit-breaker', error: message }
-                    : fatal
+                    : orgFatal
                       ? { closedBy: 'boss-fatal', error: message }
                       : undefined,
               );

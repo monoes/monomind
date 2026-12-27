@@ -19,6 +19,7 @@ import { type RoleEgressProxy, startRoleEgressProxy } from './egress-proxy.js';
 import { roleExecMask } from './exec-deny.js';
 import { ensureHostIpcDirs } from './host-ipc-mask.js';
 import { resolveSessionMask } from './host-isolation.js';
+import { isOrgFatalError } from './kimicode-runner-parse.js';
 import type { StreamOptions } from './mailbox.js';
 import { ensureOperatorProtectedPaths } from './operator-protected-paths.js';
 import { buildOrgTools } from './org-tools.js';
@@ -652,6 +653,9 @@ export async function runOneSession(
             });
             opts.onContextLimit();
           }
+        }
+        if (isErrorResult && m.text && isOrgFatalError(undefined, m.text)) {
+          throw Object.assign(new Error(m.text), { fatal: true, orgFatal: true });
         }
         // A turn the API ended with an error ("API Error: Server error
         // mid-response") arrives as subtype 'success' with is_error. The Claude

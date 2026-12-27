@@ -1,6 +1,7 @@
 // packages/@monomind/cli/src/orgrt/kimicode-runner-parse.ts
 // Split out of kimicode-runner.ts (file-size sweep) — kimi stream-json wire
 // format parsing and stderr fatal-error classification.
+import { CONTEXT_LIMIT_RE } from './context-limit.js';
 import { classifyProviderLimit } from './provider-limit.js';
 import { TOOL_CALL_RE } from './tool-fence.js';
 
@@ -170,12 +171,42 @@ export function extractStderrSessionId(stderr: string): string | undefined {
   return sessionId;
 }
 
-/** Stderr patterns that mark a turn failure as FATAL (non-retryable): auth,
- *  quota, and billing errors can never be fixed by restarting the session —
- *  the daemon must not burn its crash-restart budget on them. A transient
- *  rate limit is fatal to the daemon too, but carries `rateLimited` so
- *  `agent exec` can retry it after a backoff (provider-limit.ts). */
-const AUTH_FATAL_RE = /auth_error|401|403/i;
+/** Marker after which attached stdout / model prose is never classified. */
+const UNCLASSIFIED_TAIL = '\n[output below is not classified]\n';
+
+function classifiedHead(text: string): string {
+  const i = text.indexOf(UNCLASSIFIED_TAIL);
+  return i === -1 ? text : text.slice(0, i);
+}
+
+/** Whole HTTP 401/403 status codes only — never digits inside another number,
+ *  IP/URL address, or port. */
+const AUTH_STATUS_RE =
+  /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+|(?:status(?:\s+code)?|error(?:\s+code)?|code|got|returned)\s*[:=]?\s*)(?:401|403)\b(?![.\d])|(?<![\w.:/-])(?:401\s*(?:Unauthorized\b|—|-|:\s)|403\s*(?:Forbidden\b|—|-|:\s))|\(\s*(?:HTTP\s+)?(?:401|403)\s*\)|"(?:code|status|statusCode)"\s*:\s*(?:401|403)\b(?![.\d])/i;
+
+const AUTH_STDERR_RE = /\bauth_error\b/i;
+
+/** An expired token, session or login gets normal restarts first so the
+ *  runtime has a chance to refresh it before giving up. */
+const EXPIRED_AUTH_RE =
+  /\b(?:(?:oauth|access|auth(?:entication)?|bearer|id|refresh|session|jwt)[-_ ]+)?tokens?\s+(?:has\s+|have\s+|is\s+)?expired\b|\btoken[_-]expired\b|\bjwt\s+expired\b|\bcredentials?[_ -](?:have\s+|has\s+)?expired\b|\b(?:login|session)\s+(?:has\s+)?expired\b/i;
+
+/** Outage, overload, timeout, or network signals make a message transient or
+ *  ambiguous rather than a certain lasting login/config failure. */
+const TRANSIENT_SIGNAL_RE =
+  /\boutages?\b|\boverloaded\b|\boverload(?:_error)?\b|\bservice unavailable\b|\bbad gateway\b|\bgateway timeout\b|\binternal server error\b|\btemporar(?:y|ily)\s+(?:unavailable|failure|error|outage|overloaded)\b|\btry again (?:later|shortly|in\s+\d|after\b|at\b)\b|\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE)\b|\btimed?\s*out\b|\b(?:turn|request|connection)\s+timeout\b|\bsocket hang up\b|\bfetch failed\b|\bnetwork (?:error|failure)\b/i;
+
+/** Certain, lasting login or missing-key failures that restarts cannot fix. */
+const LASTING_LOGIN_RE =
+  /\bnot (?:logged|signed) in\b|\bplease run \/login\b|\blog ?in required\b|\brun [`'"]?(?:claude|codex|kimi|agy|antigravity|grok|pi|qwen|crush|copilot|hermes)(?:\s+auth)?\s+login\b|\bmissing api key\b|\bno api key (?:found|configured|provided|set)\b|\bapi key (?:is )?(?:missing|not set|not found|not configured|required)\b|\b[A-Z][A-Z0-9_]*_(?:API_KEY|TOKEN)\b is not set\b|\bMISSING_CREDENTIAL\b|\bcredentials_not_configured\b|\bmissing bearer or basic authentication\b|\bno inference provider configured\b|\bno providers? configured\b|\bno api keys or providers found\b|\bprovider is not configured\b/i;
+
+/** Certain, lasting invalid or revoked credential failures. */
+const LASTING_CREDENTIAL_RE =
+  /\b(?:invalid|incorrect)[-_ ]api[-_ ]key\b|\binvalid x-api-key\b|\bapi[-_ ]key[-_ ]invalid\b|\bapi key (?:is )?(?:not valid|invalid)\b|\b(?:api[-_ ]?key|token|credential)s?\b[^\n]{0,40}\brevoked\b|\brevoked\b[^\n]{0,40}\b(?:api[-_ ]?key|token|credential)s?\b|\binvalid credentials\b|\binvalid[_ ]authentication(?:_error)?\b/i;
+
+/** Certain, lasting missing-runtime or unrunnable configuration failures. */
+const LASTING_CONFIG_RE =
+  /\bspawn [^\n]+ ENOENT\b|requires the [^\n]{1,100} on PATH\b|VercelAgentRunner requires the [^\n]+ package\b|VercelAgentRunner: (?:unknown vendor|no model specified)\b|Claude Code (?:executable|binary|CLI) not found\b|\bCLI not found\b|\bUNSUPPORTED_REASONING_EFFORT\b|\bdsh (?:refuses to resume session|has no session)\b|\bAiderAgentRunner: aider: session [^\n]+ another cwd\b/i;
 
 export interface FatalErrorInfo {
   fatal: boolean;
@@ -184,11 +215,44 @@ export interface FatalErrorInfo {
   rateLimited?: boolean;
 }
 
+/** True only for a certain, lasting login or configuration failure that may
+ *  stop the whole org without restarts. Rate limits, 429, usage windows,
+ *  overload, network errors, timeouts, context limits, expired tokens, and
+ *  ambiguous errors always return false. */
+export function isOrgFatalError(err: unknown, message?: string): boolean {
+  if ((err as { orgFatal?: boolean } | null)?.orgFatal === true) return true;
+  if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return true;
+  const raw = message ?? (err instanceof Error ? err.message : String(err ?? ''));
+  const clean = classifiedHead(raw);
+  if (EXPIRED_AUTH_RE.test(clean)) return false;
+  if (TRANSIENT_SIGNAL_RE.test(clean)) return false;
+  if (classifyProviderLimit(clean) !== undefined) return false;
+  if (CONTEXT_LIMIT_RE.test(clean)) return false;
+  return (
+    LASTING_CONFIG_RE.test(clean) ||
+    LASTING_LOGIN_RE.test(clean) ||
+    LASTING_CREDENTIAL_RE.test(clean)
+  );
+}
+
 /** Classify a CLI turn's stderr: is this a fatal (non-retryable) failure? */
 export function classifyStderr(stderrTail: string): FatalErrorInfo {
-  if (AUTH_FATAL_RE.test(stderrTail))
+  const clean = classifiedHead(stderrTail);
+  if (EXPIRED_AUTH_RE.test(clean)) {
+    return AUTH_STDERR_RE.test(clean) || AUTH_STATUS_RE.test(clean)
+      ? { fatal: false, label: 'authentication/permission error' }
+      : { fatal: false };
+  }
+  if (
+    !TRANSIENT_SIGNAL_RE.test(clean) &&
+    (AUTH_STDERR_RE.test(clean) ||
+      AUTH_STATUS_RE.test(clean) ||
+      LASTING_LOGIN_RE.test(clean) ||
+      LASTING_CREDENTIAL_RE.test(clean))
+  ) {
     return { fatal: true, label: 'authentication/permission error' };
-  const limit = classifyProviderLimit(stderrTail);
+  }
+  const limit = classifyProviderLimit(clean);
   if (limit === 'rate-limited')
     return { fatal: true, label: 'provider rate limit (429)', rateLimited: true };
   if (limit === 'quota') return { fatal: true, label: 'provider quota/billing limit' };

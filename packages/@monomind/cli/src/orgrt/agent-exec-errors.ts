@@ -95,8 +95,8 @@ export function execErrorCode(
   const message = classifiedText(fullMessage);
   if (MISSING_KEY_RE.test(message)) return { code: 'auth' };
   const cls = classifyStderr(message);
-  if (!cls.fatal) return { code: 'runner-error' };
-  if (/auth/i.test(cls.label ?? '')) return { code: 'auth' };
+  if (!cls.label) return { code: 'runner-error' };
+  if (/auth/i.test(cls.label)) return { code: 'auth' };
   if (!cls.rateLimited) return { code: 'quota' };
   const retryAfterMs = parseRetryAfterMs(message);
   const vendorRetries = vendorRetriesOf(err, message);

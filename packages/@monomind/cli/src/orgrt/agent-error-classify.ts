@@ -119,8 +119,8 @@ export function classifyAgentError(input: AgentErrorInput): ClassifiedAgentError
   }
   if (matchesAny(AUTH_PATTERNS, message)) return { status: 'auth', code: 'auth' };
   const cls = classifyStderr(message);
-  if (cls.fatal) {
-    if (/auth/i.test(cls.label ?? '')) return { status: 'auth', code: 'auth' };
+  if (cls.label) {
+    if (/auth/i.test(cls.label)) return { status: 'auth', code: 'auth' };
     return cls.rateLimited
       ? { status: 'rate_limited', code: 'rate-limited' }
       : { status: 'quota', code: 'quota' };
