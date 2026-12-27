@@ -117,11 +117,12 @@ describe('model-pricing short-name aliases point at the current Claude models', 
 
   it('prices the gemini-3.8-flash and gemini-3.6-flash effort ids from their base rows', () => {
     const row = { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 };
+    const before = '2026-12-27';
     expect(MODEL_PRICING['gemini-3.8-flash']).toMatchObject(row);
     expect(MODEL_PRICING['gemini-3.6-flash']).toMatchObject(row);
-    expect(getModelPrice('gemini-3.8-flash-high')).toMatchObject(row);
-    expect(getModelPrice('gemini-3.8-flash-low')).toMatchObject(row);
-    expect(getModelPrice('gemini-3.6-flash-high')).toMatchObject(row);
+    expect(getModelPrice('gemini-3.8-flash-high', before)).toMatchObject(row);
+    expect(getModelPrice('gemini-3.8-flash-low', before)).toMatchObject(row);
+    expect(getModelPrice('gemini-3.6-flash-high', before)).toMatchObject(row);
   });
 
   it('the org run cost estimate prices effort ids by prefix and keeps overrides first', () => {
