@@ -62,7 +62,6 @@ import {
   countSightings,
   isApprovedContent,
   isClaudeGitIgnore,
-  isGeneratedMcpJson,
   isMcpJson,
   sighting,
 } from './plant-content.js';
@@ -233,7 +232,7 @@ export function worktreeMcpPlants(
   for (const d of dirs) {
     const mcp = join(d, '.mcp.json');
     if (!exists(join(d, '.git')) || !exists(mcp) || isStubOnly(mcp)) continue;
-    if (isApprovedContent(mcp, operatorDir) || isGeneratedMcpJson(mcp)) continue;
+    if (isApprovedContent(mcp, operatorDir)) continue;
     if (git(d, ['ls-files', '--error-unmatch', '.mcp.json']).status !== 0) {
       out.push(mcp);
       continue;
@@ -332,7 +331,7 @@ export function baselinePlants(
       exists(p) &&
       !isStubOnly(p) &&
       !isClaudeGitIgnore(p, home, env) &&
-      !(isMcpJson(p) && (isApprovedContent(p, operatorDir) || isGeneratedMcpJson(p))),
+      !(isMcpJson(p) && isApprovedContent(p, operatorDir)),
   );
 }
 
@@ -385,7 +384,7 @@ export class PlantWatch {
         ...strayClaudeConfigs(this.home, this.env, this.operatorDir, {
           onFirstLook: this.onFirstLook,
         }),
-        ...worktreeMcpPlants(this.orgRoot, [...this.cwds], this.operatorDir),
+        ...worktreeMcpPlants(this.orgRoot, [this.orgRoot, ...this.cwds], this.operatorDir),
         ...fromBaseline,
       ]),
     ];

@@ -7,7 +7,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { VERSION } from '../index.js';
-import { isGeneratedMcpJson } from '../orgrt/plant-content.js';
+import { defaultOperatorDir } from '../orgrt/broker.js';
+import { isApprovedContent, isGeneratedMcpJson } from '../orgrt/plant-content.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { generateClaudeMd } from './claudemd-generator.js';
 import { guardFor } from './file-guard.js';
@@ -38,11 +39,16 @@ function namesMonomindServer(mcpPath: string): boolean {
 }
 
 function warnIfUnapprovedMcp(mcpPath: string, result: InitResult): void {
-  if (!isGeneratedMcpJson(mcpPath)) {
+  if (isApprovedContent(mcpPath, defaultOperatorDir())) return;
+  if (isGeneratedMcpJson(mcpPath)) {
     (result.warnings ??= []).push(
-      '.mcp.json has entries beyond what monomind generates; before running an org, approve it with `monomind org approve-paths .mcp.json`.',
+      '.mcp.json is not auto-approved for org runs; before running an org in a git repo while .mcp.json is untracked, run `monomind org approve-paths .mcp.json` in a terminal (or commit .mcp.json).',
     );
+    return;
   }
+  (result.warnings ??= []).push(
+    '.mcp.json has entries beyond what monomind generates; before running an org, approve it with `monomind org approve-paths .mcp.json`.',
+  );
 }
 
 /**
@@ -103,6 +109,7 @@ export async function writeMCPConfig(
     recordPin();
     atomicWriteFile(mcpPath, content);
     result.created.files.push('.mcp.json');
+    warnIfUnapprovedMcp(mcpPath, result);
     return;
   }
 

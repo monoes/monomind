@@ -20,6 +20,7 @@ import {
   verifyOrgDef,
 } from '../orgrt/org-signature.js';
 import { approvalCandidates, firstLookConfigs } from '../orgrt/plant-approvals.js';
+import { isGeneratedMcpJson, realPathOf } from '../orgrt/plant-content.js';
 import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
@@ -91,11 +92,19 @@ export function buildReview(
   }
   // #502 review round 5: signing approves no path; say which are waiting.
   const pending = approvalCandidates({ root: cwd });
-  if (pending.length)
+  if (pending.length) {
+    const rootMcp = join(cwd, '.mcp.json');
     add(
       `  ${pending.length} protected path(s) would be quarantined as possible plants: ${pending.join(', ')} — if they are yours, approve them with \`monomind org approve-paths <path>\``,
       'warning',
     );
+    if (pending.some((p) => realPathOf(p) === realPathOf(rootMcp)) && isGeneratedMcpJson(rootMcp)) {
+      add(
+        '  Note: `monomind init` writes .mcp.json without auto-approving it; run `monomind org approve-paths .mcp.json` in a terminal (or commit .mcp.json) so the first org run keeps it.',
+        'warning',
+      );
+    }
+  }
   const firstLook = firstLookConfigs({ root: cwd });
   if (firstLook.length)
     add(`  will be trusted at monomind's first look: ${firstLook.join(', ')}`, 'dim');

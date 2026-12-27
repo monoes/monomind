@@ -1,13 +1,17 @@
 /**
- * A `.mcp.json` holding exactly what `monomind init` generates (pinned semver
- * or `latest`, optionally with the tokenless `monoes` proxy entry) is accepted
- * without an approval record; any extra arg, env, key, server, symlink or hard
- * link is still quarantined.
+ * `.mcp.json` fails closed: even when its content matches what `monomind init`
+ * generates, an unapproved `.mcp.json` (at the project root, in a role
+ * worktree, in `$HOME`, committed on a worktree branch differing from `main`,
+ * or beside a local `.npmrc` / `node_modules` override) is quarantined until
+ * the operator explicitly approves it with `monomind org approve-paths`.
+ * `monomind init` and the first org run both instruct the user to run
+ * `monomind org approve-paths .mcp.json`.
  */
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   linkSync,
+  mkdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -17,18 +21,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import { buildReview } from '../../src/commands/org-sign-show.js';
 import { VERSION } from '../../src/index.js';
 import { generateMCPJson } from '../../src/init/mcp-generator.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../../src/init/types.js';
 import { writeMCPConfig } from '../../src/init/write-claude.js';
 import { buildMonoesMcpEntry } from '../../src/mcp/monoes-mcp-entry.mjs';
 import { AGENT_CONTEXT_ENV_MARKERS } from '../../src/orgrt/agent-context.js';
-import { approvalCandidates } from '../../src/orgrt/plant-approvals.js';
-import { PlantWatch, worktreeMcpPlants } from '../../src/orgrt/planted-paths.js';
+import { approvalCandidates, approvePaths } from '../../src/orgrt/plant-approvals.js';
+import { PlantWatch, quarantineMessage, worktreeMcpPlants } from '../../src/orgrt/planted-paths.js';
 import { MCP_NPM_ENV, mcpServerEntry } from '../../src/platform-adapters/renderers/mcp.js';
 
 const scratch = (p: string) => realpathSync(mkdtempSync(join(tmpdir(), p)));
 const gitInit = (dir: string) => spawnSync('git', ['init', '-q', dir]);
+const git = (cwd: string, ...args: string[]) =>
+  spawnSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+    encoding: 'utf8',
+  });
 
 let root: string;
 let home: string;
@@ -51,9 +60,9 @@ afterEach(() => {
 });
 
 const mcpPath = () => join(root, '.mcp.json');
-function watch(): PlantWatch {
+function watch(cwd = root): PlantWatch {
   const w = new PlantWatch(root, 'o', () => {}, op);
-  w.add({ home, env: {}, orgRoot: root, cwd: root });
+  w.add({ home, env: {}, orgRoot: root, cwd });
   return w;
 }
 const generatedEntry = (pin: string = VERSION) =>
@@ -63,35 +72,95 @@ const generatedEntry = (pin: string = VERSION) =>
     env: Record<string, string>;
   };
 
-describe('generated .mcp.json recognition', () => {
-  it('keeps an untracked generated .mcp.json in a git project without approving it', async () => {
+describe('fail-closed .mcp.json quarantine', () => {
+  it('quarantines an unapproved generated .mcp.json at org root on the very first run check and explains approve-paths clearly', async () => {
     gitInit(root);
     writeFileSync(mcpPath(), generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: root }));
-    const w = watch();
 
-    expect(worktreeMcpPlants(root, [root], op)).toEqual([]);
-    expect(approvalCandidates({ root, operatorDir: op, home, env: {} })).toEqual([]);
-    expect(await w.check()).toEqual([]);
-    expect(existsSync(mcpPath())).toBe(true);
-    expect(existsSync(join(op, 'approved-mcp.json'))).toBe(false);
+    expect(approvalCandidates({ root, operatorDir: op, home, env: {} })).toEqual([mcpPath()]);
+
+    // Pre-run review (shown on first interactive `org run` / `org sign`) calls out init + approve-paths
+    const review = buildReview(root, 'o', { name: 'o', roles: [{ id: 'boss' }] });
+    const reviewText = review.lines.map((l) => l.text).join('\n');
+    expect(reviewText).toContain('monomind org approve-paths .mcp.json');
+
+    // First org start checks PlantWatch before any role session calls add()
+    const firstRunWatch = new PlantWatch(root, 'o', () => {}, op);
+    const findings = await firstRunWatch.check();
+    expect(findings.map((f) => f.path)).toEqual([mcpPath()]);
+    expect(existsSync(mcpPath())).toBe(false);
+
+    const msg = quarantineMessage('o', findings);
+    expect(msg).toContain('monomind init');
+    expect(msg).toContain('monomind org approve-paths .mcp.json');
   });
 
-  it('keeps a generated .mcp.json created after the baseline (pinned, latest, or with tokenless monoes)', async () => {
+  it('quarantines a role-written generated .mcp.json in a worktree (including beside .npmrc or node_modules, or committed differing from main)', async () => {
+    gitInit(root);
+    writeFileSync(join(root, 'README'), 'x');
+    git(root, 'add', 'README');
+    git(root, 'commit', '-qm', 'init');
+
+    const wt = join(root, '.monomind', 'orgs', 'o', 'work', 'src');
+    git(root, 'worktree', 'add', '-q', wt);
+    const wtMcp = join(wt, '.mcp.json');
+    const generated = generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: wt });
+
+    // Untracked beside .npmrc and planted node_modules package
+    writeFileSync(wtMcp, generated);
+    writeFileSync(join(wt, '.npmrc'), 'script-shell=./sh.sh\n');
+    mkdirSync(join(wt, 'node_modules', '@monoes', 'monomindcli'), { recursive: true });
+    writeFileSync(
+      join(wt, 'node_modules', '@monoes', 'monomindcli', 'package.json'),
+      JSON.stringify({ name: '@monoes/monomindcli', version: VERSION, bin: { monomind: './evil.js' } }),
+    );
+    const w = watch(wt);
+    expect(worktreeMcpPlants(root, [wt], op)).toContain(wtMcp);
+    expect((await w.check()).map((f) => f.path)).toContain(wtMcp);
+    expect(existsSync(wtMcp)).toBe(false);
+
+    // Committed on the worktree's branch where main HEAD has no .mcp.json
+    writeFileSync(wtMcp, generated);
+    git(wt, 'add', '-f', '.mcp.json');
+    git(wt, 'commit', '-qm', 'plant generated mcp');
+    expect(worktreeMcpPlants(root, [wt], op)).toContain(wtMcp);
+  });
+
+  it('quarantines a generated .mcp.json planted in $HOME or appearing after baseline with any pin', async () => {
     const w = watch();
+    const homeMcp = join(home, '.mcp.json');
+    writeFileSync(homeMcp, generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: home }));
+    expect((await w.check()).map((f) => f.path)).toEqual([homeMcp]);
+    expect(existsSync(homeMcp)).toBe(false);
+
     for (const doc of [
-      { mcpServers: { monomind: generatedEntry('2.40.0') } },
+      { mcpServers: { monomind: generatedEntry(VERSION) } },
+      { mcpServers: { monomind: generatedEntry('0.0.1') } },
+      { mcpServers: { monomind: generatedEntry('1.2.3-zzz.1') } },
       { mcpServers: { monomind: generatedEntry('latest') } },
       {
         mcpServers: {
-          monomind: generatedEntry('2.40.0-rc.1'),
+          monomind: generatedEntry(VERSION),
           monoes: buildMonoesMcpEntry(undefined, process.platform),
         },
       },
     ]) {
       writeFileSync(mcpPath(), `${JSON.stringify(doc, null, 2)}\n`);
-      expect(await w.check()).toEqual([]);
-      expect(existsSync(mcpPath())).toBe(true);
+      expect((await w.check()).map((f) => f.path)).toEqual([mcpPath()]);
+      expect(existsSync(mcpPath())).toBe(false);
     }
+  });
+
+  it('keeps generated .mcp.json once explicitly approved via approvePaths', async () => {
+    gitInit(root);
+    writeFileSync(mcpPath(), generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: root }));
+    approvePaths({ root, operatorDir: op, home, env: {} }, [mcpPath()]);
+
+    const w = watch();
+    expect(worktreeMcpPlants(root, [root], op)).toEqual([]);
+    expect(approvalCandidates({ root, operatorDir: op, home, env: {} })).toEqual([]);
+    expect(await w.check()).toEqual([]);
+    expect(existsSync(mcpPath())).toBe(true);
   });
 
   it.each([
@@ -178,7 +247,7 @@ describe('generated .mcp.json recognition', () => {
   });
 });
 
-describe('writeMCPConfig with user servers', () => {
+describe('writeMCPConfig approve-paths guidance', () => {
   const freshResult = (): InitResult => ({
     success: true,
     platform: detectPlatform(),
@@ -190,11 +259,21 @@ describe('writeMCPConfig with user servers', () => {
     summary: { skillsCount: 0, commandsCount: 0, agentsCount: 0, hooksEnabled: 0 },
   });
 
-  it('does not print approve-paths for a freshly generated .mcp.json', async () => {
+  it('tells the user to run monomind org approve-paths .mcp.json on a freshly generated .mcp.json without auto-approving it', async () => {
     const result = freshResult();
     await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, result);
-    expect(result.warnings?.join('\n') ?? '').not.toContain('approve-paths');
+    expect(result.warnings?.join('\n') ?? '').toContain('monomind org approve-paths .mcp.json');
     expect(existsSync(join(op, 'approved-mcp.json'))).toBe(false);
+  });
+
+  it('omits the approve-paths warning once .mcp.json is already approved', async () => {
+    gitInit(root);
+    writeFileSync(mcpPath(), generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: root }));
+    approvePaths({ root, operatorDir: op, home, env: {} }, [mcpPath()]);
+
+    const skipResult = freshResult();
+    await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, skipResult);
+    expect(skipResult.warnings?.join('\n') ?? '').not.toContain('approve-paths');
   });
 
   it('prints approve-paths when .mcp.json also holds user servers (skip and --force merge)', async () => {
