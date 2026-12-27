@@ -164,7 +164,9 @@ export async function pushMessage(
   // opens with the task AND the briefing that accompanies it, instead of the
   // bare title with this body stranded a turn behind.
   const heldDispatch = org.pendingDispatch?.get(toRole);
-  if (heldDispatch && !opts?.verifiedOrigin) heldDispatch.lines.push(mail);
+  // The held lines go out as one message with the task, which cannot carry a
+  // per-line origin: a verified human note joining them loses its tag.
+  if (heldDispatch) heldDispatch.lines.push(mail);
   else
     agent.mailbox.push(
       mail,

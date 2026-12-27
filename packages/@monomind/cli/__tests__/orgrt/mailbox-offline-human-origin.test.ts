@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from '../../src/orgrt/agent-runner.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { dagCreateTask } from '../../src/orgrt/decisions.js';
 import { drainInbox, queueMessage } from '../../src/orgrt/inbox.js';
 import { Mailbox } from '../../src/orgrt/mailbox.js';
 
@@ -81,6 +82,55 @@ describe('offline human answer keeps verified human origin', () => {
     expect(merged).toMatch(
       new RegExp(`<<<QUEUED_MESSAGE \\d+/${count} nonce=${nonce} origin=agent-mail>>>\\n\\[message from other:dev\\] subject: status`),
     );
+  });
+
+  it('a note queued while the org was stopped is delivered with the open task, task first', async () => {
+    const root = dir();
+    mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
+    writeFileSync(
+      join(root, '.monomind/orgs/o.json'),
+      JSON.stringify({
+        name: 'o',
+        goal: 'g',
+        run_config: { idle_minutes: 0 },
+        roles: [
+          { id: 'boss', title: 'Boss', type: 'boss', reports_to: null },
+          { id: 'dev', title: 'Dev', type: 'specialist', reports_to: 'boss' },
+        ],
+      }),
+    );
+    const devSeen: string[] = [];
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        for await (const m of args.prompt) {
+          if (args.env.MONOMIND_ORG_ROLE === 'dev') {
+            devSeen.push(String(m.message.content));
+            // Never answers, so the task stays open and no session id is saved.
+            await new Promise<void>((_, reject) =>
+              args.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+            );
+          }
+          yield { type: 'result', subtype: 'success', session_id: 's1' };
+        }
+      },
+    };
+    daemon = new OrgDaemon(root, { runner, forward: false, stopWaitMs: 200 });
+    await daemon.startOrg('o');
+    dagCreateTask(daemon, 'o', 'boss', 'ship the fix', 'dev', []);
+    expect(await waitUntil(() => devSeen.length === 1)).toBe(true);
+    await daemon.stopOrg('o');
+    queueMessage(root, 'o', {
+      fromQualified: 'human',
+      toRole: 'dev',
+      subject: 'note',
+      body: 'use the staging key',
+      ts: Date.now(),
+    });
+
+    devSeen.length = 0;
+    await daemon.startOrg('o', undefined, { resume: true });
+    expect(await waitUntil(() => devSeen.length >= 1)).toBe(true);
+    expect(devSeen[0]).toMatch(/\[task:task-1\][\s\S]*use the staging key/);
   });
 
   it('tampered unsigned inbox entry claiming human + verified:true is rejected and tagged origin=agent-mail', async () => {
