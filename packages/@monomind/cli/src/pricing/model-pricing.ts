@@ -89,7 +89,10 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   'gpt-5.4-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4-mini': { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6 },
   'gpt-5.4-nano': { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6 },
+  'gpt-5.2-codex': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
   'gpt-5.2': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
+  'gpt-5.1-codex-max': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
+  'gpt-5.1-codex': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
   'gpt-5.1': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
   'gpt-5': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
@@ -139,10 +142,15 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
 const _SORTED_KEYS = Object.keys(MODEL_PRICING).sort((a, b) => b.length - a.length);
 
 /** Suffixes that may follow a canonical model key on a prefix match (dates,
- *  versions, effort tiers). Other variants (-pro, -mini, -nano, -lite, -flash)
- *  are distinct models and stay unpriced unless listed explicitly. */
+ *  versions, effort tiers, variant tags). Other variants (-pro, -mini, -nano,
+ *  -lite, -flash) are distinct models and stay unpriced unless listed explicitly. */
 const _ALLOWED_SUFFIX_RE =
-  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
+  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|exp-(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}|\d{2}-\d{4}|\d{8}|\d{4})|thinking|low|medium|high|xhigh|minimal|max|none)|:(?:\d+|thinking|beta)|@[\w.-]+)*$/i;
+
+function isAllowedSuffix(key: string, suffix: string): boolean {
+  const rest = key.startsWith('claude-') ? suffix.replace(/^-0(?=$|[-:@])/, '') : suffix;
+  return _ALLOWED_SUFFIX_RE.test(rest);
+}
 
 /** Short-name aliases → canonical model keys. */
 const _ALIAS: Record<string, string> = {
@@ -159,7 +167,10 @@ function canonicalModelKey(modelId: string): string {
     .replace(/@.*$/, '')
     .replace(/\[1m\]$/i, '')
     .replace(/-\d{8}$/, '');
-  return _ALIAS[stripped] ?? stripped;
+  const normalized = /(?:^|[/.])claude-/i.test(stripped)
+    ? stripped.replace(/(claude-(?:[a-z]+-)?)(\d+)\.(\d+)/gi, '$1$2-$3')
+    : stripped;
+  return _ALIAS[normalized] ?? normalized;
 }
 
 /**
@@ -227,7 +238,7 @@ export function getModelPrice(
   // Longest-key-first prefix, then provider-prefixed fallback — only when the
   // trailing suffix is a date, version, or effort tag.
   for (const k of _SORTED_KEYS) {
-    if (key.startsWith(k) && _ALLOWED_SUFFIX_RE.test(key.slice(k.length))) {
+    if (key.startsWith(k) && isAllowedSuffix(k, key.slice(k.length))) {
       return resolvePriceAt(MODEL_PRICING[k], at);
     }
   }
@@ -236,7 +247,7 @@ export function getModelPrice(
     if (
       idx > 0 &&
       (key[idx - 1] === '/' || key[idx - 1] === '.') &&
-      _ALLOWED_SUFFIX_RE.test(key.slice(idx + k.length))
+      isAllowedSuffix(k, key.slice(idx + k.length))
     ) {
       return resolvePriceAt(MODEL_PRICING[k], at);
     }

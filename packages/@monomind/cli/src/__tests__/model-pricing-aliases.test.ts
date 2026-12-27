@@ -256,6 +256,107 @@ describe('prefix matching suffix rules and pro rows', () => {
       expect(tracker.getModelCosts(id, at), `token-tracker ${id}`).toEqual({ ...proRow, fast: 1 });
     }
   });
+
+  it('resolves every supported id form and rejects unpriced ids in all four tables', () => {
+    const cases: Array<[string, { in: number; out: number; cw: number; cr: number } | null]> = [
+      // Canonical, alias, [1m], @version, dated, latest/preview, effort, provider/ARN
+      ['claude-sonnet-4-6', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['sonnet', { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6 }],
+      ['opus', { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 }],
+      ['haiku', { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.1e-6 }],
+      ['fable', { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 0.25e-6 }],
+      ['claude-opus-5-6[1m]', { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 }],
+      ['claude-sonnet-4@latest', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['gpt-5.4@20260115', { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 }],
+      ['gpt-5.4-2026-03-05', { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 }],
+      ['gpt-5.4-latest', { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 }],
+      ['gemini-2.5-pro-preview-05-06', { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 }],
+      ['gemini-3.8-flash-high', { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }],
+      ['us.anthropic.claude-sonnet-4-6-v1:0', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['global.anthropic.claude-opus-4-6-v1:0', { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 }],
+      [
+        'arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-6-v1:0',
+        { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
+      ],
+      // Claude -0 aliases
+      ['claude-sonnet-4-0', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['claude-opus-4-0', { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 }],
+      ['anthropic/claude-sonnet-4-0', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['claude-sonnet-4-0[1m]', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['us.anthropic.claude-opus-4-0-v1:0', { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 }],
+      // Dotted Claude versions
+      ['anthropic/claude-sonnet-4.5', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['anthropic/claude-opus-4.1', { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 }],
+      ['claude-opus-4.6', { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 }],
+      ['claude-haiku-4.5', { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.1e-6 }],
+      ['anthropic/claude-3.7-sonnet', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['claude-sonnet-4.0', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      // Variant tags (-thinking, :thinking, :beta, -exp-<date>)
+      ['anthropic/claude-sonnet-4:thinking', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['anthropic/claude-sonnet-4:beta', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['anthropic/claude-sonnet-4.5:thinking', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['claude-sonnet-4-6-thinking', { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 }],
+      ['claude-opus-4-6-thinking', { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 }],
+      ['gemini-2.5-pro-exp-03-25', { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 }],
+      ['google/gemini-2.5-pro-exp-03-25', { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 }],
+      // Explicit codex rows
+      ['gpt-5.1-codex', { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 }],
+      ['gpt-5.1-codex-max', { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 }],
+      ['gpt-5.2-codex', { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 }],
+      ['openai/gpt-5.2-codex', { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 }],
+      // Must stay unpriced
+      ['gpt-5-0', null],
+      ['gpt-5.4-0', null],
+      ['gemini-2.5-pro-0', null],
+      ['claude-opus-4-9', null],
+      ['claude-opus-4.9', null],
+      ['gpt-5.1-codex-mini', null],
+      ['gpt-5.2-codex-mini', null],
+      ['gpt-5.2-pro', null],
+      ['gpt-5.5-mini', null],
+      ['gpt-5.5-nano', null],
+      ['gemini-3.8-flash-lite', null],
+      ['gemini-2.5-pro-exp', null],
+      ['gemini-2.5-pro-exp-mini', null],
+      ['claude-sonnet-4:free', null],
+      ['unknown-model', null],
+    ];
+
+    for (const [id, expected] of cases) {
+      if (expected === null) {
+        expect(getModelPrice(id, at), `model-pricing ${id}`).toBeNull();
+        expect(_tokPrice(id, at), `collector ${id}`).toBeNull();
+        expect(_sjGetPricing(id, at), `server-pricing ${id}`).toBeNull();
+        expect(tracker.getModelCosts(id, at), `token-tracker ${id}`).toBeNull();
+      } else {
+        expect(getModelPrice(id, at), `model-pricing ${id}`).toMatchObject(expected);
+        expect(_tokPrice(id, at), `collector ${id}`).toMatchObject(expected);
+        expect(_sjGetPricing(id, at), `server-pricing ${id}`).toMatchObject(expected);
+        expect(tracker.getModelCosts(id, at), `token-tracker ${id}`).toMatchObject(expected);
+      }
+    }
+
+    // Confirmed codex ids are exact rows, while -codex-mini is unpriced.
+    expect(getExactModelPrice('gpt-5.1-codex', at)).toEqual({
+      in: 1.25e-6,
+      out: 10e-6,
+      cw: 1.25e-6,
+      cr: 0.125e-6,
+    });
+    expect(getExactModelPrice('gpt-5.1-codex-max', at)).toEqual({
+      in: 1.25e-6,
+      out: 10e-6,
+      cw: 1.25e-6,
+      cr: 0.125e-6,
+    });
+    expect(getExactModelPrice('gpt-5.2-codex', at)).toEqual({
+      in: 1.75e-6,
+      out: 14e-6,
+      cw: 1.75e-6,
+      cr: 0.175e-6,
+    });
+    expect(getExactModelPrice('gpt-5.1-codex-mini', at)).toBeNull();
+  });
 });
 
 describe('dashboard routes and collector preserve record timestamps across rate switches', () => {

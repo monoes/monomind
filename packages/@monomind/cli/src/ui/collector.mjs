@@ -67,7 +67,10 @@ const _TOK_PRICES = {
   'gpt-5.4-pro': { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6 },
   'gpt-5.4-mini': { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6 },
   'gpt-5.4-nano': { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6 },
+  'gpt-5.2-codex': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
   'gpt-5.2': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
+  'gpt-5.1-codex-max': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
+  'gpt-5.1-codex': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
   'gpt-5.1': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
   'gpt-5': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
@@ -114,7 +117,11 @@ const _TOK_PRICES = {
 };
 const _TOK_PRICE_KEYS = Object.keys(_TOK_PRICES).sort((a, b) => b.length - a.length);
 const _TOK_ALLOWED_SUFFIX_RE =
-  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
+  /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|exp-(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}|\d{2}-\d{4}|\d{8}|\d{4})|thinking|low|medium|high|xhigh|minimal|max|none)|:(?:\d+|thinking|beta)|@[\w.-]+)*$/i;
+function _tokSuffixAllowed(key, suffix) {
+  const rest = key.startsWith('claude-') ? suffix.replace(/^-0(?=$|[-:@])/, '') : suffix;
+  return _TOK_ALLOWED_SUFFIX_RE.test(rest);
+}
 function _tokPriceAt(row, at) {
   if (!row.next) return row;
   let ms =
@@ -146,10 +153,11 @@ function _tokPrice(model, at) {
     .replace(/@.*$/, '')
     .replace(/\[1m\]$/i, '')
     .replace(/-\d{8}$/, '');
+  if (/(?:^|[/.])claude-/i.test(k)) k = k.replace(/(claude-(?:[a-z]+-)?)(\d+)\.(\d+)/gi, '$1$2-$3');
   k = _ALIAS[k] || k;
   if (_TOK_PRICES[k]) return _tokPriceAt(_TOK_PRICES[k], at);
   for (const p of _TOK_PRICE_KEYS) {
-    if (k.startsWith(p) && _TOK_ALLOWED_SUFFIX_RE.test(k.slice(p.length))) {
+    if (k.startsWith(p) && _tokSuffixAllowed(p, k.slice(p.length))) {
       return _tokPriceAt(_TOK_PRICES[p], at);
     }
   }
@@ -158,7 +166,7 @@ function _tokPrice(model, at) {
     if (
       idx > 0 &&
       (k[idx - 1] === '/' || k[idx - 1] === '.') &&
-      _TOK_ALLOWED_SUFFIX_RE.test(k.slice(idx + p.length))
+      _tokSuffixAllowed(p, k.slice(idx + p.length))
     ) {
       return _tokPriceAt(_TOK_PRICES[p], at);
     }
