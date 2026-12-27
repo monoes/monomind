@@ -397,7 +397,7 @@ export function spawnRoleIncarnation(
             crash();
             return;
           }
-          if (role.id === running.bossRoleId && daemon.restarting.has(name)) {
+          if (role.id === running.bossRoleId && running.bossRestartScheduled) {
             runtime.status = 'crashed';
             runtime.error = message;
             mailbox.close();

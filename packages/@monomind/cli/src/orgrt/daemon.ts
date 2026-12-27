@@ -76,6 +76,8 @@ export class OrgDaemon {
    *  startOrg(name) calls could both pass the `orgs.has(name)` check before
    *  either registered and spawn duplicate runs. */
   /** @internal */ startingOrgs = new Set<string>();
+  /** @internal */ startingPromises = new Map<string, Promise<unknown>>();
+  /** @internal */ restartingTokens = new Map<string, object>();
   /** @internal */ approvals = new Map<string, approvalOps.ApprovalEntry[]>();
   /** @internal #345: per org, the actions `org run --auto-approve` pre-approved
    *  for the current run (approvals.ts's checkApproval). Kept across a boss

@@ -139,70 +139,65 @@ export function scheduleBossRestart(
   name: string,
   noRestart?: BossNoRestart,
 ): void {
-  if (daemon.stopping.has(name) || daemon.restarting.has(name)) return;
+  const currentRun = daemon.orgs.get(name);
+  if (daemon.stopping.has(name) || daemon.restarting.has(name) || currentRun?.bossRestartScheduled)
+    return;
+  const stopWhenStarted = (opts: { closedBy: string; error?: string }): void => {
+    if (currentRun) currentRun.bossRestartScheduled = true;
+    const runStop = () =>
+      (daemon.orgs.get(name) === currentRun ? daemon.stopOrg(name, opts) : Promise.resolve()).catch(
+        (err) =>
+          console.error(
+            `org ${name}: stop after ${opts.closedBy} failed:`,
+            err instanceof Error ? err.message : err,
+          ),
+      );
+    const inflight = daemon.startingPromises?.get(name);
+    if (inflight) void inflight.catch(() => {}).then(runStop);
+    else void runStop();
+  };
   // Sections spec 9.2: an eval-mode org gets no boss restart (a restart would
   // start the trial again outside the harness). The crash ends the attempt as
   // a failure; stopping it keeps `org run` from waiting on a dead boss.
-  const evalRun = daemon.orgs.get(name);
-  if (evalRun && isEvalMode(evalRun.def)) {
-    evalRun.bus.emit({
+  if (currentRun && isEvalMode(currentRun.def)) {
+    currentRun.bus.emit({
       type: 'audit',
       reason: EVAL_BOSS_CRASH_CLOSED_BY,
       msg: 'boss crashed in eval mode — no auto-restart; the trial attempt ends as a failure',
     });
-    daemon
-      .stopOrg(name, { closedBy: EVAL_BOSS_CRASH_CLOSED_BY })
-      .catch((err) =>
-        console.error(
-          `org ${name}: stop after eval-mode boss crash failed:`,
-          err instanceof Error ? err.message : err,
-        ),
-      );
+    stopWhenStarted({ closedBy: EVAL_BOSS_CRASH_CLOSED_BY });
     return;
   }
   if (noRestart) {
-    const stopOpts =
+    stopWhenStarted(
       noRestart.error !== undefined
         ? { closedBy: noRestart.closedBy, error: noRestart.error }
-        : { closedBy: noRestart.closedBy };
-    daemon
-      .stopOrg(name, stopOpts)
-      .catch((err) =>
-        console.error(
-          `org ${name}: stop after ${noRestart.closedBy} failed:`,
-          err instanceof Error ? err.message : err,
-        ),
-      );
+        : { closedBy: noRestart.closedBy },
+    );
     return;
   }
   const count = daemon.bossRestartCounts.get(name) ?? 0;
-  const bus = daemon.orgs.get(name)?.bus;
+  const bus = currentRun?.bus;
   if (count >= OrgDaemon.MAX_BOSS_RESTARTS) {
     bus?.emit({
       type: 'audit',
       reason: 'boss-restart-exhausted',
       msg: `boss crashed again after ${count} auto-restart(s) — giving up; manual restart required`,
     });
-    // #206: without this the org was left dangling in daemon.orgs forever —
-    // its boss mailbox already closed from the crash, nothing else left to
-    // ever call stopOrg for it (the idle watchdog only fires if
-    // idle_minutes > 0). `org run`'s wait loop polls daemon.getOrg(name);
-    // that never resolving meant the CLI process just hung indefinitely
-    // instead of exiting with a failure signal.
-    // #302: tag the real cause — the truth gate at finishStop's history
-    // write must not let this read as a boss-attributed 'partial'/'achieved'.
-    daemon
-      .stopOrg(name, { closedBy: 'boss-restart-exhausted' })
-      .catch((err) =>
-        console.error(
-          `org ${name}: stop after exhausted boss restarts failed:`,
-          err instanceof Error ? err.message : err,
-        ),
-      );
+    stopWhenStarted({ closedBy: 'boss-restart-exhausted' });
     return;
   }
   const backoffSchedule = daemon.opts.bossRestartBackoffMs ?? OrgDaemon.BOSS_RESTART_BACKOFF_MS;
   const backoff = backoffSchedule[Math.min(count, backoffSchedule.length - 1)];
+  if (currentRun) currentRun.bossRestartScheduled = true;
+  const token = {};
+  daemon.restartingTokens?.set(name, token);
+  const clearOwnRestart = (): void => {
+    if (!daemon.restartingTokens || daemon.restartingTokens.get(name) === token) {
+      daemon.restartingTokens?.delete(name);
+      daemon.restarting.delete(name);
+    }
+  };
   daemon.bossRestartCounts.set(name, count + 1);
   daemon.restarting.add(name);
   bus?.emit({
@@ -211,28 +206,20 @@ export function scheduleBossRestart(
     msg: `boss crashed — auto-restarting org with fresh sessions in ${Math.round(backoff / 1000)}s (attempt ${count + 1}/${OrgDaemon.MAX_BOSS_RESTARTS})`,
   });
   const t = setTimeout(() => {
-    // A stop that landed while this restart was pending wins. `stopping` only
-    // covers a stop still in flight AT THIS INSTANT; a stop that already
-    // FINISHED (the common case — the backoff is 10s, a stop takes well under
-    // that) left it empty again, so the restart went ahead and brought an org
-    // the operator had explicitly stopped back to life with fresh sessions:
-    // spending budget, rewriting runtime.json, holding a process 'exit'
-    // handler, and with nothing left that would ever stop it again. A boss
-    // crash only kills the boss session — the org itself stays registered in
-    // `daemon.orgs` until someone stops it — so "still registered" is exactly
-    // the condition that separates a restart worth doing from a resurrection.
     if (daemon.stopping.has(name) || !daemon.orgs.has(name)) {
-      daemon.restarting.delete(name);
+      clearOwnRestart();
       return;
     } // a manual stop won
-    daemon
-      .stopOrg(name, { closedBy: 'boss-restart' })
+    const inflight = daemon.startingPromises?.get(name);
+    const ready = inflight ? inflight.catch(() => {}) : Promise.resolve();
+    ready
+      .then(() => daemon.stopOrg(name, { closedBy: 'boss-restart' }))
       .then(() => (daemon.stopping.has(name) ? null : daemon.startOrg(name)))
       .then(() => {
-        daemon.restarting.delete(name);
+        clearOwnRestart();
       })
       .catch((err) => {
-        daemon.restarting.delete(name);
+        clearOwnRestart();
         console.error(
           `org ${name}: boss auto-restart failed:`,
           err instanceof Error ? err.message : err,

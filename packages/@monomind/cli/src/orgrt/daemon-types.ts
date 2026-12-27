@@ -190,6 +190,8 @@ export interface RunningOrg {
    *  `this.orgs`. Read by the role loop so a planned stop is logged with one stable
    *  wording instead of whichever abort string the SDK produced. */
   closedBy?: string;
+  /** True once this specific run has already scheduled a boss restart or terminal stop. */
+  bossRestartScheduled?: boolean;
   /** Failed Write/Edit calls per role, for completion gating (write-ledger.ts). */
   writeLedger?: WriteLedger;
   /** Org sections (plan P3.6): this run's documents runtime. Absent unless the org is on the sections surface. */

@@ -77,7 +77,9 @@ export async function startOrg(
     else daemon.runAutoApprove.delete(name);
   }
   try {
-    return await startOrgInner(daemon, name, taskOverride, options);
+    const p = startOrgInner(daemon, name, taskOverride, options);
+    daemon.startingPromises.set(name, p);
+    return await p;
   } catch (err) {
     // startOrgInner registers the org in `this.orgs` (and spawns the boss,
     // installs the exit listener, starts the broker lease) well before it
@@ -105,6 +107,7 @@ export async function startOrg(
     }
     throw err;
   } finally {
+    daemon.startingPromises.delete(name);
     daemon.startingOrgs.delete(name);
   }
 }
@@ -391,6 +394,8 @@ async function startOrgInner(
     running.taskDag = new TaskDag();
     if (worktreePath) running.worktreePath = worktreePath;
   }
+  daemon.restartingTokens.delete(name);
+  daemon.restarting.delete(name);
 
   // Crash cleanup: reap SDK children if this process exits abnormally.
   // monolean: process-scoped listener — upgrade path = per-org tracking
@@ -494,8 +499,10 @@ async function startOrgInner(
   });
 
   await startSteps.startInboxAndDrain(daemon, name, running);
-  startSteps.startDocumentNotices(daemon, name, running);
-  attachOrgToMesh(daemon, name, daemon.root);
+  if (daemon.orgs.get(name) === running) {
+    startSteps.startDocumentNotices(daemon, name, running);
+    attachOrgToMesh(daemon, name, daemon.root);
+  }
 
   return running;
 }
