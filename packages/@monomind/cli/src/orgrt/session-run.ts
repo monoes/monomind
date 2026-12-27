@@ -7,7 +7,11 @@ import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
 import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
-import { CONTEXT_LIMIT_RE, recordContextLimitFailure } from './context-limit.js';
+import {
+  CONTEXT_LIMIT_RE,
+  MAX_UNCERTAIN_BATCHES,
+  recordContextLimitFailure,
+} from './context-limit.js';
 import { appendContextCall } from './context-log.js';
 import { defaultRoleEffort, isRoleExempt, resolveRoleCostTier } from './cost-tier.js';
 import type { CumulativeMeter } from './cumulative-meter.js';
@@ -185,6 +189,10 @@ export async function runOneSession(
   let turnRunning = false;
   let turnStarter: string[] | undefined;
   let uncertainBatches: string[][] = [];
+  // Mid-turn pulls that may still run as turns of their own: each successful
+  // result answers one. A starter pulled while one waits may not be running yet.
+  let turnsOwed = 0;
+  let starterMayWait = false;
   const priorUnsettledBatches: string[][] = [];
   const midTurnBatches: string[][] = [];
   const takeTurnDuration = (explicit?: number): number => {
@@ -422,6 +430,7 @@ export async function runOneSession(
           if (!turnRunning) {
             turnRunning = true;
             turnStarter = parts;
+            starterMayWait = turnsOwed > 0;
           } else if (parts.length > 0) {
             midTurnBatches.push(parts);
           }
@@ -723,7 +732,16 @@ export async function runOneSession(
         if (!isErrorResult && !isControlStop) {
           const hadNewMail = turnHasNewMail;
           turnHasNewMail = false;
-          uncertainBatches = midTurnBatches.splice(0);
+          uncertainBatches = [
+            ...(turnsOwed > 0 ? uncertainBatches.slice(1) : []),
+            ...(starterMayWait && turnStarter?.length ? [turnStarter] : []),
+            ...midTurnBatches,
+          ].slice(-MAX_UNCERTAIN_BATCHES);
+          turnsOwed = Math.min(
+            Math.max(0, turnsOwed - 1) + midTurnBatches.splice(0).length,
+            MAX_UNCERTAIN_BATCHES,
+          );
+          starterMayWait = false;
           priorUnsettledBatches.length = 0;
           turnStarter = undefined;
           turnRunning = false;

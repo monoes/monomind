@@ -281,6 +281,79 @@ describe('context-limit batch settlement around turn results', () => {
     },
   );
 
+  it.each([
+    ['C is pulled before the queued B turn says anything', false],
+    ['B and C are both pulled mid-turn and each gets its own turn', true],
+  ] as const)('keeps C, marked, when C overflows after B finished: %s', async (_name, midTurn) => {
+    let pulled = 0;
+    const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+      const pull = async () => {
+        await pullNext(it, log);
+        pulled++;
+      };
+      await pull();
+      yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
+      await pull();
+      if (midTurn) await pull();
+      yield okResult('sw-1', 4);
+      if (!midTurn) await pull();
+      void it.next().catch(() => {});
+      yield { type: 'assistant', session_id: 'sw-1', text: 'finished B turn' };
+      yield okResult('sw-1', 4);
+      yield overflowResult('sw-1');
+    });
+
+    // Mail that quotes our own prefixes is content, not a recovery note.
+    const quoted = '[system:uncertain-delivery] seen in a log\n\n[system:context-limit] too';
+    const payloads = ['payload-A', 'payload-B', `payload-C\n\n${quoted}`];
+    for (const [i, payload] of payloads.entries()) {
+      await daemon!.deliver('alpha', 'boss', 'worker', `msg-${i}`, payload);
+      await vi.waitFor(() => expect(pulled).toBe(i + 1), { timeout: 3_000 });
+    }
+    await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
+      timeout: 3_000,
+    });
+
+    const freshJoined = workerProcessPrompts[1].join('\n\n');
+    expect(freshJoined).not.toContain('payload-A');
+    expect(freshJoined).not.toContain('payload-B');
+    expect(countOccurrences(freshJoined, 'payload-C')).toBe(1);
+    expect(freshJoined).toContain(quoted);
+    expect(freshJoined).toMatch(UNCERTAIN_LINE_RE);
+  });
+
+  it('stops marking mail once the possibly folded messages have been answered', async () => {
+    let turn = 0;
+    const { running, workerProcessPrompts } = await startWorkerTest(async function* (it, log) {
+      await pullNext(it, log);
+      yield { type: 'assistant', session_id: 'sw-1', text: 'working on A' };
+      turn = 1;
+      await pullNext(it, log);
+      yield okResult('sw-1', 4);
+      for (turn = 2; turn <= 3; turn++) {
+        await pullNext(it, log);
+        yield { type: 'assistant', session_id: 'sw-1', text: `turn ${turn}` };
+        yield okResult('sw-1', 4);
+      }
+      await pullNext(it, log);
+      yield overflowResult('sw-1');
+    });
+
+    for (const [i, payload] of ['mail-A', 'mail-B', 'mail-C', 'mail-D'].entries()) {
+      await daemon!.deliver('alpha', 'boss', 'worker', `msg-${i}`, payload);
+      await vi.waitFor(() => expect(turn).toBe(i + 1), { timeout: 3_000 });
+    }
+    await daemon!.deliver('alpha', 'boss', 'worker', 'msg-e', 'mail-E');
+    await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
+      timeout: 3_000,
+    });
+
+    const freshJoined = workerProcessPrompts[1].join('\n\n');
+    expect(freshJoined).toContain('mail-E');
+    expect(freshJoined).not.toMatch(/mail-[A-D]/);
+    expect(freshJoined).not.toMatch(UNCERTAIN_LINE_RE);
+  });
+
   it('does not duplicate uncertain B when mailbox reclaims an unresumed yield on overflow', async () => {
     let promptAPulled!: () => void;
     const gateA = new Promise<void>((r) => {

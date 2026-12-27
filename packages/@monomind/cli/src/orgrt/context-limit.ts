@@ -14,6 +14,10 @@ export const CONTEXT_LIMIT_RE =
 export const CONTEXT_LIMIT_NOTE_PREFIX = '[system:context-limit]';
 export const CONTEXT_LIMIT_UNCERTAIN_PREFIX = '[system:uncertain-delivery]';
 export const MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK = 3;
+/** Most messages re-sent as "may already have been handled"; the newest are kept. */
+export const MAX_UNCERTAIN_BATCHES = 10;
+
+const CONTEXT_LIMIT_NOTE_LINE = `${CONTEXT_LIMIT_NOTE_PREFIX} Your earlier session was too long and hit the context window limit, `;
 
 const UNCERTAIN_BATCH_LINE = `${CONTEXT_LIMIT_UNCERTAIN_PREFIX} The message below was pulled while an earlier turn was running and may already have been handled; check before acting on it.`;
 
@@ -117,7 +121,7 @@ export function getContextLimitFailure(err: unknown): ContextLimitFailureInfo | 
 function stripContextLimitNote(text: string): string {
   return text
     .split('\n\n')
-    .filter((p) => !p.startsWith(CONTEXT_LIMIT_NOTE_PREFIX))
+    .filter((p) => !p.startsWith(CONTEXT_LIMIT_NOTE_LINE))
     .join('\n\n')
     .trim();
 }
@@ -125,10 +129,7 @@ function stripContextLimitNote(text: string): string {
 function stripRecoveryNotes(text: string): string {
   return text
     .split('\n\n')
-    .filter(
-      (p) =>
-        !p.startsWith(CONTEXT_LIMIT_NOTE_PREFIX) && !p.startsWith(CONTEXT_LIMIT_UNCERTAIN_PREFIX),
-    )
+    .filter((p) => !p.startsWith(CONTEXT_LIMIT_NOTE_LINE) && p !== UNCERTAIN_BATCH_LINE)
     .join('\n\n')
     .trim();
 }
@@ -212,7 +213,7 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
   const openSuffix =
     openTaskNames.length > 0 ? ` Open assignment: ${openTaskNames.join(', ')}.` : '';
   const note =
-    `${CONTEXT_LIMIT_NOTE_PREFIX} Your earlier session was too long and hit the context window limit, ` +
+    CONTEXT_LIMIT_NOTE_LINE +
     'so you are continuing in a fresh session. Check workspace files for work already completed before continuing.' +
     openSuffix;
   mailbox.prepend([[...openTaskLines, note].join('\n\n')], { resentAssignment: true });
