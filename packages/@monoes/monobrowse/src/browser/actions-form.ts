@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { pressKeyCombo, typeText } from './actions-keyboard.js';
 import { clickPoint } from './actions-mouse.js';
 import type { CdpClient } from './cdp.js';
+import { resolveCheckClickTarget } from './check-target.js';
 import { READ_CHECKED_STATE_FN } from './find.js';
 import {
   captureSnapshot,
@@ -267,13 +268,18 @@ export async function checkElement(
   checked = true,
   options: { force?: boolean; pollTimeoutMs?: number } = {},
 ): Promise<CheckElementResult | undefined> {
-  const point = await getClickablePoint(client, sessionId, ref, { force: options.force });
-  const objectId = await getObjectIdForRef(client, sessionId, ref);
-  if (!objectId) throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
+  const { point, objectId } = await resolveCheckClickTarget(client, sessionId, ref, {
+    force: options.force,
+  });
 
   const before = await inspectCheckNode(client, sessionId, objectId);
   if (!before?.connected) {
     throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
+  }
+  if (before.disabled) {
+    throw new Error(
+      `Failed to ${checked ? 'check' : 'uncheck'} @${ref.ref}: control is disabled; state did not change (remained ${String(before.state)})`,
+    );
   }
   if (before.state === checked) return undefined;
 

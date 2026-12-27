@@ -285,4 +285,135 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
     await clickElement(client!, sessionId, btn!);
     expect(await getCurrentTitle(client!, sessionId)).toBe('RESCROLLED_OK');
   });
+
+  it('checks and unchecks visually hidden checkboxes and switches via visible label or JS click, honours --force, and rejects disabled or modal-covered controls', async () => {
+    const html =
+      '<!doctype html><title>INIT</title><body style="margin:8px">' +
+      '<div><input type="checkbox" id="t" style="position:absolute;left:-9999px">' +
+      '<label for="t" onclick="window.__lblHits=(window.__lblHits||0)+1">Opt</label></div>' +
+      '<div style="position:relative;height:24px;margin-top:8px">' +
+      '<input type="checkbox" id="op-cb" aria-label="OpacityOpt" style="opacity:0;width:20px;height:20px;margin:0">' +
+      '<span style="position:absolute;left:0;top:0;width:20px;height:20px"></span></div>' +
+      '<div style="margin-top:8px">' +
+      '<input type="checkbox" role="switch" id="sw-lbl" style="position:absolute;left:-9999px">' +
+      '<label for="sw-lbl" onclick="window.__swLblHits=(window.__swLblHits||0)+1">DarkSwitch</label></div>' +
+      '<div style="position:relative;height:24px;margin-top:8px">' +
+      '<button id="sw-op" role="switch" aria-checked="false" style="opacity:0;width:36px;height:20px" ' +
+      "onclick=\"this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='true'?'false':'true')\">SilentSwitch</button>" +
+      '<span style="position:absolute;left:0;top:0;width:36px;height:20px"></span></div>' +
+      '<div><input type="checkbox" id="dis-h1" disabled style="position:absolute;left:-9999px"><label for="dis-h1">DisLbl</label></div>' +
+      '<div style="position:relative;height:24px">' +
+      '<input type="checkbox" id="dis-h2" aria-label="DisOp" disabled style="opacity:0;width:20px;height:20px;margin:0">' +
+      '<span style="position:absolute;left:0;top:0;width:20px;height:20px"></span></div>' +
+      '<input type="checkbox" id="zero-cb" aria-label="ZeroOpt" style="width:0;height:0;margin:0;padding:0;border:0;appearance:none">' +
+      '<div style="position:relative;width:20px;height:20px"><input type="checkbox" id="styled-n" aria-label="StyledNoLbl" style="width:20px;height:20px;margin:0"><span style="position:absolute;inset:0"></span></div>' +
+      '</body>';
+
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const opt = [...snap.refs.values()].find((r) => r.name === 'Opt');
+    const opCb = [...snap.refs.values()].find((r) => r.name === 'OpacityOpt');
+    const darkSw = [...snap.refs.values()].find((r) => r.name === 'DarkSwitch');
+    const silentSw = [...snap.refs.values()].find((r) => r.name === 'SilentSwitch');
+    const disLbl = [...snap.refs.values()].find((r) => r.name === 'DisLbl');
+    const disOp = [...snap.refs.values()].find((r) => r.name === 'DisOp');
+    const zeroOpt = [...snap.refs.values()].find((r) => r.name === 'ZeroOpt');
+    const styledNoLbl = [...snap.refs.values()].find((r) => r.name === 'StyledNoLbl');
+    expect(
+      opt && opCb && darkSw && silentSw && disLbl && disOp && zeroOpt && styledNoLbl,
+    ).toBeTruthy();
+
+    // Off-screen checkbox with visible label clicks the label, and also works with --force.
+    await checkElement(client!, sessionId, opt!, true);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("t").checked')).toBe(true);
+    expect(await evaluateJs(client!, sessionId, 'window.__lblHits')).toBe(1);
+    await checkElement(client!, sessionId, opt!, false);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("t").checked')).toBe(
+      false,
+    );
+    await checkElement(client!, sessionId, opt!, true, { force: true });
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("t").checked')).toBe(true);
+    await checkElement(client!, sessionId, opt!, false, { force: true });
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("t").checked')).toBe(
+      false,
+    );
+
+    // Transparent input under sibling span with no label works with and without --force.
+    await checkElement(client!, sessionId, opCb!, true);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("op-cb").checked')).toBe(
+      true,
+    );
+    await checkElement(client!, sessionId, opCb!, false);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("op-cb").checked')).toBe(
+      false,
+    );
+    await checkElement(client!, sessionId, opCb!, true, { force: true });
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("op-cb").checked')).toBe(
+      true,
+    );
+    await checkElement(client!, sessionId, opCb!, false, { force: true });
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("op-cb").checked')).toBe(
+      false,
+    );
+
+    // Visually hidden switch controls (with visible label and without label) toggle too.
+    await checkElement(client!, sessionId, darkSw!, true);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("sw-lbl").checked')).toBe(
+      true,
+    );
+    expect(await evaluateJs(client!, sessionId, 'window.__swLblHits')).toBe(1);
+    await checkElement(client!, sessionId, darkSw!, false);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("sw-lbl").checked')).toBe(
+      false,
+    );
+    await checkElement(client!, sessionId, silentSw!, true);
+    expect(
+      await evaluateJs(
+        client!,
+        sessionId,
+        'document.getElementById("sw-op").getAttribute("aria-checked")',
+      ),
+    ).toBe('true');
+    await checkElement(client!, sessionId, silentSw!, false, { force: true });
+    expect(
+      await evaluateJs(
+        client!,
+        sessionId,
+        'document.getElementById("sw-op").getAttribute("aria-checked")',
+      ),
+    ).toBe('false');
+
+    // Disabled visually hidden controls still fail even with --force.
+    await expect(checkElement(client!, sessionId, disLbl!, true)).rejects.toThrow(
+      /disabled|did not change|remained/i,
+    );
+    await expect(checkElement(client!, sessionId, disOp!, true, { force: true })).rejects.toThrow(
+      /disabled|did not change|remained/i,
+    );
+
+    // Zero-size and own-styling-covered checkboxes without labels work too.
+    await checkElement(client!, sessionId, zeroOpt!, true);
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("zero-cb").checked')).toBe(
+      true,
+    );
+    await checkElement(client!, sessionId, styledNoLbl!, true);
+    expect(
+      await evaluateJs(client!, sessionId, 'document.getElementById("styled-n").checked'),
+    ).toBe(true);
+
+    // Unrelated modal overlay covering the page still fails without --force, and works with --force.
+    await evaluateJs(
+      client!,
+      sessionId,
+      'const m=document.createElement("div");m.id="modal-veil";m.style.cssText="position:fixed;inset:0;z-index:999;background:rgba(0,0,0,0.4)";document.body.appendChild(m);',
+    );
+    await expect(checkElement(client!, sessionId, opt!, true)).rejects.toThrow(/div#modal-veil/);
+    await expect(checkElement(client!, sessionId, opCb!, true)).rejects.toThrow(/div#modal-veil/);
+    await checkElement(client!, sessionId, opt!, true, { force: true });
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("t").checked')).toBe(true);
+    await checkElement(client!, sessionId, opCb!, true, { force: true });
+    expect(await evaluateJs(client!, sessionId, 'document.getElementById("op-cb").checked')).toBe(
+      true,
+    );
+  });
 });

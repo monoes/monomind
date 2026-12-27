@@ -267,7 +267,7 @@ interface HitProbeFailure {
   reason?: string;
 }
 
-async function probeCandidatePoints(
+export async function probeCandidatePoints(
   client: CdpClient,
   sessionId: string,
   objectId: string,
