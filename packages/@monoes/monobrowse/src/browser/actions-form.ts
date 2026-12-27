@@ -282,6 +282,13 @@ export async function checkElement(
   checked = true,
   options: { force?: boolean; pollTimeoutMs?: number } = {},
 ): Promise<CheckElementResult | undefined> {
+  // Already in the wanted state: succeed before any scroll, hit test or disabled check.
+  const knownId = await getObjectIdForRef(client, sessionId, ref);
+  if (knownId) {
+    const now = await inspectCheckNode(client, sessionId, knownId);
+    if (now?.connected && now.state === checked) return undefined;
+  }
+
   const { point, objectId } = await resolveCheckClickTarget(client, sessionId, ref, {
     force: options.force,
   });

@@ -404,6 +404,14 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
       /disabled|did not change|remained/i,
     );
 
+    // Already in the wanted state: nothing to do, even when disabled or covered.
+    await checkElement(client!, sessionId, disLbl!, false);
+    await checkElement(client!, sessionId, disOp!, false);
+    const cover = `document.getElementById("dis-h2").checked = true; document.body.insertAdjacentHTML("beforeend", '<div id="cover" style="position:fixed;inset:0"></div>')`;
+    await evaluateJs(client!, sessionId, cover);
+    await checkElement(client!, sessionId, disOp!, true);
+    await evaluateJs(client!, sessionId, 'document.getElementById("cover").remove()');
+
     // Zero-size and own-styling-covered checkboxes without labels work too.
     await checkElement(client!, sessionId, zeroOpt!, true);
     expect(await evaluateJs(client!, sessionId, 'document.getElementById("zero-cb").checked')).toBe(
