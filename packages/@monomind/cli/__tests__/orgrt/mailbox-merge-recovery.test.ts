@@ -204,7 +204,7 @@ describe('merged batch recovery across every turn ending', () => {
     expect(seen.length).toBeLessThanOrEqual(15);
   });
 
-  it('2d. max turns (repeated thrown error on every message): splits batch once and throws boundedly without looping', async () => {
+  it('2d. max turns (repeated thrown error on every message): splits batch once, then singles fare as before merging', async () => {
     const bus = new OrgBus('o', 'r', dir());
     const mb = new Mailbox();
     for (const m of THREE) mb.push(m);
@@ -219,23 +219,25 @@ describe('merged batch recovery across every turn ending', () => {
       },
     };
     const def = roleDef();
-    await expect(
-      runAgentSession({
-        org: 'o',
-        role: def.roles[0],
-        bus,
-        policy: new PolicyEngine('boss', {}, bus, '/work'),
-        mailbox: mb,
-        cwd: '/work',
-        def,
-        deliver: async () => 'ok',
-        runner,
-      }),
-    ).rejects.toThrow('Reached maximum number of turns');
+    const done = runAgentSession({
+      org: 'o',
+      role: def.roles[0],
+      bus,
+      policy: new PolicyEngine('boss', {}, bus, '/work'),
+      mailbox: mb,
+      cwd: '/work',
+      def,
+      deliver: async () => 'ok',
+      runner,
+    });
+    expect(await waitUntil(() => mb.awaitingMail, 5_000)).toBe(true);
+    mb.close();
+    await done;
 
     expect(unwrap(seen[0])).toEqual(THREE);
-    expect(seen.slice(1)).toEqual(['mail-A', 'mail-A']);
-    expect(mb.serialize().queue).toEqual(THREE);
+    expect(seen.slice(1, 4)).toEqual(THREE);
+    expect(seen.slice(4).every((m) => m.startsWith(Mailbox.CONTINUE_PREFIX))).toBe(true);
+    expect(seen.length).toBeLessThanOrEqual(15);
   });
 
   it('3. stale resume (role scope): reclaims all 3 in order and delivers one at a time to the fresh session', async () => {
@@ -364,7 +366,9 @@ describe('merged batch recovery across every turn ending', () => {
 
     expect(seenByCall).toHaveLength(2);
     expect(unwrap(seenByCall[0][0])).toEqual(THREE);
-    expect(seenByCall[1]).toEqual(THREE);
+    expect(seenByCall[1].slice(0, 3)).toEqual(THREE);
+    // The restart notice follows the batch, as it follows queued mail.
+    expect(seenByCall[1][3]).toMatch(/^\[system:turn-continue\]/);
   });
 
   it('5. abort: external abort ends cleanly without retrying or duplicating', async () => {
@@ -440,13 +444,13 @@ describe('merged batch recovery across every turn ending', () => {
     bossMb.push('POISON-2');
     bossMb.push('good-3');
 
-    expect(await waitUntil(() => running.agents.get('boss')!.status === 'crashed')).toBe(true);
+    expect(await waitUntil(() => succeeded.includes('good-3'))).toBe(true);
     // First attempt tried the merged batch of 3, failed on POISON-2, split to one-by-one:
-    // good-1 succeeded alone; POISON-2 failed alone across bounded retries; good-3 stayed in queue.
+    // good-1 succeeded alone; POISON-2 failed alone, then fared as any single message does
+    // (the resumed session fails before replying, so a fresh one takes over).
     expect(unwrap(delivered[0])).toEqual(['good-1', 'POISON-2', 'good-3']);
-    expect(succeeded).toEqual(['good-1']);
-    expect(delivered.slice(1)).toEqual(['good-1', 'POISON-2', 'POISON-2', 'POISON-2']);
-    expect(bossMb.serialize().queue).toContain('good-3');
+    expect(succeeded).toEqual(['good-1', 'good-3']);
+    expect(delivered.slice(1)).toEqual(['good-1', 'POISON-2', 'POISON-2', 'good-3']);
   });
 
   it('6b. fatal auth error: reclaims all 3 in order and stops without retrying', async () => {

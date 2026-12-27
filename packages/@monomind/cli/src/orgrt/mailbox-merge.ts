@@ -81,3 +81,44 @@ export function parseMergedMessages(text: string): string[] | null {
   }
   return parts;
 }
+
+/** Merged batches no turn result has confirmed yet, with whatever was pulled behind
+ *  them. A runner reads ahead, so being asked for the next message proves nothing:
+ *  only a result does. A single message with no batch ahead of it is not tracked. */
+export class UnconfirmedDeliveries {
+  private held: { parts: MergeableEntry[]; midTurn: boolean }[] = [];
+  /** Something was pulled during the running turn... */
+  private pulledMidTurn = false;
+  /** ...and before the last result, so its own turn may still be coming. */
+  private turnOwed = false;
+
+  add(parts: MergeableEntry[], turnLive: boolean): void {
+    this.pulledMidTurn ||= turnLive;
+    const merged = parts.length > 1;
+    if (merged || this.held.length)
+      this.held.push({ parts, midTurn: merged && (turnLive || this.turnOwed) });
+  }
+
+  /** A result arrived, whatever it says. */
+  turnEnded(): void {
+    this.turnOwed = this.pulledMidTurn;
+    this.pulledMidTurn = false;
+  }
+
+  /** The conversation holds the turn that just ended: forget it. A batch pulled
+   *  while it was running stays until a result of its own. */
+  confirm(): void {
+    const next = this.held.findIndex((h) => h.midTurn);
+    this.held = next < 0 ? [] : this.held.slice(next);
+    if (this.held[0]) this.held[0].midTurn = false;
+  }
+
+  get entries(): MergeableEntry[] {
+    return this.held.flatMap((h) => h.parts);
+  }
+
+  clear(): void {
+    this.held = [];
+    this.pulledMidTurn = this.turnOwed = false;
+  }
+}
