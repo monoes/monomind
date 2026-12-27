@@ -223,12 +223,16 @@ export async function getObjectIdForRef(
 ): Promise<string | null> {
   if (!ref.backendDOMNodeId) return null;
 
-  const result = await client.send<{ object: { objectId?: string } }>(
-    'DOM.resolveNode',
-    { backendNodeId: ref.backendDOMNodeId },
-    sessionId,
-  );
-  return result.object?.objectId ?? null;
+  try {
+    const result = await client.send<{ object: { objectId?: string } }>(
+      'DOM.resolveNode',
+      { backendNodeId: ref.backendDOMNodeId },
+      sessionId,
+    );
+    return result.object?.objectId ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**

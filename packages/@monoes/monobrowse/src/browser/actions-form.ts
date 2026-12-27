@@ -3,7 +3,12 @@ import { pressKeyCombo, typeText } from './actions-keyboard.js';
 import { clickPoint } from './actions-mouse.js';
 import type { CdpClient } from './cdp.js';
 import { READ_CHECKED_STATE_FN } from './find.js';
-import { getClickablePoint, getElementBox, getObjectIdForRef } from './snapshot.js';
+import {
+  captureSnapshot,
+  getClickablePoint,
+  getElementBox,
+  getObjectIdForRef,
+} from './snapshot.js';
 import type { ClickOptions, ElementRef } from './types.js';
 
 export async function clickElement(
@@ -133,29 +138,126 @@ export async function selectOption(
   }
 }
 
-async function readCheckedState(
+export interface CheckElementResult {
+  note: string;
+}
+
+interface CheckNodeSnapshot {
+  connected: boolean;
+  state?: boolean | 'mixed' | null;
+  disabled?: boolean;
+  url?: string;
+  id?: string;
+  tag?: string;
+  type?: string;
+  nameAttr?: string;
+  valueAttr?: string;
+}
+
+const INSPECT_CHECK_NODE_FN = `function() {
+  var readState = ${READ_CHECKED_STATE_FN};
+  var el = this && this.nodeType === 1 ? this : (this && this.parentElement);
+  if (!el || !el.isConnected) return { connected: false };
+  var disabled = Boolean(el.disabled) ||
+    (typeof el.matches === 'function' && el.matches(':disabled')) ||
+    (typeof el.getAttribute === 'function' && el.getAttribute('aria-disabled') === 'true');
+  return {
+    connected: true,
+    state: readState.call(this),
+    disabled: disabled,
+    url: String(location.href),
+    id: el.id || '',
+    tag: (el.tagName || '').toLowerCase(),
+    type: (el.type || '').toLowerCase(),
+    nameAttr: (el.getAttribute && el.getAttribute('name')) || '',
+    valueAttr: (el.getAttribute && el.getAttribute('value')) || '',
+  };
+}`;
+
+async function inspectCheckNode(
   client: CdpClient,
   sessionId: string,
   objectId: string,
-): Promise<boolean | 'mixed' | null> {
-  const stateResult = await client.send<{
-    result?: { value?: boolean | 'mixed' | null };
-    exceptionDetails?: { text: string; exception?: { description?: string } };
-  }>(
-    'Runtime.callFunctionOn',
-    {
-      functionDeclaration: READ_CHECKED_STATE_FN,
-      objectId,
-      returnByValue: true,
-    },
-    sessionId,
-  );
-  if (stateResult.exceptionDetails) {
-    throw new Error(
-      `checkElement failed: ${stateResult.exceptionDetails.exception?.description ?? stateResult.exceptionDetails.text}`,
+): Promise<CheckNodeSnapshot | null> {
+  try {
+    const res = await client.send<{
+      result?: { value?: CheckNodeSnapshot };
+      exceptionDetails?: { text: string };
+    }>(
+      'Runtime.callFunctionOn',
+      { functionDeclaration: INSPECT_CHECK_NODE_FN, objectId, returnByValue: true },
+      sessionId,
     );
+    if (res.exceptionDetails) return null;
+    return res.result?.value ?? null;
+  } catch {
+    return null;
   }
-  return stateResult.result?.value ?? null;
+}
+
+async function lookupReplacedCheckState(
+  client: CdpClient,
+  sessionId: string,
+  ref: ElementRef,
+  before: CheckNodeSnapshot,
+): Promise<{ found: boolean; state?: boolean | 'mixed' | null }> {
+  try {
+    const domRes = await client.send<{
+      result?: { value?: { found: boolean; state?: boolean | 'mixed' | null } };
+      exceptionDetails?: { text: string };
+    }>(
+      'Runtime.evaluate',
+      {
+        expression: `(function(info) {
+          var readState = ${READ_CHECKED_STATE_FN};
+          if (!document || document.readyState === 'loading') return { found: false };
+          var el = info.id ? document.getElementById(info.id) : null;
+          if (!el && info.tag === 'input' && info.nameAttr) {
+            var matches = Array.from(document.querySelectorAll('input')).filter(function(n) {
+              return n.getAttribute('name') === info.nameAttr &&
+                (!info.type || (n.type || '').toLowerCase() === info.type) &&
+                (!info.valueAttr || (n.getAttribute('value') || '') === info.valueAttr);
+            });
+            if (matches.length === 1) el = matches[0];
+          }
+          if (!el) return { found: false };
+          return { found: true, state: readState.call(el) };
+        })(${JSON.stringify({
+          id: before.id ?? '',
+          tag: before.tag ?? '',
+          type: before.type ?? '',
+          nameAttr: before.nameAttr ?? '',
+          valueAttr: before.valueAttr ?? '',
+        })})`,
+        returnByValue: true,
+      },
+      sessionId,
+    );
+    if (!domRes.exceptionDetails && domRes.result?.value?.found) {
+      return domRes.result.value;
+    }
+  } catch {
+    /* navigation in progress */
+  }
+
+  if (ref.role && ref.role !== 'generic' && ref.name) {
+    const snap = await captureSnapshot(client, sessionId, { interactiveOnly: true }).catch(
+      () => null,
+    );
+    if (snap) {
+      const matches = [...snap.refs.values()].filter(
+        (r) => r.role.toLowerCase() === ref.role.toLowerCase() && r.name === ref.name,
+      );
+      if (matches.length === 1) {
+        const objId = await getObjectIdForRef(client, sessionId, matches[0]);
+        if (objId) {
+          const inspected = await inspectCheckNode(client, sessionId, objId);
+          if (inspected?.connected) return { found: true, state: inspected.state };
+        }
+      }
+    }
+  }
+  return { found: false };
 }
 
 export async function checkElement(
@@ -163,14 +265,17 @@ export async function checkElement(
   sessionId: string,
   ref: ElementRef,
   checked = true,
-  options: { force?: boolean } = {},
-): Promise<void> {
-  const point = await getClickablePoint(client, sessionId, ref, options);
+  options: { force?: boolean; pollTimeoutMs?: number } = {},
+): Promise<CheckElementResult | undefined> {
+  const point = await getClickablePoint(client, sessionId, ref, { force: options.force });
   const objectId = await getObjectIdForRef(client, sessionId, ref);
   if (!objectId) throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
 
-  const beforeState = await readCheckedState(client, sessionId, objectId);
-  if (beforeState === checked) return;
+  const before = await inspectCheckNode(client, sessionId, objectId);
+  if (!before?.connected) {
+    throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
+  }
+  if (before.state === checked) return undefined;
 
   if (point) {
     await clickPoint(client, sessionId, point.x, point.y);
@@ -195,13 +300,40 @@ export async function checkElement(
     }
   }
 
-  const afterObjId = (await getObjectIdForRef(client, sessionId, ref)) ?? objectId;
-  const afterState = await readCheckedState(client, sessionId, afterObjId);
-  if (afterState !== checked) {
+  const pollMs = Math.max(0, options.pollTimeoutMs ?? 1000);
+  const deadline = Date.now() + pollMs;
+  let lastSameNode: CheckNodeSnapshot | null = null;
+
+  while (true) {
+    const current = await inspectCheckNode(client, sessionId, objectId);
+    if (current?.connected) {
+      if (current.state === checked) return undefined;
+      lastSameNode = current;
+      // A control already disabled before the click cannot toggle on its own; fail promptly.
+      if (before.disabled) break;
+    } else {
+      lastSameNode = null;
+      const lookedUp = await lookupReplacedCheckState(client, sessionId, ref, before);
+      if (lookedUp.found && lookedUp.state === checked) return undefined;
+    }
+
+    if (Date.now() >= deadline) break;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+
+  if (
+    lastSameNode?.connected &&
+    (!lastSameNode.disabled || before.disabled) &&
+    lastSameNode.state !== null &&
+    lastSameNode.state !== undefined &&
+    lastSameNode.state !== checked
+  ) {
     throw new Error(
-      `Failed to ${checked ? 'check' : 'uncheck'} @${ref.ref}: state did not change (remained ${String(afterState ?? false)})`,
+      `Failed to ${checked ? 'check' : 'uncheck'} @${ref.ref}: state did not change (remained ${String(lastSameNode.state)})`,
     );
   }
+
+  return { note: 'state could not be read' };
 }
 
 export async function focusElement(

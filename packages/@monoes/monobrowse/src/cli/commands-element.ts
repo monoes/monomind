@@ -258,12 +258,16 @@ export const findCommand: Command = {
         case 'focus':
           await browser.focusElement(client, sessionId, ref);
           break;
-        case 'check':
-          await browser.checkElement(client, sessionId, ref, true);
+        case 'check': {
+          const res = await browser.checkElement(client, sessionId, ref, true);
+          if (res?.note) output.printInfo(`Note: ${res.note}`);
           break;
-        case 'uncheck':
-          await browser.checkElement(client, sessionId, ref, false);
+        }
+        case 'uncheck': {
+          const res = await browser.checkElement(client, sessionId, ref, false);
+          if (res?.note) output.printInfo(`Note: ${res.note}`);
           break;
+        }
         case 'text': {
           const objectId = await browser.getObjectIdForRef(client, sessionId, ref);
           if (objectId) {

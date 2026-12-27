@@ -224,9 +224,12 @@ export const checkCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse check @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.checkElement(client, sessionId, ref, true, { force: Boolean(ctx.flags.force) });
-    output.printSuccess(`Checked: ${ref.role} "${ref.name}"`);
-    return { success: true };
+    const res = await browser.checkElement(client, sessionId, ref, true, {
+      force: Boolean(ctx.flags.force),
+    });
+    const note = res?.note ? ` (${res.note})` : '';
+    output.printSuccess(`Checked: ${ref.role} "${ref.name}"${note}`);
+    return res?.note ? { success: true, data: { note: res.note } } : { success: true };
   },
 };
 
@@ -241,9 +244,12 @@ export const uncheckCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse uncheck @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.checkElement(client, sessionId, ref, false, { force: Boolean(ctx.flags.force) });
-    output.printSuccess(`Unchecked: ${ref.role} "${ref.name}"`);
-    return { success: true };
+    const res = await browser.checkElement(client, sessionId, ref, false, {
+      force: Boolean(ctx.flags.force),
+    });
+    const note = res?.note ? ` (${res.note})` : '';
+    output.printSuccess(`Unchecked: ${ref.role} "${ref.name}"${note}`);
+    return res?.note ? { success: true, data: { note: res.note } } : { success: true };
   },
 };
 
