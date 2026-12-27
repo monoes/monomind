@@ -394,26 +394,31 @@ describe('command_lifecycle silence, activity, bus, and turn-timing isolation', 
     expect(usages[1].traceDurationMs).toBeLessThan(2_000);
   });
 
-  it('caps uncertain batches at MAX_UNCERTAIN_BATCHES in both lifecycle and fallback error paths', () => {
+  it('caps guessed batches after a success, and never what events or a failed turn prove open', () => {
+    const mids = Array.from({ length: 13 }, (_, k) => [`m-${k + 1}`]);
+
     const withEvents = new SessionBatchTracker();
-    for (let i = 1; i <= 13; i++) {
-      withEvents.onYield(`u-${i}`, [`m-${i}`]);
+    for (const [i, parts] of mids.entries()) {
+      withEvents.onYield(`u-${i}`, parts);
       withEvents.onCommandLifecycle(`u-${i}`, 'started');
       withEvents.onTurnIncomplete();
     }
     withEvents.onYield('u-14', ['m-14']);
     expect(withEvents.failureSnapshot()).toEqual({
-      uncertainBatches: Array.from({ length: MAX_UNCERTAIN_BATCHES }, (_, k) => [`m-${k + 4}`]),
+      uncertainBatches: mids,
       unsettledPrompts: ['m-14'],
+      exact: true,
     });
 
-    const fallback = new SessionBatchTracker();
-    fallback.onYield('f-0', ['starter']);
-    for (let i = 1; i <= 13; i++) fallback.onYield(`f-${i}`, [`mid-${i}`]);
-    fallback.onTurnIncomplete();
-    expect(fallback.failureSnapshot().uncertainBatches).toEqual(
-      Array.from({ length: MAX_UNCERTAIN_BATCHES }, (_, k) => [`mid-${k + 4}`]),
-    );
+    const guess = (end: 'onTurnIncomplete' | 'onTurnSuccess') => {
+      const t = new SessionBatchTracker();
+      t.onYield('f-0', ['starter']);
+      for (const [i, parts] of mids.entries()) t.onYield(`f-${i + 1}`, parts);
+      t[end]();
+      return t.failureSnapshot().uncertainBatches;
+    };
+    expect(guess('onTurnIncomplete')).toEqual(mids);
+    expect(guess('onTurnSuccess')).toEqual(mids.slice(-MAX_UNCERTAIN_BATCHES));
   });
 
   it('does not reset the org idle/stuck watchdog or write bus heartbeat entries on command_lifecycle', async () => {

@@ -11,6 +11,8 @@ interface TrackedBatch {
 export interface ContextLimitBatchSnapshot {
   uncertainBatches: string[][];
   unsettledPrompts: string[];
+  /** From runner events: this list is complete, the mailbox's own leftovers add nothing. */
+  exact: boolean;
 }
 
 /** Tracks which yielded mailbox batches a session has settled, started, or left
@@ -86,8 +88,8 @@ export class SessionBatchTracker {
     if (this.turnStarter?.length) this.priorUnsettledBatches.push(this.turnStarter);
     if (this.midTurnBatches.length) {
       const mid = this.midTurnBatches.splice(0);
-      this.turnsOwed = Math.min(this.turnsOwed + mid.length, MAX_UNCERTAIN_BATCHES);
-      this.uncertainBatches = [...this.uncertainBatches, ...mid].slice(-MAX_UNCERTAIN_BATCHES);
+      this.turnsOwed += mid.length;
+      this.uncertainBatches = [...this.uncertainBatches, ...mid];
     }
     this.starterMayWait = false;
     this.turnStarter = undefined;
@@ -98,11 +100,9 @@ export class SessionBatchTracker {
   failureSnapshot(): ContextLimitBatchSnapshot {
     if (this.hasLifecycleEvents) {
       return {
-        uncertainBatches: this.batches
-          .filter((b) => b.started)
-          .map((b) => b.parts)
-          .slice(-MAX_UNCERTAIN_BATCHES),
+        uncertainBatches: this.batches.filter((b) => b.started).map((b) => b.parts),
         unsettledPrompts: this.batches.filter((b) => !b.started).flatMap((b) => b.parts),
+        exact: true,
       };
     }
     return {
@@ -112,6 +112,7 @@ export class SessionBatchTracker {
         ...(this.turnStarter?.length ? [this.turnStarter] : []),
         ...this.midTurnBatches,
       ].flat(),
+      exact: false,
     };
   }
 }

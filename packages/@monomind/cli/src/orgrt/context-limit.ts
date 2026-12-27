@@ -14,7 +14,7 @@ export const CONTEXT_LIMIT_RE =
 export const CONTEXT_LIMIT_NOTE_PREFIX = '[system:context-limit]';
 export const CONTEXT_LIMIT_UNCERTAIN_PREFIX = '[system:uncertain-delivery]';
 export const MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK = 3;
-/** Most messages re-sent as "may already have been handled"; the newest are kept. */
+/** Most messages re-sent as "may already have been handled" when that is only a guess; the newest are kept. */
 export const MAX_UNCERTAIN_BATCHES = 10;
 
 const CONTEXT_LIMIT_NOTE_LINE = `${CONTEXT_LIMIT_NOTE_PREFIX} Your earlier session was too long and hit the context window limit, `;
@@ -99,6 +99,7 @@ export function roleContextLimitAttempts(running: RunningOrg, roleId: string): n
 interface ContextLimitFailureInfo {
   uncertainBatches?: string[][];
   unsettledPrompts?: string[];
+  exact?: boolean;
   taskKey?: string;
 }
 
@@ -110,6 +111,7 @@ export function recordContextLimitFailure(err: unknown, info: ContextLimitFailur
   failureMeta.set(err, {
     uncertainBatches: info.uncertainBatches ?? prev.uncertainBatches,
     unsettledPrompts: info.unsettledPrompts ?? prev.unsettledPrompts,
+    exact: info.exact ?? prev.exact,
     taskKey: info.taskKey ?? prev.taskKey,
   });
 }
@@ -159,11 +161,17 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
   runtime?: { sessionId?: string };
   sessionOpts?: { resumeSessionId?: string };
 }): Promise<void> {
-  const { daemon, running, roleId, mailbox, err, reclaimedCount, runtime, sessionOpts } = opts;
+  const { daemon, running, roleId, mailbox, err, runtime, sessionOpts } = opts;
+  let { reclaimedCount } = opts;
   if (runtime?.sessionId) running.sessionLedger?.dropSessionId(roleId, runtime.sessionId);
   if (runtime) runtime.sessionId = undefined;
   if (sessionOpts) sessionOpts.resumeSessionId = undefined;
   const meta = getContextLimitFailure(err);
+  if (meta?.exact) {
+    // The session's record is complete; what the mailbox put back repeats it,
+    // and may hold mail that was already answered.
+    for (; reclaimedCount > 0; reclaimedCount--) mailbox.removeQueued(mailbox.peek() ?? '');
+  }
   const uncertainBatches = meta?.uncertainBatches ?? [];
   const uncertainFlat = uncertainBatches.flat();
   const unsettled = meta?.unsettledPrompts ?? [];

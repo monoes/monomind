@@ -406,4 +406,57 @@ describe('command_lifecycle batch settlement in measured event order', () => {
     expect(sw3Joined).not.toMatch(/mail-[A-E]/);
     expect(sw3Joined).not.toMatch(UNCERTAIN_LINE_RE);
   });
+
+  /** Batches of same-tick mail; every pulled batch starts at once (folded). */
+  async function foldedRun(batches: string[][], succeedAfter?: number) {
+    let pulled = 0;
+    const { running, workerPrompts } = await start(async function* (proc, it, log, uuids) {
+      if (proc > 1) return yield* defaultFreshProc()(it, log, uuids);
+      for (let i = 0; i < batches.length; i++) {
+        const b = (await pullBatch(it, log, uuids))!;
+        expect(b.parts).toHaveLength(batches[i].length);
+        yield lifecycle('sw-1', b.uuid, 'queued');
+        yield lifecycle('sw-1', b.uuid, 'started');
+        yield { type: 'assistant', session_id: 'sw-1', text: `working ${i}` };
+        if (i === succeedAfter) yield okResult('sw-1', 4);
+        pulled++;
+      }
+      yield overflowResult('sw-1');
+    });
+    for (const [i, batch] of batches.entries()) {
+      await Promise.all(
+        batch.map((body) => daemon!.deliver('alpha', 'boss', 'worker', body, `<${body}>`)),
+      );
+      await vi.waitFor(() => expect(pulled).toBe(i + 1), { timeout: 3_000 });
+    }
+    await vi.waitFor(() => expect(running.agents.get('worker')?.sessionId).toBe('sw-2'), {
+      timeout: 3_000,
+    });
+    await vi.waitFor(() => {
+      const mailbox = running.agents.get('worker')!.mailbox;
+      expect(mailbox.queuedCount).toBe(0);
+      expect(mailbox.turnActive).toBe(false);
+    });
+    return workerPrompts[1];
+  }
+  const single = (n: number) => Array.from({ length: n }, (_, i) => [`m${i}`]);
+
+  it.each([
+    ['one message starts the turn', [['a1'], ...single(11)]],
+    ['a merged batch starts the turn', [['a1', 'a2'], ...single(11)]],
+  ])('re-sends every started message once, marked, past the fallback cap: %s', async (_n, sent) => {
+    const fresh = await foldedRun(sent);
+    for (const body of sent.flat()) {
+      const hits = fresh.filter((m) => m.includes(`<${body}>`));
+      expect(hits, body).toHaveLength(1);
+      expect(countOccurrences(hits[0], `<${body}>`), body).toBe(1);
+      expect(hits[0], body).toMatch(UNCERTAIN_LINE_RE);
+    }
+  });
+
+  it('does not re-send a merged batch that was folded into a successful turn', async () => {
+    const fresh = (await foldedRun([['a1'], ['b1', 'b2'], ['c1']], 1)).join('\n\n');
+    expect(fresh).not.toMatch(/<(?:a1|b1|b2)>/);
+    expect(countOccurrences(fresh, '<c1>')).toBe(1);
+  });
 });
