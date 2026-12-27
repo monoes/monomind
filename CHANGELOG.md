@@ -4,6 +4,31 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+### Changed
+
+- **`monomind status` reports the project**: MCP config, code graph, memory, orgs and how many items wait for you, instead of `Monomind [STOPPED]` with empty tables. `--format json` keeps its fields and adds `project`. (0bf73d8dc)
+- **`org run --dry-run` prints a short preflight**: signature, validation warnings, runtime and model per role, estimated cost and what will wait for approval. `--prompts` prints the full prompts, which it showed before. (2030a865b)
+- A role that takes its next message gets everything already queued for it as one delivery, so a coordinator wakes less often. Nothing is merged for task-scoped sessions, and a batch whose turn fails goes back and is delivered one message at a time. Claude roles still get most mail that arrives during a turn singly. (d08c12cda, 818105efb)
+- Starter templates set a budget per role and deny Bash to writing, review and coordinating roles. (d091f0ffc)
+- A role on a runtime that takes no Claude model names, and that names no model, uses that runtime's own default. Before, it was given a Claude model. (0009a9932)
+- `monomind ui open` makes a login link only after the program on that port proves it is your dashboard. A dashboard still running from an older version may need a restart first. (657904aec)
+
+### Added
+
+- `monomind org pending` lists everything in the project that waits for you, with the command that resolves each item. `--format json` is available. (14ecd3682)
+- A system notification when an org opens a blocking question, and one more before the wait ends. It never contains the question. `MONOMIND_ORG_NOTIFY=off` turns it off and `MONOMIND_ORG_NOTIFY_CMD` names your own command. (d6ed5b76e)
+- When the coordinator reaches its budget, the org asks you at once whether to raise it. (fab0ed2d0)
+- The computer is kept awake while an org run is active (`caffeinate` on macOS, `systemd-inhibit` on Linux). `MONOMIND_KEEP_AWAKE=0` turns it off. (40698b75b)
+- `org approve` and `org deny` take `--reason`, which the role receives as quoted text. (7e5e39c67)
+- `org create --runtime <id>` sets the runtime of every role. Without it, and without Claude installed, an installed runtime is chosen and named. (48d50bf2a)
+
+### Fixed
+
+- After the computer sleeps, an org no longer takes the gap for a stall and stops or restarts healthy roles. (ded8b0642, 7ee1da3be)
+- The release lock, the `org serve` lock and an org's registration are no longer taken from a live owner because its heartbeat looks old, and two `org serve` started at once can no longer both run. (e5bb9bcfd, eb38d99a9, d78e1c068)
+- `org validate` reports a forbidden key such as `__proto__`. (0d813c78c)
+- A first look that finds no unexpected Claude configuration prints nothing. (d2babf530)
+
 ## [2.36.0] — 2026-12-26
 
 ### Changed

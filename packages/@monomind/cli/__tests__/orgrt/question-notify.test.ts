@@ -229,7 +229,7 @@ describe('question-notify — test/CI suppression and operator-only configuratio
 
 describe('question-notify — daemon lifecycle, dedupe and pre-expiry reminder', () => {
   it('notifies once when a blocking question opens, skips non-blocking and planted-path notices, reminds once before HOLD_TTL_MS, and preserves hold expiry + nudges', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
     const root = mkdtempSync(join(tmpdir(), 'qnotify-daemon-'));
     const home = mkdtempSync(join(tmpdir(), 'qnotify-home-'));
     mkdirSync(join(root, '.monomind/orgs'), { recursive: true });

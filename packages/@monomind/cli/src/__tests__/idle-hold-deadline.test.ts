@@ -56,7 +56,7 @@ const INCIDENT_MS = 8.3 * HOUR;
 let root: string;
 /** askHuman only touches root / orgs / questionsLocks — no daemon needed. */
 function fakeDaemon(): OrgDaemon {
-  return { root, orgs: new Map(), questionsLocks: new Map() } as unknown as OrgDaemon;
+  return { root, opts: {}, orgs: new Map(), questionsLocks: new Map() } as unknown as OrgDaemon;
 }
 
 beforeEach(() => {

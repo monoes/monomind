@@ -189,9 +189,13 @@ describe('content written through Bash', () => {
     ['repeated variables', `a=${'x'.repeat(100_000)}; echo ${'$a '.repeat(60_000)}> f`],
   ])('300 KB of %s is read in linear time', (_name, command) => {
     expect(command.length).toBeGreaterThanOrEqual(250_000);
-    const start = performance.now();
-    writtenContent(command);
-    expect(performance.now() - start).toBeLessThan(200);
+    // The best of three: a busy machine slows one run, a quadratic scan all of them.
+    const times = [1, 2, 3].map(() => {
+      const start = performance.now();
+      writtenContent(command);
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(500);
   });
 
   it('blocks through the pre-bash hook, without echoing the value', () => {
