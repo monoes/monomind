@@ -55,7 +55,10 @@ const FALLBACK_PRICING = {
   'gpt-5.4-pro':      { in: 30e-6, out: 180e-6, cw: 30e-6, cr: 30e-6, fast: 1 },
   'gpt-5.4-mini':     { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 2 },
   'gpt-5.4-nano':     { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6, fast: 1 },
+  'gpt-5.2-codex':    { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6, fast: 1 },
   'gpt-5.2':          { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6, fast: 2 },
+  'gpt-5.1-codex-max':{ in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 1 },
+  'gpt-5.1-codex':    { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 1 },
   'gpt-5.1':          { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6, fast: 2 },
   'gpt-5':            { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
   'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1.7 },
@@ -112,7 +115,10 @@ const SHORT_MODEL_NAMES = {
   'gpt-5.4-mini':     'GPT-5.4 Mini',
   'gpt-5.4-nano':     'GPT-5.4 Nano',
   'gpt-5.4':          'GPT-5.4',
+  'gpt-5.2-codex':    'GPT-5.2 Codex',
   'gpt-5.2':          'GPT-5.2',
+  'gpt-5.1-codex-max':'GPT-5.1 Codex Max',
+  'gpt-5.1-codex':    'GPT-5.1 Codex',
   'gpt-5.1':          'GPT-5.1',
   'gpt-4o-mini':      'GPT-4o Mini',
   'gpt-4o':           'GPT-4o',
@@ -129,7 +135,12 @@ const SHORT_MODEL_NAMES = {
 
 var FALLBACK_PRICING_KEYS = Object.keys(FALLBACK_PRICING).sort(function(a, b) { return b.length - a.length; });
 var SHORT_MODEL_NAME_KEYS = Object.keys(SHORT_MODEL_NAMES).sort(function(a, b) { return b.length - a.length; });
-var ALLOWED_SUFFIX_RE = /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|low|medium|high|xhigh|minimal|max|none)|:\d+|@[\w.-]+)*$/i;
+var ALLOWED_SUFFIX_RE = /^(?:-(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|\d{6}|\d{8}|\d{3}|v\d+(?:[.:-]\d+)*|latest|preview(?:-(?:\d{2}-\d{2}|\d{2}-\d{4}))?|exp-(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}|\d{2}-\d{4}|\d{8}|\d{4})|thinking|low|medium|high|xhigh|minimal|max|none)|:(?:\d+|thinking|beta)|@[\w.-]+)*$/i;
+
+function isAllowedSuffix(key, suffix) {
+  var rest = key.startsWith('claude-') ? suffix.replace(/^-0(?=$|[-:@])/, '') : suffix;
+  return ALLOWED_SUFFIX_RE.test(rest);
+}
 
 // Short-name aliases -> canonical model keys. The other three pricing
 // tables in this repo (model-pricing.ts, collector.mjs, server-pricing.mjs) all
@@ -141,6 +152,9 @@ var MODEL_ALIAS = { haiku: 'claude-haiku-4-5-20251001', sonnet: 'claude-sonnet-5
 
 function getCanonical(model) {
   var stripped = (model || '').replace(/@.*$/, '').replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '');
+  if (/(?:^|[/.])claude-/i.test(stripped)) {
+    stripped = stripped.replace(/(claude-(?:[a-z]+-)?)(\d+)\.(\d+)/gi, '$1$2-$3');
+  }
   return MODEL_ALIAS[stripped] || stripped;
 }
 
@@ -161,10 +175,10 @@ function getModelCosts(model, at) {
   var canonical = getCanonical(model);
   // Exact match
   if (FALLBACK_PRICING[canonical]) return resolveCostAt(FALLBACK_PRICING[canonical], at);
-  // Longest-key-first prefix match (date/version/effort suffixes only)
+  // Longest-key-first prefix match (date/version/effort/variant suffixes only)
   for (var i = 0; i < FALLBACK_PRICING_KEYS.length; i++) {
     var key = FALLBACK_PRICING_KEYS[i];
-    if (canonical.startsWith(key) && ALLOWED_SUFFIX_RE.test(canonical.slice(key.length))) {
+    if (canonical.startsWith(key) && isAllowedSuffix(key, canonical.slice(key.length))) {
       return resolveCostAt(FALLBACK_PRICING[key], at);
     }
   }
@@ -175,7 +189,7 @@ function getModelCosts(model, at) {
     if (
       idx > 0 &&
       (canonical[idx - 1] === '/' || canonical[idx - 1] === '.') &&
-      ALLOWED_SUFFIX_RE.test(canonical.slice(idx + skey.length))
+      isAllowedSuffix(skey, canonical.slice(idx + skey.length))
     ) {
       return resolveCostAt(FALLBACK_PRICING[skey], at);
     }
@@ -188,7 +202,7 @@ function getShortModelName(model) {
   if (SHORT_MODEL_NAMES[canonical]) return SHORT_MODEL_NAMES[canonical];
   for (var i = 0; i < SHORT_MODEL_NAME_KEYS.length; i++) {
     var key = SHORT_MODEL_NAME_KEYS[i];
-    if (canonical.startsWith(key) && ALLOWED_SUFFIX_RE.test(canonical.slice(key.length))) {
+    if (canonical.startsWith(key) && isAllowedSuffix(key, canonical.slice(key.length))) {
       return SHORT_MODEL_NAMES[key];
     }
   }
