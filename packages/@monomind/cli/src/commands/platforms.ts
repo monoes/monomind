@@ -2,6 +2,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { readInitManifest } from '../init/init-manifest.js';
 import { output } from '../output.js';
 import { renderCompatibilityMatrix } from '../platform-adapters/docs.js';
 import { LEGACY_SURFACE_INVENTORY, type LegacySurface } from '../platform-adapters/migration.js';
@@ -12,7 +13,11 @@ import {
   uninstallPlatform,
   upgradePlatforms,
 } from '../platform-adapters/operations.js';
-import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
+import {
+  platformAdapterState,
+  platformInstallState,
+  runPlatformsDoctor,
+} from '../platform-adapters/platform-doctor.js';
 import {
   PLATFORM_IDS,
   PLATFORM_REGISTRY,
@@ -200,13 +205,6 @@ const LEGACY_ACTION: Record<
   },
 };
 
-function adapterState(report: PlatformDoctorReport): string {
-  if (report.legacy.findings.length) return 'legacy';
-  return report.artifacts.some((artifact) => artifact.state === 'managed')
-    ? 'managed'
-    : 'not installed';
-}
-
 function printLegacy(report: PlatformDoctorReport, scope: InstallScope): void {
   if (!report.legacy.findings.length) return;
   output.writeln(output.dim('  legacy surfaces detected:'));
@@ -227,15 +225,18 @@ function printLegacy(report: PlatformDoctorReport, scope: InstallScope): void {
   for (const fix of fixes) output.writeln(`    migrate with: ${fix}`);
 }
 
-function printDoctorReports(reports: readonly PlatformDoctorReport[], scope: InstallScope): void {
+function printDoctorReports(
+  reports: readonly PlatformDoctorReport[],
+  scope: InstallScope,
+  manifestPlatforms?: readonly string[],
+): void {
   output.writeln(output.bold(`Platform adapters (${scope} scope)`));
   for (const report of reports) {
     const adapter = PLATFORM_REGISTRY[report.platform];
+    const state = platformAdapterState(report, scope, manifestPlatforms);
     output.writeln();
     const tier = report.experimental ? `tier ${report.tier}, experimental` : `tier ${report.tier}`;
-    output.writeln(
-      `${report.platform} (${adapter.displayName}) [${tier}]: ${adapterState(report)}`,
-    );
+    output.writeln(`${report.platform} (${adapter.displayName}) [${tier}]: ${state}`);
     if (!report.artifacts.length) output.writeln('  artifacts: none declared');
     else output.writeln(output.dim('  artifacts:'));
     for (const artifact of report.artifacts)
@@ -248,15 +249,18 @@ function printDoctorReports(reports: readonly PlatformDoctorReport[], scope: Ins
       report.diagnostics.forEach((diagnostic) => output.writeln(`    ${diagnostic}`));
     }
     const next =
-      adapterState(report) === 'not installed'
+      state === 'not installed' || state === 'shared skills only'
         ? `install --platform ${report.platform}`
         : `upgrade --platform ${report.platform}`;
     output.writeln(`  next: monomind platforms ${next} --scope ${scope}`);
   }
+  const managed = reports
+    .filter((report) => platformInstallState(report, scope, manifestPlatforms) === 'managed')
+    .map((report) => report.platform);
   const legacy = reports.filter((report) => report.legacy.findings.length).length;
   output.writeln();
   output.writeln(
-    `${reports.length} platform(s) inspected, ${legacy} with legacy surfaces. Legacy findings are warnings, not failures.`,
+    `${reports.length} platform(s) inspected, ${managed.length} managed${managed.length ? ` (${managed.join(', ')})` : ''}, ${legacy} with legacy surfaces. Legacy findings are warnings, not failures.`,
   );
 }
 
@@ -265,13 +269,17 @@ async function handleDoctor(ctx: CommandContext): Promise<CommandResult> {
   const platform = targetFrom(ctx);
   if (raw && !platform) return resultError(`Unknown platform: ${raw}`);
   try {
+    const scope = scopeFrom(ctx);
+    const targetPath = resolve(typeof ctx.flags.path === 'string' ? ctx.flags.path : ctx.cwd);
     const reports = await runPlatformsDoctor({
       platform,
-      path: resolve(typeof ctx.flags.path === 'string' ? ctx.flags.path : ctx.cwd),
-      scope: scopeFrom(ctx),
+      path: targetPath,
+      scope,
     });
+    const manifestPlatforms =
+      scope === 'project' ? readInitManifest(targetPath)?.platforms : undefined;
     if (ctx.flags.json === true) output.printJson(reports);
-    else printDoctorReports(reports, scopeFrom(ctx));
+    else printDoctorReports(reports, scope, manifestPlatforms);
     // A legacy or missing artifact is a warning, not a command failure: doctor
     // reports state, it does not gate on it.
     return { success: true, data: reports };

@@ -14,6 +14,7 @@ import type {
   ArtifactKind,
   Capability,
   InstallRequest,
+  InstallScope,
   PlatformAdapter,
   PlatformDoctorReport,
   PlatformId,
@@ -84,6 +85,55 @@ const KIND_CAPABILITY: Partial<Record<ArtifactKind, Capability>> = {
   status: 'status',
   permission: 'permissions',
 };
+
+/** Whether this adapter declares any native artifact at `scope` other than a shared skill root. */
+function hasNativeOwnArtifact(adapter: PlatformAdapter, scope: InstallScope): boolean {
+  const sharedSkill = sharedSkillSurface(adapter, scope);
+  return (Object.keys(adapter.paths.locations) as ArtifactKind[]).some((kind) => {
+    if (kind === 'skill' && sharedSkill) return false;
+    const loc = adapter.paths.locations[kind]?.[scope];
+    if (!loc || typeof loc === 'string') return false;
+    const capability = KIND_CAPABILITY[kind];
+    return !capability || adapter.capabilities[capability] === 'native';
+  });
+}
+
+export type PlatformInstallState = 'managed' | 'shared skills only' | 'not installed';
+export type PlatformAdapterState = PlatformInstallState | 'legacy';
+
+/**
+ * Classify a platform's install state from its doctor report without letting a
+ * co-owned shared skill root (e.g. `.agents/skills`) mark every platform that
+ * shares it as managed. A platform whose only native artifact at this scope is
+ * the shared skill root uses the init manifest's platform list to decide.
+ */
+export function platformInstallState(
+  report: PlatformDoctorReport,
+  scope: InstallScope,
+  manifestPlatforms?: readonly string[],
+): PlatformInstallState {
+  const managed = report.artifacts.filter((a) => a.state === 'managed');
+  if (managed.length === 0) return 'not installed';
+  const adapter = PLATFORM_REGISTRY[report.platform];
+  const sharedSkill = sharedSkillSurface(adapter, scope);
+  const sharedSkillPath = sharedSkill
+    ? resolveArtifactLocation(adapter, 'skill', scope)?.displayPath
+    : undefined;
+  if (managed.some((a) => a.path !== sharedSkillPath)) return 'managed';
+  if (!hasNativeOwnArtifact(adapter, scope) && manifestPlatforms?.includes(report.platform)) {
+    return 'managed';
+  }
+  return 'shared skills only';
+}
+
+export function platformAdapterState(
+  report: PlatformDoctorReport,
+  scope: InstallScope,
+  manifestPlatforms?: readonly string[],
+): PlatformAdapterState {
+  if (report.legacy.findings.length > 0) return 'legacy';
+  return platformInstallState(report, scope, manifestPlatforms);
+}
 
 export async function runPlatformsDoctor(request: {
   platform?: PlatformAdapter['id'];
