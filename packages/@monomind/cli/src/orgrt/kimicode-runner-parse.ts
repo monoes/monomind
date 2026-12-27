@@ -198,7 +198,7 @@ const PASSING_CAUSE_RE =
 
 /** Certain, lasting login or missing-key failures of the runtime itself. */
 const LASTING_LOGIN_RE =
-  /\bnot (?:logged|signed) in\b|\bplease run \/login\b|\blog ?in required\b|\brun [`'"]?(?:claude|codex|kimi|agy|antigravity|grok|pi|qwen|crush|copilot|hermes)(?:\s+auth)?\s+login\b|\bmissing api key\b|\bno api key (?:found|configured|provided|set)\b|\bapi key (?:is )?(?:missing|not set|not found|not configured|required)\b|\b[A-Z][A-Z0-9_]*_(?:API_KEY|TOKEN)\b is not set\b|\bMISSING_CREDENTIAL\b|\bcredentials_not_configured\b|\bmissing bearer or basic authentication\b|\bno inference provider configured\b|\bno providers? configured\b|\bno api keys or providers found\b|\bprovider is not configured\b/i;
+  /\bnot (?:logged|signed) in(?:to)?\b|\bplease run \/login\b|\blog ?in required\b|\brun [`'"]?(?:claude|codex|kimi|agy|antigravity|grok|pi|qwen|crush|copilot|hermes)(?:\s+auth)?\s+login\b|\bmissing api key\b|\bno api key (?:found|configured|provided|set)\b|\bapi key (?:is )?(?:missing|not set|not found|not configured|required)\b|\b[A-Z][A-Z0-9_]*_(?:API_KEY|TOKEN)\b is not set\b|\bMISSING_CREDENTIAL\b|\bcredentials_not_configured\b|\bmissing bearer or basic authentication\b|\bno inference provider configured\b|\bno providers? configured\b|\bno api keys or providers found\b|\bprovider is not configured\b/i;
 
 /** Certain, lasting invalid or revoked credential failures of the runtime itself. */
 const LASTING_CREDENTIAL_RE =

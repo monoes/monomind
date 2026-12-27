@@ -106,6 +106,13 @@ const TABLE: TableRow[] = [
     expectedCode: 'auth',
     orgFatal: false,
   },
+  {
+    source: 'review2: You are not logged into Antigravity.',
+    text: 'You are not logged into Antigravity.',
+    originMain: 'runner-error',
+    expectedCode: 'auth',
+    orgFatal: true,
+  },
 
   // review1-org.md
   {

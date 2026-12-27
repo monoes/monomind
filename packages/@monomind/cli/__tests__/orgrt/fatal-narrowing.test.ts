@@ -36,10 +36,15 @@ describe('narrow fatal classification (runtime executable, own auth, refused san
       'VercelAgentRunner: vendor "openai" requires the "@ai-sdk/openai" package. Install it: npm install @ai-sdk/openai',
       'Error: Claude Code executable not found at /usr/local/bin/claude',
       'Not logged in · Please run /login',
+      'You are not logged into Antigravity.',
       'HTTP 401: This API key has been revoked.',
     ]) {
       expect(isOrgFatalError(new Error(msg), msg), msg).toBe(true);
     }
+    expect(classifyStderr('You are not logged into Antigravity.')).toEqual({
+      fatal: true,
+      label: 'authentication/permission error',
+    });
   });
 
   it('never marks file ENOENT fatal', () => {
