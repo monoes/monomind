@@ -8,7 +8,7 @@ import { budgetClosureDetail, exhaustedDetail, orgBudgetedUsage } from './budget
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { isOpenQuestion, OPERATOR_NOTICE_ROLE } from './question-state.js';
-import { askHumanRecord, readQuestions } from './questions.js';
+import { askHumanRecord, readQuestions, rewordOpenQuestions } from './questions.js';
 
 export const BOSS_BUDGET_QUESTION_KIND = 'coordinator-budget-closure';
 
@@ -42,6 +42,17 @@ function bossRemedy(org: string, roleId: string, detail: string, orgWide: boolea
   return (
     `Raise ${field} for "${roleId}" in the org definition and run \`monomind org reload ${org}\` — ` +
     `the coordinator will reopen with its spend so far kept and continue.`
+  );
+}
+
+function bossQuestionText(org: string, roleId: string, detail: string, orgWide: boolean): string {
+  const workersNote = orgWide
+    ? 'In-flight turns will finish, and the run is paused until the ceiling is raised.'
+    : 'Running workers will finish their current work, and coordination is paused until the limit is raised.';
+  return (
+    `Coordinator "${roleId}" in org "${org}" was closed: ${detail}. ` +
+    `${workersNote} ${bossRemedy(org, roleId, detail, orgWide)} ` +
+    `Or stop the run with \`monomind org stop ${org}\`.`
   );
 }
 
@@ -81,13 +92,7 @@ export function raiseBossBudgetQuestion(
   running.bossBudgetQuestionPending = true;
   running.bossBudgetQuestionGuard = guard;
   const roleId = running.bossRoleId;
-  const workersNote = orgWide
-    ? 'In-flight turns will finish, and the run is paused until the ceiling is raised.'
-    : 'Running workers will finish their current work, and coordination is paused until the limit is raised.';
-  const text =
-    `Coordinator "${roleId}" in org "${org}" was closed: ${detail}. ` +
-    `${workersNote} ${bossRemedy(org, roleId, detail, orgWide)} ` +
-    `Or stop the run with \`monomind org stop ${org}\`.`;
+  const text = bossQuestionText(org, roleId, detail, orgWide);
 
   void askHumanRecord(daemon, org, OPERATOR_NOTICE_ROLE, text, true, {
     kind: BOSS_BUDGET_QUESTION_KIND,
@@ -133,6 +138,18 @@ export function onBossBudgetReopened(
   }
 }
 
+/** The limit was raised but is still below what was spent: the open question
+ *  takes the new numbers. */
+function refreshBossBudgetQuestion(daemon: OrgDaemon, org: string, running: RunningOrg): void {
+  const roleId = running.bossRoleId;
+  const detail = budgetClosureDetail(running, roleId);
+  if (!detail || !hasOpenBossBudgetQuestion(daemon.root, org)) return;
+  const boss = running.agents.get(roleId);
+  const orgWide = !!running.orgBudgetClosed?.has(roleId) && !(boss && exhaustedDetail(boss.policy));
+  const text = bossQuestionText(org, roleId, detail, orgWide);
+  void rewordOpenQuestions(daemon, org, BOSS_BUDGET_QUESTION_KIND, text);
+}
+
 /** If the coordinator is open and under budget (e.g. after resume or reload in
  *  a fresh daemon), close any leftover persisted budget-closure question. */
 export function reconcileBossBudgetQuestion(
@@ -141,7 +158,11 @@ export function reconcileBossBudgetQuestion(
   running: RunningOrg,
 ): void {
   const boss = running.agents.get(running.bossRoleId);
-  if (!boss || boss.mailbox.isClosed) return;
+  if (!boss) return;
+  if (boss.mailbox.isClosed) {
+    refreshBossBudgetQuestion(daemon, org, running);
+    return;
+  }
   const cap = running.def.run_config.budget_tokens;
   const underBudget =
     !(cap != null && orgBudgetedUsage(running) >= cap) &&

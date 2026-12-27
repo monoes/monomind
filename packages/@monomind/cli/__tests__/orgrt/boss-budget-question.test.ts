@@ -127,6 +127,16 @@ describe('coordinator budget closure raises a blocking operator question immedia
     expect(running.agents.get('dev')!.mailbox.isClosed).toBe(false);
     expect(await waitUntil(() => (running.agents.get('dev')?.policy.usageUsd ?? 0) > 0)).toBe(true);
 
+    // Raised, but still under what was spent: the same question now names the new limit.
+    writeOrg(root, {}, { boss: { budget_usd: 1.1 }, dev: { budget_usd: 10 } });
+    daemon.reloadOrgDef('o');
+    expect(
+      await waitUntil(() => pendingBlockingQuestions(root, 'o')[0]?.question.includes('/ $1.1)') ?? false),
+    ).toBe(true);
+    expect(pendingBlockingQuestions(root, 'o').map((q) => q.questionId)).toEqual([
+      pending[0].questionId,
+    ]);
+
     // Raise coordinator budget and reload: question closes and coordinator resumes and continues.
     const bossTurnsBefore = seenByRole.get('boss')?.length ?? 0;
     writeOrg(root, {}, { boss: { budget_usd: 5 }, dev: { budget_usd: 10 } });
@@ -208,6 +218,20 @@ describe('coordinator budget closure raises a blocking operator question immedia
     const pending = pendingBlockingQuestions(root, 'o');
     expect(pending[0].question).toMatch(/run_config\.budget_tokens/);
     expect(pending[0].question).toMatch(/monomind org reload/);
+
+    // Raised, but still under what was spent: the same question now names the new limit.
+    writeOrg(
+      root,
+      { budget_tokens: 1100 },
+      { boss: { budget_tokens: 50_000 }, dev: { budget_tokens: 50_000 } },
+    );
+    daemon.reloadOrgDef('o');
+    expect(
+      await waitUntil(() => / \/ 1100\)/.test(pendingBlockingQuestions(root, 'o')[0]?.question ?? '')),
+    ).toBe(true);
+    expect(pendingBlockingQuestions(root, 'o').map((q) => q.questionId)).toEqual([
+      pending[0].questionId,
+    ]);
 
     const bossTurnsBefore = seenByRole.get('boss')?.length ?? 0;
     writeOrg(

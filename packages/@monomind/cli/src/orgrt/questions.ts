@@ -124,6 +124,24 @@ function withQuestionsLock<T>(daemon: OrgDaemon, org: string, fn: () => Promise<
   return next;
 }
 
+/** Re-word the open questions of one daemon-assigned `kind`, keeping their ids. */
+export function rewordOpenQuestions(
+  daemon: OrgDaemon,
+  org: string,
+  kind: string,
+  text: string,
+): Promise<void> {
+  return withQuestionsLock(daemon, org, async () => {
+    const data = readQuestions(daemon.root, org);
+    const stale = data.questions.filter(
+      (q) => isOpenQuestion(q) && q.kind === kind && q.question !== text,
+    );
+    if (!stale.length) return;
+    for (const q of stale) q.question = text;
+    writeQuestions(daemon.root, org, data);
+  });
+}
+
 /** Agent-initiated human question (ask_human tool). Persists to questions.json (survives
  *  process/dashboard restarts) and emits a 'question' BusEvent so the dashboard's SSE
  *  stream and global inbox pick it up in real time. Returns a receipt string for the tool call.
