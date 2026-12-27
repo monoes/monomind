@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { validateAction } from '../../src/commands/org-observe.js';
 import { getToolMetadata } from '../../src/mcp-client.js';
+import { LEAN_ADVERTISED_TOOLS } from '../../src/mcp-client-roster.js';
 import {
   listSkills,
   resolveEffectiveToolProviders,
@@ -181,6 +182,31 @@ describe('skillToolProvider MCP server', () => {
         const meta = await getToolMetadata(name);
         if (meta) expect(meta.annotations?.readOnlyHint, name).toBe(true);
       }
+    },
+    30_000,
+  );
+
+  it(
+    'allows only read-only bundled skill tools and read-only default-listed tools, refusing monograph_staleness and monograph_dead_code',
+    async () => {
+      const bundledDeclared = skillTools(listSkills().map((s) => s.name));
+      const candidates = new Set([...bundledDeclared, ...LEAN_ADVERTISED_TOOLS]);
+      const expected: string[] = [];
+      for (const name of candidates) {
+        if (name === 'monodesign_fix') continue;
+        const meta = await getToolMetadata(name);
+        if (meta?.annotations?.readOnlyHint === true) expected.push(name);
+      }
+      expected.sort();
+
+      expect([...SKILL_READ_ONLY_TOOLS].sort()).toEqual(expected);
+
+      for (const refused of ['monograph_staleness', 'monograph_dead_code']) {
+        expect(SKILL_READ_ONLY_TOOLS.has(refused)).toBe(false);
+      }
+      writeSkill('zz-refused', ['monograph_staleness', 'monograph_dead_code']);
+      expect(skillToolProvider({ skills: ['zz-refused'] }, root)).toBeUndefined();
+      expect(await resolveEffectiveToolProviders({ skills: ['zz-refused'] }, root)).toEqual([]);
     },
     30_000,
   );
