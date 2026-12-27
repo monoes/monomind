@@ -7,6 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { VERSION } from '../index.js';
+import { isGeneratedMcpJson } from '../orgrt/plant-content.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { generateClaudeMd } from './claudemd-generator.js';
 import { guardFor } from './file-guard.js';
@@ -33,6 +34,14 @@ function namesMonomindServer(mcpPath: string): boolean {
     return !!JSON.parse(fs.readFileSync(mcpPath, 'utf-8'))?.mcpServers?.monomind;
   } catch {
     return false;
+  }
+}
+
+function warnIfUnapprovedMcp(mcpPath: string, result: InitResult): void {
+  if (!isGeneratedMcpJson(mcpPath)) {
+    (result.warnings ??= []).push(
+      '.mcp.json has entries beyond what monomind generates; before running an org, approve it with `monomind org approve-paths .mcp.json`.',
+    );
   }
 }
 
@@ -70,6 +79,7 @@ export async function writeMCPConfig(
       (result.warnings ??= []).push(
         `Updated ${label}; the previous file is in .monomind/backups/.`,
       );
+      warnIfUnapprovedMcp(mcpPath, result);
       return;
     }
     if (repin?.status === 'kept') {
@@ -81,6 +91,7 @@ export async function writeMCPConfig(
         `.mcp.json: left unchanged, and it has no monomind server. Add it with \`${add}\`.`,
       );
     }
+    warnIfUnapprovedMcp(mcpPath, result);
     result.skipped.push('.mcp.json');
     return;
   }
@@ -105,6 +116,7 @@ export async function writeMCPConfig(
   recordPin();
   atomicWriteFile(mcpPath, merged);
   result.created.files.push('.mcp.json (merged monomind server)');
+  warnIfUnapprovedMcp(mcpPath, result);
 }
 
 /**
