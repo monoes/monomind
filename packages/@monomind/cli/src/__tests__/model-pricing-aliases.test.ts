@@ -10,8 +10,9 @@ import {
   MODEL_DEFAULTS,
   MODEL_PRICING,
 } from '../pricing/model-pricing.js';
-import { _tokPrice } from '../ui/collector.mjs';
+import { _tokCost, _tokPrice } from '../ui/collector.mjs';
 import { _sjCalcCost } from '../ui/server.mjs';
+import { _sjGetPricing } from '../ui/server-pricing.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
@@ -124,10 +125,66 @@ describe('model-pricing short-name aliases point at the current Claude models', 
   });
 
   it('the org run cost estimate prices effort ids by prefix and keeps overrides first', () => {
-    expect(estimateRatePer1M('gemini-3.8-flash-high')).toBeCloseTo(3.75);
-    expect(estimateRatePer1M('gemini-3.8-flash-low')).toBeCloseTo(3.75);
-    expect(estimateRatePer1M('gemini-3.6-flash-high')).toBeCloseTo(3.75);
+    const flashRate = getModelPrice('gemini-3.8-flash')!.out * 1_000_000;
+    expect(estimateRatePer1M('gemini-3.8-flash-high')).toBeCloseTo(flashRate);
+    expect(estimateRatePer1M('gemini-3.8-flash-low')).toBeCloseTo(flashRate);
+    expect(estimateRatePer1M('gemini-3.6-flash-high')).toBeCloseTo(flashRate);
     expect(estimateRatePer1M('gemini-3.8-flash-high', { 'gemini-3.8-flash-high': 9 })).toBe(9);
     expect(estimateRatePer1M('no-such-model')).toBe(10);
+  });
+});
+
+describe('scheduled model price changes (next.from and at date)', () => {
+  const tracker = require(join(REPO_ROOT, '.claude/helpers/token-tracker.cjs'));
+
+  it('prices gemini-3.8-flash and gemini-3.6-flash at 0.75/3.75 before 2027-01-01 and 1.5/7.5 from 2027-01-01', () => {
+    const dec = '2026-12-31';
+    const jan = '2027-01-02';
+    const oldRow = { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 };
+    const newRow = { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 };
+
+    for (const id of ['gemini-3.8-flash', 'gemini-3.6-flash']) {
+      expect(getExactModelPrice(id, dec)).toMatchObject(oldRow);
+      expect(getExactModelPrice(id, jan)).toMatchObject(newRow);
+      expect(getModelPrice(`${id}-high`, dec)).toMatchObject(oldRow);
+      expect(getModelPrice(`${id}-high`, jan)).toMatchObject(newRow);
+      expect(_tokPrice(id, dec)).toMatchObject(oldRow);
+      expect(_tokPrice(id, jan)).toMatchObject(newRow);
+      expect(_sjGetPricing(id, dec)).toMatchObject(oldRow);
+      expect(_sjGetPricing(id, jan)).toMatchObject(newRow);
+      expect(tracker.getModelCosts(id, dec)).toMatchObject({ ...oldRow, fast: 1 });
+      expect(tracker.getModelCosts(id, jan)).toMatchObject({ ...newRow, fast: 1 });
+    }
+
+    const usage = { input_tokens: 1_000_000, output_tokens: 1_000_000 };
+    expect(_tokCost('gemini-3.8-flash', usage, '2026-12-31T23:00:00Z')).toBeCloseTo(4.5, 6);
+    expect(_tokCost('gemini-3.8-flash', usage, '2027-01-02T00:00:00Z')).toBeCloseTo(9.0, 6);
+    expect(_sjCalcCost('gemini-3.8-flash', usage, '2026-12-31T23:00:00Z')).toBeCloseTo(4.5, 6);
+    expect(_sjCalcCost('gemini-3.8-flash', usage, '2027-01-02T00:00:00Z')).toBeCloseTo(9.0, 6);
+  });
+
+  it('applies the 2027-01-12 cache-write fee to gemini-4-carbon, -neon and -hydrogen, leaving gemini-helium unchanged', () => {
+    const before = '2027-01-11';
+    const after = '2027-01-12';
+    const cases: Array<[string, number, number]> = [
+      ['gemini-4-carbon', 4e-6, 5e-6],
+      ['gemini-4-neon', 3e-6, 3.75e-6],
+      ['gemini-4-hydrogen', 1.5e-6, 1.875e-6],
+    ];
+    for (const [id, cwBefore, cwAfter] of cases) {
+      expect(getExactModelPrice(id, before)?.cw).toBe(cwBefore);
+      expect(getExactModelPrice(id, after)?.cw).toBe(cwAfter);
+      expect(_tokPrice(id, before)?.cw).toBe(cwBefore);
+      expect(_tokPrice(id, after)?.cw).toBe(cwAfter);
+      expect(_sjGetPricing(id, before)?.cw).toBe(cwBefore);
+      expect(_sjGetPricing(id, after)?.cw).toBe(cwAfter);
+      expect(tracker.getModelCosts(id, before)?.cw).toBe(cwBefore);
+      expect(tracker.getModelCosts(id, after)?.cw).toBe(cwAfter);
+    }
+
+    expect(MODEL_PRICING['gemini-helium'].next).toBeUndefined();
+    expect(getExactModelPrice('gemini-helium', before)?.cw).toBe(1.5e-6);
+    expect(getExactModelPrice('gemini-helium', after)?.cw).toBe(1.5e-6);
+    expect(getExactModelPrice('gemini-helium', '2027-02-01')?.cw).toBe(1.5e-6);
   });
 });

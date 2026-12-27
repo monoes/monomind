@@ -12,11 +12,21 @@
  */
 import { DEFAULT_CLAUDE_MODEL, LATEST_FLOOR } from '../latest-models.js';
 
+export interface ScheduledPrice {
+  /** UTC date (YYYY-MM-DD) when these rates take effect (inclusive). */
+  from: string;
+  in: number;
+  out: number;
+  cw: number;
+  cr: number;
+}
+
 export interface ModelPrice {
   in: number;
   out: number;
   cw: number;
   cr: number;
+  next?: ScheduledPrice;
 }
 
 /**
@@ -79,13 +89,43 @@ export const MODEL_PRICING: Record<string, ModelPrice> = {
   'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o-mini': { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6 },
   // ── Google ──────────────────────────────────────────────────────────────────
-  'gemini-4-carbon': { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6 },
-  'gemini-4-neon': { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6 },
-  'gemini-4-hydrogen': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
+  'gemini-4-carbon': {
+    in: 4e-6,
+    out: 20e-6,
+    cw: 4e-6,
+    cr: 0.2e-6,
+    next: { from: '2027-01-12', in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 },
+  },
+  'gemini-4-neon': {
+    in: 3e-6,
+    out: 15e-6,
+    cw: 3e-6,
+    cr: 0.15e-6,
+    next: { from: '2027-01-12', in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.15e-6 },
+  },
+  'gemini-4-hydrogen': {
+    in: 1.5e-6,
+    out: 7.5e-6,
+    cw: 1.5e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-12', in: 1.5e-6, out: 7.5e-6, cw: 1.875e-6, cr: 0.075e-6 },
+  },
   'gemini-helium': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
-  // Also prices the -high/-low effort ids by prefix. Rises to $1.50 / $7.50 (cache read $0.15) per 1M on 2027-01-01.
-  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 },
-  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 },
+  // Also prices the -high/-low effort ids by prefix. Doubles to $1.50 / $7.50 (cache read $0.15) per 1M on 2027-01-01.
+  'gemini-3.8-flash': {
+    in: 0.75e-6,
+    out: 3.75e-6,
+    cw: 0.75e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 },
+  },
+  'gemini-3.6-flash': {
+    in: 0.75e-6,
+    out: 3.75e-6,
+    cw: 0.75e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 },
+  },
   'gemini-3.1-pro-preview': { in: 2e-6, out: 12e-6, cw: 2e-6, cr: 0.2e-6 },
   'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
 };
@@ -126,31 +166,58 @@ export const MODEL_DEFAULTS = {
   opus: _ALIAS.opus as string,
 } as const;
 
+function resolvePriceAt(row: ModelPrice, at?: Date | string | number | null): ModelPrice {
+  if (!row.next) return row;
+  let ms =
+    at === undefined || at === null || at === ''
+      ? Date.now()
+      : at instanceof Date
+        ? at.getTime()
+        : typeof at === 'number'
+          ? at
+          : Date.parse(String(at));
+  if (!Number.isFinite(ms)) ms = Date.now();
+  const fromMs = Date.parse(
+    row.next.from.includes('T') ? row.next.from : `${row.next.from}T00:00:00Z`,
+  );
+  if (Number.isFinite(fromMs) && ms >= fromMs) {
+    return { in: row.next.in, out: row.next.out, cw: row.next.cw, cr: row.next.cr };
+  }
+  return row;
+}
+
 /**
  * The pricing entry for exactly this model (a date suffix, trailing [1m], or
  * @version aside), or `null`. No prefix or substring match: `gpt-5.5` is not
  * priced as `gpt-5`. For runtimes that report a cost from it, where a wrong
  * price is worse than an unknown one (a USD budget would trip late).
  */
-export function getExactModelPrice(modelId: string): ModelPrice | null {
+export function getExactModelPrice(
+  modelId: string,
+  at?: Date | string | number | null,
+): ModelPrice | null {
   const key = canonicalModelKey(modelId);
-  return MODEL_PRICING[key] ?? null;
+  const row = MODEL_PRICING[key];
+  return row ? resolvePriceAt(row, at) : null;
 }
 
 /**
  * Resolve a raw model string (may include date suffix, trailing [1m], or
- * @version) to its pricing entry. Longest matching key wins. Returns `null`
- * when the model is unknown.
+ * @version) to its pricing entry at `at` (defaults to now). Longest matching
+ * key wins. Returns `null` when the model is unknown.
  */
-export function getModelPrice(modelId: string): ModelPrice | null {
+export function getModelPrice(
+  modelId: string,
+  at?: Date | string | number | null,
+): ModelPrice | null {
   const key = canonicalModelKey(modelId);
-  if (MODEL_PRICING[key]) return MODEL_PRICING[key];
+  if (MODEL_PRICING[key]) return resolvePriceAt(MODEL_PRICING[key], at);
   // Longest-key-first prefix, then substring fallback for versioned model strings.
   for (const k of _SORTED_KEYS) {
-    if (key.startsWith(k)) return MODEL_PRICING[k];
+    if (key.startsWith(k)) return resolvePriceAt(MODEL_PRICING[k], at);
   }
   for (const k of _SORTED_KEYS) {
-    if (key.includes(k)) return MODEL_PRICING[k];
+    if (key.includes(k)) return resolvePriceAt(MODEL_PRICING[k], at);
   }
   return null;
 }

@@ -196,7 +196,7 @@ export async function handleRoutesEvents(req, res, url, corsOrigin, ctx) {
               }
               if (e.type === 'assistant' && e.message?.usage) {
                 const _m = e.message.model || '';
-                totalCost += _sjCalcCost(_m, e.message.usage);
+                totalCost += _sjCalcCost(_m, e.message.usage, e.timestamp) ?? 0;
                 if (!_sjHasPricing(_m))
                   unknownPricingModels.add(_m.replace(/@.*$/, '').replace(/-\d{8}$/, ''));
               }

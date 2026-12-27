@@ -58,12 +58,12 @@ const FALLBACK_PRICING = {
   'gpt-5':            { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
   'gpt-4o':           { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6, fast: 1 },
   'gpt-4o-mini':      { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6, fast: 1 },
-  'gemini-4-carbon':  { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6, fast: 1 },
-  'gemini-4-neon':    { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6, fast: 1 },
-  'gemini-4-hydrogen':{ in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6, fast: 1 },
+  'gemini-4-carbon':  { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6, fast: 1, next: { from: '2027-01-12', in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 } },
+  'gemini-4-neon':    { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6, fast: 1, next: { from: '2027-01-12', in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.15e-6 } },
+  'gemini-4-hydrogen':{ in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-12', in: 1.5e-6, out: 7.5e-6, cw: 1.875e-6, cr: 0.075e-6 } },
   'gemini-helium':    { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6, fast: 1 },
-  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1 }, // doubles 2027-01-01
-  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1 }, // doubles 2027-01-01
+  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 } },
+  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6, fast: 1, next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 } },
   'gemini-3.1-pro-preview': { in: 2e-6, out: 12e-6, cw: 2e-6, cr: 0.2e-6, fast: 1 },
   'gemini-2.5-pro':   { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6, fast: 1 },
 };
@@ -139,19 +139,32 @@ function getCanonical(model) {
   return MODEL_ALIAS[stripped] || stripped;
 }
 
-function getModelCosts(model) {
+function resolveCostAt(row, at) {
+  if (!row.next) return row;
+  var ms = (at === undefined || at === null || at === '')
+    ? Date.now()
+    : (at instanceof Date ? at.getTime() : (typeof at === 'number' ? at : Date.parse(String(at))));
+  if (!Number.isFinite(ms)) ms = Date.now();
+  var fromMs = Date.parse(row.next.from.indexOf('T') !== -1 ? row.next.from : row.next.from + 'T00:00:00Z');
+  if (Number.isFinite(fromMs) && ms >= fromMs) {
+    return { in: row.next.in, out: row.next.out, cw: row.next.cw, cr: row.next.cr, fast: row.fast };
+  }
+  return row;
+}
+
+function getModelCosts(model, at) {
   var canonical = getCanonical(model);
   // Exact match
-  if (FALLBACK_PRICING[canonical]) return FALLBACK_PRICING[canonical];
+  if (FALLBACK_PRICING[canonical]) return resolveCostAt(FALLBACK_PRICING[canonical], at);
   // Longest-key-first prefix match
   for (var i = 0; i < FALLBACK_PRICING_KEYS.length; i++) {
     var key = FALLBACK_PRICING_KEYS[i];
-    if (canonical.startsWith(key)) return FALLBACK_PRICING[key];
+    if (canonical.startsWith(key)) return resolveCostAt(FALLBACK_PRICING[key], at);
   }
   // Longest-key-first substring match
   for (var j = 0; j < FALLBACK_PRICING_KEYS.length; j++) {
     var skey = FALLBACK_PRICING_KEYS[j];
-    if (canonical.indexOf(skey) !== -1) return FALLBACK_PRICING[skey];
+    if (canonical.indexOf(skey) !== -1) return resolveCostAt(FALLBACK_PRICING[skey], at);
   }
   return null;
 }
@@ -166,8 +179,8 @@ function getShortModelName(model) {
   return canonical;
 }
 
-function calculateCost(model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed) {
-  var costs = getModelCosts(model);
+function calculateCost(model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed, at) {
+  var costs = getModelCosts(model, at);
   if (!costs) return 0;
   var multiplier = (speed === 'fast') ? costs.fast : 1;
   return multiplier * (
@@ -289,7 +302,7 @@ function parseApiCall(entry) {
   var cacheRead = u.cache_read_input_tokens || 0;
   var webSearch = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
   var speed = u.speed || 'standard';
-  var cost = calculateCost(msg.model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed);
+  var cost = calculateCost(msg.model, inputTokens, outputTokens, cacheWrite, cacheRead, webSearch, speed, entry.timestamp);
   return {
     model: msg.model,
     inputTokens: inputTokens,

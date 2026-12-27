@@ -49,19 +49,69 @@ const _SJ_PRICING = {
   'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o-mini': { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6 },
   // Google
-  'gemini-4-carbon': { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6 },
-  'gemini-4-neon': { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6 },
-  'gemini-4-hydrogen': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
+  'gemini-4-carbon': {
+    in: 4e-6,
+    out: 20e-6,
+    cw: 4e-6,
+    cr: 0.2e-6,
+    next: { from: '2027-01-12', in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 },
+  },
+  'gemini-4-neon': {
+    in: 3e-6,
+    out: 15e-6,
+    cw: 3e-6,
+    cr: 0.15e-6,
+    next: { from: '2027-01-12', in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.15e-6 },
+  },
+  'gemini-4-hydrogen': {
+    in: 1.5e-6,
+    out: 7.5e-6,
+    cw: 1.5e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-12', in: 1.5e-6, out: 7.5e-6, cw: 1.875e-6, cr: 0.075e-6 },
+  },
   'gemini-helium': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
-  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
-  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
+  'gemini-3.8-flash': {
+    in: 0.75e-6,
+    out: 3.75e-6,
+    cw: 0.75e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 },
+  },
+  'gemini-3.6-flash': {
+    in: 0.75e-6,
+    out: 3.75e-6,
+    cw: 0.75e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 },
+  },
   'gemini-3.1-pro-preview': { in: 2e-6, out: 12e-6, cw: 2e-6, cr: 0.2e-6 },
   'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
 };
 
 const _SJ_PRICING_KEYS = Object.keys(_SJ_PRICING).sort((a, b) => b.length - a.length);
 
-export function _sjGetPricing(model) {
+function _sjPriceAt(row, at) {
+  if (!row.next) return row;
+  let ms =
+    at === undefined || at === null || at === ''
+      ? Date.now()
+      : at instanceof Date
+        ? at.getTime()
+        : typeof at === 'number'
+          ? at
+          : Date.parse(String(at));
+  if (!Number.isFinite(ms)) ms = Date.now();
+  const fromMs = Date.parse(
+    row.next.from.includes('T') ? row.next.from : `${row.next.from}T00:00:00Z`,
+  );
+  if (Number.isFinite(fromMs) && ms >= fromMs) {
+    return { in: row.next.in, out: row.next.out, cw: row.next.cw, cr: row.next.cr };
+  }
+  return row;
+}
+
+export function _sjGetPricing(model, at) {
   const _ALIAS = {
     haiku: 'claude-haiku-4-5-20251001',
     opus: 'claude-opus-5-6',
@@ -74,13 +124,13 @@ export function _sjGetPricing(model) {
     .replace(/\[1m\]$/i, '')
     .replace(/-\d{8}$/, '');
   canonical = _ALIAS[canonical] || canonical;
-  if (_SJ_PRICING[canonical]) return _SJ_PRICING[canonical];
+  if (_SJ_PRICING[canonical]) return _sjPriceAt(_SJ_PRICING[canonical], at);
   // Longest key wins so 'gpt-4o-mini' never resolves to the pricier 'gpt-4o'.
   for (const k of _SJ_PRICING_KEYS) {
-    if (canonical.startsWith(k)) return _SJ_PRICING[k];
+    if (canonical.startsWith(k)) return _sjPriceAt(_SJ_PRICING[k], at);
   }
   for (const k of _SJ_PRICING_KEYS) {
-    if (canonical.includes(k)) return _SJ_PRICING[k];
+    if (canonical.includes(k)) return _sjPriceAt(_SJ_PRICING[k], at);
   }
   return null;
 }
@@ -96,8 +146,8 @@ export function _sjHasPricing(model) {
   return _sjGetPricing(model) !== null;
 }
 
-export function _sjCalcCost(model, usage) {
-  const p = _sjGetPricing(model);
+export function _sjCalcCost(model, usage, at) {
+  const p = _sjGetPricing(model, at);
   if (!p) return null; // unpriced model — callers must not count it as a genuine $0
   if (!usage) return 0;
   const webSearch = (usage.server_tool_use?.web_search_requests || 0) * 0.01;

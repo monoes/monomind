@@ -71,17 +71,66 @@ const _TOK_PRICES = {
   'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o-mini': { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6 },
   // Google
-  'gemini-4-carbon': { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6 },
-  'gemini-4-neon': { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6 },
-  'gemini-4-hydrogen': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
+  'gemini-4-carbon': {
+    in: 4e-6,
+    out: 20e-6,
+    cw: 4e-6,
+    cr: 0.2e-6,
+    next: { from: '2027-01-12', in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 },
+  },
+  'gemini-4-neon': {
+    in: 3e-6,
+    out: 15e-6,
+    cw: 3e-6,
+    cr: 0.15e-6,
+    next: { from: '2027-01-12', in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.15e-6 },
+  },
+  'gemini-4-hydrogen': {
+    in: 1.5e-6,
+    out: 7.5e-6,
+    cw: 1.5e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-12', in: 1.5e-6, out: 7.5e-6, cw: 1.875e-6, cr: 0.075e-6 },
+  },
   'gemini-helium': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
-  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
-  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
+  'gemini-3.8-flash': {
+    in: 0.75e-6,
+    out: 3.75e-6,
+    cw: 0.75e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 },
+  },
+  'gemini-3.6-flash': {
+    in: 0.75e-6,
+    out: 3.75e-6,
+    cw: 0.75e-6,
+    cr: 0.075e-6,
+    next: { from: '2027-01-01', in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.15e-6 },
+  },
   'gemini-3.1-pro-preview': { in: 2e-6, out: 12e-6, cw: 2e-6, cr: 0.2e-6 },
   'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
 };
 const _TOK_PRICE_KEYS = Object.keys(_TOK_PRICES).sort((a, b) => b.length - a.length);
-function _tokPrice(model) {
+function _tokPriceAt(row, at) {
+  if (!row.next) return row;
+  let ms =
+    at === undefined || at === null || at === ''
+      ? Date.now()
+      : at instanceof Date
+        ? at.getTime()
+        : typeof at === 'number'
+          ? at
+          : Date.parse(String(at));
+  if (!Number.isFinite(ms)) ms = Date.now();
+  const fromMs = Date.parse(
+    row.next.from.includes('T') ? row.next.from : `${row.next.from}T00:00:00Z`,
+  );
+  if (Number.isFinite(fromMs) && ms >= fromMs) {
+    return { in: row.next.in, out: row.next.out, cw: row.next.cw, cr: row.next.cr };
+  }
+  return row;
+}
+function _tokPrice(model, at) {
   const _ALIAS = {
     haiku: 'claude-haiku-4-5-20251001',
     opus: 'claude-opus-5-6',
@@ -94,12 +143,12 @@ function _tokPrice(model) {
     .replace(/\[1m\]$/i, '')
     .replace(/-\d{8}$/, '');
   k = _ALIAS[k] || k;
-  if (_TOK_PRICES[k]) return _TOK_PRICES[k];
+  if (_TOK_PRICES[k]) return _tokPriceAt(_TOK_PRICES[k], at);
   for (const p of _TOK_PRICE_KEYS) {
-    if (k.startsWith(p)) return _TOK_PRICES[p];
+    if (k.startsWith(p)) return _tokPriceAt(_TOK_PRICES[p], at);
   }
   for (const p of _TOK_PRICE_KEYS) {
-    if (k.includes(p)) return _TOK_PRICES[p];
+    if (k.includes(p)) return _tokPriceAt(_TOK_PRICES[p], at);
   }
   // #124: previously silently returned a hardcoded Sonnet rate here, so an
   // unrecognized model (e.g. a newly-released one not yet in this table)
@@ -113,8 +162,8 @@ function _tokPrice(model) {
 function _tokHasPricing(model) {
   return _tokPrice(model) !== null;
 }
-function _tokCost(model, usage) {
-  const p = _tokPrice(model);
+function _tokCost(model, usage, at) {
+  const p = _tokPrice(model, at);
   if (!p) return 0; // unpriced model — see _tokPrice's comment; 0 here, not a guessed price
   const webSearch = (usage.server_tool_use?.web_search_requests || 0) * 0.01;
   return (
@@ -198,7 +247,7 @@ function collectTokens(projectDir, days = 14) {
       if (entry.type === 'assistant' && entry.message?.usage) {
         const usage = entry.message.usage;
         const model = entry.message.model || '';
-        const cost = _tokCost(model, usage);
+        const cost = _tokCost(model, usage, entry.timestamp);
         const unpriced = !_tokHasPricing(model);
         if (unpriced) unknownModels.add(model || '(unknown)');
         const tokIn =
