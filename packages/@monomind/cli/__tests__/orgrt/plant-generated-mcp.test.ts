@@ -331,11 +331,80 @@ describe('writeMCPConfig approve-paths guidance', () => {
     summary: { skillsCount: 0, commandsCount: 0, agentsCount: 0, hooksEnabled: 0 },
   });
 
-  it('tells the user to run monomind org approve-paths .mcp.json on a freshly generated .mcp.json without auto-approving it', async () => {
+  it('tells the user to run monomind org approve-paths .mcp.json on a freshly generated uncommitted .mcp.json in a git repo without auto-approving it', async () => {
+    gitInit(root);
     const result = freshResult();
     await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, result);
     expect(result.warnings?.join('\n') ?? '').toContain('monomind org approve-paths .mcp.json');
+    expect(approvalCandidates({ root, operatorDir: op, home, env: {} }, [mcpPath()])).toEqual([
+      mcpPath(),
+    ]);
     expect(existsSync(join(op, 'approved-mcp.json'))).toBe(false);
+  });
+
+  it('omits the approve-paths warning when .mcp.json is committed in git', async () => {
+    gitInit(root);
+    writeFileSync(mcpPath(), generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: root }));
+    git(root, 'add', '.mcp.json');
+    git(root, 'commit', '-qm', 'commit mcp');
+
+    const skipResult = freshResult();
+    await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, skipResult);
+    expect(skipResult.warnings?.join('\n') ?? '').not.toContain('approve-paths');
+    expect(approvalCandidates({ root, operatorDir: op, home, env: {} }, [mcpPath()])).toEqual([]);
+
+    // Also when a committed .mcp.json has extra user servers (skip and --force merge)
+    writeFileSync(
+      mcpPath(),
+      JSON.stringify({
+        mcpServers: {
+          monomind: generatedEntry(),
+          custom: { command: 'custom-bin', args: [] },
+        },
+      }),
+    );
+    git(root, 'add', '.mcp.json');
+    git(root, 'commit', '-qm', 'commit custom mcp');
+
+    const customSkip = freshResult();
+    await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, customSkip);
+    expect(customSkip.warnings?.join('\n') ?? '').not.toContain('approve-paths');
+
+    const customMerge = freshResult();
+    await writeMCPConfig(
+      root,
+      { ...DEFAULT_INIT_OPTIONS, targetDir: root, force: true },
+      customMerge,
+    );
+    expect(customMerge.warnings?.join('\n') ?? '').not.toContain('approve-paths');
+  });
+
+  it('omits the approve-paths warning in a folder without git', async () => {
+    const fresh = freshResult();
+    await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, fresh);
+    expect(fresh.warnings?.join('\n') ?? '').not.toContain('approve-paths');
+    expect(approvalCandidates({ root, operatorDir: op, home, env: {} }, [mcpPath()])).toEqual([]);
+
+    writeFileSync(
+      mcpPath(),
+      JSON.stringify({
+        mcpServers: {
+          monomind: generatedEntry(),
+          custom: { command: 'custom-bin', args: [] },
+        },
+      }),
+    );
+    const customSkip = freshResult();
+    await writeMCPConfig(root, { ...DEFAULT_INIT_OPTIONS, targetDir: root }, customSkip);
+    expect(customSkip.warnings?.join('\n') ?? '').not.toContain('approve-paths');
+
+    const customMerge = freshResult();
+    await writeMCPConfig(
+      root,
+      { ...DEFAULT_INIT_OPTIONS, targetDir: root, force: true },
+      customMerge,
+    );
+    expect(customMerge.warnings?.join('\n') ?? '').not.toContain('approve-paths');
   });
 
   it('omits the approve-paths warning once .mcp.json is already approved', async () => {
@@ -348,7 +417,8 @@ describe('writeMCPConfig approve-paths guidance', () => {
     expect(skipResult.warnings?.join('\n') ?? '').not.toContain('approve-paths');
   });
 
-  it('prints approve-paths when .mcp.json also holds user servers (skip and --force merge)', async () => {
+  it('prints approve-paths when an untracked .mcp.json in a git repo also holds user servers (skip and --force merge)', async () => {
+    gitInit(root);
     const userMcp = JSON.stringify({
       mcpServers: {
         monomind: generatedEntry(),
