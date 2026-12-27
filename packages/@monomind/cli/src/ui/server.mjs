@@ -44,6 +44,7 @@ import {
   _updateRunState,
   parseAgentDef,
 } from './server-orgutils.mjs';
+import { _sjCalcCost, _sjHasPricing } from './server-pricing.mjs';
 import { checkRequestGate } from './server-request-gate.mjs';
 import {
   _closeRunDb,
@@ -61,6 +62,8 @@ import { addMmClient, broadcastMm, getSseClientCount, removeMmClient } from './s
 // Re-exported: these used to be defined directly here; other modules/tests still
 // import them by name from 'ui/server.mjs'.
 export {
+  _sjCalcCost,
+  _sjHasPricing,
   getMonomindHome,
   isAllowedHost,
   openUrl,
@@ -68,76 +71,6 @@ export {
   resolveAllowedHosts,
   watchSafely,
 };
-
-// Pricing per token (mirrors token-tracker.cjs FALLBACK_PRICING)
-const _SJ_PRICING = {
-  'claude-fable-5-1': { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 0.25e-6 },
-  'claude-opus-5': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
-  'claude-opus-4-7': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
-  'claude-opus-4-6': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
-  'claude-opus-4-5': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
-  'claude-opus-4-1': { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 },
-  'claude-opus-4': { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 },
-  'claude-sonnet-5': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.2e-6 },
-  'claude-sonnet-4-6': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
-  'claude-sonnet-4-5': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
-  'claude-sonnet-4': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
-  'claude-3-7-sonnet': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
-  'claude-3-5-sonnet': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
-  'claude-haiku-5-5': { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6 }, // base tier (<=100K prompt)
-  'claude-haiku-4-5': { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.1e-6 },
-  'claude-haiku-4': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6 },
-  'claude-3-5-haiku': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6 },
-  'gpt-5': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
-  'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
-  'gpt-4o-mini': { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6 },
-  'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
-  'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
-};
-function _sjGetPricing(model) {
-  const _ALIAS = {
-    haiku: 'claude-haiku-4-5-20251001',
-    opus: 'claude-opus-5',
-    // claude-sonnet-5 = DEFAULT_CLAUDE_MODEL (src/orgrt/vercel-providers.ts); .mjs can't import TS.
-    sonnet: 'claude-sonnet-5',
-    fable: 'claude-fable-5-1',
-  };
-  let canonical = (model || '').replace(/@.*$/, '').replace(/-\d{8}$/, '');
-  canonical = _ALIAS[canonical] || canonical;
-  if (_SJ_PRICING[canonical]) return _SJ_PRICING[canonical];
-  // Longest key wins so 'gpt-4o-mini' never resolves to the cheaper-to-match 'gpt-4o'.
-  const keys = Object.keys(_SJ_PRICING).sort((a, b) => b.length - a.length);
-  for (const k of keys) {
-    if (canonical.startsWith(k)) return _SJ_PRICING[k];
-  }
-  for (const k of keys) {
-    if (canonical.includes(k)) return _SJ_PRICING[k];
-  }
-  return null;
-}
-/**
- * True when this model has a pricing row (directly, by alias, or by prefix match).
- * A model with no row cannot be costed — every caller that sums _sjCalcCost() must
- * use this to mark the total as INCOMPLETE rather than presenting the missing
- * contribution as a genuine $0.00. The table above is a hand-maintained snapshot,
- * so newly released models land here routinely.
- */
-export function _sjHasPricing(model) {
-  return _sjGetPricing(model) !== null;
-}
-export function _sjCalcCost(model, usage) {
-  const p = _sjGetPricing(model);
-  if (!p) return null; // unpriced model — callers must not count it as a genuine $0
-  if (!usage) return 0;
-  const webSearch = (usage.server_tool_use?.web_search_requests || 0) * 0.01;
-  return (
-    (usage.input_tokens || 0) * p.in +
-    (usage.output_tokens || 0) * p.out +
-    (usage.cache_creation_input_tokens || 0) * p.cw +
-    (usage.cache_read_input_tokens || 0) * p.cr +
-    webSearch
-  );
-} // key: resolved dir → { status, sections, files, error, startedAt, completedAt }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

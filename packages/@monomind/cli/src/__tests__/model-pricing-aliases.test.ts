@@ -1,19 +1,106 @@
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { estimateRatePer1M } from '../commands/org-run-preview.js';
-import { DEFAULT_CLAUDE_MODEL } from '../orgrt/vercel-providers.js';
-import { getModelPrice, MODEL_DEFAULTS, MODEL_PRICING } from '../pricing/model-pricing.js';
+import { DEFAULT_CLAUDE_MODEL, LATEST_FLOOR } from '../latest-models.js';
+import { isBlockedModel } from '../model-guard.js';
+import {
+  getExactModelPrice,
+  getModelPrice,
+  MODEL_DEFAULTS,
+  MODEL_PRICING,
+} from '../pricing/model-pricing.js';
+import { _tokPrice } from '../ui/collector.mjs';
+import { _sjCalcCost } from '../ui/server.mjs';
+
+const require = createRequire(import.meta.url);
+const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 
 describe('model-pricing short-name aliases point at the current Claude models', () => {
   it('MODEL_DEFAULTS resolve to the current family (sonnet = DEFAULT_CLAUDE_MODEL)', () => {
     expect(MODEL_DEFAULTS.sonnet).toBe(DEFAULT_CLAUDE_MODEL);
-    expect(MODEL_DEFAULTS.opus).toBe('claude-opus-5');
+    expect(MODEL_DEFAULTS.opus).toBe(LATEST_FLOOR.claude.opus);
     expect(MODEL_DEFAULTS.haiku).toBe('claude-haiku-5-5');
   });
 
-  it('aliases price as their current model', () => {
-    expect(getModelPrice('sonnet')).toBe(MODEL_PRICING['claude-sonnet-5']);
-    expect(getModelPrice('opus')).toBe(MODEL_PRICING['claude-opus-5']);
+  it('aliases price as their current model in all four pricing tables', () => {
+    expect(getModelPrice('sonnet')).toBe(MODEL_PRICING[DEFAULT_CLAUDE_MODEL]);
+    expect(getModelPrice('opus')).toBe(MODEL_PRICING[LATEST_FLOOR.claude.opus]);
     expect(getModelPrice('haiku')).toBe(MODEL_PRICING['claude-haiku-4-5']);
+
+    expect(_tokPrice('sonnet')).toEqual(MODEL_PRICING['claude-sonnet-5-6']);
+    expect(_tokPrice('opus')).toEqual(MODEL_PRICING['claude-opus-5-6']);
+
+    const usage = { input_tokens: 1_000_000, cache_read_input_tokens: 1_000_000 };
+    expect(_sjCalcCost('sonnet', usage)).toBeCloseTo(
+      1_000_000 * (MODEL_PRICING['claude-sonnet-5-6'].in + MODEL_PRICING['claude-sonnet-5-6'].cr),
+      6,
+    );
+    expect(_sjCalcCost('opus', usage)).toBeCloseTo(
+      1_000_000 * (MODEL_PRICING['claude-opus-5-6'].in + MODEL_PRICING['claude-opus-5-6'].cr),
+      6,
+    );
+
+    const tracker = require(join(REPO_ROOT, '.claude/helpers/token-tracker.cjs'));
+    expect(tracker.getModelCosts('sonnet')).toMatchObject(MODEL_PRICING['claude-sonnet-5-6']);
+    expect(tracker.getModelCosts('opus')).toMatchObject(MODEL_PRICING['claude-opus-5-6']);
+  });
+
+  it('every unblocked LATEST_FLOOR id has an exact price', () => {
+    for (const [runtime, families] of Object.entries(LATEST_FLOOR)) {
+      for (const [family, rawId] of Object.entries(families)) {
+        if (isBlockedModel(rawId)) continue;
+        const id = runtime === 'antigravity' ? rawId.replace(/-(low|medium|high)$/, '') : rawId;
+        const price = getExactModelPrice(id);
+        expect(price, `${runtime}.${family} (${id})`).not.toBeNull();
+      }
+    }
+  });
+
+  it('prices claude-opus-5-6 and claude-opus-4-8 at their current rates', () => {
+    const opus56 = getExactModelPrice('claude-opus-5-6');
+    expect(opus56).not.toBeNull();
+    expect(opus56?.in).toBe(4e-6);
+    expect(opus56?.out).toBe(20e-6);
+    expect(opus56?.cw).toBe(5e-6);
+    expect(opus56?.cr).toBe(0.2e-6);
+
+    const opus48 = getExactModelPrice('claude-opus-4-8');
+    expect(opus48).not.toBeNull();
+    expect(opus48?.out).toBe(25e-6);
+  });
+
+  it('strips trailing [1m] in all four pricing tables', () => {
+    const expected = MODEL_PRICING['claude-opus-5-6'];
+    expect(expected).toBeDefined();
+    expect(getExactModelPrice('claude-opus-5-6[1m]')).toEqual(expected);
+    expect(getModelPrice('claude-opus-5-6[1m]')).toEqual(expected);
+    expect(_tokPrice('claude-opus-5-6[1m]')).toEqual(expected);
+
+    const usage = {
+      input_tokens: 1_000_000,
+      output_tokens: 0,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 1_000_000,
+    };
+    const expectedCost = 1_000_000 * expected.in + 1_000_000 * expected.cr;
+    expect(_sjCalcCost('claude-opus-5-6[1m]', usage)).toBeCloseTo(expectedCost, 6);
+
+    const tracker = require(join(REPO_ROOT, '.claude/helpers/token-tracker.cjs'));
+    expect(tracker.getModelCosts('claude-opus-5-6[1m]')).toMatchObject(expected);
+  });
+
+  it('prefers the longest matching key across prefix/substring lookups', () => {
+    expect(getModelPrice('gpt-4o-mini-2024')).toEqual(MODEL_PRICING['gpt-4o-mini']);
+    expect(getModelPrice('gpt-5.4-mini-20260101')).toEqual(MODEL_PRICING['gpt-5.4-mini']);
+    expect(_tokPrice('gpt-4o-mini-2024')).toEqual(MODEL_PRICING['gpt-4o-mini']);
+    expect(_tokPrice('gpt-5.4-mini-20260101')).toEqual(MODEL_PRICING['gpt-5.4-mini']);
+
+    const tracker = require(join(REPO_ROOT, '.claude/helpers/token-tracker.cjs'));
+    expect(tracker.getModelCosts('gpt-4o-mini-2024')).toMatchObject(MODEL_PRICING['gpt-4o-mini']);
+    expect(tracker.getModelCosts('gpt-5.4-mini-20260101')).toMatchObject(
+      MODEL_PRICING['gpt-5.4-mini'],
+    );
   });
 
   it('keeps pricing rows for superseded ids so historical sessions still cost', () => {
@@ -27,17 +114,19 @@ describe('model-pricing short-name aliases point at the current Claude models', 
     expect(getModelPrice('claude-haiku-5-5-20261001')).toEqual(row);
   });
 
-  it('prices the gemini-3.8-flash effort ids from the one base row', () => {
+  it('prices the gemini-3.8-flash and gemini-3.6-flash effort ids from their base rows', () => {
     const row = { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 };
-    expect(MODEL_PRICING['gemini-3.8-flash']).toEqual(row);
-    expect(getModelPrice('gemini-3.8-flash-high')).toBe(MODEL_PRICING['gemini-3.8-flash']);
-    expect(getModelPrice('gemini-3.8-flash-low')).toBe(MODEL_PRICING['gemini-3.8-flash']);
+    expect(MODEL_PRICING['gemini-3.8-flash']).toMatchObject(row);
+    expect(MODEL_PRICING['gemini-3.6-flash']).toMatchObject(row);
+    expect(getModelPrice('gemini-3.8-flash-high')).toMatchObject(row);
+    expect(getModelPrice('gemini-3.8-flash-low')).toMatchObject(row);
+    expect(getModelPrice('gemini-3.6-flash-high')).toMatchObject(row);
   });
 
   it('the org run cost estimate prices effort ids by prefix and keeps overrides first', () => {
     expect(estimateRatePer1M('gemini-3.8-flash-high')).toBeCloseTo(3.75);
     expect(estimateRatePer1M('gemini-3.8-flash-low')).toBeCloseTo(3.75);
-    expect(estimateRatePer1M('gemini-3.6-flash-high')).toBe(1);
+    expect(estimateRatePer1M('gemini-3.6-flash-high')).toBeCloseTo(3.75);
     expect(estimateRatePer1M('gemini-3.8-flash-high', { 'gemini-3.8-flash-high': 9 })).toBe(9);
     expect(estimateRatePer1M('no-such-model')).toBe(10);
   });

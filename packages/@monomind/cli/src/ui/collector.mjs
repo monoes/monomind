@@ -21,17 +21,23 @@ import {
 import fs from './project-fs.mjs';
 
 // Single source-of-truth for all model pricing (canonical list from src/pricing/model-pricing.ts).
-// server.mjs imports _tokPrice and _tokCost from here instead of duplicating this table.
 const _TOK_PRICES = {
-  // Opus
+  // Fable & Opus
+  'claude-fable-5-2': { in: 8e-6, out: 40e-6, cw: 10e-6, cr: 0.2e-6 },
   'claude-fable-5-1': { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 0.25e-6 },
+  'claude-fable-5': { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 1e-6 },
+  'claude-opus-5-6': { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 },
+  'claude-opus-5-5': { in: 4e-6, out: 20e-6, cw: 5e-6, cr: 0.2e-6 },
   'claude-opus-5': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
+  'claude-opus-4-8': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
   'claude-opus-4-7': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
   'claude-opus-4-6': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
   'claude-opus-4-5': { in: 5e-6, out: 25e-6, cw: 6.25e-6, cr: 0.5e-6 },
   'claude-opus-4-1': { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 },
   'claude-opus-4': { in: 15e-6, out: 75e-6, cw: 18.75e-6, cr: 1.5e-6 },
   // Sonnet
+  'claude-sonnet-5-6': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6 },
+  'claude-sonnet-5-5': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6 },
   'claude-sonnet-5': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.2e-6 },
   'claude-sonnet-4-6': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
   'claude-sonnet-4-5': { in: 3e-6, out: 15e-6, cw: 3.75e-6, cr: 0.3e-6 },
@@ -44,32 +50,62 @@ const _TOK_PRICES = {
   'claude-haiku-4': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6 },
   'claude-3-5-haiku': { in: 0.8e-6, out: 4e-6, cw: 1e-6, cr: 0.08e-6 },
   // OpenAI
+  'gpt-6.3-astra': { in: 8e-6, out: 40e-6, cw: 10e-6, cr: 0.4e-6 },
+  'gpt-6.2-astra': { in: 8e-6, out: 40e-6, cw: 10e-6, cr: 0.4e-6 },
+  'gpt-6-astra': { in: 10e-6, out: 50e-6, cw: 12.5e-6, cr: 1e-6 },
+  'gpt-6.2-sol': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6 },
+  'gpt-6.1-sol': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.1e-6 },
+  'gpt-6-sol': { in: 2e-6, out: 10e-6, cw: 2.5e-6, cr: 0.2e-6 },
+  'gpt-6.1-terra': { in: 1e-6, out: 5e-6, cw: 1.25e-6, cr: 0.05e-6 },
+  'gpt-6-luna': { in: 0.1e-6, out: 0.5e-6, cw: 0.125e-6, cr: 0.01e-6 },
+  'gpt-5.6-sol': { in: 5e-6, out: 30e-6, cw: 6.25e-6, cr: 0.5e-6 },
+  'gpt-5.6-terra': { in: 2e-6, out: 12e-6, cw: 2.5e-6, cr: 0.2e-6 },
+  'gpt-5.6-luna': { in: 0.2e-6, out: 1.2e-6, cw: 0.25e-6, cr: 0.02e-6 },
+  'gpt-5.5': { in: 5e-6, out: 30e-6, cw: 5e-6, cr: 0.5e-6 },
+  'gpt-5.4': { in: 2.5e-6, out: 15e-6, cw: 2.5e-6, cr: 0.25e-6 },
+  'gpt-5.4-mini': { in: 0.75e-6, out: 4.5e-6, cw: 0.75e-6, cr: 0.075e-6 },
+  'gpt-5.4-nano': { in: 0.2e-6, out: 1.25e-6, cw: 0.2e-6, cr: 0.02e-6 },
+  'gpt-5.2': { in: 1.75e-6, out: 14e-6, cw: 1.75e-6, cr: 0.175e-6 },
+  'gpt-5.1': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.125e-6 },
   'gpt-5': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o': { in: 2.5e-6, out: 10e-6, cw: 2.5e-6, cr: 1.25e-6 },
   'gpt-4o-mini': { in: 0.15e-6, out: 0.6e-6, cw: 0.15e-6, cr: 0.075e-6 },
   // Google
-  'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
+  'gemini-4-carbon': { in: 4e-6, out: 20e-6, cw: 4e-6, cr: 0.2e-6 },
+  'gemini-4-neon': { in: 3e-6, out: 15e-6, cw: 3e-6, cr: 0.15e-6 },
+  'gemini-4-hydrogen': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
+  'gemini-helium': { in: 1.5e-6, out: 7.5e-6, cw: 1.5e-6, cr: 0.075e-6 },
   'gemini-3.8-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
+  'gemini-3.6-flash': { in: 0.75e-6, out: 3.75e-6, cw: 0.75e-6, cr: 0.075e-6 }, // doubles 2027-01-01
+  'gemini-3.1-pro-preview': { in: 2e-6, out: 12e-6, cw: 2e-6, cr: 0.2e-6 },
+  'gemini-2.5-pro': { in: 1.25e-6, out: 10e-6, cw: 1.25e-6, cr: 0.315e-6 },
 };
+const _TOK_PRICE_KEYS = Object.keys(_TOK_PRICES).sort((a, b) => b.length - a.length);
 function _tokPrice(model) {
   const _ALIAS = {
     haiku: 'claude-haiku-4-5-20251001',
-    opus: 'claude-opus-5',
-    // claude-sonnet-5 = DEFAULT_CLAUDE_MODEL (src/orgrt/vercel-providers.ts); .mjs can't import TS.
-    sonnet: 'claude-sonnet-5',
+    opus: 'claude-opus-5-6',
+    // claude-sonnet-5-6 = DEFAULT_CLAUDE_MODEL (src/latest-models.ts); .mjs can't import TS.
+    sonnet: 'claude-sonnet-5-6',
     fable: 'claude-fable-5-1',
   };
-  let k = (model || '').replace(/@.*$/, '').replace(/-\d{8}$/, '');
+  let k = (model || '')
+    .replace(/@.*$/, '')
+    .replace(/\[1m\]$/i, '')
+    .replace(/-\d{8}$/, '');
   k = _ALIAS[k] || k;
   if (_TOK_PRICES[k]) return _TOK_PRICES[k];
-  for (const p of Object.keys(_TOK_PRICES)) {
-    if (k.startsWith(p) || k.includes(p)) return _TOK_PRICES[p];
+  for (const p of _TOK_PRICE_KEYS) {
+    if (k.startsWith(p)) return _TOK_PRICES[p];
+  }
+  for (const p of _TOK_PRICE_KEYS) {
+    if (k.includes(p)) return _TOK_PRICES[p];
   }
   // #124: previously silently returned a hardcoded Sonnet rate here, so an
   // unrecognized model (e.g. a newly-released one not yet in this table)
   // was costed AS Sonnet with no indication anything was estimated —
   // wrong in either direction depending on the actual model's real price.
-  // null (matching server.mjs's _sjGetPricing) is the honest answer: "we
+  // null (matching server-pricing.mjs's _sjGetPricing) is the honest answer: "we
   // don't know" is not the same claim as "$0" or "same as Sonnet".
   return null;
 }
