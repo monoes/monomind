@@ -290,6 +290,46 @@ export function removeRetiredMonomindHooks(existing: HooksByEvent): {
 }
 
 /**
+ * Remove monomind-owned hook entries under `events`, dropping any group (and
+ * event) left empty by the removal. User hooks and already-empty events stay
+ * untouched. Returns the hooks and `Event: id` of every entry removed.
+ */
+export function removeMonomindHooksForEvents(
+  existing: HooksByEvent,
+  events: readonly string[],
+): {
+  hooks: HooksByEvent;
+  removed: string[];
+} {
+  const target = new Set(events);
+  const removed: string[] = [];
+  const hooks: HooksByEvent = {};
+  for (const [event, groups] of Object.entries(existing ?? {})) {
+    if (!target.has(event) || !Array.isArray(groups)) {
+      hooks[event] = groups;
+      continue;
+    }
+    const kept: HookGroup[] = [];
+    for (const group of groups) {
+      if (!Array.isArray(group?.hooks)) {
+        kept.push(group);
+        continue;
+      }
+      const entries = group.hooks.filter((entry) => {
+        const id = monomindHookId(entry?.command);
+        if (!id) return true;
+        removed.push(`${event}: ${id}`);
+        return false;
+      });
+      if (entries.length === group.hooks.length) kept.push(group);
+      else if (entries.length > 0) kept.push({ ...group, hooks: entries });
+    }
+    if (kept.length > 0 || groups.length === 0) hooks[event] = kept;
+  }
+  return { hooks: removed.length > 0 ? hooks : existing, removed };
+}
+
+/**
  * True when settings.json holds monomind content: a monomind-owned hook or a
  * `monomind` key. Plain Claude Code settings are merged into, not a prior init.
  * A file too large to read is counted as initialized; an unparseable one is not

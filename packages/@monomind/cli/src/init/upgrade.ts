@@ -344,12 +344,7 @@ export async function executeUpgrade(
             atomicWriteFile(settingsPath, JSON.stringify(mergedSettings, null, 2));
             result.updated.push('.claude/settings.json');
           }
-          result.settingsUpdated = [
-            ...hookReport,
-            ...['TeammateIdle', 'TaskCompleted']
-              .filter((event) => before.hooks && event in before.hooks)
-              .map((event) => `hooks.${event} (removed — not a valid Claude Code hook)`),
-          ];
+          result.settingsUpdated = [...hookReport];
         } catch (settingsError) {
           guard.warnings.push(
             keepUnmergedSettings(settingsPath, targetDir, settingsError, guard.backupDir),

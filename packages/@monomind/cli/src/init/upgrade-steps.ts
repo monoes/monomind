@@ -13,6 +13,7 @@ import {
   type HooksByEvent,
   mergeMonomindHooks,
   refreshLegacyMonomindGuards,
+  removeMonomindHooksForEvents,
   removeRetiredMonomindHooks,
 } from './hook-settings.js';
 import { buildProjectIndexes, type ProjectIndexCounts } from './project-indexes.js';
@@ -126,7 +127,16 @@ export function mergeSettingsForUpgrade(
     (generateSettings(DEFAULT_INIT_OPTIONS) as { hooks?: HooksByEvent }).hooks ?? {};
   const retired = removeRetiredMonomindHooks((existing.hooks as HooksByEvent) || {});
   report.push(...retired.removed.map((h) => `hooks.${h} (removed: no such handler)`));
-  const hookMerge = mergeMonomindHooks(retired.hooks, reference);
+  // Earlier inits registered monomind hooks under TeammateIdle and TaskCompleted.
+  // Remove only monomind-owned entries under those events; user hooks stay untouched.
+  const retiredEvents = removeMonomindHooksForEvents(retired.hooks, [
+    'TeammateIdle',
+    'TaskCompleted',
+  ]);
+  report.push(
+    ...retiredEvents.removed.map((h) => `hooks.${h} (removed: no longer registered by monomind)`),
+  );
+  const hookMerge = mergeMonomindHooks(retiredEvents.hooks, reference);
   merged.hooks = hookMerge.hooks;
   report.push(...hookMerge.added.map((h) => `hooks.${h}`));
   report.push(
@@ -140,13 +150,6 @@ export function mergeSettingsForUpgrade(
     report.push(
       `hooks: ${hookMerge.asyncUpdated.length} monomind side-effect hook(s) marked async`,
     );
-
-  // NOTE: TeammateIdle and TaskCompleted are NOT valid Claude Code hook events.
-  // They cause warnings when present in settings.json hooks.
-  // Remove them if they exist from a previous init.
-  delete (merged.hooks as Record<string, unknown>).TeammateIdle;
-  delete (merged.hooks as Record<string, unknown>).TaskCompleted;
-  // Their configuration lives in monomind.agentTeams.hooks instead.
 
   // 3. Fix statusLine config (remove invalid fields, ensure correct format)
   // Claude Code only supports: type, command, padding
