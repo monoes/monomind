@@ -110,15 +110,19 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
         res.end('<!doctype html><title>DONE</title><p>Completed</p>');
         return;
       }
-      if (req.url === '/reloaded') {
+      if (req.url === '/unrelated') {
         res.end(
-          '<!doctype html><title>RELOADED</title><label><input type="checkbox" id="saved-cb" checked>Saved</label>',
+          '<!doctype html><title>UNRELATED</title>' +
+            '<label><input type="checkbox" id="saved-cb" checked>Saved</label>' +
+            '<button id="agree" role="switch" aria-checked="true">Agree</button>',
         );
         return;
       }
-      if (req.url === '/start-reload') {
+      if (req.url === '/start-same-id') {
         res.end(
-          '<!doctype html><title>START_RELOAD</title><label><input type="checkbox" id="saved-cb" onchange="location=\'/reloaded\'">Saved</label>',
+          '<!doctype html><title>START_SAME_ID</title>' +
+            '<label><input type="checkbox" id="saved-cb" onchange="location=\'/unrelated\'">Saved</label>' +
+            '<button id="agree" role="switch" aria-checked="false" onclick="location=\'/unrelated\'">Agree</button>',
         );
         return;
       }
@@ -150,15 +154,24 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
       expect(swRes).toEqual({ note: expect.stringMatching(/state could not be read/i) });
       expect(await getCurrentTitle(client!, sessionId)).toBe('DONE');
 
-      // When the destination page still renders the control in its checked state, look it up and verify.
-      await openUrl(client!, sessionId, `${baseUrl}/start-reload`);
+      // A control with the same id/role/name on a different page after navigation must not be reported as confirmed.
+      await openUrl(client!, sessionId, `${baseUrl}/start-same-id`);
+      snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+      const agreeSw = [...snap.refs.values()].find((r) => r.name === 'Agree');
+      expect(agreeSw).toBeDefined();
+
+      const agreeRes = await checkElement(client!, sessionId, agreeSw!, true);
+      expect(agreeRes).toEqual({ note: expect.stringMatching(/state could not be read/i) });
+      expect(await getCurrentTitle(client!, sessionId)).toBe('UNRELATED');
+
+      await openUrl(client!, sessionId, `${baseUrl}/start-same-id`);
       snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
       const savedCb = [...snap.refs.values()].find((r) => r.name === 'Saved');
       expect(savedCb).toBeDefined();
 
       const reloadRes = await checkElement(client!, sessionId, savedCb!, true);
-      expect(reloadRes).toBeUndefined();
-      expect(await getCurrentTitle(client!, sessionId)).toBe('RELOADED');
+      expect(reloadRes).toEqual({ note: expect.stringMatching(/state could not be read/i) });
+      expect(await getCurrentTitle(client!, sessionId)).toBe('UNRELATED');
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

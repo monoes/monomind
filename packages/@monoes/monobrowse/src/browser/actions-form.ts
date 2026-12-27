@@ -201,10 +201,12 @@ async function lookupReplacedCheckState(
   sessionId: string,
   ref: ElementRef,
   before: CheckNodeSnapshot,
-): Promise<{ found: boolean; state?: boolean | 'mixed' | null }> {
+): Promise<{ found: boolean; navigated?: boolean; state?: boolean | 'mixed' | null }> {
   try {
     const domRes = await client.send<{
-      result?: { value?: { found: boolean; state?: boolean | 'mixed' | null } };
+      result?: {
+        value?: { found: boolean; navigated?: boolean; state?: boolean | 'mixed' | null };
+      };
       exceptionDetails?: { text: string };
     }>(
       'Runtime.evaluate',
@@ -212,6 +214,7 @@ async function lookupReplacedCheckState(
         expression: `(function(info) {
           var readState = ${READ_CHECKED_STATE_FN};
           if (!document || document.readyState === 'loading') return { found: false };
+          if (info.url && String(location.href) !== info.url) return { found: false, navigated: true };
           var el = info.id ? document.getElementById(info.id) : null;
           if (!el && info.tag === 'input' && info.nameAttr) {
             var matches = Array.from(document.querySelectorAll('input')).filter(function(n) {
@@ -224,6 +227,7 @@ async function lookupReplacedCheckState(
           if (!el) return { found: false };
           return { found: true, state: readState.call(el) };
         })(${JSON.stringify({
+          url: before.url ?? '',
           id: before.id ?? '',
           tag: before.tag ?? '',
           type: before.type ?? '',
@@ -234,8 +238,10 @@ async function lookupReplacedCheckState(
       },
       sessionId,
     );
-    if (!domRes.exceptionDetails && domRes.result?.value?.found) {
-      return domRes.result.value;
+    if (!domRes.exceptionDetails && domRes.result?.value) {
+      if (domRes.result.value.navigated || domRes.result.value.found) {
+        return domRes.result.value;
+      }
     }
   } catch {
     /* navigation in progress */
@@ -246,6 +252,9 @@ async function lookupReplacedCheckState(
       () => null,
     );
     if (snap) {
+      if (before.url && snap.url && snap.url !== before.url) {
+        return { found: false, navigated: true };
+      }
       const matches = [...snap.refs.values()].filter(
         (r) => r.role.toLowerCase() === ref.role.toLowerCase() && r.name === ref.name,
       );
@@ -253,7 +262,12 @@ async function lookupReplacedCheckState(
         const objId = await getObjectIdForRef(client, sessionId, matches[0]);
         if (objId) {
           const inspected = await inspectCheckNode(client, sessionId, objId);
-          if (inspected?.connected) return { found: true, state: inspected.state };
+          if (inspected?.connected) {
+            if (before.url && inspected.url && inspected.url !== before.url) {
+              return { found: false, navigated: true };
+            }
+            return { found: true, state: inspected.state };
+          }
         }
       }
     }
@@ -320,6 +334,7 @@ export async function checkElement(
     } else {
       lastSameNode = null;
       const lookedUp = await lookupReplacedCheckState(client, sessionId, ref, before);
+      if (lookedUp.navigated) break;
       if (lookedUp.found && lookedUp.state === checked) return undefined;
     }
 
