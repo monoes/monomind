@@ -7,9 +7,15 @@
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { output } from '../output.js';
+import {
+  readJsonObject,
+  readPkgWorkspacePatterns,
+  readPnpmWorkspace,
+  workspaceIncludesTarget,
+} from './security-scan-workspace.js';
 
 export type DependencyTool = 'pnpm' | 'npm' | 'yarn' | 'bun';
 
@@ -88,15 +94,6 @@ function firstLine(text: string): string {
   );
 }
 
-function readJsonObject(filePath: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf-8'));
-    return isPlainObject(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 function hasDeclaredDependencies(pkg: Record<string, unknown>): boolean {
   for (const field of DEP_FIELDS) {
     const map = pkg[field];
@@ -106,144 +103,6 @@ function hasDeclaredDependencies(pkg: Record<string, unknown>): boolean {
     if (Array.isArray(pkg[f]) && (pkg[f] as unknown[]).length > 0) return true;
   }
   return false;
-}
-
-function parseYamlListItem(raw: string): string {
-  const t = raw.trim();
-  if ((t.startsWith("'") && t.includes("'", 1)) || (t.startsWith('"') && t.includes('"', 1))) {
-    return t.slice(1, t.indexOf(t[0], 1)).trim();
-  }
-  return t.replace(/\s+#.*$/, '').trim();
-}
-
-function readPnpmWorkspacePatterns(dir: string): string[] | null {
-  const wsPath = join(dir, 'pnpm-workspace.yaml');
-  if (!existsSync(wsPath)) return null;
-  let content = '';
-  try {
-    content = readFileSync(wsPath, 'utf-8');
-  } catch {
-    return null;
-  }
-  const patterns: string[] = [];
-  let inPackages = false;
-  for (const line of content.split(/\r?\n/)) {
-    if (/^\s*(?:#|$)/.test(line)) continue;
-    if (!inPackages) {
-      const top = line.match(/^packages\s*:\s*(.*)$/);
-      if (!top) continue;
-      const inline = top[1].replace(/\s+#.*$/, '').trim();
-      if (inline.startsWith('[') && inline.endsWith(']')) {
-        for (const p of inline.slice(1, -1).split(',')) {
-          const item = parseYamlListItem(p);
-          if (item) patterns.push(item);
-        }
-        return patterns;
-      }
-      inPackages = true;
-      continue;
-    }
-    if (/^[^\s#]/.test(line)) break;
-    const m = line.match(/^\s*-\s*(.+)$/);
-    if (m) {
-      const item = parseYamlListItem(m[1]);
-      if (item) patterns.push(item);
-    }
-  }
-  return patterns;
-}
-
-function readPkgWorkspacePatterns(pkg: Record<string, unknown> | null): string[] | null {
-  if (!pkg) return null;
-  const ws = pkg.workspaces;
-  const list = Array.isArray(ws)
-    ? ws
-    : isPlainObject(ws) && Array.isArray(ws.packages)
-      ? ws.packages
-      : null;
-  return list ? list.filter((item): item is string => typeof item === 'string') : null;
-}
-
-function isWorkspaceRootDir(dir: string, pkg: Record<string, unknown>): boolean {
-  const pnpm = readPnpmWorkspacePatterns(dir);
-  if (pnpm && pnpm.length > 0) return true;
-  const npm = readPkgWorkspacePatterns(pkg);
-  return Boolean(npm && npm.length > 0);
-}
-
-function segmentToRegExp(seg: string): RegExp {
-  let re = '^';
-  for (let i = 0; i < seg.length; i++) {
-    const ch = seg[i];
-    if (ch === '*') re += '.*';
-    else if (ch === '?') re += '.';
-    else if (ch === '{') {
-      const close = seg.indexOf('}', i + 1);
-      if (close !== -1) {
-        const alts = seg
-          .slice(i + 1, close)
-          .split(',')
-          .map((a) =>
-            a
-              .replace(/[.+^$()[\]\\]/g, '\\$&')
-              .replace(/\*/g, '.*')
-              .replace(/\?/g, '.'),
-          );
-        re += `(?:${alts.join('|')})`;
-        i = close;
-      } else re += '\\{';
-    } else re += ch.replace(/[.+^$()[\]\\}]/g, '\\$&');
-  }
-  return new RegExp(`${re}$`);
-}
-
-function matchGlobSegments(patSegs: string[], pathSegs: string[], pi: number, si: number): boolean {
-  if (pi === patSegs.length) return si === pathSegs.length;
-  if (patSegs[pi] === '**') {
-    return (
-      matchGlobSegments(patSegs, pathSegs, pi + 1, si) ||
-      (si < pathSegs.length && matchGlobSegments(patSegs, pathSegs, pi, si + 1))
-    );
-  }
-  if (si >= pathSegs.length) return false;
-  return (
-    segmentToRegExp(patSegs[pi]).test(pathSegs[si]) &&
-    matchGlobSegments(patSegs, pathSegs, pi + 1, si + 1)
-  );
-}
-
-function workspaceIncludesTarget(
-  workspaceDir: string,
-  targetDir: string,
-  tool: DependencyTool,
-): boolean {
-  const pkg = readJsonObject(join(workspaceDir, 'package.json'));
-  const patterns =
-    tool === 'pnpm'
-      ? (readPnpmWorkspacePatterns(workspaceDir) ?? readPkgWorkspacePatterns(pkg))
-      : (readPkgWorkspacePatterns(pkg) ?? readPnpmWorkspacePatterns(workspaceDir));
-  if (!patterns || patterns.length === 0) return false;
-
-  const rel = relative(workspaceDir, targetDir).split(sep).join('/');
-  if (!rel || rel.startsWith('..')) return false;
-  const pathSegs = rel.split('/').filter(Boolean);
-
-  let included = false;
-  for (const raw of patterns) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const negated = trimmed.startsWith('!');
-    const norm = (negated ? trimmed.slice(1) : trimmed)
-      .replace(/\\/g, '/')
-      .replace(/^(?:\.\/|\/)+/, '')
-      .replace(/\/package\.json$/, '')
-      .replace(/\/+$/, '');
-    if (!norm) continue;
-    if (matchGlobSegments(norm.split('/').filter(Boolean), pathSegs, 0, 0)) {
-      included = !negated;
-    }
-  }
-  return included;
 }
 
 function findLockfileTool(dir: string): DependencyTool | null {
@@ -260,12 +119,18 @@ export function detectDependencyTool(targetDir: string): {
   tool: DependencyTool;
   lockDir: string;
   hasLockfile: boolean;
+  workspaceError?: string;
 } {
   let start = resolve(targetDir);
   try {
     if (statSync(start).isFile()) start = dirname(start);
   } catch {
     /* leave as resolved path */
+  }
+
+  const startWs = readPnpmWorkspace(start);
+  if (startWs.status === 'error') {
+    return { tool: 'pnpm', lockDir: start, hasLockfile: false, workspaceError: startWs.reason };
   }
 
   const direct = findLockfileTool(start);
@@ -276,16 +141,28 @@ export function detectDependencyTool(targetDir: string): {
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
+    const parentWs = readPnpmWorkspace(dir);
+    if (parentWs.status === 'error') {
+      return { tool: 'pnpm', lockDir: dir, hasLockfile: false, workspaceError: parentWs.reason };
+    }
     const parentTool = findLockfileTool(dir);
     if (parentTool) {
-      if (workspaceIncludesTarget(dir, start, parentTool)) {
+      const check = workspaceIncludesTarget(dir, start, parentTool);
+      if (check.error) {
+        return { tool: parentTool, lockDir: dir, hasLockfile: false, workspaceError: check.error };
+      }
+      if (check.included) {
         return { tool: parentTool, lockDir: dir, hasLockfile: true };
       }
       break;
     }
   }
 
-  return { tool: 'npm', lockDir: start, hasLockfile: false };
+  return {
+    tool: startWs.status === 'ok' ? 'pnpm' : 'npm',
+    lockDir: start,
+    hasLockfile: false,
+  };
 }
 
 function pushFinding(
@@ -311,22 +188,41 @@ export function auditDependencies(
   findings: DependencyFinding[],
 ): DependencyAuditResult | null {
   const resolvedTarget = resolve(targetDir);
+  const ws = readPnpmWorkspace(resolvedTarget);
   const pkgPath = join(resolvedTarget, 'package.json');
-  if (!existsSync(pkgPath)) return null;
+  const hasPkg = existsSync(pkgPath);
+  if (!hasPkg && ws.status === 'absent') return null;
 
   const counts = zeroCounts();
-  const pkg = readJsonObject(pkgPath);
-  if (!pkg) {
+  if (ws.status === 'error') {
     return {
-      tool: 'npm',
+      tool: 'pnpm',
       lockDir: resolvedTarget,
-      gap: 'dependencies: not audited (invalid package.json)',
+      gap: `dependencies: not audited (${ws.reason})`,
       counts,
     };
   }
-  if (!hasDeclaredDependencies(pkg) && !isWorkspaceRootDir(resolvedTarget, pkg)) return null;
 
-  const { tool, lockDir, hasLockfile } = detectDependencyTool(resolvedTarget);
+  let pkg: Record<string, unknown> | null = null;
+  if (hasPkg) {
+    pkg = readJsonObject(pkgPath);
+    if (!pkg) {
+      return {
+        tool: ws.status === 'ok' ? 'pnpm' : 'npm',
+        lockDir: resolvedTarget,
+        gap: 'dependencies: not audited (invalid package.json)',
+        counts,
+      };
+    }
+  }
+
+  const isWorkspaceRoot = ws.status === 'ok' || Boolean(readPkgWorkspacePatterns(pkg)?.length);
+  if (!isWorkspaceRoot && (!pkg || !hasDeclaredDependencies(pkg))) return null;
+
+  const { tool, lockDir, hasLockfile, workspaceError } = detectDependencyTool(resolvedTarget);
+  if (workspaceError) {
+    return { tool, lockDir, gap: `dependencies: not audited (${workspaceError})`, counts };
+  }
   if (!hasLockfile) {
     return { tool, lockDir, gap: 'dependencies: not audited (no lockfile)', counts };
   }

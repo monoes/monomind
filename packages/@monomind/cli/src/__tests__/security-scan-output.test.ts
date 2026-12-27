@@ -268,4 +268,149 @@ describe('security scan -o json dependency audit coverage', () => {
     expect(doc.coverage.complete).toBe(true);
     expect(doc.coverage.gaps).toEqual([]);
   });
+
+  it('audits a dependency-free pnpm workspace root and parses unindented and multiline pnpm-workspace.yaml', async () => {
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'ws-root', private: true }),
+    );
+    writeFileSync(join(projDir, 'pnpm-workspace.yaml'), 'packages:\n- packages/*\n');
+
+    // Without a lockfile, a dependency-free pnpm workspace root must report a gap, never clean.
+    const noLockRes = await scanCommand.action!(makeCtx());
+    expect(noLockRes?.success).toBe(false);
+    expect(JSON.parse(stdout).coverage.gaps).toContain('dependencies: not audited (no lockfile)');
+
+    // With pnpm-lock.yaml, scanning the workspace root audits the whole workspace.
+    writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+    const memberDir = join(projDir, 'packages', 'member-a');
+    mkdirSync(memberDir, { recursive: true });
+    writeFileSync(
+      join(memberDir, 'package.json'),
+      JSON.stringify({ name: 'member-a', dependencies: { lodash: '4.17.11' } }),
+    );
+
+    stdout = '';
+    execSyncMock.mockImplementationOnce(() => {
+      const err = new Error('exit 1') as Error & { status: number; stdout: string };
+      err.status = 1;
+      err.stdout = JSON.stringify({
+        advisories: {
+          '1': { severity: 'high', title: 'Prototype Pollution', module_name: 'lodash' },
+        },
+      });
+      throw err;
+    });
+    const rootRes = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).toHaveBeenCalledWith(
+      'pnpm audit --json',
+      expect.objectContaining({ cwd: projDir }),
+    );
+    expect(rootRes?.success).toBe(false);
+    expect(JSON.parse(stdout).summary.high).toBe(1);
+
+    // Member scan with unindented `packages:\n- packages/*` resolves the workspace lockfile.
+    stdout = '';
+    execSyncMock.mockClear();
+    execSyncMock.mockReturnValueOnce(JSON.stringify({ advisories: {} }));
+    process.chdir(memberDir);
+    const memberRes = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).toHaveBeenCalledWith(
+      'pnpm audit --json',
+      expect.objectContaining({ cwd: projDir }),
+    );
+    expect(memberRes?.success).toBe(true);
+
+    // Member scan with multiline `packages: [...]` resolves the workspace lockfile.
+    writeFileSync(
+      join(projDir, 'pnpm-workspace.yaml'),
+      'packages: [\n  "packages/*",\n  \'apps/*\'\n]\n',
+    );
+    const appDir = join(projDir, 'apps', 'web');
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(
+      join(appDir, 'package.json'),
+      JSON.stringify({ name: 'web', dependencies: { lodash: '4.17.21' } }),
+    );
+    stdout = '';
+    execSyncMock.mockClear();
+    execSyncMock.mockReturnValueOnce(JSON.stringify({ advisories: {} }));
+    process.chdir(appDir);
+    const appRes = await scanCommand.action!(makeCtx());
+    expect(execSyncMock).toHaveBeenCalledWith(
+      'pnpm audit --json',
+      expect.objectContaining({ cwd: projDir }),
+    );
+    expect(appRes?.success).toBe(true);
+  });
+
+  it('reports a coverage gap and never returns clean when pnpm-workspace.yaml cannot be read or understood', async () => {
+    writeFileSync(
+      join(projDir, 'package.json'),
+      JSON.stringify({ name: 'ws-root', private: true }),
+    );
+    writeFileSync(join(projDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+    const memberDir = join(projDir, 'packages', 'app');
+    mkdirSync(memberDir, { recursive: true });
+    writeFileSync(
+      join(memberDir, 'package.json'),
+      JSON.stringify({ name: 'app', dependencies: { lodash: '4.17.11' } }),
+    );
+
+    // 1. Malformed YAML at dependency-free root and from member
+    writeFileSync(join(projDir, 'pnpm-workspace.yaml'), "packages: [\n  'packages/*'\n");
+    const badRoot = await scanCommand.action!(makeCtx());
+    expect(badRoot?.success).toBe(false);
+    const badRootDoc = JSON.parse(stdout);
+    expect(badRootDoc.coverage.complete).toBe(false);
+    expect(badRootDoc.coverage.gaps).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/dependencies: not audited.*pnpm-workspace\.yaml/i),
+      ]),
+    );
+
+    stdout = '';
+    process.chdir(memberDir);
+    const badMember = await scanCommand.action!(makeCtx());
+    expect(badMember?.success).toBe(false);
+    expect(JSON.parse(stdout).coverage.gaps).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/dependencies: not audited.*pnpm-workspace\.yaml/i),
+      ]),
+    );
+
+    // 2. Non-array `packages` field at dependency-free root
+    process.chdir(projDir);
+    stdout = '';
+    writeFileSync(join(projDir, 'pnpm-workspace.yaml'), 'packages: packages/*\n');
+    const wrongShape = await scanCommand.action!(makeCtx());
+    expect(wrongShape?.success).toBe(false);
+    expect(JSON.parse(stdout).coverage.gaps).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/dependencies: not audited.*pnpm-workspace\.yaml/i),
+      ]),
+    );
+
+    // 3. Unreadable pnpm-workspace.yaml (directory -> EISDIR) at dependency-free root and from member
+    rmSync(join(projDir, 'pnpm-workspace.yaml'));
+    mkdirSync(join(projDir, 'pnpm-workspace.yaml'));
+    stdout = '';
+    const unreadRoot = await scanCommand.action!(makeCtx());
+    expect(unreadRoot?.success).toBe(false);
+    expect(JSON.parse(stdout).coverage.gaps).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/dependencies: not audited.*pnpm-workspace\.yaml/i),
+      ]),
+    );
+
+    stdout = '';
+    process.chdir(memberDir);
+    const unreadMember = await scanCommand.action!(makeCtx());
+    expect(unreadMember?.success).toBe(false);
+    expect(JSON.parse(stdout).coverage.gaps).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/dependencies: not audited.*pnpm-workspace\.yaml/i),
+      ]),
+    );
+  });
 });
