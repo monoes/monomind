@@ -278,4 +278,86 @@ describe.skipIf(!hasLocalChrome())('headless Chrome click hit-testing integratio
     expect(await getCurrentTitle(client!, sessionId)).toBe('SHADOW_OK');
     await expect(checkElement(client!, sessionId, cb!, true)).resolves.toBeUndefined();
   });
+
+  it('clicks a StaticText ref inside a button, clickable div, or clickable ancestor', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<button onclick="document.title=\'BTN_TEXT\'">Buy</button>' +
+      '<div id="cdiv">Tap</div>' +
+      '<button onclick="document.title=\'ANC_TEXT\'"><span style="pointer-events:none">GoNow</span></button>' +
+      '<script>document.getElementById("cdiv").addEventListener("click",()=>{document.title="DIV_TEXT"});</script>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId);
+    const buyText = [...snap.refs.values()].find(
+      (r) => r.role === 'StaticText' && r.name === 'Buy',
+    );
+    const tapText = [...snap.refs.values()].find(
+      (r) => r.role === 'StaticText' && r.name === 'Tap',
+    );
+    const ancText = [...snap.refs.values()].find(
+      (r) => r.role === 'StaticText' && r.name === 'GoNow',
+    );
+    expect(buyText).toBeDefined();
+    expect(tapText).toBeDefined();
+    expect(ancText).toBeDefined();
+
+    await clickElement(client!, sessionId, buyText!);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('BTN_TEXT');
+
+    await clickElement(client!, sessionId, tapText!);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('DIV_TEXT');
+
+    await clickElement(client!, sessionId, ancText!);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('ANC_TEXT');
+  });
+
+  it('clicks a shadow button with slotted light-DOM children and the other way round', async () => {
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<div id="host1"><span style="display:inline-block;padding:8px">Save</span></div>' +
+      '<div id="host2"><span role="button" style="display:inline-block;padding:8px;pointer-events:none">Apply</span></div>' +
+      '<script>' +
+      'const sr1=document.getElementById("host1").attachShadow({mode:"open"});' +
+      'const b1=document.createElement("button");b1.innerHTML="<slot></slot>";' +
+      'b1.onclick=()=>{document.title="SLOTTED_OK"};sr1.appendChild(b1);' +
+      'const sr2=document.getElementById("host2").attachShadow({mode:"open"});' +
+      'const b2=document.createElement("button");b2.innerHTML="<slot></slot>";' +
+      'b2.onclick=()=>{document.title="REVERSE_SLOT_OK"};sr2.appendChild(b2);' +
+      '</script>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId);
+    const saveBtn = [...snap.refs.values()].find((r) => r.role === 'button' && r.name === 'Save');
+    const applyChild = [...snap.refs.values()].filter(
+      (r) => r.role === 'button' && r.name === 'Apply',
+    );
+    expect(saveBtn).toBeDefined();
+    expect(applyChild.length).toBeGreaterThanOrEqual(2);
+
+    await clickElement(client!, sessionId, saveBtn!);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('SLOTTED_OK');
+
+    // Click the slotted light-DOM child ref whose hit lands on the shadow host's button
+    const slottedRef = applyChild[applyChild.length - 1];
+    await clickElement(client!, sessionId, slottedRef);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('REVERSE_SLOT_OK');
+  });
+
+  it('fails when an overlay inside the same shadow root covers a shadow button', async () => {
+    const html =
+      '<!doctype html><title>INIT</title><div id="host"></div><script>' +
+      'const sr=document.getElementById("host").attachShadow({mode:"open"});' +
+      'const b=document.createElement("button");b.textContent="Act";' +
+      'b.onclick=()=>{document.title="SHADOW_HIT"};sr.appendChild(b);' +
+      'const ov=document.createElement("div");ov.id="shadow-mask";ov.className="cover";' +
+      'ov.style.cssText="position:fixed;inset:0;z-index:99;background:rgba(0,0,0,0.4)";' +
+      'sr.appendChild(ov);' +
+      '</script>';
+    await openUrl(client!, sessionId, `data:text/html,${encodeURIComponent(html)}`);
+    const snap = await captureSnapshot(client!, sessionId, { interactiveOnly: true });
+    const btn = [...snap.refs.values()].find((r) => r.name === 'Act');
+    expect(btn).toBeDefined();
+
+    await expect(clickElement(client!, sessionId, btn!)).rejects.toThrow(/div#shadow-mask\.cover/);
+    expect(await getCurrentTitle(client!, sessionId)).toBe('INIT');
+  });
 });

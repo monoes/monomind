@@ -272,86 +272,79 @@ export async function getElementBox(
   }
 }
 
-const HIT_TEST_FN = `function(x, y) {
-  function shadowHostOf(el) {
-    if (!el || typeof el.getRootNode !== 'function') return null;
-    var root = el.getRootNode();
-    return root && root.host ? root.host : null;
+const HIT_TEST_FN = `function(x, y, isTextRole) {
+  var CLICKABLE_TAGS = new Set(['BUTTON', 'A', 'SUMMARY', 'LABEL', 'INPUT', 'SELECT', 'TEXTAREA', 'OPTION']);
+  var CLICKABLE_ROLES = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem', 'combobox', 'listbox']);
+  function composedParent(node) {
+    if (!node) return null;
+    if (node.assignedSlot) return node.assignedSlot;
+    var p = node.parentNode;
+    if (!p) return null;
+    return p.nodeType === 11 ? (p.host || null) : (p.nodeType === 1 ? p : null);
   }
-
-  function deepElementFromPoint(root, px, py) {
-    var hit = root && typeof root.elementFromPoint === 'function'
-      ? root.elementFromPoint(px, py)
-      : null;
+  function composedContains(ancestor, node) {
+    for (var cur = node; cur; cur = composedParent(cur)) if (cur === ancestor) return true;
+    return false;
+  }
+  function crossesSlotTo(descendant, ancestor) {
+    var sawSlot = false;
+    for (var cur = descendant; cur; cur = composedParent(cur)) {
+      if (cur.tagName === 'SLOT') sawSlot = true;
+      if (cur === ancestor) return sawSlot;
+    }
+    return false;
+  }
+  function isClickableElement(el) {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (CLICKABLE_TAGS.has(el.tagName)) return true;
+    var role = ((el.getAttribute && el.getAttribute('role')) || '').toLowerCase().trim();
+    if (role && CLICKABLE_ROLES.has(role)) return true;
+    if (typeof el.onclick === 'function' || (el.hasAttribute && (el.hasAttribute('onclick') || el.hasAttribute('onmousedown') || el.hasAttribute('onpointerdown')))) return true;
+    if (el.hasAttribute && el.hasAttribute('tabindex') && el.getAttribute('tabindex') !== '-1') return true;
+    return window.getComputedStyle(el).cursor === 'pointer';
+  }
+  var rawTarget = this;
+  var isTextRef = Boolean(isTextRole) || Boolean(rawTarget && rawTarget.nodeType !== 1);
+  var target = rawTarget && rawTarget.nodeType === 1 ? rawTarget : composedParent(rawTarget);
+  while (target && target.tagName === 'SLOT' && window.getComputedStyle(target).display === 'contents') {
+    target = composedParent(target);
+  }
+  if (!target) return { ok: false, reason: 'target element detached' };
+  var knownRoots = new Map();
+  for (var n = rawTarget; n; ) {
+    var r = typeof n.getRootNode === 'function' ? n.getRootNode() : null;
+    if (r && r.nodeType === 11 && r.host) { knownRoots.set(r.host, r); n = r.host; } else break;
+  }
+  function deepElementFromPoint(px, py) {
+    var hit = document.elementFromPoint(px, py);
     var seen = new Set();
-    while (hit && hit.shadowRoot && !seen.has(hit)) {
+    while (hit && !seen.has(hit)) {
       seen.add(hit);
-      var inner = hit.shadowRoot.elementFromPoint(px, py);
+      var sr = hit.shadowRoot || knownRoots.get(hit);
+      if (!sr || typeof sr.elementFromPoint !== 'function') break;
+      var inner = sr.elementFromPoint(px, py);
       if (!inner || inner === hit) break;
       hit = inner;
     }
     return hit;
   }
-
-  var target = this;
-  var targetHosts = new Set();
-  for (var h = shadowHostOf(target); h; h = shadowHostOf(h)) targetHosts.add(h);
-  var topHit = document.elementFromPoint(x, y);
-
-  function isAllowed(candidate) {
-    if (!candidate) return false;
-    if (candidate === target) return true;
-    if (typeof target.contains === 'function' && target.contains(candidate)) return true;
-    if (candidate.tagName === 'LABEL') {
-      if (typeof candidate.contains === 'function' && candidate.contains(target)) return true;
-      if (candidate.control === target) return true;
-    }
-    var label = typeof candidate.closest === 'function' ? candidate.closest('label') : null;
-    if (
-      label &&
-      ((typeof label.contains === 'function' && label.contains(target)) || label.control === target)
-    ) {
-      return true;
-    }
-    if (targetHosts.size > 0) {
-      if (targetHosts.has(candidate)) return true;
-      var cHost = shadowHostOf(candidate);
-      if (cHost && targetHosts.has(cHost)) return true;
-    }
-    return false;
-  }
-
-  if (isAllowed(topHit)) return { ok: true };
-  var deepHit = deepElementFromPoint(document, x, y);
-  if (deepHit !== topHit && isAllowed(deepHit)) return { ok: true };
-
-  var blocker = deepHit || topHit;
-  if (!blocker) {
-    return { ok: false, reason: 'no element at (' + Math.round(x) + ', ' + Math.round(y) + ')' };
-  }
+  var blocker = deepElementFromPoint(x, y);
+  if (!blocker) return { ok: false, reason: 'no element at (' + Math.round(x) + ', ' + Math.round(y) + ')' };
+  if (composedContains(target, blocker) || crossesSlotTo(target, blocker)) return { ok: true };
+  if (isTextRef && composedContains(blocker, target) && isClickableElement(blocker)) return { ok: true };
+  var label = typeof blocker.closest === 'function' ? blocker.closest('label') : null;
+  if (label && (composedContains(label, target) || label.control === target)) return { ok: true };
   var tag = (blocker.tagName || 'unknown').toLowerCase();
   var id = blocker.id ? '#' + blocker.id : '';
-  var rawCls = typeof blocker.className === 'string'
-    ? blocker.className.trim()
-    : (blocker.classList ? Array.from(blocker.classList).join(' ') : '');
+  var rawCls = typeof blocker.className === 'string' ? blocker.className.trim() : (blocker.classList ? Array.from(blocker.classList).join(' ') : '');
   var cls = rawCls ? '.' + rawCls.split(/\\s+/).join('.') : '';
-  return {
-    ok: false,
-    blocker: tag + id + cls,
-    tag: tag,
-    id: blocker.id || '',
-    className: rawCls,
-  };
+  return { ok: false, blocker: tag + id + cls, tag: tag, id: blocker.id || '', className: rawCls };
 }`;
 
 /**
  * Scroll `ref` into view, re-read its box model, clip to the current viewport,
- * and verify with `elementFromPoint` that a pointer event at that point will
- * actually reach `ref` (or a descendant, ancestor label, or shared shadow host).
- *
- * Returns `null` when the element has no layout box (so callers can fall back
- * to JS dispatch). Throws when the element is outside the viewport or covered
- * by another element unless `options.force` is true.
+ * and verify with `elementFromPoint` along the composed tree that a pointer
+ * event at that point will reach `ref`.
  */
 export async function getClickablePoint(
   client: CdpClient,
@@ -375,7 +368,7 @@ export async function getClickablePoint(
           'Runtime.callFunctionOn',
           {
             functionDeclaration:
-              'function() { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ behavior: "instant", block: "center" }); }',
+              'function() { var el = this && this.nodeType === 1 ? this : (this && (this.assignedSlot || this.parentElement || (this.parentNode && this.parentNode.host))); if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "instant", block: "center" }); }',
             objectId: scrollObjId,
             returnByValue: true,
           },
@@ -438,7 +431,7 @@ export async function getClickablePoint(
     {
       functionDeclaration: HIT_TEST_FN,
       objectId,
-      arguments: [{ value: x }, { value: y }],
+      arguments: [{ value: x }, { value: y }, { value: ref.role === 'StaticText' }],
       returnByValue: true,
     },
     sessionId,
