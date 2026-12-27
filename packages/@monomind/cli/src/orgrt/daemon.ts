@@ -9,6 +9,7 @@ import * as approvalOps from './approvals.js';
 import type { BrokerLease } from './broker.js';
 import type { OrgBus } from './bus.js';
 import * as checkpointOps from './checkpoint-ops.js';
+import { CONTEXT_LIMIT_RE } from './context-limit.js';
 import * as crossOrg from './cross-org.js';
 import type { DaemonLockHandle } from './daemon-lock.js';
 import type { AgentRuntime, DaemonArgs, DaemonOpts, RunningOrg } from './daemon-types.js';
@@ -91,8 +92,9 @@ export class OrgDaemon {
   // #3: recognizes provider context-window-overflow errors so the boss can be told
   // to chunk the work instead of re-dispatching the same oversized task verbatim.
   /** @internal */
-  static readonly CONTEXT_LIMIT_RE =
-    /context[- ]?(window|length|size|limit)|maximum context|exceeds?.{0,12}(context|token)|too many tokens|prompt is too long/i;
+  static get CONTEXT_LIMIT_RE(): RegExp {
+    return CONTEXT_LIMIT_RE;
+  }
 
   /** @internal */ recallUsage = new Map<string, Set<string>>();
   /** @internal */ orgLearnedRuns = new Set<string>();

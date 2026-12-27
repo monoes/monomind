@@ -332,8 +332,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'a boss that writes a context-limit phrase',
-    failsToday: true,
-    pendingFix: 'ignore context-limit phrases in successful assistant text',
+    failsToday: false,
     async run() {
       const { daemon, model } = setup(async function* ({ roleId, turn, tools, signal, sessionId }) {
         if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);

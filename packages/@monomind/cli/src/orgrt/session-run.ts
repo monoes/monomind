@@ -7,6 +7,7 @@ import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
 import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
+import { CONTEXT_LIMIT_RE } from './context-limit.js';
 import { appendContextCall } from './context-log.js';
 import { defaultRoleEffort, isRoleExempt, resolveRoleCostTier } from './cost-tier.js';
 import type { CumulativeMeter } from './cumulative-meter.js';
@@ -52,8 +53,6 @@ import { toolSpillDirFor } from './tool-spill.js';
 import type { ToolResultEventData } from './types.js';
 import { isToollessInProcess } from './vercel-builtin-tools.js';
 import { assertWriterBoundary } from './writer-boundary.js';
-
-const CONTEXT_LIMIT_RE = /context.window.limit|context.length.exceeded|maximum.context/i;
 
 /** External abort state captured at the moment runOneSession catches an error,
  *  before any cleanup or bus listeners can trigger stopOrg. */
@@ -157,6 +156,7 @@ export async function runOneSession(
   policy.noteOwnToolSpillDir(toolSpillDirFor(opts.orgDir ?? opts.cwd, role.id));
   let hitTurnLimit = false;
   let contextLimitFired = false;
+  let lastAssistantText = '';
   // #budget-realtime: real tokens already accounted for the message CURRENTLY
   // in flight, via the per-assistant-turn accounting below — reset to 0 each
   // time a 'result' message ends one mailbox message and the next one starts.
@@ -452,18 +452,9 @@ export async function runOneSession(
         if (progress) progress.replied = true;
         const text = m.text || '';
         if (text.trim()) {
+          lastAssistantText = text;
           opts.onOutput?.(text);
           bus.emit({ type: 'chat', from: role.id, msg: text, parentId: getLastMessageId() });
-          if (opts.onContextLimit && !contextLimitFired && CONTEXT_LIMIT_RE.test(text)) {
-            contextLimitFired = true;
-            bus.emit({
-              type: 'audit',
-              from: role.id,
-              reason: 'boss-context-limit',
-              msg: 'coordinator context window exhausted — requesting whole-org restart with fresh sessions',
-            });
-            opts.onContextLimit();
-          }
         }
         // #budget-realtime (HIGH): the SDK's 'result' message arrives once per
         // WHOLE mailbox message in streaming-input mode — with
@@ -638,6 +629,29 @@ export async function runOneSession(
           // recoverable (raise the budget, resume) — the idle watchdog reads
           // this to stop reporting it as generic "unreachable" (crash-like).
           mailbox.close('token-budget');
+        }
+        const turnAssistantText = lastAssistantText;
+        lastAssistantText = '';
+        const isControlStop =
+          m.subtype === BUDGET_STOP_SUBTYPE ||
+          m.subtype === USD_STOP_SUBTYPE ||
+          m.subtype === INTERRUPTED_SUBTYPE ||
+          m.subtype === 'error_max_turns';
+        const isErrorResult =
+          !isControlStop &&
+          (m.is_error === true || (Boolean(m.subtype) && m.subtype !== 'success'));
+        if (isErrorResult && CONTEXT_LIMIT_RE.test(`${m.text ?? ''}\n${turnAssistantText}`)) {
+          sessionId = undefined;
+          if (opts.onContextLimit && !contextLimitFired) {
+            contextLimitFired = true;
+            bus.emit({
+              type: 'audit',
+              from: role.id,
+              reason: 'boss-context-limit',
+              msg: 'coordinator context window exhausted — requesting whole-org restart with fresh sessions',
+            });
+            opts.onContextLimit();
+          }
         }
         // A turn the API ended with an error ("API Error: Server error
         // mid-response") arrives as subtype 'success' with is_error. The Claude

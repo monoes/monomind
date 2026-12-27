@@ -3,7 +3,8 @@
 // crash-retry loop.
 import { existsSync } from 'node:fs';
 import { type RoleCheckpoint, restoredRoleStatus, restoreMailboxQueue } from './checkpoint.js';
-import { OrgDaemon } from './daemon.js';
+import { CONTEXT_LIMIT_RE } from './context-limit.js';
+import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
 import { ScrollbackBuffer } from './daemon-types.js';
 import { hostPreflight } from './documents/preflight.js';
@@ -337,7 +338,7 @@ export function spawnRoleIncarnation(
             // error instead of pushing into a queue no session will read
             // (and returning a false "delivered" receipt to the sender).
             mailbox.close();
-            const isContextLimit = OrgDaemon.CONTEXT_LIMIT_RE.test(message);
+            const isContextLimit = CONTEXT_LIMIT_RE.test(message);
             bus.emit({
               type: 'audit',
               from: role.id,
@@ -402,6 +403,12 @@ export function spawnRoleIncarnation(
             crash();
             return;
           }
+          if (role.id === running.bossRoleId && daemon.restarting.has(name)) {
+            runtime.status = 'crashed';
+            runtime.error = message;
+            mailbox.close();
+            return;
+          }
           if (mailbox.isClosed || attempt >= BACKOFFS_MS.length) {
             crash();
             return;
@@ -457,9 +464,14 @@ export function spawnRoleIncarnation(
             return;
           } // org stopped during backoff — never recovered
           // #247: continue the crashed conversation (briefing, task context,
-          // finished work) instead of starting cold. runAgentSession falls
-          // back to one fresh session if this id can't be resumed.
-          sessionOpts.resumeSessionId = runtime.sessionId;
+          // finished work) instead of starting cold — except after a context-
+          // limit overflow, where resuming the oversized session fails again.
+          if (CONTEXT_LIMIT_RE.test(message)) {
+            runtime.sessionId = undefined;
+            sessionOpts.resumeSessionId = undefined;
+          } else {
+            sessionOpts.resumeSessionId = runtime.sessionId;
+          }
         }
       }
     })();
