@@ -51,9 +51,12 @@ describe('OrgDefSchema', () => {
       name: 'cb-org', goal: 'test', roles: [{ id: 'boss', type: 'boss', reports_to: null }],
       run_config: { circuit_breaker: {} },
     });
-    const cb = (def.run_config as Record<string, unknown>).circuit_breaker as { failure_threshold: number; cooldown_ms: number };
+    const cb = (def.run_config as Record<string, unknown>).circuit_breaker as {
+      failure_threshold: number;
+      cooldown_ms?: number;
+    };
     expect(cb.failure_threshold).toBe(5);
-    expect(cb.cooldown_ms).toBe(0);
+    expect(cb.cooldown_ms).toBeUndefined();
   });
 
   it('run_config.stale_base_threshold defaults to 0', () => {

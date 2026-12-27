@@ -614,6 +614,13 @@ export async function runOneSession(
                 data: { failures: cb.state.failures, threshold: cb.threshold },
               });
               mailbox.close();
+              const tripErr = new Error(
+                `role "${role.id}" circuit breaker tripped after ${cb.state.failures} consecutive failures (last subtype: ${m.subtype})`,
+              );
+              if (opts.onComplete || opts.onContextLimit) {
+                Object.assign(tripErr, { closedBy: 'boss-circuit-breaker' as const });
+              }
+              throw tripErr;
             }
           }
         } else if (m.subtype === 'success' && !m.is_error && opts.circuitBreaker) {

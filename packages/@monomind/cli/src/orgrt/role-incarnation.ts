@@ -376,13 +376,17 @@ export function spawnRoleIncarnation(
               // (which also sheds whatever bloated context caused the crash).
               const noOrgRestart =
                 (err as { noOrgRestart?: boolean } | null)?.noOrgRestart === true;
+              const breakerTrip =
+                (err as { closedBy?: string } | null)?.closedBy === 'boss-circuit-breaker';
               daemon.scheduleBossRestart(
                 name,
                 noOrgRestart
                   ? { closedBy: 'boss-refused' }
-                  : fatal
-                    ? { closedBy: 'boss-fatal', error: message }
-                    : undefined,
+                  : breakerTrip
+                    ? { closedBy: 'boss-circuit-breaker', error: message }
+                    : fatal
+                      ? { closedBy: 'boss-fatal', error: message }
+                      : undefined,
               );
             }
           };

@@ -123,7 +123,7 @@ export function autoWake(daemon: OrgDaemon, name: string): void {
 }
 
 export interface BossNoRestart {
-  closedBy: 'boss-refused' | 'boss-fatal';
+  closedBy: 'boss-refused' | 'boss-fatal' | 'boss-circuit-breaker';
   error?: string;
 }
 

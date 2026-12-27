@@ -62,10 +62,10 @@ export interface RunSummary {
    *  `stopOrg`), so this is set correctly regardless of which of the many
    *  call sites triggered the stop: 'org-complete' for a boss's own,
    *  gate-checked call; 'idle-stop' | 'failed-start' | 'scheduled-deadline' |
-   *  'boss-restart' | 'boss-restart-exhausted' | 'boss-refused' | 'boss-fatal'
-   *  for an automated path that ends the run without boss consent; undefined
-   *  for a bare manual `org stop`/shutdown. (A process-level crash is recorded
-   *  separately, in
+   *  'boss-restart' | 'boss-restart-exhausted' | 'boss-refused' | 'boss-fatal' |
+   *  'boss-circuit-breaker' for an automated path that ends the run without
+   *  boss consent; undefined for a bare manual `org stop`/shutdown. (A
+   *  process-level crash is recorded separately, in
    *  runtime.json only, by `persistCrashStateAll` — it never reaches this
    *  event at all, since the process has no time left for a graceful stop.
    *  KNOWN, REASONED GAP — an 11th path: `org mark-complete` (org.ts) also

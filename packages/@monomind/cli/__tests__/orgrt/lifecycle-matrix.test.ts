@@ -303,8 +303,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'breaker',
-    failsToday: true,
-    pendingFix: 'crash the tripped role and notify the coordinator with role and failure reason',
+    failsToday: false,
     async run() {
       const { daemon, model, boot } = setup(
         async function* ({ roleId, turn, tools, sessionId }) {
