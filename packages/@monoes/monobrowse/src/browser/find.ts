@@ -244,7 +244,7 @@ export async function scrollIntoView(
     'Runtime.callFunctionOn',
     {
       functionDeclaration:
-        'function() { this.scrollIntoView({ behavior: "smooth", block: "center" }); }',
+        'function() { this.scrollIntoView({ behavior: "instant", block: "center" }); }',
       objectId,
       returnByValue: true,
     },

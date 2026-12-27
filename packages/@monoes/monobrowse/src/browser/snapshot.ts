@@ -271,3 +271,190 @@ export async function getElementBox(
     return null;
   }
 }
+
+const HIT_TEST_FN = `function(x, y) {
+  function shadowHostOf(el) {
+    if (!el || typeof el.getRootNode !== 'function') return null;
+    var root = el.getRootNode();
+    return root && root.host ? root.host : null;
+  }
+
+  function deepElementFromPoint(root, px, py) {
+    var hit = root && typeof root.elementFromPoint === 'function'
+      ? root.elementFromPoint(px, py)
+      : null;
+    var seen = new Set();
+    while (hit && hit.shadowRoot && !seen.has(hit)) {
+      seen.add(hit);
+      var inner = hit.shadowRoot.elementFromPoint(px, py);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    return hit;
+  }
+
+  var target = this;
+  var targetHosts = new Set();
+  for (var h = shadowHostOf(target); h; h = shadowHostOf(h)) targetHosts.add(h);
+  var topHit = document.elementFromPoint(x, y);
+
+  function isAllowed(candidate) {
+    if (!candidate) return false;
+    if (candidate === target) return true;
+    if (typeof target.contains === 'function' && target.contains(candidate)) return true;
+    if (candidate.tagName === 'LABEL') {
+      if (typeof candidate.contains === 'function' && candidate.contains(target)) return true;
+      if (candidate.control === target) return true;
+    }
+    var label = typeof candidate.closest === 'function' ? candidate.closest('label') : null;
+    if (
+      label &&
+      ((typeof label.contains === 'function' && label.contains(target)) || label.control === target)
+    ) {
+      return true;
+    }
+    if (targetHosts.size > 0) {
+      if (targetHosts.has(candidate)) return true;
+      var cHost = shadowHostOf(candidate);
+      if (cHost && targetHosts.has(cHost)) return true;
+    }
+    return false;
+  }
+
+  if (isAllowed(topHit)) return { ok: true };
+  var deepHit = deepElementFromPoint(document, x, y);
+  if (deepHit !== topHit && isAllowed(deepHit)) return { ok: true };
+
+  var blocker = deepHit || topHit;
+  if (!blocker) {
+    return { ok: false, reason: 'no element at (' + Math.round(x) + ', ' + Math.round(y) + ')' };
+  }
+  var tag = (blocker.tagName || 'unknown').toLowerCase();
+  var id = blocker.id ? '#' + blocker.id : '';
+  var rawCls = typeof blocker.className === 'string'
+    ? blocker.className.trim()
+    : (blocker.classList ? Array.from(blocker.classList).join(' ') : '');
+  var cls = rawCls ? '.' + rawCls.split(/\\s+/).join('.') : '';
+  return {
+    ok: false,
+    blocker: tag + id + cls,
+    tag: tag,
+    id: blocker.id || '',
+    className: rawCls,
+  };
+}`;
+
+/**
+ * Scroll `ref` into view, re-read its box model, clip to the current viewport,
+ * and verify with `elementFromPoint` that a pointer event at that point will
+ * actually reach `ref` (or a descendant, ancestor label, or shared shadow host).
+ *
+ * Returns `null` when the element has no layout box (so callers can fall back
+ * to JS dispatch). Throws when the element is outside the viewport or covered
+ * by another element unless `options.force` is true.
+ */
+export async function getClickablePoint(
+  client: CdpClient,
+  sessionId: string,
+  ref: ElementRef,
+  options: { force?: boolean } = {},
+): Promise<{ x: number; y: number } | null> {
+  if (!ref.backendDOMNodeId) return null;
+
+  try {
+    await client.send(
+      'DOM.scrollIntoViewIfNeeded',
+      { backendNodeId: ref.backendDOMNodeId },
+      sessionId,
+    );
+  } catch {
+    const scrollObjId = await getObjectIdForRef(client, sessionId, ref).catch(() => null);
+    if (scrollObjId) {
+      await client
+        .send(
+          'Runtime.callFunctionOn',
+          {
+            functionDeclaration:
+              'function() { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ behavior: "instant", block: "center" }); }',
+            objectId: scrollObjId,
+            returnByValue: true,
+          },
+          sessionId,
+        )
+        .catch(() => undefined);
+    }
+  }
+
+  const box = await getElementBox(client, sessionId, ref);
+  if (!box || box.width <= 0 || box.height <= 0) return null;
+
+  let x = box.x;
+  let y = box.y;
+
+  const vpRes = await client
+    .send<{ result?: { value?: { width?: number; height?: number } } }>(
+      'Runtime.evaluate',
+      {
+        expression: '({ width: window.innerWidth, height: window.innerHeight })',
+        returnByValue: true,
+      },
+      sessionId,
+    )
+    .catch(() => null);
+
+  const vpW = vpRes?.result?.value?.width;
+  const vpH = vpRes?.result?.value?.height;
+  if (typeof vpW === 'number' && vpW > 0 && typeof vpH === 'number' && vpH > 0) {
+    const left = box.x - box.width / 2;
+    const right = box.x + box.width / 2;
+    const top = box.y - box.height / 2;
+    const bottom = box.y + box.height / 2;
+    const cLeft = Math.max(0, left);
+    const cRight = Math.min(vpW, right);
+    const cTop = Math.max(0, top);
+    const cBottom = Math.min(vpH, bottom);
+
+    if (cRight <= cLeft || cBottom <= cTop) {
+      if (!options.force) {
+        throw new Error(
+          `Element @${ref.ref} is outside the viewport after scrolling (${Math.round(left)},${Math.round(top)} in ${vpW}x${vpH}) — use --force to skip hit test`,
+        );
+      }
+    } else {
+      x = (cLeft + cRight) / 2;
+      y = (cTop + cBottom) / 2;
+    }
+  }
+
+  if (options.force) return { x, y };
+
+  const objectId = await getObjectIdForRef(client, sessionId, ref).catch(() => null);
+  if (!objectId) return { x, y };
+
+  const hitRes = await client.send<{
+    result?: { value?: { ok: boolean; blocker?: string; reason?: string } };
+  }>(
+    'Runtime.callFunctionOn',
+    {
+      functionDeclaration: HIT_TEST_FN,
+      objectId,
+      arguments: [{ value: x }, { value: y }],
+      returnByValue: true,
+    },
+    sessionId,
+  );
+
+  const hit = hitRes.result?.value;
+  if (hit && !hit.ok) {
+    if (hit.blocker) {
+      throw new Error(
+        `Element @${ref.ref} is covered by ${hit.blocker} at (${Math.round(x)}, ${Math.round(y)}) — use --force to skip hit test`,
+      );
+    }
+    throw new Error(
+      `Element @${ref.ref} is not clickable at (${Math.round(x)}, ${Math.round(y)}): ${hit.reason ?? 'hit test failed'}`,
+    );
+  }
+
+  return { x, y };
+}

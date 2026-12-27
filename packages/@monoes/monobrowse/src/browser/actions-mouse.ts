@@ -1,5 +1,5 @@
 import type { CdpClient } from './cdp.js';
-import { getElementBox } from './snapshot.js';
+import { getClickablePoint, getElementBox } from './snapshot.js';
 import type { ClickOptions, ElementRef } from './types.js';
 
 export async function clickPoint(
@@ -103,16 +103,17 @@ export async function hoverElement(
   client: CdpClient,
   sessionId: string,
   ref: ElementRef,
+  options: { force?: boolean } = {},
 ): Promise<void> {
-  const box = await getElementBox(client, sessionId, ref);
-  if (!box) throw new Error(`Cannot hover ref @${ref.ref}: element not found in DOM`);
+  const point = await getClickablePoint(client, sessionId, ref, options);
+  if (!point) throw new Error(`Cannot hover ref @${ref.ref}: element not found in DOM`);
 
   await client.send(
     'Input.dispatchMouseEvent',
     {
       type: 'mouseMoved',
-      x: box.x,
-      y: box.y,
+      x: point.x,
+      y: point.y,
     },
     sessionId,
   );
@@ -176,9 +177,10 @@ export async function dragAndDrop(
   sessionId: string,
   src: ElementRef,
   tgt: ElementRef,
+  options: { force?: boolean } = {},
 ): Promise<void> {
-  const srcBox = await getElementBox(client, sessionId, src);
-  const tgtBox = await getElementBox(client, sessionId, tgt);
+  const srcBox = await getClickablePoint(client, sessionId, src, options);
+  const tgtBox = await getClickablePoint(client, sessionId, tgt, options);
   if (!srcBox || !tgtBox) throw new Error('Cannot drag: one or both elements not found in DOM');
 
   await client.send(

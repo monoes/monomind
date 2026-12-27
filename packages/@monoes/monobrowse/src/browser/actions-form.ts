@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { pressKeyCombo, typeText } from './actions-keyboard.js';
 import { clickPoint } from './actions-mouse.js';
 import type { CdpClient } from './cdp.js';
-import { getElementBox, getObjectIdForRef } from './snapshot.js';
+import { getClickablePoint, getObjectIdForRef } from './snapshot.js';
 import type { ClickOptions, ElementRef } from './types.js';
 
 export async function clickElement(
@@ -11,14 +11,14 @@ export async function clickElement(
   ref: ElementRef,
   options: ClickOptions = {},
 ): Promise<void> {
-  const box = await getElementBox(client, sessionId, ref);
+  const point = await getClickablePoint(client, sessionId, ref, { force: options.force });
 
-  if (box) {
-    await clickPoint(client, sessionId, box.x, box.y, options);
+  if (point) {
+    await clickPoint(client, sessionId, point.x, point.y, options);
     return;
   }
 
-  // Fallback: use JS click via objectId
+  // Fallback: use JS click via objectId for elements without a layout box
   const objectId = await getObjectIdForRef(client, sessionId, ref);
   if (objectId) {
     await client.send(
@@ -41,12 +41,13 @@ export async function fillElement(
   sessionId: string,
   ref: ElementRef,
   value: string,
+  options: { force?: boolean } = {},
 ): Promise<void> {
-  const box = await getElementBox(client, sessionId, ref);
+  const point = await getClickablePoint(client, sessionId, ref, options);
 
-  if (box) {
+  if (point) {
     // Click to focus
-    await clickPoint(client, sessionId, box.x, box.y);
+    await clickPoint(client, sessionId, point.x, point.y);
   }
 
   // Select all and replace
@@ -79,13 +80,13 @@ export async function fillElement(
         `fillElement select-all failed: ${fillSelectResult.exceptionDetails.exception?.description ?? fillSelectResult.exceptionDetails.text}`,
       );
     }
-  } else if (box) {
+  } else if (point) {
     // Fallback for elements without a resolvable objectId: keyboard select-all clears existing content
     const mod = process.platform === 'darwin' ? 4 : 2;
     await pressKeyCombo(client, sessionId, 'a', mod);
   }
 
-  if (!objectId && !box) throw new Error(`Cannot fill ref @${ref.ref}: element not found in DOM`);
+  if (!objectId && !point) throw new Error(`Cannot fill ref @${ref.ref}: element not found in DOM`);
 
   // Type the value character by character for natural input
   await typeText(client, sessionId, value);
@@ -135,9 +136,37 @@ export async function checkElement(
   sessionId: string,
   ref: ElementRef,
   checked = true,
+  options: { force?: boolean } = {},
 ): Promise<void> {
+  const point = await getClickablePoint(client, sessionId, ref, options);
   const objectId = await getObjectIdForRef(client, sessionId, ref);
-  if (!objectId) throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
+  if (!objectId && !point) throw new Error(`Cannot check: ref @${ref.ref} not found in DOM`);
+
+  if (objectId) {
+    const stateResult = await client.send<{
+      result?: { value?: boolean };
+      exceptionDetails?: { text: string; exception?: { description?: string } };
+    }>(
+      'Runtime.callFunctionOn',
+      {
+        functionDeclaration: 'function() { return !!this.checked; }',
+        objectId,
+        returnByValue: true,
+      },
+      sessionId,
+    );
+    if (stateResult.exceptionDetails) {
+      throw new Error(
+        `checkElement failed: ${stateResult.exceptionDetails.exception?.description ?? stateResult.exceptionDetails.text}`,
+      );
+    }
+    if (Boolean(stateResult.result?.value) === checked) return;
+  }
+
+  if (point) {
+    await clickPoint(client, sessionId, point.x, point.y);
+    return;
+  }
 
   const checkResult = await client.send<{
     result: unknown;
@@ -150,7 +179,7 @@ export async function checkElement(
         this.click();
       }
     }`,
-      objectId,
+      objectId: objectId!,
       arguments: [{ value: checked }],
       returnByValue: true,
     },
@@ -167,7 +196,9 @@ export async function focusElement(
   client: CdpClient,
   sessionId: string,
   ref: ElementRef,
+  options: { force?: boolean } = {},
 ): Promise<void> {
+  const point = await getClickablePoint(client, sessionId, ref, options);
   const objectId = await getObjectIdForRef(client, sessionId, ref);
   if (objectId) {
     await client.send(
@@ -181,9 +212,8 @@ export async function focusElement(
     );
     return;
   }
-  const box = await getElementBox(client, sessionId, ref);
-  if (box) {
-    await clickPoint(client, sessionId, box.x, box.y);
+  if (point) {
+    await clickPoint(client, sessionId, point.x, point.y);
   } else {
     throw new Error(`Cannot focus ref @${ref.ref}: element not found in DOM`);
   }

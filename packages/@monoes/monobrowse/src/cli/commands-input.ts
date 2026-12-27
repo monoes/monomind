@@ -15,6 +15,7 @@ export const clickCommand: Command = {
   options: [
     { name: 'right', type: 'boolean', description: 'Right-click', default: false },
     { name: 'double', type: 'boolean', description: 'Double-click', default: false },
+    { name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false },
     { name: 'x', type: 'number', description: 'X coordinate (for point click)' },
     { name: 'y', type: 'number', description: 'Y coordinate (for point click)' },
   ],
@@ -36,6 +37,7 @@ export const clickCommand: Command = {
     await browser.clickElement(client, sessionId, ref, {
       button: ctx.flags.right ? 'right' : 'left',
       clickCount: ctx.flags.double ? 2 : 1,
+      force: Boolean(ctx.flags.force),
     });
 
     output.printSuccess(`Clicked: ${ref.role} "${ref.name}"`);
@@ -46,6 +48,7 @@ export const clickCommand: Command = {
 export const fillCommand: Command = {
   name: 'fill',
   description: 'Fill an input element. Usage: monomind browse fill @e1 "text value"',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -57,7 +60,7 @@ export const fillCommand: Command = {
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
 
-    await browser.fillElement(client, sessionId, ref, value);
+    await browser.fillElement(client, sessionId, ref, value, { force: Boolean(ctx.flags.force) });
     output.printSuccess(`Filled: ${ref.role} "${ref.name}"`);
     return { success: true };
   },
@@ -82,6 +85,7 @@ export const pressCommand: Command = {
 export const dblclickCommand: Command = {
   name: 'dblclick',
   description: 'Double-click an element. Usage: monomind browse dblclick @e1',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -89,7 +93,10 @@ export const dblclickCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse dblclick @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.clickElement(client, sessionId, ref, { clickCount: 2 });
+    await browser.clickElement(client, sessionId, ref, {
+      clickCount: 2,
+      force: Boolean(ctx.flags.force),
+    });
     output.printSuccess(`Double-clicked: ${ref.role} "${ref.name}"`);
     return { success: true };
   },
@@ -98,6 +105,7 @@ export const dblclickCommand: Command = {
 export const focusCommand: Command = {
   name: 'focus',
   description: 'Focus an element. Usage: monomind browse focus @e1',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -105,7 +113,7 @@ export const focusCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse focus @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.focusElement(client, sessionId, ref);
+    await browser.focusElement(client, sessionId, ref, { force: Boolean(ctx.flags.force) });
     output.printSuccess(`Focused: ${ref.role} "${ref.name}"`);
     return { success: true };
   },
@@ -175,6 +183,7 @@ export const keyupCommand: Command = {
 export const hoverCommand: Command = {
   name: 'hover',
   description: 'Hover over an element. Usage: monomind browse hover @e1',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -182,7 +191,7 @@ export const hoverCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse hover @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.hoverElement(client, sessionId, ref);
+    await browser.hoverElement(client, sessionId, ref, { force: Boolean(ctx.flags.force) });
     output.printSuccess(`Hovered: ${ref.role} "${ref.name}"`);
     return { success: true };
   },
@@ -208,6 +217,7 @@ export const selectCommand: Command = {
 export const checkCommand: Command = {
   name: 'check',
   description: 'Check a checkbox. Usage: monomind browse check @e1',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -215,7 +225,7 @@ export const checkCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse check @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.checkElement(client, sessionId, ref, true);
+    await browser.checkElement(client, sessionId, ref, true, { force: Boolean(ctx.flags.force) });
     output.printSuccess(`Checked: ${ref.role} "${ref.name}"`);
     return { success: true };
   },
@@ -224,6 +234,7 @@ export const checkCommand: Command = {
 export const uncheckCommand: Command = {
   name: 'uncheck',
   description: 'Uncheck a checkbox. Usage: monomind browse uncheck @e1',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -231,7 +242,7 @@ export const uncheckCommand: Command = {
     if (!refArg) throw new Error('Usage: monomind browse uncheck @e1');
     const refKey = refArg.startsWith('@') ? refArg.slice(1) : refArg;
     const ref = await browser.resolveRef(client, sessionId, session.refs, refKey);
-    await browser.checkElement(client, sessionId, ref, false);
+    await browser.checkElement(client, sessionId, ref, false, { force: Boolean(ctx.flags.force) });
     output.printSuccess(`Unchecked: ${ref.role} "${ref.name}"`);
     return { success: true };
   },
@@ -366,6 +377,7 @@ export const scrollIntoViewCommand: Command = {
 export const dragCommand: Command = {
   name: 'drag',
   description: 'Drag element to another element. Usage: monomind browse drag @e1 @e2',
+  options: [{ name: 'force', type: 'boolean', description: 'Skip hit-test check', default: false }],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
     const { client, sessionId } = await ensureConnected(session.port);
     const browser = await getBrowser();
@@ -376,7 +388,7 @@ export const dragCommand: Command = {
     const tgtKey = tgtArg.startsWith('@') ? tgtArg.slice(1) : tgtArg;
     const src = await browser.resolveRef(client, sessionId, session.refs, srcKey);
     const tgt = await browser.resolveRef(client, sessionId, session.refs, tgtKey);
-    await browser.dragAndDrop(client, sessionId, src, tgt);
+    await browser.dragAndDrop(client, sessionId, src, tgt, { force: Boolean(ctx.flags.force) });
     output.printSuccess(`Dragged @${srcKey} to @${tgtKey}`);
     return { success: true };
   },

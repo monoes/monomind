@@ -77,6 +77,7 @@ export interface ClickOptions {
   button?: 'left' | 'right' | 'middle';
   clickCount?: number;
   modifiers?: number;
+  force?: boolean;
 }
 
 export interface WaitOptions {
