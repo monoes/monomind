@@ -36,6 +36,10 @@ export interface ModelPrice {
  * `import` this `.ts` module directly, so they carry their own hand-synced
  * copies of this table; `src/__tests__/pricing-parity.test.ts` asserts they
  * all match on both keys and values.
+ *
+ * Limit: rows store short-context base tiers only; long-prompt surcharges
+ * (GPT >272K input, Gemini 3.1 Pro >200K, Claude Haiku 5.5 >100K at 5x) are
+ * not modeled here, so costs and budgets under-count long prompts.
  */
 export const MODEL_PRICING: Record<string, ModelPrice> = {
   // ── Fable & Opus ────────────────────────────────────────────────────────────
