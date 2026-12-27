@@ -9,6 +9,7 @@ import {
   noteRoleContextLimitRestart,
   noteRoleTurnCompleted,
   requeueOpenAssignmentAfterContextLimit,
+  roleContextLimitAttempts,
 } from './context-limit.js';
 import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
@@ -254,7 +255,7 @@ export function spawnRoleIncarnation(
   ) => noteRoleTurnCompleted(running, role.id, info?.hasNewMail === true);
   if (!mailbox.isClosed && runtime.status !== 'crashed') {
     runtime.done = (async () => {
-      for (let attempt = 0; ; attempt++) {
+      for (let otherAttempts = 0; ; ) {
         try {
           await runAgentSession(sessionOpts);
           runtime.status = 'ended';
@@ -267,11 +268,9 @@ export function spawnRoleIncarnation(
           const reclaimedCount = mailbox.reclaimInFlight();
           let message = err instanceof Error ? err.message : String(err);
           const isTurnLimit = /Reached maximum number of turns|error_max_turns/i.test(message);
-          // Bounded like every other recovery: attempt counts every pass
-          // through this loop, so a role that keeps surfacing max-turns
-          // errors here (session.ts already swallows the normal ones)
-          // falls through to crash handling instead of looping forever.
-          if (isTurnLimit && !mailbox.isClosed && attempt < BACKOFFS_MS.length) {
+          // Bounded like every other non-overflow recovery via otherAttempts.
+          if (isTurnLimit && !mailbox.isClosed && otherAttempts < BACKOFFS_MS.length) {
+            otherAttempts++;
             sessionOpts.resumeSessionId = undefined;
             mailbox.push(
               `${Mailbox.CONTINUE_PREFIX} You reached the turn limit on your task. Continue your in-progress work from where you left off; if finished, end your turn.`,
@@ -300,6 +299,12 @@ export function spawnRoleIncarnation(
           const abortedAtError = errorAbortedAtCatch(err) ?? abort.signal.aborted;
           const abortedByStop =
             mailbox.isClosed && daemon.orgs.get(name) !== running && abortedAtError && !fatal;
+          const isContextLimit =
+            CONTEXT_LIMIT_RE.test(message) ||
+            (err as { contextLimit?: boolean } | null)?.contextLimit === true;
+          const attempt = isContextLimit
+            ? roleContextLimitAttempts(running, role.id)
+            : otherAttempts;
           const crash = (): void => {
             if (killedByStop) {
               runtime.status = 'ended';
@@ -335,7 +340,6 @@ export function spawnRoleIncarnation(
             // error instead of pushing into a queue no session will read
             // (and returning a false "delivered" receipt to the sender).
             mailbox.close();
-            const isContextLimit = CONTEXT_LIMIT_RE.test(message);
             bus.emit({
               type: 'audit',
               from: role.id,
@@ -406,9 +410,6 @@ export function spawnRoleIncarnation(
             mailbox.close();
             return;
           }
-          const isContextLimit =
-            CONTEXT_LIMIT_RE.test(message) ||
-            (err as { contextLimit?: boolean } | null)?.contextLimit === true;
           if (isContextLimit) {
             mailbox.markFirstAsResent(reclaimedCount);
             const limitCrash = checkRoleContextLimitFailure(running, role.id, message);
@@ -423,6 +424,7 @@ export function spawnRoleIncarnation(
             return;
           }
           if (isContextLimit) noteRoleContextLimitRestart(running, role.id);
+          else otherAttempts++;
           // GA row R6: a restart is a replacement; on a host that fails the sections
           // probes nothing is launched and the role's work stays held.
           const pf = hostPreflight(running.def);

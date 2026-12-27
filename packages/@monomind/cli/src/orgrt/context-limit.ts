@@ -87,6 +87,11 @@ export function noteRoleContextLimitRestart(running: RunningOrg, roleId: string)
   roleOverflowState(running, roleId).restartsWithoutFinishedTask++;
 }
 
+/** Current context-limit restart attempt index (resets on accepted `org_task_done`). */
+export function roleContextLimitAttempts(running: RunningOrg, roleId: string): number {
+  return orgOverflowStates.get(running)?.get(roleId)?.restartsWithoutFinishedTask ?? 0;
+}
+
 interface ContextLimitFailureInfo {
   uncertainBatches?: string[][];
   unsettledPrompts?: string[];
