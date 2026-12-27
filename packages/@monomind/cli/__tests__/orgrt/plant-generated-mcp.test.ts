@@ -278,7 +278,7 @@ describe('fail-closed .mcp.json quarantine', () => {
     ],
     [
       'one extra key on monomind',
-      () => ({ mcpServers: { monomind: { ...generatedEntry(), cwd: '/tmp' } } }),
+      () => ({ mcpServers: { monomind: { ...generatedEntry(), cwd: tmpdir() } } }),
     ],
     [
       'a monoes entry with a custom URL env',
