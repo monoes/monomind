@@ -1,18 +1,24 @@
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { estimateRatePer1M } from '../commands/org-run-preview.js';
 import { DEFAULT_CLAUDE_MODEL, LATEST_FLOOR } from '../latest-models.js';
 import { isBlockedModel } from '../model-guard.js';
+import { VERCEL_PROVIDERS } from '../orgrt/vercel-providers.js';
 import {
   getExactModelPrice,
   getModelPrice,
   MODEL_DEFAULTS,
   MODEL_PRICING,
 } from '../pricing/model-pricing.js';
-import { _tokCost, _tokPrice } from '../ui/collector.mjs';
+import { _tokCost, _tokPrice, collectTokens } from '../ui/collector.mjs';
 import { _sjCalcCost } from '../ui/server.mjs';
 import { _sjGetPricing } from '../ui/server-pricing.mjs';
+import { handleRoutesData } from '../ui/server-routes-data.mjs';
+import { handleRoutesEvents } from '../ui/server-routes-events.mjs';
+import { pathToSlug } from '../ui/server-slug.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
@@ -55,6 +61,13 @@ describe('model-pricing short-name aliases point at the current Claude models', 
         const price = getExactModelPrice(id);
         expect(price, `${runtime}.${family} (${id})`).not.toBeNull();
       }
+    }
+  });
+
+  it('the default model of openai, anthropic and google each has an exact price', () => {
+    for (const vendor of ['openai', 'anthropic', 'google'] as const) {
+      const id = VERCEL_PROVIDERS[vendor].defaultModel;
+      expect(getExactModelPrice(id, '2026-12-27'), `${vendor} (${id})`).not.toBeNull();
     }
   });
 
@@ -242,5 +255,106 @@ describe('prefix matching suffix rules and pro rows', () => {
       expect(_sjGetPricing(id, at), `server-pricing ${id}`).toEqual(proRow);
       expect(tracker.getModelCosts(id, at), `token-tracker ${id}`).toEqual({ ...proRow, fast: 1 });
     }
+  });
+});
+
+describe('dashboard routes and collector preserve record timestamps across rate switches', () => {
+  let home: string;
+  let projDir: string;
+
+  function fakeRes() {
+    const res = {
+      status: 0,
+      headers: {} as Record<string, string>,
+      body: '',
+      writeHead(s: number, h?: Record<string, string>) {
+        res.status = s;
+        res.headers = h || {};
+      },
+      end(b?: string) {
+        res.body = b || '';
+      },
+    };
+    return res;
+  }
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'pricing-ts-home-'));
+    projDir = join(home, 'proj');
+    mkdirSync(projDir, { recursive: true });
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '');
+
+    const slugDir = join(home, '.claude', 'projects', pathToSlug(projDir));
+    mkdirSync(slugDir, { recursive: true });
+    const decTs = '2026-12-31T23:00:00Z';
+    const sessionFile = join(slugDir, 'dec-session.jsonl');
+    const entries = [
+      { type: 'user', timestamp: decTs, message: { role: 'user', content: 'december turn' } },
+      {
+        type: 'assistant',
+        timestamp: decTs,
+        message: {
+          model: 'gemini-3.8-flash',
+          content: [],
+          usage: {
+            input_tokens: 1_000_000,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        },
+      },
+    ];
+    writeFileSync(sessionFile, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
+    const mtime = new Date('2026-12-31T23:00:00Z');
+    utimesSync(sessionFile, mtime, mtime);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('keeps December pricing when collector and dashboard routes read the log in January', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-02T12:00:00Z'));
+
+    // Collector (collectTokens -> _tokCost with entry.timestamp)
+    const collected = collectTokens(projDir, 14);
+    expect(collected.rows).toHaveLength(1);
+    expect(collected.rows[0].cost).toBeCloseTo(0.75, 6);
+    const decDay = collected.daily.find((d: { date: string }) => d.date === '2026-12-31');
+    expect(decDay?.cost).toBeCloseTo(0.75, 6);
+
+    // Dashboard route GET /api/session-journal (server-routes-data.mjs -> _sjCalcCost with e.timestamp)
+    const journalRes = fakeRes();
+    const q = `dir=${encodeURIComponent(projDir)}`;
+    await handleRoutesData(
+      { method: 'GET', url: `/api/session-journal?${q}` },
+      journalRes,
+      '/api/session-journal',
+      '',
+      { projectDir: projDir },
+    );
+    expect(journalRes.status).toBe(200);
+    const journal = JSON.parse(journalRes.body);
+    expect(journal.sessions).toHaveLength(1);
+    expect(journal.sessions[0].totalCost).toBeCloseTo(0.75, 6);
+
+    // Dashboard route GET /api/project-costs (server-routes-events.mjs -> _sjCalcCost with e.timestamp)
+    const costsRes = fakeRes();
+    await handleRoutesEvents(
+      { method: 'GET', url: '/api/project-costs' },
+      costsRes,
+      '/api/project-costs',
+      '',
+      { projectDir: projDir },
+    );
+    expect(costsRes.status).toBe(200);
+    const costs = JSON.parse(costsRes.body);
+    expect(costs.projects).toHaveLength(1);
+    expect(costs.projects[0].cost).toBeCloseTo(0.75, 6);
   });
 });
