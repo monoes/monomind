@@ -154,19 +154,24 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
     meta?.taskKey && meta.taskKey !== ROLE_SESSION_KEY ? meta.taskKey : undefined;
 
   const openTaskLines: string[] = [];
+  const openTaskNames: string[] = [];
   for (const task of running.taskDag?.all() ?? []) {
     if (task.assignee !== roleId) continue;
     if (scopedTaskKey && task.id !== scopedTaskKey) continue;
     const isOpen =
       task.status === 'running' || (task.status === 'blocked' && !task.heldForAssignee);
     if (!isOpen || heldTaskIds.has(task.id)) continue;
+    openTaskNames.push(`${task.id} ("${task.title}")`);
     const header = `${taskTag(task)} ${task.title}`;
     if (queueHasFullTaskDispatch(currentQueue, header, task.brief)) continue;
     openTaskLines.push(await dispatchLine(daemon, running, task));
   }
 
+  const openSuffix =
+    openTaskNames.length > 0 ? ` Open assignment: ${openTaskNames.join(', ')}.` : '';
   const note =
     `${CONTEXT_LIMIT_NOTE_PREFIX} Your earlier session was too long and hit the context window limit, ` +
-    'so you are continuing in a fresh session. Check workspace files for work already completed before continuing.';
+    'so you are continuing in a fresh session. Check workspace files for work already completed before continuing.' +
+    openSuffix;
   mailbox.prepend([[...openTaskLines, note].join('\n\n')], { resentAssignment: true });
 }

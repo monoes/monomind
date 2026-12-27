@@ -654,7 +654,6 @@ export async function runOneSession(
         }
         if (conversationHoldsTurn(m, sessionId)) {
           mailbox.confirmTurnProcessed();
-          unsettledBatches.shift();
         }
         if (policy.overBudget || m.subtype === BUDGET_STOP_SUBTYPE) {
           bus.emit({
@@ -712,6 +711,7 @@ export async function runOneSession(
         if (!isErrorResult && !isControlStop) {
           const hadNewMail = turnHasNewMail;
           turnHasNewMail = false;
+          unsettledBatches.length = 0;
           opts.onTurnSuccess?.({ hasNewMail: hadNewMail });
         }
         opts.onTurnEnd?.();
