@@ -191,22 +191,28 @@ const AUTH_STDERR_RE = /\bauth_error\b/i;
 const EXPIRED_AUTH_RE =
   /\b(?:(?:oauth|access|auth(?:entication)?|bearer|id|refresh|session|jwt)[-_ ]+)?tokens?\s+(?:has\s+|have\s+|is\s+)?expired\b|\btoken[_-]expired\b|\bjwt\s+expired\b|\bcredentials?[_ -](?:have\s+|has\s+)?expired\b|\b(?:login|session)\s+(?:has\s+)?expired\b/i;
 
-/** Outage, overload, timeout, or network signals make a message transient or
- *  ambiguous rather than a certain lasting login/config failure. */
-const TRANSIENT_SIGNAL_RE =
-  /\boutages?\b|\boverloaded\b|\boverload(?:_error)?\b|\bservice unavailable\b|\bbad gateway\b|\bgateway timeout\b|\binternal server error\b|\btemporar(?:y|ily)\s+(?:unavailable|failure|error|outage|overloaded)\b|\btry again (?:later|shortly|in\s+\d|after\b|at\b)\b|\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE)\b|\btimed?\s*out\b|\b(?:turn|request|connection)\s+timeout\b|\bsocket hang up\b|\bfetch failed\b|\bnetwork (?:error|failure)\b/i;
+/** Outage, disconnect, overload, timeout, or network signals make a message a
+ *  passing failure rather than a certain lasting login/config failure. */
+const PASSING_CAUSE_RE =
+  /\bstream disconnected\b|\bdisconnected before completion\b|\bconnection (?:closed|lost|reset|dropped|refused|aborted)\b|\breset by peer\b|\bbroken pipe\b|\bsocket hang up\b|\bunexpected eof\b|\bpremature close\b|\boutages?\b|\boverloaded\b|\boverload(?:_error)?\b|\bservice unavailable\b|\bbad gateway\b|\bgateway timeout\b|\binternal server error\b|\btemporar(?:y|ily)\s+(?:unavailable|failure|error|outage|overloaded|rate[-_ ]limited)\b|\btry again (?:later|shortly|in\s+\d|after\b|at\b)\b|\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE)\b|\btimed?\s*out\b|\btimeout\b|\bfetch failed\b|\bnetwork (?:error|failure)\b/i;
 
-/** Certain, lasting login or missing-key failures that restarts cannot fix. */
+/** Certain, lasting login or missing-key failures of the runtime itself. */
 const LASTING_LOGIN_RE =
   /\bnot (?:logged|signed) in\b|\bplease run \/login\b|\blog ?in required\b|\brun [`'"]?(?:claude|codex|kimi|agy|antigravity|grok|pi|qwen|crush|copilot|hermes)(?:\s+auth)?\s+login\b|\bmissing api key\b|\bno api key (?:found|configured|provided|set)\b|\bapi key (?:is )?(?:missing|not set|not found|not configured|required)\b|\b[A-Z][A-Z0-9_]*_(?:API_KEY|TOKEN)\b is not set\b|\bMISSING_CREDENTIAL\b|\bcredentials_not_configured\b|\bmissing bearer or basic authentication\b|\bno inference provider configured\b|\bno providers? configured\b|\bno api keys or providers found\b|\bprovider is not configured\b/i;
 
-/** Certain, lasting invalid or revoked credential failures. */
+/** Certain, lasting invalid or revoked credential failures of the runtime itself. */
 const LASTING_CREDENTIAL_RE =
   /\b(?:invalid|incorrect)[-_ ]api[-_ ]key\b|\binvalid x-api-key\b|\bapi[-_ ]key[-_ ]invalid\b|\bapi key (?:is )?(?:not valid|invalid)\b|\b(?:api[-_ ]?key|token|credential)s?\b[^\n]{0,40}\brevoked\b|\brevoked\b[^\n]{0,40}\b(?:api[-_ ]?key|token|credential)s?\b|\binvalid credentials\b|\binvalid[_ ]authentication(?:_error)?\b/i;
 
-/** Certain, lasting missing-runtime or unrunnable configuration failures. */
-const LASTING_CONFIG_RE =
-  /\bspawn [^\n]+ ENOENT\b|requires the [^\n]{1,100} on PATH\b|VercelAgentRunner requires the [^\n]+ package\b|VercelAgentRunner: (?:unknown vendor|no model specified)\b|Claude Code (?:executable|binary|CLI) not found\b|\bCLI not found\b|\bUNSUPPORTED_REASONING_EFFORT\b|\bdsh (?:refuses to resume session|has no session)\b|\bAiderAgentRunner: aider: session [^\n]+ another cwd\b/i;
+/** Known missing-executable / not-installed errors thrown by our runners. */
+const KNOWN_MISSING_RUNTIME_RE =
+  /\b(?:Antigravity|Codex|Copilot|Crush|Cline|Dsh|Grok|Hermes|KimiCode|Pi(?:Rpc)?|Qwen(?:Rpc)?|Aider)AgentRunner requires (?:the )?[^\n]{1,120} on PATH\b|VercelAgentRunner(?:: vendor "[^"]+")? requires the "[^"]+" package\b|\bClaude Code (?:executable|binary|CLI|native binary) not found\b|\bKilo --version could not verify the required CLI\b|^[a-z0-9_-]+ CLI not found(?:\s|—|$)/im;
+
+/** Login or key text mentioning an MCP server, plugin, or tool is never a
+ *  fatal runtime login failure. */
+function isSubcomponentAuthText(clean: string): boolean {
+  return /\bmcp\b|\bplugins?\b|\btools?\b/i.test(clean.replace(/\(tool round \d+\)/gi, ''));
+}
 
 export interface FatalErrorInfo {
   fatal: boolean;
@@ -215,36 +221,44 @@ export interface FatalErrorInfo {
   rateLimited?: boolean;
 }
 
-/** True only for a certain, lasting login or configuration failure that may
- *  stop the whole org without restarts. Rate limits, 429, usage windows,
- *  overload, network errors, timeouts, context limits, expired tokens, and
- *  ambiguous errors always return false. */
+/** True only for the short list of certain fatal cases: the runtime's own
+ *  executable is missing (spawn ENOENT or our runners' known not-installed
+ *  error), the runtime itself says it is not logged in or the key is invalid
+ *  or revoked, or our own refused-sandbox error. */
 export function isOrgFatalError(err: unknown, message?: string): boolean {
   if ((err as { orgFatal?: boolean } | null)?.orgFatal === true) return true;
-  if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return true;
+  if ((err as { noOrgRestart?: boolean } | null)?.noOrgRestart === true) return true;
+  const errno = err as NodeJS.ErrnoException | null;
+  if (
+    typeof errno?.syscall === 'string' &&
+    errno.syscall.startsWith('spawn') &&
+    errno.code === 'ENOENT'
+  ) {
+    return true;
+  }
   const raw = message ?? (err instanceof Error ? err.message : String(err ?? ''));
   const clean = classifiedHead(raw);
+  if (KNOWN_MISSING_RUNTIME_RE.test(clean)) return true;
   if (EXPIRED_AUTH_RE.test(clean)) return false;
-  if (TRANSIENT_SIGNAL_RE.test(clean)) return false;
+  if (PASSING_CAUSE_RE.test(clean)) return false;
   if (classifyProviderLimit(clean) !== undefined) return false;
   if (CONTEXT_LIMIT_RE.test(clean)) return false;
-  return (
-    LASTING_CONFIG_RE.test(clean) ||
-    LASTING_LOGIN_RE.test(clean) ||
-    LASTING_CREDENTIAL_RE.test(clean)
-  );
+  if (isSubcomponentAuthText(clean)) return false;
+  return LASTING_LOGIN_RE.test(clean) || LASTING_CREDENTIAL_RE.test(clean);
 }
 
 /** Classify a CLI turn's stderr: is this a fatal (non-retryable) failure? */
 export function classifyStderr(stderrTail: string): FatalErrorInfo {
   const clean = classifiedHead(stderrTail);
+  const subcomponent = isSubcomponentAuthText(clean);
   if (EXPIRED_AUTH_RE.test(clean)) {
     return AUTH_STDERR_RE.test(clean) || AUTH_STATUS_RE.test(clean)
       ? { fatal: false, label: 'authentication/permission error' }
       : { fatal: false };
   }
   if (
-    !TRANSIENT_SIGNAL_RE.test(clean) &&
+    !PASSING_CAUSE_RE.test(clean) &&
+    !subcomponent &&
     (AUTH_STDERR_RE.test(clean) ||
       AUTH_STATUS_RE.test(clean) ||
       LASTING_LOGIN_RE.test(clean) ||
