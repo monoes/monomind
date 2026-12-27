@@ -369,6 +369,9 @@ describe('release org config', () => {
       expect(gateText).toMatch(
         /gh run cancel <id> --repo monoes\/monomind[\s\S]{0,200}completed[\s\S]{0,120}gh run rerun <id> --repo monoes\/monomind/,
       );
+      // GitHub reports a job that never got a runner as run conclusion `failure`.
+      expect(gateText).toMatch(/never got a runner[\s\S]*\.steps \| length\) == 0/);
+      expect(ops).toMatch(/never got a runner/);
       expect(gateText).toMatch(/only `success` on both workflows continues/i);
       expect(gateText).toMatch(/NO-GO/);
       expect(gateText).not.toMatch(/wait for it to appear/i);
