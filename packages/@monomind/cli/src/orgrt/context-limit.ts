@@ -9,7 +9,7 @@ import { dispatchLine } from './task-provenance.js';
 /** Recognizes provider context-window-overflow error messages so roles start
  *  fresh sessions and coordinators trigger a bounded org restart. */
 export const CONTEXT_LIMIT_RE =
-  /context[- ]?(window|length|size|limit)|maximum context|exceeds?.{0,12}(context|token)|too many tokens|prompt is too long/i;
+  /context[-_ ]?(?:window|length|size|limit)|maximum[-_ ]context|(?:input|prompt)[-_ ]tokens?(?:[-_ ]count)?[^\n]{0,30}\bexceed(?:s|ed)\b|exceed(?:s|ed)?\b[^\n]{0,24}\b(?:context|(?:max(?:imum)?|model|input|prompt)[-_ ](?:number of )?tokens?|token[-_ ]limit)|(?:model[-_ ]|input[-_ ]|prompt[-_ ]|max(?:imum)?[-_ ])?token[-_ ]limit[-_ ]exceeded|too many tokens|(?:prompt|input)(?:[-_ ]is)?[-_ ]too[-_ ]long/i;
 
 export const CONTEXT_LIMIT_NOTE_PREFIX = '[system:context-limit]';
 

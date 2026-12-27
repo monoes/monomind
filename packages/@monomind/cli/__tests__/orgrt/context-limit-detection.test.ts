@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from '../../src/orgrt/agent-runner.js';
+import { CONTEXT_LIMIT_RE } from '../../src/orgrt/context-limit.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 
 let root: string;
@@ -222,6 +223,89 @@ describe('context-limit detection and fresh-session recovery', () => {
     });
     const restartSpy = vi.spyOn(daemon, 'scheduleBossRestart');
     const running = await daemon.startOrg('alpha');
+    await vi.waitFor(
+      () =>
+        expect(running.busEvents().filter((e) => e.reason === 'boss-context-limit')).toHaveLength(1),
+      { timeout: 5_000 },
+    );
+    expect(restartSpy).toHaveBeenCalledTimes(1);
+  });
+
+  const PROVIDER_OVERFLOW_WORDINGS = [
+    'context_length_exceeded',
+    'context_window_exceeded',
+    'model_context_window_exceeded',
+    'ContextWindowExceededError: prompt exceeds model window',
+    'Prompt is too long',
+    'prompt_too_long',
+    'Input is too long for requested model.',
+    'input_too_long',
+    'The input token count (1050000) exceeds the maximum number of tokens allowed (1048576).',
+    'Invalid request: Your request exceeded model token limit: 131072',
+    "This model's maximum context length is 128000 tokens. However, your messages resulted in 140000 tokens.",
+    'Your input exceeds the context window of this model.',
+    'input length and max_tokens exceed context limit: 188000 + 32000 > 200000',
+    'token_limit_exceeded',
+    'too many tokens in prompt',
+  ];
+
+  it.each(PROVIDER_OVERFLOW_WORDINGS)('CONTEXT_LIMIT_RE matches provider wording: %s', (wording) => {
+    expect(CONTEXT_LIMIT_RE.test(wording)).toBe(true);
+  });
+
+  it('does not confuse per-minute token rate limits with context-window limits', () => {
+    expect(CONTEXT_LIMIT_RE.test('Rate limit exceeded: 40000 tokens per minute')).toBe(false);
+  });
+
+  it('triggers context-limit recovery on context_length_exceeded only on error results, never on normal success turns', async () => {
+    let phase: 'ok' | 'err' = 'ok';
+    let turns = 0;
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        for await (const _raw of args.prompt) {
+          turns++;
+          if (phase === 'ok') {
+            yield {
+              type: 'assistant',
+              session_id: 'sess-ok',
+              text: PROVIDER_OVERFLOW_WORDINGS.join(' | '),
+            };
+            yield {
+              type: 'result',
+              session_id: 'sess-ok',
+              subtype: 'success',
+              input_tokens: 5,
+              output_tokens: 5,
+            };
+          } else {
+            yield {
+              type: 'result',
+              session_id: 'sess-err',
+              subtype: 'error_during_execution',
+              is_error: true,
+              text: 'Error: context_length_exceeded',
+              input_tokens: 0,
+              output_tokens: 0,
+            };
+          }
+        }
+      },
+    };
+    daemon = new OrgDaemon(root, {
+      runner,
+      forward: false,
+      crossProcess: false,
+      stopWaitMs: 50,
+      bossRestartBackoffMs: [5_000, 5_000],
+    });
+    const restartSpy = vi.spyOn(daemon, 'scheduleBossRestart');
+    const running = await daemon.startOrg('alpha');
+    await vi.waitFor(() => expect(turns).toBe(1), { timeout: 5_000 });
+    expect(restartSpy).not.toHaveBeenCalled();
+    expect(running.busEvents().filter((e) => e.reason === 'boss-context-limit')).toHaveLength(0);
+
+    phase = 'err';
+    running.agents.get('boss')!.mailbox.push('trigger real context_length_exceeded error');
     await vi.waitFor(
       () =>
         expect(running.busEvents().filter((e) => e.reason === 'boss-context-limit')).toHaveLength(1),
