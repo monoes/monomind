@@ -26,7 +26,7 @@ import { formatWorktreeNotices, preserveAndRemoveWorktree } from './worktree-pre
 export async function stopOrg(
   daemon: OrgDaemon,
   name: string,
-  opts?: { drainMs?: number; closedBy?: string },
+  opts?: { drainMs?: number; closedBy?: string; error?: string },
 ): Promise<void> {
   // Join an in-flight stop instead of no-oping: the self-stop paths
   // (org_complete, idle watchdog) run detached, and a caller like
@@ -48,7 +48,7 @@ export async function stopOrg(
   // shutdown via `stopping` instead of re-running the whole sequence and
   // double-emitting 'org stopped' (duplicate org:complete/session:complete).
   daemon.orgs.delete(name);
-  const p = finishStop(daemon, name, org, opts?.drainMs, opts?.closedBy);
+  const p = finishStop(daemon, name, org, opts?.drainMs, opts?.closedBy, opts?.error);
   daemon.stopping.set(name, p);
   try {
     await p;
@@ -66,6 +66,7 @@ async function finishStop(
   org: RunningOrg,
   drainMs?: number,
   closedBy?: string,
+  error?: string,
 ): Promise<void> {
   // Process- and daemon-level handles come off FIRST, before anything that
   // can throw. These used to be removed after captureCheckpoint(), so a
@@ -315,7 +316,13 @@ async function finishStop(
     type: 'status',
     reason: 'org-stopped',
     msg: `org stopped${stopSuffix}`,
-    data: { closedBy, runnableTasks, openTasks, idleWatchdog },
+    data: {
+      closedBy,
+      ...(error !== undefined ? { error } : {}),
+      runnableTasks,
+      openTasks,
+      idleWatchdog,
+    },
   });
   await org.bus.flush();
   // Append this run's summary to <org>/history.jsonl — read back from the
@@ -388,5 +395,5 @@ async function finishStop(
   // 'running' record must not be overwritten with this old run's 'stopped'.
   // Pass the org directly since we already removed it from the map.
   if (!daemon.orgs.has(name))
-    daemon.persistState(name, 'stopped', org.run, org, stopCheckpoint, closedBy);
+    daemon.persistState(name, 'stopped', org.run, org, stopCheckpoint, closedBy, error);
 }

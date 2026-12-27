@@ -274,8 +274,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'login failure',
-    failsToday: true,
-    pendingFix: 'stop once as boss-fatal and surface the provider error',
+    failsToday: false,
     async run() {
       const authError = 'Authentication failed: invalid credentials, run login';
       const g = gate();

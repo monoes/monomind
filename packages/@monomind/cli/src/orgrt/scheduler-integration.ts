@@ -122,13 +122,23 @@ export function autoWake(daemon: OrgDaemon, name: string): void {
     });
 }
 
+export interface BossNoRestart {
+  closedBy: 'boss-refused' | 'boss-fatal';
+  error?: string;
+}
+
 /** #4: bounded whole-org restart after the boss terminally crashes. Stops the
  *  dead run and re-launches it with fresh sessions (shedding any bloated
  *  context). Capped at MAX_BOSS_RESTARTS per explicit start so a crashing boss
  *  can't loop forever; beyond the cap it gives up and lets the idle watchdog
- *  shut the run down for a human. `refused`: the boss was refused at start for
- *  its policy, which a new run would repeat, so this one just ends. */
-export function scheduleBossRestart(daemon: OrgDaemon, name: string, refused?: boolean): void {
+ *  shut the run down for a human. `noRestart`: a non-retryable failure (host
+ *  policy refusal or fatal provider error) that a new run would repeat, so
+ *  this one stops at once with that cause. */
+export function scheduleBossRestart(
+  daemon: OrgDaemon,
+  name: string,
+  noRestart?: BossNoRestart,
+): void {
   if (daemon.stopping.has(name) || daemon.restarting.has(name)) return;
   // Sections spec 9.2: an eval-mode org gets no boss restart (a restart would
   // start the trial again outside the harness). The crash ends the attempt as
@@ -150,12 +160,16 @@ export function scheduleBossRestart(daemon: OrgDaemon, name: string, refused?: b
       );
     return;
   }
-  if (refused) {
+  if (noRestart) {
+    const stopOpts =
+      noRestart.error !== undefined
+        ? { closedBy: noRestart.closedBy, error: noRestart.error }
+        : { closedBy: noRestart.closedBy };
     daemon
-      .stopOrg(name, { closedBy: 'boss-refused' })
+      .stopOrg(name, stopOpts)
       .catch((err) =>
         console.error(
-          `org ${name}: stop after the boss was refused failed:`,
+          `org ${name}: stop after ${noRestart.closedBy} failed:`,
           err instanceof Error ? err.message : err,
         ),
       );

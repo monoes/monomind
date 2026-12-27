@@ -374,9 +374,15 @@ export function spawnRoleIncarnation(
               // #4: the coordinator itself died. Don't go silent and wait for a
               // human — attempt a bounded whole-org restart with fresh sessions
               // (which also sheds whatever bloated context caused the crash).
+              const noOrgRestart =
+                (err as { noOrgRestart?: boolean } | null)?.noOrgRestart === true;
               daemon.scheduleBossRestart(
                 name,
-                (err as { noOrgRestart?: boolean } | null)?.noOrgRestart,
+                noOrgRestart
+                  ? { closedBy: 'boss-refused' }
+                  : fatal
+                    ? { closedBy: 'boss-fatal', error: message }
+                    : undefined,
               );
             }
           };

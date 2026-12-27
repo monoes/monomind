@@ -243,7 +243,10 @@ export class OrgDaemon {
    *  (closedBy: 'org-complete') from every other kind of stop (idle
    *  watchdog, boss-restart-exhausted, manual `org stop`) and exit non-zero
    *  for the latter. Only the org_complete auto-stop path passes this. */
-  async stopOrg(name: string, opts?: { drainMs?: number; closedBy?: string }): Promise<void> {
+  async stopOrg(
+    name: string,
+    opts?: { drainMs?: number; closedBy?: string; error?: string },
+  ): Promise<void> {
     return orgStop.stopOrg(this, name, opts);
   }
 
@@ -404,8 +407,8 @@ export class OrgDaemon {
     scheduler.autoWake(this, name);
   }
   /** @internal */
-  scheduleBossRestart(...args: DaemonArgs<typeof scheduler.scheduleBossRestart>): void {
-    scheduler.scheduleBossRestart(this, ...args);
+  scheduleBossRestart(name: string, noRestart?: scheduler.BossNoRestart): void {
+    scheduler.scheduleBossRestart(this, name, noRestart);
   }
   /** @internal */
   scheduleDeferredSpawn(...args: DaemonArgs<typeof scheduler.scheduleDeferredSpawn>): void {
