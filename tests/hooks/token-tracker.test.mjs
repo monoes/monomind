@@ -346,6 +346,31 @@ describe('parseAllSessions', () => {
     expect(dec?.totalCost).toBeCloseTo(0.75, 6);
     expect(jan?.totalCost).toBeCloseTo(1.5, 6);
   });
+
+  it('applies vendor fast-mode multipliers for gpt-5.5, gpt-5.4-nano, gpt-4o, gpt-4o-mini, and claude-opus-4-8', () => {
+    const tt = loadTT();
+    const at = '2026-12-27';
+    // 1M input + 1M output with fast speed
+    expect(tt.calculateCost('gpt-5.5', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      87.5,
+      6,
+    );
+    expect(tt.calculateCost('gpt-5.4-nano', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      1.45,
+      6,
+    );
+    expect(tt.calculateCost('gpt-4o', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      21.25,
+      6,
+    );
+    expect(tt.calculateCost('gpt-4o-mini', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      0.75 * 1.67,
+      6,
+    );
+    expect(
+      tt.calculateCost('claude-opus-4-8', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at),
+    ).toBeCloseTo(60, 6);
+  });
 });
 
 // ── quickSummary ──────────────────────────────────────────────────────────────
