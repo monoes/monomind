@@ -11,20 +11,44 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { MODEL_PRICING } from '../pricing/model-pricing.js';
 
 const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 
-/** Pull `'model-key': { ... }` object-literal keys out of a JS/TS pricing table's source text. */
-function extractModelKeys(source: string, tableStartMarker: RegExp): Set<string> {
+interface RawPriceRow {
+  in: number;
+  out: number;
+  cw: number;
+  cr: number;
+  fast?: number;
+  next?: { from: string; in: number; out: number; cw: number; cr: number };
+}
+
+/** Extract and evaluate a `{ 'model-key': { ... } }` pricing literal from source text. */
+function extractPricingTable(
+  source: string,
+  tableStartMarker: RegExp,
+): Record<string, RawPriceRow> {
   const startIdx = source.search(tableStartMarker);
   if (startIdx === -1) throw new Error(`table start marker not found: ${tableStartMarker}`);
-  const closeIdx = source.indexOf('\n};', startIdx);
-  const body = source.slice(startIdx, closeIdx === -1 ? undefined : closeIdx);
-  const keys = new Set<string>();
-  for (const m of body.matchAll(/^\s*'([a-zA-Z0-9.-]+)':\s*\{/gm)) keys.add(m[1]);
-  return keys;
+  const braceIdx = source.indexOf('{', startIdx);
+  const closeIdx = source.indexOf('\n};', braceIdx);
+  if (braceIdx === -1 || closeIdx === -1) {
+    throw new Error(`table end marker not found for: ${tableStartMarker}`);
+  }
+  const literal = source.slice(braceIdx, closeIdx + 2);
+  return vm.runInNewContext(`(${literal})`) as Record<string, RawPriceRow>;
+}
+
+function stripFast(table: Record<string, RawPriceRow>): Record<string, Omit<RawPriceRow, 'fast'>> {
+  return Object.fromEntries(
+    Object.entries(table).map(([k, v]) => {
+      const { fast: _fast, ...rest } = v;
+      return [k, rest];
+    }),
+  );
 }
 
 describe('#124: pricing table parity across the 4 duplicated sources', () => {
@@ -34,28 +58,35 @@ describe('#124: pricing table parity across the 4 duplicated sources', () => {
     expect(canonicalKeys.size).toBeGreaterThan(10);
   });
 
-  it('ui/collector.mjs covers the same model set as model-pricing.ts', () => {
+  it('ui/collector.mjs matches model-pricing.ts on keys and values', () => {
     const source = readFileSync(
       join(REPO_ROOT, 'packages/@monomind/cli/src/ui/collector.mjs'),
       'utf-8',
     );
-    const keys = extractModelKeys(source, /const _TOK_PRICES = \{/);
-    expect([...keys].sort()).toEqual([...canonicalKeys].sort());
+    const table = extractPricingTable(source, /const _TOK_PRICES = \{/);
+    expect(Object.keys(table).sort()).toEqual([...canonicalKeys].sort());
+    expect(table).toEqual(MODEL_PRICING);
   });
 
-  it('ui/server.mjs covers the same model set as model-pricing.ts', () => {
+  it('ui/server-pricing.mjs matches model-pricing.ts on keys and values', () => {
     const source = readFileSync(
-      join(REPO_ROOT, 'packages/@monomind/cli/src/ui/server.mjs'),
+      join(REPO_ROOT, 'packages/@monomind/cli/src/ui/server-pricing.mjs'),
       'utf-8',
     );
-    const keys = extractModelKeys(source, /const _SJ_PRICING = \{/);
-    expect([...keys].sort()).toEqual([...canonicalKeys].sort());
+    const table = extractPricingTable(source, /const _SJ_PRICING = \{/);
+    expect(Object.keys(table).sort()).toEqual([...canonicalKeys].sort());
+    expect(table).toEqual(MODEL_PRICING);
   });
 
-  it('.claude/helpers/token-tracker.cjs covers the same model set as model-pricing.ts', () => {
+  it('.claude/helpers/token-tracker.cjs matches model-pricing.ts on keys and values and has numeric fast on every row', () => {
     const source = readFileSync(join(REPO_ROOT, '.claude/helpers/token-tracker.cjs'), 'utf-8');
-    const keys = extractModelKeys(source, /const FALLBACK_PRICING = \{/);
-    expect([...keys].sort()).toEqual([...canonicalKeys].sort());
+    const table = extractPricingTable(source, /const FALLBACK_PRICING = \{/);
+    expect(Object.keys(table).sort()).toEqual([...canonicalKeys].sort());
+    for (const [id, row] of Object.entries(table)) {
+      expect(typeof row.fast, `${id}.fast`).toBe('number');
+      expect(Number.isFinite(row.fast), `${id}.fast finite`).toBe(true);
+    }
+    expect(stripFast(table)).toEqual(MODEL_PRICING);
   });
 
   it("org run's cost-estimate rate table derives from model-pricing.ts (ORG-14)", () => {

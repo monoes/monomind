@@ -291,6 +291,86 @@ describe('parseAllSessions', () => {
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].totalCost).toBeGreaterThan(0);
   });
+
+  it('uses the entry timestamp to select scheduled rates before and after 2027-01-01', () => {
+    makeProjectSession('-sched-dec', 'sess-dec', [
+      {
+        type: 'user',
+        timestamp: '2026-12-31T12:00:00.000Z',
+        message: { role: 'user', content: 'december run' },
+      },
+      {
+        type: 'assistant',
+        timestamp: '2026-12-31T12:00:01.000Z',
+        message: {
+          id: 'sched-dec-msg',
+          role: 'assistant',
+          model: 'gemini-3.8-flash',
+          content: [],
+          usage: {
+            input_tokens: 1_000_000,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        },
+      },
+    ]);
+    makeProjectSession('-sched-jan', 'sess-jan', [
+      {
+        type: 'user',
+        timestamp: '2027-01-02T12:00:00.000Z',
+        message: { role: 'user', content: 'january run' },
+      },
+      {
+        type: 'assistant',
+        timestamp: '2027-01-02T12:00:01.000Z',
+        message: {
+          id: 'sched-jan-msg',
+          role: 'assistant',
+          model: 'gemini-3.8-flash',
+          content: [],
+          usage: {
+            input_tokens: 1_000_000,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        },
+      },
+    ]);
+    const tt = loadTT();
+    const results = tt.parseAllSessions(null, null);
+    const dec = results.find((p) => p.project === '-sched-dec');
+    const jan = results.find((p) => p.project === '-sched-jan');
+    expect(dec?.totalCost).toBeCloseTo(0.75, 6);
+    expect(jan?.totalCost).toBeCloseTo(1.5, 6);
+  });
+
+  it('applies vendor fast-mode multipliers for gpt-5.5, gpt-5.4-nano, gpt-4o, gpt-4o-mini, and claude-opus-4-8', () => {
+    const tt = loadTT();
+    const at = '2026-12-27';
+    // 1M input + 1M output with fast speed
+    expect(tt.calculateCost('gpt-5.5', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      87.5,
+      6,
+    );
+    expect(tt.calculateCost('gpt-5.4-nano', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      1.45,
+      6,
+    );
+    expect(tt.calculateCost('gpt-4o', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      21.25,
+      6,
+    );
+    expect(tt.calculateCost('gpt-4o-mini', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at)).toBeCloseTo(
+      0.75 * 1.67,
+      6,
+    );
+    expect(
+      tt.calculateCost('claude-opus-4-8', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at),
+    ).toBeCloseTo(60, 6);
+  });
 });
 
 // ── quickSummary ──────────────────────────────────────────────────────────────
