@@ -83,9 +83,47 @@ describe('tests.yml workflow', () => {
     expect(stepIf('packages', 'Upload ${{ matrix.name }} coverage report')).toBe(
       'matrix.coverage == true && always()',
     );
-    expect(doc.jobs['macos-mask-retry']?.needs).toBe('macos-mask');
-    expect(doc.jobs['macos-mask-retry']?.if).toBe(
-      "${{ always() && needs.macos-mask.outputs.ok != 'true' }}",
+  });
+
+  it('does not include macOS runner jobs that can stall main pushes', () => {
+    expect(doc.jobs).not.toHaveProperty('macos-mask');
+    expect(doc.jobs).not.toHaveProperty('macos-mask-retry');
+    for (const [id, job] of Object.entries(doc.jobs)) {
+      expect(job['runs-on'] ?? '', `job ${id}`).not.toMatch(/^macos/);
+    }
+  });
+});
+
+describe('macos-seatbelt.yml workflow', () => {
+  it('runs the macOS Seatbelt tests on macos-15 with path filters, workflow_dispatch, and workspace build', () => {
+    const { raw, doc } = loadWorkflow('macos-seatbelt.yml');
+    const expectedPaths = [
+      'packages/@monomind/cli/src/orgrt/**',
+      'packages/@monomind/cli/__tests__/orgrt/*seatbelt*.test.ts',
+      'pnpm-lock.yaml',
+      '.github/workflows/macos-seatbelt.yml',
+    ];
+
+    expect(doc.on).toHaveProperty('workflow_dispatch');
+    expect((doc.on.pull_request as { paths?: string[] } | undefined)?.paths).toEqual(expectedPaths);
+    expect(
+      (doc.on.push as { branches?: string[]; paths?: string[] } | undefined)?.branches,
+    ).toEqual(['main']);
+    expect((doc.on.push as { paths?: string[] } | undefined)?.paths).toEqual(expectedPaths);
+    expect(doc.concurrency?.group).toBe(
+      "macos-seatbelt-${{ github.event_name == 'pull_request' && github.ref || github.sha }}",
     );
+    expect(doc.concurrency?.['cancel-in-progress']).toBe(
+      "${{ github.event_name == 'pull_request' }}",
+    );
+    expect(raw).not.toContain('needs.changes');
+    expect(Object.keys(doc.jobs)).toEqual(['macos-mask']);
+
+    const job = doc.jobs['macos-mask'];
+    expect(job['runs-on']).toBe('macos-15');
+    const runs = (job.steps ?? []).map((s) => s.run ?? '').join('\n');
+    expect(runs).toContain('pnpm --filter "@monoes/monomindcli^..." run build');
+    expect(runs).toContain('__tests__/orgrt/authority-mask-seatbelt.test.ts');
+    expect(runs).toContain('__tests__/orgrt/native-copies-seatbelt.test.ts');
   });
 });

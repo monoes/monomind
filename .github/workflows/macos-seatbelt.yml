@@ -1,0 +1,61 @@
+name: Seatbelt mask (macOS)
+
+# #768: runs the REAL macOS authority mask (a Seatbelt profile via sandbox-exec)
+# on a macOS runner — sandbox-exec does not nest, so it cannot be exercised
+# inside another sandbox. Kept separate from tests.yml so macOS runner stalls
+# do not turn unrelated main pushes red; pinned to macos-15 for steadier
+# runner allocation. Native modules are not built (--ignore-scripts): the mask
+# code needs none.
+
+on:
+  pull_request:
+    paths:
+      - 'packages/@monomind/cli/src/orgrt/**'
+      - 'packages/@monomind/cli/__tests__/orgrt/*seatbelt*.test.ts'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/macos-seatbelt.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/@monomind/cli/src/orgrt/**'
+      - 'packages/@monomind/cli/__tests__/orgrt/*seatbelt*.test.ts'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/macos-seatbelt.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: macos-seatbelt-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  macos-mask:
+    name: authority mask (macos)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "@monoes/monomindcli..."
+
+      - name: Build workspace dependencies
+        run: pnpm --filter "@monoes/monomindcli^..." run build
+
+      - name: Run the Seatbelt mask tests
+        working-directory: packages/@monomind/cli
+        run: pnpm exec vitest run __tests__/orgrt/authority-mask-seatbelt.test.ts __tests__/orgrt/native-copies-seatbelt.test.ts --reporter=verbose
+        env:
+          CI: true
