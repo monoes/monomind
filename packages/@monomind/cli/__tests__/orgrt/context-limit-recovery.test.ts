@@ -214,4 +214,83 @@ describe('context-limit fresh-session assignment recovery and loop guard', () =>
       { timeout: 5_000 },
     );
   });
+
+  it('drops the oversized session from the session ledger for task-scoped roles too', async () => {
+    writeOrg({ session_idle_exit_ms: 20 }, { session_scope: 'task' });
+    const seenResumes: (string | undefined)[] = [];
+    let workerCalls = 0;
+
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const roleId = /You are agent "([^"]+)"/.exec(args.systemPrompt)?.[1] ?? 'unknown';
+        if (roleId === 'worker') seenResumes.push(args.resume);
+        for await (const _raw of args.prompt) {
+          if (roleId === 'boss') {
+            yield { type: 'assistant', session_id: 'sess-boss', text: 'ok' };
+            yield { type: 'result', session_id: 'sess-boss', subtype: 'success', input_tokens: 2, output_tokens: 2 };
+            continue;
+          }
+          const call = ++workerCalls;
+          if (call === 1) {
+            yield { type: 'assistant', session_id: 'sess-task-big', text: 'first task step' };
+            yield { type: 'result', session_id: 'sess-task-big', subtype: 'success', input_tokens: 10, output_tokens: 10 };
+          } else if (call === 2 || args.resume === 'sess-task-big') {
+            // Assistant text emitted before the context-limit error result
+            yield { type: 'assistant', session_id: 'sess-task-big', text: 'trying resumed big session' };
+            yield {
+              type: 'result',
+              session_id: 'sess-task-big',
+              subtype: 'success',
+              is_error: true,
+              text: 'Prompt is too long',
+              input_tokens: 0,
+              output_tokens: 0,
+            };
+          } else {
+            yield { type: 'assistant', session_id: 'sess-task-fresh', text: 'recovered task in fresh session' };
+            yield { type: 'result', session_id: 'sess-task-fresh', subtype: 'success', input_tokens: 4, output_tokens: 4 };
+          }
+        }
+      },
+    };
+
+    daemon = new OrgDaemon(root, {
+      runner,
+      forward: false,
+      crossProcess: false,
+      stopWaitMs: 50,
+      crashBackoffsMs: [15, 15, 15],
+    });
+    const running = await daemon.startOrg('alpha');
+    const t = JSON.parse(
+      dagCreateTask(daemon, 'alpha', 'boss', 'build task-scoped module', 'worker', [], undefined, 'task brief'),
+    );
+    // Wait for turn 1 to succeed and idle-exit (recording sess-task-big in the ledger)
+    await vi.waitFor(
+      () =>
+        expect(
+          running.busEvents().some((e) => e.from === 'worker' && e.reason === 'session-cycled'),
+        ).toBe(true),
+      { timeout: 5_000 },
+    );
+
+    // Send a second message for the same task: resumes sess-task-big once, overflows, then MUST start fresh
+    await daemon.deliver('alpha', 'boss', 'worker', `[task:${t.id}] followup`, 'add tests');
+    await vi.waitFor(
+      () => {
+        expect(running.agents.get('worker')?.sessionId).toBe('sess-task-fresh');
+        const cycled = running
+          .busEvents()
+          .filter((e) => e.from === 'worker' && e.reason === 'session-cycled');
+        expect(cycled.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 5_000 },
+    );
+
+    expect(seenResumes).toEqual([undefined, 'sess-task-big', undefined]);
+    expect(running.agents.get('worker')?.status).toBe('running');
+    const runs = running.sessionLedger?.runs().filter((r) => r.role === 'worker') ?? [];
+    expect(runs.at(-1)?.sessionIdBefore).toBeUndefined();
+    expect(runs.at(-1)?.sessionIdAfter).toBe('sess-task-fresh');
+  });
 });

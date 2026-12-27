@@ -650,6 +650,8 @@ export async function runOneSession(
           !isControlStop &&
           (m.is_error === true || (Boolean(m.subtype) && m.subtype !== 'success'));
         if (isErrorResult && CONTEXT_LIMIT_RE.test(`${m.text ?? ''}\n${turnAssistantText}`)) {
+          const oversizedId = m.session_id ?? sessionId;
+          if (oversizedId) opts.sessionLedger?.dropSessionId(role.id, oversizedId);
           sessionId = undefined;
           if (opts.onContextLimit && !contextLimitFired) {
             contextLimitFired = true;

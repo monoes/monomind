@@ -476,6 +476,7 @@ export function spawnRoleIncarnation(
           // finished work) instead of starting cold — except after a context-
           // limit overflow, where resuming the oversized session fails again.
           if (isContextLimit) {
+            if (runtime.sessionId) running.sessionLedger?.dropSessionId(role.id, runtime.sessionId);
             runtime.sessionId = undefined;
             sessionOpts.resumeSessionId = undefined;
             await requeueOpenAssignmentAfterContextLimit({

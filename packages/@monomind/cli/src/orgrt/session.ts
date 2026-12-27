@@ -1,7 +1,7 @@
 // packages/@monomind/cli/src/orgrt/session.ts
 
 import { createHash } from 'node:crypto';
-import { recordContextLimitFailure } from './context-limit.js';
+import { CONTEXT_LIMIT_RE, recordContextLimitFailure } from './context-limit.js';
 import { contextSurface } from './context-surface.js';
 import { SessionTotals } from './cumulative-meter.js';
 import { envelopeVerifier, loadEnvelopeKey } from './documents/envelope.js';
@@ -450,10 +450,24 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
           promptHash,
           sessionId,
         });
+      } else if (scope === 'task') {
+        ledger.drop({ role: opts.role.id, runtime: runtimeKey, taskKey: sessionKey });
+        if (legacyRuntimeKey)
+          ledger.drop({ role: opts.role.id, runtime: legacyRuntimeKey, taskKey: sessionKey });
       }
     } catch (err) {
       if (scope === 'task') recordContextLimitFailure(err, { taskKey: sessionKey });
       const errMsg = err instanceof Error ? err.message : String(err);
+      if (
+        CONTEXT_LIMIT_RE.test(errMsg) ||
+        (err as { contextLimit?: boolean } | null)?.contextLimit === true
+      ) {
+        ledger.drop({ role: opts.role.id, runtime: runtimeKey, taskKey: sessionKey });
+        if (legacyRuntimeKey)
+          ledger.drop({ role: opts.role.id, runtime: legacyRuntimeKey, taskKey: sessionKey });
+        if (sessionIdBefore) ledger.dropSessionId(opts.role.id, sessionIdBefore);
+        droppedBecause.set(sessionKey, 'fresh-after-context-limit');
+      }
       recordRun(undefined, errMsg);
       // #304 (review round 3): an org's own stop aborts whatever this attempt
       // was doing — max-turns and stale-resume below are diagnoses for a
