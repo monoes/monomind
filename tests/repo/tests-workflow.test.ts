@@ -95,11 +95,16 @@ describe('tests.yml workflow', () => {
 });
 
 describe('macos-seatbelt.yml workflow', () => {
-  it('runs the macOS Seatbelt tests on macos-15 with path filters, workflow_dispatch, and workspace build', () => {
+  it('runs the macOS Seatbelt tests on macos-15 with widened path filters, workflow_dispatch, and workspace build', () => {
     const { raw, doc } = loadWorkflow('macos-seatbelt.yml');
     const expectedPaths = [
-      'packages/@monomind/cli/src/orgrt/**',
+      'packages/@monomind/cli/src/**',
       'packages/@monomind/cli/__tests__/orgrt/*seatbelt*.test.ts',
+      'packages/@monomind/cli/__tests__/orgrt/support/**',
+      'packages/@monomind/cli/__tests__/setup/**',
+      'packages/@monomind/cli/vitest.config.ts',
+      'packages/@monomind/cli/package.json',
+      'tests/setup/**',
       'pnpm-lock.yaml',
       '.github/workflows/macos-seatbelt.yml',
     ];

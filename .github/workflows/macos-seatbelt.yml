@@ -10,15 +10,25 @@ name: Seatbelt mask (macOS)
 on:
   pull_request:
     paths:
-      - 'packages/@monomind/cli/src/orgrt/**'
+      - 'packages/@monomind/cli/src/**'
       - 'packages/@monomind/cli/__tests__/orgrt/*seatbelt*.test.ts'
+      - 'packages/@monomind/cli/__tests__/orgrt/support/**'
+      - 'packages/@monomind/cli/__tests__/setup/**'
+      - 'packages/@monomind/cli/vitest.config.ts'
+      - 'packages/@monomind/cli/package.json'
+      - 'tests/setup/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/macos-seatbelt.yml'
   push:
     branches: [main]
     paths:
-      - 'packages/@monomind/cli/src/orgrt/**'
+      - 'packages/@monomind/cli/src/**'
       - 'packages/@monomind/cli/__tests__/orgrt/*seatbelt*.test.ts'
+      - 'packages/@monomind/cli/__tests__/orgrt/support/**'
+      - 'packages/@monomind/cli/__tests__/setup/**'
+      - 'packages/@monomind/cli/vitest.config.ts'
+      - 'packages/@monomind/cli/package.json'
+      - 'tests/setup/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/macos-seatbelt.yml'
   workflow_dispatch:
