@@ -10,10 +10,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { validateAction } from '../../src/commands/org-observe.js';
+import { getToolMetadata } from '../../src/mcp-client.js';
 import {
   listSkills,
   resolveEffectiveToolProviders,
-  SKILL_WRITE_TOOLS,
+  SKILL_READ_ONLY_TOOLS,
   skillToolProvider,
   skillTools,
 } from '../../src/orgrt/skill-library.js';
@@ -59,10 +60,10 @@ describe('skillToolProvider MCP server', () => {
       const bundledWithTools = listSkills().filter((s) => s.tools.length > 0);
       const skillNames = bundledWithTools.map((s) => s.name);
       const declared = skillTools(skillNames);
-      const expected = declared.filter((t) => !SKILL_WRITE_TOOLS.has(t));
+      const excluded = declared.filter((t) => !SKILL_READ_ONLY_TOOLS.has(t));
+      const expected = declared.filter((t) => SKILL_READ_ONLY_TOOLS.has(t));
 
-      expect(declared).toContain('monodesign_fix');
-      expect(expected).not.toContain('monodesign_fix');
+      expect(excluded).toEqual(['monodesign_fix']);
       expect(expected).toContain('monodesign_detect');
       expect(expected).toContain('monodesign_palette');
       expect(expected).toContain('monograph_suggest');
@@ -146,14 +147,54 @@ describe('skillToolProvider MCP server', () => {
   );
 
   it(
+    'fails closed on mutating tools declared by a custom skill (github, config, session, system, monograph_build, memory)',
+    async () => {
+      const mutating = [
+        'github_pr_manage',
+        'github_issue_track',
+        'config_set',
+        'config_import',
+        'config_reset',
+        'session_save',
+        'session_delete',
+        'system_reset',
+        'monograph_build',
+        'monodesign_fix',
+        'memory_feedback',
+        'memory_pattern-store',
+        'terminal_execute',
+      ];
+      writeSkill('zz-mutating-only', mutating);
+      expect(skillToolProvider({ skills: ['zz-mutating-only'] }, root)).toBeUndefined();
+      expect(await resolveEffectiveToolProviders({ skills: ['zz-mutating-only'] }, root)).toEqual(
+        [],
+      );
+
+      writeSkill('zz-read-and-write', [...mutating, 'monograph_query', 'knowledge_search']);
+      const [provider] = await resolveEffectiveToolProviders(
+        { skills: ['zz-read-and-write'] },
+        root,
+      );
+      expect(provider?.allow).toEqual(['knowledge_search', 'monograph_query']);
+
+      for (const name of SKILL_READ_ONLY_TOOLS) {
+        const meta = await getToolMetadata(name);
+        if (meta) expect(meta.annotations?.readOnlyHint, name).toBe(true);
+      }
+    },
+    30_000,
+  );
+
+  it(
     'leaves MONOMIND_MCP_READ_ONLY inherited from the parent environment',
     async () => {
       vi.stubEnv('MONOMIND_MCP_TOOLSETS', '');
       vi.stubEnv('MONOMIND_MCP_READ_ONLY', '1');
-      writeSkill('zz-ro', ['monograph_query', 'memory_feedback']);
+      writeSkill('zz-ro', ['monograph_query', 'monodesign_palette', 'memory_feedback']);
 
       const provider = skillToolProvider({ skills: ['zz-ro'] }, root);
       expect(provider).toBeDefined();
+      expect(provider!.allow).toEqual(['monodesign_palette', 'monograph_query']);
       expect(provider!.env).not.toHaveProperty('MONOMIND_MCP_READ_ONLY');
 
       const hub = new ToolProviderHub();
@@ -163,8 +204,7 @@ describe('skillToolProvider MCP server', () => {
           { org: 'test-org', run: 'r1', role: 'dev', root },
           root,
         );
-        // memory_feedback is not read-only, so inherited MONOMIND_MCP_READ_ONLY=1 hides it.
-        expect(listed.map((t) => t.name)).toEqual(['monograph_query']);
+        expect(listed.map((t) => t.name).sort()).toEqual(['monodesign_palette', 'monograph_query']);
       } finally {
         hub.closeAll();
       }
