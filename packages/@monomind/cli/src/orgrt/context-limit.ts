@@ -9,7 +9,7 @@ import { dispatchLine } from './task-provenance.js';
 /** Recognizes provider context-window-overflow error messages so roles start
  *  fresh sessions and coordinators trigger a bounded org restart. */
 export const CONTEXT_LIMIT_RE =
-  /context[-_ ]?(?:window|length|size|limit)|maximum[-_ ]context|(?:input|prompt)[-_ ]tokens?(?:[-_ ]count)?[^\n]{0,30}\bexceed(?:s|ed)\b|exceed(?:s|ed)?\b[^\n]{0,24}\b(?:context|(?:max(?:imum)?|model|input|prompt)[-_ ](?:number of )?tokens?|token[-_ ]limit)|(?:model[-_ ]|input[-_ ]|prompt[-_ ]|max(?:imum)?[-_ ])?token[-_ ]limit[-_ ]exceeded|too many tokens|(?:prompt|input)(?:[-_ ]is)?[-_ ]too[-_ ]long/i;
+  /context[-_ ]?(?:window|length|size|limit)(?:[-_ ]limit)?[^\n]{0,24}(?:exceed(?:s|ed)?|exhausted|full|overflow(?:ed)?|reached|too[-_ ](?:large|long|small))|(?:exceed(?:s|ed)?|reach(?:es|ed)?|hit|over)\b[^\n]{0,30}\bcontext[-_ ]?(?:window|length|size|limit)|maximum[-_ ]context[-_ ]?(?:length|window|size|limit)?|(?:input|prompt)[-_ ]tokens?(?:[-_ ]count)?[^\n]{0,30}\bexceed(?:s|ed)\b|exceed(?:s|ed)?\b[^\n]{0,24}\b(?:(?:max(?:imum)?|model|input|prompt)[-_ ](?:number of )?tokens?|token[-_ ]limit)|(?:model[-_ ]|input[-_ ]|prompt[-_ ]|max(?:imum)?[-_ ])?token[-_ ]limit[-_ ]exceeded|too many tokens|(?:prompt|input)(?:[-_ ]is)?[-_ ]too[-_ ]long/i;
 
 export const CONTEXT_LIMIT_NOTE_PREFIX = '[system:context-limit]';
 export const MAX_CONTEXT_LIMIT_RESTARTS_WITHOUT_TASK = 3;

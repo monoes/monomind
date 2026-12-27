@@ -257,6 +257,59 @@ describe('context-limit detection and fresh-session recovery', () => {
     expect(CONTEXT_LIMIT_RE.test('Rate limit exceeded: 40000 tokens per minute')).toBe(false);
   });
 
+  it('does not treat context window usage percentages or static sizes as context overflows', () => {
+    expect(CONTEXT_LIMIT_RE.test('context window usage: 12%')).toBe(false);
+    expect(CONTEXT_LIMIT_RE.test('context window: 24,000 / 200,000 tokens (12%)')).toBe(false);
+    expect(CONTEXT_LIMIT_RE.test('model context length: 200000')).toBe(false);
+    expect(CONTEXT_LIMIT_RE.test('context size: 16k')).toBe(false);
+    expect(CONTEXT_LIMIT_RE.test('The model has reached its context window limit.')).toBe(true);
+  });
+
+  it('does not trigger boss-context-limit when an error result mentions context window usage: 12%', async () => {
+    let calls = 0;
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const call = ++calls;
+        for await (const _raw of args.prompt) {
+          if (call === 1) {
+            yield {
+              type: 'result',
+              session_id: 'sess-err-usage',
+              subtype: 'error_during_execution',
+              is_error: true,
+              text: 'tool execution failed (context window usage: 12%)',
+              input_tokens: 4,
+              output_tokens: 2,
+            };
+          } else {
+            yield { type: 'assistant', session_id: 'sess-err-usage', text: 'ok' };
+            yield {
+              type: 'result',
+              session_id: 'sess-err-usage',
+              subtype: 'success',
+              input_tokens: 4,
+              output_tokens: 4,
+            };
+          }
+        }
+      },
+    };
+    daemon = new OrgDaemon(root, {
+      runner,
+      forward: false,
+      crossProcess: false,
+      stopWaitMs: 50,
+      bossRestartBackoffMs: [5_000, 5_000],
+    });
+    const restartSpy = vi.spyOn(daemon, 'scheduleBossRestart');
+    const running = await daemon.startOrg('alpha');
+    await vi.waitFor(() => expect(calls).toBe(1), { timeout: 5_000 });
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(restartSpy).not.toHaveBeenCalled();
+    expect(running.busEvents().filter((e) => e.reason === 'boss-context-limit')).toHaveLength(0);
+  });
+
   it('triggers context-limit recovery on context_length_exceeded only on error results, never on normal success turns', async () => {
     let phase: 'ok' | 'err' = 'ok';
     let turns = 0;
