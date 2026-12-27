@@ -559,6 +559,17 @@ export class ClaudeAgentRunner implements AgentRunner {
               ...(started ? { duration_ms: Date.now() - started.startedAt } : {}),
             };
           }
+        } else if (
+          m.type === 'command_lifecycle' &&
+          typeof m.command_uuid === 'string' &&
+          (m.state === 'queued' || m.state === 'started' || m.state === 'completed')
+        ) {
+          yield {
+            type: 'command_lifecycle',
+            session_id,
+            command_uuid: m.command_uuid,
+            state: m.state,
+          };
         } else if (m.type === 'system' && m.subtype === 'init' && settingSources.length > 0) {
           // #356: only when a caller opted into coder mode (settingSources
           // non-empty) — session.ts (org runtime) never sets it, so this

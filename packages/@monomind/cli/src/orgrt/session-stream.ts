@@ -15,7 +15,7 @@ import {
 import { contextSurface } from './context-surface.js';
 import type { OrgEffortLevel, resolveRoleCostTier } from './cost-tier.js';
 import { type AwakeTimer, awakeTimeout } from './host-suspend.js';
-import type { StreamOptions } from './mailbox.js';
+import type { OrgUserMessage, StreamOptions } from './mailbox.js';
 import { NOTES_BUDGET, readNotes, selectNotes } from './notes.js';
 import { toolchainRoleEnv } from './operator-toolchain-paths.js';
 import { orgBrowserLeasesDir } from './org-browsers.js';
@@ -73,7 +73,7 @@ export function sessionRunArgs(
     /** Host-side egress allowlist proxy env (HTTP_PROXY/HTTPS_PROXY/NO_PROXY) when policy.network is set. */
     egressEnv?: Record<string, string>;
     /** Called whenever the mailbox yields a user prompt message (for chat span duration). */
-    onPromptYield?: (content: string, meta?: { hasNewMail: boolean }) => void;
+    onPromptYield?: (content: string, meta: { hasNewMail: boolean; uuid: string }) => void;
   },
 ): Parameters<AgentRunner['run']>[0] {
   const { org, role, policy, mailbox, cwd } = opts;
@@ -102,7 +102,7 @@ export function sessionRunArgs(
     // surface also records the first message of each fresh SDK session
     // (packet.ts) and, with notes: true, starts it with the role's notes
     // (notes.ts); a resumed session is left alone.
-    prompt: ((): AsyncIterable<unknown> => {
+    prompt: ((): AsyncIterable<OrgUserMessage> => {
       const surface = contextSurface(opts.def);
       // When a fresh session's first packet carries a pending rotation digest
       // or notes, reserve their budget out of MAX_PACKET_CHARS so merging
@@ -163,7 +163,7 @@ export function sessionRunArgs(
         if (rotation?.digest) opts.sessionCap?.rotationApplied();
         return text === original ? m : withMessageText(m, text);
       });
-    })() as never,
+    })(),
     systemPrompt: [
       rolePromptFor(opts),
       gitEnforcement.claudeRestrictions?.sandbox ? claudeSandboxCwdNote(cwd) : '',
@@ -337,15 +337,20 @@ export async function openSessionStream(
   const SILENT = Symbol('silent');
   let silentTimer: AwakeTimer | undefined;
   const silentMs = opts.silentSessionMs ?? SILENT_SESSION_MS;
+  const leading: AgentMessage[] = [];
   let firstPull: IteratorResult<AgentMessage> | typeof SILENT;
+  const timeout = new Promise<typeof SILENT>((resolve) => {
+    silentTimer = awakeTimeout(() => resolve(SILENT), silentMs);
+    silentTimer.unref();
+  });
   try {
-    firstPull = await Promise.race([
-      iterator.next(),
-      new Promise<typeof SILENT>((resolve) => {
-        silentTimer = awakeTimeout(() => resolve(SILENT), silentMs);
-        silentTimer.unref();
-      }),
-    ]);
+    while (true) {
+      firstPull = await Promise.race([iterator.next(), timeout]);
+      if (firstPull === SILENT || firstPull.done || firstPull.value.type !== 'command_lifecycle') {
+        break;
+      }
+      leading.push(firstPull.value);
+    }
   } finally {
     silentTimer?.clear(); // also when the pull fails
   }
@@ -377,8 +382,9 @@ export async function openSessionStream(
   }
   const first: IteratorResult<AgentMessage> = firstPull;
 
-  // Replay the first pulled message, then continue draining normally.
+  // Replay any leading command_lifecycle events and the first real message, then drain normally.
   async function* rest(): AsyncGenerator<AgentMessage> {
+    for (const m of leading) yield m;
     if (!first.done) yield first.value;
     while (true) {
       const r = await iterator.next();

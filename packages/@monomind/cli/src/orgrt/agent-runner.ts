@@ -17,5 +17,11 @@
  */
 
 export { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner-claude.js';
-export type { AgentMessage, AgentRunArgs, AgentRunner, OrgToolDef } from './agent-runner-types.js';
+export type {
+  AgentMessage,
+  AgentRunArgs,
+  AgentRunner,
+  CommandLifecycleState,
+  OrgToolDef,
+} from './agent-runner-types.js';
 export { killOnAbort } from './agent-runner-types.js';

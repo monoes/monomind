@@ -7,11 +7,7 @@ import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
 import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
-import {
-  CONTEXT_LIMIT_RE,
-  MAX_UNCERTAIN_BATCHES,
-  recordContextLimitFailure,
-} from './context-limit.js';
+import { CONTEXT_LIMIT_RE, recordContextLimitFailure } from './context-limit.js';
 import { appendContextCall } from './context-log.js';
 import { defaultRoleEffort, isRoleExempt, resolveRoleCostTier } from './cost-tier.js';
 import type { CumulativeMeter } from './cumulative-meter.js';
@@ -38,6 +34,7 @@ import { effectiveRoleRuntime } from './runner-resolve.js';
 import { BUDGET_STOP_SUBTYPE, INTERRUPTED_SUBTYPE, USD_STOP_SUBTYPE } from './runner-usage.js'; // #550: a runner's budget stop
 import { type FaultRestarts, ProcessFaultError } from './sandbox-fault.js';
 import { sandboxStubPaths, sandboxStubs } from './sandbox-stubs.js';
+import { SessionBatchTracker } from './session-batches.js';
 import { beginFullAccessSession, endFullAccessSession } from './session-full-access.js';
 import { openSessionStream, sessionRunArgs } from './session-stream.js';
 import type { SessionOpts } from './session-types.js';
@@ -186,15 +183,7 @@ export async function runOneSession(
   let turnFallbackStart: number | undefined;
   let lastTurnEndAt: number | undefined;
   let turnHasNewMail = false;
-  let turnRunning = false;
-  let turnStarter: string[] | undefined;
-  let uncertainBatches: string[][] = [];
-  // Mid-turn pulls that may still run as turns of their own: each successful
-  // result answers one. A starter pulled while one waits may not be running yet.
-  let turnsOwed = 0;
-  let starterMayWait = false;
-  const priorUnsettledBatches: string[][] = [];
-  const midTurnBatches: string[][] = [];
+  const batches = new SessionBatchTracker();
   const takeTurnDuration = (explicit?: number): number => {
     const now = Date.now();
     const started =
@@ -420,20 +409,14 @@ export async function runOneSession(
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
         egressEnv: egressProxy?.env,
-        onPromptYield: (content: string, meta?: { hasNewMail: boolean }) => {
+        onPromptYield: (content: string, meta: { hasNewMail: boolean; uuid: string }) => {
           prompts++;
           promptStart ??= Date.now();
-          if (meta?.hasNewMail) turnHasNewMail = true;
+          if (meta.hasNewMail) turnHasNewMail = true;
           const parts = (parseMergedMessages(content) ?? [content]).filter(
             (p) => !p.startsWith(Mailbox.CONTINUE_PREFIX) && !mailbox.isInternal(p),
           );
-          if (!turnRunning) {
-            turnRunning = true;
-            turnStarter = parts;
-            starterMayWait = turnsOwed > 0;
-          } else if (parts.length > 0) {
-            midTurnBatches.push(parts);
-          }
+          batches.onYield(meta.uuid, parts);
         },
       }),
     );
@@ -448,9 +431,13 @@ export async function runOneSession(
         );
       }
       if (cancelled?.aborted) throw cancelled.reason;
+      if (m.type === 'command_lifecycle') {
+        batches.onCommandLifecycle(m.command_uuid, m.state);
+        continue;
+      }
       if (m.type !== 'result' && turnFallbackStart === undefined) turnFallbackStart = Date.now();
       if (m.type === 'assistant' || m.type === 'tool_use' || m.type === 'tool_result') {
-        turnRunning = true;
+        batches.onTurnActivity();
       }
       mailbox.observeTurn(m.type); // the prompt stream outlives a live turn (#331)
       // #365: feeds ONLY 'tool_use'/'tool_result' — a no-op for every other
@@ -732,25 +719,10 @@ export async function runOneSession(
         if (!isErrorResult && !isControlStop) {
           const hadNewMail = turnHasNewMail;
           turnHasNewMail = false;
-          uncertainBatches = [
-            ...(turnsOwed > 0 ? uncertainBatches.slice(1) : []),
-            ...(starterMayWait && turnStarter?.length ? [turnStarter] : []),
-            ...midTurnBatches,
-          ].slice(-MAX_UNCERTAIN_BATCHES);
-          turnsOwed = Math.min(
-            Math.max(0, turnsOwed - 1) + midTurnBatches.splice(0).length,
-            MAX_UNCERTAIN_BATCHES,
-          );
-          starterMayWait = false;
-          priorUnsettledBatches.length = 0;
-          turnStarter = undefined;
-          turnRunning = false;
+          batches.onTurnSuccess();
           opts.onTurnSuccess?.({ hasNewMail: hadNewMail });
         } else {
-          if (turnStarter?.length) priorUnsettledBatches.push(turnStarter);
-          if (midTurnBatches.length) priorUnsettledBatches.push(...midTurnBatches.splice(0));
-          turnStarter = undefined;
-          turnRunning = false;
+          batches.onTurnIncomplete();
         }
         opts.onTurnEnd?.();
       }
@@ -766,14 +738,7 @@ export async function runOneSession(
     if (err && typeof err === 'object' && !abortedAtCatch.has(err)) {
       abortedAtCatch.set(err, abortedByExternal);
     }
-    recordContextLimitFailure(err, {
-      uncertainBatches,
-      unsettledPrompts: [
-        ...priorUnsettledBatches,
-        ...(turnStarter?.length ? [turnStarter] : []),
-        ...midTurnBatches,
-      ].flat(),
-    });
+    recordContextLimitFailure(err, batches.failureSnapshot());
     if (usdStopped && mailbox.closeReason === 'usd-budget') {
       bus.emit({ type: 'status', from: role.id, msg: 'session ended' });
       sessionExitCode = 0;

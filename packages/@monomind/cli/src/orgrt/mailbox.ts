@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_MERGE_MAX_CHARS,
   formatMergedEntries,
@@ -14,6 +15,7 @@ export { DEFAULT_MERGE_MAX_CHARS, formatMergedMessages, parseMergedMessages, typ
 /** Shape the SDK expects for streaming-input user messages. */
 export interface OrgUserMessage {
   type: 'user';
+  uuid: string;
   message: { role: 'user'; content: string };
   parent_tool_use_id: null;
   session_id: string;
@@ -42,7 +44,7 @@ export interface StreamOptions {
   /** End the stream after this long with an empty queue. */
   idleExitMs?: number;
   /** Called just before each message is handed to the runner. */
-  onYield?: (content: string, meta: { hasNewMail: boolean }) => void;
+  onYield?: (content: string, meta: { hasNewMail: boolean; uuid: string }) => void;
   /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
   mergeQueued?: boolean;
   /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
@@ -180,14 +182,9 @@ export class Mailbox {
   }
 
   close(reason?: string): void {
-    // First write wins. session.ts's result-message handler can call
-    // close() up to three times for one message (circuit-breaker trip,
-    // token-budget, USD-budget are independent sibling `if`s, not
-    // mutually exclusive) — without this guard the LAST call's reason
-    // silently overwrites the first, so a genuinely terminal
-    // circuit-breaker close could get misclassified as a recoverable
-    // budget close and the resume path would reopen a role that's
-    // supposed to require manual intervention.
+    // First write wins: result handling can call close() for circuit-breaker
+    // trip and budget checks on the same message, and a terminal close must
+    // never be overwritten by a recoverable budget reason.
     if (this.closed) return;
     this.closed = true;
     this.closeReasonValue = reason;
@@ -341,9 +338,11 @@ export class Mailbox {
             !/^\[task:[^\]\s]+\] (?:STILL OPEN|NOT CLOSED) — /.test(e.text) &&
             !this.isInternal(e.text),
         );
-        opts.onYield?.(content, { hasNewMail });
+        const uuid = randomUUID();
+        opts.onYield?.(content, { hasNewMail, uuid });
         yield {
           type: 'user',
+          uuid,
           message: { role: 'user', content },
           parent_tool_use_id: null,
           session_id: sessionId,

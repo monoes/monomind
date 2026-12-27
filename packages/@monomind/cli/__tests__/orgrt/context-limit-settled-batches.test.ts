@@ -348,10 +348,14 @@ describe('context-limit batch settlement around turn results', () => {
       timeout: 3_000,
     });
 
-    const freshJoined = workerProcessPrompts[1].join('\n\n');
+    const freshMsgs = workerProcessPrompts[1];
+    const freshJoined = freshMsgs.join('\n\n');
     expect(freshJoined).toContain('mail-E');
-    expect(freshJoined).not.toMatch(/mail-[A-D]/);
-    expect(freshJoined).not.toMatch(UNCERTAIN_LINE_RE);
+    expect(freshJoined).not.toMatch(/mail-[A-C]/);
+    expect(freshMsgs.find((m) => m.includes('mail-E'))!).not.toMatch(UNCERTAIN_LINE_RE);
+    const marked = freshMsgs.filter((m) => UNCERTAIN_LINE_RE.test(m));
+    expect(marked.length).toBeLessThanOrEqual(1);
+    if (marked[0]) expect(marked[0]).toContain('mail-D');
   });
 
   it('does not duplicate uncertain B when mailbox reclaims an unresumed yield on overflow', async () => {
