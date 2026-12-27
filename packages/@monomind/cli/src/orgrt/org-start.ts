@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { attachOrgToMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../utils/resource-governor.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
+import { reconcileBossBudgetQuestion } from './boss-budget-question.js';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
 import type { RoleCheckpoint } from './checkpoint.js';
@@ -196,7 +197,7 @@ async function startOrgInner(
     }
     // Bug 1 / #343: enforce the org-wide run_config.budget_tokens ceiling,
     // hold a budget-closed role's tasks, warn near a budget.
-    onBudgetBusEvent(running, e);
+    onBudgetBusEvent(running, e, { daemon, org: name });
     // Track last message ID for threading responses
     if ((e.type === 'message' || e.type === 'xorg') && e.from) {
       const runtime = running.agents.get(e.from);
@@ -373,6 +374,7 @@ async function startOrgInner(
       running.taskDag.requeue(task.id);
     }
     decisionOps.dispatchReadyTasks(daemon, name, running);
+    reconcileBossBudgetQuestion(daemon, name, running);
     if (worktreePath) running.worktreePath = worktreePath;
   } else {
     spawnRole(bossRole); // always, ungated — see comment above

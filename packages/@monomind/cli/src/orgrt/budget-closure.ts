@@ -11,6 +11,8 @@
 // run_config.budget_tokens ceiling lives here too, so a reload that raises it
 // reopens the roles it closed and re-arms it at the new value.
 
+import type { BudgetContext } from './boss-budget-question.js';
+import * as bossBudget from './boss-budget-question.js';
 import { captureCheckpoint } from './checkpoint.js';
 import type { OrgDaemon, RunningOrg } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './decisions.js';
@@ -162,26 +164,29 @@ function notify(running: RunningOrg, closedRole: string, line: string, preferred
   queueDispatch(running, to, line);
 }
 
-/** Bus hook (daemon.ts's org subscriber): enforce the org-wide ceiling, note
- *  a per-role budget closure and warn on the approach to a budget. */
-export function onBudgetBusEvent(running: RunningOrg, e: BusEvent): void {
-  if (e.type === 'usage') enforceOrgBudget(running);
+export function onBudgetBusEvent(running: RunningOrg, e: BusEvent, ctx?: BudgetContext): void {
+  if (e.type === 'usage') enforceOrgBudget(running, ctx);
   if (!e.from) return;
-  if (e.type === 'status' && e.reason === 'budget-exhausted') noteBudgetClosure(running, e.from);
+  if (e.type === 'status' && e.reason === 'budget-exhausted')
+    noteBudgetClosure(running, e.from, ctx, e.msg);
   else if (e.type === 'usage') warnNearBudget(running, e.from);
 }
 
-/** The role's session is about to close for budget (session.ts emits the
- *  status event right before mailbox.close). Hold its open tasks — one it was
- *  working would otherwise sit 'running' with no one on it — and tell the
- *  coordinator. Both caps can trip in one turn: noted once. */
-function noteBudgetClosure(running: RunningOrg, roleId: string): void {
+function noteBudgetClosure(
+  running: RunningOrg,
+  roleId: string,
+  ctx?: BudgetContext,
+  eMsg?: string,
+): void {
   const rt = running.agents.get(roleId);
-  if (!rt || !running.taskDag) return;
-  if (running.budgetClosed?.has(roleId) && rt.mailbox.isClosed) return;
+  if (!rt || (running.budgetClosed?.has(roleId) && rt.mailbox.isClosed)) return;
   (running.budgetClosed ??= new Set()).add(roleId);
-  const detail = exhaustedDetail(rt.policy) ?? 'budget exhausted';
+  const detail = exhaustedDetail(rt.policy) ?? bossBudget.fallbackBudgetDetail(eMsg);
   const held = holdOpenTasks(running, roleId, detail);
+  if (roleId === running.bossRoleId) {
+    if (ctx) bossBudget.raiseBossBudgetQuestion(ctx.daemon, ctx.org, running, detail);
+    return;
+  }
   const tasks = held.length
     ? ` Its open task(s) are now blocked: ${held.map((t) => `${t.id} ("${t.title}")`).join(', ')}.`
     : '';
@@ -198,7 +203,7 @@ function noteBudgetClosure(running: RunningOrg, roleId: string): void {
  *  total reaches it, close every open mailbox, stop lazy-spawning roles and
  *  hold the closed roles' tasks. Recorded on the running org, so a reload that
  *  raises the ceiling can reopen them and re-arm it (reopenOrgBudgetClosedRoles). */
-function enforceOrgBudget(running: RunningOrg): void {
+function enforceOrgBudget(running: RunningOrg, ctx?: BudgetContext): void {
   const cap = running.def.run_config.budget_tokens;
   if (cap == null || running.orgBudgetClosed) return;
   const used = orgBudgetedUsage(running);
@@ -248,6 +253,8 @@ function enforceOrgBudget(running: RunningOrg): void {
     });
   for (const roleId of [...closed, ...unspawned.keys()])
     holdOpenTasks(running, roleId, orgDetail(running));
+  if (closed.has(running.bossRoleId) && ctx)
+    bossBudget.raiseBossBudgetQuestion(ctx.daemon, ctx.org, running, orgDetail(running), true);
 }
 
 function warnNearBudget(running: RunningOrg, roleId: string): void {
@@ -485,6 +492,8 @@ export function reopenBudgetClosedRoles(
       data: { roleId, spentUsd: rt.policy.usageUsd, budgetUsd: role.budget_usd ?? null },
     });
   }
+  if (reopened.includes(running.bossRoleId)) bossBudget.onBossBudgetReopened(daemon, org, running);
+  else bossBudget.reconcileBossBudgetQuestion(daemon, org, running);
   if (reopened.length || orgReopened) dispatchReadyTasks(daemon, org, running);
   return reopened;
 }

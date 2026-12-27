@@ -1,3 +1,16 @@
+import {
+  DEFAULT_MERGE_MAX_CHARS,
+  formatMergedEntries,
+  formatMergedMessages,
+  type MergeableEntry,
+  parseMergedMessages,
+  type QueuedOrigin,
+  renderMergedEntries,
+  UnconfirmedDeliveries,
+} from './mailbox-merge.js';
+
+export { DEFAULT_MERGE_MAX_CHARS, formatMergedMessages, parseMergedMessages, type QueuedOrigin };
+
 /** Shape the SDK expects for streaming-input user messages. */
 export interface OrgUserMessage {
   type: 'user';
@@ -30,6 +43,17 @@ export interface StreamOptions {
   idleExitMs?: number;
   /** Called just before each message is handed to the runner. */
   onYield?: () => void;
+  /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
+  mergeQueued?: boolean;
+  /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
+  mergeMaxChars?: number;
+  /** Optional tighter character budget for the first delivery of a fresh session
+   *  so a pending rotation digest and notes still fit within MAX_PACKET_CHARS. */
+  firstMergeMaxChars?: number;
+  /** Optional per-part admission predicate during merging: given the parts
+   *  already selected for this batch and the next candidate, return false to
+   *  leave the candidate queued for a later turn. */
+  canMergeNext?: (accepted: readonly string[], next: string) => boolean;
 }
 
 /**
@@ -47,7 +71,7 @@ export class Mailbox {
    *  Each carries an unguessable id, so ordinary mail is never mistaken for one; a request belongs
    *  to the session it was sent to and a replacement never inherits it (see isInternal). */
   private internalRequests = new Set<string>();
-  private queue: string[] = [];
+  private queue: MergeableEntry[] = [];
   private wake: (() => void) | null = null;
   private closed = false;
   /** Why close() was called — e.g. 'token-budget' / 'usd-budget' — distinct
@@ -59,12 +83,15 @@ export class Mailbox {
   /** Monotonic count of REAL (non-continuation) messages consumed by stream().
    *  The restart loop snapshots this around a session to tell progress from spin. */
   private consumedReal = 0;
-  /** The most recently shift()ed-but-not-yet-confirmed-processed message: set
-   *  right before stream() yields it, cleared once the generator is resumed
+  /** The most recently shift()ed-but-not-yet-confirmed-processed message(s): set
+   *  right before stream() yields them, cleared once the generator is resumed
    *  for the next pull (proof the runner asked for more, i.e. the prior turn
-   *  finished). If a session dies with this still set, the generator was
-   *  abandoned mid-yield — see reclaimInFlight(). */
-  private inFlight: string | null = null;
+   *  finished). A merged batch needs more proof than that: see `unconfirmed`. */
+  private inFlight: MergeableEntry[] | null = null;
+  private unconfirmed = new UnconfirmedDeliveries();
+  /** Number of entries at the front of `queue` that must be delivered one at a
+   *  time (never merged) because they came from a failed merged batch. */
+  private splitRemaining = 0;
   /** Set by beginDrain(): stream() stops yielding further queued messages
    *  (letting only the current in-flight one finish) instead of pulling the
    *  next one or parking on wake. Sticky for the life of this Mailbox
@@ -97,9 +124,10 @@ export class Mailbox {
 
   /** Take one still-queued message back out (a request nobody consumed). True when it was queued. */
   removeQueued(text: string): boolean {
-    const i = this.queue.indexOf(text);
+    const i = this.queue.findIndex((e) => e.text === text);
     if (i < 0) return false;
     this.queue.splice(i, 1);
+    if (i < this.splitRemaining) this.splitRemaining--;
     return true;
   }
 
@@ -118,12 +146,15 @@ export class Mailbox {
     return this.consumedReal;
   }
 
-  push(text: string): void {
+  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin }): void {
     if (this.closed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
+      if (this.splitRemaining > 0) this.splitRemaining--;
     }
-    this.queue.push(text);
+    this.queue.push(
+      opts?.verifiedOrigin ? { text, verifiedOrigin: opts.verifiedOrigin } : { text },
+    );
     this.wake?.();
     this.wake = null;
   }
@@ -173,6 +204,46 @@ export class Mailbox {
     return this.draining;
   }
 
+  private isMergeable(text: string): boolean {
+    return !text.startsWith(Mailbox.CONTINUE_PREFIX) && !this.isInternal(text);
+  }
+
+  /** Shift the next message, or (when mergeQueued is set) all already-queued
+   *  mergeable messages that fit within mergeMaxChars and pass stopBefore. */
+  private takeNextBatch(opts: StreamOptions, yielded: boolean): MergeableEntry[] {
+    const first = this.queue[0];
+    if (this.splitRemaining > 0) {
+      this.splitRemaining--;
+      return [this.queue.shift()!];
+    }
+    if (!opts.mergeQueued || this.queue.length === 1 || !this.isMergeable(first.text)) {
+      return [this.queue.shift()!];
+    }
+    const maxChars =
+      !yielded && opts.firstMergeMaxChars !== undefined
+        ? opts.firstMergeMaxChars
+        : (opts.mergeMaxChars ?? DEFAULT_MERGE_MAX_CHARS);
+    const sampleNonce = '0000000000000000';
+    let count = 1;
+    while (count < this.queue.length) {
+      const next = this.queue[count];
+      if (!this.isMergeable(next.text)) break;
+      if (opts.stopBefore?.(next.text)) break;
+      if (
+        opts.canMergeNext &&
+        !opts.canMergeNext(
+          this.queue.slice(0, count).map((e) => e.text),
+          next.text,
+        )
+      ) {
+        break;
+      }
+      if (renderMergedEntries(this.queue.slice(0, count + 1), sampleNonce).length > maxChars) break;
+      count++;
+    }
+    return this.queue.splice(0, count);
+  }
+
   /** Begin a graceful drain: the current in-flight message (already yielded,
    *  awaiting the consumer's next pull) is allowed to finish, but no further
    *  queued message will ever be yielded. Synchronously sweeps and returns
@@ -183,11 +254,19 @@ export class Mailbox {
    *  observe `draining` and return immediately instead of waiting forever. */
   beginDrain(): string[] {
     this.draining = true;
-    const swept = this.queue;
+    this.splitRemaining = 0;
+    const swept = this.queue.map((e) => e.text);
     this.queue = [];
     this.wake?.();
     this.wake = null;
     return swept;
+  }
+
+  /** The conversation holds the turn that just ended, so a later failure or
+   *  checkpoint must not replay its merged batch. A single message is left as
+   *  it is: it counts as processed once the runner asks for the next. */
+  confirmTurnProcessed(): void {
+    this.unconfirmed.confirm();
   }
 
   /**
@@ -209,6 +288,7 @@ export class Mailbox {
     // belonged to a now-dead generator and reclaimInFlight() (called from the
     // crash-retry path, if at all) already had its chance to act on it.
     this.inFlight = null;
+    this.unconfirmed.clear();
     this.parked = false;
     this.turnLive = false;
     while (true) {
@@ -219,16 +299,21 @@ export class Mailbox {
         // (so its query() ends and the process exits) and stays queued for
         // the session that owns it. Never applied to the first message —
         // the caller chose this session FOR that message.
-        if (yielded && opts.stopBefore?.(this.queue[0])) {
+        if (yielded && opts.stopBefore?.(this.queue[0].text)) {
           if (this.turnLive) break; // held until the turn settles (#331)
+          this.unconfirmed.clear(); // the runner drains a stream that ends this way
           this.lastStreamEndValue = 'boundary';
           return;
         }
-        const content = this.queue.shift()!;
+        const entries = this.takeNextBatch(opts, yielded);
         yielded = true;
+        this.unconfirmed.add(entries, this.turnLive);
         this.turnLive = true;
-        if (!content.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal++;
-        this.inFlight = content;
+        for (const e of entries) {
+          if (!e.text.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal++;
+        }
+        this.inFlight = entries;
+        const content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
         opts.onYield?.();
         yield {
           type: 'user',
@@ -259,6 +344,7 @@ export class Mailbox {
         if (this.turnLive) continue; // busy, not idle (#331)
         // D3: idle long enough — end the stream so the role's process can
         // exit; the next push waits in the queue for a resumed session.
+        this.unconfirmed.clear();
         this.lastStreamEndValue = 'idle';
         return;
       }
@@ -280,6 +366,7 @@ export class Mailbox {
       this.turnLive = true;
     } else if (type === 'result') {
       this.turnLive = false;
+      this.unconfirmed.turnEnded();
       // A parked stream re-arms its idle timer from now.
       this.wake?.();
       this.wake = null;
@@ -294,7 +381,7 @@ export class Mailbox {
 
   /** The next queued message, without consuming it. */
   peek(): string | undefined {
-    return this.queue[0];
+    return this.queue[0]?.text;
   }
 
   /** Resolves true once a message is queued, false if the mailbox closes or
@@ -312,29 +399,50 @@ export class Mailbox {
     }
   }
 
+  /** Force the next `count` deliveries from this mailbox to go one message at a
+   *  time without merging (used when a failed merged batch is handed off). */
+  splitNext(count: number): void {
+    if (count > 0) this.splitRemaining += count;
+  }
+
   /** Called by the crash-retry path right after a session dies abnormally. If
    *  a message was mid-flight — shifted for the crashed generator's yield but
    *  never confirmed processed, because the generator was abandoned at that
    *  yield rather than resumed for another pull — put it back at the front of
    *  the queue so the replacement session (built by the next stream() call)
    *  gets it first instead of the queue staying empty and the new session
-   *  parking on the mailbox forever. A no-op when nothing was in flight
-   *  (clean session end, or nothing was ever pulled). */
-  reclaimInFlight(): void {
-    if (this.inFlight === null) return;
-    const content = this.inFlight;
+   *  parking on the mailbox forever. An unconfirmed merged batch goes back
+   *  whole, with what was pulled behind it; `mergedOnly` leaves a single in
+   *  flight alone. A no-op when nothing was in flight. Returns the count. */
+  reclaimInFlight(opts?: { mergedOnly?: boolean }): number {
+    const held = this.unconfirmed.entries;
+    const single = !opts?.mergedOnly && this.inFlight?.length === 1 ? this.inFlight : [];
+    const parts = held.length ? held : single;
+    if (!parts.length) return 0;
+    this.unconfirmed.clear();
     this.inFlight = null;
-    this.queue.unshift(content);
-    // Undo the increment made when this message was shifted — it was never
-    // actually processed, so the restart loop's progress/spin detection
-    // should not count it as consumed.
-    if (!content.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal--;
+    this.queue.unshift(...parts);
+    // A merged batch that failed once is delivered one message at a time
+    // afterwards so one bad message cannot take the others down or loop.
+    if (parts.length > 1 || this.splitRemaining > 0) {
+      this.splitRemaining += parts.length;
+    }
+    // Undo the increments made when these messages were shifted — they were
+    // never actually processed, so the restart loop's progress/spin detection
+    // should not count them as consumed.
+    for (const p of parts) {
+      if (!p.text.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal--;
+    }
+    return parts.length;
   }
 
   /** Serialize mailbox state for checkpoint/resume - Pattern 3 */
   serialize(): { queue: string[]; closed: boolean; consumedReal: number; closeReason?: string } {
+    // A checkpoint taken while a merged batch is unconfirmed keeps all of its
+    // messages, in order, ahead of the queue. A single in-flight message keeps
+    // its pre-merge behavior.
     return {
-      queue: [...this.queue], // Copy array - queue is public for checkpoint access
+      queue: [...this.unconfirmed.entries, ...this.queue].map((e) => e.text),
       closed: this.closed,
       consumedReal: this.consumedReal,
       ...(this.closeReasonValue ? { closeReason: this.closeReasonValue } : {}),
@@ -348,7 +456,7 @@ export class Mailbox {
     consumedReal: number;
     closeReason?: string;
   }): void {
-    this.queue = [...state.queue]; // Restore queue content
+    this.queue = state.queue.map((text) => ({ text })); // Restore queue content
     this.closed = state.closed;
     this.consumedReal = state.consumedReal;
     this.closeReasonValue = state.closeReason; // undefined for checkpoints predating this field
@@ -357,5 +465,7 @@ export class Mailbox {
     this.generation = 0;
     this.wake = null;
     this.inFlight = null;
+    this.unconfirmed.clear();
+    this.splitRemaining = 0;
   }
 }

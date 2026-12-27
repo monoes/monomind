@@ -2,7 +2,7 @@
 // Extracted from session.ts — one bounded runner session for a role (runOneSession).
 
 import { homedir, tmpdir } from 'node:os';
-import type { AgentRunner } from './agent-runner.js';
+import type { AgentMessage, AgentRunner } from './agent-runner.js';
 import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
 import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
@@ -61,6 +61,15 @@ const abortedAtCatch = new WeakMap<object, boolean>();
 
 export const errorAbortedAtCatch = (err: unknown): boolean | undefined =>
   err && typeof err === 'object' ? abortedAtCatch.get(err) : undefined;
+
+/** Whether the next session already has the turn this result ends: it succeeded, or
+ *  it failed inside a conversation that is resumed. Not when the runner stopped
+ *  before working on it, or an error result ends the session. */
+function conversationHoldsTurn(m: AgentMessage, sessionId: string | undefined): boolean {
+  if (m.subtype === undefined || m.subtype === 'success') return !m.is_error;
+  if (m.subtype === BUDGET_STOP_SUBTYPE || m.subtype === USD_STOP_SUBTYPE) return false;
+  return m.subtype !== INTERRUPTED_SUBTYPE && sessionId !== undefined;
+}
 
 /** One bounded SDK session for a role; resolves with the SDK's session_id (for
  *  resuming on restart) and whether it ended by hitting the turn limit (so the
@@ -610,6 +619,7 @@ export async function runOneSession(
         } else if (m.subtype === 'success' && !m.is_error && opts.circuitBreaker) {
           opts.circuitBreaker.state.failures = 0;
         }
+        if (conversationHoldsTurn(m, sessionId)) mailbox.confirmTurnProcessed();
         if (policy.overBudget || m.subtype === BUDGET_STOP_SUBTYPE) {
           bus.emit({
             type: 'status',

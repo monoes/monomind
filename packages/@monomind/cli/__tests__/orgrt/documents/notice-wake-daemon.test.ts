@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentMessage, AgentRunArgs, AgentRunner, OrgToolDef } from '../../../src/orgrt/agent-runner.js';
 import { OrgDaemon } from '../../../src/orgrt/daemon.js';
+import { deliveredMessages } from '../support/delivered.js';
 import { callTool } from '../support/doc-runner.js';
 import { FINDINGS, SOURCE, findingsOrg } from '../support/doc-defs.js';
 
@@ -40,8 +41,8 @@ class WakeRunner implements AgentRunner {
     this.tools.set(role, args.tools);
     this.waiters.get(role)?.();
     for await (const m of args.prompt as AsyncIterable<{ message: { content: string } }>) {
-      const text = m.message.content;
-      if (role === CONSUMER) {
+      for (const text of deliveredMessages(m.message.content)) {
+        if (role !== CONSUMER) continue;
         this.turns.push(text.match(/subject: (.*)/)?.[1] ?? text.slice(0, 40));
         for (const n of text.matchAll(/document ready: (\S+) v(\d+)/g)) {
           const [, id, v] = n;

@@ -34,6 +34,8 @@ export interface QueuedMessage {
   endpoint?: boolean;
   /** A `--reason` note on this approval request: current only while it exists. */
   approvalId?: string;
+  /** Runtime-only: true iff the entry's HMAC signature verified on read (never trusted from disk). */
+  verified?: boolean;
   /** Structured handoff context (rich metadata for role transitions) */
   context?: {
     summary?: string; // Brief one-line status
@@ -91,18 +93,20 @@ function signatureOf(key: Buffer, msg: QueuedMessage): string {
 /** A read entry, stripped of its signature: as written when it verifies,
  *  otherwise with its sender and subject marked unverified. */
 function verified(msg: QueuedMessage & { sig?: unknown }): QueuedMessage {
-  const { sig, ...rest } = msg;
+  const { sig, verified: _untrusted, ...rest } = msg;
   const key = typeof sig === 'string' ? inboxKey(false) : null;
   if (key) {
     const want = Buffer.from(signatureOf(key, rest));
     const got = Buffer.from(sig as string);
-    if (got.length === want.length && timingSafeEqual(got, want)) return rest;
+    if (got.length === want.length && timingSafeEqual(got, want))
+      return { ...rest, verified: true };
   }
-  if (rest.fromQualified.startsWith('unverified(')) return rest;
+  if (rest.fromQualified.startsWith('unverified(')) return { ...rest, verified: false };
   return {
     ...rest,
     fromQualified: `unverified(${rest.fromQualified})`,
     subject: `[UNVERIFIED: found in the inbox file, not queued by the org daemon, CLI or dashboard] ${rest.subject}`,
+    verified: false,
   };
 }
 
@@ -114,7 +118,7 @@ export function queueMessage(root: string, orgName: string, msg: QueuedMessage):
   try {
     const dir = join(projectOrgsDir(root), orgName);
     mkdirSync(dir, { recursive: true });
-    const { sig: _drop, ...clean } = msg as QueuedMessage & { sig?: unknown };
+    const { sig: _drop, verified: _v, ...clean } = msg as QueuedMessage & { sig?: unknown };
     const key = inboxKey(true);
     const line = key ? { ...clean, sig: signatureOf(key, clean) } : clean;
     appendFileSync(inboxPath(root, orgName), `${JSON.stringify(line)}\n`);

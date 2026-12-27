@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
 import type { AgentMessage, AgentRunArgs, AgentRunner, OrgToolDef } from '../../../../src/orgrt/agent-runner.js';
 import { OrgDaemon } from '../../../../src/orgrt/daemon.js';
+import { deliveredMessages } from '../../support/delivered.js';
 
 export type Reaction = (text: string, tools: OrgToolDef[]) => Promise<void>;
 
@@ -29,12 +30,13 @@ export class Scripted implements AgentRunner {
     this.systemPrompts.set(role, args.systemPrompt);
     for (const w of this.waiters.get(role) ?? []) w();
     for await (const m of args.prompt as AsyncIterable<{ message: { content: string } }>) {
-      const text = m.message.content;
-      this.turns.set(role, [...(this.turns.get(role) ?? []), text]);
-      try {
-        await this.on.get(role)?.(text, args.tools);
-      } catch (err) {
-        this.errors.push(`${role}: ${err instanceof Error ? err.stack : String(err)}`); // a script bug must not look like a crash
+      for (const text of deliveredMessages(m.message.content)) {
+        this.turns.set(role, [...(this.turns.get(role) ?? []), text]);
+        try {
+          await this.on.get(role)?.(text, args.tools);
+        } catch (err) {
+          this.errors.push(`${role}: ${err instanceof Error ? err.stack : String(err)}`); // a script bug must not look like a crash
+        }
       }
       yield { type: 'assistant', text: 'ok', session_id: 's' } as AgentMessage;
       yield { type: 'result', subtype: 'success', session_id: 's' } as AgentMessage;

@@ -329,6 +329,7 @@ export async function replaceRole(
   const sweptQueue = oldRuntime.mailbox
     .beginDrain()
     .filter((m) => !oldRuntime.mailbox.isInternal(m));
+  const sweptAt = slot.queuedDuringSwap.length;
   slot.queuedDuringSwap.push(...sweptQueue);
   const drainTimeoutMs = running.def.run_config.respawn_drain_timeout_ms ?? 30_000;
   const drained = await Promise.race([
@@ -370,8 +371,10 @@ export async function replaceRole(
   const reclaimedQueue = oldRuntime.mailbox
     .serialize()
     .queue.filter((m) => !oldRuntime.mailbox.isInternal(m));
-  reclaimed = { start: slot.queuedDuringSwap.length, count: reclaimedQueue.length };
-  slot.queuedDuringSwap.push(...reclaimedQueue);
+  // A merged batch arrived before what was swept out behind it, and stays ahead.
+  const start = reclaimedQueue.length > 1 ? sweptAt : slot.queuedDuringSwap.length;
+  reclaimed = { start, count: reclaimedQueue.length };
+  slot.queuedDuringSwap.splice(start, 0, ...reclaimedQueue);
   // Step 9: retire accounting BEFORE replacing the runtime.
   retiredBefore = { ...slot.retiredUsage };
   slot.retiredUsage = {
@@ -399,6 +402,7 @@ export async function replaceRole(
   // FIFO, plus a delimited coordinator briefing appended last so it reads
   // as the newest context once the replacement starts its first turn.
   for (const queued of slot.queuedDuringSwap) newRuntime.mailbox.push(queued);
+  if (reclaimed.count > 1) newRuntime.mailbox.splitNext(slot.queuedDuringSwap.length);
   if (briefing)
     newRuntime.mailbox.push(
       mode.kind === 'respawn'

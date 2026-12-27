@@ -63,6 +63,8 @@ export async function deliverQueuedFor(
       msg: msg.body,
       data: { messageId: msg.messageId ?? newMessageId() },
     });
+    const verifiedOrigin =
+      msg.verified === true && msg.fromQualified === 'human' ? ('human' as const) : undefined;
     await pushMessage(
       daemon,
       name,
@@ -72,6 +74,7 @@ export async function deliverQueuedFor(
       msg.subject,
       msg.body,
       `inbox-${msg.ts}-${Math.random().toString(36).slice(2, 8)}`,
+      verifiedOrigin ? { verifiedOrigin } : undefined,
     );
   }
 }

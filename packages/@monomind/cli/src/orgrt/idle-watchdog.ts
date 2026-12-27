@@ -23,6 +23,7 @@ import {
 import { keepAwake } from './keep-awake.js';
 import { startLeadWatch } from './lead-watch.js';
 import { taskTag } from './loadouts.js';
+import { remindBlockingQuestionIfDue } from './question-notify.js';
 import * as questionOps from './questions.js';
 import { startOriginDriftWatch } from './release-guard.js';
 import { startReleaseLockBeat } from './release-lock-watch.js';
@@ -397,7 +398,11 @@ function startIdleTimer(
           data: { hold: step.expired },
         });
       }
-      if (step.hold) return step.hold;
+      if (step.hold) {
+        if (step.hold.reason === 'pending-question')
+          remindBlockingQuestionIfDue(daemon, name, Date.parse(step.hold.until), now);
+        return step.hold;
+      }
       check();
       return null;
     };

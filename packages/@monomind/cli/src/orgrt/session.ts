@@ -303,11 +303,11 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
               },
               idleExitMs,
             }
-          : idleExitMs !== undefined
-            ? { idleExitMs }
-            : undefined;
+          : { mergeQueued: true, ...(idleExitMs !== undefined ? { idleExitMs } : {}) };
     // The cap ends the stream between turns, whichever scope and mail path
-    // (tagged, untagged fallback) the next message comes by.
+    // (tagged, untagged fallback) the next message comes by. For merged
+    // deliveries, each additional queued part is admitted against the counters
+    // as they would stand after the earlier parts in the same batch.
     const streamOpts: StreamOptions | undefined =
       capActive && scope !== 'cold'
         ? {
@@ -316,6 +316,19 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
               baseStreamOpts?.stopBefore?.(next) === true ||
               capReached(countersFor(sessionKey).state, sessionCap, messageTaskIds(next)) !==
                 undefined,
+            canMergeNext: (accepted, next) => {
+              const st = countersFor(sessionKey).state;
+              const projectedTasks = [...st.tasks];
+              for (const prev of accepted) {
+                for (const id of messageTaskIds(prev)) {
+                  if (!projectedTasks.includes(id)) projectedTasks.push(id);
+                }
+              }
+              return (
+                capReached({ ...st, tasks: projectedTasks }, sessionCap, messageTaskIds(next)) ===
+                undefined
+              );
+            },
           }
         : baseStreamOpts;
     if (capActive && scope !== 'cold') {
@@ -400,6 +413,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
     const realBefore = mailbox.consumedRealCount;
     let sessionId: string | undefined;
     let hitTurnLimit: boolean | undefined = false;
+    let reclaimedForFresh = false;
     const attempt = { replied: false };
     // Task scope: this process works on one task, so cancelling it ends it.
     const tracked = trackTaskProcess(opts.taskProcesses, scope, sessionKey);
@@ -421,6 +435,9 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
       sessionId = res.sessionId;
       hitTurnLimit = res.hitTurnLimit;
       resumeSessionId = sessionId;
+      // The runner ended without a result for a merged batch: deliver it again.
+      const returned = mailbox.reclaimInFlight({ mergedOnly: true });
+      reclaimedForFresh = returned > 0 && !resumeSessionId;
       recordRun(sessionId);
       if (scope === 'task' && sessionId) {
         droppedBecause.delete(sessionKey);
@@ -457,7 +474,8 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         ledger.drop({ role: opts.role.id, runtime: runtimeKey, taskKey: sessionKey });
         queueCancelNotice(err, mailbox, opts.bus, opts.role.id, sessionKey);
       } else if (!stopping && err instanceof ProcessFaultError) {
-        // Same session, new process: resume it and tell the role why.
+        // Same session, new process: resume it and tell the role why. A merged
+        // batch the resumed conversation does not hold goes back first.
         resumeSessionId = err.sessionId ?? resumeSessionId;
         if (scope === 'task' && err.sessionId) {
           ledger.set({
@@ -469,10 +487,14 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
             sessionId: err.sessionId,
           });
         }
+        if (resumeSessionId) mailbox.confirmTurnProcessed();
+        mailbox.reclaimInFlight({ mergedOnly: true });
         mailbox.push(faultRestarts.restarted(sessionKey, err.kind));
       } else if (!stopping && /Reached maximum number of turns|error_max_turns/i.test(errMsg)) {
         // Runner/SDK threw an error on max turns or exhausted turns on resume.
         // Drop the dead resumeSessionId and grant continuation turn with fresh session.
+        // The fresh session does not hold a failed merged batch — reclaim it in order.
+        reclaimedForFresh = mailbox.reclaimInFlight({ mergedOnly: true }) > 0;
         sessionId = undefined;
         resumeSessionId = undefined;
         hitTurnLimit = true;
@@ -521,6 +543,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         // fresh session before falling into the crash/backoff path below;
         // a second failure with no resumeSessionId in play is a real error.
         triedFreshAfterResumeFailure = true;
+        mailbox.reclaimInFlight({ mergedOnly: true });
         sessionId = undefined;
         resumeSessionId = undefined;
         hitTurnLimit = false;
@@ -559,9 +582,11 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
     if (hitTurnLimit) {
       if (!madeProgress) consecutiveSpin++;
       if (consecutiveSpin < MAX_CONTINUATIONS) {
-        mailbox.push(
-          `${Mailbox.CONTINUE_PREFIX} You reached the per-session turn limit while still working. Continue your in-progress task from where you left off; if nothing remains, end your turn.`,
-        );
+        if (!reclaimedForFresh) {
+          mailbox.push(
+            `${Mailbox.CONTINUE_PREFIX} You reached the per-session turn limit while still working. Continue your in-progress task from where you left off; if nothing remains, end your turn.`,
+          );
+        }
         opts.bus.emit({
           type: 'status',
           from: opts.role.id,

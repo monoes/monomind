@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
-import { Mailbox } from '../../src/orgrt/mailbox.js';
+import { Mailbox, parseMergedMessages } from '../../src/orgrt/mailbox.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 import { CAPS, waitUntil } from './support/section-budget-org.js';
 import { harness } from './support/section-budget-run-org.js';
@@ -423,10 +423,12 @@ describe('reset hardening', () => {
       });
       const r = await daemon.clearRole(name, 'boss', { roleId: 'worker', reason: 'r' });
       expect(r.success, r.error).toBe(true);
-      await waitUntil(() => runner.seen('worker').filter((c) => c.startsWith('mail-')).length >= 3);
-      expect(runner.seen('worker').filter((c) => c.startsWith('mail-'))).toEqual(['mail-1', 'mail-2', 'mail-3']);
+      const mailParts = (xs: string[]) =>
+        xs.flatMap((c) => parseMergedMessages(c) ?? [c]).filter((c) => c.startsWith('mail-'));
+      await waitUntil(() => mailParts(runner.seen('worker')).length >= 3);
+      expect(mailParts(runner.seen('worker'))).toEqual(['mail-1', 'mail-2', 'mail-3']);
       const latest = runner.sessions.filter((s) => s.role === 'worker').at(-1)!;
-      expect(latest.seen.filter((c) => c.startsWith('mail-'))).toEqual(['mail-1', 'mail-2', 'mail-3']);
+      expect(mailParts(latest.seen)).toEqual(['mail-1', 'mail-2', 'mail-3']);
       await daemon.stopOrg(name);
     });
 

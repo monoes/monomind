@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import type { OrgDaemon } from './daemon.js';
 import { queueMessage } from './inbox.js';
+import { notifyBlockingQuestionOpened } from './question-notify.js';
 import {
   closedQuestionReason,
   dismissalNote,
@@ -38,6 +39,8 @@ export function readQuestions(
       blocking?: boolean;
       /** M5: who answered or dismissed it (`human` by default). */
       resolvedBy?: string;
+      /** Optional daemon-assigned category (e.g. 'coordinator-budget-closure'). */
+      kind?: string;
     }
   >;
 } {
@@ -76,7 +79,9 @@ export function writeQuestions(
 export function clearQuestionsForFreshStart(daemon: OrgDaemon, org: string): void {
   if (!existsSync(questionsPath(daemon.root, org))) return;
   const data = readQuestions(daemon.root, org);
-  const kept = data.questions.filter((q) => !isOpenQuestion(q) || q.role === OPERATOR_NOTICE_ROLE);
+  const kept = data.questions.filter(
+    (q) => !isOpenQuestion(q) || (q.role === OPERATOR_NOTICE_ROLE && q.blocking === false),
+  );
   if (kept.length !== data.questions.length)
     writeQuestions(daemon.root, org, { ...data, questions: kept });
 }
@@ -119,6 +124,24 @@ function withQuestionsLock<T>(daemon: OrgDaemon, org: string, fn: () => Promise<
   return next;
 }
 
+/** Re-word the open questions of one daemon-assigned `kind`, keeping their ids. */
+export function rewordOpenQuestions(
+  daemon: OrgDaemon,
+  org: string,
+  kind: string,
+  text: string,
+): Promise<void> {
+  return withQuestionsLock(daemon, org, async () => {
+    const data = readQuestions(daemon.root, org);
+    const stale = data.questions.filter(
+      (q) => isOpenQuestion(q) && q.kind === kind && q.question !== text,
+    );
+    if (!stale.length) return;
+    for (const q of stale) q.question = text;
+    writeQuestions(daemon.root, org, data);
+  });
+}
+
 /** Agent-initiated human question (ask_human tool). Persists to questions.json (survives
  *  process/dashboard restarts) and emits a 'question' BusEvent so the dashboard's SSE
  *  stream and global inbox pick it up in real time. Returns a receipt string for the tool call.
@@ -130,7 +153,20 @@ export function askHuman(
   question: string,
   blocking = true,
 ): Promise<string> {
+  return askHumanRecord(daemon, org, role, question, blocking).then((r) => r.receipt);
+}
+
+/** Same as askHuman, returning both the persisted questionId and tool receipt. */
+export function askHumanRecord(
+  daemon: OrgDaemon,
+  org: string,
+  role: string,
+  question: string,
+  blocking = true,
+  opts?: { kind?: string; shouldRecord?: () => boolean },
+): Promise<{ questionId: string; receipt: string }> {
   return withQuestionsLock(daemon, org, async () => {
+    if (opts?.shouldRecord && !opts.shouldRecord()) return { questionId: '', receipt: '' };
     const running = daemon.orgs.get(org);
     const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const data = readQuestions(daemon.root, org);
@@ -142,12 +178,15 @@ export function askHuman(
       answer: null,
       answeredAt: null,
       blocking,
+      ...(opts?.kind ? { kind: opts.kind } : {}),
     });
     writeQuestions(daemon.root, org, data);
     running?.bus.emit({ type: 'question', from: role, data: { questionId, question, blocking } });
-    return blocking
+    notifyBlockingQuestionOpened(daemon, org, { questionId, role, question, blocking });
+    const receipt = blocking
       ? `Question recorded (id ${questionId}) — a human will answer it; you'll receive the answer as a new message. It is marked BLOCKING: end your turn now and wait for the answer — do not assume or invent it, and do not call org_complete until it arrives (org_complete is refused while it is open). It pauses the org's idle watchdog for up to an hour; after that the run resumes its normal idle checks whether or not the answer has arrived.`
       : `Question recorded (id ${questionId}) — a human will answer it; you'll receive the answer as a new message. It is marked non-blocking, so it does NOT pause the run: keep working.`;
+    return { questionId, receipt };
   });
 }
 
@@ -250,7 +289,9 @@ export function answerQuestion(
           error: `role "${role}" in org "${org}" is shutting down — answer not delivered`,
         };
       try {
-        agent.mailbox.push(`[answer from human] question: ${question}\n\nanswer: ${answer}`);
+        agent.mailbox.push(`[answer from human] question: ${question}\n\nanswer: ${answer}`, {
+          verifiedOrigin: 'human',
+        });
       } catch (err) {
         return {
           ok: false,
@@ -382,7 +423,7 @@ export function dismissQuestion(
         skipNote = `role "${role}" is shutting down — dismissal recorded, not delivered`;
       else {
         try {
-          agent.mailbox.push(`[question dismissed by human] ${note}`);
+          agent.mailbox.push(`[question dismissed by human] ${note}`, { verifiedOrigin: 'human' });
           delivery = 'live';
         } catch (err) {
           skipNote = `delivery to "${role}" failed (${err instanceof Error ? err.message : String(err)}) — dismissal recorded`;

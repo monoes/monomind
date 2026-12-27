@@ -18,7 +18,7 @@ export class CostScripted extends Scripted {
     const source = args.prompt as AsyncIterable<{ message: { content: string } }>;
     const prompt = (async function* () {
       for await (const m of source) {
-        total += Number(/cost=([\d.]+)/.exec(String(m.message.content))?.[1] ?? 0);
+        for (const c of String(m.message.content).matchAll(/cost=([\d.]+)/g)) total += Number(c[1]);
         yield m;
       }
     })();

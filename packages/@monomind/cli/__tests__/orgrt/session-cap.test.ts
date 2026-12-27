@@ -166,7 +166,7 @@ async function run(opts: {
   const events: { reason?: string; msg?: string; data?: any }[] = [];
   bus.subscribe((e) => events.push(e as never));
   const mailbox = new Mailbox();
-  for (const m of opts.messages) mailbox.push(m);
+  if (opts.messages.length > 0) mailbox.push(opts.messages[0]);
   const queries: { resume?: string; first?: string; messages: string[] }[] = [];
   let turn = 0;
   const queryFn = (({ prompt, options }: any) => {
@@ -185,7 +185,8 @@ async function run(opts: {
         for (const x of t.extra ?? [])
           yield { type: 'assistant', session_id: 'sdk', parent_tool_use_id: x.parent, message: { id: x.id, content: [], usage: { input_tokens: x.tokens, output_tokens: 0 } } };
         yield { type: 'result', subtype: 'success', session_id: 'sdk', usage: { input_tokens: 0, output_tokens: 0 }, total_cost_usd: 0 };
-        if (turn >= opts.messages.length) mailbox.close();
+        if (turn < opts.messages.length) mailbox.push(opts.messages[turn]);
+        else mailbox.close();
       }
     })();
   }) as never;

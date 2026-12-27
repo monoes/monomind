@@ -12,6 +12,7 @@ import { agentRoles, type EndpointWait } from './endpoint-roles.js';
 import type { RoleFence } from './fence.js';
 import type { Mailbox } from './mailbox.js';
 import type { PolicyEngine } from './policy.js';
+import type { QuestionNotifyDeps } from './question-notify.js';
 import type { OriginDrift } from './release-guard-cleanup.js';
 import type { RoleSlot } from './role-slot.js';
 import type { SessionLedger } from './session-ledger.js';
@@ -182,6 +183,9 @@ export interface RunningOrg {
   /** #343: pendingRoles set aside when the org-wide ceiling closed the org,
    *  put back when a reload reopens it. */
   orgBudgetPendingRoles?: Map<string, OrgRole>;
+  /** In-flight guard while raising a coordinator budget-closure question. */
+  bossBudgetQuestionPending?: boolean;
+  bossBudgetQuestionGuard?: object;
   /** #304: why this run is stopping, set by stopOrg before the org is removed from
    *  `this.orgs`. Read by the role loop so a planned stop is logged with one stable
    *  wording instead of whichever abort string the SDK produced. */
@@ -260,4 +264,6 @@ export interface DaemonOpts {
   endpointPeriodicRetryMs?: number;
   /** M2 (tests only): endpoint POST timeout (default 15000 ms). */
   endpointPostTimeoutMs?: number;
+  /** Blocking-question notification dependencies (tests only). */
+  questionNotify?: QuestionNotifyDeps;
 }
