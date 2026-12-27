@@ -351,6 +351,21 @@ describe('release org config', () => {
       expect(preflight).toMatch(/Do not run `npm trust`/);
       expect(role('publisher')).toMatch(/never run `npm publish` or `pnpm publish` yourself/);
     });
+
+    it('PUBLISH waits for a passing Tests run of the pushed SHA before tagging, and captain treats cancelled as not a pass', () => {
+      const pushMain = publish.indexOf('git -C SRC push origin <sha>:refs/heads/main');
+      const waitTests = publish.indexOf('gh workflow run tests.yml --ref main');
+      const pushTag = publish.indexOf('git -C SRC push origin vVERSION');
+      expect(pushMain).toBeGreaterThan(-1);
+      expect(waitTests).toBeGreaterThan(pushMain);
+      expect(pushTag).toBeGreaterThan(waitTests);
+      expect(publish).toMatch(/gh run rerun <id>/);
+      expect(publish).toMatch(/only `success` continues/i);
+      expect(publish).toMatch(/5 min/);
+      expect(publish).toMatch(/NO-GO/);
+      expect(ops).toMatch(/`?cancelled`? is not a pass/i);
+      expect(ops).toMatch(/rerun/i);
+    });
   });
 
   /** Cross-run lessons: findings become org memory that later runs recall. */
