@@ -47,6 +47,7 @@ vi.mock('../../src/shared/resource-governor.js', () => ({
 }));
 
 import { OrgDaemon, resolveOrgComplete } from '../../src/orgrt/daemon.js';
+import { pendingBlockingQuestions, readQuestions } from '../../src/orgrt/questions.js';
 import type { BusEvent } from '../../src/orgrt/types.js';
 import { writeEntry } from '../catalog/fixtures.js';
 import { tempStoreDir } from '../../src/__tests__/temp-store.js';
@@ -80,6 +81,23 @@ async function waitUntil(pred: () => boolean, timeoutMs = 5000): Promise<boolean
     await new Promise(r => setTimeout(r, 20));
   }
   return pred();
+}
+
+/** A boss+coder org whose sessions never read their mail, with a 300 ms idle window. */
+async function startIdleBoss(prefix: string) {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
+  writeFileSync(join(root, '.monomind/orgs/alpha.json'), JSON.stringify({
+    name: 'alpha', goal: 'g',
+    run_config: { idle_minutes: 0.005 },
+    roles: [
+      { id: 'boss', title: 'Boss', type: 'boss', reports_to: null },
+      { id: 'coder', title: 'Coder', type: 'specialist', reports_to: 'boss' },
+    ],
+  }));
+  const hangingQuery = () => (async function* () { await new Promise(() => {}); })();
+  const d = new OrgDaemon(root, { queryFn: hangingQuery as any, forward: false, stopWaitMs: 200 });
+  return { d, root, running: await d.startOrg('alpha') };
 }
 
 describe('OrgDaemon — per-role max_turns_per_message override', () => {
@@ -506,31 +524,34 @@ describe('OrgDaemon — completion & idle watchdog', () => {
     expect(d.getOrg('alpha')).toBeUndefined();
   }, 15_000);
 
-  it('#205: idle watchdog reports a budget-exhausted boss distinctly, not as generic "unreachable"', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'daemon-idle-budget-'));
-    mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
-    writeFileSync(join(root, '.monomind/orgs/alpha.json'), JSON.stringify({
-      name: 'alpha', goal: 'g',
-      run_config: { idle_minutes: 0.005 }, // 300ms idle window for the test
-      roles: [
-        { id: 'boss', title: 'Boss', type: 'boss', reports_to: null },
-        { id: 'coder', title: 'Coder', type: 'specialist', reports_to: 'boss' },
-      ],
-    }));
-    const hangingQuery = () => (async function* () { await new Promise(() => {}); })();
-    const d = new OrgDaemon(root, { queryFn: hangingQuery as any, forward: false, stopWaitMs: 200 });
-    const running = await d.startOrg('alpha');
+  // A coordinator closed for budget raises a blocking operator question, which holds the watchdog
+  // until a human answers or dismisses it; only then does the idle stop name the budget (#205).
+  it('#205: a budget-closed boss asks the operator first; once dismissed, the idle stop names the budget', async () => {
+    const { d, running, root } = await startIdleBoss('daemon-idle-budget-');
     // Simulate what session.ts does on token-budget exhaustion, without
     // needing a real budget-tracking session: close the boss's own mailbox
-    // with the same reason it would pass.
+    // with the same reason it would pass, and report it on the bus.
     running.agents.get('boss')!.mailbox.close('token-budget');
-    const deadline = Date.now() + 8000;
-    while (d.getOrg('alpha') && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
-    const events = running.busEvents();
-    const stopEvent = events.find(e => e.type === 'audit' && e.reason === 'idle-stop');
+    running.bus.emit({ type: 'status', from: 'boss', reason: 'budget-exhausted', msg: 'token budget exhausted - closing session' });
+    expect(await waitUntil(() => pendingBlockingQuestions(root, 'alpha').length === 1)).toBe(true);
+    await new Promise(r => setTimeout(r, 1200)); // several idle windows: the question holds them
+    expect(d.getOrg('alpha')).toBeDefined();
+    const [question] = pendingBlockingQuestions(root, 'alpha');
+    expect(question.question).toMatch(/budget/);
+    await d.dismissQuestion('alpha', question.questionId, 'not raising it');
+    expect(await waitUntil(() => !d.getOrg('alpha'), 8000)).toBe(true);
+    const stopEvent = running.busEvents().find(e => e.type === 'audit' && e.reason === 'idle-stop');
     expect(stopEvent?.msg).toMatch(/budget/i);
     expect(stopEvent?.msg).not.toMatch(/unreachable/i);
-    expect(d.getOrg('alpha')).toBeUndefined();
+  }, 20_000);
+
+  it('a boss closed for another reason raises no question and the org still stops when idle', async () => {
+    const { d, running, root } = await startIdleBoss('daemon-idle-closed-');
+    running.agents.get('boss')!.mailbox.close();
+    expect(await waitUntil(() => !d.getOrg('alpha'), 8000)).toBe(true);
+    const stopEvent = running.busEvents().find(e => e.type === 'audit' && e.reason === 'idle-stop');
+    expect(stopEvent?.msg).toMatch(/unreachable/i);
+    expect(readQuestions(root, 'alpha').questions).toEqual([]);
   }, 15_000);
 
   it('idle watchdog stays quiet while there is bus activity, and idle_minutes: 0 disables it', async () => {

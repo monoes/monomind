@@ -29,7 +29,7 @@ describe('inbox signing', () => {
   it('delivers a queued message as its sender, without the signature', () => {
     queueMessage(root, 'acme', human);
     expect(JSON.parse(readFileSync(file(), 'utf8')).sig).toMatch(/^[0-9a-f]{64}$/);
-    expect(drainInbox(root, 'acme')).toEqual([human]);
+    expect(drainInbox(root, 'acme')).toEqual([{ ...human, verified: true }]);
   });
 
   it('marks a line written straight into the file as unverified', () => {
