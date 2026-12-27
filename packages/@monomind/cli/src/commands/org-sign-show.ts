@@ -5,6 +5,7 @@
 // exactly the content reviewed, from the one read that signing uses.
 
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   describeOrgAuthority,
@@ -94,13 +95,19 @@ export function buildReview(
   const pending = approvalCandidates({ root: cwd });
   if (pending.length) {
     const rootMcp = join(cwd, '.mcp.json');
+    const realRootMcp = realPathOf(rootMcp);
+    const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
     add(
       `  ${pending.length} protected path(s) would be quarantined as possible plants: ${pending.join(', ')} — if they are yours, approve them with \`monomind org approve-paths <path>\``,
       'warning',
     );
-    if (pending.some((p) => realPathOf(p) === realPathOf(rootMcp)) && isGeneratedMcpJson(rootMcp)) {
+    if (
+      realRootMcp !== realPathOf(join(homedir(), '.mcp.json')) &&
+      pending.some((p) => realPathOf(p) === realRootMcp) &&
+      isGeneratedMcpJson(rootMcp)
+    ) {
       add(
-        '  Note: `monomind init` writes .mcp.json without auto-approving it; run `monomind org approve-paths .mcp.json` in a terminal (or commit .mcp.json) so the first org run keeps it.',
+        `  Note: check ${sq(rootMcp)} first — \`monomind init\` normally writes only the \`monomind\` (and optional \`monoes\`) \`mcpServers\` entry without auto-approving it; run \`monomind org approve-paths ${sq(rootMcp)}\` in a terminal (or commit it) only if you ran \`monomind init\` here and nothing else changed the file.`,
         'warning',
       );
     }

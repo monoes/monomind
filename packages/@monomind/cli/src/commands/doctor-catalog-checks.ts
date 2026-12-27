@@ -59,7 +59,7 @@ export function checkStrayClaudeConfig(root: string, readOnly: boolean): HealthC
   return {
     name: NAME,
     status: 'warn',
-    message: quarantineMessage(undefined, findings).replace(/\n/g, ' '),
+    message: quarantineMessage(undefined, findings, root).replace(/\n/g, ' '),
   };
 }
 

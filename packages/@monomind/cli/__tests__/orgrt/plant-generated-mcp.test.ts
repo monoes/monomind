@@ -29,7 +29,12 @@ import { writeMCPConfig } from '../../src/init/write-claude.js';
 import { buildMonoesMcpEntry } from '../../src/mcp/monoes-mcp-entry.mjs';
 import { AGENT_CONTEXT_ENV_MARKERS } from '../../src/orgrt/agent-context.js';
 import { approvalCandidates, approvePaths } from '../../src/orgrt/plant-approvals.js';
-import { PlantWatch, quarantineMessage, worktreeMcpPlants } from '../../src/orgrt/planted-paths.js';
+import {
+  PlantWatch,
+  plantNotifier,
+  quarantineMessage,
+  worktreeMcpPlants,
+} from '../../src/orgrt/planted-paths.js';
 import { MCP_NPM_ENV, mcpServerEntry } from '../../src/platform-adapters/renderers/mcp.js';
 
 const scratch = (p: string) => realpathSync(mkdtempSync(join(tmpdir(), p)));
@@ -82,7 +87,8 @@ describe('fail-closed .mcp.json quarantine', () => {
     // Pre-run review (shown on first interactive `org run` / `org sign`) calls out init + approve-paths
     const review = buildReview(root, 'o', { name: 'o', roles: [{ id: 'boss' }] });
     const reviewText = review.lines.map((l) => l.text).join('\n');
-    expect(reviewText).toContain('monomind org approve-paths .mcp.json');
+    expect(reviewText).toContain('monomind init');
+    expect(reviewText).toContain(`monomind org approve-paths '${mcpPath()}'`);
 
     // First org start checks PlantWatch before any role session calls add()
     const firstRunWatch = new PlantWatch(root, 'o', () => {}, op);
@@ -90,9 +96,75 @@ describe('fail-closed .mcp.json quarantine', () => {
     expect(findings.map((f) => f.path)).toEqual([mcpPath()]);
     expect(existsSync(mcpPath())).toBe(false);
 
-    const msg = quarantineMessage('o', findings);
+    const msg = quarantineMessage('o', findings, root);
     expect(msg).toContain('monomind init');
-    expect(msg).toContain('monomind org approve-paths .mcp.json');
+    expect(msg).toContain(`check '${findings[0].quarantined}' first`);
+    expect(msg).toContain('mcpServers');
+    expect(msg).toContain('only if you ran `monomind init`');
+    expect(msg).toContain('nothing else changed');
+    expect(msg).toContain(`monomind org approve-paths '${mcpPath()}'`);
+    expect(msg).not.toContain('monomind org approve-paths .mcp.json');
+  });
+
+  it('omits the monomind init note for generated .mcp.json in a role work folder, worktree, home folder, or without orgRoot', async () => {
+    gitInit(root);
+    writeFileSync(join(root, 'README'), 'x');
+    git(root, 'add', 'README');
+    git(root, 'commit', '-qm', 'init');
+
+    // Role work folder (plain dir)
+    const roleWork = join(root, '.monomind', 'orgs', 'o', 'work', 'dev');
+    mkdirSync(roleWork, { recursive: true });
+    const roleWorkMcp = join(roleWork, '.mcp.json');
+    const roleWatch = watch(roleWork);
+    writeFileSync(roleWorkMcp, generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: roleWork }));
+    const roleFindings = await roleWatch.check();
+    expect(roleFindings.map((f) => f.path)).toEqual([roleWorkMcp]);
+    const roleMsg = quarantineMessage('o', roleFindings, root);
+    expect(roleMsg).not.toContain('monomind init');
+    expect(roleMsg).not.toContain('approve-paths .mcp.json');
+    expect(roleMsg).toContain(`monomind org approve-paths '${roleWorkMcp}'`);
+
+    // Git worktree
+    const wt = join(root, '.monomind', 'orgs', 'o', 'work', 'wt');
+    git(root, 'worktree', 'add', '-q', wt);
+    const wtMcp = join(wt, '.mcp.json');
+    writeFileSync(wtMcp, generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: wt }));
+    const wtFindings = await watch(wt).check();
+    expect(wtFindings.map((f) => f.path)).toEqual([wtMcp]);
+    const wtMsg = quarantineMessage('o', wtFindings, root);
+    expect(wtMsg).not.toContain('monomind init');
+    expect(wtMsg).toContain(`monomind org approve-paths '${wtMcp}'`);
+
+    // Home folder (both with project orgRoot and degenerate orgRoot === home)
+    const homeWatch = watch();
+    const homeMcp = join(home, '.mcp.json');
+    writeFileSync(homeMcp, generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: home }));
+    const homeFindings = await homeWatch.check();
+    expect(homeFindings.map((f) => f.path)).toEqual([homeMcp]);
+    expect(quarantineMessage('o', homeFindings, root)).not.toContain('monomind init');
+    expect(quarantineMessage('o', homeFindings, home)).not.toContain('monomind init');
+    expect(quarantineMessage('o', homeFindings, root)).toContain(
+      `monomind org approve-paths '${homeMcp}'`,
+    );
+
+    // Omitting orgRoot fails closed (no init note even for root .mcp.json)
+    writeFileSync(mcpPath(), generateMCPJson({ ...DEFAULT_INIT_OPTIONS, targetDir: root }));
+    const rootFindings = await new PlantWatch(root, 'o', () => {}, op).check();
+    expect(quarantineMessage('o', rootFindings)).not.toContain('monomind init');
+
+    // plantNotifier passes orgRoot through: shows note for org root, omits for role work folder
+    const emitted: string[] = [];
+    const notify = plantNotifier(
+      'o',
+      () => ({ bus: { emit: (e) => emitted.push(String(e.msg ?? '')) } }),
+      root,
+    );
+    await notify(rootFindings);
+    await notify(roleFindings);
+    expect(emitted[0]).toContain('monomind init');
+    expect(emitted[0]).toContain(`monomind org approve-paths '${mcpPath()}'`);
+    expect(emitted[1]).not.toContain('monomind init');
   });
 
   it('quarantines a role-written generated .mcp.json in a worktree (including beside .npmrc or node_modules, or committed differing from main)', async () => {

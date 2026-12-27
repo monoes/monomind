@@ -461,7 +461,7 @@ export async function beginPlantWatch(opts: {
   const watch = plantWatchFor(
     orgRoot,
     opts.org,
-    plantNotifier(opts.org, () => opts),
+    plantNotifier(opts.org, () => opts, orgRoot),
   );
   watch.onFirstLook = firstLookAudit(() => opts);
   // #921: monomind's own deps folder, which ensureOperatorProtectedPaths
