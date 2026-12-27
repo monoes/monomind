@@ -584,6 +584,33 @@ export async function runOneSession(
           m.subtype,
           takeTurnDuration(m.duration_ms),
         );
+        const turnAssistantText = lastAssistantText;
+        lastAssistantText = '';
+        const isControlStop =
+          m.subtype === BUDGET_STOP_SUBTYPE ||
+          m.subtype === USD_STOP_SUBTYPE ||
+          m.subtype === INTERRUPTED_SUBTYPE ||
+          m.subtype === 'error_max_turns';
+        const isErrorResult =
+          !isControlStop &&
+          (m.is_error === true || (Boolean(m.subtype) && m.subtype !== 'success'));
+        const contextErrDetail = `${m.text ?? ''}\n${turnAssistantText}`.trim();
+        const isContextLimitResult = isErrorResult && CONTEXT_LIMIT_RE.test(contextErrDetail);
+        if (isContextLimitResult) {
+          const oversizedId = m.session_id ?? sessionId;
+          if (oversizedId) opts.sessionLedger?.dropSessionId(role.id, oversizedId);
+          sessionId = undefined;
+          if (opts.onContextLimit && !contextLimitFired) {
+            contextLimitFired = true;
+            bus.emit({
+              type: 'audit',
+              from: role.id,
+              reason: 'boss-context-limit',
+              msg: 'coordinator context window exhausted — requesting whole-org restart with fresh sessions',
+            });
+            opts.onContextLimit();
+          }
+        }
         if (
           m.subtype &&
           m.subtype !== 'success' &&
@@ -598,7 +625,7 @@ export async function runOneSession(
             reason: 'session-result-error',
             msg: `turn ended with subtype "${m.subtype}"${m.is_error ? ' (is_error)' : ''} - the role produced no usable output`,
           });
-          if (opts.circuitBreaker && m.subtype !== 'error_max_turns') {
+          if (opts.circuitBreaker && m.subtype !== 'error_max_turns' && !isContextLimitResult) {
             const cb = opts.circuitBreaker;
             cb.state.failures++;
             if (cb.state.failures >= cb.threshold) {
@@ -639,33 +666,27 @@ export async function runOneSession(
           // this to stop reporting it as generic "unreachable" (crash-like).
           mailbox.close('token-budget');
         }
-        const turnAssistantText = lastAssistantText;
-        lastAssistantText = '';
-        const isControlStop =
-          m.subtype === BUDGET_STOP_SUBTYPE ||
-          m.subtype === USD_STOP_SUBTYPE ||
-          m.subtype === INTERRUPTED_SUBTYPE ||
-          m.subtype === 'error_max_turns';
-        const isErrorResult =
-          !isControlStop &&
-          (m.is_error === true || (Boolean(m.subtype) && m.subtype !== 'success'));
-        if (isErrorResult && CONTEXT_LIMIT_RE.test(`${m.text ?? ''}\n${turnAssistantText}`)) {
-          const oversizedId = m.session_id ?? sessionId;
-          if (oversizedId) opts.sessionLedger?.dropSessionId(role.id, oversizedId);
-          sessionId = undefined;
-          if (opts.onContextLimit && !contextLimitFired) {
-            contextLimitFired = true;
-            bus.emit({
-              type: 'audit',
-              from: role.id,
-              reason: 'boss-context-limit',
-              msg: 'coordinator context window exhausted — requesting whole-org restart with fresh sessions',
-            });
-            opts.onContextLimit();
-          }
-        }
         if (isErrorResult && m.text && isOrgFatalError(undefined, m.text)) {
           throw Object.assign(new Error(m.text), { fatal: true, orgFatal: true });
+        }
+        // ORG-7: parallel USD-budget enforcement, same pattern as the token check above.
+        if (m.subtype === USD_STOP_SUBTYPE) usdStopped = true;
+        if (policy.overBudgetUsd || m.subtype === USD_STOP_SUBTYPE) {
+          bus.emit({
+            type: 'status',
+            from: role.id,
+            reason: 'budget-exhausted',
+            msg: 'USD budget exhausted - closing session',
+          });
+          mailbox.close('usd-budget');
+        }
+        if (isContextLimitResult && !policy.overBudget && !policy.overBudgetUsd) {
+          throw Object.assign(
+            new Error(
+              `turn ended with a context-limit error: ${contextErrDetail || 'context limit exceeded'}`,
+            ),
+            { contextLimit: true },
+          );
         }
         // A turn the API ended with an error ("API Error: Server error
         // mid-response") arrives as subtype 'success' with is_error. The Claude
@@ -682,17 +703,6 @@ export async function runOneSession(
             msg: `turn ended with an error result - ending the session: ${text}`,
           });
           throw new Error(`Claude Code returned an error result: ${text}`);
-        }
-        // ORG-7: parallel USD-budget enforcement, same pattern as the token check above.
-        if (m.subtype === USD_STOP_SUBTYPE) usdStopped = true;
-        if (policy.overBudgetUsd || m.subtype === USD_STOP_SUBTYPE) {
-          bus.emit({
-            type: 'status',
-            from: role.id,
-            reason: 'budget-exhausted',
-            msg: 'USD budget exhausted - closing session',
-          });
-          mailbox.close('usd-budget');
         }
         // The turn is over: whatever tool calls it was going to make, it has
         // made. What the role left open is knowable here (decisions.ts's

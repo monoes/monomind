@@ -7,6 +7,7 @@ import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from '../../src/orgrt/agent-runner.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { dagCompleteTask, dagCreateTask } from '../../src/orgrt/decisions.js';
+import { VercelSessionStore } from '../../src/orgrt/vercel-session-store.js';
 import { deliveredMessages } from './support/delivered.js';
 
 let root: string;
@@ -292,5 +293,117 @@ describe('context-limit fresh-session assignment recovery and loop guard', () =>
     const runs = running.sessionLedger?.runs().filter((r) => r.role === 'worker') ?? [];
     expect(runs.at(-1)?.sessionIdBefore).toBeUndefined();
     expect(runs.at(-1)?.sessionIdAfter).toBe('sess-task-fresh');
+  });
+
+  it('gives a vercel-shaped worker (error_during_execution result, no throw) a fresh process and empty history', async () => {
+    let workerProcesses = 0;
+    const initialHistoryLengths: number[] = [];
+    const seenResumes: (string | undefined)[] = [];
+    const freshPrompts: string[] = [];
+    let workerTurn = 0;
+    let releaseTurn1!: () => void;
+    const turn1Gate = new Promise<void>((r) => {
+      releaseTurn1 = r;
+    });
+
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const roleId = /You are agent "([^"]+)"/.exec(args.systemPrompt)?.[1] ?? 'unknown';
+        if (roleId === 'boss') {
+          for await (const _raw of args.prompt) {
+            yield { type: 'assistant', session_id: 'boss-v1', text: 'ok' };
+            yield { type: 'result', session_id: 'boss-v1', subtype: 'success', input_tokens: 2, output_tokens: 2 };
+          }
+          return;
+        }
+        const proc = ++workerProcesses;
+        seenResumes.push(args.resume);
+        const orgDir = args.env.MONOMIND_ORG_DIR ?? args.cwd;
+        const store = new VercelSessionStore(orgDir, roleId, args.resume);
+        const messages = await store.load();
+        initialHistoryLengths.push(messages.length);
+
+        for await (const raw of args.prompt) {
+          const text = raw.message.content;
+          messages.push({ role: 'user', content: text });
+          const turn = ++workerTurn;
+          if (turn === 1) {
+            await turn1Gate;
+            messages.push({ role: 'assistant', content: 'built initial implementation' });
+            await store.save(messages);
+            yield { type: 'assistant', session_id: store.sessionId, text: 'built initial implementation' };
+            yield {
+              type: 'result',
+              session_id: store.sessionId,
+              subtype: 'success',
+              input_tokens: 50,
+              output_tokens: 20,
+            };
+          } else if (turn === 2) {
+            await store.save(messages);
+            // Vercel-shaped failure: yields error_during_execution result and does NOT throw
+            yield {
+              type: 'result',
+              session_id: store.sessionId,
+              subtype: 'error_during_execution',
+              is_error: true,
+              text: 'Prompt is too long (HTTP 400)',
+              input_tokens: 0,
+              output_tokens: 0,
+            };
+          } else {
+            if (proc === 2) freshPrompts.push(...deliveredMessages(text));
+            messages.push({ role: 'assistant', content: 'finished in fresh vercel process' });
+            await store.save(messages);
+            yield { type: 'assistant', session_id: store.sessionId, text: 'finished in fresh vercel process' };
+            yield {
+              type: 'result',
+              session_id: store.sessionId,
+              subtype: 'success',
+              input_tokens: 10,
+              output_tokens: 10,
+            };
+          }
+        }
+      },
+    };
+
+    daemon = new OrgDaemon(root, {
+      runner,
+      forward: false,
+      crossProcess: false,
+      stopWaitMs: 50,
+      crashBackoffsMs: [15, 15, 15],
+    });
+    const running = await daemon.startOrg('alpha');
+    dagCreateTask(
+      daemon,
+      'alpha',
+      'boss',
+      'build vercel feature',
+      'worker',
+      [],
+      undefined,
+      'support streaming responses',
+    );
+    await vi.waitFor(() => expect(workerTurn).toBe(1), { timeout: 5_000 });
+    await daemon.deliver('alpha', 'boss', 'worker', 'followup', 'add retry tests');
+    releaseTurn1();
+
+    await vi.waitFor(
+      () => {
+        expect(workerProcesses).toBe(2);
+        expect(workerTurn).toBe(3);
+      },
+      { timeout: 5_000 },
+    );
+
+    expect(seenResumes).toEqual([undefined, undefined]);
+    expect(initialHistoryLengths).toEqual([0, 0]);
+    expect(running.agents.get('worker')?.status).toBe('running');
+    const joined = freshPrompts.join('\n\n');
+    expect(joined).toContain('build vercel feature');
+    expect(joined).toContain('support streaming responses');
+    expect(joined).toContain('add retry tests');
   });
 });
