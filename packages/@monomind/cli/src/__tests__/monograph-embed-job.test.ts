@@ -1,5 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeDb, type Embedder, getMonographBrief, openDb } from '@monoes/monograph';
@@ -217,6 +225,48 @@ describe('detached embedding job with lockfile', () => {
       embedJob.setEmbedLinkImplForTest?.(null);
     }
   });
+
+  it.each(['monomind.config.json', '.monomind/config.json'])(
+    'runs child with project root as cwd and passes MONOMIND_OFFLINE=1 from %s',
+    async (configRel) => {
+      const projectRoot = makeTmp('mg-embed-offline-');
+      const dbDir = join(projectRoot, '.monomind');
+      mkdirSync(dbDir, { recursive: true });
+      writeFileSync(join(projectRoot, configRel), JSON.stringify({ offline: true }));
+      const dbPath = join(dbDir, 'monograph.db');
+      const outFile = join(projectRoot, 'child-env.json');
+      const fakeChild = join(projectRoot, 'env-child.mjs');
+      writeFileSync(
+        fakeChild,
+        [
+          "import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';",
+          'const dbPath = process.argv[2];',
+          `writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({ cwd: process.cwd(), offline: process.env.MONOMIND_OFFLINE }));`,
+          'const lock = dbPath + ".embed-lock";',
+          'try { if (readFileSync(lock, "utf8").split("\\n")[0] === String(process.pid)) unlinkSync(lock); } catch {}',
+          'process.exit(0);',
+        ].join('\n'),
+      );
+
+      const prevOffline = process.env.MONOMIND_OFFLINE;
+      delete process.env.MONOMIND_OFFLINE;
+      try {
+        await runEmbedJob(dbPath, { childPath: fakeChild });
+        const deadline = Date.now() + 5_000;
+        while (!existsSync(outFile) && Date.now() < deadline) await sleep(25);
+        expect(existsSync(outFile)).toBe(true);
+        const info = JSON.parse(readFileSync(outFile, 'utf8')) as {
+          cwd: string;
+          offline?: string;
+        };
+        expect(realpathSync(info.cwd)).toBe(realpathSync(projectRoot));
+        expect(info.offline).toBe('1');
+      } finally {
+        if (prevOffline === undefined) delete process.env.MONOMIND_OFFLINE;
+        else process.env.MONOMIND_OFFLINE = prevOffline;
+      }
+    },
+  );
 });
 
 describe('partial embeddings do not pollute monograph_brief', () => {

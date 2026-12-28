@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeDb, embeddingStatus, isEmbeddingComplete, openDb } from '@monoes/monograph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -147,8 +147,8 @@ describe('background embedding retries, backoff, cwd, and catch-up', () => {
       expect(await semantic.semanticEmbedder(query, dbPath)).toBeNull();
       await waitUntil(() => readLog(logFile).length >= 1 && !isEmbedJobRunning(dbPath));
       expect(readLog(logFile)).toHaveLength(1);
-      // Detached child must run with cwd = folder of the database.
-      expect(realpathSync(readLog(logFile)[0]!.cwd)).toBe(realpathSync(dirname(dbPath)));
+      // Detached child must run with cwd = project root.
+      expect(realpathSync(readLog(logFile)[0]!.cwd)).toBe(realpathSync(dir));
       expect(embeddingStatus(query).embedded).toBe(0);
 
       // Querying immediately during the backoff pause must NOT restart in a tight loop.

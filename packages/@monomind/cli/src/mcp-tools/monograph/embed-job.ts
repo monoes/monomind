@@ -15,8 +15,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isOffline, OFFLINE_ENV } from '../../utils/offline.mjs';
 
 const CHILD = fileURLToPath(new URL('./embed-child.js', import.meta.url));
 const EMBED_LOCK_STALE_MS = 35 * 60 * 1000;
@@ -194,19 +195,36 @@ export interface EmbedJobOptions {
   maxMs?: number;
 }
 
+function projectRootOf(dbPath: string): string {
+  const dbDir = dirname(resolve(dbPath));
+  if (basename(dbDir) === '.monomind') {
+    const setupDir = process.env.MONOMIND_SETUP_DIR;
+    const setupProject = process.env.MONOMIND_SETUP_PROJECT;
+    if (setupDir && setupProject && resolve(dirname(dbDir)) === resolve(setupDir)) {
+      return resolve(setupProject);
+    }
+    return dirname(dbDir);
+  }
+  return dbDir;
+}
+
 export function runEmbedJob(dbPath: string, options: EmbedJobOptions = {}): Promise<void> {
   if (!claimEmbedLock(dbPath, process.pid)) return Promise.resolve();
   const lockPath = embedLockPath(dbPath);
-  const dbDir = dirname(resolve(dbPath));
+  const projectRoot = projectRootOf(dbPath);
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (isOffline({ cwd: projectRoot })) env[OFFLINE_ENV] = '1';
   const script = options.childPath ?? CHILD;
   const args =
     options.maxMs !== undefined ? [script, dbPath, String(options.maxMs)] : [script, dbPath];
 
   try {
-    // Detached with ignored stdio and cwd set to the DB directory so the child
-    // outlives one-shot callers without holding the caller's working directory.
+    // Detached with ignored stdio, cwd at the project root so the child never
+    // holds a caller's folder and still sees project config, and MONOMIND_OFFLINE
+    // decided by the parent in that project root.
     const child = spawn(process.execPath, args, {
-      cwd: dbDir,
+      cwd: projectRoot,
+      env,
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
