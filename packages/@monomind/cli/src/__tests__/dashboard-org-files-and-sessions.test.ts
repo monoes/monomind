@@ -146,4 +146,24 @@ describe('mastermind session routes with .jsonl session files', () => {
     expect(traceRes.text).toContain('# Mastermind Session Trace: old-1');
     expect(traceRes.text).toContain('legacy session');
   }, 30_000);
+
+  it('derives session status from events when _index.json has no entry', async () => {
+    const sessDir = join(dir, 'data', 'sessions');
+    mkdirSync(sessDir, { recursive: true });
+    writeFileSync(
+      join(sessDir, 'unindexed-1.jsonl'),
+      `${JSON.stringify({ type: 'session:start', ts: 1700000000000, prompt: 'no index' })}\n${JSON.stringify({ type: 'session:complete', ts: 1700000004000, status: 'failed' })}\n`,
+    );
+
+    const sessRes = await dash.send('GET', '/api/mastermind/session/unindexed-1');
+    expect(sessRes.status).toBe(200);
+    expect(JSON.parse(sessRes.text)).toMatchObject({
+      id: 'unindexed-1',
+      status: 'failed',
+    });
+
+    const traceRes = await dash.send('GET', '/api/mastermind/session/unindexed-1/trace');
+    expect(traceRes.status).toBe(200);
+    expect(traceRes.text).toContain('**Status:** failed');
+  }, 30_000);
 });

@@ -35,11 +35,14 @@ function _readSessionFromJsonl(sid, sessFile) {
     })
     .filter(Boolean);
   const startEv = events.find((e) => e.type === 'session:start');
+  const completeEv = [...events].reverse().find((e) => e.type === 'session:complete');
+  const eventStatus = completeEv ? completeEv.status || 'complete' : 'running';
   return {
     ...entry,
     ts: entry.ts ?? startEv?.ts ?? events[0]?.ts ?? 0,
+    ...(entry.endTs === undefined && completeEv?.ts ? { endTs: completeEv.ts } : {}),
     prompt: entry.prompt ?? startEv?.prompt ?? '',
-    status: entry.status ?? 'running',
+    status: entry.status ?? eventStatus,
     events,
   };
 }
