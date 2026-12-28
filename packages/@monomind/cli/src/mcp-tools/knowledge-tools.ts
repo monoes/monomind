@@ -243,8 +243,10 @@ const knowledgeSearch: MCPTool = {
                 bridge.bridgeSearchEntries({ query, namespace: 'default', limit: 3 }),
               ]);
               if (!patterns && !defaults) return null;
+              const patternResults = patterns?.results ?? [];
+              const defaultResults = defaults?.results ?? [];
               const seen = new Set<string>();
-              const combined = [...(patterns?.results ?? []), ...(defaults?.results ?? [])]
+              const combined = [...patternResults, ...defaultResults]
                 .filter((r) => {
                   if (seen.has(r.id)) return false;
                   seen.add(r.id);
@@ -257,6 +259,8 @@ const knowledgeSearch: MCPTool = {
                 ...combineSearchMethods([patterns, defaults]),
                 success: Boolean(patterns?.success || defaults?.success),
                 results: combined,
+                patternResults,
+                defaultResults,
               };
             })
           : Promise.resolve(null),
@@ -417,16 +421,40 @@ const knowledgeSearch: MCPTool = {
               importance: 0.7,
             })),
           },
-          {
-            surface: 'memory',
-            fallback: explicitSurfaces === null && !route.surfaces.includes('memory'),
-            items: (memories?.results ?? []).map((r) => ({
-              id: r.id,
-              kind: 'memory' as const,
-              key: r.key,
-              text: r.content,
-            })),
-          },
+          ...(explicitSurfaces === null && route.surfaces.includes('memory')
+            ? [
+                {
+                  surface: 'memory' as const,
+                  items: (memories?.patternResults ?? []).map((r) => ({
+                    id: r.id,
+                    kind: 'memory' as const,
+                    key: r.key,
+                    text: r.content,
+                  })),
+                },
+                {
+                  surface: 'memory' as const,
+                  fallback: true,
+                  items: (memories?.defaultResults ?? []).map((r) => ({
+                    id: r.id,
+                    kind: 'memory' as const,
+                    key: r.key,
+                    text: r.content,
+                  })),
+                },
+              ]
+            : [
+                {
+                  surface: 'memory' as const,
+                  fallback: explicitSurfaces === null && !route.surfaces.includes('memory'),
+                  items: (memories?.results ?? []).map((r) => ({
+                    id: r.id,
+                    kind: 'memory' as const,
+                    key: r.key,
+                    text: r.content,
+                  })),
+                },
+              ]),
         ],
         route,
         limit,

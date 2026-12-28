@@ -137,8 +137,10 @@ export const searchDocCommand: Command = {
             bridge.bridgeSearchEntries({ query, namespace: 'default', limit: 3 }).catch(() => null),
           ]).then(([patterns, defaults]) => {
             if (!patterns && !defaults) return null;
+            const patternResults = patterns?.results ?? [];
+            const defaultResults = defaults?.results ?? [];
             const seen = new Set<string>();
-            const results = [...(patterns?.results ?? []), ...(defaults?.results ?? [])]
+            const results = [...patternResults, ...defaultResults]
               .filter((r) => {
                 if (seen.has(r.id)) return false;
                 seen.add(r.id);
@@ -150,6 +152,8 @@ export const searchDocCommand: Command = {
               ...(patterns ?? defaults)!,
               ...combineSearchMethods([patterns, defaults]),
               results,
+              patternResults,
+              defaultResults,
             };
           })
         : null,
@@ -207,17 +211,43 @@ export const searchDocCommand: Command = {
             importance: 0.7,
           })),
         },
-        {
-          surface: 'memory',
-          fallback: rawSurfaces.length === 0 && !route.surfaces.includes('memory'),
-          items: (memories?.results ?? []).map((r) => ({
-            id: r.id,
-            kind: 'memory' as const,
-            key: r.key,
-            text: r.content,
-            score: r.score,
-          })),
-        },
+        ...(rawSurfaces.length === 0 && route.surfaces.includes('memory')
+          ? [
+              {
+                surface: 'memory' as const,
+                items: (memories?.patternResults ?? []).map((r) => ({
+                  id: r.id,
+                  kind: 'memory' as const,
+                  key: r.key,
+                  text: r.content,
+                  score: r.score,
+                })),
+              },
+              {
+                surface: 'memory' as const,
+                fallback: true,
+                items: (memories?.defaultResults ?? []).map((r) => ({
+                  id: r.id,
+                  kind: 'memory' as const,
+                  key: r.key,
+                  text: r.content,
+                  score: r.score,
+                })),
+              },
+            ]
+          : [
+              {
+                surface: 'memory' as const,
+                fallback: rawSurfaces.length === 0 && !route.surfaces.includes('memory'),
+                items: (memories?.results ?? []).map((r) => ({
+                  id: r.id,
+                  kind: 'memory' as const,
+                  key: r.key,
+                  text: r.content,
+                  score: r.score,
+                })),
+              },
+            ]),
       ],
       route,
       limit,
