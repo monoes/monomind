@@ -253,9 +253,40 @@ describe('when the session-start reindex runs', () => {
 
   it('ignores a missing file the run would not forget', () => {
     fs.mkdirSync(path.join(root, 'doc'));
+    fs.mkdirSync(path.join(root, 'src'));
     indexed('README.md', 'docs/plan.md', 'src/notes.md', 'doc/unmounted.md');
 
     expect(starts()).toBe(false);
+  });
+
+  it('starts at most once per day for a deleted file outside docs/ and clears restored entries', () => {
+    indexed('README.md', 'docs/plan.md', 'other/guide.md');
+
+    // First session start sees other/guide.md gone -> spawns reindex
+    expect(starts()).toBe(true);
+    // Second session start the same day (past 30-min rate limit) -> does not spawn again for this reason
+    expect(starts()).toBe(false);
+
+    // Next day (>24h later) -> spawns again
+    const seen = JSON.parse(fs.readFileSync(marker(), 'utf-8'));
+    fs.writeFileSync(
+      marker(),
+      JSON.stringify({ ...seen, ts: 0, missingSweepTs: Date.now() - 25 * 3600_000 }),
+    );
+    const lines = [];
+    reindex.reindexKnowledge(root, (line) => lines.push(line));
+    expect(lines.some((line) => line.startsWith('[KNOWLEDGE_REINDEX] changed'))).toBe(true);
+
+    // Restoring the file clears its entry from missing-paths.json on the next session start
+    const missingFile = path.join(root, '.monomind', 'knowledge', 'missing-paths.json');
+    const target = path.join(root, 'other', 'guide.md');
+    fs.writeFileSync(
+      missingFile,
+      JSON.stringify({ [target]: { firstMissing: 1, lastMissing: 1, days: ['2026-01-01'] } }),
+    );
+    old('other/guide.md');
+    expect(starts()).toBe(false);
+    expect(fs.existsSync(missingFile)).toBe(false);
   });
 
   it('runs when docs/ itself is gone', () => {

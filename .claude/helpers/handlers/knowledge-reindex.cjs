@@ -135,6 +135,84 @@ function isEmptyDirectory(dir) {
   try { return fs.readdirSync(dir).length === 0; } catch (_) { return false; }
 }
 
+function isSafeMissingOutsideDocs(root, filePath) {
+  var rootDev;
+  try { rootDev = fs.statSync(root).dev; } catch (_) { return false; }
+  var relDir = path.relative(root, path.dirname(filePath));
+  if (relDir.startsWith('..') || path.isAbsolute(relDir)) return false;
+  var segments = relDir === '' ? [] : relDir.split(path.sep);
+  var nearest = root;
+  var cur = root;
+  for (var i = 0; i < segments.length; i++) {
+    cur = path.join(cur, segments[i]);
+    var lstat;
+    try { lstat = fs.lstatSync(cur); }
+    catch (e) {
+      if (isGone(e)) break;
+      return false;
+    }
+    if (lstat.isSymbolicLink()) {
+      var target;
+      try { target = fs.statSync(cur); } catch (_) { return false; }
+      if (!target.isDirectory() || target.dev !== rootDev) return false;
+    } else if (lstat.isDirectory()) {
+      if (lstat.dev !== rootDev) return false;
+    } else {
+      break;
+    }
+    nearest = cur;
+  }
+  try {
+    if (fs.statSync(nearest).dev !== rootDev) return false;
+    return fs.readdirSync(nearest).length > 0;
+  } catch (_) { return false; }
+}
+
+/** Clear restored files from `.monomind/knowledge/missing-paths.json`. */
+function clearRestoredMissing(root) {
+  var file = path.join(monomindDir(root), 'knowledge', 'missing-paths.json');
+  var map;
+  try { map = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch (_) { return; }
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+  var changed = false;
+  Object.keys(map).forEach(function(p) {
+    try {
+      fs.lstatSync(p);
+      delete map[p];
+      changed = true;
+    } catch (_) { /* still gone */ }
+  });
+  if (!changed) return;
+  try {
+    if (Object.keys(map).length === 0) fs.unlinkSync(file);
+    else fs.writeFileSync(file, JSON.stringify(map, null, 2) + '\n', 'utf-8');
+  } catch (_) {}
+}
+
+/** Whether any indexed shared document outside top-level/docs/doc is missing
+ *  under a safe, non-empty parent and was not hand-named by the user. */
+function hasOtherMissing(root, indexed) {
+  var ignore = require('../utils/doc-ignore.cjs');
+  var named = Array.from(ignore.namedPaths(root)).filter(function(p) { return path.resolve(p) !== root; });
+  var isHandNamed = function(filePath) {
+    return named.some(function(n) {
+      var r = path.resolve(n);
+      return filePath === r || filePath.startsWith(r + path.sep);
+    });
+  };
+  return indexed.some(function(m) {
+    if (m.scope !== 'shared' || m.canonicalUrl || m.provenance) return false;
+    var rel = path.relative(root, m.filePath).split(path.sep).join('/');
+    var parts = rel.split('/');
+    if (parts[0] === '..' || parts.length <= 1 || parts[0] === 'docs' || parts[0] === 'doc') {
+      return false;
+    }
+    if (isHandNamed(m.filePath)) return false;
+    try { fs.lstatSync(m.filePath); return false; }
+    catch (e) { return isGone(e) && isSafeMissingOutsideDocs(root, m.filePath); }
+  });
+}
+
 /**
  * Whether an indexed document the run covers (a top-level file, or one under
  * docs/ or doc/) is gone, changed, or now left out by an ignore rule.
@@ -241,7 +319,8 @@ function reindexKnowledge(cwd, log) {
   var markerPath = path.join(monomindDir(root), 'knowledge', 'reindex-check.json');
   var marker = {};
   try { marker = JSON.parse(fs.readFileSync(markerPath, 'utf-8')) || {}; } catch (_) {}
-  if (Date.now() - (marker.ts || 0) <= 30 * 60 * 1000) return;
+  var now = Date.now();
+  if (now - (marker.ts || 0) <= 30 * 60 * 1000) return;
   var rules = ignoreState(root);
   // Compared with the rules last seen, so a change that moves no document starts
   // one run, not one every time.
@@ -252,10 +331,12 @@ function reindexKnowledge(cwd, log) {
   // what needs rate-limiting — on a clean tree it used to re-run on every single
   // session start. Fail-closed: skip when the marker can't be written, so an
   // unwritable disk can't cause per-session scans either.
+  var seen = { ts: now, ignore: rules.signature };
+  if (typeof marker.missingSweepTs === 'number') seen.missingSweepTs = marker.missingSweepTs;
   try {
-    var seen = { ts: Date.now(), ignore: rules.signature };
     fs.writeFileSync(markerPath, JSON.stringify(seen), 'utf-8');
   } catch (_) { return; }
+  clearRestoredMissing(root);
   var indexed = liveDocuments(metaPath);
   var gone = missingDocuments(indexed);
   if (gone.missing.length > 0) {
@@ -267,11 +348,17 @@ function reindexKnowledge(cwd, log) {
   }
   var command = knowledgeIngestCommand(root);
   if (!command) return;
+  var otherMissing = hasOtherMissing(root, indexed);
+  var otherMissingDue = otherMissing && (now - (marker.missingSweepTs || 0) >= 24 * 60 * 60 * 1000);
   // Only what the run covers counts as a change — an edited package README must
   // not trigger a reindex that won't touch it.
   var dirty = rulesChanged || indexedChanged(root, indexed, command, metaMtime) ||
-    targetsChanged(root, command.targets, metaMtime);
+    targetsChanged(root, command.targets, metaMtime) || otherMissingDue;
   if (!dirty) return;
+  if (otherMissing) {
+    seen.missingSweepTs = now;
+    try { fs.writeFileSync(markerPath, JSON.stringify(seen), 'utf-8'); } catch (_) {}
+  }
   var child = require('child_process').spawn(command.cmd, command.args, {
     cwd: root,
     detached: true,
