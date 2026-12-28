@@ -246,7 +246,7 @@ describe('background embedding retries, backoff, cwd, and catch-up', () => {
     }
   });
 
-  it('respects MONOMIND_NO_LOCAL_EMBEDDINGS=1 and spawns no background job', async () => {
+  it('stops only automatic background jobs on MONOMIND_NO_LOCAL_EMBEDDINGS=1 while keeping existing vectors searchable', async () => {
     const dir = makeTemp('mg-embed-nolocal-');
     const dbDir = join(dir, '.monomind');
     mkdirSync(dbDir, { recursive: true });
@@ -263,9 +263,25 @@ describe('background embedding retries, backoff, cwd, and catch-up', () => {
 
     const query = openDb(dbPath, { fileMustExist: true });
     try {
+      // Unbuilt index: no automatic background job starts.
       expect(await semantic.semanticEmbedder(query, dbPath)).toBeNull();
       expect(semantic.triggerBackgroundEmbed(dbPath)).toBe(false);
       await sleep(120);
+      expect(readLog(logFile)).toHaveLength(0);
+
+      // Existing vectors remain searchable and explicit getEmbedder still works as in 2.36.0.
+      const vec = Buffer.from(new Int8Array([127, 0, 0, 0]).buffer);
+      const ins = query.prepare(
+        'INSERT INTO node_embeddings (node_id, text_hash, vec) VALUES (?, ?, ?)',
+      );
+      for (let i = 0; i < 10; i++) ins.run(`fn_${i}`, 'h', vec);
+      query
+        .prepare("INSERT OR REPLACE INTO index_meta VALUES ('embedding_model', 'fake-model')")
+        .run();
+      query.prepare("INSERT OR REPLACE INTO index_meta VALUES ('indexed_at', 't2')").run();
+
+      expect(await semantic.getEmbedder()).not.toBeNull();
+      expect(await semantic.semanticEmbedder(query, dbPath)).not.toBeNull();
       expect(readLog(logFile)).toHaveLength(0);
     } finally {
       semantic.setEmbedTestOptions?.(null);

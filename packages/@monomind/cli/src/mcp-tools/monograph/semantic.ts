@@ -12,13 +12,12 @@ import * as embedJob from './embed-job.js';
 
 let embedderPromise: Promise<Embedder | null> | null = null;
 
-function embeddingsDisabled(): boolean {
+function backgroundEmbedDisabled(): boolean {
   return process.env.MONOGRAPH_EMBED === '0' || process.env.MONOMIND_NO_LOCAL_EMBEDDINGS === '1';
 }
 
 /** The local sentence-embedding model, loaded once per process; null if unavailable. */
 export function getEmbedder(): Promise<Embedder | null> {
-  if (embeddingsDisabled()) return Promise.resolve(null);
   embedderPromise ??= import('@monoes/monograph').then(({ createTransformersEmbedder }) =>
     createTransformersEmbedder(() => loadTransformers({ install: false })),
   );
@@ -78,7 +77,7 @@ function isJobRunning(dbPath: string): boolean {
 }
 
 function shouldStartEmbed(dbPath: string, built: string | undefined): boolean {
-  if (embedInFlight || embeddingsDisabled()) return false;
+  if (embedInFlight || backgroundEmbedDisabled()) return false;
   if (isJobRunning(dbPath)) return false;
   const prev = retryStates.get(dbPath);
   if (!prev) return true;
@@ -123,7 +122,7 @@ export async function embedIndex(dbPath: string, options?: { maxMs?: number }): 
  * so an interrupted run loses at most one batch.
  */
 export function triggerBackgroundEmbed(dbPath: string, options?: EmbedJobOptions): boolean {
-  if (embedInFlight || embeddingsDisabled()) return false;
+  if (embedInFlight || backgroundEmbedDisabled()) return false;
   if (isJobRunning(dbPath)) return false;
   embedInFlight = true;
   const jobOpts: EmbedJobOptions | undefined =
@@ -247,7 +246,7 @@ async function readsOf(db: IndexDb): Promise<EmbeddingReads> {
 
 /** Whether this process has no model, so search is lexical whatever the database holds. */
 async function noModel(): Promise<boolean> {
-  if (embeddingsDisabled()) return true;
   if (embedderPromise) return (await embedderPromise) === null;
-  return false;
+  // What `getEmbedder` would resolve to now, without loading anything.
+  return process.env.MONOGRAPH_EMBED === '0';
 }
