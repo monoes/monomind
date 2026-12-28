@@ -297,10 +297,9 @@ export async function collect(
         notes.push(`Navigation reported an error: ${message(err)}`);
         return 'error' as const;
       });
-    const outcome = await Promise.race([
-      navigation,
-      sleep(loadTimeoutMs).then(() => 'timeout' as const),
-    ]);
+    const outcome = await withTimeout(navigation, loadTimeoutMs, 'navigation').catch(
+      () => 'timeout' as const,
+    );
     if (outcome === 'timeout') {
       notes.push(
         `Page never went network-idle within ${loadTimeoutMs}ms — reporting on what had loaded by then.`,
