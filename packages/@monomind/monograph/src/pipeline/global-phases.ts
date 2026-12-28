@@ -66,6 +66,38 @@ function getCommitHash(repoPath: string): string | null {
 }
 
 /**
+ * Rebuild static and coverage `TESTS` edges on an open DB inside a short
+ * transaction — used to recover edges if global phases fail after an
+ * incremental sync skipped those phases.
+ */
+export async function restoreTestEdgesOnOpenDb(
+  db: MonographDb,
+  root: string,
+  fullOptions: PipelineOptions,
+  options: BuildOptions,
+): Promise<void> {
+  const ctx: PipelineContext = {
+    repoPath: root,
+    db,
+    graph: new Graph({ multi: true, type: 'directed' }),
+    onProgress: options.onProgress ?? (() => {}),
+    options: fullOptions,
+  };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    await testsEdgesPhase.execute(ctx, new Map());
+    await coverageEdgesPhase.execute(ctx, new Map());
+    db.exec('COMMIT');
+  } catch {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
  * Run deferred global phases (community clustering, god-node centrality,
  * surprises, suggested questions, churn, and GRAPH_REPORT.md) on an already-open DB.
  */

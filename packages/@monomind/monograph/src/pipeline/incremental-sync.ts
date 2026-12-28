@@ -14,6 +14,7 @@ import { fileId, type MonographEdge, type MonographNode, symbolId, toNormLabel }
 import {
   GLOBAL_PHASES_PENDING_KEY,
   hasPendingGlobalPhases,
+  restoreTestEdgesOnOpenDb,
   runGlobalPhasesOnOpenDb,
 } from './global-phases.js';
 import { stripUntracedImporters } from './incremental-affected.js';
@@ -489,9 +490,20 @@ export async function syncIncrementalLocked(
 
       let finalAfter = after;
       if (options.deferGlobalPhases === false) {
-        const globalResult = await runGlobalPhasesOnOpenDb(db, root, dbPath, fullOptions, options);
-        if (globalResult.status === 'built') {
-          finalAfter = { nodes: globalResult.nodes.after, edges: globalResult.edges.after };
+        try {
+          const globalResult = await runGlobalPhasesOnOpenDb(
+            db,
+            root,
+            dbPath,
+            fullOptions,
+            options,
+          );
+          if (globalResult.status === 'built') {
+            finalAfter = { nodes: globalResult.nodes.after, edges: globalResult.edges.after };
+          }
+        } catch (err) {
+          await restoreTestEdgesOnOpenDb(db, root, fullOptions, options);
+          throw err;
         }
       }
 
