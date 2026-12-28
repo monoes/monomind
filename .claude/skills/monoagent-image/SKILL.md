@@ -1,6 +1,6 @@
 ---
 name: monoagent-image
-description: Generate images via Gemini's browser session using the monoagentcli tool, always scoped to the "monoes" profile — no API key, no billing, browser-automated.
+description: Generate images via Gemini's browser session using the monoagentcli tool — no API key, no billing, browser-automated.
 version: 1.0.0
 triggers:
   - /monoagent-image
@@ -17,23 +17,21 @@ tools:
 **Engine:** `monoagentcli node run gemini.generate_image` — opens `gemini.google.com` in a real
 browser session (no API key, no billing) and downloads the resulting image to disk.
 
-**Profile rule — no exceptions:** every invocation must pass `--profile monoes`. Gemini is
-already logged in under that profile (`monoagentcli --profile monoes login status` shows
-`gemini` as `active`). Never omit `--profile` and never use another profile for this skill —
-sessions, credentials, and downloads are fully profile-scoped, and running without
-`--profile monoes` either hits the wrong (or no) saved session or writes into the wrong
-profile's data.
+**Profile rule:** pass `--profile <profile>` for the profile where Gemini is logged in
+(`monoagentcli --profile <profile> login status` shows `gemini` as `active`), or omit
+`--profile` to use `monoagentcli`'s default profile. Sessions, credentials, and downloads are
+profile-scoped, so keep the same profile across login and generation commands.
 
 ---
 
 ## One-time setup (only if `login status` shows `gemini` missing or expired)
 
 ```bash
-monoagentcli --profile monoes login status
+monoagentcli --profile <profile> login status
 # if gemini is not "active":
-monoagentcli --profile monoes login gemini
+monoagentcli --profile <profile> login gemini
 # log in by hand in the browser window that opens, then:
-monoagentcli --profile monoes login confirm gemini
+monoagentcli --profile <profile> login confirm gemini
 ```
 
 ---
@@ -41,7 +39,7 @@ monoagentcli --profile monoes login confirm gemini
 ## Generate an image from a text prompt
 
 ```bash
-monoagentcli --profile monoes node run gemini.generate_image \
+monoagentcli --profile <profile> node run gemini.generate_image \
   --headless \
   --output json \
   --config '{"prompt":"<short English prompt, under 100 chars>","maxWaitSeconds":120,"downloadDir":"<absolute output dir>"}'
@@ -58,7 +56,7 @@ monoagentcli --profile monoes node run gemini.generate_image \
 ## Generate a styled/derivative image from a reference image
 
 ```bash
-monoagentcli --profile monoes node run gemini.generate_image \
+monoagentcli --profile <profile> node run gemini.generate_image \
   --headless \
   --output json \
   --config '{"prompt":"recreate this in a watercolor painting style","referenceImagePath":"/abs/path/to/reference.jpg","maxWaitSeconds":120,"downloadDir":"<absolute output dir>"}'

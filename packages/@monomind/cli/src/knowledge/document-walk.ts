@@ -9,7 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
-import { judgeDocuments } from './document-exclusion.js';
+import { judgeDocuments, namedTargets } from './document-exclusion.js';
 import { gitIgnoreUnder, isIgnoredByGit, monomindIgnore } from './document-ignore.js';
 import { isLink, isWithin, realPathOf, resolvesWithin } from './real-path.js';
 
@@ -40,11 +40,110 @@ export function isDotName(name: string): boolean {
   return name.startsWith('.') && name !== '.monodesign';
 }
 
+/** Parse a `.git` file's `gitdir: <path>` pointer and return its real path. */
+function readGitDirFile(dotGitPath: string): string | null {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(dotGitPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
+  let content: string;
+  try {
+    content = fs.readFileSync(dotGitPath, 'utf-8');
+  } catch {
+    return null;
+  }
+  const m = /^\s*gitdir:\s*(.+?)\s*$/m.exec(content);
+  if (!m) return null;
+  const target = path.resolve(path.dirname(dotGitPath), m[1]);
+  return realPathOf(target) ?? target;
+}
+
+/** Repo root and real path of `<common git dir>/worktrees` for the repository
+ *  containing `startDir` (reads `.git` / `commondir` files only, never spawns
+ *  `git`). */
+function projectRepoInfo(startDir: string): { repoRoot: string; worktreesDir: string } | null {
+  let dir = path.resolve(startDir);
+  while (true) {
+    const dotGit = path.join(dir, '.git');
+    try {
+      const stat = fs.lstatSync(dotGit);
+      let common: string | null = null;
+      if (stat.isDirectory()) {
+        common = realPathOf(dotGit) ?? dotGit;
+      } else if (stat.isFile()) {
+        const gitDir = readGitDirFile(dotGit);
+        if (gitDir) {
+          try {
+            const raw = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf-8').trim();
+            if (raw) {
+              const resolved = path.resolve(gitDir, raw);
+              common = realPathOf(resolved) ?? resolved;
+            }
+          } catch {
+            if (path.basename(path.dirname(gitDir)) === 'worktrees') {
+              const parent = path.dirname(path.dirname(gitDir));
+              common = realPathOf(parent) ?? parent;
+            }
+          }
+        }
+      }
+      if (!common) return null;
+      const worktrees = path.join(common, 'worktrees');
+      return { repoRoot: dir, worktreesDir: realPathOf(worktrees) ?? worktrees };
+    } catch {
+      /* no .git here; walk up */
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/** True when `dir` is covered by a user-named target (the worktree itself, an
+ *  ancestor parent folder of it, or a target inside it — excluding the repo root). */
+function isNamedWorktree(dir: string, named: string[], repoRoot: string): boolean {
+  const realRepo = realPathOf(repoRoot) ?? path.resolve(repoRoot);
+  const resolvedDir = path.resolve(dir);
+  return named.some((target) => {
+    const resolved = path.resolve(target);
+    const realTarget = realPathOf(resolved) ?? resolved;
+    if (realTarget === realRepo) return false;
+    return (
+      resolved === resolvedDir ||
+      resolved.startsWith(`${resolvedDir}${path.sep}`) ||
+      resolvedDir.startsWith(`${resolved}${path.sep}`)
+    );
+  });
+}
+
+/** True only when `dir` is a linked worktree of the same repository whose
+ *  `<common git dir>/worktrees` is `worktreesDir` (gitdir is exactly one
+ *  segment below `worktrees/`, so submodules at `worktrees/<wt>/modules/<sub>`
+ *  are kept). */
+function isSameRepoLinkedWorktree(dir: string, worktreesDir: string | null): boolean {
+  if (!worktreesDir) return false;
+  const gitDir = readGitDirFile(path.join(dir, '.git'));
+  if (!gitDir) return false;
+  const rel = path.relative(worktreesDir, gitDir);
+  return (
+    rel !== '' &&
+    !rel.startsWith('..') &&
+    !path.isAbsolute(rel) &&
+    !rel.includes(path.sep) &&
+    !rel.includes('/')
+  );
+}
+
 /** Where a walk may lead. */
 export interface WalkBounds {
   /** The folder every file taken must really be in, links resolved. The
    *  walked folder when absent. */
   within?: string;
+  /** User-named paths (for keeping a named worktree or its parent folder). */
+  named?: string[];
   /** Told of each link the walk does not follow, and of the walked folder
    *  itself when it is not walked for that reason. */
   onSkippedLink?: (filePath: string) => void;
@@ -83,6 +182,12 @@ export function walkDocuments(
   }
   const ignore = monomindIgnore();
   const gitIgnored = automatic ? () => false : gitIgnoreUnder(root);
+  const repo = projectRepoInfo(within);
+  const allNamed = [...(automatic?.named ?? []), ...(bounds?.named ?? [])];
+  if (!automatic && repo) {
+    const realRepo = realPathOf(repo.repoRoot) ?? repo.repoRoot;
+    if ((rootReal ?? root) !== realRepo) allNamed.push(root);
+  }
 
   function walk(dir: string, depth: number) {
     if (depth > 10) return;
@@ -111,6 +216,13 @@ export function walkDocuments(
       }
       const isDirectory = entry.isDirectory();
       if (isDirectory ? IGNORE_DIRS.has(entry.name) : !entry.isFile() && !entry.isSymbolicLink())
+        continue;
+      if (
+        isDirectory &&
+        repo &&
+        isSameRepoLinkedWorktree(full, repo.worktreesDir) &&
+        !isNamedWorktree(full, allNamed, repo.repoRoot)
+      )
         continue;
       const verdict = ignore.verdict(full, isDirectory);
       if (verdict === 'excluded') continue;
@@ -144,6 +256,18 @@ export function isSweptDocument(root: string, filePath: string): boolean {
   const parts = path.relative(root, filePath).split(path.sep);
   if (parts.some(isDotName) || parts.slice(0, -1).some((p) => IGNORE_DIRS.has(p))) return false;
   if (isGeneratedDocument(filePath)) return false;
+  const repo = projectRepoInfo(root);
+  if (repo) {
+    let named: string[] | undefined;
+    let ancestor = path.resolve(root);
+    for (const seg of parts.slice(0, -1)) {
+      ancestor = path.join(ancestor, seg);
+      if (isSameRepoLinkedWorktree(ancestor, repo.worktreesDir)) {
+        named ??= namedTargets(root, 'shared');
+        if (!isNamedWorktree(ancestor, named, repo.repoRoot)) return false;
+      }
+    }
+  }
   const verdict = monomindIgnore().verdict(filePath);
   return verdict === 'included' || (verdict !== 'excluded' && !isIgnoredByGit(root, filePath));
 }

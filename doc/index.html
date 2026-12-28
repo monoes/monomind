@@ -528,7 +528,7 @@ code { font-family: var(--ff-m); font-size: 0.85em; background: var(--surface2);
     </table>
     </div>
     <div class="section-title reveal">Monograph — Code Knowledge Graph</div>
-    <p class="reveal" style="color:var(--text2);margin-bottom:24px;font-size:14px;line-height:1.7;">Monograph builds a SQLite-backed graph of your codebase via tree-sitter — nodes are files/classes/functions, edges are imports/calls/dependencies. 47 MCP tools total: 8 listed by default (build, search, context, impact, change detection), 12 more run with <code>monomind mcp exec</code>, and 27 advanced tools (Cypher queries, snapshots, export, wiki, multi-repo groups); <code>MONOGRAPH_MCP_ADVANCED=1</code> lists all of them. Query answers add the callers, containers and callees one edge from the hits, listed apart as supporting context. 13 language grammars supported: C, C#, C++, Dart, Go, Java, Kotlin, PHP, Python, Ruby, Rust, Swift, TypeScript/JS, and Vue. Use it before touching 3+ files. Also available standalone as <code style="font-family:var(--ff-m);font-size:12px;color:var(--accent)">@monoes/monograph</code>.</p>
+    <p class="reveal" style="color:var(--text2);margin-bottom:24px;font-size:14px;line-height:1.7;">Monograph builds a SQLite-backed graph of your codebase via tree-sitter — nodes are files/classes/functions, edges are imports/calls/dependencies. 47 MCP tools total: 4 listed by default (query, brief, impact, context), 16 more run with <code>monomind mcp exec</code>, and 27 advanced tools (Cypher queries, snapshots, export, wiki, multi-repo groups); <code>MONOGRAPH_MCP_ADVANCED=1</code> lists all of them. Query answers add the callers, containers and callees one edge from the hits, listed apart as supporting context. 14 language grammars supported: C, C#, C++, Dart, Go, Java, Kotlin, PHP, Python, Ruby, Rust, Swift, TypeScript/JS, and Vue. Use it before touching 3+ files. Also available standalone as <code style="font-family:var(--ff-m);font-size:12px;color:var(--accent)">@monoes/monograph</code>.</p>
     <div class="table-wrap reveal">
     <table class="doc-table">
       <thead><tr><th>Tool</th><th>When to use</th></tr></thead>
@@ -744,7 +744,7 @@ monomind doc import ./their-knowledge -s shared
     <div class="page-header">
       <span class="page-tag">Reference</span>
       <h1 class="page-title">CLI Commands</h1>
-      <p class="page-desc">39 top-level commands. Run <code>npx monomind &lt;command&gt; --help</code> for full flag reference.</p>
+      <p class="page-desc"><!-- doc-count:cli-commands -->41<!-- /doc-count:cli-commands --> top-level commands. Run <code>npx monomind &lt;command&gt; --help</code> for full flag reference.</p>
     </div>
     <div class="search-bar reveal"><span class="search-icon">⌕</span><input type="text" id="cli-search" placeholder="Search commands..." aria-label="Search CLI commands"></div>
     <div class="cmd-grid" id="cli-grid">

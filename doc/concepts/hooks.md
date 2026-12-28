@@ -344,7 +344,7 @@ Confirmed read by hooks/helpers source:
 | `MONOMIND_GRAPH_GATE` | Set to `off` to disable the monograph gate's one-time reminder (`.claude/helpers/utils/monograph.cjs`) |
 | `MONOMIND_MONOFENCE_GATE` | Set to `off` to disable the monofence threat-scan gate (`.claude/helpers/handlers/gates-handler.cjs`) |
 | `MONOMIND_MEMORY_PRESSURE_THRESHOLD` | Overrides the free-memory ratio below which `control-start.cjs`'s `SessionStart` hook skips spawning the control plane (default `0.10`, i.e. 10% free; set to `0` to disable the guard entirely). Invalid or negative values fall back to the default |
-| `MONOMIND_MESH_STOP_WAKEUP` | Set to `0`/`false`/`off` to disable Stop-hook mesh inbox wakeup (also disabled automatically when `CI` is set) |
+| `MONOMIND_MESH_STOP_WAKEUP` | Checked by `mesh-inbox.cjs` (`0`/`false`/`off` disables Stop-hook mesh inbox wakeup; also disabled when `CI` is set), though the Stop hook itself is currently unwired in `.claude/settings.json` |
 | `MONOMIND_OTLP_ENDPOINT` | Opt-in OTLP HTTP endpoint for OpenTelemetry GenAI tracing across hooks, MCP, and OrgBus (zero overhead when unset; optional `MONOMIND_OTLP_HEADERS`, `MONOMIND_OTEL_CAPTURE_CONTENT`, `OTEL_SERVICE_NAME`) |
 
 `MONOMIND_LOG_LEVEL` (referenced elsewhere, e.g. `CLAUDE.local.md`) is **not** consumed by this hooks/helpers subsystem's source. Its only reader is `bin/cli.js`, where `MONOMIND_LOG_LEVEL=debug` adds MCP startup detail.

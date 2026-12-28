@@ -1478,8 +1478,8 @@
     {
       "id": "monoagent-image",
       "invoke": "Skill(\"monoagent-image\")",
-      "description": "Generate images via Gemini's browser session using the monoagentcli tool, always scoped to the \"monoes\" profile — no API key, no billing, browser-automated.",
-      "text": "monoagent image generate images gemini browser session monoagentcli tool scoped monoes profile api key billing browser-automated",
+      "description": "Generate images via Gemini's browser session using the monoagentcli tool — no API key, no billing, browser-automated.",
+      "text": "monoagent image generate images gemini browser session monoagentcli tool api key billing browser-automated",
       "source": "platform"
     },
     {

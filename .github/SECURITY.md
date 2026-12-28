@@ -6,7 +6,7 @@ Security fixes go into the latest release line. Upgrade with `npm install -g mon
 
 | Version | Supported |
 |---|---|
-| latest 2.11.x | ✅ |
+| latest release | ✅ |
 | older | ❌ |
 
 ## Reporting a vulnerability

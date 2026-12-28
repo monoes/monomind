@@ -253,9 +253,98 @@ describe('when the session-start reindex runs', () => {
 
   it('ignores a missing file the run would not forget', () => {
     fs.mkdirSync(path.join(root, 'doc'));
+    fs.mkdirSync(path.join(root, 'src'));
     indexed('README.md', 'docs/plan.md', 'src/notes.md', 'doc/unmounted.md');
 
     expect(starts()).toBe(false);
+  });
+
+  it('treats folders outside docs/ with only dot files, Icon, desktop.ini, or Thumbs.db as empty', () => {
+    write('mnt/a/.gitkeep', '');
+    write('mnt/b/Icon', '');
+    write('mnt/c/desktop.ini', '');
+    write('mnt/d/Thumbs.db', '');
+    indexed(
+      'README.md',
+      'docs/plan.md',
+      'mnt/a/doc.md',
+      'mnt/b/doc.md',
+      'mnt/c/doc.md',
+      'mnt/d/doc.md',
+    );
+
+    expect(starts()).toBe(false);
+  });
+
+  it('starts for a document deleted from a doc/ folder that keeps a hidden file', () => {
+    write('doc/.gitkeep', '');
+    indexed('README.md', 'docs/plan.md', 'doc/deleted.md');
+
+    expect(starts()).toBe(true);
+  });
+
+  it('starts at most once per day for a deleted file outside docs/ and clears restored entries', () => {
+    indexed('README.md', 'docs/plan.md', 'other/guide.md');
+
+    // First session start sees other/guide.md gone -> spawns reindex
+    expect(starts()).toBe(true);
+    // Second session start the same day (past 30-min rate limit) -> does not spawn again for this reason
+    expect(starts()).toBe(false);
+
+    // Next day (>24h later) -> spawns again
+    const seen = JSON.parse(fs.readFileSync(marker(), 'utf-8'));
+    fs.writeFileSync(
+      marker(),
+      JSON.stringify({ ...seen, ts: 0, missingSweepTs: Date.now() - 25 * 3600_000 }),
+    );
+    const lines = [];
+    reindex.reindexKnowledge(root, (line) => lines.push(line));
+    expect(lines.some((line) => line.startsWith('[KNOWLEDGE_REINDEX] changed'))).toBe(true);
+
+    // Restoring the file clears its entry from missing-paths.json on the next session start
+    const missingFile = path.join(root, '.monomind', 'knowledge', 'missing-paths.json');
+    const target = path.join(root, 'other', 'guide.md');
+    fs.writeFileSync(
+      missingFile,
+      JSON.stringify({ [target]: { firstMissing: 1, lastMissing: 1, days: ['2026-01-01'] } }),
+    );
+    old('other/guide.md');
+    expect(starts()).toBe(false);
+    expect(fs.existsSync(missingFile)).toBe(false);
+  });
+
+  it('does not scan named paths against present records (stays fast at 2667 records and 300 named paths)', () => {
+    const dir = path.join(root, 'other');
+    fs.mkdirSync(dir, { recursive: true });
+    const records = [];
+    for (let i = 0; i < 2667; i++) {
+      const f = path.join(dir, `f${i}.md`);
+      fs.writeFileSync(f, 'x\n');
+      fs.utimesSync(f, past, past);
+      records.push(
+        JSON.stringify({
+          filePath: f,
+          contentHash: `h${i}`,
+          chunkCount: 1,
+          scope: 'shared',
+          size: 2,
+        }),
+      );
+    }
+    fs.writeFileSync(meta(), `${records.join('\n')}\n`);
+    const then = new Date(Date.now() - 1800_000);
+    fs.utimesSync(meta(), then, then);
+
+    const namedLines = [];
+    for (let i = 0; i < 300; i++) {
+      namedLines.push(JSON.stringify({ path: path.join(root, `named-${i}`), scope: 'shared' }));
+    }
+    write('.monomind/knowledge/named-paths.jsonl', `${namedLines.join('\n')}\n`);
+
+    const t0 = performance.now();
+    expect(starts()).toBe(false);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(100);
   });
 
   it('runs when docs/ itself is gone', () => {

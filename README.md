@@ -32,7 +32,7 @@
 
 ## What is Monomind?
 
-Monomind is an **open-source CLI and MCP server** that plugs into Claude Code, [OpenCode](https://opencode.ai), Antigravity, Kimi Code, and Codex via the standard [Model Context Protocol](https://modelcontextprotocol.io/). It adds capabilities these assistants don't ship with:
+Monomind is an **open-source CLI and MCP server** that plugs into Claude Code, [OpenCode](https://opencode.ai), Antigravity, Kimi Code, and Codex via the standard [Model Context Protocol](https://modelcontextprotocol.io/). It adds local capabilities to these assistants:
 
 - **Codebase knowledge graph** — tree-sitter parses your code into a SQLite-backed graph of files, functions, classes and their relationships; query imports, callers and blast radius before changing anything ([Monograph](doc/concepts/monograph.md)).
 - **Persistent memory and Second Brain** — local memory that survives sessions, plus semantic search over your own documents ([Memory](doc/concepts/memory.md)).

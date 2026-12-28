@@ -108,9 +108,13 @@ monomind mcp verify
 You should see:
 
 ```
-✓ Tool registry: 22 tools registered
-✓ Sample tool (system_info): resolves
-✓ claude mcp registration: monomind appears in `claude mcp list`
+MCP Install Verification
+
+  ✓ Tool registry: <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default --> tools registered
+  ✓ Sample tool (system_info): resolves
+  ✓ project MCP config: monomind configured in .mcp.json
+
+[OK] MCP install verified — <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default --> tools available. In Claude Code, type /mastermind:help to see slash commands.
 ```
 
 If any check fails, the output tells you exactly what to fix.
