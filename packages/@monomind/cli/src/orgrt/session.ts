@@ -483,7 +483,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
       // very next check below (`mailbox.isClosed || mailbox.isDraining`)
       // returns immediately — so rethrowing here costs nothing.
       const stopping =
-        mailbox.isClosed || mailbox.isDraining || (opts.externalAbort?.signal.aborted ?? false);
+        mailbox.isClosed || mailbox.isStopDraining || (opts.externalAbort?.signal.aborted ?? false);
       if (!stopping && err instanceof TaskCancelledError) {
         // Its work is abandoned: the notice starts a fresh, small session.
         sessionId = undefined;
@@ -597,7 +597,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
     // loop's purposes: stream() already returned cleanly instead of throwing,
     // so without this check the loop would just keep calling runOneSession
     // forever, since isClosed alone stays false for a deliberate drain.
-    if (mailbox.isDraining && !mailbox.isClosed && hitTurnLimit) {
+    if (mailbox.isStopDraining && !mailbox.isClosed && hitTurnLimit) {
       throw new Error('Reached maximum number of turns');
     }
     if (mailbox.isClosed || mailbox.isDraining) return;

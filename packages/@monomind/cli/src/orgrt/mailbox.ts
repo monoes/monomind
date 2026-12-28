@@ -97,11 +97,10 @@ export class Mailbox {
   /** Number of entries at the front of `queue` that must be delivered one at a
    *  time (never merged) because they came from a failed merged batch. */
   private splitRemaining = 0;
-  /** Set by beginDrain(): stream() stops yielding further queued messages
-   *  (letting only the current in-flight one finish) instead of pulling the
-   *  next one or parking on wake. Sticky for the life of this Mailbox
-   *  instance — a draining mailbox is being retired, not reused. */
+  /** Set by beginDrain()/holdDrain(): stream() stops yielding further queued messages. */
   private draining = false;
+  /** Set only by holdDrain() during an org-level stop drain (not mid-run role replacement). */
+  private stopDraining = false;
   private lastStreamEndValue?: 'boundary' | 'idle';
   /** True while stream() or waitForMessage() is parked on an empty queue. */
   private parked = false;
@@ -223,6 +222,10 @@ export class Mailbox {
     return this.draining;
   }
 
+  get isStopDraining(): boolean {
+    return this.stopDraining;
+  }
+
   private isMergeable(text: string): boolean {
     return !text.startsWith(Mailbox.CONTINUE_PREFIX) && !this.isInternal(text);
   }
@@ -279,6 +282,7 @@ export class Mailbox {
   /** Stop yielding further queued messages without clearing the queue or closing the mailbox. */
   holdDrain(): void {
     this.draining = true;
+    this.stopDraining = true;
     this.wake?.();
     this.wake = null;
   }
