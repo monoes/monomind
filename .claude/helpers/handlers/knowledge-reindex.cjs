@@ -142,9 +142,7 @@ function isStrayDirEntry(name) {
 }
 
 function isEmptyDirectory(dir) {
-  try {
-    return !fs.readdirSync(dir).some(function(name) { return !isStrayDirEntry(name); });
-  } catch (_) { return false; }
+  try { return fs.readdirSync(dir).length === 0; } catch (_) { return false; }
 }
 
 function isSafeMissingOutsideDocs(root, filePath) {

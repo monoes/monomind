@@ -341,6 +341,17 @@ describe('deleted folders, missing files, and nested checkouts', () => {
     expect(indexed()).toEqual(strays.map(([dir]) => `mnt/${dir}/doc.md`));
   });
 
+  it('still forgets documents deleted from a docs folder that keeps a hidden file', async () => {
+    write('docs/a.md');
+    write('docs/.gitkeep', '');
+    await run('.');
+    rmSync(join(root, 'docs/a.md'));
+
+    await forgetStaleAutomatic(root);
+
+    expect(indexed()).toEqual([]);
+  });
+
   it('requires continuous absence (resets after >7d gap, requires 3 distinct days, clears on restore)', async () => {
     write('data/a.md');
     write('data/b.md');

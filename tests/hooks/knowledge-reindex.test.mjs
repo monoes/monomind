@@ -259,8 +259,7 @@ describe('when the session-start reindex runs', () => {
     expect(starts()).toBe(false);
   });
 
-  it('treats folders with only dot files, Icon, desktop.ini, or Thumbs.db as empty', () => {
-    write('doc/.DS_Store', '');
+  it('treats folders outside docs/ with only dot files, Icon, desktop.ini, or Thumbs.db as empty', () => {
     write('mnt/a/.gitkeep', '');
     write('mnt/b/Icon', '');
     write('mnt/c/desktop.ini', '');
@@ -268,7 +267,6 @@ describe('when the session-start reindex runs', () => {
     indexed(
       'README.md',
       'docs/plan.md',
-      'doc/unmounted.md',
       'mnt/a/doc.md',
       'mnt/b/doc.md',
       'mnt/c/doc.md',
@@ -276,6 +274,13 @@ describe('when the session-start reindex runs', () => {
     );
 
     expect(starts()).toBe(false);
+  });
+
+  it('starts for a document deleted from a doc/ folder that keeps a hidden file', () => {
+    write('doc/.gitkeep', '');
+    indexed('README.md', 'docs/plan.md', 'doc/deleted.md');
+
+    expect(starts()).toBe(true);
   });
 
   it('starts at most once per day for a deleted file outside docs/ and clears restored entries', () => {

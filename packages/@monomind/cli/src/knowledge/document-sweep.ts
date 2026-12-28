@@ -32,12 +32,11 @@ function isStrayDirEntry(name: string): boolean {
 }
 
 /** Why the files below `dir` may not be judged, if they may not: it holds
- *  nothing at all (ignoring dot files, Icon, desktop.ini and Thumbs.db), which
- *  is also what an unmounted volume looks like, it is not there, or it cannot
- *  be read. */
+ *  nothing at all, which is also what an unmounted volume looks like, it is not
+ *  there, or it cannot be read. */
 function doubt(dir: string): 'empty' | 'missing' | 'unreadable' | undefined {
   try {
-    return fs.readdirSync(dir).some((name) => !isStrayDirEntry(name)) ? undefined : 'empty';
+    return fs.readdirSync(dir).length === 0 ? 'empty' : undefined;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
   }
@@ -203,7 +202,12 @@ function isSafeToDropMissing(
   } catch {
     return false;
   }
-  return doubt(nearest) === undefined;
+  try {
+    // a hidden file left in an unmounted folder does not make it present
+    return fs.readdirSync(nearest).some((name) => !isStrayDirEntry(name));
+  } catch {
+    return false;
+  }
 }
 
 function isHandNamed(filePath: string, root: string, named: string[]): boolean {
