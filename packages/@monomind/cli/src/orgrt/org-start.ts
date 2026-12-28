@@ -11,7 +11,6 @@ import { monomindDir } from '../utils/setup-dir.mjs';
 import { reconcileBossBudgetQuestion } from './boss-budget-question.js';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
-import { type CarriedTask, deliverStartKickoff, seedCarriedTasks } from './carried-tasks.js';
 import type { RoleCheckpoint } from './checkpoint.js';
 import { startCheckpoints } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
@@ -23,6 +22,7 @@ import { attachForwarder } from './forwarder.js';
 import { hostSleep } from './host-suspend.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
+import { deliverStartKickoff, prepareBossRestartRole } from './org-start-kickoff.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
@@ -41,9 +41,9 @@ const COMPLETE_DRAIN_MS = 5 * 60_000;
 
 export interface StartOrgOptions {
   resume?: boolean;
+  bossRestart?: boolean;
   autoApprove?: string[];
   evalGate?: boolean;
-  carriedTasks?: CarriedTask[];
 }
 
 export async function startOrg(
@@ -358,9 +358,17 @@ async function startOrgInner(
 
   if (options?.resume && checkpoint) {
     const restoredRoles = new Set(Object.keys(checkpoint.roleState));
-    for (const [roleId, roleState] of Object.entries(checkpoint.roleState)) {
+    for (const [roleId, rawRoleState] of Object.entries(checkpoint.roleState)) {
       const role = def.roles.find((r) => r.id === roleId);
-      if (role) spawnRole(role, roleState);
+      if (!role) continue;
+      const roleState = options.bossRestart
+        ? prepareBossRestartRole(roleId, bossRole.id, rawRoleState)
+        : rawRoleState;
+      spawnRole(role, roleState);
+    }
+    if (!running.agents.has(bossRole.id)) {
+      spawnRole(bossRole);
+      restoredRoles.add(bossRole.id);
     }
     const pendingRoles = new Map<string, OrgRole>();
     for (const role of def.roles) {
@@ -399,7 +407,7 @@ async function startOrgInner(
     }
     running.pendingRoles = pendingRoles;
     running.spawnRole = spawnRole;
-    running.taskDag = seedCarriedTasks(options?.carriedTasks);
+    running.taskDag = new TaskDag();
     if (worktreePath) running.worktreePath = worktreePath;
   }
   daemon.restartingTokens.delete(name);
@@ -466,7 +474,7 @@ async function startOrgInner(
     bossId: bossRole.id,
     agentCount: sessionRoles.length,
     resume: options?.resume,
-    carriedTasks: options?.carriedTasks,
+    bossRestart: options?.bossRestart,
   });
   daemon.persistState(name, 'running', run);
   daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));

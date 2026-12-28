@@ -1,0 +1,114 @@
+// packages/@monomind/cli/src/orgrt/org-start-kickoff.ts
+// Coordinator kickoff formatting and boss-restart role sanitization for org-start.ts.
+
+import type { RoleCheckpoint } from './checkpoint.js';
+import type { RunningOrg } from './daemon-types.js';
+import { openTasksOf } from './idle-deadline.js';
+import { readHistory } from './reporting.js';
+import type { TaskDag } from './task-dag.js';
+
+const STALE_BOSS_MAIL_RE =
+  /^(?:Org "[^"]+" (?:started|resumed) |\[system:turn-continue\]|\[system:context-limit\])/;
+
+/** Prepare a checkpointed role for a boss-crash restart: revive the crashed
+ *  coordinator with a fresh session and drop stale kickoff/system lines from
+ *  its queue while preserving any real unread mail. */
+export function prepareBossRestartRole(
+  roleId: string,
+  bossRoleId: string,
+  roleState: RoleCheckpoint,
+): RoleCheckpoint {
+  if (roleId !== bossRoleId) return roleState;
+  return {
+    ...roleState,
+    status: 'stopped',
+    mailboxClosed: false,
+    mailboxCloseReason: undefined,
+    error: undefined,
+    sessionId: undefined,
+    sessionTotals: undefined,
+    mailboxQueue: roleState.mailboxQueue.filter((m) => !STALE_BOSS_MAIL_RE.test(m)),
+  };
+}
+
+function formatOpenTasksBlock(dag: TaskDag | undefined): string {
+  if (!dag) return '';
+  const open = openTasksOf(dag.all());
+  if (open.length === 0) return '';
+  const byId = new Map(dag.all().map((t) => [t.id, t]));
+  const lines = open.map((t) => {
+    const brief = byId.get(t.id)?.brief;
+    const suffix = brief ? ` — ${brief.slice(0, 120)}` : '';
+    return `- ${t.id} [${t.status}] (${t.assignee}): ${t.title}${suffix}`;
+  });
+  return (
+    `\n\nThese tasks were restored from the checkpoint:\n${lines.join('\n')}\n` +
+    `Ready tasks have been dispatched; inspect org_tasks before creating duplicates.`
+  );
+}
+
+/** Push the initial coordinator kickoff (resume, boss restart, or fresh start)
+ *  and emit the corresponding org status event on the bus. */
+export function deliverStartKickoff(opts: {
+  root: string;
+  name: string;
+  run: string;
+  goal: string;
+  running: RunningOrg;
+  bossId: string;
+  agentCount: number;
+  resume?: boolean;
+  bossRestart?: boolean;
+}): void {
+  const { root, name, run, goal, running, bossId, agentCount, resume, bossRestart } = opts;
+  const bossMailbox = running.agents.get(bossId)?.mailbox;
+  if (bossRestart) {
+    const kickoff =
+      `Org "${name}" started (run ${run}) after coordinator restart.\nGoal: ${goal}\n` +
+      `Outstanding tasks and role states have been restored from checkpoint. Continue coordinating your team.` +
+      formatOpenTasksBlock(running.taskDag);
+    bossMailbox?.prepend([kickoff]);
+    running.bus.emit({
+      type: 'status',
+      msg: `org restarted from checkpoint (${run})`,
+      data: { goal },
+    });
+  } else if (resume) {
+    if (bossMailbox?.serialize().queue.length === 0) {
+      bossMailbox.push(
+        `Org "${name}" resumed from checkpoint (run ${run}).\nGoal: ${goal}\n` +
+          `Outstanding tasks and role states have been restored. Continue coordinating your team.`,
+      );
+    }
+    running.bus.emit({
+      type: 'status',
+      msg: `org resumed from checkpoint (${run})`,
+      data: { goal },
+    });
+  } else {
+    bossMailbox?.push(buildStartKickoff(root, name, run, goal));
+    running.bus.emit({
+      type: 'status',
+      msg: `org started (${agentCount} agents)`,
+      data: { goal },
+    });
+  }
+}
+
+/** Build the fresh-start kickoff message for the coordinator, including the
+ *  cross-run previous-run summary. */
+export function buildStartKickoff(root: string, name: string, run: string, goal: string): string {
+  const prev = readHistory(root, name).at(-1);
+  const prevBrief = prev
+    ? `\n\nPrevious run (${prev.run}${prev.endedAt ? `, ${new Date(prev.endedAt).toISOString()}` : ''}): ` +
+      (prev.outcome
+        ? `outcome "${prev.outcome.status}" — ${prev.outcome.summary}`
+        : `no recorded outcome (${prev.messages} messages, ${prev.assets.length} assets${prev.crashes.length ? `, ${prev.crashes.length} crashed agent(s)` : ''})`) +
+      `\nBuild on that work — do not redo what is already done.`
+    : '';
+  return (
+    `Org "${name}" started (run ${run}).\nGoal: ${goal}\n` +
+    `Coordinate your team via org_send. Only when the FULL goal above is achieved (or clearly can't be) — not merely "this batch of dispatched tasks finished" — record it with org_complete, then end your turn. ` +
+    `If a batch finishes but the goal has more scope left, dispatch the next batch instead of ending the run.${prevBrief}`
+  );
+}

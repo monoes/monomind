@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
+import { createHarness, okTurn, TASK_TEXT, waitAbort } from './lifecycle-fake-model.js';
 
 describe('scheduleBossRestart Race Prevention (Task 2)', () => {
   // A fixed shared path here raced with lingering async daemon writes from
@@ -226,4 +227,73 @@ describe('scheduleBossRestart Race Prevention (Task 2)', () => {
     );
     await daemon.stopOrg(orgName);
   });
+
+  it('preserves full task state (blocked times, evidenceFailures, createdBy, failed/done deps, ids) across boss restart', async () => {
+    const release = new AbortController();
+    const { daemon } = createHarness(testRoot, release.signal, async function* ({
+      roleId,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'worker') await waitAbort(signal, release.signal);
+      else yield* okTurn(sessionId, 'ok');
+    });
+    try {
+      const first = await daemon.startOrg('alpha', TASK_TEXT);
+      const dag = first.taskDag!;
+      const build = dag.add('build', 'worker', []);
+      const deploy = dag.add('deploy', 'worker', [build.id]);
+      const lint = dag.add('lint', 'worker', []);
+      const waitCi = dag.add('wait ci', 'worker', []);
+      dag.markRunning(build.id);
+      dag.fail(build.id, 'compile error');
+      dag.markRunning(lint.id);
+      dag.complete(lint.id, 'clean');
+      const blockedUntil = Date.now() + 60_000;
+      const recheckAt = Date.now() + 10_000;
+      Object.assign(dag.get(waitCi.id)!, {
+        status: 'blocked',
+        blockedUntil,
+        blockedReason: 'waiting on ci',
+        recheckEveryMs: 10_000,
+        recheckAt,
+        evidenceFailures: 2,
+        createdBy: 'boss',
+      });
+
+      daemon.scheduleBossRestart('alpha');
+      await vi.waitFor(
+        () => {
+          const cur = daemon.getOrg('alpha');
+          expect(cur && cur !== first).toBeTruthy();
+        },
+        { timeout: 8_000 },
+      );
+
+      const restarted = daemon.getOrg('alpha')!;
+      const rDag = restarted.taskDag!;
+      expect(rDag.get(build.id)).toMatchObject({ status: 'failed', result: 'compile error' });
+      expect(rDag.get(deploy.id)).toMatchObject({ status: 'pending', deps: [build.id] });
+      expect(rDag.get(lint.id)).toMatchObject({ status: 'done', result: 'clean' });
+      expect(rDag.get(waitCi.id)).toMatchObject({
+        status: 'blocked',
+        blockedUntil,
+        blockedReason: 'waiting on ci',
+        recheckEveryMs: 10_000,
+        recheckAt,
+        evidenceFailures: 2,
+        createdBy: 'boss',
+      });
+
+      // Completing an unrelated task keeps sequential ids and never promotes a task with a failed dep.
+      const other = rDag.add('other', 'worker', []);
+      expect(other.id).toBe('task-5');
+      rDag.markRunning(other.id);
+      rDag.complete(other.id, 'done');
+      expect(rDag.get(deploy.id)?.status).toBe('pending');
+    } finally {
+      release.abort();
+      await daemon.stopAll().catch(() => {});
+    }
+  }, 15_000);
 });

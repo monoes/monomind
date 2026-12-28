@@ -64,7 +64,7 @@ import { sweepKeptWorktreesAtStart } from './worktree-sweep.js';
 export async function prepareOrgStart(
   daemon: OrgDaemon,
   name: string,
-  options?: { resume?: boolean; autoApprove?: string[]; evalGate?: boolean },
+  options?: { resume?: boolean; bossRestart?: boolean; autoApprove?: string[]; evalGate?: boolean },
 ): Promise<{
   def: OrgDef;
   run: string;
@@ -174,9 +174,11 @@ export async function prepareOrgStart(
     const migrated = migrateCheckpoint(rt.checkpoint as OrgCheckpoint);
     if (!migrated || !validateCheckpoint(migrated))
       throw new Error(`cannot resume org "${name}": checkpoint validation failed`);
-    run = String(rt.run);
+    run = options.bossRestart
+      ? `run-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`
+      : String(rt.run);
     checkpoint = migrated;
-    resumeRuntime = { path: rtPath, prev: rt };
+    resumeRuntime = options.bossRestart ? undefined : { path: rtPath, prev: rt };
     if (Array.isArray(rt.abandonedRoles)) {
       resumeAbandoned = rt.abandonedRoles as string[];
     }
