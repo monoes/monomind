@@ -289,6 +289,40 @@ describe('when the session-start reindex runs', () => {
     expect(fs.existsSync(missingFile)).toBe(false);
   });
 
+  it('does not scan named paths against present records (stays fast at 2667 records and 300 named paths)', () => {
+    const dir = path.join(root, 'other');
+    fs.mkdirSync(dir, { recursive: true });
+    const records = [];
+    for (let i = 0; i < 2667; i++) {
+      const f = path.join(dir, `f${i}.md`);
+      fs.writeFileSync(f, 'x\n');
+      fs.utimesSync(f, past, past);
+      records.push(
+        JSON.stringify({
+          filePath: f,
+          contentHash: `h${i}`,
+          chunkCount: 1,
+          scope: 'shared',
+          size: 2,
+        }),
+      );
+    }
+    fs.writeFileSync(meta(), `${records.join('\n')}\n`);
+    const then = new Date(Date.now() - 1800_000);
+    fs.utimesSync(meta(), then, then);
+
+    const namedLines = [];
+    for (let i = 0; i < 300; i++) {
+      namedLines.push(JSON.stringify({ path: path.join(root, `named-${i}`), scope: 'shared' }));
+    }
+    write('.monomind/knowledge/named-paths.jsonl', `${namedLines.join('\n')}\n`);
+
+    const t0 = performance.now();
+    expect(starts()).toBe(false);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(100);
+  });
+
   it('runs when docs/ itself is gone', () => {
     indexed('README.md', 'docs/plan.md');
     fs.renameSync(path.join(root, 'docs'), path.join(root, 'documentation'));
