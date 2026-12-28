@@ -1508,7 +1508,7 @@ skills/mastermind/worktree.md 6434d4672bc81cdd 8ef3c798d42d3115
 skills/mcp-optimization/SKILL.md 3ae504664d3ffe27
 skills/memory-toolkit/SKILL.md 12142dac2137adda 1da2bb13d68109e6 4b2dccf7a12322b6 63ccf4533b6361ae 6583035d1e905ce6 84ac58471b16fbba fe8d8297371f1754
 skills/memory-unification/SKILL.md 50b36971bc875b70
-skills/monoagent-image/SKILL.md 0dd9770bb9a1dfd1 6b3d53e3f5eef601
+skills/monoagent-image/SKILL.md 0dd9770bb9a1dfd1 302ac7b901bc5088 6b3d53e3f5eef601
 skills/monodesign/SKILL.md 1292d5fc445800d9 134b071798bc1c85 2ad90570b9d6f538 3595780248a557cf 6d8c2456031c4cd9 7e9af369e2d29bc6 8915d21e68f7cfd3 a418c1c2bad40324 cffd2d633ceeb1db e4a52c6d5319bb8b
 skills/monodesign/adapt.md 38545d933d37e178 e2b21c0694531adb
 skills/monodesign/agents/monodesign-asset-producer.md 221a150ce01dcab8 ff79b7a28513b759
