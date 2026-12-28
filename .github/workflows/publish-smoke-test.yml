@@ -41,6 +41,10 @@ concurrency:
   group: publish-smoke-test-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only token: no step writes through GITHUB_TOKEN.
+permissions:
+  contents: read
+
 jobs:
   pack-smoke-test:
     name: Pack smoke test (${{ matrix.package.name }}, Node ${{ matrix.node }})
@@ -60,7 +64,7 @@ jobs:
             bin: node_modules/@monoes/monomindcli/bin/cli.js
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Fixed at a version that satisfies the WORKSPACE's dev-tooling
       # engines requirement (nanoid@6, pulled in via vite/vitest and hoisted
@@ -72,7 +76,7 @@ jobs:
       # `pnpm install` before any real Node-20-compatibility signal was
       # produced, same as tests.yml did before it got the same fix.
       - name: Set up Node.js (build toolchain)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           # No `cache: npm` — it requires a package-lock.json this pnpm
@@ -80,7 +84,7 @@ jobs:
           # step runs.
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
 
@@ -146,7 +150,7 @@ jobs:
       # which touch the workspace's own devDependencies (nanoid@6 et al.),
       # so it isn't affected by the build-toolchain constraint above.
       - name: Set up Node.js (runtime under test)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
 
@@ -239,7 +243,7 @@ jobs:
 
     steps:
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -319,7 +323,7 @@ jobs:
 
     steps:
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
