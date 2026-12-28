@@ -66,7 +66,7 @@ export async function startOrg(
   // Join any in-flight stop for this org before checking `this.orgs` — otherwise a
   // start racing a stop's drain window (up to stopWaitMs) can share the stopping
   // run's worktree path while it's still being force-removed.
-  const inflightStop = daemon.stopping.get(name);
+  const inflightStop = daemon.stopping?.get(name);
   if (inflightStop) await inflightStop;
   // Bug 2 (TOCTOU): reserve the name synchronously before any await in
   // startOrgInner so concurrent startOrg calls cannot spawn duplicate runs.
@@ -82,7 +82,7 @@ export async function startOrg(
   }
   try {
     const p = startOrgInner(daemon, name, taskOverride, options);
-    daemon.startingPromises.set(name, p);
+    daemon.startingPromises?.set(name, p);
     return await p;
   } catch (err) {
     // startOrgInner registers the org in `this.orgs` (and spawns the boss,
@@ -111,7 +111,7 @@ export async function startOrg(
     }
     throw err;
   } finally {
-    daemon.startingPromises.delete(name);
+    daemon.startingPromises?.delete(name);
     daemon.startingOrgs.delete(name);
   }
 }
@@ -405,7 +405,7 @@ async function startOrgInner(
     running.taskDag = new TaskDag();
     if (worktreePath) running.worktreePath = worktreePath;
   }
-  daemon.restartingTokens.delete(name);
+  daemon.restartingTokens?.delete(name);
   daemon.restarting.delete(name);
 
   // Crash cleanup: reap SDK children if this process exits abnormally.

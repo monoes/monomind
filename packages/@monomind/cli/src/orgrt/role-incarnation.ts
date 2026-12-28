@@ -398,7 +398,7 @@ export function spawnRoleIncarnation(
             role,
             runtime,
             mailbox,
-            stopping: daemon.stopping.has(name),
+            stopping: daemon.stopping?.has(name) ?? false,
             err,
             message,
             fatal,

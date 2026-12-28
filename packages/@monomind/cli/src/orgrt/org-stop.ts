@@ -37,12 +37,14 @@ const activeDrains = new WeakMap<OrgDaemon, Map<string, DrainControl>>();
 /** Returns the org currently in its planned-completion drain window (if any),
  *  so active turns finishing their work can still close tasks via org_task_done. */
 export function drainingOrg(daemon: OrgDaemon, name: string): RunningOrg | undefined {
+  if (!daemon || typeof daemon !== 'object') return undefined;
   return activeDrains.get(daemon)?.get(name)?.org;
 }
 
 /** Persist an accepted message during a drain before returning its receipt,
  *  combining concurrent bursts into one atomic runtime.json write. */
 export function flushDrainMessage(daemon: OrgDaemon, name: string): Promise<void> {
+  if (!daemon || typeof daemon !== 'object') return Promise.resolve();
   const ctrl = activeDrains.get(daemon)?.get(name);
   if (!ctrl) return Promise.resolve();
   ctrl.checkpoint.markDirty();
@@ -52,6 +54,7 @@ export function flushDrainMessage(daemon: OrgDaemon, name: string): Promise<void
 /** Persist a completed task mutation during a drain synchronously before
  *  returning its receipt. */
 export function flushDrainTaskChange(daemon: OrgDaemon, name: string): void {
+  if (!daemon || typeof daemon !== 'object') return;
   const ctrl = activeDrains.get(daemon)?.get(name);
   if (!ctrl) return;
   ctrl.checkpoint.flushSync();
@@ -77,7 +80,7 @@ export async function stopOrg(
   // exit — while that stop is still flushing the bus and writing
   // history/runtime.json. A plain stopOrg during a drain cuts the drain
   // short immediately; a stopOrg with a smaller drainMs caps remaining time.
-  const inflight = daemon.stopping.get(name);
+  const inflight = daemon.stopping?.get(name);
   if (inflight) {
     const ctrl = drainsFor(daemon).get(name);
     if (opts?.drainMs === undefined) ctrl?.cutShort();
@@ -239,7 +242,7 @@ async function finishStop(
   // function's own bounded wait below. Abort each slot's live incarnation
   // now (immediately when drainMs is absent, or after the drain completes,
   // expires, or is cut short) and close tool providers.
-  for (const slot of org.roleSlots.values()) slot.abort?.abort();
+  for (const slot of org.roleSlots?.values() ?? []) slot.abort?.abort();
   // M1: kill every tool-provider process of this org's sessions.
   daemon.toolProviders.closeOrg(name);
   // Bounded: a genuinely hung agent session (stuck mid-tool-call, not just

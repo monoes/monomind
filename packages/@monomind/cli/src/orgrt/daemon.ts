@@ -255,7 +255,7 @@ export class OrgDaemon {
   }
 
   async stopAll(): Promise<void> {
-    const names = new Set([...this.orgs.keys(), ...this.stopping.keys()]);
+    const names = new Set([...this.orgs.keys(), ...(this.stopping?.keys() ?? [])]);
     await Promise.all([...names].map((n) => this.stopOrg(n)));
   }
 

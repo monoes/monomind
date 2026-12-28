@@ -141,7 +141,11 @@ export function scheduleBossRestart(
   noRestart?: BossNoRestart,
 ): void {
   const currentRun = daemon.orgs.get(name);
-  if (daemon.stopping.has(name) || daemon.restarting.has(name) || currentRun?.bossRestartScheduled)
+  if (
+    daemon.stopping?.has(name) ||
+    daemon.restarting?.has(name) ||
+    currentRun?.bossRestartScheduled
+  )
     return;
   const stopWhenStarted = (opts: { closedBy: string; error?: string }): void => {
     if (currentRun) currentRun.bossRestartScheduled = true;
@@ -208,7 +212,7 @@ export function scheduleBossRestart(
     msg: `boss crashed — auto-restarting org with fresh sessions in ${Math.round(backoff / 1000)}s (attempt ${count + 1}/${OrgDaemon.MAX_BOSS_RESTARTS})`,
   });
   const t = setTimeout(() => {
-    if (daemon.stopping.has(name) || !daemon.orgs.has(name)) {
+    if (daemon.stopping?.has(name) || !daemon.orgs.has(name)) {
       clearOwnRestart();
       return;
     } // a manual stop won
@@ -216,11 +220,11 @@ export function scheduleBossRestart(
     const ready = inflight ? inflight.catch(() => {}) : Promise.resolve();
     ready
       .then(() => {
-        if (daemon.stopping.has(name) || !daemon.orgs.has(name)) return null;
+        if (daemon.stopping?.has(name) || !daemon.orgs.has(name)) return null;
         return daemon
           .stopOrg(name, { closedBy: 'boss-restart' })
           .then(() =>
-            daemon.stopping.has(name)
+            daemon.stopping?.has(name)
               ? null
               : daemon.startOrg(name, undefined, { resume: true, bossRestart: true }),
           );

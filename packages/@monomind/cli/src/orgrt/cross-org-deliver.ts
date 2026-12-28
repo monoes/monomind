@@ -309,7 +309,7 @@ export async function deliver(
     //    turn limit, crash-restart in flight): the result is still
     //    valuable, so persist it to the inbox. The boss-restart/next-run
     //    drainInbox will deliver it instead of the work vanishing.
-    if (daemon.stopping.has(targetOrgName)) {
+    if (daemon.stopping?.has(targetOrgName)) {
       src?.bus.emit({
         type: 'audit',
         from: fromRole,
