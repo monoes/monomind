@@ -1154,7 +1154,7 @@ The org-level decision role that would replace the global provider in `pickTaskR
 - Opt-in OTLP tracing subscriber for `OrgBus`, MCP, and hooks ([`otel-bus.ts`](packages/@monomind/cli/src/orgrt/otel-bus.ts)); zero overhead when `MONOMIND_OTLP_ENDPOINT` is unset.
 - Optional env vars: `MONOMIND_OTLP_HEADERS` (auth headers), `MONOMIND_OTEL_CAPTURE_CONTENT=1` (opt-in redacted content capture, clipped to 4 KB), and `OTEL_SERVICE_NAME`. Propagates W3C `traceparent` across `org_send` envelopes and tunnels HTTPS OTLP export through the egress proxy when active.
 
-### Org mailbox bridge & Stop-hook wakeup
+### Org mailbox bridge
 
 - Org roles are reachable over the host mesh via the org mailbox bridge (`UserPromptSubmit` runs `mesh-inbox.cjs`; the Stop-hook wakeup path in `mesh-inbox.cjs` is currently unwired in `.claude/settings.json`). TaskDag checkpoints are debounced for lower I/O overhead ([`checkpoint-debounced.ts`](packages/@monomind/cli/src/orgrt/checkpoint-debounced.ts)).
 

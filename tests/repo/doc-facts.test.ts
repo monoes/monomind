@@ -68,4 +68,9 @@ describe('public documentation factual claims', () => {
     );
     expect(mcpDoc).not.toContain("hard-coded `serverInfo.version` of `'3.0.0'`");
   });
+
+  it('does not advertise unwired Stop-hook wakeup in org-runtime heading', () => {
+    const orgDoc = readFileSync(join(REPO_ROOT, 'doc/concepts/org-runtime.md'), 'utf8');
+    expect(orgDoc).not.toContain('### Org mailbox bridge & Stop-hook wakeup');
+  });
 });
