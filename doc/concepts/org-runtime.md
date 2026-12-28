@@ -1156,7 +1156,7 @@ The org-level decision role that would replace the global provider in `pickTaskR
 
 ### Org mailbox bridge & Stop-hook wakeup
 
-- Org roles are reachable over the host mesh via the org mailbox bridge, and interactive Claude Code sessions check pending mesh mail on Stop hooks unless `MONOMIND_MESH_STOP_WAKEUP=0` (or `CI` is set). TaskDag checkpoints are debounced for lower I/O overhead ([`checkpoint-debounced.ts`](packages/@monomind/cli/src/orgrt/checkpoint-debounced.ts)).
+- Org roles are reachable over the host mesh via the org mailbox bridge (`UserPromptSubmit` runs `mesh-inbox.cjs`; the Stop-hook wakeup path in `mesh-inbox.cjs` is currently unwired in `.claude/settings.json`). TaskDag checkpoints are debounced for lower I/O overhead ([`checkpoint-debounced.ts`](packages/@monomind/cli/src/orgrt/checkpoint-debounced.ts)).
 
 ### Dashboard forwarder (`forwarder.ts`, `dashboard-health.ts`)
 

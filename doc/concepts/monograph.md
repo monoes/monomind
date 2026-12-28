@@ -9,6 +9,8 @@
 
 Monomind Monograph (`@monoes/monograph`; version in its [package.json](packages/@monomind/monograph/package.json)) is an in-process, SQLite-backed codebase knowledge graph subsystem. It parses source files into ASTs using Tree-sitter, extracts code symbols and structural relationships into SQLite database tables, performs graph analysis (blast radius calculation, one-hop neighbor-expansion reranking, central god nodes detection, graph surprisingness, and community clustering), tracks graph freshness via Git commits and file content hashing, and exposes native MCP tools for agentic code intelligence.
 
+Use Monograph for change safety — tracing callers, importers, blast radius and affected tests before editing a symbol — rather than as a replacement for grep during file search. On a 30-task localisation eval, graph tools did not beat plain grep on file discovery ([December 2026 eval report](https://github.com/monoes/monomind/blob/main/doc/reports/graph-agent-eval-2026-12.md)).
+
 Defined in `packages/@monomind/monograph/` ([package.json](packages/@monomind/monograph/package.json)) and integrated into CLI MCP tools under `packages/@monomind/cli/src/mcp-tools/monograph/` (`monograph-tools.ts` is a re-export shim).
 
 ---
@@ -63,12 +65,12 @@ Defined in `packages/@monomind/monograph/src/storage/schema.ts`:
 
 In JavaScript and TypeScript, `EXTENDS` and `IMPLEMENTS` come from heritage clauses and a `REFERENCES` edge with the reason `type reference` links the symbol around a type name to the class, interface, type alias or enum it names. Names are followed through the imports and re-exports; one that resolves to nothing in the repository (a global, an outside package, a mixin call) gets no edge. Both are `EXTRACTED` with a score of `0.9`.
 
-Call edges are not extracted for every parsed language: JavaScript and TypeScript have them, Python, Java and Rust in part, the rest not. `monograph_impact` and `monograph_context` say so in an answer about a symbol of such a language; the matrix is in `packages/@monomind/monograph/README.md#call-edge-support`.
+Call edges are not extracted for every parsed language: TypeScript, JavaScript, Python, Java, Rust, Go, C#, C and C++ have syntax-tree call edges; the remaining parsed languages do not. `monograph_impact` and `monograph_context` say so in an answer about a symbol of such a language; the matrix is in `packages/@monomind/monograph/README.md#call-edge-support`.
 
 ### Confidence Levels
 Each edge carries a label and a score set by the phase that wrote it. The label says how the edge was obtained; it does not prove the edge is right, and call targets are resolved by name-based rules in every language.
 
-- `EXTRACTED`: read from the source and resolved by a direct rule. A call gets it (score `0.75`) when its target was found in the same file, through an import, or on `this`. JavaScript and TypeScript call sites come from the syntax tree; Python, Java, Rust and Go call sites are found with regexes and carry the same label.
+- `EXTRACTED`: read from the source and resolved by a direct rule. A call gets it (score `0.75`) when its target was found in the same file, through an import, or on `this`. TypeScript, JavaScript, Python, Java, Rust, Go, C#, C and C++ call sites come from the syntax tree.
 - `INFERRED`: one step further from the source, such as a call resolved from the receiver's type (score `0.7`) or a route handler found in an imported file.
 - `AMBIGUOUS`: a guess, such as a call matched by name alone (score `0.2`). Impact, context, tests and processes do not follow these calls.
 
@@ -186,7 +188,7 @@ MCP tool suite above:
 Before touching any file, Monomind queries **Monograph** — a SQLite-backed knowledge graph of your entire codebase. Nodes are files, classes, and functions. Edges are imports, calls, and dependencies.
 
 ```bash
-/mastermind:understand          # build the graph
+/mastermind:understand          # build the graph (extras pack: monomind packs add extras)
 /mastermind:graph-status        # nodes · edges · freshness
 
 # Inside Claude Code, Monograph runs automatically:
@@ -195,6 +197,6 @@ Before touching any file, Monomind queries **Monograph** — a SQLite-backed kno
 # → "find all callers of validateToken()"
 ```
 
-4 Monograph MCP tools listed by default, 47 with `MONOGRAPH_MCP_ADVANCED=1`. Impact analysis. Change detection. Zero grep.
+4 Monograph MCP tools listed by default, 47 with `MONOGRAPH_MCP_ADVANCED=1`. Impact analysis. Change detection.
 
-The MCP server advertises a lean <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default --> tools by default (four graph tools, `pick`, `monomind_tool_search` and the nine knowledge, memory and `org_skill_show` tools the shipped instructions call) to keep Claude's context small. Every other tool stays callable by name, and `monomind_tool_search` finds it; `MONOMIND_MCP_PROFILE=core` advertises <!-- doc-count:mcp-tools-core -->23<!-- /doc-count:mcp-tools-core -->. `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> ([MCP server](../concepts/mcp-server.md)).
+The MCP server advertises a lean <!-- doc-count:mcp-tools-default -->16<!-- /doc-count:mcp-tools-default --> tools by default (four graph tools, `pick`, `monomind_tool_search` and the ten knowledge, memory and `org_skill_show` tools the shipped instructions call) to keep Claude's context small. Every other tool stays callable by name, and `monomind_tool_search` finds it; `MONOMIND_MCP_PROFILE=core` advertises <!-- doc-count:mcp-tools-core -->23<!-- /doc-count:mcp-tools-core -->. `MONOMIND_MCP_FULL=1` advertises all <!-- doc-count:mcp-tools-full -->232<!-- /doc-count:mcp-tools-full --> ([MCP server](../concepts/mcp-server.md)).
