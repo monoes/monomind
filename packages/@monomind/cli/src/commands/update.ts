@@ -44,6 +44,23 @@ function hasLegacyPlatformMarker(cwd: string): boolean {
   });
 }
 
+function isInitializedRepo(cwd: string): boolean {
+  return existsSync(join(cwd, '.monomind'));
+}
+
+function printPostUpdateHints(cwd: string, dryRun = false): void {
+  if (!dryRun && isInitializedRepo(cwd)) {
+    output.printInfo(
+      'To refresh project files in this repository, run: monomind init upgrade --add-missing',
+    );
+  }
+  if (hasLegacyPlatformMarker(cwd)) {
+    output.printInfo(
+      'Legacy platform setup detected; run monomind platforms upgrade --all to review and migrate it.',
+    );
+  }
+}
+
 function formatPriority(priority: string): string {
   switch (priority) {
     case 'critical':
@@ -122,20 +139,8 @@ const checkCommand: Command = {
       });
 
       output.writeln();
-      const autoUpdates = results.filter((r) => r.shouldAutoUpdate);
-      const manualUpdates = results.filter((r) => !r.shouldAutoUpdate);
-
-      if (autoUpdates.length > 0) {
-        output.printInfo(
-          `${autoUpdates.length} update(s) will be applied automatically on next startup`,
-        );
-      }
-
-      if (manualUpdates.length > 0) {
-        output.writeln();
-        output.printInfo('To update manually, run:');
-        output.writeln('  monomind update all');
-      }
+      output.printInfo('To update manually, run:');
+      output.writeln('  monomind update all');
 
       return { success: true };
     } finally {
@@ -177,11 +182,7 @@ const allCommand: Command = {
 
       if (results.length === 0) {
         output.printSuccess('All packages are up to date!');
-        if (hasLegacyPlatformMarker(ctx.cwd)) {
-          output.printInfo(
-            'Legacy platform setup detected; run monomind platforms upgrade --all to review and migrate it.',
-          );
-        }
+        printPostUpdateHints(ctx.cwd, Boolean(flags['dry-run']));
         return { success: true };
       }
 
@@ -235,11 +236,7 @@ const allCommand: Command = {
         }
       }
 
-      if (hasLegacyPlatformMarker(ctx.cwd)) {
-        output.printInfo(
-          'Legacy platform setup detected; run monomind platforms upgrade --all to review and migrate it.',
-        );
-      }
+      printPostUpdateHints(ctx.cwd, Boolean(flags['dry-run']));
 
       return { success: failed.length === 0 };
     } finally {
