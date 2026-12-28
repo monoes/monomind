@@ -92,7 +92,7 @@ export const LATEST_FLOOR: Record<ModelRuntime, Record<string, string>> = {
     // Only to judge a pin the user made: latestModel never returns it (blocked).
     fable: 'claude-fable-5-1',
   },
-  codex: { terra: 'gpt-6.1-terra' },
+  codex: { terra: 'gpt-5.6-terra' },
   antigravity: {
     'flash-high': 'gemini-3.8-flash-high',
     'helium-high': 'gemini-helium-high',

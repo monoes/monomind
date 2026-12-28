@@ -127,11 +127,11 @@ describe('model listings never offer a blocked model', () => {
         JSON.stringify({
           models: [
             { slug: 'gpt-6-astra', display_name: 'GPT-6-Astra', visibility: 'list' },
-            { slug: 'gpt-6.1-terra', display_name: 'GPT-6.1-Terra', visibility: 'list' },
+            { slug: 'gpt-5.6-terra', display_name: 'GPT-5.6-Terra', visibility: 'list' },
           ],
         }),
     });
-    expect(r.models.map((m) => m.id)).toEqual(['gpt-6.1-terra']);
+    expect(r.models.map((m) => m.id)).toEqual(['gpt-5.6-terra']);
   });
 });
 

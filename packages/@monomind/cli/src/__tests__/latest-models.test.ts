@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  currentModel,
   LATEST_FLOOR,
   latestModel,
   newestModel,
@@ -59,6 +60,11 @@ describe('parseModelId', () => {
     expect(parseModelId('gpt-6.1-sol')).toEqual({
       runtime: 'codex',
       family: 'sol',
+      version: [6, 1],
+    });
+    expect(parseModelId('gpt-6.1-terra')).toEqual({
+      runtime: 'codex',
+      family: 'terra',
       version: [6, 1],
     });
     expect(parseModelId('gemini-3.8-flash-high')).toEqual({
@@ -121,17 +127,17 @@ describe('latestModel', () => {
   it('uses the floor when there is no catalog', () => {
     writeFileSync(file, '{}');
     expect(latestModel('claude', 'haiku', { file })).toBe(LATEST_FLOOR.claude.haiku);
-    expect(latestModel('codex', 'terra', { file })).toBe('gpt-6.1-terra');
+    expect(latestModel('codex', 'terra', { file })).toBe('gpt-5.6-terra');
     expect(latestModel('antigravity', 'helium-high', { file })).toBe('gemini-helium-high');
   });
 
   it('takes a newer catalog entry over the floor', () => {
     writeFileSync(
       file,
-      JSON.stringify({ claude: ['claude-sonnet-5-7'], codex: ['gpt-6.2-terra'] }),
+      JSON.stringify({ claude: ['claude-sonnet-5-7'], codex: ['gpt-6.1-terra'] }),
     );
     expect(latestModel('claude', 'sonnet', { file })).toBe('claude-sonnet-5-7');
-    expect(latestModel('codex', 'terra', { file })).toBe('gpt-6.2-terra');
+    expect(latestModel('codex', 'terra', { file })).toBe('gpt-6.1-terra');
   });
 
   it('keeps the floor when the catalog lags behind it (the local Haiku alias is 4.5)', () => {
@@ -154,7 +160,7 @@ describe('latestModel', () => {
       haiku: 'claude-haiku-5-5',
       fable: 'claude-fable-5-1',
     });
-    expect(LATEST_FLOOR.codex.terra).toBe('gpt-6.1-terra');
+    expect(LATEST_FLOOR.codex.terra).toBe('gpt-5.6-terra');
     expect(LATEST_FLOOR.antigravity['flash-high']).toBe('gemini-3.8-flash-high');
     expect(LATEST_FLOOR.antigravity['helium-high']).toBe('gemini-helium-high');
     for (const runtime of Object.values(LATEST_FLOOR)) {
@@ -355,15 +361,22 @@ describe('outdatedModelHint', () => {
     for (const id of [
       'claude-opus-5-6',
       'claude-sonnet-5-6',
+      'gpt-5.6-terra',
       'gpt-6.1-terra',
       'gemini-3.8-flash-high',
       'gemini-helium-high',
+      'gemini-4-helium-high',
+      'gemini-4-neon-xhigh',
       'opus',
       'kimi-code/k3',
       'glm-5.2',
     ]) {
       expect(outdatedModelHint(id, { file }), id).toBeUndefined();
     }
+    expect(currentModel('gpt-5.6-terra', { file })).toBe('gpt-5.6-terra');
+    expect(currentModel('gpt-5.5-terra', { file })).toBe('gpt-5.6-terra');
+    expect(currentModel('gemini-helium-high', { file })).toBe('gemini-helium-high');
+    expect(currentModel('gemini-4-neon-xhigh', { file })).toBe('gemini-4-neon-xhigh');
   });
 });
 

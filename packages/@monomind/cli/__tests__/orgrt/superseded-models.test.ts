@@ -297,12 +297,12 @@ describe('agent models leaves superseded models out (§3)', () => {
       env: { PATH: '', CODEX_CLI_BIN: process.execPath },
       runCli: async () =>
         JSON.stringify({
-          models: ['gpt-6-sol', 'gpt-5.6-sol', 'gpt-6.1-terra', 'gpt-5.5'].map((slug) => ({
+          models: ['gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.5'].map((slug) => ({
             slug,
             visibility: 'list',
           })),
         }),
     });
-    expect(r.models.map((m) => m.id)).toEqual(['gpt-6-sol', 'gpt-6.1-terra', 'gpt-5.5']);
+    expect(r.models.map((m) => m.id)).toEqual(['gpt-6-sol', 'gpt-5.6-terra', 'gpt-5.5']);
   });
 });
