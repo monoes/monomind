@@ -34,7 +34,10 @@ export function handleWorkerTerminalCrash(opts: {
     .serialize()
     .queue.filter((m) => !mailbox.isInternal(m) && !m.startsWith(Mailbox.CONTINUE_PREFIX));
   const bossRt = running.agents.get(running.bossRoleId);
-  if (!bossRt || bossRt.mailbox.isClosed) return;
+  // A crashed coordinator's mailbox is closed. With a restart due, the notice
+  // waits in it: the restart checkpoint hands the queue to the new coordinator.
+  const restartDue = running.bossRestartScheduled === true;
+  if (!bossRt || (bossRt.mailbox.isClosed && !restartDue)) return;
   const guidance = isContextLimit
     ? ' This was a context-window overflow — re-dispatching the same task verbatim will fail identically. Break the work into smaller pieces (one file or section at a time) and do not paste large file contents in a single message.'
     : '';
@@ -56,7 +59,7 @@ export function handleWorkerTerminalCrash(opts: {
       `Unread mail left in "${role.id}"'s mailbox (${unreadMail.length}):\n${shown.join('\n')}`,
     );
   }
-  bossRt.mailbox.push(parts.join('\n'));
+  bossRt.mailbox.push(parts.join('\n'), { keepWhenClosed: restartDue });
   running.bus.emit({
     type: 'audit',
     from: running.bossRoleId,

@@ -197,4 +197,45 @@ describe('review 3 regressions', () => {
     expect(afterResume.some((m) => m.includes(`[task:${t2.id}] second task`))).toBe(false);
     expect(afterResume.some((m) => m.includes(`[task:${t3.id}] third task`))).toBe(false);
   }, 20_000);
+
+  it('gives the restarted coordinator one notice of a worker that crashed during the backoff', async () => {
+    const workerCrash = gate();
+    let bossTurns = 0;
+    let workerTurns = 0;
+    const fatal = (message: string) => Object.assign(new Error(message), { fatal: true });
+    const h = createHarness(
+      root,
+      release.signal,
+      async function* ({ roleId, tools, signal, sessionId }) {
+        if (roleId === 'boss' && bossTurns++ === 0) {
+          yield* dispatchPatch(tools, sessionId);
+        } else if (roleId === 'boss' && bossTurns === 2) {
+          throw fatal('boom-boss');
+        } else if (roleId === 'worker' && workerTurns++ === 0) {
+          await Promise.race([workerCrash.wait, waitAbort(signal, release.signal)]);
+          throw fatal('boom-worker');
+        } else {
+          yield* okTurn(sessionId, 'ok');
+        }
+      },
+    );
+    activeDaemon = h.daemon;
+    h.daemon.opts.bossRestartBackoffMs = [500, 500];
+    const run = await h.boot();
+    await vi.waitFor(() => expect(workerTurns).toBe(1), { timeout: 5_000 });
+    await h.daemon.deliver('alpha', 'boss', 'worker', 'note', 'UNREAD_MAIL');
+    run.agents.get('boss')!.mailbox.push('[message from worker] subject: s\n\ngo');
+    await vi.waitFor(() => expect(run.bossRestartScheduled).toBe(true), { timeout: 5_000 });
+    workerCrash.open();
+
+    const bossSaw = () => h.model.seenPrompts.get('boss') ?? [];
+    const notices = () => bossSaw().filter((m) => m.includes('boom-worker'));
+    await vi.waitFor(() => expect(notices()).toHaveLength(1), { timeout: 5_000 });
+    expect(h.daemon.getOrg('alpha')).not.toBe(run);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain('task-1');
+    const all = [...bossSaw(), ...(h.model.seenPrompts.get('worker') ?? [])];
+    expect(all.filter((m) => m.includes('UNREAD_MAIL'))).toEqual(notices());
+  }, 20_000);
 });

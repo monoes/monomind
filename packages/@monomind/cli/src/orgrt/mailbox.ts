@@ -88,10 +88,7 @@ export class Mailbox {
   /** Monotonic count of REAL (non-continuation) messages consumed by stream().
    *  The restart loop snapshots this around a session to tell progress from spin. */
   private consumedReal = 0;
-  /** The most recently shift()ed-but-not-yet-confirmed-processed message(s): set
-   *  right before stream() yields them, cleared once the generator is resumed
-   *  for the next pull (proof the runner asked for more, i.e. the prior turn
-   *  finished). A merged batch needs more proof than that: see `unconfirmed`. */
+  /** Last shifted message(s) not yet confirmed processed; merged batches use `unconfirmed`. */
   private inFlight: MergeableEntry[] | null = null;
   private unconfirmed = new UnconfirmedDeliveries();
   /** Number of entries at the front of `queue` that must be delivered one at a
@@ -168,8 +165,12 @@ export class Mailbox {
     for (let i = 0; i < count && i < this.queue.length; i++) this.queue[i].resentAssignment = true;
   }
 
-  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin; resentAssignment?: boolean }): void {
-    if (this.closed) return;
+  push(
+    text: string,
+    opts?: { verifiedOrigin?: QueuedOrigin; resentAssignment?: boolean; keepWhenClosed?: boolean },
+  ): void {
+    // keepWhenClosed: held unread for the checkpoint a coordinator restart reads.
+    if (this.closed && !opts?.keepWhenClosed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
@@ -440,15 +441,10 @@ export class Mailbox {
     if (count > 0) this.splitRemaining += count;
   }
 
-  /** Called by the crash-retry path right after a session dies abnormally. If
-   *  a message was mid-flight — shifted for the crashed generator's yield but
-   *  never confirmed processed, because the generator was abandoned at that
-   *  yield rather than resumed for another pull — put it back at the front of
-   *  the queue so the replacement session (built by the next stream() call)
-   *  gets it first instead of the queue staying empty and the new session
-   *  parking on the mailbox forever. An unconfirmed merged batch goes back
-   *  whole, with what was pulled behind it; `mergedOnly` leaves a single in
-   *  flight alone. A no-op when nothing was in flight. Returns the count. */
+  /** Crash-retry path: a message shifted for a session that died before pulling
+   *  again goes back to the front of the queue for the replacement session. An
+   *  unconfirmed merged batch goes back whole; `mergedOnly` leaves a single in
+   *  flight alone. Returns the count. */
   reclaimInFlight(opts?: { mergedOnly?: boolean }): number {
     const held = this.unconfirmed.entries;
     const single = !opts?.mergedOnly && this.inFlight?.length === 1 ? this.inFlight : [];
