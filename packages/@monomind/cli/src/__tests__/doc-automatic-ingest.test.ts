@@ -31,6 +31,7 @@ import {
   forgetStaleAutomatic,
   ingestDirectory,
   ingestDocument,
+  isSweptDocument,
   listDocuments,
 } from '../knowledge/document-pipeline.js';
 import { shutdownBridge } from '../memory/memory-bridge.js';
@@ -470,5 +471,32 @@ describe('deleted folders, missing files, and nested checkouts', () => {
       .map((m) => relative(wtProject, m.filePath).replace(/\\/g, '/'))
       .sort();
     expect(wtIndexed).toEqual(['README.md', 'indep/keep.md', 'sub/guide.md']);
+  });
+
+  it('indexes and watches a worktree or its parent when named by the user', async () => {
+    write('README.md');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'Test');
+    git('add', 'README.md');
+    git('commit', '-q', '-m', 'init');
+
+    mkdirSync(join(root, 'wts'), { recursive: true });
+    git('worktree', 'add', '-q', '-b', 'wt-y', join(root, 'wts/y'));
+    write('wts/y/n.md');
+
+    // Before naming, the watcher skips the same-repo worktree
+    expect(isSweptDocument(root, join(root, 'wts/y/n.md'))).toBe(false);
+
+    // Naming the parent folder `wts` indexes the worktree inside it and lets the watcher see it
+    await run('wts');
+    expect(indexed()).toEqual(['wts/y/README.md', 'wts/y/n.md']);
+    expect(isSweptDocument(root, join(root, 'wts/y/n.md'))).toBe(true);
+
+    // Naming a worktree directly also lets the watcher see files inside it
+    git('worktree', 'add', '-q', '-b', 'wt-z', join(root, 'z'));
+    write('z/note.md');
+    expect(isSweptDocument(root, join(root, 'z/note.md'))).toBe(false);
+    await run('z');
+    expect(isSweptDocument(root, join(root, 'z/note.md'))).toBe(true);
   });
 });

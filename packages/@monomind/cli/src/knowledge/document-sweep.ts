@@ -307,7 +307,7 @@ export async function ingestDirectory(
     scanDir,
     automatic ? { named } : undefined,
     (dir) => unreadable.push(dir),
-    { within, onSkippedLink: (p) => skippedLinks.push(p) },
+    { within, named, onSkippedLink: (p) => skippedLinks.push(p) },
   );
   // Indexed files the walk left out only because git ignores them, and that a
   // name keeps: they are refreshed too.
