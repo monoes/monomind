@@ -16,7 +16,9 @@ const incomplete = (impact: Impact): string => {
   if (!impact.possiblyIncomplete) return '';
   const why = impact.overrides?.length
     ? `overrides ${impact.overrides[0]}`
-    : 'imports with no call traced';
+    : impact.mentionedTests?.length
+      ? 'tests only mention it'
+      : 'imports with no call traced';
   return `, possibly incomplete (${why})`;
 };
 
@@ -60,11 +62,17 @@ function impactParts(impact: Impact, commandsFor: (files: string[]) => string[])
     left.length > 0
       ? `, … ${left.length} more (${tierCounts(left)}): monograph_impact name=${impact.name} allTests=true`
       : '';
-  lines.push(
-    total > 0
-      ? `  tests to run (${total}: ${tierCounts(impact.rankedTests)}): ${listed}${rest}`
-      : '  tests to run: none found by static analysis',
-  );
+  const mentioned = total === 0 ? (impact.mentionedTests ?? []) : [];
+  if (total > 0) {
+    lines.push(`  tests to run (${total}: ${tierCounts(impact.rankedTests)}): ${listed}${rest}`);
+  } else if (mentioned.length > 0) {
+    lines.push(
+      '  Tests that mention it (text match, not traced):',
+      ...mentioned.map((f) => `    ${f}`),
+    );
+  } else {
+    lines.push('  tests to run: none found by static analysis');
+  }
   const omittedDistant = impact.omittedDistantTests ?? 0;
   if (omittedDistant > 0) {
     const noun = omittedDistant === 1 ? 'distant test' : 'distant tests';

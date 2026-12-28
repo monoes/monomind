@@ -279,6 +279,8 @@ function renderImpact(
     );
   }
   const tests = result.rankedTests.filter((t) => matchesPath(page, t.filePath));
+  const allMentioned = result.rankedTests.length === 0 ? (result.mentionedTests ?? []) : [];
+  const mentioned = allMentioned.filter((f) => matchesPath(page, f));
   if (wanted('tests')) {
     const distantNote = omittedDistantLines(
       result.omittedDistantTests ?? 0,
@@ -295,7 +297,16 @@ function renderImpact(
       );
     }
     if (result.rankedTests.length === 0) {
-      lines.push('Tests to run: none found by static analysis.', ...distantNote, '');
+      if (mentioned.length > 0) {
+        lines.push(
+          'Tests that mention it (text match, not traced):',
+          ...mentioned.map((f) => `  ${f}`),
+          ...distantNote,
+          '',
+        );
+      } else if (allMentioned.length === 0) {
+        lines.push('Tests to run: none found by static analysis.', ...distantNote, '');
+      }
     }
   }
 
@@ -365,7 +376,7 @@ function renderImpact(
   // A list that is empty only because of an argument must say so.
   const totals: Array<[string, number, number]> = [
     ['callers', allCallers.length, callers.length],
-    ['tests', result.rankedTests.length, tests.length],
+    ['tests', result.rankedTests.length || allMentioned.length, tests.length || mentioned.length],
     ['importers', untraced.length, importers.length],
     ['types', typed.length, types.length],
     ['documents', mentions.length, documents.length],

@@ -20,6 +20,7 @@ import {
   listChanges,
 } from './detect-changes-git.js';
 import { directDependentsOf } from './impact.js';
+import { findMentionedTests } from './mentioned-tests.js';
 
 // ── Output type ────────────────────────────────────────────────────────────────
 
@@ -60,6 +61,8 @@ export interface MonographDetectChangesResult {
   affectedTests: string[];
   /** The same tests, each with how it reaches the change (its tier). */
   rankedTests: RankedTest[];
+  /** Untraced test files mentioning changed symbols/files when `rankedTests` is empty. */
+  mentionedTests: string[];
   /** Distant tests excluded because `includeDistant` was not set. */
   omittedDistantTests: number;
   /** What depends on a changed or removed signature and was not edited. */
@@ -280,6 +283,7 @@ export async function detectMonographChanges(
     affectedCallers: [],
     affectedTests: [],
     rankedTests: [],
+    mentionedTests: [],
     omittedDistantTests: 0,
     uneditedDependents: [],
     affectedProcesses: [],
@@ -332,6 +336,15 @@ export async function detectMonographChanges(
     result.rankedTests = selectedTests.tests;
     result.affectedTests = selectedTests.tests.map((t) => t.filePath);
     result.omittedDistantTests = selectedTests.omittedDistant;
+    if (result.rankedTests.length === 0) {
+      result.mentionedTests = findMentionedTests(db, {
+        names: result.affectedSymbols
+          .filter((s) => !isTestPath(`/${s.filePath}`))
+          .map((s) => s.name),
+        filePaths: files.filter((f) => !isTestPath(`/${f}`)),
+        root: repoPath,
+      });
+    }
     result.uneditedDependents = uneditedDependents(db, repoPath, signatures, {
       symbols: new Set(ids),
       files: new Set(files),

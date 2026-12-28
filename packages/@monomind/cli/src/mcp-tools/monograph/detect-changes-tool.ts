@@ -98,7 +98,15 @@ function renderChanges(
   lines.push(...tierLines(r.rankedTests));
   const listed = r.rankedTests.slice(offset, offset + testRows).map((t) => t.filePath);
   if (listed.length > 0) lines.push(...runLines(run(listed)));
-  if (r.rankedTests.length === 0) lines.push('', 'Tests to run: none found by static analysis.');
+  if (r.rankedTests.length === 0) {
+    const mentioned = r.mentionedTests ?? [];
+    if (mentioned.length > 0) {
+      lines.push('', 'Tests that mention it (text match, not traced):');
+      for (const f of mentioned) lines.push(`  ${f}`);
+    } else {
+      lines.push('', 'Tests to run: none found by static analysis.');
+    }
+  }
   lines.push(
     ...omittedDistantLines(r.omittedDistantTests ?? 0, 'pass includeDistant=true to include'),
   );
