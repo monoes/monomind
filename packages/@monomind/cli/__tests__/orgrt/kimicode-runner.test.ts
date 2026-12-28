@@ -169,21 +169,29 @@ function makeFakeKimi(body: string): { bin: string; logFile: string; tmpDir: str
   return { bin, logFile, tmpDir };
 }
 
-// Shared prelude: answer `--help` (modern `-p --stdin` by default, or legacy
-// `--print` when FAKE_KIMI_LEGACY_PRINT is set), otherwise read the prompt
-// from stdin and log `{ argv, prompt }` for the invocation.
+// Shared prelude: answer `--help` (modern `-p --stdin` by default, legacy
+// `--print` when FAKE_KIMI_LEGACY_PRINT is set, `-p <text>` without `--stdin`
+// when FAKE_KIMI_PROMPT_ARG is set, or exit 1 when FAKE_KIMI_HELP_FAIL is set),
+// otherwise read the prompt from stdin (or `-p <val>` in prompt-arg mode) and
+// log `{ argv, prompt }` for the invocation.
 const FAKE_KIMI_PRELUDE = `
 const argv = process.argv.slice(2);
 if (argv.includes('--help')) {
-  if (process.env.FAKE_KIMI_LEGACY_PRINT) {
+  if (process.env.FAKE_KIMI_HELP_FAIL) {
+    process.exit(1);
+  } else if (process.env.FAKE_KIMI_LEGACY_PRINT) {
     console.log('Usage: kimi [OPTIONS]\\n  --print  Run in print mode\\n  --output-format TEXT');
+  } else if (process.env.FAKE_KIMI_PROMPT_ARG) {
+    console.log('Usage: kimi [OPTIONS]\\n  -p, --prompt <text>  Non-interactive prompt\\n  --output-format <fmt>');
   } else {
     console.log('Usage: kimi [OPTIONS]\\n  -p, --prompt [text]  Non-interactive prompt\\n  --stdin  Read prompt from stdin\\n  --output-format <fmt>');
   }
   process.exit(0);
 }
-const prompt = require('fs').readFileSync(0, 'utf8');
-require('fs').appendFileSync(process.env.FAKE_KIMI_LOG, JSON.stringify({ argv, prompt }) + '\\n');
+const stdinText = require('fs').readFileSync(0, 'utf8');
+const pIdx = argv.indexOf('-p');
+const prompt = process.env.FAKE_KIMI_PROMPT_ARG && pIdx !== -1 ? argv[pIdx + 1] : stdinText;
+require('fs').appendFileSync(process.env.FAKE_KIMI_LOG, JSON.stringify({ argv, prompt, stdinText }) + '\\n');
 `;
 
 /** Parse the fake binary's invocation log. */
@@ -456,6 +464,54 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
       });
       const { messages } = await collect(new KimiCodeAgentRunner(bin), args);
       expect(messages.find((m) => m.type === 'assistant')?.text).toBe('legacy ok');
+      const [inv] = readInvocations(logFile);
+      expect(inv.argv.slice(0, 3)).toEqual(['--print', '--output-format', 'stream-json']);
+      expect(inv.argv).not.toContain('--stdin');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('passes prompt as the value of -p (never --stdin) when --help names neither --stdin nor --print (kimi 0.29..2.10)', async () => {
+    const { bin, logFile, tmpDir } = makeFakeKimi(`
+      console.log(JSON.stringify({ role: 'assistant', content: 'got:' + prompt }));
+    `);
+    try {
+      const args = makeRunArgs(bin, tmpDir, {
+        prompt: (async function* () {
+          yield 'real task prompt';
+        })(),
+        env: {
+          KIMI_CODE_HOME: path.join(tmpDir, 'kimi-home'),
+          FAKE_KIMI_LOG: logFile,
+          FAKE_KIMI_PROMPT_ARG: '1',
+        },
+      });
+      const { messages } = await collect(new KimiCodeAgentRunner(bin), args);
+      expect(messages.find((m) => m.type === 'assistant')?.text).toBe('got:real task prompt');
+      const [inv] = readInvocations(logFile);
+      expect(inv.argv.slice(0, 4)).toEqual(['-p', 'real task prompt', '--output-format', 'stream-json']);
+      expect(inv.argv).not.toContain('--stdin');
+      expect(inv.argv).not.toContain('--print');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('falls back to --print (origin/main behavior) when --help cannot be read', async () => {
+    const { bin, logFile, tmpDir } = makeFakeKimi(`
+      console.log(JSON.stringify({ role: 'assistant', content: 'fallback ok' }));
+    `);
+    try {
+      const args = makeRunArgs(bin, tmpDir, {
+        env: {
+          KIMI_CODE_HOME: path.join(tmpDir, 'kimi-home'),
+          FAKE_KIMI_LOG: logFile,
+          FAKE_KIMI_HELP_FAIL: '1',
+        },
+      });
+      const { messages } = await collect(new KimiCodeAgentRunner(bin), args);
+      expect(messages.find((m) => m.type === 'assistant')?.text).toBe('fallback ok');
       const [inv] = readInvocations(logFile);
       expect(inv.argv.slice(0, 3)).toEqual(['--print', '--output-format', 'stream-json']);
       expect(inv.argv).not.toContain('--stdin');

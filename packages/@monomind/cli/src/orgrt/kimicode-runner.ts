@@ -110,8 +110,9 @@ export class KimiCodeAgentRunner implements AgentRunner {
   private async detectPromptMode(bin: string, args: AgentRunArgs): Promise<KimiPromptMode> {
     if (this.promptMode) return this.promptMode;
     const probe = await probeKimiHelp(bin, args);
+    if (!probe.clean) return 'print';
     const mode = kimiPromptMode(probe.help);
-    if (probe.clean) this.promptMode = mode;
+    this.promptMode = mode;
     return mode;
   }
 

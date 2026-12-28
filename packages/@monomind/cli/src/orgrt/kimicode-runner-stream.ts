@@ -29,19 +29,19 @@ const TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 /** Timeout for the one-shot `kimi --help` capability probe. */
 const HELP_PROBE_TIMEOUT_MS = 5000;
 
-/** Non-interactive stdin invocation style supported by the installed `kimi`.
- *  - `prompt-stdin`: Kimi Code CLI v2.x (`-p --stdin`, where `--print` was removed
- *    and `--stdin` was added in v2.11.0).
- *  - `print`: legacy Python `kimi-cli` v0.x/v1.x (`--print`, which reads stdin
- *    when no `-p` is given and has no `--stdin`). */
-export type KimiPromptMode = 'prompt-stdin' | 'print';
+/** Non-interactive invocation style supported by the installed `kimi`.
+ *  - `prompt-stdin`: Kimi Code CLI v2.11+ (`-p --stdin`, prompt on stdin).
+ *  - `print`: legacy Python `kimi-cli` v0.x/v1.x (`--print`, prompt on stdin);
+ *    also the fallback when `--help` cannot be read (matching origin/main).
+ *  - `prompt-arg`: Kimi Code CLI 0.29..2.10 (`-p <prompt>`, no `--stdin` or
+ *    `--print`). */
+export type KimiPromptMode = 'prompt-stdin' | 'print' | 'prompt-arg';
 
-/** Pick the non-interactive stdin flag style from `kimi --help` output. */
+/** Pick the non-interactive prompt style from readable `kimi --help` output. */
 export function kimiPromptMode(helpText: string): KimiPromptMode {
-  if (/(?:^|\s)--print\b/.test(helpText) && !/(?:^|\s)--stdin\b/.test(helpText)) {
-    return 'print';
-  }
-  return 'prompt-stdin';
+  if (/(?:^|\s)--stdin\b/.test(helpText)) return 'prompt-stdin';
+  if (/(?:^|\s)--print\b/.test(helpText)) return 'print';
+  return 'prompt-arg';
 }
 
 /** Run `kimi --help` once to tell modern Kimi Code CLI (`-p --stdin`) apart
@@ -99,22 +99,25 @@ export async function* streamTurn(
   agentFile: string | undefined,
   emptySkillsDir: string | undefined,
   outcome: TurnOutcome,
-  promptMode: KimiPromptMode = 'prompt-stdin',
+  promptMode: KimiPromptMode = 'print',
 ): AsyncGenerator<KimiStreamEvent> {
-  // The prompt goes over STDIN, not `-p <text>`: a single argv element is
-  // capped at 128 KiB on Linux (E2BIG), and a tool-results prompt can
-  // exceed that. Modern Kimi Code CLI (v2.x) removed `--print` and uses
-  // `-p --stdin` to read the prompt from stdin; legacy Python `kimi-cli`
-  // (v0.x/v1.x) still uses `--print` without `-p`.
+  // Prefer stdin when the installed CLI supports it (avoids the 128 KiB
+  // per-argv Linux E2BIG cap): `-p --stdin` on Kimi Code CLI v2.11+, `--print`
+  // on legacy Python `kimi-cli` v0.x/v1.x (and when `--help` is unreadable).
+  // On Kimi Code CLI 0.29..2.10 (neither `--stdin` nor `--print`), pass the
+  // prompt directly as the value of `-p` so `--stdin` is never consumed as the
+  // prompt text.
   //
   // No approval flag: kimi's prompt mode always runs "auto" (never ask) and
   // rejects --yolo/--auto next to a prompt, so full access needs none.
   // `emptySkillsDir`/`agentFile` are undefined when the caller keeps the
   // user's own kimi setup (coder mode: --access full / --settings).
   const cliArgs: string[] =
-    promptMode === 'print'
-      ? ['--print', '--output-format', 'stream-json']
-      : ['-p', '--stdin', '--output-format', 'stream-json'];
+    promptMode === 'prompt-stdin'
+      ? ['-p', '--stdin', '--output-format', 'stream-json']
+      : promptMode === 'prompt-arg'
+        ? ['-p', promptText, '--output-format', 'stream-json']
+        : ['--print', '--output-format', 'stream-json'];
   if (emptySkillsDir) cliArgs.push('--skills-dir', emptySkillsDir);
   if (sessionId) {
     cliArgs.push('--session', sessionId);
@@ -159,7 +162,11 @@ export async function* streamTurn(
   // this write EPIPE — surfaced via the exit code/stderr below, not as an
   // unhandled stream error.
   child.stdin?.on('error', () => {});
-  child.stdin?.end(promptText);
+  if (promptMode === 'prompt-arg') {
+    child.stdin?.end();
+  } else {
+    child.stdin?.end(promptText);
+  }
 
   let stderrTail = '';
   child.stderr?.on('data', (c: Buffer) => {
