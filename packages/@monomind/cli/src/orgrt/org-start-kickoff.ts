@@ -52,8 +52,11 @@ export function clearBossRestartOrigins(daemon: OrgDaemon, name: string): void {
 const STALE_BOSS_MAIL_RE =
   /^(?:Org "[^"]+" (?:started|resumed) |\[system:turn-continue\]|\[system:context-limit\])/;
 const NON_ASSIGNMENT_TASK_LINE_RE =
-  /^\[task:[^\]\s]+\]\s+(?:(?:DONE|ESCALATED|NOT CLOSED|STILL OPEN)\s+—\s|CANCELLED\b)/;
+  /^\[task:[^\]\s]+\]\s+(?:\[loadout:[^\]]+\]\s+)?(?:(?:DONE|ESCALATED|NOT CLOSED|STILL OPEN)\s+—\s|CANCELLED\b)/;
 const TASK_TAG_START_RE = /^\[task:([^\]\s]+)\]\s+/;
+/** Runtime notices that share a batch with task lines (batchOrder puts them last). */
+const SYSTEM_NOTICE_RE =
+  /^\[(?:budget|deferred spawn|watch|watchdog|approval|delivery-integrity blocker)\] /;
 const MAIL_HEADER_RE =
   /^\[(?:message from [^\]]+\] subject: |answer from human\] |question dismissed by human\] )/;
 
@@ -67,6 +70,7 @@ function stripSingleAssignments(msg: string, taskIds: ReadonlySet<string>): stri
       kept.push(...parts.slice(i));
       break;
     }
+    if (SYSTEM_NOTICE_RE.test(part)) inDropped = false;
     const match = TASK_TAG_START_RE.exec(part);
     if (match) {
       if (NON_ASSIGNMENT_TASK_LINE_RE.test(part)) {
