@@ -132,4 +132,73 @@ describe('MCP lazy-load concurrency', () => {
       registry.CATEGORY_LOADERS.pick = saved;
     }
   });
+
+  it('one failing core category does not break tools/list, logs the failure, and retries later', async () => {
+    vi.resetModules();
+    const registry = await import('../mcp-client-registry.js');
+    const { handleMCPMessage } = await import('../mcp-stdio-handler.js');
+
+    let failKnowledge = true;
+    const saved = registry.CATEGORY_LOADERS.knowledge;
+    registry.CATEGORY_LOADERS.knowledge = async () => {
+      if (failKnowledge) throw new Error('broken knowledge module');
+      return saved();
+    };
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const first = await handleMCPMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 's');
+      expect(first?.error).toBeUndefined();
+      const firstNames = ((first?.result as { tools?: Array<{ name: string }> })?.tools ?? []).map(
+        (t) => t.name,
+      );
+      expect(firstNames).toContain('monograph_query');
+      expect(firstNames).not.toContain('knowledge_search');
+      expect(errSpy.mock.calls.map((c) => c.join(' ')).join('\n')).toMatch(/knowledge.*broken/i);
+
+      failKnowledge = false;
+      const second = await handleMCPMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, 's');
+      expect(second?.error).toBeUndefined();
+      const secondNames = (
+        (second?.result as { tools?: Array<{ name: string }> })?.tools ?? []
+      ).map((t) => t.name);
+      expect(secondNames).toContain('knowledge_search');
+    } finally {
+      registry.CATEGORY_LOADERS.knowledge = saved;
+    }
+  });
+
+  it('ensureAllLoaded serves loaded categories when one fails, logs it, and retries later', async () => {
+    vi.resetModules();
+    const registry = await import('../mcp-client-registry.js');
+
+    let failPick = true;
+    const saved = registry.CATEGORY_LOADERS.pick;
+    registry.CATEGORY_LOADERS.pick = async () => {
+      if (failPick) throw new Error('broken pick module');
+      return [
+        {
+          name: 'pick_recovered_all',
+          description: 'recovered',
+          inputSchema: { type: 'object', properties: {} },
+          handler: async () => ({ ok: true }),
+        },
+      ];
+    };
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await registry.ensureAllLoaded();
+      expect(registry.TOOL_REGISTRY.has('monograph_query')).toBe(true);
+      expect(registry.isCategoryLoaded('pick')).toBe(false);
+      expect(errSpy.mock.calls.map((c) => c.join(' ')).join('\n')).toMatch(/pick.*broken/i);
+
+      failPick = false;
+      await registry.ensureAllLoaded();
+      expect(registry.isCategoryLoaded('pick')).toBe(true);
+      expect(registry.TOOL_REGISTRY.has('pick_recovered_all')).toBe(true);
+    } finally {
+      registry.CATEGORY_LOADERS.pick = saved;
+    }
+  });
 });
