@@ -320,8 +320,9 @@ function ensureFTS5Triggers(driver: SqlDriver): void {
       DELETE FROM memory_entries_fts WHERE rowid IN (
         SELECT f.rowid FROM memory_fts_replacing r
           CROSS JOIN memory_entries_fts f ON f.entry_id = r.entry_id
-          WHERE r.entry_id = NEW.id);
-      DELETE FROM memory_fts_replacing WHERE entry_id = NEW.id;
+          WHERE r.entry_id = NEW.id
+             OR NOT EXISTS (SELECT 1 FROM memory_entries e WHERE e.id = r.entry_id));
+      DELETE FROM memory_fts_replacing;
       INSERT INTO memory_entries_fts(entry_id, key, content)
         VALUES (NEW.id, NEW.key, NEW.content);
     END;
@@ -329,8 +330,13 @@ function ensureFTS5Triggers(driver: SqlDriver): void {
     DROP TRIGGER IF EXISTS memory_entries_fts_bi;
     CREATE TRIGGER memory_entries_fts_bi
     BEFORE INSERT ON memory_entries
-    WHEN EXISTS (SELECT 1 FROM memory_entries WHERE id = NEW.id) BEGIN
-      INSERT OR IGNORE INTO memory_fts_replacing (entry_id) VALUES (NEW.id);
+    WHEN EXISTS (SELECT 1 FROM memory_entries WHERE id = NEW.id)
+      OR EXISTS (SELECT 1 FROM memory_entries WHERE namespace = NEW.namespace AND key = NEW.key)
+    BEGIN
+      INSERT OR IGNORE INTO memory_fts_replacing (entry_id)
+        SELECT id FROM memory_entries WHERE id = NEW.id
+        UNION
+        SELECT id FROM memory_entries WHERE namespace = NEW.namespace AND key = NEW.key;
     END;
 
     DROP TRIGGER IF EXISTS memory_entries_fts_ad;
@@ -360,7 +366,8 @@ function ensureFTS5Triggers(driver: SqlDriver): void {
 function dedupeFTS5Rows(driver: SqlDriver): void {
   driver.exec(`
     DELETE FROM memory_entries_fts
-    WHERE rowid NOT IN (SELECT MAX(rowid) FROM memory_entries_fts GROUP BY entry_id);
+    WHERE entry_id NOT IN (SELECT id FROM memory_entries)
+       OR rowid NOT IN (SELECT MAX(rowid) FROM memory_entries_fts GROUP BY entry_id);
   `);
 }
 

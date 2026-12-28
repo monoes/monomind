@@ -30,7 +30,7 @@ export async function bridgeRecordUsage(options: {
   entryIds: string[];
   dbPath?: string;
 }): Promise<{ success: boolean; updated: number; skipped?: SkippedEntry[] } | null> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return null;
   try {
     const ids = (options.entryIds ?? []).slice(0, 100);
@@ -50,7 +50,7 @@ export async function bridgeRecordAccess(options: {
   entryIds: string[];
   dbPath?: string;
 }): Promise<void> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return;
   try {
     if (backend.recordAccess?.(options.entryIds)) await flushBackend(backend);
@@ -66,7 +66,7 @@ export async function bridgeRecordSearch(options: {
   zeroHit: boolean;
   dbPath?: string;
 }): Promise<void> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return;
   try {
     backend.recordSearch?.(options.surface, options.method, options.zeroHit);
@@ -79,7 +79,7 @@ export async function bridgeRecordSearch(options: {
 export async function bridgeSearchUsage(options?: {
   dbPath?: string;
 }): Promise<SearchUsage | null> {
-  const backend = await getBackend(options?.dbPath);
+  const backend = await getBackend(options?.dbPath, { loadEmbedder: false });
   if (!backend) return null;
   try {
     return backend.searchUsage?.() ?? null;
@@ -110,7 +110,7 @@ export async function bridgeApplyFeedback(options: {
   alreadyApplied?: boolean;
   error?: string;
 } | null> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return null;
 
   try {

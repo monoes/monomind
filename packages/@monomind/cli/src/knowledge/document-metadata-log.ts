@@ -66,13 +66,49 @@ export function unreadableMetadataLines(rootDir: string): string[] {
   return readLines(file).filter((line) => !parse(line));
 }
 
+interface MetadataCacheEntry {
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+  ino: number;
+  records: DocumentMeta[];
+}
+
+const metadataCache = new Map<string, MetadataCacheEntry>();
+
 /** The live records: last-wins per (filePath, scope), tombstones dropped.
  *  Duplicates are expected, since concurrent ingests append to one file. */
 export function readMetadata(rootDir: string): DocumentMeta[] {
+  const file = logPath(rootDir);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    metadataCache.delete(file);
+    return [];
+  }
+  const hit = metadataCache.get(file);
+  if (
+    hit &&
+    hit.mtimeMs === stat.mtimeMs &&
+    hit.ctimeMs === stat.ctimeMs &&
+    hit.size === stat.size &&
+    hit.ino === stat.ino
+  ) {
+    return hit.records.slice();
+  }
   const latest = new Map<string, DocumentMeta>();
   for (const m of readMetadataLog(rootDir)) latest.set(`${m.filePath}\0${m.scope}`, m);
   // chunkCount -1 records are removal tombstones (see removeMetadataEntry)
-  return [...latest.values()].filter((m) => m.chunkCount >= 0);
+  const records = [...latest.values()].filter((m) => m.chunkCount >= 0);
+  metadataCache.set(file, {
+    mtimeMs: stat.mtimeMs,
+    ctimeMs: stat.ctimeMs,
+    size: stat.size,
+    ino: stat.ino,
+    records,
+  });
+  return records.slice();
 }
 
 /** The lines worth keeping, in order: each document's newest version records,
@@ -130,6 +166,7 @@ export function appendMetadata(rootDir: string, meta: DocumentMeta): void {
   const file = metadataPath(rootDir);
   withFileLockSync(`${file}.lock`, () => {
     fs.appendFileSync(file, `${JSON.stringify(meta)}\n`, 'utf-8');
+    metadataCache.delete(file);
     try {
       compactIfMostlyDead(file);
     } catch {

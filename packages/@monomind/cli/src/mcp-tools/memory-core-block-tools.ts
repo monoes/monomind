@@ -4,7 +4,7 @@
  * and injected at SessionStart.
  */
 
-import { CORE_MEMORY_MAX_BYTES, type CoreMemoryPatch, patchCoreMemory } from '@monoes/memory';
+import type { CoreMemoryPatch } from '@monoes/memory';
 import { sanitizeError } from '../utils/input-guards.js';
 import { getProjectCwd, type MCPTool } from './types.js';
 
@@ -92,6 +92,18 @@ export const memoryCorePatch: MCPTool = {
       if (mode === 'patch' && (typeof params.old_text !== 'string' || writeText === null)) {
         return { success: false, error: 'patch mode requires string old_text and new_text' };
       }
+
+      let memoryMod: typeof import('@monoes/memory');
+      try {
+        memoryMod = await import('@monoes/memory');
+      } catch {
+        return {
+          success: false,
+          error:
+            'Optional package @monoes/memory is not available; install @monoes/memory to use memory_core_patch',
+        };
+      }
+      const { CORE_MEMORY_MAX_BYTES, patchCoreMemory } = memoryMod;
 
       if (writeText && writeText.length > 0) {
         if (Buffer.byteLength(writeText, 'utf8') > CORE_MEMORY_MAX_BYTES * 4) {

@@ -178,7 +178,7 @@ export async function bridgeDeleteEntry(options: {
   deleted: boolean;
   error?: string;
 } | null> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return null;
 
   try {
@@ -294,7 +294,7 @@ export async function bridgeAddToHNSW(options: {
   dbPath?: string;
 }): Promise<{ success: boolean; indexSize?: number; error?: string } | null> {
   // The SQLite backend indexes entries automatically on store — this is a no-op
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(options.dbPath, { loadEmbedder: false });
   if (!backend) return null;
   try {
     const stats = await backend.getStats();
@@ -319,7 +319,7 @@ export async function bridgeGetHNSWStatus(dbPath?: string): Promise<{
   dimensions: number;
   cachePath: string | null;
 } | null> {
-  const backend = await getBackend(dbPath);
+  const backend = await getBackend(dbPath, { loadEmbedder: false });
   if (!backend || typeof backend.getAnnStatus !== 'function') return null;
   try {
     return { available: true, ...backend.getAnnStatus() };
@@ -339,7 +339,7 @@ export async function bridgeForceBuildHNSW(dbPath?: string): Promise<{
   dimensions: number;
   cachePath: string | null;
 } | null> {
-  const backend = await getBackend(dbPath);
+  const backend = await getBackend(dbPath, { loadEmbedder: false });
   if (!backend || typeof backend.forceBuildAnnIndex !== 'function') return null;
   try {
     return await backend.forceBuildAnnIndex(activeBridgeEmbeddingSpec().dims);
