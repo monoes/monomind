@@ -13,6 +13,7 @@
  * skills under `.monomind/org-skills`, so every guard below reads both.
  */
 
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -371,10 +372,16 @@ describe('release org config', () => {
       );
       // GitHub reports a job that never got a runner as run conclusion `failure`.
       expect(gateText).toMatch(/never got a runner[\s\S]*\.steps \| length\) == 0/);
+      const jqFilter =
+        '.jobs[] | select((.conclusion == "success" or .conclusion == "skipped" or (.conclusion == "cancelled" and (.steps | length) == 0) or .name == "cli") | not) | .name';
+      expect(gateText).toContain(jqFilter);
+      expect(ops).toContain(jqFilter);
       expect(gateText).toMatch(
-        /no job other than the `cli` aggregate job when a `cli shard` job is among those cancelled with 0 steps has conclusion `failure`/,
+        /record `attempt` before running `gh run rerun[\s\S]{0,200}up to 5 min until `attempt` increases \(else NO-GO\)/,
       );
-      expect(gateText).toMatch(/attempt[\s\S]{0,120}has increased/);
+      expect(ops).toMatch(
+        /record `attempt` before one `gh run rerun[\s\S]{0,120}wait up to 5 min for `attempt` to increase \(else NO-GO\)/,
+      );
       expect(ops).toMatch(/never got a runner/);
       expect(gateText).toMatch(/only `success` on both workflows continues/i);
       expect(gateText).toMatch(/NO-GO/);
@@ -387,6 +394,64 @@ describe('release org config', () => {
       );
       expect(ops).toMatch(/NO-GO/);
     });
+
+    const hasJq = spawnSync('jq', ['--version'], { stdio: 'ignore' }).status === 0;
+    // reason: jq binary may not be installed in minimal environments
+    it.runIf(hasJq)(
+      'the rerun-forbidding jq filter from the release skills classifies starved, hung, failed, and green job lists',
+      () => {
+        const match = publish.match(/--json jobs --jq '([^']+)'/);
+        expect(match).not.toBeNull();
+        const filter = match![1];
+        expect(ops).toContain(`jq -r '${filter}'`);
+
+        const runFilter = (
+          jobs: Array<{ name: string; conclusion: string; steps: Array<{ name: string }> }>,
+        ): string =>
+          execFileSync('jq', ['-r', filter], {
+            input: JSON.stringify({ jobs }),
+            encoding: 'utf8',
+          }).trim();
+
+        // 1. One starved shard -> empty output (rerun allowed)
+        expect(
+          runFilter([
+            { name: 'Root suite', conclusion: 'success', steps: [{ name: 'test' }] },
+            { name: 'cli shard 1/4', conclusion: 'cancelled', steps: [] },
+            { name: 'cli shard 2/4', conclusion: 'success', steps: [{ name: 'test' }] },
+            { name: 'cli', conclusion: 'failure', steps: [{ name: 'check' }] },
+          ]),
+        ).toBe('');
+
+        // 2. One starved shard and one hung shard (cancelled with steps) -> forbids rerun
+        expect(
+          runFilter([
+            { name: 'cli shard 1/4', conclusion: 'cancelled', steps: [] },
+            { name: 'cli shard 2/4', conclusion: 'cancelled', steps: [{ name: 'Run cli tests' }] },
+            { name: 'cli', conclusion: 'failure', steps: [{ name: 'check' }] },
+          ]),
+        ).toBe('cli shard 2/4');
+
+        // 3. One real failure -> forbids rerun
+        expect(
+          runFilter([
+            { name: 'cli shard 1/4', conclusion: 'failure', steps: [{ name: 'Run cli tests' }] },
+            { name: 'cli shard 2/4', conclusion: 'success', steps: [{ name: 'Run cli tests' }] },
+            { name: 'cli', conclusion: 'failure', steps: [{ name: 'check' }] },
+          ]),
+        ).toBe('cli shard 1/4');
+
+        // 4. All green (and skipped) -> empty output
+        expect(
+          runFilter([
+            { name: 'Root suite', conclusion: 'success', steps: [{ name: 'test' }] },
+            { name: 'Optional job', conclusion: 'skipped', steps: [] },
+            { name: 'cli shard 1/4', conclusion: 'success', steps: [{ name: 'Run cli tests' }] },
+            { name: 'cli', conclusion: 'success', steps: [{ name: 'check' }] },
+          ]),
+        ).toBe('');
+      },
+    );
   });
 
   /** Cross-run lessons: findings become org memory that later runs recall. */
