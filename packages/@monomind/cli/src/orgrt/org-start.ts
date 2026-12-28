@@ -21,11 +21,14 @@ import { agentRoles } from './endpoint-roles.js';
 import { attachForwarder } from './forwarder.js';
 import { hostSleep } from './host-suspend.js';
 import * as idleWatchdog from './idle-watchdog.js';
+import type { QueuedOrigin } from './mailbox.js';
 import * as orgMemory from './org-memory.js';
 import {
+  clearBossRestartOrigins,
   deliverStartKickoff,
   prepareBossRestartRole,
   requeueUnassignedRunningTasks,
+  takeBossRestartOrigins,
 } from './org-start-kickoff.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
@@ -65,18 +68,8 @@ export async function startOrg(
   // run's worktree path while it's still being force-removed.
   const inflightStop = daemon.stopping.get(name);
   if (inflightStop) await inflightStop;
-  // Bug 2 (TOCTOU race): this existence check is synchronous, but the real
-  // registration into `this.orgs` doesn't happen until deep inside
-  // startOrgInner, after several genuine `await` points (the provider
-  // validation dynamic import, `git worktree add` for workspace:
-  // 'worktree'). Two concurrent startOrg(name) calls — e.g. the
-  // scheduler's tick, the runfile poll loop, and autoWake firing close
-  // together — could each pass this check before either registered,
-  // spawning two duplicate runs with separate budget/policy counters that
-  // both write the same shared per-org files. Reserve the name in
-  // `startingOrgs` synchronously, in the same tick as the check, so a
-  // second concurrent call sees the reservation and is rejected instead of
-  // racing ahead to spawn a duplicate.
+  // Bug 2 (TOCTOU): reserve the name synchronously before any await in
+  // startOrgInner so concurrent startOrg calls cannot spawn duplicate runs.
   if (daemon.orgs.has(name)) throw new Error(`org ${name} already running`);
   if (daemon.startingOrgs.has(name)) throw new Error(`org ${name} already starting`);
   daemon.startingOrgs.add(name);
@@ -316,7 +309,11 @@ async function startOrgInner(
   // Extracted so a role that fails its gate check can be spawned later by
   // scheduleDeferredSpawn() once resources free up, without re-running the
   // gate logic or duplicating the session-wiring below.
-  const spawnRole = (role: OrgRole, roleCheckpoint?: RoleCheckpoint): void => {
+  const spawnRole = (
+    role: OrgRole,
+    roleCheckpoint?: RoleCheckpoint,
+    mailboxOrigins?: Record<string, QueuedOrigin>,
+  ): void => {
     if (running.agents.has(role.id)) return;
     if (isSessionlessRole(role)) return; // M2: no session, mailbox or slot
     // #552: nothing spawns while the org-wide run_config.budget_tokens ceiling
@@ -339,7 +336,7 @@ async function startOrgInner(
       running,
       role,
       roleCheckpoint?.generation ?? 0,
-      { roleCheckpoint },
+      { roleCheckpoint, mailboxOrigins },
     );
     running.agents.set(role.id, runtime);
     daemon.abandoned.get(name)?.delete(role.id); // a gave-up deferral that started after all
@@ -360,15 +357,18 @@ async function startOrgInner(
     });
   };
 
+  const restartOrigins = options?.bossRestart
+    ? takeBossRestartOrigins(daemon, name)
+    : (clearBossRestartOrigins(daemon, name), undefined);
   if (options?.resume && checkpoint) {
     const restoredRoles = new Set(Object.keys(checkpoint.roleState));
     for (const [roleId, rawRoleState] of Object.entries(checkpoint.roleState)) {
       const role = def.roles.find((r) => r.id === roleId);
       if (!role) continue;
-      const roleState = options.bossRestart
-        ? prepareBossRestartRole(roleId, bossRole.id, rawRoleState)
-        : rawRoleState;
-      spawnRole(role, roleState);
+      const prepared = options.bossRestart
+        ? prepareBossRestartRole(roleId, bossRole.id, rawRoleState, restartOrigins?.[roleId])
+        : { roleState: rawRoleState, mailboxOrigins: undefined };
+      spawnRole(role, prepared.roleState, prepared.mailboxOrigins);
     }
     if (!running.agents.has(bossRole.id)) {
       spawnRole(bossRole);

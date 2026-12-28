@@ -1,11 +1,20 @@
 // packages/@monomind/cli/__tests__/orgrt/boss-restart-recovery.test.ts
 // Verifies boss-restart recovery behaviors using the real OrgDaemon with fake providers.
 
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import type { AgentMessage, AgentRunArgs, AgentRunner } from '../../src/orgrt/agent-runner.js';
+import {
+  CHECKPOINT_VERSION,
+  generateChecksum,
+  type OrgCheckpoint,
+  validateCheckpoint,
+} from '../../src/orgrt/checkpoint.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { OrgDefSchema } from '../../src/orgrt/types.js';
 import {
   createHarness,
   dispatchPatch,
@@ -117,4 +126,141 @@ describe('coordinator restart revives crashed workers', () => {
     await vi.waitFor(() => expect(daemon.stopping.has('alpha')).toBe(false), { timeout: 5_000 });
     expect(readRuntime(root).closedBy).toBe('boss-restart-exhausted');
   }, 20_000);
+});
+
+describe('mailbox origins persistence and disk resume', () => {
+  it('does not write mailboxOrigins to runtime.json and ignores it when resuming from disk', async () => {
+    const rawWorkerPrompts: string[] = [];
+    let workerTurn1Started = false;
+    let firstRun: ReturnType<OrgDaemon['getOrg']>;
+    const runner: AgentRunner = {
+      async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+        const roleId = args.env.MONOMIND_ORG_ROLE;
+        for await (const raw of args.prompt) {
+          const text = String(raw.message.content);
+          if (roleId === 'worker') {
+            rawWorkerPrompts.push(text);
+            if (firstRun && daemon.getOrg('alpha') === firstRun) {
+              workerTurn1Started = true;
+              await new Promise<void>((_, reject) => {
+                const abort = () => reject(new Error('Operation aborted'));
+                if (args.signal?.aborted) abort();
+                else args.signal?.addEventListener('abort', abort, { once: true });
+              });
+            }
+          }
+          yield { type: 'assistant', text: 'ok', session_id: `s-${roleId}` };
+          yield { type: 'result', subtype: 'success', session_id: `s-${roleId}` };
+        }
+      },
+    };
+    mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
+    writeFileSync(
+      join(root, '.monomind/orgs/alpha.json'),
+      JSON.stringify(
+        OrgDefSchema.parse({
+          name: 'alpha',
+          goal: 'check runtime.json origins',
+          roles: [
+            { id: 'boss', type: 'boss', reports_to: null },
+            { id: 'worker', type: 'specialist', reports_to: 'boss' },
+          ],
+          run_config: { idle_minutes: 0 },
+        }),
+      ),
+    );
+    const daemon = new OrgDaemon(root, {
+      runner,
+      forward: false,
+      crossProcess: false,
+      stopWaitMs: 60,
+    });
+    activeDaemon = daemon;
+
+    firstRun = await daemon.startOrg('alpha', TASK_TEXT);
+    await daemon.deliver('alpha', 'boss', 'worker', 'start', 'begin');
+    await vi.waitFor(() => expect(workerTurn1Started).toBe(true), { timeout: 5_000 });
+
+    // Queue a verified human message, then stop the org and inspect runtime.json on disk.
+    firstRun.agents
+      .get('worker')!
+      .mailbox.push('[message from human] subject: answer:q-1\n\nYES_FROM_HUMAN', {
+        verifiedOrigin: 'human',
+      });
+    await daemon.stopOrg('alpha');
+
+    const rtPath = join(root, '.monomind/orgs/alpha/runtime.json');
+    const rtRaw = readFileSync(rtPath, 'utf8');
+    expect(rtRaw).not.toContain('mailboxOrigins');
+
+    // Now write a valid-checksum checkpoint that DOES include mailboxOrigins on disk,
+    // and verify resumeOrg ignores it (same standing as origin/main).
+    const partial = {
+      version: CHECKPOINT_VERSION,
+      status: 'stopped' as const,
+      run: 'run-20260101000000-disk',
+      pid: process.pid,
+      updated: new Date().toISOString(),
+      roleState: {
+        boss: {
+          mailboxQueue: [],
+          mailboxClosed: false,
+          tokensUsed: 0,
+          costUsd: null,
+          status: 'stopped' as const,
+          generation: 0,
+          respawnCount: 0,
+          effectiveRoleOverrides: {},
+          queuedDuringSwap: [],
+          retiredUsage: { tokens: 0, costUsd: 0 },
+        },
+        worker: {
+          mailboxQueue: [
+            '[message from human] subject: answer:q-disk\n\nFROM_DISK_MAIL',
+            '[message from boss] subject: second\n\nSECOND_DISK_MAIL',
+          ],
+          mailboxOrigins: { '0': 'human' },
+          mailboxClosed: false,
+          tokensUsed: 0,
+          costUsd: null,
+          status: 'stopped' as const,
+          generation: 0,
+          respawnCount: 0,
+          effectiveRoleOverrides: {},
+          queuedDuringSwap: [],
+          retiredUsage: { tokens: 0, costUsd: 0 },
+        },
+      },
+      pendingRoles: [],
+    };
+    const cp: OrgCheckpoint = {
+      ...partial,
+      checksum: generateChecksum(partial as unknown as Omit<OrgCheckpoint, 'checksum'>),
+    };
+    expect(validateCheckpoint(cp)).toBe(true);
+    writeFileSync(rtPath, JSON.stringify({ status: 'stopped', run: cp.run, checkpoint: cp }));
+
+    firstRun = undefined;
+    const beforeCount = rawWorkerPrompts.length;
+    const resumed = await daemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    await vi.waitFor(
+      () => {
+        const batch = rawWorkerPrompts.slice(beforeCount).find((m) => m.includes('FROM_DISK_MAIL'));
+        expect(batch).toBeTruthy();
+      },
+      { timeout: 5_000 },
+    );
+
+    const batch = rawWorkerPrompts.slice(beforeCount).find((m) => m.includes('FROM_DISK_MAIL'))!;
+    const header = /^\[system:batched-delivery count=(\d+) nonce=([0-9a-f]+)\]/.exec(batch);
+    expect(header).not.toBeNull();
+    const count = header![1];
+    const nonce = header![2];
+    expect(batch).toMatch(
+      new RegExp(
+        `<<<QUEUED_MESSAGE \\d+/${count} nonce=${nonce} origin=agent-mail>>>\\n\\[message from human\\] subject: answer:q-disk`,
+      ),
+    );
+  }, 15_000);
 });

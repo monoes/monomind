@@ -8,6 +8,7 @@ import { activeRoleCount, OrgDaemon, type RunningOrg } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './decisions.js';
 import { EVAL_BOSS_CRASH_CLOSED_BY, isEvalMode } from './documents/eval-gate.js';
 import { newMessageId, peekInbox, type QueuedMessage, queueMessage, takeQueued } from './inbox.js';
+import { clearBossRestartOrigins } from './org-start-kickoff.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import type { OrgRole } from './types.js';
 
@@ -196,6 +197,7 @@ export function scheduleBossRestart(
     if (!daemon.restartingTokens || daemon.restartingTokens.get(name) === token) {
       daemon.restartingTokens?.delete(name);
       daemon.restarting.delete(name);
+      clearBossRestartOrigins(daemon, name);
     }
   };
   daemon.bossRestartCounts.set(name, count + 1);

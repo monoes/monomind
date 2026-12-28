@@ -20,7 +20,7 @@ import { effectiveRolePolicy } from './effective-role-policy.js';
 import { fileToolRoots } from './file-roots.js';
 import { isOrgFatalError } from './kimicode-runner-parse.js';
 import { resolveLoadout, sessionLoadoutFor } from './loadouts.js';
-import { isRecoverableCloseReason, Mailbox } from './mailbox.js';
+import { isRecoverableCloseReason, Mailbox, type QueuedOrigin } from './mailbox.js';
 import { PolicyEngine } from './policy.js';
 import { buildRoleSessionOpts } from './role-session-opts.js';
 import { computeReplacementBudget } from './role-slot.js';
@@ -47,6 +47,7 @@ export function spawnRoleIncarnation(
   generation: number,
   opts: {
     roleCheckpoint?: RoleCheckpoint;
+    mailboxOrigins?: Record<string, QueuedOrigin>;
     abort?: AbortController;
     budgetTokensOverride?: number;
   } = {},
@@ -115,11 +116,7 @@ export function spawnRoleIncarnation(
   }
   const mailbox = new Mailbox();
   if (roleCheckpoint?.mailboxQueue?.length) {
-    restoreMailboxQueue(
-      { mailbox } as any,
-      roleCheckpoint.mailboxQueue,
-      roleCheckpoint.mailboxOrigins,
-    );
+    restoreMailboxQueue({ mailbox } as any, roleCheckpoint.mailboxQueue, opts.mailboxOrigins);
   }
   // A recoverable close (budget exhaustion) is left open on resume — see
   // isRecoverableCloseReason's doc comment. Re-closing it here would

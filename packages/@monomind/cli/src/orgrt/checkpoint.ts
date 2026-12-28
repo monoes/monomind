@@ -12,8 +12,6 @@ import type { OrgTask } from './task-dag.js';
 export interface RoleCheckpoint {
   /** Message queue content (actual messages, not just count) */
   mailboxQueue: string[];
-  /** Verified origin per mailboxQueue index (only present when any entry has one). */
-  mailboxOrigins?: Record<string, QueuedOrigin>;
   /** Whether the mailbox was closed */
   mailboxClosed: boolean;
   /** Why it was closed, if given a reason (e.g. 'token-budget') — see
@@ -149,10 +147,8 @@ export function captureCheckpoint(
   // Capture state for each running agent
   for (const [roleId, runtime] of org.agents) {
     const slot = org.roleSlots?.get(roleId);
-    const mb = runtime.mailbox.serialize();
     roleState[roleId] = {
-      mailboxQueue: mb.queue,
-      ...(mb.origins ? { mailboxOrigins: mb.origins } : {}),
+      mailboxQueue: runtime.mailbox.serialize().queue,
       mailboxClosed: runtime.mailbox.isClosed,
       mailboxCloseReason: runtime.mailbox.closeReason,
       tokensUsed: runtime.policy.usage,
@@ -366,7 +362,7 @@ export function mergeCheckpoint(
 
     // Restore mailbox queue
     if (restoreMailboxes && roleState.mailboxQueue.length > 0) {
-      restoreMailboxQueue(runtime, roleState.mailboxQueue, roleState.mailboxOrigins);
+      restoreMailboxQueue(runtime, roleState.mailboxQueue);
     }
 
     // Restore mailbox closed state — EXCEPT for a recoverable close

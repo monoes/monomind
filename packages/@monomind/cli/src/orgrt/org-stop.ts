@@ -16,6 +16,7 @@ import {
   readIdleRecord,
 } from './idle-deadline.js';
 import { closeOrgRunBrowsers } from './org-browsers.js';
+import { clearBossRestartOrigins, stashBossRestartOrigins } from './org-start-kickoff.js';
 import { releaseHeldReleaseLock, releaseReleaseLock } from './release-guard.js';
 import { finishOriginDrift } from './release-guard-cleanup.js';
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
@@ -227,6 +228,8 @@ async function finishStop(
       err instanceof Error ? err.message : err,
     );
   }
+  if (closedBy === 'boss-restart') stashBossRestartOrigins(daemon, name, org);
+  else clearBossRestartOrigins(daemon, name);
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
   org.pendingDispatch?.clear();
   for (const a of org.agents.values()) a.mailbox.close();

@@ -2,11 +2,47 @@
 // Coordinator kickoff formatting and boss-restart role sanitization for org-start.ts.
 
 import type { OrgCheckpoint, RoleCheckpoint } from './checkpoint.js';
+import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { openTasksOf } from './idle-deadline.js';
-import { isRecoverableCloseReason, parseMergedMessages } from './mailbox.js';
+import { isRecoverableCloseReason, parseMergedMessages, type QueuedOrigin } from './mailbox.js';
 import { readHistory } from './reporting.js';
 import type { TaskDag } from './task-dag.js';
+
+type RoleOriginsMap = Record<string, Record<string, QueuedOrigin>>;
+
+/** In-memory verified mailbox origins carried only across an in-process
+ *  coordinator restart; never persisted to runtime.json. */
+const restartMailboxOrigins = new WeakMap<OrgDaemon, Map<string, RoleOriginsMap>>();
+
+export function stashBossRestartOrigins(daemon: OrgDaemon, name: string, org: RunningOrg): void {
+  const byRole: RoleOriginsMap = {};
+  for (const [roleId, runtime] of org.agents) {
+    const origins = runtime.mailbox.serialize().origins;
+    if (origins) byRole[roleId] = origins;
+  }
+  let map = restartMailboxOrigins.get(daemon);
+  if (!map) {
+    map = new Map();
+    restartMailboxOrigins.set(daemon, map);
+  }
+  map.set(name, byRole);
+}
+
+export function takeBossRestartOrigins(
+  daemon: OrgDaemon,
+  name: string,
+): RoleOriginsMap | undefined {
+  const map = restartMailboxOrigins.get(daemon);
+  if (!map) return undefined;
+  const origins = map.get(name);
+  map.delete(name);
+  return origins;
+}
+
+export function clearBossRestartOrigins(daemon: OrgDaemon, name: string): void {
+  restartMailboxOrigins.get(daemon)?.delete(name);
+}
 
 const STALE_BOSS_MAIL_RE =
   /^(?:Org "[^"]+" (?:started|resumed) |\[system:turn-continue\]|\[system:context-limit\])/;
@@ -59,7 +95,8 @@ export function prepareBossRestartRole(
   roleId: string,
   bossRoleId: string,
   roleState: RoleCheckpoint,
-): RoleCheckpoint {
+  inMemoryOrigins?: Record<string, QueuedOrigin>,
+): { roleState: RoleCheckpoint; mailboxOrigins?: Record<string, QueuedOrigin> } {
   const fresh: RoleCheckpoint = {
     ...roleState,
     sessionId: undefined,
@@ -71,33 +108,36 @@ export function prepareBossRestartRole(
       (roleState.mailboxClosed && !isRecoverableCloseReason(roleState.mailboxCloseReason))
     ) {
       return {
-        ...fresh,
-        status: 'stopped',
-        mailboxClosed: false,
-        mailboxCloseReason: undefined,
-        error: undefined,
-        mailboxQueue: [],
-        mailboxOrigins: undefined,
+        roleState: {
+          ...fresh,
+          status: 'stopped',
+          mailboxClosed: false,
+          mailboxCloseReason: undefined,
+          error: undefined,
+          mailboxQueue: [],
+        },
       };
     }
-    return fresh;
+    return { roleState: fresh, mailboxOrigins: inMemoryOrigins };
   }
   const keptQueue: string[] = [];
-  let keptOrigins: RoleCheckpoint['mailboxOrigins'];
+  let keptOrigins: Record<string, QueuedOrigin> | undefined;
   for (let i = 0; i < roleState.mailboxQueue.length; i++) {
     const msg = roleState.mailboxQueue[i];
     if (STALE_BOSS_MAIL_RE.test(msg)) continue;
-    const origin = roleState.mailboxOrigins?.[String(i)];
+    const origin = inMemoryOrigins?.[String(i)];
     if (origin) (keptOrigins ??= {})[String(keptQueue.length)] = origin;
     keptQueue.push(msg);
   }
   return {
-    ...fresh,
-    status: 'stopped',
-    mailboxClosed: false,
-    mailboxCloseReason: undefined,
-    error: undefined,
-    mailboxQueue: keptQueue,
+    roleState: {
+      ...fresh,
+      status: 'stopped',
+      mailboxClosed: false,
+      mailboxCloseReason: undefined,
+      error: undefined,
+      mailboxQueue: keptQueue,
+    },
     mailboxOrigins: keptOrigins,
   };
 }
