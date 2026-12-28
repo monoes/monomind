@@ -48,18 +48,18 @@ function readLock(lockPath: string): LockInfo | null {
 }
 
 let tempSeq = 0;
-const HARDLINK_UNSUPPORTED = new Set(['ENOTSUP', 'EPERM', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV']);
 
 let linkImpl: typeof linkSync = linkSync;
-/** Override `linkSync` in tests (e.g. to simulate ENOTSUP); pass null to restore. */
+/** Override `linkSync` in tests (e.g. to simulate ENOTSUP/EISDIR); pass null to restore. */
 export function setEmbedLinkImplForTest(fn: typeof linkSync | null): void {
   linkImpl = fn ?? linkSync;
 }
 
 /**
  * Atomically create `targetPath` with `content` already written (never visible
- * as 0 bytes). Only EEXIST means the lock is held; if the filesystem does not
- * support hard links, fall back to exclusive create (`wx`).
+ * as 0 bytes). Only EEXIST means the lock is held; on any other link error
+ * (e.g. ENOTSUP on exFAT or EISDIR on Windows FAT/exFAT), fall back to
+ * exclusive create (`wx`).
  */
 function atomicCreateExclusive(targetPath: string, content: string): boolean {
   const tmp = `${targetPath}.tmp.${process.pid}.${++tempSeq}.${Math.random().toString(36).slice(2)}`;
@@ -68,18 +68,14 @@ function atomicCreateExclusive(targetPath: string, content: string): boolean {
     linkImpl(tmp, targetPath);
     return true;
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'EEXIST') return false;
-    if (code && HARDLINK_UNSUPPORTED.has(code)) {
-      try {
-        writeFileSync(targetPath, content, { flag: 'wx' });
-        return true;
-      } catch (wxErr) {
-        if ((wxErr as NodeJS.ErrnoException)?.code === 'EEXIST') return false;
-        throw wxErr;
-      }
+    if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') return false;
+    try {
+      writeFileSync(targetPath, content, { flag: 'wx' });
+      return true;
+    } catch (wxErr) {
+      if ((wxErr as NodeJS.ErrnoException)?.code === 'EEXIST') return false;
+      throw wxErr;
     }
-    throw err;
   } finally {
     try {
       unlinkSync(tmp);

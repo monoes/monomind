@@ -196,36 +196,39 @@ describe('detached embedding job with lockfile', () => {
     }
   }, 60_000);
 
-  it('falls back to exclusive create (wx) when hard links fail with ENOTSUP', async () => {
-    const dir = makeTmp('mg-embed-enotsup-');
-    const dbPath = join(dir, 'monograph.db');
-    const embedJob = (await import(
-      '../mcp-tools/monograph/embed-job.js'
-    )) as typeof import('../mcp-tools/monograph/embed-job.js') & {
-      setEmbedLinkImplForTest?: (fn: ((a: string, b: string) => void) | null) => void;
-    };
-    const enotsup = () => {
-      const err = new Error('operation not supported') as NodeJS.ErrnoException;
-      err.code = 'ENOTSUP';
-      throw err;
-    };
-    embedJob.setEmbedLinkImplForTest?.(enotsup);
-    try {
-      expect(embedJob.setEmbedLinkImplForTest).toBeTypeOf('function');
-      expect(claimEmbedLock(dbPath)).toBe(true);
-      // While held by our live PID, a second claim must still fail (EEXIST).
-      expect(claimEmbedLock(dbPath)).toBe(false);
-      releaseEmbedLock(dbPath);
-      expect(existsSync(embedLockPath(dbPath))).toBe(false);
+  it.each(['ENOTSUP', 'EISDIR'])(
+    'falls back to exclusive create (wx) when hard links fail with %s',
+    async (code) => {
+      const dir = makeTmp(`mg-embed-${code.toLowerCase()}-`);
+      const dbPath = join(dir, 'monograph.db');
+      const embedJob = (await import(
+        '../mcp-tools/monograph/embed-job.js'
+      )) as typeof import('../mcp-tools/monograph/embed-job.js') & {
+        setEmbedLinkImplForTest?: (fn: ((a: string, b: string) => void) | null) => void;
+      };
+      const failLink = () => {
+        const err = new Error(`link failed: ${code}`) as NodeJS.ErrnoException;
+        err.code = code;
+        throw err;
+      };
+      embedJob.setEmbedLinkImplForTest?.(failLink);
+      try {
+        expect(embedJob.setEmbedLinkImplForTest).toBeTypeOf('function');
+        expect(claimEmbedLock(dbPath)).toBe(true);
+        // While held by our live PID, a second claim must still fail (EEXIST).
+        expect(claimEmbedLock(dbPath)).toBe(false);
+        releaseEmbedLock(dbPath);
+        expect(existsSync(embedLockPath(dbPath))).toBe(false);
 
-      // Reclaiming a stale lock also works when hard links return ENOTSUP.
-      writeFileSync(embedLockPath(dbPath), '999999\n1000\n');
-      expect(claimEmbedLock(dbPath)).toBe(true);
-      releaseEmbedLock(dbPath);
-    } finally {
-      embedJob.setEmbedLinkImplForTest?.(null);
-    }
-  });
+        // Reclaiming a stale lock also works when hard links fail with this error.
+        writeFileSync(embedLockPath(dbPath), '999999\n1000\n');
+        expect(claimEmbedLock(dbPath)).toBe(true);
+        releaseEmbedLock(dbPath);
+      } finally {
+        embedJob.setEmbedLinkImplForTest?.(null);
+      }
+    },
+  );
 
   it.each(['monomind.config.json', '.monomind/config.json'])(
     'runs child with project root as cwd and passes MONOMIND_OFFLINE=1 from %s',
