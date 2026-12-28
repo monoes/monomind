@@ -213,11 +213,13 @@ function calculateCost(model, inputTokens, outputTokens, cacheWrite, cacheRead, 
   var costs = getModelCosts(model, at);
   if (!costs) return 0;
   var multiplier = (speed === 'fast') ? costs.fast : 1;
-  return multiplier * (
-    inputTokens * costs.in +
-    outputTokens * costs.out +
-    cacheWrite * costs.cw +
-    cacheRead * costs.cr +
+  return (
+    multiplier * (
+      inputTokens * costs.in +
+      outputTokens * costs.out +
+      cacheWrite * costs.cw +
+      cacheRead * costs.cr
+    ) +
     (webSearch || 0) * WEB_SEARCH_COST
   );
 }

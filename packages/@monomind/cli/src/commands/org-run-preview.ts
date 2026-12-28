@@ -326,7 +326,7 @@ const EXTRA_MODEL_RATE_PER_1M: Record<string, number> = {
   'kimi-k2': 3,
   'kimi-code/k3': 3,
   'kimi-code/k3-256k': 3,
-  'gemini-3.1-pro': 8,
+  'gemini-3.1-pro': 12,
 };
 const DEFAULT_RATE_PER_1M = 10;
 const AVG_TOKENS_PER_TURN = 2000;
