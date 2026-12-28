@@ -417,7 +417,6 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
   // mock's GET / carries none.
   it('pairs dashboard-token and known-projects.json via HTTP only, using a dead childPid to force the foreign-server path', async () => {
     const { spawn } = await import('node:child_process');
-    const port = isolatedPort();
     const mockAuth = 'fixture-' + 'pairing-test-value';
     const serverHomeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-serverhome-'));
     // Real server homes always have a data/ dir (packaged with the CLI) —
@@ -470,11 +469,15 @@ describe('control-start: foreign-server pairing works without lsof (Windows regr
         }
         res.writeHead(404); res.end('Not found');
       });
-      server.listen(${port}, '127.0.0.1', () => process.stderr.write('READY'));
+      server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port)));
     `,
     );
-    const mock = spawn(process.execPath, [mockScript], { stdio: ['ignore', 'ignore', 'pipe'] });
-    await new Promise((resolve) => mock.stderr.on('data', resolve));
+    const mock = spawn(process.execPath, [mockScript], { stdio: ['ignore', 'pipe', 'inherit'] });
+    // The system picks a free port; a guessed one may belong to another program.
+    const port = await new Promise((resolve, reject) => {
+      mock.stdout.once('data', (d) => resolve(Number(d)));
+      mock.once('exit', (code) => reject(new Error(`mock server exited with ${code}`)));
+    });
 
     const boundReportPath = path.join(tmpDir, `.bound-report-${port}.json`);
     try {
