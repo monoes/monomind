@@ -153,10 +153,14 @@ for (const { name, create } of BACKENDS) {
       driver.exec('PRAGMA foreign_keys = OFF');
       driver.exec("INSERT INTO memory_embeddings (entry_id, embedding) VALUES ('gone', x'00')");
       driver.exec("INSERT INTO memory_entry_tags (entry_id, tag) VALUES ('gone', 't')");
-      const fts = backend.fts5Available ? 1 : 0;
+      const fts = backend.fts5Available ? 2 : 0;
       if (fts) {
+        const live = await backend.getByKey(NS, 'doc:aaa:0');
         driver.exec(
           "INSERT INTO memory_entries_fts(entry_id, key, content) VALUES ('gone', 'k', 'c')",
+        );
+        driver.exec(
+          `INSERT INTO memory_entries_fts(entry_id, key, content) VALUES ('${live!.id}', 'doc:aaa:0', 'stale dup')`,
         );
       }
 

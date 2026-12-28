@@ -9,11 +9,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createDefaultEntry } from '@monoes/memory';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { docCommand } from '../commands/doc.js';
 import { ingestDocument } from '../knowledge/document-pipeline.js';
 import { bridgeGetDbPath, shutdownBridge } from '../memory/memory-bridge.js';
 import { getBackend } from '../memory/memory-bridge-backend.js';
+import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
 
 const ORIGINAL_CWD = process.cwd();
@@ -174,5 +175,57 @@ describe('doc gc', () => {
   it('rejects --apply together with --dry-run', async () => {
     const result = await gc({ apply: true, 'dry-run': true });
     expect(result.success).toBe(false);
+  });
+
+  it('repairs existing FTS orphans and duplicate index rows once on --apply and counts them without deleting entries', async () => {
+    const backend = await getBackend();
+    const kept = createDefaultEntry({
+      key: 'plain-kept-entry',
+      content: 'precious user entry',
+      namespace: 'default',
+    });
+    await backend.store(kept);
+
+    // Plant one vanished-id FTS orphan (as left by a pre-fix (namespace,key) replace)
+    // and one stale duplicate FTS row for the live entry (as left by an older release).
+    const driver = (backend as any).driver;
+    driver.run('INSERT INTO memory_entries_fts(entry_id, key, content) VALUES (?, ?, ?)', [
+      'vanished-prior-id',
+      'plain-kept-entry',
+      'old vanished content',
+    ]);
+    driver.run('INSERT INTO memory_entries_fts(entry_id, key, content) VALUES (?, ?, ?)', [
+      kept.id,
+      'plain-kept-entry',
+      'stale duplicate content',
+    ]);
+
+    const ftsRows = () =>
+      driver.all('SELECT entry_id FROM memory_entries_fts WHERE key = ?', ['plain-kept-entry']);
+    expect(ftsRows()).toHaveLength(3);
+
+    const dry = await gc({ 'dry-run': true });
+    expect(dry.success).toBe(true);
+    expect((dry.data as { orphans: { fts: number } }).orphans.fts).toBe(2);
+    expect(ftsRows()).toHaveLength(3);
+
+    const listSpy = vi.spyOn(output, 'printList');
+    try {
+      const applied = await gc({ apply: true });
+      expect(applied.success).toBe(true);
+      expect((applied.data as { orphans: { fts: number } }).orphans.fts).toBe(2);
+      expect(listSpy.mock.calls.flat(2).join('\n')).toContain('2 orphan full-text row(s)');
+    } finally {
+      listSpy.mockRestore();
+    }
+    expect(ftsRows()).toHaveLength(1);
+    // Live entry itself must never be touched.
+    const reloaded = await backend.getByKey('default', 'plain-kept-entry');
+    expect(reloaded?.id).toBe(kept.id);
+    expect(reloaded?.content).toBe('precious user entry');
+
+    // Second run finds zero orphans.
+    const second = await gc({ apply: true });
+    expect((second.data as { orphans: { fts: number } }).orphans.fts).toBe(0);
   });
 });
