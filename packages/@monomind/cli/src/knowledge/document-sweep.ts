@@ -25,12 +25,19 @@ import { effectiveRoot } from './document-store.js';
 import type { BatchIngestResult, ReconcileReport } from './document-types.js';
 import { walkDocuments } from './document-walk.js';
 
+const STRAY_DIR_ENTRIES = new Set(['icon', 'icon\r', 'desktop.ini', 'thumbs.db']);
+
+function isStrayDirEntry(name: string): boolean {
+  return name.startsWith('.') || STRAY_DIR_ENTRIES.has(name.toLowerCase());
+}
+
 /** Why the files below `dir` may not be judged, if they may not: it holds
- *  nothing at all, which is also what an unmounted volume looks like, it is not
- *  there, or it cannot be read. */
+ *  nothing at all (ignoring dot files, Icon, desktop.ini and Thumbs.db), which
+ *  is also what an unmounted volume looks like, it is not there, or it cannot
+ *  be read. */
 function doubt(dir: string): 'empty' | 'missing' | 'unreadable' | undefined {
   try {
-    return fs.readdirSync(dir).length === 0 ? 'empty' : undefined;
+    return fs.readdirSync(dir).some((name) => !isStrayDirEntry(name)) ? undefined : 'empty';
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
   }

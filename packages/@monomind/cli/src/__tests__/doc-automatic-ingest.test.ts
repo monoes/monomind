@@ -317,6 +317,30 @@ describe('deleted folders, missing files, and nested checkouts', () => {
     expect(indexed()).toEqual(['linked/doc.md', 'mnt/share/doc.md', 'vol/doc.md']);
   });
 
+  it('treats folders containing only dot files, Icon, desktop.ini, or Thumbs.db as empty', async () => {
+    const strays = [
+      ['s1', '.DS_Store'],
+      ['s2', '.gitkeep'],
+      ['s3', 'Icon'],
+      ['s4', 'desktop.ini'],
+      ['s5', 'Thumbs.db'],
+    ] as const;
+    for (const [dir] of strays) write(`mnt/${dir}/doc.md`);
+    await run('.');
+
+    for (const [dir, stray] of strays) {
+      rmSync(join(root, `mnt/${dir}/doc.md`));
+      write(`mnt/${dir}/${stray}`, '');
+    }
+
+    const day0 = Date.UTC(2026, 0, 1);
+    await forgetStaleAutomatic(root, { now: day0 });
+    await forgetStaleAutomatic(root, { now: day0 + 4 * DAY });
+    await forgetStaleAutomatic(root, { now: day0 + 8 * DAY });
+
+    expect(indexed()).toEqual(strays.map(([dir]) => `mnt/${dir}/doc.md`));
+  });
+
   it('requires continuous absence (resets after >7d gap, requires 3 distinct days, clears on restore)', async () => {
     write('data/a.md');
     write('data/b.md');

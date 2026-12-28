@@ -135,8 +135,16 @@ function missingDocuments(indexed) {
   };
 }
 
+const STRAY_DIR_ENTRIES = new Set(['icon', 'icon\r', 'desktop.ini', 'thumbs.db']);
+
+function isStrayDirEntry(name) {
+  return name.charAt(0) === '.' || STRAY_DIR_ENTRIES.has(name.toLowerCase());
+}
+
 function isEmptyDirectory(dir) {
-  try { return fs.readdirSync(dir).length === 0; } catch (_) { return false; }
+  try {
+    return !fs.readdirSync(dir).some(function(name) { return !isStrayDirEntry(name); });
+  } catch (_) { return false; }
 }
 
 function isSafeMissingOutsideDocs(root, filePath) {
@@ -168,7 +176,7 @@ function isSafeMissingOutsideDocs(root, filePath) {
   }
   try {
     if (fs.statSync(nearest).dev !== rootDev) return false;
-    return fs.readdirSync(nearest).length > 0;
+    return fs.readdirSync(nearest).some(function(name) { return !isStrayDirEntry(name); });
   } catch (_) { return false; }
 }
 

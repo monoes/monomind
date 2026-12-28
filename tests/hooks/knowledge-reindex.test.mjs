@@ -259,6 +259,25 @@ describe('when the session-start reindex runs', () => {
     expect(starts()).toBe(false);
   });
 
+  it('treats folders with only dot files, Icon, desktop.ini, or Thumbs.db as empty', () => {
+    write('doc/.DS_Store', '');
+    write('mnt/a/.gitkeep', '');
+    write('mnt/b/Icon', '');
+    write('mnt/c/desktop.ini', '');
+    write('mnt/d/Thumbs.db', '');
+    indexed(
+      'README.md',
+      'docs/plan.md',
+      'doc/unmounted.md',
+      'mnt/a/doc.md',
+      'mnt/b/doc.md',
+      'mnt/c/doc.md',
+      'mnt/d/doc.md',
+    );
+
+    expect(starts()).toBe(false);
+  });
+
   it('starts at most once per day for a deleted file outside docs/ and clears restored entries', () => {
     indexed('README.md', 'docs/plan.md', 'other/guide.md');
 
