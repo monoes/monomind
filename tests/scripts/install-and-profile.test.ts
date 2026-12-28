@@ -94,7 +94,7 @@ describe('scripts/install.sh', () => {
     expect(mcpAdd).not.toContain('MONOMIND_CWD=');
   });
 
-  it('does not install claude-code unprompted and passes -y to npx', () => {
+  it('installs claude-code when missing and passes -y to npx', () => {
     const { work, log, env } = makeStubs({ includeClaude: false });
     const res = spawnSync('bash', [INSTALL_SH, '--doctor'], {
       cwd: work,
@@ -104,7 +104,7 @@ describe('scripts/install.sh', () => {
     expect(res.status).toBe(0);
 
     const calls = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
-    expect(calls.some((c) => c.includes('@anthropic-ai/claude-code'))).toBe(false);
+    expect(calls).toContain('npm install -g @anthropic-ai/claude-code');
 
     const npxCalls = calls.filter((c) => c.startsWith('npx '));
     expect(npxCalls.length).toBeGreaterThan(0);
