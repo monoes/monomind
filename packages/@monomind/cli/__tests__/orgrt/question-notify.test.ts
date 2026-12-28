@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -307,5 +307,44 @@ describe('question-notify — daemon lifecycle, dedupe and pre-expiry reminder',
     expect(running.busEvents().some((e) => e.reason === 'hold-expired')).toBe(true);
     expect(running.busEvents().some((e) => e.reason === 'idle-nudge')).toBe(true);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('question-notify — non-blocking question asked again as blocking', () => {
+  it('announces the change once, as a new blocking question, keeping one entry', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'qnotify-flip-'));
+    const home = mkdtempSync(join(tmpdir(), 'qnotify-flip-home-'));
+    mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
+    writeFileSync(
+      join(root, '.monomind/orgs/o.json'),
+      JSON.stringify({
+        name: 'o',
+        goal: 'g',
+        roles: [{ id: 'boss', title: 'Boss', type: 'boss', reports_to: null }],
+      }),
+    );
+    const { calls, execFile } = recorder();
+    daemon = new OrgDaemon(root, {
+      queryFn: okQuery as any,
+      forward: false,
+      stopWaitMs: 200,
+      questionNotify: { execFile, env: CLEAN_ENV, platform: 'darwin', home },
+    });
+    const running = await daemon.startOrg('o');
+    const events = () => running.busEvents().filter((e) => e.type === 'question');
+
+    const first = await daemon.askHuman('o', 'boss', 'which region?', false);
+    const qid = /q-\d+-[a-z0-9]+/.exec(first)![0];
+    await daemon.askHuman('o', 'boss', 'which region?', true);
+    await daemon.askHuman('o', 'boss', 'which region?', true);
+
+    expect(events().map((e) => (e.data as any).blocking)).toEqual([false, true]);
+    expect((events()[1].data as any).questionId).toBe(qid);
+    expect(calls).toHaveLength(1);
+    const stored = JSON.parse(
+      readFileSync(join(root, '.monomind/orgs/o/questions.json'), 'utf8'),
+    ).questions;
+    expect(stored).toHaveLength(1);
+    expect(stored[0].blocking).toBe(true);
   });
 });

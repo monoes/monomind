@@ -181,6 +181,14 @@ export function askHumanRecord(
       if (blocking && existing.blocking === false) {
         existing.blocking = true;
         writeQuestions(daemon.root, org, data);
+        // Announced like a new blocking question, under the same id.
+        const { questionId } = existing;
+        running?.bus.emit({
+          type: 'question',
+          from: role,
+          data: { questionId, question, blocking },
+        });
+        notifyBlockingQuestionOpened(daemon, org, { questionId, role, question, blocking });
       }
       const receipt =
         existing.blocking !== false
