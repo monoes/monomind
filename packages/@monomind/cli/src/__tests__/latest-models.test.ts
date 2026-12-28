@@ -66,6 +66,26 @@ describe('parseModelId', () => {
       family: 'flash-high',
       version: [3, 8],
     });
+    expect(parseModelId('gemini-4-neon-xhigh')).toEqual({
+      runtime: 'antigravity',
+      family: 'neon-xhigh',
+      version: [4, 0],
+    });
+    expect(parseModelId('gemini-helium-high')).toEqual({
+      runtime: 'antigravity',
+      family: 'helium-high',
+      version: [0, 0],
+    });
+    expect(parseModelId('gemini-4-carbon-medium')).toEqual({
+      runtime: 'antigravity',
+      family: 'carbon-medium',
+      version: [4, 0],
+    });
+    expect(parseModelId('gemini-4-hydrogen-low')).toEqual({
+      runtime: 'antigravity',
+      family: 'hydrogen-low',
+      version: [4, 0],
+    });
   });
 
   it('returns null for names it does not know', () => {
@@ -101,15 +121,17 @@ describe('latestModel', () => {
   it('uses the floor when there is no catalog', () => {
     writeFileSync(file, '{}');
     expect(latestModel('claude', 'haiku', { file })).toBe(LATEST_FLOOR.claude.haiku);
+    expect(latestModel('codex', 'terra', { file })).toBe('gpt-6.1-terra');
+    expect(latestModel('antigravity', 'helium-high', { file })).toBe('gemini-helium-high');
   });
 
   it('takes a newer catalog entry over the floor', () => {
     writeFileSync(
       file,
-      JSON.stringify({ claude: ['claude-sonnet-5-7'], codex: ['gpt-5.7-terra'] }),
+      JSON.stringify({ claude: ['claude-sonnet-5-7'], codex: ['gpt-6.2-terra'] }),
     );
     expect(latestModel('claude', 'sonnet', { file })).toBe('claude-sonnet-5-7');
-    expect(latestModel('codex', 'terra', { file })).toBe('gpt-5.7-terra');
+    expect(latestModel('codex', 'terra', { file })).toBe('gpt-6.2-terra');
   });
 
   it('keeps the floor when the catalog lags behind it (the local Haiku alias is 4.5)', () => {
@@ -132,8 +154,9 @@ describe('latestModel', () => {
       haiku: 'claude-haiku-5-5',
       fable: 'claude-fable-5-1',
     });
-    expect(LATEST_FLOOR.codex.terra).toBe('gpt-5.6-terra');
+    expect(LATEST_FLOOR.codex.terra).toBe('gpt-6.1-terra');
     expect(LATEST_FLOOR.antigravity['flash-high']).toBe('gemini-3.8-flash-high');
+    expect(LATEST_FLOOR.antigravity['helium-high']).toBe('gemini-helium-high');
     for (const runtime of Object.values(LATEST_FLOOR)) {
       for (const [family, id] of Object.entries(runtime)) {
         // Fable is there to judge a pinned one (#857); latestModel never returns it.
@@ -332,8 +355,9 @@ describe('outdatedModelHint', () => {
     for (const id of [
       'claude-opus-5-6',
       'claude-sonnet-5-6',
-      'gpt-5.6-terra',
+      'gpt-6.1-terra',
       'gemini-3.8-flash-high',
+      'gemini-helium-high',
       'opus',
       'kimi-code/k3',
       'glm-5.2',
@@ -364,8 +388,8 @@ describe('where models are chosen for the user', () => {
     const worker = role({ type: 'specialist', reports_to: 'lead' });
     expect(resolveModel(worker, 'claude')).toBe(latestModel('claude', 'sonnet'));
     expect(resolveModel(role(), 'codex')).toBe(latestModel('codex', 'terra'));
-    expect(resolveModel(role(), 'antigravity')).toBe(latestModel('antigravity', 'flash-high'));
-    expect(resolveModel(role(), 'antigravity')).toBe('gemini-3.8-flash-high');
+    expect(resolveModel(role(), 'antigravity')).toBe(latestModel('antigravity', 'helium-high'));
+    expect(resolveModel(role(), 'antigravity')).toBe('gemini-helium-high');
   });
 
   it('the built-in cost tiers are the newest opus, sonnet and haiku', () => {

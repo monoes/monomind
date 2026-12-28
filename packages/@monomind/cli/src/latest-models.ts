@@ -33,7 +33,8 @@ const CLAUDE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})
 /** The older naming: `claude-3-5-haiku-20241022`, `claude-3-opus-latest`. */
 const CLAUDE_3 = /^claude-3(?:-(\d))?-(opus|sonnet|haiku)(?:-(?:\d{8}|latest))?(?:\[1m\])?$/;
 const CODEX = /^gpt-(\d+)(?:\.(\d+))?-(terra|sol|luna|astra)$/;
-const ANTIGRAVITY = /^gemini-(\d+)(?:\.(\d+))?-(flash|pro|argon)-(low|medium|high)$/;
+const ANTIGRAVITY =
+  /^gemini-(?:(\d+)(?:\.(\d+))?-)?(flash|pro|argon|carbon|neon|hydrogen|helium)-(low|medium|high|xhigh)$/;
 
 /** Runtime, family and version of a model id; null for a name this does not
  *  judge (aliases such as `opus`, other vendors). */
@@ -49,7 +50,7 @@ export function parseModelId(id: string): ParsedModel | null {
     return {
       runtime: 'antigravity',
       family: `${m[3]}-${m[4]}`,
-      version: [Number(m[1]), Number(m[2] ?? 0)],
+      version: [Number(m[1] ?? 0), Number(m[2] ?? 0)],
     };
   }
   return null;
@@ -91,8 +92,11 @@ export const LATEST_FLOOR: Record<ModelRuntime, Record<string, string>> = {
     // Only to judge a pin the user made: latestModel never returns it (blocked).
     fable: 'claude-fable-5-1',
   },
-  codex: { terra: 'gpt-5.6-terra' },
-  antigravity: { 'flash-high': 'gemini-3.8-flash-high' },
+  codex: { terra: 'gpt-6.1-terra' },
+  antigravity: {
+    'flash-high': 'gemini-3.8-flash-high',
+    'helium-high': 'gemini-helium-high',
+  },
 };
 
 /** The full id behind a claude family alias (`opus`, `Fable`, `fable[1m]`);

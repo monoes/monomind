@@ -84,7 +84,7 @@ function pickModel(role: OrgRole, runtime?: string, vendor?: string): string | u
     case 'codex':
       return latestModel('codex', 'terra');
     case 'antigravity':
-      return latestModel('antigravity', 'flash-high');
+      return latestModel('antigravity', 'helium-high');
     case 'vercel':
       return 'gpt-5.5';
     // Every other CLI runtime (grok, qwen, copilot, pi, crush, hermes, cline,

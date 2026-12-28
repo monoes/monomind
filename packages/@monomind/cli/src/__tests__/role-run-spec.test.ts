@@ -57,7 +57,7 @@ describe('roleRunSpec', () => {
     const agy = org(undefined, { runtime: 'antigravity', provider: { kind: 'antigravity' } });
     expect(roleRunSpec(agy, agy.roles[0])).toEqual({
       runtime: 'antigravity',
-      model: latestModel('antigravity', 'flash-high'),
+      model: latestModel('antigravity', 'helium-high'),
       effort: undefined,
     });
   });
