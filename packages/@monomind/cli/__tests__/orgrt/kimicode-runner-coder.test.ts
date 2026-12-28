@@ -33,6 +33,10 @@ vi.mock('../../src/orgrt/runner-inputs.js', async (importOriginal) => {
 
 const SCRIPT = `#!/usr/bin/env node
 const fs = require('fs');
+if (process.argv.includes('--help')) {
+  console.log('Usage: kimi [OPTIONS]\\n  -p, --prompt [text]\\n  --stdin');
+  process.exit(0);
+}
 const prompt = fs.readFileSync(0, 'utf8');
 fs.appendFileSync(process.env.FAKE_KIMI_LOG, JSON.stringify({ argv: process.argv.slice(2), prompt }) + '\\n');
 const out = (o) => console.log(JSON.stringify(o));
@@ -129,6 +133,10 @@ function callerKimi(first: string) {
     bin,
     `#!/usr/bin/env node
 const fs = require('fs');
+if (process.argv.includes('--help')) {
+  console.log('Usage: kimi [OPTIONS]\\n  -p, --prompt [text]\\n  --stdin');
+  process.exit(0);
+}
 const log = ${JSON.stringify(log)};
 const prompt = fs.readFileSync(0, 'utf8');
 const n = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).length : 0;
