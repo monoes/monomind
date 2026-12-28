@@ -159,7 +159,7 @@ At run time each task dispatch names the `skill_pool` skills that fit that task,
     | `kimicode` | `kimi-code/k3` |
     | `opencode` (no vendor) | `glm-5.2` |
     | `vercel` (no vendor), vendor `openai` | `gpt-5.5` |
-    | vendor `glm` / `google` / `xai` / `deepseek` | `glm-5.2` / `gemini-3.1-pro` / `grok-4.5` / `deepseek-chat` |
+    | vendor `glm` / `google` / `xai` / `deepseek` | `glm-5.2` / `gemini-3.1-pro-preview` / `grok-4.5` / `deepseek-flash` |
 
     This table is the floor, not the answer: the runtime resolves the newest model of each family when it runs (`monomind agent models <runtime>` lists what a runtime offers right now), and a model is never older than the newest known one. `org validate` warns about a pin older than the newest in its family. If the source you read disagrees with this table, the source wins. For vendor `openai-compatible` there is no default (it is `''`) — ask the user for the model id.
 - A role may run a different model than its runtime's default when that fits the role (an Opus planner, a Haiku checklist reviewer): use the built-in tiers above so it stays the newest of its family. Claude Fable and GPT Astra models are never assigned or routed: `org validate` and `org run` reject any role or cost tier that names one, so never choose one, even as "the most capable".

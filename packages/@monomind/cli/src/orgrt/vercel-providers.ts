@@ -86,7 +86,7 @@ export const VERCEL_PROVIDERS: Record<string, VercelProviderDef> = {
     vendor: 'deepseek',
     package: '@ai-sdk/deepseek',
     factory: 'createDeepSeek',
-    defaultModel: 'deepseek-chat',
+    defaultModel: 'deepseek-flash',
     envVar: 'DEEPSEEK_API_KEY',
   },
   mistral: {
@@ -100,7 +100,7 @@ export const VERCEL_PROVIDERS: Record<string, VercelProviderDef> = {
     vendor: 'groq',
     package: '@ai-sdk/groq',
     factory: 'createGroq',
-    defaultModel: 'moonshotai/kimi-k2-instruct-0905',
+    defaultModel: 'openai/gpt-oss-120b',
     envVar: 'GROQ_API_KEY',
   },
   together: {

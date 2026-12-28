@@ -312,7 +312,9 @@ describe('resolveModel (vendor/runtime defaults)', () => {
   it('falls back to vendor default', () => {
     expect(resolveModel({ adapter_config: {} } as any, 'vercel', 'glm')).toBe('glm-5.2');
     expect(resolveModel({ adapter_config: {} } as any, 'vercel', 'openai')).toBe('gpt-5.5');
-    expect(resolveModel({ adapter_config: {} } as any, 'vercel', 'deepseek')).toBe('deepseek-chat');
+    expect(resolveModel({ adapter_config: {} } as any, 'vercel', 'deepseek')).toBe(
+      'deepseek-flash',
+    );
   });
 
   it('falls back to runtime default when no vendor', () => {
