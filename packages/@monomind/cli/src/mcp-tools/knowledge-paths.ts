@@ -24,6 +24,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { globalBrainRoot, isGlobalScope } from '../knowledge/document-store.js';
 import { realOrResolved, type ValidationResult } from '../utils/input-guards.js';
+import { getProjectCwd } from '../utils/paths.js';
 
 const MAX_PATH_LENGTH = 4096;
 const ESCAPES_CWD = 'Absolute path must not escape the current working directory';
@@ -73,10 +74,11 @@ function linkBelow(root: string, given: string): boolean {
 export function checkIngestPath(value: unknown, scope: string): ValidationResult {
   const error = lexicalError(value);
   if (error) return { valid: false, error };
-  const given = path.resolve(value as string);
+  const projectCwd = path.resolve(getProjectCwd());
+  const given = path.resolve(projectCwd, value as string);
   const global = isGlobalScope(scope);
   const brain = realOrResolved(path.resolve(globalBrainRoot()));
-  const cwd = realOrResolved(process.cwd());
+  const cwd = realOrResolved(projectCwd);
 
   // Where it points decides first, so an outside path says nothing of existence.
   const probe = realOrResolved(given);
@@ -108,7 +110,7 @@ export function checkRemovePath(value: unknown, isGlobal: boolean): ValidationRe
     return { valid: true, sanitized: value as string };
   }
   const given = path.resolve(value as string);
-  const cwd = process.cwd();
+  const cwd = path.resolve(getProjectCwd());
   const inCwd =
     relativeWithin(cwd, given) !== undefined ||
     relativeWithin(realOrResolved(cwd), realOrResolved(given)) !== undefined;

@@ -125,8 +125,18 @@ export function isCoreAdvertised(tool: MCPTool): boolean {
 }
 
 let _coreLoaded = false;
+let _coreLoading: Promise<void> | undefined;
 export async function ensureCoreLoaded(): Promise<void> {
   if (_coreLoaded) return;
-  _coreLoaded = true;
-  await Promise.all([...CORE_TOOL_CATEGORIES].map((cat) => ensureCategory(cat)));
+  if (_coreLoading) return _coreLoading;
+  const promise = (async () => {
+    try {
+      await Promise.all([...CORE_TOOL_CATEGORIES].map((cat) => ensureCategory(cat)));
+      _coreLoaded = true;
+    } finally {
+      _coreLoading = undefined;
+    }
+  })();
+  _coreLoading = promise;
+  return promise;
 }

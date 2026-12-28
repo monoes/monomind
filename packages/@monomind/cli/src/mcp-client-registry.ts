@@ -67,6 +67,7 @@ export const CATEGORY_LOADERS: Record<string, CategoryLoader> = {
 };
 
 const loadedCategories = new Set<string>();
+const pendingCategories = new Map<string, Promise<void>>();
 
 export function isCategoryLoaded(category: string): boolean {
   return loadedCategories.has(category);
@@ -74,10 +75,21 @@ export function isCategoryLoaded(category: string): boolean {
 
 export async function ensureCategory(category: string): Promise<void> {
   if (loadedCategories.has(category)) return;
+  const inflight = pendingCategories.get(category);
+  if (inflight) return inflight;
   const loader = CATEGORY_LOADERS[category];
   if (!loader) return;
-  loadedCategories.add(category);
-  registerTools(await loader(), { override: true });
+  const promise = (async () => {
+    try {
+      const tools = await loader();
+      registerTools(tools, { override: true });
+      loadedCategories.add(category);
+    } finally {
+      pendingCategories.delete(category);
+    }
+  })();
+  pendingCategories.set(category, promise);
+  return promise;
 }
 
 export function categoryFromToolName(name: string): string {
@@ -86,10 +98,20 @@ export function categoryFromToolName(name: string): string {
 }
 
 let _allLoaded = false;
+let _allLoading: Promise<void> | undefined;
 export async function ensureAllLoaded(): Promise<void> {
   if (_allLoaded) return;
-  _allLoaded = true;
-  await Promise.all(Object.keys(CATEGORY_LOADERS).map((cat) => ensureCategory(cat)));
+  if (_allLoading) return _allLoading;
+  const promise = (async () => {
+    try {
+      await Promise.all(Object.keys(CATEGORY_LOADERS).map((cat) => ensureCategory(cat)));
+      _allLoaded = true;
+    } finally {
+      _allLoading = undefined;
+    }
+  })();
+  _allLoading = promise;
+  return promise;
 }
 
 /**

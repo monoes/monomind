@@ -165,24 +165,36 @@ export async function handleMCPMessage(
   const params = (message.params || {}) as Record<string, unknown>;
 
   try {
-    const { checkRequestedVersion, buildDiscoverResult, negotiateProtocolVersion, withCacheHints } =
-      await import('./mcp-tools/mcp-modern.js');
+    const {
+      checkRequestedVersion,
+      buildDiscoverResult,
+      isModernRequest,
+      negotiateProtocolVersion,
+      withCacheHints,
+    } = await import('./mcp-tools/mcp-modern.js');
     const versionError = checkRequestedVersion(params);
     if (versionError) return { jsonrpc: '2.0', id: message.id, error: versionError };
+    const modern = isModernRequest(params);
+    const ok = <T extends object>(result: T) => ({
+      jsonrpc: '2.0',
+      id: message.id,
+      result:
+        modern && !('resultType' in result)
+          ? { ...result, resultType: 'complete' as const }
+          : result,
+    });
 
     switch (message.method) {
       case 'server/discover':
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: buildDiscoverResult(
+        return ok(
+          buildDiscoverResult(
             { name: 'monomind', version },
             {
               tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
             },
           ),
-        };
+        );
 
       case 'initialize':
         recordSessionElicitation(sessionId, params.capabilities);
@@ -191,18 +203,14 @@ export async function handleMCPMessage(
           void import('./mcp-tools/mesh-tools.js').then((m) =>
             m.joinMeshAtStart((params.clientInfo as { name?: unknown } | undefined)?.name),
           );
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: {
-            protocolVersion: negotiateProtocolVersion(params.protocolVersion),
-            serverInfo: { name: 'monomind', version },
-            capabilities: {
-              tools: { listChanged: false },
-              resources: { subscribe: false, listChanged: false },
-            },
+        return ok({
+          protocolVersion: negotiateProtocolVersion(params.protocolVersion),
+          serverInfo: { name: 'monomind', version },
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: false },
           },
-        };
+        });
 
       case 'tools/list': {
         // An allowlist names tools outright, so non-core ones are listed too.
@@ -327,43 +335,35 @@ export async function handleMCPMessage(
             scope: scopeArg,
           });
           if (confirmation.status === 'fallback') {
-            return {
-              jsonrpc: '2.0',
-              id: message.id,
-              result: {
-                content: [
-                  {
-                    type: 'text',
-                    text: JSON.stringify({
-                      success: false,
-                      requiresConfirmation: true,
-                      fallback: confirmation.cliCommand,
-                      message: confirmation.message,
-                    }),
-                  },
-                ],
-                isError: true,
-              },
-            };
+            return ok({
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    success: false,
+                    requiresConfirmation: true,
+                    fallback: confirmation.cliCommand,
+                    message: confirmation.message,
+                  }),
+                },
+              ],
+              isError: true,
+            });
           }
           if (confirmation.status !== 'confirmed') {
-            return {
-              jsonrpc: '2.0',
-              id: message.id,
-              result: {
-                content: [
-                  {
-                    type: 'text',
-                    text: JSON.stringify({
-                      success: false,
-                      cancelled: true,
-                      reason: `knowledge_remove --purge ${confirmation.status} by user`,
-                    }),
-                  },
-                ],
-                isError: false,
-              },
-            };
+            return ok({
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    success: false,
+                    cancelled: true,
+                    reason: `knowledge_remove --purge ${confirmation.status} by user`,
+                  }),
+                },
+              ],
+              isError: false,
+            });
           }
         }
 
@@ -423,32 +423,31 @@ export async function handleMCPMessage(
             !Array.isArray(result)
               ? { structuredContent: result as Record<string, unknown> }
               : {};
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            result: isMcpResult
-              ? result
+          return ok(
+            isMcpResult
+              ? (result as Record<string, unknown>)
               : {
                   content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
                   ...structured,
                   ...(failed ? { isError: true } : {}),
                 },
-          };
+          );
         } catch (error) {
           trackRequest(toolName, false);
+          const isValidationError =
+            error instanceof Error &&
+            error.name === 'MCPClientError' &&
+            !(error as { cause?: unknown }).cause &&
+            !error.message.startsWith('Failed to execute MCP tool ');
           const errMsg =
-            process.env.NODE_ENV === 'production'
+            process.env.NODE_ENV === 'production' && !isValidationError
               ? 'Tool execution failed'
               : error instanceof Error
                 ? error.message
                 : 'Tool execution failed';
           // A failed tool call (including a missing required argument) is a
           // tool result the model must see, not a protocol error (MCP spec).
-          return {
-            jsonrpc: '2.0',
-            id: message.id,
-            result: { content: [{ type: 'text', text: errMsg }], isError: true },
-          };
+          return ok({ content: [{ type: 'text', text: errMsg }], isError: true });
         }
       }
 
@@ -467,6 +466,9 @@ export async function handleMCPMessage(
             error: { code: -32601, message: `Method not found: ${message.method}` },
           };
         }
+        if ('result' in handled && handled.result && typeof handled.result === 'object') {
+          return ok(handled.result as Record<string, unknown>);
+        }
         return { jsonrpc: '2.0', id: message.id, ...handled };
       }
 
@@ -478,11 +480,7 @@ export async function handleMCPMessage(
         return null;
 
       case 'ping':
-        return {
-          jsonrpc: '2.0',
-          id: message.id,
-          result: {},
-        };
+        return ok({});
 
       default:
         return {
