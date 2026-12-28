@@ -237,6 +237,8 @@ function python(): Fixture {
 export const FIXTURES: Record<string, Fixture> = {
   ts: script('ts'),
   tsx: script('tsx'),
+  mts: script('mts'),
+  cts: script('cts'),
   js: script('js'),
   jsx: script('jsx'),
   mjs: script('mjs'),

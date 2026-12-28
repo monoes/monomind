@@ -138,6 +138,39 @@ describe('semantic index', () => {
       [...new Int8Array(q.buffer, q.byteOffset, q.length)].every((x) => Math.abs(x) <= 127),
     ).toBe(true);
   });
+
+  it('embeds production code before tests and documents', async () => {
+    const orderDir = mkdtempSync(join(tmpdir(), 'semantic-order-'));
+    const orderDb = openDb(join(orderDir, 'g.db'));
+    try {
+      const put = (id: string, name: string, label: string, file: string) => {
+        orderDb
+          .prepare(
+            'INSERT INTO nodes (id, label, name, norm_label, file_path, start_line) VALUES (?, ?, ?, ?, ?, 1)',
+          )
+          .run(id, label, name, name.toLowerCase(), file);
+        orderDb
+          .prepare('INSERT INTO node_summaries_fts (node_id, text) VALUES (?, ?)')
+          .run(id, name);
+      };
+      // Insert tests and docs first so insertion order puts them ahead of production code.
+      put('t1', 'testAlpha', 'Function', 'packages/a/__tests__/alpha.test.ts');
+      put('t2', 'testBeta', 'Function', 'tests/beta.spec.ts');
+      put('d1', 'docGuide', 'Section', 'docs/guide.md');
+      put('p1', 'prodAuth', 'Function', 'src/auth.ts');
+      put('p2', 'prodRouter', 'Function', 'src/router.ts');
+
+      const calls: string[][] = [];
+      await embedPending(orderDb, fakeEmbedder('toy-1', calls), { batchSize: 2 });
+      const flat = calls.flat();
+      expect(flat.slice(0, 2)).toEqual(['prodAuth', 'prodRouter']);
+      expect(flat.indexOf('prodRouter')).toBeLessThan(flat.indexOf('testAlpha'));
+      expect(flat.indexOf('prodRouter')).toBeLessThan(flat.indexOf('testBeta'));
+    } finally {
+      orderDb.close();
+      rmSync(orderDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('searchGraphFused', () => {

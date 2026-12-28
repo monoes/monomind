@@ -21,10 +21,15 @@ export async function syncBuildLocked(
   const resolved = { ...fullOptions };
   let synced: BuildResult | null;
   try {
-    synced = await syncIncrementalLocked(repoPath, dbPath, [], resolved, {
-      ...options,
-      deferGlobalPhases: true,
-    });
+    synced = await syncIncrementalLocked(
+      repoPath,
+      dbPath,
+      [],
+      resolved,
+      { ...options, deferGlobalPhases: true },
+      // Global phases follow immediately below and run testsEdges + coverageEdges.
+      { skipTestEdges: true },
+    );
   } catch (err) {
     // The sync rolled back; the full build starts from the graph as it was.
     const reason = err instanceof Error ? err.message : String(err);

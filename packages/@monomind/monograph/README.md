@@ -122,7 +122,7 @@ Parsing a language does not mean its calls are in the graph. Each cell says whet
 
 | Language | Extensions | Calls read from | Bare call, same file | Method on `this` / `self` | Call into another file |
 |---|---|---|---|---|---|
-| TypeScript, JavaScript | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` | syntax tree | yes | yes | yes |
+| TypeScript, JavaScript | `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | syntax tree | yes | yes | yes |
 | Python | `.py` | syntax tree | yes | yes | yes |
 | Java | `.java` | syntax tree | yes | yes | yes |
 | Rust | `.rs` | syntax tree | yes | yes | yes |

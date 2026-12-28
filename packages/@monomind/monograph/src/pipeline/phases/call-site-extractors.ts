@@ -36,7 +36,7 @@ export interface CallSite {
 
 // ── Extension sets ───────────────────────────────────────────────────────────
 
-export const TS_JS_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx']);
+export const TS_JS_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx']);
 export const CJS_MJS_EXTS = new Set(['.cjs', '.mjs']);
 const PY_EXTS = new Set(['.py']);
 const GO_EXTS = new Set(['.go']);

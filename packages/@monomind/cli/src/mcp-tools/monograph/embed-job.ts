@@ -1,29 +1,134 @@
 /**
- * Runs one embedding job (embed-child.ts) in a process of its own and waits for
- * it. The child ends when this process does.
+ * Starts one detached embedding job (embed-child.ts) per database, guarded by
+ * a PID lockfile so repeated or cross-process callers never stack jobs and the
+ * job can outlive a one-shot caller.
  */
 
-import { fork } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHILD = fileURLToPath(new URL('./embed-child.js', import.meta.url));
-const STDERR_TAIL = 2_000;
+const EMBED_LOCK_STALE_MS = 35 * 60 * 1000;
 
-export function runEmbedJob(dbPath: string): Promise<void> {
-  return new Promise((done, fail) => {
-    // stdout is the MCP protocol's, so the child gets none of it.
-    const child = fork(CHILD, [dbPath], {
-      execArgv: [],
-      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+export const embedLockPath = (dbPath: string): string => `${dbPath}.embed-lock`;
+
+interface LockInfo {
+  raw: string;
+  pid: number;
+  startedAt: number;
+}
+
+function readLock(lockPath: string): LockInfo | null {
+  try {
+    const raw = readFileSync(lockPath, 'utf8');
+    const [pidLine = '', startedLine = ''] = raw.split('\n');
+    const pid = Number.parseInt(pidLine, 10);
+    const parsedTime = Number.parseInt(startedLine, 10);
+    const startedAt = Number.isFinite(parsedTime) ? parsedTime : statSync(lockPath).mtimeMs;
+    return { raw, pid, startedAt };
+  } catch {
+    return null;
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+function isStaleLock(lock: LockInfo): boolean {
+  if (!isPidAlive(lock.pid)) return true;
+  return Date.now() - lock.startedAt > EMBED_LOCK_STALE_MS;
+}
+
+/** True when a live embedding job currently holds the lock for `dbPath`. */
+export function isEmbedJobRunning(dbPath: string): boolean {
+  const lock = readLock(embedLockPath(dbPath));
+  return lock !== null && !isStaleLock(lock);
+}
+
+/**
+ * Atomically claim the embed lock for `dbPath` (reclaiming stale locks).
+ * Returns false if another live process already holds it.
+ */
+export function claimEmbedLock(dbPath: string, pid = process.pid): boolean {
+  const lockPath = embedLockPath(dbPath);
+  const dir = dirname(lockPath);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  const content = `${pid}\n${Date.now()}\n`;
+  const tryCreate = (): boolean => {
+    try {
+      writeFileSync(lockPath, content, { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (tryCreate()) return true;
+  const current = readLock(lockPath);
+  if (current && !isStaleLock(current)) return false;
+  if (current && readLock(lockPath)?.raw === current.raw) {
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      /* raced with another reclaimer */
+    }
+  }
+  return tryCreate();
+}
+
+/** Remove the embed lockfile only if `pid` still owns it. */
+export function releaseEmbedLock(dbPath: string, pid = process.pid): void {
+  const lockPath = embedLockPath(dbPath);
+  const current = readLock(lockPath);
+  if (!current || current.pid !== pid) return;
+  try {
+    unlinkSync(lockPath);
+  } catch {
+    /* already removed */
+  }
+}
+
+export interface EmbedJobOptions {
+  /** Override child script path (for tests). */
+  childPath?: string;
+  /** Time limit passed to the child process (ms). */
+  maxMs?: number;
+}
+
+export function runEmbedJob(dbPath: string, options: EmbedJobOptions = {}): Promise<void> {
+  if (!claimEmbedLock(dbPath, process.pid)) return Promise.resolve();
+  const lockPath = embedLockPath(dbPath);
+  const script = options.childPath ?? CHILD;
+  const args =
+    options.maxMs !== undefined ? [script, dbPath, String(options.maxMs)] : [script, dbPath];
+
+  try {
+    // Detached with ignored stdio so the child outlives one-shot callers and
+    // never touches the MCP server's stdout/stderr.
+    const child = spawn(process.execPath, args, {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
     });
-    let stderr = '';
-    child.stderr?.on('data', (chunk) => {
-      stderr = `${stderr}${chunk}`.slice(-STDERR_TAIL);
-    });
-    child.on('error', fail);
-    child.on('close', (code, signal) => {
-      if (code === 0) done();
-      else fail(new Error(stderr.trim() || `embedding process ended (${signal ?? code})`));
-    });
-  });
+    if (!child.pid) {
+      releaseEmbedLock(dbPath, process.pid);
+      return Promise.reject(new Error('failed to spawn embedding process'));
+    }
+    const childPid = child.pid;
+    writeFileSync(lockPath, `${childPid}\n${Date.now()}\n`);
+    child.on('error', () => releaseEmbedLock(dbPath, childPid));
+    child.unref();
+    return Promise.resolve();
+  } catch (err) {
+    releaseEmbedLock(dbPath, process.pid);
+    return Promise.reject(err);
+  }
 }

@@ -87,4 +87,18 @@ describe('semanticEmbedder counts vectors only when it matters', () => {
 
     expect(mocks.embeddingStatus).toHaveBeenCalledTimes(2);
   });
+
+  it('returns null below 90% coverage and enables vectors at >=90%', async () => {
+    mocks.createTransformersEmbedder.mockResolvedValue(model);
+    mocks.embeddingStatus.mockReturnValue({ total: 100, embedded: 1, model: 'test-model' });
+    const { semanticEmbedder } = await freshSemantic();
+
+    expect(await semanticEmbedder(dbBuiltAt('t1'), '/db')).toBeNull();
+
+    mocks.embeddingStatus.mockReturnValue({ total: 100, embedded: 89, model: 'test-model' });
+    expect(await semanticEmbedder(dbBuiltAt('t1'), '/db')).toBeNull();
+
+    mocks.embeddingStatus.mockReturnValue({ total: 100, embedded: 90, model: 'test-model' });
+    expect(await semanticEmbedder(dbBuiltAt('t1'), '/db')).toBe(model);
+  });
 });

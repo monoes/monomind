@@ -52,7 +52,7 @@ function createTypeScriptConfig(
 
 /** Plain TypeScript and JavaScript use the TypeScript grammar. */
 export const typescriptConfig = createTypeScriptConfig(
-  ['.ts', '.js', '.mjs', '.cjs'],
+  ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'],
   'typescript',
 );
 

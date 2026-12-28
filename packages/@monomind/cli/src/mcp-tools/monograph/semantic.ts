@@ -24,18 +24,24 @@ export async function semanticModelAvailable(): Promise<boolean> {
   return (await getEmbedder()) !== null;
 }
 
-const MAX_EMBED_MS = 30 * 60 * 1000;
+export const MAX_EMBED_MS = 30 * 60 * 1000;
+/** Minimum fraction of summaries embedded before semantic search is used. */
+export const MIN_EMBED_COVERAGE = 0.9;
 let embedInFlight = false;
 /** Databases a query already started the job for. */
 const kickedOff = new Set<string>();
 /**
- * Databases seen holding vectors, with the build they were seen in. Within one
- * build the count of vectors only grows, so a query need not count it again.
+ * Databases seen holding enough vectors, with the build they were seen in. Within
+ * one build the count of vectors only grows, so a query need not count it again.
  */
 const vectorsSeen = new Map<string, string>();
 
+function hasEnoughVectors(status: EmbeddingStatus): boolean {
+  return status.total > 0 && status.embedded * 10 >= status.total * 9;
+}
+
 /** Embeds whatever summaries in the index at `dbPath` lack a current vector. */
-export async function embedIndex(dbPath: string): Promise<void> {
+export async function embedIndex(dbPath: string, options?: { maxMs?: number }): Promise<void> {
   const embedder = await getEmbedder();
   if (!embedder) return;
   const { openDb, closeDb, embedPending } = await import('@monoes/monograph');
@@ -44,7 +50,7 @@ export async function embedIndex(dbPath: string): Promise<void> {
     // A build in another process holds the write lock for its whole run: give
     // up at once rather than wait inside SQLite (#880). A later query retries.
     db.pragma('busy_timeout = 0');
-    await embedPending(db, embedder, { maxMs: MAX_EMBED_MS });
+    await embedPending(db, embedder, { maxMs: options?.maxMs ?? MAX_EMBED_MS });
   } finally {
     closeDb(db);
   }
@@ -106,8 +112,9 @@ export async function semanticEmbedder(
     kickedOff.add(dbPath);
     triggerBackgroundEmbed(dbPath);
   }
-  if (status.embedded > 0 && built) vectorsSeen.set(dbPath, built);
-  return status.embedded > 0 ? getEmbedder() : null;
+  const ready = hasEnoughVectors(status);
+  if (ready && built) vectorsSeen.set(dbPath, built);
+  return ready ? getEmbedder() : null;
 }
 
 async function readsOf(db: IndexDb): Promise<EmbeddingReads> {
