@@ -174,13 +174,14 @@ async function finishStop(
   // draining or closing mailboxes.
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
   org.pendingDispatch?.clear();
-  for (const a of org.agents.values()) a.mailbox.holdDrain();
   // M2: stop endpoint retry timers (queued entries stay queued).
   stopEndpointRetries(daemon, name);
-  // Planned completion (drainMs set): let roles currently inside a turn finish
-  // without starting new turns from queued mail. A plain stopOrg during this
-  // window fires cutShort; a caller with a smaller drainMs caps the wait.
+  // Planned completion (drainMs set): hold queued mail so roles currently
+  // inside a turn can finish without starting new turns. A plain stopOrg
+  // without drainMs closes mailboxes directly (allowing stream() to finish
+  // its initial flush before abort, as on origin/main).
   if (drainMs !== undefined && drainMs > 0) {
+    for (const a of org.agents.values()) a.mailbox.holdDrain();
     const active = [...org.agents.values()].filter((a) => a.mailbox.turnActive).map((a) => a.done);
     let drainTimer: ReturnType<typeof setTimeout> | undefined;
     let resolveDrain!: () => void;
