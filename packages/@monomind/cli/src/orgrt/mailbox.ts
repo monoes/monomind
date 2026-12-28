@@ -7,6 +7,9 @@ import {
   parseMergedMessages,
   type QueuedOrigin,
   renderMergedEntries,
+  restoreEntries,
+  type SerializedMailbox,
+  serializeOrigins,
   UnconfirmedDeliveries,
 } from './mailbox-merge.js';
 
@@ -465,12 +468,12 @@ export class Mailbox {
   }
 
   /** Serialize mailbox state for checkpoint/resume - Pattern 3 */
-  serialize(): { queue: string[]; closed: boolean; consumedReal: number; closeReason?: string } {
-    // A checkpoint taken while a merged batch is unconfirmed keeps all of its
-    // messages, in order, ahead of the queue. A single in-flight message keeps
-    // its pre-merge behavior.
+  serialize(): SerializedMailbox {
+    const entries = [...this.unconfirmed.entries, ...this.queue];
+    const origins = serializeOrigins(entries);
     return {
-      queue: [...this.unconfirmed.entries, ...this.queue].map((e) => e.text),
+      queue: entries.map((e) => e.text),
+      ...(origins ? { origins } : {}),
       closed: this.closed,
       consumedReal: this.consumedReal,
       ...(this.closeReasonValue ? { closeReason: this.closeReasonValue } : {}),
@@ -478,18 +481,11 @@ export class Mailbox {
   }
 
   /** Deserialize mailbox state from checkpoint - Pattern 3 */
-  deserialize(state: {
-    queue: string[];
-    closed: boolean;
-    consumedReal: number;
-    closeReason?: string;
-  }): void {
-    this.queue = state.queue.map((text) => ({ text })); // Restore queue content
+  deserialize(state: SerializedMailbox): void {
+    this.queue = restoreEntries(state.queue, state.origins);
     this.closed = state.closed;
     this.consumedReal = state.consumedReal;
-    this.closeReasonValue = state.closeReason; // undefined for checkpoints predating this field
-    // Reset generation, wake, and in-flight tracking - a new stream() call
-    // will set fresh values; nothing from a checkpointed run is "in flight".
+    this.closeReasonValue = state.closeReason;
     this.generation = 0;
     this.wake = null;
     this.inFlight = null;

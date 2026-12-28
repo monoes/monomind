@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { SessionTotalsSnapshot } from './cumulative-meter.js';
 import type { AgentRuntime, RunningOrg } from './daemon.js';
-import { isRecoverableCloseReason } from './mailbox.js';
+import { isRecoverableCloseReason, type QueuedOrigin } from './mailbox.js';
 import type { TokenUsage } from './policy.js';
 import type { OrgTask } from './task-dag.js';
 
@@ -12,6 +12,8 @@ import type { OrgTask } from './task-dag.js';
 export interface RoleCheckpoint {
   /** Message queue content (actual messages, not just count) */
   mailboxQueue: string[];
+  /** Verified origin per mailboxQueue index (only present when any entry has one). */
+  mailboxOrigins?: Record<string, QueuedOrigin>;
   /** Whether the mailbox was closed */
   mailboxClosed: boolean;
   /** Why it was closed, if given a reason (e.g. 'token-budget') — see
@@ -147,8 +149,10 @@ export function captureCheckpoint(
   // Capture state for each running agent
   for (const [roleId, runtime] of org.agents) {
     const slot = org.roleSlots?.get(roleId);
+    const mb = runtime.mailbox.serialize();
     roleState[roleId] = {
-      mailboxQueue: runtime.mailbox.serialize().queue,
+      mailboxQueue: mb.queue,
+      ...(mb.origins ? { mailboxOrigins: mb.origins } : {}),
       mailboxClosed: runtime.mailbox.isClosed,
       mailboxCloseReason: runtime.mailbox.closeReason,
       tokensUsed: runtime.policy.usage,
@@ -327,9 +331,14 @@ function stableNormalize(value: unknown): unknown {
  * Restore mailbox queue from checkpoint
  * Replays messages into the mailbox in order
  */
-export function restoreMailboxQueue(runtime: AgentRuntime, queue: string[]): void {
-  for (const message of queue) {
-    runtime.mailbox.push(message);
+export function restoreMailboxQueue(
+  runtime: AgentRuntime,
+  queue: string[],
+  origins?: Record<string, QueuedOrigin>,
+): void {
+  for (let i = 0; i < queue.length; i++) {
+    const verifiedOrigin = origins?.[String(i)];
+    runtime.mailbox.push(queue[i], verifiedOrigin ? { verifiedOrigin } : undefined);
   }
 }
 
@@ -357,7 +366,7 @@ export function mergeCheckpoint(
 
     // Restore mailbox queue
     if (restoreMailboxes && roleState.mailboxQueue.length > 0) {
-      restoreMailboxQueue(runtime, roleState.mailboxQueue);
+      restoreMailboxQueue(runtime, roleState.mailboxQueue, roleState.mailboxOrigins);
     }
 
     // Restore mailbox closed state — EXCEPT for a recoverable close

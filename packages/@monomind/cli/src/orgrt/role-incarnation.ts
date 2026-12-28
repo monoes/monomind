@@ -115,7 +115,11 @@ export function spawnRoleIncarnation(
   }
   const mailbox = new Mailbox();
   if (roleCheckpoint?.mailboxQueue?.length) {
-    restoreMailboxQueue({ mailbox } as any, roleCheckpoint.mailboxQueue);
+    restoreMailboxQueue(
+      { mailbox } as any,
+      roleCheckpoint.mailboxQueue,
+      roleCheckpoint.mailboxOrigins,
+    );
   }
   // A recoverable close (budget exhaustion) is left open on resume — see
   // isRecoverableCloseReason's doc comment. Re-closing it here would

@@ -65,13 +65,23 @@ export function prepareBossRestartRole(
     sessionTotals: undefined,
   };
   if (roleId !== bossRoleId) return fresh;
+  const keptQueue: string[] = [];
+  let keptOrigins: RoleCheckpoint['mailboxOrigins'];
+  for (let i = 0; i < roleState.mailboxQueue.length; i++) {
+    const msg = roleState.mailboxQueue[i];
+    if (STALE_BOSS_MAIL_RE.test(msg)) continue;
+    const origin = roleState.mailboxOrigins?.[String(i)];
+    if (origin) (keptOrigins ??= {})[String(keptQueue.length)] = origin;
+    keptQueue.push(msg);
+  }
   return {
     ...fresh,
     status: 'stopped',
     mailboxClosed: false,
     mailboxCloseReason: undefined,
     error: undefined,
-    mailboxQueue: roleState.mailboxQueue.filter((m) => !STALE_BOSS_MAIL_RE.test(m)),
+    mailboxQueue: keptQueue,
+    mailboxOrigins: keptOrigins,
   };
 }
 

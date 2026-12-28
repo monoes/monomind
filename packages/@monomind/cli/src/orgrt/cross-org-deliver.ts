@@ -10,6 +10,7 @@ import { deliverToDecision, findDecisionRole } from './decision-roles.js';
 import { crossSectionRefusal } from './documents/routing.js';
 import { deliverToEndpoint, findEndpointRole } from './endpoint-roles.js';
 import { newMessageId, queueMessage } from './inbox.js';
+import { drainingOrg } from './org-stop.js';
 
 /** Route a message. to = "role" (same org) or "org:role" (cross-org). Returns a receipt string. */
 export async function deliver(
@@ -33,8 +34,8 @@ export async function deliver(
     role: targetRole,
     qualified: toQualified,
   } = resolveAddress(fromOrg, to);
-  const targetOrg = daemon.orgs.get(targetOrgName);
-  const src = daemon.orgs.get(fromOrg);
+  const targetOrg = daemon.orgs.get(targetOrgName) ?? drainingOrg(daemon, targetOrgName);
+  const src = daemon.orgs.get(fromOrg) ?? drainingOrg(daemon, fromOrg);
   // A message queued for a role that has no session yet leaves no 'message' event (it is delivered at the spawn);
   // the lead watch needs to know it was sent, so say so once it is safely queued (lead-watch.ts).
   const noteQueued = (): void => {

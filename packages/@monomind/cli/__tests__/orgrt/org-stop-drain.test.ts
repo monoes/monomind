@@ -396,4 +396,51 @@ describe('org-stop turn drain', () => {
     expect(cp.tasks?.find((t) => t.id === t2.id)?.status).toBe('ready');
     expect(validateCheckpoint(cp)).toBe(true);
   }, 10_000);
+
+  it('accepts org_send to the coordinator during drain, saves it once, and delivers it on resume', async () => {
+    const g = gate();
+    let sendReceipt = '';
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker' && turn === 1) {
+        await waitGateOrAbort(g.wait, signal, release.signal);
+        const res = (await tools
+          .get('org_send')!
+          .handler({ to: 'boss', subject: 'drain-report', message: 'final report from drain' })) as {
+          text: string;
+        };
+        sendReceipt = res.text;
+        yield* okTurn(sessionId, 'sent');
+      } else yield* okTurn(sessionId, 'ok');
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    g.open();
+    await drainPromise;
+
+    expect(sendReceipt).toBe('delivered to boss');
+    expect(model.startedTurns('boss')).toBe(1);
+    const rt = readRuntime(root);
+    expect(validateCheckpoint(rt.checkpoint)).toBe(true);
+    const bossQueue: string[] = rt.checkpoint.roleState.boss.mailboxQueue;
+    expect(bossQueue.filter((m) => m.includes('final report from drain'))).toHaveLength(1);
+
+    const resumed = await daemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    await vi.waitFor(
+      () => {
+        const bossPrompts = model.seenPrompts.get('boss') ?? [];
+        expect(bossPrompts.some((m) => m.includes('final report from drain'))).toBe(true);
+      },
+      { timeout: 5_000 },
+    );
+  }, 15_000);
 });

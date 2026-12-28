@@ -17,6 +17,35 @@ export interface MergeableEntry {
   resentAssignment?: boolean;
 }
 
+export interface SerializedMailbox {
+  queue: string[];
+  origins?: Record<string, QueuedOrigin>;
+  closed: boolean;
+  consumedReal: number;
+  closeReason?: string;
+}
+
+export function serializeOrigins(
+  entries: readonly MergeableEntry[],
+): Record<string, QueuedOrigin> | undefined {
+  let origins: Record<string, QueuedOrigin> | undefined;
+  for (let i = 0; i < entries.length; i++) {
+    const o = entries[i].verifiedOrigin;
+    if (o) (origins ??= {})[String(i)] = o;
+  }
+  return origins;
+}
+
+export function restoreEntries(
+  queue: readonly string[],
+  origins?: Record<string, QueuedOrigin>,
+): MergeableEntry[] {
+  return queue.map((text, i) => {
+    const o = origins?.[String(i)];
+    return o ? { text, verifiedOrigin: o } : { text };
+  });
+}
+
 export function classifyOrigin(text: string, verifiedOrigin?: QueuedOrigin): QueuedOrigin {
   if (verifiedOrigin) return verifiedOrigin;
   if (text.startsWith('[answer from human]') || text.startsWith('[question dismissed by human]')) {
