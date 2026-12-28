@@ -84,7 +84,7 @@ async function startOrg() {
   const d = new OrgDaemon(root, { queryFn: queryFn as any, forward: false, stopWaitMs: 100, bossRestartBackoffMs: [600_000] });
   daemons.push(d);
   const running = await d.startOrg('sec-org', undefined, { evalGate: true });
-  return { d, running, options, prompts };
+  return { d, running, options, prompts, queryFn };
 }
 const waitFor = async (f: () => boolean) => {
   for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 25));
@@ -95,7 +95,13 @@ const allText = (prompts: Record<string, string[]>) => Object.values(prompts).fl
 describe('R1 single daemon', () => {
   it('a second daemon cannot own the same sections org, until the first stops it', async () => {
     const first = await startOrg();
-    const other = new OrgDaemon(root, { forward: false, stopWaitMs: 100, bossRestartBackoffMs: [600_000] });
+    // The fake model here too: without it this daemon starts a real Claude process that outlives the test.
+    const other = new OrgDaemon(root, {
+      queryFn: first.queryFn as any,
+      forward: false,
+      stopWaitMs: 100,
+      bossRestartBackoffMs: [600_000],
+    });
     daemons.push(other);
     await expect(other.startOrg('sec-org', undefined, { evalGate: true })).rejects.toThrow(
       /already owned by another daemon/,
