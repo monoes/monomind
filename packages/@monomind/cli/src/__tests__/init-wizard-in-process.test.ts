@@ -1,5 +1,10 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InitOptions } from '../init/types.js';
+
+// never created: init itself is mocked
+const WIZARD_DIR = join(tmpdir(), 'wizard-test');
 
 const execFileSyncMock = vi.hoisted(() =>
   vi.fn(() => {
@@ -109,7 +114,7 @@ describe('init wizard in-process setup and hook options', () => {
     const res = await wizardCommand.action!({
       args: [],
       flags: { _: [] },
-      cwd: '/tmp/wizard-test',
+      cwd: WIZARD_DIR,
       interactive: true,
     });
 
@@ -118,8 +123,8 @@ describe('init wizard in-process setup and hook options', () => {
     expect(runEmbeddingsStepMock).toHaveBeenCalledWith('Xenova/all-MiniLM-L6-v2');
     expect(guidanceSetupActionMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        cwd: '/tmp/wizard-test',
-        flags: expect.objectContaining({ 'project-dir': '/tmp/wizard-test' }),
+        cwd: WIZARD_DIR,
+        flags: expect.objectContaining({ 'project-dir': WIZARD_DIR }),
       }),
     );
   });
@@ -137,7 +142,7 @@ describe('init wizard in-process setup and hook options', () => {
     await wizardCommand.action!({
       args: [],
       flags: { _: [] },
-      cwd: '/tmp/wizard-test',
+      cwd: WIZARD_DIR,
       interactive: true,
     });
 
@@ -154,7 +159,7 @@ describe('init wizard in-process setup and hook options', () => {
     await wizardCommand.action!({
       args: [],
       flags: { pin: '2.30.0', _: [] },
-      cwd: '/tmp/wizard-test',
+      cwd: WIZARD_DIR,
       interactive: true,
     });
 
@@ -175,7 +180,7 @@ describe('init wizard in-process setup and hook options', () => {
       await wizardCommand.action!({
         args: [],
         flags: { _: [] },
-        cwd: '/tmp/wizard-test',
+        cwd: WIZARD_DIR,
         interactive: true,
       });
 

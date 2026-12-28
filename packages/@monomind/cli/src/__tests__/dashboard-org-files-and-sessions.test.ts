@@ -68,6 +68,7 @@ describe('GET /api/file-content for listed org agent files', () => {
     }
   }, 30_000);
 
+  // reason: creating symlinks needs elevated rights on Windows
   it.skipIf(!posix)(
     'rejects a listed agent file that symlinks outside .claude/agents',
     async () => {
@@ -95,6 +96,7 @@ describe('GET /api/file-content for listed org agent files', () => {
     expect(r.status).toBe(403);
   }, 30_000);
 
+  // reason: creating symlinks needs elevated rights on Windows
   it.skipIf(!posix)(
     'serves agent files listed by a symlinked org config',
     async () => {
