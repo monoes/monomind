@@ -277,10 +277,15 @@ export interface ScopedOpencodeFetch {
  * without touching undici's process-wide global dispatcher. Returns no custom
  * fetch when `undici` is absent (no dependency added).
  */
-export async function createOpencodeFetch(headersTimeoutMs: number): Promise<ScopedOpencodeFetch> {
+export async function createOpencodeFetch(
+  headersTimeoutMs: number,
+  loadUndici?: () => Promise<any>,
+): Promise<ScopedOpencodeFetch> {
   try {
     const undiciMod = 'undici';
-    const undici: any = await import(/* @vite-ignore */ undiciMod);
+    const undici: any = loadUndici
+      ? await loadUndici()
+      : await import(/* @vite-ignore */ undiciMod);
     if (typeof undici?.Agent !== 'function' || typeof undici?.fetch !== 'function') {
       return { close: () => {} };
     }
@@ -289,7 +294,33 @@ export async function createOpencodeFetch(headersTimeoutMs: number): Promise<Sco
       bodyTimeout: 0,
     });
     return {
-      fetch: (input, init) => undici.fetch(input, { ...init, dispatcher }),
+      fetch: async (input, init) => {
+        // @opencode-ai/sdk passes a global Request; an external undici package
+        // rejects cross-realm Request instances ("Failed to parse URL from
+        // [object Request]"), so unwrap it to (url, init) before calling undici.fetch.
+        if (input && typeof input === 'object' && !(input instanceof URL) && 'url' in input) {
+          const req = input as Request;
+          const headers =
+            req.headers && typeof req.headers.entries === 'function'
+              ? [...req.headers.entries()]
+              : undefined;
+          const hasBody =
+            req.body !== null &&
+            req.body !== undefined &&
+            req.method !== 'GET' &&
+            req.method !== 'HEAD';
+          const body = hasBody ? Buffer.from(await req.arrayBuffer()) : undefined;
+          return undici.fetch(req.url, {
+            method: req.method,
+            ...(headers ? { headers } : {}),
+            ...(body !== undefined ? { body } : {}),
+            ...(req.signal ? { signal: req.signal } : {}),
+            ...init,
+            dispatcher,
+          });
+        }
+        return undici.fetch(input instanceof URL ? input.href : input, { ...init, dispatcher });
+      },
       close: () => {
         try {
           void dispatcher.close?.();
