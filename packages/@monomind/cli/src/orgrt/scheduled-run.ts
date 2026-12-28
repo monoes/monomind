@@ -8,6 +8,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkBudgetWindow, readOrgBudgetWindow } from './budget-window.js';
 import type { OrgDaemon } from './daemon.js';
+import type { RunningOrg } from './daemon-types.js';
 import { parseSchedule } from './scheduler.js';
 import { projectOrgsDir } from './types.js';
 
@@ -74,10 +75,10 @@ export async function runScheduledIteration(
       return;
     }
   }
-  let startedHere = false;
+  let org: RunningOrg | undefined;
   try {
     try {
-      await daemon.startOrg(name);
+      org = await daemon.startOrg(name);
     } catch (err) {
       auditScheduledTick(
         daemon,
@@ -87,25 +88,38 @@ export async function runScheduledIteration(
       );
       throw err;
     }
-    startedHere = true;
     // Scheduled iterations are time-bounded: agents' `done` promises only resolve after stopOrg closes the
     // mailboxes, so waiting on them alone deadlocks. Race against a max-run timeout, then ALWAYS stopOrg
     // (idempotent — it resolves `done` and flushes).
-    let org = daemon.getOrg(name);
     const maxRun = (org?.def as { run_config?: { max_run?: string | number } } | undefined)
       ?.run_config?.max_run;
     // Default to the full interval: a missed tick catches up the moment a run ends (OrgScheduler.pending),
     // so a run may safely use its whole interval. Set run_config.max_run to bound it tighter or looser.
     const deadline = Date.now() + (parseSchedule(maxRun) ?? intervalMs);
     while (org && deadline > Date.now()) {
-      const done = Promise.allSettled([...org.agents.values()].map((a) => a.done));
+      const watched = new Set(org.agents.values());
+      const done = Promise.allSettled([...watched].map((a) => a.done));
       await Promise.race([done, sleep(deadline - Date.now())]);
       // A boss auto-restart stops the run and starts a fresh one under the same name: stay with the
       // restarted run, so it is still bounded by this tick instead of being left running unsupervised.
-      while (daemon.restarting.has(name) && Date.now() < deadline) await sleep(50);
+      const restarting = org.bossRestartScheduled === true || daemon.restarting.has(name);
+      if (restarting) {
+        while (daemon.restarting.has(name) && Date.now() < deadline) await sleep(50);
+      }
       const current = daemon.getOrg(name);
-      if (current === org) break;
-      org = current;
+      if (current === org) {
+        if (Date.now() >= deadline) break;
+        // Re-check current agents: lazy workers spawned after the loop started still belong to this run.
+        if ([...org.agents.values()].some((a) => !watched.has(a))) continue;
+        break;
+      }
+      if (restarting && current) {
+        org = current;
+      } else {
+        // Our run already ended (manual stop / org_complete); never adopt an unrelated run.
+        org = undefined;
+        break;
+      }
     }
   } catch (err) {
     console.error(`org ${name}: scheduled run failed:`, err);
@@ -113,7 +127,8 @@ export async function runScheduledIteration(
     // A deadline stop still lands on agents mid-tool-call; a minute is enough to finish an edit or a test run
     // and flush. #302: tag the real cause — a scheduled run hitting its own deadline is the same shape as an
     // idle-stop and must not be rendered as a clean, boss-attributed outcome.
-    if (startedHere) {
+    // Only stop if the live run is still the one this tick owns.
+    if (org && daemon.getOrg(name) === org) {
       await daemon
         .stopOrg(name, { drainMs: 60_000, closedBy: 'scheduled-deadline' })
         .catch((err) => console.error(`org ${name}: stop failed:`, err));

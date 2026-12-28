@@ -394,12 +394,9 @@ export class TaskDag {
       throw new Error(`merging "${sourceId}" into "${targetId}" would create a cycle`);
     }
 
-    if (
-      target.status === 'pending' &&
-      target.deps.every((d) => SATISFIED.has(this.tasks.get(d)?.status ?? 'pending'))
-    ) {
-      target.status = 'ready';
-    }
+    const depsMet = target.deps.every((d) => SATISFIED.has(this.tasks.get(d)?.status ?? 'pending'));
+    if (target.status === 'pending' && depsMet) target.status = 'ready';
+    else if (target.status === 'ready' && !depsMet) target.status = 'pending';
     this.promoteReady();
     this.notify('merge', targetId);
 
