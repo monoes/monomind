@@ -128,11 +128,23 @@ function missingDocuments(indexed) {
     try { fs.statSync(m.filePath); return false; }
     catch (e) { return isGone(e); }
   });
-  return { total: indexed.length, missing: missing.map(function(m) { return m.filePath; }) };
+  return {
+    total: indexed.length,
+    missing: missing.map(function(m) { return m.filePath; }),
+    missingRecords: missing,
+  };
+}
+
+const STRAY_DIR_ENTRIES = new Set(['icon', 'icon\r', 'desktop.ini', 'thumbs.db']);
+
+function isStrayDirEntry(name) {
+  return name.charAt(0) === '.' || STRAY_DIR_ENTRIES.has(name.toLowerCase());
 }
 
 function isEmptyDirectory(dir) {
-  try { return fs.readdirSync(dir).length === 0; } catch (_) { return false; }
+  try {
+    return !fs.readdirSync(dir).some(function(name) { return !isStrayDirEntry(name); });
+  } catch (_) { return false; }
 }
 
 function isSafeMissingOutsideDocs(root, filePath) {
@@ -164,7 +176,7 @@ function isSafeMissingOutsideDocs(root, filePath) {
   }
   try {
     if (fs.statSync(nearest).dev !== rootDev) return false;
-    return fs.readdirSync(nearest).length > 0;
+    return fs.readdirSync(nearest).some(function(name) { return !isStrayDirEntry(name); });
   } catch (_) { return false; }
 }
 
@@ -189,24 +201,27 @@ function clearRestoredMissing(root) {
   } catch (_) {}
 }
 
-/** Whether any indexed shared document outside top-level/docs/doc is missing
+/** Whether any missing shared document outside top-level/docs/doc is missing
  *  under a safe, non-empty parent and was not hand-named by the user. */
-function hasOtherMissing(root, indexed) {
-  var ignore = require('../utils/doc-ignore.cjs');
-  var named = Array.from(ignore.namedPaths(root)).filter(function(p) { return path.resolve(p) !== root; });
-  var isHandNamed = function(filePath) {
-    return named.some(function(n) {
-      var r = path.resolve(n);
-      return filePath === r || filePath.startsWith(r + path.sep);
-    });
-  };
-  return indexed.some(function(m) {
+function hasOtherMissing(root, missingRecords) {
+  if (!missingRecords || missingRecords.length === 0) return false;
+  var candidates = missingRecords.filter(function(m) {
     if (m.scope !== 'shared' || m.canonicalUrl || m.provenance) return false;
     var rel = path.relative(root, m.filePath).split(path.sep).join('/');
     var parts = rel.split('/');
-    if (parts[0] === '..' || parts.length <= 1 || parts[0] === 'docs' || parts[0] === 'doc') {
-      return false;
-    }
+    return parts[0] !== '..' && parts.length > 1 && parts[0] !== 'docs' && parts[0] !== 'doc';
+  });
+  if (candidates.length === 0) return false;
+  var ignore = require('../utils/doc-ignore.cjs');
+  var named = Array.from(ignore.namedPaths(root))
+    .map(function(p) { return path.resolve(p); })
+    .filter(function(r) { return r !== root; });
+  var isHandNamed = function(filePath) {
+    return named.some(function(r) {
+      return filePath === r || filePath.startsWith(r + path.sep);
+    });
+  };
+  return candidates.some(function(m) {
     if (isHandNamed(m.filePath)) return false;
     try { fs.lstatSync(m.filePath); return false; }
     catch (e) { return isGone(e) && isSafeMissingOutsideDocs(root, m.filePath); }
@@ -348,7 +363,7 @@ function reindexKnowledge(cwd, log) {
   }
   var command = knowledgeIngestCommand(root);
   if (!command) return;
-  var otherMissing = hasOtherMissing(root, indexed);
+  var otherMissing = hasOtherMissing(root, gone.missingRecords);
   var otherMissingDue = otherMissing && (now - (marker.missingSweepTs || 0) >= 24 * 60 * 60 * 1000);
   // Only what the run covers counts as a change — an edited package README must
   // not trigger a reindex that won't touch it.
