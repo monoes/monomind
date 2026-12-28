@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { detectMonographChanges } from '../../src/mcp-tools/detect-changes.js';
 import { getMonographImpact } from '../../src/mcp-tools/impact.js';
 import { buildAsync } from '../../src/pipeline/orchestrator.js';
 import { closeDb, openDb } from '../../src/storage/db.js';
@@ -121,5 +123,45 @@ describe('mentionedTests fallback in getMonographImpact', () => {
     // First 6 must be the symbol matches, followed by 4 file-basename matches.
     expect(res.mentionedTests.slice(0, 6).every((p) => p.startsWith('tests/sym-'))).toBe(true);
     expect(res.mentionedTests.slice(6).every((p) => p.startsWith('tests/base-'))).toBe(true);
+  });
+
+  it('detectMonographChanges does not report mentionedTests for document heading edits', async () => {
+    const docRepo = mkdtempSync(join(tmpdir(), 'mg-doc-mention-'));
+    try {
+      const put = (rel: string, content: string) => {
+        mkdirSync(dirname(join(docRepo, rel)), { recursive: true });
+        writeFileSync(join(docRepo, rel), content);
+      };
+      put('.gitignore', '.monomind/\nGRAPH_REPORT.md\n');
+      put('package.json', '{"devDependencies":{"vitest":"^4"}}');
+      put('README.md', '# Guide\n\n## Installation\n\nRun npm install.\n');
+      put(
+        'tests/unrelated.test.ts',
+        '// Verify installation environment setup\ndescribe("env", () => { it("ok", () => {}); });\n',
+      );
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+          cwd: docRepo,
+          stdio: 'ignore',
+        });
+      git('init', '-q', '-b', 'main');
+      git('add', '-A');
+      git('commit', '-qm', 'init');
+
+      await buildAsync(docRepo, { codeOnly: false, onProgress: () => {} });
+      put('README.md', '# Guide\n\n## Installation\n\nRun pnpm install.\n');
+
+      const docDb = openDb(join(docRepo, '.monomind', 'monograph.db'), { fileMustExist: true });
+      try {
+        const res = await detectMonographChanges(docDb, {}, docRepo);
+        expect(res.changedFiles).toEqual(['README.md']);
+        expect(res.rankedTests).toEqual([]);
+        expect(res.mentionedTests).toEqual([]);
+      } finally {
+        closeDb(docDb);
+      }
+    } finally {
+      rmSync(docRepo, { recursive: true, force: true });
+    }
   });
 });

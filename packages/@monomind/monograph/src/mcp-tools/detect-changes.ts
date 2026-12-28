@@ -1,8 +1,8 @@
 import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
-import { parseFile } from '../parsers/loader.js';
+import { isSupportedExtension, parseFile } from '../parsers/loader.js';
 import { type RankedTest, selectAffectedTests } from '../test-impact/select.js';
 import {
   type SignatureChange,
@@ -10,6 +10,7 @@ import {
   type UneditedDependents,
   uneditedDependents,
 } from '../test-impact/unedited-dependents.js';
+import { type NodeLabel, SYMBOL_NODE_LABELS } from '../types.js';
 import { selectChangedFiles } from './detect-changes-files.js';
 import {
   defaultBase,
@@ -337,11 +338,13 @@ export async function detectMonographChanges(
     result.affectedTests = selectedTests.tests.map((t) => t.filePath);
     result.omittedDistantTests = selectedTests.omittedDistant;
     if (result.rankedTests.length === 0) {
+      const isCodeFile = (f: string) =>
+        !isTestPath(`/${f}`) && isSupportedExtension(extname(f).toLowerCase());
       result.mentionedTests = findMentionedTests(db, {
         names: result.affectedSymbols
-          .filter((s) => !isTestPath(`/${s.filePath}`))
+          .filter((s) => SYMBOL_NODE_LABELS.has(s.label as NodeLabel) && isCodeFile(s.filePath))
           .map((s) => s.name),
-        filePaths: files.filter((f) => !isTestPath(`/${f}`)),
+        filePaths: files.filter(isCodeFile),
         root: repoPath,
       });
     }

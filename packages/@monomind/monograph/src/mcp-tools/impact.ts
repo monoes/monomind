@@ -391,8 +391,11 @@ function extractCallerResult(
     depth: maxDepth,
     includeDistant,
   });
+  const isDocTarget =
+    own !== undefined &&
+    (DOCUMENT_LABELS.has(own.label) || (own.file_path != null && isDocumentFile(own.file_path)));
   const mentionedTests =
-    rankedTests.length === 0
+    rankedTests.length === 0 && !isDocTarget
       ? findMentionedTests(db, {
           names: own && own.label !== 'File' ? [own.name] : [],
           filePaths: own?.file_path ? [own.file_path] : [],
