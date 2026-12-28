@@ -520,31 +520,74 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
     }
   }, 15000);
 
-  it('full-access abort does not send a second SIGTERM in finally when signal already killed the group', async () => {
+  it('full-access abort sends exactly one SIGTERM to the child group and does not re-kill in finally', async () => {
     const sigFile = path.join(os.tmpdir(), `monomind-kimi-sig-${process.pid}-${Date.now()}`);
     const { bin, tmpDir } = makeFakeKimi(`
       let sigterms = 0;
       process.on('SIGTERM', () => {
         sigterms += 1;
         require('fs').writeFileSync(${JSON.stringify(sigFile)}, String(sigterms));
-        // Close stdout before exiting so streamTurn reaches finally while child is still alive.
+        // Close stdout so streamTurn reaches finally while this process is still alive.
         process.stdout.end();
-        setTimeout(() => process.exit(143), 250);
       });
+      process.on('SIGUSR1', () => process.exit(143));
       console.log(JSON.stringify({ role: 'assistant', content: 'ready' }));
-      setTimeout(() => {}, 60_000);
+      setTimeout(() => process.exit(143), 10_000);
     `);
+    let childPid: number | undefined;
+    const killSpy = vi.spyOn(process, 'kill');
     try {
       const abort = new AbortController();
+      let onFinally!: () => void;
+      const finallyReached = new Promise<void>((res) => {
+        onFinally = res;
+      });
+      const origRemove = abort.signal.removeEventListener.bind(abort.signal);
+      abort.signal.removeEventListener = ((...a: Parameters<typeof origRemove>) => {
+        origRemove(...a);
+        if (a[0] === 'abort') onFinally();
+      }) as typeof abort.signal.removeEventListener;
+
       const runner = new KimiCodeAgentRunner(bin);
-      const gen = runner.run(makeRunArgs(bin, tmpDir, { access: 'full', signal: abort.signal }))[Symbol.asyncIterator]();
+      const gen = runner.run(
+        makeRunArgs(bin, tmpDir, {
+          access: 'full',
+          signal: abort.signal,
+          onProcessSpawned: (info) => {
+            childPid = info.pid;
+          },
+        }),
+      )[Symbol.asyncIterator]();
       await gen.next(); // liveness
       await gen.next(); // 'ready'
       const pending = gen.next();
       abort.abort();
+      // Wait for the actual finally event (unsubscribeAbort) rather than a fixed delay.
+      await finallyReached;
+      await new Promise((r) => setImmediate(r));
+      expect(childPid).toBeTypeOf('number');
+      // Release the fake child only after streamTurn's finally has finished.
+      try {
+        process.kill(childPid!, 'SIGUSR1');
+      } catch {
+        /* already gone */
+      }
       await pending.catch(() => {});
+
+      const sigtermCalls = killSpy.mock.calls.filter(
+        ([pid, sig]) => (pid === childPid || pid === -childPid!) && sig === 'SIGTERM',
+      );
+      expect(sigtermCalls).toHaveLength(1);
       expect(Number(fs.readFileSync(sigFile, 'utf-8'))).toBe(1);
     } finally {
+      killSpy.mockRestore();
+      if (childPid) {
+        try {
+          process.kill(childPid, 'SIGKILL');
+        } catch {
+          /* already gone */
+        }
+      }
       fs.rmSync(sigFile, { force: true });
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
