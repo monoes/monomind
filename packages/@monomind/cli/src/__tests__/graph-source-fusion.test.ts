@@ -235,4 +235,37 @@ describe('fusing facts with the excerpts they cite', () => {
       }
     }
   });
+
+  it('never lets a fallback note evict a graph-cited excerpt, filling only spare slots after them', () => {
+    const graphAndHistory = routeQuery('previous queue depends on redis');
+    const found = docs(3); // d0, d1, d2
+    const facts = [fact('f0')];
+    const added = [doc('x0'), doc('x1')];
+    const links = new Map([['f0', ['x0', 'x1']]]);
+    const baseLists = [
+      { surface: 'chunks' as const, items: found },
+      { surface: 'kg' as const, items: facts },
+    ];
+    const withFallback = [
+      ...baseLists,
+      { surface: 'memory' as const, items: [note('def0')], fallback: true },
+    ];
+
+    // Limit 5: plain has 3 docs + 1 fact = 4 (< 5), so fallback enters plain,
+    // but once f0 brings in two cited excerpts (x0, x1) all 5 slots belong to
+    // retrieved + cited excerpts; fallback must not evict x1.
+    const base5 = fuseWithLinks(baseLists, graphAndHistory, 5, { links, added });
+    const after5 = fuseWithLinks(withFallback, graphAndHistory, 5, { links, added });
+    expect(ids(after5.results)).toEqual(ids(base5.results));
+    expect(ids(after5.results)).toContain('x0');
+    expect(ids(after5.results)).toContain('x1');
+    expect(ids(after5.results)).not.toContain('def0');
+    expect(after5.graphSources?.addedExcerpts).toBe(2);
+
+    // Limit 6: 5 primary items keep exact slots 0..4; fallback note fills the free 6th slot.
+    const base6 = fuseWithLinks(baseLists, graphAndHistory, 6, { links, added });
+    const after6 = fuseWithLinks(withFallback, graphAndHistory, 6, { links, added });
+    expect(ids(after6.results).slice(0, 5)).toEqual(ids(base6.results));
+    expect(ids(after6.results)[5]).toBe('def0');
+  });
 });

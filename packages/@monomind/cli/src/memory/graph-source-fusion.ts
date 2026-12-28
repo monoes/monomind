@@ -14,6 +14,7 @@ import {
   type RetrievalSurface,
   type RouteDecision,
   rrfContribution,
+  rrfFuse,
   weightByRoute,
 } from './query-router.js';
 
@@ -146,10 +147,25 @@ export function fuseWithLinks(
   sources: SourceLinks,
   options: SourceFusionOptions = SOURCE_FUSION,
 ): { results: Fused[]; graphSources?: GraphSourceReport } {
-  const plain = fuseSurfaces(lists, route, limit);
-  const weighted = weightByRoute(lists, route);
+  const mainLists = lists.filter((l) => !l.fallback);
+  const fallbackLists = lists.filter((l) => l.fallback);
+  const fillFallback = (primary: Fused[]): Fused[] => {
+    if (!fallbackLists.length || primary.length >= limit) return primary;
+    const seen = new Set(primary.map((item) => item.id));
+    const extras = rrfFuse(
+      fallbackLists.map((l) => l.items),
+      limit,
+      limit,
+    )
+      .filter((item) => !seen.has(item.id))
+      .slice(0, limit - primary.length);
+    return [...primary, ...extras];
+  };
+
+  const plain = fuseSurfaces(mainLists, route, limit);
+  const weighted = weightByRoute(mainLists, route);
   const excerpts = new Map<string, Excerpt>();
-  lists.forEach(({ surface }, i) => {
+  mainLists.forEach(({ surface }, i) => {
     if (surface !== 'chunks') return;
     weighted[i].forEach((item, rank) => {
       excerpts.set(item.id, { item, score: rrfContribution(item, rank, limit) });
@@ -169,7 +185,7 @@ export function fuseWithLinks(
     }
     to.push({ id: item.id, line: relationLine(item, options.relationChars), targets });
   };
-  lists.forEach(({ surface }, i) => {
+  mainLists.forEach(({ surface }, i) => {
     if (surface !== 'kg') return;
     weighted[i].forEach((item, rank) => {
       if (!followable(item)) return;
@@ -180,7 +196,7 @@ export function fuseWithLinks(
           cite(nearby, next.fact, next.targets, worth * options.neighbourWeight);
     });
   });
-  if (!facts.length && !nearby.length) return { results: plain };
+  if (!facts.length && !nearby.length) return { results: fillFallback(plain) };
 
   for (const [id, excerpt] of excerpts) excerpt.score += gain.get(id) ?? 0;
   const joining = [...added]
@@ -207,10 +223,12 @@ export function fuseWithLinks(
     const direct = facts.filter((f) => folded.has(f.id));
     const { lines, shown } = attach(page, [...direct, ...nearby], options);
     if (direct.every((f) => shown.has(f.id))) {
-      const results = page.map((r) => {
-        const relations = lines.get(r.id);
-        return relations ? { ...r, relations } : r;
-      });
+      const results = fillFallback(
+        page.map((r) => {
+          const relations = lines.get(r.id);
+          return relations ? { ...r, relations } : r;
+        }),
+      );
       const text = [...lines.values()].flat();
       return {
         results,
