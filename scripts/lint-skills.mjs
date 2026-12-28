@@ -62,7 +62,7 @@ const SYNCED_SKILLS = new Set([
   'mastermind-createorg',
 ]);
 // Repo-only by design (same list as tests/repo/claude-tree-parity.test.ts):
-// monoagent-image is tied to the local "monoes" browser profile and monodoc is
+// monoagent-image requires a local monoagentcli browser profile and monodoc is
 // a repo authoring aid, so neither ships in the package.
 const ROOT_ONLY_SKILLS = new Set(['monoagent-image', 'monodoc']);
 const ALPHA_NEEDLE = 'monomind@alpha';

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Monomind Installer (formerly Monomind)
+# Monomind Installer
 # https://github.com/monoes/monomind
 #
 # Usage:
@@ -16,7 +16,7 @@
 #   --version=X.X.X       Specific version
 #
 # Options (via environment - requires export):
-#   export MONOMIND_VERSION=alpha
+#   export MONOMIND_VERSION=latest
 #   export MONOMIND_MINIMAL=1
 #   export MONOMIND_GLOBAL=1
 #
@@ -34,7 +34,7 @@ DIM='\033[2m'
 NC='\033[0m' # No Color
 
 # Default configuration (can be overridden by env vars)
-VERSION="${MONOMIND_VERSION:-${MONOMIND_VERSION:-latest}}"
+VERSION="${MONOMIND_VERSION:-latest}"
 MINIMAL="${MONOMIND_MINIMAL:-0}"
 GLOBAL="${MONOMIND_GLOBAL:-0}"
 SETUP_MCP="${MONOMIND_SETUP_MCP:-0}"
@@ -90,12 +90,13 @@ while [[ $# -gt 0 ]]; do
             echo "  --setup-mcp      Auto-configure MCP server for Claude Code"
             echo "  --doctor, -d     Run diagnostics after install"
             echo "  --no-init        Skip project initialization (enabled by default)"
-            echo "  --full, -f       Full setup (global + mcp + doctor + init)"
-            echo "  --version=X.X.X  Install specific version (default: alpha)"
+            echo "  --full, -f       Full setup (global + mcp + init + doctor)"
+            echo "  --version=X.X.X  Install specific version (default: latest)"
             echo "  --help, -h       Show this help"
             exit 0
             ;;
         *)
+            echo -e "${YELLOW}⚠${NC} Unknown option: $1 (ignoring)" >&2
             shift
             ;;
     esac
@@ -185,18 +186,7 @@ check_requirements() {
         print_substep "Claude Code ${GREEN}${CLAUDE_VERSION}${NC} ✓"
     else
         print_warning "Claude Code CLI not found"
-        print_substep "Installing Claude Code CLI via npm..."
-        if npm install -g @anthropic-ai/claude-code 2>/dev/null; then
-            if command -v claude &> /dev/null; then
-                CLAUDE_VERSION=$(claude --version 2>/dev/null | head -1 || echo "installed")
-                print_substep "Claude Code ${GREEN}${CLAUDE_VERSION}${NC} ✓"
-            else
-                print_substep "Installed. Restart terminal to use 'claude' command"
-            fi
-        else
-            print_warning "npm install failed. Try manually:"
-            print_substep "${BOLD}npm install -g @anthropic-ai/claude-code${NC}"
-        fi
+        print_substep "Install manually when needed: ${BOLD}npm install -g @anthropic-ai/claude-code${NC}"
     fi
 
     echo ""
@@ -256,7 +246,7 @@ verify_installation() {
 
     local VERSION_OUTPUT
     if [ "$GLOBAL" = "1" ]; then
-        VERSION_OUTPUT=$(monomind --version 2>/dev/null || monomind --version 2>/dev/null || echo "")
+        VERSION_OUTPUT=$(monomind --version 2>/dev/null || echo "")
         if [ -z "$VERSION_OUTPUT" ]; then
             print_warning "Global command not found in PATH"
             print_substep "Try: ${BOLD}npm install -g monomind@${VERSION}${NC}"
@@ -264,7 +254,7 @@ verify_installation() {
         fi
     else
         # For npx mode, package was already installed during install_package
-        VERSION_OUTPUT=$(npx "$PACKAGE" --version 2>/dev/null || echo "")
+        VERSION_OUTPUT=$(npx -y "$PACKAGE" --version 2>/dev/null || echo "")
     fi
 
     if [ -n "$VERSION_OUTPUT" ]; then
@@ -322,21 +312,20 @@ setup_mcp_server() {
     fi
 
     # Check if already configured
-    if claude mcp list 2>/dev/null | grep -q "monomind\|monomind"; then
+    if claude mcp list 2>/dev/null | grep -q "monomind"; then
         print_substep "MCP server already configured ✓"
         return 0
     fi
 
-    # Add MCP server (pass MONOMIND_CWD so tools resolve paths correctly
-    # even when the MCP server is spawned with cwd='/')
+    # Add MCP server without binding a fixed MONOMIND_CWD
     if [ "$GLOBAL" = "1" ]; then
-        claude mcp add monomind -e MONOMIND_CWD="$HOME" -- monomind mcp start 2>/dev/null && \
+        claude mcp add monomind -- monomind mcp start 2>/dev/null && \
             print_substep "MCP server configured ✓" || \
-            print_warning "MCP setup failed - run manually: claude mcp add monomind -e MONOMIND_CWD=\"\$HOME\" -- monomind mcp start"
+            print_warning "MCP setup failed - run manually: claude mcp add monomind -- monomind mcp start"
     else
-        claude mcp add monomind -e MONOMIND_CWD="$HOME" -- npx -y monomind@${VERSION} mcp start 2>/dev/null && \
+        claude mcp add monomind -- npx -y "monomind@${VERSION}" mcp start 2>/dev/null && \
             print_substep "MCP server configured ✓" || \
-            print_warning "MCP setup failed - run manually: claude mcp add monomind -e MONOMIND_CWD=\"\$HOME\" -- npx -y monomind@latest mcp start"
+            print_warning "MCP setup failed - run manually: claude mcp add monomind -- npx -y monomind@${VERSION} mcp start"
     fi
     echo ""
 }
@@ -352,7 +341,7 @@ run_doctor() {
     if [ "$GLOBAL" = "1" ]; then
         monomind doctor 2>&1 || true
     else
-        npx monomind@${VERSION} doctor 2>&1 || true
+        npx -y "monomind@${VERSION}" doctor 2>&1 || true
     fi
     echo ""
 }
@@ -368,7 +357,7 @@ run_init() {
     if [ "$GLOBAL" = "1" ]; then
         monomind init --yes 2>&1 || true
     else
-        npx monomind@${VERSION} init --yes 2>&1 || true
+        npx -y "monomind@${VERSION}" init --yes 2>&1 || true
     fi
     echo ""
 }
@@ -381,8 +370,8 @@ main() {
     install_package
     verify_installation
     setup_mcp_server
-    run_doctor
     run_init
+    run_doctor
     show_quickstart
 
     print_success "${BOLD}Monomind is ready!${NC}"
