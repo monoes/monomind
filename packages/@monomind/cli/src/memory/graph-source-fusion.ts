@@ -140,7 +140,7 @@ function attach(
  *  first documents, and their facts shown on them. Without a citation to follow
  *  it answers exactly as `fuseSurfaces`. */
 export function fuseWithLinks(
-  lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
+  lists: Array<{ surface: RetrievalSurface; items: FusableResult[]; fallback?: boolean }>,
   route: RouteDecision,
   limit: number,
   sources: SourceLinks,

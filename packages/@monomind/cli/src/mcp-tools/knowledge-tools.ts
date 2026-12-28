@@ -419,6 +419,7 @@ const knowledgeSearch: MCPTool = {
           },
           {
             surface: 'memory',
+            fallback: explicitSurfaces === null && !route.surfaces.includes('memory'),
             items: (memories?.results ?? []).map((r) => ({
               id: r.id,
               kind: 'memory' as const,

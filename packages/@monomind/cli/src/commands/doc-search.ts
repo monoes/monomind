@@ -209,6 +209,7 @@ export const searchDocCommand: Command = {
         },
         {
           surface: 'memory',
+          fallback: rawSurfaces.length === 0 && !route.surfaces.includes('memory'),
           items: (memories?.results ?? []).map((r) => ({
             id: r.id,
             kind: 'memory' as const,

@@ -1,5 +1,9 @@
 import { EventEmitter } from 'node:events';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { MCPToolResult } from '../mcp-tools/types.js';
 import { fuseSurfaces, routeQuery, surfacesFor } from '../memory/query-router.js';
 import { handleOrgKnowledgeRoutes } from '../ui/routes-org-knowledge.mjs';
 
@@ -70,7 +74,7 @@ describe('documents keep exact rank, weight, and slots on plain queries', () => 
       const after = fuseSurfaces(
         [
           { surface: 'chunks', items: docs },
-          { surface: 'memory', items: notes },
+          { surface: 'memory', items: notes, fallback: true },
         ],
         route,
         limit,
@@ -84,7 +88,7 @@ describe('documents keep exact rank, weight, and slots on plain queries', () => 
     const afterPartial = fuseSurfaces(
       [
         { surface: 'chunks', items: partialDocs },
-        { surface: 'memory', items: notes.slice(0, 2) },
+        { surface: 'memory', items: notes.slice(0, 2), fallback: true },
       ],
       route,
       5,
@@ -209,5 +213,104 @@ describe('documents keep exact rank, weight, and slots on plain queries', () => 
       partialBase.results.map((r) => r.id),
     );
     expect(partialWithNotes.results.slice(2).map((r) => r.id)).toEqual(['m0', 'm1']);
+  });
+
+  it('explicit surfaces (MCP knowledge_search and doc search --surfaces) fuse notes normally as on origin/main', async () => {
+    const origCwd = process.cwd();
+    const origMmCwd = process.env.MONOMIND_CWD;
+    const origBrain = process.env.MONOMIND_GLOBAL_BRAIN_DIR;
+    const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'mm-explicit-surf-')));
+    const brain = join(root, 'brain');
+    fs.mkdirSync(join(root, '.monomind'), { recursive: true });
+    fs.mkdirSync(brain, { recursive: true });
+    process.env.MONOMIND_CWD = root;
+    process.env.MONOMIND_GLOBAL_BRAIN_DIR = brain;
+    process.chdir(root);
+
+    try {
+      const { ingestDocument } = await import('../knowledge/document-pipeline.js');
+      const { bridgeStoreEntry } = await import('../memory/memory-bridge.js');
+      const { knowledgeTools } = await import('../mcp-tools/knowledge-tools.js');
+      const { searchDocCommand } = await import('../commands/doc-search.js');
+
+      for (let i = 0; i < 10; i++) {
+        const docPath = join(root, `turbine-${i}.md`);
+        fs.writeFileSync(
+          docPath,
+          `Indigo turbine calibration procedure section ${i} for rotor balance.\n`,
+        );
+        const ing = await ingestDocument(docPath, 'shared', root);
+        expect(ing.error).toBeUndefined();
+      }
+      const stored = await bridgeStoreEntry({
+        key: 'explicit-default-note',
+        value: 'Indigo turbine calibration offset stored in default namespace',
+        namespace: 'default',
+      });
+      expect(stored?.success).toBe(true);
+
+      const searchTool = knowledgeTools.find((t) => t.name === 'knowledge_search')!;
+
+      // Without explicit surfaces: 10 documents fill all 10 slots; fallback note does not displace them.
+      const autoRes = JSON.parse(
+        String(
+          (
+            (await searchTool.handler(
+              { query: plainQuery, store: 'project', limit: 10 },
+              {} as never,
+            )) as MCPToolResult
+          ).content[0].text,
+        ),
+      ) as { results: Array<{ kind: string; key?: string }> };
+      expect(autoRes.results).toHaveLength(10);
+      expect(autoRes.results.every((r) => r.kind === 'excerpt')).toBe(true);
+
+      // With explicit surfaces:['chunks','memory']: default-namespace note fuses into the page as on origin/main.
+      const explicitMcp = JSON.parse(
+        String(
+          (
+            (await searchTool.handler(
+              {
+                query: plainQuery,
+                store: 'project',
+                limit: 10,
+                surfaces: ['chunks', 'memory'],
+              },
+              {} as never,
+            )) as MCPToolResult
+          ).content[0].text,
+        ),
+      ) as { results: Array<{ kind: string; key?: string }> };
+      expect(explicitMcp.results).toHaveLength(10);
+      expect(
+        explicitMcp.results.some((r) => r.kind === 'memory' && r.key === 'explicit-default-note'),
+      ).toBe(true);
+
+      // CLI doc search --surfaces chunks,memory also fuses the default-namespace note into the page.
+      const explicitCli = await searchDocCommand.action!({
+        args: [],
+        flags: {
+          query: plainQuery,
+          store: 'project',
+          limit: 10,
+          surfaces: 'chunks,memory',
+          json: true,
+        },
+        cwd: root,
+      } as never);
+      const cliRows = (explicitCli?.data ?? []) as Array<{ kind: string; key?: string }>;
+      expect(cliRows).toHaveLength(10);
+      expect(cliRows.some((r) => r.kind === 'memory' && r.key === 'explicit-default-note')).toBe(
+        true,
+      );
+    } finally {
+      const { shutdownBridge } = await import('../memory/memory-bridge.js');
+      await shutdownBridge();
+      process.chdir(origCwd);
+      if (origMmCwd === undefined) delete process.env.MONOMIND_CWD;
+      else process.env.MONOMIND_CWD = origMmCwd;
+      if (origBrain === undefined) delete process.env.MONOMIND_GLOBAL_BRAIN_DIR;
+      else process.env.MONOMIND_GLOBAL_BRAIN_DIR = origBrain;
+    }
   });
 });

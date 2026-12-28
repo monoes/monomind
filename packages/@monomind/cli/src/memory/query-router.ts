@@ -273,12 +273,12 @@ export function weightByRoute(
  * while documents have enough results to fill the rest.
  */
 export function fuseSurfaces(
-  lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
+  lists: Array<{ surface: RetrievalSurface; items: FusableResult[]; fallback?: boolean }>,
   route: RouteDecision,
   limit: number,
 ): (FusableResult & { rrf: number })[] {
-  const fallbackMemory = !route.surfaces.includes('memory');
-  const mainLists = fallbackMemory ? lists.filter((l) => l.surface !== 'memory') : lists;
+  const mainLists = lists.filter((l) => !l.fallback);
+  const fallbackLists = lists.filter((l) => l.fallback);
   const documents = new Set<string>();
   for (const { surface, items } of mainLists)
     if (surface === 'chunks') for (const item of items) documents.add(item.id);
@@ -288,11 +288,13 @@ export function fuseSurfaces(
   const primary = rrfFuse(weighted, limit, total)
     .filter((item) => documents.has(item.id) || sideSlots-- > 0)
     .slice(0, limit);
-  if (!fallbackMemory || primary.length >= limit) return primary;
-  const memoryLists = lists.filter((l) => l.surface === 'memory').map((l) => l.items);
-  if (!memoryLists.length) return primary;
+  if (!fallbackLists.length || primary.length >= limit) return primary;
   const seen = new Set(primary.map((item) => item.id));
-  const extras = rrfFuse(memoryLists, limit, limit)
+  const extras = rrfFuse(
+    fallbackLists.map((l) => l.items),
+    limit,
+    limit,
+  )
     .filter((item) => !seen.has(item.id))
     .slice(0, limit - primary.length);
   return [...primary, ...extras];
