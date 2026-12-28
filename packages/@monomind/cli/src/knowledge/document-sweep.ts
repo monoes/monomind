@@ -67,19 +67,41 @@ async function forgetStale(
 }
 
 const MISSING_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+const MIN_MISSING_DAYS = 3;
 const FIRST_MISSING_FILE = 'missing-paths.json';
+
+interface MissingTrackEntry {
+  firstMissing: number;
+  lastMissing: number;
+  days: string[];
+}
 
 function firstMissingPath(root: string): string {
   return path.join(monomindDir(root), 'knowledge', FIRST_MISSING_FILE);
 }
 
-function readFirstMissing(root: string): Record<string, number> {
+function readMissingTracker(root: string): Record<string, MissingTrackEntry> {
   try {
     const parsed = JSON.parse(fs.readFileSync(firstMissingPath(root), 'utf-8')) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, number> = {};
+    const out: Record<string, MissingTrackEntry> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const e = v as Record<string, unknown>;
+      if (
+        typeof e.firstMissing === 'number' &&
+        Number.isFinite(e.firstMissing) &&
+        typeof e.lastMissing === 'number' &&
+        Number.isFinite(e.lastMissing) &&
+        Array.isArray(e.days) &&
+        e.days.every((d) => typeof d === 'string')
+      ) {
+        out[k] = {
+          firstMissing: e.firstMissing,
+          lastMissing: e.lastMissing,
+          days: [...e.days],
+        };
+      }
     }
     return out;
   } catch {
@@ -87,7 +109,7 @@ function readFirstMissing(root: string): Record<string, number> {
   }
 }
 
-function writeFirstMissing(root: string, map: Record<string, number>): void {
+function writeMissingTracker(root: string, map: Record<string, MissingTrackEntry>): void {
   const file = firstMissingPath(root);
   if (Object.keys(map).length === 0) {
     try {
@@ -101,14 +123,80 @@ function writeFirstMissing(root: string, map: Record<string, number>): void {
   fs.writeFileSync(file, `${JSON.stringify(map, null, 2)}\n`, 'utf-8');
 }
 
+/** True only when `filePath` is absent (`ENOENT`/`ENOTDIR`). A dangling symlink
+ *  or permission error is not treated as a deletion. */
 function isFileGone(filePath: string): boolean {
   try {
-    fs.statSync(filePath);
+    fs.lstatSync(filePath);
     return false;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return code === 'ENOENT' || code === 'ENOTDIR';
   }
+}
+
+/**
+ * True only when the path from `root` to `filePath` has no dangling link or
+ * mount point (different device), and the nearest existing parent folder is on
+ * the same device as `root` and is not empty. When anything cannot be decided,
+ * returns `false` so the record is kept.
+ */
+function isSafeToDropMissing(
+  root: string,
+  filePath: string,
+  devOf: (p: string) => number,
+): boolean {
+  let rootDev: number;
+  try {
+    rootDev = devOf(root);
+  } catch {
+    return false;
+  }
+  const relDir = path.relative(root, path.dirname(filePath));
+  if (relDir.startsWith('..') || path.isAbsolute(relDir)) return false;
+  const segments = relDir === '' ? [] : relDir.split(path.sep);
+  let nearest = root;
+  let cur = root;
+  for (const seg of segments) {
+    cur = path.join(cur, seg);
+    let lstat: fs.Stats;
+    try {
+      lstat = fs.lstatSync(cur);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') break;
+      return false;
+    }
+    if (lstat.isSymbolicLink()) {
+      let target: fs.Stats;
+      try {
+        target = fs.statSync(cur);
+      } catch {
+        return false; // dangling or unreadable symlink on the way
+      }
+      if (!target.isDirectory()) return false;
+      try {
+        if (devOf(cur) !== rootDev) return false;
+      } catch {
+        return false;
+      }
+    } else if (lstat.isDirectory()) {
+      try {
+        if (devOf(cur) !== rootDev) return false;
+      } catch {
+        return false;
+      }
+    } else {
+      break;
+    }
+    nearest = cur;
+  }
+  try {
+    if (devOf(nearest) !== rootDev) return false;
+  } catch {
+    return false;
+  }
+  return doubt(nearest) === undefined;
 }
 
 function isHandNamed(filePath: string, root: string, named: string[]): boolean {
@@ -122,17 +210,20 @@ function isHandNamed(filePath: string, root: string, named: string[]): boolean {
 /**
  * Bring the part of a project an automatic run takes (its top-level files,
  * `docs/` and `doc/`) in step: archive the records of files there that are gone
- * or excluded. For other folders inside the project, record `firstMissing` in
- * `.monomind/knowledge/missing-paths.json` and archive after 7 days missing,
- * keeping the empty-folder guard and never dropping paths the user added by hand.
+ * or excluded. For other folders inside the project, archive only after
+ * continuous absence over at least 7 days (>=3 runs on different days, no gap
+ * >7 days) when the nearest existing parent is on the same device and non-empty
+ * with no dangling links or mount points on the way; never drop hand-named paths.
  */
 export async function forgetStaleAutomatic(
   rootDir = getProjectRoot(),
-  opts?: { now?: number },
+  opts?: { now?: number; devOf?: (p: string) => number },
 ): Promise<ReconcileReport | undefined> {
   const root = path.resolve(rootDir);
   if (!hasKnowledgeMetadata(root)) return undefined;
   const now = opts?.now ?? Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const devOf = opts?.devOf ?? ((p: string) => fs.statSync(p).dev);
   // A docs/ that is gone was renamed or deleted: its files are gone with it.
   const directories = ['docs', 'doc']
     .map((name) => path.join(root, name))
@@ -141,10 +232,9 @@ export async function forgetStaleAutomatic(
     path.dirname(file) === root || directories.some((d) => file.startsWith(`${d}${path.sep}`));
 
   const named = namedTargets(root, 'shared');
-  const tracked = readFirstMissing(root);
-  const nextTracked: Record<string, number> = {};
+  const tracked = readMissingTracker(root);
+  const nextTracked: Record<string, MissingTrackEntry> = {};
   const expired = new Set<string>();
-  const topDoubtCache = new Map<string, ReturnType<typeof doubt>>();
 
   for (const m of listDocuments(root, 'shared')) {
     if (m.canonicalUrl || m.provenance) continue;
@@ -152,22 +242,26 @@ export async function forgetStaleAutomatic(
     if (isImmediate(m.filePath)) continue;
     if (isHandNamed(m.filePath, root, named)) continue;
 
-    const rel = path.relative(root, m.filePath);
-    const topDir = path.join(root, rel.split(path.sep)[0]);
-    if (!topDoubtCache.has(topDir)) topDoubtCache.set(topDir, doubt(topDir));
-    const topDoubt = topDoubtCache.get(topDir);
-    if (topDoubt === 'empty' || topDoubt === 'unreadable') continue;
-
     if (!isFileGone(m.filePath)) continue;
-    const first = tracked[m.filePath] ?? now;
-    if (now - first >= MISSING_GRACE_MS) {
+    if (!isSafeToDropMissing(root, m.filePath, devOf)) continue;
+
+    const prev = tracked[m.filePath];
+    let entry: MissingTrackEntry;
+    if (!prev || now < prev.lastMissing || now - prev.lastMissing > MISSING_GRACE_MS) {
+      entry = { firstMissing: now, lastMissing: now, days: [today] };
+    } else {
+      const days = prev.days.includes(today) ? prev.days : [...prev.days, today];
+      entry = { firstMissing: prev.firstMissing, lastMissing: now, days };
+    }
+
+    if (now - entry.firstMissing >= MISSING_GRACE_MS && entry.days.length >= MIN_MISSING_DAYS) {
       expired.add(m.filePath);
     } else {
-      nextTracked[m.filePath] = first;
+      nextTracked[m.filePath] = entry;
     }
   }
 
-  writeFirstMissing(root, nextTracked);
+  writeMissingTracker(root, nextTracked);
 
   return reconcileIndex(root, {
     scope: 'shared',

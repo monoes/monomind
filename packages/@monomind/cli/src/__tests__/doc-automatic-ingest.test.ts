@@ -15,6 +15,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -260,7 +261,7 @@ describe('the hooks agree with the CLI', () => {
 describe('deleted folders, missing files, and nested checkouts', () => {
   const DAY = 24 * 60 * 60 * 1000;
 
-  it('archives deleted top-level folders and missing files in existing folders after 7 days', async () => {
+  it('archives deleted top-level folders and missing files in existing folders after 7 days and 3 distinct-day runs', async () => {
     write('other/guide.md');
     write('plugins/gone.md');
     write('plugins/stay.md');
@@ -274,12 +275,74 @@ describe('deleted folders, missing files, and nested checkouts', () => {
     await forgetStaleAutomatic(root, { now: day0 });
     expect(indexed()).toEqual(['other/guide.md', 'plugins/gone.md', 'plugins/stay.md']);
 
+    // Second run on day 4 keeps them (under 7 days and < 3 runs)
+    await forgetStaleAutomatic(root, { now: day0 + 4 * DAY });
+    expect(indexed()).toEqual(['other/guide.md', 'plugins/gone.md', 'plugins/stay.md']);
+
+    // Third distinct-day run on day 8 (gap 4d <= 7d, span 8d >= 7d) archives them
     const report = await forgetStaleAutomatic(root, { now: day0 + 8 * DAY });
     expect(indexed()).toEqual(['plugins/stay.md']);
     expect(report?.archivePath && existsSync(report.archivePath)).toBe(true);
     const archived = readFileSync(report!.archivePath!, 'utf8');
     expect(archived).toContain('other/guide.md');
     expect(archived).toContain('plugins/gone.md');
+  });
+
+  it('never drops records from empty nested folders, dangling links, or mount points', async () => {
+    write('mnt/share/doc.md');
+    write('linked/doc.md');
+    write('vol/doc.md');
+    await run('.');
+    expect(indexed()).toEqual(['linked/doc.md', 'mnt/share/doc.md', 'vol/doc.md']);
+
+    // Empty nested folder (unmounted share)
+    rmSync(join(root, 'mnt/share/doc.md'));
+    // Dangling symlink replacing folder on the way
+    rmSync(join(root, 'linked'), { recursive: true, force: true });
+    symlinkSync(join(root, 'does-not-exist-target'), join(root, 'linked'));
+    // Missing file under a mount point (different device from project root)
+    rmSync(join(root, 'vol/doc.md'));
+    write('vol/keep.txt', 'still here');
+
+    const rootDev = 100;
+    const volPath = join(root, 'vol');
+    const devOf = (p: string) => (p === volPath || p.startsWith(`${volPath}/`) ? 200 : rootDev);
+
+    const day0 = Date.UTC(2026, 0, 1);
+    await forgetStaleAutomatic(root, { now: day0, devOf });
+    await forgetStaleAutomatic(root, { now: day0 + 4 * DAY, devOf });
+    await forgetStaleAutomatic(root, { now: day0 + 8 * DAY, devOf });
+
+    expect(indexed()).toEqual(['linked/doc.md', 'mnt/share/doc.md', 'vol/doc.md']);
+  });
+
+  it('requires continuous absence (resets after >7d gap, requires 3 distinct days, clears on restore)', async () => {
+    write('data/a.md');
+    write('data/b.md');
+    write('keep.md');
+    await run('.');
+
+    rmSync(join(root, 'data'), { recursive: true, force: true });
+    const day0 = Date.UTC(2026, 0, 1);
+
+    // Day 0 -> Day 30 (gap > 7 days): must reset the count, not drop!
+    await forgetStaleAutomatic(root, { now: day0 });
+    await forgetStaleAutomatic(root, { now: day0 + 30 * DAY });
+    expect(indexed()).toEqual(['data/a.md', 'data/b.md', 'keep.md']);
+
+    // Day 37 (only 2 distinct days since reset: day 30 and day 37): still kept!
+    await forgetStaleAutomatic(root, { now: day0 + 37 * DAY });
+    expect(indexed()).toEqual(['data/a.md', 'data/b.md', 'keep.md']);
+
+    // Restore data/a.md on day 38 -> clears its entry; data/b.md reaches 3rd distinct day and drops!
+    write('data/a.md');
+    await forgetStaleAutomatic(root, { now: day0 + 38 * DAY });
+    expect(indexed()).toEqual(['data/a.md', 'keep.md']);
+
+    // Delete data/a.md again on day 39 -> starts fresh, not dropped immediately
+    rmSync(join(root, 'data/a.md'));
+    await forgetStaleAutomatic(root, { now: day0 + 39 * DAY });
+    expect(indexed()).toEqual(['data/a.md', 'keep.md']);
   });
 
   it('keeps the empty-folder guard and never drops files the user added by hand', async () => {
