@@ -116,4 +116,20 @@ describe('update command output text', () => {
     const text = lines.join('');
     expect(text).not.toContain('monomind init upgrade --add-missing');
   });
+
+  it('prints the init upgrade hint when MONOMIND_SETUP_DIR holds the project state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'monomind-update-proj-'));
+    const setupDir = mkdtempSync(join(tmpdir(), 'monomind-update-setup-'));
+    mkdirSync(join(setupDir, '.monomind'), { recursive: true });
+    vi.stubEnv('MONOMIND_SETUP_DIR', setupDir);
+    vi.stubEnv('MONOMIND_SETUP_PROJECT', dir);
+    try {
+      checkForUpdatesMock.mockResolvedValue({ skipped: false, results: [] });
+      await allCmd.action!({ args: [], flags: { _: [] }, cwd: dir, interactive: false });
+      const text = lines.join('');
+      expect(text).toContain('monomind init upgrade --add-missing');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

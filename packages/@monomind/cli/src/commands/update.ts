@@ -16,6 +16,7 @@ import {
 } from '../update/executor.js';
 import { clearCache } from '../update/rate-limiter.js';
 import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Helper functions
 function formatUpdateType(type: string): string {
@@ -45,7 +46,7 @@ function hasLegacyPlatformMarker(cwd: string): boolean {
 }
 
 function isInitializedRepo(cwd: string): boolean {
-  return existsSync(join(cwd, '.monomind'));
+  return existsSync(monomindDir(cwd));
 }
 
 function printPostUpdateHints(cwd: string, dryRun = false): void {
