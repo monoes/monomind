@@ -1,5 +1,18 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseBatchCommandLine } from '../cli/commands.js';
+import { findChrome } from '../browser/browser.js';
+import browseCommand, { disconnectSession, parseBatchCommandLine } from '../cli/commands.js';
+
+function hasLocalChrome(): boolean {
+  try {
+    findChrome();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 describe('parseBatchCommandLine — eval expressions inside a batch command string', () => {
   it('does not strip string-literal quotes from a raw JS expression passed to eval', () => {
@@ -51,4 +64,48 @@ describe('parseBatchCommandLine — eval expressions inside a batch command stri
     expect(subName).toBe('open');
     expect(subArgs).toEqual(['https://example.com', '--port', '9333']);
   });
+});
+
+// reason: needs an installed Chrome; CI runs it where one is present.
+describe.skipIf(!hasLocalChrome())('batch subcommand flag passthrough', () => {
+  it('passes --force through in batch "click @e1 --force" on a covered target', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'monobrowse-batch-force-'));
+    const prevCwd = process.cwd();
+    const batchCmd = browseCommand.subcommands?.find((s) => s.name === 'batch');
+    expect(batchCmd?.action).toBeDefined();
+
+    const html =
+      '<!doctype html><title>INIT</title>' +
+      '<button id="b" onclick="document.title=\'CLICKED\'">Target</button>' +
+      '<div id="overlay" style="position:fixed;inset:0;z-index:99;background:rgba(0,0,0,0.4)"></div>';
+    const url = `data:text/html,${encodeURIComponent(html)}`;
+
+    process.chdir(cwd);
+    try {
+      const blocked = await batchCmd!.action!({
+        args: [`open ${url} --headless`, 'snapshot -i', 'click @e1'],
+        flags: { _: [] },
+        cwd,
+        interactive: false,
+      });
+      expect(blocked?.success).toBe(false);
+      const blockedResults = (blocked?.data as { results: Array<{ error?: string }> }).results;
+      expect(blockedResults[2]?.error).toMatch(/covered by div#overlay/);
+
+      const forced = await batchCmd!.action!({
+        args: ['click @e1 --force', 'close'],
+        flags: { _: [] },
+        cwd,
+        interactive: false,
+      });
+      expect(forced?.success).toBe(true);
+    } finally {
+      await browseCommand.subcommands
+        ?.find((s) => s.name === 'close')
+        ?.action?.({ args: [], flags: { _: [] }, cwd, interactive: false })
+        .catch(() => undefined);
+      disconnectSession();
+      process.chdir(prevCwd);
+    }
+  }, 20_000);
 });

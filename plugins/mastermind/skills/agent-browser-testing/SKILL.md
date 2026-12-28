@@ -82,11 +82,16 @@ When this skill is invoked, run ALL phases unless the user specifies a subset.
 ### Phase 0 — Pre-flight
 
 ```bash
-# Verify server is reachable before starting
-npx monomind browse open <url>
-npx monomind browse get url          # confirm we landed on the right page
-npx monomind browse get title
-npx monomind browse errors           # baseline — clear before testing
+# Verify server is reachable and capture load-time errors in a single session
+npx monomind browse batch \
+  "open <url>" \
+  "get url" \
+  "get title" \
+  "wait --load networkidle" \
+  "errors"
+
+# Or run the one-command report (captures errors, failed requests, vitals, a11y)
+npx monomind browse report <url>
 ```
 
 ### Phase 1 — Discovery & Structure Audit
@@ -105,18 +110,21 @@ npx monomind browse find role image  # images (check alt text in snapshot)
 
 ### Phase 2 — Golden Path Testing
 
-Execute the primary user flow end-to-end. Pattern:
+Execute the primary user flow end-to-end. Use `snapshot -i` to inspect refs, then run actions together with `wait` and `errors` inside one `browse batch` so JS exceptions thrown during the flow are captured in the same CDP session:
 
 ```bash
 npx monomind browse open <url>
 npx monomind browse snapshot -i
-# identify refs → act → re-snapshot → verify
+# identify refs → run the flow in one batch to capture console/page errors
 
-npx monomind browse fill @e1 "value"
-npx monomind browse click @e2
-npx monomind browse wait --text "expected result"
-npx monomind browse snapshot -i
-npx monomind browse errors           # check after every major action
+npx monomind browse batch \
+  "open <url>" \
+  "snapshot -i" \
+  "fill @e1 value" \
+  "click @e2" \
+  "wait --text 'expected result'" \
+  "snapshot -i" \
+  "errors"
 ```
 
 **Report:** each step result, any deviations from expected state.
@@ -195,23 +203,28 @@ npx monomind browse press "Control+Z"
 
 ### Phase 6 — Network & Error Monitoring
 
-```bash
-# Start network capture before the flow
-npx monomind browse har start
-# ... run the flow ...
-npx monomind browse har stop --bodies --json   # --bodies only valid on stop
+Console, page errors, and request capture live in the active CDP process, so run navigation, actions, and inspection inside one `browse batch` — or use `browse report <url>`:
 
-# Check for failed requests during testing
-npx monomind browse network requests --json
+```bash
+# Single-session capture: HAR, requests, console, and uncaught JS exceptions
+npx monomind browse batch \
+  "open <url>" \
+  "network capture start" \
+  "har start" \
+  "navigate reload" \
+  "wait --load networkidle" \
+  "har stop --bodies --json" \
+  "network requests --json" \
+  "console" \
+  "errors"
+
+# Or one-command page audit (console errors + failed requests + vitals + a11y)
+npx monomind browse report <url>
 
 # Simulate offline
 npx monomind browse set offline true
 npx monomind browse snapshot -i        # should show graceful offline state
 npx monomind browse set offline false
-
-# Final error check
-npx monomind browse console           # all console output
-npx monomind browse errors            # JS exceptions only
 ```
 
 ### Phase 7 — Performance Audit
@@ -242,20 +255,23 @@ npx monomind browse har stop --bodies --json
 ## Core Testing Loop
 
 ```
-OPEN → SNAPSHOT → ACT → SNAPSHOT → VERIFY → REPEAT
+OPEN → SNAPSHOT → ACT → WAIT → VERIFY (in one batch for console/errors) → REPEAT
 ```
 
+Run `open`, actions, `wait`, and `errors`/`console` inside a single `browse batch` (or use `browse report <url>`) whenever you check for console or JS errors — a separate one-shot `browse errors` process cannot see events from an earlier command and will exit non-zero.
+
 ```bash
-npx monomind browse open <url>
-npx monomind browse snapshot -i
-npx monomind browse click @e1
-npx monomind browse fill @e2 "value"
-npx monomind browse press Enter
-npx monomind browse snapshot -i
-npx monomind browse get text @e5
-npx monomind browse get url
-npx monomind browse wait --text "Success"
-npx monomind browse errors
+npx monomind browse batch \
+  "open <url>" \
+  "snapshot -i" \
+  "click @e1" \
+  "fill @e2 value" \
+  "press Enter" \
+  "wait --text Success" \
+  "snapshot -i" \
+  "get text @e5" \
+  "get url" \
+  "errors"
 ```
 
 ---
@@ -518,16 +534,17 @@ npx monomind browse screenshot --annotate ./issue-001.png
 
 ### Console, Errors & JavaScript
 
-> **Console capture is always-on.** As soon as you `open` or `connect`, monobrowse hooks `Runtime.consoleAPICalled`, `Log.entryAdded`, and `Runtime.exceptionThrown` automatically. No `capture start` needed — messages accumulate in memory and `console`/`errors` read from that buffer at any time.
+> **Single-process capture:** `Runtime.consoleAPICalled`, `Log.entryAdded`, and `Runtime.exceptionThrown` accumulate in memory for the lifetime of the connected CDP process. A separate one-shot `npx monomind browse errors` or `console` invocation exits non-zero (`nothing was captured`). Always run `open`, `wait`, actions, and `console`/`errors` inside one `npx monomind browse batch "..."` call, or use `npx monomind browse report <url>`.
 
 ```bash
-npx monomind browse console                      # all log/warn/error/info messages since connect
-npx monomind browse console --errors-only        # filter to error level only
-npx monomind browse console --clear              # reset the buffer
-npx monomind browse console --json               # machine-readable [{type, text, timestamp}]
-npx monomind browse errors                       # uncaught JS exceptions (Runtime.exceptionThrown)
-npx monomind browse errors --json                # [{text, url, lineNumber, columnNumber, timestamp}]
-npx monomind browse errors --clear
+# Capture console logs and uncaught JS exceptions in one session
+npx monomind browse batch "open <url>" "wait --load networkidle" "console" "errors"
+npx monomind browse batch "open <url>" "wait --load networkidle" "console --errors-only --json"
+npx monomind browse batch "open <url>" "wait --load networkidle" "errors --json"
+npx monomind browse batch "open <url>" "console --clear" "click @e1" "errors --clear"
+
+# One-command full page report (includes console errors and uncaught exceptions)
+npx monomind browse report <url>
 
 npx monomind browse eval "document.title"
 npx monomind browse eval "document.querySelectorAll('button').length"
@@ -633,7 +650,7 @@ npx monomind browse state clean --older-than 7         # delete sessions older t
 ### Performance & Diagnostics
 
 > **DevTools panel coverage:**
-> ✅ Console panel — `console` / `errors` (always-on, see above)
+> ✅ Console panel — `console` / `errors` (inside one `browse batch` or `browse report`, see above)
 > ✅ Network panel — `network requests` + filters, `network request <id>`, `har start/stop --bodies`
 > ✅ Performance panel — `trace start/stop` (exports Chrome DevTools-compatible `.json`)
 > ✅ Memory panel — `profiler heap ./heap.json` (heap snapshot)
@@ -685,14 +702,15 @@ npx monomind browse batch --bail "open https://app.com" "click @e3"   # stop on 
 ### Login / Auth Flow
 
 ```bash
-npx monomind browse open <login-url>
-npx monomind browse snapshot -i
-npx monomind browse fill @e1 "user@test.com"
-npx monomind browse fill @e2 "TestPass123!"
-npx monomind browse click @e3
-npx monomind browse wait --url "**/dashboard" --timeout 8000
-npx monomind browse errors
-npx monomind browse screenshot post-login.png
+npx monomind browse batch \
+  "open <login-url>" \
+  "snapshot -i" \
+  "fill @e1 user@test.com" \
+  "fill @e2 TestPass123!" \
+  "click @e3" \
+  "wait --url **/dashboard --timeout 8000" \
+  "errors" \
+  "screenshot post-login.png"
 ```
 
 ### Form with Validation
@@ -787,10 +805,13 @@ mkdir -p ./dogfood-output/screenshots ./dogfood-output/videos
 ### At each page
 
 ```bash
-npx monomind browse snapshot -i                                              # find interactive elements
-npx monomind browse screenshot --annotate ./dogfood-output/screenshots/<page>.png  # annotated overview
-npx monomind browse errors                                                   # check for JS errors
-npx monomind browse console                                                  # check console output
+npx monomind browse batch \
+  "open <page-url>" \
+  "snapshot -i" \
+  "screenshot --annotate ./dogfood-output/screenshots/<page>.png" \
+  "errors" \
+  "console"
+# Or run: npx monomind browse report <page-url>
 ```
 
 ### Documenting an issue (repro-first)
@@ -873,7 +894,7 @@ FAIL  Delete confirmation dialog blocks further automation — avoid triggering
 FAIL  Mobile layout: navigation overflows viewport at 375px
 
 ### JS Errors
-<list from `npx monomind browse errors`>
+<list from `npx monomind browse batch "open <url>" "wait --load networkidle" "errors"` or `npx monomind browse report <url>`>
 
 ### Performance
 LCP: Xs  CLS: X  FCP: Xs  TTFB: Xms
@@ -956,7 +977,7 @@ npx monomind browse tab new              # open a new tab
 
 When this skill fires:
 - [ ] Get the URL (ask if not provided — or use `--auto-connect` for Electron apps)
-- [ ] Run `open` + `errors` baseline
+- [ ] Run `browse report <url>` (or `browse batch "open <url>" "wait --load networkidle" "errors"`) baseline
 - [ ] Run all 7 QA phases (or subset the user requested)
 - [ ] Screenshot key states: initial, post-action, errors, mobile
 - [ ] Run `vitals` for any performance claim

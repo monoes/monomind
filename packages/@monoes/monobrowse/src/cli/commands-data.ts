@@ -82,6 +82,13 @@ export const dialogCommand: Command = {
   },
 };
 
+const NOT_CAPTURED_MSG =
+  'nothing was captured: run open, wait and errors inside one browse batch, or use browse report';
+
+function hasLiveCapture(): boolean {
+  return Boolean(session.client?.isConnected() && session.sessionId);
+}
+
 export const consoleLogCommand: Command = {
   name: 'console',
   description: 'View captured console messages. Usage: monomind browse console [--clear] [--json]',
@@ -91,6 +98,17 @@ export const consoleLogCommand: Command = {
     { name: 'errors-only', type: 'boolean', description: 'Show only errors', default: false },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
+    if (!hasLiveCapture()) {
+      if (ctx.flags.json) {
+        print(JSON.stringify({ captured: false, messages: [], error: NOT_CAPTURED_MSG }));
+      } else {
+        output.printError(NOT_CAPTURED_MSG);
+      }
+      return {
+        success: false,
+        data: { captured: false, messages: [], error: NOT_CAPTURED_MSG },
+      };
+    }
     const browser = await getBrowser();
     if (ctx.flags.clear) {
       browser.clearConsoleMessages(session.sessionId);
@@ -119,6 +137,17 @@ export const errorsCommand: Command = {
     { name: 'json', type: 'boolean', description: 'Output as JSON', default: false },
   ],
   action: async (ctx: CommandContext): Promise<CommandResult> => {
+    if (!hasLiveCapture()) {
+      if (ctx.flags.json) {
+        print(JSON.stringify({ captured: false, errors: [], error: NOT_CAPTURED_MSG }));
+      } else {
+        output.printError(NOT_CAPTURED_MSG);
+      }
+      return {
+        success: false,
+        data: { captured: false, errors: [], error: NOT_CAPTURED_MSG },
+      };
+    }
     const browser = await getBrowser();
     if (ctx.flags.clear) {
       browser.clearPageErrors(session.sessionId);

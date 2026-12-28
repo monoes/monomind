@@ -212,6 +212,33 @@ export async function isEnabled(
   return !ref.disabled;
 }
 
+export const READ_CHECKED_STATE_FN = `function() {
+  var el = this && this.nodeType === 1 ? this : (this && this.parentElement);
+  if (!el) return null;
+  var tag = (el.tagName || '').toUpperCase();
+  if (tag === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
+    return el.indeterminate ? 'mixed' : Boolean(el.checked);
+  }
+  var role = ((el.getAttribute && el.getAttribute('role')) || '').toLowerCase().trim();
+  var aria = el.getAttribute ? el.getAttribute('aria-checked') : null;
+  if (
+    aria !== null ||
+    (role && ['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem'].indexOf(role) !== -1)
+  ) {
+    if (aria === 'mixed') return 'mixed';
+    if (aria === 'true') return true;
+    if (aria === 'false') return false;
+    return typeof el.checked === 'boolean' ? el.checked : false;
+  }
+  var label = tag === 'LABEL' ? el : (el.closest ? el.closest('label') : null);
+  if (label && label.control && (label.control.type === 'checkbox' || label.control.type === 'radio')) {
+    return label.control.indeterminate ? 'mixed' : Boolean(label.control.checked);
+  }
+  var inp = el.querySelector ? el.querySelector('input[type="checkbox"],input[type="radio"]') : null;
+  if (inp) return inp.indeterminate ? 'mixed' : Boolean(inp.checked);
+  return typeof el.checked === 'boolean' ? el.checked : null;
+}`;
+
 export async function isChecked(
   client: CdpClient,
   sessionId: string,
@@ -220,16 +247,16 @@ export async function isChecked(
   const objectId = await getObjectIdForRef(client, sessionId, ref);
   if (!objectId) return false;
 
-  const result = await client.send<{ result: { value?: boolean } }>(
+  const result = await client.send<{ result: { value?: boolean | 'mixed' | null } }>(
     'Runtime.callFunctionOn',
     {
-      functionDeclaration: 'function() { return !!this.checked; }',
+      functionDeclaration: READ_CHECKED_STATE_FN,
       objectId,
       returnByValue: true,
     },
     sessionId,
   );
-  return result.result?.value ?? false;
+  return result.result?.value === true;
 }
 
 export async function scrollIntoView(
@@ -244,7 +271,7 @@ export async function scrollIntoView(
     'Runtime.callFunctionOn',
     {
       functionDeclaration:
-        'function() { this.scrollIntoView({ behavior: "smooth", block: "center" }); }',
+        'function() { var el = this && this.nodeType === 1 ? this : (this && (this.assignedSlot || this.parentElement || (this.parentNode && this.parentNode.host))); if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "instant", block: "center" }); }',
       objectId,
       returnByValue: true,
     },

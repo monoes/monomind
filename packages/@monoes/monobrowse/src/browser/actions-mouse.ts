@@ -1,5 +1,6 @@
+import { pressKey } from './actions-keyboard.js';
 import type { CdpClient } from './cdp.js';
-import { getElementBox } from './snapshot.js';
+import { getClickablePoint, getElementBox, scrollRefIntoView } from './snapshot.js';
 import type { ClickOptions, ElementRef } from './types.js';
 
 export async function clickPoint(
@@ -103,16 +104,17 @@ export async function hoverElement(
   client: CdpClient,
   sessionId: string,
   ref: ElementRef,
+  options: { force?: boolean } = {},
 ): Promise<void> {
-  const box = await getElementBox(client, sessionId, ref);
-  if (!box) throw new Error(`Cannot hover ref @${ref.ref}: element not found in DOM`);
+  const point = await getClickablePoint(client, sessionId, ref, options);
+  if (!point) throw new Error(`Cannot hover ref @${ref.ref}: element not found in DOM`);
 
   await client.send(
     'Input.dispatchMouseEvent',
     {
       type: 'mouseMoved',
-      x: box.x,
-      y: box.y,
+      x: point.x,
+      y: point.y,
     },
     sessionId,
   );
@@ -171,15 +173,114 @@ export async function mouseWheel(
   );
 }
 
+async function dispatchDragMoveAndRelease(
+  client: CdpClient,
+  sessionId: string,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Promise<void> {
+  const steps = 10;
+  for (let i = 1; i <= steps; i++) {
+    const x = from.x + (to.x - from.x) * (i / steps);
+    const y = from.y + (to.y - from.y) * (i / steps);
+    await client.send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseMoved', x, y, button: 'left', buttons: 1 },
+      sessionId,
+    );
+  }
+  await client.send(
+    'Input.dispatchMouseEvent',
+    { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 },
+    sessionId,
+  );
+}
+
+async function cancelPressedDrag(client: CdpClient, sessionId: string): Promise<void> {
+  const offscreen = { x: -100, y: -100 };
+  await client
+    .send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseMoved', ...offscreen, button: 'left', buttons: 1 },
+      sessionId,
+    )
+    .catch(() => undefined);
+  await pressKey(client, sessionId, 'Escape').catch(() => undefined);
+  await client.send('Input.cancelDragging', {}, sessionId).catch(() => undefined);
+  await client
+    .send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseReleased', ...offscreen, button: 'none', buttons: 0, clickCount: 0 },
+      sessionId,
+    )
+    .catch(() => undefined);
+  await client
+    .send(
+      'Input.dispatchMouseEvent',
+      { type: 'mouseMoved', ...offscreen, button: 'none', buttons: 0 },
+      sessionId,
+    )
+    .catch(() => undefined);
+}
+
 export async function dragAndDrop(
   client: CdpClient,
   sessionId: string,
   src: ElementRef,
   tgt: ElementRef,
+  options: { force?: boolean } = {},
 ): Promise<void> {
-  const srcBox = await getElementBox(client, sessionId, src);
-  const tgtBox = await getElementBox(client, sessionId, tgt);
-  if (!srcBox || !tgtBox) throw new Error('Cannot drag: one or both elements not found in DOM');
+  if (!src.backendDOMNodeId || !tgt.backendDOMNodeId) {
+    throw new Error('Cannot drag: one or both elements not found in DOM');
+  }
+
+  // Scroll both ends minimally first so both fit in view together when possible.
+  await scrollRefIntoView(client, sessionId, src, 'nearest');
+  await scrollRefIntoView(client, sessionId, tgt, 'nearest');
+
+  let srcBox: { x: number; y: number } | null = null;
+  let tgtBox: { x: number; y: number } | null = null;
+  let srcOffscreen = false;
+  try {
+    srcBox = await getClickablePoint(client, sessionId, src, {
+      force: options.force,
+      scroll: false,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('outside the viewport')) {
+      // Re-check source with rescroll allowed; if covered, fail before pressing.
+      srcBox = await getClickablePoint(client, sessionId, src, { force: options.force });
+    } else {
+      srcOffscreen = true;
+    }
+  }
+
+  // Target was just scrolled into view: verify it is clickable (rescrolling once if needed)
+  // before pressing source, so covered targets fail without ever pressing source.
+  try {
+    tgtBox = await getClickablePoint(client, sessionId, tgt, {
+      force: options.force,
+      scroll: false,
+    });
+  } catch {
+    tgtBox = await getClickablePoint(client, sessionId, tgt, { force: options.force });
+    srcBox = null;
+  }
+  if (!tgtBox) {
+    throw new Error('Cannot drag: one or both elements not found in DOM');
+  }
+
+  if (srcOffscreen || !srcBox) {
+    srcBox = await getClickablePoint(client, sessionId, src, options);
+    if (!srcBox) {
+      throw new Error('Cannot drag: one or both elements not found in DOM');
+    }
+    tgtBox = await getClickablePoint(client, sessionId, tgt, {
+      force: options.force,
+      scroll: false,
+    }).catch(() => null);
+  }
 
   await client.send(
     'Input.dispatchMouseEvent',
@@ -192,21 +293,14 @@ export async function dragAndDrop(
     sessionId,
   );
 
-  // Move in steps for smooth drag
-  const steps = 10;
-  for (let i = 1; i <= steps; i++) {
-    const x = srcBox.x + (tgtBox.x - srcBox.x) * (i / steps);
-    const y = srcBox.y + (tgtBox.y - srcBox.y) * (i / steps);
-    await client.send(
-      'Input.dispatchMouseEvent',
-      { type: 'mouseMoved', x, y, button: 'left', buttons: 1 },
-      sessionId,
-    );
+  try {
+    if (!tgtBox) {
+      tgtBox = await getClickablePoint(client, sessionId, tgt, options);
+    }
+    if (!tgtBox) throw new Error('Cannot drag: one or both elements not found in DOM');
+    await dispatchDragMoveAndRelease(client, sessionId, srcBox, tgtBox);
+  } catch (err) {
+    await cancelPressedDrag(client, sessionId);
+    throw err;
   }
-
-  await client.send(
-    'Input.dispatchMouseEvent',
-    { type: 'mouseReleased', x: tgtBox.x, y: tgtBox.y, button: 'left', buttons: 0, clickCount: 1 },
-    sessionId,
-  );
 }
