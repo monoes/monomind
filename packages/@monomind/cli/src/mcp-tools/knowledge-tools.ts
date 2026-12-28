@@ -3,7 +3,11 @@
  */
 
 import { GLOBAL_BRAIN_SENTINEL } from '../knowledge/document-store.js';
-import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
+import {
+  combineSearchMethods,
+  type SearchMethodReport,
+  unembeddedWarning,
+} from '../knowledge/search-method.js';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { captureResourceTools } from './capture-resource-tools.js';
 import { checkIngestPath, checkRemovePath } from './knowledge-paths.js';
@@ -233,7 +237,28 @@ const knowledgeSearch: MCPTool = {
             )
           : Promise.resolve(null),
         projectSurfaces && surfaces.includes('memory')
-          ? attempt(() => bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }))
+          ? attempt(async () => {
+              const [patterns, defaults] = await Promise.all([
+                bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }),
+                bridge.bridgeSearchEntries({ query, namespace: 'default', limit: 3 }),
+              ]);
+              if (!patterns && !defaults) return null;
+              const seen = new Set<string>();
+              const combined = [...(patterns?.results ?? []), ...(defaults?.results ?? [])]
+                .filter((r) => {
+                  if (seen.has(r.id)) return false;
+                  seen.add(r.id);
+                  return true;
+                })
+                .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+                .slice(0, 3);
+              return {
+                ...(patterns ?? defaults)!,
+                ...combineSearchMethods([patterns, defaults]),
+                success: Boolean(patterns?.success || defaults?.success),
+                results: combined,
+              };
+            })
           : Promise.resolve(null),
       ]);
       const chunkExcerpts = excerptsRes && 'value' in excerptsRes ? excerptsRes.value : [];

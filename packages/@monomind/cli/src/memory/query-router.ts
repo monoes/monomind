@@ -181,7 +181,7 @@ export function routeQuery(query: string): RouteDecision {
     (a, b) => b[1] - a[1],
   );
   const [winner, runnerUp] = ranked;
-  const confident = winner[1] >= 2 * Math.max(runnerUp[1], 0.25);
+  const confident = winner[1] > 0.5 && winner[1] >= 2 * Math.max(runnerUp[1], 0.25);
 
   const surfaces = confident ? [winner[0]] : ranked.filter(([, s]) => s > 0).map(([k]) => k);
 
@@ -199,7 +199,14 @@ export function routeQuery(query: string): RouteDecision {
 /** What a knowledge search reads for a route: documents always, so a routing
  *  guess can never hide them, plus the surfaces the route points at. */
 export function surfacesFor(route: RouteDecision): RetrievalSurface[] {
-  return ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
+  const out: RetrievalSurface[] = ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
+  const noNonMemoryRule = route.scores
+    ? route.scores.chunks <= 0.5 && route.scores.kg === 0 && route.scores.rules === 0
+    : !route.confident;
+  if (!route.codeQuery && noNonMemoryRule && !out.includes('memory')) {
+    out.push('memory');
+  }
+  return out;
 }
 
 // ── Reciprocal Rank Fusion ──────────────────────────────────────────

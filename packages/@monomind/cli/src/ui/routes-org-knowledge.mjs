@@ -257,10 +257,33 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             scope !== 'global' && kgSearch
               ? within('kg', () => kgSearch({ query, limit: 4 }).catch(() => null))
               : null,
-          // Past patterns/decisions for "last time / previously" queries.
+          // Past patterns/decisions and plain notes saved in the default namespace.
           () =>
             scope !== 'global' && wantMemory
-              ? within('memory', () => search({ namespace: 'patterns', limit: 2, threshold: 0.4 }))
+              ? within('memory', async () => {
+                  const [patterns, defaults] = await Promise.all([
+                    search({ namespace: 'patterns', limit: 2, threshold: 0.4 }),
+                    search({ namespace: 'default', limit: 2, threshold: 0.4 }),
+                  ]);
+                  const seen = new Set();
+                  const results = [...(patterns?.results || []), ...(defaults?.results || [])]
+                    .filter((r) => {
+                      if (seen.has(r.id)) return false;
+                      seen.add(r.id);
+                      return true;
+                    })
+                    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+                    .slice(0, 2);
+                  return {
+                    ...(patterns || defaults || {}),
+                    searchMethod:
+                      patterns?.searchMethod === 'semantic' || defaults?.searchMethod === 'semantic'
+                        ? 'semantic'
+                        : (patterns?.searchMethod ?? defaults?.searchMethod),
+                    fallbackReason: patterns?.fallbackReason ?? defaults?.fallbackReason,
+                    results,
+                  };
+                })
               : null,
         ];
         const together = (searches) => Promise.all(searches.map((run) => run()));
