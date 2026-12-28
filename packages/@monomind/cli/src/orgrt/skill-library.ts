@@ -31,11 +31,9 @@ import {
   TOOL_REGISTRY,
 } from '../mcp-client-registry.js';
 import { parseFrontmatter, type SkillOrigin, skillRoots } from '../shared/skill-roots.js';
-import { SKILL_READ_ONLY_TOOLS } from './skill-read-only-tools.js';
 import type { OrgRole, ToolProviderConfig } from './types.js';
 
 export { bundledSkillsDir, parseFrontmatter, skillRoots } from '../shared/skill-roots.js';
-export { SKILL_READ_ONLY_TOOLS } from './skill-read-only-tools.js';
 
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -392,7 +390,7 @@ export async function validateRoleSkillTools(
   return warnings;
 }
 
-/** The monomind MCP server, allow-listed to the known, read-only tools the
+/** The monomind MCP server, allow-listed to exactly the known tools the
  *  role's skills declare — started with `--tools` and an empty
  *  `MONOMIND_MCP_TOOLSETS` so parent toolset overrides cannot drop them while
  *  `MONOMIND_MCP_READ_ONLY` remains inherited. Undefined when no tool survives
@@ -403,10 +401,8 @@ export function skillToolProvider(
   knownTools?: ReadonlySet<string>,
 ): ToolProviderConfig | undefined {
   if ((role.tool_providers ?? []).some((p) => p.name === SKILL_PROVIDER_NAME)) return undefined;
-  const allow = skillTools(roleSkillNames(role, projectRoot), projectRoot).filter(
-    (name) =>
-      SKILL_READ_ONLY_TOOLS.has(name) &&
-      (knownTools ? knownTools.has(name) : isKnownToolSync(name)),
+  const allow = skillTools(roleSkillNames(role, projectRoot), projectRoot).filter((name) =>
+    knownTools ? knownTools.has(name) : isKnownToolSync(name),
   );
   if (allow.length === 0) return undefined;
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'bin', 'cli.js');
@@ -444,9 +440,7 @@ export async function resolveEffectiveToolProviders(
   if ((role.tool_providers ?? []).some((p) => p.name === SKILL_PROVIDER_NAME)) {
     return [...(role.tool_providers ?? [])];
   }
-  const declared = skillTools(roleSkillNames(role, projectRoot), projectRoot).filter((name) =>
-    SKILL_READ_ONLY_TOOLS.has(name),
-  );
+  const declared = skillTools(roleSkillNames(role, projectRoot), projectRoot);
   if (declared.length === 0) return [...(role.tool_providers ?? [])];
   const { known } = await resolveKnownSkillTools(declared);
   return effectiveToolProviders(role, projectRoot, known);
