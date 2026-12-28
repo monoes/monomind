@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 function makeEventStream() {
-  const queue: unknown[] = [];
+  // The real server greets every new event stream.
+  const queue: unknown[] = [{ type: 'server.connected', properties: {} }];
   const waiters: Array<(r: IteratorResult<unknown>) => void> = [];
   const stream = {
     [Symbol.asyncIterator]() {

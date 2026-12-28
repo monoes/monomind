@@ -45,6 +45,7 @@
 import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import { PassThrough } from 'node:stream';
 import type { AgentRunArgs } from './agent-runner-types.js';
 import { type DescendantTracker, trackDescendants } from './process-tree.js';
 import { EXEC_TREE_ENV } from './process-tree-marker.js';
@@ -60,6 +61,185 @@ export interface RunnerProcess {
   stop(): void;
 }
 
+/** How long after `child` emits `'exit'` AND all buffered data has been taken
+ *  by the consumer before we detach the runner-facing proxy stream and drain
+ *  the underlying OS pipe quietly so surviving background jobs never get SIGPIPE. */
+const EXIT_PIPE_IDLE_MS = 250;
+
+interface PipeHandle extends NodeJS.ReadableStream {
+  pause(): this;
+  resume(): this;
+  isPaused(): boolean;
+  readonly readableLength: number;
+  _handle?: { unref?: () => void };
+}
+
+function isRealPipe(stream: unknown): stream is PipeHandle {
+  if (!stream || typeof stream !== 'object') return false;
+  const s = stream as Record<string, unknown>;
+  return (
+    typeof s.on === 'function' &&
+    typeof s.pause === 'function' &&
+    typeof s.resume === 'function' &&
+    typeof s.isPaused === 'function' &&
+    typeof s.readableLength === 'number'
+  );
+}
+
+/**
+ * Decouple `child.stdout` and `child.stderr` from the OS pipes after the direct
+ * child exits:
+ *  - Never closes or destroys an OS pipe while data may still arrive or while a
+ *    slow consumer has unread buffered bytes.
+ *  - Once the child has exited, the consumer has taken all buffered data, and
+ *    nothing new arrived for `EXIT_PIPE_IDLE_MS`, ends the runner-facing proxy
+ *    stream and emits `'close'` while leaving the OS pipe open, unref'd, and
+ *    quietly drained so background jobs never receive SIGPIPE.
+ */
+function attachExitPipeGuard(child: ChildProcess): void {
+  if (typeof child.once !== 'function' || typeof child.emit !== 'function') return;
+
+  let childExited = false;
+  let exitCode: number | null = null;
+  let exitSignal: NodeJS.Signals | null = null;
+  let closeEmitted = false;
+
+  const origEmit = child.emit.bind(child);
+  child.emit = ((ev: string | symbol, ...args: unknown[]) => {
+    if (ev === 'close') {
+      if (closeEmitted) return false;
+      closeEmitted = true;
+    }
+    return origEmit(ev, ...args);
+  }) as typeof child.emit;
+
+  const tracked: Array<{ isDone: () => boolean; onChildExit: () => void }> = [];
+
+  const maybeEmitClose = () => {
+    if (!childExited || closeEmitted) return;
+    if (tracked.every((t) => t.isDone())) {
+      child.emit('close', exitCode, exitSignal);
+    }
+  };
+
+  const wrapStream = (prop: 'stdout' | 'stderr') => {
+    const raw = child[prop];
+    if (!isRealPipe(raw)) return;
+    const proxy = new PassThrough();
+    Object.defineProperty(child, prop, { value: proxy, configurable: true, writable: true });
+
+    let backpressured = false;
+    let rawEnded = false;
+    let done = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const quietDrain = () => {
+      raw.resume();
+      raw._handle?.unref?.();
+    };
+
+    const markDone = () => {
+      if (done) return;
+      done = true;
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
+      }
+      maybeEmitClose();
+    };
+
+    const hasConsumer = (): boolean =>
+      prop === 'stdout' ||
+      proxy.readableFlowing !== null ||
+      proxy.listenerCount('data') > 0 ||
+      proxy.listenerCount('readable') > 0;
+
+    const hasBufferedForConsumer = (): boolean => {
+      // For stdout always wait for the consumer to read every byte; for stderr
+      // wait whenever anything is listening/reading it.
+      if (!hasConsumer()) return false;
+      return backpressured || raw.readableLength > 0 || raw.isPaused() || proxy.readableLength > 0;
+    };
+
+    const detachQuietly = () => {
+      idleTimer = undefined;
+      if (done) return;
+      if (hasBufferedForConsumer()) {
+        scheduleCheck();
+        return;
+      }
+      quietDrain();
+      proxy.end();
+      markDone();
+    };
+
+    const scheduleCheck = () => {
+      if (done || !childExited) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(detachQuietly, EXIT_PIPE_IDLE_MS);
+      idleTimer.unref?.();
+    };
+
+    raw.on('data', (chunk: Buffer) => {
+      if (done) return; // quietly discard late background-job output without SIGPIPE
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
+      }
+      if (!proxy.write(chunk)) {
+        backpressured = true;
+        raw.pause();
+      }
+      scheduleCheck();
+    });
+    raw.on('end', () => {
+      rawEnded = true;
+      if (!done) {
+        proxy.end();
+        markDone();
+      }
+    });
+    raw.on('error', () => {
+      rawEnded = true;
+      if (!done) {
+        proxy.end();
+        markDone();
+      }
+    });
+    raw.on('close', () => {
+      rawEnded = true;
+      if (!done) {
+        proxy.end();
+        markDone();
+      }
+    });
+    proxy.on('drain', () => {
+      backpressured = false;
+      if (!done && !rawEnded) raw.resume();
+      if (childExited && !done) scheduleCheck();
+    });
+    proxy.on('close', () => {
+      if (!done) {
+        quietDrain();
+        markDone();
+      }
+    });
+
+    tracked.push({ isDone: () => done, onChildExit: scheduleCheck });
+  };
+
+  wrapStream('stdout');
+  wrapStream('stderr');
+
+  child.once('exit', (code, signal) => {
+    childExited = true;
+    exitCode = code;
+    exitSignal = signal;
+    for (const t of tracked) t.onChildExit();
+    process.nextTick(maybeEmitClose);
+  });
+}
+
 export function spawnRunnerProcess(
   command: string,
   argv: string[],
@@ -72,6 +252,7 @@ export function spawnRunnerProcess(
   }
   if (args.access !== 'full') {
     const child = spawn(command, argv, options);
+    attachExitPipeGuard(child);
     return {
       child,
       target: {
@@ -94,6 +275,7 @@ export function spawnRunnerProcess(
     env: { ...(options.env ?? process.env), [EXEC_TREE_ENV]: treeToken },
     detached: plat !== 'win32',
   });
+  attachExitPipeGuard(child);
   let tracker: DescendantTracker | undefined;
   if (typeof child.pid === 'number') {
     tracker = trackDescendants(child.pid, { marker: treeToken, plat });

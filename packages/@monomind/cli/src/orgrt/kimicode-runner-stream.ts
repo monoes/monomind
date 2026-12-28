@@ -5,6 +5,7 @@
 // that only used `this.emptySkillsDir`; that one field is now an explicit
 // parameter, so the class in kimicode-runner.ts calls it as an imported
 // function — no other behavior changes.
+import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -21,15 +22,66 @@ import {
 import { spawnRunnerProcess } from './process-group-spawn.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 
-/** How long a single `kimi --print` invocation may run before we kill it (2 hours,
+/** How long a single `kimi -p` invocation may run before we kill it (2 hours,
  *  matching kimi's own subagent default). */
 const TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+
+/** Timeout for the one-shot `kimi --help` capability probe. */
+const HELP_PROBE_TIMEOUT_MS = 5000;
+
+/** Non-interactive invocation style supported by the installed `kimi`.
+ *  - `prompt-stdin`: Kimi Code CLI v2.11+ (`-p --stdin`, prompt on stdin).
+ *  - `print`: legacy Python `kimi-cli` v0.x/v1.x (`--print`, prompt on stdin);
+ *    also the fallback when `--help` cannot be read (matching origin/main).
+ *  - `prompt-arg`: Kimi Code CLI 0.29..2.10 (`-p <prompt>`, no `--stdin` or
+ *    `--print`). */
+export type KimiPromptMode = 'prompt-stdin' | 'print' | 'prompt-arg';
+
+/** Pick the non-interactive prompt style from readable `kimi --help` output. */
+export function kimiPromptMode(helpText: string): KimiPromptMode {
+  if (/(?:^|\s)--stdin\b/.test(helpText)) return 'prompt-stdin';
+  if (/(?:^|\s)--print\b/.test(helpText)) return 'print';
+  return 'prompt-arg';
+}
+
+/** Run `kimi --help` once to tell modern Kimi Code CLI (`-p --stdin`) apart
+ *  from legacy `kimi-cli` (`--print`). */
+export function probeKimiHelp(
+  bin: string,
+  args: AgentRunArgs,
+  timeoutMs = HELP_PROBE_TIMEOUT_MS,
+): Promise<{ help: string; clean: boolean }> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      bin,
+      ['--help'],
+      {
+        cwd: args.cwd,
+        env: { ...omitAnthropicManagedKeys(process.env), ...args.env },
+        timeout: timeoutMs,
+        killSignal: 'SIGKILL',
+        signal: args.signal,
+      },
+      (err, stdout, stderr) => {
+        if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return reject(err);
+        if (args.signal?.aborted) {
+          return reject(
+            new Error('KimiCodeAgentRunner: aborted by the caller during the kimi --help probe'),
+          );
+        }
+        const help = `${stdout ?? ''}${stderr ?? ''}`;
+        resolve({ help, clean: !err && help.trim() !== '' });
+      },
+    );
+  });
+}
 
 export interface TurnOutcome {
   sessionId?: string;
   exitCode: number;
   stderrTail: string;
   timedOut: boolean;
+  error?: string;
 }
 
 /**
@@ -48,19 +100,25 @@ export async function* streamTurn(
   agentFile: string | undefined,
   emptySkillsDir: string | undefined,
   outcome: TurnOutcome,
+  promptMode: KimiPromptMode = 'print',
 ): AsyncGenerator<KimiStreamEvent> {
-  // The prompt goes over STDIN, not `-p <text>`: a single argv element is
-  // capped at 128 KiB on Linux (E2BIG), and a tool-results prompt can
-  // exceed that. In `--print` mode kimi reads all of stdin as the prompt
-  // when no `-p` is given (kimi-cli ui/print: `command is None and not
-  // sys.stdin.isatty()` → `sys.stdin.read()`); `--output-format` is only
-  // accepted in print mode anyway.
+  // Prefer stdin when the installed CLI supports it (avoids the 128 KiB
+  // per-argv Linux E2BIG cap): `-p --stdin` on Kimi Code CLI v2.11+, `--print`
+  // on legacy Python `kimi-cli` v0.x/v1.x (and when `--help` is unreadable).
+  // On Kimi Code CLI 0.29..2.10 (neither `--stdin` nor `--print`), pass the
+  // prompt directly as the value of `-p` so `--stdin` is never consumed as the
+  // prompt text.
   //
   // No approval flag: kimi's prompt mode always runs "auto" (never ask) and
   // rejects --yolo/--auto next to a prompt, so full access needs none.
   // `emptySkillsDir`/`agentFile` are undefined when the caller keeps the
   // user's own kimi setup (coder mode: --access full / --settings).
-  const cliArgs: string[] = ['--print', '--output-format', 'stream-json'];
+  const cliArgs: string[] =
+    promptMode === 'prompt-stdin'
+      ? ['-p', '--stdin', '--output-format', 'stream-json']
+      : promptMode === 'prompt-arg'
+        ? ['-p', promptText, '--output-format', 'stream-json']
+        : ['--print', '--output-format', 'stream-json'];
   if (emptySkillsDir) cliArgs.push('--skills-dir', emptySkillsDir);
   if (sessionId) {
     cliArgs.push('--session', sessionId);
@@ -105,7 +163,11 @@ export async function* streamTurn(
   // this write EPIPE — surfaced via the exit code/stderr below, not as an
   // unhandled stream error.
   child.stdin?.on('error', () => {});
-  child.stdin?.end(promptText);
+  if (promptMode === 'prompt-arg') {
+    child.stdin?.end();
+  } else {
+    child.stdin?.end(promptText);
+  }
 
   let stderrTail = '';
   child.stderr?.on('data', (c: Buffer) => {
@@ -145,6 +207,7 @@ export async function* streamTurn(
   exitPromise.catch(() => {});
 
   let lastSessionId: string | undefined;
+  let sawEvent = false;
   try {
     // Immediate liveness yield: session.ts races the FIRST pull against a
     // 4-minute silent-stream watchdog, and the model's first event can
@@ -160,6 +223,7 @@ export async function* streamTurn(
       for (const line of parts) {
         const ev = parseStreamJsonLine(line);
         if (!ev) continue;
+        sawEvent = true;
         if (ev.sessionId) lastSessionId = ev.sessionId;
         yield ev;
       }
@@ -167,6 +231,7 @@ export async function* streamTurn(
     if (buf.trim()) {
       const ev = parseStreamJsonLine(buf);
       if (ev) {
+        sawEvent = true;
         if (ev.sessionId) lastSessionId = ev.sessionId;
         yield ev;
       }
@@ -183,7 +248,9 @@ export async function* streamTurn(
       // still inside its grace period: leave that escalation armed, since
       // clearing it here would orphan a CLI that ignores SIGTERM and then
       // wait on `exitPromise` forever (same fix as pi-rpc-runner.ts).
-      if (!child.killed) killChild();
+      // (`child.killed` stays false after a full-access group kill — the
+      // signal goes to the tree, not this handle — hence the extra checks.)
+      if (!child.killed && !killTimer && !args.signal?.aborted) killChild();
     } else if (killTimer) {
       clearTimeout(killTimer);
     }
@@ -191,6 +258,9 @@ export async function* streamTurn(
 
   const exitCode = await exitPromise;
   if (killTimer) clearTimeout(killTimer);
+  if (!sawEvent && exitCode === 0 && !timedOut && !args.signal?.aborted) {
+    outcome.error = 'kimi exited with code 0 and produced no output events';
+  }
   // Also scan stderr for session_id — kimi 0.33+ may emit
   // session.resume_hint on stderr instead of stdout. The stdout parser
   // already captures session_id from any event that carries it; this
@@ -285,6 +355,12 @@ export function turnError(outcome: TurnOutcome, round: number, bin: string): Err
     );
     (err as Error & { fatal?: boolean }).fatal = true;
     return err;
+  }
+  if (outcome.error) {
+    return new Error(
+      `KimiCodeAgentRunner: ${outcome.error} (tool round ${round}).` +
+        (outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''),
+    );
   }
   const hint =
     bin === 'kimi' || bin.endsWith('/kimi')

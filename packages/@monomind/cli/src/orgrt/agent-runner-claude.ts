@@ -3,7 +3,10 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { query } from '@anthropic-ai/claude-agent-sdk';
 import { fullAccessClaudeSpawn } from './agent-runner-claude-fullaccess.js';
-import { resolveClaudeSettingsOverrides } from './agent-runner-claude-settings.js';
+import {
+  resolveClaudeEffortOptions,
+  resolveClaudeSettingsOverrides,
+} from './agent-runner-claude-settings.js';
 import { createSubagentTracker } from './agent-runner-claude-subagent.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner-types.js';
 import { killOnAbort } from './agent-runner-types.js';
@@ -210,12 +213,11 @@ export class ClaudeAgentRunner implements AgentRunner {
         model: args.model,
         // ADR-O001 D8: the Claude half of the cost tier's effort axis. The
         // SDK's own EffortLevel is 'low'|'medium'|'high'|'xhigh'|'max', which
-        // the abstract level maps onto 1:1; 'off' has no SDK effort value and
-        // means "no extended thinking", i.e. thinking: { type: 'disabled' }.
-        // Both spread conditionally so an untiered session sends neither key
-        // and is byte-identical to before.
-        ...(args.effort && args.effort !== 'off' ? { effort: args.effort } : {}),
-        ...(args.effort === 'off' ? { thinking: { type: 'disabled' as const } } : {}),
+        // the abstract level maps onto 1:1; 'off' sends thinking disabled
+        // wherever the model accepts it and effort: 'low' only on models that
+        // refuse disabled (Opus/Sonnet 5.5+). Spread conditionally so an
+        // untiered session sends neither key.
+        ...resolveClaudeEffortOptions(args.effort, args.model),
         cwd: args.cwd,
         // The SDK's own default (`env = {...process.env}`) only applies when
         // this option is omitted entirely — passing `args.env` directly, even

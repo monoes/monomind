@@ -322,9 +322,7 @@ describe('resolveModel (vendor/runtime defaults)', () => {
     expect(resolveModel({ adapter_config: {} } as any, 'kimicode')).toBe('kimi-code/k3');
     expect(resolveModel({ adapter_config: {} } as any, 'opencode')).toBe('glm-5.2');
     expect(resolveModel({ adapter_config: {} } as any, 'codex')).toBe('gpt-5.6-terra');
-    expect(resolveModel({ adapter_config: {} } as any, 'antigravity')).toBe(
-      'gemini-3.8-flash-high',
-    );
+    expect(resolveModel({ adapter_config: {} } as any, 'antigravity')).toBe('gemini-helium-high');
     expect(resolveModel({ adapter_config: {} } as any, 'vercel')).toBe('gpt-5.5');
   });
 

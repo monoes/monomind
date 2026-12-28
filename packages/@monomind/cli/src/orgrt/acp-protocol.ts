@@ -303,6 +303,70 @@ export class AcpToolTracker {
   hasOpen(id: string): boolean {
     return this.open.has(id);
   }
+
+  /** Close every still-open tool call so cancelled/aborted turns still pair
+   *  each yielded tool_use with a terminal tool_result. */
+  flush(sessionId?: string, reason = 'cancelled'): AgentMessage[] {
+    const out: AgentMessage[] = [];
+    for (const [id, call] of this.open) {
+      this.closed.add(id);
+      out.push({
+        type: 'tool_result',
+        session_id: sessionId,
+        tool_use_id: id,
+        tool: call.name,
+        is_error: true,
+        text: reason,
+        duration_ms: Date.now() - call.startedAt,
+      });
+    }
+    this.open.clear();
+    return out;
+  }
+}
+
+/** Resolve the ACP `configId` for model selection from `session/new` or
+ *  `session/load` result's `configOptions`. Returns `null` when the agent did
+ *  not advertise `configOptions` or omitted a model selector, so agents
+ *  without model config never receive an unsupported request. */
+export function resolveAcpModelConfigId(sessionResult: unknown): string | null {
+  const res = asRecord(sessionResult);
+  if (!Array.isArray(res.configOptions)) return null;
+  for (const entry of res.configOptions) {
+    const opt = asRecord(entry);
+    const id = typeof opt.id === 'string' && opt.id ? opt.id : undefined;
+    if (!id) continue;
+    if (opt.category === 'model' || id === 'model') return id;
+  }
+  return null;
+}
+
+/** Whether a parsed ACP usage payload carries any token-count field (as
+ *  opposed to cost-only notifications). */
+export function hasAcpTokenUsage(delta: AcpUsageDelta | undefined): boolean {
+  return (
+    delta !== undefined &&
+    (delta.input_tokens !== undefined ||
+      delta.output_tokens !== undefined ||
+      delta.cache_read_input_tokens !== undefined ||
+      delta.cache_creation_input_tokens !== undefined)
+  );
+}
+
+export interface AcpTokenTotals {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** Add an ACP usage delta into a running token totals bucket. */
+export function addAcpUsage(acc: AcpTokenTotals, delta: AcpUsageDelta | undefined): void {
+  if (!delta) return;
+  acc.input += delta.input_tokens ?? 0;
+  acc.output += delta.output_tokens ?? 0;
+  acc.cacheRead += delta.cache_read_input_tokens ?? 0;
+  acc.cacheWrite += delta.cache_creation_input_tokens ?? 0;
 }
 
 /** Parse token usage and cost from ACP `session/prompt` results or `usage_update` notifications. */

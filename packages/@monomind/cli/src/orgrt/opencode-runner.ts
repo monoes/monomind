@@ -95,7 +95,9 @@ import { computeSafeChunk } from './antigravity-runner.js';
 // surface, complete or partial, in visible text.
 import { hostSleep } from './host-suspend.js';
 import {
+  createOpencodeFetch,
   type OpencodeServer,
+  openEventStream,
   RESTRICTED_NEEDS_OWN_SERVER,
   replyPermission,
   resolveEffortVariant,
@@ -134,24 +136,6 @@ export class OpencodeAgentRunner implements AgentRunner {
     // cross-spawn that only our own lockfile can replace (#954).
     const sdk = await ensureOptionalDependency<any>('@opencode-ai/sdk');
 
-    // The event-stream connection stays open for the whole role's lifetime,
-    // so the default undici headers timeout (~30s) would otherwise abort it
-    // long before a real org turn finishes. Install a generous dispatcher.
-    // Best-effort: if undici can't be imported here, turns still work up to
-    // the library default (short turns only).
-    try {
-      const undiciMod = 'undici';
-      const undici: any = await import(/* @vite-ignore */ undiciMod);
-      undici.setGlobalDispatcher(
-        new undici.Agent({
-          headersTimeout: TURN_TIMEOUT_MS,
-          bodyTimeout: 0,
-        }),
-      );
-    } catch {
-      /* library default applies */
-    }
-
     // Connect: either attach to a running server (opencodeUrl / OPENCODE_URL)
     // or spawn an ephemeral one. Spawning per role keeps org roles isolated
     // from the user's interactive opencode state — and is the only path that
@@ -161,12 +145,19 @@ export class OpencodeAgentRunner implements AgentRunner {
     let client: any;
     let server: OpencodeServer | null = null;
     const attachUrl = this.opencodeUrl || process.env.OPENCODE_URL;
+    if (attachUrl && restricted) throw new Error(RESTRICTED_NEEDS_OWN_SERVER);
+    const scopedFetch = await createOpencodeFetch(TURN_TIMEOUT_MS);
+    const fetchOpt = scopedFetch.fetch ? { fetch: scopedFetch.fetch } : {};
     if (attachUrl) {
-      if (restricted) throw new Error(RESTRICTED_NEEDS_OWN_SERVER);
-      client = sdk.createOpencodeClient({ baseUrl: attachUrl, directory: args.cwd });
+      client = sdk.createOpencodeClient({ baseUrl: attachUrl, directory: args.cwd, ...fetchOpt });
     } else {
-      server = await startOpencodeServer(args);
-      client = sdk.createOpencodeClient({ baseUrl: server.url });
+      try {
+        server = await startOpencodeServer(args);
+      } catch (err) {
+        scopedFetch.close();
+        throw err;
+      }
+      client = sdk.createOpencodeClient({ baseUrl: server.url, ...fetchOpt });
     }
     const baseUrl = attachUrl ?? server!.url;
 
@@ -186,16 +177,15 @@ export class OpencodeAgentRunner implements AgentRunner {
       },
     });
 
-    // ONE subscription for this role's whole lifetime — every round below
-    // pulls from the SAME iterator so no event landing between two rounds is
-    // ever missed. Subscribed before any prompt is sent so the SSE
-    // connection is already established by the time promptAsync() fires.
-    const eventsSub: any = await client.event.subscribe();
-    const events: any = eventsSub.stream;
-
     // Kept up between the awaits too, so no sleep during a round goes unseen.
     const releaseClock = hostSleep.retain();
     try {
+      // ONE subscription for this role's whole lifetime — every round below
+      // pulls from the SAME iterator so no event landing between two rounds is
+      // ever missed. Opened before any prompt is sent: the SDK connects only
+      // on the first read (openEventStream).
+      const eventsSub: any = await client.event.subscribe();
+      const events = await openEventStream(eventsSub.stream);
       // One opencode session per role run. The system prompt (plus the fence
       // protocol for org tools) is carried on each prompt() call's `system`
       // field — opencode has no per-session system-prompt binding.
@@ -477,6 +467,7 @@ export class OpencodeAgentRunner implements AgentRunner {
     } finally {
       unsubscribeAbort();
       releaseClock();
+      scopedFetch.close();
       server?.stop();
       // Termination path: close the ephemeral server we spawned. (Attached
       // servers are the user's — never close those.) This also tears down

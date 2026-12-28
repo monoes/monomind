@@ -200,6 +200,65 @@ ${RESULT_LINE}
     expect(msgs.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
   }, 10_000);
 
+  it('finishes promptly when agy exits 0 after result leaving a background job that keeps only stdout open', async () => {
+    const bgPidFile = join(dir, 'bg-stdout.pid');
+    const { bin } = writeFakeAgy(
+      'fake-agy-bg-stdout-only.mjs',
+      `
+const { spawn } = await import('node:child_process');
+// Background job inherits stdout only (stderr redirected to ignore, like \`sleep 20 2>/dev/null &\`).
+const bg = spawn('sh', ['-c', 'sleep 20 2>/dev/null & echo $! > ' + ${JSON.stringify(bgPidFile)}], {
+  stdio: ['ignore', 'inherit', 'ignore'],
+});
+await new Promise((r) => bg.on('exit', r));
+${RESULT_LINE}
+// Delay exit briefly so the stdout proxy is destroyed on result while stderr ends before exit.
+setTimeout(() => process.exit(0), 100);
+`,
+    );
+    const start = Date.now();
+    const msgs = await Promise.race([
+      runToEnd(bin),
+      new Promise<never>((_, rej) =>
+        setTimeout(() => rej(new Error('hung waiting on close after background stdout job')), 4000),
+      ),
+    ]);
+    expect(Date.now() - start).toBeLessThan(4000);
+    expect(msgs.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
+  }, 10_000);
+
+  it('finishes promptly when a SIGTERM-ignoring agy also has a background job holding pipes open', async () => {
+    const bgPidFile = join(dir, 'bg-sigterm-ignore.pid');
+    const { bin, pidFile } = writeFakeAgy(
+      'fake-agy-sigterm-ignore-bg.mjs',
+      `
+const { spawn } = await import('node:child_process');
+const bg = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 45000)'], {
+  stdio: ['ignore', 'inherit', 'inherit'],
+  detached: true,
+});
+writeFileSync(${JSON.stringify(bgPidFile)}, String(bg.pid));
+bg.unref();
+${RESULT_LINE}
+// Ignore SIGTERM and never exit; the runner's SIGKILL path destroys both proxies before 'exit'.
+setInterval(() => {}, 60_000);
+`,
+    );
+    const start = Date.now();
+    const msgs = await Promise.race([
+      runToEnd(bin),
+      new Promise<never>((_, rej) =>
+        setTimeout(
+          () => rej(new Error('hung waiting on close after SIGKILL destroyed proxies')),
+          9000,
+        ),
+      ),
+    ]);
+    expect(Date.now() - start).toBeLessThan(9000);
+    expect(msgs.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
+    expect(isAlive(readPid(pidFile))).toBe(false);
+  }, 12_000);
+
   it('delivers SIGKILL to a SIGTERM-ignoring child when the caller timeout fires in runAgentExec', async () => {
     const { bin, pidFile } = writeFakeAgy(
       'fake-agy-hang-no-result.mjs',

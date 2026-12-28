@@ -107,6 +107,8 @@ export interface AcpRunnerOptions {
   roleId?: string;
   /** Max silence during initialize/session setup before killing (ms). */
   startupTimeoutMs?: number;
+  /** Short ceiling for optional session/set_config_option model selection (ms). */
+  modelSelectTimeoutMs?: number;
   /** Max silence while a prompt turn is in flight before killing (ms). */
   turnSilenceTimeoutMs?: number;
   /** Grace window between SIGTERM and SIGKILL on teardown (ms). */

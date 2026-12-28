@@ -169,12 +169,29 @@ function makeFakeKimi(body: string): { bin: string; logFile: string; tmpDir: str
   return { bin, logFile, tmpDir };
 }
 
-// Shared prelude: read the prompt from stdin (like kimi's print mode) and
+// Shared prelude: answer `--help` (modern `-p --stdin` by default, legacy
+// `--print` when FAKE_KIMI_LEGACY_PRINT is set, `-p <text>` without `--stdin`
+// when FAKE_KIMI_PROMPT_ARG is set, or exit 1 when FAKE_KIMI_HELP_FAIL is set),
+// otherwise read the prompt from stdin (or `-p <val>` in prompt-arg mode) and
 // log `{ argv, prompt }` for the invocation.
 const FAKE_KIMI_PRELUDE = `
 const argv = process.argv.slice(2);
-const prompt = require('fs').readFileSync(0, 'utf8');
-require('fs').appendFileSync(process.env.FAKE_KIMI_LOG, JSON.stringify({ argv, prompt }) + '\\n');
+if (argv.includes('--help')) {
+  if (process.env.FAKE_KIMI_HELP_FAIL) {
+    process.exit(1);
+  } else if (process.env.FAKE_KIMI_LEGACY_PRINT) {
+    console.log('Usage: kimi [OPTIONS]\\n  --print  Run in print mode\\n  --output-format TEXT');
+  } else if (process.env.FAKE_KIMI_PROMPT_ARG) {
+    console.log('Usage: kimi [OPTIONS]\\n  -p, --prompt <text>  Non-interactive prompt\\n  --output-format <fmt>');
+  } else {
+    console.log('Usage: kimi [OPTIONS]\\n  -p, --prompt [text]  Non-interactive prompt\\n  --stdin  Read prompt from stdin\\n  --output-format <fmt>');
+  }
+  process.exit(0);
+}
+const stdinText = require('fs').readFileSync(0, 'utf8');
+const pIdx = argv.indexOf('-p');
+const prompt = process.env.FAKE_KIMI_PROMPT_ARG && pIdx !== -1 ? argv[pIdx + 1] : stdinText;
+require('fs').appendFileSync(process.env.FAKE_KIMI_LOG, JSON.stringify({ argv, prompt, stdinText }) + '\\n');
 `;
 
 /** Parse the fake binary's invocation log. */
@@ -320,8 +337,8 @@ describe('KimiCodeAgentRunner streaming', () => {
       expect(invocations[0].argv).not.toContain('--session');
       expect(invocations[1].argv).toContain('--session');
       expect(invocations[1].argv[invocations[1].argv.indexOf('--session') + 1]).toBe('session_fake_fence');
-      expect(invocations[1].argv).toContain('--print');
-      expect(invocations[1].argv).not.toContain('-p');
+      expect(invocations[1].argv.slice(0, 4)).toEqual(['-p', '--stdin', '--output-format', 'stream-json']);
+      expect(invocations[1].argv).not.toContain('--print');
       expect(invocations[1].prompt).toContain('tool_result');
       expect(invocations[1].prompt).toContain('echo:hi');
 
@@ -425,10 +442,157 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
       const text = messages.find((m) => m.type === 'assistant')?.text ?? '';
       expect(text).toBe(`prompt-length:${bigPrompt.length}`);
       const [inv] = readInvocations(logFile);
-      expect(inv.argv).toContain('--print');
-      expect(inv.argv).not.toContain('-p');
+      expect(inv.argv.slice(0, 4)).toEqual(['-p', '--stdin', '--output-format', 'stream-json']);
+      expect(inv.argv).not.toContain('--print');
       expect(inv.argv.some((a) => a.length > 100_000)).toBe(false);
     } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('falls back to --print on legacy kimi binaries whose --help lists --print without --stdin', async () => {
+    const { bin, logFile, tmpDir } = makeFakeKimi(`
+      console.log(JSON.stringify({ role: 'assistant', content: 'legacy ok' }));
+    `);
+    try {
+      const args = makeRunArgs(bin, tmpDir, {
+        env: {
+          KIMI_CODE_HOME: path.join(tmpDir, 'kimi-home'),
+          FAKE_KIMI_LOG: logFile,
+          FAKE_KIMI_LEGACY_PRINT: '1',
+        },
+      });
+      const { messages } = await collect(new KimiCodeAgentRunner(bin), args);
+      expect(messages.find((m) => m.type === 'assistant')?.text).toBe('legacy ok');
+      const [inv] = readInvocations(logFile);
+      expect(inv.argv.slice(0, 3)).toEqual(['--print', '--output-format', 'stream-json']);
+      expect(inv.argv).not.toContain('--stdin');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('passes prompt as the value of -p (never --stdin) when --help names neither --stdin nor --print (kimi 0.29..2.10)', async () => {
+    const { bin, logFile, tmpDir } = makeFakeKimi(`
+      console.log(JSON.stringify({ role: 'assistant', content: 'got:' + prompt }));
+    `);
+    try {
+      const args = makeRunArgs(bin, tmpDir, {
+        prompt: (async function* () {
+          yield 'real task prompt';
+        })(),
+        env: {
+          KIMI_CODE_HOME: path.join(tmpDir, 'kimi-home'),
+          FAKE_KIMI_LOG: logFile,
+          FAKE_KIMI_PROMPT_ARG: '1',
+        },
+      });
+      const { messages } = await collect(new KimiCodeAgentRunner(bin), args);
+      expect(messages.find((m) => m.type === 'assistant')?.text).toBe('got:real task prompt');
+      const [inv] = readInvocations(logFile);
+      expect(inv.argv.slice(0, 4)).toEqual(['-p', 'real task prompt', '--output-format', 'stream-json']);
+      expect(inv.argv).not.toContain('--stdin');
+      expect(inv.argv).not.toContain('--print');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('falls back to --print (origin/main behavior) when --help cannot be read', async () => {
+    const { bin, logFile, tmpDir } = makeFakeKimi(`
+      console.log(JSON.stringify({ role: 'assistant', content: 'fallback ok' }));
+    `);
+    try {
+      const args = makeRunArgs(bin, tmpDir, {
+        env: {
+          KIMI_CODE_HOME: path.join(tmpDir, 'kimi-home'),
+          FAKE_KIMI_LOG: logFile,
+          FAKE_KIMI_HELP_FAIL: '1',
+        },
+      });
+      const { messages } = await collect(new KimiCodeAgentRunner(bin), args);
+      expect(messages.find((m) => m.type === 'assistant')?.text).toBe('fallback ok');
+      const [inv] = readInvocations(logFile);
+      expect(inv.argv.slice(0, 3)).toEqual(['--print', '--output-format', 'stream-json']);
+      expect(inv.argv).not.toContain('--stdin');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('full-access abort does not send another SIGTERM in finally when signal already killed the group', async () => {
+    const sigFile = path.join(os.tmpdir(), `monomind-kimi-sig-${process.pid}-${Date.now()}`);
+    const { bin, tmpDir } = makeFakeKimi(`
+      let sigterms = 0;
+      process.on('SIGTERM', () => {
+        sigterms += 1;
+        require('fs').writeFileSync(${JSON.stringify(sigFile)}, String(sigterms));
+        // Close stdout so streamTurn reaches finally while this process is still alive.
+        process.stdout.end();
+      });
+      process.on('SIGUSR1', () => process.exit(143));
+      console.log(JSON.stringify({ role: 'assistant', content: 'ready' }));
+      setTimeout(() => process.exit(143), 10_000);
+    `);
+    let childPid: number | undefined;
+    const killSpy = vi.spyOn(process, 'kill');
+    try {
+      const abort = new AbortController();
+      let onFinally!: () => void;
+      const finallyReached = new Promise<void>((res) => {
+        onFinally = res;
+      });
+      const origRemove = abort.signal.removeEventListener.bind(abort.signal);
+      abort.signal.removeEventListener = ((...a: Parameters<typeof origRemove>) => {
+        origRemove(...a);
+        if (a[0] === 'abort') onFinally();
+      }) as typeof abort.signal.removeEventListener;
+
+      const runner = new KimiCodeAgentRunner(bin);
+      const gen = runner.run(
+        makeRunArgs(bin, tmpDir, {
+          access: 'full',
+          signal: abort.signal,
+          onProcessSpawned: (info) => {
+            childPid = info.pid;
+          },
+        }),
+      )[Symbol.asyncIterator]();
+      await gen.next(); // liveness
+      await gen.next(); // 'ready'
+      const pending = gen.next();
+      const countSigterms = () =>
+        killSpy.mock.calls.filter(
+          ([pid, sig]) => (pid === childPid || pid === -childPid!) && sig === 'SIGTERM',
+        ).length;
+      abort.abort();
+      const sigtermsFromAbort = countSigterms();
+      expect(sigtermsFromAbort).toBeGreaterThanOrEqual(1);
+      // Wait for the actual finally event (unsubscribeAbort) rather than a fixed delay.
+      await finallyReached;
+      await new Promise((r) => setImmediate(r));
+      expect(childPid).toBeTypeOf('number');
+      // finally must not send any additional SIGTERM after abort already signalled the tree.
+      expect(countSigterms()).toBe(sigtermsFromAbort);
+      // Release the fake child only after streamTurn's finally has finished.
+      try {
+        process.kill(childPid!, 'SIGUSR1');
+      } catch {
+        /* already gone */
+      }
+      await pending.catch(() => {});
+
+      expect(Number(fs.readFileSync(sigFile, 'utf-8'))).toBeGreaterThanOrEqual(1);
+    } finally {
+      killSpy.mockRestore();
+      if (childPid) {
+        try {
+          process.kill(childPid, 'SIGKILL');
+        } catch {
+          /* already gone */
+        }
+      }
+      fs.rmSync(sigFile, { force: true });
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }, 15000);

@@ -20,6 +20,15 @@ export interface FakeAcpAgentBehavior {
   loadSession?: boolean;
   /** Replaces the advertised agentCapabilities wholesale. */
   agentCapabilities?: Record<string, unknown>;
+  /** Optional configOptions returned by session/new and session/load. */
+  configOptions?: Array<Record<string, unknown>>;
+  /** Custom handler for session/set_config_option; defaults to accepting it. */
+  onSetConfigOption?: (ctx: {
+    id: number | string;
+    params: Record<string, unknown>;
+    respond: (id: number | string, result: Record<string, unknown>) => void;
+    respondError: (id: number | string, code: number, message: string) => void;
+  }) => void;
   replayOnLoad?: Record<string, unknown>[];
   onPrompt?: (ctx: {
     id: number | string;
@@ -87,14 +96,32 @@ export function createFakeAcpAgent(behavior: FakeAcpAgentBehavior = {}) {
       return;
     }
     if (msg.method === 'session/new' && msg.id !== undefined) {
-      respond(msg.id, { sessionId: behavior.sessionId ?? 'acp-sess-1' });
+      respond(msg.id, {
+        sessionId: behavior.sessionId ?? 'acp-sess-1',
+        ...(behavior.configOptions !== undefined ? { configOptions: behavior.configOptions } : {}),
+      });
       return;
     }
     if (msg.method === 'session/load' && msg.id !== undefined) {
       for (const update of behavior.replayOnLoad ?? []) {
         notify('session/update', { sessionId: msg.params?.sessionId, update });
       }
-      respond(msg.id, {});
+      respond(msg.id, {
+        ...(behavior.configOptions !== undefined ? { configOptions: behavior.configOptions } : {}),
+      });
+      return;
+    }
+    if (msg.method === 'session/set_config_option' && msg.id !== undefined) {
+      if (behavior.onSetConfigOption) {
+        behavior.onSetConfigOption({
+          id: msg.id,
+          params: msg.params ?? {},
+          respond,
+          respondError,
+        });
+      } else {
+        respond(msg.id, { configOptions: behavior.configOptions ?? [] });
+      }
       return;
     }
     if (msg.method === 'session/cancel') {

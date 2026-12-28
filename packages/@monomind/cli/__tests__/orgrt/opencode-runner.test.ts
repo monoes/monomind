@@ -30,7 +30,8 @@ import type { AgentMessage, AgentRunArgs } from '../../src/orgrt/agent-runner.js
  *  awaiting one (or queues it if none is), so a test can interleave
  *  `promptAsync()` calls with scripted event delivery in real order. */
 function makeEventStream() {
-  const queue: unknown[] = [];
+  // The real server greets every new event stream.
+  const queue: unknown[] = [{ type: 'server.connected', properties: {} }];
   const waiters: Array<(r: IteratorResult<unknown>) => void> = [];
   const stream = {
     [Symbol.asyncIterator]() {
@@ -57,6 +58,25 @@ const sessionPromptAsyncMock = vi.fn();
 const eventSubscribeMock = vi.fn();
 const createClientMock = vi.fn();
 const serverCloseMock = vi.fn();
+const setGlobalDispatcherMock = vi.fn();
+const undiciFetchMock = vi.fn();
+const undiciAgentCloseMock = vi.fn();
+const undiciAgentCtorMock = vi.fn();
+
+vi.mock('undici', () => ({
+  setGlobalDispatcher: (...a: unknown[]) => setGlobalDispatcherMock(...a),
+  fetch: (...a: unknown[]) => undiciFetchMock(...a),
+  Agent: class FakeUndiciAgent {
+    opts: unknown;
+    constructor(opts: unknown) {
+      this.opts = opts;
+      undiciAgentCtorMock(opts);
+    }
+    close() {
+      undiciAgentCloseMock();
+    }
+  },
+}));
 
 vi.mock('../../src/utils/optional-deps.js', () => ({
   ensureOptionalDependency: async () => ({
@@ -524,5 +544,62 @@ describe('OpencodeAgentRunner', () => {
 
     expect(spawnMock).not.toHaveBeenCalled();
     expect(createClientMock.mock.calls[0][0].baseUrl).toBe('http://127.0.0.1:4096');
+  });
+
+  it('never calls undici.setGlobalDispatcher and passes a scoped client fetch closed on exit', async () => {
+    setGlobalDispatcherMock.mockClear();
+    undiciFetchMock.mockClear();
+    undiciAgentCloseMock.mockClear();
+    undiciAgentCtorMock.mockClear();
+    oneTurn('s_scoped_fetch');
+
+    await collect(new OpencodeAgentRunner(), makeArgs());
+
+    expect(setGlobalDispatcherMock).not.toHaveBeenCalled();
+    const clientOpts = createClientMock.mock.calls[0][0];
+    expect(typeof clientOpts.fetch).toBe('function');
+    await clientOpts.fetch('http://127.0.0.1:41234/event', { method: 'GET' });
+    expect(undiciFetchMock).toHaveBeenCalledTimes(1);
+    expect(undiciFetchMock.mock.calls[0][1]).toHaveProperty('dispatcher');
+    expect(undiciAgentCtorMock).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyTimeout: 0 }),
+    );
+    expect(undiciAgentCloseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the event stream before the first prompt, so an instant answer is not lost', async () => {
+    // The SDK's stream is a lazy generator: it connects on the first next(),
+    // and the server does not replay what it sent before that.
+    const es = makeEventStream();
+    let connected = false;
+    const lazy = {
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+      next() {
+        connected = true;
+        return es.stream.next();
+      },
+    };
+    eventSubscribeMock.mockResolvedValue({ stream: lazy });
+    let connectedAtPrompt = false;
+    sessionPromptAsyncMock.mockImplementation(async () => {
+      connectedAtPrompt = connected;
+      if (!connected) return;
+      es.push({
+        type: 'message.updated',
+        properties: {
+          info: { id: 'm1', sessionID: 'sess-1', role: 'assistant', time: { created: 1, completed: 2 } },
+        },
+      });
+    });
+    sessionCreateMock.mockResolvedValue({ data: { id: 'sess-1' } });
+    const out: AgentMessage[] = [];
+    const run = (async () => {
+      for await (const m of new OpencodeAgentRunner().run(makeArgs())) out.push(m);
+    })();
+    await Promise.race([run, new Promise((r) => setTimeout(r, 3000))]);
+    expect(connectedAtPrompt).toBe(true);
+    expect(out.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
   });
 });

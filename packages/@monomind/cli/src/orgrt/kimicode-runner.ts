@@ -8,8 +8,10 @@
  *     can register org tools (org_send, ask_human, …) directly via
  *     createSdkMcpServer.
  *   - Kimi Code has no embeddable SDK. The CLI is driven as a subprocess:
- *     `kimi --print --output-format stream-json` with the prompt on stdin
- *     runs one non-interactive turn and emits JSONL events on stdout
+ *     `kimi -p --stdin --output-format stream-json` with the prompt on stdin
+ *     (or `--print --output-format stream-json` on legacy kimi-cli binaries
+ *     whose `--help` lists `--print` without `--stdin`) runs one non-interactive
+ *     turn and emits JSONL events on stdout
  *     (event shapes verified against kimi 0.29.2:
  *     {"role":"assistant","content":...} per reply, then a
  *     {"role":"meta","type":"session.resume_hint",session_id} event).
@@ -73,8 +75,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
-import type { TurnOutcome } from './kimicode-runner-stream.js';
-import { readUsageDelta, streamTurn, turnError } from './kimicode-runner-stream.js';
+import type { KimiPromptMode, TurnOutcome } from './kimicode-runner-stream.js';
+import {
+  kimiPromptMode,
+  probeKimiHelp,
+  readUsageDelta,
+  streamTurn,
+  turnError,
+} from './kimicode-runner-stream.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
 import { createRunnerInputDir, writeRunnerInput } from './runner-inputs.js';
@@ -94,8 +102,19 @@ export {
 
 export class KimiCodeAgentRunner implements AgentRunner {
   private emptySkillsDir: string | undefined = '';
+  /** Cached after a clean `--help` probe; retried if a probe failed. */
+  private promptMode: KimiPromptMode | undefined;
 
   constructor(private kimiBin?: string) {}
+
+  private async detectPromptMode(bin: string, args: AgentRunArgs): Promise<KimiPromptMode> {
+    if (this.promptMode) return this.promptMode;
+    const probe = await probeKimiHelp(bin, args);
+    if (!probe.clean) return 'print';
+    const mode = kimiPromptMode(probe.help);
+    this.promptMode = mode;
+    return mode;
+  }
 
   async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
     const bin = realBinary(this.kimiBin || process.env.KIMI_CLI_BIN || 'kimi');
@@ -151,6 +170,8 @@ export class KimiCodeAgentRunner implements AgentRunner {
       this.emptySkillsDir = userSetup ? undefined : path.join(tmpDir, 'no-skills');
       if (this.emptySkillsDir) fs.mkdirSync(this.emptySkillsDir, { recursive: true });
 
+      const promptMode = await this.detectPromptMode(bin, args);
+
       for await (const p of args.prompt) {
         const text = typeof p === 'string' ? p : (p?.message?.content ?? String(p ?? ''));
         let nextPrompt = text;
@@ -182,6 +203,7 @@ export class KimiCodeAgentRunner implements AgentRunner {
             agentFile,
             this.emptySkillsDir,
             outcome,
+            promptMode,
           )) {
             if (ev.sessionId) sessionId = ev.sessionId;
             if (ev.kind === 'assistant' && ev.rawText !== undefined) {
@@ -212,7 +234,7 @@ export class KimiCodeAgentRunner implements AgentRunner {
           }
           if (outcome.sessionId) sessionId = outcome.sessionId;
 
-          if (outcome.exitCode !== 0) {
+          if (outcome.exitCode !== 0 || outcome.error) {
             throw turnError(outcome, round, bin);
           }
 

@@ -432,6 +432,153 @@ describe('AcpAgentRunner — fake in-process ACP agent', () => {
     expect(clientErrCode).toBe(-32601);
     expect(msgs.find((m) => m.type === 'result')?.subtype).toBe('success');
   });
+
+  it('passes args.model via session/set_config_option using the advertised model configId', async () => {
+    const fake = createFakeAcpAgent({
+      sessionId: 'sess-model',
+      configOptions: [{ id: 'model_choice', category: 'model', currentValue: 'default' }],
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn });
+
+    await collect(runner.run(makeArgs({ model: 'claude-sonnet-4-6' })));
+
+    const setCall = fake.received.find((m) => m.method === 'session/set_config_option');
+    expect(setCall?.params).toEqual({
+      sessionId: 'sess-model',
+      configId: 'model_choice',
+      value: 'claude-sonnet-4-6',
+    });
+  });
+
+  it('emits a status notice and continues when the ACP agent rejects session/set_config_option', async () => {
+    const fake = createFakeAcpAgent({
+      sessionId: 'sess-no-model',
+      configOptions: [{ id: 'model', category: 'model' }],
+      onSetConfigOption: ({ id, respondError }) => {
+        respondError(id, -32601, 'Method not found');
+      },
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn });
+
+    const msgs = await collect(runner.run(makeArgs({ model: 'custom-model' })));
+
+    expect(msgs.find((m) => m.type === 'result')?.subtype).toBe('success');
+    const notice = busEvents.find((e) => e.type === 'status' && e.reason === 'acp-model-unsupported');
+    expect(notice).toBeDefined();
+    expect(notice?.data).toMatchObject({ sessionId: 'sess-no-model', model: 'custom-model' });
+  });
+
+  it('sends no model request when session/new omits configOptions, even if the agent ignores unknown methods', async () => {
+    const fake = createFakeAcpAgent({
+      sessionId: 'sess-no-cfg',
+      // Agent silently drops session/set_config_option instead of replying.
+      onSetConfigOption: () => {},
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn, startupTimeoutMs: 250 });
+
+    const msgs = await collect(runner.run(makeArgs({ model: 'claude-sonnet-4-6' })));
+
+    expect(fake.received.some((m) => m.method === 'session/set_config_option')).toBe(false);
+    expect(msgs.find((m) => m.type === 'result')?.subtype).toBe('success');
+    const notice = busEvents.find((e) => e.type === 'status' && e.reason === 'acp-model-unsupported');
+    expect(notice).toBeDefined();
+  });
+
+  it('times out a slow session/set_config_option without failing startup or losing prompt responses', async () => {
+    const fake = createFakeAcpAgent({
+      sessionId: 'sess-slow-model',
+      configOptions: [{ id: 'model', category: 'model' }],
+      // Agent never replies to session/set_config_option.
+      onSetConfigOption: () => {},
+    });
+    const runner = new AcpAgentRunner({
+      spawnFn: fake.spawnFn,
+      startupTimeoutMs: 500,
+      modelSelectTimeoutMs: 80,
+    });
+
+    const msgs = await collect(runner.run(makeArgs({ model: 'claude-sonnet-4-6' })));
+
+    expect(fake.received.some((m) => m.method === 'session/set_config_option')).toBe(true);
+    expect(msgs.find((m) => m.type === 'assistant')?.text).toContain('Hello ACP');
+    expect(msgs.find((m) => m.type === 'result')?.subtype).toBe('success');
+    const notice = busEvents.find((e) => e.type === 'status' && e.reason === 'acp-model-unsupported');
+    expect(notice).toBeDefined();
+  });
+
+  it('flushes still-open tool calls with a cancelled tool_result when a turn is cancelled', async () => {
+    const fake = createFakeAcpAgent({
+      onPrompt: ({ id, sessionId, notify, respond }) => {
+        notify('session/update', {
+          sessionId,
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'open-call-1',
+            title: 'Bash: sleep 60',
+            kind: 'execute',
+            status: 'in_progress',
+            rawInput: { command: 'sleep 60' },
+          },
+        });
+        // Agent ends with cancelled without emitting a terminal tool_call_update.
+        respond(id, { stopReason: 'cancelled' });
+      },
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn });
+
+    const msgs = await collect(runner.run(makeArgs()));
+
+    const toolUses = msgs.filter((m) => m.type === 'tool_use');
+    const toolResults = msgs.filter((m) => m.type === 'tool_result');
+    expect(toolUses.map((m) => m.tool_use_id)).toEqual(['open-call-1']);
+    expect(toolResults).toHaveLength(1);
+    expect(toolResults[0]).toMatchObject({
+      type: 'tool_result',
+      tool_use_id: 'open-call-1',
+      is_error: true,
+      text: 'cancelled',
+    });
+    const endActivity = busEvents.find(
+      (e) => e.type === 'tool_activity' && e.data?.phase === 'end' && e.data?.call_id === 'open-call-1',
+    );
+    expect(endActivity).toBeDefined();
+  });
+
+  it('does not double-count tokens when both usage_update and session/prompt report usage', async () => {
+    const fake = createFakeAcpAgent({
+      onPrompt: ({ id, sessionId, notify, respond }) => {
+        notify('session/update', {
+          sessionId,
+          update: {
+            sessionUpdate: 'usage_update',
+            inputTokens: 100,
+            outputTokens: 25,
+            cost: { amount: 0.005, currency: 'USD' },
+          },
+        });
+        notify('session/update', {
+          sessionId,
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } },
+        });
+        respond(id, {
+          stopReason: 'end_turn',
+          usage: {
+            inputTokens: 100,
+            outputTokens: 25,
+            cost: { amount: 0.005, currency: 'USD' },
+          },
+        });
+      },
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn });
+
+    const msgs = await collect(runner.run(makeArgs()));
+    expect(msgs.find((m) => m.type === 'result')).toMatchObject({
+      input_tokens: 100,
+      output_tokens: 25,
+      cost_usd: 0.005,
+    });
+  });
 });
 
 describe('runtime "acp" registration, sessionRunArgs wiring & native runners preserved', () => {
