@@ -96,7 +96,7 @@ Records the edited file for compact injection and test lookup, and counts the ed
 
 Side-effect hooks that neither gate a tool call nor return output to the model (`post-graph-tool`, `monolean-tracker`, `control-start`, `PreCompact` `session-end`, `SubagentStart`/`SubagentStop` capture and `post-task`) are generated with `async: true` so they do not block the turn (`monomind init upgrade` migrates existing entries). `SessionEnd` stays synchronous because Claude Code cancels async hooks still running at teardown.
 
-`TeammateIdle` and `TaskCompleted` are not valid Claude Code settings keys, so `init` writes neither and `init upgrade` removes them from an existing `settings.json`. `init` registers no `Notification` hook, because the one it used to write only printed a line (#417); its opt-in `Stop` hook is described below.
+`init` registers no `TeammateIdle` or `TaskCompleted` hooks; `init upgrade --settings` removes only monomind-owned `.claude/helpers/` entries left under those events from earlier releases and leaves user hooks untouched. `init` registers no `Notification` hook, because the one it used to write only printed a line (#417); its opt-in `Stop` hook is described below.
 
 ### `Stop` → `kg-distill`
 

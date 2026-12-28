@@ -68,6 +68,10 @@ export const CATEGORY_LOADERS: Record<string, CategoryLoader> = {
 
 const loadedCategories = new Set<string>();
 
+export function isCategoryLoaded(category: string): boolean {
+  return loadedCategories.has(category);
+}
+
 export async function ensureCategory(category: string): Promise<void> {
   if (loadedCategories.has(category)) return;
   const loader = CATEGORY_LOADERS[category];

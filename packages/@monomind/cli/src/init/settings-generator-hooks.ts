@@ -353,9 +353,8 @@ export function generateHooksConfig(config: HooksConfig, monograph = true): obje
 
   // NOTE: Notification gets no hook: its only hook (hook-handler `notify`) did
   // nothing (#417).
-  // NOTE: TeammateIdle, TaskCompleted, and PostCompact are NOT accepted by
-  // Claude Code's settings.json validator (rejected as "Invalid key in record").
-  // Agent Teams coordination lives in monomind.agentTeams.hooks instead.
+  // NOTE: Monomind does not register TeammateIdle, TaskCompleted, or PostCompact
+  // hooks; user hooks under those events are preserved on upgrade.
 
   // `async: true` (Claude Code only). Claude Code does not enforce `timeout` on
   // these; the scripts have their own deadlines.

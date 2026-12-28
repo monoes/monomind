@@ -20,7 +20,7 @@ import * as questionOps from './questions.js';
 import { roleResetCap } from './role-reset.js';
 import { endTurn, withTrace } from './role-trace.js';
 import { resolveRoleRunner } from './runner-resolve.js';
-import { effectiveToolProviders } from './skill-library.js';
+import { effectiveToolProviders, resolveEffectiveToolProviders } from './skill-library.js';
 import { isTerminalStatus } from './task-dag.js';
 import { resolveAutoAssignee, type TaskPick } from './task-match.js';
 import { type DecisionKind, type OrgRole, projectOrgsDir } from './types.js';
@@ -117,7 +117,10 @@ export function buildRoleSessionOpts(
     // M1: role tool providers — listed at session start, processes spawned
     // lazily on first call and killed when the session ends.
     buildProviderTools: async () => {
-      const providers = effectiveToolProviders(role, daemon.root);
+      const providers =
+        effectiveToolProviders(role, daemon.root).length === 0
+          ? []
+          : await resolveEffectiveToolProviders(role, daemon.root);
       if (providers.length === 0) return undefined;
       return daemon.toolProviders.buildRoleTools({
         ctx: { org: name, run, role: role.id, root: daemon.root },

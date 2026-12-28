@@ -5,6 +5,7 @@
 // exactly the content reviewed, from the one read that signing uses.
 
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   describeOrgAuthority,
@@ -20,6 +21,7 @@ import {
   verifyOrgDef,
 } from '../orgrt/org-signature.js';
 import { approvalCandidates, firstLookConfigs } from '../orgrt/plant-approvals.js';
+import { isGeneratedMcpJson, realPathOf } from '../orgrt/plant-content.js';
 import { OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { output } from '../output.js';
 import type { CommandContext, CommandResult } from '../types.js';
@@ -91,11 +93,25 @@ export function buildReview(
   }
   // #502 review round 5: signing approves no path; say which are waiting.
   const pending = approvalCandidates({ root: cwd });
-  if (pending.length)
+  if (pending.length) {
+    const rootMcp = join(cwd, '.mcp.json');
+    const realRootMcp = realPathOf(rootMcp);
+    const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
     add(
       `  ${pending.length} protected path(s) would be quarantined as possible plants: ${pending.join(', ')} — if they are yours, approve them with \`monomind org approve-paths <path>\``,
       'warning',
     );
+    if (
+      realRootMcp !== realPathOf(join(homedir(), '.mcp.json')) &&
+      pending.some((p) => realPathOf(p) === realRootMcp) &&
+      isGeneratedMcpJson(rootMcp)
+    ) {
+      add(
+        `  Note: check ${sq(rootMcp)} first — \`monomind init\` normally writes only the \`monomind\` (and optional \`monoes\`) \`mcpServers\` entry without auto-approving it; run \`monomind org approve-paths ${sq(rootMcp)}\` in a terminal (or commit it) only if you ran \`monomind init\` here and nothing else changed the file.`,
+        'warning',
+      );
+    }
+  }
   const firstLook = firstLookConfigs({ root: cwd });
   if (firstLook.length)
     add(`  will be trusted at monomind's first look: ${firstLook.join(', ')}`, 'dim');

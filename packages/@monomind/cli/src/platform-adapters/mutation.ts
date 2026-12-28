@@ -153,7 +153,10 @@ function writeSurfaceOwners(
  * longer names them, so uninstalling one needs this to know whether another
  * still depends on the block. Unlocked: callers hold the mutation lock.
  */
-function surfaceOwners(request: Pick<InstallRequest, 'scope' | 'path'>, surface: string): string[] {
+export function surfaceOwners(
+  request: Pick<InstallRequest, 'scope' | 'path'>,
+  surface: string,
+): string[] {
   const owners = readSurfaceLedger(request)[surface];
   return Array.isArray(owners) ? owners.filter((owner) => typeof owner === 'string') : [];
 }

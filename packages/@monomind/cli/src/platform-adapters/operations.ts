@@ -4,6 +4,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { FileGuard } from '../init/file-guard.js';
+import { dropInitManifestPlatform } from '../init/init-manifest.js';
 import { intentLocation } from './locations.js';
 import {
   adoptSupersededBlocks,
@@ -273,6 +274,9 @@ export async function uninstallPlatform(request: MutationRequest): Promise<Apply
     withMutationLock(request, () => {
       // A co-owned block stays while any other platform still installs into it.
       const coOwners = surface ? dropSurfaceOwner(request, surface, platform) : [];
+      if (request.scope === 'project' && !request.dryRun) {
+        dropInitManifestPlatform(mutationRoot(request), platform);
+      }
       for (const intent of plan.intents) {
         const location = intentLocation(adapter, intent, { ...request, platform });
         if (!location || !existsSync(location.path)) {

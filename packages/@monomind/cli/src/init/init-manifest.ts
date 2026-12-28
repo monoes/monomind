@@ -320,6 +320,21 @@ export function recordInitMode(
   }
 }
 
+/** Remove an uninstalled platform from the init manifest's `platforms` list. */
+export function dropInitManifestPlatform(targetDir: string, platform: string): void {
+  const existing = readInitManifest(targetDir);
+  if (!existing?.platforms?.includes(platform)) return;
+  const manifestPath = path.join(monomindDir(targetDir), 'init-manifest.json');
+  const next = existing.platforms.filter((p) => p !== platform);
+  if (next.length > 0) existing.platforms = next;
+  else delete existing.platforms;
+  try {
+    atomicWriteFile(manifestPath, `${JSON.stringify(existing, null, 2)}\n`);
+  } catch {
+    // Non-fatal: surface ledger also tracks shared-skill ownership.
+  }
+}
+
 /**
  * Append one retirement to the manifest's `retired` array (o-38). A separate
  * read-modify-write from `recordGenerated`'s, deliberately: `recordGenerated`

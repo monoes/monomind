@@ -14,6 +14,10 @@ import { output } from '../output.js';
 import { confirm } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
+/** Maximum length of `--tools` / `--toolsets` values; rejected loudly rather than truncated. */
+export const MAX_MCP_TOOLS_FLAG_LENGTH = 32_768;
+const MAX_MCP_TOOLSETS_FLAG_LENGTH = 2_048;
+
 // Start MCP server
 export const startCommand: Command = {
   name: 'start',
@@ -96,9 +100,21 @@ export const startCommand: Command = {
     const host =
       typeof rawHost === 'string' ? rawHost.slice(0, 253).replace(/[\x00-\x1f]/g, '') : 'localhost';
     const transport = (ctx.flags.transport as 'stdio' | 'http' | 'websocket') ?? 'stdio';
-    const rawTools = (ctx.flags.tools as string) || 'all';
-    // Cap tools string to prevent DoS via oversized comma-separated lists
-    const tools = typeof rawTools === 'string' ? rawTools.slice(0, 2000) : 'all';
+    // On stdio, stdout is the JSON-RPC stream: human output goes to stderr.
+    if (transport === 'stdio') output.setOutputStream(process.stderr);
+
+    const rawTools = ctx.flags.tools;
+    const tools = Array.isArray(rawTools)
+      ? rawTools.map(String).join(',')
+      : typeof rawTools === 'string' && rawTools
+        ? rawTools
+        : 'all';
+    if (tools.length > MAX_MCP_TOOLS_FLAG_LENGTH) {
+      output.printError(
+        `--tools exceeds maximum length (${MAX_MCP_TOOLS_FLAG_LENGTH} characters); use --toolsets instead`,
+      );
+      return { success: false, exitCode: 1 };
+    }
     const toolList =
       tools === 'all'
         ? undefined
@@ -107,15 +123,24 @@ export const startCommand: Command = {
             .map((t) => t.trim())
             .filter(Boolean);
     const rawToolsets = ctx.flags.toolsets;
+    const rawToolsetsText =
+      rawToolsets === undefined
+        ? undefined
+        : Array.isArray(rawToolsets)
+          ? rawToolsets.map(String).join(',')
+          : String(rawToolsets);
+    if (rawToolsetsText !== undefined && rawToolsetsText.length > MAX_MCP_TOOLSETS_FLAG_LENGTH) {
+      output.printError(
+        `--toolsets exceeds maximum length (${MAX_MCP_TOOLSETS_FLAG_LENGTH} characters)`,
+      );
+      return { success: false, exitCode: 1 };
+    }
     // A valueless or empty --toolsets is an error below, not "no restriction".
     const parsedToolsets =
-      rawToolsets === undefined ? undefined : parseToolsets(String(rawToolsets).slice(0, 500));
+      rawToolsetsText === undefined ? undefined : parseToolsets(rawToolsetsText);
     const readOnly = Boolean(ctx.flags['read-only'] ?? ctx.flags.readOnly ?? false);
     const daemon = (ctx.flags.daemon as boolean) ?? false;
     const force = (ctx.flags.force as boolean) ?? false;
-
-    // On stdio, stdout is the JSON-RPC stream: human output goes to stderr.
-    if (transport === 'stdio') output.setOutputStream(process.stderr);
 
     if (
       parsedToolsets &&

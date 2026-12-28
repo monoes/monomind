@@ -35,7 +35,7 @@
  * directory holding only such stubs — are not a plant and are left alone.
  */
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -218,8 +218,18 @@ export function worktreeMcpPlants(
       }
     }
   }
-  const git = (cwd: string, args: string[]) =>
-    spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 5000 });
+  const git = (cwd: string, args: string[]) => {
+    try {
+      const stdout = execFileSync('git', ['-C', cwd, ...args], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 5000,
+      });
+      return { status: 0, stdout };
+    } catch {
+      return { status: 1, stdout: '' };
+    }
+  };
   let main: string | null | undefined;
   const mainMcp = () => {
     if (main === undefined) {
@@ -384,7 +394,7 @@ export class PlantWatch {
         ...strayClaudeConfigs(this.home, this.env, this.operatorDir, {
           onFirstLook: this.onFirstLook,
         }),
-        ...worktreeMcpPlants(this.orgRoot, [...this.cwds], this.operatorDir),
+        ...worktreeMcpPlants(this.orgRoot, [this.orgRoot, ...this.cwds], this.operatorDir),
         ...fromBaseline,
       ]),
     ];
@@ -461,7 +471,7 @@ export async function beginPlantWatch(opts: {
   const watch = plantWatchFor(
     orgRoot,
     opts.org,
-    plantNotifier(opts.org, () => opts),
+    plantNotifier(opts.org, () => opts, orgRoot),
   );
   watch.onFirstLook = firstLookAudit(() => opts);
   // #921: monomind's own deps folder, which ensureOperatorProtectedPaths

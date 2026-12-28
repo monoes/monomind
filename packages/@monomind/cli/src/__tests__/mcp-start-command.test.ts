@@ -95,4 +95,34 @@ describe('mcp start', () => {
     expect(result).toMatchObject({ success: false, exitCode: 1 });
     expect(state.managerOptions).toEqual([]);
   });
+
+  it('accepts a long --tools list (> 2000 chars, 130 tools) without cutting mid-name or dropping tail tools at a comma boundary', async () => {
+    const manyTools = Array.from(
+      { length: 130 },
+      (_, i) => `monofence_readonly_check_tool_${String(i).padStart(3, '0')}`,
+    );
+    state.known = new Set(['memory_store', 'pick', ...manyTools]);
+    const csv = manyTools.join(',');
+    expect(csv.length).toBeGreaterThan(3000);
+
+    const result = await startCommand.action!(ctx({ transport: 'stdio', tools: csv }));
+    expect(result).toMatchObject({ success: true });
+    expect(state.managerOptions.at(-1)).toMatchObject({ tools: manyTools });
+  });
+
+  it('fails loudly instead of silently truncating when --tools exceeds the maximum length, even on a comma boundary', async () => {
+    // 19-char names + ',' = 20 chars per entry, so index 2000 lands cleanly on a comma.
+    const manyTools = Array.from(
+      { length: 2000 },
+      (_, i) => `monofence_tool_${String(i).padStart(4, '0')}`,
+    );
+    state.known = new Set(['memory_store', 'pick', ...manyTools]);
+    const oversized = manyTools.join(',');
+    expect(oversized[1999]).toBe(',');
+    expect(oversized.length).toBeGreaterThan(32_768);
+
+    const result = await startCommand.action!(ctx({ transport: 'stdio', tools: oversized }));
+    expect(result).toMatchObject({ success: false, exitCode: 1 });
+    expect(state.managerOptions).toEqual([]);
+  });
 });

@@ -145,7 +145,7 @@ export async function prepareOrgStart(
     bus: daemon.orgs.get(name)?.bus,
     askHuman: (r: string, q: string, b?: boolean) => daemon.askHuman(name, r, q, b),
   });
-  const plantWatch = plantWatchFor(daemon.root, name, plantNotifier(name, notifier));
+  const plantWatch = plantWatchFor(daemon.root, name, plantNotifier(name, notifier, daemon.root));
   plantWatch.onFirstLook = firstLookAudit(notifier);
   await plantWatch
     .check()

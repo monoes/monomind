@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { type RoleApprovalPosture, roleApprovalPosture } from '../orgrt/approvals.js';
 import { instructionsDigests, verifyOrgDef } from '../orgrt/org-signature.js';
 import { roleRunSpec } from '../orgrt/role-run-spec.js';
+import { validateRoleSkillTools } from '../orgrt/skill-library.js';
 import { type OrgDef, OrgDefSchema, type OrgRole } from '../orgrt/types.js';
 import { collectOrgValidation } from '../orgrt/validate-org.js';
 import { output } from '../output.js';
@@ -142,6 +143,10 @@ export async function printDryRun(
       throw new Error(detail || 'invalid org config');
     }
     const def = validation.def;
+    const skillToolWarnings = await Promise.all(
+      def.roles.map((r) => validateRoleSkillTools(r, cwd)),
+    );
+    validation.warnings.push(...skillToolWarnings.flat());
     const { agentRoles } = await import('../orgrt/endpoint-roles.js');
     const sessionRoles = agentRoles(def.roles);
     const goal = (typeof taskFlag === 'string' && taskFlag ? taskFlag : def.goal) || '(none)';

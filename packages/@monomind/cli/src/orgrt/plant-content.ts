@@ -21,7 +21,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { withFileLockSync } from '../knowledge/document-lock.js';
+import { buildMonoesMcpEntry } from '../mcp/monoes-mcp-entry.mjs';
+import {
+  MCP_FLOATING_PIN,
+  MCP_NPM_ENV,
+  MCP_SCOPED_PACKAGE,
+  mcpServerEntry,
+} from '../platform-adapters/renderers/mcp.js';
 import { xdgDirs } from './operator-toolchain-paths.js';
 import { orgProjectId } from './org-signature.js';
 
@@ -159,6 +167,66 @@ const approvedPath = (operatorDir: string) => join(operatorDir, 'approved-mcp.js
 
 /** A `.mcp.json` is approved by content, not by name. */
 export const isMcpJson = (path: string): boolean => basename(path) === '.mcp.json';
+
+const MAX_GENERATED_MCP = 64 * 1024;
+const SEMVER_PIN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const SCOPED_PACKAGE_PREFIX = `--package=${MCP_SCOPED_PACKAGE}@`;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** Exact semver pin (or `latest`) carried by a generated `monomind` MCP entry. */
+function generatedMcpPin(entry: unknown): string | undefined {
+  if (!isPlainObject(entry) || !Array.isArray(entry.args)) return undefined;
+  for (const arg of entry.args) {
+    if (typeof arg !== 'string') return undefined;
+    if (arg === 'monomind@latest') return MCP_FLOATING_PIN;
+    if (arg.startsWith(SCOPED_PACKAGE_PREFIX)) {
+      const pin = arg.slice(SCOPED_PACKAGE_PREFIX.length);
+      return SEMVER_PIN.test(pin) ? pin : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** Is `path` a regular file with one name whose JSON is exactly what
+ *  `monomind init` generates (only `mcpServers`, only `monomind` plus an
+ *  optional tokenless `monoes` entry, with no extra server, arg, env or key)? */
+export function isGeneratedMcpJson(
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const bytes = readRegular(path, MAX_GENERATED_MCP, true);
+  if (!bytes) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return false;
+  }
+  if (!isPlainObject(parsed)) return false;
+  const topKeys = Object.keys(parsed);
+  if (topKeys.length !== 1 || topKeys[0] !== 'mcpServers') return false;
+  const servers = parsed.mcpServers;
+  if (!isPlainObject(servers)) return false;
+  const names = Object.keys(servers);
+  if (!names.includes('monomind') || names.some((k) => k !== 'monomind' && k !== 'monoes')) {
+    return false;
+  }
+  const pin = generatedMcpPin(servers.monomind);
+  if (!pin) return false;
+  if (!isDeepStrictEqual(servers.monomind, mcpServerEntry('claude', MCP_NPM_ENV, platform, pin))) {
+    return false;
+  }
+  if (
+    names.includes('monoes') &&
+    !isDeepStrictEqual(servers.monoes, buildMonoesMcpEntry(undefined, platform))
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /** `path` with its folder resolved as the filesystem does (`..` after a link,
  *  letter case, `/tmp`). A final link stays the link, never its target. */

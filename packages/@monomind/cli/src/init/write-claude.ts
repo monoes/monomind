@@ -7,6 +7,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { VERSION } from '../index.js';
+import { defaultOperatorDir } from '../orgrt/broker.js';
+import { approvalCandidates, approvalPath } from '../orgrt/plant-approvals.js';
+import { isApprovedContent, isGeneratedMcpJson } from '../orgrt/plant-content.js';
 import { mcpAddHint } from '../platform-adapters/renderers/mcp.js';
 import { generateClaudeMd } from './claudemd-generator.js';
 import { guardFor } from './file-guard.js';
@@ -34,6 +37,23 @@ function namesMonomindServer(mcpPath: string): boolean {
   } catch {
     return false;
   }
+}
+
+function warnIfUnapprovedMcp(targetDir: string, mcpPath: string, result: InitResult): void {
+  if (isApprovedContent(mcpPath, defaultOperatorDir())) return;
+  const target = approvalPath(mcpPath);
+  if (!approvalCandidates({ root: targetDir }, [target]).map(approvalPath).includes(target)) {
+    return;
+  }
+  if (isGeneratedMcpJson(mcpPath)) {
+    (result.warnings ??= []).push(
+      '.mcp.json is not auto-approved for org runs; before running an org while .mcp.json is untracked, run `monomind org approve-paths .mcp.json` in a terminal (or commit .mcp.json).',
+    );
+    return;
+  }
+  (result.warnings ??= []).push(
+    '.mcp.json has entries beyond what monomind generates; before running an org, approve it with `monomind org approve-paths .mcp.json`.',
+  );
 }
 
 /**
@@ -70,6 +90,7 @@ export async function writeMCPConfig(
       (result.warnings ??= []).push(
         `Updated ${label}; the previous file is in .monomind/backups/.`,
       );
+      warnIfUnapprovedMcp(targetDir, mcpPath, result);
       return;
     }
     if (repin?.status === 'kept') {
@@ -81,6 +102,7 @@ export async function writeMCPConfig(
         `.mcp.json: left unchanged, and it has no monomind server. Add it with \`${add}\`.`,
       );
     }
+    warnIfUnapprovedMcp(targetDir, mcpPath, result);
     result.skipped.push('.mcp.json');
     return;
   }
@@ -92,6 +114,7 @@ export async function writeMCPConfig(
     recordPin();
     atomicWriteFile(mcpPath, content);
     result.created.files.push('.mcp.json');
+    warnIfUnapprovedMcp(targetDir, mcpPath, result);
     return;
   }
 
@@ -105,6 +128,7 @@ export async function writeMCPConfig(
   recordPin();
   atomicWriteFile(mcpPath, merged);
   result.created.files.push('.mcp.json (merged monomind server)');
+  warnIfUnapprovedMcp(targetDir, mcpPath, result);
 }
 
 /**

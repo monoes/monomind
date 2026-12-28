@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import { MACHINE_ONLY_CHECKS } from '../init/fast-path.js';
 import { readInitManifest } from '../init/init-manifest.js';
 import { output } from '../output.js';
-import { runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
+import { platformInstallState, runPlatformsDoctor } from '../platform-adapters/platform-doctor.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { withoutRuntimeInstall } from '../utils/transformers-loader.js';
@@ -199,16 +199,19 @@ async function runDoctor(ctx: CommandContext, json: boolean): Promise<CommandRes
   if (mode.error) return doctorError(mode.error);
   const cwd = ctx.cwd || process.cwd(); // `init --project <dir>` runs doctor on <dir>
   const checkPlatforms = async (): Promise<HealthCheck> => {
-    const reports = await runPlatformsDoctor({ path: ctx.cwd, scope: 'project' });
-    const lines = reports.map((report) => {
-      const state = report.legacy.findings.length
-        ? `legacy (${report.legacy.findings.join(', ')})`
-        : report.artifacts.some((artifact) => artifact.state === 'managed')
-          ? 'managed'
-          : 'not installed';
-      return `${report.platform}: ${state}; run monomind platforms doctor --platform ${report.platform}`;
-    });
-    return { name: 'Platform Adapters', status: 'info', message: lines.join('\n') };
+    const reports = await runPlatformsDoctor({ path: cwd, scope: 'project' });
+    const manifestPlatforms = readInitManifest(cwd)?.platforms;
+    const managed = reports
+      .filter((report) => platformInstallState(report, 'project', manifestPlatforms) === 'managed')
+      .map((report) => report.platform);
+    const legacy = [...new Set(reports.flatMap((report) => report.legacy.findings))];
+    const parts = [managed.length ? `managed: ${managed.join(', ')}` : 'none managed'];
+    if (legacy.length) parts.push(`legacy: ${legacy.join(', ')}`);
+    return {
+      name: 'Platform Adapters',
+      status: 'info',
+      message: `${parts.join('; ')} (run \`monomind platforms doctor\` for details)`,
+    };
   };
 
   say();

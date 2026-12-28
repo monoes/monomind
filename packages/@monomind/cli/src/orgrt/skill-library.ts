@@ -24,10 +24,18 @@ import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyEntry } from '../catalog/digest.js';
 import { buildSnapshot, type CatalogAsset, eligible } from '../catalog/snapshot.js';
+import {
+  CATEGORY_LOADERS,
+  categoryFromToolName,
+  isCategoryLoaded,
+  TOOL_REGISTRY,
+} from '../mcp-client-registry.js';
 import { parseFrontmatter, type SkillOrigin, skillRoots } from '../shared/skill-roots.js';
+import { SKILL_READ_ONLY_TOOLS } from './skill-read-only-tools.js';
 import type { OrgRole, ToolProviderConfig } from './types.js';
 
 export { bundledSkillsDir, parseFrontmatter, skillRoots } from '../shared/skill-roots.js';
+export { SKILL_READ_ONLY_TOOLS } from './skill-read-only-tools.js';
 
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -339,16 +347,67 @@ export function skillTools(names: string[], projectRoot?: string): string[] {
 
 export const SKILL_PROVIDER_NAME = 'monomind';
 
-/** The monomind MCP server, allow-listed to exactly the tools the role's
- *  skills declare — so a developer role holding a code skill gets monograph,
- *  and a copywriter never sees it. Undefined when no skill asks for a tool or
- *  the role already configures a provider of that name itself. */
+function isKnownToolSync(name: string): boolean {
+  const cat = categoryFromToolName(name);
+  if (!Object.hasOwn(CATEGORY_LOADERS, cat)) return false;
+  return !isCategoryLoaded(cat) || TOOL_REGISTRY.has(name);
+}
+
+/** Partition `names` into tools the MCP registry knows vs unknown names. */
+export async function resolveKnownSkillTools(
+  names: string[],
+): Promise<{ known: Set<string>; unknown: string[] }> {
+  const { hasTool } = await import('../mcp-client.js');
+  const known = new Set<string>();
+  const unknown: string[] = [];
+  for (const name of names) {
+    if (await hasTool(name)) known.add(name);
+    else unknown.push(name);
+  }
+  return { known, unknown };
+}
+
+/** `org validate` warnings for MCP tools declared by a role's skills that the
+ *  MCP registry does not know (dropped before starting `--tools` so the server
+ *  does not exit on them). */
+export async function validateRoleSkillTools(
+  role: Pick<OrgRole, 'id' | 'skills' | 'skill_pool'>,
+  projectRoot?: string,
+): Promise<string[]> {
+  const { hasTool } = await import('../mcp-client.js');
+  const warnings: string[] = [];
+  for (const skillName of roleSkillNames(role, projectRoot)) {
+    const skill = getSkill(skillName, projectRoot);
+    if (!skill || skill.tools.length === 0) continue;
+    const unknown: string[] = [];
+    for (const tool of skill.tools) {
+      if (!(await hasTool(tool))) unknown.push(tool);
+    }
+    if (unknown.length > 0) {
+      warnings.push(
+        `role "${role.id}": skill "${skillName}" declares unknown MCP tool(s) ${unknown.map((t) => `"${t}"`).join(', ')} — dropped at startup`,
+      );
+    }
+  }
+  return warnings;
+}
+
+/** The monomind MCP server, allow-listed to the known, read-only tools the
+ *  role's skills declare — started with `--tools` and an empty
+ *  `MONOMIND_MCP_TOOLSETS` so parent toolset overrides cannot drop them while
+ *  `MONOMIND_MCP_READ_ONLY` remains inherited. Undefined when no tool survives
+ *  or the role already configures a provider of that name itself. */
 export function skillToolProvider(
   role: Pick<OrgRole, 'skills' | 'skill_pool' | 'tool_providers'>,
   projectRoot?: string,
+  knownTools?: ReadonlySet<string>,
 ): ToolProviderConfig | undefined {
   if ((role.tool_providers ?? []).some((p) => p.name === SKILL_PROVIDER_NAME)) return undefined;
-  const allow = skillTools(roleSkillNames(role, projectRoot), projectRoot);
+  const allow = skillTools(roleSkillNames(role, projectRoot), projectRoot).filter(
+    (name) =>
+      SKILL_READ_ONLY_TOOLS.has(name) &&
+      (knownTools ? knownTools.has(name) : isKnownToolSync(name)),
+  );
   if (allow.length === 0) return undefined;
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'bin', 'cli.js');
   const bin = existsSync(cli)
@@ -358,8 +417,8 @@ export function skillToolProvider(
     kind: 'mcp-stdio',
     name: SKILL_PROVIDER_NAME,
     command: process.execPath,
-    args: [bin, 'mcp', 'start'],
-    env: {},
+    args: [bin, 'mcp', 'start', '--tools', allow.join(',')],
+    env: { MONOMIND_MCP_TOOLSETS: '' },
     allow,
     timeout_ms: 660_000,
     idle_ms: 300_000,
@@ -370,7 +429,25 @@ export function skillToolProvider(
 export function effectiveToolProviders(
   role: Pick<OrgRole, 'skills' | 'skill_pool' | 'tool_providers'>,
   projectRoot?: string,
+  knownTools?: ReadonlySet<string>,
 ): ToolProviderConfig[] {
-  const extra = skillToolProvider(role, projectRoot);
+  const extra = skillToolProvider(role, projectRoot, knownTools);
   return [...(role.tool_providers ?? []), ...(extra ? [extra] : [])];
+}
+
+/** Async counterpart to `effectiveToolProviders` that checks every declared
+ *  skill tool against the lazy MCP registry before building `--tools`. */
+export async function resolveEffectiveToolProviders(
+  role: Pick<OrgRole, 'skills' | 'skill_pool' | 'tool_providers'>,
+  projectRoot?: string,
+): Promise<ToolProviderConfig[]> {
+  if ((role.tool_providers ?? []).some((p) => p.name === SKILL_PROVIDER_NAME)) {
+    return [...(role.tool_providers ?? [])];
+  }
+  const declared = skillTools(roleSkillNames(role, projectRoot), projectRoot).filter((name) =>
+    SKILL_READ_ONLY_TOOLS.has(name),
+  );
+  if (declared.length === 0) return [...(role.tool_providers ?? [])];
+  const { known } = await resolveKnownSkillTools(declared);
+  return effectiveToolProviders(role, projectRoot, known);
 }

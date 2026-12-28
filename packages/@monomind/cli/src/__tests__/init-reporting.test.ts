@@ -163,12 +163,115 @@ describe('init upgrade reports what it wrote', () => {
     expect(result.settingsUpdated).toEqual([]);
   });
 
-  it('names a retired hook event only when it removed one', async () => {
-    put('.claude/settings.json', JSON.stringify({ hooks: { TeammateIdle: [] } }));
+  it('keeps an empty TeammateIdle event untouched and reports only removed monomind hooks', async () => {
+    put(
+      '.claude/settings.json',
+      JSON.stringify({
+        hooks: {
+          TeammateIdle: [],
+        },
+      }),
+    );
     const result = await executeUpgrade(dir, true);
-    const report = result.settingsUpdated?.join('\n');
-    expect(report).toContain('hooks.TeammateIdle (removed');
+    const after = JSON.parse(read('.claude/settings.json'));
+    expect(after.hooks.TeammateIdle).toEqual([]);
+    const report = result.settingsUpdated?.join('\n') ?? '';
+    expect(report).not.toContain('TeammateIdle');
     expect(report).not.toContain('TaskCompleted');
+  });
+
+  it('keeps user TaskCompleted hooks unchanged while removing and reporting monomind entries', async () => {
+    const userHook = { type: 'command', command: 'echo user-task-done' };
+    const monomindHook = {
+      type: 'command',
+      command: 'node .claude/helpers/hook-handler.cjs task-completed',
+    };
+    put(
+      '.claude/settings.json',
+      JSON.stringify({
+        hooks: {
+          TaskCompleted: [{ hooks: [userHook, monomindHook] }],
+          TeammateIdle: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: 'node .claude/helpers/hook-handler.cjs teammate-idle',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const result = await executeUpgrade(dir, true);
+    const after = JSON.parse(read('.claude/settings.json'));
+    expect(after.hooks.TaskCompleted).toEqual([{ hooks: [userHook] }]);
+    expect(after.hooks.TeammateIdle).toBeUndefined();
+    const report = result.settingsUpdated?.join('\n') ?? '';
+    expect(report).toContain('hooks.TaskCompleted: hook-handler.cjs task-completed');
+    expect(report).toContain('hooks.TeammateIdle: hook-handler.cjs teammate-idle');
+    expect(report).not.toContain('user-task-done');
+    expect(report).not.toContain('not a valid Claude Code hook');
+  });
+
+  it('leaves a user-only TaskCompleted hook untouched and unreported', async () => {
+    const userHook = { type: 'command', command: 'echo mine-only' };
+    put(
+      '.claude/settings.json',
+      JSON.stringify({
+        hooks: {
+          TaskCompleted: [{ hooks: [userHook] }],
+        },
+      }),
+    );
+    const result = await executeUpgrade(dir, true);
+    const after = JSON.parse(read('.claude/settings.json'));
+    expect(after.hooks.TaskCompleted).toEqual([{ hooks: [userHook] }]);
+    const report = result.settingsUpdated?.join('\n') ?? '';
+    expect(report).not.toContain('TaskCompleted');
+  });
+
+  it('preserves user helper files in .claude/helpers/ and chained commands while removing older-form monomind hooks', async () => {
+    const homeHelper = {
+      type: 'command',
+      command: 'node "$HOME/.claude/helpers/my-notify.cjs"',
+    };
+    const projectUserHelper = {
+      type: 'command',
+      command: 'node .claude/helpers/my-notify.cjs',
+    };
+    const chainedHook = {
+      type: 'command',
+      command:
+        'echo a && sh -c \'p="$CLAUDE_PROJECT_DIR"; [ -d "$p/.claude/helpers" ] || p="$PWD"; while [ ! -d "$p/.claude/helpers" ] && [ "$p" != "/" ]; do p=$(dirname "$p"); done; exec node "$p/.claude/helpers/hook-handler.cjs" post-task\'',
+    };
+    const olderMonomindTaskHook = {
+      type: 'command',
+      command:
+        'sh -c \'p="$CLAUDE_PROJECT_DIR"; [ -d "$p/.claude/helpers" ] || p="$PWD"; while [ ! -d "$p/.claude/helpers" ] && [ "$p" != "/" ]; do p=$(dirname "$p"); done; exec node "$p/.claude/helpers/hook-handler.cjs" task-completed\'',
+    };
+    put(
+      '.claude/settings.json',
+      JSON.stringify({
+        hooks: {
+          TaskCompleted: [
+            {
+              hooks: [homeHelper, projectUserHelper, chainedHook, olderMonomindTaskHook],
+            },
+          ],
+        },
+      }),
+    );
+    const result = await executeUpgrade(dir, true);
+    const after = JSON.parse(read('.claude/settings.json'));
+    expect(after.hooks.TaskCompleted).toEqual([
+      { hooks: [homeHelper, projectUserHelper, chainedHook] },
+    ]);
+    const report = result.settingsUpdated?.join('\n') ?? '';
+    expect(report).toContain('hooks.TaskCompleted: hook-handler.cjs task-completed');
+    expect(report).not.toContain('my-notify.cjs');
+    expect(report).not.toContain('hooks.TaskCompleted: hook-handler.cjs post-task');
   });
 
   it('does not announce a statusline update when yours was kept', async () => {
