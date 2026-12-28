@@ -30,7 +30,7 @@ import { effectiveToolProviders } from './skill-library.js';
 import { TaskProcesses } from './task-cancel.js';
 import { roleProviderPrefixes } from './tool-providers.js';
 import type { OrgRole } from './types.js';
-import { handleWorkerTerminalCrash } from './worker-crash.js';
+import { handleWorkerTerminalCrash, tryFinishDrainInterruptedTurn } from './worker-crash.js';
 import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
 import { WriterPolicyEngine } from './writer-engine.js';
 
@@ -243,13 +243,8 @@ export function spawnRoleIncarnation(
     mailbox,
     roleCheckpoint,
   );
-  // Supervised session: transient crashes (provider blips, network) restart
-  // with backoff; a crash with the mailbox already closed, or one that
-  // exhausts the retry budget, is terminal. runAgentSession already emits a
-  // 'status' event for the raw error; the terminal 'audit' event is for
-  // dashboards/alerts that filter on actionable failures (not routine
-  // status chatter) so a dead agent surfaces instead of a run that
-  // silently never progresses.
+  // Supervised session: transient crashes restart with backoff; a crash with
+  // a closed mailbox or exhausted retry budget is terminal.
   const BACKOFFS_MS = daemon.opts.crashBackoffsMs ?? [1000, 5000, 15000];
   const myGeneration = generation;
   const isStaleGeneration = (): boolean =>
@@ -386,18 +381,6 @@ export function spawnRoleIncarnation(
               );
             }
           };
-          // Fatal errors skip the backoff loop and go straight to terminal
-          // crash handling instead of burning retries on a guaranteed failure.
-          if (fatal) {
-            bus.emit({
-              type: 'status',
-              from: role.id,
-              reason: 'agent-fatal',
-              msg: `agent "${role.id}" hit a fatal (non-retryable) error — not restarting`,
-            });
-            crash();
-            return;
-          }
           if (role.id === running.bossRoleId && running.bossRestartScheduled) {
             runtime.status = 'crashed';
             runtime.error = message;
@@ -412,6 +395,30 @@ export function spawnRoleIncarnation(
               crash();
               return;
             }
+          }
+          const drainOpts = {
+            running,
+            role,
+            runtime,
+            mailbox,
+            stopping: daemon.stopping.has(name),
+            err,
+            message,
+            fatal,
+            isTurnLimit,
+            attempt,
+            maxAttempts: BACKOFFS_MS.length,
+          };
+          if (tryFinishDrainInterruptedTurn(drainOpts)) return;
+          if (fatal) {
+            bus.emit({
+              type: 'status',
+              from: role.id,
+              reason: 'agent-fatal',
+              msg: `agent "${role.id}" hit a fatal (non-retryable) error — not restarting`,
+            });
+            crash();
+            return;
           }
           if (mailbox.isClosed || mailbox.isDraining || attempt >= BACKOFFS_MS.length) {
             crash();
@@ -443,14 +450,7 @@ export function spawnRoleIncarnation(
           await new Promise<void>((r) => {
             const t = setTimeout(r, backoffMs);
             (t as { unref?: () => void }).unref?.();
-            // Org stop (finishStop) aborts every active slot's controller —
-            // without racing it here, this wait wouldn't notice for up to
-            // BACKOFFS_MS[attempt] (default up to 15s), well past finishStop's
-            // own bounded drain window. That let this loop's crash() —
-            // and the bus.emit() it triggers — fire AFTER finishStop had
-            // already declared the org stopped and returned, capable of
-            // recreating files in a run directory a caller was already
-            // deleting.
+            // Race the slot abort so finishStop doesn't wait on crash backoff.
             if (abort.signal.aborted) {
               clearTimeout(t);
               r();

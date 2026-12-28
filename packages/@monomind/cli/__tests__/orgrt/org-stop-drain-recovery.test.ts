@@ -1,0 +1,241 @@
+// packages/@monomind/cli/__tests__/orgrt/org-stop-drain-recovery.test.ts
+// Verifies drain error handling, cross-org delivery during drain, and mid-drain
+// checkpoint persistence using the real OrgDaemon with fake providers.
+
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import type { OrgDaemon } from '../../src/orgrt/daemon.js';
+import {
+  createHarness,
+  dispatchPatch,
+  gate,
+  okTurn,
+  readRuntime,
+  TASK_TEXT,
+  waitGateOrAbort,
+} from './lifecycle-fake-model.js';
+
+let activeDaemon: OrgDaemon | undefined;
+let release: AbortController;
+let root: string;
+
+beforeEach(() => {
+  vi.stubEnv('MONOMIND_MODEL_REFRESH', '0');
+  vi.stubEnv('MONOMIND_NO_AUTO_INSTALL', '1');
+  vi.stubEnv('MONOMIND_SPAWN_STAGGER_MS', '1');
+  vi.stubEnv('MONOMIND_MIN_FREE_MEM_MB', '1');
+  root = mkdtempSync(join(tmpdir(), 'orgrt-drain-rec-'));
+  release = new AbortController();
+});
+
+afterEach(async () => {
+  release.abort();
+  await activeDaemon?.stopAll().catch(() => {});
+  activeDaemon = undefined;
+  vi.unstubAllEnvs();
+});
+
+describe('drain transient and turn-limit recovery', () => {
+  it.each([
+    ['529 overloaded', () => new Error('529 overloaded_error')],
+    ['429 rate limit', () => Object.assign(new Error('provider rate limit (429)'), { fatal: true })],
+    ['network disconnect', () => new Error('ECONNRESET: socket hang up')],
+    ['thrown turn limit', () => new Error('Reached maximum number of turns')],
+  ])(
+    'worker %s during completion drain stays resumable, keeps mail, and redoes its task once on resume',
+    async (_label, makeErr) => {
+      const g = gate();
+      let workerCalls = 0;
+      const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+        roleId,
+        turn,
+        tools,
+        signal,
+        sessionId,
+      }) {
+        if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+        else if (roleId === 'worker') {
+          workerCalls++;
+          if (workerCalls === 1) {
+            await waitGateOrAbort(g.wait, signal, release.signal);
+            throw makeErr();
+          }
+          await tools.get('org_task_done')!.handler({ taskId: 'task-1', result: 'redone ok' });
+          yield* okTurn(sessionId, 'done');
+        } else {
+          yield* okTurn(sessionId, 'ok');
+        }
+      });
+      activeDaemon = daemon;
+
+      const run = await boot();
+      run.agents.get('worker')!.mailbox.push('[message from boss] subject: note\n\nKEEP_THIS_MAIL');
+      const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+      g.open();
+      await drainPromise;
+
+      const rt = readRuntime(root);
+      expect(rt.checkpoint.roleState.worker.status).toBe('stopped');
+      expect(rt.checkpoint.roleState.worker.mailboxClosed).toBe(false);
+      expect(rt.checkpoint.roleState.worker.mailboxQueue.some((m: string) => m.includes('KEEP_THIS_MAIL'))).toBe(
+        true,
+      );
+      expect(rt.checkpoint.tasks.find((t: any) => t.id === 'task-1')?.status).not.toBe('failed');
+
+      const resumed = await daemon.resumeOrg('alpha');
+      expect(resumed).not.toBeNull();
+      expect(resumed!.agents.get('worker')?.status).toBe('running');
+      const sendReceipt = await daemon.deliver('alpha', 'boss', 'worker', 'ping', 'alive?');
+      expect(sendReceipt).toBe('delivered to worker');
+
+      await vi.waitFor(
+        () => expect(resumed!.taskDag?.get('task-1')?.status).toBe('done'),
+        { timeout: 5_000 },
+      );
+      await vi.waitFor(
+        () =>
+          expect(
+            (model.seenPrompts.get('worker') ?? []).some((m) => m.includes('KEEP_THIS_MAIL')),
+          ).toBe(true),
+        { timeout: 5_000 },
+      );
+      await new Promise((r) => setTimeout(r, 150));
+      // Task assignment was seen once in run 1 + once on resume (not double-dispatched on resume).
+      const taskDispatches = (model.seenPrompts.get('worker') ?? []).filter((m) =>
+        m.includes('[task:task-1]'),
+      );
+      expect(taskDispatches).toHaveLength(2);
+    },
+    15_000,
+  );
+
+  it('worker error_max_turns result during drain keeps role resumable and redoes its running task once', async () => {
+    const g = gate();
+    let workerCalls = 0;
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker') {
+        workerCalls++;
+        if (workerCalls === 1) {
+          await waitGateOrAbort(g.wait, signal, release.signal);
+          yield { type: 'assistant', session_id: sessionId, text: 'still working' };
+          yield {
+            type: 'result',
+            session_id: sessionId,
+            subtype: 'error_max_turns',
+            input_tokens: 5,
+            output_tokens: 5,
+          };
+          return;
+        }
+        await tools.get('org_task_done')!.handler({ taskId: 'task-1', result: 'completed' });
+        yield* okTurn(sessionId, 'done');
+      } else {
+        yield* okTurn(sessionId, 'ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    g.open();
+    await drainPromise;
+
+    const rt = readRuntime(root);
+    expect(rt.checkpoint.roleState.worker.status).toBe('stopped');
+    expect(rt.checkpoint.roleState.worker.mailboxClosed).toBe(false);
+    expect(rt.checkpoint.tasks.find((t: any) => t.id === 'task-1')?.status).toBe('ready');
+
+    const resumed = await daemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    await vi.waitFor(
+      () => expect(resumed!.taskDag?.get('task-1')?.status).toBe('done'),
+      { timeout: 5_000 },
+    );
+    await new Promise((r) => setTimeout(r, 150));
+    const taskDispatches = (model.seenPrompts.get('worker') ?? []).filter((m) =>
+      m.includes('[task:task-1]'),
+    );
+    expect(taskDispatches).toHaveLength(2);
+  }, 15_000);
+
+  it('coordinator 529 during completion drain stays resumable and comes back alive on resume', async () => {
+    const g = gate();
+    let bossCalls = 0;
+    const { daemon, model } = createHarness(root, release.signal, async function* ({
+      roleId,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss') {
+        bossCalls++;
+        if (bossCalls === 1) {
+          await waitGateOrAbort(g.wait, signal, release.signal);
+          throw new Error('529 overloaded_error');
+        }
+        yield* okTurn(sessionId, 'boss back');
+      } else {
+        yield* okTurn(sessionId, 'ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    const run = await daemon.startOrg('alpha', TASK_TEXT);
+    await vi.waitFor(() => expect(model.startedTurns('boss')).toBe(1), { timeout: 5_000 });
+    run.agents.get('boss')!.mailbox.push('[message from worker] subject: status\n\nBOSS_MAIL');
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    g.open();
+    await drainPromise;
+
+    const rt = readRuntime(root);
+    expect(rt.checkpoint.roleState.boss.status).toBe('stopped');
+    expect(rt.checkpoint.roleState.boss.mailboxClosed).toBe(false);
+
+    const resumed = await daemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    expect(resumed!.agents.get('boss')?.status).toBe('running');
+    expect(resumed!.agents.get('boss')?.mailbox.isClosed).toBe(false);
+    await vi.waitFor(
+      () => expect((model.seenPrompts.get('boss') ?? []).some((m) => m.includes('BOSS_MAIL'))).toBe(true),
+      { timeout: 5_000 },
+    );
+  }, 15_000);
+
+  it('lasting fatal error during completion drain still crashes the worker and fails its task', async () => {
+    const g = gate();
+    const { daemon, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker' && turn === 1) {
+        await waitGateOrAbort(g.wait, signal, release.signal);
+        throw Object.assign(new Error('HTTP 401: Invalid API key'), { fatal: true });
+      } else {
+        yield* okTurn(sessionId, 'ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    g.open();
+    await drainPromise;
+
+    const rt = readRuntime(root);
+    expect(rt.checkpoint.roleState.worker.status).toBe('crashed');
+    expect(rt.checkpoint.roleState.worker.mailboxClosed).toBe(true);
+    expect(rt.checkpoint.tasks.find((t: any) => t.id === 'task-1')?.status).toBe('failed');
+  }, 15_000);
+});
