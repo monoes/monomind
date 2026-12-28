@@ -17,16 +17,18 @@ import { AcpBusBridge } from './acp-bus.js';
 import { evaluateAcpPermission } from './acp-permission.js';
 import {
   AcpToolTracker,
+  addAcpUsage,
+  hasAcpTokenUsage,
   mapAcpStopReason,
   parseAcpUsage,
   resolveAcpCommand,
+  resolveAcpModelConfigId,
 } from './acp-protocol.js';
 import { defaultSpawnAcpProcess, openAcpConnection } from './acp-session.js';
 import type {
   AcpRunArgs,
   AcpRunnerOptions,
   AcpToolCallPayload,
-  AcpUsageDelta,
   SpawnAcpProcess,
 } from './acp-types.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
@@ -70,17 +72,6 @@ function extractPromptText(raw: unknown): string {
   return String(raw ?? '');
 }
 
-function addUsage(
-  acc: { input: number; output: number; cacheRead: number; cacheWrite: number },
-  delta: AcpUsageDelta | undefined,
-): void {
-  if (!delta) return;
-  acc.input += delta.input_tokens ?? 0;
-  acc.output += delta.output_tokens ?? 0;
-  acc.cacheRead += delta.cache_read_input_tokens ?? 0;
-  acc.cacheWrite += delta.cache_creation_input_tokens ?? 0;
-}
-
 function emitToolActivity(bus: AcpBusBridge, msg: AgentMessage, sessionId: string): void {
   if (msg.type === 'tool_use' && msg.tool_use_id) {
     bus.toolStart({
@@ -116,7 +107,8 @@ export class AcpAgentRunner implements AgentRunner {
     const { bin, argv } = resolveAcpCommand(this.opts.command, args);
     const streamPartials = args.extras?.includePartialMessages === true;
     const roleId = args.acpRoleId ?? this.opts.roleId ?? args.env.MONOMIND_ORG_ROLE ?? 'acp';
-    const bus = new AcpBusBridge(args.acpBus ?? this.opts.bus, roleId);
+    const rawBus = args.acpBus ?? this.opts.bus;
+    const bus = new AcpBusBridge(rawBus, roleId);
     // Asked for tool events: the org's ToolActivityTracker emits tool_activity.
     const bridgeTools = args.extras?.includeToolUseEvents !== true;
     // Scoped org roles record tool decisions in PolicyEngine via canUseTool.
@@ -156,19 +148,22 @@ export class AcpAgentRunner implements AgentRunner {
       // 2. Open or resume ACP session
       let sessionId: string;
       let resumed = false;
+      let sessionResult: Record<string, unknown> | undefined;
       if (args.resume && agentCaps.loadSession === true) {
         const loadId = conn.sendRequest('session/load', {
           sessionId: args.resume,
           cwd: args.cwd,
           mcpServers: [],
         });
-        await conn.waitForResponse(loadId, `session/load(${args.resume})`);
+        const loadResp = await conn.waitForResponse(loadId, `session/load(${args.resume})`);
+        sessionResult = loadResp.result;
         sessionId = args.resume;
         resumed = true;
         bus.session('loaded', { sessionId });
       } else {
         const newId = conn.sendRequest('session/new', { cwd: args.cwd, mcpServers: [] });
         const newResp = await conn.waitForResponse(newId, 'session/new');
+        sessionResult = newResp.result;
         const createdId = newResp.result?.sessionId;
         if (typeof createdId !== 'string' || !createdId) {
           throw new Error('AcpAgentRunner: session/new did not return a sessionId');
@@ -177,6 +172,40 @@ export class AcpAgentRunner implements AgentRunner {
         bus.session('created', { sessionId });
       }
       conn.setSessionId(sessionId);
+
+      // 2b. Apply requested model via ACP session/set_config_option (or emit a
+      //     status notice if the agent does not support model selection).
+      if (args.model) {
+        const modelConfigId = resolveAcpModelConfigId(sessionResult);
+        const emitUnsupported = (detail: string) => {
+          rawBus?.emit({
+            type: 'status',
+            from: roleId,
+            reason: 'acp-model-unsupported',
+            msg: `ACP agent does not support selecting model "${args.model}": ${detail}`,
+            data: { sessionId, model: args.model, detail },
+          });
+        };
+        if (modelConfigId === null) {
+          emitUnsupported('no model entry in session configOptions');
+        } else {
+          const setId = conn.sendRequest('session/set_config_option', {
+            sessionId,
+            configId: modelConfigId,
+            value: args.model,
+          });
+          try {
+            await conn.waitForResponse(setId, 'session/set_config_option');
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg.startsWith('AcpAgentRunner: session/set_config_option failed:')) {
+              emitUnsupported(msg);
+            } else {
+              throw err;
+            }
+          }
+        }
+      }
       conn.markReady();
 
       // 3. Drive each mailbox prompt turn
@@ -217,6 +246,8 @@ export class AcpAgentRunner implements AgentRunner {
             let pendingText = '';
             let streamedChars = 0;
             let phase: 'idle' | 'model' | 'tools' = 'idle';
+            const roundUpdateUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+            let hasRoundUpdateTokens = false;
 
             const countStep = () => {
               if (phase === 'model') return;
@@ -251,10 +282,19 @@ export class AcpAgentRunner implements AgentRunner {
                 : [];
             };
 
+            const flushOpenTools = (reason: string): AgentMessage[] => {
+              const msgs = toolTracker.flush(sessionId, reason);
+              if (bridgeTools) for (const msg of msgs) emitToolActivity(bus, msg, sessionId);
+              return msgs;
+            };
+
             let promptDone = false;
             while (!promptDone) {
               const ev = await conn.nextEvent();
-              if (ev.kind !== 'rpc') throw conn.fatalError(ev);
+              if (ev.kind !== 'rpc') {
+                yield* flushOpenTools(ev.kind === 'aborted' ? 'cancelled' : ev.kind);
+                throw conn.fatalError(ev);
+              }
               const m = ev.msg;
 
               // Server -> Client request
@@ -357,7 +397,10 @@ export class AcpAgentRunner implements AgentRunner {
                   }
                 } else if (kind === 'usage_update') {
                   const usage = parseAcpUsage(u);
-                  addUsage(totals, usage);
+                  if (hasAcpTokenUsage(usage)) {
+                    addAcpUsage(roundUpdateUsage, usage);
+                    hasRoundUpdateTokens = true;
+                  }
                   sessionCost = usage?.cost_usd ?? sessionCost;
                 } else if (kind === 'plan') {
                   bus.update('plan', { sessionId, entries: u.entries });
@@ -371,7 +414,10 @@ export class AcpAgentRunner implements AgentRunner {
 
               // Response to our session/prompt request
               if (m.id === promptReqId && m.method === undefined) {
-                for (const msg of flushProse()) yield msg;
+                yield* flushProse();
+                yield* flushOpenTools(
+                  maxTurnsHit || m.result?.stopReason === 'cancelled' ? 'cancelled' : 'incomplete',
+                );
                 if (m.error) {
                   throw new Error(
                     `AcpAgentRunner: session/prompt failed: ${m.error.message ?? JSON.stringify(m.error)}`,
@@ -379,7 +425,14 @@ export class AcpAgentRunner implements AgentRunner {
                 }
                 lastStopReason = maxTurnsHit ? 'max_turn_requests' : m.result?.stopReason;
                 const usage = parseAcpUsage(m.result?.usage ?? m.result);
-                addUsage(totals, usage);
+                if (hasAcpTokenUsage(usage)) {
+                  addAcpUsage(totals, usage);
+                } else if (hasRoundUpdateTokens) {
+                  totals.input += roundUpdateUsage.input;
+                  totals.output += roundUpdateUsage.output;
+                  totals.cacheRead += roundUpdateUsage.cacheRead;
+                  totals.cacheWrite += roundUpdateUsage.cacheWrite;
+                }
                 if (usage?.cost_usd !== undefined) turnCosts = (turnCosts ?? 0) + usage.cost_usd;
                 bus.turn('end', {
                   sessionId,
