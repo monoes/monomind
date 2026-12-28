@@ -97,6 +97,7 @@ import { hostSleep } from './host-suspend.js';
 import {
   createOpencodeFetch,
   type OpencodeServer,
+  openEventStream,
   RESTRICTED_NEEDS_OWN_SERVER,
   replyPermission,
   resolveEffortVariant,
@@ -181,10 +182,10 @@ export class OpencodeAgentRunner implements AgentRunner {
     try {
       // ONE subscription for this role's whole lifetime — every round below
       // pulls from the SAME iterator so no event landing between two rounds is
-      // ever missed. Subscribed before any prompt is sent so the SSE
-      // connection is already established by the time promptAsync() fires.
+      // ever missed. Opened before any prompt is sent: the SDK connects only
+      // on the first read (openEventStream).
       const eventsSub: any = await client.event.subscribe();
-      const events: any = eventsSub.stream;
+      const events = await openEventStream(eventsSub.stream);
       // One opencode session per role run. The system prompt (plus the fence
       // protocol for org tools) is carried on each prompt() call's `system`
       // field — opencode has no per-session system-prompt binding.

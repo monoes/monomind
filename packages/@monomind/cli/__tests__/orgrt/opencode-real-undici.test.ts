@@ -10,7 +10,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createOpencodeFetch } from '../../src/orgrt/opencode-runner-server.js';
+import { createOpencodeFetch, openEventStream } from '../../src/orgrt/opencode-runner-server.js';
 
 function findPnpmPkg(relPath: string): string | undefined {
   let dir = process.cwd();
@@ -27,6 +27,7 @@ function findPnpmPkg(relPath: string): string | undefined {
 const sdkEntry = findPnpmPkg('@opencode-ai/sdk/dist/index.js');
 const undiciEntry = findPnpmPkg('undici/index.js');
 
+// reason: both packages are optional; without them there is nothing real to test
 describe.runIf(Boolean(sdkEntry && undiciEntry))(
   'createOpencodeFetch with real @opencode-ai/sdk, real undici, and real HTTP server',
   () => {
@@ -93,6 +94,7 @@ describe.runIf(Boolean(sdkEntry && undiciEntry))(
         expect(typeof scoped.fetch).toBe('function');
         const client = sdk.createOpencodeClient({ baseUrl, fetch: scoped.fetch });
         const sub = await client.event.subscribe();
+        const events = await openEventStream(sub.stream);
         const created = await client.session.create({ body: { title: 'real-test' } });
         expect(created.data?.id).toBe('sess_real_http');
 
@@ -105,7 +107,10 @@ describe.runIf(Boolean(sdkEntry && undiciEntry))(
         });
 
         const seenTypes: string[] = [];
-        for await (const ev of sub.stream) {
+        for (;;) {
+          const next: any = await events.next();
+          if (next.done) break;
+          const ev = next.value;
           seenTypes.push(ev.type);
           if (ev.type === 'message.updated' && ev.properties?.info?.time?.completed) break;
         }

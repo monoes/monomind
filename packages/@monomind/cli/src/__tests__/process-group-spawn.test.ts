@@ -121,6 +121,7 @@ describe('spawnRunnerProcess', () => {
     proc.stop();
   });
 
+  // reason: process groups and sh exist only on POSIX
   it.runIf(posix)(
     'pipes before exit: emits close once after exit when both output proxies end before child exits',
     async () => {
@@ -176,6 +177,7 @@ describe('spawnRunnerProcess', () => {
     8000,
   );
 
+  // reason: process groups and sh exist only on POSIX
   it.runIf(posix)(
     'exit before pipes: emits close once after exit when a background job holds stdout open',
     async () => {
@@ -221,6 +223,7 @@ describe('spawnRunnerProcess', () => {
     8000,
   );
 
+  // reason: process groups and sh exist only on POSIX
   it.runIf(posix)(
     'unread stderr exceeding highWaterMark still emits close once after child exit',
     async () => {

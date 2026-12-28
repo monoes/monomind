@@ -266,6 +266,41 @@ export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promis
   });
 }
 
+/** How long to wait for the server's first event before prompting anyway. */
+const STREAM_OPEN_WAIT_MS = 1_500;
+
+/**
+ * Open the SDK's event stream now. It is a lazy generator that connects on the
+ * first `next()`, and the server replays nothing sent before that, so a prompt
+ * sent first could lose a fast answer. Starts that first read, waits briefly
+ * for it (the server greets with `server.connected`), and keeps its event for
+ * the first `next()` of the caller.
+ */
+export async function openEventStream(
+  stream: AsyncIterator<unknown>,
+  waitMs = STREAM_OPEN_WAIT_MS,
+): Promise<{ next: () => Promise<IteratorResult<unknown>> }> {
+  let first: Promise<IteratorResult<unknown>> | undefined = stream.next();
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    first.then(
+      () => {},
+      () => {}, // the caller sees it on its first next()
+    ),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  return {
+    next: () => {
+      const pending = first ?? stream.next();
+      first = undefined;
+      return pending;
+    },
+  };
+}
+
 export interface ScopedOpencodeFetch {
   fetch?: (input: unknown, init?: Record<string, unknown>) => Promise<unknown>;
   close(): void;
