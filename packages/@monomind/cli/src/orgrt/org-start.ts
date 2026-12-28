@@ -22,7 +22,11 @@ import { attachForwarder } from './forwarder.js';
 import { hostSleep } from './host-suspend.js';
 import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
-import { deliverStartKickoff, prepareBossRestartRole } from './org-start-kickoff.js';
+import {
+  deliverStartKickoff,
+  prepareBossRestartRole,
+  requeueUnassignedRunningTasks,
+} from './org-start-kickoff.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
@@ -382,16 +386,7 @@ async function startOrgInner(
       checkpoint.tasks && checkpoint.tasks.length > 0
         ? TaskDag.fromJSON(checkpoint.tasks)
         : new TaskDag();
-    // A 'running' task's "[task:…]" message was consumed by the session that
-    // was working it. If that role's SDK session is resumed (checkpointed
-    // sessionId) the task is still in its context; otherwise — role not
-    // restored at all, or restored into a fresh session — nothing knows
-    // about the task, so put it back to 'ready' and re-dispatch.
-    for (const task of running.taskDag.all()) {
-      if (task.status !== 'running') continue;
-      if (!options.bossRestart && checkpoint.roleState[task.assignee]?.sessionId) continue;
-      running.taskDag.requeue(task.id);
-    }
+    requeueUnassignedRunningTasks(running.taskDag, checkpoint, options.bossRestart === true);
     decisionOps.dispatchReadyTasks(daemon, name, running);
     reconcileBossBudgetQuestion(daemon, name, running);
     if (worktreePath) running.worktreePath = worktreePath;

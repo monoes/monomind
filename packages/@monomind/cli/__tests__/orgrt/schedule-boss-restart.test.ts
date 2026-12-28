@@ -4,6 +4,7 @@ import { rmSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { dagPlanGraph } from '../../src/orgrt/decisions.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 import { createHarness, okTurn, TASK_TEXT, waitAbort } from './lifecycle-fake-model.js';
 
@@ -378,6 +379,82 @@ describe('scheduleBossRestart Race Prevention (Task 2)', () => {
       expect(restarted.taskDag!.get(runningTask.id)?.status).toBe('running');
       expect(restarted.taskDag!.get(readyTask.id)?.status).toBe('running');
       expect(workerSessionIds.at(-1)).not.toBe(oldSessionId);
+    } finally {
+      release.abort();
+      await daemon.stopAll().catch(() => {});
+    }
+  }, 15_000);
+
+  it('delivers an already-queued task assignment once without wrapping it as mail or double-dispatching', async () => {
+    const release = new AbortController();
+    let firstRun: ReturnType<OrgDaemon['getOrg']>;
+    let bossTurns = 0;
+    const { daemon, model } = createHarness(testRoot, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1 && bossTurns++ === 0) {
+        await tools.get('org_task')!.handler({ title: 'write patch', assignee: 'worker' });
+        await tools.get('org_task')!.handler({ title: 'second job', assignee: 'worker' });
+        yield* okTurn(sessionId, 'dispatched');
+      } else if (roleId === 'worker') {
+        if (!firstRun || daemon.getOrg('alpha') === firstRun) {
+          await waitAbort(signal, release.signal);
+        } else {
+          for (const t of daemon.getOrg('alpha')?.taskDag?.all() ?? []) {
+            if (t.status === 'running') {
+              await tools.get('org_task_done')!.handler({ taskId: t.id, result: 'ok' });
+            }
+          }
+          yield* okTurn(sessionId, 'handled');
+        }
+      } else {
+        yield* okTurn(sessionId, 'boss ok');
+      }
+    });
+    try {
+      firstRun = await daemon.startOrg('alpha', TASK_TEXT);
+      await vi.waitFor(() => expect(model.startedTurns('worker')).toBe(1), { timeout: 5_000 });
+
+      // Queue task-3 while worker is still busy in turn 1 so [task:task-3] sits in worker's mailbox.
+      dagPlanGraph(daemon, 'alpha', 'boss', [{ name: 'a', title: 'THIRD job', assignee: 'worker' }]);
+      await vi.waitFor(
+        () => {
+          const q = firstRun!.agents.get('worker')!.mailbox.serialize().queue;
+          expect(q.some((m) => m.includes('[task:task-3]'))).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+
+      const beforePrompts = (model.seenPrompts.get('worker') ?? []).length;
+      daemon.scheduleBossRestart('alpha');
+      await vi.waitFor(
+        () => {
+          const cur = daemon.getOrg('alpha');
+          expect(cur && cur !== firstRun).toBeTruthy();
+        },
+        { timeout: 8_000 },
+      );
+
+      await vi.waitFor(
+        () => {
+          const after = (model.seenPrompts.get('worker') ?? []).slice(beforePrompts);
+          expect(after.some((m) => m.includes('write patch'))).toBe(true);
+          expect(after.some((m) => m.includes('second job'))).toBe(true);
+          expect(after.some((m) => m.includes('THIRD job'))).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+      await new Promise((r) => setTimeout(r, 700));
+
+      const after = (model.seenPrompts.get('worker') ?? []).slice(beforePrompts);
+      expect(after.filter((m) => m.includes('THIRD job'))).toHaveLength(1);
+      expect(after.filter((m) => m.includes('write patch'))).toHaveLength(1);
+      expect(after.filter((m) => m.includes('second job'))).toHaveLength(1);
+      expect(after.some((m) => m.includes('[message from runtime]'))).toBe(false);
     } finally {
       release.abort();
       await daemon.stopAll().catch(() => {});

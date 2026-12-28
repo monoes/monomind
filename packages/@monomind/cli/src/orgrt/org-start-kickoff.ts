@@ -1,14 +1,55 @@
 // packages/@monomind/cli/src/orgrt/org-start-kickoff.ts
 // Coordinator kickoff formatting and boss-restart role sanitization for org-start.ts.
 
-import type { RoleCheckpoint } from './checkpoint.js';
+import type { OrgCheckpoint, RoleCheckpoint } from './checkpoint.js';
 import type { RunningOrg } from './daemon-types.js';
 import { openTasksOf } from './idle-deadline.js';
+import { parseMergedMessages } from './mailbox.js';
 import { readHistory } from './reporting.js';
 import type { TaskDag } from './task-dag.js';
 
 const STALE_BOSS_MAIL_RE =
   /^(?:Org "[^"]+" (?:started|resumed) |\[system:turn-continue\]|\[system:context-limit\])/;
+const NON_ASSIGNMENT_TASK_LINE_RE =
+  /^\[task:[^\]\s]+\]\s+(?:DONE|ESCALATED|NOT CLOSED|STILL OPEN)\s+—\s/;
+
+/** True when a mailbox queue already contains a task dispatch paragraph for
+ *  `taskId` (not a status notice or mail body), so restore must not requeue
+ *  and double-dispatch that task. */
+export function hasQueuedTaskAssignment(
+  queue: readonly string[] | undefined,
+  taskId: string,
+): boolean {
+  if (!queue?.length) return false;
+  const prefix = `[task:${taskId}] `;
+  const checkEntry = (entry: string): boolean => {
+    const merged = parseMergedMessages(entry);
+    if (merged) return merged.some(checkEntry);
+    for (const part of entry.split('\n\n')) {
+      if (/^\[message from [^\]]+\] subject: /.test(part)) break;
+      if (part.startsWith(prefix) && !NON_ASSIGNMENT_TASK_LINE_RE.test(part)) return true;
+    }
+    return false;
+  };
+  return queue.some(checkEntry);
+}
+
+/** Put checkpointed 'running' tasks back to 'ready' when their assignee starts
+ *  a fresh session (not resumed) and does not already have the task's dispatch
+ *  queued in its mailbox. */
+export function requeueUnassignedRunningTasks(
+  dag: TaskDag,
+  checkpoint: OrgCheckpoint,
+  freshSessions: boolean,
+): void {
+  for (const task of dag.all()) {
+    if (task.status !== 'running') continue;
+    const roleState = checkpoint.roleState[task.assignee];
+    if (!freshSessions && roleState?.sessionId) continue;
+    if (hasQueuedTaskAssignment(roleState?.mailboxQueue, task.id)) continue;
+    dag.requeue(task.id);
+  }
+}
 
 /** Prepare a checkpointed role for a boss-crash restart: every role starts a
  *  fresh session, and the crashed coordinator is revived with stale kickoff
