@@ -181,7 +181,7 @@ export function routeQuery(query: string): RouteDecision {
     (a, b) => b[1] - a[1],
   );
   const [winner, runnerUp] = ranked;
-  const confident = winner[1] > 0.5 && winner[1] >= 2 * Math.max(runnerUp[1], 0.25);
+  const confident = winner[1] >= 2 * Math.max(runnerUp[1], 0.25);
 
   const surfaces = confident ? [winner[0]] : ranked.filter(([, s]) => s > 0).map(([k]) => k);
 
@@ -277,13 +277,23 @@ export function fuseSurfaces(
   route: RouteDecision,
   limit: number,
 ): (FusableResult & { rrf: number })[] {
+  const fallbackMemory = !route.surfaces.includes('memory');
+  const mainLists = fallbackMemory ? lists.filter((l) => l.surface !== 'memory') : lists;
   const documents = new Set<string>();
-  for (const { surface, items } of lists)
+  for (const { surface, items } of mainLists)
     if (surface === 'chunks') for (const item of items) documents.add(item.id);
-  const weighted = weightByRoute(lists, route);
+  const weighted = weightByRoute(mainLists, route);
   let sideSlots = Math.max(Math.floor(limit / 2), limit - documents.size);
   const total = weighted.reduce((n, list) => n + list.length, 0);
-  return rrfFuse(weighted, limit, total)
+  const primary = rrfFuse(weighted, limit, total)
     .filter((item) => documents.has(item.id) || sideSlots-- > 0)
     .slice(0, limit);
+  if (!fallbackMemory || primary.length >= limit) return primary;
+  const memoryLists = lists.filter((l) => l.surface === 'memory').map((l) => l.items);
+  if (!memoryLists.length) return primary;
+  const seen = new Set(primary.map((item) => item.id));
+  const extras = rrfFuse(memoryLists, limit, limit)
+    .filter((item) => !seen.has(item.id))
+    .slice(0, limit - primary.length);
+  return [...primary, ...extras];
 }

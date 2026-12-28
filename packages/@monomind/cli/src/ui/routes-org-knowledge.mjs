@@ -127,7 +127,8 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         // when the router votes for them or routing is unconfident.
         let wantRules = true,
           wantKg = true,
-          wantMemory = true;
+          wantMemory = true,
+          routedMemory = true;
         let rrfFuse = null;
         try {
           const routerMod = await import('../memory/query-router.js');
@@ -135,7 +136,9 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           rrfFuse = routerMod.rrfFuse;
           wantRules = !route.confident || route.surfaces.includes('rules');
           wantKg = !route.confident || route.surfaces.includes('kg');
-          wantMemory = !route.confident || route.surfaces.includes('memory');
+          routedMemory = !route.confident || route.surfaces.includes('memory');
+          wantMemory =
+            routedMemory || (routerMod.surfacesFor?.(route)?.includes('memory') ?? false);
         } catch {
           /* router unavailable — keep all surfaces on */
         }
@@ -332,7 +335,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             : {};
         };
         const clearing = (rows) => (abstain ? (rows || []).filter((r) => judged(r)?.clears) : rows);
-        const lists = [
+        const primaryLists = [
           keepLive(clearing(projRaw?.results), liveProj, metaProj).map((r) => ({
             id: r.id,
             key: r.key,
@@ -380,29 +383,41 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             global: false,
             triplet: true,
           })),
-          (clearing(mems?.results) || []).map((r) => ({
-            id: r.id,
-            key: r.key,
-            content: String(r.content || '').slice(0, 2000),
-            score: r.score,
-            global: false,
-            memory: true,
-            tags: r.tags,
-            ...evidence(r),
-          })),
         ];
-        // Rank-fuse across surfaces (raw scores aren't comparable between
-        // cosine chunks and blended triplets); each item keeps its native
-        // score so downstream relevance floors still apply. Fallback: flat
-        // score sort when the router module failed to load.
-        const merged = (
+        const memoryList = (clearing(mems?.results) || []).map((r) => ({
+          id: r.id,
+          key: r.key,
+          content: String(r.content || '').slice(0, 2000),
+          score: r.score,
+          global: false,
+          memory: true,
+          tags: r.tags,
+          ...evidence(r),
+        }));
+        const fuseLists = (items) =>
           rrfFuse
-            ? rrfFuse(lists, limit)
-            : lists
+            ? rrfFuse(items, limit)
+            : items
                 .flat()
                 .sort((a, b) => b.score - a.score)
-                .slice(0, limit)
-        ).map(({ importance, rrf, ...r }) => r);
+                .slice(0, limit);
+        // Rank-fuse across surfaces (raw scores aren't comparable between
+        // cosine chunks and blended triplets); each item keeps its native
+        // score so downstream relevance floors still apply. When memory was
+        // only added as a plain-query fallback, documents keep their exact
+        // rank and slots and notes only fill spare places after them.
+        const fused = routedMemory
+          ? fuseLists([...primaryLists, memoryList])
+          : (() => {
+              const primary = fuseLists(primaryLists);
+              if (primary.length >= limit || !memoryList.length) return primary;
+              const seen = new Set(primary.map((r) => r.id));
+              const extras = fuseLists([memoryList])
+                .filter((r) => !seen.has(r.id))
+                .slice(0, limit - primary.length);
+              return [...primary, ...extras];
+            })();
+        const merged = fused.map(({ importance, rrf, ...r }) => r);
         // Document hits are served as the passage that matches the query, cut
         // from the whole chunk, not as the chunk's head (#899).
         try {

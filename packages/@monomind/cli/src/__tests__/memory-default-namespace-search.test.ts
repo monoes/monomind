@@ -53,7 +53,7 @@ describe('plain memory store notes are found by knowledge_search and dashboard s
 
   it('routes plain non-code queries to include memory while keeping code and rule-matched queries focused', () => {
     const plain = routeQuery('Zephyr staging proxy port 8443');
-    expect(plain.confident).toBe(false);
+    expect(plain.confident).toBe(true);
     expect(plain.codeQuery).toBe(false);
     expect(surfacesFor(plain)).toEqual(['chunks', 'memory']);
 
