@@ -62,8 +62,7 @@ function setup(onTurn: TurnHandler, opts?: Parameters<typeof createHarness>[3]) 
 const ENDINGS: MatrixRow[] = [
   {
     ending: 'org_complete',
-    failsToday: true,
-    pendingFix: 'let an in-flight sibling turn finish during the org_complete drain window',
+    failsToday: false,
     async run() {
       const { daemon, model, startSpy } = setup(
         async function* ({ roleId, turn, tools, signal, sessionId }) {

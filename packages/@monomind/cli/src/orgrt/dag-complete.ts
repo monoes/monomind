@@ -15,6 +15,7 @@ import { noteRoleTaskCompleted } from './context-limit.js';
 import type { OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './dag-dispatch.js';
 import { taskTag } from './loadouts.js';
+import { drainingOrg } from './org-stop.js';
 import { capText } from './review-packet.js';
 import { isTerminalStatus } from './task-dag.js';
 import { DEFAULT_MAX_EVIDENCE_ATTEMPTS } from './types.js';
@@ -115,7 +116,7 @@ export function dagCompleteTask(
   result?: string,
   evidence?: TaskEvidence,
 ): string {
-  const running = daemon.orgs.get(org);
+  const running = daemon.orgs.get(org) ?? drainingOrg(daemon, org);
   if (!running?.taskDag) return JSON.stringify({ error: 'org not running' });
   // ADR-O001 D5: refuse a close that carries no checkable proof. Only when
   // the org opted in (run_config.completion_evidence), and only for a task

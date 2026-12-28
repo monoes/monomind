@@ -219,11 +219,11 @@ Source: [org-start.ts → startOrg](packages/@monomind/cli/src/orgrt/org-start.t
 
 Source: [org-stop.ts → stopOrg](packages/@monomind/cli/src/orgrt/org-stop.ts#stopOrg)
 
-- Reentrant-safe: joins any in-flight stop via the `stopping` map.
+- Reentrant-safe: joins any in-flight stop via the `stopping` map. A plain `stopOrg(name)` cuts an in-flight drain short; a call with a smaller `drainMs` caps the remaining drain time.
 - Captures `OrgCheckpoint` **before** mailboxes close.
-- Clears watchdog, BrokerLease, all agent mailboxes.
-- Waits for sessions with bounded drain (default `stopWaitMs=15s`; planned completion uses `COMPLETE_DRAIN_MS=5min`).
-- Flushes `OrgBus` to disk, appends to `<org>/history.jsonl`, stores cross-run memory.
+- Clears watchdog, BrokerLease, and closes all agent mailboxes.
+- When `drainMs` is set (e.g. planned completion with `COMPLETE_DRAIN_MS=5min`), waits up to `drainMs` for agents with an active turn (`mailbox.turnActive`) to finish before aborting slots and closing tool providers; otherwise aborts immediately. Always follows with a bounded post-abort wait (`stopWaitMs=15s`).
+- Flushes and seals `OrgBus`, appends to `<org>/history.jsonl`, stores cross-run memory.
 - Calls `persistState(name, 'stopped', ...)` → writes `.monomind/orgs/<name>/runtime.json`.
 - Removes git worktree if applicable.
 
