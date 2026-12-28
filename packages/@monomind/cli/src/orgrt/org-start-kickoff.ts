@@ -4,7 +4,7 @@
 import type { OrgCheckpoint, RoleCheckpoint } from './checkpoint.js';
 import type { RunningOrg } from './daemon-types.js';
 import { openTasksOf } from './idle-deadline.js';
-import { parseMergedMessages } from './mailbox.js';
+import { isRecoverableCloseReason, parseMergedMessages } from './mailbox.js';
 import { readHistory } from './reporting.js';
 import type { TaskDag } from './task-dag.js';
 
@@ -52,8 +52,9 @@ export function requeueUnassignedRunningTasks(
 }
 
 /** Prepare a checkpointed role for a boss-crash restart: every role starts a
- *  fresh session, and the crashed coordinator is revived with stale kickoff
- *  and system lines removed from its queue. */
+ *  fresh session, crashed workers are revived with an empty mailbox (their
+ *  unread mail was already reported to the coordinator on crash), and the
+ *  coordinator is revived with stale kickoff and system lines removed. */
 export function prepareBossRestartRole(
   roleId: string,
   bossRoleId: string,
@@ -64,7 +65,23 @@ export function prepareBossRestartRole(
     sessionId: undefined,
     sessionTotals: undefined,
   };
-  if (roleId !== bossRoleId) return fresh;
+  if (roleId !== bossRoleId) {
+    if (
+      roleState.status === 'crashed' ||
+      (roleState.mailboxClosed && !isRecoverableCloseReason(roleState.mailboxCloseReason))
+    ) {
+      return {
+        ...fresh,
+        status: 'stopped',
+        mailboxClosed: false,
+        mailboxCloseReason: undefined,
+        error: undefined,
+        mailboxQueue: [],
+        mailboxOrigins: undefined,
+      };
+    }
+    return fresh;
+  }
   const keptQueue: string[] = [];
   let keptOrigins: RoleCheckpoint['mailboxOrigins'];
   for (let i = 0; i < roleState.mailboxQueue.length; i++) {
