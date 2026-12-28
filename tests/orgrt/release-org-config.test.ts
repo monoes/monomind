@@ -371,6 +371,10 @@ describe('release org config', () => {
       );
       // GitHub reports a job that never got a runner as run conclusion `failure`.
       expect(gateText).toMatch(/never got a runner[\s\S]*\.steps \| length\) == 0/);
+      expect(gateText).toMatch(
+        /no job other than the `cli` aggregate job when a `cli shard` job is among those cancelled with 0 steps has conclusion `failure`/,
+      );
+      expect(gateText).toMatch(/attempt[\s\S]{0,120}has increased/);
       expect(ops).toMatch(/never got a runner/);
       expect(gateText).toMatch(/only `success` on both workflows continues/i);
       expect(gateText).toMatch(/NO-GO/);
