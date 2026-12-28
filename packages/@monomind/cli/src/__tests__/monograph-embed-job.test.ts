@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,6 +103,83 @@ describe('detached embedding job with lockfile', () => {
     expect(existsSync(doneFile)).toBe(true);
     expect(readFileSync(doneFile, 'utf8')).toBe('finished');
   }, 20_000);
+
+  it('reclaims a stale lock safely across 4 processes over 1000 rounds without two winners', async () => {
+    const dir = makeTmp('mg-embed-race-');
+    const dbPath = join(dir, 'monograph.db');
+    const jobModule = new URL('../mcp-tools/monograph/embed-job.ts', import.meta.url).href;
+    const workerFile = join(dir, 'reclaim-worker.mts');
+    writeFileSync(
+      workerFile,
+      [
+        `import { claimEmbedLock } from ${JSON.stringify(jobModule)};`,
+        `const dbPath = ${JSON.stringify(dbPath)};`,
+        'process.on("message", (round) => {',
+        '  if (round === "quit") process.exit(0);',
+        '  const won = claimEmbedLock(dbPath);',
+        '  process.send?.({ round, won });',
+        '});',
+        'process.send?.("ready");',
+      ].join('\n'),
+    );
+
+    const tsxBin = join(process.cwd(), 'node_modules/.bin/tsx');
+    const workers = Array.from({ length: 4 }, () =>
+      spawn(tsxBin, [workerFile], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }),
+    );
+    try {
+      await Promise.all(
+        workers.map(
+          (w) =>
+            new Promise<void>((resolve, reject) => {
+              w.once('error', reject);
+              w.once('message', (m) => (m === 'ready' ? resolve() : reject(new Error(String(m)))));
+            }),
+        ),
+      );
+
+      const ROUNDS = 1000;
+      let doubleWins = 0;
+      let zeroWins = 0;
+      for (let r = 0; r < ROUNDS; r++) {
+        writeFileSync(embedLockPath(dbPath), `999999\n${1000 + r}\n`);
+        const replies = Promise.all(
+          workers.map(
+            (w) =>
+              new Promise<boolean>((resolve, reject) => {
+                const onExit = () => {
+                  w.off('message', onMsg);
+                  reject(new Error('worker exited early'));
+                };
+                const onMsg = (m: { round?: number; won?: boolean }) => {
+                  if (m.round === r) {
+                    w.off('message', onMsg);
+                    w.off('exit', onExit);
+                    resolve(Boolean(m.won));
+                  }
+                };
+                w.on('message', onMsg);
+                w.once('exit', onExit);
+              }),
+          ),
+        );
+        for (const w of workers) w.send(r);
+        const results = await replies;
+        const winners = results.filter(Boolean).length;
+        if (winners > 1) doubleWins++;
+        if (winners === 0) zeroWins++;
+      }
+      expect(doubleWins).toBe(0);
+      expect(zeroWins).toBe(0);
+    } finally {
+      for (const w of workers) {
+        try {
+          w.send('quit');
+        } catch {}
+        w.kill();
+      }
+    }
+  }, 60_000);
 });
 
 describe('partial embeddings do not pollute monograph_brief', () => {

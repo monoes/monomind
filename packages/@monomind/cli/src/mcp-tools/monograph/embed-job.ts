@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -19,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const CHILD = fileURLToPath(new URL('./embed-child.js', import.meta.url));
 const EMBED_LOCK_STALE_MS = 35 * 60 * 1000;
+const RECLAIM_GUARD_STALE_MS = 10_000;
 
 export const embedLockPath = (dbPath: string): string => `${dbPath}.embed-lock`;
 
@@ -26,18 +28,56 @@ interface LockInfo {
   raw: string;
   pid: number;
   startedAt: number;
+  mtimeMs: number;
 }
 
 function readLock(lockPath: string): LockInfo | null {
   try {
+    const { mtimeMs } = statSync(lockPath);
     const raw = readFileSync(lockPath, 'utf8');
     const [pidLine = '', startedLine = ''] = raw.split('\n');
     const pid = Number.parseInt(pidLine, 10);
     const parsedTime = Number.parseInt(startedLine, 10);
-    const startedAt = Number.isFinite(parsedTime) ? parsedTime : statSync(lockPath).mtimeMs;
-    return { raw, pid, startedAt };
+    const startedAt = Number.isFinite(parsedTime) ? parsedTime : mtimeMs;
+    return { raw, pid, startedAt, mtimeMs };
   } catch {
     return null;
+  }
+}
+
+let tempSeq = 0;
+
+/** Atomically create `targetPath` with `content` already written (never visible as 0 bytes). */
+function atomicCreateExclusive(targetPath: string, content: string): boolean {
+  const tmp = `${targetPath}.tmp.${process.pid}.${++tempSeq}.${Math.random().toString(36).slice(2)}`;
+  writeFileSync(tmp, content);
+  try {
+    linkSync(tmp, targetPath);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** Atomically replace `targetPath` with `content` via renameSync. */
+function atomicReplace(targetPath: string, content: string): void {
+  const tmp = `${targetPath}.tmp.${process.pid}.${++tempSeq}.${Math.random().toString(36).slice(2)}`;
+  writeFileSync(tmp, content);
+  try {
+    renameSync(tmp, targetPath);
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+    throw err;
   }
 }
 
@@ -71,25 +111,46 @@ export function claimEmbedLock(dbPath: string, pid = process.pid): boolean {
   const dir = dirname(lockPath);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const content = `${pid}\n${Date.now()}\n`;
-  const tryCreate = (): boolean => {
-    try {
-      writeFileSync(lockPath, content, { flag: 'wx' });
-      return true;
-    } catch {
+  if (atomicCreateExclusive(lockPath, content)) return true;
+
+  const current = readLock(lockPath);
+  if (!current) return atomicCreateExclusive(lockPath, content);
+  if (!isStaleLock(current)) return false;
+
+  // Serialize stale-lock reclamation with an exclusive linkSync guard file,
+  // then replace lockPath atomically via renameSync so no concurrent reclaimer
+  // can unlink a winner's lock or see a half-written 0-byte file.
+  const reclaimPath = `${lockPath}.reclaim`;
+  const reclaimContent = `${process.pid}\n${Date.now()}\n`;
+
+  if (!atomicCreateExclusive(reclaimPath, reclaimContent)) {
+    const guard = readLock(reclaimPath);
+    if (!guard || Date.now() - guard.mtimeMs <= RECLAIM_GUARD_STALE_MS || isPidAlive(guard.pid)) {
       return false;
     }
-  };
-  if (tryCreate()) return true;
-  const current = readLock(lockPath);
-  if (current && !isStaleLock(current)) return false;
-  if (current && readLock(lockPath)?.raw === current.raw) {
     try {
-      unlinkSync(lockPath);
+      unlinkSync(reclaimPath);
     } catch {
-      /* raced with another reclaimer */
+      /* raced with another cleaner */
+    }
+    if (!atomicCreateExclusive(reclaimPath, reclaimContent)) return false;
+  }
+
+  try {
+    const again = readLock(lockPath);
+    if (!again) return atomicCreateExclusive(lockPath, content);
+    if (!isStaleLock(again)) return false;
+    atomicReplace(lockPath, content);
+    return true;
+  } finally {
+    if (readLock(reclaimPath)?.raw === reclaimContent) {
+      try {
+        unlinkSync(reclaimPath);
+      } catch {
+        /* already removed */
+      }
     }
   }
-  return tryCreate();
 }
 
 /** Remove the embed lockfile only if `pid` still owns it. */
@@ -133,9 +194,7 @@ export function runEmbedJob(dbPath: string, options: EmbedJobOptions = {}): Prom
       return Promise.reject(new Error('failed to spawn embedding process'));
     }
     const childPid = child.pid;
-    const tmp = `${lockPath}.tmp.${process.pid}.${Date.now()}`;
-    writeFileSync(tmp, `${childPid}\n${Date.now()}\n`);
-    renameSync(tmp, lockPath);
+    atomicReplace(lockPath, `${childPid}\n${Date.now()}\n`);
     child.on('error', () => releaseEmbedLock(dbPath, childPid));
     child.unref();
     return Promise.resolve();
