@@ -302,24 +302,103 @@ describe('deleted folders, missing files, and nested checkouts', () => {
     expect(existsSync(archiveDir) ? readdirSync(archiveDir) : []).toEqual([]);
   });
 
-  it('skips nested git checkouts on `doc ingest .` while keeping git submodules and named folders', async () => {
+  it('keeps nested independent repos, submodules, and other-repo worktrees while skipping same-repo linked worktrees', async () => {
     write('README.md');
-    // Nested checkout (not a submodule)
-    mkdirSync(join(root, 'nested/.git'), { recursive: true });
-    write('nested/inside.md');
-    // Git submodule declared in .gitmodules (gitdir pointer file)
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'Test');
+    git('add', 'README.md');
+    git('commit', '-q', '-m', 'init');
+
+    // 1. Nested independent repository (its own .git directory)
+    mkdirSync(join(root, 'nested-repo'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: join(root, 'nested-repo'), env: gitEnv() });
+    write('nested-repo/inside.md');
+
+    // 2. Git submodule (gitdir points into .git/modules/...)
     write(
       '.gitmodules',
       '[submodule "libs/sub"]\n\tpath = libs/sub\n\turl = https://example.invalid/sub.git\n',
     );
+    mkdirSync(join(root, '.git/modules/libs/sub'), { recursive: true });
     write('libs/sub/.git', 'gitdir: ../../.git/modules/libs/sub\n');
     write('libs/sub/guide.md');
 
-    await run('.');
-    expect(indexed()).toEqual(['README.md', 'libs/sub/guide.md']);
+    // 3. Linked worktree of the SAME repository
+    git('worktree', 'add', '-q', '-b', 'wt-same', join(root, 'same-wt'));
+    write('same-wt/notes.md');
 
-    // Explicitly naming the nested checkout still indexes it
-    await run('nested');
-    expect(indexed()).toEqual(['README.md', 'libs/sub/guide.md', 'nested/inside.md']);
+    // 4. Linked worktree of ANOTHER repository
+    const otherRepo = join(dirname(root), 'other-repo');
+    mkdirSync(otherRepo, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: otherRepo, env: gitEnv() });
+    execFileSync('git', ['config', 'user.email', 'test@example.invalid'], {
+      cwd: otherRepo,
+      env: gitEnv(),
+    });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: otherRepo, env: gitEnv() });
+    writeFileSync(join(otherRepo, 'init.keep'), 'hi\n');
+    execFileSync('git', ['add', 'init.keep'], { cwd: otherRepo, env: gitEnv() });
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: otherRepo, env: gitEnv() });
+    execFileSync('git', ['worktree', 'add', '-q', '-b', 'wt-other', join(root, 'other-wt')], {
+      cwd: otherRepo,
+      env: gitEnv(),
+    });
+    write('other-wt/doc.md');
+
+    await run('.');
+    expect(indexed()).toEqual([
+      'README.md',
+      'libs/sub/guide.md',
+      'nested-repo/inside.md',
+      'other-wt/doc.md',
+    ]);
+
+    // A follow-up automatic sweep must not forget the already-indexed nested repo docs
+    await forgetStaleAutomatic(root, { now: Date.UTC(2026, 0, 1) });
+    await forgetStaleAutomatic(root, { now: Date.UTC(2026, 0, 10) });
+    expect(indexed()).toEqual([
+      'README.md',
+      'libs/sub/guide.md',
+      'nested-repo/inside.md',
+      'other-wt/doc.md',
+    ]);
+
+    // Explicitly naming the same-repo worktree still indexes it
+    await run('same-wt');
+    expect(indexed()).toEqual([
+      'README.md',
+      'libs/sub/guide.md',
+      'nested-repo/inside.md',
+      'other-wt/doc.md',
+      'same-wt/README.md',
+      'same-wt/notes.md',
+    ]);
+  });
+
+  it('works when the project itself is a linked worktree', async () => {
+    write('README.md');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'Test');
+    git('add', 'README.md');
+    git('commit', '-q', '-m', 'init');
+
+    const wtProject = join(dirname(root), 'wt-project');
+    git('worktree', 'add', '-q', '-b', 'wt-proj', wtProject);
+    mkdirSync(join(wtProject, '.monomind'), { recursive: true });
+
+    // Nested linked worktree of the same main repository inside wtProject
+    git('worktree', 'add', '-q', '-b', 'wt-inner', join(wtProject, 'inner-wt'));
+    writeFileSync(join(wtProject, 'inner-wt/skip.md'), body('inner-wt/skip.md'));
+
+    // Independent nested repo inside wtProject
+    mkdirSync(join(wtProject, 'indep'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: join(wtProject, 'indep'), env: gitEnv() });
+    writeFileSync(join(wtProject, 'indep/keep.md'), body('indep/keep.md'));
+
+    await ingestDirectory(wtProject, 'shared', { rootDir: wtProject });
+    const wtIndexed = listDocuments(wtProject)
+      .map((m) => relative(wtProject, m.filePath).replace(/\\/g, '/'))
+      .sort();
+    expect(wtIndexed).toEqual(['README.md', 'indep/keep.md']);
   });
 });
