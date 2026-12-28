@@ -27,13 +27,12 @@ export interface WriteAccessProbe {
   groups?: number[] | undefined;
 }
 
-/** Outermost path component ending in `.app` (case-insensitive), if any. */
+/** Innermost path component ending in `.app` (case-insensitive), if any. */
 export function appBundleRoot(p: string): string | undefined {
-  let found: string | undefined;
   for (let cur = p; dirname(cur) !== cur; cur = dirname(cur)) {
-    if (basename(cur).toLowerCase().endsWith('.app')) found = cur;
+    if (basename(cur).toLowerCase().endsWith('.app')) return cur;
   }
-  return found;
+  return undefined;
 }
 
 /** True when `p` or its resolved target has a component ending in `.app`. */
@@ -60,10 +59,9 @@ export function canWriteFromStat(p: string, probe?: WriteAccessProbe): boolean {
   const flags = (st as { flags?: unknown }).flags;
   if (typeof flags === 'number' && (flags & IMMUTABLE_FLAGS) !== 0) return false;
   const uid = probe && 'uid' in probe ? probe.uid : (process.geteuid?.() ?? process.getuid?.());
-  if (uid === undefined || uid === 0) return true;
+  if (uid === undefined || uid === 0 || st.uid === uid) return true;
   const mode = Number(st.mode);
   if (Number.isNaN(mode)) return true;
-  if (st.uid === uid) return (mode & 0o200) !== 0;
   const gid = probe && 'gid' in probe ? probe.gid : (process.getegid?.() ?? process.getgid?.());
   const groups = probe && 'groups' in probe ? probe.groups : process.getgroups?.();
   if (st.gid === gid || (groups?.includes(st.gid) ?? false)) return (mode & 0o020) !== 0;

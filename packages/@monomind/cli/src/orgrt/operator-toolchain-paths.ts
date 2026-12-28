@@ -36,7 +36,7 @@ import { accessSync, constants, existsSync, lstatSync, mkdirSync, statSync } fro
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appBundleRoot, canWritePath, type WriteAccessProbe } from './app-bundle-access.js';
+import { canWritePath, type WriteAccessProbe } from './app-bundle-access.js';
 import { realPath } from './policy-paths.js';
 
 export type { WriteAccessProbe } from './app-bundle-access.js';
@@ -227,10 +227,25 @@ function isGeneric(dir: string, home: string, env: NodeJS.ProcessEnv = {}): bool
   );
 }
 
+/** Nearest `versions` dir for `versions/<X>.app/…`, `versions/<id>/<X>.app/…`,
+ *  or `versions/bundles/<id>/<X>.app/…` (innermost matching `.app` bundle). */
+function bundleVersionsDir(file: string): string | undefined {
+  for (let cur = file; dirname(cur) !== cur; cur = dirname(cur)) {
+    if (!basename(cur).toLowerCase().endsWith('.app')) continue;
+    const p1 = dirname(cur);
+    if (basename(p1) === 'versions') return p1;
+    const p2 = dirname(p1);
+    if (basename(p2) === 'versions') return p2;
+    const p3 = dirname(p2);
+    if (basename(p2) === 'bundles' && basename(p3) === 'versions') return p3;
+  }
+  return undefined;
+}
+
 /** The install root of a real file: the npm prefix of a file inside
- *  `<prefix>/lib/node_modules`, the prefix of a `<prefix>/bin/<file>`,
+ *  `<prefix>/lib/node_modules`, the prefix of a `<prefix>/bin/<file>`, and
  *  Claude Code's native data dir for `…/claude/versions/<ver>` or
- *  `…/claude/versions/bundles/<id>/claude.app/…`, or an app bundle root. */
+ *  `…/claude/versions/(bundles/<id>/|<id>/)?<X>.app/…`. */
 export function installRoots(file: string, home: string): string[] {
   const i = file.indexOf(NPM_PREFIX_MARK);
   let prefix: string;
@@ -238,24 +253,10 @@ export function installRoots(file: string, home: string): string[] {
   else if (basename(dirname(file)) === 'bin') prefix = dirname(dirname(file));
   else if (basename(dirname(file)) === 'versions') return [dirname(dirname(file))];
   else {
-    const bundle = appBundleRoot(file);
-    if (!bundle) return [];
-    const p1 = dirname(bundle);
-    const p2 = dirname(p1);
-    const p3 = dirname(p2);
-    const versionsDir =
-      basename(p1) === 'versions'
-        ? p1
-        : basename(p2) === 'versions'
-          ? p2
-          : basename(p2) === 'bundles' && basename(p3) === 'versions'
-            ? p3
-            : undefined;
-    if (versionsDir) {
-      const root = dirname(versionsDir);
-      return [isGeneric(root, home) ? versionsDir : root];
-    }
-    return [bundle];
+    const versionsDir = bundleVersionsDir(file);
+    if (!versionsDir) return [];
+    const root = dirname(versionsDir);
+    return [isGeneric(root, home) ? versionsDir : root];
   }
   return isGeneric(prefix, home)
     ? [join(prefix, 'bin'), join(prefix, 'lib', 'node_modules')]
