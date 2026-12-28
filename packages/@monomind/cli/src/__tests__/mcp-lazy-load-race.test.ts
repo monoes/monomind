@@ -241,4 +241,47 @@ describe('MCP lazy-load concurrency', () => {
       registry.CATEGORY_LOADERS.memory = saved;
     }
   });
+
+  it('logs a failing category once per process and again only when its error text changes', async () => {
+    vi.resetModules();
+    const registry = await import('../mcp-client-registry.js');
+    const { handleMCPMessage } = await import('../mcp-stdio-handler.js');
+
+    let errText = 'disk error alpha';
+    const saved = registry.CATEGORY_LOADERS.memory;
+    registry.CATEGORY_LOADERS.memory = async () => {
+      throw new Error(errText);
+    };
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await handleMCPMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+      await handleMCPMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+      await handleMCPMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+
+      const memoryLogs = () =>
+        errSpy.mock.calls.map((c) => c.join(' ')).filter((line) => line.includes("'memory'"));
+      expect(memoryLogs()).toHaveLength(1);
+      expect(memoryLogs()[0]).toContain('disk error alpha');
+
+      errText = 'disk error beta';
+      await handleMCPMessage({ jsonrpc: '2.0', id: 4, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+      await handleMCPMessage({ jsonrpc: '2.0', id: 5, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+
+      expect(memoryLogs()).toHaveLength(2);
+      expect(memoryLogs()[1]).toContain('disk error beta');
+    } finally {
+      registry.CATEGORY_LOADERS.memory = saved;
+    }
+  });
 });

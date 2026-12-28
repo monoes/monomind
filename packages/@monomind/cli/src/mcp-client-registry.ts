@@ -97,15 +97,23 @@ export function categoryFromToolName(name: string): string {
   return idx > 0 ? name.slice(0, idx) : name;
 }
 
+const loggedCategoryErrors = new Map<string, string>();
+
 export async function loadCategories(categories: Iterable<string>): Promise<boolean> {
   const cats = [...categories];
   const results = await Promise.allSettled(cats.map((cat) => ensureCategory(cat)));
   let allOk = true;
   results.forEach((res, i) => {
+    const cat = cats[i];
     if (res.status === 'rejected') {
       allOk = false;
       const msg = res.reason instanceof Error ? res.reason.message : String(res.reason);
-      console.error(`[mcp] failed to load tool category '${cats[i]}': ${msg}`);
+      if (loggedCategoryErrors.get(cat) !== msg) {
+        loggedCategoryErrors.set(cat, msg);
+        console.error(`[mcp] failed to load tool category '${cat}': ${msg}`);
+      }
+    } else {
+      loggedCategoryErrors.delete(cat);
     }
   });
   return allOk;
