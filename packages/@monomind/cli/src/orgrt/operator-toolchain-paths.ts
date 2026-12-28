@@ -36,7 +36,10 @@ import { accessSync, constants, existsSync, lstatSync, mkdirSync, statSync } fro
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appBundleRoot, canWritePath, type WriteAccessProbe } from './app-bundle-access.js';
 import { realPath } from './policy-paths.js';
+
+export type { WriteAccessProbe } from './app-bundle-access.js';
 
 /** The environment variables toolchainPaths reads (its memo key). */
 export const TOOLCHAIN_ENV = [
@@ -164,18 +167,9 @@ const pnpmHome = (home: string, env: NodeJS.ProcessEnv): string =>
 const within = (container: string, p: string): boolean =>
   p === container || p.startsWith(container.endsWith(sep) ? container : container + sep);
 
-const exists = (p: string): boolean => {
+const exists = (p: string, lstat: (x: string) => unknown = lstatSync): boolean => {
   try {
-    lstatSync(p);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const canWrite = (p: string): boolean => {
-  try {
-    accessSync(p, constants.W_OK);
+    lstat(p);
     return true;
   } catch {
     return false;
@@ -183,10 +177,10 @@ const canWrite = (p: string): boolean => {
 };
 
 /** Could a process running as this user write, replace or create `p`? */
-export function roleWritable(p: string): boolean {
+export function roleWritable(p: string, probe?: WriteAccessProbe): boolean {
   for (let a = p; ; a = dirname(a)) {
-    if (exists(a)) {
-      if (canWrite(a)) return true;
+    if (exists(a, probe?.lstatSync)) {
+      if (canWritePath(a, probe)) return true;
       if (a !== p) return false;
     }
     if (dirname(a) === a) return false;
@@ -234,15 +228,35 @@ function isGeneric(dir: string, home: string, env: NodeJS.ProcessEnv = {}): bool
 }
 
 /** The install root of a real file: the npm prefix of a file inside
- *  `<prefix>/lib/node_modules`, the prefix of a `<prefix>/bin/<file>`, and
- *  Claude Code's native data dir for `…/claude/versions/<ver>`. */
+ *  `<prefix>/lib/node_modules`, the prefix of a `<prefix>/bin/<file>`,
+ *  Claude Code's native data dir for `…/claude/versions/<ver>` or
+ *  `…/claude/versions/bundles/<id>/claude.app/…`, or an app bundle root. */
 export function installRoots(file: string, home: string): string[] {
   const i = file.indexOf(NPM_PREFIX_MARK);
   let prefix: string;
   if (i > 0) prefix = file.slice(0, i);
   else if (basename(dirname(file)) === 'bin') prefix = dirname(dirname(file));
   else if (basename(dirname(file)) === 'versions') return [dirname(dirname(file))];
-  else return [];
+  else {
+    const bundle = appBundleRoot(file);
+    if (!bundle) return [];
+    const p1 = dirname(bundle);
+    const p2 = dirname(p1);
+    const p3 = dirname(p2);
+    const versionsDir =
+      basename(p1) === 'versions'
+        ? p1
+        : basename(p2) === 'versions'
+          ? p2
+          : basename(p2) === 'bundles' && basename(p3) === 'versions'
+            ? p3
+            : undefined;
+    if (versionsDir) {
+      const root = dirname(versionsDir);
+      return [isGeneric(root, home) ? versionsDir : root];
+    }
+    return [bundle];
+  }
   return isGeneric(prefix, home)
     ? [join(prefix, 'bin'), join(prefix, 'lib', 'node_modules')]
     : [prefix];
@@ -283,7 +297,13 @@ const warned = new Set<string>();
 /** A PATH directory, and the directory holding each symlink on the way to
  *  it: a role that could replace the link would redirect the whole entry.
  *  A symlink whose directory is too general to protect is only reported. */
-function pathEntryPaths(dir: string, home: string, env: NodeJS.ProcessEnv, tmp: string): string[] {
+function pathEntryPaths(
+  dir: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  tmp: string,
+  writeProbe?: WriteAccessProbe,
+): string[] {
   const out = [realPath(dir)];
   for (let p = dir; dirname(p) !== p; p = dirname(p)) {
     let link = false;
@@ -293,7 +313,7 @@ function pathEntryPaths(dir: string, home: string, env: NodeJS.ProcessEnv, tmp: 
       continue;
     }
     const parent = dirname(p);
-    if (!link || !roleWritable(parent)) continue;
+    if (!link || !roleWritable(parent, writeProbe)) continue;
     if (isGeneric(parent, home, env) || within(parent, tmp)) {
       if (!warned.has(p)) {
         warned.add(p);
@@ -320,6 +340,8 @@ export interface ToolchainProbe {
   /** Work trees: a PATH entry inside one (its node_modules/.bin) stays
    *  writable to the role that works there. */
   exclude?: string[];
+  /** Optional write-access probe (tests). */
+  writeProbe?: WriteAccessProbe;
 }
 
 const inUse = (m: ManagerPath, pathDirs: string[]): boolean => {
@@ -349,7 +371,7 @@ export function toolchainPaths(probe: ToolchainProbe): string[] {
   const found: string[] = [...binaryPaths(probe.execPath ?? process.execPath, home)];
   for (const d of pathDirs)
     if (!exclude.some((r) => within(r, d) || within(r, realPath(d))))
-      found.push(...pathEntryPaths(d, home, env, tmp));
+      found.push(...pathEntryPaths(d, home, env, tmp, probe.writeProbe));
   for (const b of TOOLCHAIN_BINARIES) {
     const hit = onPath(b, env.PATH);
     if (hit) found.push(...binaryPaths(hit, home));
@@ -363,7 +385,7 @@ export function toolchainPaths(probe: ToolchainProbe): string[] {
     !isGeneric(p, home, env) &&
     !within(p, tmp) &&
     !within(p, realPath(tmp)) &&
-    roleWritable(p) &&
+    roleWritable(p, probe.writeProbe) &&
     // Watching an absent path outside $HOME would reach another user's
     // tree (a test's fake HOME with the real XDG dirs).
     (exists(p) || underHome(p));
@@ -434,7 +456,7 @@ export function resetToolchainMemo(): void {
  *  are skipped: nothing there can be renamed. */
 export function mountPointAncestors(
   paths: string[],
-  ctx: { home: string; roots: string[]; tmp?: string },
+  ctx: { home: string; roots: string[]; tmp?: string; writeProbe?: WriteAccessProbe },
 ): string[] {
   const stops = new Set([ctx.home, ctx.tmp ?? tmpdir()].flatMap((d) => [resolve(d), realPath(d)]));
   const roots = ctx.roots.flatMap((r) => [resolve(r), realPath(r)]);
@@ -446,8 +468,8 @@ export function mountPointAncestors(
     const holders = roots.filter((r) => within(r, p) && r !== p);
     for (let d = dirname(p); dirname(d) !== d && !stops.has(d); d = dirname(d)) {
       if (holders.some((r) => within(d, r))) break;
-      if (!exists(d) || covered.some((q) => within(q, d))) continue;
-      if (!canWrite(dirname(d))) break;
+      if (!exists(d, ctx.writeProbe?.lstatSync) || covered.some((q) => within(q, d))) continue;
+      if (!canWritePath(dirname(d), ctx.writeProbe)) break;
       out.add(d);
     }
   }
