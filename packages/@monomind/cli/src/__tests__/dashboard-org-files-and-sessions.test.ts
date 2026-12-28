@@ -82,6 +82,39 @@ describe('GET /api/file-content for listed org agent files', () => {
     },
     30_000,
   );
+
+  it('rejects agent files referenced only by backup org configs (invalid org name)', async () => {
+    writeFileSync(
+      join(dir, '.monomind', 'orgs', 'acme.backup.json'),
+      JSON.stringify({ name: 'acme', roles: [{ id: 'former' }] }),
+    );
+    const former = join(dir, '.claude', 'agents', 'former.md');
+    writeFileSync(former, '# Former Agent\n');
+
+    const r = await read(former);
+    expect(r.status).toBe(403);
+  }, 30_000);
+
+  it.skipIf(!posix)(
+    'serves agent files listed by a symlinked org config',
+    async () => {
+      const targetCfg = join(outside, 'beta.json');
+      writeFileSync(targetCfg, JSON.stringify({ name: 'beta', roles: [{ id: 'sym' }] }));
+      symlinkSync(targetCfg, join(dir, '.monomind', 'orgs', 'beta.json'));
+      const symAgent = join(dir, '.claude', 'agents', 'sym.md');
+      writeFileSync(symAgent, '# Sym Agent\n');
+
+      const listRes = await dash.send('GET', `/api/org/beta/files?dir=${q(dir)}`);
+      expect(listRes.status).toBe(200);
+      const listed = JSON.parse(listRes.text) as Array<{ path: string; type: string }>;
+      expect(listed.some((f) => f.path === symAgent)).toBe(true);
+
+      const r = await read(symAgent);
+      expect(r.status).toBe(200);
+      expect(r.text).toContain('# Sym Agent');
+    },
+    30_000,
+  );
 });
 
 describe('mastermind session routes with .jsonl session files', () => {

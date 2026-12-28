@@ -2,6 +2,8 @@ import path from 'node:path';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
+const ORG_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
 function matchesOrgRoleAgentFile(roles, fileName) {
   if (!fileName.endsWith('.md')) return false;
   const base = fileName.slice(0, -3).toLowerCase();
@@ -13,26 +15,53 @@ function matchesOrgRoleAgentFile(roles, fileName) {
   );
 }
 
+function listOrgAgentFiles(baseDir, orgName) {
+  if (!ORG_NAME_RE.test(orgName)) return [];
+  const orgsDir = path.join(monomindDir(baseDir), 'orgs');
+  let orgCfg = null;
+  try {
+    orgCfg = JSON.parse(fs.readFileSync(path.join(orgsDir, `${orgName}.json`), 'utf8'));
+  } catch (_) {}
+  if (!orgCfg || !Array.isArray(orgCfg.roles)) return [];
+  const agentsDir = path.join(baseDir, '.claude', 'agents');
+  if (!fs.existsSync(agentsDir)) return [];
+  const matched = [];
+  const walkAgents = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isDirectory()) {
+        walkAgents(path.join(dir, e.name));
+        continue;
+      }
+      if (!e.name.endsWith('.md')) continue;
+      if (matchesOrgRoleAgentFile(orgCfg.roles, e.name)) matched.push(path.join(dir, e.name));
+    }
+  };
+  walkAgents(agentsDir);
+  return matched;
+}
+
 function isListedOrgAgentFile(baseDir, resolvedPath) {
   const agentsDir = path.join(baseDir, '.claude', 'agents');
   if (!isPathInside(agentsDir, resolvedPath) || resolvedPath === agentsDir) return false;
-  const fileName = path.basename(resolvedPath);
-  if (!fileName.endsWith('.md')) return false;
+  if (!path.basename(resolvedPath).endsWith('.md')) return false;
   const orgsDir = path.join(monomindDir(baseDir), 'orgs');
-  let entries;
+  let names;
   try {
-    entries = fs.readdirSync(orgsDir, { withFileTypes: true });
+    names = fs.readdirSync(orgsDir);
   } catch (_) {
     return false;
   }
-  for (const e of entries) {
-    if (!e.isFile() || !e.name.endsWith('.json')) continue;
-    try {
-      const cfg = JSON.parse(fs.readFileSync(path.join(orgsDir, e.name), 'utf8'));
-      if (cfg && Array.isArray(cfg.roles) && matchesOrgRoleAgentFile(cfg.roles, fileName)) {
-        return true;
-      }
-    } catch (_) {}
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const orgName = name.slice(0, -5);
+    if (!ORG_NAME_RE.test(orgName)) continue;
+    if (listOrgAgentFiles(baseDir, orgName).includes(resolvedPath)) return true;
   }
   return false;
 }
@@ -101,31 +130,7 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       };
       const orgWorkDir = path.join(orgsDir, orgName);
       if (fs.existsSync(orgWorkDir)) walkDir(orgWorkDir, 0);
-      let orgCfg = null;
-      try {
-        orgCfg = JSON.parse(fs.readFileSync(path.join(orgsDir, `${orgName}.json`), 'utf8'));
-      } catch (_) {}
-      if (orgCfg && Array.isArray(orgCfg.roles)) {
-        const agentsDir = path.join(d, '.claude', 'agents');
-        const walkAgents = (dir) => {
-          let entries;
-          try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
-          } catch (_) {
-            return;
-          }
-          for (const e of entries) {
-            if (e.isDirectory()) {
-              walkAgents(path.join(dir, e.name));
-              continue;
-            }
-            if (!e.name.endsWith('.md')) continue;
-            const fp = path.join(dir, e.name);
-            if (matchesOrgRoleAgentFile(orgCfg.roles, e.name)) addFile(fp, 'agent-definition');
-          }
-        };
-        if (fs.existsSync(agentsDir)) walkAgents(agentsDir);
-      }
+      for (const fp of listOrgAgentFiles(d, orgName)) addFile(fp, 'agent-definition');
       files.sort((a, b) => new Date(b.mtime) - new Date(a.mtime));
       res.writeHead(200, {
         'Content-Type': 'application/json',
