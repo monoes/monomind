@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeDb, type Embedder, getMonographBrief, openDb } from '@monoes/monograph';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { embedLockPath, isEmbedJobRunning, runEmbedJob } from '../mcp-tools/monograph/embed-job.js';
+import {
+  claimEmbedLock,
+  embedLockPath,
+  isEmbedJobRunning,
+  releaseEmbedLock,
+  runEmbedJob,
+} from '../mcp-tools/monograph/embed-job.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -180,6 +186,37 @@ describe('detached embedding job with lockfile', () => {
       }
     }
   }, 60_000);
+
+  it('falls back to exclusive create (wx) when hard links fail with ENOTSUP', async () => {
+    const dir = makeTmp('mg-embed-enotsup-');
+    const dbPath = join(dir, 'monograph.db');
+    const embedJob = (await import(
+      '../mcp-tools/monograph/embed-job.js'
+    )) as typeof import('../mcp-tools/monograph/embed-job.js') & {
+      setEmbedLinkImplForTest?: (fn: ((a: string, b: string) => void) | null) => void;
+    };
+    const enotsup = () => {
+      const err = new Error('operation not supported') as NodeJS.ErrnoException;
+      err.code = 'ENOTSUP';
+      throw err;
+    };
+    embedJob.setEmbedLinkImplForTest?.(enotsup);
+    try {
+      expect(embedJob.setEmbedLinkImplForTest).toBeTypeOf('function');
+      expect(claimEmbedLock(dbPath)).toBe(true);
+      // While held by our live PID, a second claim must still fail (EEXIST).
+      expect(claimEmbedLock(dbPath)).toBe(false);
+      releaseEmbedLock(dbPath);
+      expect(existsSync(embedLockPath(dbPath))).toBe(false);
+
+      // Reclaiming a stale lock also works when hard links return ENOTSUP.
+      writeFileSync(embedLockPath(dbPath), '999999\n1000\n');
+      expect(claimEmbedLock(dbPath)).toBe(true);
+      releaseEmbedLock(dbPath);
+    } finally {
+      embedJob.setEmbedLinkImplForTest?.(null);
+    }
+  });
 });
 
 describe('partial embeddings do not pollute monograph_brief', () => {
