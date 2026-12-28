@@ -288,6 +288,118 @@ describe('detached embedding job with lockfile', () => {
     expect(existsSync(reclaimPath)).toBe(false);
     releaseEmbedLock(dbPath);
   });
+
+  it('treats an empty lock or guard file younger than 10 seconds as held', () => {
+    const dir = makeTmp('mg-embed-empty-');
+    const dbPath = join(dir, 'monograph.db');
+    const lockPath = embedLockPath(dbPath);
+    const reclaimPath = `${lockPath}.reclaim`;
+
+    // Fresh 0-byte lock file (writer between open(wx) and write) must count as held.
+    writeFileSync(lockPath, '');
+    expect(isEmbedJobRunning(dbPath)).toBe(true);
+    expect(claimEmbedLock(dbPath)).toBe(false);
+
+    // Stale lock + fresh 0-byte .reclaim guard must also count as held.
+    writeFileSync(lockPath, '999999\n1000\n');
+    writeFileSync(reclaimPath, '');
+    expect(claimEmbedLock(dbPath)).toBe(false);
+  });
+
+  it('has zero double wins on free lock without hard links and on leftover .reclaim guard across 4 processes', async () => {
+    const dir = makeTmp('mg-embed-stress2-');
+    const dbPath = join(dir, 'monograph.db');
+    const lockPath = embedLockPath(dbPath);
+    const reclaimPath = `${lockPath}.reclaim`;
+    const jobModule = new URL('../mcp-tools/monograph/embed-job.ts', import.meta.url).href;
+    const workerFile = join(dir, 'stress2-worker.mts');
+    writeFileSync(
+      workerFile,
+      [
+        `import { claimEmbedLock, setEmbedLinkImplForTest } from ${JSON.stringify(jobModule)};`,
+        `const dbPath = ${JSON.stringify(dbPath)};`,
+        'process.on("message", (msg) => {',
+        '  if (msg === "quit") process.exit(0);',
+        '  if (msg.noHardLinks) {',
+        '    setEmbedLinkImplForTest(() => { const e = new Error("ENOTSUP"); e.code = "ENOTSUP"; throw e; });',
+        '  } else {',
+        '    setEmbedLinkImplForTest(null);',
+        '  }',
+        '  const won = claimEmbedLock(dbPath);',
+        '  process.send?.({ round: msg.round, won });',
+        '});',
+        'process.send?.("ready");',
+      ].join('\n'),
+    );
+
+    const tsxBin = join(process.cwd(), 'node_modules/.bin/tsx');
+    const workers = Array.from({ length: 4 }, () =>
+      spawn(tsxBin, [workerFile], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }),
+    );
+    try {
+      await Promise.all(
+        workers.map(
+          (w) =>
+            new Promise<void>((resolve, reject) => {
+              w.once('error', reject);
+              w.once('message', (m) => (m === 'ready' ? resolve() : reject(new Error(String(m)))));
+            }),
+        ),
+      );
+
+      const runRound = async (round: number, noHardLinks: boolean): Promise<number> => {
+        const replies = Promise.all(
+          workers.map(
+            (w) =>
+              new Promise<boolean>((resolve, reject) => {
+                const onExit = () => {
+                  w.off('message', onMsg);
+                  reject(new Error('worker exited early'));
+                };
+                const onMsg = (m: { round?: number; won?: boolean }) => {
+                  if (m.round === round) {
+                    w.off('message', onMsg);
+                    w.off('exit', onExit);
+                    resolve(Boolean(m.won));
+                  }
+                };
+                w.on('message', onMsg);
+                w.once('exit', onExit);
+              }),
+          ),
+        );
+        for (const w of workers) w.send({ round, noHardLinks });
+        return (await replies).filter(Boolean).length;
+      };
+
+      // Phase A: free lock without hard links (wx fallback) — 200 rounds.
+      let freeDouble = 0;
+      for (let r = 0; r < 200; r++) {
+        rmSync(lockPath, { force: true });
+        rmSync(reclaimPath, { force: true });
+        if ((await runRound(r, true)) > 1) freeDouble++;
+      }
+      expect(freeDouble).toBe(0);
+
+      // Phase B: stale lock + leftover >2m .reclaim guard — 300 rounds.
+      let guardDouble = 0;
+      const old = new Date(Date.now() - 3 * 60 * 1000);
+      for (let r = 0; r < 300; r++) {
+        writeFileSync(lockPath, `999999\n${1000 + r}\n`);
+        writeFileSync(reclaimPath, `999998\n${old.getTime()}\n`);
+        utimesSync(reclaimPath, old, old);
+        if ((await runRound(1000 + r, false)) > 1) guardDouble++;
+      }
+      expect(guardDouble).toBe(0);
+    } finally {
+      for (const w of workers) {
+        try {
+          w.send('quit');
+        } catch {}
+        w.kill();
+      }
+    }
+  }, 20_000);
 });
 
 describe('partial embeddings do not pollute monograph_brief', () => {

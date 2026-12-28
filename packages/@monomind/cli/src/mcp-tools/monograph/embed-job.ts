@@ -112,14 +112,52 @@ function isPidAlive(pid: number): boolean {
 }
 
 function isStaleLock(lock: LockInfo): boolean {
+  // Empty lock file younger than 10s belongs to a writer between open(wx) and write().
+  if (lock.raw.trim() === '' && Date.now() - lock.mtimeMs < RECLAIM_GUARD_STALE_MS) return false;
   if (!isPidAlive(lock.pid)) return true;
   return Date.now() - lock.startedAt > EMBED_LOCK_STALE_MS;
 }
 
 function isStaleReclaimGuard(guard: LockInfo): boolean {
   const age = Date.now() - guard.mtimeMs;
+  if (guard.raw.trim() === '' && age < RECLAIM_GUARD_STALE_MS) return false;
   if (age > RECLAIM_GUARD_MAX_AGE_MS) return true;
   return age > RECLAIM_GUARD_STALE_MS && !isPidAlive(guard.pid);
+}
+
+function acquireReclaimGuard(reclaimPath: string, reclaimContent: string): boolean {
+  if (atomicCreateExclusive(reclaimPath, reclaimContent)) return true;
+  const guard = readLock(reclaimPath);
+  if (!guard || !isStaleReclaimGuard(guard)) return false;
+
+  // Serialize stale-guard replacement so racing claimers cannot unlink each other's fresh guard.
+  const cleanPath = `${reclaimPath}.clean`;
+  const cleanContent = `${process.pid}\n${Date.now()}\n`;
+  if (!atomicCreateExclusive(cleanPath, cleanContent)) {
+    const cleaner = readLock(cleanPath);
+    if (!cleaner || !isStaleReclaimGuard(cleaner)) return false;
+    try {
+      unlinkSync(cleanPath);
+    } catch {
+      /* raced with another cleaner */
+    }
+    if (!atomicCreateExclusive(cleanPath, cleanContent)) return false;
+  }
+  try {
+    const again = readLock(reclaimPath);
+    if (!again) return atomicCreateExclusive(reclaimPath, reclaimContent);
+    if (!isStaleReclaimGuard(again)) return false;
+    atomicReplace(reclaimPath, reclaimContent);
+    return true;
+  } finally {
+    if (readLock(cleanPath)?.raw === cleanContent) {
+      try {
+        unlinkSync(cleanPath);
+      } catch {
+        /* already removed */
+      }
+    }
+  }
 }
 
 /** True when a live embedding job currently holds the lock for `dbPath`. */
@@ -148,19 +186,7 @@ export function claimEmbedLock(dbPath: string, pid = process.pid): boolean {
   // can unlink a winner's lock or see a half-written 0-byte file.
   const reclaimPath = `${lockPath}.reclaim`;
   const reclaimContent = `${process.pid}\n${Date.now()}\n`;
-
-  if (!atomicCreateExclusive(reclaimPath, reclaimContent)) {
-    const guard = readLock(reclaimPath);
-    if (!guard || !isStaleReclaimGuard(guard)) {
-      return false;
-    }
-    try {
-      unlinkSync(reclaimPath);
-    } catch {
-      /* raced with another cleaner */
-    }
-    if (!atomicCreateExclusive(reclaimPath, reclaimContent)) return false;
-  }
+  if (!acquireReclaimGuard(reclaimPath, reclaimContent)) return false;
 
   try {
     const again = readLock(lockPath);
