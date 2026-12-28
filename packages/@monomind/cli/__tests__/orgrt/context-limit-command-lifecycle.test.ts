@@ -119,6 +119,23 @@ describe('command_lifecycle batch settlement in measured event order', () => {
     expect(freshJoined).not.toMatch(UNCERTAIN_LINE_RE);
   });
 
+  it('ends a worker that overflows again and again on mail it never starts', async () => {
+    let procs = 0;
+    const { running } = await start(async function* (_proc, it, log, uuids) {
+      const x = (await pullBatch(it, log, uuids))!;
+      const sessionId = `sw-${++procs}`;
+      yield lifecycle(sessionId, x.uuid, 'queued');
+      yield overflowResult(sessionId);
+    });
+
+    await daemon!.deliver('alpha', 'boss', 'worker', 'm-x', 'mail-X-too-big');
+    await vi.waitFor(() => expect(running.agents.get('worker')?.status).toBe('crashed'), {
+      timeout: 5_000,
+    });
+    expect(running.agents.get('worker')?.error).toMatch(/twice in a row|without progress/i);
+    expect(procs).toBe(2);
+  });
+
   it('two in one later turn: settles both B and C when Turn 2 starts both together after Turn 1 result', async () => {
     let pulled = 0;
     const { running, workerPrompts } = await start(async function* (proc, it, log, uuids) {
