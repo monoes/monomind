@@ -138,6 +138,11 @@ export function checklistFindings(def: OrgDef): ChecklistFindings {
       !(sectionsOn && BUDGET_REFUSED_RUN_CONFIG_KEYS.includes(k)) // refused by the budget findings instead
     )
       warnings.push(`unknown run_config.${k} is ignored by the runtime — check the spelling`);
+  const cb = rc.circuit_breaker as { cooldown_ms?: number } | undefined;
+  if (cb?.cooldown_ms !== undefined)
+    warnings.push(
+      'run_config.circuit_breaker.cooldown_ms has no effect — a tripped circuit breaker closes the role for the run; remove cooldown_ms',
+    );
 
   for (const r of agents) {
     const text = prompt(r);

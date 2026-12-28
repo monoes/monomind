@@ -48,6 +48,34 @@ describe('classifyRunEnd', () => {
       detail: 'idle-stop',
     });
   });
+
+  it('prints the fatal provider error when the boss stops with boss-fatal', () => {
+    const r = classifyRunEnd({
+      final: {
+        status: 'stopped',
+        closedBy: 'boss-fatal',
+        error: 'Authentication failed: invalid credentials',
+      },
+      events: [],
+    });
+    expect(r).toEqual({
+      kind: 'error',
+      detail: 'boss-fatal: Authentication failed: invalid credentials',
+    });
+    const fromEvent = classifyRunEnd({
+      final: { status: 'stopped', closedBy: 'boss-fatal' },
+      events: [
+        ev({
+          reason: 'org-stopped',
+          data: { closedBy: 'boss-fatal', error: 'Quota exceeded for account' },
+        }),
+      ],
+    });
+    expect(fromEvent).toEqual({
+      kind: 'error',
+      detail: 'boss-fatal: Quota exceeded for account',
+    });
+  });
 });
 
 describe('runEndLine', () => {

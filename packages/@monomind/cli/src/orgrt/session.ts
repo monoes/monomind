@@ -1,6 +1,7 @@
 // packages/@monomind/cli/src/orgrt/session.ts
 
 import { createHash } from 'node:crypto';
+import { CONTEXT_LIMIT_RE, recordContextLimitFailure } from './context-limit.js';
 import { contextSurface } from './context-surface.js';
 import { SessionTotals } from './cumulative-meter.js';
 import { envelopeVerifier, loadEnvelopeKey } from './documents/envelope.js';
@@ -449,9 +450,24 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
           promptHash,
           sessionId,
         });
+      } else if (scope === 'task') {
+        ledger.drop({ role: opts.role.id, runtime: runtimeKey, taskKey: sessionKey });
+        if (legacyRuntimeKey)
+          ledger.drop({ role: opts.role.id, runtime: legacyRuntimeKey, taskKey: sessionKey });
       }
     } catch (err) {
+      if (scope === 'task') recordContextLimitFailure(err, { taskKey: sessionKey });
       const errMsg = err instanceof Error ? err.message : String(err);
+      const isContextLimitErr =
+        CONTEXT_LIMIT_RE.test(errMsg) ||
+        (err as { contextLimit?: boolean } | null)?.contextLimit === true;
+      if (isContextLimitErr) {
+        ledger.drop({ role: opts.role.id, runtime: runtimeKey, taskKey: sessionKey });
+        if (legacyRuntimeKey)
+          ledger.drop({ role: opts.role.id, runtime: legacyRuntimeKey, taskKey: sessionKey });
+        if (sessionIdBefore) ledger.dropSessionId(opts.role.id, sessionIdBefore);
+        droppedBecause.set(sessionKey, 'fresh-after-context-limit');
+      }
       recordRun(undefined, errMsg);
       // #304 (review round 3): an org's own stop aborts whatever this attempt
       // was doing — max-turns and stale-resume below are diagnoses for a
@@ -489,7 +505,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         }
         if (resumeSessionId) mailbox.confirmTurnProcessed();
         mailbox.reclaimInFlight({ mergedOnly: true });
-        mailbox.push(faultRestarts.restarted(sessionKey, err.kind));
+        mailbox.push(faultRestarts.restarted(sessionKey, err.kind), { resentAssignment: true });
       } else if (!stopping && /Reached maximum number of turns|error_max_turns/i.test(errMsg)) {
         // Runner/SDK threw an error on max turns or exhausted turns on resume.
         // Drop the dead resumeSessionId and grant continuation turn with fresh session.
@@ -504,6 +520,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         }
       } else if (
         !stopping &&
+        !isContextLimitErr &&
         scope === 'task' &&
         sessionIdBefore !== undefined &&
         !staleTried.has(sessionKey) &&
@@ -528,6 +545,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
         });
       } else if (
         !stopping &&
+        !isContextLimitErr &&
         scope === 'role' &&
         resumeSessionId &&
         resumeSessionId === initialResumeSessionId &&

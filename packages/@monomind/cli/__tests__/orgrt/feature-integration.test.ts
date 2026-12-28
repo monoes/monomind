@@ -60,7 +60,7 @@ describe('Feature #2 — Circuit breaker on role failures', () => {
     const partial = { ...FULL_ORG_DEF, run_config: { ...FULL_ORG_DEF.run_config, circuit_breaker: {} } };
     const def = OrgDefSchema.parse(partial);
     expect(def.run_config.circuit_breaker!.failure_threshold).toBe(5);
-    expect(def.run_config.circuit_breaker!.cooldown_ms).toBe(0);
+    expect(def.run_config.circuit_breaker!.cooldown_ms).toBeUndefined();
   });
 });
 

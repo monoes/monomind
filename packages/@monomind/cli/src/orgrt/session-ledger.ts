@@ -36,6 +36,7 @@ export type SessionStartReason =
   | 'fresh-prompt-changed'
   | 'fresh-after-stale-resume'
   | 'fresh-after-turn-limit'
+  | 'fresh-after-context-limit'
   | 'fresh-cold'
   | 'fresh-rotation';
 
@@ -208,6 +209,18 @@ export class SessionLedger {
 
   drop(k: RecordKey): void {
     if (this.records.delete(keyOf(k))) this.save();
+  }
+
+  /** Remove every record of `role` pointing at an oversized `sessionId`. */
+  dropSessionId(role: string, sessionId: string): void {
+    let removed = false;
+    for (const [key, rec] of this.records) {
+      if (rec.role === role && rec.sessionId === sessionId) {
+        this.records.delete(key);
+        removed = true;
+      }
+    }
+    if (removed) this.save();
   }
 
   recordRun(run: Omit<SessionRun, 'resumed'>): SessionRun {

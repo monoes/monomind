@@ -26,6 +26,7 @@ export function persistState(
   org?: RunningOrg,
   checkpointOverride?: OrgCheckpoint | null,
   closedBy?: string,
+  error?: string,
 ): void {
   const p = join(projectOrgsDir(daemon.root), name, 'runtime.json');
   const missing = [...(daemon.abandoned.get(name) ?? [])];
@@ -76,6 +77,7 @@ export function persistState(
     ...(memoryError ? { memoryError } : {}),
     ...(checkpoint ? { checkpoint } : {}),
     ...(closedBy ? { closedBy } : {}),
+    ...(error ? { error } : {}),
   });
 }
 

@@ -7,6 +7,7 @@ import { ClaudeAgentRunner, defaultClaudeRunner } from './agent-runner.js';
 import { formatAgyHomeAudit, resolveAgyHome, stageAgyHomeAuth } from './agy-home.js';
 import { ensureAuthorityDirs } from './authority-mask.js';
 import { codexSessionWriteRoots } from './codex-write-roots.js';
+import { CONTEXT_LIMIT_RE, recordContextLimitFailure } from './context-limit.js';
 import { appendContextCall } from './context-log.js';
 import { defaultRoleEffort, isRoleExempt, resolveRoleCostTier } from './cost-tier.js';
 import type { CumulativeMeter } from './cumulative-meter.js';
@@ -18,7 +19,8 @@ import { type RoleEgressProxy, startRoleEgressProxy } from './egress-proxy.js';
 import { roleExecMask } from './exec-deny.js';
 import { ensureHostIpcDirs } from './host-ipc-mask.js';
 import { resolveSessionMask } from './host-isolation.js';
-import type { StreamOptions } from './mailbox.js';
+import { isOrgFatalError } from './kimicode-runner-parse.js';
+import { Mailbox, parseMergedMessages, type StreamOptions } from './mailbox.js';
 import { ensureOperatorProtectedPaths } from './operator-protected-paths.js';
 import { buildOrgTools } from './org-tools.js';
 import type { TokenUsage } from './policy.js';
@@ -32,6 +34,7 @@ import { effectiveRoleRuntime } from './runner-resolve.js';
 import { BUDGET_STOP_SUBTYPE, INTERRUPTED_SUBTYPE, USD_STOP_SUBTYPE } from './runner-usage.js'; // #550: a runner's budget stop
 import { type FaultRestarts, ProcessFaultError } from './sandbox-fault.js';
 import { sandboxStubPaths, sandboxStubs } from './sandbox-stubs.js';
+import { SessionBatchTracker } from './session-batches.js';
 import { beginFullAccessSession, endFullAccessSession } from './session-full-access.js';
 import { openSessionStream, sessionRunArgs } from './session-stream.js';
 import type { SessionOpts } from './session-types.js';
@@ -52,8 +55,6 @@ import { toolSpillDirFor } from './tool-spill.js';
 import type { ToolResultEventData } from './types.js';
 import { isToollessInProcess } from './vercel-builtin-tools.js';
 import { assertWriterBoundary } from './writer-boundary.js';
-
-const CONTEXT_LIMIT_RE = /context.window.limit|context.length.exceeded|maximum.context/i;
 
 /** External abort state captured at the moment runOneSession catches an error,
  *  before any cleanup or bus listeners can trigger stopOrg. */
@@ -157,6 +158,7 @@ export async function runOneSession(
   policy.noteOwnToolSpillDir(toolSpillDirFor(opts.orgDir ?? opts.cwd, role.id));
   let hitTurnLimit = false;
   let contextLimitFired = false;
+  let lastAssistantText = '';
   // #budget-realtime: real tokens already accounted for the message CURRENTLY
   // in flight, via the per-assistant-turn accounting below — reset to 0 each
   // time a 'result' message ends one mailbox message and the next one starts.
@@ -180,6 +182,8 @@ export async function runOneSession(
   let queuedPrompt = false;
   let turnFallbackStart: number | undefined;
   let lastTurnEndAt: number | undefined;
+  let turnHasNewMail = false;
+  const batches = new SessionBatchTracker();
   const takeTurnDuration = (explicit?: number): number => {
     const now = Date.now();
     const started =
@@ -405,9 +409,14 @@ export async function runOneSession(
         runtimeEnv: protection.runtimeEnv,
         writableRoots,
         egressEnv: egressProxy?.env,
-        onPromptYield: () => {
+        onPromptYield: (content: string, meta: { hasNewMail: boolean; uuid: string }) => {
           prompts++;
           promptStart ??= Date.now();
+          if (meta.hasNewMail) turnHasNewMail = true;
+          const parts = (parseMergedMessages(content) ?? [content]).filter(
+            (p) => !p.startsWith(Mailbox.CONTINUE_PREFIX) && !mailbox.isInternal(p),
+          );
+          batches.onYield(meta.uuid, parts);
         },
       }),
     );
@@ -422,7 +431,14 @@ export async function runOneSession(
         );
       }
       if (cancelled?.aborted) throw cancelled.reason;
+      if (m.type === 'command_lifecycle') {
+        batches.onCommandLifecycle(m.command_uuid, m.state);
+        continue;
+      }
       if (m.type !== 'result' && turnFallbackStart === undefined) turnFallbackStart = Date.now();
+      if (m.type === 'assistant' || m.type === 'tool_use' || m.type === 'tool_result') {
+        batches.onTurnActivity();
+      }
       mailbox.observeTurn(m.type); // the prompt stream outlives a live turn (#331)
       // #365: feeds ONLY 'tool_use'/'tool_result' — a no-op for every other
       // message type and, when this session isn't running with active full
@@ -452,18 +468,9 @@ export async function runOneSession(
         if (progress) progress.replied = true;
         const text = m.text || '';
         if (text.trim()) {
+          lastAssistantText = text;
           opts.onOutput?.(text);
           bus.emit({ type: 'chat', from: role.id, msg: text, parentId: getLastMessageId() });
-          if (opts.onContextLimit && !contextLimitFired && CONTEXT_LIMIT_RE.test(text)) {
-            contextLimitFired = true;
-            bus.emit({
-              type: 'audit',
-              from: role.id,
-              reason: 'boss-context-limit',
-              msg: 'coordinator context window exhausted — requesting whole-org restart with fresh sessions',
-            });
-            opts.onContextLimit();
-          }
         }
         // #budget-realtime (HIGH): the SDK's 'result' message arrives once per
         // WHOLE mailbox message in streaming-input mode — with
@@ -587,6 +594,33 @@ export async function runOneSession(
           m.subtype,
           takeTurnDuration(m.duration_ms),
         );
+        const turnAssistantText = lastAssistantText;
+        lastAssistantText = '';
+        const isControlStop =
+          m.subtype === BUDGET_STOP_SUBTYPE ||
+          m.subtype === USD_STOP_SUBTYPE ||
+          m.subtype === INTERRUPTED_SUBTYPE ||
+          m.subtype === 'error_max_turns';
+        const isErrorResult =
+          !isControlStop &&
+          (m.is_error === true || (Boolean(m.subtype) && m.subtype !== 'success'));
+        const contextErrDetail = `${m.text ?? ''}\n${turnAssistantText}`.trim();
+        const isContextLimitResult = isErrorResult && CONTEXT_LIMIT_RE.test(contextErrDetail);
+        if (isContextLimitResult) {
+          const oversizedId = m.session_id ?? sessionId;
+          if (oversizedId) opts.sessionLedger?.dropSessionId(role.id, oversizedId);
+          sessionId = undefined;
+          if (opts.onContextLimit && !contextLimitFired) {
+            contextLimitFired = true;
+            bus.emit({
+              type: 'audit',
+              from: role.id,
+              reason: 'boss-context-limit',
+              msg: 'coordinator context window exhausted — requesting whole-org restart with fresh sessions',
+            });
+            opts.onContextLimit();
+          }
+        }
         if (
           m.subtype &&
           m.subtype !== 'success' &&
@@ -601,7 +635,7 @@ export async function runOneSession(
             reason: 'session-result-error',
             msg: `turn ended with subtype "${m.subtype}"${m.is_error ? ' (is_error)' : ''} - the role produced no usable output`,
           });
-          if (opts.circuitBreaker && m.subtype !== 'error_max_turns') {
+          if (opts.circuitBreaker && m.subtype !== 'error_max_turns' && !isContextLimitResult) {
             const cb = opts.circuitBreaker;
             cb.state.failures++;
             if (cb.state.failures >= cb.threshold) {
@@ -614,12 +648,21 @@ export async function runOneSession(
                 data: { failures: cb.state.failures, threshold: cb.threshold },
               });
               mailbox.close();
+              const tripErr = new Error(
+                `role "${role.id}" circuit breaker tripped after ${cb.state.failures} consecutive failures (last subtype: ${m.subtype})`,
+              );
+              if (opts.onComplete || opts.onContextLimit) {
+                Object.assign(tripErr, { closedBy: 'boss-circuit-breaker' as const });
+              }
+              throw tripErr;
             }
           }
         } else if (m.subtype === 'success' && !m.is_error && opts.circuitBreaker) {
           opts.circuitBreaker.state.failures = 0;
         }
-        if (conversationHoldsTurn(m, sessionId)) mailbox.confirmTurnProcessed();
+        if (conversationHoldsTurn(m, sessionId)) {
+          mailbox.confirmTurnProcessed();
+        }
         if (policy.overBudget || m.subtype === BUDGET_STOP_SUBTYPE) {
           bus.emit({
             type: 'status',
@@ -631,6 +674,28 @@ export async function runOneSession(
           // recoverable (raise the budget, resume) — the idle watchdog reads
           // this to stop reporting it as generic "unreachable" (crash-like).
           mailbox.close('token-budget');
+        }
+        if (isErrorResult && m.text && isOrgFatalError(undefined, m.text)) {
+          throw Object.assign(new Error(m.text), { fatal: true, orgFatal: true });
+        }
+        // ORG-7: parallel USD-budget enforcement, same pattern as the token check above.
+        if (m.subtype === USD_STOP_SUBTYPE) usdStopped = true;
+        if (policy.overBudgetUsd || m.subtype === USD_STOP_SUBTYPE) {
+          bus.emit({
+            type: 'status',
+            from: role.id,
+            reason: 'budget-exhausted',
+            msg: 'USD budget exhausted - closing session',
+          });
+          mailbox.close('usd-budget');
+        }
+        if (isContextLimitResult && !policy.overBudget && !policy.overBudgetUsd) {
+          throw Object.assign(
+            new Error(
+              `turn ended with a context-limit error: ${contextErrDetail || 'context limit exceeded'}`,
+            ),
+            { contextLimit: true },
+          );
         }
         // A turn the API ended with an error ("API Error: Server error
         // mid-response") arrives as subtype 'success' with is_error. The Claude
@@ -648,20 +713,17 @@ export async function runOneSession(
           });
           throw new Error(`Claude Code returned an error result: ${text}`);
         }
-        // ORG-7: parallel USD-budget enforcement, same pattern as the token check above.
-        if (m.subtype === USD_STOP_SUBTYPE) usdStopped = true;
-        if (policy.overBudgetUsd || m.subtype === USD_STOP_SUBTYPE) {
-          bus.emit({
-            type: 'status',
-            from: role.id,
-            reason: 'budget-exhausted',
-            msg: 'USD budget exhausted - closing session',
-          });
-          mailbox.close('usd-budget');
-        }
         // The turn is over: whatever tool calls it was going to make, it has
         // made. What the role left open is knowable here (decisions.ts's
         // nudgeOpenTasksAtTurnEnd) instead of only to the idle watchdog.
+        if (!isErrorResult && !isControlStop) {
+          const hadNewMail = turnHasNewMail;
+          turnHasNewMail = false;
+          batches.onTurnSuccess();
+          opts.onTurnSuccess?.({ hasNewMail: hadNewMail });
+        } else {
+          batches.onTurnIncomplete();
+        }
         opts.onTurnEnd?.();
       }
     }
@@ -676,6 +738,7 @@ export async function runOneSession(
     if (err && typeof err === 'object' && !abortedAtCatch.has(err)) {
       abortedAtCatch.set(err, abortedByExternal);
     }
+    recordContextLimitFailure(err, batches.failureSnapshot());
     if (usdStopped && mailbox.closeReason === 'usd-budget') {
       bus.emit({ type: 'status', from: role.id, msg: 'session ended' });
       sessionExitCode = 0;

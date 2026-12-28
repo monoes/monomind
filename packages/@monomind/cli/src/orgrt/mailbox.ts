@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_MERGE_MAX_CHARS,
   formatMergedEntries,
@@ -14,6 +15,7 @@ export { DEFAULT_MERGE_MAX_CHARS, formatMergedMessages, parseMergedMessages, typ
 /** Shape the SDK expects for streaming-input user messages. */
 export interface OrgUserMessage {
   type: 'user';
+  uuid: string;
   message: { role: 'user'; content: string };
   parent_tool_use_id: null;
   session_id: string;
@@ -42,7 +44,7 @@ export interface StreamOptions {
   /** End the stream after this long with an empty queue. */
   idleExitMs?: number;
   /** Called just before each message is handed to the runner. */
-  onYield?: () => void;
+  onYield?: (content: string, meta: { hasNewMail: boolean; uuid: string }) => void;
   /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
   mergeQueued?: boolean;
   /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
@@ -146,28 +148,43 @@ export class Mailbox {
     return this.consumedReal;
   }
 
-  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin }): void {
+  /** Place messages at the front of the queue in the given order. */
+  prepend(texts: readonly string[], opts?: { resentAssignment?: boolean }): void {
+    if (this.closed || texts.length === 0) return;
+    this.queue.unshift(
+      ...texts.map((text) =>
+        opts?.resentAssignment ? { text, resentAssignment: true } : { text },
+      ),
+    );
+    if (this.queue.length > Mailbox.MAX_QUEUE) this.queue.length = Mailbox.MAX_QUEUE;
+    this.wake?.();
+    this.wake = null;
+  }
+
+  /** Mark the first `count` queued entries as re-sent assignment items. */
+  markFirstAsResent(count: number): void {
+    for (let i = 0; i < count && i < this.queue.length; i++) this.queue[i].resentAssignment = true;
+  }
+
+  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin; resentAssignment?: boolean }): void {
     if (this.closed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
     }
-    this.queue.push(
-      opts?.verifiedOrigin ? { text, verifiedOrigin: opts.verifiedOrigin } : { text },
-    );
+    this.queue.push({
+      text,
+      ...(opts?.verifiedOrigin ? { verifiedOrigin: opts.verifiedOrigin } : {}),
+      ...(opts?.resentAssignment ? { resentAssignment: true } : {}),
+    });
     this.wake?.();
     this.wake = null;
   }
 
   close(reason?: string): void {
-    // First write wins. session.ts's result-message handler can call
-    // close() up to three times for one message (circuit-breaker trip,
-    // token-budget, USD-budget are independent sibling `if`s, not
-    // mutually exclusive) — without this guard the LAST call's reason
-    // silently overwrites the first, so a genuinely terminal
-    // circuit-breaker close could get misclassified as a recoverable
-    // budget close and the resume path would reopen a role that's
-    // supposed to require manual intervention.
+    // First write wins: result handling can call close() for circuit-breaker
+    // trip and budget checks on the same message, and a terminal close must
+    // never be overwritten by a recoverable budget reason.
     if (this.closed) return;
     this.closed = true;
     this.closeReasonValue = reason;
@@ -179,8 +196,7 @@ export class Mailbox {
     return this.closed;
   }
 
-  /** Why close() was called, if given a reason — undefined for a plain crash/
-   *  terminal close. See the closeReasonValue field doc for intent. */
+  /**Why close() was called, if given a reason — undefined for terminal close. */
   get closeReason(): string | undefined {
     return this.closeReasonValue;
   }
@@ -314,9 +330,19 @@ export class Mailbox {
         }
         this.inFlight = entries;
         const content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
-        opts.onYield?.();
+        const hasNewMail = entries.some(
+          (e) =>
+            !e.resentAssignment &&
+            !e.text.startsWith(Mailbox.CONTINUE_PREFIX) &&
+            !e.text.startsWith('[system:context-limit]') &&
+            !/^\[task:[^\]\s]+\] (?:STILL OPEN|NOT CLOSED) — /.test(e.text) &&
+            !this.isInternal(e.text),
+        );
+        const uuid = randomUUID();
+        opts.onYield?.(content, { hasNewMail, uuid });
         yield {
           type: 'user',
+          uuid,
           message: { role: 'user', content },
           parent_tool_use_id: null,
           session_id: sessionId,

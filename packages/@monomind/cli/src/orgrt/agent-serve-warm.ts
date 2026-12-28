@@ -179,12 +179,12 @@ class Slot {
       let failure: unknown;
       try {
         for await (const m of stream) {
+          if (m.type === 'command_lifecycle') continue;
           if (m.type === 'status' && m.phase === 'ready') {
             this.readyBaseline = new Set(this.spawned?.getBackgroundSurvivors().pids);
             for (const pid of this.readyBaseline) this.baseline.add(pid);
           }
-          // A message with no turn to take it (a background task waking the
-          // model) must never reach the next turn.
+          // Any message without a waiting turn (a background task waking the model) kills the slot.
           if (this.out) this.out.push(m);
           else this.kill();
         }

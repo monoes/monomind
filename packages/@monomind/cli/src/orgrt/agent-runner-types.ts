@@ -257,9 +257,20 @@ export function killOnAbort(
  *  `status` (#356): startup progress, ClaudeAgentRunner-only and only when
  *  `AgentRunArgs.settingSources` is non-empty (coder mode) — see its own
  *  doc comment there and agent-exec-settings.ts's startup watchdog. */
+export type CommandLifecycleState = 'queued' | 'started' | 'completed';
+
 export interface AgentMessage {
-  type: 'assistant' | 'result' | 'tool_use' | 'tool_result' | 'status' | 'subagent';
+  type:
+    | 'assistant'
+    | 'result'
+    | 'tool_use'
+    | 'tool_result'
+    | 'status'
+    | 'subagent'
+    | 'command_lifecycle';
   session_id?: string;
+  command_uuid?: string; // command_lifecycle
+  state?: CommandLifecycleState; // command_lifecycle
   text?: string; // assistant (prose) / tool_use (short progress label) / tool_result (body)
   phase?: 'initializing' | 'ready'; // status only
   mcp_servers?: { name: string; status: string }[]; // status(phase:'ready') only

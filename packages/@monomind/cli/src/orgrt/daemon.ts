@@ -9,6 +9,7 @@ import * as approvalOps from './approvals.js';
 import type { BrokerLease } from './broker.js';
 import type { OrgBus } from './bus.js';
 import * as checkpointOps from './checkpoint-ops.js';
+import { CONTEXT_LIMIT_RE } from './context-limit.js';
 import * as crossOrg from './cross-org.js';
 import type { DaemonLockHandle } from './daemon-lock.js';
 import type { AgentRuntime, DaemonArgs, DaemonOpts, RunningOrg } from './daemon-types.js';
@@ -75,6 +76,8 @@ export class OrgDaemon {
    *  startOrg(name) calls could both pass the `orgs.has(name)` check before
    *  either registered and spawn duplicate runs. */
   /** @internal */ startingOrgs = new Set<string>();
+  /** @internal */ startingPromises = new Map<string, Promise<unknown>>();
+  /** @internal */ restartingTokens = new Map<string, object>();
   /** @internal */ approvals = new Map<string, approvalOps.ApprovalEntry[]>();
   /** @internal #345: per org, the actions `org run --auto-approve` pre-approved
    *  for the current run (approvals.ts's checkApproval). Kept across a boss
@@ -91,8 +94,9 @@ export class OrgDaemon {
   // #3: recognizes provider context-window-overflow errors so the boss can be told
   // to chunk the work instead of re-dispatching the same oversized task verbatim.
   /** @internal */
-  static readonly CONTEXT_LIMIT_RE =
-    /context[- ]?(window|length|size|limit)|maximum context|exceeds?.{0,12}(context|token)|too many tokens|prompt is too long/i;
+  static get CONTEXT_LIMIT_RE(): RegExp {
+    return CONTEXT_LIMIT_RE;
+  }
 
   /** @internal */ recallUsage = new Map<string, Set<string>>();
   /** @internal */ orgLearnedRuns = new Set<string>();
@@ -243,7 +247,10 @@ export class OrgDaemon {
    *  (closedBy: 'org-complete') from every other kind of stop (idle
    *  watchdog, boss-restart-exhausted, manual `org stop`) and exit non-zero
    *  for the latter. Only the org_complete auto-stop path passes this. */
-  async stopOrg(name: string, opts?: { drainMs?: number; closedBy?: string }): Promise<void> {
+  async stopOrg(
+    name: string,
+    opts?: { drainMs?: number; closedBy?: string; error?: string },
+  ): Promise<void> {
     return orgStop.stopOrg(this, name, opts);
   }
 
@@ -404,8 +411,8 @@ export class OrgDaemon {
     scheduler.autoWake(this, name);
   }
   /** @internal */
-  scheduleBossRestart(...args: DaemonArgs<typeof scheduler.scheduleBossRestart>): void {
-    scheduler.scheduleBossRestart(this, ...args);
+  scheduleBossRestart(name: string, noRestart?: scheduler.BossNoRestart): void {
+    scheduler.scheduleBossRestart(this, name, noRestart);
   }
   /** @internal */
   scheduleDeferredSpawn(...args: DaemonArgs<typeof scheduler.scheduleDeferredSpawn>): void {

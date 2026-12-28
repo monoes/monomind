@@ -27,6 +27,7 @@ export class StateDetector {
 
   /** Process an SDK message and infer the agent's state. */
   onMessage(type: string, subtype?: string, text?: string): AgentState {
+    if (type === 'command_lifecycle') return this.state;
     this.lastActivity = Date.now();
 
     if (type === 'result') {

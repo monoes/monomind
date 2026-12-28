@@ -229,7 +229,7 @@ export const OrgDefSchema = z
         circuit_breaker: z
           .object({
             failure_threshold: z.number().int().positive().default(5),
-            cooldown_ms: z.number().int().nonnegative().default(0),
+            cooldown_ms: z.number().int().nonnegative().optional(),
           })
           .partial()
           .optional(),

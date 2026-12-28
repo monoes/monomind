@@ -3,13 +3,22 @@
 // crash-retry loop.
 import { existsSync } from 'node:fs';
 import { type RoleCheckpoint, restoredRoleStatus, restoreMailboxQueue } from './checkpoint.js';
-import { OrgDaemon } from './daemon.js';
+import {
+  CONTEXT_LIMIT_RE,
+  checkRoleContextLimitFailure,
+  noteRoleContextLimitRestart,
+  noteRoleTurnCompleted,
+  requeueOpenAssignmentAfterContextLimit,
+  roleContextLimitAttempts,
+} from './context-limit.js';
+import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
 import { ScrollbackBuffer } from './daemon-types.js';
 import { hostPreflight } from './documents/preflight.js';
 import { sectionRoleCap } from './documents/section-budget-wire.js';
 import { effectiveRolePolicy } from './effective-role-policy.js';
 import { fileToolRoots } from './file-roots.js';
+import { isOrgFatalError } from './kimicode-runner-parse.js';
 import { resolveLoadout, sessionLoadoutFor } from './loadouts.js';
 import { isRecoverableCloseReason, Mailbox } from './mailbox.js';
 import { PolicyEngine } from './policy.js';
@@ -241,40 +250,27 @@ export function spawnRoleIncarnation(
   const myGeneration = generation;
   const isStaleGeneration = (): boolean =>
     (running.roleSlots.get(role.id)?.generation ?? 0) !== myGeneration;
+  (sessionOpts as { onTurnSuccess?: (info?: { hasNewMail: boolean }) => void }).onTurnSuccess = (
+    info,
+  ) => noteRoleTurnCompleted(running, role.id, info?.hasNewMail === true);
   if (!mailbox.isClosed && runtime.status !== 'crashed') {
     runtime.done = (async () => {
-      for (let attempt = 0; ; attempt++) {
+      for (let otherAttempts = 0; ; ) {
         try {
           await runAgentSession(sessionOpts);
           runtime.status = 'ended';
           return;
         } catch (err) {
-          // A deliberate respawn (see respawnRole) bumps the slot's
-          // generation and force-stops this incarnation via its
-          // externalAbort - that abort makes runAgentSession reject here
-          // exactly like a real crash would. Recognize supersession
-          // FIRST: this generation's retry loop must never restart,
-          // never run terminal crash handling, and never notify the
-          // boss - the replacement (a new generation, spawned
-          // separately) already owns this role id.
+          // A deliberate respawn bumps generation and aborts this incarnation;
+          // recognize supersession first so we never retry or notify the boss.
           if (isStaleGeneration()) return;
-          // Drop the crashed session's stale waker immediately: a push()
-          // during the backoff window must queue for the NEXT session, not
-          // wake the dead generator to swallow it.
           mailbox.detach();
-          // #203: if the crashed session's mailbox generator was abandoned
-          // mid-yield (message already shift()ed for it, turn never
-          // finished), put that message back on the queue — otherwise the
-          // replacement session's stream() finds an empty queue and parks
-          // forever, since the "delivered" message is gone for good.
-          mailbox.reclaimInFlight();
-          const message = err instanceof Error ? err.message : String(err);
+          const reclaimedCount = mailbox.reclaimInFlight();
+          let message = err instanceof Error ? err.message : String(err);
           const isTurnLimit = /Reached maximum number of turns|error_max_turns/i.test(message);
-          // Bounded like every other recovery: attempt counts every pass
-          // through this loop, so a role that keeps surfacing max-turns
-          // errors here (session.ts already swallows the normal ones)
-          // falls through to crash handling instead of looping forever.
-          if (isTurnLimit && !mailbox.isClosed && attempt < BACKOFFS_MS.length) {
+          // Bounded like every other non-overflow recovery via otherAttempts.
+          if (isTurnLimit && !mailbox.isClosed && otherAttempts < BACKOFFS_MS.length) {
+            otherAttempts++;
             sessionOpts.resumeSessionId = undefined;
             mailbox.push(
               `${Mailbox.CONTINUE_PREFIX} You reached the turn limit on your task. Continue your in-progress work from where you left off; if finished, end your turn.`,
@@ -291,9 +287,10 @@ export function spawnRoleIncarnation(
           // sent the signal ourselves during stop — not a crash.
           const killedByStop = mailbox.isClosed && /exit(?:ed)? with code 143/.test(message);
           // Fatal errors (provider auth/quota/billing — tagged with
-          // err.fatal by the runner) can NEVER be fixed by a restart: the
-          // same call fails identically or hangs.
-          const fatal = (err as { fatal?: boolean } | null)?.fatal === true;
+          // err.fatal by the runner) skip per-role retries; only certain,
+          // lasting login/config failures stop the whole org without restart.
+          const orgFatal = role.id === running.bossRoleId && isOrgFatalError(err, message);
+          const fatal = (err as { fatal?: boolean } | null)?.fatal === true || orgFatal;
           // #251: the org's own stop/complete (finishStop) removes this run
           // from this.orgs, closes every mailbox and aborts every session.
           // Decide from the abort state captured when session-run caught the
@@ -302,6 +299,12 @@ export function spawnRoleIncarnation(
           const abortedAtError = errorAbortedAtCatch(err) ?? abort.signal.aborted;
           const abortedByStop =
             mailbox.isClosed && daemon.orgs.get(name) !== running && abortedAtError && !fatal;
+          const isContextLimit =
+            CONTEXT_LIMIT_RE.test(message) ||
+            (err as { contextLimit?: boolean } | null)?.contextLimit === true;
+          const attempt = isContextLimit
+            ? roleContextLimitAttempts(running, role.id)
+            : otherAttempts;
           const crash = (): void => {
             if (killedByStop) {
               runtime.status = 'ended';
@@ -337,7 +340,6 @@ export function spawnRoleIncarnation(
             // error instead of pushing into a queue no session will read
             // (and returning a false "delivered" receipt to the sender).
             mailbox.close();
-            const isContextLimit = OrgDaemon.CONTEXT_LIMIT_RE.test(message);
             bus.emit({
               type: 'audit',
               from: role.id,
@@ -374,9 +376,19 @@ export function spawnRoleIncarnation(
               // #4: the coordinator itself died. Don't go silent and wait for a
               // human — attempt a bounded whole-org restart with fresh sessions
               // (which also sheds whatever bloated context caused the crash).
+              const noOrgRestart =
+                (err as { noOrgRestart?: boolean } | null)?.noOrgRestart === true;
+              const breakerTrip =
+                (err as { closedBy?: string } | null)?.closedBy === 'boss-circuit-breaker';
               daemon.scheduleBossRestart(
                 name,
-                (err as { noOrgRestart?: boolean } | null)?.noOrgRestart,
+                noOrgRestart
+                  ? { closedBy: 'boss-refused' }
+                  : breakerTrip
+                    ? { closedBy: 'boss-circuit-breaker', error: message }
+                    : orgFatal
+                      ? { closedBy: 'boss-fatal', error: message }
+                      : undefined,
               );
             }
           };
@@ -392,10 +404,27 @@ export function spawnRoleIncarnation(
             crash();
             return;
           }
+          if (role.id === running.bossRoleId && running.bossRestartScheduled) {
+            runtime.status = 'crashed';
+            runtime.error = message;
+            mailbox.close();
+            return;
+          }
+          if (isContextLimit) {
+            mailbox.markFirstAsResent(reclaimedCount);
+            const limitCrash = checkRoleContextLimitFailure(running, role.id, message);
+            if (limitCrash) {
+              message = limitCrash;
+              crash();
+              return;
+            }
+          }
           if (mailbox.isClosed || attempt >= BACKOFFS_MS.length) {
             crash();
             return;
           }
+          if (isContextLimit) noteRoleContextLimitRestart(running, role.id);
+          else otherAttempts++;
           // GA row R6: a restart is a replacement; on a host that fails the sections
           // probes nothing is launched and the role's work stays held.
           const pf = hostPreflight(running.def);
@@ -410,14 +439,15 @@ export function spawnRoleIncarnation(
             crash();
             return;
           }
+          const backoffMs = BACKOFFS_MS[Math.min(attempt, BACKOFFS_MS.length - 1)] ?? 0;
           bus.emit({
             type: 'status',
             from: role.id,
             reason: 'agent-restart',
-            msg: `agent "${role.id}" crashed (${message}) — restarting in ${BACKOFFS_MS[attempt]}ms (attempt ${attempt + 1}/${BACKOFFS_MS.length})`,
+            msg: `agent "${role.id}" crashed (${message}) — restarting in ${backoffMs}ms (attempt ${attempt + 1}/${BACKOFFS_MS.length})`,
           });
           await new Promise<void>((r) => {
-            const t = setTimeout(r, BACKOFFS_MS[attempt]);
+            const t = setTimeout(r, backoffMs);
             (t as { unref?: () => void }).unref?.();
             // Org stop (finishStop) aborts every active slot's controller —
             // without racing it here, this wait wouldn't notice for up to
@@ -446,10 +476,21 @@ export function spawnRoleIncarnation(
             crash();
             return;
           } // org stopped during backoff — never recovered
-          // #247: continue the crashed conversation (briefing, task context,
-          // finished work) instead of starting cold. runAgentSession falls
-          // back to one fresh session if this id can't be resumed.
-          sessionOpts.resumeSessionId = runtime.sessionId;
+          // #247: continue the crashed conversation except after context overflow.
+          if (isContextLimit) {
+            await requeueOpenAssignmentAfterContextLimit({
+              daemon,
+              running,
+              roleId: role.id,
+              mailbox,
+              err,
+              reclaimedCount,
+              runtime,
+              sessionOpts,
+            });
+          } else {
+            sessionOpts.resumeSessionId = runtime.sessionId;
+          }
         }
       }
     })();

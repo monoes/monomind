@@ -28,11 +28,21 @@ export function classifyRunEnd(input: RunEndInput): { kind: RunEndKind; detail: 
   if (final.status === 'crashed') return { kind: 'error', detail: final.error ?? 'unknown error' };
   if (input.stoppedManually) return { kind: 'stopped', detail: 'org stop' };
   if (input.signal) return { kind: 'stopped', detail: 'signal' };
-  const cause = final.closedBy ?? 'without org_complete';
-  if (events.some((e) => e.type === 'status' && e.reason && BUDGET_REASONS.has(e.reason))) {
-    return { kind: 'budget', detail: cause };
+  const stoppedError = (
+    events.find((e) => e.type === 'status' && e.reason === 'org-stopped')?.data as
+      | { error?: string }
+      | undefined
+  )?.error;
+  const errText = final.error ?? stoppedError;
+  if (final.closedBy === 'boss-fatal') {
+    return { kind: 'error', detail: errText ? `boss-fatal: ${errText}` : 'boss-fatal' };
   }
-  return { kind: 'stopped', detail: cause };
+  const cause = final.closedBy ?? 'without org_complete';
+  const detail = errText ? `${cause}: ${errText}` : cause;
+  if (events.some((e) => e.type === 'status' && e.reason && BUDGET_REASONS.has(e.reason))) {
+    return { kind: 'budget', detail };
+  }
+  return { kind: 'stopped', detail };
 }
 
 function formatWall(ms: number): string {

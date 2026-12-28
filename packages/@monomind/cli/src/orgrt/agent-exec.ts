@@ -419,6 +419,7 @@ export async function runAgentExecOnce(
 
       for await (const m of stream) {
         if (state.terminal) break;
+        if (m.type === 'command_lifecycle') continue;
         statusHandler.onMessage(m); // coder mode (#356): emits `status`, clears the watchdog
 
         if (m.session_id && m.session_id !== lastSession) {
