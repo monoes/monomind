@@ -30,7 +30,7 @@ import { effectiveToolProviders } from './skill-library.js';
 import { TaskProcesses } from './task-cancel.js';
 import { roleProviderPrefixes } from './tool-providers.js';
 import type { OrgRole } from './types.js';
-import { workerCrashNotice } from './worker-crash-notice.js';
+import { handleWorkerTerminalCrash } from './worker-crash.js';
 import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
 import { WriterPolicyEngine } from './writer-engine.js';
 
@@ -353,25 +353,10 @@ export function spawnRoleIncarnation(
               },
             });
             if (role.id !== running.bossRoleId) {
-              // #2/#3: a worker is gone for the rest of this run. Without this
-              // notice the coordinator keeps messaging a corpse (observed: four
-              // unanswered org_send calls to a developer that had crashed on a
-              // context-window limit). Tell the boss to reassign — and if the
-              // crash was a context overflow, tell it to chunk smaller, since
-              // re-dispatching the same task verbatim fails the same way.
-              const bossRt = running.agents.get(running.bossRoleId);
-              if (bossRt && !bossRt.mailbox.isClosed) {
-                const guidance = isContextLimit
-                  ? ' This was a context-window overflow — re-dispatching the same task verbatim will fail identically. Break the work into smaller pieces (one file or section at a time) and do not paste large file contents in a single message.'
-                  : '';
-                bossRt.mailbox.push(workerCrashNotice(role, message, guidance));
-                bus.emit({
-                  type: 'audit',
-                  from: running.bossRoleId,
-                  reason: 'worker-crashed',
-                  msg: `worker "${role.id}" crashed (contextLimit=${isContextLimit}); coordinator notified to reassign`,
-                });
-              }
+              // #2/#3: a worker is gone for the rest of this run. Fail its
+              // running tasks and notify the boss (including any unread mail
+              // left in the worker's closed mailbox) so work is not stranded.
+              handleWorkerTerminalCrash({ running, role, mailbox, message, isContextLimit });
             } else {
               // #4: the coordinator itself died. Don't go silent and wait for a
               // human — attempt a bounded whole-org restart with fresh sessions

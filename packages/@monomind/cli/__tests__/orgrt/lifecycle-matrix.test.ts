@@ -211,7 +211,7 @@ const ENDINGS: MatrixRow[] = [
       expect(model.erroredTurns('worker')).toBe(2);
       expect(running.runTask).toBe(TASK_TEXT);
       expect(model.bossGoals).toEqual([TASK_TEXT]);
-      expect(running.taskDag!.all().map((t) => `${t.id}:${t.status}`)).toEqual(['task-1:running']);
+      expect(running.taskDag!.all().map((t) => `${t.id}:${t.status}`)).toEqual(['task-1:failed']);
       expect(postTrip).toMatch(/ERROR: recipient "worker" crashed/);
       expect(peekInbox(root, 'alpha')).toEqual([]);
       expect(hit).toContain('2');
@@ -306,8 +306,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'worker crash',
-    failsToday: true,
-    pendingFix: 'do not leave a crashed worker task running or strand queued mail silently',
+    failsToday: false,
     async run() {
       const g = gate();
       const { daemon, model, startSpy, boot, waitBoss, hasInInbox } = setup(
