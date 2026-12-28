@@ -132,4 +132,18 @@ describe('update command output text', () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it('does not print the init upgrade hint when run from HOME with ~/.monomind', async () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), 'monomind-update-home-'));
+    mkdirSync(join(fakeHome, '.monomind'), { recursive: true });
+    vi.stubEnv('HOME', fakeHome);
+    try {
+      checkForUpdatesMock.mockResolvedValue({ skipped: false, results: [] });
+      await allCmd.action!({ args: [], flags: { _: [] }, cwd: fakeHome, interactive: false });
+      const text = lines.join('');
+      expect(text).not.toContain('monomind init upgrade --add-missing');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

@@ -3,8 +3,9 @@
  * Auto-update system for @monomind packages (ADR-025)
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { checkForUpdates, DEFAULT_CONFIG, getInstalledVersion } from '../update/checker.js';
@@ -45,8 +46,19 @@ function hasLegacyPlatformMarker(cwd: string): boolean {
   });
 }
 
+function realOrResolve(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
 function isInitializedRepo(cwd: string): boolean {
-  return existsSync(monomindDir(cwd));
+  const dir = monomindDir(cwd);
+  if (!existsSync(dir)) return false;
+  const homeState = join(homedir(), '.monomind');
+  return realOrResolve(dir) !== realOrResolve(homeState);
 }
 
 function printPostUpdateHints(cwd: string, dryRun = false): void {
