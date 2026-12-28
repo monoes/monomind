@@ -326,12 +326,12 @@ export class AcpToolTracker {
 }
 
 /** Resolve the ACP `configId` for model selection from `session/new` or
- *  `session/load` result's `configOptions`. Returns `null` when the agent
- *  advertised `configOptions` explicitly without a model selector, or
- *  `'model'` when `configOptions` was omitted. */
+ *  `session/load` result's `configOptions`. Returns `null` when the agent did
+ *  not advertise `configOptions` or omitted a model selector, so agents
+ *  without model config never receive an unsupported request. */
 export function resolveAcpModelConfigId(sessionResult: unknown): string | null {
   const res = asRecord(sessionResult);
-  if (!Array.isArray(res.configOptions)) return 'model';
+  if (!Array.isArray(res.configOptions)) return null;
   for (const entry of res.configOptions) {
     const opt = asRecord(entry);
     const id = typeof opt.id === 'string' && opt.id ? opt.id : undefined;

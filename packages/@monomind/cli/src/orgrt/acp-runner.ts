@@ -50,6 +50,7 @@ export type {
 } from './acp-types.js';
 
 const CLIENT_INFO = { name: 'monomind', version: '1.0.0' };
+const DEFAULT_MODEL_SELECT_TIMEOUT_MS = 3_000;
 
 function extractPromptText(raw: unknown): string {
   if (typeof raw === 'string') return raw;
@@ -173,8 +174,9 @@ export class AcpAgentRunner implements AgentRunner {
       }
       conn.setSessionId(sessionId);
 
-      // 2b. Apply requested model via ACP session/set_config_option (or emit a
-      //     status notice if the agent does not support model selection).
+      // 2b. Apply requested model via ACP session/set_config_option only when
+      //     the agent advertised a model configOption, bounded by a short
+      //     timeout so model selection never fails session startup.
       if (args.model) {
         const modelConfigId = resolveAcpModelConfigId(sessionResult);
         const emitUnsupported = (detail: string) => {
@@ -194,16 +196,12 @@ export class AcpAgentRunner implements AgentRunner {
             configId: modelConfigId,
             value: args.model,
           });
-          try {
-            await conn.waitForResponse(setId, 'session/set_config_option');
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            if (msg.startsWith('AcpAgentRunner: session/set_config_option failed:')) {
-              emitUnsupported(msg);
-            } else {
-              throw err;
-            }
-          }
+          const res = await conn.waitForOptionalResponse(
+            setId,
+            'session/set_config_option',
+            this.opts.modelSelectTimeoutMs ?? DEFAULT_MODEL_SELECT_TIMEOUT_MS,
+          );
+          if (!res.ok) emitUnsupported(res.reason);
         }
       }
       conn.markReady();

@@ -450,9 +450,10 @@ describe('AcpAgentRunner — fake in-process ACP agent', () => {
     });
   });
 
-  it('emits a status notice and continues when the ACP agent does not support model selection', async () => {
+  it('emits a status notice and continues when the ACP agent rejects session/set_config_option', async () => {
     const fake = createFakeAcpAgent({
       sessionId: 'sess-no-model',
+      configOptions: [{ id: 'model', category: 'model' }],
       onSetConfigOption: ({ id, respondError }) => {
         respondError(id, -32601, 'Method not found');
       },
@@ -465,6 +466,44 @@ describe('AcpAgentRunner — fake in-process ACP agent', () => {
     const notice = busEvents.find((e) => e.type === 'status' && e.reason === 'acp-model-unsupported');
     expect(notice).toBeDefined();
     expect(notice?.data).toMatchObject({ sessionId: 'sess-no-model', model: 'custom-model' });
+  });
+
+  it('sends no model request when session/new omits configOptions, even if the agent ignores unknown methods', async () => {
+    const fake = createFakeAcpAgent({
+      sessionId: 'sess-no-cfg',
+      // Agent silently drops session/set_config_option instead of replying.
+      onSetConfigOption: () => {},
+    });
+    const runner = new AcpAgentRunner({ spawnFn: fake.spawnFn, startupTimeoutMs: 250 });
+
+    const msgs = await collect(runner.run(makeArgs({ model: 'claude-sonnet-4-6' })));
+
+    expect(fake.received.some((m) => m.method === 'session/set_config_option')).toBe(false);
+    expect(msgs.find((m) => m.type === 'result')?.subtype).toBe('success');
+    const notice = busEvents.find((e) => e.type === 'status' && e.reason === 'acp-model-unsupported');
+    expect(notice).toBeDefined();
+  });
+
+  it('times out a slow session/set_config_option without failing startup or losing prompt responses', async () => {
+    const fake = createFakeAcpAgent({
+      sessionId: 'sess-slow-model',
+      configOptions: [{ id: 'model', category: 'model' }],
+      // Agent never replies to session/set_config_option.
+      onSetConfigOption: () => {},
+    });
+    const runner = new AcpAgentRunner({
+      spawnFn: fake.spawnFn,
+      startupTimeoutMs: 500,
+      modelSelectTimeoutMs: 80,
+    });
+
+    const msgs = await collect(runner.run(makeArgs({ model: 'claude-sonnet-4-6' })));
+
+    expect(fake.received.some((m) => m.method === 'session/set_config_option')).toBe(true);
+    expect(msgs.find((m) => m.type === 'assistant')?.text).toContain('Hello ACP');
+    expect(msgs.find((m) => m.type === 'result')?.subtype).toBe('success');
+    const notice = busEvents.find((e) => e.type === 'status' && e.reason === 'acp-model-unsupported');
+    expect(notice).toBeDefined();
   });
 
   it('flushes still-open tool calls with a cancelled tool_result when a turn is cancelled', async () => {

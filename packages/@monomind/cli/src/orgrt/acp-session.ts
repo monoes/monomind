@@ -57,6 +57,13 @@ export interface AcpConnection {
   sendRequest(method: string, params: Record<string, unknown>): number;
   nextEvent(): Promise<AcpQueueEvent>;
   waitForResponse(reqId: number, label: string): Promise<JsonRpcMessage>;
+  /** Wait up to `timeoutMs` for an optional startup request (e.g. model
+   *  selection) without killing the session or leaking a waiter on timeout. */
+  waitForOptionalResponse(
+    reqId: number,
+    label: string,
+    timeoutMs: number,
+  ): Promise<{ ok: true; msg: JsonRpcMessage } | { ok: false; reason: string }>;
   fatalError(ev: Exclude<AcpQueueEvent, { kind: 'rpc' }>): Error;
   setSessionId(id: string): void;
   markReady(): void;
@@ -243,11 +250,66 @@ export function openAcpConnection(params: {
     }
   };
 
+  const nextEventWithin = (ms: number): Promise<AcpQueueEvent | null> => {
+    const queued = queue.shift();
+    if (queued) return Promise.resolve(queued);
+    if (closed) return Promise.resolve({ kind: 'closed', code: closeCode });
+    if (ms <= 0) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const onEvent = (ev: AcpQueueEvent) => {
+        clearTimeout(timer);
+        resolve(ev);
+      };
+      const timer = setTimeout(() => {
+        const idx = waiters.indexOf(onEvent);
+        if (idx >= 0) waiters.splice(idx, 1);
+        resolve(null);
+      }, ms);
+      timer.unref?.();
+      waiters.push(onEvent);
+    });
+  };
+
+  const waitForOptionalResponse = async (
+    reqId: number,
+    label: string,
+    timeoutMs: number,
+  ): Promise<{ ok: true; msg: JsonRpcMessage } | { ok: false; reason: string }> => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const remaining = deadline - Date.now();
+      const ev = await nextEventWithin(remaining);
+      if (ev === null) {
+        return { ok: false, reason: `${label} timed out after ${timeoutMs}ms` };
+      }
+      if (ev.kind !== 'rpc') {
+        return { ok: false, reason: fatalError(ev).message };
+      }
+      const m = ev.msg;
+      if (m.id === reqId && m.method === undefined) {
+        if (m.error) {
+          return {
+            ok: false,
+            reason: `${label} failed: ${m.error.message ?? JSON.stringify(m.error)}`,
+          };
+        }
+        return { ok: true, msg: m };
+      }
+      if (m.method !== undefined && m.id !== undefined) {
+        send({
+          id: m.id,
+          error: { code: -32601, message: `Method not supported: ${m.method}` },
+        });
+      }
+    }
+  };
+
   return {
     send,
     sendRequest,
     nextEvent,
     waitForResponse,
+    waitForOptionalResponse,
     fatalError,
     setSessionId(id: string) {
       activeSessionId = id;
