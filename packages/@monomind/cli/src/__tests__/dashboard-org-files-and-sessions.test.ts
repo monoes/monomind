@@ -115,6 +115,23 @@ describe('GET /api/file-content for listed org agent files', () => {
     },
     30_000,
   );
+
+  it('ignores malformed roles in one org config without breaking list or file-content for others', async () => {
+    writeFileSync(
+      join(dir, '.monomind', 'orgs', 'aaa-broken.json'),
+      JSON.stringify({ name: 'aaa-broken', roles: [null, { id: 5 }, { instructions_file: 5 }] }),
+    );
+
+    const brokenList = await dash.send('GET', `/api/org/aaa-broken/files?dir=${q(dir)}`);
+    expect(brokenList.status).toBe(200);
+
+    const acmeList = await dash.send('GET', `/api/org/acme/files?dir=${q(dir)}`);
+    expect(acmeList.status).toBe(200);
+
+    const r = await read(join(dir, '.claude', 'agents', 'coder.md'));
+    expect(r.status).toBe(200);
+    expect(r.text).toContain('# Coder Agent');
+  }, 30_000);
 });
 
 describe('mastermind session routes with .jsonl session files', () => {

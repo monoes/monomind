@@ -9,9 +9,11 @@ function matchesOrgRoleAgentFile(roles, fileName) {
   const base = fileName.slice(0, -3).toLowerCase();
   return roles.some(
     (r) =>
-      base === (r.id || '').toLowerCase() ||
-      base === (r.agent_type || '').toLowerCase() ||
-      (r.instructions_file || '').endsWith(fileName),
+      r &&
+      typeof r === 'object' &&
+      ((typeof r.id === 'string' && base === r.id.toLowerCase()) ||
+        (typeof r.agent_type === 'string' && base === r.agent_type.toLowerCase()) ||
+        (typeof r.instructions_file === 'string' && r.instructions_file.endsWith(fileName))),
   );
 }
 
@@ -61,7 +63,9 @@ function isListedOrgAgentFile(baseDir, resolvedPath) {
     if (!name.endsWith('.json')) continue;
     const orgName = name.slice(0, -5);
     if (!ORG_NAME_RE.test(orgName)) continue;
-    if (listOrgAgentFiles(baseDir, orgName).includes(resolvedPath)) return true;
+    try {
+      if (listOrgAgentFiles(baseDir, orgName).includes(resolvedPath)) return true;
+    } catch (_) {}
   }
   return false;
 }
