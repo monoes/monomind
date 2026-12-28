@@ -120,4 +120,148 @@ describe('spawnRunnerProcess', () => {
     proc.target.kill('SIGTERM');
     proc.stop();
   });
+
+  it.runIf(posix)(
+    'pipes before exit: emits close once after exit when both output proxies end before child exits',
+    async () => {
+      // Child closes stdout+stderr by launching a background sleeper holding stdout
+      // while parent destroys both proxies before the child exits.
+      const proc = spawnRunnerProcess(
+        'sh',
+        ['-c', 'sleep 20 2>/dev/null & echo $!; sleep 0.2; exit 0'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+        { access: 'scoped' },
+      );
+      cleanup.push(proc.child.pid!);
+      const bgPid = Number(
+        (
+          await new Promise<string>((res) => proc.child.stdout!.once('data', (c) => res(String(c))))
+        ).trim(),
+      );
+      cleanup.push(bgPid);
+
+      const events: string[] = [];
+      let closeCount = 0;
+      proc.child.on('exit', () => events.push('exit'));
+      const closeP = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((res) => {
+        proc.child.on('close', (code, signal) => {
+          closeCount += 1;
+          events.push('close');
+          res({ code, signal });
+        });
+      });
+
+      // Destroy both proxies while the child is still running (before 'exit').
+      proc.child.stdout!.destroy();
+      proc.child.stderr!.destroy();
+
+      const res = await Promise.race([
+        closeP,
+        new Promise<never>((_, rej) =>
+          setTimeout(
+            () => rej(new Error('close never fired after proxies ended before exit')),
+            3000,
+          ),
+        ),
+      ]);
+      // Give any duplicate close event a chance to arrive.
+      await new Promise((r) => setTimeout(r, 150));
+      proc.stop();
+
+      expect(res.code).toBe(0);
+      expect(res.signal).toBeNull();
+      expect(closeCount).toBe(1);
+      expect(events).toEqual(['exit', 'close']);
+    },
+    8000,
+  );
+
+  it.runIf(posix)(
+    'exit before pipes: emits close once after exit when a background job holds stdout open',
+    async () => {
+      const proc = spawnRunnerProcess(
+        'sh',
+        ['-c', 'sleep 20 & echo $!; exit 0'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+        { access: 'scoped' },
+      );
+      cleanup.push(proc.child.pid!);
+      let buf = '';
+      proc.child.stdout!.on('data', (c: Buffer) => {
+        buf += c.toString();
+      });
+      proc.child.stderr!.on('data', () => {});
+
+      const events: string[] = [];
+      let closeCount = 0;
+      proc.child.on('exit', () => events.push('exit'));
+      const closeP = new Promise<number | null>((res) => {
+        proc.child.on('close', (code) => {
+          closeCount += 1;
+          events.push('close');
+          res(code);
+        });
+      });
+
+      const code = await Promise.race([
+        closeP,
+        new Promise<never>((_, rej) =>
+          setTimeout(() => rej(new Error('close never fired when exit preceded pipe end')), 3000),
+        ),
+      ]);
+      const bgPid = Number(buf.trim());
+      if (Number.isFinite(bgPid) && bgPid > 0) cleanup.push(bgPid);
+      await new Promise((r) => setTimeout(r, 150));
+      proc.stop();
+
+      expect(code).toBe(0);
+      expect(closeCount).toBe(1);
+      expect(events).toEqual(['exit', 'close']);
+    },
+    8000,
+  );
+
+  it.runIf(posix)(
+    'unread stderr exceeding highWaterMark still emits close once after child exit',
+    async () => {
+      const proc = spawnRunnerProcess(
+        process.execPath,
+        [
+          '-e',
+          'const fs = require("node:fs"); const { spawn } = require("node:child_process"); const bg = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: ["ignore", "ignore", "inherit"], detached: true }); bg.unref(); console.log(bg.pid); fs.writeSync(2, "a".repeat(48 * 1024)); setTimeout(() => { fs.writeSync(2, "b".repeat(48 * 1024)); process.exit(0); }, 40);',
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+        { access: 'scoped' },
+      );
+      cleanup.push(proc.child.pid!);
+      let out = '';
+      proc.child.stdout!.on('data', (c: Buffer) => {
+        out += c.toString();
+      });
+      // Intentionally attach no consumer to proc.child.stderr.
+      let closeCount = 0;
+      const code = await Promise.race([
+        new Promise<number | null>((res) => {
+          proc.child.on('close', (c) => {
+            closeCount += 1;
+            res(c);
+          });
+        }),
+        new Promise<never>((_, rej) =>
+          setTimeout(
+            () => rej(new Error('close never fired with unread backpressured stderr')),
+            3000,
+          ),
+        ),
+      ]);
+      const bgPid = Number(out.trim());
+      if (Number.isFinite(bgPid) && bgPid > 0) cleanup.push(bgPid);
+      await new Promise((r) => setTimeout(r, 100));
+      proc.stop();
+
+      expect(code).toBe(0);
+      expect(closeCount).toBe(1);
+    },
+    8000,
+  );
 });

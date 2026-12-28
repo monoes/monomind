@@ -148,21 +148,17 @@ function attachExitPipeGuard(child: ChildProcess): void {
       maybeEmitClose();
     };
 
+    const hasConsumer = (): boolean =>
+      prop === 'stdout' ||
+      proxy.readableFlowing !== null ||
+      proxy.listenerCount('data') > 0 ||
+      proxy.listenerCount('readable') > 0;
+
     const hasBufferedForConsumer = (): boolean => {
-      if (backpressured || raw.readableLength > 0 || raw.isPaused()) return true;
-      if (proxy.readableLength > 0) {
-        // For stdout always wait for the consumer to read every byte; for stderr
-        // wait whenever anything is listening/reading it.
-        if (prop === 'stdout') return true;
-        if (
-          proxy.readableFlowing !== null ||
-          proxy.listenerCount('data') > 0 ||
-          proxy.listenerCount('readable') > 0
-        ) {
-          return true;
-        }
-      }
-      return false;
+      // For stdout always wait for the consumer to read every byte; for stderr
+      // wait whenever anything is listening/reading it.
+      if (!hasConsumer()) return false;
+      return backpressured || raw.readableLength > 0 || raw.isPaused() || proxy.readableLength > 0;
     };
 
     const detachQuietly = () => {
@@ -211,6 +207,13 @@ function attachExitPipeGuard(child: ChildProcess): void {
         markDone();
       }
     });
+    raw.on('close', () => {
+      rawEnded = true;
+      if (!done) {
+        proxy.end();
+        markDone();
+      }
+    });
     proxy.on('drain', () => {
       backpressured = false;
       if (!done && !rawEnded) raw.resume();
@@ -233,11 +236,8 @@ function attachExitPipeGuard(child: ChildProcess): void {
     childExited = true;
     exitCode = code;
     exitSignal = signal;
-    if (tracked.length === 0) {
-      maybeEmitClose();
-    } else {
-      for (const t of tracked) t.onChildExit();
-    }
+    for (const t of tracked) t.onChildExit();
+    process.nextTick(maybeEmitClose);
   });
 }
 
