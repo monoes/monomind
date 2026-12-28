@@ -5,6 +5,7 @@ import { activeRoleCount, type OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks } from './dag-dispatch.js';
 import { closedAssignmentRefusal } from './documents/section-budget-run.js';
 import { checkLoadoutSelection } from './loadouts.js';
+import { drainingOrg, flushDrainTaskChange } from './org-stop.js';
 import type { TaskReferences } from './packet.js';
 import { buildReviewPacket, reviewDiff } from './review-packet.js';
 import { stopCancelledTaskWork } from './task-cancel.js';
@@ -117,9 +118,10 @@ export function dagPlanGraph(
     if (closed) return JSON.stringify({ error: `spec "${s.name}": ${closed}` });
   }
   try {
-    const nameToId = new Map<string, string>();
-    const created: { name: string; id: string; title: string; assignee: string; status: string }[] =
-      [];
+    // Validate and topologically order the entire plan before mutating the DAG
+    // so cyclic or unresolved plans add nothing.
+    const ordered: PlanTaskSpec[] = [];
+    const resolvedNames = new Set<string>();
     const pending = [...specs];
     let progress = true;
     while (pending.length > 0 && progress) {
@@ -127,25 +129,9 @@ export function dagPlanGraph(
       for (let i = 0; i < pending.length; i++) {
         const s = pending[i];
         const afters = s.after ?? [];
-        if (!afters.every((a) => nameToId.has(a) || running.taskDag?.get(a))) continue;
-        const depIds = afters.map((a) => nameToId.get(a) ?? a);
-        const task = running.taskDag.add(
-          s.title,
-          s.assignee,
-          depIds,
-          s.loadout,
-          s.brief,
-          s.references,
-        );
-        task.createdBy = role;
-        nameToId.set(s.name, task.id);
-        created.push({
-          name: s.name,
-          id: task.id,
-          title: task.title,
-          assignee: task.assignee,
-          status: task.status,
-        });
+        if (!afters.every((a) => resolvedNames.has(a) || running.taskDag?.get(a))) continue;
+        resolvedNames.add(s.name);
+        ordered.push(s);
         pending.splice(i, 1);
         progress = true;
         break;
@@ -154,7 +140,29 @@ export function dagPlanGraph(
     if (pending.length > 0) {
       return JSON.stringify({
         error: `unresolved dependencies in plan: ${pending.map((s) => s.name).join(', ')}`,
-        created,
+      });
+    }
+    const nameToId = new Map<string, string>();
+    const created: { name: string; id: string; title: string; assignee: string; status: string }[] =
+      [];
+    for (const s of ordered) {
+      const depIds = (s.after ?? []).map((a) => nameToId.get(a) ?? a);
+      const task = running.taskDag.add(
+        s.title,
+        s.assignee,
+        depIds,
+        s.loadout,
+        s.brief,
+        s.references,
+      );
+      task.createdBy = role;
+      nameToId.set(s.name, task.id);
+      created.push({
+        name: s.name,
+        id: task.id,
+        title: task.title,
+        assignee: task.assignee,
+        status: task.status,
       });
     }
     running.bus.emit({
@@ -239,7 +247,7 @@ export function dagCancelTask(
   taskId: string,
   reason?: string,
 ): string {
-  const running = daemon.orgs.get(org);
+  const running = daemon.orgs.get(org) ?? drainingOrg(daemon, org);
   if (!running?.taskDag) return JSON.stringify({ error: 'org not running' });
   try {
     const task = running.taskDag.get(taskId);
@@ -253,7 +261,8 @@ export function dagCancelTask(
       data: { taskId, reason, promoted: promoted.map((t) => t.id) },
     });
     if (task && priorStatus) stopCancelledTaskWork(running, task, role, priorStatus, reason);
-    if (promoted.length > 0) dispatchReadyTasks(daemon, org, running);
+    if (promoted.length > 0 && !daemon.stopping?.has(org)) dispatchReadyTasks(daemon, org, running);
+    flushDrainTaskChange(daemon, org);
     return JSON.stringify({
       cancelled: taskId,
       promoted: promoted.map((t) => ({ id: t.id, title: t.title, assignee: t.assignee })),

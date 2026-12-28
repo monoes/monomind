@@ -150,7 +150,7 @@ export class OrgDaemon {
    *  fresh chain (hop 0) minted once and kept for the role — plus the role's
    *  turn (#327, role-trace.ts). */
   roleTrace(org: string, role: string): RoleTrace {
-    return currentRoleTrace(this.orgs.get(org), role);
+    return currentRoleTrace(this.orgs.get(org) ?? orgStop.drainingOrg(this, org), role);
   }
 
   /** Hook for the SSE server — registers a listener for all bus events across all orgs. */
@@ -255,10 +255,8 @@ export class OrgDaemon {
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([
-      ...[...this.orgs.keys()].map((n) => this.stopOrg(n)),
-      ...this.stopping.values(), // detached self-stops still flushing
-    ]);
+    const names = new Set([...this.orgs.keys(), ...(this.stopping?.keys() ?? [])]);
+    await Promise.all([...names].map((n) => this.stopOrg(n)));
   }
 
   /** @internal

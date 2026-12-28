@@ -1,7 +1,7 @@
 // packages/@monomind/cli/src/orgrt/cross-org-deliver.ts
 // Split out of cross-org.ts (file-size sweep) — the local-process deliver() entry point.
 import { deliverToMeshViaDaemon } from '../mesh/org-bridge.js';
-import { checkResources, waitForCapacity } from '../shared/resource-governor.js';
+import { checkResources } from '../shared/resource-governor.js';
 import { clearDeferredSpawn, isDeferredSpawn, markDeferredSpawn } from './cross-org-deferred.js';
 import { pushMessage, resolveAddress } from './cross-org-mail.js';
 import { deliverRemote } from './cross-org-remote.js';
@@ -10,6 +10,7 @@ import { deliverToDecision, findDecisionRole } from './decision-roles.js';
 import { crossSectionRefusal } from './documents/routing.js';
 import { deliverToEndpoint, findEndpointRole } from './endpoint-roles.js';
 import { newMessageId, queueMessage } from './inbox.js';
+import { drainingOrg, flushDrainMessage } from './org-stop.js';
 
 /** Route a message. to = "role" (same org) or "org:role" (cross-org). Returns a receipt string. */
 export async function deliver(
@@ -33,8 +34,9 @@ export async function deliver(
     role: targetRole,
     qualified: toQualified,
   } = resolveAddress(fromOrg, to);
-  const targetOrg = daemon.orgs.get(targetOrgName);
-  const src = daemon.orgs.get(fromOrg);
+  const targetOrg =
+    daemon.orgs.get(targetOrgName) ?? (cross ? undefined : drainingOrg(daemon, targetOrgName));
+  const src = daemon.orgs.get(fromOrg) ?? drainingOrg(daemon, fromOrg);
   // A message queued for a role that has no session yet leaves no 'message' event (it is delivered at the spawn);
   // the lead watch needs to know it was sent, so say so once it is safely queued (lead-watch.ts).
   const noteQueued = (): void => {
@@ -147,6 +149,8 @@ export async function deliver(
         messageId,
       });
       if (!queued) {
+        targetOrg.pendingRoles.set(targetRole, role);
+        clearDeferredSpawn(targetOrgName, targetRole);
         src?.bus.emit({
           type: 'audit',
           from: fromRole,
@@ -162,41 +166,39 @@ export async function deliver(
     }
     const check = checkResources();
     if (!check.ok) {
-      const waited = await waitForCapacity(60_000);
-      spawning.delete(targetRole); // Clear spawning flag after check
-      if (!waited.ok) {
-        targetOrg.bus.emit({
+      spawning.delete(targetRole);
+      targetOrg.bus.emit({
+        type: 'audit',
+        from: targetRole,
+        reason: 'resource-skip',
+        msg: `deferring lazy spawn of "${targetRole}": ${check.reason}`,
+      });
+      // Queue the triggering message FIRST, then schedule deferred spawn only if
+      // queueing succeeds. If queueing fails, restore pendingRoles so the role
+      // is not stranded.
+      const queued = queueMessage(daemon.root, targetOrgName, {
+        fromQualified: cross ? `${fromOrg}:${fromRole}` : fromRole,
+        toRole: targetRole,
+        subject,
+        body,
+        ts: Date.now(),
+        messageId,
+      });
+      if (!queued) {
+        targetOrg.pendingRoles.set(targetRole, role);
+        clearDeferredSpawn(targetOrgName, targetRole);
+        src?.bus.emit({
           type: 'audit',
-          from: targetRole,
-          reason: 'resource-skip',
-          msg: `deferring lazy spawn of "${targetRole}": ${waited.reason}`,
+          from: fromRole,
+          to: toQualified,
+          msg: `queue failed: ${subject}`,
+          reason: 'queue-failed',
         });
-        // Queue the triggering message so it survives the deferred spawn — without
-        // this the sender got "queued" but the message was silently lost.
-        // B5 FIX: Queue FIRST, then schedule spawn only if queue succeeds.
-        // If queueing fails, we return the error without modifying spawn state.
-        const queued = queueMessage(daemon.root, targetOrgName, {
-          fromQualified: cross ? `${fromOrg}:${fromRole}` : fromRole,
-          toRole: targetRole,
-          subject,
-          body,
-          ts: Date.now(),
-          messageId,
-        });
-        if (!queued) {
-          src?.bus.emit({
-            type: 'audit',
-            from: fromRole,
-            to: toQualified,
-            msg: `queue failed: ${subject}`,
-            reason: 'queue-failed',
-          });
-          return `ERROR: could not queue message for ${toQualified} (disk full or permissions)`;
-        }
-        noteQueued();
-        daemon.scheduleDeferredSpawn(targetOrgName, targetOrg, role, targetOrg.spawnRole!);
-        return `queued for ${toQualified} (role starting — waiting for resources)`;
+        return `ERROR: could not queue message for ${toQualified} (disk full or permissions)`;
       }
+      noteQueued();
+      daemon.scheduleDeferredSpawn(targetOrgName, targetOrg, role, targetOrg.spawnRole!);
+      return `queued for ${toQualified} (role starting — waiting for resources)`;
     }
     targetOrg.spawnRole?.(role);
     clearDeferredSpawn(targetOrgName, targetRole); // BUG 1 FIX: spawn completed — no longer in-flight
@@ -307,7 +309,7 @@ export async function deliver(
     //    turn limit, crash-restart in flight): the result is still
     //    valuable, so persist it to the inbox. The boss-restart/next-run
     //    drainInbox will deliver it instead of the work vanishing.
-    if (daemon.stopping.has(targetOrgName)) {
+    if (daemon.stopping?.has(targetOrgName)) {
       src?.bus.emit({
         type: 'audit',
         from: fromRole,
@@ -363,6 +365,7 @@ export async function deliver(
     emitted?.id ?? `mail-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
   if (!pushed) return `ERROR: message to ${toQualified} blocked by security fence`;
+  if (!cross) await flushDrainMessage(daemon, targetOrgName);
   // ORG-1: a cross-org deliver() is a "handoff" — work/context crossing an org
   // boundary — a natural decision point. Recorded here (not for every intra-org
   // org_send, which would be too noisy) so `org decisions` shows real traces.

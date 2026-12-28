@@ -34,7 +34,8 @@ export async function waitForRunEnd(
   daemon: Pick<
     OrgDaemon,
     'getOrg' | 'listRunning' | 'reloadOrgDef' | 'restarting' | 'startingOrgs'
-  >,
+  > &
+    Partial<Pick<OrgDaemon, 'stopping'>>,
   intervalMs = 2000,
 ): Promise<{ stoppedManually: boolean; signal?: true }> {
   const stopfile = join(projectOrgsDir(cwd), name, 'stop');
@@ -50,7 +51,12 @@ export async function waitForRunEnd(
       if (existsSync(stopfile)) {
         finish(true);
       } else if (!daemon.getOrg(name)) {
-        if (!daemon.restarting.has(name) && !daemon.startingOrgs.has(name)) finish(false);
+        if (
+          !daemon.restarting.has(name) &&
+          !daemon.startingOrgs.has(name) &&
+          !daemon.stopping?.has(name)
+        )
+          finish(false);
       } else {
         pollReloadfiles(cwd, daemon as OrgDaemon).catch((err) => {
           console.error('[org run] reloadfile poll failed:', err);
@@ -114,7 +120,11 @@ export function runOutcomeResult(name: string, final: RunTerminalState): Command
  * Returns the names it stopped (awaited), so callers/tests don't have to guess. */
 export const pollStopfiles = async (cwd: string, daemon: OrgDaemon): Promise<string[]> => {
   const stopped: string[] = [];
-  for (const name of daemon.listRunning()) {
+  const names = new Set([
+    ...daemon.listRunning(),
+    ...(daemon.stopping ? daemon.stopping.keys() : []),
+  ]);
+  for (const name of names) {
     if (!existsSync(join(projectOrgsDir(cwd), name, 'stop'))) continue;
     log(output.info(`org ${name}: stop requested — shutting it down`));
     try {

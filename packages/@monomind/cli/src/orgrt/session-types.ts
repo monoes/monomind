@@ -172,6 +172,8 @@ export interface SessionOpts {
   onOutput?: (line: string) => void;
   /** Callback when the SDK assigns a session ID — enables checkpoint resume (P2-13). */
   onSessionId?: (id: string) => void;
+  /** Called when a stored resumeSessionId fails to load and the session falls back to a fresh one. */
+  onResumeSessionStale?: (taskKey?: string) => void;
   /** Called once per finished turn (the runner's `result` message), so the
    *  daemon can check what the role left open before its session parks. */
   onTurnEnd?: () => void;

@@ -78,6 +78,7 @@ export function normalizeProvider(
 /** One provider's call-side process for one role session. */
 export class ProviderProcess {
   private client?: McpStdioClient;
+  private pendingClient?: McpStdioClient;
   private starting?: Promise<McpStdioClient>;
   private idleTimer?: ReturnType<typeof setTimeout>;
   private inflight = 0;
@@ -101,6 +102,7 @@ export class ProviderProcess {
   }
 
   private ensure(): Promise<McpStdioClient> {
+    if (this.closed) return Promise.reject(new Error('session ended'));
     if (this.client && !this.client.exited) return Promise.resolve(this.client);
     if (this.starting) return this.starting;
     // Restart once per session after a crash; a second crash is final.
@@ -111,6 +113,7 @@ export class ProviderProcess {
       env: providerEnv(this.cfg, this.ctx),
       cwd: this.cwd,
     });
+    this.pendingClient = client;
     let counted = false;
     client.onExit = (reason, deliberate) => {
       if (this.client === client) this.client = undefined;
@@ -129,6 +132,10 @@ export class ProviderProcess {
     this.starting = client
       .start()
       .then(() => {
+        if (this.closed) {
+          client.close();
+          throw new Error('session ended');
+        }
         this.client = client;
         return client;
       })
@@ -136,13 +143,14 @@ export class ProviderProcess {
         client.close();
         // A start failure that did not surface as a process exit (e.g. an
         // initialize timeout) still counts against the restart budget.
-        if (!counted) {
+        if (!counted && !this.closed) {
           this.crashes++;
           this.lastCrash = err.message;
         }
         throw err;
       })
       .finally(() => {
+        if (this.pendingClient === client) this.pendingClient = undefined;
         this.starting = undefined;
       });
     return this.starting;
@@ -193,5 +201,7 @@ export class ProviderProcess {
     this.idleTimer = undefined;
     this.client?.close();
     this.client = undefined;
+    this.pendingClient?.close();
+    this.pendingClient = undefined;
   }
 }

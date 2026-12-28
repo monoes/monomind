@@ -21,10 +21,17 @@ import { agentRoles } from './endpoint-roles.js';
 import { attachForwarder } from './forwarder.js';
 import { hostSleep } from './host-suspend.js';
 import * as idleWatchdog from './idle-watchdog.js';
+import type { QueuedOrigin } from './mailbox.js';
 import * as orgMemory from './org-memory.js';
+import {
+  clearBossRestartOrigins,
+  deliverStartKickoff,
+  prepareBossRestartRole,
+  requeueUnassignedRunningTasks,
+  takeBossRestartOrigins,
+} from './org-start-kickoff.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
-import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
 import { runStartMs } from './run-start.js';
@@ -39,11 +46,18 @@ import type { BusEvent, OrgRole } from './types.js';
  *  stop keeps the short bound — see finishStop. */
 const COMPLETE_DRAIN_MS = 5 * 60_000;
 
+export interface StartOrgOptions {
+  resume?: boolean;
+  bossRestart?: boolean;
+  autoApprove?: string[];
+  evalGate?: boolean;
+}
+
 export async function startOrg(
   daemon: OrgDaemon,
   name: string,
   taskOverride?: string,
-  options?: { resume?: boolean; autoApprove?: string[]; evalGate?: boolean },
+  options?: StartOrgOptions,
 ): Promise<RunningOrg> {
   // A restart-driven start (scheduleBossRestart) keeps its crash counter so the
   // cap holds; any other (explicit) start resets it so a manual re-run gets a
@@ -52,20 +66,10 @@ export async function startOrg(
   // Join any in-flight stop for this org before checking `this.orgs` — otherwise a
   // start racing a stop's drain window (up to stopWaitMs) can share the stopping
   // run's worktree path while it's still being force-removed.
-  const inflightStop = daemon.stopping.get(name);
+  const inflightStop = daemon.stopping?.get(name);
   if (inflightStop) await inflightStop;
-  // Bug 2 (TOCTOU race): this existence check is synchronous, but the real
-  // registration into `this.orgs` doesn't happen until deep inside
-  // startOrgInner, after several genuine `await` points (the provider
-  // validation dynamic import, `git worktree add` for workspace:
-  // 'worktree'). Two concurrent startOrg(name) calls — e.g. the
-  // scheduler's tick, the runfile poll loop, and autoWake firing close
-  // together — could each pass this check before either registered,
-  // spawning two duplicate runs with separate budget/policy counters that
-  // both write the same shared per-org files. Reserve the name in
-  // `startingOrgs` synchronously, in the same tick as the check, so a
-  // second concurrent call sees the reservation and is rejected instead of
-  // racing ahead to spawn a duplicate.
+  // Bug 2 (TOCTOU): reserve the name synchronously before any await in
+  // startOrgInner so concurrent startOrg calls cannot spawn duplicate runs.
   if (daemon.orgs.has(name)) throw new Error(`org ${name} already running`);
   if (daemon.startingOrgs.has(name)) throw new Error(`org ${name} already starting`);
   daemon.startingOrgs.add(name);
@@ -78,7 +82,7 @@ export async function startOrg(
   }
   try {
     const p = startOrgInner(daemon, name, taskOverride, options);
-    daemon.startingPromises.set(name, p);
+    daemon.startingPromises?.set(name, p);
     return await p;
   } catch (err) {
     // startOrgInner registers the org in `this.orgs` (and spawns the boss,
@@ -107,7 +111,7 @@ export async function startOrg(
     }
     throw err;
   } finally {
-    daemon.startingPromises.delete(name);
+    daemon.startingPromises?.delete(name);
     daemon.startingOrgs.delete(name);
   }
 }
@@ -119,10 +123,11 @@ async function startOrgInner(
   daemon: OrgDaemon,
   name: string,
   taskOverride?: string,
-  options?: { resume?: boolean; autoApprove?: string[]; evalGate?: boolean },
+  options?: StartOrgOptions,
 ): Promise<RunningOrg> {
   const prepared = await startSteps.prepareOrgStart(daemon, name, options);
   const { def, run, checkpoint, dir, cwd, worktreePath, checklistWarnings, documents } = prepared;
+  const task = taskOverride ?? (options?.resume ? checkpoint?.runTask : undefined);
   const bus = new OrgBus(name, run, dir);
   // In-memory tail for busEvents() (test-loop, /api/history). bus.jsonl keeps the full
   // events; this copy strips bulky data.content (Write snapshots) to keep RAM flat.
@@ -227,7 +232,7 @@ async function startOrgInner(
 
   const running: RunningOrg = {
     def,
-    runTask: taskOverride,
+    runTask: task,
     run,
     // The ORIGINAL start of this run (its id carries it; a resume keeps the id), which the deadline counts from.
     startedAtMs: runStartMs(run) ?? Date.now(),
@@ -304,7 +309,11 @@ async function startOrgInner(
   // Extracted so a role that fails its gate check can be spawned later by
   // scheduleDeferredSpawn() once resources free up, without re-running the
   // gate logic or duplicating the session-wiring below.
-  const spawnRole = (role: OrgRole, roleCheckpoint?: RoleCheckpoint): void => {
+  const spawnRole = (
+    role: OrgRole,
+    roleCheckpoint?: RoleCheckpoint,
+    mailboxOrigins?: Record<string, QueuedOrigin>,
+  ): void => {
     if (running.agents.has(role.id)) return;
     if (isSessionlessRole(role)) return; // M2: no session, mailbox or slot
     // #552: nothing spawns while the org-wide run_config.budget_tokens ceiling
@@ -327,7 +336,7 @@ async function startOrgInner(
       running,
       role,
       roleCheckpoint?.generation ?? 0,
-      { roleCheckpoint },
+      { roleCheckpoint, mailboxOrigins },
     );
     running.agents.set(role.id, runtime);
     daemon.abandoned.get(name)?.delete(role.id); // a gave-up deferral that started after all
@@ -348,11 +357,22 @@ async function startOrgInner(
     });
   };
 
+  const restartOrigins = options?.bossRestart
+    ? takeBossRestartOrigins(daemon, name)
+    : (clearBossRestartOrigins(daemon, name), undefined);
   if (options?.resume && checkpoint) {
     const restoredRoles = new Set(Object.keys(checkpoint.roleState));
-    for (const [roleId, roleState] of Object.entries(checkpoint.roleState)) {
+    for (const [roleId, rawRoleState] of Object.entries(checkpoint.roleState)) {
       const role = def.roles.find((r) => r.id === roleId);
-      if (role) spawnRole(role, roleState);
+      if (!role) continue;
+      const prepared = options.bossRestart
+        ? prepareBossRestartRole(roleId, bossRole.id, rawRoleState, restartOrigins?.[roleId])
+        : { roleState: rawRoleState, mailboxOrigins: undefined };
+      spawnRole(role, prepared.roleState, prepared.mailboxOrigins);
+    }
+    if (!running.agents.has(bossRole.id)) {
+      spawnRole(bossRole);
+      restoredRoles.add(bossRole.id);
     }
     const pendingRoles = new Map<string, OrgRole>();
     for (const role of def.roles) {
@@ -366,16 +386,7 @@ async function startOrgInner(
       checkpoint.tasks && checkpoint.tasks.length > 0
         ? TaskDag.fromJSON(checkpoint.tasks)
         : new TaskDag();
-    // A 'running' task's "[task:…]" message was consumed by the session that
-    // was working it. If that role's SDK session is resumed (checkpointed
-    // sessionId) the task is still in its context; otherwise — role not
-    // restored at all, or restored into a fresh session — nothing knows
-    // about the task, so put it back to 'ready' and re-dispatch.
-    for (const task of running.taskDag.all()) {
-      if (task.status !== 'running') continue;
-      if (checkpoint.roleState[task.assignee]?.sessionId) continue;
-      running.taskDag.requeue(task.id);
-    }
+    requeueUnassignedRunningTasks(running.taskDag, checkpoint, options.bossRestart === true);
     decisionOps.dispatchReadyTasks(daemon, name, running);
     reconcileBossBudgetQuestion(daemon, name, running);
     if (worktreePath) running.worktreePath = worktreePath;
@@ -394,7 +405,7 @@ async function startOrgInner(
     running.taskDag = new TaskDag();
     if (worktreePath) running.worktreePath = worktreePath;
   }
-  daemon.restartingTokens.delete(name);
+  daemon.restartingTokens?.delete(name);
   daemon.restarting.delete(name);
 
   // Crash cleanup: reap SDK children if this process exits abnormally.
@@ -449,45 +460,17 @@ async function startOrgInner(
     });
   }
 
-  const boss = bossRole;
-  if (options?.resume) {
-    if (running.agents.get(boss.id)?.mailbox.serialize().queue.length === 0) {
-      running.agents
-        .get(boss.id)
-        ?.mailbox.push(
-          `Org "${name}" resumed from checkpoint (run ${run}).\nGoal: ${taskOverride ?? def.goal}\n` +
-            `Outstanding tasks and role states have been restored. Continue coordinating your team.`,
-        );
-    }
-    bus.emit({
-      type: 'status',
-      msg: `org resumed from checkpoint (${run})`,
-      data: { goal: taskOverride ?? def.goal },
-    });
-  } else {
-    // Cross-run memory: brief the coordinator on the previous run so scheduled
-    // orgs accumulate instead of starting cold every interval.
-    const prev = readHistory(daemon.root, name).at(-1);
-    const prevBrief = prev
-      ? `\n\nPrevious run (${prev.run}${prev.endedAt ? `, ${new Date(prev.endedAt).toISOString()}` : ''}): ` +
-        (prev.outcome
-          ? `outcome "${prev.outcome.status}" — ${prev.outcome.summary}`
-          : `no recorded outcome (${prev.messages} messages, ${prev.assets.length} assets${prev.crashes.length ? `, ${prev.crashes.length} crashed agent(s)` : ''})`) +
-        `\nBuild on that work — do not redo what is already done.`
-      : '';
-    running.agents
-      .get(boss.id)
-      ?.mailbox.push(
-        `Org "${name}" started (run ${run}).\nGoal: ${taskOverride ?? def.goal}\n` +
-          `Coordinate your team via org_send. Only when the FULL goal above is achieved (or clearly can't be) — not merely "this batch of dispatched tasks finished" — record it with org_complete, then end your turn. ` +
-          `If a batch finishes but the goal has more scope left, dispatch the next batch instead of ending the run.${prevBrief}`,
-      );
-    bus.emit({
-      type: 'status',
-      msg: `org started (${sessionRoles.length} agents)`,
-      data: { goal: taskOverride ?? def.goal },
-    });
-  }
+  deliverStartKickoff({
+    root: daemon.root,
+    name,
+    run,
+    goal: task ?? def.goal,
+    running,
+    bossId: bossRole.id,
+    agentCount: sessionRoles.length,
+    resume: options?.resume,
+    bossRestart: options?.bossRestart,
+  });
   daemon.persistState(name, 'running', run);
   daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 

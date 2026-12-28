@@ -4,9 +4,10 @@
 import { createHash } from 'node:crypto';
 import type { SessionTotalsSnapshot } from './cumulative-meter.js';
 import type { AgentRuntime, RunningOrg } from './daemon.js';
-import { isRecoverableCloseReason } from './mailbox.js';
+import { isRecoverableCloseReason, type QueuedOrigin } from './mailbox.js';
+import { stripTaskAssignments } from './org-start-kickoff.js';
 import type { TokenUsage } from './policy.js';
-import type { OrgTask } from './task-dag.js';
+import { isTerminalStatus, type OrgTask } from './task-dag.js';
 
 /** Checkpoint state for a single agent role */
 export interface RoleCheckpoint {
@@ -76,6 +77,8 @@ export interface OrgCheckpoint {
   version: number;
   status: 'running' | 'stopped' | 'crashed';
   run: string;
+  /** Run-level task override (`--task`), persisted so `--resume` keeps it. */
+  runTask?: string;
   pid: number;
   updated: string;
   /** Per-role checkpoint state */
@@ -141,12 +144,22 @@ export function captureCheckpoint(
 ): OrgCheckpoint {
   const roleState: Record<string, RoleCheckpoint> = {};
   const pendingRoles: string[] = [];
+  const terminalTasks = new Set(
+    (org.taskDag?.all() ?? []).filter((t) => isTerminalStatus(t.status)).map((t) => t.id),
+  );
 
   // Capture state for each running agent
   for (const [roleId, runtime] of org.agents) {
     const slot = org.roleSlots?.get(roleId);
+    let mailboxQueue = runtime.mailbox.serialize().queue;
+    // A task closed during a stop drain must not be delivered again on resume.
+    if (runtime.mailbox.isStopDraining) {
+      mailboxQueue = mailboxQueue
+        .map((text) => stripTaskAssignments(text, terminalTasks))
+        .filter((text): text is string => text !== null);
+    }
     roleState[roleId] = {
-      mailboxQueue: runtime.mailbox.serialize().queue,
+      mailboxQueue,
       mailboxClosed: runtime.mailbox.isClosed,
       mailboxCloseReason: runtime.mailbox.closeReason,
       tokensUsed: runtime.policy.usage,
@@ -156,7 +169,11 @@ export function captureCheckpoint(
       ...(org.turns?.get(roleId) ? { turns: org.turns.get(roleId) } : {}),
       sessionId: runtime.sessionId, // P2-13: populated by session layer via onSessionId callback
       sessionTotals: org.sessionTotals?.get(roleId)?.snapshot() ?? { cost: {}, tokens: {} },
-      status: status === 'stopped' && runtime.status === 'running' ? 'stopped' : runtime.status,
+      status:
+        (status === 'stopped' && runtime.status === 'running') ||
+        (runtime.status === 'ended' && runtime.mailbox.isDraining)
+          ? 'stopped'
+          : runtime.status,
       error: runtime.error,
       scrollback: runtime.scrollback?.snapshot(),
       generation: slot?.generation ?? 0,
@@ -184,6 +201,7 @@ export function captureCheckpoint(
     version: CHECKPOINT_VERSION,
     status,
     run: org.run,
+    ...(org.runTask ? { runTask: org.runTask } : {}),
     pid: process.pid,
     updated: new Date().toISOString(),
     roleState,
@@ -191,10 +209,13 @@ export function captureCheckpoint(
     tasks: org.taskDag?.toJSON(),
   };
 
-  // Generate checksum over all state
-  const checksum = generateChecksum(partial);
+  // Deep-copy via JSON round-trip so no live object reference (e.g. TaskDag
+  // rows) can mutate after checksumming, and the checksum matches the exact
+  // JSON-serialized payload written to disk.
+  const snapshot = JSON.parse(JSON.stringify(partial)) as Omit<OrgCheckpoint, 'checksum'>;
+  const checksum = generateChecksum(snapshot);
 
-  return { ...partial, checksum };
+  return { ...snapshot, checksum };
 }
 
 /**
@@ -317,9 +338,14 @@ function stableNormalize(value: unknown): unknown {
  * Restore mailbox queue from checkpoint
  * Replays messages into the mailbox in order
  */
-export function restoreMailboxQueue(runtime: AgentRuntime, queue: string[]): void {
-  for (const message of queue) {
-    runtime.mailbox.push(message);
+export function restoreMailboxQueue(
+  runtime: AgentRuntime,
+  queue: string[],
+  origins?: Record<string, QueuedOrigin>,
+): void {
+  for (let i = 0; i < queue.length; i++) {
+    const verifiedOrigin = origins?.[String(i)];
+    runtime.mailbox.push(queue[i], verifiedOrigin ? { verifiedOrigin } : undefined);
   }
 }
 

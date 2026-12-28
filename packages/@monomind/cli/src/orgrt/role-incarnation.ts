@@ -20,7 +20,7 @@ import { effectiveRolePolicy } from './effective-role-policy.js';
 import { fileToolRoots } from './file-roots.js';
 import { isOrgFatalError } from './kimicode-runner-parse.js';
 import { resolveLoadout, sessionLoadoutFor } from './loadouts.js';
-import { isRecoverableCloseReason, Mailbox } from './mailbox.js';
+import { isRecoverableCloseReason, Mailbox, type QueuedOrigin } from './mailbox.js';
 import { PolicyEngine } from './policy.js';
 import { buildRoleSessionOpts } from './role-session-opts.js';
 import { computeReplacementBudget } from './role-slot.js';
@@ -30,7 +30,7 @@ import { effectiveToolProviders } from './skill-library.js';
 import { TaskProcesses } from './task-cancel.js';
 import { roleProviderPrefixes } from './tool-providers.js';
 import type { OrgRole } from './types.js';
-import { workerCrashNotice } from './worker-crash-notice.js';
+import { handleWorkerTerminalCrash, tryFinishDrainInterruptedTurn } from './worker-crash.js';
 import { allocateRoleWorktree, formatWorktreeNotices } from './worktree-preserve.js';
 import { WriterPolicyEngine } from './writer-engine.js';
 
@@ -47,6 +47,7 @@ export function spawnRoleIncarnation(
   generation: number,
   opts: {
     roleCheckpoint?: RoleCheckpoint;
+    mailboxOrigins?: Record<string, QueuedOrigin>;
     abort?: AbortController;
     budgetTokensOverride?: number;
   } = {},
@@ -115,7 +116,7 @@ export function spawnRoleIncarnation(
   }
   const mailbox = new Mailbox();
   if (roleCheckpoint?.mailboxQueue?.length) {
-    restoreMailboxQueue({ mailbox } as any, roleCheckpoint.mailboxQueue);
+    restoreMailboxQueue({ mailbox } as any, roleCheckpoint.mailboxQueue, opts.mailboxOrigins);
   }
   // A recoverable close (budget exhaustion) is left open on resume — see
   // isRecoverableCloseReason's doc comment. Re-closing it here would
@@ -239,13 +240,8 @@ export function spawnRoleIncarnation(
     mailbox,
     roleCheckpoint,
   );
-  // Supervised session: transient crashes (provider blips, network) restart
-  // with backoff; a crash with the mailbox already closed, or one that
-  // exhausts the retry budget, is terminal. runAgentSession already emits a
-  // 'status' event for the raw error; the terminal 'audit' event is for
-  // dashboards/alerts that filter on actionable failures (not routine
-  // status chatter) so a dead agent surfaces instead of a run that
-  // silently never progresses.
+  // Supervised session: transient crashes restart with backoff; a crash with
+  // a closed mailbox or exhausted retry budget is terminal.
   const BACKOFFS_MS = daemon.opts.crashBackoffsMs ?? [1000, 5000, 15000];
   const myGeneration = generation;
   const isStaleGeneration = (): boolean =>
@@ -269,7 +265,12 @@ export function spawnRoleIncarnation(
           let message = err instanceof Error ? err.message : String(err);
           const isTurnLimit = /Reached maximum number of turns|error_max_turns/i.test(message);
           // Bounded like every other non-overflow recovery via otherAttempts.
-          if (isTurnLimit && !mailbox.isClosed && otherAttempts < BACKOFFS_MS.length) {
+          if (
+            isTurnLimit &&
+            !mailbox.isClosed &&
+            !mailbox.isDraining &&
+            otherAttempts < BACKOFFS_MS.length
+          ) {
             otherAttempts++;
             sessionOpts.resumeSessionId = undefined;
             mailbox.push(
@@ -353,25 +354,10 @@ export function spawnRoleIncarnation(
               },
             });
             if (role.id !== running.bossRoleId) {
-              // #2/#3: a worker is gone for the rest of this run. Without this
-              // notice the coordinator keeps messaging a corpse (observed: four
-              // unanswered org_send calls to a developer that had crashed on a
-              // context-window limit). Tell the boss to reassign — and if the
-              // crash was a context overflow, tell it to chunk smaller, since
-              // re-dispatching the same task verbatim fails the same way.
-              const bossRt = running.agents.get(running.bossRoleId);
-              if (bossRt && !bossRt.mailbox.isClosed) {
-                const guidance = isContextLimit
-                  ? ' This was a context-window overflow — re-dispatching the same task verbatim will fail identically. Break the work into smaller pieces (one file or section at a time) and do not paste large file contents in a single message.'
-                  : '';
-                bossRt.mailbox.push(workerCrashNotice(role, message, guidance));
-                bus.emit({
-                  type: 'audit',
-                  from: running.bossRoleId,
-                  reason: 'worker-crashed',
-                  msg: `worker "${role.id}" crashed (contextLimit=${isContextLimit}); coordinator notified to reassign`,
-                });
-              }
+              // #2/#3: a worker is gone for the rest of this run. Fail its
+              // running tasks and notify the boss (including any unread mail
+              // left in the worker's closed mailbox) so work is not stranded.
+              handleWorkerTerminalCrash({ running, role, mailbox, message, isContextLimit });
             } else {
               // #4: the coordinator itself died. Don't go silent and wait for a
               // human — attempt a bounded whole-org restart with fresh sessions
@@ -392,18 +378,6 @@ export function spawnRoleIncarnation(
               );
             }
           };
-          // Fatal errors skip the backoff loop and go straight to terminal
-          // crash handling instead of burning retries on a guaranteed failure.
-          if (fatal) {
-            bus.emit({
-              type: 'status',
-              from: role.id,
-              reason: 'agent-fatal',
-              msg: `agent "${role.id}" hit a fatal (non-retryable) error — not restarting`,
-            });
-            crash();
-            return;
-          }
           if (role.id === running.bossRoleId && running.bossRestartScheduled) {
             runtime.status = 'crashed';
             runtime.error = message;
@@ -419,7 +393,31 @@ export function spawnRoleIncarnation(
               return;
             }
           }
-          if (mailbox.isClosed || attempt >= BACKOFFS_MS.length) {
+          const drainOpts = {
+            running,
+            role,
+            runtime,
+            mailbox,
+            stopping: daemon.stopping?.has(name) ?? false,
+            err,
+            message,
+            fatal,
+            isTurnLimit,
+            attempt,
+            maxAttempts: BACKOFFS_MS.length,
+          };
+          if (tryFinishDrainInterruptedTurn(drainOpts)) return;
+          if (fatal) {
+            bus.emit({
+              type: 'status',
+              from: role.id,
+              reason: 'agent-fatal',
+              msg: `agent "${role.id}" hit a fatal (non-retryable) error — not restarting`,
+            });
+            crash();
+            return;
+          }
+          if (mailbox.isClosed || mailbox.isDraining || attempt >= BACKOFFS_MS.length) {
             crash();
             return;
           }
@@ -449,14 +447,7 @@ export function spawnRoleIncarnation(
           await new Promise<void>((r) => {
             const t = setTimeout(r, backoffMs);
             (t as { unref?: () => void }).unref?.();
-            // Org stop (finishStop) aborts every active slot's controller —
-            // without racing it here, this wait wouldn't notice for up to
-            // BACKOFFS_MS[attempt] (default up to 15s), well past finishStop's
-            // own bounded drain window. That let this loop's crash() —
-            // and the bus.emit() it triggers — fire AFTER finishStop had
-            // already declared the org stopped and returned, capable of
-            // recreating files in a run directory a caller was already
-            // deleting.
+            // Race the slot abort so finishStop doesn't wait on crash backoff.
             if (abort.signal.aborted) {
               clearTimeout(t);
               r();

@@ -39,6 +39,7 @@ export default defineConfig({
       'tests/setup/isolated-home.setup.ts',
       'tests/setup/eval-timeouts.setup.ts',
       'tests/setup/no-fsync.setup.ts',
+      'tests/setup/resource-governor.setup.ts',
     ],
     globals: false,
     testTimeout: 30000,

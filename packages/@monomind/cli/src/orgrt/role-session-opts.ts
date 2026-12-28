@@ -13,6 +13,7 @@ import { openTaskCount } from './decisions.js';
 import { completionMode } from './documents/completion-accessor.js';
 import { loadoutCatalog, resolveLoadout } from './loadouts.js';
 import type { Mailbox } from './mailbox.js';
+import { hasQueuedTaskAssignment } from './org-start-kickoff.js';
 import { stampEnvelopeTraceparent } from './otel-propagate.js';
 import type { TaskReferences } from './packet.js';
 import type { PolicyEngine } from './policy.js';
@@ -161,6 +162,20 @@ export function buildRoleSessionOpts(
     onOutput: (line: string) => runtime.scrollback.push(line),
     onSessionId: (id: string) => {
       runtime.sessionId = id;
+    },
+    onResumeSessionStale: (taskKey?: string) => {
+      runtime.sessionId = undefined;
+      if (!running.taskDag) return;
+      const queued = runtime.mailbox.serialize().queue;
+      let requeued = false;
+      for (const task of running.taskDag.all()) {
+        if (task.status !== 'running' || task.assignee !== role.id) continue;
+        if (taskKey && taskKey !== '__role__' && task.id !== taskKey) continue;
+        if (hasQueuedTaskAssignment(queued, task.id)) continue;
+        running.taskDag.requeue(task.id);
+        requeued = true;
+      }
+      if (requeued) decisionOps.dispatchReadyTasks(daemon, name, running);
     },
     onTurnEnd: () => {
       endTurn(running, role.id);

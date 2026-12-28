@@ -394,12 +394,9 @@ export class TaskDag {
       throw new Error(`merging "${sourceId}" into "${targetId}" would create a cycle`);
     }
 
-    if (
-      target.status === 'pending' &&
-      target.deps.every((d) => SATISFIED.has(this.tasks.get(d)?.status ?? 'pending'))
-    ) {
-      target.status = 'ready';
-    }
+    const depsMet = target.deps.every((d) => SATISFIED.has(this.tasks.get(d)?.status ?? 'pending'));
+    if (target.status === 'pending' && depsMet) target.status = 'ready';
+    else if (target.status === 'ready' && !depsMet) target.status = 'pending';
     this.promoteReady();
     this.notify('merge', targetId);
 
@@ -450,13 +447,13 @@ export class TaskDag {
   }
 
   toJSON(): OrgTask[] {
-    return this.all();
+    return structuredClone(this.all());
   }
 
   static fromJSON(data: OrgTask[]): TaskDag {
     const dag = new TaskDag();
     for (const t of data) {
-      dag.tasks.set(t.id, { ...t });
+      dag.tasks.set(t.id, structuredClone(t));
       const num = parseInt(t.id.replace('task-', ''), 10);
       if (!Number.isNaN(num) && num > dag.counter) dag.counter = num;
     }

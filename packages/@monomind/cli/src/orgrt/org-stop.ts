@@ -4,6 +4,7 @@
 import { detachOrgFromMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../shared/resource-governor.js';
 import { captureCheckpoint } from './checkpoint.js';
+import { createDrainCheckpoint, type DrainCheckpointHandle } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -15,6 +16,7 @@ import {
   readIdleRecord,
 } from './idle-deadline.js';
 import { closeOrgRunBrowsers } from './org-browsers.js';
+import { clearBossRestartOrigins, stashBossRestartOrigins } from './org-start-kickoff.js';
 import { releaseHeldReleaseLock, releaseReleaseLock } from './release-guard.js';
 import { finishOriginDrift } from './release-guard-cleanup.js';
 import { historyFile, readRunEvents, summarizeRun } from './reporting.js';
@@ -22,6 +24,50 @@ import { releaseRunTmpdirs } from './role-tmpdir.js';
 import { sandboxStubs } from './sandbox-stubs.js';
 import { releaseRunClaim } from './worktree-accept.js';
 import { formatWorktreeNotices, preserveAndRemoveWorktree } from './worktree-preserve.js';
+
+interface DrainControl {
+  org: RunningOrg;
+  cutShort: () => void;
+  capDrain: (newDrainMs: number) => void;
+  checkpoint: DrainCheckpointHandle;
+}
+
+const activeDrains = new WeakMap<OrgDaemon, Map<string, DrainControl>>();
+
+/** Returns the org currently in its planned-completion drain window (if any),
+ *  so active turns finishing their work can still close tasks via org_task_done. */
+export function drainingOrg(daemon: OrgDaemon, name: string): RunningOrg | undefined {
+  if (!daemon || typeof daemon !== 'object') return undefined;
+  return activeDrains.get(daemon)?.get(name)?.org;
+}
+
+/** Persist an accepted message during a drain before returning its receipt,
+ *  combining concurrent bursts into one atomic runtime.json write. */
+export function flushDrainMessage(daemon: OrgDaemon, name: string): Promise<void> {
+  if (!daemon || typeof daemon !== 'object') return Promise.resolve();
+  const ctrl = activeDrains.get(daemon)?.get(name);
+  if (!ctrl) return Promise.resolve();
+  ctrl.checkpoint.markDirty();
+  return ctrl.checkpoint.flushAsync();
+}
+
+/** Persist a completed task mutation during a drain synchronously before
+ *  returning its receipt. */
+export function flushDrainTaskChange(daemon: OrgDaemon, name: string): void {
+  if (!daemon || typeof daemon !== 'object') return;
+  const ctrl = activeDrains.get(daemon)?.get(name);
+  if (!ctrl) return;
+  ctrl.checkpoint.flushSync();
+}
+
+function drainsFor(daemon: OrgDaemon): Map<string, DrainControl> {
+  let map = activeDrains.get(daemon);
+  if (!map) {
+    map = new Map();
+    activeDrains.set(daemon, map);
+  }
+  return map;
+}
 
 export async function stopOrg(
   daemon: OrgDaemon,
@@ -32,9 +78,15 @@ export async function stopOrg(
   // (org_complete, idle watchdog) run detached, and a caller like
   // `org run`'s final stopAll() must not resolve — letting the process
   // exit — while that stop is still flushing the bus and writing
-  // history/runtime.json.
-  const inflight = daemon.stopping.get(name);
-  if (inflight) return inflight;
+  // history/runtime.json. A plain stopOrg during a drain cuts the drain
+  // short immediately; a stopOrg with a smaller drainMs caps remaining time.
+  const inflight = daemon.stopping?.get(name);
+  if (inflight) {
+    const ctrl = drainsFor(daemon).get(name);
+    if (opts?.drainMs === undefined) ctrl?.cutShort();
+    else ctrl?.capDrain(opts.drainMs);
+    return inflight;
+  }
   const org = daemon.orgs.get(name);
   if (!org) return; // already stopped
   org.pendingRoles?.clear(); // prevent lazy spawns after stop
@@ -118,10 +170,59 @@ async function finishStop(
   // register a NEW forwarder under the same name — settling/unsubscribing
   // that one would sever the new run's dashboard stream.
   const forwarder = daemon.forwarders.get(name);
-  // Snapshot checkpoint BEFORE closing mailboxes / draining sessions — the
-  // queue is emptied during the drain, so capturing afterwards loses all
-  // unconsumed messages (the whole point of checkpoint-resume). Best-effort:
-  // a run that cannot be checkpointed must still be stopped and cleaned up.
+  // #275: drop task dispatches still inside their coalescing window before
+  // draining or closing mailboxes.
+  for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
+  org.pendingDispatch?.clear();
+  // M2: stop endpoint retry timers (queued entries stay queued).
+  stopEndpointRetries(daemon, name);
+  // Planned completion (drainMs set): hold queued mail so roles currently
+  // inside a turn can finish without starting new turns. A plain stopOrg
+  // without drainMs closes mailboxes directly (allowing stream() to finish
+  // its initial flush before abort, as on origin/main).
+  if (drainMs !== undefined && drainMs > 0) {
+    for (const a of org.agents.values()) a.mailbox.holdDrain();
+    const active = [...org.agents.values()].filter((a) => a.mailbox.turnActive).map((a) => a.done);
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
+    let resolveDrain!: () => void;
+    const drainCutOrExpired = new Promise<void>((r) => {
+      resolveDrain = r;
+    });
+    let deadline = Date.now() + drainMs;
+    const armTimer = (ms: number): void => {
+      clearTimeout(drainTimer);
+      drainTimer = setTimeout(resolveDrain, ms);
+    };
+    armTimer(drainMs);
+    const drains = drainsFor(daemon);
+    const checkpoint = createDrainCheckpoint(daemon, name, org, () => drains.has(name));
+    drains.set(name, {
+      org,
+      cutShort: () => {
+        clearTimeout(drainTimer);
+        resolveDrain();
+      },
+      capDrain: (newDrainMs: number) => {
+        const clamped = Math.max(0, newDrainMs);
+        const remaining = deadline - Date.now();
+        if (clamped < remaining) {
+          deadline = Date.now() + clamped;
+          armTimer(clamped);
+        }
+      },
+      checkpoint,
+    });
+    try {
+      await Promise.race([Promise.allSettled(active), drainCutOrExpired]);
+    } finally {
+      clearTimeout(drainTimer);
+      checkpoint.stop();
+      drains.delete(name);
+    }
+  }
+  // Snapshot checkpoint AFTER the drain ends (and BEFORE closing mailboxes and
+  // aborting slots) so post-drain task completions and queued mail are recorded
+  // from a detached deep copy whose checksum matches what is written.
   let stopCheckpoint: ReturnType<typeof captureCheckpoint> | undefined;
   try {
     stopCheckpoint = captureCheckpoint(org, 'stopped');
@@ -131,47 +232,36 @@ async function finishStop(
       err instanceof Error ? err.message : err,
     );
   }
-  // #275: drop task dispatches still inside their coalescing window — the
-  // mailboxes they target are closed on the next line anyway.
+  if (closedBy === 'boss-restart') stashBossRestartOrigins(daemon, name, org);
+  else clearBossRestartOrigins(daemon, name);
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
   org.pendingDispatch?.clear();
   for (const a of org.agents.values()) a.mailbox.close();
   // Closing the mailbox stops new work being handed to a session, but does
   // NOT cancel a turn already in flight (e.g. mid provider call) — that
   // session can keep running, and eventually crash/finish, well past this
-  // function's own bounded drain below. Abort each slot's live incarnation
-  // too, reusing respawnRole's existing force-stop handle, so in-flight
-  // work is told to stop now instead of merely being denied new input.
-  for (const slot of org.roleSlots.values()) slot.abort?.abort();
+  // function's own bounded wait below. Abort each slot's live incarnation
+  // now (immediately when drainMs is absent, or after the drain completes,
+  // expires, or is cut short) and close tool providers.
+  for (const slot of org.roleSlots?.values() ?? []) slot.abort?.abort();
   // M1: kill every tool-provider process of this org's sessions.
   daemon.toolProviders.closeOrg(name);
-  // M2: stop endpoint retry timers (queued entries stay queued).
-  stopEndpointRetries(daemon, name);
   // Bounded: a genuinely hung agent session (stuck mid-tool-call, not just
-  // idle) must not make stopOrg() hang forever — callers like the scheduler
-  // already race their own timeout around a run, and this wait re-blocking
-  // unboundedly on the same never-resolving promises defeated that bound.
-  // A planned completion is not an abort. The boss declaring the cycle done
-  // says nothing about its siblings: they are routinely mid-build or mid-edit
-  // when it fires, and a 15s window SIGTERM'd them (exit 143, reported as
-  // "crashed") and threw the work away. allSettled resolves as soon as every
-  // session ends, so a long drain is a ceiling, not a delay.
-  const stopWaitMs = drainMs ?? daemon.opts.stopWaitMs ?? 15_000;
+  // idle) must not make stopOrg() hang forever. Uses stopWaitMs (not drainMs)
+  // so post-abort teardown stays bounded even after a long completion drain.
+  const stopWaitMs = daemon.opts.stopWaitMs ?? 15_000;
   const allDone = Promise.allSettled([...org.agents.values()].map((a) => a.done)).then(() => false);
-  // Clear the ceiling timer once the sessions win the race: left pending, a
-  // COMPLETE_DRAIN_MS stop kept `org run` (which returns without
-  // process.exit on a clean completion) alive for up to five minutes after
-  // every session had already ended. Deliberately NOT unref'd — on the
-  // timed-out path this timer may be the only thing keeping the loop alive
-  // long enough to write 'stopped' to runtime.json and flush the bus.
-  let drainTimer: ReturnType<typeof setTimeout> | undefined;
+  // Clear the ceiling timer once the sessions win the race. Deliberately NOT
+  // unref'd — on the timed-out path this timer may be the only thing keeping
+  // the loop alive long enough to write 'stopped' to runtime.json and flush.
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = await Promise.race([
     allDone,
     new Promise<boolean>((r) => {
-      drainTimer = setTimeout(() => r(true), stopWaitMs);
+      waitTimer = setTimeout(() => r(true), stopWaitMs);
     }),
   ]);
-  clearTimeout(drainTimer);
+  clearTimeout(waitTimer);
   if (timedOut) {
     // #152: "proceeding anyway" alone didn't say WHO got cut off — a run
     // reviewer had no way to tell whether real, in-progress work (a

@@ -15,6 +15,7 @@ import { noteRoleTaskCompleted } from './context-limit.js';
 import type { OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './dag-dispatch.js';
 import { taskTag } from './loadouts.js';
+import { drainingOrg, flushDrainTaskChange } from './org-stop.js';
 import { capText } from './review-packet.js';
 import { isTerminalStatus } from './task-dag.js';
 import { DEFAULT_MAX_EVIDENCE_ATTEMPTS } from './types.js';
@@ -115,7 +116,7 @@ export function dagCompleteTask(
   result?: string,
   evidence?: TaskEvidence,
 ): string {
-  const running = daemon.orgs.get(org);
+  const running = daemon.orgs.get(org) ?? drainingOrg(daemon, org);
   if (!running?.taskDag) return JSON.stringify({ error: 'org not running' });
   // ADR-O001 D5: refuse a close that carries no checkable proof. Only when
   // the org opted in (run_config.completion_evidence), and only for a task
@@ -239,6 +240,7 @@ export function dagCompleteTask(
           running.bossRoleId,
           `${taskTag(task)} ESCALATED — "${task.assignee}" failed the completion evidence gate ${attempts} times on "${task.title}", so it is marked failed and is NOT being re-dispatched. Last refusal: ${refusal}\nDecide what happens next: re-scope it into a new task, reassign it, or end the run honestly. Do not simply re-file the identical task for the same role.`,
         );
+        flushDrainTaskChange(daemon, org);
         return JSON.stringify({
           error: `${refusal}\n\nThat is ${attempts} failed evidence check(s) on this task (cap ${cap}). It is not coming back to you: it is recorded as failed and "${running.bossRoleId}" has been asked to decide what happens next. Stop retrying it.`,
           escalated: taskId,
@@ -271,7 +273,8 @@ export function dagCompleteTask(
         taskId,
         true,
       );
-      dispatchReadyTasks(daemon, org, running);
+      if (!daemon.stopping?.has(org)) dispatchReadyTasks(daemon, org, running);
+      flushDrainTaskChange(daemon, org);
       return JSON.stringify({ error: `${refusal}${count}`, requeued: taskId });
     }
   }
@@ -307,7 +310,7 @@ export function dagCompleteTask(
         },
       });
     }
-    if (promoted.length > 0) dispatchReadyTasks(daemon, org, running);
+    if (promoted.length > 0 && !daemon.stopping?.has(org)) dispatchReadyTasks(daemon, org, running);
     // run_config.notify_task_creator: a completion otherwise lives only on
     // the bus, and a creator waiting on it stays idle until the watchdog.
     // #319: the tag and the title come from the completed task itself, never
@@ -324,6 +327,7 @@ export function dagCompleteTask(
         `[task:${task.id}] DONE — "${task.title}" was completed by "${role}".${summary}${ev}${next}`,
       );
     }
+    flushDrainTaskChange(daemon, org);
     return JSON.stringify({
       done: taskId,
       promoted: promoted.map((t) => ({ id: t.id, title: t.title, assignee: t.assignee })),

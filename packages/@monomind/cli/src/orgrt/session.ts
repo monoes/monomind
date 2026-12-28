@@ -482,7 +482,8 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
       // promise is worth anything once the mailbox is closed anyway — the
       // very next check below (`mailbox.isClosed || mailbox.isDraining`)
       // returns immediately — so rethrowing here costs nothing.
-      const stopping = mailbox.isClosed || (opts.externalAbort?.signal.aborted ?? false);
+      const stopping =
+        mailbox.isClosed || mailbox.isStopDraining || (opts.externalAbort?.signal.aborted ?? false);
       if (!stopping && err instanceof TaskCancelledError) {
         // Its work is abandoned: the notice starts a fresh, small session.
         sessionId = undefined;
@@ -543,6 +544,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
           msg: `agent "${opts.role.id}" could not resume its session for ${sessionKey} — retrying with a fresh session`,
           data: { error: errMsg },
         });
+        opts.onResumeSessionStale?.(sessionKey);
       } else if (
         !stopping &&
         !isContextLimitErr &&
@@ -576,6 +578,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
           msg: `agent "${opts.role.id}" could not resume its prior session — retrying with a fresh session`,
           data: { error: errMsg },
         });
+        opts.onResumeSessionStale?.();
       } else {
         throw err;
       }
@@ -594,6 +597,9 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
     // loop's purposes: stream() already returned cleanly instead of throwing,
     // so without this check the loop would just keep calling runOneSession
     // forever, since isClosed alone stays false for a deliberate drain.
+    if (mailbox.isStopDraining && !mailbox.isClosed && hitTurnLimit) {
+      throw new Error('Reached maximum number of turns');
+    }
     if (mailbox.isClosed || mailbox.isDraining) return;
     const madeProgress = mailbox.consumedRealCount > realBefore;
     if (hitTurnLimit && madeProgress) consecutiveSpin = 0;

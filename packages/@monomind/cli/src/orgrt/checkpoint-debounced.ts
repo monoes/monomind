@@ -73,3 +73,83 @@ export function startCheckpoints(daemon: OrgDaemon, name: string, running: Runni
     cancelTransition();
   };
 }
+
+export interface DrainCheckpointHandle {
+  /** Mark state dirty and coalesce writes across the current burst. */
+  markDirty: () => void;
+  /** Coalesce concurrent callers and flush dirty state atomically before returning. */
+  flushAsync: () => Promise<void>;
+  /** Synchronously flush dirty state atomically (for sync task mutations). */
+  flushSync: () => void;
+  /** Unsubscribe from task transitions and prevent any further mid-drain writes. */
+  stop: () => void;
+}
+
+/** Persist runtime.json atomically during a completion drain after accepted
+ *  messages and task changes, combining concurrent/synchronous bursts so a
+ *  kill -9 mid-drain loses nothing already answered as delivered or done. */
+export function createDrainCheckpoint(
+  daemon: OrgDaemon,
+  name: string,
+  running: RunningOrg,
+  isActive: () => boolean,
+): DrainCheckpointHandle {
+  let dirty = false;
+  let closed = false;
+  let warned = false;
+  let pending: Promise<void> | null = null;
+
+  const doWrite = (): void => {
+    if (closed || !dirty || !isActive() || daemon.orgs.has(name)) {
+      dirty = false;
+      return;
+    }
+    dirty = false;
+    try {
+      daemon.persistState(name, 'running', running.run, running);
+    } catch (err) {
+      if (!warned) {
+        console.error(
+          `org ${name}: drain checkpoint failed:`,
+          err instanceof Error ? err.message : err,
+        );
+        warned = true;
+      }
+    }
+  };
+
+  const ensureScheduled = (): Promise<void> => {
+    if (!pending) {
+      pending = Promise.resolve().then(() => {
+        pending = null;
+        doWrite();
+      });
+    }
+    return pending;
+  };
+
+  const markDirty = (): void => {
+    if (closed) return;
+    dirty = true;
+    void ensureScheduled();
+  };
+
+  const flushAsync = (): Promise<void> => {
+    if (closed || !dirty) return Promise.resolve();
+    return ensureScheduled();
+  };
+
+  const flushSync = (): void => {
+    doWrite();
+  };
+
+  const unsubDag = running.taskDag?.onTransition(() => markDirty());
+
+  const stop = (): void => {
+    closed = true;
+    dirty = false;
+    unsubDag?.();
+  };
+
+  return { markDirty, flushAsync, flushSync, stop };
+}

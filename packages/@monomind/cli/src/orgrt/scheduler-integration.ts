@@ -8,6 +8,7 @@ import { activeRoleCount, OrgDaemon, type RunningOrg } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './decisions.js';
 import { EVAL_BOSS_CRASH_CLOSED_BY, isEvalMode } from './documents/eval-gate.js';
 import { newMessageId, peekInbox, type QueuedMessage, queueMessage, takeQueued } from './inbox.js';
+import { clearBossRestartOrigins } from './org-start-kickoff.js';
 import { isSessionlessRole } from './sessionless-roles.js';
 import type { OrgRole } from './types.js';
 
@@ -140,7 +141,11 @@ export function scheduleBossRestart(
   noRestart?: BossNoRestart,
 ): void {
   const currentRun = daemon.orgs.get(name);
-  if (daemon.stopping.has(name) || daemon.restarting.has(name) || currentRun?.bossRestartScheduled)
+  if (
+    daemon.stopping?.has(name) ||
+    daemon.restarting?.has(name) ||
+    currentRun?.bossRestartScheduled
+  )
     return;
   const stopWhenStarted = (opts: { closedBy: string; error?: string }): void => {
     if (currentRun) currentRun.bossRestartScheduled = true;
@@ -196,6 +201,7 @@ export function scheduleBossRestart(
     if (!daemon.restartingTokens || daemon.restartingTokens.get(name) === token) {
       daemon.restartingTokens?.delete(name);
       daemon.restarting.delete(name);
+      clearBossRestartOrigins(daemon, name);
     }
   };
   daemon.bossRestartCounts.set(name, count + 1);
@@ -206,15 +212,23 @@ export function scheduleBossRestart(
     msg: `boss crashed — auto-restarting org with fresh sessions in ${Math.round(backoff / 1000)}s (attempt ${count + 1}/${OrgDaemon.MAX_BOSS_RESTARTS})`,
   });
   const t = setTimeout(() => {
-    if (daemon.stopping.has(name) || !daemon.orgs.has(name)) {
+    if (daemon.stopping?.has(name) || !daemon.orgs.has(name)) {
       clearOwnRestart();
       return;
     } // a manual stop won
     const inflight = daemon.startingPromises?.get(name);
     const ready = inflight ? inflight.catch(() => {}) : Promise.resolve();
     ready
-      .then(() => daemon.stopOrg(name, { closedBy: 'boss-restart' }))
-      .then(() => (daemon.stopping.has(name) ? null : daemon.startOrg(name)))
+      .then(() => {
+        if (daemon.stopping?.has(name) || !daemon.orgs.has(name)) return null;
+        return daemon
+          .stopOrg(name, { closedBy: 'boss-restart' })
+          .then(() =>
+            daemon.stopping?.has(name)
+              ? null
+              : daemon.startOrg(name, undefined, { resume: true, bossRestart: true }),
+          );
+      })
       .then(() => {
         clearOwnRestart();
       })

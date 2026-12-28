@@ -7,6 +7,9 @@ import {
   parseMergedMessages,
   type QueuedOrigin,
   renderMergedEntries,
+  restoreEntries,
+  type SerializedMailbox,
+  serializeOrigins,
   UnconfirmedDeliveries,
 } from './mailbox-merge.js';
 
@@ -85,20 +88,16 @@ export class Mailbox {
   /** Monotonic count of REAL (non-continuation) messages consumed by stream().
    *  The restart loop snapshots this around a session to tell progress from spin. */
   private consumedReal = 0;
-  /** The most recently shift()ed-but-not-yet-confirmed-processed message(s): set
-   *  right before stream() yields them, cleared once the generator is resumed
-   *  for the next pull (proof the runner asked for more, i.e. the prior turn
-   *  finished). A merged batch needs more proof than that: see `unconfirmed`. */
+  /** Last shifted message(s) not yet confirmed processed; merged batches use `unconfirmed`. */
   private inFlight: MergeableEntry[] | null = null;
   private unconfirmed = new UnconfirmedDeliveries();
   /** Number of entries at the front of `queue` that must be delivered one at a
    *  time (never merged) because they came from a failed merged batch. */
   private splitRemaining = 0;
-  /** Set by beginDrain(): stream() stops yielding further queued messages
-   *  (letting only the current in-flight one finish) instead of pulling the
-   *  next one or parking on wake. Sticky for the life of this Mailbox
-   *  instance — a draining mailbox is being retired, not reused. */
+  /** Set by beginDrain()/holdDrain(): stream() stops yielding further queued messages. */
   private draining = false;
+  /** Set only by holdDrain() during an org-level stop drain (not mid-run role replacement). */
+  private stopDraining = false;
   private lastStreamEndValue?: 'boundary' | 'idle';
   /** True while stream() or waitForMessage() is parked on an empty queue. */
   private parked = false;
@@ -166,8 +165,12 @@ export class Mailbox {
     for (let i = 0; i < count && i < this.queue.length; i++) this.queue[i].resentAssignment = true;
   }
 
-  push(text: string, opts?: { verifiedOrigin?: QueuedOrigin; resentAssignment?: boolean }): void {
-    if (this.closed) return;
+  push(
+    text: string,
+    opts?: { verifiedOrigin?: QueuedOrigin; resentAssignment?: boolean; keepWhenClosed?: boolean },
+  ): void {
+    // keepWhenClosed: held unread for the checkpoint a coordinator restart reads.
+    if (this.closed && !opts?.keepWhenClosed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
       this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
@@ -220,6 +223,10 @@ export class Mailbox {
     return this.draining;
   }
 
+  get isStopDraining(): boolean {
+    return this.stopDraining;
+  }
+
   private isMergeable(text: string): boolean {
     return !text.startsWith(Mailbox.CONTINUE_PREFIX) && !this.isInternal(text);
   }
@@ -260,14 +267,9 @@ export class Mailbox {
     return this.queue.splice(0, count);
   }
 
-  /** Begin a graceful drain: the current in-flight message (already yielded,
-   *  awaiting the consumer's next pull) is allowed to finish, but no further
-   *  queued message will ever be yielded. Synchronously sweeps and returns
-   *  everything NOT currently in flight so the caller can hand it to the
-   *  replacement incarnation without a race — anything still queued when
-   *  this returns will never be seen by this mailbox's stream() again.
-   *  Wakes a parked stream() (empty queue, nothing in flight) so it can
-   *  observe `draining` and return immediately instead of waiting forever. */
+  /** Begin a graceful drain for role replacement: let the in-flight message
+   *  finish, stop yielding queued messages, sweep and return them, and wake a
+   *  parked stream. */
   beginDrain(): string[] {
     this.draining = true;
     this.splitRemaining = 0;
@@ -276,6 +278,14 @@ export class Mailbox {
     this.wake?.();
     this.wake = null;
     return swept;
+  }
+
+  /** Stop yielding further queued messages without clearing the queue or closing the mailbox. */
+  holdDrain(): void {
+    this.draining = true;
+    this.stopDraining = true;
+    this.wake?.();
+    this.wake = null;
   }
 
   /** The conversation holds the turn that just ended, so a later failure or
@@ -431,15 +441,10 @@ export class Mailbox {
     if (count > 0) this.splitRemaining += count;
   }
 
-  /** Called by the crash-retry path right after a session dies abnormally. If
-   *  a message was mid-flight — shifted for the crashed generator's yield but
-   *  never confirmed processed, because the generator was abandoned at that
-   *  yield rather than resumed for another pull — put it back at the front of
-   *  the queue so the replacement session (built by the next stream() call)
-   *  gets it first instead of the queue staying empty and the new session
-   *  parking on the mailbox forever. An unconfirmed merged batch goes back
-   *  whole, with what was pulled behind it; `mergedOnly` leaves a single in
-   *  flight alone. A no-op when nothing was in flight. Returns the count. */
+  /** Crash-retry path: a message shifted for a session that died before pulling
+   *  again goes back to the front of the queue for the replacement session. An
+   *  unconfirmed merged batch goes back whole; `mergedOnly` leaves a single in
+   *  flight alone. Returns the count. */
   reclaimInFlight(opts?: { mergedOnly?: boolean }): number {
     const held = this.unconfirmed.entries;
     const single = !opts?.mergedOnly && this.inFlight?.length === 1 ? this.inFlight : [];
@@ -463,12 +468,12 @@ export class Mailbox {
   }
 
   /** Serialize mailbox state for checkpoint/resume - Pattern 3 */
-  serialize(): { queue: string[]; closed: boolean; consumedReal: number; closeReason?: string } {
-    // A checkpoint taken while a merged batch is unconfirmed keeps all of its
-    // messages, in order, ahead of the queue. A single in-flight message keeps
-    // its pre-merge behavior.
+  serialize(): SerializedMailbox {
+    const entries = [...this.unconfirmed.entries, ...this.queue];
+    const origins = serializeOrigins(entries);
     return {
-      queue: [...this.unconfirmed.entries, ...this.queue].map((e) => e.text),
+      queue: entries.map((e) => e.text),
+      ...(origins ? { origins } : {}),
       closed: this.closed,
       consumedReal: this.consumedReal,
       ...(this.closeReasonValue ? { closeReason: this.closeReasonValue } : {}),
@@ -476,18 +481,11 @@ export class Mailbox {
   }
 
   /** Deserialize mailbox state from checkpoint - Pattern 3 */
-  deserialize(state: {
-    queue: string[];
-    closed: boolean;
-    consumedReal: number;
-    closeReason?: string;
-  }): void {
-    this.queue = state.queue.map((text) => ({ text })); // Restore queue content
+  deserialize(state: SerializedMailbox): void {
+    this.queue = restoreEntries(state.queue, state.origins);
     this.closed = state.closed;
     this.consumedReal = state.consumedReal;
-    this.closeReasonValue = state.closeReason; // undefined for checkpoints predating this field
-    // Reset generation, wake, and in-flight tracking - a new stream() call
-    // will set fresh values; nothing from a checkpointed run is "in flight".
+    this.closeReasonValue = state.closeReason;
     this.generation = 0;
     this.wake = null;
     this.inFlight = null;
