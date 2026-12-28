@@ -2,6 +2,41 @@ import path from 'node:path';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
+function matchesOrgRoleAgentFile(roles, fileName) {
+  if (!fileName.endsWith('.md')) return false;
+  const base = fileName.slice(0, -3).toLowerCase();
+  return roles.some(
+    (r) =>
+      base === (r.id || '').toLowerCase() ||
+      base === (r.agent_type || '').toLowerCase() ||
+      (r.instructions_file || '').endsWith(fileName),
+  );
+}
+
+function isListedOrgAgentFile(baseDir, resolvedPath) {
+  const agentsDir = path.join(baseDir, '.claude', 'agents');
+  if (!isPathInside(agentsDir, resolvedPath) || resolvedPath === agentsDir) return false;
+  const fileName = path.basename(resolvedPath);
+  if (!fileName.endsWith('.md')) return false;
+  const orgsDir = path.join(monomindDir(baseDir), 'orgs');
+  let entries;
+  try {
+    entries = fs.readdirSync(orgsDir, { withFileTypes: true });
+  } catch (_) {
+    return false;
+  }
+  for (const e of entries) {
+    if (!e.isFile() || !e.name.endsWith('.json')) continue;
+    try {
+      const cfg = JSON.parse(fs.readFileSync(path.join(orgsDir, e.name), 'utf8'));
+      if (cfg && Array.isArray(cfg.roles) && matchesOrgRoleAgentFile(cfg.roles, fileName)) {
+        return true;
+      }
+    } catch (_) {}
+  }
+  return false;
+}
+
 // Org dashboard routes: org file listing and file content.
 // Registered, in order, by handleOrgRoutes in routes-org.mjs.
 export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
@@ -86,16 +121,7 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
             }
             if (!e.name.endsWith('.md')) continue;
             const fp = path.join(dir, e.name);
-            const base = e.name.replace('.md', '').toLowerCase();
-            if (
-              orgCfg.roles.some(
-                (r) =>
-                  base === (r.id || '').toLowerCase() ||
-                  base === (r.agent_type || '').toLowerCase() ||
-                  (r.instructions_file || '').endsWith(e.name),
-              )
-            )
-              addFile(fp, 'agent-definition');
+            if (matchesOrgRoleAgentFile(orgCfg.roles, e.name)) addFile(fp, 'agent-definition');
           }
         };
         if (fs.existsSync(agentsDir)) walkAgents(agentsDir);
@@ -126,9 +152,13 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
         return true;
       }
       const resolved = path.resolve(rawPath);
-      // Security: must be inside .monomind of the project dir
+      // Security: must be inside .monomind of the project dir, or an org-listed
+      // agent definition under .claude/agents of the project dir.
       const stateDir = monomindDir(baseDir);
-      if (!resolved.startsWith(stateDir + path.sep) && resolved !== stateDir) {
+      const agentsDir = path.join(baseDir, '.claude', 'agents');
+      const inStateDir = resolved.startsWith(stateDir + path.sep) || resolved === stateDir;
+      const inAgentsDir = !inStateDir && isListedOrgAgentFile(baseDir, resolved);
+      if (!inStateDir && !inAgentsDir) {
         res.writeHead(403);
         res.end('Forbidden');
         return true;
@@ -145,7 +175,12 @@ export async function handleOrgFileRoutes(req, res, url, corsOrigin, ctx) {
       }
       // Apply the same rule to the resolved path.
       const real = fs.realpathSync.native(resolved);
-      if (!isPathInside(fs.realpathSync.native(stateDir), real)) {
+      const allowedRoot = inStateDir ? stateDir : agentsDir;
+      const realRoot = fs.realpathSync.native(allowedRoot);
+      if (
+        !isPathInside(realRoot, real) ||
+        (inAgentsDir && !isPathInside(fs.realpathSync.native(baseDir), realRoot))
+      ) {
         res.writeHead(403);
         res.end('Forbidden');
         return true;
