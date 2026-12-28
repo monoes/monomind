@@ -19,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeDb, embeddingStatus, openDb } from '@monoes/monograph';
+import { closeDb, embeddingStatus, isEmbeddingComplete, openDb } from '@monoes/monograph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { embedLockPath, isEmbedJobRunning } from '../mcp-tools/monograph/embed-job.js';
 
@@ -245,4 +245,64 @@ describe('background embedding retries, backoff, cwd, and catch-up', () => {
       closeDb(query);
     }
   });
+
+  it('marks an upgraded 100% index complete directly (and via writer path when read-only) without starting a job', async () => {
+    const dir = makeTemp('mg-embed-upgrade-');
+    const dbDir = join(dir, '.monomind');
+    mkdirSync(dbDir, { recursive: true });
+    const dbPath = join(dbDir, 'monograph.db');
+    const logFile = join(dir, 'child.log');
+    const childPath = writeFakeModelChild(dir, logFile);
+
+    // Seed a 100%-embedded index WITHOUT embedding_complete (as from 2.36.0).
+    seedSummaries(dbPath, 90, 't1');
+    const seed = openDb(dbPath, { fileMustExist: true });
+    try {
+      const vec = Buffer.from(new Int8Array([127, 0, 0, 0]).buffer);
+      const ins = seed.prepare(
+        'INSERT INTO node_embeddings (node_id, text_hash, vec) VALUES (?, ?, ?)',
+      );
+      for (let i = 0; i < 90; i++) ins.run(`fn_${i}`, 'h', vec);
+      seed
+        .prepare("INSERT OR REPLACE INTO index_meta VALUES ('embedding_model', 'fake-model')")
+        .run();
+      expect(isEmbeddingComplete(seed)).toBe(false);
+    } finally {
+      closeDb(seed);
+    }
+
+    // 1. Read-only EmbeddingReads path (like read worker): must persist mark without starting a job.
+    vi.resetModules();
+    let semantic = await import('../mcp-tools/monograph/semantic.js');
+    semantic.setEmbedTestOptions?.({ childPath, retryBackoffMs: [150] });
+    const roView = openDb(dbPath, { fileMustExist: true });
+    try {
+      const reads = {
+        indexedAt: async () => 't1',
+        status: async () => embeddingStatus(roView),
+        complete: async () => isEmbeddingComplete(roView),
+      };
+      expect(await semantic.semanticEmbedder(reads, dbPath)).not.toBeNull();
+      expect(readLog(logFile)).toHaveLength(0);
+      expect(isEmbeddingComplete(roView)).toBe(true);
+    } finally {
+      semantic.setEmbedTestOptions?.(null);
+      closeDb(roView);
+    }
+
+    // 2. Add 60 new functions (90/150 = 60%) and query from a fresh process: vectors stay enabled.
+    seedSummaries(dbPath, 60, 't2', 90);
+    vi.resetModules();
+    semantic = await import('../mcp-tools/monograph/semantic.js');
+    semantic.setEmbedTestOptions?.({ childPath, retryBackoffMs: [150] });
+    const fresh = openDb(dbPath, { fileMustExist: true });
+    try {
+      expect(await semantic.semanticEmbedder(fresh, dbPath)).not.toBeNull();
+      await waitUntil(() => embeddingStatus(fresh).embedded === 150 && !isEmbedJobRunning(dbPath));
+      expect(embeddingStatus(fresh)).toMatchObject({ total: 150, embedded: 150 });
+    } finally {
+      semantic.setEmbedTestOptions?.(null);
+      closeDb(fresh);
+    }
+  }, 30_000);
 });

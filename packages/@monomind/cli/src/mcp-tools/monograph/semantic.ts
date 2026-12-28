@@ -145,6 +145,40 @@ export interface EmbeddingReads {
 
 type IndexDb = Parameters<typeof import('@monoes/monograph').embeddingStatus>[0];
 
+async function persistEmbeddingComplete(
+  source: IndexDb | EmbeddingReads,
+  dbPath: string,
+): Promise<void> {
+  if (!('status' in source) && !(source as { readonly?: boolean }).readonly) {
+    try {
+      const stmt = source.prepare(
+        "INSERT OR REPLACE INTO index_meta VALUES ('embedding_complete', '1')",
+      ) as { run?: () => unknown };
+      if (typeof stmt?.run === 'function') {
+        stmt.run();
+        return;
+      }
+    } catch {
+      /* read-only or non-writable handle: fall through to writer path */
+    }
+  }
+  try {
+    const { openDb, closeDb } = await import('@monoes/monograph');
+    const db = openDb(dbPath, { fileMustExist: true });
+    try {
+      db.pragma('busy_timeout = 0');
+      const stmt = db.prepare?.(
+        "INSERT OR REPLACE INTO index_meta VALUES ('embedding_complete', '1')",
+      ) as { run?: () => unknown } | undefined;
+      stmt?.run?.();
+    } finally {
+      closeDb(db);
+    }
+  } catch {
+    /* locked or synthetic test path — next query can mark it */
+  }
+}
+
 /**
  * The embedder to search with, or null when semantic search can't help yet:
  * first build still below 90% coverage (the job is started and retried with
@@ -167,6 +201,9 @@ export async function semanticEmbedder(
   if (status.total === 0) return null;
 
   if (status.embedded >= status.total) {
+    if ((await reads.complete?.()) !== true) {
+      await persistEmbeddingComplete(source, dbPath);
+    }
     completedDbs.add(dbPath);
     retryStates.delete(dbPath);
     if (built) vectorsSeen.set(dbPath, built);
