@@ -5,6 +5,7 @@ import { activeRoleCount, type OrgDaemon } from './daemon.js';
 import { dispatchReadyTasks } from './dag-dispatch.js';
 import { closedAssignmentRefusal } from './documents/section-budget-run.js';
 import { checkLoadoutSelection } from './loadouts.js';
+import { drainingOrg, flushDrainTaskChange } from './org-stop.js';
 import type { TaskReferences } from './packet.js';
 import { buildReviewPacket, reviewDiff } from './review-packet.js';
 import { stopCancelledTaskWork } from './task-cancel.js';
@@ -246,7 +247,7 @@ export function dagCancelTask(
   taskId: string,
   reason?: string,
 ): string {
-  const running = daemon.orgs.get(org);
+  const running = daemon.orgs.get(org) ?? drainingOrg(daemon, org);
   if (!running?.taskDag) return JSON.stringify({ error: 'org not running' });
   try {
     const task = running.taskDag.get(taskId);
@@ -260,7 +261,8 @@ export function dagCancelTask(
       data: { taskId, reason, promoted: promoted.map((t) => t.id) },
     });
     if (task && priorStatus) stopCancelledTaskWork(running, task, role, priorStatus, reason);
-    if (promoted.length > 0) dispatchReadyTasks(daemon, org, running);
+    if (promoted.length > 0 && !daemon.stopping?.has(org)) dispatchReadyTasks(daemon, org, running);
+    flushDrainTaskChange(daemon, org);
     return JSON.stringify({
       cancelled: taskId,
       promoted: promoted.map((t) => ({ id: t.id, title: t.title, assignee: t.assignee })),

@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import type { SessionTotalsSnapshot } from './cumulative-meter.js';
 import type { AgentRuntime, RunningOrg } from './daemon.js';
 import { isRecoverableCloseReason, type QueuedOrigin } from './mailbox.js';
+import { stripTaskAssignments } from './org-start-kickoff.js';
 import type { TokenUsage } from './policy.js';
-import type { OrgTask } from './task-dag.js';
+import { isTerminalStatus, type OrgTask } from './task-dag.js';
 
 /** Checkpoint state for a single agent role */
 export interface RoleCheckpoint {
@@ -143,12 +144,22 @@ export function captureCheckpoint(
 ): OrgCheckpoint {
   const roleState: Record<string, RoleCheckpoint> = {};
   const pendingRoles: string[] = [];
+  const terminalTasks = new Set(
+    (org.taskDag?.all() ?? []).filter((t) => isTerminalStatus(t.status)).map((t) => t.id),
+  );
 
   // Capture state for each running agent
   for (const [roleId, runtime] of org.agents) {
     const slot = org.roleSlots?.get(roleId);
+    let mailboxQueue = runtime.mailbox.serialize().queue;
+    // A task closed during a stop drain must not be delivered again on resume.
+    if (runtime.mailbox.isStopDraining) {
+      mailboxQueue = mailboxQueue
+        .map((text) => stripTaskAssignments(text, terminalTasks))
+        .filter((text): text is string => text !== null);
+    }
     roleState[roleId] = {
-      mailboxQueue: runtime.mailbox.serialize().queue,
+      mailboxQueue,
       mailboxClosed: runtime.mailbox.isClosed,
       mailboxCloseReason: runtime.mailbox.closeReason,
       tokensUsed: runtime.policy.usage,

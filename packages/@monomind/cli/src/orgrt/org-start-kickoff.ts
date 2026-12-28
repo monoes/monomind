@@ -5,7 +5,12 @@ import type { OrgCheckpoint, RoleCheckpoint } from './checkpoint.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import { openTasksOf } from './idle-deadline.js';
-import { isRecoverableCloseReason, parseMergedMessages, type QueuedOrigin } from './mailbox.js';
+import {
+  formatMergedMessages,
+  isRecoverableCloseReason,
+  parseMergedMessages,
+  type QueuedOrigin,
+} from './mailbox.js';
 import { readHistory } from './reporting.js';
 import type { TaskDag } from './task-dag.js';
 
@@ -47,7 +52,53 @@ export function clearBossRestartOrigins(daemon: OrgDaemon, name: string): void {
 const STALE_BOSS_MAIL_RE =
   /^(?:Org "[^"]+" (?:started|resumed) |\[system:turn-continue\]|\[system:context-limit\])/;
 const NON_ASSIGNMENT_TASK_LINE_RE =
-  /^\[task:[^\]\s]+\]\s+(?:DONE|ESCALATED|NOT CLOSED|STILL OPEN)\s+—\s/;
+  /^\[task:[^\]\s]+\]\s+(?:(?:DONE|ESCALATED|NOT CLOSED|STILL OPEN)\s+—\s|CANCELLED\b)/;
+const TASK_TAG_START_RE = /^\[task:([^\]\s]+)\]\s+/;
+const MAIL_HEADER_RE =
+  /^\[(?:message from [^\]]+\] subject: |answer from human\] |question dismissed by human\] )/;
+
+function stripSingleAssignments(msg: string, taskIds: ReadonlySet<string>): string | null {
+  const parts = msg.split('\n\n');
+  const kept: string[] = [];
+  let inDropped = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (MAIL_HEADER_RE.test(part)) {
+      kept.push(...parts.slice(i));
+      break;
+    }
+    const match = TASK_TAG_START_RE.exec(part);
+    if (match) {
+      if (NON_ASSIGNMENT_TASK_LINE_RE.test(part)) {
+        inDropped = false;
+        kept.push(part);
+      } else if (taskIds.has(match[1])) {
+        inDropped = true;
+      } else {
+        inDropped = false;
+        kept.push(part);
+      }
+    } else if (!inDropped) {
+      kept.push(part);
+    }
+  }
+  return kept.length > 0 ? kept.join('\n\n') : null;
+}
+
+/** Strip queued task assignment blocks for any task id in `taskIds` while
+ *  preserving non-assignment task notices and all other mail. */
+export function stripTaskAssignments(text: string, taskIds: ReadonlySet<string>): string | null {
+  if (taskIds.size === 0) return text;
+  const merged = parseMergedMessages(text);
+  if (merged) {
+    const kept = merged
+      .map((part) => stripSingleAssignments(part, taskIds))
+      .filter((part): part is string => part !== null);
+    if (kept.length === 0) return null;
+    return formatMergedMessages(kept);
+  }
+  return stripSingleAssignments(text, taskIds);
+}
 
 /** True when a mailbox queue already contains a task dispatch paragraph for
  *  `taskId` (not a status notice or mail body), so restore must not requeue
