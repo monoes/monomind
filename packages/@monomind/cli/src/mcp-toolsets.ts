@@ -10,7 +10,7 @@
 import {
   CATEGORY_LOADERS,
   categoryFromToolName,
-  ensureCategory,
+  loadCategories,
   loadDisabledTools,
   TOOL_REGISTRY,
 } from './mcp-client-registry.js';
@@ -109,7 +109,7 @@ export async function listToolsForToolsets(
 ): Promise<Array<Omit<MCPTool, 'handler'> & { enabled: boolean }>> {
   const { categories, tools } = parseToolsets(toolsets);
   const load = new Set([...categories, ...[...tools].map(categoryFromToolName)]);
-  await Promise.all([...load].map((cat) => ensureCategory(cat)));
+  await loadCategories(load);
   const disabled = loadDisabledTools();
 
   return Array.from(TOOL_REGISTRY.values())

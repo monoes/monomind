@@ -201,4 +201,44 @@ describe('MCP lazy-load concurrency', () => {
       registry.CATEGORY_LOADERS.pick = saved;
     }
   });
+
+  it('tools/list with toolsets isolates a failing category and retries when it recovers', async () => {
+    vi.resetModules();
+    const registry = await import('../mcp-client-registry.js');
+    const { handleMCPMessage } = await import('../mcp-stdio-handler.js');
+
+    let failMemory = true;
+    const saved = registry.CATEGORY_LOADERS.memory;
+    registry.CATEGORY_LOADERS.memory = async () => {
+      if (failMemory) throw new Error('broken memory module');
+      return saved();
+    };
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const first = await handleMCPMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+      expect(first?.error).toBeUndefined();
+      const firstNames = ((first?.result as { tools?: Array<{ name: string }> })?.tools ?? []).map(
+        (t) => t.name,
+      );
+      expect(firstNames).toContain('knowledge_search');
+      expect(firstNames).not.toContain('memory_core_patch');
+      expect(errSpy.mock.calls.map((c) => c.join(' ')).join('\n')).toMatch(/memory.*broken/i);
+
+      failMemory = false;
+      const second = await handleMCPMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, 's', {
+        toolsets: ['memory', 'knowledge'],
+      });
+      expect(second?.error).toBeUndefined();
+      const secondNames = (
+        (second?.result as { tools?: Array<{ name: string }> })?.tools ?? []
+      ).map((t) => t.name);
+      expect(secondNames).toContain('knowledge_search');
+      expect(secondNames).toContain('memory_core_patch');
+    } finally {
+      registry.CATEGORY_LOADERS.memory = saved;
+    }
+  });
 });
