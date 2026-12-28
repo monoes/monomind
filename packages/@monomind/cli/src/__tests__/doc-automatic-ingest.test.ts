@@ -395,10 +395,17 @@ describe('deleted folders, missing files, and nested checkouts', () => {
     execFileSync('git', ['init', '-q'], { cwd: join(wtProject, 'indep'), env: gitEnv() });
     writeFileSync(join(wtProject, 'indep/keep.md'), body('indep/keep.md'));
 
+    // Submodule of wtProject (its gitdir sits under <common>/worktrees/wt-proj/modules/sub)
+    const subGitDir = join(root, '.git/worktrees/wt-proj/modules/sub');
+    mkdirSync(subGitDir, { recursive: true });
+    mkdirSync(join(wtProject, 'sub'), { recursive: true });
+    writeFileSync(join(wtProject, 'sub/.git'), `gitdir: ${subGitDir}\n`);
+    writeFileSync(join(wtProject, 'sub/guide.md'), body('sub/guide.md'));
+
     await ingestDirectory(wtProject, 'shared', { rootDir: wtProject });
     const wtIndexed = listDocuments(wtProject)
       .map((m) => relative(wtProject, m.filePath).replace(/\\/g, '/'))
       .sort();
-    expect(wtIndexed).toEqual(['README.md', 'indep/keep.md']);
+    expect(wtIndexed).toEqual(['README.md', 'indep/keep.md', 'sub/guide.md']);
   });
 });

@@ -102,13 +102,21 @@ function projectWorktreesDir(startDir: string): string | null {
 }
 
 /** True only when `dir` is a linked worktree of the same repository whose
- *  `<common git dir>/worktrees` is `worktreesDir`. */
+ *  `<common git dir>/worktrees` is `worktreesDir` (gitdir is exactly one
+ *  segment below `worktrees/`, so submodules at `worktrees/<wt>/modules/<sub>`
+ *  are kept). */
 function isSameRepoLinkedWorktree(dir: string, worktreesDir: string | null): boolean {
   if (!worktreesDir) return false;
   const gitDir = readGitDirFile(path.join(dir, '.git'));
   if (!gitDir) return false;
   const rel = path.relative(worktreesDir, gitDir);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return (
+    rel !== '' &&
+    !rel.startsWith('..') &&
+    !path.isAbsolute(rel) &&
+    !rel.includes(path.sep) &&
+    !rel.includes('/')
+  );
 }
 
 /** Where a walk may lead. */
