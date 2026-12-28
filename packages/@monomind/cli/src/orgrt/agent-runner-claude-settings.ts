@@ -58,17 +58,24 @@ export function resolveClaudeSettingsOverrides(
   };
 }
 
-/** Match Claude Opus/Sonnet/Haiku family + [major, minor] across direct
- *  Anthropic, Bedrock (`us.anthropic.claude-opus-5-6-20260501-v1:0`), and
- *  Vertex (`claude-sonnet-5-5@20260217`) model identifiers. */
+/** Match Claude family + [major, minor] across direct Anthropic, Bedrock
+ *  (`us.anthropic.claude-opus-5-6-20260501-v1:0`), and Vertex
+ *  (`claude-sonnet-5-5@20260217`) model identifiers. */
 const CLAUDE_FAMILY_VER_RE =
-  /(?:^|[./])claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:$|[-@[:])/i;
+  /(?:^|[./])claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:$|[-@[:])/i;
+/** Match unversioned Claude Mythos Preview identifiers across direct, Bedrock,
+ *  and Vertex forms. */
+const CLAUDE_MYTHOS_PREVIEW_RE = /(?:^|[./])claude-mythos-preview(?:$|[-@[:])/i;
+/** Match bare Mythos family aliases (`mythos`, `mythos-preview`, with optional `[1m]`). */
+const MYTHOS_ALIAS_RE = /^mythos(?:-preview)?(?:\[1m\])?$/i;
 
-/** Opus 5.5+ and Sonnet 5.5+ return 400 on `thinking: { type: 'disabled' }`.
- *  Haiku (including 5.5), older Opus/Sonnet, Bedrock/Vertex forms of those, and
- *  third-party models still accept `disabled` (as on origin/main). */
+/** Opus 5.5+, Sonnet 5.5+, Fable 5+, and Mythos 5+/Preview return 400 on
+ *  `thinking: { type: 'disabled' }`. Haiku (including 5.5), older Claude
+ *  models, Bedrock/Vertex forms of those, and third-party models still accept
+ *  `disabled`. */
 function refusesThinkingDisabled(model: string | undefined): boolean {
   if (!model) return false;
+  if (MYTHOS_ALIAS_RE.test(model) || CLAUDE_MYTHOS_PREVIEW_RE.test(model)) return true;
   const resolved = claudeAliasId(model) ?? model;
   const parsed = parseModelId(resolved);
   let family: string | undefined;
@@ -83,16 +90,18 @@ function refusesThinkingDisabled(model: string | undefined): boolean {
       version = [Number(m[2]), Number(m[3] ?? 0)];
     }
   }
-  if (!version || (family !== 'opus' && family !== 'sonnet')) return false;
+  if (!version) return false;
   const [maj, min] = version;
-  return maj > 5 || (maj === 5 && min >= 5);
+  if (family === 'fable' || family === 'mythos') return maj >= 5;
+  if (family === 'opus' || family === 'sonnet') return maj > 5 || (maj === 5 && min >= 5);
+  return false;
 }
 
 /** Map abstract effort onto Claude SDK query options: `'off'` sends
  *  `effort: 'low'` only for models that refuse `thinking: { type: 'disabled' }`
- *  (Opus 5.5+ and Sonnet 5.5+, including aliases and Bedrock/Vertex ids);
- *  every other model (Haiku 5.5, older Claude models, third-party models) gets
- *  `thinking: { type: 'disabled' }`. */
+ *  (Opus 5.5+, Sonnet 5.5+, Fable 5+, and Mythos 5+/Preview, including aliases
+ *  and Bedrock/Vertex ids); every other model (Haiku 5.5, older Claude models,
+ *  third-party models) gets `thinking: { type: 'disabled' }`. */
 export function resolveClaudeEffortOptions(
   effort: OrgEffortLevel | undefined,
   model: string | undefined,

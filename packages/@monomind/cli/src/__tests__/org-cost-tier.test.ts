@@ -352,7 +352,8 @@ describe('D8 cost tiers — session wiring', () => {
       return seen;
     };
 
-    // Opus 5.5+ and Sonnet 5.5+ refuse thinking: disabled (direct, alias, Bedrock, Vertex).
+    // Opus 5.5+, Sonnet 5.5+, Fable 5+, and Mythos 5+/Preview refuse thinking: disabled
+    // (direct, alias, Bedrock, Vertex).
     for (const model of [
       'claude-opus-5-6',
       'claude-opus-5-5',
@@ -362,6 +363,43 @@ describe('D8 cost tiers — session wiring', () => {
       'sonnet',
       'us.anthropic.claude-opus-5-6-20260501-v1:0',
       'claude-sonnet-5-5@20260217',
+      'claude-fable-5',
+      'claude-fable-5-1',
+      'claude-fable-5-2',
+      'claude-fable-5-2-20260601',
+      'claude-fable-5-1[1m]',
+      'fable',
+      'Fable',
+      'fable[1m]',
+      'anthropic.claude-fable-5-20260101-v1:0',
+      'us.anthropic.claude-fable-5-1-20260301-v1:0',
+      'global.anthropic.claude-fable-5-2-20260601-v1:0',
+      'claude-fable-5@20260101',
+      'claude-fable-5-1@20260301',
+      'claude-fable-5-2@20260601',
+      'claude-mythos-5',
+      'claude-mythos-5-1',
+      'claude-mythos-5-2',
+      'claude-mythos-preview',
+      'claude-mythos-5-preview',
+      'claude-mythos-5-2-preview',
+      'claude-mythos-preview-20260401',
+      'claude-mythos-preview[1m]',
+      'mythos',
+      'Mythos',
+      'mythos[1m]',
+      'mythos-preview',
+      'mythos-preview[1m]',
+      'anthropic.claude-mythos-5-20260101-v1:0',
+      'us.anthropic.claude-mythos-5-1-20260301-v1:0',
+      'us.anthropic.claude-mythos-5-2-20260601-v1:0',
+      'us.anthropic.claude-mythos-preview-v1:0',
+      'us.anthropic.claude-mythos-5-preview-20260401-v1:0',
+      'claude-mythos-5@20260101',
+      'claude-mythos-5-1@20260301',
+      'claude-mythos-5-2@20260601',
+      'claude-mythos-preview@20260401',
+      'claude-mythos-5-preview@20260401',
     ]) {
       const seen = await runWithModel(model);
       expect(seen.effort, model).toBe('low');
@@ -379,6 +417,10 @@ describe('D8 cost tiers — session wiring', () => {
       'claude-sonnet-5',
       'claude-opus-5',
       'us.anthropic.claude-opus-5-20250514-v1:0',
+      'claude-fable-4-5',
+      'claude-mythos-4-5',
+      'my-mythos-model',
+      'unfabled',
       'glm-5.2',
       'custom-model',
       undefined,
