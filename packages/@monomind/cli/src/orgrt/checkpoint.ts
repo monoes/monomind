@@ -158,7 +158,11 @@ export function captureCheckpoint(
       ...(org.turns?.get(roleId) ? { turns: org.turns.get(roleId) } : {}),
       sessionId: runtime.sessionId, // P2-13: populated by session layer via onSessionId callback
       sessionTotals: org.sessionTotals?.get(roleId)?.snapshot() ?? { cost: {}, tokens: {} },
-      status: status === 'stopped' && runtime.status === 'running' ? 'stopped' : runtime.status,
+      status:
+        status === 'stopped' &&
+        (runtime.status === 'running' || (runtime.status === 'ended' && runtime.mailbox.isDraining))
+          ? 'stopped'
+          : runtime.status,
       error: runtime.error,
       scrollback: runtime.scrollback?.snapshot(),
       generation: slot?.generation ?? 0,
@@ -194,10 +198,13 @@ export function captureCheckpoint(
     tasks: org.taskDag?.toJSON(),
   };
 
-  // Generate checksum over all state
-  const checksum = generateChecksum(partial);
+  // Deep-copy via JSON round-trip so no live object reference (e.g. TaskDag
+  // rows) can mutate after checksumming, and the checksum matches the exact
+  // JSON-serialized payload written to disk.
+  const snapshot = JSON.parse(JSON.stringify(partial)) as Omit<OrgCheckpoint, 'checksum'>;
+  const checksum = generateChecksum(snapshot);
 
-  return { ...partial, checksum };
+  return { ...snapshot, checksum };
 }
 
 /**

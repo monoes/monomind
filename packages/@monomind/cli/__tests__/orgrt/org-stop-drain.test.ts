@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import { pollStopfiles, waitForRunEnd } from '../../src/commands/org-poll.js';
+import { captureCheckpoint, validateCheckpoint } from '../../src/orgrt/checkpoint.js';
 import type { OrgDaemon } from '../../src/orgrt/daemon.js';
 import {
   createHarness,
@@ -333,4 +334,66 @@ describe('org-stop turn drain', () => {
     ).length;
     expect(totalDeliveries).toBe(1);
   }, 15_000);
+
+  it('task closed during drain produces a valid post-drain checkpoint and resumes cleanly', async () => {
+    const g = gate();
+    let doneText = '';
+    const { daemon, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker' && turn === 1) {
+        await waitGateOrAbort(g.wait, signal, release.signal);
+        const res = (await tools
+          .get('org_task_done')!
+          .handler({ taskId: 'task-1', result: 'finished in drain' })) as { text: string };
+        doneText = res.text;
+        yield* okTurn(sessionId, 'done');
+      } else yield* okTurn(sessionId, 'resumed');
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    g.open();
+    await drainPromise;
+
+    expect(JSON.parse(doneText)).toMatchObject({ done: 'task-1' });
+    const rt = readRuntime(root);
+    expect(rt.status).toBe('stopped');
+    expect(validateCheckpoint(rt.checkpoint)).toBe(true);
+    expect(rt.checkpoint.tasks?.find((t: any) => t.id === 'task-1')?.status).toBe('done');
+
+    const resumed = await daemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    expect(resumed!.taskDag?.get('task-1')?.status).toBe('done');
+    expect(resumed!.agents.get('worker')?.status).toBe('running');
+  }, 15_000);
+
+  it('captureCheckpoint deep-copies task rows so later DAG mutations do not break its checksum', async () => {
+    const { daemon, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker') await waitAbort(signal, release.signal);
+    });
+    activeDaemon = daemon;
+
+    const run = await boot();
+    const t2 = run.taskDag!.add('second job', 'worker');
+    const cp = captureCheckpoint(run, 'stopped');
+    run.taskDag!.markRunning(t2.id);
+    run.taskDag!.complete(t2.id, 'mutated after snapshot');
+
+    expect(cp.tasks?.find((t) => t.id === t2.id)?.status).toBe('ready');
+    expect(validateCheckpoint(cp)).toBe(true);
+  }, 10_000);
 });

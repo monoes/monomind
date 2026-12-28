@@ -147,19 +147,6 @@ async function finishStop(
   // register a NEW forwarder under the same name — settling/unsubscribing
   // that one would sever the new run's dashboard stream.
   const forwarder = daemon.forwarders.get(name);
-  // Snapshot checkpoint BEFORE closing mailboxes / draining sessions — the
-  // queue is emptied during the drain, so capturing afterwards loses all
-  // unconsumed messages (the whole point of checkpoint-resume). Best-effort:
-  // a run that cannot be checkpointed must still be stopped and cleaned up.
-  let stopCheckpoint: ReturnType<typeof captureCheckpoint> | undefined;
-  try {
-    stopCheckpoint = captureCheckpoint(org, 'stopped');
-  } catch (err) {
-    console.error(
-      `org ${name}: could not capture the stop checkpoint:`,
-      err instanceof Error ? err.message : err,
-    );
-  }
   // #275: drop task dispatches still inside their coalescing window before
   // draining or closing mailboxes.
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
@@ -205,6 +192,18 @@ async function finishStop(
       clearTimeout(drainTimer);
       drains.delete(name);
     }
+  }
+  // Snapshot checkpoint AFTER the drain ends (and BEFORE closing mailboxes and
+  // aborting slots) so post-drain task completions and queued mail are recorded
+  // from a detached deep copy whose checksum matches what is written.
+  let stopCheckpoint: ReturnType<typeof captureCheckpoint> | undefined;
+  try {
+    stopCheckpoint = captureCheckpoint(org, 'stopped');
+  } catch (err) {
+    console.error(
+      `org ${name}: could not capture the stop checkpoint:`,
+      err instanceof Error ? err.message : err,
+    );
   }
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
   org.pendingDispatch?.clear();

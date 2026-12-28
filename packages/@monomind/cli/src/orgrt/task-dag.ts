@@ -447,13 +447,13 @@ export class TaskDag {
   }
 
   toJSON(): OrgTask[] {
-    return this.all();
+    return structuredClone(this.all());
   }
 
   static fromJSON(data: OrgTask[]): TaskDag {
     const dag = new TaskDag();
     for (const t of data) {
-      dag.tasks.set(t.id, { ...t });
+      dag.tasks.set(t.id, structuredClone(t));
       const num = parseInt(t.id.replace('task-', ''), 10);
       if (!Number.isNaN(num) && num > dag.counter) dag.counter = num;
     }
