@@ -188,7 +188,12 @@ export async function requeueOpenAssignmentAfterContextLimit(opts: {
   const missingCount = Math.max(0, unsettled.length - reclaimedUnsettled);
   if (missingCount > 0) {
     const missing = unsettled.slice(0, missingCount).map(stripContextLimitNote).filter(Boolean);
-    if (missing.length > 0) mailbox.prepend(missing, { resentAssignment: true });
+    // With exact lifecycle events, unsettledPrompts were never started in the
+    // overflowing session; completing them in the fresh session is real new-mail
+    // progress, not a re-sent assignment.
+    if (missing.length > 0) {
+      mailbox.prepend(missing, meta?.exact ? undefined : { resentAssignment: true });
+    }
   }
   if (uncertainBatches.length > 0) {
     const markedUncertain = uncertainBatches
