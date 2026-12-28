@@ -7,7 +7,16 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -17,7 +26,12 @@ import { DOC_EXTENSIONS } from '../capabilities/cap-documents.js';
 import { ingestCommand } from '../commands/doc-ingest.js';
 import { namedTargets, rememberNamed } from '../knowledge/document-exclusion.js';
 import { monomindIgnore } from '../knowledge/document-ignore.js';
-import { ingestDirectory, ingestDocument, listDocuments } from '../knowledge/document-pipeline.js';
+import {
+  forgetStaleAutomatic,
+  ingestDirectory,
+  ingestDocument,
+  listDocuments,
+} from '../knowledge/document-pipeline.js';
 import { shutdownBridge } from '../memory/memory-bridge.js';
 
 const ORIGINAL_CWD = process.cwd();
@@ -240,5 +254,72 @@ describe('the hooks agree with the CLI', () => {
         cli.verdict(join(root, dir), true),
       ]);
     }
+  });
+});
+
+describe('deleted folders, missing files, and nested checkouts', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('archives deleted top-level folders and missing files in existing folders after 7 days', async () => {
+    write('other/guide.md');
+    write('plugins/gone.md');
+    write('plugins/stay.md');
+    await run('.');
+    expect(indexed()).toEqual(['other/guide.md', 'plugins/gone.md', 'plugins/stay.md']);
+
+    rmSync(join(root, 'other'), { recursive: true, force: true });
+    rmSync(join(root, 'plugins/gone.md'));
+
+    const day0 = Date.UTC(2026, 0, 1);
+    await forgetStaleAutomatic(root, { now: day0 });
+    expect(indexed()).toEqual(['other/guide.md', 'plugins/gone.md', 'plugins/stay.md']);
+
+    const report = await forgetStaleAutomatic(root, { now: day0 + 8 * DAY });
+    expect(indexed()).toEqual(['plugins/stay.md']);
+    expect(report?.archivePath && existsSync(report.archivePath)).toBe(true);
+    const archived = readFileSync(report!.archivePath!, 'utf8');
+    expect(archived).toContain('other/guide.md');
+    expect(archived).toContain('plugins/gone.md');
+  });
+
+  it('keeps the empty-folder guard and never drops files the user added by hand', async () => {
+    write('mounted/a.md');
+    await run('.');
+    write('manual/note.md');
+    await run('manual/note.md');
+    expect(indexed()).toEqual(['manual/note.md', 'mounted/a.md']);
+
+    // Empty folder (looks like an unmounted volume) and deleted hand-named file
+    rmSync(join(root, 'mounted/a.md'));
+    rmSync(join(root, 'manual'), { recursive: true, force: true });
+
+    const day0 = Date.UTC(2026, 0, 1);
+    await forgetStaleAutomatic(root, { now: day0 });
+    await forgetStaleAutomatic(root, { now: day0 + 8 * DAY });
+    expect(indexed()).toEqual(['manual/note.md', 'mounted/a.md']);
+
+    const archiveDir = join(root, '.monomind/knowledge/archive');
+    expect(existsSync(archiveDir) ? readdirSync(archiveDir) : []).toEqual([]);
+  });
+
+  it('skips nested git checkouts on `doc ingest .` while keeping git submodules and named folders', async () => {
+    write('README.md');
+    // Nested checkout (not a submodule)
+    mkdirSync(join(root, 'nested/.git'), { recursive: true });
+    write('nested/inside.md');
+    // Git submodule declared in .gitmodules (gitdir pointer file)
+    write(
+      '.gitmodules',
+      '[submodule "libs/sub"]\n\tpath = libs/sub\n\turl = https://example.invalid/sub.git\n',
+    );
+    write('libs/sub/.git', 'gitdir: ../../.git/modules/libs/sub\n');
+    write('libs/sub/guide.md');
+
+    await run('.');
+    expect(indexed()).toEqual(['README.md', 'libs/sub/guide.md']);
+
+    // Explicitly naming the nested checkout still indexes it
+    await run('nested');
+    expect(indexed()).toEqual(['README.md', 'libs/sub/guide.md', 'nested/inside.md']);
   });
 });

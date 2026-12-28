@@ -40,6 +40,42 @@ export function isDotName(name: string): boolean {
   return name.startsWith('.') && name !== '.monodesign';
 }
 
+function hasGitMarker(dir: string): boolean {
+  try {
+    fs.lstatSync(path.join(dir, '.git'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Submodule directories declared in `.gitmodules` under `repoRoot` (or its
+ *  nearest enclosing git root). Documents inside git submodules stay indexed. */
+function submodulePaths(startDir: string, withinDir?: string): Set<string> {
+  const paths = new Set<string>();
+  const checked = new Set<string>();
+  const readFrom = (dir: string) => {
+    const resolved = path.resolve(dir);
+    if (checked.has(resolved)) return;
+    checked.add(resolved);
+    let content: string;
+    try {
+      content = fs.readFileSync(path.join(resolved, '.gitmodules'), 'utf-8');
+    } catch {
+      return;
+    }
+    for (const line of content.split(/\r?\n/)) {
+      const m = /^\s*path\s*=\s*(.+?)\s*$/.exec(line);
+      if (!m) continue;
+      const rel = m[1].replace(/^["']|["']$/g, '').trim();
+      if (rel) paths.add(path.resolve(resolved, rel));
+    }
+  };
+  readFrom(startDir);
+  if (withinDir) readFrom(withinDir);
+  return paths;
+}
+
 /** Where a walk may lead. */
 export interface WalkBounds {
   /** The folder every file taken must really be in, links resolved. The
@@ -83,6 +119,10 @@ export function walkDocuments(
   }
   const ignore = monomindIgnore();
   const gitIgnored = automatic ? () => false : gitIgnoreUnder(root);
+  const submodules = submodulePaths(root, within);
+  const named = automatic?.named ?? [];
+  const isNamedSubdir = (dir: string) =>
+    named.some((n) => n === dir || n.startsWith(`${dir}${path.sep}`));
 
   function walk(dir: string, depth: number) {
     if (depth > 10) return;
@@ -111,6 +151,8 @@ export function walkDocuments(
       }
       const isDirectory = entry.isDirectory();
       if (isDirectory ? IGNORE_DIRS.has(entry.name) : !entry.isFile() && !entry.isSymbolicLink())
+        continue;
+      if (isDirectory && hasGitMarker(full) && !submodules.has(full) && !isNamedSubdir(full))
         continue;
       const verdict = ignore.verdict(full, isDirectory);
       if (verdict === 'excluded') continue;
@@ -144,6 +186,12 @@ export function isSweptDocument(root: string, filePath: string): boolean {
   const parts = path.relative(root, filePath).split(path.sep);
   if (parts.some(isDotName) || parts.slice(0, -1).some((p) => IGNORE_DIRS.has(p))) return false;
   if (isGeneratedDocument(filePath)) return false;
+  const submodules = submodulePaths(root);
+  let ancestor = path.resolve(root);
+  for (const seg of parts.slice(0, -1)) {
+    ancestor = path.join(ancestor, seg);
+    if (hasGitMarker(ancestor) && !submodules.has(ancestor)) return false;
+  }
   const verdict = monomindIgnore().verdict(filePath);
   return verdict === 'included' || (verdict !== 'excluded' && !isIgnoredByGit(root, filePath));
 }

@@ -11,6 +11,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../memory/memory-bridge.js';
+import { monomindDir } from '../utils/setup-dir.mjs';
 import { judgeDocuments, namedTargets } from './document-exclusion.js';
 import {
   createMetadataCache,
@@ -65,25 +66,113 @@ async function forgetStale(
   result.forgottenArchive = report.archivePath;
 }
 
+const MISSING_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+const FIRST_MISSING_FILE = 'missing-paths.json';
+
+function firstMissingPath(root: string): string {
+  return path.join(monomindDir(root), 'knowledge', FIRST_MISSING_FILE);
+}
+
+function readFirstMissing(root: string): Record<string, number> {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(firstMissingPath(root), 'utf-8')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeFirstMissing(root: string, map: Record<string, number>): void {
+  const file = firstMissingPath(root);
+  if (Object.keys(map).length === 0) {
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      /* not present */
+    }
+    return;
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(map, null, 2)}\n`, 'utf-8');
+}
+
+function isFileGone(filePath: string): boolean {
+  try {
+    fs.statSync(filePath);
+    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
+}
+
+function isHandNamed(filePath: string, root: string, named: string[]): boolean {
+  return named.some((target) => {
+    const resolved = path.resolve(target);
+    if (resolved === root) return false;
+    return filePath === resolved || filePath.startsWith(`${resolved}${path.sep}`);
+  });
+}
+
 /**
  * Bring the part of a project an automatic run takes (its top-level files,
  * `docs/` and `doc/`) in step: archive the records of files there that are gone
- * or excluded. A renamed top-level file has no directory sweep to do it.
+ * or excluded. For other folders inside the project, record `firstMissing` in
+ * `.monomind/knowledge/missing-paths.json` and archive after 7 days missing,
+ * keeping the empty-folder guard and never dropping paths the user added by hand.
  */
 export async function forgetStaleAutomatic(
   rootDir = getProjectRoot(),
+  opts?: { now?: number },
 ): Promise<ReconcileReport | undefined> {
   const root = path.resolve(rootDir);
   if (!hasKnowledgeMetadata(root)) return undefined;
+  const now = opts?.now ?? Date.now();
   // A docs/ that is gone was renamed or deleted: its files are gone with it.
   const directories = ['docs', 'doc']
     .map((name) => path.join(root, name))
     .filter((dir) => (doubt(dir) ?? 'missing') === 'missing');
+  const isImmediate = (file: string) =>
+    path.dirname(file) === root || directories.some((d) => file.startsWith(`${d}${path.sep}`));
+
+  const named = namedTargets(root, 'shared');
+  const tracked = readFirstMissing(root);
+  const nextTracked: Record<string, number> = {};
+  const expired = new Set<string>();
+  const topDoubtCache = new Map<string, ReturnType<typeof doubt>>();
+
+  for (const m of listDocuments(root, 'shared')) {
+    if (m.canonicalUrl || m.provenance) continue;
+    if (!m.filePath.startsWith(`${root}${path.sep}`)) continue;
+    if (isImmediate(m.filePath)) continue;
+    if (isHandNamed(m.filePath, root, named)) continue;
+
+    const rel = path.relative(root, m.filePath);
+    const topDir = path.join(root, rel.split(path.sep)[0]);
+    if (!topDoubtCache.has(topDir)) topDoubtCache.set(topDir, doubt(topDir));
+    const topDoubt = topDoubtCache.get(topDir);
+    if (topDoubt === 'empty' || topDoubt === 'unreadable') continue;
+
+    if (!isFileGone(m.filePath)) continue;
+    const first = tracked[m.filePath] ?? now;
+    if (now - first >= MISSING_GRACE_MS) {
+      expired.add(m.filePath);
+    } else {
+      nextTracked[m.filePath] = first;
+    }
+  }
+
+  writeFirstMissing(root, nextTracked);
+
   return reconcileIndex(root, {
     scope: 'shared',
     apply: true,
-    within: (file) =>
-      path.dirname(file) === root || directories.some((d) => file.startsWith(`${d}${path.sep}`)),
+    within: (file) => isImmediate(file) || expired.has(file),
   });
 }
 
