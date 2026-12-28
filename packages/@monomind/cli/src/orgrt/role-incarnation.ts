@@ -269,7 +269,12 @@ export function spawnRoleIncarnation(
           let message = err instanceof Error ? err.message : String(err);
           const isTurnLimit = /Reached maximum number of turns|error_max_turns/i.test(message);
           // Bounded like every other non-overflow recovery via otherAttempts.
-          if (isTurnLimit && !mailbox.isClosed && otherAttempts < BACKOFFS_MS.length) {
+          if (
+            isTurnLimit &&
+            !mailbox.isClosed &&
+            !mailbox.isDraining &&
+            otherAttempts < BACKOFFS_MS.length
+          ) {
             otherAttempts++;
             sessionOpts.resumeSessionId = undefined;
             mailbox.push(
@@ -404,7 +409,7 @@ export function spawnRoleIncarnation(
               return;
             }
           }
-          if (mailbox.isClosed || attempt >= BACKOFFS_MS.length) {
+          if (mailbox.isClosed || mailbox.isDraining || attempt >= BACKOFFS_MS.length) {
             crash();
             return;
           }

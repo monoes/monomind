@@ -13,6 +13,7 @@ import type { OrgDaemon } from '../../src/orgrt/daemon.js';
 import {
   createHarness,
   dispatchPatch,
+  gate,
   isFullyStopped,
   okTurn,
   readRuntime,
@@ -20,6 +21,7 @@ import {
   stoppedState,
   TASK_TEXT,
   waitAbort,
+  waitGateOrAbort,
 } from './lifecycle-fake-model.js';
 
 let activeDaemon: OrgDaemon | undefined;
@@ -281,4 +283,54 @@ describe('org-stop turn drain', () => {
     expect(elapsed).toBeLessThan(1_000);
     expect(readRuntime(root).status).toBe('stopped');
   }, 10_000);
+
+  it('does not start a new turn for queued mail during drain and delivers it once on resume', async () => {
+    const g = gate();
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker' && turn === 1) {
+        await waitGateOrAbort(g.wait, signal, release.signal);
+        yield* okTurn(sessionId, 'turn-1-done');
+      } else yield* okTurn(sessionId, 'followup-done');
+    });
+    activeDaemon = daemon;
+
+    const run = await boot();
+    run.agents.get('worker')!.mailbox.push('[message from boss] subject: follow\n\nFOLLOWUP');
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    g.open();
+    await drainPromise;
+
+    const beforeResume = (model.seenPrompts.get('worker') ?? []).filter((m) =>
+      m.includes('FOLLOWUP'),
+    ).length;
+    expect(beforeResume).toBe(0);
+    expect(model.startedTurns('worker')).toBe(1);
+    const rt = readRuntime(root);
+    const savedQueue: string[] = rt.checkpoint.roleState.worker.mailboxQueue;
+    expect(savedQueue.filter((m) => m.includes('FOLLOWUP'))).toHaveLength(1);
+
+    const resumed = await daemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    await vi.waitFor(
+      () => {
+        const afterResume = (model.seenPrompts.get('worker') ?? []).filter((m) =>
+          m.includes('FOLLOWUP'),
+        ).length;
+        expect(afterResume).toBe(1);
+      },
+      { timeout: 5_000 },
+    );
+    await new Promise((r) => setTimeout(r, 150));
+    const totalDeliveries = (model.seenPrompts.get('worker') ?? []).filter((m) =>
+      m.includes('FOLLOWUP'),
+    ).length;
+    expect(totalDeliveries).toBe(1);
+  }, 15_000);
 });

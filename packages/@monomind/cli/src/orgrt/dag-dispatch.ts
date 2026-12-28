@@ -112,7 +112,7 @@ export function batchOrder(lines: string[]): string[] {
 export function nudgeOpenTasksAtTurnEnd(running: RunningOrg, role: string): void {
   if (!running.taskDag) return;
   const agent = running.agents.get(role);
-  if (!agent || agent.mailbox.isClosed) return;
+  if (!agent || agent.mailbox.isClosed || agent.mailbox.isDraining) return;
   if (agent.mailbox.peek() !== undefined || running.pendingDispatch?.has(role)) return;
   const roleDef = running.def?.roles.find((r) => r.id === role);
   const needsEvidence =

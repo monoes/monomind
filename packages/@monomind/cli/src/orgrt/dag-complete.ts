@@ -272,7 +272,7 @@ export function dagCompleteTask(
         taskId,
         true,
       );
-      dispatchReadyTasks(daemon, org, running);
+      if (!daemon.stopping.has(org)) dispatchReadyTasks(daemon, org, running);
       return JSON.stringify({ error: `${refusal}${count}`, requeued: taskId });
     }
   }
@@ -308,7 +308,7 @@ export function dagCompleteTask(
         },
       });
     }
-    if (promoted.length > 0) dispatchReadyTasks(daemon, org, running);
+    if (promoted.length > 0 && !daemon.stopping.has(org)) dispatchReadyTasks(daemon, org, running);
     // run_config.notify_task_creator: a completion otherwise lives only on
     // the bus, and a creator waiting on it stays idle until the watchdog.
     // #319: the tag and the title come from the completed task itself, never

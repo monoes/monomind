@@ -260,14 +260,9 @@ export class Mailbox {
     return this.queue.splice(0, count);
   }
 
-  /** Begin a graceful drain: the current in-flight message (already yielded,
-   *  awaiting the consumer's next pull) is allowed to finish, but no further
-   *  queued message will ever be yielded. Synchronously sweeps and returns
-   *  everything NOT currently in flight so the caller can hand it to the
-   *  replacement incarnation without a race — anything still queued when
-   *  this returns will never be seen by this mailbox's stream() again.
-   *  Wakes a parked stream() (empty queue, nothing in flight) so it can
-   *  observe `draining` and return immediately instead of waiting forever. */
+  /** Begin a graceful drain for role replacement: let the in-flight message
+   *  finish, stop yielding queued messages, sweep and return them, and wake a
+   *  parked stream. */
   beginDrain(): string[] {
     this.draining = true;
     this.splitRemaining = 0;
@@ -276,6 +271,13 @@ export class Mailbox {
     this.wake?.();
     this.wake = null;
     return swept;
+  }
+
+  /** Stop yielding further queued messages without clearing the queue or closing the mailbox. */
+  holdDrain(): void {
+    this.draining = true;
+    this.wake?.();
+    this.wake = null;
   }
 
   /** The conversation holds the turn that just ended, so a later failure or

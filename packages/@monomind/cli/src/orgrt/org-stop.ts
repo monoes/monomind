@@ -160,17 +160,16 @@ async function finishStop(
       err instanceof Error ? err.message : err,
     );
   }
-  // #275: drop task dispatches still inside their coalescing window — the
-  // mailboxes they target are closed on the next line anyway.
+  // #275: drop task dispatches still inside their coalescing window before
+  // draining or closing mailboxes.
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
   org.pendingDispatch?.clear();
-  for (const a of org.agents.values()) a.mailbox.close();
+  for (const a of org.agents.values()) a.mailbox.holdDrain();
   // M2: stop endpoint retry timers (queued entries stay queued).
   stopEndpointRetries(daemon, name);
   // Planned completion (drainMs set): let roles currently inside a turn finish
-  // before aborting slots and closing tool providers. A plain stopOrg during
-  // this window fires cutShort; a caller with a smaller drainMs caps the
-  // remaining wait.
+  // without starting new turns from queued mail. A plain stopOrg during this
+  // window fires cutShort; a caller with a smaller drainMs caps the wait.
   if (drainMs !== undefined && drainMs > 0) {
     const active = [...org.agents.values()].filter((a) => a.mailbox.turnActive).map((a) => a.done);
     let drainTimer: ReturnType<typeof setTimeout> | undefined;
@@ -207,6 +206,9 @@ async function finishStop(
       drains.delete(name);
     }
   }
+  for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
+  org.pendingDispatch?.clear();
+  for (const a of org.agents.values()) a.mailbox.close();
   // Closing the mailbox stops new work being handed to a session, but does
   // NOT cancel a turn already in flight (e.g. mid provider call) — that
   // session can keep running, and eventually crash/finish, well past this
