@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { BRIDGE_MAX_VALUE_LEN } from '../memory/memory-bridge-core.js';
 import type { KgScope } from '../memory/memory-kg.js';
+import { excerptToQuotedHit, formatQuotedBlock } from '../utils/quoted-material.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
 import type { RunSummary } from './reporting.js';
@@ -202,16 +203,31 @@ export async function recallOrgMemory(
       });
     }
 
+    const quote = (hits: Parameters<typeof formatQuotedBlock>[0], max: number) =>
+      formatQuotedBlock(hits, max).join('\n');
     const sections: string[] = [];
     if (results.length)
       sections.push(
-        results.map((r, i) => `${i + 1}. [${r.key}] ${r.content.slice(0, 500)}`).join('\n\n'),
+        quote(
+          results.map((r) => ({ source: r.key, kind: 'memory', text: r.content })),
+          500,
+        ),
       );
     else sections.push('No matching flat org memory — answering from the org knowledge graph.');
-    if (graphContext) sections.push(`Knowledge graph:\n${graphContext}`);
+    if (graphContext) {
+      const graphHitsList = graphContext
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => ({ source: 'org knowledge graph', kind: 'knowledge graph', text: line }));
+      sections.push(`Knowledge graph:\n${quote(graphHitsList, 1024)}`);
+    }
     if (ruleHits.length)
       sections.push(
-        `Org rules:\n${ruleHits.map((r) => `- ${r.content.slice(0, 500)}`).join('\n')}`,
+        `Org rules:\n${quote(
+          ruleHits.map((r) => ({ source: r.key || 'org rule', kind: 'rule', text: r.content })),
+          500,
+        )}`,
       );
     if (graph?.truncated)
       sections.push(
@@ -256,12 +272,7 @@ export async function searchProjectKnowledge(
         text: `No matching documents in the Second Brain for that query.\n\n${DOCUMENT_SEARCH_SURFACES}`,
         hits: 0,
       };
-    const text = excerpts
-      .map(
-        (e, i) =>
-          `${i + 1}. [${e.filePath || 'unknown'}${e.scope === 'global' ? ' · global' : ''}] (${e.similarity.toFixed(2)})\n${e.text.slice(0, 400)}`,
-      )
-      .join('\n\n');
+    const text = formatQuotedBlock(excerpts.map(excerptToQuotedHit), 400).join('\n');
     return { text: `${text}\n\n${DOCUMENT_SEARCH_SURFACES}`, hits: excerpts.length };
   } catch (err) {
     return {

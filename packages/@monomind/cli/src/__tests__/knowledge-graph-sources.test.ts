@@ -182,9 +182,16 @@ describe('knowledge_search follows the sources of a fact', () => {
   it('never searches unverified notes, whatever they cite', async () => {
     await withStore(async (store) => {
       const { chunkId } = await seed(store);
+      const stripId = (rows: Result[]) =>
+        rows.map((r) => ({
+          ...r,
+          ...(r.text
+            ? { text: r.text.replace(/knowledge-data id="[0-9a-f]{12}"/g, 'knowledge-data id="X"') }
+            : {}),
+        }));
       const before = await ask();
       await assert([chunkId], 'session-distill:abc12345');
-      expect((await ask()).results).toEqual(before.results);
+      expect(stripId((await ask()).results)).toEqual(stripId(before.results));
     });
   });
 

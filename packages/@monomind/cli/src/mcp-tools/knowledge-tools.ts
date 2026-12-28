@@ -9,6 +9,7 @@ import {
   unembeddedWarning,
 } from '../knowledge/search-method.js';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
+import { markKnowledgeResult } from '../utils/quoted-material.js';
 import { captureResourceTools } from './capture-resource-tools.js';
 import { checkIngestPath, checkRemovePath } from './knowledge-paths.js';
 import { refusedSearchArgs } from './knowledge-search-args.js';
@@ -490,7 +491,7 @@ const knowledgeSearch: MCPTool = {
         },
         retrieval,
         ...(graphSources ? { graphSources } : {}),
-        results: fused,
+        results: fused.map((item) => markKnowledgeResult(item as Record<string, unknown>)),
         // Back-compat: excerpt-only view for existing consumers. Id/metadata
         // projection only — `results` already carries the full chunk text, so
         // repeating it here doubled the payload of every search response.
