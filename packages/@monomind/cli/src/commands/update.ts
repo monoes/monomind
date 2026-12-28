@@ -3,8 +3,9 @@
  * Auto-update system for @monomind packages (ADR-025)
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 import { checkForUpdates, DEFAULT_CONFIG, getInstalledVersion } from '../update/checker.js';
@@ -16,6 +17,7 @@ import {
 } from '../update/executor.js';
 import { clearCache } from '../update/rate-limiter.js';
 import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
+import { monomindDir } from '../utils/setup-dir.mjs';
 
 // Helper functions
 function formatUpdateType(type: string): string {
@@ -42,6 +44,34 @@ function hasLegacyPlatformMarker(cwd: string): boolean {
       return false;
     }
   });
+}
+
+function realOrResolve(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
+function isInitializedRepo(cwd: string): boolean {
+  const dir = monomindDir(cwd);
+  if (!existsSync(dir)) return false;
+  const homeState = join(homedir(), '.monomind');
+  return realOrResolve(dir) !== realOrResolve(homeState);
+}
+
+function printPostUpdateHints(cwd: string, dryRun = false): void {
+  if (!dryRun && isInitializedRepo(cwd)) {
+    output.printInfo(
+      'To refresh project files in this repository, run: monomind init upgrade --add-missing',
+    );
+  }
+  if (hasLegacyPlatformMarker(cwd)) {
+    output.printInfo(
+      'Legacy platform setup detected; run monomind platforms upgrade --all to review and migrate it.',
+    );
+  }
 }
 
 function formatPriority(priority: string): string {
@@ -122,20 +152,8 @@ const checkCommand: Command = {
       });
 
       output.writeln();
-      const autoUpdates = results.filter((r) => r.shouldAutoUpdate);
-      const manualUpdates = results.filter((r) => !r.shouldAutoUpdate);
-
-      if (autoUpdates.length > 0) {
-        output.printInfo(
-          `${autoUpdates.length} update(s) will be applied automatically on next startup`,
-        );
-      }
-
-      if (manualUpdates.length > 0) {
-        output.writeln();
-        output.printInfo('To update manually, run:');
-        output.writeln('  monomind update all');
-      }
+      output.printInfo('To update manually, run:');
+      output.writeln('  monomind update all');
 
       return { success: true };
     } finally {
@@ -177,11 +195,7 @@ const allCommand: Command = {
 
       if (results.length === 0) {
         output.printSuccess('All packages are up to date!');
-        if (hasLegacyPlatformMarker(ctx.cwd)) {
-          output.printInfo(
-            'Legacy platform setup detected; run monomind platforms upgrade --all to review and migrate it.',
-          );
-        }
+        printPostUpdateHints(ctx.cwd, Boolean(flags['dry-run']));
         return { success: true };
       }
 
@@ -235,11 +249,7 @@ const allCommand: Command = {
         }
       }
 
-      if (hasLegacyPlatformMarker(ctx.cwd)) {
-        output.printInfo(
-          'Legacy platform setup detected; run monomind platforms upgrade --all to review and migrate it.',
-        );
-      }
+      printPostUpdateHints(ctx.cwd, Boolean(flags['dry-run']));
 
       return { success: failed.length === 0 };
     } finally {

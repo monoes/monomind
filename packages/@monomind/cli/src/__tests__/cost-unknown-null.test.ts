@@ -23,7 +23,13 @@ const usage = (from: string, data: Record<string, unknown>, ts = 1): BusEvent =>
 describe('UsageTracker', () => {
   it('a missing cost is null, not 0', () => {
     const t = new UsageTracker();
-    expect(t.delta({ type: 'result', input_tokens: 4 })).toEqual({ in: 4, out: 0, usd: null });
+    expect(t.delta({ type: 'result', input_tokens: 4 })).toEqual({
+      in: 4,
+      out: 0,
+      cacheRead: 0,
+      cacheCreation: 0,
+      usd: null,
+    });
   });
 
   it('keeps the last known cumulative cost across an unknown round', () => {

@@ -444,6 +444,8 @@ export async function runAgentExecOnce(
             type: 'usage',
             input_tokens: d.in,
             output_tokens: d.out,
+            ...(d.cacheRead > 0 ? { cache_read_tokens: d.cacheRead } : {}),
+            ...(d.cacheCreation > 0 ? { cache_creation_tokens: d.cacheCreation } : {}),
             cost_usd: d.usd,
           });
           lastResult = m;
@@ -605,6 +607,8 @@ export async function runAgentExecOnce(
     ...(firstDeltaMs !== undefined ? { first_delta_ms: firstDeltaMs } : {}),
     input_tokens: totals.in,
     output_tokens: totals.out,
+    ...(totals.cacheRead > 0 ? { cache_read_tokens: totals.cacheRead } : {}),
+    ...(totals.cacheCreation > 0 ? { cache_creation_tokens: totals.cacheCreation } : {}),
     cost_usd: totals.usd,
     ...resultVisibility(lastResult, model),
   });

@@ -2,6 +2,7 @@
  * Init wizard subcommand — interactive setup
  */
 
+import { VERSION } from '../index.js';
 import {
   applyPlatformSelection,
   chooseDefaultPlatforms,
@@ -20,9 +21,11 @@ import { reportProjectMemory } from '../init/init-memory.js';
 import { OPTIONAL_PACKS } from '../init/packs.js';
 import { ingestDirectory } from '../knowledge/document-pipeline.js';
 import { unembeddedWarning } from '../knowledge/search-method.js';
+import { RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
-import { monomindNpxArgs } from '../platform-adapters/renderers/mcp.js';
+import { MCP_FLOATING_PIN } from '../platform-adapters/renderers/mcp.js';
 import { confirm, input, multiSelect, select } from '../prompt.js';
+import { EMBEDDING_MODELS_SIZE_LABEL } from '../routing/model-download.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
 export const wizardCommand: Command = {
@@ -174,12 +177,6 @@ export const wizardCommand: Command = {
                 hint: 'Session initialization',
                 selected: true,
               },
-              {
-                value: 'permissionRequest',
-                label: 'PermissionRequest',
-                hint: 'Auto-allow monomind tools',
-                selected: true,
-              },
             ],
           });
 
@@ -253,6 +250,11 @@ export const wizardCommand: Command = {
       });
       options.runtime.enableNeural = enableNeural;
 
+      output.writeln(
+        output.dim(
+          `Answering yes downloads the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL}) and search reranker (${RERANKER_SIZE_LABEL}) when online.`,
+        ),
+      );
       const enableEmbeddings = await confirm({
         message: 'Enable ONNX embedding system with hyperbolic support?',
         default: true,
@@ -281,6 +283,17 @@ export const wizardCommand: Command = {
           ],
         });
       }
+
+      const pinFlag = ctx.flags.pin;
+      const pin =
+        ctx.flags['no-pin'] === true
+          ? MCP_FLOATING_PIN
+          : pinFlag === true
+            ? VERSION
+            : typeof pinFlag === 'string'
+              ? pinFlag
+              : undefined;
+      if (pin) options.mcp = { ...options.mcp, pin, userPin: typeof pinFlag === 'string' };
 
       output.writeln();
       const spinner = output.createSpinner({ text: 'Initializing...' });
@@ -316,30 +329,9 @@ export const wizardCommand: Command = {
           return { success: false, exitCode: 1 };
         }
 
-        const { execFileSync } = await import('node:child_process');
-        try {
-          execFileSync(
-            process.platform === 'win32' ? 'npx.cmd' : 'npx',
-            [
-              ...monomindNpxArgs(ctx.flags.pin === 'latest' ? 'latest' : undefined).slice(1),
-              'embeddings',
-              'init',
-              '--model',
-              embeddingModel,
-              '--no-download',
-              '--force',
-            ],
-            {
-              stdio: 'pipe',
-              cwd: ctx.cwd,
-              timeout: 30000,
-            },
-          );
-          output.writeln(output.success('  ✓ Embeddings configured'));
-          embeddingsInitialized = true;
-        } catch {
-          output.writeln(output.dim('  Embeddings will be configured on first use'));
-        }
+        const { runEmbeddingsStep } = await import('../init/embeddings-step.js');
+        const step = await runEmbeddingsStep(embeddingModel);
+        embeddingsInitialized = step.configured;
       }
 
       const enableGates = await confirm({
@@ -350,20 +342,24 @@ export const wizardCommand: Command = {
       let gatesEnabled = false;
       if (enableGates) {
         try {
-          const { execFileSync } = await import('node:child_process');
-          execFileSync(
-            process.platform === 'win32' ? 'npx.cmd' : 'npx',
-            [
-              ...monomindNpxArgs(ctx.flags.pin === 'latest' ? 'latest' : undefined).slice(1),
-              'guidance',
-              'setup',
-              '--project-dir',
-              ctx.cwd,
-            ],
-            { stdio: 'pipe', cwd: ctx.cwd, timeout: 10000 },
-          );
-          gatesEnabled = true;
-          output.writeln(output.success('  ✓ Enforcement gates wired'));
+          const { guidanceCommand } = await import('./guidance.js');
+          const setupSub = guidanceCommand.subcommands?.find((c) => c.name === 'setup');
+          const gateRes = setupSub?.action
+            ? await setupSub.action({
+                args: [],
+                flags: { 'project-dir': ctx.cwd, _: [] },
+                cwd: ctx.cwd,
+                interactive: false,
+              })
+            : { success: false };
+          if (gateRes?.success) {
+            gatesEnabled = true;
+            output.writeln(output.success('  ✓ Enforcement gates wired'));
+          } else {
+            output.writeln(
+              output.dim('  Gates setup skipped (run `monomind guidance setup` manually)'),
+            );
+          }
         } catch {
           output.writeln(
             output.dim('  Gates setup skipped (run `monomind guidance setup` manually)'),

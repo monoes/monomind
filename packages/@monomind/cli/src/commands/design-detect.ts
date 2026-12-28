@@ -168,18 +168,22 @@ const detectSubcommand: Command = {
     const target = (ctx.flags.target as string) || ctx.args[0] || '.';
     const jsonOutput = ctx.flags.json as boolean;
 
-    output.writeln();
-    output.writeln(output.bold('Design Anti-Pattern Detection'));
-    output.writeln(output.dim('─'.repeat(50)));
+    if (!jsonOutput) {
+      output.writeln();
+      output.writeln(output.bold('Design Anti-Pattern Detection'));
+      output.writeln(output.dim('─'.repeat(50)));
+    }
 
     const cliPath = resolveMonodesignCli();
     if (!cliPath) {
-      printEngineMissing();
+      if (!jsonOutput) printEngineMissing();
       return { success: false, message: 'monodesign detection engine not found' };
     }
 
-    output.writeln(output.dim(`Scanning: ${target}`));
-    output.writeln();
+    if (!jsonOutput) {
+      output.writeln(output.dim(`Scanning: ${target}`));
+      output.writeln();
+    }
 
     const forwardArgs: string[] = ['detect', target];
     if (jsonOutput) forwardArgs.push('--json');
@@ -243,18 +247,22 @@ const fixSubcommand: Command = {
     const jsonOutput = ctx.flags.json as boolean;
     const rule = ctx.flags.rule as string | undefined;
 
-    output.writeln();
-    output.writeln(output.bold('Design Anti-Pattern Auto-Fix'));
-    output.writeln(output.dim('─'.repeat(50)));
+    if (!jsonOutput) {
+      output.writeln();
+      output.writeln(output.bold('Design Anti-Pattern Auto-Fix'));
+      output.writeln(output.dim('─'.repeat(50)));
+    }
 
     const cliPath = resolveMonodesignCli();
     if (!cliPath) {
-      printEngineMissing();
+      if (!jsonOutput) printEngineMissing();
       return { success: false, message: 'monodesign detection engine not found' };
     }
 
-    output.writeln(output.dim(`Fixing: ${target}${dryRun ? ' (dry run)' : ''}`));
-    output.writeln();
+    if (!jsonOutput) {
+      output.writeln(output.dim(`Fixing: ${target}${dryRun ? ' (dry run)' : ''}`));
+      output.writeln();
+    }
 
     const forwardArgs: string[] = ['fix', target];
     if (dryRun) forwardArgs.push('--dry-run');

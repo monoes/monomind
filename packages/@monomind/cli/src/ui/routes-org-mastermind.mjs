@@ -2,15 +2,49 @@ import path from 'node:path';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import fs, { isDeniedPath, isPathInside } from './project-fs.mjs';
 
-// Resolves data/sessions/<id>.json for a session id taken from the URL, or
+// Resolves data/sessions/<id>.<ext> for a session id taken from the URL, or
 // null when the id is not one the session writers produce (same pattern and
 // length cap as server-mastermind-event.mjs) or escapes the sessions dir.
-function _sessionFile(ctx, sid) {
+function _sessionFile(ctx, sid, ext = 'jsonl') {
   if (typeof sid !== 'string' || !sid || sid.length > 128 || !ctx.SESSION_ID_RE.test(sid))
     return null;
   const sessDir = path.join(ctx.projectDir || process.cwd(), 'data', 'sessions');
-  const file = path.join(sessDir, `${sid}.json`);
+  const file = path.join(sessDir, `${sid}.${ext}`);
   return isPathInside(sessDir, file) ? file : null;
+}
+
+function _readSessionFromJsonl(sid, sessFile) {
+  const sessDir = path.dirname(sessFile);
+  let entry = { id: sid };
+  try {
+    const idx = JSON.parse(fs.readFileSync(path.join(sessDir, '_index.json'), 'utf8'));
+    const found = Array.isArray(idx) ? idx.find((e) => e.id === sid) : null;
+    if (found) entry = found;
+  } catch (_) {}
+  const jl = fs.readFileSync(sessFile, 'utf8');
+  const events = jl
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      try {
+        return JSON.parse(l);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+  const startEv = events.find((e) => e.type === 'session:start');
+  const completeEv = [...events].reverse().find((e) => e.type === 'session:complete');
+  const eventStatus = completeEv ? completeEv.status || 'complete' : 'running';
+  return {
+    ...entry,
+    ts: entry.ts ?? startEv?.ts ?? events[0]?.ts ?? 0,
+    ...(entry.endTs === undefined && completeEv?.ts ? { endTs: completeEv.ts } : {}),
+    prompt: entry.prompt ?? startEv?.prompt ?? '',
+    status: entry.status ?? eventStatus,
+    events,
+  };
 }
 
 // Org dashboard routes: artifacts, mastermind events, stream, sessions and pages.
@@ -223,19 +257,24 @@ export async function handleOrgMastermindRoutes(req, res, url, corsOrigin, ctx) 
   if (req.method === 'GET' && url.match(/^\/api\/mastermind\/session\/[^/]+\/trace$/)) {
     try {
       const sid = url.split('/')[4];
-      const sessFile = _sessionFile(ctx, sid);
-      if (!sessFile) {
+      const sessFile = _sessionFile(ctx, sid, 'jsonl');
+      const legacyFile = _sessionFile(ctx, sid, 'json');
+      if (!sessFile || !legacyFile) {
         res.writeHead(400);
         res.end('Invalid session id');
         return true;
       }
       let s = null;
       if (fs.existsSync(sessFile)) {
-        s = JSON.parse(fs.readFileSync(sessFile, 'utf8'));
+        s = _readSessionFromJsonl(sid, sessFile);
+      } else if (fs.existsSync(legacyFile)) {
+        s = JSON.parse(fs.readFileSync(legacyFile, 'utf8'));
       } else {
         const f = path.join(ctx.projectDir || process.cwd(), 'data', 'mastermind-sessions.json');
-        const sessions = JSON.parse(fs.readFileSync(f, 'utf8'));
-        s = sessions.find((x) => x.id === sid);
+        if (fs.existsSync(f)) {
+          const sessions = JSON.parse(fs.readFileSync(f, 'utf8'));
+          s = sessions.find((x) => x.id === sid);
+        }
       }
       if (!s) {
         res.writeHead(404);
@@ -291,19 +330,28 @@ export async function handleOrgMastermindRoutes(req, res, url, corsOrigin, ctx) 
   if (req.method === 'GET' && url.startsWith('/api/mastermind/session/')) {
     try {
       const sid = url.slice('/api/mastermind/session/'.length);
-      const sessFile = _sessionFile(ctx, sid);
-      if (!sessFile) {
+      const sessFile = _sessionFile(ctx, sid, 'jsonl');
+      const legacyFile = _sessionFile(ctx, sid, 'json');
+      if (!sessFile || !legacyFile) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Invalid session id' }));
         return true;
       }
-      // Check individual session file first
+      // Check individual session file first (.jsonl, then legacy .json)
       if (fs.existsSync(sessFile)) {
         res.writeHead(200, {
           'Content-Type': 'application/json',
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
         });
-        res.end(fs.readFileSync(sessFile, 'utf8'));
+        res.end(JSON.stringify(_readSessionFromJsonl(sid, sessFile)));
+        return true;
+      }
+      if (fs.existsSync(legacyFile)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
+        });
+        res.end(fs.readFileSync(legacyFile, 'utf8'));
         return true;
       }
       const f = path.join(ctx.projectDir || process.cwd(), 'data', 'mastermind-sessions.json');
