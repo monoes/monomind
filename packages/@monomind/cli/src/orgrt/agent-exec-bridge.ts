@@ -167,34 +167,58 @@ export class StdioToolBridge {
 
 // ─── usage accounting (cumulative→delta, session.ts parity) ────────────────
 
+export interface UsageCounts {
+  in: number;
+  out: number;
+  cacheRead: number;
+  cacheCreation: number;
+  usd: number | null;
+}
+
 export class UsageTracker {
-  private cumulative = new Map<string, { in: number; out: number; usd: number | null }>();
+  private cumulative = new Map<string, UsageCounts>();
   /** Running sum of every delta; `usd` stays null until a cost is reported. */
-  readonly total: { in: number; out: number; usd: number | null };
+  readonly total: UsageCounts;
   /** `spentUsd`: what earlier attempts of this turn already cost (#860). */
   constructor(spentUsd: number | null = null) {
-    this.total = { in: 0, out: 0, usd: spentUsd };
+    this.total = { in: 0, out: 0, cacheRead: 0, cacheCreation: 0, usd: spentUsd };
   }
   /** `usd` is null when the runner reported no cost (unknown, never $0):
    *  a missing or non-finite `cost_usd` stays null instead of becoming 0. */
-  delta(m: AgentMessage): { in: number; out: number; usd: number | null } {
+  delta(m: AgentMessage): UsageCounts {
     const key = m.session_id ?? '';
-    const prev = this.cumulative.get(key) ?? { in: 0, out: 0, usd: null };
+    const prev = this.cumulative.get(key) ?? {
+      in: 0,
+      out: 0,
+      cacheRead: 0,
+      cacheCreation: 0,
+      usd: null,
+    };
     // #860: on a resumed session `run_cost_usd` leaves the earlier turns out.
     const cost = m.run_cost_usd === undefined ? m.cost_usd : m.run_cost_usd;
     const usd = typeof cost === 'number' && Number.isFinite(cost) ? cost : null;
-    const cur = { in: m.input_tokens ?? 0, out: m.output_tokens ?? 0, usd };
+    const cur: UsageCounts = {
+      in: m.input_tokens ?? 0,
+      out: m.output_tokens ?? 0,
+      cacheRead: m.cache_read_input_tokens ?? 0,
+      cacheCreation: m.cache_creation_input_tokens ?? 0,
+      usd,
+    };
     // Runners that report per-turn (not cumulative) usage would produce
     // negatives under naive differencing; treat decreasing totals as fresh.
-    const d = {
+    const d: UsageCounts = {
       in: Math.max(0, cur.in - prev.in),
       out: Math.max(0, cur.out - prev.out),
+      cacheRead: Math.max(0, cur.cacheRead - prev.cacheRead),
+      cacheCreation: Math.max(0, cur.cacheCreation - prev.cacheCreation),
       usd: usd === null ? null : Math.max(0, usd - (prev.usd ?? 0)),
     };
     // An unknown cost keeps the last known cumulative figure as the base.
     this.cumulative.set(key, { ...cur, usd: usd ?? prev.usd });
     this.total.in += d.in;
     this.total.out += d.out;
+    this.total.cacheRead += d.cacheRead;
+    this.total.cacheCreation += d.cacheCreation;
     if (d.usd !== null) this.total.usd = (this.total.usd ?? 0) + d.usd;
     return d;
   }
