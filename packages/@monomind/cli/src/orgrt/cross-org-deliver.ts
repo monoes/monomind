@@ -34,7 +34,8 @@ export async function deliver(
     role: targetRole,
     qualified: toQualified,
   } = resolveAddress(fromOrg, to);
-  const targetOrg = daemon.orgs.get(targetOrgName) ?? drainingOrg(daemon, targetOrgName);
+  const targetOrg =
+    daemon.orgs.get(targetOrgName) ?? (cross ? undefined : drainingOrg(daemon, targetOrgName));
   const src = daemon.orgs.get(fromOrg) ?? drainingOrg(daemon, fromOrg);
   // A message queued for a role that has no session yet leaves no 'message' event (it is delivered at the spawn);
   // the lead watch needs to know it was sent, so say so once it is safely queued (lead-watch.ts).

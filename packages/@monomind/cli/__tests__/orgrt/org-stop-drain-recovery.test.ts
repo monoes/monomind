@@ -2,11 +2,13 @@
 // Verifies drain error handling, cross-org delivery during drain, and mid-drain
 // checkpoint persistence using the real OrgDaemon with fake providers.
 
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import type { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { peekInbox } from '../../src/orgrt/inbox.js';
 import {
   createHarness,
   dispatchPatch,
@@ -237,5 +239,116 @@ describe('drain transient and turn-limit recovery', () => {
     expect(rt.checkpoint.roleState.worker.status).toBe('crashed');
     expect(rt.checkpoint.roleState.worker.mailboxClosed).toBe(true);
     expect(rt.checkpoint.tasks.find((t: any) => t.id === 'task-1')?.status).toBe('failed');
+  }, 15_000);
+});
+
+describe('cross-org mail to a draining org', () => {
+  it('queues mail from another org into inbox.jsonl and wakes the org after drain, while same-org mail stays in the drain checkpoint', async () => {
+    const g = gate();
+    let workerCalls = 0;
+    let sameOrgReceipt = '';
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker') {
+        workerCalls++;
+        if (workerCalls === 1) {
+          await waitGateOrAbort(g.wait, signal, release.signal);
+          const r = (await tools
+            .get('org_send')!
+            .handler({ to: 'boss', subject: 'same-org', message: 'SAME_ORG_DRAIN_NOTE' })) as {
+            text: string;
+          };
+          sameOrgReceipt = r.text;
+          yield* okTurn(sessionId, 'finished');
+        } else {
+          yield* okTurn(sessionId, 'ok');
+        }
+      } else {
+        yield* okTurn(sessionId, 'ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    // Also define a second org ("beta") so cross-org delivery is realistic.
+    mkdirSync(join(root, '.monomind/orgs'), { recursive: true });
+    writeFileSync(
+      join(root, '.monomind/orgs/beta.json'),
+      JSON.stringify({
+        name: 'beta',
+        goal: 'sender org',
+        run_config: { idle_minutes: 0 },
+        roles: [
+          {
+            id: 'boss',
+            title: 'Boss',
+            type: 'boss',
+            reports_to: null,
+            budget_usd: 5,
+            policy: { denyTools: ['Bash', 'WebFetch', 'WebSearch'] },
+          },
+        ],
+      }),
+    );
+
+    const first = await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 10_000, closedBy: 'org-complete' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Mail from ANOTHER org ("beta:boss") to draining "alpha:boss" must go to inbox.jsonl, not the draining mailbox.
+    const crossReceipt = await daemon.deliver(
+      'beta',
+      'boss',
+      'alpha:boss',
+      'handoff',
+      'CROSS_ORG_DRAIN_PAYLOAD',
+    );
+    expect(crossReceipt).toContain('queued for alpha:boss');
+    expect(peekInbox(root, 'alpha').some((m) => m.body.includes('CROSS_ORG_DRAIN_PAYLOAD'))).toBe(
+      true,
+    );
+    expect(
+      first.agents
+        .get('boss')!
+        .mailbox.serialize()
+        .queue.some((m) => m.includes('CROSS_ORG_DRAIN_PAYLOAD')),
+    ).toBe(false);
+
+    // Let the drain finish (worker sends same-org mail to boss during drain).
+    g.open();
+    await drainPromise;
+    expect(sameOrgReceipt).toBe('delivered to boss');
+    expect(peekInbox(root, 'alpha').some((m) => m.body.includes('SAME_ORG_DRAIN_NOTE'))).toBe(false);
+    expect(
+      first.agents
+        .get('boss')!
+        .mailbox.serialize()
+        .queue.some((m) => m.includes('SAME_ORG_DRAIN_NOTE')),
+    ).toBe(true);
+
+    // autoWake starts a new run of alpha after the drain ends and delivers the queued cross-org mail once.
+    await vi.waitFor(
+      () => {
+        const cur = daemon.getOrg('alpha');
+        expect(cur && cur.run !== first.run).toBeTruthy();
+        expect(
+          (model.seenPrompts.get('boss') ?? []).some((m) => m.includes('CROSS_ORG_DRAIN_PAYLOAD')),
+        ).toBe(true);
+      },
+      { timeout: 5_000 },
+    );
+    const deliveries = (model.seenPrompts.get('boss') ?? []).filter((m) =>
+      m.includes('CROSS_ORG_DRAIN_PAYLOAD'),
+    );
+    expect(deliveries).toHaveLength(1);
+    expect(existsSync(join(root, '.monomind/orgs/alpha/runtime.json'))).toBe(true);
+    expect(readFileSync(join(root, '.monomind/orgs/alpha/runtime.json'), 'utf8')).not.toContain(
+      'CROSS_ORG_DRAIN_PAYLOAD',
+    );
   }, 15_000);
 });
