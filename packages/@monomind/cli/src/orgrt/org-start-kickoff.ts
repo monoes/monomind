@@ -10,23 +10,26 @@ import type { TaskDag } from './task-dag.js';
 const STALE_BOSS_MAIL_RE =
   /^(?:Org "[^"]+" (?:started|resumed) |\[system:turn-continue\]|\[system:context-limit\])/;
 
-/** Prepare a checkpointed role for a boss-crash restart: revive the crashed
- *  coordinator with a fresh session and drop stale kickoff/system lines from
- *  its queue while preserving any real unread mail. */
+/** Prepare a checkpointed role for a boss-crash restart: every role starts a
+ *  fresh session, and the crashed coordinator is revived with stale kickoff
+ *  and system lines removed from its queue. */
 export function prepareBossRestartRole(
   roleId: string,
   bossRoleId: string,
   roleState: RoleCheckpoint,
 ): RoleCheckpoint {
-  if (roleId !== bossRoleId) return roleState;
-  return {
+  const fresh: RoleCheckpoint = {
     ...roleState,
+    sessionId: undefined,
+    sessionTotals: undefined,
+  };
+  if (roleId !== bossRoleId) return fresh;
+  return {
+    ...fresh,
     status: 'stopped',
     mailboxClosed: false,
     mailboxCloseReason: undefined,
     error: undefined,
-    sessionId: undefined,
-    sessionTotals: undefined,
     mailboxQueue: roleState.mailboxQueue.filter((m) => !STALE_BOSS_MAIL_RE.test(m)),
   };
 }

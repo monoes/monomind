@@ -389,7 +389,7 @@ async function startOrgInner(
     // about the task, so put it back to 'ready' and re-dispatch.
     for (const task of running.taskDag.all()) {
       if (task.status !== 'running') continue;
-      if (checkpoint.roleState[task.assignee]?.sessionId) continue;
+      if (!options.bossRestart && checkpoint.roleState[task.assignee]?.sessionId) continue;
       running.taskDag.requeue(task.id);
     }
     decisionOps.dispatchReadyTasks(daemon, name, running);

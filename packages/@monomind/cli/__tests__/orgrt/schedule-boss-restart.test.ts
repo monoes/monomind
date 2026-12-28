@@ -296,4 +296,91 @@ describe('scheduleBossRestart Race Prevention (Task 2)', () => {
       await daemon.stopAll().catch(() => {});
     }
   }, 15_000);
+
+  it('starts fresh worker sessions and dispatches ready and running tasks once after boss restart', async () => {
+    const release = new AbortController();
+    let workerFirstRunDone = false;
+    let firstRun: ReturnType<OrgDaemon['getOrg']>;
+    const workerSessionIds: string[] = [];
+    const { daemon, model } = createHarness(testRoot, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'worker') {
+        workerSessionIds.push(sessionId);
+        if (!firstRun || daemon.getOrg('alpha') === firstRun) {
+          if (turn === 1) {
+            // Finish turn 1 so worker records a sessionId in run 1.
+            workerFirstRunDone = true;
+            yield* okTurn(sessionId, 'warmup done');
+          } else {
+            await waitAbort(signal, release.signal);
+          }
+        } else {
+          await waitAbort(signal, release.signal);
+        }
+      } else if (roleId === 'boss' && turn === 1 && (!firstRun || daemon.getOrg('alpha') === firstRun)) {
+        await tools.get('org_send')!.handler({ to: 'worker', subject: 'warmup', message: 'say hi' });
+        yield* okTurn(sessionId, 'warmed up');
+      } else {
+        yield* okTurn(sessionId, 'boss ok');
+      }
+    });
+    try {
+      firstRun = await daemon.startOrg('alpha', TASK_TEXT);
+      await vi.waitFor(() => expect(workerFirstRunDone).toBe(true), { timeout: 5_000 });
+      await vi.waitFor(() => expect(firstRun!.agents.get('worker')?.sessionId).toBeTruthy(), {
+        timeout: 5_000,
+      });
+      const oldSessionId = firstRun.agents.get('worker')!.sessionId!;
+
+      // Create one running task (already consumed by worker turn 2) and one ready task (not yet dispatched).
+      const runningTask = firstRun.taskDag!.add('finish migration', 'worker');
+      firstRun.taskDag!.markRunning(runningTask.id);
+      firstRun.agents.get('worker')!.mailbox.push(`[task:${runningTask.id}] finish migration`);
+      await vi.waitFor(() => expect(model.startedTurns('worker')).toBe(2), { timeout: 5_000 });
+      const readyTask = firstRun.taskDag!.add('run smoke tests', 'worker');
+      expect(readyTask.status).toBe('ready');
+
+      const beforePrompts = (model.seenPrompts.get('worker') ?? []).length;
+      daemon.scheduleBossRestart('alpha');
+      await vi.waitFor(
+        () => {
+          const cur = daemon.getOrg('alpha');
+          expect(cur && cur !== firstRun).toBeTruthy();
+        },
+        { timeout: 8_000 },
+      );
+
+      await vi.waitFor(
+        () => {
+          const after = (model.seenPrompts.get('worker') ?? []).slice(beforePrompts);
+          expect(after.some((m) => m.includes('finish migration'))).toBe(true);
+          expect(after.some((m) => m.includes('run smoke tests'))).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+      await new Promise((r) => setTimeout(r, 700));
+
+      const after = (model.seenPrompts.get('worker') ?? []).slice(beforePrompts);
+      expect(after.filter((m) => m.includes('finish migration'))).toHaveLength(1);
+      expect(after.filter((m) => m.includes('run smoke tests'))).toHaveLength(1);
+      const restarted = daemon.getOrg('alpha')!;
+      const dispatchedIds = restarted
+        .busEvents()
+        .filter((e) => e.reason === 'task-dispatched')
+        .map((e) => (e.data as { taskId?: string })?.taskId);
+      expect(dispatchedIds.filter((id) => id === runningTask.id)).toHaveLength(1);
+      expect(dispatchedIds.filter((id) => id === readyTask.id)).toHaveLength(1);
+      expect(restarted.taskDag!.get(runningTask.id)?.status).toBe('running');
+      expect(restarted.taskDag!.get(readyTask.id)?.status).toBe('running');
+      expect(workerSessionIds.at(-1)).not.toBe(oldSessionId);
+    } finally {
+      release.abort();
+      await daemon.stopAll().catch(() => {});
+    }
+  }, 15_000);
 });
