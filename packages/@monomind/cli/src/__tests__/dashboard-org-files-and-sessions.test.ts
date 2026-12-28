@@ -117,4 +117,33 @@ describe('mastermind session routes with .jsonl session files', () => {
     expect(traceRes.text).toContain('SESSION START');
     expect(traceRes.text).toContain('SESSION COMPLETE');
   }, 30_000);
+
+  it('falls back to legacy data/sessions/<id>.json when no .jsonl exists', async () => {
+    const sessDir = join(dir, 'data', 'sessions');
+    mkdirSync(sessDir, { recursive: true });
+    writeFileSync(
+      join(sessDir, 'old-1.json'),
+      JSON.stringify({
+        id: 'old-1',
+        ts: 1700000000000,
+        prompt: 'legacy session',
+        status: 'complete',
+        domains: ['core'],
+        events: [{ type: 'session:start', ts: 1700000000000, prompt: 'legacy session' }],
+      }),
+    );
+
+    const sessRes = await dash.send('GET', '/api/mastermind/session/old-1');
+    expect(sessRes.status).toBe(200);
+    expect(JSON.parse(sessRes.text)).toMatchObject({
+      id: 'old-1',
+      prompt: 'legacy session',
+      status: 'complete',
+    });
+
+    const traceRes = await dash.send('GET', '/api/mastermind/session/old-1/trace');
+    expect(traceRes.status).toBe(200);
+    expect(traceRes.text).toContain('# Mastermind Session Trace: old-1');
+    expect(traceRes.text).toContain('legacy session');
+  }, 30_000);
 });
