@@ -29,7 +29,9 @@ describe('knowledge-paths with MONOMIND_CWD distinct from process.cwd()', () => 
     process.chdir(dirB);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    const { shutdownBridge } = await import('../memory/memory-bridge.js');
+    await shutdownBridge();
     process.chdir(originalCwd);
     if (originalMmCwd === undefined) delete process.env.MONOMIND_CWD;
     else process.env.MONOMIND_CWD = originalMmCwd;
@@ -64,5 +66,32 @@ describe('knowledge-paths with MONOMIND_CWD distinct from process.cwd()', () => 
   it('checkRemovePath enforces MONOMIND_CWD rather than process.cwd()', () => {
     expect(checkRemovePath(join(dirA, 'in-a.md'), false).valid).toBe(true);
     expect(checkRemovePath(join(dirB, 'in-b.md'), false).valid).toBe(false);
+  });
+
+  it('knowledge_ingest and knowledge_remove resolve relative paths against MONOMIND_CWD, with cwd fallback on remove', async () => {
+    const { knowledgeTools } = await import('../mcp-tools/knowledge-tools.js');
+    const { ingestDocument } = await import('../knowledge/document-pipeline.js');
+    const ingest = knowledgeTools.find((t) => t.name === 'knowledge_ingest')!;
+    const remove = knowledgeTools.find((t) => t.name === 'knowledge_remove')!;
+    const parse = (res: unknown) =>
+      JSON.parse(String((res as { content: Array<{ text: string }> }).content[0].text)) as Record<
+        string,
+        unknown
+      >;
+
+    // Round-trip a relative path in MONOMIND_CWD (dirA) while cwd is dirB.
+    const ingRes = parse(await ingest.handler({ path: 'in-a.md' }, {} as never));
+    expect(ingRes.success).toBe(true);
+    const remRes = parse(await remove.handler({ path: 'in-a.md' }, {} as never));
+    expect(remRes.success).toBe(true);
+    expect(remRes.filePath).toBe(join(dirA, 'in-a.md'));
+
+    // Pre-existing record indexed under process.cwd() (dirB) remains removable via relative path fallback.
+    const legacyB = join(dirB, 'in-b.md');
+    const preIng = await ingestDocument(legacyB, 'shared', dirA);
+    expect(preIng.error).toBeUndefined();
+    const remLegacy = parse(await remove.handler({ path: 'in-b.md' }, {} as never));
+    expect(remLegacy.success).toBe(true);
+    expect(remLegacy.filePath).toBe(legacyB);
   });
 });

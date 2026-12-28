@@ -550,25 +550,37 @@ const knowledgeRemove: MCPTool = {
       '../knowledge/document-pipeline.js'
     );
     const { getProjectRoot } = await import('../memory/memory-bridge.js');
+    const { getProjectCwd } = await import('../utils/paths.js');
     const pathMod = await import('node:path');
 
     const scope = isGlobal ? 'global' : String(input.scope || 'shared');
     // The scope decides the store — see the same fix in `doc remove`.
     const root = getKnowledgeRoot(scope, getProjectRoot());
-    const target = pathMod.resolve(pathCheck.sanitized!);
+    const raw = pathCheck.sanitized!;
+    const primary = pathMod.resolve(getProjectCwd(), raw);
+    const fallback = pathMod.isAbsolute(raw) ? undefined : pathMod.resolve(raw);
 
     try {
       const indexed = listDocuments(root, scope);
+      const isIndexed = (candidate: string) =>
+        indexed.some((d) => pathMod.resolve(d.filePath) === candidate);
+      const target =
+        !isIndexed(primary) && fallback && fallback !== primary && isIndexed(fallback)
+          ? fallback
+          : primary;
       // The boundary for every store: only an indexed record is removed.
-      if (!indexed.some((d) => pathMod.resolve(d.filePath) === target)) {
+      if (!isIndexed(target)) {
         const { otherStoreHint } = await import('./knowledge-remove-hint.js');
+        const hint =
+          otherStoreHint(primary, isGlobal) ||
+          (fallback && fallback !== primary ? otherStoreHint(fallback, isGlobal) : '');
         return {
           content: [
             {
               type: 'text',
               text: JSON.stringify({
                 success: false,
-                error: `Not indexed under scope '${scope}': ${input.path}${otherStoreHint(target, isGlobal)}`,
+                error: `Not indexed under scope '${scope}': ${input.path}${hint}`,
                 indexedCount: indexed.length,
               }),
             },
