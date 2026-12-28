@@ -15,6 +15,7 @@ import { bumpGeneration } from './sql-generation.js';
 import type { KeyGroup, OrphanRows } from './types.js';
 
 const ORPHAN_WHERE = 'entry_id NOT IN (SELECT id FROM memory_entries)';
+const FTS_ORPHAN_WHERE = `${ORPHAN_WHERE} OR rowid NOT IN (SELECT MAX(rowid) FROM memory_entries_fts GROUP BY entry_id)`;
 
 export const sqlBackendMaintenanceMethods = {
   async deleteByKeyPrefix(this: SqlBackend, namespace: string, prefix: string): Promise<number> {
@@ -72,18 +73,19 @@ export const sqlBackendMaintenanceMethods = {
     return [...groups.values()];
   },
 
-  /** Rows whose entry no longer exists. Counts always; deletes when `apply`. */
+  /** Rows whose entry no longer exists (plus stale duplicate FTS index rows).
+   *  Counts always; deletes when `apply`. Touches index tables only. */
   async purgeOrphans(this: SqlBackend, apply: boolean): Promise<OrphanRows> {
     this.ensureInitialized();
     const d = this.driver!;
     return d.transaction(() => {
-      const purge = (table: string): number => {
-        const n = Number(d.get(`SELECT COUNT(*) AS c FROM ${table} WHERE ${ORPHAN_WHERE}`)?.c ?? 0);
-        if (apply && n > 0) d.run(`DELETE FROM ${table} WHERE ${ORPHAN_WHERE}`);
+      const purge = (table: string, where: string = ORPHAN_WHERE): number => {
+        const n = Number(d.get(`SELECT COUNT(*) AS c FROM ${table} WHERE ${where}`)?.c ?? 0);
+        if (apply && n > 0) d.run(`DELETE FROM ${table} WHERE ${where}`);
         return n;
       };
       return {
-        fts: this._fts5Available ? purge('memory_entries_fts') : 0,
+        fts: this._fts5Available ? purge('memory_entries_fts', FTS_ORPHAN_WHERE) : 0,
         embeddings: purge('memory_embeddings'),
         tags: purge('memory_entry_tags'),
       };

@@ -252,6 +252,33 @@ for (const d of DRIVERS) {
         insert('INSERT OR REPLACE', 'a', 'third');
         expect(indexed('a')).toEqual(['third']);
       });
+
+      it('removes the old FTS row when INSERT OR REPLACE replaces by (namespace, key) with a new id', () => {
+        initializeSchema(driver);
+        if (!hasFTS5Table(driver)) return;
+        const insertKey = (verb: string, id: string, key: string, content: string) =>
+          driver.run(
+            `${verb} INTO memory_entries
+              (id, key, content, type, namespace, tags, metadata, access_level,
+               created_at, updated_at, "references", last_accessed_at)
+             VALUES (?, ?, ?, 'semantic', 'ns', '[]', '{}', 'private', 1, 1, '[]', 1)`,
+            [id, key, content],
+          );
+
+        insertKey('INSERT OR REPLACE', 'id-1', 'shared-key', 'alpha old text');
+        insertKey('INSERT OR REPLACE', 'id-2', 'shared-key', 'beta new text');
+
+        expect(indexed('id-1')).toEqual([]);
+        expect(indexed('id-2')).toEqual(['beta new text']);
+        expect(driver.all('SELECT entry_id FROM memory_entries_fts')).toHaveLength(1);
+
+        // An ignored conflict followed by an unrelated insert must not drop the surviving FTS row.
+        insertKey('INSERT OR IGNORE', 'id-3', 'shared-key', 'ignored text');
+        insertKey('INSERT OR REPLACE', 'id-4', 'other-key', 'gamma other text');
+        expect(indexed('id-2')).toEqual(['beta new text']);
+        expect(indexed('id-4')).toEqual(['gamma other text']);
+        expect(driver.all('SELECT entry_id FROM memory_entries_fts')).toHaveLength(2);
+      });
     });
 
     describe('one-time repair migrations (issue #426)', () => {
@@ -311,6 +338,9 @@ for (const d of DRIVERS) {
           driver.run(
             "INSERT INTO memory_entries_fts(entry_id, key, content) VALUES ('b', 'dup', 'stale')",
           );
+          driver.run(
+            "INSERT INTO memory_entries_fts(entry_id, key, content) VALUES ('ghost', 'dup', 'orphan')",
+          );
         }
         driver.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
 
@@ -325,6 +355,9 @@ for (const d of DRIVERS) {
           expect(
             driver.all("SELECT rowid FROM memory_entries_fts WHERE entry_id = 'b'"),
           ).toHaveLength(1);
+          expect(
+            driver.all("SELECT rowid FROM memory_entries_fts WHERE entry_id = 'ghost'"),
+          ).toHaveLength(0);
         }
         expect(userVersion()).toBe(SCHEMA_VERSION);
         expect(hasUniqueIndex()).toBe(true);

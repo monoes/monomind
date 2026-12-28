@@ -199,7 +199,14 @@ export function routeQuery(query: string): RouteDecision {
 /** What a knowledge search reads for a route: documents always, so a routing
  *  guess can never hide them, plus the surfaces the route points at. */
 export function surfacesFor(route: RouteDecision): RetrievalSurface[] {
-  return ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
+  const out: RetrievalSurface[] = ['chunks', ...route.surfaces.filter((s) => s !== 'chunks')];
+  const noNonMemoryRule = route.scores
+    ? route.scores.chunks <= 0.5 && route.scores.kg === 0 && route.scores.rules === 0
+    : !route.confident;
+  if (!route.codeQuery && noNonMemoryRule && !out.includes('memory')) {
+    out.push('memory');
+  }
+  return out;
 }
 
 // ── Reciprocal Rank Fusion ──────────────────────────────────────────
@@ -266,17 +273,29 @@ export function weightByRoute(
  * while documents have enough results to fill the rest.
  */
 export function fuseSurfaces(
-  lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
+  lists: Array<{ surface: RetrievalSurface; items: FusableResult[]; fallback?: boolean }>,
   route: RouteDecision,
   limit: number,
 ): (FusableResult & { rrf: number })[] {
+  const mainLists = lists.filter((l) => !l.fallback);
+  const fallbackLists = lists.filter((l) => l.fallback);
   const documents = new Set<string>();
-  for (const { surface, items } of lists)
+  for (const { surface, items } of mainLists)
     if (surface === 'chunks') for (const item of items) documents.add(item.id);
-  const weighted = weightByRoute(lists, route);
+  const weighted = weightByRoute(mainLists, route);
   let sideSlots = Math.max(Math.floor(limit / 2), limit - documents.size);
   const total = weighted.reduce((n, list) => n + list.length, 0);
-  return rrfFuse(weighted, limit, total)
+  const primary = rrfFuse(weighted, limit, total)
     .filter((item) => documents.has(item.id) || sideSlots-- > 0)
     .slice(0, limit);
+  if (!fallbackLists.length || primary.length >= limit) return primary;
+  const seen = new Set(primary.map((item) => item.id));
+  const extras = rrfFuse(
+    fallbackLists.map((l) => l.items),
+    limit,
+    limit,
+  )
+    .filter((item) => !seen.has(item.id))
+    .slice(0, limit - primary.length);
+  return [...primary, ...extras];
 }

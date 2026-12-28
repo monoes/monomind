@@ -3,7 +3,11 @@
  */
 
 import { GLOBAL_BRAIN_SENTINEL } from '../knowledge/document-store.js';
-import { type SearchMethodReport, unembeddedWarning } from '../knowledge/search-method.js';
+import {
+  combineSearchMethods,
+  type SearchMethodReport,
+  unembeddedWarning,
+} from '../knowledge/search-method.js';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { captureResourceTools } from './capture-resource-tools.js';
 import { checkIngestPath, checkRemovePath } from './knowledge-paths.js';
@@ -233,7 +237,32 @@ const knowledgeSearch: MCPTool = {
             )
           : Promise.resolve(null),
         projectSurfaces && surfaces.includes('memory')
-          ? attempt(() => bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }))
+          ? attempt(async () => {
+              const [patterns, defaults] = await Promise.all([
+                bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }),
+                bridge.bridgeSearchEntries({ query, namespace: 'default', limit: 3 }),
+              ]);
+              if (!patterns && !defaults) return null;
+              const patternResults = patterns?.results ?? [];
+              const defaultResults = defaults?.results ?? [];
+              const seen = new Set<string>();
+              const combined = [...patternResults, ...defaultResults]
+                .filter((r) => {
+                  if (seen.has(r.id)) return false;
+                  seen.add(r.id);
+                  return true;
+                })
+                .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+                .slice(0, 3);
+              return {
+                ...(patterns ?? defaults)!,
+                ...combineSearchMethods([patterns, defaults]),
+                success: Boolean(patterns?.success || defaults?.success),
+                results: combined,
+                patternResults,
+                defaultResults,
+              };
+            })
           : Promise.resolve(null),
       ]);
       const chunkExcerpts = excerptsRes && 'value' in excerptsRes ? excerptsRes.value : [];
@@ -392,15 +421,40 @@ const knowledgeSearch: MCPTool = {
               importance: 0.7,
             })),
           },
-          {
-            surface: 'memory',
-            items: (memories?.results ?? []).map((r) => ({
-              id: r.id,
-              kind: 'memory' as const,
-              key: r.key,
-              text: r.content,
-            })),
-          },
+          ...(explicitSurfaces === null && route.surfaces.includes('memory')
+            ? [
+                {
+                  surface: 'memory' as const,
+                  items: (memories?.patternResults ?? []).map((r) => ({
+                    id: r.id,
+                    kind: 'memory' as const,
+                    key: r.key,
+                    text: r.content,
+                  })),
+                },
+                {
+                  surface: 'memory' as const,
+                  fallback: true,
+                  items: (memories?.defaultResults ?? []).map((r) => ({
+                    id: r.id,
+                    kind: 'memory' as const,
+                    key: r.key,
+                    text: r.content,
+                  })),
+                },
+              ]
+            : [
+                {
+                  surface: 'memory' as const,
+                  fallback: explicitSurfaces === null && !route.surfaces.includes('memory'),
+                  items: (memories?.results ?? []).map((r) => ({
+                    id: r.id,
+                    kind: 'memory' as const,
+                    key: r.key,
+                    text: r.content,
+                  })),
+                },
+              ]),
         ],
         route,
         limit,
@@ -525,25 +579,37 @@ const knowledgeRemove: MCPTool = {
       '../knowledge/document-pipeline.js'
     );
     const { getProjectRoot } = await import('../memory/memory-bridge.js');
+    const { getProjectCwd } = await import('../utils/paths.js');
     const pathMod = await import('node:path');
 
     const scope = isGlobal ? 'global' : String(input.scope || 'shared');
     // The scope decides the store — see the same fix in `doc remove`.
     const root = getKnowledgeRoot(scope, getProjectRoot());
-    const target = pathMod.resolve(pathCheck.sanitized!);
+    const raw = pathCheck.sanitized!;
+    const primary = pathMod.resolve(getProjectCwd(), raw);
+    const fallback = pathMod.isAbsolute(raw) ? undefined : pathMod.resolve(raw);
 
     try {
       const indexed = listDocuments(root, scope);
+      const isIndexed = (candidate: string) =>
+        indexed.some((d) => pathMod.resolve(d.filePath) === candidate);
+      const target =
+        !isIndexed(primary) && fallback && fallback !== primary && isIndexed(fallback)
+          ? fallback
+          : primary;
       // The boundary for every store: only an indexed record is removed.
-      if (!indexed.some((d) => pathMod.resolve(d.filePath) === target)) {
+      if (!isIndexed(target)) {
         const { otherStoreHint } = await import('./knowledge-remove-hint.js');
+        const hint =
+          otherStoreHint(primary, isGlobal) ||
+          (fallback && fallback !== primary ? otherStoreHint(fallback, isGlobal) : '');
         return {
           content: [
             {
               type: 'text',
               text: JSON.stringify({
                 success: false,
-                error: `Not indexed under scope '${scope}': ${input.path}${otherStoreHint(target, isGlobal)}`,
+                error: `Not indexed under scope '${scope}': ${input.path}${hint}`,
                 indexedCount: indexed.length,
               }),
             },

@@ -87,6 +87,7 @@ describe('the warm search route', () => {
   it('reranks nothing for the prompt hook, on any surface', async () => {
     const answer = await post(hook);
     expect(calls.search.map((c) => c.namespace).sort()).toEqual([
+      'default',
       'knowledge:global',
       'knowledge:shared',
       'patterns',

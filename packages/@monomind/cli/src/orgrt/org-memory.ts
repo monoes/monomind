@@ -2,6 +2,7 @@
 // Extracted from daemon.ts — org cross-run memory, recall, learn, knowledge search.
 
 import { join } from 'node:path';
+import { BRIDGE_MAX_VALUE_LEN } from '../memory/memory-bridge-core.js';
 import type { KgScope } from '../memory/memory-kg.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
@@ -78,7 +79,7 @@ export async function rememberOrgMemory(
     const { bridgeStoreByText } = await import('../memory/memory-bridge.js');
     const namespace =
       scope === 'agent' ? agentMemoryNamespace(name, def, role) : orgMemoryNamespace(name, def);
-    const text = content.slice(0, 20_000);
+    const text = content.slice(0, BRIDGE_MAX_VALUE_LEN);
     const res = await bridgeStoreByText({
       keyPrefix: 'mem-',
       text,

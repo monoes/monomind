@@ -37,7 +37,7 @@ const sourcesOf = ({ chunkIds }: { [field: string]: unknown }): string[] =>
  *  `added` are the excerpts on the page that the search itself did not return. */
 export async function fuseWithGraphSources(
   query: string,
-  lists: Array<{ surface: RetrievalSurface; items: FusableResult[] }>,
+  lists: Array<{ surface: RetrievalSurface; items: FusableResult[]; fallback?: boolean }>,
   route: RouteDecision,
   limit: number,
   search: SourceSearch,

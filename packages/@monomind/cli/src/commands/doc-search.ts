@@ -1,4 +1,8 @@
-import { describeSearchMethod, type SearchMethodReport } from '../knowledge/search-method.js';
+import {
+  combineSearchMethods,
+  describeSearchMethod,
+  type SearchMethodReport,
+} from '../knowledge/search-method.js';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -126,7 +130,32 @@ export const searchDocCommand: Command = {
             .catch(() => null)
         : null,
       otherSurfaces && surfaces.includes('memory')
-        ? bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }).catch(() => null)
+        ? Promise.all([
+            bridge
+              .bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 })
+              .catch(() => null),
+            bridge.bridgeSearchEntries({ query, namespace: 'default', limit: 3 }).catch(() => null),
+          ]).then(([patterns, defaults]) => {
+            if (!patterns && !defaults) return null;
+            const patternResults = patterns?.results ?? [];
+            const defaultResults = defaults?.results ?? [];
+            const seen = new Set<string>();
+            const results = [...patternResults, ...defaultResults]
+              .filter((r) => {
+                if (seen.has(r.id)) return false;
+                seen.add(r.id);
+                return true;
+              })
+              .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+              .slice(0, 3);
+            return {
+              ...(patterns ?? defaults)!,
+              ...combineSearchMethods([patterns, defaults]),
+              results,
+              patternResults,
+              defaultResults,
+            };
+          })
         : null,
     ]);
 
@@ -182,16 +211,43 @@ export const searchDocCommand: Command = {
             importance: 0.7,
           })),
         },
-        {
-          surface: 'memory',
-          items: (memories?.results ?? []).map((r) => ({
-            id: r.id,
-            kind: 'memory' as const,
-            key: r.key,
-            text: r.content,
-            score: r.score,
-          })),
-        },
+        ...(rawSurfaces.length === 0 && route.surfaces.includes('memory')
+          ? [
+              {
+                surface: 'memory' as const,
+                items: (memories?.patternResults ?? []).map((r) => ({
+                  id: r.id,
+                  kind: 'memory' as const,
+                  key: r.key,
+                  text: r.content,
+                  score: r.score,
+                })),
+              },
+              {
+                surface: 'memory' as const,
+                fallback: true,
+                items: (memories?.defaultResults ?? []).map((r) => ({
+                  id: r.id,
+                  kind: 'memory' as const,
+                  key: r.key,
+                  text: r.content,
+                  score: r.score,
+                })),
+              },
+            ]
+          : [
+              {
+                surface: 'memory' as const,
+                fallback: rawSurfaces.length === 0 && !route.surfaces.includes('memory'),
+                items: (memories?.results ?? []).map((r) => ({
+                  id: r.id,
+                  kind: 'memory' as const,
+                  key: r.key,
+                  text: r.content,
+                  score: r.score,
+                })),
+              },
+            ]),
       ],
       route,
       limit,

@@ -127,7 +127,8 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
         // when the router votes for them or routing is unconfident.
         let wantRules = true,
           wantKg = true,
-          wantMemory = true;
+          wantMemory = true,
+          routedMemory = true;
         let rrfFuse = null;
         try {
           const routerMod = await import('../memory/query-router.js');
@@ -135,7 +136,9 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
           rrfFuse = routerMod.rrfFuse;
           wantRules = !route.confident || route.surfaces.includes('rules');
           wantKg = !route.confident || route.surfaces.includes('kg');
-          wantMemory = !route.confident || route.surfaces.includes('memory');
+          routedMemory = !route.confident || route.surfaces.includes('memory');
+          wantMemory =
+            routedMemory || (routerMod.surfacesFor?.(route)?.includes('memory') ?? false);
         } catch {
           /* router unavailable — keep all surfaces on */
         }
@@ -257,10 +260,37 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             scope !== 'global' && kgSearch
               ? within('kg', () => kgSearch({ query, limit: 4 }).catch(() => null))
               : null,
-          // Past patterns/decisions for "last time / previously" queries.
+          // Past patterns/decisions and plain notes saved in the default namespace.
           () =>
             scope !== 'global' && wantMemory
-              ? within('memory', () => search({ namespace: 'patterns', limit: 2, threshold: 0.4 }))
+              ? within('memory', async () => {
+                  const [patterns, defaults] = await Promise.all([
+                    search({ namespace: 'patterns', limit: 2, threshold: 0.4 }),
+                    search({ namespace: 'default', limit: 2, threshold: 0.4 }),
+                  ]);
+                  const patternResults = patterns?.results || [];
+                  const defaultResults = defaults?.results || [];
+                  const seen = new Set();
+                  const results = [...patternResults, ...defaultResults]
+                    .filter((r) => {
+                      if (seen.has(r.id)) return false;
+                      seen.add(r.id);
+                      return true;
+                    })
+                    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+                    .slice(0, 2);
+                  return {
+                    ...(patterns || defaults || {}),
+                    searchMethod:
+                      patterns?.searchMethod === 'semantic' || defaults?.searchMethod === 'semantic'
+                        ? 'semantic'
+                        : (patterns?.searchMethod ?? defaults?.searchMethod),
+                    fallbackReason: patterns?.fallbackReason ?? defaults?.fallbackReason,
+                    results,
+                    patternResults,
+                    defaultResults,
+                  };
+                })
               : null,
         ];
         const together = (searches) => Promise.all(searches.map((run) => run()));
@@ -309,7 +339,7 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             : {};
         };
         const clearing = (rows) => (abstain ? (rows || []).filter((r) => judged(r)?.clears) : rows);
-        const lists = [
+        const primaryLists = [
           keepLive(clearing(projRaw?.results), liveProj, metaProj).map((r) => ({
             id: r.id,
             key: r.key,
@@ -357,7 +387,9 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             global: false,
             triplet: true,
           })),
-          (clearing(mems?.results) || []).map((r) => ({
+        ];
+        const mapMemory = (rows) =>
+          (clearing(rows) || []).map((r) => ({
             id: r.id,
             key: r.key,
             content: String(r.content || '').slice(0, 2000),
@@ -366,20 +398,34 @@ export async function handleOrgKnowledgeRoutes(req, res, url, corsOrigin, ctx) {
             memory: true,
             tags: r.tags,
             ...evidence(r),
-          })),
-        ];
-        // Rank-fuse across surfaces (raw scores aren't comparable between
-        // cosine chunks and blended triplets); each item keeps its native
-        // score so downstream relevance floors still apply. Fallback: flat
-        // score sort when the router module failed to load.
-        const merged = (
+          }));
+        const patternMemoryList = mapMemory(mems?.patternResults);
+        const fallbackMemoryList = mapMemory(routedMemory ? mems?.defaultResults : mems?.results);
+        const fuseLists = (items) =>
           rrfFuse
-            ? rrfFuse(lists, limit)
-            : lists
+            ? rrfFuse(items, limit)
+            : items
                 .flat()
                 .sort((a, b) => b.score - a.score)
-                .slice(0, limit)
-        ).map(({ importance, rrf, ...r }) => r);
+                .slice(0, limit);
+        // Rank-fuse across surfaces (raw scores aren't comparable between
+        // cosine chunks and blended triplets); each item keeps its native
+        // score so downstream relevance floors still apply. For history
+        // queries, patterns fuse with documents as before while default notes
+        // fill only spare slots; for plain queries, all notes fill spare slots.
+        const mainLists = routedMemory ? [...primaryLists, patternMemoryList] : primaryLists;
+        const primary = fuseLists(mainLists);
+        const fused =
+          primary.length >= limit || !fallbackMemoryList.length
+            ? primary
+            : (() => {
+                const seen = new Set(primary.map((r) => r.id));
+                const extras = fuseLists([fallbackMemoryList])
+                  .filter((r) => !seen.has(r.id))
+                  .slice(0, limit - primary.length);
+                return [...primary, ...extras];
+              })();
+        const merged = fused.map(({ importance, rrf, ...r }) => r);
         // Document hits are served as the passage that matches the query, cut
         // from the whole chunk, not as the chunk's head (#899).
         try {

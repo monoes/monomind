@@ -27,7 +27,7 @@ export async function bridgeListKeyGroups(options: {
   prefix: string;
   dbPath?: string;
 }): Promise<KeyGroup[]> {
-  const backend = await requireBackend(options.dbPath);
+  const backend = await requireBackend(options.dbPath, { loadEmbedder: false });
   return backend.listKeyGroups(options.namespace, options.prefix);
 }
 
@@ -37,7 +37,7 @@ export async function bridgeDeleteByKeyPrefix(options: {
   prefix: string;
   dbPath?: string;
 }): Promise<number> {
-  const backend = await requireBackend(options.dbPath);
+  const backend = await requireBackend(options.dbPath, { loadEmbedder: false });
   const deleted = await backend.deleteByKeyPrefix(options.namespace, options.prefix);
   if (deleted > 0) await flushBackend(backend);
   return deleted;
@@ -154,7 +154,7 @@ export async function bridgeDiscardDeleted(options: {
   erase: boolean;
   dbPath?: string;
 }): Promise<void> {
-  const backend = await requireBackend(options.dbPath);
+  const backend = await requireBackend(options.dbPath, { loadEmbedder: false });
   await backend.discardDeleted(options.erase);
 }
 
@@ -172,7 +172,7 @@ export async function bridgeCompactStore(options: {
   apply: boolean;
   dbPath?: string;
 }): Promise<StoreCompaction> {
-  const backend = await requireBackend(options.dbPath);
+  const backend = await requireBackend(options.dbPath, { loadEmbedder: false });
   const result: StoreCompaction = {
     orphans: await backend.purgeOrphans(options.apply),
     annCacheBytes: await backend.removeUnusedAnnCache(options.apply),

@@ -67,6 +67,7 @@ export const CATEGORY_LOADERS: Record<string, CategoryLoader> = {
 };
 
 const loadedCategories = new Set<string>();
+const pendingCategories = new Map<string, Promise<void>>();
 
 export function isCategoryLoaded(category: string): boolean {
   return loadedCategories.has(category);
@@ -74,10 +75,21 @@ export function isCategoryLoaded(category: string): boolean {
 
 export async function ensureCategory(category: string): Promise<void> {
   if (loadedCategories.has(category)) return;
+  const inflight = pendingCategories.get(category);
+  if (inflight) return inflight;
   const loader = CATEGORY_LOADERS[category];
   if (!loader) return;
-  loadedCategories.add(category);
-  registerTools(await loader(), { override: true });
+  const promise = (async () => {
+    try {
+      const tools = await loader();
+      registerTools(tools, { override: true });
+      loadedCategories.add(category);
+    } finally {
+      pendingCategories.delete(category);
+    }
+  })();
+  pendingCategories.set(category, promise);
+  return promise;
 }
 
 export function categoryFromToolName(name: string): string {
@@ -85,11 +97,42 @@ export function categoryFromToolName(name: string): string {
   return idx > 0 ? name.slice(0, idx) : name;
 }
 
+const loggedCategoryErrors = new Map<string, string>();
+
+export async function loadCategories(categories: Iterable<string>): Promise<boolean> {
+  const cats = [...categories];
+  const results = await Promise.allSettled(cats.map((cat) => ensureCategory(cat)));
+  let allOk = true;
+  results.forEach((res, i) => {
+    const cat = cats[i];
+    if (res.status === 'rejected') {
+      allOk = false;
+      const msg = res.reason instanceof Error ? res.reason.message : String(res.reason);
+      if (loggedCategoryErrors.get(cat) !== msg) {
+        loggedCategoryErrors.set(cat, msg);
+        console.error(`[mcp] failed to load tool category '${cat}': ${msg}`);
+      }
+    } else {
+      loggedCategoryErrors.delete(cat);
+    }
+  });
+  return allOk;
+}
+
 let _allLoaded = false;
+let _allLoading: Promise<void> | undefined;
 export async function ensureAllLoaded(): Promise<void> {
   if (_allLoaded) return;
-  _allLoaded = true;
-  await Promise.all(Object.keys(CATEGORY_LOADERS).map((cat) => ensureCategory(cat)));
+  if (_allLoading) return _allLoading;
+  const promise = (async () => {
+    try {
+      if (await loadCategories(Object.keys(CATEGORY_LOADERS))) _allLoaded = true;
+    } finally {
+      _allLoading = undefined;
+    }
+  })();
+  _allLoading = promise;
+  return promise;
 }
 
 /**

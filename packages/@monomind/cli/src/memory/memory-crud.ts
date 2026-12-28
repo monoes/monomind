@@ -53,12 +53,19 @@ export async function deleteEntry(options: {
       const ns = options.namespace ?? 'default';
       let remainingEntries = 0;
       try {
-        const listed = await bridge.bridgeListEntries({
-          namespace: ns,
-          limit: 100_000,
-          dbPath: options.dbPath,
+        const counted = await bridge.bridgeCountEntries?.(ns, options.dbPath, {
+          excludeExpired: true,
         });
-        remainingEntries = listed?.entries?.length ?? 0;
+        if (typeof counted === 'number') {
+          remainingEntries = counted;
+        } else {
+          const listed = await bridge.bridgeListEntries({
+            namespace: ns,
+            limit: 100_000,
+            dbPath: options.dbPath,
+          });
+          remainingEntries = listed?.entries?.length ?? 0;
+        }
       } catch {
         // Counting is best-effort; a failed count must not fail the delete that
         // already succeeded. 0 here means "unknown", same as before this fix.

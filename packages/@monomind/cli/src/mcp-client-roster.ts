@@ -3,7 +3,7 @@
  * Split out of mcp-client.ts (file-size sweep). Pure move.
  */
 
-import { categoryFromToolName, ensureCategory } from './mcp-client-registry.js';
+import { categoryFromToolName, loadCategories } from './mcp-client-registry.js';
 import { isQueryScriptEnabled, QUERY_SCRIPT_TOOL_NAME } from './mcp-tools/query-script-types.js';
 import type { MCPTool } from './mcp-tools/types.js';
 
@@ -125,8 +125,17 @@ export function isCoreAdvertised(tool: MCPTool): boolean {
 }
 
 let _coreLoaded = false;
+let _coreLoading: Promise<void> | undefined;
 export async function ensureCoreLoaded(): Promise<void> {
   if (_coreLoaded) return;
-  _coreLoaded = true;
-  await Promise.all([...CORE_TOOL_CATEGORIES].map((cat) => ensureCategory(cat)));
+  if (_coreLoading) return _coreLoading;
+  const promise = (async () => {
+    try {
+      if (await loadCategories(CORE_TOOL_CATEGORIES)) _coreLoaded = true;
+    } finally {
+      _coreLoading = undefined;
+    }
+  })();
+  _coreLoading = promise;
+  return promise;
 }

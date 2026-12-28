@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { handleMCPMessage } from '../mcp-stdio-handler.js';
 import {
   buildDiscoverResult,
   checkRequestedVersion,
@@ -94,5 +95,136 @@ describe('stdio entry points', () => {
     // (mcp-stdio-negotiation.test.ts).
     expect(source).toContain('protocolVersion: negotiateProtocolVersion(params.protocolVersion)');
     expect(source).toContain("case 'notifications/initialized':");
+  });
+});
+
+describe('modern resultType contract and production error shapes', () => {
+  const modernMeta = { [VERSION_KEY]: '2026-07-28' };
+
+  it('adds resultType: complete to every modern reply while keeping legacy replies unchanged', async () => {
+    const methods: Array<{
+      name: string;
+      method: string;
+      params?: Record<string, unknown>;
+      legacyHasResultType?: boolean;
+    }> = [
+      { name: 'server/discover', method: 'server/discover', legacyHasResultType: true },
+      { name: 'initialize', method: 'initialize', params: {} },
+      { name: 'tools/list', method: 'tools/list', legacyHasResultType: true },
+      {
+        name: 'tools/call (success)',
+        method: 'tools/call',
+        params: { name: 'agent_list', arguments: {} },
+      },
+      {
+        name: 'tools/call (validation error)',
+        method: 'tools/call',
+        params: { name: 'agent_spawn', arguments: {} },
+      },
+      { name: 'resources/list', method: 'resources/list', params: {} },
+      { name: 'resources/templates/list', method: 'resources/templates/list', params: {} },
+      {
+        name: 'resources/read',
+        method: 'resources/read',
+        params: { uri: 'capture://global' },
+      },
+      { name: 'ping', method: 'ping', params: {} },
+    ];
+
+    for (const tc of methods) {
+      const modernRes = await handleMCPMessage(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: tc.method,
+          params: { ...(tc.params ?? {}), _meta: modernMeta },
+        },
+        'modern-contract',
+        { onInitialize: () => {} },
+      );
+      expect(modernRes?.error, `${tc.name} modern error`).toBeUndefined();
+      expect((modernRes?.result as Record<string, unknown>)?.resultType, `${tc.name} modern`).toBe(
+        'complete',
+      );
+
+      const legacyRes = await handleMCPMessage(
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: tc.method,
+          ...(tc.params ? { params: tc.params } : {}),
+        },
+        'legacy-contract',
+        { onInitialize: () => {} },
+      );
+      expect(legacyRes?.error, `${tc.name} legacy error`).toBeUndefined();
+      if (!tc.legacyHasResultType) {
+        expect(
+          (legacyRes?.result as Record<string, unknown>)?.resultType,
+          `${tc.name} legacy`,
+        ).toBeUndefined();
+      }
+    }
+  });
+
+  it('lets validation error messages survive NODE_ENV=production while hiding internal errors and keeping -32601 for unknown tools', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const missingParam = await handleMCPMessage(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'agent_spawn', arguments: {} },
+        },
+        'prod-err',
+      );
+      expect(missingParam?.error).toBeUndefined();
+      const missingText = (missingParam?.result as { content: Array<{ text: string }> }).content[0]
+        .text;
+      expect(missingText).toContain('missing required parameter: agentType');
+
+      const unknown = await handleMCPMessage(
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'definitely_nonexistent_tool_xyz', arguments: {} },
+        },
+        'prod-err',
+      );
+      expect(unknown?.error?.code).toBe(-32601);
+
+      const { TOOL_REGISTRY } = await import('../mcp-client-registry.js');
+      const secretToolName = 'pick_prod_internal_throw_test';
+      TOOL_REGISTRY.set(secretToolName, {
+        name: secretToolName,
+        description: 'test tool that throws an internal error',
+        inputSchema: { type: 'object', properties: {} },
+        handler: async () => {
+          throw new Error('EACCES /private/internal/secret/path');
+        },
+      });
+      try {
+        const internal = await handleMCPMessage(
+          {
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: { name: secretToolName, arguments: {} },
+          },
+          'prod-err',
+        );
+        const internalText = (internal?.result as { content: Array<{ text: string }> }).content[0]
+          .text;
+        expect(internalText).toBe('Tool execution failed');
+      } finally {
+        TOOL_REGISTRY.delete(secretToolName);
+      }
+    } finally {
+      if (prevEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevEnv;
+    }
   });
 });

@@ -73,7 +73,10 @@ export async function bridgeStoreEntry(options: {
   existingContent?: string;
   error?: string;
 } | null> {
-  const backend = await getBackend(options.dbPath);
+  const backend = await getBackend(
+    options.dbPath,
+    options.generateEmbeddingFlag === false ? { loadEmbedder: false } : undefined,
+  );
   if (!backend) return null;
 
   try {

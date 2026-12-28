@@ -68,6 +68,18 @@ export function buildDiscoverResult(
 }
 
 /**
+ * True when params declare a supported modern protocol version in `_meta`.
+ * Legacy requests (no version key in `_meta`) return false so their replies
+ * keep their original shape.
+ */
+export function isModernRequest(params: unknown): boolean {
+  const meta = (params as { _meta?: Record<string, unknown> } | null | undefined)?._meta;
+  if (!meta || typeof meta !== 'object' || !(VERSION_META_KEY in meta)) return false;
+  const requested = meta[VERSION_META_KEY];
+  return typeof requested === 'string' && SUPPORTED_MODERN_VERSIONS.includes(requested);
+}
+
+/**
  * A request that declares a modern protocol version this server does not
  * implement must get UnsupportedProtocolVersionError. Requests that carry no
  * such declaration (every legacy client) return null and are served as before.

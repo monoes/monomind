@@ -38,7 +38,7 @@ import {
   listCaptureResources,
   loadCaptureDocuments,
 } from './capture-resources.js';
-import { withCacheHints } from './mcp-modern.js';
+import { type CacheScope, isModernRequest, withCacheHints } from './mcp-modern.js';
 
 export interface ResourceDescriptor {
   uri: string;
@@ -244,12 +244,15 @@ export async function handleResourceMethod(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<ResourceResponse> {
+  const modern = isModernRequest(params);
+  const finish = <T extends object>(result: T, scope: CacheScope = 'public') =>
+    withCacheHints(modern ? { ...result, resultType: 'complete' as const } : result, scope);
   try {
     switch (method) {
       case 'resources/list':
-        return { result: withCacheHints(await listResources(params as ListResourcesParams)) };
+        return { result: finish(await listResources(params as ListResourcesParams)) };
       case 'resources/templates/list':
-        return { result: withCacheHints(listResourceTemplates()) };
+        return { result: finish(listResourceTemplates()) };
       case 'resources/read': {
         const uri = typeof params.uri === 'string' ? params.uri : '';
         if (!uri)
@@ -257,7 +260,7 @@ export async function handleResourceMethod(
         if (!isCaptureUri(uri) && !uri.startsWith('monograph://')) {
           return { error: { code: -32602, message: `Unknown resource URI: ${uri}` } };
         }
-        return { result: withCacheHints(await readResource(uri), 'private') };
+        return { result: finish(await readResource(uri), 'private') };
       }
       default:
         return null;
