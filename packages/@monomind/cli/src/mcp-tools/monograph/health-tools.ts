@@ -21,9 +21,15 @@ export const monographStatsTool: MCPTool = {
   handler: async () => {
     const dbPath = getDbPath();
     if (!_isValidDb(dbPath)) return noIndexResult();
-    const { openDb, closeDb, countNodes, countEdges, readManifest, embeddingStatus } = await import(
-      '@monoes/monograph'
-    );
+    const {
+      openDb,
+      closeDb,
+      countNodes,
+      countEdges,
+      readManifest,
+      embeddingStatus,
+      isEmbeddingComplete,
+    } = await import('@monoes/monograph');
     const db = openDb(dbPath, { fileMustExist: true });
     try {
       const nodes = countNodes(db);
@@ -63,14 +69,21 @@ export const monographStatsTool: MCPTool = {
           ].join('\n')
         : '\nLast build: no manifest recorded (index predates it — rebuild to get one).';
       const sem = embeddingStatus(db);
+      const semPct = sem.total > 0 ? Math.floor((sem.embedded * 100) / sem.total) : 0;
+      const semGated =
+        sem.total > 0 && !isEmbeddingComplete(db) && sem.embedded * 10 < sem.total * 9;
       const semanticStr =
         sem.total === 0
           ? ''
           : sem.embedded === 0
             ? (await semanticModelAvailable())
-              ? '\nSemantic search: not built yet (keyword only) — runs in the background after a build, or: monomind monograph embed'
+              ? `\nSemantic search: 0/${sem.total} (0%) embedded — keyword only for now until 90% is reached; runs in the background after a build, or: monomind monograph embed`
               : '\nSemantic search: off — embedding model not installed (keyword only). Run: monomind download-embeddings'
-            : `\nSemantic search: ${sem.embedded}/${sem.total} summaries embedded (${sem.model})${sem.embedded < sem.total ? ' — catching up in the background' : ''}`;
+            : sem.embedded >= sem.total
+              ? `\nSemantic search: ${sem.embedded}/${sem.total} summaries embedded (${sem.model})`
+              : semGated
+                ? `\nSemantic search: ${sem.embedded}/${sem.total} (${semPct}%) summaries embedded (${sem.model}) — keyword only for now until 90% is reached`
+                : `\nSemantic search: ${sem.embedded}/${sem.total} (${semPct}%) summaries embedded (${sem.model}) — catching up in the background`;
       return text(
         `Monograph index stats:\n  nodes: ${nodes}\n  edges: ${edges}\n${metaStr}${manifestStr}${semanticStr}`,
       );
@@ -120,7 +133,8 @@ export const monographHealthTool: MCPTool = {
     'Report index freshness as an explicit state (fresh / stale / building / partial / unknown) with the indexed revision, source scope, dirty-worktree status, parser warnings and last refresh error.',
   inputSchema: { type: 'object', properties: {} },
   handler: async () => {
-    const { openDb, closeDb, checkStalenessAsync } = await import('@monoes/monograph');
+    const { openDb, closeDb, checkStalenessAsync, embeddingStatus, isEmbeddingComplete } =
+      await import('@monoes/monograph');
     const repoPath = getProjectCwd();
     const db = openDb(getDbPath(), { fileMustExist: true });
     try {
@@ -158,6 +172,18 @@ export const monographHealthTool: MCPTool = {
       }
       if (report.lastRefreshError) {
         lines.push(`Last refresh error: ${report.lastRefreshError}`);
+      }
+      const sem = embeddingStatus(db);
+      if (
+        sem.total > 0 &&
+        !isEmbeddingComplete(db) &&
+        sem.embedded * 10 < sem.total * 9 &&
+        (sem.embedded > 0 || (await semanticModelAvailable()))
+      ) {
+        const pct = Math.floor((sem.embedded * 100) / sem.total);
+        lines.push(
+          `Semantic search: ${sem.embedded}/${sem.total} (${pct}%) embedded — keyword only for now (below 90%)`,
+        );
       }
       if (!report.indexedRevision) {
         lines.push('Run monograph_build to record a revision and enable staleness tracking.');

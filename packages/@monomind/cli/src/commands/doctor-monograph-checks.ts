@@ -139,13 +139,13 @@ export async function checkMonographSemantic(
         return 0; // table missing: an index from before that feature
       }
     };
-    let status: { total: number; embedded: number; model: string | null };
+    let status: { total: number; embedded: number; model: string | null; complete: boolean };
     try {
-      const model = (() => {
+      const readMeta = (key: string): string | null => {
         try {
           return (
             (
-              db.prepare("SELECT value FROM index_meta WHERE key = 'embedding_model'").get() as
+              db.prepare('SELECT value FROM index_meta WHERE key = ?').get(key) as
                 | { value: string }
                 | undefined
             )?.value ?? null
@@ -153,13 +153,14 @@ export async function checkMonographSemantic(
         } catch {
           return null;
         }
-      })();
+      };
       status = {
         total: count('SELECT COUNT(*) AS n FROM node_summaries_fts'),
         embedded: count(
           'SELECT COUNT(*) AS n FROM node_embeddings e JOIN node_summaries_fts s ON s.node_id = e.node_id',
         ),
-        model,
+        model: readMeta('embedding_model'),
+        complete: readMeta('embedding_complete') === '1',
       };
     } finally {
       db.close();
@@ -196,10 +197,14 @@ export async function checkMonographSemantic(
         status: 'pass',
         message: `${status.embedded}/${status.total} summaries embedded (${status.model})`,
       };
+    const pct = Math.floor((status.embedded * 100) / status.total);
+    const gated = !status.complete && status.embedded * 10 < status.total * 9;
     return {
       name,
       status: 'warn',
-      message: `${status.embedded}/${status.total} summaries embedded — catching up in the background`,
+      message: gated
+        ? `${status.embedded}/${status.total} (${pct}%) summaries embedded — search is keyword only for now until 90% is reached`
+        : `${status.embedded}/${status.total} (${pct}%) summaries embedded — catching up in the background`,
       fix: 'monomind monograph embed',
     };
   } catch {
