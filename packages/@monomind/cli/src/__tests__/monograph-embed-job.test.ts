@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -267,6 +268,23 @@ describe('detached embedding job with lockfile', () => {
       }
     },
   );
+
+  it('treats a .reclaim guard older than two minutes as stale even when its PID is alive', () => {
+    const dir = makeTmp('mg-embed-old-reclaim-');
+    const dbPath = join(dir, 'monograph.db');
+    const lockPath = embedLockPath(dbPath);
+    const reclaimPath = `${lockPath}.reclaim`;
+
+    // Stale lock (dead PID) blocked by an old .reclaim guard naming our live PID.
+    writeFileSync(lockPath, '999999\n1000\n');
+    const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000);
+    writeFileSync(reclaimPath, `${process.pid}\n${threeMinutesAgo.getTime()}\n`);
+    utimesSync(reclaimPath, threeMinutesAgo, threeMinutesAgo);
+
+    expect(claimEmbedLock(dbPath)).toBe(true);
+    expect(existsSync(reclaimPath)).toBe(false);
+    releaseEmbedLock(dbPath);
+  });
 });
 
 describe('partial embeddings do not pollute monograph_brief', () => {

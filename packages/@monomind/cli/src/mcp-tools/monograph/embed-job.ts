@@ -22,6 +22,7 @@ import { isOffline, OFFLINE_ENV } from '../../utils/offline.mjs';
 const CHILD = fileURLToPath(new URL('./embed-child.js', import.meta.url));
 const EMBED_LOCK_STALE_MS = 35 * 60 * 1000;
 const RECLAIM_GUARD_STALE_MS = 10_000;
+const RECLAIM_GUARD_MAX_AGE_MS = 2 * 60 * 1000;
 
 export const embedLockPath = (dbPath: string): string => `${dbPath}.embed-lock`;
 
@@ -119,6 +120,12 @@ function isStaleLock(lock: LockInfo): boolean {
   return Date.now() - lock.startedAt > EMBED_LOCK_STALE_MS;
 }
 
+function isStaleReclaimGuard(guard: LockInfo): boolean {
+  const age = Date.now() - guard.mtimeMs;
+  if (age > RECLAIM_GUARD_MAX_AGE_MS) return true;
+  return age > RECLAIM_GUARD_STALE_MS && !isPidAlive(guard.pid);
+}
+
 /** True when a live embedding job currently holds the lock for `dbPath`. */
 export function isEmbedJobRunning(dbPath: string): boolean {
   const lock = readLock(embedLockPath(dbPath));
@@ -148,7 +155,7 @@ export function claimEmbedLock(dbPath: string, pid = process.pid): boolean {
 
   if (!atomicCreateExclusive(reclaimPath, reclaimContent)) {
     const guard = readLock(reclaimPath);
-    if (!guard || Date.now() - guard.mtimeMs <= RECLAIM_GUARD_STALE_MS || isPidAlive(guard.pid)) {
+    if (!guard || !isStaleReclaimGuard(guard)) {
       return false;
     }
     try {
