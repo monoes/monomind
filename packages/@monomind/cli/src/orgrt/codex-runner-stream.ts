@@ -256,6 +256,7 @@ export async function* streamTurn(
   exitPromise.catch(() => {});
 
   let lastThreadId: string | undefined = threadId;
+  let sawEvent = false;
 
   // Normalize one parsed wire event: capture the thread id from ANY event
   // that carries it (resume needs it on the next turn), record
@@ -375,6 +376,7 @@ export async function* streamTurn(
         } catch {
           continue;
         }
+        sawEvent = true;
         yield* handleEvent(ev);
       }
     }
@@ -386,7 +388,10 @@ export async function* streamTurn(
       } catch {
         /* not JSON, skip */
       }
-      if (ev) yield* handleEvent(ev);
+      if (ev) {
+        sawEvent = true;
+        yield* handleEvent(ev);
+      }
     }
     // Calls codex never completed before exiting get a failed end, so
     // every start has an end — unless this turn was aborted or timed out,
@@ -415,6 +420,9 @@ export async function* streamTurn(
 
   const exitCode = await exitPromise;
   if (killTimer) clearTimeout(killTimer);
+  if (!sawEvent && exitCode === 0 && !outcome.error && !timedOut && !args.signal?.aborted) {
+    outcome.error = 'codex exited with code 0 and produced no JSONL events';
+  }
   outcome.threadId = lastThreadId;
   outcome.exitCode = exitCode;
   outcome.stderrTail = stderrTail;

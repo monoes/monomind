@@ -60,6 +60,72 @@ export interface RunnerProcess {
   stop(): void;
 }
 
+/** How long after `child` emits `'exit'` to wait for buffered stdout/stderr
+ *  to drain before closing the parent pipe handles. If a grandchild inherited
+ *  the pipes (for example a background job the user started on purpose), the
+ *  parent stops waiting for EOF without killing the grandchild. */
+const EXIT_PIPE_GRACE_MS = 250;
+
+function closeReadablePipe(stream: NodeJS.ReadableStream | null | undefined): void {
+  const s = stream as
+    | (NodeJS.ReadableStream & {
+        destroyed?: boolean;
+        readableEnded?: boolean;
+        push?: (chunk: null) => boolean;
+        destroy?: () => void;
+      })
+    | null
+    | undefined;
+  if (!s || s.destroyed) return;
+  try {
+    // Push EOF before destroying so `for await (const c of child.stdout)` ends
+    // cleanly instead of throwing ERR_STREAM_PREMATURE_CLOSE.
+    if (!s.readableEnded) s.push?.(null);
+  } catch {
+    /* already ended */
+  }
+  try {
+    s.destroy?.();
+  } catch {
+    /* best-effort */
+  }
+}
+
+function attachExitPipeGuard(child: ChildProcess): void {
+  const subscribe =
+    typeof child.once === 'function'
+      ? child.once.bind(child)
+      : typeof child.on === 'function'
+        ? child.on.bind(child)
+        : undefined;
+  if (!subscribe) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let exited = false;
+  subscribe('exit', () => {
+    if (exited) return;
+    exited = true;
+    timer = setTimeout(() => {
+      timer = undefined;
+      closeReadablePipe(child.stdout);
+      closeReadablePipe(child.stderr);
+      if (child.stdin && !child.stdin.destroyed) {
+        try {
+          child.stdin.destroy();
+        } catch {
+          /* best-effort */
+        }
+      }
+    }, EXIT_PIPE_GRACE_MS);
+    timer.unref?.();
+  });
+  subscribe('close', () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  });
+}
+
 export function spawnRunnerProcess(
   command: string,
   argv: string[],
@@ -72,6 +138,7 @@ export function spawnRunnerProcess(
   }
   if (args.access !== 'full') {
     const child = spawn(command, argv, options);
+    attachExitPipeGuard(child);
     return {
       child,
       target: {
@@ -94,6 +161,7 @@ export function spawnRunnerProcess(
     env: { ...(options.env ?? process.env), [EXEC_TREE_ENV]: treeToken },
     detached: plat !== 'win32',
   });
+  attachExitPipeGuard(child);
   let tracker: DescendantTracker | undefined;
   if (typeof child.pid === 'number') {
     tracker = trackDescendants(child.pid, { marker: treeToken, plat });
