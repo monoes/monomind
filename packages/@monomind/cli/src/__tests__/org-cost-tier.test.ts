@@ -316,7 +316,7 @@ describe('D8 cost tiers — session wiring', () => {
     expect(seen.thinking).toBeUndefined();
   });
 
-  it("effort 'off' sends effort 'low' on current/unknown Claude models and thinking disabled only on older models", async () => {
+  it("effort 'off' sends effort 'low' only on models that refuse thinking disabled, and thinking disabled everywhere else", async () => {
     const runWithModel = async (model: string | undefined): Promise<Record<string, any>> => {
       let seen: Record<string, any> = {};
       const fakeQuery = ({ prompt, options }: any) =>
@@ -352,27 +352,40 @@ describe('D8 cost tiers — session wiring', () => {
       return seen;
     };
 
+    // Opus 5.5+ and Sonnet 5.5+ refuse thinking: disabled (direct, alias, Bedrock, Vertex).
     for (const model of [
       'claude-opus-5-6',
-      'claude-haiku-5-5',
+      'claude-opus-5-5',
+      'claude-sonnet-5-6',
+      'claude-sonnet-5-5',
       'opus',
+      'sonnet',
+      'us.anthropic.claude-opus-5-6-20260501-v1:0',
+      'claude-sonnet-5-5@20260217',
+    ]) {
+      const seen = await runWithModel(model);
+      expect(seen.effort, model).toBe('low');
+      expect(seen.thinking, model).toBeUndefined();
+    }
+
+    // Haiku 5.5, older Claude models, Bedrock/Vertex forms, and third-party models keep thinking: disabled.
+    for (const model of [
+      'claude-haiku-5-5',
+      'haiku',
+      'claude-haiku-4-5',
+      'claude-haiku-4-5-20251001',
+      'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+      'claude-haiku-4-5@20251001',
+      'claude-sonnet-5',
+      'claude-opus-5',
+      'us.anthropic.claude-opus-5-20250514-v1:0',
+      'glm-5.2',
       'custom-model',
       undefined,
     ]) {
       const seen = await runWithModel(model);
-      expect(seen.effort, String(model)).toBe('low');
-      expect(seen.thinking, String(model)).toBeUndefined();
-    }
-
-    for (const model of [
-      'claude-haiku-4-5',
-      'claude-haiku-4-5-20251001',
-      'claude-sonnet-5',
-      'claude-opus-5',
-    ]) {
-      const seen = await runWithModel(model);
-      expect(seen.effort, model).toBeUndefined();
-      expect(seen.thinking, model).toEqual({ type: 'disabled' });
+      expect(seen.effort, String(model)).toBeUndefined();
+      expect(seen.thinking, String(model)).toEqual({ type: 'disabled' });
     }
   });
 

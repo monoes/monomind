@@ -58,32 +58,46 @@ export function resolveClaudeSettingsOverrides(
   };
 }
 
-/** Max [major, minor] per Claude family that still accepts `thinking: { type: 'disabled' }`. */
-const MAX_THINKING_DISABLED: Record<string, [number, number]> = {
-  opus: [5, 0],
-  sonnet: [5, 0],
-  haiku: [4, 5],
-};
+/** Match Claude Opus/Sonnet/Haiku family + [major, minor] across direct
+ *  Anthropic, Bedrock (`us.anthropic.claude-opus-5-6-20260501-v1:0`), and
+ *  Vertex (`claude-sonnet-5-5@20260217`) model identifiers. */
+const CLAUDE_FAMILY_VER_RE =
+  /(?:^|[./])claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:$|[-@[:])/i;
 
-function allowsThinkingDisabled(model: string | undefined): boolean {
+/** Opus 5.5+ and Sonnet 5.5+ return 400 on `thinking: { type: 'disabled' }`.
+ *  Haiku (including 5.5), older Opus/Sonnet, Bedrock/Vertex forms of those, and
+ *  third-party models still accept `disabled` (as on origin/main). */
+function refusesThinkingDisabled(model: string | undefined): boolean {
   if (!model) return false;
-  const parsed = parseModelId(claudeAliasId(model) ?? model);
-  if (parsed?.runtime !== 'claude') return false;
-  const cap = MAX_THINKING_DISABLED[parsed.family];
-  if (!cap) return false;
-  const [maj, min] = parsed.version;
-  return maj < cap[0] || (maj === cap[0] && min <= cap[1]);
+  const resolved = claudeAliasId(model) ?? model;
+  const parsed = parseModelId(resolved);
+  let family: string | undefined;
+  let version: [number, number] | undefined;
+  if (parsed?.runtime === 'claude') {
+    family = parsed.family;
+    version = parsed.version;
+  } else {
+    const m = CLAUDE_FAMILY_VER_RE.exec(resolved);
+    if (m) {
+      family = m[1].toLowerCase();
+      version = [Number(m[2]), Number(m[3] ?? 0)];
+    }
+  }
+  if (!version || (family !== 'opus' && family !== 'sonnet')) return false;
+  const [maj, min] = version;
+  return maj > 5 || (maj === 5 && min >= 5);
 }
 
 /** Map abstract effort onto Claude SDK query options: `'off'` sends
- *  `thinking: { type: 'disabled' }` only on older Claude models that still
- *  accept it (Opus/Sonnet <= 5.0, Haiku <= 4.5); current and unknown models
- *  receive `effort: 'low'` instead. */
+ *  `effort: 'low'` only for models that refuse `thinking: { type: 'disabled' }`
+ *  (Opus 5.5+ and Sonnet 5.5+, including aliases and Bedrock/Vertex ids);
+ *  every other model (Haiku 5.5, older Claude models, third-party models) gets
+ *  `thinking: { type: 'disabled' }`. */
 export function resolveClaudeEffortOptions(
   effort: OrgEffortLevel | undefined,
   model: string | undefined,
 ): { effort?: Exclude<OrgEffortLevel, 'off'>; thinking?: { type: 'disabled' } } {
   if (!effort) return {};
   if (effort !== 'off') return { effort };
-  return allowsThinkingDisabled(model) ? { thinking: { type: 'disabled' } } : { effort: 'low' };
+  return refusesThinkingDisabled(model) ? { effort: 'low' } : { thinking: { type: 'disabled' } };
 }

@@ -213,10 +213,10 @@ export class ClaudeAgentRunner implements AgentRunner {
         model: args.model,
         // ADR-O001 D8: the Claude half of the cost tier's effort axis. The
         // SDK's own EffortLevel is 'low'|'medium'|'high'|'xhigh'|'max', which
-        // the abstract level maps onto 1:1; 'off' sends thinking disabled only
-        // on older Claude models that still allow it and effort: 'low' on
-        // current/unknown models. Spread conditionally so an untiered session
-        // sends neither key.
+        // the abstract level maps onto 1:1; 'off' sends thinking disabled
+        // wherever the model accepts it and effort: 'low' only on models that
+        // refuse disabled (Opus/Sonnet 5.5+). Spread conditionally so an
+        // untiered session sends neither key.
         ...resolveClaudeEffortOptions(args.effort, args.model),
         cwd: args.cwd,
         // The SDK's own default (`env = {...process.env}`) only applies when
