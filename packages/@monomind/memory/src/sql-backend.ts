@@ -401,8 +401,8 @@ export class SqlBackend extends EventEmitter implements IMemoryBackend {
     return this._fts5Available;
   }
 
-  async count(namespace?: string): Promise<number> {
-    return sqlBackendReadMethods.count.call(this, namespace);
+  async count(namespace?: string, options?: { excludeExpired?: boolean }): Promise<number> {
+    return sqlBackendReadMethods.count.call(this, namespace, options);
   }
 
   async listNamespaces(): Promise<string[]> {

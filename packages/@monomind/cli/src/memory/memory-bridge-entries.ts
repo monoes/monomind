@@ -91,11 +91,12 @@ export async function bridgeListEntries(options: {
 export async function bridgeCountEntries(
   namespace: string,
   dbPath?: string,
+  options?: { excludeExpired?: boolean },
 ): Promise<number | null> {
   const backend = await getBackend(dbPath, { loadEmbedder: false });
   if (!backend || typeof backend.count !== 'function') return null;
   try {
-    return await backend.count(namespace);
+    return await backend.count(namespace, options);
   } catch (e) {
     logBridgeError('bridgeCountEntries', e);
     return null;

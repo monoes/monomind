@@ -426,13 +426,24 @@ export const sqlBackendReadMethods = {
     };
   },
 
-  async count(this: SqlBackend, namespace?: string): Promise<number> {
+  async count(
+    this: SqlBackend,
+    namespace?: string,
+    options?: { excludeExpired?: boolean },
+  ): Promise<number> {
     this.ensureInitialized();
-    const row = namespace
-      ? this.driver?.get('SELECT COUNT(*) as count FROM memory_entries WHERE namespace = ?', [
-          namespace,
-        ])
-      : this.driver?.get('SELECT COUNT(*) as count FROM memory_entries');
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (namespace) {
+      clauses.push('namespace = ?');
+      params.push(namespace);
+    }
+    if (options?.excludeExpired) {
+      clauses.push('(expires_at IS NULL OR expires_at > ?)');
+      params.push(Date.now());
+    }
+    const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const row = this.driver?.get(`SELECT COUNT(*) as count FROM memory_entries${where}`, params);
     return Number(row?.count ?? 0);
   },
 

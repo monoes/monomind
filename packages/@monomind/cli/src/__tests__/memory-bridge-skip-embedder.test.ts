@@ -83,7 +83,13 @@ describe('non-embedding bridge operations skip loading the local embedder', () =
       content: 'entry deleted via memory-crud',
       namespace: 'default',
     });
-    for (const e of [e1, e2, e3, e4]) await backend.store(e);
+    const expired = createDefaultEntry({
+      key: 'expired-entry-key',
+      content: 'already expired entry',
+      namespace: 'default',
+      expiresAt: Date.now() - 10_000,
+    });
+    for (const e of [e1, e2, e3, e4, expired]) await backend.store(e);
 
     loadLocalEmbedderSpy.mockClear();
 
@@ -116,7 +122,7 @@ describe('non-embedding bridge operations skip loading the local embedder', () =
     const delRes = await deleteEntry({ key: 'crud-delete-key', namespace: 'default', dbPath });
     expect(delRes.deleted).toBe(true);
     expect(delRes.remainingEntries).toBe(1);
-    expect(countSpy).toHaveBeenCalledWith('default');
+    expect(countSpy).toHaveBeenCalledWith('default', { excludeExpired: true });
 
     expect(loadLocalEmbedderSpy).toHaveBeenCalledTimes(0);
   });

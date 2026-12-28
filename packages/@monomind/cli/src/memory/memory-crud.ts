@@ -53,7 +53,9 @@ export async function deleteEntry(options: {
       const ns = options.namespace ?? 'default';
       let remainingEntries = 0;
       try {
-        const counted = await bridge.bridgeCountEntries?.(ns, options.dbPath);
+        const counted = await bridge.bridgeCountEntries?.(ns, options.dbPath, {
+          excludeExpired: true,
+        });
         if (typeof counted === 'number') {
           remainingEntries = counted;
         } else {
