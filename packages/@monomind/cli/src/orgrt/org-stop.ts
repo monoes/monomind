@@ -4,6 +4,7 @@
 import { detachOrgFromMesh } from '../mesh/org-bridge.js';
 import { reapOrphanedSdkProcesses } from '../shared/resource-governor.js';
 import { captureCheckpoint } from './checkpoint.js';
+import { createDrainCheckpoint, type DrainCheckpointHandle } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
 import type { RunningOrg } from './daemon-types.js';
 import * as decisionOps from './decisions.js';
@@ -27,6 +28,7 @@ interface DrainControl {
   org: RunningOrg;
   cutShort: () => void;
   capDrain: (newDrainMs: number) => void;
+  checkpoint: DrainCheckpointHandle;
 }
 
 const activeDrains = new WeakMap<OrgDaemon, Map<string, DrainControl>>();
@@ -35,6 +37,23 @@ const activeDrains = new WeakMap<OrgDaemon, Map<string, DrainControl>>();
  *  so active turns finishing their work can still close tasks via org_task_done. */
 export function drainingOrg(daemon: OrgDaemon, name: string): RunningOrg | undefined {
   return activeDrains.get(daemon)?.get(name)?.org;
+}
+
+/** Persist an accepted message during a drain before returning its receipt,
+ *  combining concurrent bursts into one atomic runtime.json write. */
+export function flushDrainMessage(daemon: OrgDaemon, name: string): Promise<void> {
+  const ctrl = activeDrains.get(daemon)?.get(name);
+  if (!ctrl) return Promise.resolve();
+  ctrl.checkpoint.markDirty();
+  return ctrl.checkpoint.flushAsync();
+}
+
+/** Persist a completed task mutation during a drain synchronously before
+ *  returning its receipt. */
+export function flushDrainTaskChange(daemon: OrgDaemon, name: string): void {
+  const ctrl = activeDrains.get(daemon)?.get(name);
+  if (!ctrl) return;
+  ctrl.checkpoint.flushSync();
 }
 
 function drainsFor(daemon: OrgDaemon): Map<string, DrainControl> {
@@ -171,6 +190,7 @@ async function finishStop(
     };
     armTimer(drainMs);
     const drains = drainsFor(daemon);
+    const checkpoint = createDrainCheckpoint(daemon, name, org, () => drains.has(name));
     drains.set(name, {
       org,
       cutShort: () => {
@@ -185,11 +205,13 @@ async function finishStop(
           armTimer(clamped);
         }
       },
+      checkpoint,
     });
     try {
       await Promise.race([Promise.allSettled(active), drainCutOrExpired]);
     } finally {
       clearTimeout(drainTimer);
+      checkpoint.stop();
       drains.delete(name);
     }
   }

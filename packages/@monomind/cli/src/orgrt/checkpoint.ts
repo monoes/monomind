@@ -163,8 +163,8 @@ export function captureCheckpoint(
       sessionId: runtime.sessionId, // P2-13: populated by session layer via onSessionId callback
       sessionTotals: org.sessionTotals?.get(roleId)?.snapshot() ?? { cost: {}, tokens: {} },
       status:
-        status === 'stopped' &&
-        (runtime.status === 'running' || (runtime.status === 'ended' && runtime.mailbox.isDraining))
+        (status === 'stopped' && runtime.status === 'running') ||
+        (runtime.status === 'ended' && runtime.mailbox.isDraining)
           ? 'stopped'
           : runtime.status,
       error: runtime.error,

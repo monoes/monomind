@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
-import type { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { validateCheckpoint } from '../../src/orgrt/checkpoint.js';
+import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { peekInbox } from '../../src/orgrt/inbox.js';
 import {
+  createFakeModel,
   createHarness,
   dispatchPatch,
   gate,
@@ -350,5 +352,141 @@ describe('cross-org mail to a draining org', () => {
     expect(readFileSync(join(root, '.monomind/orgs/alpha/runtime.json'), 'utf8')).not.toContain(
       'CROSS_ORG_DRAIN_PAYLOAD',
     );
+  }, 15_000);
+});
+
+describe('mid-drain checkpoint persistence', () => {
+  it('saves runtime.json during drain after org_task_done and delivered mail so kill -9 loses neither and resume does not redo closed tasks', async () => {
+    const startWork = gate();
+    const keepDraining = gate();
+    const workDone = gate();
+    let doneReceipt = '';
+    let sendReceipt = '';
+
+    const { daemon, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker' && turn === 1) {
+        await waitGateOrAbort(startWork.wait, signal, release.signal);
+        const doneRes = (await tools
+          .get('org_task_done')!
+          .handler({ taskId: 'task-1', result: 'closed mid-drain' })) as { text: string };
+        doneReceipt = doneRes.text;
+        const sendRes = (await tools
+          .get('org_send')!
+          .handler({ to: 'boss', subject: 'mid-drain', message: 'MID_DRAIN_DELIVERED_MSG' })) as {
+          text: string;
+        };
+        sendReceipt = sendRes.text;
+        workDone.open();
+        // Stay inside the active turn so the drain is still open when we inspect disk state.
+        await waitGateOrAbort(keepDraining.wait, signal, release.signal);
+        yield* okTurn(sessionId, 'done');
+      } else {
+        yield* okTurn(sessionId, 'ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 30_000, closedBy: 'org-complete' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Let worker close task-1 and send mail to boss while drain remains open.
+    startWork.open();
+    await workDone.wait;
+    expect(JSON.parse(doneReceipt)).toMatchObject({ done: 'task-1' });
+    expect(sendReceipt).toBe('delivered to boss');
+
+    // Snapshot runtime.json RIGHT NOW while drain is still active (exact state kill -9 would leave).
+    const rtRaw = readFileSync(join(root, '.monomind/orgs/alpha/runtime.json'), 'utf8');
+    const rtMidDrain = JSON.parse(rtRaw);
+    expect(validateCheckpoint(rtMidDrain.checkpoint)).toBe(true);
+    expect(rtMidDrain.checkpoint.tasks?.find((t: any) => t.id === 'task-1')?.status).toBe('done');
+    expect(
+      rtMidDrain.checkpoint.roleState.boss.mailboxQueue.some((m: string) =>
+        m.includes('MID_DRAIN_DELIVERED_MSG'),
+      ),
+    ).toBe(true);
+
+    // End the first daemon cleanly, then restore the mid-drain kill -9 snapshot and resume with a fresh daemon.
+    keepDraining.open();
+    await drainPromise;
+    writeFileSync(join(root, '.monomind/orgs/alpha/runtime.json'), rtRaw);
+
+    const resumedModel = createFakeModel(async function* ({ sessionId }) {
+      yield* okTurn(sessionId, 'resumed');
+    }, release.signal);
+    const freshDaemon = new OrgDaemon(root, {
+      runner: resumedModel.runner,
+      forward: false,
+      crossProcess: false,
+      stopWaitMs: 60,
+    });
+    activeDaemon = freshDaemon;
+    const resumed = await freshDaemon.resumeOrg('alpha');
+    expect(resumed).not.toBeNull();
+    expect(resumed!.taskDag?.get('task-1')?.status).toBe('done');
+    await vi.waitFor(
+      () =>
+        expect(
+          (resumedModel.seenPrompts.get('boss') ?? []).some((m) =>
+            m.includes('MID_DRAIN_DELIVERED_MSG'),
+          ),
+        ).toBe(true),
+      { timeout: 5_000 },
+    );
+    await new Promise((r) => setTimeout(r, 150));
+    expect(resumedModel.startedTurns('worker')).toBe(0);
+  }, 15_000);
+
+  it('combines a burst of accepted messages during drain into fewer runtime.json writes while persisting all of them', async () => {
+    const keepDraining = gate();
+    const { daemon, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker' && turn === 1) {
+        await waitGateOrAbort(keepDraining.wait, signal, release.signal);
+        yield* okTurn(sessionId, 'done');
+      } else {
+        yield* okTurn(sessionId, 'ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 30_000, closedBy: 'org-complete' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const persistSpy = vi.spyOn(daemon, 'persistState');
+    const receipts = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        daemon.deliver('alpha', 'worker', 'boss', `burst-${i}`, `BURST_MSG_${i}`),
+      ),
+    );
+    expect(receipts.every((r) => r === 'delivered to boss')).toBe(true);
+    expect(persistSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(persistSpy.mock.calls.length).toBeLessThan(8);
+
+    const rt = readRuntime(root);
+    expect(validateCheckpoint(rt.checkpoint)).toBe(true);
+    for (let i = 0; i < 8; i++) {
+      expect(
+        rt.checkpoint.roleState.boss.mailboxQueue.some((m: string) => m.includes(`BURST_MSG_${i}`)),
+      ).toBe(true);
+    }
+
+    keepDraining.open();
+    await drainPromise;
   }, 15_000);
 });

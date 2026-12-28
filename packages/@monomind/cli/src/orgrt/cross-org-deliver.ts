@@ -10,7 +10,7 @@ import { deliverToDecision, findDecisionRole } from './decision-roles.js';
 import { crossSectionRefusal } from './documents/routing.js';
 import { deliverToEndpoint, findEndpointRole } from './endpoint-roles.js';
 import { newMessageId, queueMessage } from './inbox.js';
-import { drainingOrg } from './org-stop.js';
+import { drainingOrg, flushDrainMessage } from './org-stop.js';
 
 /** Route a message. to = "role" (same org) or "org:role" (cross-org). Returns a receipt string. */
 export async function deliver(
@@ -365,6 +365,7 @@ export async function deliver(
     emitted?.id ?? `mail-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
   if (!pushed) return `ERROR: message to ${toQualified} blocked by security fence`;
+  if (!cross) await flushDrainMessage(daemon, targetOrgName);
   // ORG-1: a cross-org deliver() is a "handoff" — work/context crossing an org
   // boundary — a natural decision point. Recorded here (not for every intra-org
   // org_send, which would be too noisy) so `org decisions` shows real traces.
