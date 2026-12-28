@@ -1,23 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { packageVersion } from '../mcp-stdio-handler.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { getProjectCwd } from './types.js';
 
-// Read version dynamically from package.json
-function getPackageVersion(): string {
-  try {
-    const __filename = fileURLToPath(import.meta.url);
-    const __dirname = dirname(__filename);
-    const pkgPath = join(__dirname, '..', '..', 'package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
-    return pkg.version || '3.0.0';
-  } catch {
-    return '3.0.0';
-  }
-}
-export const PKG_VERSION = getPackageVersion();
+export const PKG_VERSION = packageVersion();
 
 // Storage paths
 const SYSTEM_DIR = 'system';
