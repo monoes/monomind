@@ -371,6 +371,32 @@ describe('parseAllSessions', () => {
       tt.calculateCost('claude-opus-4-8', 1_000_000, 1_000_000, 0, 0, 0, 'fast', at),
     ).toBeCloseTo(60, 6);
   });
+
+  it('does not multiply web search cost by the fast-mode multiplier', () => {
+    const tt = loadTT();
+    const at = '2026-12-27';
+    const tokenOnly = tt.calculateCost(
+      'claude-opus-4-8',
+      1_000_000,
+      1_000_000,
+      0,
+      0,
+      0,
+      'fast',
+      at,
+    );
+    const withOneSearch = tt.calculateCost(
+      'claude-opus-4-8',
+      1_000_000,
+      1_000_000,
+      0,
+      0,
+      1,
+      'fast',
+      at,
+    );
+    expect(withOneSearch).toBeCloseTo(tokenOnly + 0.01, 6);
+  });
 });
 
 // ── quickSummary ──────────────────────────────────────────────────────────────

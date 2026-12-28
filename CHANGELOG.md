@@ -14,6 +14,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - **Model prices are up to date** for the current Claude, GPT and Gemini models, and a price can carry a start date: Gemini 3.8 and 3.6 Flash double on 2027-01-01, and Gemini 4 cache writes cost more from 2027-01-12. Earlier usage keeps its earlier price. Costs and budgets shown before were wrong for several models, for example Claude Opus 4.8 at three times its price. Surcharges for very long prompts are not counted yet. (4a70f9120, 4f7b62db5, ecf0a35cf)
 - A model without a price of its own is reported as unpriced instead of taking the price of a similarly named one, such as `gpt-5.5-mini` from `gpt-5.5`. (d5ac11c64)
 - The default Google model for direct API roles is `gemini-3.1-pro-preview`. (327cd6611)
+- The default models for direct API roles on Groq and DeepSeek are `openai/gpt-oss-120b` and `deepseek-flash`. The vendors retired the old ones. (2d6764ed4)
 - `monomind ui open` makes a login link only after the program on that port proves it is your dashboard. A dashboard still running from an older version may need a restart first. (657904aec)
 
 ### Added
@@ -27,6 +28,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- Web searches are no longer charged at the fast-mode rate in token reports, and the dry-run estimate uses the current output price of Gemini 3.1 Pro. (53490330f)
 - A USD budget on a direct API role follows a price change during the run. (183053c03)
 - After the computer sleeps, an org no longer takes the gap for a stall and stops or restarts healthy roles. (ded8b0642, 7ee1da3be)
 - The release lock, the `org serve` lock and an org's registration are no longer taken from a live owner because its heartbeat looks old, and two `org serve` started at once can no longer both run. (e5bb9bcfd, eb38d99a9, d78e1c068)

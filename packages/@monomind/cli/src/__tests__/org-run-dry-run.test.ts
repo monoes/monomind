@@ -9,7 +9,7 @@ vi.mock('../prompt.js', () => ({
 }));
 
 import { orgCommand } from '../commands/org.js';
-import { printCostEstimate, printDryRun } from '../commands/org-run-preview.js';
+import { estimateRatePer1M, printCostEstimate, printDryRun } from '../commands/org-run-preview.js';
 import { ensureOrgSignedForRun } from '../commands/org-sign.js';
 import { destructiveFlagErrors } from '../destructive-flags.js';
 import { writeSampleOrg } from '../init/write-sample-org.js';
@@ -184,6 +184,10 @@ describe('plain-English wording cleanup', () => {
     expect(text).not.toContain('stale rates');
     expect(text).not.toContain('no live provider pricing lookup');
     expect(text).toContain('~/.monomind/rates.json');
+  });
+
+  it('uses the 12 $/1M preview rate for gemini-3.1-pro', () => {
+    expect(estimateRatePer1M('gemini-3.1-pro')).toBe(12);
   });
 
   it('interactive unsigned prompt uses plain English without leaking issue #502', async () => {
