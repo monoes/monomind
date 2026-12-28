@@ -50,7 +50,7 @@ beforeAll(async () => {
       "const MOD = path.resolve('src/monograph-resolve.cjs');",
       'function loadMod() { return require(MOD); }',
       "describe('claimRebuildLock', () => {",
-      "  it('works', () => { loadMod().claimRebuildLock('/tmp/x'); });",
+      "  it('works', () => { loadMod().claimRebuildLock('x'); });",
       '});',
     ].join('\n'),
   );
