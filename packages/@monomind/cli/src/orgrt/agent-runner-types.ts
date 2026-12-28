@@ -63,7 +63,8 @@ export interface AgentRunArgs {
    *  the role's cost tier (see orgrt/cost-tier.ts). Provider-agnostic on
    *  purpose — each runner maps it to its own mechanism, and a runner with no
    *  such mechanism ignores it. ClaudeAgentRunner maps it to the SDK's own
-   *  `effort` option ('off' → `thinking: { type: 'disabled' }`); the vendor
+   *  `effort` option ('off' → `effort: 'low'` on current/unknown Claude models,
+   *  `thinking: { type: 'disabled' }` only on older models that allow it); the vendor
    *  CLI runners take only `--model`, so a tier expresses their effort
    *  through `cost_tiers.providers.<key>.effort_env` (which arrives in `env`)
    *  or by naming an effort-encoding model id per tier. Unset = today's

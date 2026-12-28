@@ -5,6 +5,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ClaudeAgentRunner } from '../orgrt/agent-runner-claude.js';
 import { OrgBus } from '../orgrt/bus.js';
 import {
   BUILTIN_COST_TIERS,
@@ -301,7 +302,7 @@ describe('D8 cost tiers — session wiring', () => {
     expect(seen.effort).toBe('low');
   });
 
-  it("effort 'off' disables extended thinking rather than passing a bogus effort", async () => {
+  it("effort 'off' sends effort 'low' for current Claude models that reject thinking disabled", async () => {
     const seen = await captureQueryOptions({
       role: role(),
       def: def({
@@ -311,8 +312,68 @@ describe('D8 cost tiers — session wiring', () => {
         },
       } as any),
     });
-    expect(seen.effort).toBeUndefined();
-    expect(seen.thinking).toEqual({ type: 'disabled' });
+    expect(seen.effort).toBe('low');
+    expect(seen.thinking).toBeUndefined();
+  });
+
+  it("effort 'off' sends effort 'low' on current/unknown Claude models and thinking disabled only on older models", async () => {
+    const runWithModel = async (model: string | undefined): Promise<Record<string, any>> => {
+      let seen: Record<string, any> = {};
+      const fakeQuery = ({ prompt, options }: any) =>
+        (async function* () {
+          seen = options;
+          for await (const _ of prompt) break;
+          yield {
+            type: 'result',
+            subtype: 'success',
+            usage: { input_tokens: 1, output_tokens: 1 },
+          };
+        })();
+      const fakeSdk = {
+        createSdkMcpServer: () => ({}),
+        query: fakeQuery,
+        tool: () => ({}),
+      };
+      const runner = new ClaudeAgentRunner(fakeQuery as any, async () => fakeSdk as any);
+      for await (const _ of runner.run({
+        tools: [],
+        prompt: (async function* () {
+          yield 'hi';
+        })(),
+        systemPrompt: '',
+        model,
+        effort: 'off',
+        cwd: '/work',
+        env: {},
+        maxTurns: 1,
+      })) {
+        /* consume */
+      }
+      return seen;
+    };
+
+    for (const model of [
+      'claude-opus-5-6',
+      'claude-haiku-5-5',
+      'opus',
+      'custom-model',
+      undefined,
+    ]) {
+      const seen = await runWithModel(model);
+      expect(seen.effort, String(model)).toBe('low');
+      expect(seen.thinking, String(model)).toBeUndefined();
+    }
+
+    for (const model of [
+      'claude-haiku-4-5',
+      'claude-haiku-4-5-20251001',
+      'claude-sonnet-5',
+      'claude-opus-5',
+    ]) {
+      const seen = await runWithModel(model);
+      expect(seen.effort, model).toBeUndefined();
+      expect(seen.thinking, model).toEqual({ type: 'disabled' });
+    }
   });
 
   it('a provider effort_env reaches the runner env', async () => {

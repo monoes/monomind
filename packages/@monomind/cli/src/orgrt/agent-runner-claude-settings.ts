@@ -19,6 +19,9 @@
  * appended instead of replacing Claude Code's own tool-use prompt.
  */
 
+import { claudeAliasId, parseModelId } from '../latest-models.js';
+import type { OrgEffortLevel } from './cost-tier.js';
+
 /** CSV tokens accepted by `--settings` (see doc/agent-exec-protocol.md §3.1). */
 export type SettingSource = 'user' | 'project' | 'local';
 
@@ -53,4 +56,34 @@ export function resolveClaudeSettingsOverrides(
     ...(args.hasCallerTools ? { mcpServers: { org: args.orgServer } } : {}),
     systemPrompt: { type: 'preset', preset: 'claude_code', append: args.systemPrompt },
   };
+}
+
+/** Max [major, minor] per Claude family that still accepts `thinking: { type: 'disabled' }`. */
+const MAX_THINKING_DISABLED: Record<string, [number, number]> = {
+  opus: [5, 0],
+  sonnet: [5, 0],
+  haiku: [4, 5],
+};
+
+function allowsThinkingDisabled(model: string | undefined): boolean {
+  if (!model) return false;
+  const parsed = parseModelId(claudeAliasId(model) ?? model);
+  if (parsed?.runtime !== 'claude') return false;
+  const cap = MAX_THINKING_DISABLED[parsed.family];
+  if (!cap) return false;
+  const [maj, min] = parsed.version;
+  return maj < cap[0] || (maj === cap[0] && min <= cap[1]);
+}
+
+/** Map abstract effort onto Claude SDK query options: `'off'` sends
+ *  `thinking: { type: 'disabled' }` only on older Claude models that still
+ *  accept it (Opus/Sonnet <= 5.0, Haiku <= 4.5); current and unknown models
+ *  receive `effort: 'low'` instead. */
+export function resolveClaudeEffortOptions(
+  effort: OrgEffortLevel | undefined,
+  model: string | undefined,
+): { effort?: Exclude<OrgEffortLevel, 'off'>; thinking?: { type: 'disabled' } } {
+  if (!effort) return {};
+  if (effort !== 'off') return { effort };
+  return allowsThinkingDisabled(model) ? { thinking: { type: 'disabled' } } : { effort: 'low' };
 }
