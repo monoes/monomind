@@ -204,18 +204,14 @@ export function signalGroup(
     // it, e.g. to init), severing the very PPID edge `groupClosure` needs
     // to discover it — read-then-kill, never kill-then-read.
     const table = plat === 'linux' ? readLinuxProcTable() : readPsTable();
-    const byPid = new Map(table.map((e) => [e.pid, e]));
     const members = groupClosure(leaderPid, table);
-    let leaderGroupSignalled = false;
     try {
       process.kill(-leaderPid, signal);
-      leaderGroupSignalled = true;
     } catch {
       /* group already gone, or the leader never became its own leader
        * (e.g. it exited before spawn() returned) — nothing left to signal */
     }
     for (const pid of members) {
-      if (leaderGroupSignalled && byPid.get(pid)?.pgrp === leaderPid) continue;
       try {
         process.kill(pid, signal);
       } catch {
@@ -302,24 +298,20 @@ function signalTracked(
   table: ProcEntry[],
   markers: MarkerScan,
 ): void {
-  const byPid = new Map(table.map((e) => [e.pid, e]));
-  const byPgid = groupByPgid(table);
-  const signalledPgids = new Set<number>();
-  const targets = new Set<number>([...groupClosure(leaderPid, table), ...markers.marked]);
-
-  const leaderMembers = byPgid.get(leaderPid) ?? [];
-  if (!leaderMembers.some((m) => markers.foreign.has(m.pid))) {
+  for (const pid of new Set([...groupClosure(leaderPid, table), ...markers.marked])) {
+    if (markers.foreign.has(pid)) continue; // #366: left the tree
     try {
-      process.kill(-leaderPid, signal);
-      signalledPgids.add(leaderPid);
+      process.kill(pid, signal);
     } catch {
-      /* leader's group already gone */
+      /* already gone */
     }
-  } else {
-    targets.add(leaderPid);
-    for (const m of leaderMembers) targets.add(m.pid);
   }
-
+  try {
+    process.kill(-leaderPid, signal);
+  } catch {
+    /* leader's group already gone */
+  }
+  const byPgid = groupByPgid(table);
   for (const pgid of seenPgids) {
     const members = byPgid.get(pgid) ?? [];
     if (!isTrustedPgid(pgid, leaderPid, seenPids, members)) continue;
@@ -328,27 +320,17 @@ function signalTracked(
     if (!mixed) {
       try {
         process.kill(-pgid, signal);
-        signalledPgids.add(pgid);
       } catch {
         /* group already gone */
       }
     }
-    for (const m of members) targets.add(m.pid);
-  }
-
-  for (const pid of targets) {
-    if (markers.foreign.has(pid)) continue; // #366: left the tree
-    const pgrp = byPid.get(pid)?.pgrp;
-    if (
-      (pgrp !== undefined && signalledPgids.has(pgrp)) ||
-      (pid === leaderPid && signalledPgids.has(leaderPid))
-    ) {
-      continue;
-    }
-    try {
-      process.kill(pid, signal);
-    } catch {
-      /* already gone */
+    for (const m of members) {
+      if (markers.foreign.has(m.pid)) continue;
+      try {
+        process.kill(m.pid, signal);
+      } catch {
+        /* already gone */
+      }
     }
   }
 }

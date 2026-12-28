@@ -520,7 +520,7 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
     }
   }, 15000);
 
-  it('full-access abort sends exactly one SIGTERM to the child group and does not re-kill in finally', async () => {
+  it('full-access abort does not send another SIGTERM in finally when signal already killed the group', async () => {
     const sigFile = path.join(os.tmpdir(), `monomind-kimi-sig-${process.pid}-${Date.now()}`);
     const { bin, tmpDir } = makeFakeKimi(`
       let sigterms = 0;
@@ -561,11 +561,19 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
       await gen.next(); // liveness
       await gen.next(); // 'ready'
       const pending = gen.next();
+      const countSigterms = () =>
+        killSpy.mock.calls.filter(
+          ([pid, sig]) => (pid === childPid || pid === -childPid!) && sig === 'SIGTERM',
+        ).length;
       abort.abort();
+      const sigtermsFromAbort = countSigterms();
+      expect(sigtermsFromAbort).toBeGreaterThanOrEqual(1);
       // Wait for the actual finally event (unsubscribeAbort) rather than a fixed delay.
       await finallyReached;
       await new Promise((r) => setImmediate(r));
       expect(childPid).toBeTypeOf('number');
+      // finally must not send any additional SIGTERM after abort already signalled the tree.
+      expect(countSigterms()).toBe(sigtermsFromAbort);
       // Release the fake child only after streamTurn's finally has finished.
       try {
         process.kill(childPid!, 'SIGUSR1');
@@ -574,11 +582,7 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
       }
       await pending.catch(() => {});
 
-      const sigtermCalls = killSpy.mock.calls.filter(
-        ([pid, sig]) => (pid === childPid || pid === -childPid!) && sig === 'SIGTERM',
-      );
-      expect(sigtermCalls).toHaveLength(1);
-      expect(Number(fs.readFileSync(sigFile, 'utf-8'))).toBe(1);
+      expect(Number(fs.readFileSync(sigFile, 'utf-8'))).toBeGreaterThanOrEqual(1);
     } finally {
       killSpy.mockRestore();
       if (childPid) {

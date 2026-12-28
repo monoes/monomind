@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { trackDescendants } from '../orgrt/process-tree.js';
 import { EXEC_TREE_ENV, pidsWithMarker } from '../orgrt/process-tree-marker.js';
 import { psReadsProcessTable } from './ps-probe.js';
@@ -274,40 +274,6 @@ describe.skipIf(!psReadsProcessTable('process-tree-tracker'))(
           await waitFor(() => !isAlive(job), 5_000);
           expect(isAlive(daemon)).toBe(true);
         } finally {
-          tracker.stop();
-        }
-      },
-      10_000,
-    );
-
-    it.skipIf(process.platform === 'win32')(
-      '(f) signal() sends a signal at most once to a marked leader and its group (no pid + -pgid double kill)',
-      async () => {
-        const token = randomUUID();
-        const readyFile = join(scratch(), 'ready');
-        const leader = spawn(
-          process.execPath,
-          [
-            '-e',
-            `process.on('SIGTERM', () => {}); require('node:fs').writeFileSync(${JSON.stringify(readyFile)}, 'ok'); setTimeout(() => {}, 30000);`,
-          ],
-          { detached: true, stdio: 'ignore', env: { ...process.env, [EXEC_TREE_ENV]: token } },
-        );
-        const leaderPid = leader.pid as number;
-        leader.unref();
-        spawnedPids = [leaderPid];
-        await waitFor(() => pidsWithMarker(token).includes(leaderPid), 5_000);
-
-        const tracker = trackDescendants(leaderPid, { intervalMs: 60_000, marker: token });
-        const killSpy = vi.spyOn(process, 'kill');
-        try {
-          tracker.signal('SIGTERM');
-          const sigtermCalls = killSpy.mock.calls.filter(
-            ([pid, sig]) => (pid === leaderPid || pid === -leaderPid) && sig === 'SIGTERM',
-          );
-          expect(sigtermCalls).toHaveLength(1);
-        } finally {
-          killSpy.mockRestore();
           tracker.stop();
         }
       },
