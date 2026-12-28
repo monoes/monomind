@@ -131,4 +131,29 @@ describe('plain memory store notes are found by knowledge_search and dashboard s
       ),
     ).toBe(true);
   });
+
+  it('doc search finds a default-namespace note after any matching documents', async () => {
+    const { ingestDocument } = await import('../knowledge/document-pipeline.js');
+    const { searchDocCommand } = await import('../commands/doc-search.js');
+
+    const docFile = join(root, 'zephyr-guide.md');
+    fs.writeFileSync(
+      docFile,
+      'Zephyr staging proxy deployment guide covering port 8443 configuration.\n',
+    );
+    const ing = await ingestDocument(docFile, 'shared', root);
+    expect(ing.error).toBeUndefined();
+
+    const res = await searchDocCommand.action!({
+      args: [],
+      flags: { query: 'Zephyr staging proxy port 8443', store: 'project', limit: 5, json: true },
+      cwd: root,
+    } as never);
+    expect(res?.success).toBe(true);
+    const results = (res?.data ?? []) as Array<{ kind: string; key?: string; text?: string }>;
+    const docIdx = results.findIndex((r) => r.kind === 'excerpt');
+    const noteIdx = results.findIndex((r) => r.kind === 'memory' && r.key === 'staging-port-note');
+    expect(docIdx).toBeGreaterThanOrEqual(0);
+    expect(noteIdx).toBeGreaterThan(docIdx);
+  });
 });

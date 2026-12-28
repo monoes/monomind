@@ -1,4 +1,8 @@
-import { describeSearchMethod, type SearchMethodReport } from '../knowledge/search-method.js';
+import {
+  combineSearchMethods,
+  describeSearchMethod,
+  type SearchMethodReport,
+} from '../knowledge/search-method.js';
 import { storeFailureOf } from '../memory/memory-crud-shared.js';
 import { output } from '../output.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
@@ -126,7 +130,28 @@ export const searchDocCommand: Command = {
             .catch(() => null)
         : null,
       otherSurfaces && surfaces.includes('memory')
-        ? bridge.bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 }).catch(() => null)
+        ? Promise.all([
+            bridge
+              .bridgeSearchEntries({ query, namespace: 'patterns', limit: 3 })
+              .catch(() => null),
+            bridge.bridgeSearchEntries({ query, namespace: 'default', limit: 3 }).catch(() => null),
+          ]).then(([patterns, defaults]) => {
+            if (!patterns && !defaults) return null;
+            const seen = new Set<string>();
+            const results = [...(patterns?.results ?? []), ...(defaults?.results ?? [])]
+              .filter((r) => {
+                if (seen.has(r.id)) return false;
+                seen.add(r.id);
+                return true;
+              })
+              .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+              .slice(0, 3);
+            return {
+              ...(patterns ?? defaults)!,
+              ...combineSearchMethods([patterns, defaults]),
+              results,
+            };
+          })
         : null,
     ]);
 
