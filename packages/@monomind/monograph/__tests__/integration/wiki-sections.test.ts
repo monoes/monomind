@@ -57,6 +57,10 @@ beforeAll(() => {
   mkdirSync(join(tmpRepo, 'docs'), { recursive: true });
   writeGuide('');
   writeFileSync(join(tmpRepo, 'docs', 'notes.txt'), 'Plain notes without any headings.\n');
+  writeFileSync(
+    join(tmpRepo, 'docs', 'empty-tags.md'),
+    '---\ntitle: Empty Tags\ntags: []\ncategory: ""\n---\n\n# Empty Tags\n\nBody text.\n',
+  );
 });
 
 afterAll(() => rmSync(tmpRepo, { recursive: true, force: true }));
@@ -72,6 +76,16 @@ describe('wiki build creates Section nodes for markdown headings (#321)', () => 
   it('creates a whole-file Section for a plain-text document', () => {
     // parse also visits .txt files and purges their rows; docs-parse must run after it.
     expect(sectionNames()).toContain('notes');
+  });
+
+  it('skips empty frontmatter tags and creates no empty-named Concept', () => {
+    const emptyConcepts = withDb(
+      (db) =>
+        db
+          .prepare("SELECT id, name FROM nodes WHERE label = 'Concept' AND trim(name) = ''")
+          .all() as { id: string; name: string }[],
+    );
+    expect(emptyConcepts).toEqual([]);
   });
 
   it('makes a subheading independently searchable as a Section', () => {

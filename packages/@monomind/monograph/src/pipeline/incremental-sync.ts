@@ -14,6 +14,7 @@ import { fileId, type MonographEdge, type MonographNode, symbolId, toNormLabel }
 import {
   GLOBAL_PHASES_PENDING_KEY,
   hasPendingGlobalPhases,
+  restoreTestEdgesOnOpenDb,
   runGlobalPhasesOnOpenDb,
 } from './global-phases.js';
 import { stripUntracedImporters } from './incremental-affected.js';
@@ -202,6 +203,7 @@ export async function syncIncrementalLocked(
   changedAbsPaths: string[],
   fullOptions: PipelineOptions,
   options: BuildOptions,
+  internal?: { skipTestEdges?: boolean },
 ): Promise<BuildResult | null> {
   if (!existsSync(dbPath)) return null;
   const root = resolve(repoPath);
@@ -438,8 +440,10 @@ export async function syncIncrementalLocked(
         );
       }
 
-      await testsEdgesPhase.execute(ctx, new Map());
-      await coverageEdgesPhase.execute(ctx, new Map());
+      if (!internal?.skipTestEdges && options.deferGlobalPhases !== false) {
+        await testsEdgesPhase.execute(ctx, new Map());
+        await coverageEdgesPhase.execute(ctx, new Map());
+      }
       await processesPhase.execute(ctx, new Map());
 
       const filesToSummarize = new Set<string>([
@@ -484,14 +488,29 @@ export async function syncIncrementalLocked(
         message: `Incremental sync: ${allChanged.length} changed, ${reverseDependents.size} reverse-linked (${elapsed}ms)`,
       });
 
+      let finalAfter = after;
       if (options.deferGlobalPhases === false) {
-        await runGlobalPhasesOnOpenDb(db, root, dbPath, fullOptions, options);
+        try {
+          const globalResult = await runGlobalPhasesOnOpenDb(
+            db,
+            root,
+            dbPath,
+            fullOptions,
+            options,
+          );
+          if (globalResult.status === 'built') {
+            finalAfter = { nodes: globalResult.nodes.after, edges: globalResult.edges.after };
+          }
+        } catch (err) {
+          await restoreTestEdgesOnOpenDb(db, root, fullOptions, options);
+          throw err;
+        }
       }
 
       return {
         status: 'built',
-        nodes: { before: before.nodes, after: after.nodes },
-        edges: { before: before.edges, after: after.edges },
+        nodes: { before: before.nodes, after: finalAfter.nodes },
+        edges: { before: before.edges, after: finalAfter.edges },
       };
     } catch (err) {
       try {

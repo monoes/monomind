@@ -7,6 +7,7 @@ import { type RankedTest, selectAffectedTests } from '../test-impact/select.js';
 import type { MonographNode } from '../types.js';
 import { dispatchOf } from './dispatch-callers.js';
 import { isDocumentFile } from './doc-rank.js';
+import { findMentionedTests } from './mentioned-tests.js';
 import { resolveNode, type SymbolCandidate } from './resolve-node.js';
 
 // ── Risk level ─────────────────────────────────────────────────────────────────
@@ -64,6 +65,11 @@ export interface MonographImpactResult {
   affectedTests: string[];
   /** The same tests, each with how it reaches the node (its tier). */
   rankedTests: RankedTest[];
+  /**
+   * When `rankedTests` is empty: indexed test files whose body mentions the
+   * symbol or its source file name (text match only, not statically traced).
+   */
+  mentionedTests: string[];
   /** Distant tests excluded because `includeDistant` was not set. */
   omittedDistantTests: number;
   /** The base members the node overrides or implements, as `Type.method`. */
@@ -101,6 +107,7 @@ const nothingReached = (): Omit<MonographImpactResult, 'node'> => ({
   affectedFiles: [],
   affectedTests: [],
   rankedTests: [],
+  mentionedTests: [],
   omittedDistantTests: 0,
   overrides: [],
   possiblyIncomplete: false,
@@ -375,15 +382,25 @@ function extractCallerResult(
     ...new Set(allAffectedNodes.map((n) => n.filePath).filter((p): p is string => p != null)),
   ];
 
-  const own = db.prepare('SELECT file_path FROM nodes WHERE id = ?').get(startNodeId) as
-    | { file_path: string | null }
-    | undefined;
+  const own = db
+    .prepare('SELECT name, label, file_path FROM nodes WHERE id = ?')
+    .get(startNodeId) as { name: string; label: string; file_path: string | null } | undefined;
   const { tests: rankedTests, omittedDistant: omittedDistantTests } = selectAffectedTests(db, {
     targets: [startNodeId],
     files: own?.file_path ? [own.file_path] : [],
     depth: maxDepth,
     includeDistant,
   });
+  const isDocTarget =
+    own !== undefined &&
+    (DOCUMENT_LABELS.has(own.label) || (own.file_path != null && isDocumentFile(own.file_path)));
+  const mentionedTests =
+    rankedTests.length === 0 && !isDocTarget
+      ? findMentionedTests(db, {
+          names: own && own.label !== 'File' ? [own.name] : [],
+          filePaths: own?.file_path ? [own.file_path] : [],
+        })
+      : [];
 
   const totalCallerCount = visited.size - 1; // exclude start node
   const rawScore = Math.min(Math.log2(totalCallerCount + 1), 10);
@@ -404,9 +421,11 @@ function extractCallerResult(
     affectedFiles,
     affectedTests: rankedTests.map((t) => t.filePath),
     rankedTests,
+    mentionedTests,
     omittedDistantTests,
     overrides,
-    possiblyIncomplete: untracedImporters.length > 0 || overrides.length > 0,
+    possiblyIncomplete:
+      untracedImporters.length > 0 || overrides.length > 0 || mentionedTests.length > 0,
     untracedImporters,
     guessedCallers: findGuessedCallers(db, startNodeId, visited),
     riskScore,

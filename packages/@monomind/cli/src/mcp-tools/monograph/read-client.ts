@@ -131,6 +131,7 @@ export function workerEmbeddingReads(dbPath: string) {
   return {
     indexedAt: async () => (await readIndex('indexedAt', { dbPath })).value,
     status: async () => (await readIndex('embeddingStatus', { dbPath })).value,
+    complete: async () => (await readIndex('embeddingComplete', { dbPath })).value,
   };
 }
 

@@ -54,6 +54,8 @@ export async function loadConfig(ext: string): Promise<LanguageConfig | null> {
   if (
     ext === '.ts' ||
     ext === '.tsx' ||
+    ext === '.mts' ||
+    ext === '.cts' ||
     ext === '.js' ||
     ext === '.jsx' ||
     ext === '.mjs' ||
@@ -151,6 +153,8 @@ export async function getParser(
 export const SUPPORTED_EXTENSIONS: readonly string[] = [
   '.ts',
   '.tsx',
+  '.mts',
+  '.cts',
   '.js',
   '.jsx',
   '.mjs',
@@ -193,6 +197,8 @@ export function getLanguageForExt(ext: string): string {
   const map: Record<string, string> = {
     '.ts': 'typescript',
     '.tsx': 'typescript',
+    '.mts': 'typescript',
+    '.cts': 'typescript',
     '.js': 'javascript',
     '.jsx': 'javascript',
     '.mjs': 'javascript',

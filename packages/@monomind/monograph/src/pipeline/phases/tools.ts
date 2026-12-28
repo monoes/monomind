@@ -23,7 +23,7 @@ import type { StructureOutput } from './structure.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
+const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
 // ── Output types ──────────────────────────────────────────────────────────────
 
@@ -267,7 +267,7 @@ function safeReadSource(absPath: string, maxBytes: number): string | undefined {
 }
 
 function langFromExt(ext: string): string {
-  if (ext === '.ts' || ext === '.tsx') return 'typescript';
+  if (ext === '.ts' || ext === '.tsx' || ext === '.mts' || ext === '.cts') return 'typescript';
   if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') return 'javascript';
   return 'unknown';
 }

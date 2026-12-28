@@ -206,7 +206,7 @@ export function extractSymbols(
   // Re-export detection: export { ... } from '...' or export * from '...'
   // These create RE_EXPORTS edges from this file to the re-exported module.
   // Only applicable for TypeScript/JavaScript files.
-  const isModule = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].includes(ext);
+  const isModule = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'].includes(ext);
   if (isModule) {
     const reExportPattern = /export\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g;
     let reMatch: RegExpExecArray | null;

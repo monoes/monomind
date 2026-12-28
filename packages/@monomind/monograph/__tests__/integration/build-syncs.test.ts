@@ -3,9 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hasPendingGlobalPhases } from '../../src/pipeline/global-phases.js';
 import { buildAsync } from '../../src/pipeline/orchestrator.js';
+import { communitiesPhase } from '../../src/pipeline/phases/communities.js';
+import { coverageEdgesPhase } from '../../src/pipeline/phases/coverage-edges.js';
+import { testsEdgesPhase } from '../../src/pipeline/phases/tests-edges.js';
 import { checkStaleness } from '../../src/staleness/git-staleness.js';
 import { closeDb, openDb } from '../../src/storage/db.js';
 import type { PipelineProgress } from '../../src/types.js';
@@ -90,5 +93,53 @@ describe('buildAsync on a changed project', () => {
     expect(scanned).toBe(false);
     expect(state()).toEqual({ pending: false, staleness: 'fresh' });
     expect((await build()).result).toMatchObject({ status: 'skipped', reason: 'fresh' });
+  });
+
+  it('runs testsEdgesPhase and coverageEdgesPhase once when global phases follow sync', async () => {
+    writeFileSync(join(repo, 'a.ts'), 'export function a() {\n  return 3;\n}\n');
+    const testsSpy = vi.spyOn(testsEdgesPhase, 'execute');
+    const covSpy = vi.spyOn(coverageEdgesPhase, 'execute');
+    try {
+      const { result, synced } = await build();
+      expect(result.status).toBe('built');
+      expect(synced).toBe(true);
+      expect(testsSpy).toHaveBeenCalledTimes(1);
+      expect(covSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      testsSpy.mockRestore();
+      covSpy.mockRestore();
+    }
+  });
+
+  it('restores TESTS edges if a global phase throws after test phases were skipped in sync', async () => {
+    writeFileSync(
+      join(repo, 'a.test.ts'),
+      "import { a } from './a';\nexport function testA() { return a(); }\n",
+    );
+    await build();
+
+    const countTests = () => {
+      const db = openDb(join(repo, '.monomind', 'monograph.db'));
+      try {
+        return (
+          db.prepare("SELECT COUNT(*) AS n FROM edges WHERE relation = 'TESTS'").get() as {
+            n: number;
+          }
+        ).n;
+      } finally {
+        closeDb(db);
+      }
+    };
+    const beforeEdges = countTests();
+    expect(beforeEdges).toBeGreaterThanOrEqual(2);
+
+    writeFileSync(join(repo, 'a.ts'), 'export function a() {\n  return 4;\n}\n');
+    const spy = vi.spyOn(communitiesPhase, 'execute').mockRejectedValueOnce(new Error('boom'));
+    try {
+      await expect(build()).rejects.toThrow('boom');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(countTests()).toBe(beforeEdges);
   });
 });

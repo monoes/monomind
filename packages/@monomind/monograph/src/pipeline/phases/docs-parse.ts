@@ -62,7 +62,13 @@ function parseFrontmatter(text: string): {
       meta[key] = val
         .slice(1, -1)
         .split(',')
-        .map((s) => s.trim().replace(/^["']|["']$/g, ''));
+        .map((s) =>
+          s
+            .trim()
+            .replace(/^["']|["']$/g, '')
+            .trim(),
+        )
+        .filter(Boolean);
     } else {
       meta[key] = val.replace(/^["']|["']$/g, '');
     }
@@ -116,13 +122,17 @@ function extractLinks(text: string): LinkRef[] {
 
 function extractTags(text: string, meta: Record<string, unknown>): string[] {
   const tags = new Set<string>();
+  const addTag = (raw: string) => {
+    const cleaned = raw.trim().toLowerCase();
+    if (cleaned) tags.add(cleaned);
+  };
   for (const key of ['tags', 'tag', 'categories', 'category']) {
     const v = meta[key];
-    if (Array.isArray(v)) v.forEach((t) => typeof t === 'string' && tags.add(t.toLowerCase()));
-    else if (typeof v === 'string') tags.add(v.toLowerCase());
+    if (Array.isArray(v)) v.forEach((t) => typeof t === 'string' && addTag(t));
+    else if (typeof v === 'string') addTag(v);
   }
   for (const m of text.matchAll(/(?<![a-z0-9])#([a-z][a-z0-9_-]+)/gi)) {
-    tags.add(m[1].toLowerCase());
+    addTag(m[1]);
   }
   return [...tags];
 }
@@ -358,7 +368,9 @@ function wireTagEdges(
   conceptNodes: Map<string, MonographNode>,
   edges: MonographEdge[],
 ): void {
-  for (const tag of tags) {
+  for (const raw of tags) {
+    const tag = raw.trim();
+    if (!tag) continue;
     const conceptId = makeId('concept', tag.replace(/[^a-z0-9]/g, '_'));
     if (!conceptNodes.has(conceptId)) {
       conceptNodes.set(conceptId, {

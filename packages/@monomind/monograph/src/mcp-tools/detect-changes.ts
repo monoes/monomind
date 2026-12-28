@@ -1,8 +1,8 @@
 import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { isTestPath } from '../health/hotspot-utils.js';
-import { parseFile } from '../parsers/loader.js';
+import { isSupportedExtension, parseFile } from '../parsers/loader.js';
 import { type RankedTest, selectAffectedTests } from '../test-impact/select.js';
 import {
   type SignatureChange,
@@ -10,6 +10,7 @@ import {
   type UneditedDependents,
   uneditedDependents,
 } from '../test-impact/unedited-dependents.js';
+import { type NodeLabel, SYMBOL_NODE_LABELS } from '../types.js';
 import { selectChangedFiles } from './detect-changes-files.js';
 import {
   defaultBase,
@@ -20,6 +21,7 @@ import {
   listChanges,
 } from './detect-changes-git.js';
 import { directDependentsOf } from './impact.js';
+import { findMentionedTests } from './mentioned-tests.js';
 
 // ── Output type ────────────────────────────────────────────────────────────────
 
@@ -60,6 +62,8 @@ export interface MonographDetectChangesResult {
   affectedTests: string[];
   /** The same tests, each with how it reaches the change (its tier). */
   rankedTests: RankedTest[];
+  /** Untraced test files mentioning changed symbols/files when `rankedTests` is empty. */
+  mentionedTests: string[];
   /** Distant tests excluded because `includeDistant` was not set. */
   omittedDistantTests: number;
   /** What depends on a changed or removed signature and was not edited. */
@@ -280,6 +284,7 @@ export async function detectMonographChanges(
     affectedCallers: [],
     affectedTests: [],
     rankedTests: [],
+    mentionedTests: [],
     omittedDistantTests: 0,
     uneditedDependents: [],
     affectedProcesses: [],
@@ -332,6 +337,17 @@ export async function detectMonographChanges(
     result.rankedTests = selectedTests.tests;
     result.affectedTests = selectedTests.tests.map((t) => t.filePath);
     result.omittedDistantTests = selectedTests.omittedDistant;
+    if (result.rankedTests.length === 0) {
+      const isCodeFile = (f: string) =>
+        !isTestPath(`/${f}`) && isSupportedExtension(extname(f).toLowerCase());
+      result.mentionedTests = findMentionedTests(db, {
+        names: result.affectedSymbols
+          .filter((s) => SYMBOL_NODE_LABELS.has(s.label as NodeLabel) && isCodeFile(s.filePath))
+          .map((s) => s.name),
+        filePaths: files.filter(isCodeFile),
+        root: repoPath,
+      });
+    }
     result.uneditedDependents = uneditedDependents(db, repoPath, signatures, {
       symbols: new Set(ids),
       files: new Set(files),

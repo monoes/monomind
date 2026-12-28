@@ -3,11 +3,13 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '@monoes/monograph';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkMonographSemantic,
   readToolAssetsSetting,
 } from '../commands/doctor-monograph-checks.js';
+import { monographHealthTool, monographStatsTool } from '../mcp-tools/monograph/health-tools.js';
+import type { MCPToolResult } from '../mcp-tools/types.js';
 
 const HAS_NODE_SQLITE = (() => {
   try {
@@ -29,9 +31,12 @@ describe('checkMonographSemantic', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   /** A graph with `total` summaries, `embedded` of which have a vector. */
-  function graph(total: number, embedded: number): void {
+  function graph(total: number, embedded: number, complete = false): void {
     const db = openDb(join(dir, '.monomind', 'monograph.db'));
     for (let i = 0; i < total; i++) {
+      db.prepare(
+        "INSERT INTO nodes (id, label, name, norm_label, file_path, start_line) VALUES (?, 'Function', ?, ?, ?, 1)",
+      ).run(`n${i}`, `fn${i}`, `fn${i}`, `src/f${i}.ts`);
       db.prepare('INSERT INTO node_summaries_fts (node_id, text) VALUES (?, ?)').run(
         `n${i}`,
         `text ${i}`,
@@ -44,6 +49,9 @@ describe('checkMonographSemantic', () => {
         );
     }
     db.prepare("INSERT OR REPLACE INTO index_meta VALUES ('embedding_model', 'toy')").run();
+    if (complete) {
+      db.prepare("INSERT OR REPLACE INTO index_meta VALUES ('embedding_complete', '1')").run();
+    }
     db.close();
   }
 
@@ -100,8 +108,44 @@ describe('checkMonographSemantic', () => {
       expect(r.status).toBe('warn');
       expect(r.fix).toBe('monomind monograph embed');
       expect(r.message).toContain('1/3');
+      expect(r.message).toContain('33%');
+      expect(r.message).toContain('keyword only');
     },
   );
+
+  // reason: node:sqlite needs Node >= 22.13; the check reads the graph with it and reports 'could not check' without
+  it.skipIf(!HAS_NODE_SQLITE)(
+    'reports catching up (not keyword only) when a previously complete index drops below 90%',
+    async () => {
+      graph(10, 5, true);
+      const r = await checkMonographSemantic(dir, async () => true);
+      expect(r.status).toBe('warn');
+      expect(r.message).toContain('5/10');
+      expect(r.message).toContain('50%');
+      expect(r.message).toContain('catching up');
+      expect(r.message).not.toContain('keyword only');
+    },
+  );
+
+  it('monograph_stats and monograph_health report keyword-only status with percentage below 90%', async () => {
+    graph(100, 20, false);
+    vi.stubEnv('MONOMIND_CWD', dir);
+    try {
+      const statsRes = (await monographStatsTool.handler({}, undefined)) as MCPToolResult;
+      const statsText = (statsRes.content[0] as { text: string }).text;
+      expect(statsText).toContain('20/100');
+      expect(statsText).toContain('20%');
+      expect(statsText).toContain('keyword only');
+
+      const healthRes = (await monographHealthTool.handler({}, undefined)) as MCPToolResult;
+      const healthText = (healthRes.content[0] as { text: string }).text;
+      expect(healthText).toContain('20/100');
+      expect(healthText).toContain('20%');
+      expect(healthText).toContain('keyword only');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe('readToolAssetsSetting', () => {

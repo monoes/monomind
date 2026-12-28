@@ -10,6 +10,15 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { NOT_ANONYMOUS_CLOSURE_SQL } from '../storage/anonymous-closure.js';
 import { type FtsResult, type LabelFilter, labelClause } from '../storage/fts-store-search.js';
+import { isTestFile } from '../test-impact/test-files.js';
+
+const PROSE_LABELS = new Set(['Document', 'Section', 'Concept']);
+
+function embedPriority(label: string | null, filePath: string | null): number {
+  if (label && PROSE_LABELS.has(label)) return 1;
+  if (filePath && isTestFile(filePath)) return 2;
+  return 0;
+}
 
 /** Turns text into L2-normalised vectors. Supplied by the host; monograph has no model dependency. */
 export interface Embedder {
@@ -21,6 +30,7 @@ export interface Embedder {
 }
 
 const MODEL_KEY = 'embedding_model';
+const COMPLETE_KEY = 'embedding_complete';
 const MAX_TEXT_CHARS = 400;
 
 const hashText = (text: string): string =>
@@ -60,6 +70,18 @@ export function embeddingStatus(db: Database.Database): EmbeddingStatus {
   }
 }
 
+/** True once a full embedding pass has completed for the current model. */
+export function isEmbeddingComplete(db: Database.Database): boolean {
+  try {
+    const row = db.prepare('SELECT value FROM index_meta WHERE key = ?').get(COMPLETE_KEY) as
+      | { value: string }
+      | undefined;
+    return row?.value === '1';
+  } catch {
+    return false;
+  }
+}
+
 export interface EmbedOptions {
   batchSize?: number;
   /** Stop after roughly this long; the next call resumes where this one stopped. */
@@ -91,6 +113,7 @@ export async function embedPending(
   )?.value;
   if (storedModel !== embedder.model) {
     db.exec('DELETE FROM node_embeddings');
+    db.prepare('DELETE FROM index_meta WHERE key = ?').run(COMPLETE_KEY);
     db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(MODEL_KEY, embedder.model);
   }
   // Vectors of nodes that no longer have a summary are dead weight.
@@ -107,13 +130,26 @@ export async function embedPending(
     ).map((r) => [r.node_id, r.text_hash]),
   );
   const pending = (
-    db.prepare('SELECT node_id, text FROM node_summaries_fts').all() as {
+    db
+      .prepare(
+        `SELECT s.node_id, s.text, n.label, n.file_path
+         FROM node_summaries_fts s
+         LEFT JOIN nodes n ON n.id = s.node_id`,
+      )
+      .all() as {
       node_id: string;
       text: string;
+      label: string | null;
+      file_path: string | null;
     }[]
   )
-    .map((r) => ({ id: r.node_id, text: r.text.slice(0, MAX_TEXT_CHARS) }))
-    .filter((r) => have.get(r.id) !== hashText(r.text));
+    .map((r) => ({
+      id: r.node_id,
+      text: r.text.slice(0, MAX_TEXT_CHARS),
+      priority: embedPriority(r.label, r.file_path),
+    }))
+    .filter((r) => have.get(r.id) !== hashText(r.text))
+    .sort((a, b) => a.priority - b.priority);
 
   const insert = db.prepare(
     'INSERT OR REPLACE INTO node_embeddings (node_id, text_hash, vec) VALUES (?, ?, ?)',
@@ -137,7 +173,11 @@ export async function embedPending(
     embedded += chunk.length;
     options.onProgress?.(embedded, pending.length);
   }
-  return { embedded, remaining: pending.length - embedded };
+  const remaining = pending.length - embedded;
+  if (remaining === 0 && (pending.length > 0 || have.size > 0)) {
+    db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(COMPLETE_KEY, '1');
+  }
+  return { embedded, remaining };
 }
 
 // ── Search ───────────────────────────────────────────────────────────────────

@@ -104,3 +104,27 @@ describe('MONO-1: parseFile dispatches to regex extractor for each language', ()
     expect(r.parseErrors).toHaveLength(0);
   });
 });
+
+describe('.mts and .cts TypeScript module extensions', () => {
+  it.each([
+    ['.mts', 'typescript'],
+    ['.cts', 'typescript'],
+  ] as const)('supports %s as %s', (ext, lang) => {
+    expect(isSupportedExtension(ext)).toBe(true);
+    expect(getLanguageForExt(ext)).toBe(lang);
+  });
+
+  it('extracts symbols and module records from .mts and .cts fixtures', async () => {
+    const mtsSrc = "import { dep } from './dep.mjs';\nexport function computeMts(x: number): number { return dep(x); }\n";
+    const mts = await parseFile('/repo/src/mod.mts', mtsSrc, 'src/mod.mts');
+    expect(mts.parseErrors).toEqual([]);
+    expect(mts.nodes.some((n) => n.name === 'computeMts' && n.label === 'Function')).toBe(true);
+    expect(mts.module?.specifiers.map((s) => s.specifier)).toContain('./dep.mjs');
+
+    const ctsSrc = 'export class WorkerCts { run(): void {} }\n';
+    const cts = await parseFile('/repo/src/mod.cts', ctsSrc, 'src/mod.cts');
+    expect(cts.parseErrors).toEqual([]);
+    expect(cts.nodes.some((n) => n.name === 'WorkerCts' && n.label === 'Class')).toBe(true);
+    expect(cts.module).toBeDefined();
+  });
+});

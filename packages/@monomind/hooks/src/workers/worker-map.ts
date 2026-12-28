@@ -50,18 +50,26 @@ export function createMapWorker(projectRoot: string): WorkerHandler {
             edges: countEdges(db),
           };
 
-          // Top 3 god nodes (high degree internal files) — same SQL as monograph_god_nodes tool
+          // Top 3 god nodes (high degree internal symbols) using UNION ALL to avoid
+          // the out-degree x in-degree Cartesian join on edges.
           const excluded = ['File', 'Folder', 'Community', 'Concept'];
           const rows = db
             .prepare(`
-            SELECT n.name, n.file_path, n.start_line,
-                   COUNT(DISTINCT e1.id) + COUNT(DISTINCT e2.id) AS degree
-            FROM nodes n
-            LEFT JOIN edges e1 ON e1.source_id = n.id
-            LEFT JOIN edges e2 ON e2.target_id = n.id
+            WITH degrees AS (
+              SELECT node_id, COUNT(*) AS degree
+              FROM (
+                SELECT source_id AS node_id FROM edges
+                UNION ALL
+                SELECT target_id AS node_id FROM edges
+              )
+              GROUP BY node_id
+            )
+            SELECT n.name, n.file_path, n.start_line, d.degree
+            FROM degrees d
+            JOIN nodes n ON n.id = d.node_id
             WHERE n.label NOT IN (${excluded.map(() => '?').join(',')})
-            GROUP BY n.id HAVING degree > 0
-            ORDER BY degree DESC LIMIT 3
+            ORDER BY d.degree DESC, n.id ASC
+            LIMIT 3
           `)
             .all(...excluded) as Array<{
             name: string;
@@ -85,9 +93,9 @@ export function createMapWorker(projectRoot: string): WorkerHandler {
           try {
             const { execFileSync } = await import('node:child_process');
             const lastHash = (
-              db.prepare("SELECT value FROM meta WHERE key = 'last_commit_hash' LIMIT 1").get() as
-                | { value?: string }
-                | undefined
+              db
+                .prepare("SELECT value FROM index_meta WHERE key = 'last_commit_hash' LIMIT 1")
+                .get() as { value?: string } | undefined
             )?.value;
             if (lastHash) {
               // SEC-1: gate the DB-sourced hash before use. Same regex as

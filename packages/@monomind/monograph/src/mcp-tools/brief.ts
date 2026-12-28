@@ -38,6 +38,8 @@ export interface MonographBrief {
     affectedFiles: string[];
     affectedTests: string[];
     rankedTests: RankedTest[];
+    /** Untraced test files mentioning the symbol or its file when `rankedTests` is empty. */
+    mentionedTests: string[];
     /** Distant tests excluded by default from `rankedTests` and `affectedTests`. */
     omittedDistantTests: number;
     /** Callers may be missing: see `MonographImpactResult.possiblyIncomplete`. */
@@ -181,6 +183,7 @@ export async function getMonographBrief(
       affectedFiles: result.affectedFiles,
       affectedTests: result.affectedTests,
       rankedTests: result.rankedTests,
+      mentionedTests: result.mentionedTests,
       omittedDistantTests: result.omittedDistantTests,
       possiblyIncomplete: result.possiblyIncomplete,
       overrides: result.overrides,
