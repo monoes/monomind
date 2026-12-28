@@ -265,3 +265,40 @@ export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promis
     );
   });
 }
+
+export interface ScopedOpencodeFetch {
+  fetch?: (input: unknown, init?: Record<string, unknown>) => Promise<unknown>;
+  close(): void;
+}
+
+/**
+ * Per-client fetch backed by a scoped undici Agent (headersTimeout +
+ * bodyTimeout:0 for the long-lived SSE stream) when `undici` is resolvable,
+ * without touching undici's process-wide global dispatcher. Returns no custom
+ * fetch when `undici` is absent (no dependency added).
+ */
+export async function createOpencodeFetch(headersTimeoutMs: number): Promise<ScopedOpencodeFetch> {
+  try {
+    const undiciMod = 'undici';
+    const undici: any = await import(/* @vite-ignore */ undiciMod);
+    if (typeof undici?.Agent !== 'function' || typeof undici?.fetch !== 'function') {
+      return { close: () => {} };
+    }
+    const dispatcher = new undici.Agent({
+      headersTimeout: headersTimeoutMs,
+      bodyTimeout: 0,
+    });
+    return {
+      fetch: (input, init) => undici.fetch(input, { ...init, dispatcher }),
+      close: () => {
+        try {
+          void dispatcher.close?.();
+        } catch {
+          /* best-effort */
+        }
+      },
+    };
+  } catch {
+    return { close: () => {} };
+  }
+}

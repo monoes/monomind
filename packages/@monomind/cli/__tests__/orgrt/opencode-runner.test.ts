@@ -57,6 +57,25 @@ const sessionPromptAsyncMock = vi.fn();
 const eventSubscribeMock = vi.fn();
 const createClientMock = vi.fn();
 const serverCloseMock = vi.fn();
+const setGlobalDispatcherMock = vi.fn();
+const undiciFetchMock = vi.fn();
+const undiciAgentCloseMock = vi.fn();
+const undiciAgentCtorMock = vi.fn();
+
+vi.mock('undici', () => ({
+  setGlobalDispatcher: (...a: unknown[]) => setGlobalDispatcherMock(...a),
+  fetch: (...a: unknown[]) => undiciFetchMock(...a),
+  Agent: class FakeUndiciAgent {
+    opts: unknown;
+    constructor(opts: unknown) {
+      this.opts = opts;
+      undiciAgentCtorMock(opts);
+    }
+    close() {
+      undiciAgentCloseMock();
+    }
+  },
+}));
 
 vi.mock('../../src/utils/optional-deps.js', () => ({
   ensureOptionalDependency: async () => ({
@@ -524,5 +543,26 @@ describe('OpencodeAgentRunner', () => {
 
     expect(spawnMock).not.toHaveBeenCalled();
     expect(createClientMock.mock.calls[0][0].baseUrl).toBe('http://127.0.0.1:4096');
+  });
+
+  it('never calls undici.setGlobalDispatcher and passes a scoped client fetch closed on exit', async () => {
+    setGlobalDispatcherMock.mockClear();
+    undiciFetchMock.mockClear();
+    undiciAgentCloseMock.mockClear();
+    undiciAgentCtorMock.mockClear();
+    oneTurn('s_scoped_fetch');
+
+    await collect(new OpencodeAgentRunner(), makeArgs());
+
+    expect(setGlobalDispatcherMock).not.toHaveBeenCalled();
+    const clientOpts = createClientMock.mock.calls[0][0];
+    expect(typeof clientOpts.fetch).toBe('function');
+    await clientOpts.fetch('http://127.0.0.1:41234/event', { method: 'GET' });
+    expect(undiciFetchMock).toHaveBeenCalledTimes(1);
+    expect(undiciFetchMock.mock.calls[0][1]).toHaveProperty('dispatcher');
+    expect(undiciAgentCtorMock).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyTimeout: 0 }),
+    );
+    expect(undiciAgentCloseMock).toHaveBeenCalledTimes(1);
   });
 });
