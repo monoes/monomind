@@ -81,6 +81,7 @@ export interface TurnOutcome {
   exitCode: number;
   stderrTail: string;
   timedOut: boolean;
+  error?: string;
 }
 
 /**
@@ -206,6 +207,7 @@ export async function* streamTurn(
   exitPromise.catch(() => {});
 
   let lastSessionId: string | undefined;
+  let sawEvent = false;
   try {
     // Immediate liveness yield: session.ts races the FIRST pull against a
     // 4-minute silent-stream watchdog, and the model's first event can
@@ -221,6 +223,7 @@ export async function* streamTurn(
       for (const line of parts) {
         const ev = parseStreamJsonLine(line);
         if (!ev) continue;
+        sawEvent = true;
         if (ev.sessionId) lastSessionId = ev.sessionId;
         yield ev;
       }
@@ -228,6 +231,7 @@ export async function* streamTurn(
     if (buf.trim()) {
       const ev = parseStreamJsonLine(buf);
       if (ev) {
+        sawEvent = true;
         if (ev.sessionId) lastSessionId = ev.sessionId;
         yield ev;
       }
@@ -254,6 +258,9 @@ export async function* streamTurn(
 
   const exitCode = await exitPromise;
   if (killTimer) clearTimeout(killTimer);
+  if (!sawEvent && exitCode === 0 && !timedOut && !args.signal?.aborted) {
+    outcome.error = 'kimi exited with code 0 and produced no output events';
+  }
   // Also scan stderr for session_id — kimi 0.33+ may emit
   // session.resume_hint on stderr instead of stdout. The stdout parser
   // already captures session_id from any event that carries it; this
@@ -348,6 +355,12 @@ export function turnError(outcome: TurnOutcome, round: number, bin: string): Err
     );
     (err as Error & { fatal?: boolean }).fatal = true;
     return err;
+  }
+  if (outcome.error) {
+    return new Error(
+      `KimiCodeAgentRunner: ${outcome.error} (tool round ${round}).` +
+        (outcome.stderrTail ? ` stderr: ${outcome.stderrTail.slice(-500)}` : ''),
+    );
   }
   const hint =
     bin === 'kimi' || bin.endsWith('/kimi')

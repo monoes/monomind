@@ -234,7 +234,7 @@ export class KimiCodeAgentRunner implements AgentRunner {
           }
           if (outcome.sessionId) sessionId = outcome.sessionId;
 
-          if (outcome.exitCode !== 0) {
+          if (outcome.exitCode !== 0 || outcome.error) {
             throw turnError(outcome, round, bin);
           }
 
