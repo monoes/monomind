@@ -246,6 +246,35 @@ describe('background embedding retries, backoff, cwd, and catch-up', () => {
     }
   });
 
+  it('respects MONOMIND_NO_LOCAL_EMBEDDINGS=1 and spawns no background job', async () => {
+    const dir = makeTemp('mg-embed-nolocal-');
+    const dbDir = join(dir, '.monomind');
+    mkdirSync(dbDir, { recursive: true });
+    const dbPath = join(dbDir, 'monograph.db');
+    const logFile = join(dir, 'child.log');
+    const childPath = writeFakeModelChild(dir, logFile);
+    seedSummaries(dbPath, 10, 't1');
+
+    const prev = process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
+    process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';
+    vi.resetModules();
+    const semantic = await import('../mcp-tools/monograph/semantic.js');
+    semantic.setEmbedTestOptions?.({ childPath, retryBackoffMs: [50] });
+
+    const query = openDb(dbPath, { fileMustExist: true });
+    try {
+      expect(await semantic.semanticEmbedder(query, dbPath)).toBeNull();
+      expect(semantic.triggerBackgroundEmbed(dbPath)).toBe(false);
+      await sleep(120);
+      expect(readLog(logFile)).toHaveLength(0);
+    } finally {
+      semantic.setEmbedTestOptions?.(null);
+      if (prev === undefined) delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
+      else process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = prev;
+      closeDb(query);
+    }
+  });
+
   it('marks an upgraded 100% index complete directly (and via writer path when read-only) without starting a job', async () => {
     const dir = makeTemp('mg-embed-upgrade-');
     const dbDir = join(dir, '.monomind');

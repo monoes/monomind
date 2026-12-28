@@ -31,7 +31,8 @@ export function isModelCached(cacheDir: string | undefined): boolean {
 export async function createTransformersEmbedder(
   load: () => Promise<unknown>,
 ): Promise<Embedder | null> {
-  if (process.env.MONOGRAPH_EMBED === '0') return null;
+  if (process.env.MONOGRAPH_EMBED === '0' || process.env.MONOMIND_NO_LOCAL_EMBEDDINGS === '1')
+    return null;
   const offline = isOffline();
   let pipe: Pipeline;
   try {
