@@ -231,7 +231,7 @@ describe('spawnRunnerProcess', () => {
         process.execPath,
         [
           '-e',
-          'const fs = require("node:fs"); const { spawn } = require("node:child_process"); const bg = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: ["ignore", "ignore", "inherit"], detached: true }); bg.unref(); console.log(bg.pid); fs.writeSync(2, "a".repeat(48 * 1024)); setTimeout(() => { fs.writeSync(2, "b".repeat(48 * 1024)); process.exit(0); }, 40);',
+          'const fs = require("node:fs"); const { spawn } = require("node:child_process"); const bg = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: ["ignore", "ignore", "inherit"], detached: true }); bg.unref(); console.log(bg.pid); fs.writeSync(2, "a".repeat(72 * 1024)); setTimeout(() => { fs.writeSync(2, "b".repeat(72 * 1024)); process.exit(0); }, 40);',
         ],
         { stdio: ['ignore', 'pipe', 'pipe'] },
         { access: 'scoped' },

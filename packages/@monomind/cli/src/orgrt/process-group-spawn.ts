@@ -189,9 +189,8 @@ function attachExitPipeGuard(child: ChildProcess): void {
       if (!proxy.write(chunk)) {
         backpressured = true;
         raw.pause();
-      } else if (childExited) {
-        scheduleCheck();
       }
+      scheduleCheck();
     });
     raw.on('end', () => {
       rawEnded = true;
