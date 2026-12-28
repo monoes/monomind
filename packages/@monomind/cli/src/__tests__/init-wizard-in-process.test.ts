@@ -13,6 +13,10 @@ const guidanceSetupActionMock = vi.hoisted(() =>
   vi.fn(async () => ({ success: true, data: { changes: [] } })),
 );
 
+const executedOptions = vi.hoisted(() => [] as InitOptions[]);
+const confirmMessages = vi.hoisted(() => [] as string[]);
+const eventLog = vi.hoisted(() => [] as string[]);
+
 const answers = vi.hoisted(() => ({
   select: [] as string[],
   multiSelect: [] as string[][],
@@ -52,7 +56,11 @@ vi.mock('../prompt.js', () => ({
     return answers.multiSelect.shift();
   }),
   input: vi.fn(async () => '5'),
-  confirm: vi.fn(async () => answers.confirm.shift() ?? false),
+  confirm: vi.fn(async (opts: { message: string }) => {
+    confirmMessages.push(opts.message);
+    eventLog.push(`confirm:${opts.message}`);
+    return answers.confirm.shift() ?? false;
+  }),
 }));
 
 vi.mock('../init/detect-platforms.js', async (importOriginal) => ({
@@ -61,12 +69,15 @@ vi.mock('../init/detect-platforms.js', async (importOriginal) => ({
 }));
 
 vi.mock('../init/executor.js', () => ({
-  executeInit: vi.fn(async (_options: InitOptions) => ({
-    success: true,
-    errors: [],
-    warnings: [],
-    summary: { skillsCount: 1, commandsCount: 1, agentsCount: 1, hooksEnabled: 4 },
-  })),
+  executeInit: vi.fn(async (options: InitOptions) => {
+    executedOptions.push(options);
+    return {
+      success: true,
+      errors: [],
+      warnings: [],
+      summary: { skillsCount: 1, commandsCount: 1, agentsCount: 1, hooksEnabled: 4 },
+    };
+  }),
 }));
 
 vi.mock('../init/init-memory.js', () => ({
@@ -83,6 +94,9 @@ beforeEach(() => {
   runEmbeddingsStepMock.mockClear();
   guidanceSetupActionMock.mockClear();
   multiSelectCalls.length = 0;
+  executedOptions.length = 0;
+  confirmMessages.length = 0;
+  eventLog.length = 0;
 });
 
 describe('init wizard in-process setup and hook options', () => {
@@ -130,5 +144,52 @@ describe('init wizard in-process setup and hook options', () => {
     const hooksPrompt = multiSelectCalls.find((c) => c.message.includes('Select hooks to enable'));
     expect(hooksPrompt).toBeDefined();
     expect(hooksPrompt?.options.map((o) => o.value)).not.toContain('permissionRequest');
+  });
+
+  it('forwards --pin <version> into options.mcp.pin like init --pin', async () => {
+    answers.select = ['default', 'mesh', 'memory'];
+    answers.multiSelect = [['claude'], []];
+    answers.confirm = [false, false, false, false];
+
+    await wizardCommand.action!({
+      args: [],
+      flags: { pin: '2.30.0', _: [] },
+      cwd: '/tmp/wizard-test',
+      interactive: true,
+    });
+
+    expect(executedOptions).toHaveLength(1);
+    expect(executedOptions[0].mcp.pin).toBe('2.30.0');
+    expect(executedOptions[0].mcp.userPin).toBe(true);
+  });
+
+  it('notes model download and size before asking about embeddings', async () => {
+    const spy = vi.spyOn(output, 'writeln').mockImplementation((text?: string) => {
+      if (text) eventLog.push(`out:${text}`);
+    });
+    try {
+      answers.select = ['default', 'mesh', 'memory'];
+      answers.multiSelect = [['claude'], []];
+      answers.confirm = [false, false, false, false];
+
+      await wizardCommand.action!({
+        args: [],
+        flags: { _: [] },
+        cwd: '/tmp/wizard-test',
+        interactive: true,
+      });
+
+      const confirmIdx = eventLog.findIndex(
+        (e) => e.startsWith('confirm:') && e.includes('ONNX embedding'),
+      );
+      const noticeIdx = eventLog.findIndex(
+        (e) => e.startsWith('out:') && e.toLowerCase().includes('download') && e.includes('MB'),
+      );
+      expect(confirmIdx).toBeGreaterThan(-1);
+      expect(noticeIdx).toBeGreaterThan(-1);
+      expect(noticeIdx).toBeLessThan(confirmIdx);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

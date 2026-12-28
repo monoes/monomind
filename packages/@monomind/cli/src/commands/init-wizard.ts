@@ -2,6 +2,7 @@
  * Init wizard subcommand — interactive setup
  */
 
+import { VERSION } from '../index.js';
 import {
   applyPlatformSelection,
   chooseDefaultPlatforms,
@@ -20,8 +21,11 @@ import { reportProjectMemory } from '../init/init-memory.js';
 import { OPTIONAL_PACKS } from '../init/packs.js';
 import { ingestDirectory } from '../knowledge/document-pipeline.js';
 import { unembeddedWarning } from '../knowledge/search-method.js';
+import { RERANKER_SIZE_LABEL } from '../memory/reranker-scorer.js';
 import { output } from '../output.js';
+import { MCP_FLOATING_PIN } from '../platform-adapters/renderers/mcp.js';
 import { confirm, input, multiSelect, select } from '../prompt.js';
+import { EMBEDDING_MODELS_SIZE_LABEL } from '../routing/model-download.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
 
 export const wizardCommand: Command = {
@@ -246,6 +250,11 @@ export const wizardCommand: Command = {
       });
       options.runtime.enableNeural = enableNeural;
 
+      output.writeln(
+        output.dim(
+          `Answering yes downloads the local embedding models (${EMBEDDING_MODELS_SIZE_LABEL}) and search reranker (${RERANKER_SIZE_LABEL}) when online.`,
+        ),
+      );
       const enableEmbeddings = await confirm({
         message: 'Enable ONNX embedding system with hyperbolic support?',
         default: true,
@@ -274,6 +283,17 @@ export const wizardCommand: Command = {
           ],
         });
       }
+
+      const pinFlag = ctx.flags.pin;
+      const pin =
+        ctx.flags['no-pin'] === true
+          ? MCP_FLOATING_PIN
+          : pinFlag === true
+            ? VERSION
+            : typeof pinFlag === 'string'
+              ? pinFlag
+              : undefined;
+      if (pin) options.mcp = { ...options.mcp, pin, userPin: typeof pinFlag === 'string' };
 
       output.writeln();
       const spinner = output.createSpinner({ text: 'Initializing...' });
