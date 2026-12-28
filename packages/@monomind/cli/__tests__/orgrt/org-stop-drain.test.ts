@@ -3,16 +3,19 @@
 // plain stopOrg aborts immediately, plain stopOrg during a drain cuts it short,
 // and a smaller drainMs caps remaining drain time.
 
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import { pollStopfiles, waitForRunEnd } from '../../src/commands/org-poll.js';
 import type { OrgDaemon } from '../../src/orgrt/daemon.js';
 import {
   createHarness,
   dispatchPatch,
   isFullyStopped,
   okTurn,
+  readRuntime,
   sleepAbortable,
   stoppedState,
   TASK_TEXT,
@@ -147,5 +150,135 @@ describe('org-stop turn drain', () => {
     expect(model.abortedTurns('worker')).toBe(1);
     expect(elapsed).toBeGreaterThanOrEqual(80);
     expect(elapsed).toBeLessThan(1_500);
+  }, 10_000);
+
+  it('stopAll during a long completion drain ends the drain at once and leaves runtime stopped', async () => {
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker') await waitAbort(signal, release.signal);
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 300_000, closedBy: 'org-complete' });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const t0 = Date.now();
+    const race = await Promise.race([
+      daemon.stopAll().then(() => 'stopped'),
+      new Promise<string>((r) => setTimeout(() => r('timed-out'), 1_500)),
+    ]);
+    const elapsed = Date.now() - t0;
+    if (race === 'timed-out') await daemon.stopOrg('alpha');
+    await drainPromise;
+
+    expect(race).toBe('stopped');
+    expect(elapsed).toBeLessThan(1_500);
+    expect(model.abortedTurns('worker')).toBe(1);
+    expect(isFullyStopped(daemon, 'alpha')).toBe(true);
+    expect(readRuntime(root).status).toBe('stopped');
+  }, 10_000);
+
+  it('pollStopfiles stops a draining org when a stopfile is written and leaves runtime stopped', async () => {
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker') await waitAbort(signal, release.signal);
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 300_000, closedBy: 'org-complete' });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const stopfile = join(root, '.monomind/orgs/alpha/stop');
+    writeFileSync(stopfile, '');
+    const t0 = Date.now();
+    const stopped = await pollStopfiles(root, daemon);
+    const elapsed = Date.now() - t0;
+    if (!stopped.includes('alpha')) await daemon.stopOrg('alpha');
+    await drainPromise;
+
+    expect(stopped).toEqual(['alpha']);
+    expect(elapsed).toBeLessThan(1_500);
+    expect(existsSync(stopfile)).toBe(false);
+    expect(model.abortedTurns('worker')).toBe(1);
+    expect(isFullyStopped(daemon, 'alpha')).toBe(true);
+    expect(readRuntime(root).status).toBe('stopped');
+  }, 10_000);
+
+  it('waitForRunEnd stays armed during a completion drain and ends the drain on SIGINT', async () => {
+    const { daemon, model, boot } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      signal,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else if (roleId === 'worker') await waitAbort(signal, release.signal);
+    });
+    activeDaemon = daemon;
+
+    await boot();
+    const drainPromise = daemon.stopOrg('alpha', { drainMs: 300_000, closedBy: 'org-complete' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    let ended: { stoppedManually: boolean; signal?: true } | undefined;
+    const waitPromise = waitForRunEnd(root, 'alpha', daemon, 20).then((r) => {
+      ended = r;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const stillWaitingDuringDrain = ended === undefined;
+
+    process.emit('SIGINT');
+    const result = await waitPromise;
+    const t0 = Date.now();
+    await daemon.stopAll();
+    if (!isFullyStopped(daemon, 'alpha')) await daemon.stopOrg('alpha');
+    await drainPromise;
+    const elapsed = Date.now() - t0;
+
+    expect(stillWaitingDuringDrain).toBe(true);
+    expect(result).toEqual({ stoppedManually: false, signal: true });
+    expect(elapsed).toBeLessThan(1_500);
+    expect(model.abortedTurns('worker')).toBe(1);
+    expect(readRuntime(root).status).toBe('stopped');
+  }, 10_000);
+
+  it('stopOrg with drainMs finishes immediately when no turn is active', async () => {
+    const { daemon, model } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1) yield* dispatchPatch(tools, sessionId);
+      else yield* okTurn(sessionId, 'done');
+    });
+    activeDaemon = daemon;
+
+    await daemon.startOrg('alpha', TASK_TEXT);
+    await vi.waitFor(() => expect(model.finishedBeforeStop('worker')).toBe(1), { timeout: 5_000 });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const t0 = Date.now();
+    await daemon.stopOrg('alpha', { drainMs: 300_000, closedBy: 'org-complete' });
+    const elapsed = Date.now() - t0;
+
+    expect(elapsed).toBeLessThan(1_000);
+    expect(readRuntime(root).status).toBe('stopped');
   }, 10_000);
 });

@@ -255,10 +255,8 @@ export class OrgDaemon {
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([
-      ...[...this.orgs.keys()].map((n) => this.stopOrg(n)),
-      ...this.stopping.values(), // detached self-stops still flushing
-    ]);
+    const names = new Set([...this.orgs.keys(), ...this.stopping.keys()]);
+    await Promise.all([...names].map((n) => this.stopOrg(n)));
   }
 
   /** @internal
