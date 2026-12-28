@@ -232,6 +232,8 @@ function isGeneric(dir: string, home: string, env: NodeJS.ProcessEnv = {}): bool
 function bundleVersionsDir(file: string): string | undefined {
   for (let cur = file; dirname(cur) !== cur; cur = dirname(cur)) {
     if (!basename(cur).toLowerCase().endsWith('.app')) continue;
+    // a real bundle keeps its program in Contents/; a project folder named x.app does not
+    if (!file.startsWith(`${cur}${sep}Contents${sep}`)) continue;
     const p1 = dirname(cur);
     if (basename(p1) === 'versions') return p1;
     const p2 = dirname(p1);

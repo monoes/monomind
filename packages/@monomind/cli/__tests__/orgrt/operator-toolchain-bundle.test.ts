@@ -219,6 +219,7 @@ describe('Claude Code app-bundle layout protection', () => {
       join(home, 'Applications/Claude.app/Contents/MacOS/claude'),
       join(home, 'work/mono/apps/web.app/node_modules/@anthropic-ai/claude-code/cli.js'),
       join(home, 'web.app/node_modules/@anthropic-ai/claude-code/cli.js'),
+      join(home, 'work/api/versions/web.app/node_modules/@anthropic-ai/claude-code/cli.js'),
     ]) {
       expect(installRoots(p, home)).toEqual([]);
     }
