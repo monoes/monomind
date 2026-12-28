@@ -30,6 +30,7 @@ export interface Embedder {
 }
 
 const MODEL_KEY = 'embedding_model';
+const COMPLETE_KEY = 'embedding_complete';
 const MAX_TEXT_CHARS = 400;
 
 const hashText = (text: string): string =>
@@ -69,6 +70,18 @@ export function embeddingStatus(db: Database.Database): EmbeddingStatus {
   }
 }
 
+/** True once a full embedding pass has completed for the current model. */
+export function isEmbeddingComplete(db: Database.Database): boolean {
+  try {
+    const row = db.prepare('SELECT value FROM index_meta WHERE key = ?').get(COMPLETE_KEY) as
+      | { value: string }
+      | undefined;
+    return row?.value === '1';
+  } catch {
+    return false;
+  }
+}
+
 export interface EmbedOptions {
   batchSize?: number;
   /** Stop after roughly this long; the next call resumes where this one stopped. */
@@ -100,6 +113,7 @@ export async function embedPending(
   )?.value;
   if (storedModel !== embedder.model) {
     db.exec('DELETE FROM node_embeddings');
+    db.prepare('DELETE FROM index_meta WHERE key = ?').run(COMPLETE_KEY);
     db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(MODEL_KEY, embedder.model);
   }
   // Vectors of nodes that no longer have a summary are dead weight.
@@ -159,7 +173,11 @@ export async function embedPending(
     embedded += chunk.length;
     options.onProgress?.(embedded, pending.length);
   }
-  return { embedded, remaining: pending.length - embedded };
+  const remaining = pending.length - embedded;
+  if (remaining === 0 && (pending.length > 0 || have.size > 0)) {
+    db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(COMPLETE_KEY, '1');
+  }
+  return { embedded, remaining };
 }
 
 // ── Search ───────────────────────────────────────────────────────────────────

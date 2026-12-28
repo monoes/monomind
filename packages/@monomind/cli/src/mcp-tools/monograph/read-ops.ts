@@ -19,6 +19,7 @@ export interface ReadOps {
   /** `index_meta.indexed_at`, which names the build. */
   indexedAt(db: MonographDb, args: object): Promise<string | undefined>;
   embeddingStatus(db: MonographDb, args: object): Promise<EmbeddingStatus>;
+  embeddingComplete(db: MonographDb, args: object): Promise<boolean>;
   staleness(db: MonographDb, args: { root: string }): Promise<StalenessReport>;
   /** Files under `top` whose content is not what the index was built from, sorted. */
   differingFiles(db: MonographDb, args: { top: string }): Promise<string[] | null>;
@@ -42,6 +43,7 @@ export const readOps: ReadOps = {
     }
   },
   embeddingStatus: async (db) => (await import('@monoes/monograph')).embeddingStatus(db),
+  embeddingComplete: async (db) => (await import('@monoes/monograph')).isEmbeddingComplete(db),
   staleness: async (db, { root }) =>
     (await import('@monoes/monograph')).checkStalenessAsync(db, root),
   differingFiles: async (db, { top }) => {

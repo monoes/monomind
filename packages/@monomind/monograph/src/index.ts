@@ -24,6 +24,7 @@ export {
   type EmbedResult,
   embeddingStatus,
   embedPending,
+  isEmbeddingComplete,
   type SemanticHit,
   semanticSearch,
 } from './embeddings/store.js';

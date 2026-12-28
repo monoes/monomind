@@ -5,8 +5,16 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHILD = fileURLToPath(new URL('./embed-child.js', import.meta.url));
@@ -106,14 +114,16 @@ export interface EmbedJobOptions {
 export function runEmbedJob(dbPath: string, options: EmbedJobOptions = {}): Promise<void> {
   if (!claimEmbedLock(dbPath, process.pid)) return Promise.resolve();
   const lockPath = embedLockPath(dbPath);
+  const dbDir = dirname(resolve(dbPath));
   const script = options.childPath ?? CHILD;
   const args =
     options.maxMs !== undefined ? [script, dbPath, String(options.maxMs)] : [script, dbPath];
 
   try {
-    // Detached with ignored stdio so the child outlives one-shot callers and
-    // never touches the MCP server's stdout/stderr.
+    // Detached with ignored stdio and cwd set to the DB directory so the child
+    // outlives one-shot callers without holding the caller's working directory.
     const child = spawn(process.execPath, args, {
+      cwd: dbDir,
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
@@ -123,7 +133,9 @@ export function runEmbedJob(dbPath: string, options: EmbedJobOptions = {}): Prom
       return Promise.reject(new Error('failed to spawn embedding process'));
     }
     const childPid = child.pid;
-    writeFileSync(lockPath, `${childPid}\n${Date.now()}\n`);
+    const tmp = `${lockPath}.tmp.${process.pid}.${Date.now()}`;
+    writeFileSync(tmp, `${childPid}\n${Date.now()}\n`);
+    renameSync(tmp, lockPath);
     child.on('error', () => releaseEmbedLock(dbPath, childPid));
     child.unref();
     return Promise.resolve();

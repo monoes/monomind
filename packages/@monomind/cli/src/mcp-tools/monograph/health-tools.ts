@@ -39,6 +39,7 @@ export const monographStatsTool: MCPTool = {
         'build_inputs',
         'merkle_root_hash',
         'global_phases_pending',
+        'embedding_complete',
       ]);
       const metaStr = meta
         .filter((m) => !internal.has(m.key))
