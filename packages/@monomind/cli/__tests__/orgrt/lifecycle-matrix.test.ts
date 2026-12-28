@@ -259,8 +259,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'boss crash',
-    failsToday: true,
-    pendingFix: 'carry task override, open tasks and queued mail across a boss auto-restart',
+    failsToday: false,
     async run() {
       let firstRun: RunningOrg | undefined;
       let crashing = false;
@@ -290,6 +289,7 @@ const ENDINGS: MatrixRow[] = [
       }, WAIT);
       const restarted = daemon.getOrg('alpha')!;
       const q = restarted.agents.get('worker')?.mailbox.serialize().queue ?? [];
+      const workerSeen = model.seenPrompts.get('worker') ?? [];
       expect(startSpy).toHaveBeenCalledTimes(2);
       expect(readRuntime(root).closedBy).toBeUndefined();
       expect(model.finishedBeforeStop('worker')).toBe(0);
@@ -297,7 +297,11 @@ const ENDINGS: MatrixRow[] = [
       expect(restarted.runTask).toBe(TASK_TEXT);
       expect(model.bossGoals.at(-1)).toBe(TASK_TEXT);
       expect(restarted.taskDag?.all().map((t) => t.title)).toContain('write patch');
-      expect(q.some((m) => m.includes('mail before boss crash')) || hasInInbox('mail before boss crash')).toBe(true);
+      expect(
+        q.some((m) => m.includes('mail before boss crash')) ||
+          hasInInbox('mail before boss crash') ||
+          workerSeen.some((m) => m.includes('mail before boss crash')),
+      ).toBe(true);
       expect(firstRun.busEvents().some((e) => e.reason === 'boss-restart')).toBe(true);
     },
   },

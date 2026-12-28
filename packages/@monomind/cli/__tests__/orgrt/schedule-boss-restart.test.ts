@@ -1,5 +1,5 @@
 // Test: scheduleBossRestart race condition prevention - Task 2
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { rmSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -140,5 +140,90 @@ describe('scheduleBossRestart Race Prevention (Task 2)', () => {
     // The important thing is that the Set-based tracking prevents duplicates
 
     expect(daemon.listRunning()).toHaveLength(0);
+  });
+
+  it('carries runTask, open tasks and worker queued mail across a boss crash restart', async () => {
+    const bossKickoffs: string[] = [];
+    const workerMessages: string[] = [];
+    let firstRunId: string | undefined;
+    let shouldCrashBoss = false;
+    let workerTurnStarted = false;
+    const daemon = new OrgDaemon(testRoot, {
+      stopWaitMs: 100,
+      crossProcess: false,
+      forward: false,
+      crashBackoffsMs: [10, 10, 10],
+      bossRestartBackoffMs: [20, 20],
+      queryFn: (async function* ({ prompt, options }: any) {
+        const isBoss = /agent "boss"/.test(options?.systemPrompt ?? '');
+        const isFirst = !firstRunId || daemon.getOrg(orgName)?.run === firstRunId;
+        if (isBoss && shouldCrashBoss && isFirst) {
+          throw new Error('transient boss failure');
+        }
+        if (prompt && typeof prompt[Symbol.asyncIterator] === 'function') {
+          for await (const msg of prompt) {
+            const text = typeof msg === 'string' ? msg : (msg?.message?.content ?? JSON.stringify(msg));
+            if (isBoss) {
+              if (text.includes(`Org "${orgName}" started`)) bossKickoffs.push(text);
+              if (isFirst && text.includes('trigger-boss-crash')) {
+                shouldCrashBoss = true;
+                throw new Error('transient boss failure');
+              }
+              yield { type: 'result', session_id: 'sess-boss', subtype: 'success' };
+            } else {
+              workerMessages.push(text);
+              if (isFirst && !workerTurnStarted) {
+                workerTurnStarted = true;
+                await new Promise<void>((_, reject) => {
+                  const sig: AbortSignal | undefined = options?.abortController?.signal;
+                  const abort = () => reject(new Error('Operation aborted'));
+                  if (sig?.aborted) abort();
+                  else sig?.addEventListener('abort', abort, { once: true });
+                });
+              }
+              yield { type: 'result', session_id: 'sess-worker', subtype: 'success' };
+            }
+          }
+        }
+      }) as any,
+    });
+
+    const def = createTestDef('Fallback org goal');
+    writeFileSync(join(testRoot, '.monomind', 'orgs', `${orgName}.json`), JSON.stringify(def));
+
+    const first = await daemon.startOrg(orgName, 'Ship v2 billing migration');
+    firstRunId = first.run;
+    const openTask = first.taskDag!.add('Update invoice parser', 'worker', [], undefined, 'Handle tax lines');
+    first.taskDag!.markRunning(openTask.id);
+    // Spawn worker so it holds turn 1 while a follow-up mail sits queued in its mailbox.
+    const workerRole = def.roles.find((r) => r.id === 'worker')!;
+    first.pendingRoles?.delete('worker');
+    first.spawnRole?.(workerRole);
+    first.agents.get('worker')!.mailbox.push('initial worker turn');
+    await vi.waitFor(() => expect(workerTurnStarted).toBe(true), { timeout: 5000, interval: 20 });
+    await daemon.deliver(orgName, 'boss', 'worker', 'followup', 'Keep VAT rounding intact');
+
+    // Crash the boss on the first run
+    await daemon.deliver(orgName, 'worker', 'boss', 'ping', 'trigger-boss-crash');
+
+    await vi.waitFor(
+      () => {
+        expect(daemon.getOrg(orgName)?.run).not.toBe(firstRunId);
+        expect(bossKickoffs.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 5000, interval: 20 },
+    );
+
+    const second = daemon.getOrg(orgName)!;
+    expect(second.runTask).toBe('Ship v2 billing migration');
+    expect(bossKickoffs[1]).toContain('Ship v2 billing migration');
+    expect(bossKickoffs[1]).toContain('Update invoice parser');
+    expect(bossKickoffs[1]).toContain(openTask.id);
+    expect(second.taskDag?.all().map((t) => t.title)).toContain('Update invoice parser');
+    await vi.waitFor(
+      () => expect(workerMessages.some((m) => m.includes('Keep VAT rounding intact'))).toBe(true),
+      { timeout: 5000, interval: 20 },
+    );
+    await daemon.stopOrg(orgName);
   });
 });

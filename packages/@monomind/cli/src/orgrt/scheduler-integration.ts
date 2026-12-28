@@ -3,6 +3,7 @@
 
 import { waitForCapacity } from '../shared/resource-governor.js';
 import { holdTasksForBudget, spawnClosedDetail } from './budget-closure.js';
+import { collectCarriedTasks, spoolWorkerMailboxes } from './carried-tasks.js';
 import { pushMessage } from './cross-org.js';
 import { activeRoleCount, OrgDaemon, type RunningOrg } from './daemon.js';
 import { dispatchReadyTasks, queueDispatch } from './decisions.js';
@@ -213,8 +214,19 @@ export function scheduleBossRestart(
     const inflight = daemon.startingPromises?.get(name);
     const ready = inflight ? inflight.catch(() => {}) : Promise.resolve();
     ready
-      .then(() => daemon.stopOrg(name, { closedBy: 'boss-restart' }))
-      .then(() => (daemon.stopping.has(name) ? null : daemon.startOrg(name)))
+      .then(() => {
+        const old = daemon.orgs.get(name);
+        const runTask = old?.runTask;
+        const carriedTasks = collectCarriedTasks(old?.taskDag);
+        spoolWorkerMailboxes(daemon.root, name, old);
+        return daemon
+          .stopOrg(name, { closedBy: 'boss-restart' })
+          .then(() =>
+            daemon.stopping.has(name)
+              ? null
+              : daemon.startOrg(name, runTask, carriedTasks.length ? { carriedTasks } : undefined),
+          );
+      })
       .then(() => {
         clearOwnRestart();
       })

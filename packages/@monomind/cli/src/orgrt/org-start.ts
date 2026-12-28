@@ -11,6 +11,7 @@ import { monomindDir } from '../utils/setup-dir.mjs';
 import { reconcileBossBudgetQuestion } from './boss-budget-question.js';
 import { onBudgetBusEvent } from './budget-closure.js';
 import { OrgBus } from './bus.js';
+import { type CarriedTask, deliverStartKickoff, seedCarriedTasks } from './carried-tasks.js';
 import type { RoleCheckpoint } from './checkpoint.js';
 import { startCheckpoints } from './checkpoint-debounced.js';
 import type { OrgDaemon } from './daemon.js';
@@ -24,7 +25,6 @@ import * as idleWatchdog from './idle-watchdog.js';
 import * as orgMemory from './org-memory.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
-import { readHistory } from './reporting.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
 import { runStartMs } from './run-start.js';
@@ -39,11 +39,18 @@ import type { BusEvent, OrgRole } from './types.js';
  *  stop keeps the short bound — see finishStop. */
 const COMPLETE_DRAIN_MS = 5 * 60_000;
 
+export interface StartOrgOptions {
+  resume?: boolean;
+  autoApprove?: string[];
+  evalGate?: boolean;
+  carriedTasks?: CarriedTask[];
+}
+
 export async function startOrg(
   daemon: OrgDaemon,
   name: string,
   taskOverride?: string,
-  options?: { resume?: boolean; autoApprove?: string[]; evalGate?: boolean },
+  options?: StartOrgOptions,
 ): Promise<RunningOrg> {
   // A restart-driven start (scheduleBossRestart) keeps its crash counter so the
   // cap holds; any other (explicit) start resets it so a manual re-run gets a
@@ -119,7 +126,7 @@ async function startOrgInner(
   daemon: OrgDaemon,
   name: string,
   taskOverride?: string,
-  options?: { resume?: boolean; autoApprove?: string[]; evalGate?: boolean },
+  options?: StartOrgOptions,
 ): Promise<RunningOrg> {
   const prepared = await startSteps.prepareOrgStart(daemon, name, options);
   const { def, run, checkpoint, dir, cwd, worktreePath, checklistWarnings, documents } = prepared;
@@ -392,7 +399,7 @@ async function startOrgInner(
     }
     running.pendingRoles = pendingRoles;
     running.spawnRole = spawnRole;
-    running.taskDag = new TaskDag();
+    running.taskDag = seedCarriedTasks(options?.carriedTasks);
     if (worktreePath) running.worktreePath = worktreePath;
   }
   daemon.restartingTokens.delete(name);
@@ -450,45 +457,17 @@ async function startOrgInner(
     });
   }
 
-  const boss = bossRole;
-  if (options?.resume) {
-    if (running.agents.get(boss.id)?.mailbox.serialize().queue.length === 0) {
-      running.agents
-        .get(boss.id)
-        ?.mailbox.push(
-          `Org "${name}" resumed from checkpoint (run ${run}).\nGoal: ${task ?? def.goal}\n` +
-            `Outstanding tasks and role states have been restored. Continue coordinating your team.`,
-        );
-    }
-    bus.emit({
-      type: 'status',
-      msg: `org resumed from checkpoint (${run})`,
-      data: { goal: task ?? def.goal },
-    });
-  } else {
-    // Cross-run memory: brief the coordinator on the previous run so scheduled
-    // orgs accumulate instead of starting cold every interval.
-    const prev = readHistory(daemon.root, name).at(-1);
-    const prevBrief = prev
-      ? `\n\nPrevious run (${prev.run}${prev.endedAt ? `, ${new Date(prev.endedAt).toISOString()}` : ''}): ` +
-        (prev.outcome
-          ? `outcome "${prev.outcome.status}" — ${prev.outcome.summary}`
-          : `no recorded outcome (${prev.messages} messages, ${prev.assets.length} assets${prev.crashes.length ? `, ${prev.crashes.length} crashed agent(s)` : ''})`) +
-        `\nBuild on that work — do not redo what is already done.`
-      : '';
-    running.agents
-      .get(boss.id)
-      ?.mailbox.push(
-        `Org "${name}" started (run ${run}).\nGoal: ${task ?? def.goal}\n` +
-          `Coordinate your team via org_send. Only when the FULL goal above is achieved (or clearly can't be) — not merely "this batch of dispatched tasks finished" — record it with org_complete, then end your turn. ` +
-          `If a batch finishes but the goal has more scope left, dispatch the next batch instead of ending the run.${prevBrief}`,
-      );
-    bus.emit({
-      type: 'status',
-      msg: `org started (${sessionRoles.length} agents)`,
-      data: { goal: task ?? def.goal },
-    });
-  }
+  deliverStartKickoff({
+    root: daemon.root,
+    name,
+    run,
+    goal: task ?? def.goal,
+    running,
+    bossId: bossRole.id,
+    agentCount: sessionRoles.length,
+    resume: options?.resume,
+    carriedTasks: options?.carriedTasks,
+  });
   daemon.persistState(name, 'running', run);
   daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 
