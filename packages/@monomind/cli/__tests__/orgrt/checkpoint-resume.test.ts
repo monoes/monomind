@@ -377,4 +377,165 @@ describe('Semantic Checkpointing (Pattern 3)', () => {
     expect(resumed!.taskDag!.get(workerTask.id)!.status).toBe('running');
     await daemon.stopOrg(orgName);
   });
+
+  it('persists and restores runTask across stop and resumeOrg (including system prompt)', async () => {
+    const systemPrompts: string[] = [];
+    const daemon = new OrgDaemon(testRoot, {
+      stopWaitMs: 100,
+      crossProcess: false,
+      forward: false,
+      queryFn: (async function* ({ prompt, options }: any) {
+        if (options?.systemPrompt) systemPrompts.push(options.systemPrompt);
+        if (prompt && typeof prompt[Symbol.asyncIterator] === 'function') {
+          for await (const _msg of prompt) {
+            yield { type: 'result', session_id: 'sess-task', subtype: 'success' };
+          }
+        }
+      }) as any,
+    });
+    writeFileSync(join(testRoot, '.monomind', 'orgs', `${orgName}.json`), JSON.stringify(createTestDef('Default org goal')));
+
+    const first = await daemon.startOrg(orgName, 'Ship the payments fix');
+    expect(first.runTask).toBe('Ship the payments fix');
+    await daemon.stopOrg(orgName);
+
+    const rtPath = join(testRoot, '.monomind', 'orgs', orgName, 'runtime.json');
+    const rt = JSON.parse(readFileSync(rtPath, 'utf8'));
+    expect(rt.checkpoint.runTask).toBe('Ship the payments fix');
+
+    systemPrompts.length = 0;
+    const resumed = await daemon.resumeOrg(orgName);
+    expect(resumed).not.toBeNull();
+    expect(resumed!.runTask).toBe('Ship the payments fix');
+    await vi.waitFor(() => {
+      expect(systemPrompts.some((p) => p.includes('Ship the payments fix'))).toBe(true);
+    }, { timeout: 5000, interval: 20 });
+    await daemon.stopOrg(orgName);
+  });
+
+  it('resumes a checkpoint that has no runTask field', async () => {
+    const systemPrompts: string[] = [];
+    const daemon = new OrgDaemon(testRoot, {
+      stopWaitMs: 100,
+      crossProcess: false,
+      forward: false,
+      queryFn: (async function* ({ prompt, options }: any) {
+        if (options?.systemPrompt) systemPrompts.push(options.systemPrompt);
+        if (prompt && typeof prompt[Symbol.asyncIterator] === 'function') {
+          for await (const _msg of prompt) {
+            yield { type: 'result', session_id: 'sess-legacy', subtype: 'success' };
+          }
+        }
+      }) as any,
+    });
+    writeFileSync(join(testRoot, '.monomind', 'orgs', `${orgName}.json`), JSON.stringify(createTestDef('Fallback org goal')));
+
+    await daemon.startOrg(orgName);
+    await daemon.stopOrg(orgName);
+
+    // Strip runTask (if present) and reseal to simulate a pre-field v2 checkpoint
+    const rtPath = join(testRoot, '.monomind', 'orgs', orgName, 'runtime.json');
+    const rt = JSON.parse(readFileSync(rtPath, 'utf8'));
+    delete rt.checkpoint.runTask;
+    const { checksum: _old, ...state } = rt.checkpoint;
+    rt.checkpoint.checksum = generateChecksum(state);
+    writeFileSync(rtPath, JSON.stringify(rt));
+
+    systemPrompts.length = 0;
+    const resumed = await daemon.resumeOrg(orgName);
+    expect(resumed).not.toBeNull();
+    expect(resumed!.runTask).toBeUndefined();
+    await vi.waitFor(() => {
+      expect(systemPrompts.some((p) => p.includes('Fallback org goal'))).toBe(true);
+    }, { timeout: 5000, interval: 20 });
+    await daemon.stopOrg(orgName);
+  });
+
+  it('prefers an explicit --task override over the checkpointed runTask on resume', async () => {
+    const systemPrompts: string[] = [];
+    const daemon = new OrgDaemon(testRoot, {
+      stopWaitMs: 100,
+      crossProcess: false,
+      forward: false,
+      queryFn: (async function* ({ prompt, options }: any) {
+        if (options?.systemPrompt) systemPrompts.push(options.systemPrompt);
+        if (prompt && typeof prompt[Symbol.asyncIterator] === 'function') {
+          for await (const _msg of prompt) {
+            yield { type: 'result', session_id: 'sess-override', subtype: 'success' };
+          }
+        }
+      }) as any,
+    });
+    writeFileSync(join(testRoot, '.monomind', 'orgs', `${orgName}.json`), JSON.stringify(createTestDef('Default org goal')));
+
+    await daemon.startOrg(orgName, 'Original task');
+    await daemon.stopOrg(orgName);
+
+    systemPrompts.length = 0;
+    const resumed = await daemon.startOrg(orgName, 'New explicit task', { resume: true });
+    expect(resumed.runTask).toBe('New explicit task');
+    await vi.waitFor(() => {
+      expect(systemPrompts.some((p) => p.includes('New explicit task'))).toBe(true);
+    }, { timeout: 5000, interval: 20 });
+    expect(systemPrompts.every((p) => !p.includes('Original task'))).toBe(true);
+    await daemon.stopOrg(orgName);
+  });
+
+  it('requeues and re-dispatches a running task when its resumed session cannot be loaded', async () => {
+    const workerPrompts: string[] = [];
+    let failStoredResume = false;
+    const daemon = new OrgDaemon(testRoot, {
+      stopWaitMs: 100,
+      crossProcess: false,
+      forward: false,
+      queryFn: (async function* ({ prompt, options }: any) {
+        const isWorker = /agent "worker"/.test(options?.systemPrompt ?? '');
+        if (isWorker && failStoredResume && options?.resume === 'sess-worker-gone') {
+          throw new Error('No conversation found with session ID: sess-worker-gone');
+        }
+        if (prompt && typeof prompt[Symbol.asyncIterator] === 'function') {
+          for await (const msg of prompt) {
+            const text = typeof msg === 'string' ? msg : (msg?.message?.content ?? JSON.stringify(msg));
+            if (isWorker) workerPrompts.push(text);
+            yield {
+              type: 'result',
+              session_id: isWorker ? 'sess-worker-fresh' : 'sess-boss',
+              subtype: 'success',
+            };
+          }
+        }
+      }) as any,
+    });
+    const def = createTestDef('Stale session resume test');
+    writeFileSync(join(testRoot, '.monomind', 'orgs', `${orgName}.json`), JSON.stringify(def));
+
+    const running = await daemon.startOrg(orgName);
+    const workerRole = def.roles.find((r) => r.id === 'worker')!;
+    running.pendingRoles?.delete('worker');
+    running.spawnRole?.(workerRole);
+    running.agents.get('worker')!.sessionId = 'sess-worker-gone';
+    const workerTask = running.taskDag!.add('Finish migration', 'worker');
+    running.taskDag!.markRunning(workerTask.id);
+    await daemon.stopOrg(orgName);
+
+    failStoredResume = true;
+    const resumed = await daemon.resumeOrg(orgName);
+    expect(resumed).not.toBeNull();
+
+    await vi.waitFor(
+      () => {
+        expect(
+          resumed!.busEvents().some((e) => e.reason === 'resume-session-stale' && e.from === 'worker'),
+        ).toBe(true);
+        expect(
+          resumed!.busEvents().some(
+            (e) => e.reason === 'task-dispatched' && (e.data as any)?.taskId === workerTask.id,
+          ),
+        ).toBe(true);
+        expect(workerPrompts.some((p) => p.includes('Finish migration'))).toBe(true);
+      },
+      { timeout: 5000, interval: 20 },
+    );
+    await daemon.stopOrg(orgName);
+  });
 });

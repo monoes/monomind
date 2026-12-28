@@ -336,8 +336,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'resume',
-    failsToday: true,
-    pendingFix: 'persist and restore task override across checkpoint stop and resume',
+    failsToday: false,
     async run() {
       let phase: 'before-stop' | 'resumed' = 'before-stop';
       const { daemon, model, startSpy, boot } = setup(

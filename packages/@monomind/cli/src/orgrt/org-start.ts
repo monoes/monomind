@@ -123,6 +123,7 @@ async function startOrgInner(
 ): Promise<RunningOrg> {
   const prepared = await startSteps.prepareOrgStart(daemon, name, options);
   const { def, run, checkpoint, dir, cwd, worktreePath, checklistWarnings, documents } = prepared;
+  const task = taskOverride ?? (options?.resume ? checkpoint?.runTask : undefined);
   const bus = new OrgBus(name, run, dir);
   // In-memory tail for busEvents() (test-loop, /api/history). bus.jsonl keeps the full
   // events; this copy strips bulky data.content (Write snapshots) to keep RAM flat.
@@ -227,7 +228,7 @@ async function startOrgInner(
 
   const running: RunningOrg = {
     def,
-    runTask: taskOverride,
+    runTask: task,
     run,
     // The ORIGINAL start of this run (its id carries it; a resume keeps the id), which the deadline counts from.
     startedAtMs: runStartMs(run) ?? Date.now(),
@@ -455,14 +456,14 @@ async function startOrgInner(
       running.agents
         .get(boss.id)
         ?.mailbox.push(
-          `Org "${name}" resumed from checkpoint (run ${run}).\nGoal: ${taskOverride ?? def.goal}\n` +
+          `Org "${name}" resumed from checkpoint (run ${run}).\nGoal: ${task ?? def.goal}\n` +
             `Outstanding tasks and role states have been restored. Continue coordinating your team.`,
         );
     }
     bus.emit({
       type: 'status',
       msg: `org resumed from checkpoint (${run})`,
-      data: { goal: taskOverride ?? def.goal },
+      data: { goal: task ?? def.goal },
     });
   } else {
     // Cross-run memory: brief the coordinator on the previous run so scheduled
@@ -478,14 +479,14 @@ async function startOrgInner(
     running.agents
       .get(boss.id)
       ?.mailbox.push(
-        `Org "${name}" started (run ${run}).\nGoal: ${taskOverride ?? def.goal}\n` +
+        `Org "${name}" started (run ${run}).\nGoal: ${task ?? def.goal}\n` +
           `Coordinate your team via org_send. Only when the FULL goal above is achieved (or clearly can't be) — not merely "this batch of dispatched tasks finished" — record it with org_complete, then end your turn. ` +
           `If a batch finishes but the goal has more scope left, dispatch the next batch instead of ending the run.${prevBrief}`,
       );
     bus.emit({
       type: 'status',
       msg: `org started (${sessionRoles.length} agents)`,
-      data: { goal: taskOverride ?? def.goal },
+      data: { goal: task ?? def.goal },
     });
   }
   daemon.persistState(name, 'running', run);

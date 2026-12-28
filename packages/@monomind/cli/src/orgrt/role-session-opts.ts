@@ -159,6 +159,20 @@ export function buildRoleSessionOpts(
     onSessionId: (id: string) => {
       runtime.sessionId = id;
     },
+    onResumeSessionStale: (taskKey?: string) => {
+      runtime.sessionId = undefined;
+      if (!running.taskDag) return;
+      const queued = runtime.mailbox.serialize().queue;
+      let requeued = false;
+      for (const task of running.taskDag.all()) {
+        if (task.status !== 'running' || task.assignee !== role.id) continue;
+        if (taskKey && taskKey !== '__role__' && task.id !== taskKey) continue;
+        if (queued.some((m) => m.includes(`[task:${task.id}]`))) continue;
+        running.taskDag.requeue(task.id);
+        requeued = true;
+      }
+      if (requeued) decisionOps.dispatchReadyTasks(daemon, name, running);
+    },
     onTurnEnd: () => {
       endTurn(running, role.id);
       decisionOps.nudgeOpenTasksAtTurnEnd(running, role.id);

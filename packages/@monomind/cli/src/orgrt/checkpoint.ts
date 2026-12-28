@@ -76,6 +76,8 @@ export interface OrgCheckpoint {
   version: number;
   status: 'running' | 'stopped' | 'crashed';
   run: string;
+  /** Run-level task override (`--task`), persisted so `--resume` keeps it. */
+  runTask?: string;
   pid: number;
   updated: string;
   /** Per-role checkpoint state */
@@ -184,6 +186,7 @@ export function captureCheckpoint(
     version: CHECKPOINT_VERSION,
     status,
     run: org.run,
+    ...(org.runTask ? { runTask: org.runTask } : {}),
     pid: process.pid,
     updated: new Date().toISOString(),
     roleState,

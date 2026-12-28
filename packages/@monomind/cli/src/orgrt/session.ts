@@ -543,6 +543,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
           msg: `agent "${opts.role.id}" could not resume its session for ${sessionKey} — retrying with a fresh session`,
           data: { error: errMsg },
         });
+        opts.onResumeSessionStale?.(sessionKey);
       } else if (
         !stopping &&
         !isContextLimitErr &&
@@ -576,6 +577,7 @@ async function runAgentSessionLoop(opts: SessionOpts, tmp: SessionTmpdirs): Prom
           msg: `agent "${opts.role.id}" could not resume its prior session — retrying with a fresh session`,
           data: { error: errMsg },
         });
+        opts.onResumeSessionStale?.();
       } else {
         throw err;
       }
