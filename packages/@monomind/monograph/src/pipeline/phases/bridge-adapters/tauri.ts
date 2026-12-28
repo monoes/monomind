@@ -3,7 +3,7 @@ import { extname, join } from 'node:path';
 import type { BridgeAdapter, BridgeEndpoint } from './types.js';
 
 const RUST_EXT = new Set(['.rs']);
-const JS_TS_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const JS_TS_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs']);
 
 /** `#[tauri::command]` (with or without args) directly above an fn declaration. */
 const TAURI_COMMAND_RE =

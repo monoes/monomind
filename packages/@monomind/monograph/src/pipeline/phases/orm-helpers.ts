@@ -84,7 +84,7 @@ export function safeReadSource(absPath: string, maxBytes: number): string | unde
 }
 
 export function langFromExt(ext: string): string {
-  if (ext === '.ts' || ext === '.tsx') return 'typescript';
+  if (ext === '.ts' || ext === '.tsx' || ext === '.mts' || ext === '.cts') return 'typescript';
   if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') return 'javascript';
   return 'unknown';
 }

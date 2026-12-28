@@ -20,12 +20,12 @@ import type { StructureOutput } from './structure.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
+const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
 // Next.js pages dir (classic router)
 const PAGES_RE = /^(?:src\/)?pages\//;
 // Next.js app router route files — support both project root and src/ layout
-const APP_ROUTE_RE = /^(?:src\/)?app\/(.*\/)?route\.(ts|tsx|js|jsx)$/;
+const APP_ROUTE_RE = /^(?:src\/)?app\/(.*\/)?route\.(ts|tsx|mts|cts|js|jsx)$/;
 
 // Express/Fastify route methods
 const _EXPRESS_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'use'] as const;
@@ -173,7 +173,7 @@ export const routesPhase: PipelinePhase<RoutesOutput> = {
  */
 export function pagesPathToRoute(relPath: string): string {
   // strip leading 'pages/' and extension
-  let path = relPath.replace(/^pages\//, '').replace(/\.(tsx?|jsx?)$/, '');
+  let path = relPath.replace(/^pages\//, '').replace(/\.(?:[cm]?tsx?|[cm]?jsx?)$/, '');
   // Remove trailing /index
   path = path.replace(/(^|\/)index$/, '');
   // catch-all: [[...param]] or [...param]
@@ -197,8 +197,8 @@ export function appPathToRoute(relPath: string): string {
   // strip leading 'app/' and trailing '/route.<ext>' or 'route.<ext>'
   let path = relPath
     .replace(/^app\//, '')
-    .replace(/\/route\.(tsx?|jsx?)$/, '')
-    .replace(/^route\.(tsx?|jsx?)$/, '');
+    .replace(/\/route\.(?:[cm]?tsx?|[cm]?jsx?)$/, '')
+    .replace(/^route\.(?:[cm]?tsx?|[cm]?jsx?)$/, '');
   // catch-all
   path = path.replace(/\[\[\.\.\.(\w+)\]\]/g, '*');
   path = path.replace(/\[\.\.\.(\w+)\]/g, '*');
@@ -315,7 +315,7 @@ function safeReadSource(absPath: string, maxBytes: number): string | undefined {
 }
 
 function langFromExt(ext: string): string {
-  if (ext === '.ts' || ext === '.tsx') return 'typescript';
+  if (ext === '.ts' || ext === '.tsx' || ext === '.mts' || ext === '.cts') return 'typescript';
   if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') return 'javascript';
   return 'unknown';
 }

@@ -32,7 +32,7 @@ export interface OrmOutput {
 
 // ── Supported code extensions ─────────────────────────────────────────────────
 
-const TS_JS_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
+const TS_JS_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
 // ── Phase ─────────────────────────────────────────────────────────────────────
 

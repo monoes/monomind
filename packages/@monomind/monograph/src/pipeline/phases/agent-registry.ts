@@ -8,7 +8,7 @@ import type { PipelinePhase } from '../types.js';
 
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_REFERENCED_FILES = 20;
-const PATH_RE = /[\w@./-]+\.(?:ts|tsx|mjs|cjs|js|json|md)/g;
+const PATH_RE = /[\w@./-]+\.(?:ts|tsx|mts|cts|mjs|cjs|js|json|md)/g;
 
 export interface AgentDefinition {
   kind: 'Agent' | 'Skill';
