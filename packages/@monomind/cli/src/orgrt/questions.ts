@@ -168,8 +168,27 @@ export function askHumanRecord(
   return withQuestionsLock(daemon, org, async () => {
     if (opts?.shouldRecord && !opts.shouldRecord()) return { questionId: '', receipt: '' };
     const running = daemon.orgs.get(org);
-    const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const data = readQuestions(daemon.root, org);
+    const normalized = question.trim();
+    const existing = data.questions.find(
+      (q) =>
+        isOpenQuestion(q) &&
+        q.role === role &&
+        q.question.trim() === normalized &&
+        (opts?.kind === undefined || q.kind === opts.kind),
+    );
+    if (existing) {
+      if (blocking && existing.blocking === false) {
+        existing.blocking = true;
+        writeQuestions(daemon.root, org, data);
+      }
+      const receipt =
+        existing.blocking !== false
+          ? `Question already open (id ${existing.questionId}) — a human will answer it; you'll receive the answer as a new message. It is marked BLOCKING: end your turn now and wait for the answer — do not ask it again or call org_complete until it arrives.`
+          : `Question already open (id ${existing.questionId}) — a human will answer it; you'll receive the answer as a new message. It is marked non-blocking, so it does NOT pause the run: keep working.`;
+      return { questionId: existing.questionId, receipt };
+    }
+    const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     data.questions.push({
       questionId,
       role,

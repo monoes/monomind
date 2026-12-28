@@ -14,6 +14,7 @@ import {
   validateCheckpoint,
 } from '../../src/orgrt/checkpoint.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
+import { readQuestions } from '../../src/orgrt/questions.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 import {
   createHarness,
@@ -261,6 +262,74 @@ describe('mailbox origins persistence and disk resume', () => {
       new RegExp(
         `<<<QUEUED_MESSAGE \\d+/${count} nonce=${nonce} origin=agent-mail>>>\\n\\[message from human\\] subject: answer:q-disk`,
       ),
+    );
+  }, 15_000);
+});
+
+describe('waiting questions across restart', () => {
+  it('does not create a duplicate question when a restarted worker asks its still-open question again', async () => {
+    let firstRun: ReturnType<OrgDaemon['getOrg']>;
+    let workerTurns = 0;
+    const receipts: string[] = [];
+    const { daemon, model } = createHarness(root, release.signal, async function* ({
+      roleId,
+      turn,
+      tools,
+      sessionId,
+    }) {
+      if (roleId === 'boss' && turn === 1 && (!firstRun || daemon.getOrg('alpha') === firstRun)) {
+        yield* dispatchPatch(tools, sessionId);
+      } else if (roleId === 'worker') {
+        workerTurns++;
+        const prompts = model.seenPrompts.get('worker') ?? [];
+        const lastPrompt = prompts.at(-1) ?? '';
+        if (lastPrompt.includes('answer: prod-eu')) {
+          await tools.get('org_task_done')!.handler({ taskId: 'task-1', result: 'deployed prod-eu' });
+          yield* okTurn(sessionId, 'done');
+        } else {
+          const res = (await tools
+            .get('ask_human')!
+            .handler({ question: 'Which deployment region?', blocking: true })) as { text: string };
+          receipts.push(res.text);
+          yield* okTurn(sessionId, 'waiting on human');
+        }
+      } else {
+        yield* okTurn(sessionId, 'boss ok');
+      }
+    });
+    activeDaemon = daemon;
+
+    firstRun = await daemon.startOrg('alpha', TASK_TEXT);
+    await vi.waitFor(() => expect(readQuestions(root, 'alpha').questions).toHaveLength(1), {
+      timeout: 5_000,
+    });
+    const originalId = readQuestions(root, 'alpha').questions[0].questionId;
+
+    // Coordinator restarts while the worker's blocking question is still unanswered.
+    daemon.scheduleBossRestart('alpha');
+    await vi.waitFor(
+      () => {
+        const cur = daemon.getOrg('alpha');
+        expect(cur && cur !== firstRun).toBeTruthy();
+      },
+      { timeout: 8_000 },
+    );
+
+    // Wait for the restarted worker to run its fresh turn and call ask_human again.
+    await vi.waitFor(() => expect(workerTurns).toBeGreaterThanOrEqual(2), { timeout: 5_000 });
+    await vi.waitFor(() => expect(receipts).toHaveLength(2), { timeout: 5_000 });
+
+    const qs = readQuestions(root, 'alpha').questions;
+    expect(qs).toHaveLength(1);
+    expect(qs[0].questionId).toBe(originalId);
+    expect(receipts[1]).toContain(originalId);
+
+    // Answering the single surviving question unblocks the worker and completes the task.
+    const ans = await daemon.answerQuestion('alpha', 'worker', originalId, 'prod-eu');
+    expect(ans.ok).toBe(true);
+    await vi.waitFor(
+      () => expect(daemon.getOrg('alpha')?.taskDag?.get('task-1')?.status).toBe('done'),
+      { timeout: 5_000 },
     );
   }, 15_000);
 });
