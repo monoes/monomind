@@ -372,7 +372,7 @@ Any `context` key also changes three things for the whole org:
 | `fileWrite` | `['**']` | Paths or globs allowed for writes — relative (resolved against the org workdir) or absolute (an explicit, author-written grant; see the file-tool roots note below). An entry with no glob characters (`*`, `?`, `[`, `{`), such as `/srv/growth/site` or `reports`, grants that path **and everything beneath it** (`…/site-old` is not inside `…/site`); an entry with glob characters matches only what the glob says (`src/*.ts` does not reach `src/deep/a.ts`). A directory entry's real path is fixed when the role starts ([`policy-scopes.ts`](packages/@monomind/cli/src/orgrt/policy-scopes.ts)): an entry that is a symlink, or is `/`, a drive root, `$HOME` or an ancestor of `$HOME`, grants nothing (`org validate` reports it as an error; write an explicit glob such as `/home/me/**` if you really mean it), and one that later stops resolving to that path (swapped for or created as a symlink) refuses every file-tool call under that scope. |
 | `fileRead` | `['**']` | Paths or globs allowed for reads — same directory/glob and absolute/relative rules as `fileWrite` |
 | `webAllow` | _(unset)_ | Domain allowlist for WebFetch/WebSearch: exact host, suffix match, `*.example.com`, or `*` for any host; `[]` = no web |
-| `network` | _(unset)_ | Signed outbound network allowlist (`{ allowDomains?: string[], presets?: ('provider' \| 'npm' \| 'pypi' \| 'git-forge')[] }`) applied through a host-side HTTP/CONNECT proxy (`HTTP_PROXY`/`HTTPS_PROXY`, with loopback in `NO_PROXY`; [`egress-proxy.ts`](packages/@monomind/cli/src/orgrt/egress-proxy.ts), [`egress-proxy-presets.ts`](packages/@monomind/cli/src/orgrt/egress-proxy-presets.ts)). Covered by the org signature; absent keeps open egress (`org validate` warns on open-egress roles), and `policy.access: 'full'` does not start the proxy. `allowDomains: []` rejects all hosts sent through the proxy. The proxy governs HTTP/HTTPS clients that use the proxy environment variables and is not an OS-level network firewall for direct TCP/UDP/DNS traffic; OS-level domain filtering applies only on Claude-runtime roles running inside the Claude SDK OS sandbox (below `git: 'push'`), where `policy.network` also supplies `sandbox.network.allowedDomains` when `policy.sandbox.allowedDomains` is unset |
+| `network` | _(unset)_ | Signed outbound network allowlist (`{ allowDomains?: string[], presets?: ('provider' \| 'npm' \| 'pypi' \| 'git-forge')[] }`) applied through a host-side HTTP/CONNECT proxy (`HTTP_PROXY`/`HTTPS_PROXY`, with loopback in `NO_PROXY`; [`egress-proxy.ts`](packages/@monomind/cli/src/orgrt/egress-proxy.ts), [`egress-proxy-presets.ts`](packages/@monomind/cli/src/orgrt/egress-proxy-presets.ts)). Covered by the org signature; absent keeps open egress (`org validate` warns on open-egress roles), and `policy.access: 'full'` does not start the proxy. `allowDomains: []` rejects all hosts sent through the proxy only when `presets` is empty or unset (any configured `presets` still add their domains). The proxy governs HTTP/HTTPS clients that use the proxy environment variables and is not an OS-level network firewall for direct TCP/UDP/DNS traffic; OS-level domain filtering applies only on Claude-runtime roles running inside the Claude SDK OS sandbox (below `git: 'push'`), where `policy.network` also supplies `sandbox.network.allowedDomains` when `policy.sandbox.allowedDomains` is unset |
 | `maxTokens` | _(unset)_ | Per-role token budget override |
 | `maxUsd` | _(unset)_ | Per-role USD spend cap — `PolicyEngine.decide()` denies once accumulated cost meets or exceeds it, the same way `maxTokens` works |
 | `autoApproveTools` | _(unset)_ | Tool/action names this role may use **without** pausing for human approval, even when on the built-in sensitive list (`Bash`, `WebFetch`, `WebSearch`, `org_complete`). Still subject to `allowTools`/`denyTools` |
@@ -1002,9 +1002,7 @@ A sections org partitions roles into **sections** — sub-orgs, each with its ow
 single-writer document policy, lead rights and loop/rework rounds. Direct `org_send` between roles
 in different sections is refused (a role in no section is never treated as a cross-section case),
 so **documents are the cross-section delivery channel**. Sections partition messaging and write
-authority rather than providing message confidentiality between roles of the same org: roles still
-share the org's workspace and readable per-run state (including the run event log `bus.jsonl`,
-which records delivered messages).
+authority; they are not a confidentiality boundary between roles of one org.
 
 **Isolation registry** (`orgrt/documents/runtime-isolation.ts`): every runtime kind has one strategy —
 `mask-bind`, `in-process`, `config-env`, `private-home` or `refused` — with its credential files,
@@ -1030,21 +1028,18 @@ refused in a non-eval sections org. `agent scan` and `doctor -c agent-runtimes` 
 - **R2 — authenticated routing envelopes:** cross-section/task-routing messages are signed and
   verified, not trusted by shape alone.
 - **R3 — mail digest read-denial:** per-recipient mail digest directories are added to the Claude
-  SDK `Read` deny list, the SDK OS sandbox `denyRead`, and the host authority mask. This is not
-  message confidentiality across an org: per-run logs (including `bus.jsonl`, which records
-  delivered message bodies) remain readable to roles of the same org, and in-process file tools
-  (`PolicyEngine`, used by `vercel` `builtin_tools`) do not apply the mail-digest read-denial list.
-  Write protection on the mail root (**R4**) is what preserves mail digest integrity.
+  SDK `Read` deny list, the SDK OS sandbox `denyRead`, and the host authority mask. These read
+  rules are not a confidentiality boundary between roles of one org; write protection on the mail
+  root (**R4**) is what preserves mail digest integrity.
 - **R4 — mail digest write-denial:** mail digests are immutable and hash-journalled; a write to
   an existing digest is denied.
 - **R5 — per-role private native copies:** each role gets its own copy of runtime-native state
   (e.g. Claude's transcripts) instead of sharing one.
 - **R6 — host preflight:** authority mask, SDK sandbox and copy-inventory checks run on every
   start, resume and role replacement. A host without the mask or the sandbox is refused, unless the
-  definition sets `run_config.host_isolation: "best-effort"`: then those gaps are warnings and mail
-  digests, the envelope key and native runner copies rely on Claude SDK file-tool deny rules alone
-  (on Claude-runtime roles; non-Claude and in-process `PolicyEngine` file tools do not enforce
-  them, and per-run logs remain readable). Use
+  definition sets `run_config.host_isolation: "best-effort"`: then those gaps are warnings and
+  enforcement relies on Claude SDK file-tool deny rules where supported (these read rules are not
+  a confidentiality boundary between roles of one org). Use
   it where the mask cannot run (a macOS shell already inside a sandbox; native Windows where
   PowerShell cannot compile the launcher, see below); it is shown in the `org sign` review.
   Runtimes the copy inventory refuses stay refused (#768).
