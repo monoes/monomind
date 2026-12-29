@@ -10,6 +10,7 @@ import {
   elicitKnowledgeRemovePurge,
   elicitOrgSetDiffApproval,
   elicitPendingOrgQuestion,
+  gateKnowledgeRemovePurge,
   hasSessionElicitation,
   recordSessionElicitation,
   requestFormElicitation,
@@ -25,6 +26,7 @@ export {
   elicitKnowledgeRemovePurge,
   elicitOrgSetDiffApproval,
   elicitPendingOrgQuestion,
+  gateKnowledgeRemovePurge,
   hasSessionElicitation,
   supportsElicitationForm,
 };
@@ -323,49 +325,8 @@ export async function handleMCPMessage(
 
         // Capability-gated Form Mode confirmation for destructive `knowledge_remove --purge`.
         // (A global purge is refused by the tool itself: nothing to confirm.)
-        if (
-          toolName === 'knowledge_remove' &&
-          toolParams.purge === true &&
-          toolParams.global !== true
-        ) {
-          const pathArg = typeof toolParams.path === 'string' ? toolParams.path : '';
-          const scopeArg = typeof toolParams.scope === 'string' ? toolParams.scope : undefined;
-          const confirmation = await elicitKnowledgeRemovePurge(elicitCtx, {
-            path: pathArg,
-            scope: scopeArg,
-          });
-          if (confirmation.status === 'fallback') {
-            return ok({
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify({
-                    success: false,
-                    requiresConfirmation: true,
-                    fallback: confirmation.cliCommand,
-                    message: confirmation.message,
-                  }),
-                },
-              ],
-              isError: true,
-            });
-          }
-          if (confirmation.status !== 'confirmed') {
-            return ok({
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify({
-                    success: false,
-                    cancelled: true,
-                    reason: `knowledge_remove --purge ${confirmation.status} by user`,
-                  }),
-                },
-              ],
-              isError: false,
-            });
-          }
-        }
+        const purgeGate = await gateKnowledgeRemovePurge(toolName, toolParams, elicitCtx);
+        if (purgeGate) return ok(purgeGate);
 
         try {
           const callMeta = (params as Record<string, unknown>)._meta;

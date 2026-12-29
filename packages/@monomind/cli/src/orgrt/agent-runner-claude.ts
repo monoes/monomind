@@ -194,10 +194,18 @@ export class ClaudeAgentRunner implements AgentRunner {
     const pin =
       settingSources.length > 0 ? coderPin({ model: args.model, effort: args.effort }) : undefined;
     // The env merge below is explained at the `env` option it feeds.
-    const turnEnv: Record<string, string | undefined> =
-      args.envAuthoritative === false
-        ? { ...process.env, ...args.env, ...pin?.env }
-        : { ...omitAnthropicManagedKeys(process.env), ...args.env, ...pin?.env };
+    const baseEnv =
+      args.envAuthoritative === false ? process.env : omitAnthropicManagedKeys(process.env);
+    const turnEnv: Record<string, string | undefined> = {
+      ...baseEnv,
+      ...args.env,
+      ...pin?.env,
+    };
+    // Default automatic Claude memory off when settingSources is empty; an empty
+    // value counts as unset while an explicit non-empty value (e.g. "0") wins.
+    if (settingSources.length === 0 && !turnEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY?.trim()) {
+      turnEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
     // #857: first-party aliases and background work run on the newest models.
     const alias = claudeAliasEnv(turnEnv, claudeSettingsEnv(settingSources, args.cwd, turnEnv));
     const inlineEnv = { ...alias.settings, ...pin?.settings.env };

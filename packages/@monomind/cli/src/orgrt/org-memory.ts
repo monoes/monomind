@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { BRIDGE_MAX_VALUE_LEN } from '../memory/memory-bridge-core.js';
 import type { KgScope } from '../memory/memory-kg.js';
+import { cleanStoredString, wrapQuotedBlock } from '../utils/quoted-material.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
 import type { RunSummary } from './reporting.js';
@@ -203,16 +204,25 @@ export async function recallOrgMemory(
     }
 
     const sections: string[] = [];
-    if (results.length)
-      sections.push(
-        results.map((r, i) => `${i + 1}. [${r.key}] ${r.content.slice(0, 500)}`).join('\n\n'),
+    const quotedParts: string[] = [];
+    if (results.length) {
+      quotedParts.push(
+        results
+          .map((r, i) => `${i + 1}. [${r.key}] ${cleanStoredString(r.content.slice(0, 500))}`)
+          .join('\n\n'),
       );
-    else sections.push('No matching flat org memory — answering from the org knowledge graph.');
-    if (graphContext) sections.push(`Knowledge graph:\n${graphContext}`);
-    if (ruleHits.length)
-      sections.push(
-        `Org rules:\n${ruleHits.map((r) => `- ${r.content.slice(0, 500)}`).join('\n')}`,
+    } else {
+      sections.push('No matching flat org memory — answering from the org knowledge graph.');
+    }
+    if (graphContext) {
+      quotedParts.push(`Knowledge graph:\n${cleanStoredString(graphContext)}`);
+    }
+    if (ruleHits.length) {
+      quotedParts.push(
+        `Org rules:\n${ruleHits.map((r) => `- ${cleanStoredString(r.content.slice(0, 500))}`).join('\n')}`,
       );
+    }
+    if (quotedParts.length) sections.push(wrapQuotedBlock(quotedParts.join('\n\n')));
     if (graph?.truncated)
       sections.push(
         '(Knowledge-graph scan was incomplete — a relation that exists may be missing above.)',
@@ -256,12 +266,13 @@ export async function searchProjectKnowledge(
         text: `No matching documents in the Second Brain for that query.\n\n${DOCUMENT_SEARCH_SURFACES}`,
         hits: 0,
       };
-    const text = excerpts
+    const body = excerpts
       .map(
         (e, i) =>
-          `${i + 1}. [${e.filePath || 'unknown'}${e.scope === 'global' ? ' · global' : ''}] (${e.similarity.toFixed(2)})\n${e.text.slice(0, 400)}`,
+          `${i + 1}. [${e.filePath || 'unknown'}${e.scope === 'global' ? ' · global' : ''}] (${e.similarity.toFixed(2)})\n${cleanStoredString(e.text.slice(0, 400))}`,
       )
       .join('\n\n');
+    const text = wrapQuotedBlock(body);
     return { text: `${text}\n\n${DOCUMENT_SEARCH_SURFACES}`, hits: excerpts.length };
   } catch (err) {
     return {

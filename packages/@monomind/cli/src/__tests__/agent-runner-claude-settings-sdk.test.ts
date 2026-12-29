@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ClaudeAgentRunner } from '../orgrt/agent-runner.js';
+import { resolveProviderEnv } from '../orgrt/provider.js';
 
 function makePrompt(text = 'hello') {
   return (async function* () {
@@ -178,5 +179,111 @@ describe('ClaudeAgentRunner settingSources SDK options (#356)', () => {
     for await (const m of runner.run(baseArgs())) messages.push(m);
 
     expect(messages.some((m) => m.type === 'status')).toBe(false);
+  });
+
+  it('sets CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 when settingSources is empty and omits it when non-empty', async () => {
+    const saved = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    try {
+      let isolatedEnv: Record<string, string | undefined> | undefined;
+      let coderEnv: Record<string, string | undefined> | undefined;
+
+      const runner1 = new ClaudeAgentRunner(((args: any) => {
+        isolatedEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner1.run(baseArgs({ settingSources: [] }))) {
+        // drain
+      }
+
+      const runner2 = new ClaudeAgentRunner(((args: any) => {
+        coderEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner2.run(baseArgs({ settingSources: ['user', 'project'] }))) {
+        // drain
+      }
+
+      expect(isolatedEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+      expect(coderEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+      else process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = saved;
+    }
+  });
+
+  it('lets an explicit CLAUDE_CODE_DISABLE_AUTO_MEMORY from args.env or parent env override the default', async () => {
+    const saved = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    try {
+      let argsOverrideEnv: Record<string, string | undefined> | undefined;
+      const runner1 = new ClaudeAgentRunner(((args: any) => {
+        argsOverrideEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner1.run(
+        baseArgs({ settingSources: [], env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } }),
+      )) {
+        // drain
+      }
+      expect(argsOverrideEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('0');
+
+      process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '0';
+      let inheritedEnv: Record<string, string | undefined> | undefined;
+      const runner2 = new ClaudeAgentRunner(((args: any) => {
+        inheritedEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner2.run(baseArgs({ settingSources: [], env: {} }))) {
+        // drain
+      }
+      expect(inheritedEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('0');
+
+      let orgProviderEnv: Record<string, string | undefined> | undefined;
+      const runner3 = new ClaudeAgentRunner(((args: any) => {
+        orgProviderEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner3.run(
+        baseArgs({ settingSources: [], env: resolveProviderEnv(undefined, process.env) }),
+      )) {
+        // drain
+      }
+      expect(orgProviderEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('0');
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+      else process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = saved;
+    }
+  });
+
+  it('treats an empty inherited CLAUDE_CODE_DISABLE_AUTO_MEMORY as unset so the default applies', async () => {
+    const saved = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '';
+    try {
+      let directEnv: Record<string, string | undefined> | undefined;
+      const runner1 = new ClaudeAgentRunner(((args: any) => {
+        directEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner1.run(baseArgs({ settingSources: [], env: {} }))) {
+        // drain
+      }
+      expect(directEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+
+      let providerEnv: Record<string, string | undefined> | undefined;
+      const runner2 = new ClaudeAgentRunner(((args: any) => {
+        providerEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner2.run(
+        baseArgs({ settingSources: [], env: resolveProviderEnv(undefined, process.env) }),
+      )) {
+        // drain
+      }
+      expect(providerEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+      else process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = saved;
+    }
   });
 });

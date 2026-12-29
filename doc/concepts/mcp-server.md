@@ -142,4 +142,6 @@ monomind mcp start -t http --port 8080
 monomind mcp start -t websocket --port 8081
 ```
 
+**Purge confirmation over HTTP / WebSocket:** Calling `knowledge_remove` with `purge: true` over the HTTP or WebSocket transport requires a two-step confirmation. The first call deletes nothing and returns `requiresConfirmation: true` together with a one-time `confirm` code held in the server's memory for five minutes and bound to that exact document, scope, and project. Repeating the identical `knowledge_remove` call with `confirm` set to that code deletes and compacts the document; a wrong, expired, reused, or differently bound code deletes nothing and returns a new code. Over stdio, `knowledge_remove` with `purge: true` uses MCP Form Mode elicitation (or returns the CLI fallback when the client does not advertise elicitation).
+
 > **Security Note:** Standard stdio invocation requires explicit `mcp` or `mcp start` argument. Auto-detection on empty args is disabled by default; pass `MONOMIND_MCP_AUTODETECT=1` to enable legacy non-interactive auto-detection.

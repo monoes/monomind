@@ -75,10 +75,12 @@ export async function startHttpTransport(
   // Without this the server only exposes its 4 built-in tools.
   try {
     const { getAllMCPTools } = await import('./mcp-client.js');
+    const { createHttpPurgeConfirmationGate } = await import('./mcp-http-purge.js');
     const { resolveToolAnnotations, resolveToolTitle } = await import('./mcp-tool-metadata.js');
     const { isToolInToolsets, resolveEnvReadOnly, resolveEnvToolsets } = await import(
       './mcp-toolsets.js'
     );
+    const httpPurgeGate = createHttpPurgeConfirmationGate();
     const allowed = Array.isArray(options.tools) ? options.tools : undefined;
     const activeToolsets = Array.isArray(options.toolsets)
       ? options.toolsets
@@ -92,6 +94,18 @@ export async function startHttpTransport(
         ...t,
         title: resolveToolTitle(t),
         annotations: resolveToolAnnotations(t),
+        ...(t.name === 'knowledge_remove'
+          ? {
+              handler: async (
+                input: Record<string, unknown>,
+                context?: Record<string, unknown>,
+              ) => {
+                const blocked = httpPurgeGate.check(input);
+                if (blocked) return blocked;
+                return t.handler(input, context);
+              },
+            }
+          : {}),
       }));
     const registered = mcpServer.registerTools(
       tools as Parameters<typeof mcpServer.registerTools>[0],

@@ -281,6 +281,63 @@ export async function elicitKnowledgeRemovePurge(
   return { status: res.action === 'decline' ? 'declined' : 'cancelled' };
 }
 
+/**
+ * Confirmation gate shared by MCP transports for `knowledge_remove` with
+ * `purge: true` (excluding `global: true`, which the tool refuses itself).
+ * Returns an MCP tool result when the call must stop (fallback or declined),
+ * or `null` when the tool may proceed.
+ */
+export async function gateKnowledgeRemovePurge(
+  toolName: string,
+  toolParams: Record<string, unknown>,
+  ctx: ElicitationSessionContext = { sessionId: 'no-elicitation' },
+): Promise<{
+  content: Array<{ type: 'text'; text: string }>;
+  isError: boolean;
+} | null> {
+  if (toolName !== 'knowledge_remove' || toolParams.purge !== true || toolParams.global === true) {
+    return null;
+  }
+  const pathArg = typeof toolParams.path === 'string' ? toolParams.path : '';
+  const scopeArg = typeof toolParams.scope === 'string' ? toolParams.scope : undefined;
+  const confirmation = await elicitKnowledgeRemovePurge(ctx, {
+    path: pathArg,
+    scope: scopeArg,
+  });
+  if (confirmation.status === 'fallback') {
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            success: false,
+            requiresConfirmation: true,
+            fallback: confirmation.cliCommand,
+            message: confirmation.message,
+          }),
+        },
+      ],
+      isError: true,
+    };
+  }
+  if (confirmation.status !== 'confirmed') {
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            success: false,
+            cancelled: true,
+            reason: `knowledge_remove --purge ${confirmation.status} by user`,
+          }),
+        },
+      ],
+      isError: false,
+    };
+  }
+  return null;
+}
+
 export type OrgSetDiffApprovalResult =
   | { status: 'approved'; note?: string }
   | { status: 'declined' | 'cancelled' }
