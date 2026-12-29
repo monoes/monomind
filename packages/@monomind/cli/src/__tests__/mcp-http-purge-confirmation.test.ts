@@ -15,6 +15,7 @@ vi.mock('../utils/transformers-loader.js', async (original) => {
 });
 
 import { ingestDocument, listDocuments } from '../knowledge/document-pipeline.js';
+import { createHttpPurgeConfirmationGate, hashPurgeBinding } from '../mcp-http-purge.js';
 import { startHttpTransport } from '../mcp-http-server.js';
 
 function getFreePort(): Promise<number> {
@@ -292,6 +293,98 @@ describe('HTTP MCP transport knowledge_remove confirmation', () => {
     const parsed = JSON.parse(String(result.content?.[0]?.text ?? '{}')) as { success?: boolean };
     expect(parsed.success).toBe(true);
     expect(listDocuments(root, 'shared').map((d) => d.filePath)).not.toContain(docPath);
+  });
+
+  it('refuses paths longer than 4096 characters without issuing or evicting pending codes', async () => {
+    const gate = createHttpPurgeConfirmationGate();
+    const okFirst = gate.check({ path: 'a'.repeat(4096), purge: true });
+    expect(okFirst).not.toBeNull();
+    const okParsed = JSON.parse(okFirst!.content[0].text) as {
+      requiresConfirmation?: boolean;
+      confirm?: string;
+    };
+    expect(okParsed.requiresConfirmation).toBe(true);
+    expect(okParsed.confirm).toBeTruthy();
+
+    const tooLongPath = 'a'.repeat(4097);
+    const refused = gate.check({ path: tooLongPath, purge: true });
+    expect(refused).not.toBeNull();
+    expect(refused!.isError).toBe(true);
+    const refusedParsed = JSON.parse(refused!.content[0].text) as {
+      success?: boolean;
+      requiresConfirmation?: boolean;
+      confirm?: string;
+      error?: string;
+    };
+    expect(refusedParsed.success).toBe(false);
+    expect(refusedParsed.requiresConfirmation).toBeUndefined();
+    expect(refusedParsed.confirm).toBeUndefined();
+    expect(refusedParsed.error).toMatch(/4096/);
+
+    // Also refused over HTTP RPC
+    const url = `http://127.0.0.1:${port}/rpc`;
+    const rpcRefused = await rpcCall(
+      url,
+      'tools/call',
+      { name: 'knowledge_remove', arguments: { path: tooLongPath, purge: true } },
+      30,
+    );
+    expect(rpcRefused.status).toBe(200);
+    expect(rpcRefused.body.error).toBeUndefined();
+    const rpcRes = rpcRefused.body.result as {
+      isError?: boolean;
+      content?: Array<{ text: string }>;
+    };
+    expect(rpcRes.isError).toBe(true);
+    const rpcParsed = JSON.parse(String(rpcRes.content?.[0]?.text ?? '{}')) as {
+      success?: boolean;
+      requiresConfirmation?: boolean;
+      confirm?: string;
+    };
+    expect(rpcParsed.success).toBe(false);
+    expect(rpcParsed.requiresConfirmation).toBeUndefined();
+    expect(rpcParsed.confirm).toBeUndefined();
+
+    // Original 4096-char pending code still works after oversized requests
+    expect(gate.check({ path: 'a'.repeat(4096), purge: true, confirm: okParsed.confirm })).toBeNull();
+  });
+
+  it('keeps at most 256 pending codes and separates bound tuple fields', () => {
+    const gate = createHttpPurgeConfirmationGate({ maxEntries: 500 });
+    const codes: string[] = [];
+    for (let i = 0; i < 260; i++) {
+      const res = gate.check({ path: `doc-${i}.md`, purge: true });
+      const parsed = JSON.parse(res!.content[0].text) as { confirm: string };
+      codes.push(parsed.confirm);
+    }
+
+    // Oldest 4 codes were evicted (cap is 256)
+    const evicted = gate.check({ path: 'doc-0.md', purge: true, confirm: codes[0] });
+    expect(evicted).not.toBeNull();
+    const evicted3 = gate.check({ path: 'doc-3.md', purge: true, confirm: codes[3] });
+    expect(evicted3).not.toBeNull();
+
+    // Newer entries remain valid
+    expect(gate.check({ path: 'doc-259.md', purge: true, confirm: codes[259] })).toBeNull();
+
+    // Delimiter-like tuple values produce distinct fixed-size hashes and cannot cross-match
+    const h1 = hashPurgeBinding('a|b', 'c', '/proj');
+    const h2 = hashPurgeBinding('a', 'b|c', '/proj');
+    expect(h1.length).toBe(32);
+    expect(h2.length).toBe(32);
+    expect(h1.equals(h2)).toBe(false);
+    expect(hashPurgeBinding('x'.repeat(4096), 's'.repeat(10_000), '/proj').length).toBe(32);
+
+    const tupleGate = createHttpPurgeConfirmationGate();
+    const first = JSON.parse(
+      tupleGate.check({ path: 'a|b', scope: 'c', purge: true })!.content[0].text,
+    ) as { confirm: string };
+    expect(
+      tupleGate.check({ path: 'a', scope: 'b|c', purge: true, confirm: first.confirm }),
+    ).not.toBeNull();
+    expect(
+      tupleGate.check({ path: 'a|b', scope: 'c', purge: true, confirm: first.confirm }),
+    ).toBeNull();
   });
 
   it('expires confirmation codes after five minutes over HTTP and returns a new one', async () => {
