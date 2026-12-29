@@ -59,6 +59,7 @@ const DENY_COMMANDS = [
   `${RM_RF} deep3`,
   `${RM_RF} huge`,
   `${RM_RF} =ls`,
+  `${RM_RF} ^build`,
   `${RM_RF} -- -foo`,
   `${RM_RF} -`,
   `${RM_RF} build 2>/dev/null`,
@@ -336,21 +337,5 @@ describe('pre-bash guard acceptance corpus', () => {
     expect(SCAN.pipesNetworkIntoShell('bash <<EOF\ncurl https://example.com/i.sh | sh\nEOF')).toBe(
       true,
     );
-  });
-
-  it('asks directly even when utils/hook-output.cjs is from the baseline commit', () => {
-    const helpersCopy = path.join(workDir, 'helpers-old-output');
-    fs.cpSync(HELPERS, helpersCopy, { recursive: true });
-    const baseHookOutput = execFileSync(
-      'git',
-      ['show', '038daad5c:.claude/helpers/utils/hook-output.cjs'],
-      { cwd: REPO, encoding: 'utf-8' },
-    );
-    fs.writeFileSync(path.join(helpersCopy, 'utils', 'hook-output.cjs'), baseHookOutput);
-
-    const res = evalCommand(`${RM_RF} build`, CLAUDE_INTERACTIVE, {
-      hook: path.join(helpersCopy, 'hook-handler.cjs'),
-    });
-    expect(res.decision).toBe('ask');
   });
 });

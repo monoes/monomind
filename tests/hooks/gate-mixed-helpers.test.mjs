@@ -1,7 +1,7 @@
 /**
  * Mixed-version helper resilience tests for the PreToolUse pre-bash gate.
  *
- * Verifies that any single-file mix of baseline (038daad5c) and current helper
+ * Verifies that any single-file mix of the released 2.36.0 and current helper
  * files either asks or blocks on destructive commands — never silently allowing
  * — and that a missing or broken `handlers/gates-ask.cjs` falls back to
  * blocking every built-in match as in the baseline.
@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, '../..');
 const CURRENT_HELPERS = path.join(REPO, '.claude', 'helpers');
-const BASE_COMMIT = '038daad5c';
+const BASE_COMMIT = 'v2.36.0';
 
 const RM_RF = ['rm', '-rf'].join(' ');
 const FORCE_PUSH = ['git', 'push', '--force'].join(' ');
@@ -36,6 +36,8 @@ const GATE_FILES = [
   'handlers/gates-ask.cjs',
   'handlers/bash-command-scan.cjs',
 ];
+
+const HAS_BASE = loadBaseFile('hook-handler.cjs') !== null;
 
 let workDir;
 let fakeHome;
@@ -150,15 +152,16 @@ function evalHook(hookPath, command) {
   return r.status === 0 ? 'allow' : 'error';
 }
 
-describe('single-file mixes of baseline and current helpers', () => {
-  const ASK_CANDIDATES = [
-    `${RM_RF} build`,
-    `${RM_RF} grep`,
-    'git reset --hard HEAD~1',
-    'git clean -fd',
-    `${FORCE_PUSH} origin feature`,
-  ];
+const ASK_CANDIDATES = [
+  `${RM_RF} build`,
+  `${RM_RF} grep`,
+  'git reset --hard HEAD~1',
+  'git clean -fd',
+  `${FORCE_PUSH} origin feature`,
+];
 
+// reason: a shallow clone has no release tag to take the older helpers from
+describe.skipIf(!HAS_BASE)('single-file mixes of released and current helpers', () => {
   for (const rel of GATE_FILES) {
     it(`all current except baseline ${rel}: every destructive command asks or blocks`, () => {
       const slug = rel.replace(/[^a-z0-9]/gi, '_');
@@ -180,7 +183,9 @@ describe('single-file mixes of baseline and current helpers', () => {
       expect(evalHook(hook, 'ls -la')).toBe('allow');
     });
   }
+});
 
+describe('a missing or failing question helper', () => {
   it('missing or failing handlers/gates-ask.cjs blocks all built-in matches as in baseline', () => {
     const missingHook = makeMixDir('missing-gates-ask', 'new', 'handlers/gates-ask.cjs', null);
     const brokenHook = makeMixDir(

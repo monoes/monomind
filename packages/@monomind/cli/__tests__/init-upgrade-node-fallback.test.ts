@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initCommand } from '../src/commands/init.js';
 import { recordNodePath } from '../src/init/node-resolve.js';
+import {
+  generateHooksConfig,
+  hookHandlerCmd,
+} from '../src/init/settings-generator-hooks.js';
+import { DEFAULT_INIT_OPTIONS } from '../src/init/types.js';
 import { executeUpgrade } from '../src/init/upgrade.js';
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/settings');
@@ -271,4 +276,33 @@ describe('init upgrade and older commands', () => {
     await later.executeUpgrade(dir);
     expect(commands()[0]).toContain('.monomind/node-path');
   });
+});
+
+describe('upgrade of the command gate', () => {
+  const HOST = 'MONOMIND_HOOK_HOST=claude ';
+
+  it('names the host in the gate command that 2.36.0 wrote, and only there', async () => {
+    const current = generateHooksConfig(DEFAULT_INIT_OPTIONS.hooks) as Settings['hooks'];
+    const released = JSON.parse(JSON.stringify(current).replaceAll(HOST, '')) as Settings['hooks'];
+    write(settingsPath(), JSON.stringify({ hooks: released }));
+
+    const result = await executeUpgrade(dir);
+
+    expect(commands().filter((c) => c.includes(HOST))).toEqual(find('hook-handler.cjs" pre-bash'));
+    expect(find('hook-handler.cjs" pre-bash').length).toBeGreaterThan(0);
+    expect(result.settingsUpdated?.join('\n')).toContain('the command gate can ask');
+    expect(result.settingsUpdated?.join('\n')).not.toContain('now find node');
+  }, 60_000);
+
+  it('leaves a gate command the user changed as it is', async () => {
+    const custom = hookHandlerCmd('pre-bash').replace(HOST, 'MY_FLAG=1 ');
+    write(
+      settingsPath(),
+      JSON.stringify({
+        hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: custom }] }] },
+      }),
+    );
+    await executeUpgrade(dir);
+    expect(find('MY_FLAG=1')).toEqual([custom]);
+  }, 60_000);
 });

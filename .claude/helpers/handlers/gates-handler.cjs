@@ -678,8 +678,7 @@ async function handlePreBash(hCtx) {
   if (result.triggered) {
     // Require the caller to honour `_decisionEmitted` before emitting ask, so
     // an older hook-handler cannot append extra output or stall on enrichment.
-    var callerHonoursDecision = !hCtx || hCtx._decisionEmitted === false ||
-      typeof hCtx.addContext !== 'function';
+    var callerHonoursDecision = !hCtx || hCtx._decisionEmitted === false;
     if (result.action === 'ask' && callerHonoursDecision &&
         isInteractiveClaudeSession(process.env, hCtx.hookInput)) {
       emitAsk('[gates] ' + result.reason, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD }, hCtx);

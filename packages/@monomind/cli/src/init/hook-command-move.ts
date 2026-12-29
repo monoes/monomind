@@ -14,6 +14,7 @@ import {
   generateHooksConfig,
   generateStatusLineConfig,
   hookCmd,
+  hookHandlerCmd,
   KG_DISTILL_GUARD,
   RESOLVE_PROJECT_DIR_ASSIGN,
 } from './settings-generator-hooks.js';
@@ -37,8 +38,12 @@ const GUARD = `(?:(?:${escaped(KG_DISTILL_GUARD)}|${escaped(RELEASED_GUARD)}|${O
 /** The status line `init upgrade --settings` once filled in. */
 const NODE_E_STATUSLINE = `node -e "var c=require('child_process'),p=require('path'),r;try{r=c.execSync('git rev-parse --show-toplevel',{encoding:'utf8'}).trim()}catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');process.argv.splice(1,0,s);require(s)"`;
 
+/** The gate command of releases that found node already but did not name the host. */
+const PRE_BASH_WITHOUT_HOST = hookHandlerCmd('pre-bash').replace('MONOMIND_HOOK_HOST=claude ', '');
+
 /** Every command form an earlier init (or `guidance setup`) wrote. */
 const GENERATED = [
+  escaped(PRE_BASH_WITHOUT_HOST),
   String.raw`sh -c '${GUARD}${SEARCH} exec node "\$p/${SCRIPT}"${SUB}'`,
   String.raw`node "\$\(${SEARCH} echo "\$p"\)/${SCRIPT}"${SUB}`,
   `sh -c 'exec ${NODE} "${ENV_DIR}/${SCRIPT}"${SUB}'`,
@@ -68,7 +73,11 @@ interface Entry {
 }
 
 /** Replace the generated commands in parsed settings.json, in place. */
-function moveSettingsCommands(settings: Record<string, any>): { moved: number; kept: string[] } {
+function moveSettingsCommands(settings: Record<string, any>): {
+  moved: number;
+  gate: boolean;
+  kept: string[];
+} {
   const hooks = generateHooksConfig({ ...DEFAULT_INIT_OPTIONS.hooks, stop: true });
   const reference = [
     ...Object.values(hooks as Record<string, { hooks: { command: string }[] }[]>).flatMap(
@@ -79,6 +88,7 @@ function moveSettingsCommands(settings: Record<string, any>): { moved: number; k
   const current = new Map(reference.map((h) => [callOf(h.command), h.command]));
 
   let moved = 0;
+  let gate = false;
   const kept: string[] = [];
   const move = (entry: Entry | undefined, label: string) => {
     const command = entry?.command;
@@ -95,7 +105,8 @@ function moveSettingsCommands(settings: Record<string, any>): { moved: number; k
     if (optIn && !next.includes(KG_DISTILL_GUARD))
       next = next.replace("sh -c '", () => `sh -c '${optIn} `);
     entry.command = next;
-    moved++;
+    if (command === PRE_BASH_WITHOUT_HOST) gate = true;
+    else moved++;
   };
 
   for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
@@ -104,7 +115,7 @@ function moveSettingsCommands(settings: Record<string, any>): { moved: number; k
       if (Array.isArray(group?.hooks)) for (const entry of group.hooks) move(entry, event);
   }
   move(settings.statusLine, 'statusLine');
-  return { moved, kept };
+  return { moved, gate, kept };
 }
 
 const OLD_CODEX = JSON.stringify('node .codex/hooks/monomind-hook.cjs');
@@ -164,12 +175,13 @@ export function moveHookCommands(targetDir: string, result: UpgradeResult, guard
     // not JSON: the permission step reports it
   }
   if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
-    const { moved, kept } = moveSettingsCommands(settings as Record<string, any>);
-    if (moved > 0) {
+    const { moved, gate, kept } = moveSettingsCommands(settings as Record<string, any>);
+    if (moved > 0 || gate) {
       write(settingsPath, JSON.stringify(settings, null, 2));
       result.settingsUpdated = [
         ...(result.settingsUpdated ?? []),
-        `hooks: ${moved} command(s) now find node when PATH has none`,
+        ...(moved > 0 ? [`hooks: ${moved} command(s) now find node when PATH has none`] : []),
+        ...(gate ? ['hooks: the command gate can ask before a recoverable command'] : []),
       ];
     }
     if (kept.length > 0) guard.warnings.push(keptWarning('.claude/settings.json', kept));

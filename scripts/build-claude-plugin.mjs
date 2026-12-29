@@ -200,7 +200,7 @@ function matchesEntry(rel, entry) {
 function buildHooksJson(asyncHooks) {
   // As `init` writes them: find node outside PATH too; only the gates block without it.
   const run = (script, sub = '', { noNode = NO_NODE_QUIET, guard = '' } = {}) =>
-    `sh -c '${guard}${RESOLVE_NODE_ASSIGN} ${noNode} MONOMIND_HOOK_HOST=claude exec "$n" "$CLAUDE_PLUGIN_ROOT/helpers/${script}"${sub && ` ${sub}`}'`;
+    `sh -c '${guard}${RESOLVE_NODE_ASSIGN} ${noNode} ${sub === 'pre-bash' ? 'MONOMIND_HOOK_HOST=claude ' : ''}exec "$n" "$CLAUDE_PLUGIN_ROOT/helpers/${script}"${sub && ` ${sub}`}'`;
   const handler = (sub, options) => run('hook-handler.cjs', sub, options);
   const gate = (sub) => handler(sub, { noNode: NO_NODE_BLOCKS });
   const standalone = (file) => run(file);

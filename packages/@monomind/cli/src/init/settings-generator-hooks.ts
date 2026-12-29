@@ -40,7 +40,9 @@ export const RESOLVE_PROJECT_DIR_ASSIGN =
  */
 export function hookCmd(script: string, subcommand = '', noNode = NO_NODE_QUIET): string {
   const args = subcommand ? ` ${subcommand}` : '';
-  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} ${RESOLVE_NODE_ASSIGN} ${noNode} MONOMIND_HOOK_HOST=claude exec "$n" "$p/${script}"${args}'`;
+  // The command gate may ask a question only when it knows its host is Claude Code.
+  const host = subcommand === 'pre-bash' ? 'MONOMIND_HOOK_HOST=claude ' : '';
+  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} ${RESOLVE_NODE_ASSIGN} ${noNode} ${host}exec "$n" "$p/${script}"${args}'`;
 }
 
 /** The hook-handler subcommands that are safety gates: they fail closed. */

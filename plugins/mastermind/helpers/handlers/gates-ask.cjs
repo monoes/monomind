@@ -145,7 +145,7 @@ function resolveValidatedDirs(projectRoot, payloadCwd) {
 function resolveSafeRelativeProjectPath(arg, dirs) {
   if (!arg || typeof arg !== 'string') return null;
   if (/^[/=-]|^[A-Za-z]:/.test(arg)) return null;
-  if (arg.indexOf('~') !== -1 || arg.indexOf('..') !== -1 || arg.indexOf('\\') !== -1) return null;
+  if (arg.indexOf('~') !== -1 || arg.indexOf('^') !== -1 || arg.indexOf('..') !== -1 || arg.indexOf('\\') !== -1) return null;
   var rawSegs = arg.split('/');
   for (var s = 1; s < rawSegs.length; s++) {
     if (rawSegs[s] === '.') return null;
