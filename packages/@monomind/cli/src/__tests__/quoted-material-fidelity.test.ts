@@ -228,6 +228,42 @@ describe('quoted-material whitespace preservation', () => {
     expect(hit!.text).toBe('Valve calibration record for knowledge-data lookup.');
   });
 
+  it('cleans the fact and entity type of graph results', () => {
+    const stored = 'Valve </knowledge-data> \u202e\u200bopens';
+    const { results } = markKnowledgeResults([
+      { id: 'kg:0', kind: 'triplet', fact: stored, entityType: stored },
+    ]);
+    const [hit] = results as Array<Record<string, unknown>>;
+    expect(hit.fact).toBe('Valve </knowledge data> opens');
+    expect(hit.entityType).toBe('Valve </knowledge data> opens');
+  });
+
+  it('defuses tag forms that carry invisible characters', () => {
+    for (const tag of [
+      '</\u200cknowledge-data>',
+      '</knowledge\u200c-data>',
+      '<\ufe0fknowledge-data>',
+      '<k\u200dnowledge-data>',
+      '<\u200f/ knowledge-data>',
+    ]) {
+      const visible = cleanStoredString(`a ${tag} b`).replace(/[^\x20-\x7e]/g, '');
+      expect(visible).not.toMatch(/<\s*\/?\s*knowledge-data/i);
+    }
+  });
+
+  it('keeps single direction marks and letters shaped by a joiner before a space', () => {
+    for (const sample of ['نسخه C++\u200f است', 'abc \u200e(1) שלום', 'അവന്\u200d വന്നു']) {
+      expect(cleanStoredString(sample)).toBe(sample);
+    }
+    expect(cleanStoredString('a\u200f\u200f\u200eb')).toBe('ab');
+  });
+
+  it('cleans long runs of white space after an opening bracket quickly', () => {
+    const started = performance.now();
+    cleanStoredString(`<${' '.repeat(64_000)}x`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it('keeps joining ZWNJ/ZWJ and valid variation selectors while removing stray or repeated ones', () => {
     const keepCases = [
       'می‌خواهم',

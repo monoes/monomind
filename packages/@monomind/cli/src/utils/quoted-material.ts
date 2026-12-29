@@ -6,9 +6,9 @@
 
 import { randomBytes } from 'node:crypto';
 
-/** Hidden control, zero-width (except ZWNJ/ZWJ), bidirectional-override, and Unicode tag characters, excluding tab/CR/LF. */
+/** Hidden control, zero-width (except ZWNJ/ZWJ and single direction marks), bidirectional-override, and Unicode tag characters, excluding tab/CR/LF. */
 const INLINE_HIDDEN_RE =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u180e\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
 
 /** Runs of two or more variation selectors. */
 const VS_RUN_RE = /\p{Variation_Selector}{2,}/gu;
@@ -16,15 +16,22 @@ const VS_RUN_RE = /\p{Variation_Selector}{2,}/gu;
 /** Variation selectors not immediately following a non-ASCII-letter visible character. */
 const STRAY_VS_RE = /(?:^|(?<=\s|\u200c|\u200d|[A-Za-z]))\p{Variation_Selector}/gu;
 
-/** Runs of two or more ZWNJ/ZWJ joiners. */
-const JOINER_RUN_RE = /[\u200c\u200d]{2,}/g;
+/** Runs of two or more joiners or direction marks (ALM, LRM, RLM). */
+const JOINER_RUN_RE = /[\u061c\u200c\u200e\u200f\u200d]{2,}/g;
 
-/** ZWNJ/ZWJ at start/end, beside white space, or between ASCII letters on both sides. */
+/** ZWNJ/ZWJ at start/end, beside white space, or between ASCII letters on both sides. One
+ *  that follows a combining mark shapes that letter (Malayalam chillu), so it stays. */
 const STRAY_JOINER_RE =
-  /(?:^|(?<=\s))[\u200c\u200d]|[\u200c\u200d](?=$|\s)|(?<=[A-Za-z])[\u200c\u200d](?=[A-Za-z])/g;
+  /(?:^|(?<=\s))[\u200c\u200d]|(?<!\p{M})[\u200c\u200d](?=$|\s)|(?<=[A-Za-z])[\u200c\u200d](?=[A-Za-z])/gu;
 
-/** Block opening and closing tag forms (any letter case, optional white space after `<` or `/`). */
-const BLOCK_TAG_RE = /<(\s*\/?\s*)(knowledge)-(data)/gi;
+/** Block opening and closing tag forms: any letter case, optional white space after `<` or
+ *  `/`, and invisible characters anywhere in the name. */
+const INVISIBLE = '[\\u200c\\u200d\\u061c\\u200e\\u200f\\p{Variation_Selector}]*';
+const TAG_GAP = '[\\s\\u200c\\u200d\\u061c\\u200e\\u200f\\p{Variation_Selector}]*';
+const BLOCK_TAG_RE = new RegExp(
+  `<${TAG_GAP}(?:/${TAG_GAP})?${[...'knowledge-data'].join(INVISIBLE)}`,
+  'giu',
+);
 
 /** Strip disallowed invisible characters and defuse block tag forms while preserving visible text and whitespace. */
 export function cleanStoredString(value: string): string {
@@ -34,7 +41,7 @@ export function cleanStoredString(value: string): string {
     .replace(STRAY_VS_RE, '')
     .replace(JOINER_RUN_RE, '')
     .replace(STRAY_JOINER_RE, '')
-    .replace(BLOCK_TAG_RE, '<$1$2 $3');
+    .replace(BLOCK_TAG_RE, (tag) => tag.replace('-', ' '));
 }
 
 export const QUOTED_MATERIAL_TAG = 'knowledge-data';
@@ -75,7 +82,9 @@ const SHORT_STRING_FIELDS = [
   'source',
   'relation',
   'target',
+  'fact',
   'name',
+  'entityType',
   'title',
   'note',
   'selection',
