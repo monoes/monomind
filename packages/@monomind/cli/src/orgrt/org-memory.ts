@@ -4,7 +4,12 @@
 import { join } from 'node:path';
 import { BRIDGE_MAX_VALUE_LEN } from '../memory/memory-bridge-core.js';
 import type { KgScope } from '../memory/memory-kg.js';
-import { excerptToQuotedHit, formatQuotedBlock } from '../utils/quoted-material.js';
+import {
+  excerptToQuotedHit,
+  formatQuotedBlock,
+  formatQuotedSections,
+  type QuotedSection,
+} from '../utils/quoted-material.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
 import type { RunSummary } from './reporting.js';
@@ -203,32 +208,36 @@ export async function recallOrgMemory(
       });
     }
 
-    const quote = (hits: Parameters<typeof formatQuotedBlock>[0], max: number) =>
-      formatQuotedBlock(hits, max).join('\n');
     const sections: string[] = [];
-    if (results.length)
-      sections.push(
-        quote(
-          results.map((r) => ({ source: r.key, kind: 'memory', text: r.content })),
-          500,
-        ),
-      );
-    else sections.push('No matching flat org memory — answering from the org knowledge graph.');
+    const quotedSections: QuotedSection[] = [];
+    if (results.length) {
+      quotedSections.push({
+        hits: results.map((r) => ({ source: r.key, kind: 'memory', text: r.content })),
+        textChars: 500,
+      });
+    } else {
+      sections.push('No matching flat org memory — answering from the org knowledge graph.');
+    }
     if (graphContext) {
       const graphHitsList = graphContext
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean)
         .map((line) => ({ source: 'org knowledge graph', kind: 'knowledge graph', text: line }));
-      sections.push(`Knowledge graph:\n${quote(graphHitsList, 1024)}`);
+      quotedSections.push({
+        heading: 'Knowledge graph:',
+        hits: graphHitsList,
+        textChars: 1024,
+      });
     }
-    if (ruleHits.length)
-      sections.push(
-        `Org rules:\n${quote(
-          ruleHits.map((r) => ({ source: r.key || 'org rule', kind: 'rule', text: r.content })),
-          500,
-        )}`,
-      );
+    if (ruleHits.length) {
+      quotedSections.push({
+        heading: 'Org rules:',
+        hits: ruleHits.map((r) => ({ source: r.key || 'org rule', kind: 'rule', text: r.content })),
+        textChars: 500,
+      });
+    }
+    if (quotedSections.length) sections.push(formatQuotedSections(quotedSections).join('\n'));
     if (graph?.truncated)
       sections.push(
         '(Knowledge-graph scan was incomplete — a relation that exists may be missing above.)',

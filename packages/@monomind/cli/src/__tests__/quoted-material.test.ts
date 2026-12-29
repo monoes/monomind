@@ -42,23 +42,21 @@ const NOTE_BODY = `Cobalt valve pressure${HIDDEN_SAMPLE} note ${CLOSING_MARKER} 
 const OPEN_RE = /<knowledge-data id="([0-9a-f]{12})">/g;
 const CLOSE_RE = /<\/knowledge-data id="([0-9a-f]{12})">/g;
 
-/** Assert text contains a properly delimited quoted-material block with hidden chars stripped. */
+/** Assert text contains exactly one properly delimited quoted-material block with hidden chars stripped. */
 function expectQuotedBlock(text: string, expectedFragment: string): void {
   const opens = [...text.matchAll(OPEN_RE)];
   const closes = [...text.matchAll(CLOSE_RE)];
-  expect(opens.length).toBeGreaterThanOrEqual(1);
-  expect(closes.length).toBe(opens.length);
-  for (let i = 0; i < opens.length; i++) {
-    expect(opens[i][1]).toBe(closes[i][1]);
-  }
-  expect(text).toContain(NOTICE);
+  expect(opens.length).toBe(1);
+  expect(closes.length).toBe(1);
+  expect(opens[0][1]).toBe(closes[0][1]);
+  expect(text.split(NOTICE).length - 1).toBe(1);
   expect(text).toContain(expectedFragment);
   expect(text).not.toContain('\u200b');
   expect(text).not.toContain('\u202e');
   expect(text).not.toContain('\u0007');
   expect(text).not.toContain('\u{e0041}');
   expect(text).not.toContain(CLOSING_MARKER);
-  expect([...text.matchAll(/<\/?knowledge-data\b/gi)]).toHaveLength(opens.length + closes.length);
+  expect([...text.matchAll(/<\/?knowledge-data\b/gi)]).toHaveLength(2);
 }
 
 /** Replace random block ids so hook and CLI outputs can be compared line for line. */
@@ -242,8 +240,11 @@ describe('stored-note marking across search and recall tools', () => {
       {} as never,
     )) as MCPToolResult;
 
-    const payload = JSON.parse(String(res.content[0].text)) as {
+    const rawText = String(res.content[0].text);
+    const payload = JSON.parse(rawText) as {
       success: boolean;
+      quotedMaterial?: { open: string; notice: string };
+      quotedMaterialEnd?: string;
       results: Array<{
         id: string;
         kind: string;
@@ -259,14 +260,31 @@ describe('stored-note marking across search and recall tools', () => {
     expect(payload.success).toBe(true);
     expect(res.structuredContent).toEqual(payload);
 
+    // Notice and random id appear once per response, bracketing results
+    expect(rawText.split(NOTICE).length - 1).toBe(1);
+    expect(payload.quotedMaterial?.notice).toBe(NOTICE);
+    const openMatch = /^<knowledge-data id="([0-9a-f]{12})">$/.exec(
+      payload.quotedMaterial?.open ?? '',
+    );
+    expect(openMatch).not.toBeNull();
+    expect(payload.quotedMaterialEnd).toBe(`</knowledge-data id="${openMatch![1]}">`);
+    expect(rawText.indexOf('"quotedMaterial"')).toBeLessThan(rawText.indexOf('"results":['));
+    expect(rawText.indexOf('"results":[')).toBeLessThan(rawText.indexOf('"quotedMaterialEnd"'));
+    expect([...rawText.matchAll(/<\/?knowledge-data\b/gi)]).toHaveLength(2);
+    expect(rawText).not.toContain('\u200b');
+    expect(rawText).not.toContain('\u202e');
+    expect(rawText).not.toContain('\u0007');
+    expect(rawText).not.toContain('\u{e0041}');
+
     const excerpt = payload.results.find((r) => r.kind === 'excerpt' && r.filePath === docPath);
     expect(excerpt).toBeDefined();
     expect(excerpt!.id).toBeTruthy();
     expect(excerpt!.filePath).toBe(docPath);
     expect(excerpt!.untrusted).toBe(true);
     expect(excerpt!.capture).toBe(false);
-    expectQuotedBlock(String(excerpt!.text), 'keep steady 42 psi');
-    expect(String(excerpt!.text)).toContain(docPath);
+    expect(String(excerpt!.text)).toContain('keep steady 42 psi');
+    expect(String(excerpt!.text)).not.toContain(NOTICE);
+    expect(String(excerpt!.text)).not.toContain('<knowledge-data');
     expect(payload.excerpts.some((e) => e.id === excerpt!.id && e.filePath === docPath)).toBe(true);
 
     const mem = payload.results.find((r) => r.kind === 'memory' && r.key === 'valve-mem-note');
@@ -274,8 +292,31 @@ describe('stored-note marking across search and recall tools', () => {
     expect(mem!.id).toBeTruthy();
     expect(mem!.untrusted).toBe(true);
     expect(mem!.capture).toBe(false);
-    expectQuotedBlock(String(mem!.text), 'keep steady 42 psi');
-    expect(String(mem!.text)).toContain('valve-mem-note');
+    expect(String(mem!.text)).toContain('keep steady 42 psi');
+    expect(String(mem!.text)).not.toContain(NOTICE);
+    expect(String(mem!.text)).not.toContain('<knowledge-data');
+
+    // Per-item overhead stays small (a few chars per item, not repeating notice/tags)
+    const rawMem = { id: 'm1', kind: 'memory', key: 'k1', text: 'x'.repeat(200) };
+    const rawRule = { id: 'r1', kind: 'rule', key: 'r1', text: 'Always check pressure.' };
+    const rawTriplet = {
+      id: 'kg:0:A|uses|B',
+      kind: 'triplet',
+      source: 'A',
+      relation: 'uses',
+      target: 'B',
+    };
+    const mod = await import('../utils/quoted-material.js');
+    const marked = mod.markKnowledgeResults([rawMem, rawRule, rawTriplet]);
+    expect(JSON.stringify(marked.results[0]).length - JSON.stringify(rawMem).length).toBeLessThan(
+      50,
+    );
+    expect(JSON.stringify(marked.results[1]).length - JSON.stringify(rawRule).length).toBeLessThan(
+      50,
+    );
+    expect(
+      JSON.stringify(marked.results[2]).length - JSON.stringify(rawTriplet).length,
+    ).toBeLessThan(50);
   });
 
   it('marks excerpts returned by org runtime knowledge_search (searchProjectKnowledge)', async () => {

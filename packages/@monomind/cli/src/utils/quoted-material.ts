@@ -124,79 +124,102 @@ export function excerptToQuotedHit(e: {
   };
 }
 
+function formatQuotedHitLine(hit: QuotedHit, textChars?: number): string {
+  const label = [hit.source, hit.global ? 'global' : '', hit.kind]
+    .map(quoteLabelPart)
+    .filter(Boolean)
+    .join(' · ');
+  const section = quoteLine(hit.section, SECTION_HEADER_MAX);
+  return `  • [${label}]${hit.stale ? ` ${QUOTED_MATERIAL_STALE_NOTICE}` : ''}${
+    section ? ` section: ${section} —` : ''
+  } ${quoteLine(hit.text, textChars)}`;
+}
+
 /** Wrap hits in a random-id `<knowledge-data>` block with the reference notice. */
 export function formatQuotedBlock(hits: QuotedHit[], textChars?: number): string[] {
   const id = randomBytes(6).toString('hex');
   const lines = [`<${QUOTED_MATERIAL_TAG} id="${id}">`, QUOTED_MATERIAL_NOTICE];
-  for (const hit of hits) {
-    const label = [hit.source, hit.global ? 'global' : '', hit.kind]
-      .map(quoteLabelPart)
-      .filter(Boolean)
-      .join(' · ');
-    const section = quoteLine(hit.section, 160);
-    lines.push(
-      `  • [${label}]${hit.stale ? ` ${QUOTED_MATERIAL_STALE_NOTICE}` : ''}${
-        section ? ` section: ${section} —` : ''
-      } ${quoteLine(hit.text, textChars)}`,
-    );
+  for (const hit of hits) lines.push(formatQuotedHitLine(hit, textChars));
+  lines.push(`</${QUOTED_MATERIAL_TAG} id="${id}">`);
+  return lines;
+}
+
+export interface QuotedSection {
+  heading?: string;
+  hits: QuotedHit[];
+  textChars?: number;
+}
+
+/** Wrap multiple sections in one random-id `<knowledge-data>` block with a single notice. */
+export function formatQuotedSections(sections: QuotedSection[]): string[] {
+  const nonEmpty = sections.filter((s) => s.hits.length > 0);
+  if (!nonEmpty.length) return [];
+  const id = randomBytes(6).toString('hex');
+  const lines = [`<${QUOTED_MATERIAL_TAG} id="${id}">`, QUOTED_MATERIAL_NOTICE];
+  for (const section of nonEmpty) {
+    if (section.heading) lines.push(section.heading);
+    for (const hit of section.hits) lines.push(formatQuotedHitLine(hit, section.textChars));
   }
   lines.push(`</${QUOTED_MATERIAL_TAG} id="${id}">`);
   return lines;
 }
 
-/** Apply quoted-material formatting to a structured knowledge_search result item. */
+export interface QuotedMaterialEnvelope {
+  open: string;
+  notice: string;
+}
+
+/** Apply per-item quoted-material cleaning without repeating response-level wrapper tags. */
 export function markKnowledgeResult<T extends Record<string, unknown>>(
   item: T,
-): T & { untrusted: true; capture: boolean; text: string } {
+): T & { untrusted: true; capture: boolean } {
   const kind = String(item.kind ?? '');
   const capture = isWebCapture(item as CaptureLike);
-  let hit: QuotedHit;
+  const updates: Record<string, unknown> = { untrusted: true, capture };
 
   if (kind === 'excerpt') {
     const parsed = splitExcerptHeader(String(item.text ?? ''));
-    hit = {
-      source: String(item.filePath || item.id || 'unknown'),
-      global: item.scope === 'global',
-      stale: parsed.stale,
-      kind: quotedKindOf(item as CaptureLike),
-      section: parsed.section,
-      text: parsed.text,
-    };
-  } else if (kind === 'rule' || kind === 'memory') {
-    hit = {
-      source: String(item.key || item.id || kind),
-      kind,
-      text: String(item.text ?? ''),
-    };
-  } else if (kind === 'entity') {
-    hit = {
-      source: String(item.name || item.id || 'entity'),
-      kind: 'knowledge graph',
-      text: String(item.text ?? ''),
-    };
-  } else if (kind === 'triplet') {
-    const base =
-      `${String(item.source ?? '')} ${String(item.relation ?? '')} ${String(item.target ?? '')}`.trim();
-    const desc =
-      typeof item.description === 'string' && item.description ? ` — ${item.description}` : '';
-    hit = {
-      source: String(item.source || item.id || 'knowledge graph'),
-      kind: 'knowledge graph',
-      text: `${base}${desc}`,
-    };
-  } else {
-    hit = {
-      source: String(item.filePath || item.key || item.name || item.id || 'unknown'),
-      kind: kind || 'document',
-      text: String(item.text ?? ''),
-    };
+    const parts: string[] = [];
+    if (parsed.stale) parts.push(QUOTED_MATERIAL_STALE_NOTICE);
+    const section = quoteLine(parsed.section, SECTION_HEADER_MAX);
+    const body = quoteLine(parsed.text);
+    if (section) parts.push(`section: ${section} —`);
+    if (body) parts.push(body);
+    updates.text = parts.join(' ');
+  } else if (typeof item.text === 'string') {
+    updates.text = quoteLine(item.text);
+  }
+
+  if (typeof item.description === 'string') {
+    updates.description = quoteLine(item.description);
   }
 
   return {
     ...item,
-    ...(typeof item.description === 'string' ? { description: quoteLine(item.description) } : {}),
-    text: formatQuotedBlock([hit]).join('\n'),
-    untrusted: true,
-    capture,
+    ...updates,
+  } as T & { untrusted: true; capture: boolean };
+}
+
+/**
+ * Mark a knowledge_search result list with one response-level random-id block
+ * and notice bracketing `results`, adding only lightweight per-item flags.
+ */
+export function markKnowledgeResults<T extends Record<string, unknown>>(
+  items: T[],
+): {
+  quotedMaterial?: QuotedMaterialEnvelope;
+  results: Array<T & { untrusted: true; capture: boolean }>;
+  quotedMaterialEnd?: string;
+} {
+  const results = items.map((item) => markKnowledgeResult(item));
+  if (!results.length) return { results };
+  const id = randomBytes(6).toString('hex');
+  return {
+    quotedMaterial: {
+      open: `<${QUOTED_MATERIAL_TAG} id="${id}">`,
+      notice: QUOTED_MATERIAL_NOTICE,
+    },
+    results,
+    quotedMaterialEnd: `</${QUOTED_MATERIAL_TAG} id="${id}">`,
   };
 }

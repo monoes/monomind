@@ -152,7 +152,16 @@ export const KNOWLEDGE_SEARCH_OUTPUT_SCHEMA: MCPToolOutputSchema = {
       required: ['surfaces', 'store', 'confident', 'codeQuery'],
     },
     retrieval: { type: 'object' },
+    quotedMaterial: {
+      type: 'object',
+      properties: {
+        open: { type: 'string' },
+        notice: { type: 'string' },
+      },
+      required: ['open', 'notice'],
+    },
     results: { type: 'array', items: { type: 'object' } },
+    quotedMaterialEnd: { type: 'string' },
     excerpts: {
       type: 'array',
       items: {
