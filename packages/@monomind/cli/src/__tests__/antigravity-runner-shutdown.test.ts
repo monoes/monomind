@@ -64,8 +64,8 @@ describe('#948 AntigravityAgentRunner real-subprocess shutdown & timeout kill', 
     const script = [
       `#!${process.execPath}`,
       `import { writeFileSync } from 'node:fs';`,
-      `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
       `process.on('SIGTERM', () => { /* intentionally ignore SIGTERM */ });`,
+      `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
       body,
     ].join('\n');
     writeFileSync(bin, `${script}\n`, { mode: 0o755 });
@@ -220,7 +220,10 @@ setInterval(() => {}, 60_000);
       cwd: dir,
       env: {},
       maxTurns: 3,
-      timeoutMs: 300,
+      // Give the fake Node ESM child enough time to boot, ignore SIGTERM, and
+      // write pidFile before the caller timeout fires; 1500ms + 2000ms
+      // KILL_GRACE_MS stays well below elapsedMs < 6_000 and the 10s timeout.
+      timeoutMs: 1_500,
       toolTimeoutMs: 60_000,
       emit: (ev) => events.push(ev),
     });
