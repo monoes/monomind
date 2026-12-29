@@ -215,4 +215,58 @@ describe('quoted-material whitespace preservation', () => {
     expect(hit).toBeDefined();
     expect(hit!.text).toBe('Valve calibration record for knowledge-data lookup.');
   });
+
+  it('keeps joining ZWNJ/ZWJ and valid variation selectors while removing stray or repeated ones', () => {
+    const keepCases = [
+      'می‌خواهم',
+      'درخت‌ها و خانه‌ای',
+      'مِن‌دون و ب‍ي',
+      'हिन्दी क्‍ष और क्‌ष और र्‍य',
+      '👨‍👩‍👧‍👦',
+      '👩‍💻',
+      '🏳️‍🌈',
+      '👩‍❤️‍👩',
+      '👨‍⚕️',
+      '🧑🏽‍🚀',
+      '❤️',
+      '1️⃣',
+      '⚠️ warning',
+      '葛\u{E0100}',
+    ];
+    for (const sample of keepCases) {
+      expect(cleanStoredString(sample)).toBe(sample);
+    }
+
+    const stripCases: Array<[string, string]> = [
+      ['\u200cfoo', 'foo'],
+      ['\u200dمی‌خواهم', 'می‌خواهم'],
+      ['foo\u200c', 'foo'],
+      ['می‌خواهم\u200d', 'می‌خواهم'],
+      ['foo \u200cbar', 'foo bar'],
+      ['foo\u200c bar', 'foo bar'],
+      ['می \u200cخواهم', 'می خواهم'],
+      ['می\u200c خواهم', 'می خواهم'],
+      ['\n\u200dfoo', '\nfoo'],
+      ['foo\u200d\t', 'foo\t'],
+      ['ig\u200cnore', 'ignore'],
+      ['sys\u200dtem', 'system'],
+      ['a\u200cb\u200cc', 'abc'],
+      ['<k\u200cnowledge-data>', '<knowledge data>'],
+      ['می\u200c\u200cخواهم', 'میخواهم'],
+      ['👨\u200d\u200d👩', '👨👩'],
+      ['a\u200c\u200db', 'ab'],
+      ['\uFE0Fabc', 'abc'],
+      [' \uFE0Fabc', ' abc'],
+      ['\n\u{E0100}abc', '\nabc'],
+      ['می\u200c\uFE0Fخواهم', 'می\u200cخواهم'],
+      ['a\uFE0Fb', 'ab'],
+      ['a\u{E0100}b', 'ab'],
+      ['hello\uFE0F world', 'hello world'],
+      ['\u2764\uFE0F\uFE0F', '\u2764'],
+      ['a\u{E0100}\u{E0101}b', 'ab'],
+    ];
+    for (const [input, expected] of stripCases) {
+      expect(cleanStoredString(input)).toBe(expected);
+    }
+  });
 });
